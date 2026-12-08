@@ -112,6 +112,12 @@ struct CpuPic {
     /// what it is. Only pictures are evicted by the picture budget, and only
     /// surfaces by the surface budget.
     live: bool,
+
+    /// The frame this picture was uploaded for. A picture that the frame being
+    /// built has already painted is not a candidate for eviction: taking it
+    /// leaves a hole where that frame has already asked for it, and the render
+    /// then reports success with a blank rectangle in the page.
+    frame: u64,
 }
 
 enum TexRef<'a> {
@@ -318,6 +324,10 @@ pub struct CpuBackend {
     
     pic_tick: u64,
     next_pic: TexId,
+
+    /// Frames rendered so far. An upload belongs to the frame after this one,
+    /// which is how the budgets tell a picture in use from a stale one.
+    frame: u64,
     shm: Option<Box<dyn PresentSink>>,
     upload_ms: f32,
     
@@ -396,6 +406,7 @@ impl CpuBackend {
             pictures: HashMap::new(),
             pic_tick: 0,
             next_pic: 2,
+            frame: 0,
             shm,
             upload_ms: 0.0,
             moved_rows: None,
@@ -999,6 +1010,10 @@ impl CpuBackend {
                 });
             }
         }
+        // Every upload from here until the next render belongs to the frame
+        // after this one, so the budgets can tell a picture this frame paints
+        // from one an earlier frame left behind.
+        self.frame += 1;
         stats.expand_ms = t.elapsed().as_secs_f32() * 1000.0;
         if std::env::var_os("SIGHA_CPU_PROFILE").is_some() {
             eprintln!(
@@ -1060,19 +1075,25 @@ impl TextSink for CpuBackend {
         }
         self.pic_tick += 1;
         let now = self.pic_tick;
+        let frame = self.frame + 1;
         if let Some(p) = self.pictures.get_mut(&key) {
             if p.w == w && p.h == h {
                 p.seen = now;
+                p.frame = frame;
                 return Some(p.id);
             }
         }
-        let kept = self.pictures.values().filter(|p| !p.live).count();
+        let here = self.frame;
+        let kept = self.pictures
+            .values()
+            .filter(|p| !p.live && p.frame <= here)
+            .count();
         if kept >= PICTURES_MAX && !self.pictures.contains_key(&key) {
             
             if let Some(old) = self
                 .pictures
                 .iter()
-                .filter(|(_, p)| !p.live)
+                .filter(|(_, p)| !p.live && p.frame <= here)
                 .min_by_key(|(_, p)| p.seen)
                 .map(|(k, _)| *k)
             {
@@ -1084,7 +1105,7 @@ impl TextSink for CpuBackend {
         let id = self.next_pic;
         self.next_pic += 1;
         let px = rgba[..(w as usize) * (h as usize) * 4].to_vec();
-        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: false });
+        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: false, frame });
         self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
         Some(id)
     }
@@ -1097,6 +1118,7 @@ impl TextSink for CpuBackend {
         let t0 = Instant::now();
         self.pic_tick += 1;
         let now = self.pic_tick;
+        let frame = self.frame + 1;
 
         let refreshed = self.pictures.get_mut(&key).map(|p| {
             if p.w == w && p.h == h {
@@ -1109,18 +1131,20 @@ impl TextSink for CpuBackend {
             }
             p.live = true;
             p.seen = now;
+            p.frame = frame;
             p.id
         });
         if let Some(id) = refreshed {
             self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
             return Some(id);
         }
+        let here = self.frame;
         let live = self.pictures.values().filter(|p| p.live).count();
         if live >= SURFACES_MAX {
             if let Some(old) = self
                 .pictures
                 .iter()
-                .filter(|(_, p)| p.live)
+                .filter(|(_, p)| p.live && p.frame <= here)
                 .min_by_key(|(_, p)| p.seen)
                 .map(|(k, _)| *k)
             {
@@ -1130,7 +1154,7 @@ impl TextSink for CpuBackend {
         let id = self.next_pic;
         self.next_pic += 1;
         let px = rgba[..n].to_vec();
-        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: true });
+        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: true, frame });
         self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
         Some(id)
     }
@@ -1306,6 +1330,9 @@ mod tests {
         for k in 0..PICTURES_MAX as u64 {
             assert!(b.upload_picture(k, 2, 2, &tile(1)).is_some());
         }
+        // A picture is only evictable once the frame that paints it is done,
+        // so the first page has to be drawn before the next one arrives.
+        let _ = b.render(&[], 1.0, [0.0, 0.0, 0.0, 1.0], None);
         assert!(b.upload_surface(100, 2, 2, &tile(2)).is_some());
         for k in 0..PICTURES_MAX as u64 {
             assert!(b.pictures.contains_key(&k), "the surface took a page's slot");
@@ -1326,6 +1353,7 @@ mod tests {
         for k in 0..SURFACES_MAX as u64 {
             assert!(b.upload_surface(k, 2, 2, &tile(1)).is_some());
         }
+        let _ = b.render(&[], 1.0, [0.0, 0.0, 0.0, 1.0], None);
         assert!(b.upload_surface(50, 2, 2, &tile(1)).is_some());
         assert_eq!(
             b.pictures.values().filter(|p| p.live).count(),
@@ -1333,5 +1361,34 @@ mod tests {
             "the surface budget holds"
         );
         assert!(!b.pictures.contains_key(&0), "the oldest surface went");
+    }
+    /// The defect this closes: the picture budget evicted the least recently
+    /// seen picture at upload time, and a page with more pictures than the
+    /// budget has already painted the one it evicts, so the first image on the
+    /// page was a hole in the frame and the render still reported success.
+    #[test]
+    fn a_page_with_more_pictures_than_the_budget_draws_them_all() {
+        let n = PICTURES_MAX as u64 + 1;
+        let mut b = CpuBackend::headless(4 * n as u32, 2);
+        let mut cmds = Vec::new();
+        for k in 0..n {
+            let v = 10 + k as u8;
+            let tex = b.upload_picture(k, 2, 2, &tile(v)).expect("a picture");
+            cmds.push(Cmd::Image {
+                tex,
+                src: [0.0, 0.0, 1.0, 1.0],
+                x: (k * 4) as f32,
+                y: 0.0,
+                w: 2.0,
+                h: 2.0,
+                color: [1.0, 1.0, 1.0, 1.0],
+            });
+        }
+        let _ = b.render(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None);
+        for k in 0..n {
+            let v = 10 + k as u8;
+            let at = (k * 4) as usize * 4;
+            assert_eq!(&b.fb[at..at + 4], &[v, v, v, 255][..], "picture {k} is on the page");
+        }
     }
 }
