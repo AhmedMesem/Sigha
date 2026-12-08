@@ -16,6 +16,7 @@ pub mod hash;
 pub mod list;
 pub mod lzw;
 pub mod mesh;
+pub use mesh::json;
 pub mod model;
 pub mod pixel;
 pub mod presentation_data;

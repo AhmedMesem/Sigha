@@ -50,6 +50,9 @@ dependencies = [
 [[package]]
 name = "sigha-ipc"
 version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-net"

@@ -1,5 +1,5 @@
 mod base64;
-mod json;
+pub mod json;
 pub mod loss;
 mod model;
 pub mod gltf;
