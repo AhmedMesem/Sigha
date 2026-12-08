@@ -193,6 +193,8 @@ fn paint_node(
 
 pub const ARABIC_MIN_PX: f32 = 14.0;
 
+pub const TEXT_MIN_PX: f32 = 12.0;
+
 pub fn has_arabic_script(s: &str) -> bool {
     s.chars().any(|c| {
         let u = c as u32;
@@ -2200,7 +2202,7 @@ impl DropZone {
             label: label.to_string(),
             hint: None,
             px: 13.0,
-            hint_px: 11.0,
+            hint_px: TEXT_MIN_PX,
             hint_rgb: tok(theme::TEXT_SECONDARY),
             rgb: tok(theme::BORDER_STRONG),
             label_rgb: tok(theme::TEXT_PRIMARY),

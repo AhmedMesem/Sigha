@@ -268,12 +268,11 @@ impl DocWriter {
 /// Every output a document source can be written to. A cell here is a promise
 /// the window makes, so it holds only targets `routes` can actually return.
 pub const DOC_OUTS: &[(&str, &[&str])] = &[
-    ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "docx"]),
     ("odt", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("epub", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("rtf", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("xlsx", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
-    ("pptx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("md", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("html", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
     ("txt", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
