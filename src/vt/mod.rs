@@ -8,6 +8,10 @@
 
 use std::collections::VecDeque;
 
+mod parse;
+use parse::Parser;
+pub use parse::{is_rgb, State};
+
 /// How many lines stay above the screen. A flood cannot grow past this.
 pub const SCROLLBACK: usize = 10_000;
 
@@ -28,6 +32,15 @@ pub const WIDE_TAIL: char = '\u{0}';
 /// default foreground and background, which the widget takes from the theme.
 pub const DEFAULT_FG: u32 = u32::MAX;
 pub const DEFAULT_BG: u32 = u32::MAX - 1;
+
+/// A direct colour carries this bit, so one number says either "index into the
+/// palette" or "these are the red, green and blue bytes". The two sentinels
+/// above are outside the range a direct colour can use.
+pub const RGB_TAG: u32 = 0x0100_0000;
+
+pub fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    RGB_TAG | ((r as u32) << 16) | ((g as u32) << 8) | b as u32
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attrs {
@@ -100,8 +113,29 @@ pub struct Grid {
     pub bytes_in: u64,
     /// Characters replaced because they were not valid UTF-8.
     pub bad_utf8: u64,
-    /// Control characters with no meaning in this slice.
+    /// Control characters and sequences with no meaning in this slice.
     pub ignored_controls: u64,
+    /// The escape parser's own state: which sequence is open, and its
+    /// parameters so far.
+    parser: Parser,
+    /// Bytes the grid owes the child: answers to a status report or a device
+    /// attributes request. A program that asks and is never answered waits.
+    reply: Vec<u8>,
+    /// The scrolling region, in rows, inclusive. Full screen unless a program
+    /// set it, which is how a full-screen editor keeps its status line put.
+    scroll_top: usize,
+    scroll_bottom: usize,
+    /// What ESC 7 and CSI s remember.
+    saved: Option<(usize, usize, Attrs)>,
+    pub cursor_visible: bool,
+    pub wrap_enabled: bool,
+    pub insert_mode: bool,
+    /// The cursor key mode a full-screen program asks for.
+    pub app_cursor: bool,
+    /// The title the program in the terminal set with OSC 0 or OSC 2.
+    pub osc_title: String,
+    /// The screen that was up before the alternate one.
+    alt: Option<Vec<Row>>,
 }
 
 impl Grid {
@@ -121,6 +155,17 @@ impl Grid {
             bytes_in: 0,
             bad_utf8: 0,
             ignored_controls: 0,
+            parser: Parser::default(),
+            reply: Vec::new(),
+            scroll_top: 0,
+            scroll_bottom: rows - 1,
+            saved: None,
+            cursor_visible: true,
+            wrap_enabled: true,
+            insert_mode: false,
+            app_cursor: false,
+            osc_title: String::new(),
+            alt: None,
         }
     }
 
@@ -171,6 +216,15 @@ impl Grid {
         self.cursor_row = self.cursor_row.min(rows - 1);
         self.cursor_col = self.cursor_col.min(cols - 1);
         self.wrap_pending = false;
+        // A region from a larger screen no longer means anything.
+        self.scroll_top = 0;
+        self.scroll_bottom = rows - 1;
+    }
+
+    /// Answers the grid owes the child, handed over once so a reply cannot be
+    /// sent twice.
+    pub fn take_reply(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.reply)
     }
 
     /// Feed bytes from the pty. Anything incomplete is kept for the next call.
@@ -182,7 +236,7 @@ impl Grid {
             let b = self.pending.utf8[i];
             if b < 0x80 {
                 i += 1;
-                self.control_or_print(b as char);
+                self.step(b as char);
                 continue;
             }
             let need = match b {
@@ -193,7 +247,7 @@ impl Grid {
                     // Not a lead byte: replace and move on by one.
                     i += 1;
                     self.bad_utf8 += 1;
-                    self.print('\u{FFFD}');
+                    self.step('\u{FFFD}');
                     continue;
                 }
             };
@@ -204,12 +258,12 @@ impl Grid {
                 Ok(s) => {
                     let c = s.chars().next().unwrap_or('\u{FFFD}');
                     i += need;
-                    self.print(c);
+                    self.step(c);
                 }
                 Err(_) => {
                     i += 1;
                     self.bad_utf8 += 1;
-                    self.print('\u{FFFD}');
+                    self.step('\u{FFFD}');
                 }
             }
         }
@@ -221,7 +275,8 @@ impl Grid {
         }
     }
 
-    fn control_or_print(&mut self, c: char) {
+    /// The C0 controls. Everything else that reaches here is text.
+    pub(super) fn control(&mut self, c: char) {
         match c {
             '\u{0}' => {}
             '\u{7}' => {} // BEL: no bell yet, counted as ignored below
@@ -290,6 +345,12 @@ impl Grid {
         let row = self.cursor_row;
         let col = self.cursor_col;
         let attrs = self.attrs;
+        if self.insert_mode && width == 1 {
+            // Insert mode shifts the rest of the line right, one cell per
+            // character, the way a terminal in insert mode does.
+            self.lines[row].cells.insert(col, Cell::default());
+            self.lines[row].cells.truncate(self.cols);
+        }
         self.lines[row].cells[col] = Cell { ch: c, mark: None, attrs };
         if width == 2 && col + 1 < self.cols {
             self.lines[row].cells[col + 1] = Cell { ch: WIDE_TAIL, mark: None, attrs };
@@ -297,27 +358,25 @@ impl Grid {
         let last = self.cols.saturating_sub(1);
         if col + width > last {
             self.cursor_col = last;
-            self.wrap_pending = true;
+            // With wrapping off the cursor stays on the last column and the
+            // next character overwrites it, which is what a pager's sideways
+            // scroll expects.
+            self.wrap_pending = self.wrap_enabled;
         } else {
             self.cursor_col = col + width;
         }
     }
 
-    fn line_feed(&mut self) {
+    pub(super) fn line_feed(&mut self) {
+        if self.cursor_row == self.scroll_bottom {
+            self.scroll_region_up();
+            return;
+        }
         if self.cursor_row + 1 < self.rows {
             self.cursor_row += 1;
             return;
         }
-        self.scroll_up();
-    }
-
-    fn scroll_up(&mut self) {
-        if self.lines.is_empty() {
-            return;
-        }
-        let top = self.lines.remove(0);
-        self.push_scrollback(top);
-        self.lines.push(Row::blank(self.cols));
+        self.scroll_region_up();
     }
 
     fn push_scrollback(&mut self, row: Row) {
@@ -403,11 +462,16 @@ impl Grid {
 }
 
 fn colr(v: u32) -> String {
-    if v == DEFAULT_FG {
-        "default".to_string()
-    } else if v == DEFAULT_BG {
-        "default".to_string()
-    } else {
+    // The sentinels are checked first: they are large numbers and one of them
+    // has the direct-colour bit set, so asking "is this a direct colour" first
+    // would print the default as #fffffe.
+    if v == DEFAULT_FG || v == DEFAULT_BG {
+        return "default".to_string();
+    }
+    if v & RGB_TAG != 0 {
+        return format!("#{:02x}{:02x}{:02x}", (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
+    }
+    {
         format!("{v}")
     }
 }
