@@ -1101,14 +1101,24 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 .unwrap_or_else(|| std::ffi::OsString::from("out"));
             let made = scratch.path().join(leaf);
             let made_s = made.to_string_lossy().into_owned();
-            video::transcode(&a.input, &made_s, a.start, a.duration, a.tool_timeout)
-                .map_err(|e| Refusal::tool_or(ffmpeg_note(e, &in_ext, &out_ext), RefusalKind::Failed))?;
+            video::transcode(
+                &a.input,
+                &made_s,
+                a.start,
+                a.duration,
+                a.tool_timeout,
+                Some(Box::new(|p: f32| {
+                    crate::progress::set(0.05 + 0.95 * p, crate::progress::Stage::Encoding);
+                })),
+            )
+            .map_err(|e| Refusal::tool_or(ffmpeg_note(e, &in_ext, &out_ext), RefusalKind::Failed))?;
             std::fs::rename(&made, &out).map_err(|e| {
                 Refusal::write_failed(format!(
                     "the conversion finished but {} could not be moved to {}: {e}. Nothing was written at {}.",
                     made_s, out, out
                 ))
             })?;
+            crate::progress::set(1.0, crate::progress::Stage::Encoding);
             Ok(format!("{} -> {}", a.input, out))
         }
         

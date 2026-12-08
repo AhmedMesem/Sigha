@@ -15,7 +15,7 @@ fn main() {
     }
     let start: Option<f64> = a.get(2).and_then(|s| s.parse().ok());
     let dur: Option<f64> = a.get(3).and_then(|s| s.parse().ok());
-    match fileconv::video::transcode(&a[0], &a[1], start, dur, None) {
+    match fileconv::video::transcode(&a[0], &a[1], start, dur, None, None) {
         Ok(()) => println!("wrote {}", a[1]),
         Err(e) => {
             eprintln!("failed: {e}");
