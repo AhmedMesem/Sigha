@@ -506,6 +506,66 @@ mod roundtrip {
         );
     }
 
+
+    /// A glTF with an animation whose channels point at real nodes, and a skin.
+    ///
+    /// The reader parses neither: it counts the arrays and says so, and joints,
+    /// inverse bind matrices and animation channels are never read. So the
+    /// fixture needs no rig, and what it has to prove is that the count in the
+    /// sentence is the count in the file and that removing the arrays silences
+    /// it. Without the second half the test would pass on a reader that
+    /// announced an animation for every file it saw.
+    #[test]
+    fn a_gltf_with_an_animation_names_what_it_ignored() {
+        let m = cube(Units::Metres, UpAxis::PlusY);
+        let dir = std::env::temp_dir().join("gltf-animation");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let plain = dir.join("plain.gltf");
+        write_path(&m, &plain).expect("the cube writes as gltf");
+        let text = std::fs::read_to_string(&plain).expect("gltf is text");
+        let extra = "\"skins\":[{\"joints\":[0]}],\"animations\":[{\"channels\":[],\"samplers\":[]}],";
+        let with_extra = format!("{}{}{}", &text[..1], extra, &text[1..]);
+        let path = dir.join("animated.gltf");
+        std::fs::write(&path, with_extra).expect("the fixture file");
+
+        let (_, plain_report) = read_path(&plain).expect("the file without the arrays reads");
+        assert!(!plain_report.has("gltf.skins"), "no skin in the file, nothing to announce");
+        assert!(!plain_report.has("gltf.animations"), "no animation in the file, nothing to announce");
+
+        let (mesh, report) = read_path(&path).expect("a gltf with an animation reads");
+        assert_eq!(mesh.triangles.len(), 12, "the geometry is untouched by either");
+        assert_eq!(
+            report.lost(crate::mesh::loss::Kind::Skinning),
+            Some(1),
+            "one skin, counted"
+        );
+        assert_eq!(
+            report.lost(crate::mesh::loss::Kind::Animation),
+            Some(1),
+            "one animation, counted"
+        );
+        let skin_note = report
+            .notes()
+            .into_iter()
+            .find(|n| n.code == "gltf.skins")
+            .expect("the skin is announced");
+        assert!(
+            skin_note.text.contains("1 skin(s)"),
+            "the sentence has to carry the number, got {:?}",
+            skin_note.text
+        );
+        let anim_note = report
+            .notes()
+            .into_iter()
+            .find(|n| n.code == "gltf.animations")
+            .expect("the animation is announced");
+        assert!(
+            anim_note.text.contains("1 animation(s)"),
+            "the sentence has to carry the number, got {:?}",
+            anim_note.text
+        );
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.

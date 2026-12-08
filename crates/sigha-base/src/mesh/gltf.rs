@@ -351,7 +351,10 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
             "gltf.skins",
             Kind::Skinning,
             list(&j, "skins").len(),
-            "skins ignored; geometry is the bind pose".into(),
+            format!(
+                "{} skin(s) ignored; geometry is the bind pose",
+                list(&j, "skins").len()
+            ),
         );
     }
     if !list(&j, "animations").is_empty() {
@@ -359,7 +362,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
             "gltf.animations",
             Kind::Animation,
             list(&j, "animations").len(),
-            "animations ignored".into(),
+            format!("{} animation(s) ignored", list(&j, "animations").len()),
         );
     }
     let mats = list(&j, "materials").len();
