@@ -580,6 +580,13 @@ impl CpuBackend {
                     // A pixel left of the band's box has no column in the
                     // tile. It used to be read as column 0, which painted the
                     // band's left edge with its neighbour's coverage.
+                    //
+                    // Nothing reaches this today: the span loop clips a widened
+                    // span to the band's box before it asks for a column, so lx
+                    // arrives non-negative. It is kept because it is what makes
+                    // narrowing that clip safe. Whoever moves the clip should
+                    // find this here rather than find out from the left edge of
+                    // a slanted shape.
                     if lx < 0 {
                         return 0;
                     }
@@ -648,6 +655,14 @@ impl CpuBackend {
                 // framebuffer index for that pixel overflowed: the program
                 // stopped instead of drawing the part of the shape that is on
                 // the page.
+                //
+                // The widening is not only a guard against that column: it is
+                // what includes the partly covered pixel at the right edge of
+                // a slanted shape. Remove it and the thing that changes is not
+                // the left edge but the coverage on the right one. The clamp
+                // on the low side is what keeps the index non-negative, and it
+                // is the reason the negative-column guard in cov_at is never
+                // reached.
                 let (lo, hi) = if slanted {
                     ((slo - 1).max(bx0), (shi + 1).min(bx1 - 1))
                 } else {
