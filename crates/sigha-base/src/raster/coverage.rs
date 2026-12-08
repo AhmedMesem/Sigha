@@ -449,10 +449,13 @@ mod tests {
         assert_eq!(join_for(f32::INFINITY), 1.0 / 16.0);
     }
 
-    /// The seam a shared fan edge leaves is the float rounding of two crossings
+    /// The seam a shared edge leaves is the float rounding of two crossings
     /// that are the same place, and that rounding grows with how far the tile's
-    /// own origin is from the position. The fan of a round shape: a centre and
-    /// a ring, one triangle per rim segment, all wound the same way.
+    /// own origin is from the position. A fan and a diagonal both hold it at
+    /// zero from the origin out to sixteen thousand pixels.
+    ///
+    /// The fan of a round shape: a centre and a ring, one triangle per rim
+    /// segment, all wound the same way.
     #[test]
     fn a_fan_has_no_seam_however_far_from_the_origin() {
         use crate::raster::{Pt, Triangle};
@@ -491,8 +494,8 @@ mod tests {
         }
     }
 
-    /// A quad of two triangles, its diagonal at an angle that is no friend of
-    /// the float, is solid inside at every offset.
+    /// The same shared edge as a quad of two triangles, its diagonal at an
+    /// angle that is no friend of the float, is solid inside at every offset.
     #[test]
     fn a_shared_diagonal_has_no_seam_however_far_from_the_origin() {
         use crate::raster::{Pt, Triangle};
