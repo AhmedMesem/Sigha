@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod words;
 pub mod recents;
 pub mod demo;
 pub mod docx_para;

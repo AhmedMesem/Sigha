@@ -1,0 +1,440 @@
+// Every sentence the interface shows for a warning lives here: one field per
+// kind, one table per language, one render that fills the slots. A language
+// that is missing a sentence does not compile, so a new kind of warning cannot
+// ship in English only by accident. The sentences are templates where a number
+// belongs inside them, and the render fills those slots; a slot left unfilled
+// is caught by a test rather than by a brace on screen.
+
+use super::strings::Lang;
+use sigha_formats::warn::{ContainerIssue as CI, Warning as W};
+
+pub struct WarningWords {
+    pub note_missing: &'static str,
+    pub picture_linked: &'static str,
+    pub drawing_empty: &'static str,
+    pub picture_missing: &'static str,
+    pub not_a_picture: &'static str,
+    pub size_mismatch: &'static str,
+    pub checksum_mismatch: &'static str,
+    pub image_incomplete: &'static str,
+    pub picture_dropped: &'static str,
+    pub comment_dropped: &'static str,
+    pub picture_replaced: &'static str,
+    pub ocr_engine_digits: &'static str,
+    pub container_trailing: &'static str,
+    pub container_skipped_one: &'static str,
+    pub container_skipped_many: &'static str,
+    pub text_guessed: &'static str,
+}
+
+impl WarningWords {
+    pub const COUNT: usize = 16;
+
+    pub fn all(&self) -> [&'static str; Self::COUNT] {
+        [
+            self.note_missing,
+            self.picture_linked,
+            self.drawing_empty,
+            self.picture_missing,
+            self.not_a_picture,
+            self.size_mismatch,
+            self.checksum_mismatch,
+            self.image_incomplete,
+            self.picture_dropped,
+            self.comment_dropped,
+            self.picture_replaced,
+            self.ocr_engine_digits,
+            self.container_trailing,
+            self.container_skipped_one,
+            self.container_skipped_many,
+            self.text_guessed,
+        ]
+    }
+}
+
+// the slots a template declares, read out of the template itself
+pub fn slot_names(template: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        match after.find('}') {
+            Some(close) => {
+                let name = &after[..close];
+                if !name.is_empty() && !out.contains(&name) {
+                    out.push(name);
+                }
+                rest = &after[close + 1..];
+            }
+            None => break,
+        }
+    }
+    out
+}
+
+// the slots each kind of warning fills, written out by hand so that the test
+// below compares the templates against something the render did not produce
+pub const SLOTS: &[(&str, &[&str])] = &[
+    ("note_missing", &[]),
+    ("picture_linked", &[]),
+    ("drawing_empty", &[]),
+    ("picture_missing", &[]),
+    ("not_a_picture", &[]),
+    ("size_mismatch", &[]),
+    ("checksum_mismatch", &[]),
+    ("image_incomplete", &[]),
+    ("picture_dropped", &["page"]),
+    ("comment_dropped", &[]),
+    ("picture_replaced", &[]),
+    ("ocr_engine_digits", &["major", "minor"]),
+    ("container_trailing", &["count"]),
+    ("container_skipped_one", &[]),
+    ("container_skipped_many", &["count"]),
+    ("text_guessed", &["guessed", "total"]),
+];
+
+pub fn fill(template: &str, slots: &[(&str, String)]) -> String {
+    let mut out = template.to_string();
+    for (name, value) in slots {
+        out = out.replace(&format!("{{{}}}", name), value);
+    }
+    out
+}
+
+static EN: WarningWords = WarningWords {
+    note_missing: "A note is referred to that the document does not have.",
+    picture_linked: "A picture linked from outside the document was left out.",
+    drawing_empty: "A drawing with no picture in it was left out.",
+    picture_missing: "A picture the document names is not in it.",
+    not_a_picture: "A file named as a picture is not one, and was left out.",
+    size_mismatch: "A part of the file did not match its recorded size, and was read anyway.",
+    checksum_mismatch: "A part of the file failed its check, and was read anyway. It may be damaged.",
+    image_incomplete: "The image file ends early, so part of the picture is missing.",
+    picture_dropped: "A picture on page {page} could not be drawn.",
+    comment_dropped: "Comments in this document were not carried over, so the converted file has none of them.",
+    picture_replaced: "Pictures in this document could not be read, so lines of text stand where they were.",
+    ocr_engine_digits: "The OCR engine on this machine is version {major}.{minor}; it misreads Arabic digits, so numbers and percentages here may be wrong.",
+    container_trailing: "The file that holds this video ends {count} bytes short of a whole packet, so its last packets are missing.",
+    container_skipped_one: "One entry in this file's stream list was not read, so a stream in it may be missing.",
+    container_skipped_many: "{count} entries in this file's stream list were not read, so a stream in it may be missing.",
+    text_guessed: "Part of the text in this file was guessed: {guessed} of {total} characters are not the characters the font defines.",
+};
+
+static AR: WarningWords = WarningWords {
+    note_missing: "المستند يشير إلى حاشية غير موجودة فيه.",
+    picture_linked: "حُذفت صورة مرتبطة من خارج المستند.",
+    drawing_empty: "حُذف رسم لا صورة فيه.",
+    picture_missing: "صورة يذكرها المستند غير موجودة فيه.",
+    not_a_picture: "حُذف ملف مسمّى صورة وهو ليس صورة.",
+    size_mismatch: "جزء من الملف لا يطابق حجمه المسجّل، وقُرئ مع ذلك.",
+    checksum_mismatch: "جزء من الملف فشل فحصه، وقُرئ مع ذلك. قد يكون تالفاً.",
+    image_incomplete: "ملف الصورة ناقص، لذلك جزء من الصورة غير موجود.",
+    picture_dropped: "تعذّر رسم صورة في الصفحة {page}.",
+    comment_dropped: "تعليقات في هذا المستند لم تُنقل، فليس في الملف المحوَّل أي منها.",
+    picture_replaced: "صور في هذا المستند تعذّرت قراءتها، فحلّ نص مكانها.",
+    ocr_engine_digits: "محرّك التعرّف الضوئي على هذا الجهاز إصدار {major}.{minor}، وهو يقرأ الأرقام العربية خطأً، فقد تكون الأرقام والنسب هنا غير صحيحة.",
+    container_trailing: "ينتهي الملف الذي يحتوي هذا الفيديو قبل اكتمال آخر حزمة بـ{count} بايت، لذا فإن الحزم الأخيرة فيه مفقودة.",
+    container_skipped_one: "لم يُقرأ مُدخل واحد في قائمة مسارات هذا الملف، لذا قد يكون أحد المسارات مفقودًا.",
+    container_skipped_many: "لم تُقرأ {count} مُدخلات في قائمة مسارات هذا الملف، لذا قد تكون بعض المسارات مفقودة.",
+    text_guessed: "جُزء من نص هذا الملف حُزر: {guessed} من {total} حرفًا ليست الأحرف التي يعرّفها الخط.",
+};
+
+static DE: WarningWords = WarningWords {
+    note_missing: "Das Dokument verweist auf eine Anmerkung, die es nicht hat.",
+    picture_linked: "Ein von außerhalb des Dokuments verknüpftes Bild wurde weggelassen.",
+    drawing_empty: "Eine Zeichnung ohne Bild wurde weggelassen.",
+    picture_missing: "Ein Bild, das das Dokument nennt, ist nicht darin.",
+    not_a_picture: "Eine als Bild benannte Datei ist keins und wurde weggelassen.",
+    size_mismatch: "Ein Teil der Datei stimmte nicht mit seiner verzeichneten Größe überein und wurde trotzdem gelesen.",
+    checksum_mismatch: "Ein Teil der Datei bestand seine Prüfung nicht und wurde trotzdem gelesen. Er könnte beschädigt sein.",
+    image_incomplete: "Die Bilddatei endet zu früh, ein Teil des Bildes fehlt.",
+    picture_dropped: "Ein Bild auf Seite {page} konnte nicht gezeichnet werden.",
+    comment_dropped: "Kommentare aus diesem Dokument wurden nicht übernommen, die konvertierte Datei enthält keinen davon.",
+    picture_replaced: "Bilder in diesem Dokument konnten nicht gelesen werden, an ihrer Stelle steht Text.",
+    ocr_engine_digits: "Die Texterkennung auf diesem Rechner ist Version {major}.{minor}; sie liest arabische Ziffern falsch, Zahlen und Prozentwerte hier können also falsch sein.",
+    container_trailing: "Die Datei mit diesem Video endet {count} Bytes vor dem Ende eines Pakets, daher fehlen ihre letzten Pakete.",
+    container_skipped_one: "Ein Eintrag in der Stromliste dieser Datei wurde nicht gelesen, daher kann ein Strom fehlen.",
+    container_skipped_many: "{count} Einträge in der Stromliste dieser Datei wurden nicht gelesen, daher können Ströme fehlen.",
+    text_guessed: "Ein Teil des Textes in dieser Datei wurde geraten: {guessed} von {total} Zeichen sind nicht die Zeichen, die die Schrift definiert.",
+};
+
+static ES: WarningWords = WarningWords {
+    note_missing: "El documento hace referencia a una nota que no tiene.",
+    picture_linked: "Se omitió una imagen enlazada desde fuera del documento.",
+    drawing_empty: "Se omitió un dibujo sin imagen.",
+    picture_missing: "Una imagen que el documento nombra no está en él.",
+    not_a_picture: "Un archivo nombrado como imagen no lo es, y se omitió.",
+    size_mismatch: "Una parte del archivo no coincide con su tamaño registrado, y se leyó de todos modos.",
+    checksum_mismatch: "Una parte del archivo no pasó su verificación, y se leyó de todos modos. Puede estar dañada.",
+    image_incomplete: "El archivo de imagen termina antes, falta parte de la imagen.",
+    picture_dropped: "No se pudo dibujar una imagen de la página {page}.",
+    comment_dropped: "Los comentarios de este documento no se trasladaron, el archivo convertido no contiene ninguno.",
+    picture_replaced: "No se pudieron leer algunas imágenes de este documento, en su lugar hay texto.",
+    ocr_engine_digits: "El motor de reconocimiento de este equipo es la versión {major}.{minor}; lee mal los dígitos árabes, así que los números y porcentajes de aquí pueden estar mal.",
+    container_trailing: "El archivo que contiene este vídeo termina {count} bytes antes de completar un paquete, así que faltan sus últimos paquetes.",
+    container_skipped_one: "No se leyó una entrada de la lista de flujos de este archivo, así que puede faltar un flujo.",
+    container_skipped_many: "No se leyeron {count} entradas de la lista de flujos de este archivo, así que pueden faltar flujos.",
+    text_guessed: "Parte del texto de este archivo se adivinó: {guessed} de {total} caracteres no son los que define la fuente.",
+};
+
+static FA: WarningWords = WarningWords {
+    note_missing: "سند به حاشیه‌ای اشاره می‌کند که در آن نیست.",
+    picture_linked: "تصویر پیوندشده از بیرون سند حذف شد.",
+    drawing_empty: "رسمی که تصویری در آن نیست حذف شد.",
+    picture_missing: "تصویری که سند نام می‌برد در آن نیست.",
+    not_a_picture: "پرونده‌ای که به نام تصویر آمده تصویر نیست و حذف شد.",
+    size_mismatch: "بخشی از پرونده با اندازه ثبت‌شده‌اش نمی‌خواند و با این حال خوانده شد.",
+    checksum_mismatch: "بخشی از پرونده آزمون خود را رد نکرد و با این حال خوانده شد. ممکن است خراب باشد.",
+    image_incomplete: "پرونده تصویر زود تمام می‌شود و بخشی از تصویر نیست.",
+    picture_dropped: "تصویری در صفحهٔ {page} کشیده نشد.",
+    comment_dropped: "نظرهای این سند منتقل نشدند و در پرونده تبدیل‌شده هیچ‌کدام نیست.",
+    picture_replaced: "تصویرهایی از این سند خوانده نشدند و به‌جای آن‌ها متن آمده است.",
+    ocr_engine_digits: "موتور تشخیص متن روی این دستگاه نسخهٔ {major}.{minor} است و رقم‌های عربی را اشتباه می‌خواند، پس عددها و درصدهای اینجا ممکن است نادرست باشند.",
+    container_trailing: "فایلی که این ویدیو را در خود دارد {count} بایت پیش از پایان یک بسته تمام می‌شود، پس بسته‌های آخر آن از دست رفته است.",
+    container_skipped_one: "یک مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است یک جریان از دست رفته باشد.",
+    container_skipped_many: "{count} مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است برخی جریان‌ها از دست رفته باشند.",
+    text_guessed: "بخشی از متن این فایل حدس زده شد: {guessed} از {total} نویسه، نویسه‌هایی نیستند که قلم تعریف می‌کند.",
+};
+
+static FR: WarningWords = WarningWords {
+    note_missing: "Le document fait référence à une note qu'il n'a pas.",
+    picture_linked: "Une image liée de l'extérieur du document a été omise.",
+    drawing_empty: "Un dessin sans image a été omis.",
+    picture_missing: "Une image nommée par le document n'y est pas.",
+    not_a_picture: "Un fichier nommé comme une image n'en est pas une, et a été omis.",
+    size_mismatch: "Une partie du fichier ne correspond pas à sa taille enregistrée, et a été lue quand même.",
+    checksum_mismatch: "Une partie du fichier a échoué à son contrôle, et a été lue quand même. Elle est peut-être endommagée.",
+    image_incomplete: "Le fichier image se termine tôt, une partie de l'image manque.",
+    picture_dropped: "Une image de la page {page} n'a pas pu être dessinée.",
+    comment_dropped: "Des commentaires de ce document n'ont pas été repris, le fichier converti n'en contient aucun.",
+    picture_replaced: "Des images de ce document n'ont pas pu être lues, un texte les remplace.",
+    ocr_engine_digits: "Le moteur de reconnaissance de ce poste est en version {major}.{minor} ; il lit mal les chiffres arabes, donc les nombres et les pourcentages ici peuvent être faux.",
+    container_trailing: "Le fichier qui contient cette vidéo s'arrête {count} octets avant la fin d'un paquet, donc ses derniers paquets manquent.",
+    container_skipped_one: "Une entrée de la liste des flux de ce fichier n'a pas été lue, donc un flux peut manquer.",
+    container_skipped_many: "{count} entrées de la liste des flux de ce fichier n'ont pas été lues, donc des flux peuvent manquer.",
+    text_guessed: "Une partie du texte de ce fichier a été devinée : {guessed} caractères sur {total} ne sont pas ceux que la police définit.",
+};
+
+static RU: WarningWords = WarningWords {
+    note_missing: "Документ ссылается на примечание, которого в нём нет.",
+    picture_linked: "Изображение, связанное извне документа, было пропущено.",
+    drawing_empty: "Рисунок без изображения был пропущен.",
+    picture_missing: "Изображение, названное в документе, в нём отсутствует.",
+    not_a_picture: "Файл, названный изображением, им не является и был пропущен.",
+    size_mismatch: "Часть файла не соответствует записанному размеру и всё же была прочитана.",
+    checksum_mismatch: "Часть файла не прошла проверку и всё же была прочитана. Возможно, она повреждена.",
+    image_incomplete: "Файл изображения обрывается раньше, часть картинки отсутствует.",
+    picture_dropped: "Изображение на странице {page} не удалось нарисовать.",
+    comment_dropped: "Комментарии из этого документа не перенесены, в преобразованном файле их нет.",
+    picture_replaced: "Не удалось прочитать изображения из этого документа, вместо них стоит текст.",
+    ocr_engine_digits: "Распознавание текста на этой машине — версии {major}.{minor}; оно неверно читает арабские цифры, поэтому числа и проценты здесь могут быть неверными.",
+    container_trailing: "Файл с этим видео обрывается за {count} байт до конца пакета, поэтому его последние пакеты отсутствуют.",
+    container_skipped_one: "Одна запись в списке потоков этого файла не была прочитана, поэтому один поток может отсутствовать.",
+    container_skipped_many: "{count} записей в списке потоков этого файла не были прочитаны, поэтому часть потоков может отсутствовать.",
+    text_guessed: "Часть текста в этом файле угадана: {guessed} из {total} символов — не те, что определяет шрифт.",
+};
+
+static TR: WarningWords = WarningWords {
+    note_missing: "Belge, sahip olmadığı bir nota başvuruyor.",
+    picture_linked: "Belgenin dışından bağlantılı bir resim çıkarıldı.",
+    drawing_empty: "İçinde resim olmayan bir çizim çıkarıldı.",
+    picture_missing: "Belgenin adını verdiği bir resim içinde yok.",
+    not_a_picture: "Resim olarak adlandırılan bir dosya resim değil ve çıkarıldı.",
+    size_mismatch: "Dosyanın bir bölümü kayıtlı boyutuyla uyuşmuyor ve yine de okundu.",
+    checksum_mismatch: "Dosyanın bir bölümü denetimden geçemedi ve yine de okundu. Bozuk olabilir.",
+    image_incomplete: "Görüntü dosyası erken bitiyor, resmin bir kısmı eksik.",
+    picture_dropped: "{page}. sayfadaki bir resim çizilemedi.",
+    comment_dropped: "Bu belgedeki yorumlar aktarılmadı, dönüştürülen dosyada hiçbiri yok.",
+    picture_replaced: "Bu belgedeki bazı resimler okunamadı, yerlerinde metin duruyor.",
+    ocr_engine_digits: "Bu makinedeki metin tanıma sürüm {major}.{minor}; Arap rakamlarını yanlış okuyor, buradaki sayılar ve yüzdeler yanlış olabilir.",
+    container_trailing: "Bu videoyu içeren dosya bir paketin sonundan {count} bayt önce bitiyor, bu yüzden son paketleri eksik.",
+    container_skipped_one: "Bu dosyanın akış listesindeki bir girdi okunmadı, bu yüzden bir akış eksik olabilir.",
+    container_skipped_many: "Bu dosyanın akış listesindeki {count} girdi okunmadı, bu yüzden bazı akışlar eksik olabilir.",
+    text_guessed: "Bu dosyadaki metnin bir kısmı tahmin edildi: {total} karakterden {guessed} tanesi yazı tipinin tanımladığı karakterler değil.",
+};
+
+static UK: WarningWords = WarningWords {
+    note_missing: "Документ посилається на примітку, якої в ньому немає.",
+    picture_linked: "Зображення, пов'язане ззовні документа, було пропущено.",
+    drawing_empty: "Рисунок без зображення було пропущено.",
+    picture_missing: "Зображення, назване в документі, у ньому відсутнє.",
+    not_a_picture: "Файл, названий зображенням, ним не є і був пропущений.",
+    size_mismatch: "Частина файлу не відповідає записаному розміру і все ж була прочитана.",
+    checksum_mismatch: "Частина файлу не пройшла перевірку і все ж була прочитана. Можливо, вона пошкоджена.",
+    image_incomplete: "Файл зображення обривається раніше, частини картинки немає.",
+    picture_dropped: "Зображення на сторінці {page} не вдалося намалювати.",
+    comment_dropped: "Коментарі з цього документа не перенесено, у перетвореному файлі їх немає.",
+    picture_replaced: "Не вдалося прочитати зображення з цього документа, замість них стоїть текст.",
+    ocr_engine_digits: "Розпізнавання тексту на цій машині — версії {major}.{minor}; воно хибно читає арабські цифри, тож числа й відсотки тут можуть бути неправильними.",
+    container_trailing: "Файл із цим відео обривається за {count} байтів до кінця пакета, тому його останні пакети відсутні.",
+    container_skipped_one: "Один запис у списку потоків цього файлу не прочитано, тому один потік може бути відсутній.",
+    container_skipped_many: "{count} записів у списку потоків цього файлу не прочитано, тому частина потоків може бути відсутня.",
+    text_guessed: "Частину тексту в цьому файлі вгадано: {guessed} із {total} символів — не ті, що визначає шрифт.",
+};
+
+// how many languages this table holds. A row added to the settings list
+// without a table here, or a table dropped without its row, is a test failure
+// rather than a language that silently shows nothing.
+pub const TABLE_LANGS: usize = 9;
+
+pub fn words(lang: Lang) -> &'static WarningWords {
+    match lang {
+        Lang::En => &EN,
+        Lang::Ar => &AR,
+        Lang::De => &DE,
+        Lang::Es => &ES,
+        Lang::Fa => &FA,
+        Lang::Fr => &FR,
+        Lang::Ru => &RU,
+        Lang::Tr => &TR,
+        Lang::Uk => &UK,
+    }
+}
+
+pub fn render(lang: Lang, w: &W) -> String {
+    let t = words(lang);
+    match w {
+        W::NoteMissing => t.note_missing.to_string(),
+        W::PictureLinked => t.picture_linked.to_string(),
+        W::DrawingEmpty => t.drawing_empty.to_string(),
+        W::PictureMissing { .. } => t.picture_missing.to_string(),
+        W::NotAPicture { .. } => t.not_a_picture.to_string(),
+        W::SizeMismatch { .. } => t.size_mismatch.to_string(),
+        W::ChecksumMismatch { .. } => t.checksum_mismatch.to_string(),
+        W::ImageIncomplete => t.image_incomplete.to_string(),
+        W::PictureDropped { page, .. } => fill(t.picture_dropped, &[("page", page.to_string())]),
+        W::CommentDropped { .. } => t.comment_dropped.to_string(),
+        W::PictureReplaced { .. } => t.picture_replaced.to_string(),
+        W::OcrEngineDigits { major, minor } => fill(t.ocr_engine_digits, &[("major", major.to_string()), ("minor", minor.to_string())]),
+        W::ContainerNote { issue: CI::TrailingBytes, count } => fill(t.container_trailing, &[("count", count.to_string())]),
+        W::ContainerNote { issue: CI::Skipped, count: 1 } => t.container_skipped_one.to_string(),
+        W::ContainerNote { issue: CI::Skipped, count } => fill(t.container_skipped_many, &[("count", count.to_string())]),
+        W::TextGuessed { guessed, total } => fill(t.text_guessed, &[("guessed", guessed.to_string()), ("total", total.to_string())]),
+    }
+}
+
+fn field_of(t: &WarningWords, name: &str) -> &'static str {
+    match name {
+        "note_missing" => t.note_missing,
+        "picture_linked" => t.picture_linked,
+        "drawing_empty" => t.drawing_empty,
+        "picture_missing" => t.picture_missing,
+        "not_a_picture" => t.not_a_picture,
+        "size_mismatch" => t.size_mismatch,
+        "checksum_mismatch" => t.checksum_mismatch,
+        "image_incomplete" => t.image_incomplete,
+        "picture_dropped" => t.picture_dropped,
+        "comment_dropped" => t.comment_dropped,
+        "picture_replaced" => t.picture_replaced,
+        "ocr_engine_digits" => t.ocr_engine_digits,
+        "container_trailing" => t.container_trailing,
+        "container_skipped_one" => t.container_skipped_one,
+        "container_skipped_many" => t.container_skipped_many,
+        "text_guessed" => t.text_guessed,
+        _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wui::strings::ALL;
+
+    #[test]
+    fn the_table_list_and_the_settings_list_hold_the_same_languages() {
+        assert_eq!(ALL.len(), TABLE_LANGS, "a language is in one list and not the other");
+    }
+
+    fn tables() -> Vec<(Lang, &'static WarningWords)> {
+        ALL.iter().map(|l| (l.lang, words(l.lang))).collect()
+    }
+
+    fn samples() -> Vec<W> {
+        vec![
+            W::NoteMissing,
+            W::PictureLinked,
+            W::DrawingEmpty,
+            W::PictureMissing { part: "word/media/a.png".to_string() },
+            W::NotAPicture { part: "word/media/b.bin".to_string() },
+            W::SizeMismatch { name: "part 3".to_string() },
+            W::ChecksumMismatch { name: "part 4".to_string() },
+            W::ImageIncomplete,
+            W::PictureDropped { page: 7, why: "unsupported".to_string() },
+            W::CommentDropped { count: 2 },
+            W::PictureReplaced { pictures: Vec::new() },
+            W::OcrEngineDigits { major: 5, minor: 9 },
+            W::ContainerNote { issue: CI::TrailingBytes, count: 41 },
+            W::ContainerNote { issue: CI::Skipped, count: 1 },
+            W::ContainerNote { issue: CI::Skipped, count: 7 },
+            W::TextGuessed { guessed: 12, total: 34 },
+        ]
+    }
+
+    #[test]
+    fn every_language_has_every_sentence() {
+        for (lang, t) in tables() {
+            for (i, s) in t.all().iter().enumerate() {
+                assert!(!s.trim().is_empty(), "{:?} sentence {} is empty", lang, i);
+            }
+        }
+    }
+
+    #[test]
+    fn no_language_ships_the_english_sentence_as_its_own() {
+        let en = words(Lang::En).all();
+        for (lang, t) in tables() {
+            if lang == Lang::En {
+                continue;
+            }
+            for (i, s) in t.all().iter().enumerate() {
+                assert_ne!(*s, en[i], "{:?} sentence {} is still the english one", lang, i);
+            }
+        }
+    }
+
+    #[test]
+    fn a_right_to_left_table_has_no_sentence_without_letters() {
+        for (lang, t) in tables() {
+            if !lang.rtl() {
+                continue;
+            }
+            for (i, s) in t.all().iter().enumerate() {
+                assert!(
+                    s.chars().any(|c| c.is_alphanumeric()),
+                    "{:?} sentence {} carries no letters at all",
+                    lang,
+                    i
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_template_declares_exactly_the_slots_the_render_fills() {
+        for (lang, t) in tables() {
+            for (field, filled) in SLOTS {
+                let template = field_of(t, field);
+                let mut declared = slot_names(template);
+                declared.sort_unstable();
+                let mut expected: Vec<&str> = filled.to_vec();
+                expected.sort_unstable();
+                assert_eq!(declared, expected, "{:?} sentence {} slots", lang, field);
+            }
+        }
+    }
+
+    #[test]
+    fn no_slot_is_left_unfilled_when_a_warning_is_rendered() {
+        for (lang, _) in tables() {
+            for w in samples() {
+                let s = render(lang, &w);
+                assert!(
+                    !s.contains('{') && !s.contains('}'),
+                    "{:?} left a slot in: {}",
+                    lang,
+                    s
+                );
+            }
+        }
+    }
+}
