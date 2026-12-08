@@ -22,6 +22,7 @@ pub mod model;
 pub mod pixel;
 pub mod presentation_data;
 pub mod raster;
+pub mod scale;
 pub mod scene;
 pub mod refusal;
 pub mod script;
