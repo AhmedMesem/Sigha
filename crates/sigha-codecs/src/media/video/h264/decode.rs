@@ -111,18 +111,27 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
             let next_qp = reconstruct::mb_qp(qp, parsed.qp_delta, slice_base);
             qp = next_qp;
             qp_grid[addr] = next_qp;
-            let recon = reconstruct::reconstruct_intra(
+            let slice_start = reconstruct::SliceStart { first_mb: start, width_mbs };
+            let residuals = reconstruct::parse_residuals_cavlc(
                 &mut rbsp_reader,
                 &parsed,
+                mb_x,
+                mb_y,
+                &mut counts,
+                slice_start,
+            )
+            .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
+            let recon = reconstruct::reconstruct_intra(
+                &parsed,
+                &residuals,
                 f,
                 mb_x,
                 mb_y,
                 next_qp,
                 &sps,
                 &pps,
-                &mut counts,
                 &mut modes,
-                reconstruct::SliceStart { first_mb: start, width_mbs },
+                slice_start,
             );
             recon.map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
             decoded_mbs += 1;

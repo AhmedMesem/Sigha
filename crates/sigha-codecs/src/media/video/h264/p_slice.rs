@@ -362,16 +362,24 @@ fn decode_picture(
                 mbs[addr] = MbFilter { intra: false, coeff, ref_idx: record_ref, mv: record_mv };
             }
             MbKind::Intra4x4 | MbKind::Intra16x16 { .. } => {
-                reconstruct::reconstruct_intra(
+                let residuals = reconstruct::parse_residuals_cavlc(
                     &mut reader,
                     &parsed,
+                    mb_x,
+                    mb_y,
+                    &mut counts,
+                    slice_start,
+                )
+                .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
+                reconstruct::reconstruct_intra(
+                    &parsed,
+                    &residuals,
                     &mut frame,
                     mb_x,
                     mb_y,
                     qp,
                     sps,
                     pps,
-                    &mut counts,
                     &mut modes,
                     slice_start,
                 )

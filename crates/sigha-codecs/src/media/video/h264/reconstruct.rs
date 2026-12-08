@@ -161,32 +161,147 @@ fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     }
 }
 
+pub struct Residuals {
+    luma_dc: [i32; 16],
+    luma_ac: [[i32; 16]; 16],
+    chroma_dc: [[i32; 4]; 2],
+    chroma_ac: [[[i32; 16]; 4]; 2],
+}
+
+impl Residuals {
+    fn zero() -> Residuals {
+        Residuals {
+            luma_dc: [0; 16],
+            luma_ac: [[0; 16]; 16],
+            chroma_dc: [[0; 4]; 2],
+            chroma_ac: [[[0; 16]; 4]; 2],
+        }
+    }
+}
+
+
+
+
+
 #[allow(clippy::too_many_arguments)]
-pub fn reconstruct_intra(
+pub fn parse_residuals_cavlc(
     rbsp: &mut Rbsp,
     mb: &Macroblock,
+    mb_x: usize,
+    mb_y: usize,
+    counts: &mut Counts,
+    slice: SliceStart,
+) -> Result<Residuals> {
+    let mut out = Residuals::zero();
+
+    match &mb.kind {
+        MbKind::Intra16x16 { luma_cbp, .. } => {
+            let luma_cbp = *luma_cbp;
+            let (ax, ay) = (mb_x * 4, mb_y * 4);
+            let left_n = if slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
+            let top_n = if slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
+            let dc_n_c = n_c(left_n, top_n);
+            let dc_raw = cavlc::residual_block(rbsp, BlockKind::LumaDc420, dc_n_c)?.coeffs;
+            out.luma_dc = transform::inverse_scan_4x4(&dc_raw);
+
+            if luma_cbp != 0 {
+                for blk in 0..16 {
+                    let (bx, by) = luma4x4_position(blk);
+                    let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
+                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
+                    let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
+                    let n_c = n_c(left_n, top_n);
+                    let ac = cavlc::residual_block(rbsp, BlockKind::LumaAc, n_c)?;
+                    counts.set(0, ax, ay, ac.total_coeff as u8);
+                    out.luma_ac[blk] = transform::inverse_scan_4x4_ac(&ac.coeffs);
+                }
+            }
+        }
+        MbKind::Intra4x4 => {
+            for blk in 0..16 {
+                let (bx, by) = luma4x4_position(blk);
+                let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
+                let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
+                let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
+                if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
+                    let n_c = n_c(left_n, top_n);
+                    let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
+                    counts.set(0, ax, ay, decoded.total_coeff as u8);
+                    out.luma_ac[blk] = transform::inverse_scan_4x4(&decoded.coeffs);
+                }
+            }
+        }
+        MbKind::Inter { .. } => {
+            return Err(crate::media::util::MediaError(
+                "h264: an inter macroblock reached the intra residual parse (driver bug)"
+                    .to_string(),
+            ));
+        }
+    }
+
+    if mb.cbp_chroma > 0 {
+        for plane in 1..3usize {
+            let block = cavlc::residual_block(rbsp, BlockKind::ChromaDc420, -1)?;
+            out.chroma_dc[plane - 1].copy_from_slice(&block.coeffs[..4]);
+        }
+    }
+
+    if mb.cbp_chroma == 2 {
+        for plane in 1..3usize {
+            for by in 0..2 {
+                for bx in 0..2 {
+                    let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
+                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
+                        counts.get(plane, ax - 1, ay)
+                    } else {
+                        None
+                    };
+                    let top_n = if by > 0 || slice.top(mb_x, mb_y) {
+                        counts.get(plane, ax, ay - 1)
+                    } else {
+                        None
+                    };
+                    let n_c = n_c(left_n, top_n);
+                    let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
+                    counts.set(plane, ax, ay, ac.total_coeff as u8);
+                    out.chroma_ac[plane - 1][by * 2 + bx] = transform::inverse_scan_4x4_ac(&ac.coeffs);
+                }
+            }
+        }
+    }
+
+    Ok(out)
+}
+
+
+
+
+
+#[allow(clippy::too_many_arguments)]
+pub fn reconstruct_intra(
+    mb: &Macroblock,
+    residuals: &Residuals,
     frame: &mut Frame,
     mb_x: usize,
     mb_y: usize,
     qp: i32,
     _sps: &Sps,
     pps: &Pps,
-    counts: &mut Counts,
     modes: &mut Modes,
     slice: SliceStart,
 ) -> Result<()> {
     let (px, py) = (mb_x * 16, mb_y * 16);
     let scaling_intra = transform::scaling_for(true);
-    
+
     match &mb.kind {
         MbKind::Intra16x16 { pred_mode, luma_cbp, .. } => {
             let (pred_mode, luma_cbp) = (*pred_mode, *luma_cbp);
-            
+
             for blk in 0..16 {
                 let (bx, by) = luma4x4_position(blk);
                 modes.set(mb_x * 4 + bx, mb_y * 4 + by, 2);
             }
-            
+
             let have = Neighbours {
                 top: py > 0 && slice.top(mb_x, mb_y),
                 left: px > 0 && slice.left(mb_x, mb_y),
@@ -196,13 +311,7 @@ pub fn reconstruct_intra(
             let mut pred = vec![0i32; 256];
             intra::predict_block(pred_mode, 16, &top, &left, top_left, have, &mut pred);
 
-            let (ax, ay) = (mb_x * 4, mb_y * 4);
-            let left_n = if slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
-            let top_n = if slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
-            let dc_n_c = n_c(left_n, top_n);
-            let dc_raw = cavlc::residual_block(rbsp, BlockKind::LumaDc420, dc_n_c)?.coeffs;
-            let mut dc_levels = transform::inverse_scan_4x4(&dc_raw);
-            
+            let mut dc_levels = residuals.luma_dc;
             transform::hadamard_luma_dc(&mut dc_levels);
             transform::scale_dc(&mut dc_levels, qp, scaling_intra[0], 6);
 
@@ -211,18 +320,7 @@ pub fn reconstruct_intra(
                 {
                     let mut block = [0i32; 16];
                     if luma_cbp != 0 {
-                        let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
-                        let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
-                        let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
-                        let n_c = n_c(left_n, top_n);
-                        let ac = cavlc::residual_block(rbsp, BlockKind::LumaAc, n_c)?;
-                        let ac_tc = ac.total_coeff as u8;
-                        let ac = transform::inverse_scan_4x4_ac(&ac.coeffs);
-                        counts.set(0, ax, ay, ac_tc);
-                        
-                        for i in 0..16 {
-                            block[i] = ac[i];
-                        }
+                        block = residuals.luma_ac[blk];
                     }
                     block[0] = dc_levels[by * 4 + bx];
                     transform::dequantise_ac(&mut block, qp, &scaling_intra);
@@ -248,7 +346,6 @@ pub fn reconstruct_intra(
                 }
             }
         }
-        
         MbKind::Inter { .. } => {
             return Err(crate::media::util::MediaError(
                 "h264: an inter macroblock reached the intra reconstruction path (driver bug)"
@@ -256,13 +353,12 @@ pub fn reconstruct_intra(
             ));
         }
         MbKind::Intra4x4 => {
-            
             for blk in 0..16 {
                 let (bx, by) = luma4x4_position(blk);
                 {
                     let (x, y) = (px + bx * 4, py + by * 4);
                     let have = neighbours_4x4(mb_x, mb_y, bx * 4, by * 4, slice);
-                    
+
                     let (gx, gy) = (mb_x * 4 + bx, mb_y * 4 + by);
                     let left_mode = if have.left { modes.get(gx - 1, gy) } else { None };
                     let top_mode = if have.top { modes.get(gx, gy - 1) } else { None };
@@ -276,23 +372,17 @@ pub fn reconstruct_intra(
                         raw + 1
                     };
                     modes.set(gx, gy, mode);
-                    
+
                     let top_right = have.top && !matches!(blk, 3 | 7 | 11 | 13 | 15);
                     let samples = frame.samples_4x4(x, y, have, top_right);
                     let mut pred = [0i32; 16];
                     intra::predict_4x4(mode, &samples, &mut pred);
 
-                    let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
-                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
-                    let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
-                    
-                    let mut block = [0i32; 16];
-                    if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
-                        let n_c = n_c(left_n, top_n);
-                        let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
-                        counts.set(0, ax, ay, decoded.total_coeff as u8);
-                        block = transform::inverse_scan_4x4(&decoded.coeffs);
-                    }
+                    let mut block = if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
+                        residuals.luma_ac[blk]
+                    } else {
+                        [0i32; 16]
+                    };
 
                     transform::dequantise(&mut block, qp, &scaling_intra);
                     let dequantised = block;
@@ -331,47 +421,16 @@ pub fn reconstruct_intra(
     let mut dc = [[0i32; 4]; 3];
     if mb.cbp_chroma > 0 {
         for plane in 1..3usize {
-            let block = cavlc::residual_block(rbsp, BlockKind::ChromaDc420, -1)?;
-            dc[plane].copy_from_slice(&block.coeffs[..4]);
-            
+            dc[plane] = residuals.chroma_dc[plane - 1];
             transform::hadamard_chroma_dc(&mut dc[plane]);
             transform::scale_dc(&mut dc[plane], qp_c[plane], scaling_intra[0], 5);
-        }
-    }
-
-    let mut ac_levels = [[[0i32; 16]; 4]; 3];
-    if mb.cbp_chroma == 2 {
-        for plane in 1..3usize {
-            for by in 0..2 {
-                for bx in 0..2 {
-                    let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
-                    
-                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
-                        counts.get(plane, ax - 1, ay)
-                    } else {
-                        None
-                    };
-                    let top_n = if by > 0 || slice.top(mb_x, mb_y) {
-                        counts.get(plane, ax, ay - 1)
-                    } else {
-                        None
-                    };
-                    let n_c = n_c(left_n, top_n);
-                    let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
-                    let ac_tc = ac.total_coeff as u8;
-                    let ac = transform::inverse_scan_4x4_ac(&ac.coeffs);
-                    counts.set(plane, ax, ay, ac_tc);
-                    
-                    ac_levels[plane][by * 2 + bx] = ac;
-                }
-            }
         }
     }
 
     for plane in 1..3usize {
         let (top, left, top_left) = frame.samples_block(plane, cx, cy, 8, have_c);
         let mut pred = vec![0i32; 64];
-        
+
         let chroma_mode = match mb.chroma_pred_mode {
             0 => 2,
             1 => 1,
@@ -385,7 +444,7 @@ pub fn reconstruct_intra(
         }
         for by in 0..2 {
             for bx in 0..2 {
-                let mut block = ac_levels[plane][by * 2 + bx];
+                let mut block = residuals.chroma_ac[plane - 1][by * 2 + bx];
                 block[0] = dc[plane][by * 2 + bx];
                 transform::dequantise_ac(&mut block, qp_c[plane], &scaling_intra);
                 transform::inverse_transform(&mut block);
@@ -400,6 +459,15 @@ pub fn reconstruct_intra(
     }
     Ok(())
 }
+
+
+
+
+
+
+
+
+
 
 fn luma4x4_position(blk: usize) -> (usize, usize) {
     let (i8x8, i4x4) = (blk / 4, blk % 4);
