@@ -465,6 +465,47 @@ mod roundtrip {
         }
     }
 
+
+    /// Two images and no materials must not be reported as two material
+    /// statements: the count is right and the words were not, and a number that
+    /// does not mean what the sentence beside it says is the same defect as a
+    /// condition that does not match the count it reports.
+    #[test]
+    fn a_gltf_with_images_and_no_materials_says_images() {
+        let m = cube(Units::Metres, UpAxis::PlusY);
+        let dir = std::env::temp_dir().join("gltf-images");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let plain = dir.join("plain.gltf");
+        write_path(&m, &plain).expect("the cube writes as gltf");
+        let text = std::fs::read_to_string(&plain).expect("gltf is text");
+        let extra = "\"images\":[{\"uri\":\"a.png\"},{\"uri\":\"b.png\"}],";
+        let with_images = format!("{}{}{}", &text[..1], extra, &text[1..]);
+        let path = dir.join("images.gltf");
+        std::fs::write(&path, with_images).expect("the fixture file");
+        let (mesh, report) = read_path(&path).expect("a gltf with images reads");
+        assert_eq!(mesh.triangles.len(), 12);
+        assert_eq!(
+            report.lost(crate::mesh::loss::Kind::Materials),
+            Some(2),
+            "two surfaces' worth of material data, counted"
+        );
+        let note = report
+            .warnings()
+            .into_iter()
+            .find(|n| n.code == "gltf.materials")
+            .expect("the loss is announced");
+        assert!(
+            note.text.contains("2 image(s)"),
+            "the sentence has to name what is in the file, got {:?}",
+            note.text
+        );
+        assert!(
+            !note.text.contains("material statement"),
+            "there is no material in this file, got {:?}",
+            note.text
+        );
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.

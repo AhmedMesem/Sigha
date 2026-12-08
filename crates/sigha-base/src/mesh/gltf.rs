@@ -365,11 +365,20 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     let mats = list(&j, "materials").len();
     let imgs = list(&j, "images").len();
     if mats > 0 || imgs > 0 {
+        // The count is both, because both are what a surface needs and neither is
+        // read; the sentence names each one, because "2 material statements" for a
+        // file with two images and no materials is a number that does not mean what
+        // the words beside it say.
+        let what = match (mats, imgs) {
+            (m, 0) => format!("{m} material statement(s)"),
+            (0, i) => format!("{i} image(s)"),
+            (m, i) => format!("{m} material statement(s) and {i} image(s)"),
+        };
         report.loss(
             "gltf.materials",
             Kind::Materials,
             mats + imgs,
-            format!("{} material statements are not read, so every surface comes out as plain geometry", mats + imgs),
+            format!("{what} are not read, so every surface comes out as plain geometry"),
         );
     }
     let mut buffers = vec![];
