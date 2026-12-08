@@ -1,0 +1,14 @@
+[package]
+name = "sigha-ocr"
+version = "0.1.0"
+edition = "2024"
+description = "The OCR tool: the model runner and the vision dump"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "sigha-ocr"
+path = "src/main.rs"
+
+[dependencies]
+sigha = { path = "../.." }

@@ -44,7 +44,7 @@ jobs:
           cargo --version
 
       - name: build (host)
-        run: cargo build --bin sigha
+        run: cargo build -p sigha-cli
 
       - name: the bar a landing is measured by
         # The analyzer component is installed here because a bare runner does not
@@ -128,7 +128,7 @@ jobs:
         # The default target here is x86_64-pc-windows-msvc, and the tree has only
         # ever been compiled for x86_64-pc-windows-gnu: a failure is a finding to
         # report, not to work around.
-        run: cargo build --bin sigha
+        run: cargo build -p sigha-cli
 
       - name: window shot (attempted, not required)
         # A hosted Windows runner may have no interactive desktop session, and a
@@ -186,7 +186,7 @@ jobs:
         # Allowed to fail so the job reports the real state.
         id: app
         continue-on-error: true
-        run: cargo check --bin sigha
+        run: cargo check -p sigha-cli
 
       - name: what this job proved
         if: always()
