@@ -63,9 +63,7 @@ impl CadPane {
     /// How many quads this pane draws at a size: the number a person sees as
     /// segments, and the number to quote when asking whether a frame is fast.
     pub fn quads_at(&self, size: Size) -> usize {
-        self.view_at(size)
-            .strokes_with_face(&self.drawing, self.line_px, crate::draw_export::text_face().map(|t| &t.font))
-            .len()
+        self.view_at(size).strokes(&self.drawing, self.line_px).len()
     }
 
     /// Everything this pane draws, in draw order: the page, then two triangles
@@ -92,8 +90,10 @@ pub fn page_commands(
     background: Background,
     line_px: f64,
 ) -> Vec<Cmd> {
-    let strokes = view.strokes_with_face(drawing, line_px, crate::draw_export::text_face().map(|t| &t.font));
-    let mut out = Vec::with_capacity(1 + 2 * strokes.len());
+    let face = crate::draw_export::text_face().map(|t| &t.font);
+    let strokes = view.strokes(drawing, line_px);
+    let rects = view.text_rects(drawing, face);
+    let mut out = Vec::with_capacity(1 + strokes.len() + rects.len());
     out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: page });
     for (layer, color, quad) in strokes {
         let [r, g, b] = drawing.ink(layer, color, background);
@@ -104,8 +104,21 @@ pub fn page_commands(
             (quad[2][0] as f32, quad[2][1] as f32),
             (quad[3][0] as f32, quad[3][1] as f32),
         ];
-        out.push(Cmd::Tri { p: [p[0], p[1], p[2]], color: ink });
-        out.push(Cmd::Tri { p: [p[0], p[2], p[3]], color: ink });
+        // One primitive per span. Two triangles are composited over each other
+        // rather than accumulated, so a stroke one pixel wide reads 0.75 in the
+        // column it crosses instead of 1.0: a quad has no shared edge to double.
+        out.push(Cmd::Quad { p, color: ink });
+    }
+    // Text last, so a label sits over the line it annotates.
+    for (layer, color, r) in rects {
+        let [red, g, b] = drawing.ink(layer, color, background);
+        out.push(Cmd::Rect {
+            x: r[0] as f32,
+            y: r[1] as f32,
+            w: r[2] as f32,
+            h: r[3] as f32,
+            color: [red as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0],
+        });
     }
     out
 }
@@ -134,6 +147,15 @@ impl Widget for CadPane {
                     ],
                     color,
                 },
+                Cmd::Quad { p, color } => Cmd::Quad {
+                    p: [
+                        (p[0].0 + origin.0, p[0].1 + origin.1),
+                        (p[1].0 + origin.0, p[1].1 + origin.1),
+                        (p[2].0 + origin.0, p[2].1 + origin.1),
+                        (p[3].0 + origin.0, p[3].1 + origin.1),
+                    ],
+                    color,
+                },
                 other => other,
             });
         }
@@ -154,20 +176,35 @@ mod tests {
     const PAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
     #[test]
-    fn a_real_drawing_becomes_two_triangles_per_quad_inside_the_pane() {
+    fn a_real_drawing_becomes_one_quad_per_span_inside_the_pane() {
         let pane = CadPane::new(Arc::new(floorplan()), 1600.0, 1000.0, PAGE, Background::Light);
         let size = Size { w: 1600.0, h: 1000.0 };
         let quads = pane.quads_at(size);
+        let rects = pane
+            .view_at(size)
+            .text_rects(&pane.drawing, crate::draw_export::text_face().map(|t| &t.font))
+            .len();
         let cmds = pane.commands(size);
         assert!(quads > 1000, "a real plan is thousands of segments, got {quads}");
-        assert_eq!(cmds.len(), 1 + 2 * quads, "one page and two triangles per quad");
+        assert_eq!(
+            cmds.len(),
+            1 + quads + rects,
+            "one page, one quad per stroke span, one rectangle per filled text span"
+        );
         assert!(matches!(cmds[0], Cmd::Rect { .. }), "the page is painted first");
         // A fitted view puts the whole drawing inside the pane, margin included.
         for cmd in &cmds[1..] {
-            let Cmd::Tri { p, .. } = cmd else { panic!("only triangles after the page") };
-            for (x, y) in p {
-                assert!((-1.0..=1601.0).contains(x), "x {x} outside the pane");
-                assert!((-1.0..=1001.0).contains(y), "y {y} outside the pane");
+            let pts: Vec<(f32, f32)> = match cmd {
+                Cmd::Quad { p, .. } => p.to_vec(),
+                Cmd::Tri { p, .. } => p.to_vec(),
+                Cmd::Rect { x, y, w, h, .. } => {
+                    vec![(*x, *y), (x + w, y + h)]
+                }
+                other => panic!("only quads and text rectangles after the page: {other:?}"),
+            };
+            for (x, y) in pts {
+                assert!((-1.0..=1601.0).contains(&x), "x {x} outside the pane");
+                assert!((-1.0..=1001.0).contains(&y), "y {y} outside the pane");
             }
         }
     }
@@ -178,7 +215,7 @@ mod tests {
         let cmds = pane.commands(Size { w: 1600.0, h: 1000.0 });
         let mut inks: Vec<[u8; 4]> = Vec::new();
         for cmd in &cmds[1..] {
-            if let Cmd::Tri { color, .. } = cmd {
+            if let Cmd::Quad { color, .. } = cmd {
                 let bytes = [
                     (color[0] * 255.0).round() as u8,
                     (color[1] * 255.0).round() as u8,

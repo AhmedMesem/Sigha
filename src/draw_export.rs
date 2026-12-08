@@ -120,16 +120,24 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     let h = (w as f64 * span_y / span_x) as f32;
     let view = View::fit(extents, w as f64, h as f64, 0.0);
     let mut lines = Vec::new();
-    for (layer, color, quad) in view.strokes(drawing, 1.0) {
+    // One pixel at the raster width the image export uses, so the page and the
+    // image weigh a line the same way.
+    let line_px = (w as f64 / 1600.0).max(0.05);
+    for (layer, color, quad) in view.strokes(drawing, line_px) {
         let ink = drawing.ink(layer, color, Background::Light);
         let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
         let (x0, y0) = mid(quad[0], quad[3]);
         let (x1, y1) = mid(quad[1], quad[2]);
+        // The quad's short edge is its width, whichever way round the corners
+        // arrive; the long edge is the length of the stroke.
+        let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let dw = edge(quad[0], quad[1]).min(edge(quad[1], quad[2]));
         lines.push(crate::pdf_write::PageLine {
             x0: x0 as f32,
             y0: h - y0 as f32,
             x1: x1 as f32,
             y1: h - y1 as f32,
+            w: dw as f32,
             rgb: ink,
         });
     }

@@ -1302,6 +1302,10 @@ pub struct PageLine {
     pub y0: f32,
     pub x1: f32,
     pub y1: f32,
+    /// The line's width in points, taken from the shape it came from. A constant
+    /// here draws a width that is not the drawing's width: every line in every
+    /// drawing came out at a third of a pixel.
+    pub w: f32,
     pub rgb: [u8; 3],
 }
 
@@ -1337,9 +1341,14 @@ pub fn render_page(lines: &[PageLine], page: (f32, f32), out: &str) -> Res<()> {
 pub fn render_page_filled(lines: &[PageLine], fills: &[PageFill], page: (f32, f32), out: &str) -> Res<()> {
     let (w, h) = (page.0.max(1.0), page.1.max(1.0));
     let mut content = String::with_capacity(24 * lines.len() + 32);
-    content.push_str("0.35 w 1 J\n");
+    content.push_str("1 J\n");
     let mut current: Option<[u8; 3]> = None;
+    let mut current_w: f32 = -1.0;
     for l in lines {
+        if (l.w - current_w).abs() > 1e-4 {
+            content.push_str(&format!("{:.4} w\n", l.w.max(0.02)));
+            current_w = l.w;
+        }
         if current != Some(l.rgb) {
             content.push_str(&format!(
                 "{:.4} {:.4} {:.4} RG\n",
