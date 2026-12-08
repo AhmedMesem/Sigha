@@ -84,6 +84,12 @@ pub struct SliceHeader {
     
     pub cabac_init_idc: u32,
     
+    
+    
+    /// Set when the stream writes something other than ones where the standard wants
+    /// cabac_alignment_one_bit. The decode path warns rather than dropping the file.
+    pub cabac_padding_nonconforming: bool,
+    
     pub slice_qp_delta: i32,
     
     pub sp_for_switch_flag: bool,
@@ -235,13 +241,17 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         }
     }
 
+    let mut nonconforming = false;
     if pps.cabac {
+        // The standard says these bits are all 1, and real streams do not
+        // always write them that way: vss.264 puts 0000001 here and the
+        // reference decoder reads the picture anyway, because it does not look
+        // at the bits at all, only at the byte the slice data starts on. So
+        // this skips to the byte boundary and does not judge what it skips;
+        // judging it rejects files that decode.
         while r.tell() % 8 != 0 {
             if r.u(1)? != 1 {
-                return err(format!(
-                    "h264: the cabac_alignment_one_bit before the slice data is 0 at bit {}",
-                    r.tell() - 1
-                ));
+                nonconforming = true;
             }
         }
     }
@@ -268,6 +278,7 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         weights,
         header_bits: r.tell(),
         cabac_init_idc,
+        cabac_padding_nonconforming: nonconforming,
         slice_qp_delta,
         sp_for_switch_flag,
         slice_qs_delta,
