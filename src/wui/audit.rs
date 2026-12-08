@@ -1,0 +1,491 @@
+// The interface sources, walked as sources. Every sentence the window or the
+// command line can put in front of a person has to come from the table in
+// strings.rs, or be named here with the reason it does not. A sentence written
+// where a widget is built, or where a label is handed over, is invisible to the
+// surface check, because that check walks the table and these are not in it.
+//
+// Three ways a literal is allowed to be a sentence of its own:
+//   a sink, meaning it is written to a stream for whoever runs the program;
+//   a failure, meaning it becomes an error value that travels up the stack;
+//   a name in NOT_TEXT, with the reason written next to it.
+//
+// What this does not prove: a sentence turned into an error value and then
+// drawn. That is why the reasons the window draws are enums, `PathErr` in
+// browser.rs and `Fail` in demo.rs, and the drawing site reads the table.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+/// Call forms that carry console text. The second column is the reason.
+pub const SINKS: &[(&str, &str)] = &[
+    ("eprintln!(", "a line on the error stream, for whoever is running the program"),
+    ("println!(", "a line on the output stream, for whoever is running the program"),
+    ("print!(", "a line on the output stream, for whoever is running the program"),
+    ("eprint!(", "a line on the error stream, for whoever is running the program"),
+    ("trace::log(", "the trace file, written only when tracing is asked for"),
+    ("leaving(", "the reason the window loop is leaving, printed on the error stream at exit"),
+    ("panic!(", "read only when the program is broken"),
+    ("expect(", "read only when the program is broken"),
+    ("debug_assert!(", "read only when a build invariant breaks"),
+    ("assert!(", "read only when a build invariant breaks"),
+    ("write!(", "formatted into a string that one of the sinks above prints"),
+    ("writeln!(", "formatted into a string that one of the sinks above prints"),
+];
+
+/// Calls that turn text into an error value. A reason travels up and is printed
+/// by whoever could not go on; the window draws reasons from the table.
+pub const FAILURES: &[(&str, &str)] = &[
+    ("Err(", "the text of an error value, printed by whoever could not go on"),
+    ("map_err", "the text of an error value, printed by whoever could not go on"),
+    ("ok_or_else", "the text of an error value, printed by whoever could not go on"),
+    ("X11Error::Protocol(", "the text of an error value, printed by whoever could not go on"),
+    ("Preview::Error(", "the detail kept beside a reason the table draws"),
+];
+
+/// Files that still hold interface text outside the table. Each is a defect
+/// with a reason, and the check fails when one stops holding any, so a fixed
+/// file cannot stay on this list.
+pub const HOLES: &[(&str, &str)] = &[
+    ("docx_para.rs", "the paragraph dialog keeps its own pair of tables, arabic and everything else in english"),
+    ("work.rs", "the queue's state words and its stopped-converter refusal are english at the call site"),
+];
+
+pub const PDF_BYTES: &str = "pdf syntax: bytes of a file the demo scene builds, not words the window shows";
+pub const SAMPLE: &str = "sample content: the document the demo previews, not the window's own words";
+pub const SPECIMEN: &str = "a specimen sheet in the demo build: it labels the sample being measured, not the interface";
+pub const TRACE: &str = "a trace line, printed on the error stream when tracing is asked for";
+pub const CONSOLE: &str = "a line written to a stream or a dump file for whoever runs the program";
+pub const COLUMNS: &str = "columns of a file this build writes, with no words of its own";
+pub const JOINED: &str = "table values joined by a separator, with no words of its own";
+pub const ASSERT: &str = "a build-time assertion's message, read only when the assumption breaks";
+pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
+
+/// Sentences that are not interface text, each with the reason it is not.
+pub const NOT_TEXT: &[(&str, &str)] = &[
+    ("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{zeros}> /U <{zeros}> >>", PDF_BYTES),
+    ("trailer\n<< /Size {} /Root 1 0 R", PDF_BYTES),
+    (" /Encrypt {encrypt_object} 0 R", PDF_BYTES),
+    (" /Filter /FlateDecode", PDF_BYTES),
+    ("<< /Length {}{} >>\nstream\n", PDF_BYTES),
+    ("<< /Type /Catalog /Pages 2 0 R >>", PDF_BYTES),
+    ("<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>", PDF_BYTES),
+    ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R >>", PDF_BYTES),
+    ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 6 0 R >>", PDF_BYTES),
+    ("# الفاتورة رقم ٤٥٨\n\nتقرير السنة المالية ٢٠٢٦، الدفعة الأولى.\n\n- البند الأول\n- البند الثاني\n- PDF 2026 — البند المختلط\n", SAMPLE),
+    ("ملاحظات الاجتماع\nالبند الأول\nالبند الثاني\n", SAMPLE),
+    ("<html dir=\"rtl\"><body><h1>مقال قصير</h1><p>فقرة أولى بالعربية.</p></body></html>", SAMPLE),
+    ("الاسم,المبلغ\nأحمد,٢٧\nسارة,٣١\n", SAMPLE),
+    ("{len}\t{name}\n", COLUMNS),
+    ("تقرير الربع الرابع\n", SAMPLE),
+    ("تقرير السنة المالية ٢٠٢٦ — الفاتورة رقم ٤٥٨، الدفعة الأولى", SAMPLE),
+    ("Enter · Esc: {}", COLUMNS),
+    ("التعرف: بدون", SPECIMEN),
+    ("التعرّف: بدون", SPECIMEN),
+    ("hand doc", SPECIMEN),
+    ("conv word", SPECIMEN),
+    ("hand pdf", SPECIMEN),
+    ("conv pdf", SPECIMEN),
+    ("format families", SPECIMEN),
+    ("16 px, the row size, in the family hue", SPECIMEN),
+    ("16 px, monochrome", SPECIMEN),
+    ("48 px, the no-preview glyph, monochrome", SPECIMEN),
+    ("app mark", SPECIMEN),
+    ("width {w:.1}\n", CONSOLE),
+    ("close requested by the window manager", TRACE),
+    ("wui: resized {width}x{height}, surface {before:?} -> {after:?}, size_log {:.0}x{:.0}", TRACE),
+    ("wui: scale {:.3}, logical {:.0}x{:.0}", TRACE),
+    ("wui: SIGHA_BACKEND={} is not a backend this tree has (vulkan or cpu)", TRACE),
+    ("no raw display/window handle", TRACE),
+    ("wui: surface {sw}x{sh}, inner {pw}x{ph}, visible {}, scale {scale} from {scale_source}", TRACE),
+    ("wui: our own {kind} window: {e}; opening an {next} window instead, because DISPLAY is set", TRACE),
+    ("our own {next} window: {e}", TRACE),
+    ("wui: input trace: session={}, window fd={fd}, polls={polls}, scale={scale}", TRACE),
+    ("wui: input trace: {} event(s): {}", TRACE),
+    ("the window was destroyed", TRACE),
+    ("idle finished", TRACE),
+    ("shot saved", TRACE),
+    ("wui: shot failed: {e}", TRACE),
+    ("wui: loop ours ({kind})", TRACE),
+    ("no shot path", TRACE),
+    ("wui: {why}", TRACE),
+    ("wui: shot backend {}: {}", TRACE),
+    ("wui: shot written {path}", TRACE),
+    ("shot buffer size mismatch", TRACE),
+    ("{name} \u{b7} {size}", JOINED),
+    ("{cur} {word}", JOINED),
+    ("الفاتورة 2026.pdf", SAMPLE),
+    ("- first item", SAMPLE),
+    ("first item", SAMPLE),
+    ("backend choice refused", TRACE),
+    ("a function pointer is the size of a data pointer on every target we build for", ASSERT),
+    ("unknown error", FALLBACK),
+];
+
+fn tables() -> Vec<PathBuf> {
+    vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wui/strings.rs"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wui/words.rs"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wui/outcome.rs"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wui/outcome_golden.rs"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wui/i18n_tests.rs"),
+    ]
+}
+
+/// The window sources and the command line, found by walking the directory, so
+/// a new file is in the walk the moment it exists.
+fn walked() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut out = Vec::new();
+    let dir = root.join("src/wui");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("the window sources are beside this file")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".rs"))
+        .collect();
+    names.sort();
+    for n in names {
+        let p = dir.join(&n);
+        if tables().contains(&p) || n == "audit.rs" {
+            // the tables are the register itself, and this file is the walk
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&p) {
+            out.push((n, text));
+        }
+    }
+    let cli = root.join("src/cli.rs");
+    out.push((
+        "cli.rs".to_string(),
+        std::fs::read_to_string(cli).expect("the command line source is there"),
+    ));
+    out
+}
+
+/// Every string literal in a source file, with the line it starts on. Comments
+/// and character literals are skipped, escapes are decoded, and a raw string is
+/// reported as raw so a shader or a regex is not read as prose.
+fn literals(text: &str) -> Vec<(usize, String, bool)> {
+    let b: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    while i < b.len() {
+        let c = b[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '/' {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+            i += 2;
+            let mut depth = 1;
+            while i < b.len() && depth > 0 {
+                if b[i] == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == '*' && i + 1 < b.len() && b[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if b[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if c == '\'' {
+            if i + 1 < b.len() && b[i + 1] == '\\' {
+                let mut j = i + 2;
+                while j < b.len() && b[j] != '\'' {
+                    j += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+            if i + 2 < b.len() && b[i + 2] == '\'' {
+                i += 3;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        let raw_start = c == 'r'
+            && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_'))
+            && i + 1 < b.len()
+            && (b[i + 1] == '"' || b[i + 1] == '#');
+        if raw_start {
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while j < b.len() && b[j] == '#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < b.len() && b[j] == '"' {
+                let start = line;
+                let mut k = j + 1;
+                let mut end = None;
+                while k < b.len() {
+                    if b[k] == '"' && b[k + 1..].iter().take(hashes).filter(|c| **c == '#').count() == hashes {
+                        end = Some(k);
+                        break;
+                    }
+                    k += 1;
+                }
+                if let Some(k) = end {
+                    let lit: String = b[j + 1..k].iter().collect();
+                    line += lit.matches('\n').count();
+                    out.push((start, lit, true));
+                    i = k + 1 + hashes;
+                    continue;
+                }
+            }
+        }
+        if c == '"' {
+            let start = line;
+            let mut j = i + 1;
+            let mut buf = String::new();
+            while j < b.len() {
+                let d = b[j];
+                if d == '\\' && j + 1 < b.len() {
+                    let n = b[j + 1];
+                    match n {
+                        'n' => buf.push('\n'),
+                        't' => buf.push('\t'),
+                        'r' => buf.push('\r'),
+                        '0' => buf.push('\0'),
+                        'u' => {
+                            // \u{1f600}
+                            let mut k = j + 2;
+                            if k < b.len() && b[k] == '{' {
+                                k += 1;
+                                let mut hex = String::new();
+                                while k < b.len() && b[k] != '}' {
+                                    hex.push(b[k]);
+                                    k += 1;
+                                }
+                                if let Ok(v) = u32::from_str_radix(&hex, 16) {
+                                    if let Some(ch) = char::from_u32(v) {
+                                        buf.push(ch);
+                                    }
+                                }
+                                j = k + 1;
+                                continue;
+                            }
+                            buf.push('u');
+                        }
+                        other => buf.push(other),
+                    }
+                    j += 2;
+                    continue;
+                }
+                if d == '"' {
+                    j += 1;
+                    break;
+                }
+                if d == '\n' {
+                    line += 1;
+                }
+                buf.push(d);
+                j += 1;
+            }
+            out.push((start, buf, false));
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn sentence(s: &str) -> bool {
+    let t = s.trim();
+    if t.chars().count() < 4 {
+        return false;
+    }
+    if t.starts_with('{') && t.ends_with('}') && !t[1..t.len() - 1].contains('{') {
+        return false;
+    }
+    let words: Vec<&str> = t
+        .split_whitespace()
+        .filter(|w| w.chars().any(|c| c.is_alphabetic()))
+        .collect();
+    if words.len() < 2 {
+        return false;
+    }
+    if t.chars().filter(|c| c.is_alphabetic()).count() < 6 {
+        return false;
+    }
+    if t.chars().all(|c| c.is_ascii_alphanumeric() || "_./\\:-".contains(c)) {
+        return false;
+    }
+    if t.starts_with("http://") || t.starts_with("https://") {
+        return false;
+    }
+    if t.contains('%') && !t.contains(' ') {
+        return false;
+    }
+    true
+}
+
+/// Every string the tables hold, in every language.
+fn registered() -> BTreeSet<&'static str> {
+    let mut out = BTreeSet::new();
+    for (_, values) in super::i18n_tests::surface() {
+        for v in values {
+            out.insert(v);
+        }
+    }
+    for info in super::strings::ALL {
+        for w in super::words::words(info.lang).all() {
+            out.insert(w);
+        }
+        // The result line's phrases are not in this tree yet. They join this set
+        // with the table that holds them; until then nothing draws one.
+    }
+    out
+}
+
+fn near(text: &str, line: usize, span: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let from = line.saturating_sub(1 + span);
+    let to = (line + 2).min(lines.len());
+    lines[from..to].join("\n")
+}
+
+fn excused_by(list: &[(&str, &str)], near: &str) -> bool {
+    list.iter().any(|(marker, _)| near.contains(marker))
+}
+
+/// Every sentence that would be a defect, with one named literal treated as if
+/// it were not on the list, so a test can ask whether its entry is needed.
+fn offenders_without(skip: Option<&str>) -> Vec<String> {
+    let table = registered();
+    let mut bad = Vec::new();
+    for (name, text) in walked() {
+        if HOLES.iter().any(|(hole, _)| *hole == name) {
+            continue;
+        }
+        for (line, lit, raw) in literals(&text) {
+            if raw || !sentence(&lit) {
+                continue;
+            }
+            if table.contains(lit.as_str()) {
+                continue;
+            }
+            let named = NOT_TEXT
+                .iter()
+                .any(|(t, _)| *t == lit && Some(*t) != skip);
+            if named {
+                continue;
+            }
+            let near = near(&text, line, 4);
+            if excused_by(SINKS, &near) || excused_by(FAILURES, &near) {
+                continue;
+            }
+            bad.push(format!("{name}:{line}  {lit:?}"));
+        }
+    }
+    bad
+}
+
+#[test]
+fn every_sentence_in_the_window_and_command_sources_is_registered_or_named() {
+    let bad = offenders_without(None);
+    assert!(
+        bad.is_empty(),
+        "{} sentence(s) the window or the command line can show without the table:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+    let checked = walked()
+        .into_iter()
+        .map(|(_, text)| {
+            literals(&text)
+                .into_iter()
+                .filter(|(_, lit, raw)| !raw && sentence(lit))
+                .count()
+        })
+        .sum::<usize>();
+    assert!(checked > 100, "the walk only found {checked} sentences, so it is not reading the sources");
+}
+
+#[test]
+fn every_named_literal_is_one_the_walk_would_otherwise_fail() {
+    let mut redundant = Vec::new();
+    for (lit, _) in NOT_TEXT.iter() {
+        let without = offenders_without(Some(lit));
+        if !without.iter().any(|line| line.contains(&format!("{lit:?}"))) {
+            redundant.push(*lit);
+        }
+    }
+    assert!(
+        redundant.is_empty(),
+        "{} entries say something that is not true, because the walk accepts these without them:\n{}",
+        redundant.len(),
+        redundant.join("\n")
+    );
+}
+
+#[test]
+fn every_excuse_carries_its_reason() {
+    for (marker, why) in SINKS.iter().chain(FAILURES.iter()) {
+        assert!(!marker.trim().is_empty(), "a sink with no call form");
+        assert!(!why.trim().is_empty(), "{} is excused with no reason written", marker);
+    }
+    for (lit, why) in NOT_TEXT.iter() {
+        assert!(!lit.trim().is_empty(), "an empty literal is on the list");
+        assert!(!why.trim().is_empty(), "{:?} is on the list with no reason written", lit);
+    }
+    for (file, why) in HOLES.iter() {
+        assert!(!why.trim().is_empty(), "{} is a hole with no reason written", file);
+    }
+}
+
+#[test]
+fn a_named_literal_still_exists() {
+    let sources: Vec<String> = walked().into_iter().map(|(_, t)| t).collect();
+    for (lit, _) in NOT_TEXT.iter() {
+        assert!(
+            sources.iter().any(|s| literals(s).iter().any(|(_, l, _)| l == lit)),
+            "{:?} is on the list and no longer in the sources: remove the entry",
+            lit
+        );
+    }
+}
+
+#[test]
+fn a_named_hole_is_still_a_hole() {
+    let table = registered();
+    for (file, _) in HOLES.iter() {
+        let text = walked()
+            .into_iter()
+            .find(|(n, _)| n == file)
+            .map(|(_, t)| t)
+            .unwrap_or_else(|| panic!("{file} is named as a hole and is not in the walk"));
+        let found = literals(&text)
+            .into_iter()
+            .any(|(_, lit, raw)| !raw && sentence(&lit) && !table.contains(lit.as_str()));
+        assert!(
+            found,
+            "{file} no longer holds a sentence outside the table: take it off the hole list"
+        );
+    }
+}
+
+#[test]
+fn the_walk_covers_the_window_and_the_command_line() {
+    let names: Vec<String> = walked().into_iter().map(|(n, _)| n).collect();
+    for expected in ["demo.rs", "window.rs", "tree.rs", "browser.rs", "cli.rs"] {
+        assert!(names.iter().any(|n| n == expected), "{expected} is not in the walk");
+    }
+    assert!(names.len() > 20, "the walk read {} files", names.len());
+}

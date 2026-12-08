@@ -666,37 +666,13 @@ const MENU_W: f32 = 216.0;
 const MENU_PAD: f32 = 8.0;
 const MENU_ROW_H: f32 = 36.0;
 
-const MENU_ITEMS: [&str; 8] = [
-    "تحويل المحدد",
-    "إضافة ملفات",
-    "تحديد الكل",
-    "إلغاء التحديد",
-    "إزالة المحدد",
-    "مسح القائمة",
-    "الرئيسية",
-    "إغلاق التبويب",
-];
-const OCR: [&str; 2] = ["بدون", "مع"];
+/// How many entries the menu has. The words themselves are in the interface
+/// table, which is the only place a sentence the window shows may live.
+const MENU_ITEMS: usize = 8;
+/// The two states of the recognition switch, off and on. Its words are in the
+/// table too, under `ocr_off` and `ocr_on`.
+const OCR_STATES: usize = 2;
 
-fn ar(n: usize) -> String {
-    let mut s = String::new();
-    for c in n.to_string().chars() {
-        s.push(match c {
-            '0' => '٠',
-            '1' => '١',
-            '2' => '٢',
-            '3' => '٣',
-            '4' => '٤',
-            '5' => '٥',
-            '6' => '٦',
-            '7' => '٧',
-            '8' => '٨',
-            '9' => '٩',
-            other => other,
-        });
-    }
-    s
-}
 
 fn card_line(line: &str, blocks_fmt: &dyn Fn(usize) -> String) -> String {
     let Some((_, rest)) = line.split_once(" -> ") else {
@@ -1861,11 +1837,7 @@ impl Demo {
     }
 
     fn num(&self, n: usize) -> String {
-        if self.ui_lang.rtl() {
-            ar(n)
-        } else {
-            n.to_string()
-        }
+        crate::wui::strings::num(self.ui_lang, n)
     }
 
     pub fn hit_name_at(&self, x: f32, y: f32) -> Option<&'static str> {
@@ -2672,7 +2644,7 @@ impl Demo {
                     key: Key::Down,
                     pressed: true,
                 } => {
-                    let n = MENU_ITEMS.len();
+                    let n = MENU_ITEMS;
                     self.menu_idx = Some((self.menu_idx.unwrap_or(0) + 1) % n);
                     return;
                 }
@@ -2680,7 +2652,7 @@ impl Demo {
                     key: Key::Up,
                     pressed: true,
                 } => {
-                    let n = MENU_ITEMS.len();
+                    let n = MENU_ITEMS;
                     self.menu_idx = Some((self.menu_idx.unwrap_or(0) + n - 1) % n);
                     return;
                 }
@@ -3188,7 +3160,7 @@ impl Demo {
                     self.browser.toggle(i);
                 }
             }
-            ID_OCR => self.ocr_idx = (self.ocr_idx + 1) % OCR.len(),
+            ID_OCR => self.ocr_idx = (self.ocr_idx + 1) % OCR_STATES,
             ID_LANG_AUTO => {
                 
                 if self.lang.languages_enabled() {
@@ -3755,8 +3727,15 @@ impl Demo {
             }));
         }
 
+        // The reason is a reason; the sentence is the table's, in the language
+        // the window is drawing in.
+        let err_line = match self.browser.error {
+            Some(crate::wui::browser::PathErr::Missing) => self.t().err_path_missing,
+            Some(crate::wui::browser::PathErr::Unreadable) => self.t().err_path_unreadable,
+            None => "",
+        };
         let list: Box<dyn Widget> = match self.browser.error {
-            Some(line) => boxed(MinBox {
+            Some(_) => boxed(MinBox {
                 w: inner,
                 h: 20.0,
                 child: boxed(Row {
@@ -3764,7 +3743,7 @@ impl Demo {
                     rtl: self.flow(),
                     fill_w: true,
                     center: false,
-                    children: vec![boxed(Text::new(line, 14.0, rgb_of(theme::TEXT_SECONDARY)))],
+                    children: vec![boxed(Text::new(err_line, 14.0, rgb_of(theme::TEXT_SECONDARY)))],
                 }),
             }),
             None => boxed(ScrollColumn {

@@ -490,7 +490,7 @@ fn three_forms(lang: Lang, n: usize, one: &str, few: &str, many: &str) -> String
 /// numerals of the interface language, and a previewed document keeps whatever
 /// digits the document itself contains, because a preview that rewrites its
 /// digits is a preview that lies about the file.
-fn num(lang: Lang, n: usize) -> String {
+pub(crate) fn num(lang: Lang, n: usize) -> String {
     digits_in(lang, &n.to_string())
 }
 
@@ -950,6 +950,8 @@ pub struct S {
     pub(crate) preview_loading: &'static str,
     
     pub(crate) unreadable: &'static str,
+    pub(crate) err_path_missing: &'static str,
+    pub(crate) err_path_unreadable: &'static str,
     
     pub(crate) not_found: &'static str,
     
@@ -1083,6 +1085,8 @@ pub static EN: S = S {
     no_preview: "No preview for this file",
     preview_loading: "Preparing the preview",
     unreadable: "This file could not be read",
+    err_path_missing: "This path does not exist",
+    err_path_unreadable: "This folder cannot be read",
     not_found: "This file was not found",
         unread_page_one: "One page could not be read",
         unread_pages_two: "Two pages could not be read",
@@ -1182,6 +1186,8 @@ pub static AR: S = S {
     no_preview: "لا توجد معاينة لهذا الملف",
     preview_loading: "جارٍ تحضير المعاينة",
     unreadable: "تعذر قراءة الملف",
+    err_path_missing: "المسار غير موجود",
+    err_path_unreadable: "لا يمكن قراءة هذا المجلد",
     not_found: "الملف غير موجود",
         unread_page_one: "صفحة واحدة تعذرت قراءتها",
         unread_pages_two: "صفحتان تعذرت قراءتهما",
@@ -1281,6 +1287,8 @@ pub static FR: S = S {
     no_preview: "Aucun aperçu pour ce fichier",
     preview_loading: "Préparation de l'aperçu",
     unreadable: "Ce fichier n'a pas pu être lu",
+    err_path_missing: "Ce chemin n'existe pas",
+    err_path_unreadable: "Ce dossier ne peut pas être lu",
     not_found: "Fichier introuvable",
         unread_page_one: "Une page n'a pas pu être lue",
         unread_pages_two: "Deux pages n'ont pas pu être lues",
@@ -1380,6 +1388,8 @@ pub static DE: S = S {
     no_preview: "Keine Vorschau für diese Datei",
     preview_loading: "Vorschau wird vorbereitet",
     unreadable: "Diese Datei konnte nicht gelesen werden",
+    err_path_missing: "Diesen Pfad gibt es nicht",
+    err_path_unreadable: "Dieser Ordner lässt sich nicht lesen",
     not_found: "Datei nicht gefunden",
         unread_page_one: "Eine Seite konnte nicht gelesen werden",
         unread_pages_two: "Zwei Seiten konnten nicht gelesen werden",
@@ -1479,6 +1489,8 @@ pub static ES: S = S {
     no_preview: "Sin vista previa para este archivo",
     preview_loading: "Preparando la vista previa",
     unreadable: "No se pudo leer este archivo",
+    err_path_missing: "Esta ruta no existe",
+    err_path_unreadable: "No se puede leer esta carpeta",
     not_found: "Archivo no encontrado",
         unread_page_one: "No se pudo leer una página",
         unread_pages_two: "No se pudieron leer dos páginas",
@@ -1578,6 +1590,8 @@ pub static TR: S = S {
     no_preview: "Bu dosya için önizleme yok",
     preview_loading: "Önizleme hazırlanıyor",
     unreadable: "Bu dosya okunamadı",
+    err_path_missing: "Bu yol yok",
+    err_path_unreadable: "Bu klasör okunamıyor",
     not_found: "Dosya bulunamadı",
         unread_page_one: "Bir sayfa okunamadı",
         unread_pages_two: "İki sayfa okunamadı",
@@ -1677,6 +1691,8 @@ pub static RU: S = S {
     no_preview: "Нет предпросмотра для этого файла",
     preview_loading: "Готовим предпросмотр",
     unreadable: "Этот файл не удалось прочитать",
+    err_path_missing: "Этого пути нет",
+    err_path_unreadable: "Эту папку нельзя прочитать",
     not_found: "Файл не найден",
         unread_page_one: "Не удалось прочитать одну страницу",
         unread_pages_two: "Не удалось прочитать две страницы",
@@ -1776,6 +1792,8 @@ pub static UK: S = S {
     no_preview: "Немає попереднього перегляду для цього файлу",
     preview_loading: "Готуємо попередній перегляд",
     unreadable: "Цей файл не вдалося прочитати",
+    err_path_missing: "Цього шляху немає",
+    err_path_unreadable: "Цю теку не можна прочитати",
     not_found: "Файл не знайдено",
         unread_page_one: "Не вдалося прочитати одну сторінку",
         unread_pages_two: "Не вдалося прочитати дві сторінки",
@@ -1875,6 +1893,8 @@ pub static FA: S = S {
     no_preview: "پیش‌نمایشی برای این پرونده نیست",
     preview_loading: "در حال آماده‌سازی پیش‌نمایش",
     unreadable: "این پرونده خوانده نشد",
+    err_path_missing: "این مسیر وجود ندارد",
+    err_path_unreadable: "این پوشه خوانده نمی‌شود",
     not_found: "پرونده پیدا نشد",
         unread_page_one: "یک صفحه خوانده نشد",
         unread_pages_two: "دو صفحه خوانده نشد",
@@ -1965,6 +1985,8 @@ static PT: S = S {
     no_preview: "Sem prévia para este arquivo",
     preview_loading: "Preparando a prévia",
     unreadable: "Não foi possível ler este arquivo",
+    err_path_missing: "Este caminho não existe",
+    err_path_unreadable: "Não é possível ler esta pasta",
     not_found: "Este arquivo não foi encontrado",
     unread_page_one: "Não foi possível ler uma página",
     unread_pages_two: "Não foi possível ler duas páginas",
