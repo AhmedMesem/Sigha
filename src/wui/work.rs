@@ -38,16 +38,6 @@ impl State {
     pub fn is_finished(&self) -> bool {
         matches!(self, State::Done(_) | State::Failed(_) | State::Cancelled)
     }
-
-    pub fn label(&self) -> String {
-        match self {
-            State::Waiting => "waiting".to_string(),
-            State::Running(_) => "working".to_string(),
-            State::Done(line) => line.clone(),
-            State::Failed(why) => format!("failed: {}", why.text),
-            State::Cancelled => "cancelled".to_string(),
-        }
-    }
 }
 
 pub struct Job {
@@ -66,35 +56,6 @@ impl Job {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.input.to_string_lossy().into_owned())
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Row {
-    pub id: u64,
-    pub name: String,
-    pub state: State,
-    pub label: String,
-    pub fraction: Option<f32>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Aggregate {
-    pub finished: usize,
-    pub total: usize,
-    pub failed: usize,
-    pub cancelled: usize,
-    
-    pub fraction: Option<f32>,
-}
-
-impl Aggregate {
-    
-    pub fn label(&self) -> String {
-        if self.total == 0 {
-            return "no files".to_string();
-        }
-        format!("{} of {}", self.finished, self.total)
     }
 }
 
@@ -166,23 +127,6 @@ impl Queue {
         Some(cand)
     }
 
-    pub fn rows(&self) -> Vec<Row> {
-        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.iter()
-            .map(|j| Row {
-                id: j.id,
-                name: j.name(),
-                state: j.state.clone(),
-                label: j.state.label(),
-                fraction: match &j.state {
-                    State::Running(p) => p.fraction(),
-                    State::Done(_) => Some(1.0),
-                    _ => None,
-                },
-            })
-            .collect()
-    }
-
     pub fn state(&self, id: u64) -> Option<State> {
         let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         jobs.iter().find(|j| j.id == id).map(|j| j.state.clone())
@@ -202,39 +146,6 @@ impl Queue {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    pub fn aggregate(&self) -> Aggregate {
-        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        let total = jobs.len();
-        let mut finished = 0;
-        let mut failed = 0;
-        let mut cancelled = 0;
-        for j in jobs.iter() {
-            match &j.state {
-                State::Done(_) => finished += 1,
-                State::Failed(_) => {
-                    finished += 1;
-                    failed += 1;
-                }
-                State::Cancelled => {
-                    finished += 1;
-                    cancelled += 1;
-                }
-                _ => {}
-            }
-        }
-        Aggregate {
-            finished,
-            total,
-            failed,
-            cancelled,
-            fraction: if total == 0 {
-                None
-            } else {
-                Some(finished as f32 / total as f32)
-            },
-        }
     }
 
     pub fn cancel(&self, id: u64) -> bool {
