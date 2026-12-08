@@ -27,11 +27,55 @@ pub const SINKS: &[(&str, &str)] = &[
     ("panic!(", "read only when the program is broken"),
     ("expect(", "read only when the program is broken"),
     ("debug_assert!(", "read only when a build invariant breaks"),
+    ("debug_assert_eq!(", "read only when a build invariant breaks"),
+    ("debug_assert_ne!(", "read only when a build invariant breaks"),
     ("assert!(", "read only when a build invariant breaks"),
     ("assert_eq!(", "read only when a build invariant breaks"),
     ("assert_ne!(", "read only when a build invariant breaks"),
     ("write!(", "formatted into a string that one of the sinks above prints"),
     ("writeln!(", "formatted into a string that one of the sinks above prints"),
+];
+
+/// Macros whose arguments carry no text the window can show. Every macro the
+/// sources call has to be on one of the three lists: a macro nobody decided
+/// about is a hole, because the walk cannot tell whether its text is read or
+/// missed, and it never will.
+///
+/// The columns are the macro, the file the decision is taken for, and the
+/// reason. A star in the file column says the reason is about the macro
+/// itself and holds wherever it is called: a list built by `vec!` is a list
+/// of values in any file. A named file says the decision was taken for that
+/// call site and no other, so a second use of the same macro in a file
+/// nobody decided about stops the build and asks for a decision. The reason
+/// for the distinction: a star covers a claim about the macro's arguments in
+/// general, and a claim about one call site cannot be spent on the next.
+pub const NO_TEXT: &[(&str, &str, &str)] = &[
+    ("vec!", "*", "builds a list: its arguments are values, not text"),
+    ("msg!", "*", "an objective c message send: a selector and its parameters"),
+    ("matches!", "*", "a test on a pattern: a value and a pattern"),
+    ("cfg!", "*", "a compile time switch, read by the compiler and not by a reader"),
+    ("addr_of!", "*", "the address of a place in memory"),
+    (
+        "concat!",
+        "src/wui/cad.rs",
+        "a fixture path is built at compile time: it names a file the window reads, not text it shows",
+    ),
+    (
+        "env!",
+        "src/wui/cad.rs",
+        "the manifest directory joins that fixture path: a path, not text the window shows",
+    ),
+];
+
+/// Macros whose text is the window's own words. The walk reads their literals
+/// as text a reader can see, so a sentence written in one has to be in the
+/// table: a missing one fails the audit instead of passing quietly.
+pub const SCANNED: &[(&str, &str, &str)] = &[
+    (
+        "format!",
+        "*",
+        "a string built in the window's own code, drawn wherever it is handed to a widget",
+    ),
 ];
 
 /// Calls that turn text into an error value. A reason travels up and is printed
@@ -616,4 +660,212 @@ fn the_walk_covers_the_window_and_the_command_line() {
         assert!(names.iter().any(|n| n == expected), "{expected} is not in the walk");
     }
     assert!(names.len() > 20, "the walk read {} files", names.len());
+}
+
+/// The names of the macros a source calls, with the bang and no arguments.
+/// Comments and string literals are skipped the way `literals` skips them, and
+/// a definition is not a call, so `macro_rules!` itself is not one of them.
+fn macros_called(text: &str) -> BTreeSet<String> {
+    let b: Vec<char> = text.chars().collect();
+    let mut out = BTreeSet::new();
+    let mut i = 0usize;
+    while i < b.len() {
+        let c = b[i];
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '/' {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+            i += 2;
+            let mut depth = 1;
+            while i < b.len() && depth > 0 {
+                if b[i] == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == '*' && i + 1 < b.len() && b[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            while i < b.len() {
+                if b[i] == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if b[i] == '"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        // a quote is a character literal, an escaped one, or a lifetime: the
+        // last one is a name and must not swallow the code after it, which is
+        // what a scanner that reads every quote as an opening one does
+        if c == '\'' {
+            if i + 1 < b.len() && b[i + 1] == '\\' {
+                let mut j = i + 2;
+                while j < b.len() && b[j] != '\'' {
+                    j += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+            if i + 2 < b.len() && b[i + 2] == '\'' {
+                i += 3;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if c == 'r' && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_')) {
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while j < b.len() && b[j] == '#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < b.len() && b[j] == '"' {
+                let mut k = j + 1;
+                while k < b.len() {
+                    if b[k] == '"' && b[k + 1..].iter().take(hashes).filter(|c| **c == '#').count() == hashes {
+                        break;
+                    }
+                    k += 1;
+                }
+                i = (k + 1 + hashes).min(b.len());
+                continue;
+            }
+        }
+        if c.is_alphanumeric() || c == '_' {
+            let start = i;
+            while i < b.len() && (b[i].is_alphanumeric() || b[i] == '_') {
+                i += 1;
+            }
+            let name: String = b[start..i].iter().collect();
+            if name != "macro_rules"
+                && i + 1 < b.len()
+                && b[i] == '!'
+                && matches!(b[i + 1], '(' | '[' | '{')
+            {
+                out.insert(format!("{name}!"));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+// Whether a macro called from one file has been decided about. A decision
+// written for another file does not answer for this one: the same macro can
+// carry a path in one place and a sentence in another, and only the place
+// that was read is decided.
+fn decided(macro_name: &str, file: &str) -> bool {
+    let path = source_path(file);
+    let on = |list: &[(&str, &str, &str)]| {
+        list.iter()
+            .any(|(k, f, _)| *k == macro_name && (*f == "*" || *f == path))
+    };
+    SINKS
+        .iter()
+        .any(|(k, _)| k.trim_end_matches('(') == macro_name)
+        || on(NO_TEXT)
+        || on(SCANNED)
+}
+
+// The path to open, for a file the walk read by its name alone: the walk
+// keeps names so a test can ask whether a file was read, and a person reading
+// a failure needs the path they can open.
+fn source_path(name: &str) -> String {
+    if name == "cli.rs" {
+        "src/cli.rs".to_string()
+    } else {
+        format!("src/wui/{name}")
+    }
+}
+
+// One line per macro nobody decided about, naming the macro and the file it
+// is called from: the person who reads the failure opens that file, and the
+// next run has to be shorter than this one.
+fn undecided_message(undecided: &[(String, String)]) -> String {
+    let mut out = Vec::new();
+    for (file, m) in undecided {
+        out.push(format!(
+            "unknown macro {m} is called from {}: add it to SINKS (its text leaves the window through a stream or an assertion), NO_TEXT (it carries no text the window can show) or SCANNED (the walk must read its text) in src/wui/audit.rs, with the reason next to it",
+            source_path(file)
+        ));
+    }
+    out.join("\n")
+}
+
+#[test]
+fn every_macro_the_sources_call_is_on_a_list_that_says_what_it_carries() {
+    let mut undecided: Vec<(String, String)> = Vec::new();
+    for (name, text) in walked() {
+        for m in macros_called(&text) {
+            if !decided(&m, &name) {
+                undecided.push((name.clone(), m));
+            }
+        }
+    }
+    assert!(undecided.is_empty(), "{}", undecided_message(&undecided));
+}
+
+#[test]
+fn the_macro_guard_names_the_macro_and_the_file_it_is_called_from() {
+    let msg = undecided_message(&[
+        ("cad.rs".to_string(), "some_macro".to_string()),
+        ("cli.rs".to_string(), "other_macro".to_string()),
+    ]);
+    let lines: Vec<&str> = msg.lines().collect();
+    assert_eq!(lines.len(), 2, "one line per macro: {msg}");
+    assert!(
+        lines[0].contains("some_macro") && lines[0].contains("src/wui/cad.rs"),
+        "the first line names the macro and the file to open: {msg}"
+    );
+    assert!(
+        lines[1].contains("other_macro") && lines[1].contains("src/cli.rs"),
+        "the second line names its own macro and file: {msg}"
+    );
+}
+
+#[test]
+fn every_macro_on_the_two_new_lists_has_a_reason_and_is_called() {
+    let files = walked();
+    for (m, f, why) in NO_TEXT.iter().chain(SCANNED.iter()) {
+        assert!(!why.trim().is_empty(), "{m} is on the list with no reason written");
+        let called = files.iter().any(|(name, text)| {
+            (*f == "*" || source_path(name) == *f) && macros_called(text).contains(*m)
+        });
+        assert!(
+            called,
+            "{m} is decided for {f} and nothing calls it there: remove the entry or name the file it is called from"
+        );
+    }
+}
+
+#[test]
+fn a_macro_decided_for_one_file_is_not_decided_for_another() {
+    assert!(
+        decided("env!", "cad.rs"),
+        "the fixture path in the drawing code is a decided call"
+    );
+    assert!(
+        !decided("env!", "demo.rs"),
+        "the same macro in another file carries something nobody read"
+    );
+    assert!(
+        decided("matches!", "demo.rs"),
+        "a decision about the macro itself holds in every file"
+    );
 }
