@@ -12,3 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 sigha = { path = "../.." }
+
+[dev-dependencies]
+sigha-base = { path = "../sigha-base" }

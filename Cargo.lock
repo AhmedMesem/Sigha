@@ -19,6 +19,7 @@ dependencies = [
  "sigha-base",
  "sigha-codecs",
  "sigha-formats",
+ "sigha-ipc",
  "sigha-net",
 ]
 
@@ -31,6 +32,7 @@ name = "sigha-cli"
 version = "0.1.0"
 dependencies = [
  "sigha",
+ "sigha-base",
 ]
 
 [[package]]
