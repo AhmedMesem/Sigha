@@ -721,7 +721,7 @@ fn avc1_entry(spec: &VideoSpec) -> Vec<u8> {
     boxed(b"avc1", &e)
 }
 
-fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
+pub fn avcc_payload(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut b = Vec::new();
     b.push(1); 
     b.push(sps[1]); 
@@ -734,7 +734,11 @@ fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     b.push(1); 
     b.extend_from_slice(&(pps.len() as u16).to_be_bytes());
     b.extend_from_slice(pps);
-    boxed(b"avcC", &b)
+    b
+}
+
+fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
+    boxed(b"avcC", &avcc_payload(sps, pps))
 }
 
 pub fn refusals() -> &'static [(&'static str, &'static str)] {

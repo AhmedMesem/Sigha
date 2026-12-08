@@ -1,7 +1,14 @@
 use crate::enc::mp4_write::{AudioSample, Sample};
 use crate::media::util::{err, Result};
 
-const SCALE_NS: u64 = 1_000_000;
+// One tick per nanosecond. A frame at 30 fps lasts 33,333,333.33 ns, so no
+// coarser tick can hold it: with the old millisecond tick every frame was
+// rounded to 33 or 34 ms, the rounding accumulated, and a 0.5 s cut came back
+// 1 ms long. Nanoseconds keep every sample time within a third of a nanosecond
+// of the truth, and the frame times this writer is given are already in ns.
+// The cost is that a cluster spans 32,767 ticks, which is 32.767 us, so a
+// cluster carries one block; at 30 fps that is about 25 bytes a frame.
+const SCALE_NS: u64 = 1;
 
 const MAX_BLOCK_OFFSET: i64 = i16::MAX as i64;
 
@@ -153,21 +160,22 @@ impl MkvWriter {
         
         let video_end = {
             let t: u64 = self.samples.iter().map(|s| s.duration as u64).sum();
-            t as f64 * 1000.0 / video.timescale as f64
+            t as f64 * 1e9 / video.timescale as f64
         };
         let audio_end = match &self.audio {
             Some(a) => {
                 let t: u64 = self.audio_samples.iter().map(|s| s.duration as u64).sum();
-                t as f64 * 1000.0 / a.sample_rate
+                t as f64 * 1e9 / a.sample_rate
             }
             None => 0.0,
         };
-        let duration_ms = video_end.max(audio_end);
+        // Duration is written in the segment's own ticks, which are nanoseconds.
+        let duration_ticks = video_end.max(audio_end);
         let info = el(ID_INFO, &[
             uint_el(ID_TIMECODE_SCALE, SCALE_NS),
             string_el(ID_MUXING_APP, "sigha"),
             string_el(ID_WRITING_APP, "sigha"),
-            float_el(ID_DURATION, duration_ms),
+            float_el(ID_DURATION, duration_ticks),
         ].concat());
 
         let mut segment = Vec::new();
@@ -226,7 +234,7 @@ impl MkvWriter {
             while j < blocks.len() && !(blocks[j].track == 1 && blocks[j].key) {
                 j += 1;
             }
-            let time = |k: usize| to_ms(blocks[k].time_ns);
+            let time = |k: usize| to_ticks(blocks[k].time_ns);
             let (mut lo, mut hi) = (time(i), time(i));
             for k in i..j { lo = lo.min(time(k)); hi = hi.max(time(k)); }
             
@@ -250,7 +258,7 @@ impl MkvWriter {
     }
 }
 
-fn to_ms(ns: i64) -> i64 {
+fn to_ticks(ns: i64) -> i64 {
     (ns + SCALE_NS as i64 / 2).div_euclid(SCALE_NS as i64)
 }
 
