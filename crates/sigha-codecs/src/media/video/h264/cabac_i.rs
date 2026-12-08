@@ -202,8 +202,12 @@ impl<'a> CabacI<'a> {
                 decoded = (decoded << 1) | bit;
             }
             luma_cbp = cbp;
+            // Table 9-34 gives coded_block_pattern a suffix with maxBinIdxCtx 1,
+            // so both of its bins are context coded. The second one sits four
+            // contexts higher (Equation 9-11), and reading it as a bypass bin
+            // costs a bin and desynchronises everything after it.
             chroma_cbp = if self.decision(77 + self.cbp_chroma_inc(mbx, mby, 0))? == 1 {
-                1 + self.bypass()?
+                1 + self.decision(77 + 4 + self.cbp_chroma_inc(mbx, mby, 1))?
             } else {
                 0
             };
