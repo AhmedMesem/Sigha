@@ -371,7 +371,7 @@ impl Ctx {
     fn strl(&mut self, d: &[u8], at: usize, end: usize) -> Result<()> {
         let chs = chunks(d, at, end)?;
         let mut kind = Kind::Other;
-        let mut handler = [0u8; 4];
+        let mut stream_type = [0u8; 4];
         let mut time_base = (0u32, 0u32);
         let mut start = 0u32;
         let mut length = 0u32;
@@ -391,7 +391,7 @@ impl Ctx {
                     if ch.body.len() < 56 {
                         return err("avi: a stream header shorter than the 56 bytes the format gives it");
                     }
-                    handler.copy_from_slice(&ch.body[0..4]);
+                    stream_type.copy_from_slice(&ch.body[0..4]);
                     kind = match &ch.body[0..4] {
                         b"vids" => Kind::Video,
                         b"auds" => Kind::Audio,
@@ -426,11 +426,21 @@ impl Ctx {
         }
         let number = self.streams.len();
         if kind == Kind::Other {
-            self.skipped.push(Skipped { number, id: handler, why: "a stream that is not video or audio" });
+            self.skipped.push(Skipped { number, id: stream_type, why: "a stream that is not video or audio" });
         }
         if time_base.0 == 0 || time_base.1 == 0 {
-            self.skipped.push(Skipped { number, id: handler, why: "a stream whose header carries no time base" });
+            self.skipped.push(Skipped { number, id: stream_type, why: "a stream whose header carries no time base" });
         }
+        // What the stream is and what is encoded in it are two facts, and the
+        // header keeps them in two places: the type says a stream carries
+        // video, and the format says the video is this codec. The handler is
+        // the codec, because that is what a player and a writer both need; the
+        // kind is what the stream is.
+        let handler = match kind {
+            Kind::Video if compression != [0u8; 4] => compression,
+            Kind::Audio if format_tag != 0 => [format_tag as u8, (format_tag >> 8) as u8, 0, 0],
+            _ => stream_type,
+        };
         self.streams.push(Stream {
             number,
             kind,
