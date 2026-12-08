@@ -1843,6 +1843,89 @@ mod tests {
         );
     }
 
+    // A space between an Arabic run and a following number is drawn with the
+    // width the face's own table gives it, and it is in the line rather than
+    // merely in the string: the same line without the space is narrower by
+    // exactly that width. The advance is read out of the face here instead of
+    // being written down, so a change to the advance path fails this rather
+    // than passing it, and the witness is where the glyphs landed, not what
+    // the line says.
+    #[test]
+    fn a_space_between_an_arabic_run_and_a_number_is_drawn_with_its_face_width() {
+        let space = |slot| {
+            let f = crate::font_source::face(slot).expect("a face");
+            let p = crate::font_parse::Font::parse_owned(std::sync::Arc::from(f.bytes))
+                .expect("a parsed face");
+            let gid = p.glyph_index(' ' as u32).expect("a space glyph");
+            let adv = p.glyph_hor_advance(gid).expect("a space advance") as f32;
+            (gid, adv, p.units_per_em() as f32)
+        };
+        let latin = space(crate::font_source::Slot::Latin);
+        let arabic = space(crate::font_source::Slot::Arabic);
+
+        let drawn = |text: &str| -> Vec<(usize, f32, u16, f32, f32)> {
+            let fonts = Fonts::load().expect("a face for each slot");
+            let mut ctx = Ctx {
+                pdf: Pdf::new(),
+                fonts,
+                ordered_run: 0,
+                replaced: Vec::new(),
+            };
+            ctx.block(&Block::Para(plain(text)));
+            ctx.pdf.finish();
+            let mut out = Vec::new();
+            for page in &ctx.pdf.pages {
+                for op in page {
+                    if let Op::Text { font, size, glyphs, .. } = op {
+                        for g in glyphs {
+                            out.push((*font, *size, g.0, g.1, g.3));
+                        }
+                    }
+                }
+            }
+            out
+        };
+
+        let with = drawn("\u{628}\u{646}\u{62f} 2026");
+        let without = drawn("\u{628}\u{646}\u{62f}2026");
+        assert!(!with.is_empty() && !without.is_empty(), "nothing was drawn");
+
+        let edge = |g: &[(usize, f32, u16, f32, f32)]| {
+            let left = g.iter().map(|x| x.3).fold(f32::MAX, f32::min);
+            let right = g.iter().map(|x| x.3 + x.4).fold(f32::MIN, f32::max);
+            right - left
+        };
+
+        let spaces: Vec<&(usize, f32, u16, f32, f32)> = with
+            .iter()
+            .filter(|g| g.2 == latin.0 || g.2 == arabic.0)
+            .collect();
+        assert_eq!(
+            spaces.len(),
+            1,
+            "the line drew {} space glyphs, and it has one space",
+            spaces.len()
+        );
+        let s = spaces[0];
+        let (_, adv, upm) = if s.2 == latin.0 { latin } else { arabic };
+        let want = adv * s.1 / upm;
+        assert!(
+            (s.4 - want).abs() < 0.02,
+            "the space is drawn {} wide where its face says {} at {} pt",
+            s.4,
+            want,
+            s.1
+        );
+        assert!(
+            (edge(&with) - edge(&without) - s.4).abs() < 0.02,
+            "the line with the space is {} wide and without it {} wide, a difference of {} where the space is drawn {}",
+            edge(&with),
+            edge(&without),
+            edge(&with) - edge(&without),
+            s.4
+        );
+    }
+
     fn three_lines() -> Doc {
         Doc {
             title: None,
