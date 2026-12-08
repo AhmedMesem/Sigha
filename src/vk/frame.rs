@@ -352,6 +352,14 @@ impl Vk {
     }
 
     pub fn create_set(&mut self, layout: Handle) -> Result<Handle, String> {
+        // A test can make this allocation fail at a call of its choosing. The
+        // seam exists only when the library is built for tests, and it returns
+        // the same error the driver's own failure returns, so the caller takes
+        // one path whether the failure is real or injected.
+        #[cfg(test)]
+        if fail::set_should_fail() {
+            return Err("descriptor set allocation failed".into());
+        }
         unsafe {
             for attempt in 0..2 {
                 if self.desc_pools.is_empty() || attempt == 1 {
@@ -940,5 +948,65 @@ impl Vk {
         
         self.images[iidx].initialized = true;
         Ok(st)
+    }
+}
+
+/// Test seams for the failure paths of this module.
+///
+/// Nothing here is compiled into a library built for anything but tests, so the
+/// shipped binary has no way to reach it: there is no flag, no environment
+/// variable and no branch in the release code. A failure injected here is
+/// counted per thread, so tests running side by side cannot arm each other's.
+#[cfg(test)]
+pub mod fail {
+    use std::cell::Cell;
+
+    thread_local! {
+        static AT: Cell<Option<usize>> = Cell::new(None);
+        static SEEN: Cell<usize> = Cell::new(0);
+    }
+
+    /// Make the `at`th descriptor set allocation after this call fail, counting
+    /// from zero. Every other allocation in the run succeeds.
+    pub fn arm_set_failure(at: usize) {
+        AT.with(|c| c.set(Some(at)));
+        SEEN.with(|c| c.set(0));
+    }
+
+    /// Let every later allocation succeed again.
+    pub fn disarm() {
+        AT.with(|c| c.set(None));
+    }
+
+    /// True for the one allocation the test armed, and for no other.
+    pub(crate) fn set_should_fail() -> bool {
+        AT.with(|a| match a.get() {
+            None => false,
+            Some(at) => {
+                let n = SEEN.with(|s| {
+                    let n = s.get();
+                    s.set(n + 1);
+                    n
+                });
+                n == at
+            }
+        })
+    }
+
+    mod tests {
+        use super::{arm_set_failure, disarm, set_should_fail};
+
+        /// The seam fails at the call the test chose and at no other. A seam
+        /// that failed at every call would let a test pass by failing
+        /// somewhere the code under test does not look, and one that never
+        /// failed would report green without running the failure path at all.
+        #[test]
+        fn the_seam_fails_at_the_call_the_test_chose() {
+            arm_set_failure(2);
+            let got: Vec<bool> = (0..5).map(|_| set_should_fail()).collect();
+            assert_eq!(got, vec![false, false, true, false, false], "the seam fired at the wrong call");
+            disarm();
+            assert!(!set_should_fail(), "a disarmed seam still fails");
+        }
     }
 }
