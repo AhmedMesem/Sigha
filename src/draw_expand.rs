@@ -248,30 +248,44 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let (cx, cy) = (x * scale, y * scale);
                 let r_out = r_outer * scale;
                 let r_in = (r_outer - thickness).max(0.0) * scale;
-                let solid = *color;
-                let fade = [color[0], color[1], color[2], 0.0];
-                
-                // A ring already fades its own edge: the two stations either
-                // side of the band carry zero alpha, so the coverage of a pixel
-                // on the rim is the alpha the band gave it. An edge equation
-                // here would count that edge a second time.
-                let e = [NO_EDGE; 4];
                 let n = ((sweep.abs() * r_out / 4.0).ceil() as usize).clamp(8, 128);
-                for k in 0..=n {
+                let full = (sweep.abs() - std::f32::consts::TAU).abs() < 1e-4;
+                let at = |k: usize, r: f32| {
                     let a = start + sweep * k as f32 / n as f32;
-                    let (sin, cos) = (a.sin(), a.cos());
-                    for (r, col) in [(r_out + 1.0, fade), (r_out, solid), (r_in, solid), (r_in - 1.0, fade)] {
-                        push_vertex(&mut verts, [cx + sin * r, cy - cos * r], [uv[0], uv[1]], col, &e);
-                    }
-                    if k > 0 {
-                        let pp = base + 4 * (k as u16 - 1);
-                        let q = pp + 4;
-                        
-                        for (a0, a1) in [(0u16, 1u16), (1, 2), (2, 3)] {
-                            for i in [pp + a0, pp + a1, q + a1, pp + a0, q + a1, q + a0] {
-                                indices.push(i);
-                            }
+                    (cx + a.sin() * r, cy - a.cos() * r)
+                };
+                // A ring is a band, and each piece of it between two stations is
+                // a quad whose two long sides are chords of its two rims. Those
+                // two are the edges: the sides running from one rim to the other
+                // are inside the band, and a pixel is covered once however many
+                // pieces meet in it. A ring that does not close also has a real
+                // edge where it starts and where it stops.
+                for k in 1..=n {
+                    let (o0, o1) = (at(k - 1, r_out), at(k, r_out));
+                    let (i0, i1) = (at(k - 1, r_in), at(k, r_in));
+                    let mid = (
+                        (o0.0 + o1.0 + i1.0 + i0.0) * 0.25,
+                        (o0.1 + o1.1 + i1.1 + i0.1) * 0.25,
+                    );
+                    let mut e = [NO_EDGE; 4];
+                    e[0] = edge_eq(o0, o1, mid);
+                    e[1] = edge_eq(i0, i1, mid);
+                    if !full {
+                        if k == 1 {
+                            e[2] = edge_eq(i0, o0, mid);
                         }
+                        if k == n {
+                            e[3] = edge_eq(i1, o1, mid);
+                        }
+                    }
+                    let voff = verts.len() / VERTEX_BYTES - chunk_start;
+                    for tri in [[o0, o1, i1], [o0, i1, i0]] {
+                        for q in tri {
+                            push_vertex(&mut verts, [q.0, q.1], [uv[0], uv[1]], *color, &e);
+                        }
+                    }
+                    for i in 0..6u16 {
+                        indices.push(voff as u16 + i);
                     }
                 }
                 p.white_tex
