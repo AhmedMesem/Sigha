@@ -93,7 +93,8 @@ pub const SUPPORTED: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024
 /// One sentence of orientation, sent with the `initialize` answer.
 const INSTRUCTIONS: &str = "This server reads and writes files on the machine it runs on. Paths may be \
      absolute, or relative to the directory the server was started in. A tool that writes returns the \
-     path it wrote.";
+     path it wrote. Long conversions can exceed a client's default request timeout, so raise it for \
+     large inputs; the server cannot negotiate that limit for you.";
 
 /// How often a running call reports progress, when the client asked for it.
 const PROGRESS_EVERY: Duration = Duration::from_millis(120);
@@ -124,26 +125,38 @@ impl Progress {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let wire = wire.clone();
         let token = token.clone();
-        let thread = std::thread::spawn(move || loop {
-            match stopped.recv_timeout(PROGRESS_EVERY) {
-                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        let thread = std::thread::spawn(move || {
+            // What the cell said when the call started. A note that repeats it is
+            // not progress: it tells the client nothing it did not already know,
+            // and a conversion that never writes the cell would otherwise report
+            // the same number a hundred times. The cell is the window's own, so a
+            // bar that does not move here is a bar that does not move there.
+            let mut last = source();
+            loop {
+                match stopped.recv_timeout(PROGRESS_EVERY) {
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                let Some((fraction, message)) = source() else { continue };
+                if last.as_ref() == Some(&(fraction, message.clone())) {
+                    continue;
+                }
+                last = Some((fraction, message.clone()));
+                let note = Value::Obj(vec![
+                    ("jsonrpc".to_string(), Value::Str("2.0".to_string())),
+                    ("method".to_string(), Value::Str("notifications/progress".to_string())),
+                    (
+                        "params".to_string(),
+                        Value::Obj(vec![
+                            ("progressToken".to_string(), token.clone()),
+                            ("progress".to_string(), Value::Num(f64::from(fraction))),
+                            ("total".to_string(), Value::Num(1.0)),
+                            ("message".to_string(), Value::Str(message)),
+                        ]),
+                    ),
+                ]);
+                let _ = wire.message(&note);
             }
-            let Some((fraction, message)) = source() else { continue };
-            let note = Value::Obj(vec![
-                ("jsonrpc".to_string(), Value::Str("2.0".to_string())),
-                ("method".to_string(), Value::Str("notifications/progress".to_string())),
-                (
-                    "params".to_string(),
-                    Value::Obj(vec![
-                        ("progressToken".to_string(), token.clone()),
-                        ("progress".to_string(), Value::Num(f64::from(fraction))),
-                        ("total".to_string(), Value::Num(1.0)),
-                        ("message".to_string(), Value::Str(message)),
-                    ]),
-                ),
-            ]);
-            let _ = wire.message(&note);
         });
         Ticker { stop: Some(stop), thread: Some(thread) }
     }
@@ -909,7 +922,13 @@ mod tests {
     fn a_call_that_asked_for_progress_reports_it_while_it_runs() {
         let meta = obj(vec![("progressToken", Value::Str("tok-1".to_string()))]);
         let input = call_request(11, "slow", Some(meta));
-        let run = run_with_progress(SLOW, &input, Progress::watching(|| Some((0.5, "reading".to_string()))));
+        let step = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&step);
+        let moving = Progress::watching(move || {
+            let n = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some((0.1 * (n as f32 + 1.0), format!("step {n}")))
+        });
+        let run = run_with_progress(SLOW, &input, moving);
         assert!(run.result.is_ok());
         let notes: Vec<&str> = run.wire.lines().filter(|line| line.contains("notifications/progress")).collect();
         assert!(!notes.is_empty(), "progress was reported while the call ran: {}", run.wire);
@@ -918,9 +937,26 @@ mod tests {
             note.get("params").and_then(|p| p.get("progressToken")).and_then(Value::str),
             Some("tok-1")
         );
-        assert_eq!(note.get("params").and_then(|p| p.get("message")).and_then(Value::str), Some("reading"));
+        let message = note.get("params").and_then(|p| p.get("message")).and_then(Value::str).unwrap_or("");
+        assert!(message.starts_with("step "), "the note says what the cell says: {message}");
         let answer = run.wire.lines().filter(|line| line.contains("\"id\":11")).next().expect("the answer");
         assert_eq!(parse_line(answer).get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(false)));
+    }
+
+    /// A cell that says the same thing all through a call is not progress. A real
+    /// client showed why: a conversion that never writes the cell reported the
+    /// same 5% "reading" a hundred times.
+    #[test]
+    fn a_progress_cell_that_never_moves_sends_nothing() {
+        let meta = obj(vec![("progressToken", Value::Str("tok-2".to_string()))]);
+        let still = Progress::watching(|| Some((0.05, "reading".to_string())));
+        let run = run_with_progress(SLOW, &call_request(15, "slow", Some(meta)), still);
+        assert!(run.result.is_ok());
+        assert!(
+            !run.wire.contains("notifications/progress"),
+            "a note that repeats the starting value is noise: {}",
+            run.wire
+        );
     }
 
     /// Progress nobody asked for is not sent: a client that did not offer a token

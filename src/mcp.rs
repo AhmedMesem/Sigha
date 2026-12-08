@@ -635,6 +635,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The shelf is proved before anything can fill it: a change put on it
+    /// directly comes back from `review`, and a session told to write directly
+    /// writes instead of staging.
+    #[test]
+    fn a_change_put_on_the_shelf_is_reviewable_and_a_direct_session_writes_it() {
+        use sigha_ipc::stage::Change;
+
+        let dir = scratch("shelf-direct");
+        let file = dir.join("note.txt");
+        std::fs::write(&file, "as it is now\n").expect("the file");
+        let gate = gate(&dir);
+        let writer: std::sync::Arc<dyn Fn(&std::path::Path, &[u8]) -> Result<(), String> + Send + Sync> =
+            std::sync::Arc::new(|path: &std::path::Path, bytes: &[u8]| {
+                std::fs::write(path, bytes).map_err(|e| e.to_string())
+            });
+
+        let direct = Shelf::new(Policy::headless().with_direct_writes(), std::sync::Arc::clone(&writer));
+        let allowed = gate.read_file(&Wanted::new(file.to_str().unwrap())).expect("admitted");
+        assert!(
+            matches!(direct.change(&allowed, b"new\n".to_vec(), "rewrite".to_string()), Change::Written),
+            "--allow-direct-writes writes instead of staging"
+        );
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), "new\n");
+        assert!(direct.list().is_empty(), "a direct write is not staged");
+
+        let reviewed = Shelf::new(Policy { reviewer: true, allow_direct_writes: false }, writer);
+        let id = match reviewed.change(&allowed, b"third\n".to_vec(), "rewrite again".to_string()) {
+            Change::Staged(id) => id,
+            other => panic!("expected a staged change, got {other:?}"),
+        };
+        let answer = review(&arguments(vec![("action", "list")]), &gate, &reviewed);
+        let listed = facts(&answer);
+        let changes = listed.get("changes").and_then(Value::arr).expect("a list");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].get("change_id").and_then(Value::str), Some(id.as_str()));
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("the file"),
+            "new\n",
+            "a staged change leaves the file alone"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn review_says_nothing_is_waiting_on_a_fresh_server() {
         let dir = scratch("review-empty");
