@@ -385,4 +385,54 @@ mod tests {
             assert!(union >= apart, "the union cannot be narrower than its parts");
         }
     }
+
+    /// Does subtracting the span's origin change the coverage it reports? The
+    /// same triangle is swept twice: once where it is, over a surface-sized
+    /// box, and once with the box origin subtracted, over a box the size of the
+    /// span. If the two disagree, the renderer's shift is where the coverage
+    /// goes.
+    #[test]
+    fn a_tile_built_from_the_span_origin_holds_what_the_absolute_one_holds() {
+        let (x0, y0) = (8.0f32, 8.0f32);
+        let (x1, y1) = (28.0f32, 28.0f32);
+        let (nx, ny) = (-0.70711f32, 0.70711f32);
+        let mk = |p: (f32, f32)| crate::raster::Pt::new(p.0, p.1);
+        let t = crate::raster::Triangle::new(
+            mk((x0 + nx * 0.5, y0 + ny * 0.5)),
+            mk((x0 - nx * 0.5, y0 - ny * 0.5)),
+            mk((x1 - nx * 0.5, y1 - ny * 0.5)),
+        )
+        .expect("a triangle")
+        .0;
+        let abs = fill_edges_bbox(&tri_edges(&[t]), 64, 64, 0.0, 0.0);
+        let o = 7u32;
+        let ss = SS as f32;
+        let rel = fill_edges_bbox(
+            &tri_edges(&[t]),
+            64 - o,
+            64 - o,
+            -(o as f32) * ss,
+            -(o as f32) * ss,
+        );
+        let val = |c: &Coverage, x: u32, y: u32| -> f32 {
+            if x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h {
+                0.0
+            } else {
+                c.data[((y - c.y) * c.w + (x - c.x)) as usize] as f32 / 255.0
+            }
+        };
+        let (mut ta, mut tb) = (0.0f32, 0.0f32);
+        for y in o..64 {
+            for x in o..64 {
+                ta += val(&abs, x, y);
+            }
+        }
+        for y in 0..(64 - o) {
+            for x in 0..(64 - o) {
+                tb += val(&rel, x, y);
+            }
+        }
+        println!("absolute {ta:.3}  from the span origin {tb:.3}");
+        assert!((ta - tb).abs() < 0.5, "the shift must not change the coverage");
+    }
 }
