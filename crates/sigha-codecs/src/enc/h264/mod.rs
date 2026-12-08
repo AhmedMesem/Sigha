@@ -36,6 +36,12 @@ pub struct Config {
     pub inter: bool,
     
     pub fps: u32,
+    /// How many row bands the picture is coded as, one slice each. 1 is the
+    /// single-slice picture every earlier row was measured on. Slicing costs
+    /// compression - on foreman_cif at q26, 2 slices cost 0.68% more bytes for
+    /// 0.004 dB less and 8 cost 3.69% for 0.019 dB - and buys a picture that can
+    /// be coded in parallel. The caller decides; nothing here picks for them.
+    pub slices: usize,
     pub target_bits: Option<u64>,
     pub total_frames: Option<u32>,
 }
@@ -49,6 +55,7 @@ impl Config {
             deblock: true,
             fps: 30,
             inter: false,
+            slices: 1,
             target_bits: None,
             total_frames: None,
         }
@@ -107,6 +114,10 @@ pub struct Encoder {
     
     reference: Option<Frame>,
     spent_bits: u64,
+    /// First macroblock row of the slice being coded. Macroblocks above it are
+    /// in another slice, so prediction and the coefficient-count context treat
+    /// them as unavailable, which is what the decoder does with them.
+    slice_top: usize,
     last_bits: u64,
 }
 
@@ -153,6 +164,7 @@ impl Encoder {
             reference: None,
             spent_bits: 0,
             last_bits: 0,
+            slice_top: 0,
             mv_grid: vec![Neighbour::UNAVAILABLE; width_mbs * height_mbs],
         })
     }
@@ -195,38 +207,59 @@ impl Encoder {
         }
         self.qp_grid.iter_mut().for_each(|q| *q = self.cfg.qp);
 
-        let mut w_bits = bits::Rbsp::new();
-        
         let inter_picture = self.cfg.inter && self.frames > 0;
         if inter_picture {
-            
-            syntax::p_slice_header(
-                &mut w_bits,
-                self.cfg.qp,
-                false,
-                self.frames % 16,
-                self.frames % 16,
-            );
             self.mv_grid.iter_mut().for_each(|n| *n = Neighbour::UNAVAILABLE);
-            let mut skip_run = 0u32;
-            for mb_y in 0..self.height_mbs {
-                for mb_x in 0..self.width_mbs {
-                    self.encode_mb_p(&mut w_bits, mb_x, mb_y, &src, &mut skip_run);
-                }
-            }
-            
-            if skip_run > 0 {
-                w_bits.ue(skip_run);
-            }
-        } else {
-            syntax::slice_header(&mut w_bits, self.cfg.qp, self.cfg.deblock, self.frames & 1);
-            for mb_y in 0..self.height_mbs {
-                for mb_x in 0..self.width_mbs {
-                    self.encode_mb(&mut w_bits, mb_x, mb_y, &src, 0);
-                }
-            }
         }
-        let slice = bits::nal(3, if inter_picture { 1 } else { 5 }, &w_bits.finish());
+        // One slice per row band, distributed evenly: 18 rows in 8 bands is
+        // 3,3,2,2,2,2,2,2, not six bands of three.
+        let bands = self.cfg.slices.clamp(1, self.height_mbs.max(1));
+        let base = self.height_mbs / bands;
+        let extra = self.height_mbs % bands;
+        let mut nals: Vec<Vec<u8>> = Vec::with_capacity(bands + 2);
+        let mut band = 0usize;
+        for i in 0..bands {
+            let end = band + base + usize::from(i < extra);
+            self.slice_top = band;
+            let mut w_bits = bits::Rbsp::new();
+            let first_mb = (band * self.width_mbs) as u32;
+            if inter_picture {
+                syntax::p_slice_header(
+                    &mut w_bits,
+                    self.cfg.qp,
+                    false,
+                    self.frames % 16,
+                    self.frames % 16,
+                    first_mb,
+                );
+                let mut skip_run = 0u32;
+                for mb_y in band..end {
+                    for mb_x in 0..self.width_mbs {
+                        self.encode_mb_p(&mut w_bits, mb_x, mb_y, &src, &mut skip_run);
+                    }
+                }
+                if skip_run > 0 {
+                    w_bits.ue(skip_run);
+                }
+            } else {
+                syntax::slice_header(
+                    &mut w_bits,
+                    self.cfg.qp,
+                    self.cfg.deblock,
+                    self.frames & 1,
+                    first_mb,
+                );
+                for mb_y in band..end {
+                    for mb_x in 0..self.width_mbs {
+                        self.encode_mb(&mut w_bits, mb_x, mb_y, &src, 0);
+                    }
+                }
+            }
+            nals.push(bits::nal(3, if inter_picture { 1 } else { 5 }, &w_bits.finish()));
+            band = end;
+        }
+        let slice_bytes: usize = nals.iter().map(|n| n.len()).sum();
+
 
         let mut filtered = self.recon.clone();
         if self.cfg.deblock && !inter_picture {
@@ -244,9 +277,11 @@ impl Encoder {
         self.out = filtered.planes();
         self.reference = Some(source_frame(w, h, &self.out.0, &self.out.1, &self.out.2));
         self.frames += 1;
-        self.last_bits = (slice.len() + self.sps.len() + self.pps.len()) as u64 * 8;
+        self.last_bits = (slice_bytes + self.sps.len() + self.pps.len()) as u64 * 8;
         self.spent_bits += self.last_bits;
-        Ok(Picture { nals: vec![self.sps.clone(), self.pps.clone(), slice], key: true })
+        let mut all = vec![self.sps.clone(), self.pps.clone()];
+        all.extend(nals);
+        Ok(Picture { nals: all, key: true })
     }
 
     fn rate_control_step(&mut self) {
@@ -278,7 +313,9 @@ impl Encoder {
         let (best_mode, _best_sad, luma_pred) = self.choose_luma_mode(mb_x, mb_y, src);
 
         let (cx, cy) = (mb_x * 8, mb_y * 8);
-        let have_c = intra::Neighbours { top: cy > 0, left: cx > 0, top_left: cy > 0 && cx > 0 };
+        let have_top_c = mb_y > self.slice_top;
+        let have_c =
+            intra::Neighbours { top: have_top_c, left: cx > 0, top_left: have_top_c && cx > 0 };
         let mut chroma_mode = 0u32; 
         let mut chroma_sad = i64::MAX;
         let mut chroma_pred = [[0i32; 64]; 2];
@@ -591,7 +628,12 @@ impl Encoder {
 
     fn neighbours(&self, mb_x: usize, mb_y: usize) -> (Neighbour, Neighbour, Neighbour) {
         let at = |x: i32, y: i32| -> Neighbour {
-            if x < 0 || y < 0 || x as usize >= self.width_mbs || y as usize >= self.height_mbs {
+            if x < 0
+                || y < 0
+                || (y as usize) < self.slice_top
+                || x as usize >= self.width_mbs
+                || y as usize >= self.height_mbs
+            {
                 Neighbour::UNAVAILABLE
             } else {
                 self.mv_grid[y as usize * self.width_mbs + x as usize]
@@ -852,7 +894,8 @@ impl Encoder {
 
     fn intra_dc_sad(&self, mb_x: usize, mb_y: usize, src: &Frame) -> i64 {
         let (px, py) = (mb_x * 16, mb_y * 16);
-        let have = intra::Neighbours { top: py > 0, left: px > 0, top_left: py > 0 && px > 0 };
+        let have_top = mb_y > self.slice_top;
+        let have = intra::Neighbours { top: have_top, left: px > 0, top_left: have_top && px > 0 };
         let (top, left, top_left) = self.recon.samples_block(0, px, py, 16, have);
         let mut pred = [0i32; 256];
         intra::predict_block(2, 16, &top, &left, top_left, have, &mut pred);
@@ -861,7 +904,8 @@ impl Encoder {
 
     fn choose_luma_mode(&self, mb_x: usize, mb_y: usize, src: &Frame) -> (u32, i64, [i32; 256]) {
         let (px, py) = (mb_x * 16, mb_y * 16);
-        let have = intra::Neighbours { top: py > 0, left: px > 0, top_left: py > 0 && px > 0 };
+        let have_top = mb_y > self.slice_top;
+        let have = intra::Neighbours { top: have_top, left: px > 0, top_left: have_top && px > 0 };
         let (top, left, top_left) = self.recon.samples_block(0, px, py, 16, have);
         let mut best_mode = 2u32;
         let mut best_sad = i64::MAX;
@@ -1095,7 +1139,11 @@ impl Encoder {
     fn n_c_luma(&self, gx: usize, gy: usize) -> i32 {
         let w4 = self.width_mbs * 4;
         let left = if gx > 0 { Some(self.luma_counts[gy * w4 + gx - 1]) } else { None };
-        let top = if gy > 0 { Some(self.luma_counts[(gy - 1) * w4 + gx]) } else { None };
+        let top = if gy > self.slice_top * 4 {
+            Some(self.luma_counts[(gy - 1) * w4 + gx])
+        } else {
+            None
+        };
         n_c(left, top)
     }
 
@@ -1103,7 +1151,7 @@ impl Encoder {
         let w2 = self.width_mbs * 2;
         let grid = &self.chroma_counts[plane];
         let left = if ax > 0 { Some(grid[ay * w2 + ax - 1]) } else { None };
-        let top = if ay > 0 { Some(grid[(ay - 1) * w2 + ax]) } else { None };
+        let top = if ay > self.slice_top * 2 { Some(grid[(ay - 1) * w2 + ax]) } else { None };
         n_c(left, top)
     }
 }

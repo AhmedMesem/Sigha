@@ -24,7 +24,7 @@ use sigha_codecs::enc::h264::{Config, Encoder};
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 6 {
-        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv] [target_bytes] [total_frames]");
+        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv] [target_bytes] [total_frames] [slices]");
         std::process::exit(2);
     }
     let inp = &a[0];
@@ -38,6 +38,7 @@ fn main() {
     let deblock = a.get(8).map(|s| s != "0").unwrap_or(true);
     let target_bytes: Option<u64> = a.get(10).and_then(|s| s.parse().ok());
     let total_frames: Option<u32> = a.get(11).and_then(|s| s.parse().ok());
+    let slices: usize = a.get(12).and_then(|s| s.parse().ok()).unwrap_or(1);
 
     let mut cfg = Config::new(w, h, qp);
     cfg.fps = fps;
@@ -45,6 +46,7 @@ fn main() {
     cfg.deblock = deblock;
     cfg.target_bits = target_bytes.map(|b| b * 8);
     cfg.total_frames = total_frames;
+    cfg.slices = slices;
     let mut enc = Encoder::new(cfg).expect("encoder");
 
     let mut data = Vec::new();
