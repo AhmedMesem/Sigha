@@ -2115,3 +2115,27 @@ mod damage_tests {
         assert!(x + w >= 700.0, "the dropped commands must be repainted");
     }
 }
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::after_failed_open;
+
+    #[test]
+    fn a_failed_wayland_window_falls_through_to_x11_when_display_is_set() {
+        assert_eq!(
+            after_failed_open("wayland", true),
+            Some("x11"),
+            "a stale WAYLAND_DISPLAY with a working DISPLAY must still give a window"
+        );
+    }
+
+    #[test]
+    fn a_failed_wayland_window_returns_when_there_is_no_display_to_fall_back_to() {
+        assert_eq!(after_failed_open("wayland", false), None);
+    }
+
+    #[test]
+    fn a_failed_x11_window_does_not_fall_through_to_itself() {
+        assert_eq!(after_failed_open("x11", true), None);
+    }
+}
