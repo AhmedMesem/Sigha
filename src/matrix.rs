@@ -396,6 +396,44 @@ fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
     }
 }
 
+/// Pairs that are not a capability anyone could want: nothing that is not a
+/// mesh has a mesh, and a mesh has no sound. The first rule named four families
+/// and was wrong for the usual reason: it was written for the cases that came
+/// to mind. A document has no mesh by exactly the argument that a bitmap has
+/// none. They are marked rather than counted, so the number of pairs with no
+/// route can be read as the number worth closing instead of a number that is
+/// mostly arithmetic. A marked pair is never counted as a gap, and
+/// `no_marked_pair_is_routed` fails if one of them ever gets a route.
+pub fn nonsense(kind: &str, target: &str) -> bool {
+    let mesh_target = matches!(target, "stl" | "obj" | "gltf" | "glb");
+    let audio_target = matches!(target, "wav" | "flac");
+    if mesh_target {
+        return kind != "mesh";
+    }
+    kind == "mesh" && audio_target
+}
+
+
+/// Pairs with no route that are worth closing, by input family, largest first.
+/// A marked nonsense pair is not a gap and is not counted here: 520 audio pairs
+/// have no route and 416 of them are pairs somebody could want.
+pub fn gaps_by_kind() -> Vec<(&'static str, usize)> {
+    let mut m: Vec<(&'static str, usize)> = Vec::new();
+    for (ext, kind) in INPUT_EXTS {
+        let kind: &'static str = kind;
+        for (target, cell) in cells_for(ext) {
+            if cell.state == State::Absent && !nonsense(kind, target) {
+                match m.iter_mut().find(|(k, _)| *k == kind) {
+                    Some((_, n)) => *n += 1,
+                    None => m.push((kind, 1)),
+                }
+            }
+        }
+    }
+    m.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    m
+}
+
 /// What the matrix adds up to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -420,6 +458,10 @@ pub struct Counts {
     /// Every refused cell, listed or not, by reason.
     pub refused_no_reader: usize,
     pub refused_no_decoder: usize,
+    /// Pairs with no route that are not nonsense: the ones worth closing.
+    pub gaps: usize,
+    /// Pairs with no route that are marked nonsense and are not counted as gaps.
+    pub nonsense: usize,
 }
 
 impl Counts {
@@ -432,8 +474,8 @@ impl Counts {
 /// Walk every cell once and add it up.
 pub fn counts() -> Counts {
     let mut c = Counts { inputs: INPUT_EXTS.len(), outputs: TARGET_EXTS.len(), ..Counts::default() };
-    for (ext, _) in INPUT_EXTS {
-        for (_, cell) in cells_for(ext) {
+    for (ext, kind) in INPUT_EXTS {
+        for (target, cell) in cells_for(ext) {
             if cell.offered {
                 c.routed += 1;
             }
@@ -453,7 +495,13 @@ pub fn counts() -> Counts {
                         c.refused_unlisted += 1;
                     }
                 }
-                State::Absent => {}
+                State::Absent => {
+                    if nonsense(kind, target) {
+                        c.nonsense += 1;
+                    } else {
+                        c.gaps += 1;
+                    }
+                }
             }
         }
     }
@@ -492,6 +540,10 @@ pub fn report() -> String {
         c.refused_unlisted,
         c.cells() - c.routed - c.refused_unlisted,
         c.cells()
+    ));
+    s.push_str(&format!(
+        "  of the pairs with no route: {} are marked nonsense, {} are pairs worth closing\n",
+        c.nonsense, c.gaps
     ));
     s.push_str(&format!(
         "  refusals: {} with no reader for the input format, {} with no decoder for it\n",
@@ -734,5 +786,42 @@ mod tests {
         for line in text.lines().skip(1).take(INPUT_EXTS.len()) {
             assert_eq!(line.split_whitespace().count(), cols, "row: {line}");
         }
+    }
+
+    #[test]
+    fn no_marked_pair_is_routed() {
+        for (ext, kind) in INPUT_EXTS {
+            for t in TARGET_EXTS {
+                if nonsense(kind, t) {
+                    assert!(!cell(ext, t).offered, "{ext} -> {t} is marked nonsense and offered");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_cell_is_routed_refused_listed_a_gap_or_nonsense() {
+        let c = counts();
+        assert_eq!(c.routed + c.refused_unlisted + c.gaps + c.nonsense, c.cells());
+        // 2244 cells, 454 routed, 109 refused and never listed, so 1681 have
+        // no route at all. 396 of those are marked nonsense and 1285 are pairs
+        // worth closing.
+        assert_eq!(c.gaps, 1285);
+        assert_eq!(c.nonsense, 396);
+    }
+
+    #[test]
+    fn the_gaps_by_family_add_up_and_do_not_count_nonsense() {
+        let g = gaps_by_kind();
+        assert_eq!(g.iter().map(|(_, n)| *n).sum::<usize>(), counts().gaps);
+        // Audio and video look like the biggest holes and are: the marked
+        // nonsense takes 104 and 112 out of them and they are still first.
+        assert_eq!(g[0], ("audio", 416));
+        assert_eq!(g[1], ("video", 308));
+        assert_eq!(g[2], ("image", 162));
+        assert_eq!(g[3], ("mesh", 96));
+        assert_eq!(g[4], ("office", 90));
+        assert_eq!(g[5], ("md", 40));
+        assert_eq!(g[6], ("drawing", 34));
     }
 }
