@@ -745,6 +745,42 @@ impl Layer {
         }
     }
 
+    /// Place this layer over another layer instead of over the page: the result
+    /// of an inner filter becomes the input of the filter that encloses it, so
+    /// the enclosing blur sees the child's blurred image and not the child's
+    /// raw shape.
+    fn composite_into(&self, dst: &mut Layer, region: [f32; 4]) {
+        if self.hi.0 < self.lo.0 {
+            return;
+        }
+        let (bx, by) = (self.lo.0 as f32, self.lo.1 as f32);
+        let (bw, bh) = ((self.hi.0 - self.lo.0 + 1) as f32, (self.hi.1 - self.lo.1 + 1) as f32);
+        let rx0 = bx + region[0] * bw;
+        let ry0 = by + region[1] * bh;
+        let rx1 = rx0 + region[2] * bw;
+        let ry1 = ry0 + region[3] * bh;
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                if px < rx0 || px > rx1 || py < ry0 || py > ry1 {
+                    continue;
+                }
+                let i = ((y * self.w + x) * 4) as usize;
+                let a = self.data.get(i + 3).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                if a <= 0.0 {
+                    continue;
+                }
+                for c in 0..4 {
+                    let src = self.data.get(i + c).copied().unwrap_or(0.0);
+                    if let Some(slot) = dst.data.get_mut(i + c) {
+                        *slot = src + *slot * (1.0 - a);
+                    }
+                }
+                dst.mark(x, y);
+            }
+        }
+    }
+
     /// Place the layer over the page, inside the filter region and nowhere else.
     fn composite(&self, out: &mut [u8], region: [f32; 4]) {
         if self.hi.0 < self.lo.0 {
@@ -785,26 +821,40 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     let w = ((scene.width * scale).ceil() as u32).max(1);
     let h = ((scene.height * scale).ceil() as u32).max(1);
     let mut data = vec![255u8; w as usize * h as usize * 3];
-    // An element with a filter is painted into its own transparent layer and
-    // the layer is blurred once, then placed over the page. Everything under
-    // one filtered element shares that layer, so a group is blurred as one
-    // image instead of each child being blurred on its own.
-    let mut layer: Option<(Filter, f32, Layer)> = None;
+    // A filtered element is painted into its own transparent layer and the
+    // layer is blurred once, then placed over what is under it. Filters nest:
+    // an element inside a filtered group is blurred by its own filter and that
+    // result is blurred again by the group's, so the layers form a stack and an
+    // inner one is composited into the layer that encloses it, not onto the
+    // page. Everything under one filtered element shares its layer, so a group
+    // is blurred as one image instead of each child being blurred on its own.
+    let mut stack: Vec<(Filter, f32, Layer)> = Vec::new();
     let device = Mat::scale(scale, scale);
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
         let m = device.then(scene.view).then(item.ctm);
-        let want = item.filter.as_ref().map(|f| (f.key.clone(), f.seq));
-        let have = layer.as_ref().map(|l| (l.0.key.clone(), l.0.seq));
-        if want != have {
-            if let Some((f, sigma, mut l)) = layer.take() {
-                l.blur(sigma, f.region);
-                l.composite(&mut data, f.region);
+        // The filters an item carries are nested, so the layers it needs are a
+        // prefix of the stack that is already open. Close the ones that are not,
+        // innermost first, and open the rest.
+        let mut common = 0;
+        while common < item.filters.len()
+            && common < stack.len()
+            && stack[common].0.key == item.filters[common].key
+            && stack[common].0.seq == item.filters[common].seq
+        {
+            common += 1;
+        }
+        while stack.len() > common {
+            let Some((f, sigma, mut l)) = stack.pop() else { break };
+            l.blur(sigma, f.region);
+            match stack.last_mut() {
+                Some(parent) => l.composite_into(&mut parent.2, f.region),
+                None => l.composite(&mut data, f.region),
             }
-            if let Some(f) = item.filter.clone() {
-                let sigma = f.sigma * m.scale_factor();
-                layer = Some((f, sigma, Layer::new(w, h)));
-            }
+        }
+        for f in item.filters.iter().skip(common) {
+            let sigma = f.sigma * m.scale_factor();
+            stack.push((f.clone(), sigma, Layer::new(w, h)));
         }
         let clip = if item.clip.is_empty() {
             None
@@ -827,7 +877,7 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 if let Some(cm) = clip.as_ref() {
                     clip_coverage(&mut cov, cm, w);
                 }
-                match layer.as_mut() {
+                match stack.last_mut() {
                     Some(l) => l.2.paint(&cov, paint, scene, &loops, m, item.opacity),
                     None => paint_coverage(&mut data, w, &cov, paint, scene, &loops, m, item.opacity),
                 }
@@ -915,16 +965,19 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 if let Some(cm) = clip.as_ref() {
                     clip_coverage(&mut cov, cm, w);
                 }
-                match layer.as_mut() {
+                match stack.last_mut() {
                     Some(l) => l.2.paint(&cov, &stroke.paint, scene, &loops, m, item.opacity),
                     None => paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity),
                 }
             }
         }
     }
-    if let Some((f, sigma, mut l)) = layer.take() {
+    while let Some((f, sigma, mut l)) = stack.pop() {
         l.blur(sigma, f.region);
-        l.composite(&mut data, f.region);
+        match stack.last_mut() {
+            Some(parent) => l.composite_into(&mut parent.2, f.region),
+            None => l.composite(&mut data, f.region),
+        }
     }
     Target { w, h, data }
 }
@@ -1586,6 +1639,22 @@ mod tests {
         assert!(near > 120 && near < 165, "1.5 outside the edge is about 0.45 coverage, got {near}");
         let far = t.pixel(140, 80)[0];
         assert!(far > 240, "6 sigma out is white again, got {far}");
+    }
+
+    #[test]
+    fn a_filtered_child_is_blurred_by_its_filtered_parent_as_well() {
+        // The blue square carries its own sigma-2 filter and sits inside a group
+        // with sigma 12. A filter on a group applies to the group's rendered
+        // result, so the blue square is blurred twice and the parent's shadow
+        // reaches ten pixels past the child's own edge. Left out of the parent's
+        // layer, that pixel is page white, which is what this pins. Chrome at
+        // the same size gives 206,226,245 there.
+        let s = doc("width=\"300\" height=\"200\"><defs><filter id=\"big\" x=\"-0.5\" y=\"-0.5\" width=\"2\" height=\"2\"><feGaussianBlur stdDeviation=\"12\"/></filter><filter id=\"small\" x=\"-0.5\" y=\"-0.5\" width=\"2\" height=\"2\"><feGaussianBlur stdDeviation=\"2\"/></filter></defs><g filter=\"url(#big)\"><rect x=\"30\" y=\"60\" width=\"80\" height=\"80\" fill=\"#c00\"/><g filter=\"url(#small)\"><rect x=\"150\" y=\"60\" width=\"80\" height=\"80\" fill=\"#06c\"/></g></g></svg>");
+        let t = render(&s, 1.0);
+        let past = t.pixel(240, 100);
+        assert_ne!(past, [255, 255, 255], "the parent's blur reaches past the child's edge");
+        assert!(past[0] < 240, "and by a visible amount, got {past:?}");
+        assert!(past[2] > past[0], "and it is the child's blue, not a grey, got {past:?}");
     }
 
 }

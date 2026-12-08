@@ -238,7 +238,10 @@ pub struct Item {
     pub stroke: Option<Stroke>,
     pub opacity: f32,
     pub clip: Vec<Clip>,
-    pub filter: Option<Filter>,
+    /// Every filter that applies to this item, outermost first. A filter on a
+    /// group covers its children as well, so an item inside a filtered group
+    /// carries the group's filter in front of its own.
+    pub filters: Vec<Filter>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -329,7 +332,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     };
 
     let style = Style::default();
-    walk(&root, Mat::ID, &style, &defs, &filters, &mut scene, 0, &[], None)?;
+    walk(&root, Mat::ID, &style, &defs, &filters, &mut scene, 0, &[], &[])?;
     Ok(scene)
 }
 
@@ -832,7 +835,7 @@ fn shape_path(el: &El, _w: f32, _h: f32) -> Option<Path> {
     (!path.is_empty()).then_some(path)
 }
 
-fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: Option<&Filter>) -> Result<(), String> {
+fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: &[Filter]) -> Result<(), String> {
     if depth > 64 {
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
@@ -843,10 +846,15 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
     if let Some(c) = clip_of(el, ctm, defs) {
         clips.push(c);
     }
-    let mut filter = inherited_filter.cloned();
+    let mut chain: Vec<Filter> = inherited_filter.to_vec();
     if let Some(key) = filter_ref(el) {
         if let Some((sigma, region)) = filters.get(&key) {
-            filter = Some(Filter { key, seq: scene.items.len() as u32, sigma: *sigma, region: *region });
+            chain.push(Filter {
+                key,
+                seq: scene.items.len() as u32,
+                sigma: *sigma,
+                region: *region,
+            });
         }
     }
     let tag = el.local();
@@ -856,7 +864,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         }
         "g" | "a" | "svg" | "switch" => {
             for c in el.elements() {
-                walk(c, ctm, &style, defs, filters, scene, depth + 1, &clips, filter.as_ref())?;
+                walk(c, ctm, &style, defs, filters, scene, depth + 1, &clips, &chain)?;
             }
             return Ok(());
         }
@@ -869,7 +877,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
                             moved.attrs.push(("transform".to_string(), format!("translate({x},{y})")));
                         }
                     }
-                    walk(&moved, ctm, &style, defs, filters, scene, depth + 1, &clips, filter.as_ref())?;
+                    walk(&moved, ctm, &style, defs, filters, scene, depth + 1, &clips, &chain)?;
                 }
             }
             return Ok(());
@@ -891,7 +899,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         dash: style.dash.clone(),
         dash_offset: style.dash_offset,
     });
-    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip: clips, filter });
+    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip: clips, filters: chain });
     Ok(())
 }
 
