@@ -17,6 +17,14 @@
 //! where the neighbourhood is not flat: there the two renderers can legitimately
 //! differ in how they lay down a partial pixel, and the mean error over those
 //! pixels is the number that moves when edge coverage changes.
+//!
+//! That edge mean is agreement with another engine, not accuracy, and the two
+//! cannot be read as one. The reference enforces a minimum stroke width: it
+//! reads a 2 pixel stroke 5.2% thicker than the geometry and a 0.4 pixel stroke
+//! 74% thicker. A renderer that keeps the geometry is further from it on a thin
+//! stroke the more correct it is, and this census cannot see that difference.
+//! Every number below is agreement with the reference. For accuracy, compare a
+//! stroke's measured mass with its geometry.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -434,6 +442,10 @@ fn main() {
         refused,
         ref_failed,
         fixtures().len().min(limit)
+    );
+    println!(
+        "edge mean is agreement with the reference engine, not accuracy: it reads a 2 pixel \
+         stroke 5.2% and a 0.4 pixel stroke 74% thicker than the geometry"
     );
     println!(
         "flat-interior pixels {} mean error {:.4}   edge pixels {} mean error {:.4}",
