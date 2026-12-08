@@ -715,8 +715,9 @@ fn stitch_tiles(
     let row_bytes = (row_samples * l.bits as usize).div_ceil(8);
     let mut out = vec![0u8; row_bytes * l.height as usize];
     let across = l.width.div_ceil(tw);
-    let tile_row_bytes = (tw as usize * l.bits as usize).div_ceil(8);
-    let step = (l.bits as usize).div_ceil(8);
+    let tile_row_bytes =
+        (tw as usize * l.samples as usize * l.bits as usize).div_ceil(8);
+    let step = (l.samples as usize * l.bits as usize).div_ceil(8);
     for (i, (off, count)) in l.chunks.iter().enumerate() {
         let slice = data
             .get(*off..off.saturating_add(*count))
