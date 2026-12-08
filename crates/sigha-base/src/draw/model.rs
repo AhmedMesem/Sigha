@@ -669,7 +669,6 @@ pub const WARNING_CODES: &[&str] = &[
     "dxf.hatch_boundary_not_drawn",
     "dxf.layer_undeclared",
     "dxf.block_missing",
-    "dxf.block_not_placed",
     "dxf.entity_not_drawn",
     "dxf.insert_attributes_not_drawn",
     "dxf.text_style_not_carried",

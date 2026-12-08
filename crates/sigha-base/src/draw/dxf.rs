@@ -438,38 +438,6 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
         }
     }
 
-    // A block nothing places is the trap this reader exists to avoid: the page
-    // looks empty and the geometry sits in a definition no insert reaches.
-    let mut placed = vec![false; r.dwg.blocks.len()];
-    for e in r.dwg.entities.iter().chain(r.dwg.blocks.iter().flat_map(|b| b.entities.iter())) {
-        let b = match &e.kind {
-            Geometry::Insert { block, .. } => Some(*block),
-            Geometry::Dimension { block: Some(b), .. } => Some(*b),
-            _ => None,
-        };
-        if let Some(i) = b
-            && let Some(slot) = placed.get_mut(i as usize)
-        {
-            *slot = true;
-        }
-    }
-    let orphans: Vec<(String, usize)> = r
-        .dwg
-        .blocks
-        .iter()
-        .enumerate()
-        .filter(|(i, b)| !b.entities.is_empty() && !placed.get(*i).copied().unwrap_or(false))
-        .map(|(_, b)| (b.name.clone(), b.entities.len()))
-        .collect();
-    if !orphans.is_empty() {
-        let total: usize = orphans.iter().map(|(_, n)| *n).sum();
-        let names: Vec<String> = orphans.iter().take(4).map(|(n, c)| format!("{n} ({c})")).collect();
-        r.report.note(
-            "dxf.block_not_placed",
-            format!("{total} entities are in {} block definition(s) that nothing places: {}", orphans.len(), names.join(", ")),
-        );
-    }
-
     let mut census = r.dwg.census();
     census.unsupported = r.unsupported.clone();
     if r.hatch_count > 0 {

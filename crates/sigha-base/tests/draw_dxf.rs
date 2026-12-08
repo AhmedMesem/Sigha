@@ -6,6 +6,7 @@
 //! README) is the one that keeps the reader honest about where a drawing's geometry
 //! actually lives.
 
+use sigha_base::draw::account::{account, Family};
 use sigha_base::draw::*;
 use sigha_base::unit::{Unit, UpAxis};
 use std::path::PathBuf;
@@ -138,7 +139,7 @@ fn blocks_are_definitions_and_inserts_are_placements() {
     assert_eq!(d.blocks.first().map(|b| b.entities.len()), Some(2), "the definition holds its geometry once");
     assert_eq!(d.entities.len(), 2, "two placements");
     assert_eq!(d.drawn_count(), 4, "two placements of a two-entity block draw four things");
-    assert!(!r.has("dxf.block_not_placed"));
+    assert_eq!(account(&d, &r).count(Family::NotReached, "records in block definitions nothing in model space reaches"), 0);
     assert_eq!(r.census.blocks, 1);
 }
 
@@ -154,8 +155,10 @@ fn geometry_inside_a_block_nothing_places_is_reported_not_hidden() {
     let (d, r) = read(&f);
     assert!(d.entities.is_empty());
     assert_eq!(d.blocks.first().map(|b| b.entities.len()), Some(2));
-    assert!(r.has("dxf.block_not_placed"), "{}", r.loss_table());
-    assert!(r.loss_table().contains("2 entities are in 1 block definition"), "{}", r.loss_table());
+    let a = account(&d, &r);
+    assert!(a.is_closed() && a.is_consistent(), "{}", a.text());
+    assert_eq!(a.count(Family::NotReached, "records in block definitions nothing in model space reaches"), 2);
+    assert!(a.text().contains("not reached from model space"), "{}", a.text());
 }
 
 #[test]
@@ -376,9 +379,11 @@ fn a_real_floor_plan_reads_the_numbers_measured_from_it() {
 
     // Insert expansion is the number a renderer pays, and it is smaller than the
     // census: most of this file's blocks are definitions nothing in model space
-    // places, which is exactly the trap the block_not_placed note exists for.
+    // places, which is exactly the trap the account's not-reached family names.
     assert_eq!(d.drawn_count(), 1647, "primitives after expanding the placements model space makes");
-    assert!(r.has("dxf.block_not_placed"), "{}", r.loss_table());
+    let a = account(&d, &r);
+    assert!(a.is_closed() && a.is_consistent(), "{}", a.text());
+    assert!(a.count(Family::NotReached, "records in block definitions nothing in model space reaches") > 1000);
 
     // The loss table names what was lost, in numbers.
     let table = r.loss_table();
