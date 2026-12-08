@@ -240,6 +240,11 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
         return container_source(d);
     }
+    if looks_like_ogg(&head[..n]) {
+        let d = std::fs::read(path)
+            .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
+        return ogg_source(&d);
+    }
     if looks_like_mp3(&head[..n]) {
         let b = read_file(path)?;
         let frames = b.frames();
@@ -253,9 +258,45 @@ fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
     match first_track(&d)? {
         None => err("audio: the container has no audio track"),
         Some(TrackCodec::Aac) => Ok(Box::new(AacSource::from_bytes(d)?)),
+        Some(TrackCodec::Mp3) => mp3_track_source(&d),
         Some(c) if c.is_lossless() => Ok(Box::new(track::TrackReader::new(d, &c)?)),
         Some(other) => err(other.undecoded()),
     }
+}
+
+fn mp3_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let bytes = track::first_track_bytes(d)?;
+    let (skip, take) = track::first_track_edit(d)?;
+    let b = mp3::decode(&bytes)?;
+    let nch = b.stream.channels().max(1) as usize;
+    let mut s = int_samples(&b)?.to_vec();
+    
+    if skip > 0 {
+        let drop = (skip as usize).saturating_mul(nch).min(s.len());
+        s.drain(..drop);
+    }
+    if let Some(n) = take {
+        s.truncate((n as usize).saturating_mul(nch).min(s.len()));
+    }
+    let frames = s.len() / nch;
+    let f = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
+        .with_total_frames(frames as u64);
+    Ok(Box::new(OwnedSource { f, s, pos: 0, nch }))
+}
+
+fn ogg_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let b = ogg_audio(d)?;
+    let frames = b.frames();
+    let nch = b.stream.channels().max(1) as usize;
+    let s: Vec<i32> = match &b.samples {
+        BlockSamples::Int(v) => v.clone(),
+        BlockSamples::Float(v) => v
+            .iter()
+            .map(|&x| (x as f64 * 32768.0).round().clamp(-32768.0, 32767.0) as i32)
+            .collect(),
+    };
+    let f = stream_int(b.stream.sample_rate, b.stream.channels(), 16)?.with_total_frames(frames as u64);
+    Ok(Box::new(OwnedSource { f, s, pos: 0, nch }))
 }
 
 pub struct OwnedSource { f: StreamFormat, s: Vec<i32>, pos: usize, nch: usize }

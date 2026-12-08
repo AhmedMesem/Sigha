@@ -12,6 +12,8 @@ pub enum TrackCodec {
     
     Flac,
     
+    Mp3,
+    
     Other(String),
 }
 
@@ -21,6 +23,7 @@ impl TrackCodec {
         match self {
             TrackCodec::Aac => "AAC-LC".to_string(),
             TrackCodec::Flac => "FLAC".to_string(),
+            TrackCodec::Mp3 => "MP3".to_string(),
             TrackCodec::Pcm { bytes, big_endian, unsigned } => {
                 let order = if *big_endian { "big" } else { "little" };
                 let sign = if *unsigned { "unsigned" } else { "signed" };
@@ -71,7 +74,7 @@ fn mp4_codec(t: &mp4::Track) -> TrackCodec {
         b"raw " => TrackCodec::Pcm { bytes: 1, big_endian: false, unsigned: true },
         b"mp4a" => match t.object_type {
             0x40 | 0x66 | 0x67 | 0x68 => TrackCodec::Aac,
-            0x69 | 0x6B => TrackCodec::Other("MP3 (mp4a, object type 0x6B)".into()),
+            0x69 | 0x6B => TrackCodec::Mp3,
             0xDD => TrackCodec::Other("Vorbis (mp4a, object type 0xDD)".into()),
             o => TrackCodec::Other(format!("MPEG-4 audio (mp4a, object type 0x{o:02X})")),
         },
@@ -111,7 +114,7 @@ fn mkv_codec(t: &mkv::Track) -> TrackCodec {
         }
         "A_OPUS" => TrackCodec::Other("Opus (A_OPUS)".into()),
         "A_VORBIS" => TrackCodec::Other("Vorbis (A_VORBIS)".into()),
-        "A_MPEG/L3" => TrackCodec::Other("MP3 (A_MPEG/L3)".into()),
+        "A_MPEG/L3" => TrackCodec::Mp3,
         "A_ALAC" => TrackCodec::Other("ALAC (A_ALAC)".into()),
         "A_AC3" => TrackCodec::Other("AC-3 (A_AC3)".into()),
         other => TrackCodec::Other(other.to_string()),
@@ -123,6 +126,54 @@ pub fn undecoded_codec(e: &str) -> Option<String> {
     let rest = &e[at + "the first audio track is ".len()..];
     let end = rest.find("; this build does not decode it")?;
     Some(rest[..end].to_string())
+}
+
+pub fn first_track_bytes(d: &[u8]) -> Result<Vec<u8>> {
+    let packets: Vec<(u64, u32)> = if mp4::is_mp4(d) {
+        match mp4::audio_tracks(d)?.into_iter().next() {
+            Some(t) => t.packets,
+            None => return err("audio: the container has no audio track"),
+        }
+    } else if mkv::is_mkv(d) {
+        match mkv::audio_tracks(d)?.into_iter().next() {
+            Some(t) => t.packets,
+            None => return err("audio: the container has no audio track"),
+        }
+    } else {
+        return err("audio: a packed audio track is read from MP4 or MKV only");
+    };
+    let mut out = Vec::new();
+    for (off, len) in packets {
+        let a = off as usize;
+        let b = a + len as usize;
+        if b > d.len() {
+            return err(format!("audio: a track frame at {a}+{len} runs past the end of the file"));
+        }
+        out.extend_from_slice(&d[a..b]);
+    }
+    Ok(out)
+}
+
+pub fn first_track_edit(d: &[u8]) -> Result<(u64, Option<u64>)> {
+    if mp4::is_mp4(d) {
+        let t = mp4::audio_tracks(d)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| MediaError("audio: the container has no audio track".into()))?;
+        let skip = t.edit_start;
+        let take = t.edit_duration.and_then(|(dur, ts)| {
+            if ts == 0 {
+                None
+            } else {
+                Some((dur.saturating_mul(t.sample_rate as u64) + ts as u64 / 2) / ts as u64)
+            }
+        });
+        return Ok((skip, take));
+    }
+    if mkv::is_mkv(d) {
+        return Ok((0, None));
+    }
+    err("audio: a packed audio track is read from MP4 or MKV only")
 }
 
 pub struct TrackReader {
@@ -293,7 +344,7 @@ impl TrackReader {
                     }),
                 })
             }
-            TrackCodec::Aac | TrackCodec::Other(_) => {
+            TrackCodec::Aac | TrackCodec::Mp3 | TrackCodec::Other(_) => {
                 err("audio: this track is not one the lossless reader copies")
             }
         }

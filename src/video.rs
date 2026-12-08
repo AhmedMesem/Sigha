@@ -276,7 +276,16 @@ struct Carried {
     spec: AudioSpec,
 }
 
-fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
+enum Sound {
+    
+    None,
+    
+    Carry(Carried),
+    
+    Reencode,
+}
+
+fn carried_audio(input: &str) -> Result<Sound, Ours> {
     let bytes = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
     if !crate::codecs::media::container::mp4::is_mp4(&bytes) {
         
@@ -287,9 +296,15 @@ fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
     let tracks = crate::codecs::media::container::mp4::tracks(&bytes)
         .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
     let Some(a) = tracks.iter().find(|t| t.is_audio()) else {
-        return Ok(None);
+        return Ok(Sound::None);
     };
     if a.codec_label() != "aac" {
+        
+        let track = crate::codecs::media::audio::track::first_track(&bytes)
+            .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+        if matches!(track, Some(crate::codecs::media::audio::TrackCodec::Mp3)) {
+            return Ok(Sound::Reencode);
+        }
         return Err(Ours::NotOurs(format!(
             "the sound in {input} is {} and this build carries AAC only",
             a.codec_label()
@@ -300,7 +315,7 @@ fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
         let at = s.offset as usize;
         frames.push((bytes[at..at + s.size as usize].to_vec(), s.duration));
     }
-    Ok(Some(Carried {
+    Ok(Sound::Carry(Carried {
         frames,
         spec: AudioSpec {
             sample_rate: a.sample_rate,
@@ -351,7 +366,7 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         OpenError::NotOurs(m) => Ours::NotOurs(m),
         OpenError::Broken(m) => Ours::Failed(m),
     })?;
-    let audio = carried_audio(input)?;
+    let sound = carried_audio(input)?;
     let (w, h) = (src.width(), src.height());
     let times = src.times();
     let fps = if times.len() > 1 && times[1] > times[0] {
@@ -367,9 +382,10 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
     } else {
         Cut { first: 0, count: times.len(), short_by: 0.0 }
     };
-    let audio = match audio {
-        Some(_) if cutting => Some(trimmed_audio(input, start_t, dur)?),
-        other => other,
+    let audio = match sound {
+        Sound::None => None,
+        Sound::Carry(c) if !cutting => Some(c),
+        Sound::Carry(_) | Sound::Reencode => Some(trimmed_audio(input, start_t, dur)?),
     };
     if cut.short_by > 0.0 && std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
         
