@@ -1,4 +1,5 @@
 use crate::util::{ensure_parent, Res};
+use sigha_formats::warn::Warning;
 
 pub const READ_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
 
@@ -11,8 +12,18 @@ pub fn reads_ext(ext: &str) -> bool {
 }
 
 pub fn decode_bytes(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
+    decode_bytes_notes(name, data, &mut Vec::new())
+}
+
+/// Read a picture and collect the notes the reader raised about it. Callers
+/// that can show a note use this; callers that only need pixels use
+/// `decode_bytes`, which drops them.
+pub fn decode_bytes_notes(name: &str, data: &[u8], notes: &mut Vec<Warning>) -> Res<crate::pix::Pix> {
     if crate::tiff_read::sniff(data) {
-        return crate::tiff_read::decode(data).map_err(|e| format!("{}: {}", name, e));
+        let (pix, raised) = crate::tiff_read::decode_with_notes(data)
+            .map_err(|e| format!("{}: {}", name, e))?;
+        notes.extend(raised);
+        return Ok(pix);
     }
     if crate::jpeg_read::sniff(data) {
         return crate::jpeg_read::decode(data).map_err(|e| format!("{}: {}", name, e));
@@ -67,15 +78,31 @@ pub fn convert(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> 
     convert_read(input, output, quality, max_dim).map(|(d, _)| d)
 }
 
-pub fn convert_read(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<(String, bool)> {
+pub fn convert_read(
+    input: &str,
+    output: &str,
+    quality: u8,
+    max_dim: Option<u32>,
+) -> Res<(String, Vec<Warning>)> {
     let data = std::fs::read(input).map_err(|e| format!("{}: {}", input, e))?;
-    let cut = crate::jpeg_read::sniff(&data) && !crate::jpeg_read::is_complete(&data);
-    convert_data(input, &data, output, quality, max_dim).map(|d| (d, cut))
+    let mut notes: Vec<Warning> = Vec::new();
+    if crate::jpeg_read::sniff(&data) && !crate::jpeg_read::is_complete(&data) {
+        notes.push(Warning::ImageIncomplete);
+    }
+    let dims = convert_data(input, &data, output, quality, max_dim, &mut notes)?;
+    Ok((dims, notes))
 }
 
-fn convert_data(input: &str, data: &[u8], output: &str, quality: u8, max_dim: Option<u32>) -> Res<String> {
+fn convert_data(
+    input: &str,
+    data: &[u8],
+    output: &str,
+    quality: u8,
+    max_dim: Option<u32>,
+    notes: &mut Vec<Warning>,
+) -> Res<String> {
     let data = data;
-    let img = decode_bytes(input, data)?;
+    let img = decode_bytes_notes(input, data, notes)?;
     let ext = crate::util::ext_of(output);
     let mut meta = crate::meta::read(data);
 
