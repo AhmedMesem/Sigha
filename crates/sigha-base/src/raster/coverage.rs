@@ -222,16 +222,23 @@ pub fn fill_edges_bbox_rule(
         }
         let row = (sy / SS - py0) as usize * bw as usize;
         let mut wind = 0i32;
-        let mut prev_x = crossings[0].0;
+        let mut run_start = 0.0f32;
+        let inside_at = |w: i32| match rule {
+            Rule::NonZero => w != 0,
+            Rule::EvenOdd => w & 1 != 0,
+        };
         for &(x, _, wnd) in &crossings {
-            let inside = match rule {
-                Rule::NonZero => wind != 0,
-                Rule::EvenOdd => wind & 1 != 0,
-            };
-            if inside && x > prev_x {
-                // The overlap of this span with each pixel it crosses, measured
-                // to a sixteenth of a pixel instead of snapped to the pixel.
-                let a0 = (prev_x as f64).max(sx0 as f64).min(sx1 as f64);
+            let before = wind;
+            wind += wnd;
+            if !inside_at(before) && inside_at(wind) {
+                run_start = x;
+            } else if inside_at(before) && !inside_at(wind) && x > run_start {
+                // A run is measured whole, from where the fill rule starts
+                // keeping the span to where it stops. Two triangles that meet
+                // inside a pixel make one run there; measured as two spans each
+                // rounds its own half and the pixel on the shared edge comes
+                // out a unit or two short of full.
+                let a0 = (run_start as f64).max(sx0 as f64).min(sx1 as f64);
                 let b0 = (x as f64).max(sx0 as f64).min(sx1 as f64);
                 if b0 > a0 {
                     let ss_f = ss as f64;
@@ -254,8 +261,6 @@ pub fn fill_edges_bbox_rule(
                     }
                 }
             }
-            wind += wnd;
-            prev_x = x;
         }
     }
     let mut cov = vec![0u8; acc.len()];
