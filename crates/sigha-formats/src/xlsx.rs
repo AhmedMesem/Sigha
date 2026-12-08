@@ -327,11 +327,16 @@ fn cell_ref(r: &str) -> Option<(usize, usize)> {
     let mut row = 0usize;
     let mut in_row = false;
     for ch in r.trim().chars() {
+        // The reference is whatever the file wrote. A column of fourteen
+        // letters, or a row of twenty digits, is past what the arithmetic holds,
+        // and wrapping lands the cell somewhere the file never named: refuse the
+        // reference instead and let the caller fall back to the running position.
         if !in_row && ch.is_ascii_alphabetic() {
-            col = col * 26 + (ch.to_ascii_uppercase() as usize - 'A' as usize + 1);
+            let digit = ch.to_ascii_uppercase() as usize - 'A' as usize + 1;
+            col = col.checked_mul(26)?.checked_add(digit)?;
         } else if ch.is_ascii_digit() {
             in_row = true;
-            row = row * 10 + (ch as usize - '0' as usize);
+            row = row.checked_mul(10)?.checked_add(ch as usize - '0' as usize)?;
         } else {
             return None;
         }
@@ -491,4 +496,23 @@ pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
         return Err(Error::Package(opc::Error::Missing("cell data".into())));
     }
     Ok(Parsed { doc, warnings })
+}
+
+#[cfg(test)]
+mod cell_ref_tests {
+    use super::*;
+
+    #[test]
+    fn a_reference_that_is_too_long_is_refused_rather_than_wrapping() {
+        // Fifteen letters name a column past what a machine word holds.
+        assert_eq!(cell_ref("AAAAAAAAAAAAAAA1"), None);
+        // Twenty digits name a row past what a machine word holds.
+        assert_eq!(cell_ref("A99999999999999999999"), None);
+    }
+
+    #[test]
+    fn an_ordinary_reference_still_reads() {
+        assert_eq!(cell_ref("B3"), Some((2, 1)));
+        assert_eq!(cell_ref("AA10"), Some((9, 26)));
+    }
 }
