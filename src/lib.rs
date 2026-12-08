@@ -513,6 +513,9 @@ pub struct RepairNote {
     
     pub what: crate::repair::RepairKind,
     
+    /// Where the repaired copy is, when one is kept. Empty when the copy was
+    /// folded into the output and removed, which is what happens when the
+    /// conversion succeeded: one input leaves one file, and it is the output.
     pub copy: String,
 }
 
@@ -660,7 +663,9 @@ pub fn convert(a: &Args) -> Res<String> {
     convert_detailed(a).map_err(|r| r.text).map(|o| {
         let mut s = match &o.repaired {
             
-            Some(r) if r.copy == a.input => format!("{}  [{}]", o.sentence(), r.sentence),
+            Some(r) if r.copy.is_empty() || r.copy == a.input => {
+                format!("{}  [{}]", o.sentence(), r.sentence)
+            }
             Some(r) => format!("{}  [{}; repaired copy is {}]", o.sentence(), r.sentence, r.copy),
             None => o.sentence(),
         };
@@ -1542,10 +1547,15 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     Ok(mut o) => {
                         
                         o.line = o.line.replace(&rep.path.display().to_string(), &a.input);
+                        // The copy did its job: the conversion read it and wrote
+                        // the output. One input leaves one file, so the copy
+                        // goes. It is kept only when the conversion failed,
+                        // which is the branch below.
+                        let _ = std::fs::remove_file(&rep.path);
                         let note = RepairNote {
                             sentence: rep.sentence,
                             what: rep.what,
-                            copy: rep.path.display().to_string(),
+                            copy: String::new(),
                         };
                         o.repaired = Some(note);
                         Ok(o)
