@@ -93,11 +93,12 @@ impl View {
 
     /// The quads a window fills to draw this drawing, in screen pixels.
     ///
-    /// One quad per straight run, `width_px` wide. A curve is tessellated first, so
-    /// the count is the drawing's segments at this zoom and not the file's entity
-    /// count: that is the number a window cares about, and the number this reports.
-    pub fn quads(&self, drawing: &Drawing, width_px: f64) -> Vec<[Point2; 4]> {
-        self.strokes(drawing, width_px).into_iter().map(|(_, _, q)| q).collect()
+    /// One quad per straight run, each at the width the file states and no thinner
+    /// than `floor_px`. A curve is tessellated first, so the count is the drawing's
+    /// segments at this zoom and not the file's entity count: that is the number a
+    /// window cares about, and the number this reports.
+    pub fn quads(&self, drawing: &Drawing, floor_px: f64) -> Vec<[Point2; 4]> {
+        self.strokes_weighted(drawing, floor_px).into_iter().map(|(_, _, q)| q).collect()
     }
 
     /// Text as axis-aligned rectangles on the pixel grid, one per scanline span.
@@ -139,10 +140,10 @@ impl View {
     pub fn strokes_with_face(
         &self,
         drawing: &Drawing,
-        width_px: f64,
+        floor_px: f64,
         face: Option<&Font>,
     ) -> Vec<(u16, Color, [Point2; 4])> {
-        let mut out = self.strokes(drawing, width_px);
+        let mut out = self.strokes_weighted(drawing, floor_px);
         let Some(face) = face else { return out };
         for (layer, color, g) in drawing.drawn_entities() {
             if !matches!(g, Geometry::Text { .. } | Geometry::MText { .. }) {
@@ -166,17 +167,6 @@ impl View {
                 }
                 k += 1.0;
             }
-        }
-        out
-    }
-
-    /// The same quads, each with the layer it sits on and the colour the file gave
-    /// it, so a renderer can resolve a layer's colour without walking the drawing
-    /// a second time and without the two walks disagreeing.
-    pub fn strokes(&self, drawing: &Drawing, width_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
-        let mut out = Vec::new();
-        for (layer, color, g) in drawing.drawn_entities() {
-            self.push_geometry(&mut out, layer, color, &g, width_px);
         }
         out
     }
