@@ -251,14 +251,17 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
     mesh.validate("STL")?;
     let mut report = Report::new(Convention::of(Format::StlBinary));
     writer_convention_note(&mut report, mesh.convention, Format::StlBinary);
-    if !mesh.parts.is_empty() {
+    // Parts without a name have no name to lose; the model decides which those
+    // are, so both writers read one predicate rather than keeping a copy each.
+    let named_parts = mesh.named_parts();
+    if named_parts > 0 {
         report.loss(
             "stl.part_names",
             Kind::PartNames,
-            mesh.parts.len(),
+            named_parts,
             format!(
                 "binary STL has no name field, so the {} part name(s) were dropped and the triangles are written as one flat list",
-                mesh.parts.len()
+                named_parts
             ),
         );
     }

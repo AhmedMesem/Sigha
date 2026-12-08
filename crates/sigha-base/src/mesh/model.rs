@@ -64,6 +64,20 @@ pub struct Part {
     pub triangle_count: usize,
 }
 
+impl Mesh {
+    /// The number of parts that carry a name.
+    ///
+    /// This is what a writer loses when the target format has no field for a
+    /// part name, and it is not the number of parts: a part with an empty name
+    /// has no name to lose. A binary STL whose eighty-byte header is blank reads
+    /// as exactly one such part, so the distinction is real and it lives here
+    /// rather than in each writer, where two copies of the condition would drift
+    /// apart one codec at a time.
+    pub fn named_parts(&self) -> usize {
+        self.parts.iter().filter(|p| !p.name.is_empty()).count()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Mesh {
     pub positions: Vec<Vec3>,

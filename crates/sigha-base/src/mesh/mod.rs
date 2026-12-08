@@ -272,6 +272,49 @@ mod roundtrip {
 
 
 
+
+
+
+    /// A binary STL whose eighty-byte header is blank has no part name in it,
+    /// so a writer that announces the loss of one is announcing a loss that
+    /// never happened. The part is still there, because the triangles are still
+    /// one list; what is absent is the name.
+    ///
+    /// This is the case outside the matrix above: every file this program writes
+    /// has text in the header, so the announcement is right for those, and this
+    /// test is built from a header of zeros rather than from one of them.
+    #[test]
+    fn a_stl_with_a_blank_header_has_no_part_name_to_lose() {
+        let cube_mesh = cube(Units::Metres, UpAxis::PlusY);
+        let dir = std::env::temp_dir().join("blank-header");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let src = dir.join("blank.stl");
+        write_path(&cube_mesh, &src).expect("the cube writes as stl");
+        let mut bytes = std::fs::read(&src).expect("the file it just wrote");
+        assert!(bytes.len() > 84, "a binary stl is a header, a count and facets");
+        for b in bytes.iter_mut().take(80) {
+            *b = 0;
+        }
+        std::fs::write(&src, &bytes).expect("the blanked file");
+        let (mesh, _) = read_path(&src).expect("a blank header still reads");
+        assert_eq!(mesh.parts.len(), 1, "the triangles are still one part");
+        assert!(
+            mesh.parts[0].name.is_empty(),
+            "the header is blank, so the part has no name, got {:?}",
+            mesh.parts[0].name
+        );
+        let (_, wn, _) = convert(&mesh, "ply");
+        assert!(
+            !wn.contains(&"ply.part_names"),
+            "nothing named was dropped, so nothing may be announced; announced {wn:?}"
+        );
+        let (_, wn, _) = convert(&mesh, "stl");
+        assert!(
+            !wn.contains(&"stl.part_names"),
+            "nothing named was dropped, so nothing may be announced; announced {wn:?}"
+        );
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.
