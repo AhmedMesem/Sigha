@@ -10,6 +10,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Offline file converter (images, documents, PDF, OCR) with first-class Arabic support"
 license = "MIT"
+publish = false
 # This package is a library only: the binaries are their own packages under crates/.
 autobins = false
 
