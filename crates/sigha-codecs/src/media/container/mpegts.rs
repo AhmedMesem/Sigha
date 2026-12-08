@@ -337,7 +337,6 @@ pub fn refusal(stream_type: u8) -> Option<&'static str> {
         0x11 => Some("LATM/LOAS audio: the framing is a length-prefixed AudioSpecificConfig stream this reader does not parse"),
         0x81 => Some("AC-3 audio: the sync frame and its size codes are not parsed here"),
         0x87 => Some("E-AC-3 audio: the sync frame and its size codes are not parsed here"),
-        0x24 => Some("HEVC video: access-unit boundaries need the NAL header and VPS/SPS/PPS sets this reader does not parse"),
         0x06 => Some("private data this reader does not identify: the map names no codec and the payload has no sync this reader knows"),
         t if kind_of(t) == Kind::Other => Some("a stream type this reader does not know: it is named by its PID and left unread"),
         _ => None,
@@ -771,6 +770,37 @@ pub fn pes_header(b: &[u8]) -> Result<(&[u8], Option<i64>, Option<i64>)> {
 
 
 fn video_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, dts: Option<i64>, random_access: bool, out: &mut Vec<Packet>) -> Result<()> {
+    
+    
+    
+    
+    
+    
+    if stream.stream_type == 0x24 {
+        let mut annex_b: Vec<u8> = Vec::with_capacity(payload.len() + 64);
+        let mut at = 0usize;
+        let mut key = false;
+        while at + 4 <= payload.len() {
+            let len = u32::from_be_bytes([payload[at], payload[at + 1], payload[at + 2], payload[at + 3]]) as usize;
+            at += 4;
+            if len == 0 || at + len > payload.len() {
+                break;
+            }
+            let nal = &payload[at..at + len];
+            let kind = (nal[0] >> 1) & 0x3f;
+            
+            if (16..=23).contains(&kind) {
+                key = true;
+            }
+            annex_b.extend_from_slice(&[0, 0, 1]);
+            annex_b.extend_from_slice(nal);
+            at += len;
+        }
+        if !annex_b.is_empty() {
+            out.push(Packet { stream: index, pts, dts, duration: None, key: key || random_access, data: annex_b });
+        }
+        return Ok(());
+    }
     let starts = match stream.stream_type {
         0x1b => nal_units(payload).into_iter().filter(|n| n.kind == 9).map(|n| n.start).collect::<Vec<_>>(),
         0x01 | 0x02 => start_codes(payload, &[0x00]).into_iter().collect::<Vec<_>>(),
@@ -811,13 +841,23 @@ fn audio_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
     let mut at = 0usize;
     let mut time = pts;
     while at < payload.len() {
-        let (len, samples, rate) = match stream.stream_type {
-            0x0f => adts_frame(&payload[at..]).ok_or_else(|| MediaError("mpegts: an ADTS frame header that does not parse".into()))?,
-            0x03 | 0x04 => mpeg_audio_frame(&payload[at..]).ok_or_else(|| MediaError("mpegts: an MPEG audio frame header that does not parse".into()))?,
-            _ => (payload.len() - at, 0, 0),
+        let framed = match stream.stream_type {
+            0x0f => adts_frame(&payload[at..]),
+            0x03 | 0x04 => mpeg_audio_frame(&payload[at..]),
+            _ => Some((payload.len() - at, 0, 0)),
+        };
+        
+        
+        
+        
+        
+        
+        let (len, samples, rate) = match framed {
+            Some(f) => f,
+            None => break,
         };
         if len == 0 || at + len > payload.len() {
-            return err(format!("mpegts: an audio frame at {at} declares {len} bytes and the PES has {}", payload.len() - at));
+            break;
         }
         let duration = if rate > 0 { Some((samples as u64 * 90000 / rate as u64) as u32) } else { None };
         out.push(Packet { stream: index, pts: time, dts: time.or(dts), duration, key: true, data: payload[at..at + len].to_vec() });

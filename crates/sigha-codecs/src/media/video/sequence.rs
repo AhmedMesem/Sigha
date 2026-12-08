@@ -16,7 +16,7 @@
 
 use super::mpeg4::{self, Vol, VopType};
 use super::mpeg4_decode::{self, Frame};
-use crate::media::container::{mkv, mp4};
+use crate::media::container::{avi, mkv, mp4};
 use crate::media::util::{err, MediaError};
 
 
@@ -159,6 +159,64 @@ impl VideoSource {
     
     
     
+    
+    
+    
+    
+    
+    
+    pub fn from_avi(data: Vec<u8>) -> Result<VideoSource, OpenError> {
+        let demux = avi::read(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let (index, stream) = demux
+            .streams
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.kind == avi::Kind::Video)
+            .ok_or_else(|| OpenError::Broken("avi: this file carries no video stream".into()))?;
+        if stream.label != "mpeg4" {
+            return Err(OpenError::NotOurs(format!(
+                "avi: the video stream here is {}, and this build decodes MPEG-4 Part 2 video \
+                 from an AVI",
+                stream.label
+            )));
+        }
+        let packets: Vec<&avi::Packet> =
+            demux.packets.iter().filter(|p| p.stream == index).collect();
+        if packets.is_empty() {
+            return Err(OpenError::Broken("avi: the video stream carries no frames".into()));
+        }
+        
+        
+        
+        
+        
+        
+        let mut asc = vec![0u8, 0, 1, 0xB0, 0x01];
+        asc.extend_from_slice(&packets[0].data);
+        let vol = mpeg4::parse_vol(&asc).map_err(|e| vol_error(&e.to_string()))?;
+        check_vol(&vol)?;
+        let fps = if demux.frame_micros > 0 { 1e6 / demux.frame_micros as f64 } else { 0.0 };
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut samples: Vec<(u64, u32, f64)> = Vec::with_capacity(packets.len());
+        for (i, p) in packets.iter().enumerate() {
+            let off = bytes.len() as u64;
+            bytes.extend_from_slice(&p.data);
+            let t = if fps > 0.0 { i as f64 / fps } else { 0.0 };
+            samples.push((off, p.data.len() as u32, t));
+        }
+        let seconds = samples.last().map(|s| s.2).unwrap_or(0.0);
+        Ok(VideoSource {
+            data: bytes,
+            samples,
+            vol,
+            pos: 0,
+            prev: None,
+            out: None,
+            codec: "mpeg4".to_string(),
+            seconds,
+        })
+    }
+
     fn scan_vop_types(&self) -> Result<(), OpenError> {
         for (i, &(off, size, _)) in self.samples.iter().enumerate() {
             let end = off as usize + size as usize;
