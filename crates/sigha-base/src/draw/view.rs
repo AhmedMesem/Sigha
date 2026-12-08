@@ -100,6 +100,36 @@ impl View {
         self.strokes(drawing, width_px).into_iter().map(|(_, _, q)| q).collect()
     }
 
+    /// Text as axis-aligned rectangles on the pixel grid, one per scanline span.
+    ///
+    /// Rectangles rather than two triangles per span because a triangle's diagonal
+    /// cuts every pixel it crosses in half: composited twice, a letter's interior
+    /// comes out at three-quarter coverage instead of full, which is a grey stem
+    /// where a black one was asked for. A rectangle has no diagonal.
+    pub fn text_rects(&self, drawing: &Drawing, face: Option<&Font>) -> Vec<(u16, Color, [f64; 4])> {
+        let Some(face) = face else { return vec![] };
+        let mut out = Vec::new();
+        for (layer, color, g) in drawing.drawn_entities() {
+            if !matches!(g, Geometry::Text { .. } | Geometry::MText { .. }) {
+                continue;
+            }
+            let Some((lo, hi)) = super::face::text_bounds(face, drawing, &g) else { continue };
+            let (s_lo, s_hi) = (self.to_screen([0.0, lo])[1], self.to_screen([0.0, hi])[1]);
+            let (k0, k1) = (s_lo.min(s_hi).floor(), s_lo.max(s_hi).ceil());
+            let mut k = k0;
+            while k < k1 {
+                let y = self.to_world([0.0, k + 0.5])[1];
+                for (x0, x1) in super::face::spans_at(face, drawing, &g, y) {
+                    let sx0 = self.to_screen([x0, 0.0])[0];
+                    let sx1 = self.to_screen([x1, 0.0])[0];
+                    out.push((layer, color, [sx0.min(sx1), k, (sx1 - sx0).abs(), 1.0]));
+                }
+                k += 1.0;
+            }
+        }
+        out
+    }
+
     /// The same quads, with text placed using `face`.
     ///
     /// A file names a font and carries none, so text can only be drawn with a face
