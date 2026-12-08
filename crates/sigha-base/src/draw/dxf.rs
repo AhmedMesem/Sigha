@@ -786,7 +786,22 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
             return;
         }
     };
-    let mut entity = Entity { layer, color, kind: geom, handle: None, owner: None };
+    let mut entity = Entity {
+        layer,
+        color,
+        kind: geom,
+        handle: None,
+        owner: None,
+        // 370 in hundredths of a millimetre. The negative values are inheritance
+        // states and each resolves somewhere different, so they are kept apart
+        // rather than flattened into "no weight".
+        lineweight: match i_of(rec, 370) {
+            Some(v) if v >= 0 => LineWeight::Stated(v as f32 / 100.0),
+            Some(-1) => LineWeight::ByLayer,
+            Some(-2) => LineWeight::ByBlock,
+            _ => LineWeight::Default,
+        },
+    };
     entity.handle = s_of(rec, 5).and_then(parse_handle);
     entity.owner = s_of(rec, 330).and_then(parse_handle);
     // A block reference the file has not defined yet is resolved after the whole
@@ -837,7 +852,14 @@ impl Reader<'_> {
             return;
         }
         let geom = Geometry::Polyline { points: p.points, bulges: p.bulges, closed: p.closed };
-        self.target(p.sink).push(Entity { layer: p.layer, color: p.color, kind: geom, handle: None, owner: None });
+        self.target(p.sink).push(Entity {
+            layer: p.layer,
+            color: p.color,
+            kind: geom,
+            handle: None,
+            owner: None,
+            lineweight: LineWeight::Default,
+        });
     }
 }
 

@@ -97,7 +97,8 @@ pub fn page_commands(
     line_px: f64,
 ) -> Vec<Cmd> {
     let face = crate::draw_export::text_face().map(|t| &t.font);
-    let strokes = view.strokes(drawing, line_px);
+    // Each span at the width the drawing states, floored at one device pixel.
+    let strokes = view.strokes_weighted(drawing, line_px);
     let rects = view.text_rects(drawing, face);
     let mut out = Vec::with_capacity(1 + strokes.len() + rects.len());
     out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: page });

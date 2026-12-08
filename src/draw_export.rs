@@ -129,7 +129,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     // One pixel at the raster width the image export uses, so the page and the
     // image weigh a line the same way.
     let line_px = (w as f64 / 1600.0).max(0.05);
-    for (layer, color, quad) in view.strokes(drawing, line_px) {
+    for (layer, color, quad) in view.strokes_weighted(drawing, line_px) {
         let ink = drawing.ink(layer, color, Background::Light);
         let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
         let (x0, y0) = mid(quad[0], quad[3]);
@@ -201,6 +201,71 @@ mod tests {
     }
 
     #[test]
+    fn a_stated_weight_draws_at_its_own_width_and_the_unit_is_what_decides_it() {
+        // A hundred units across at 1600 px is 16 px per unit, and the file states
+        // millimetres in $INSUNITS, so 0.50 mm is 8 px and 0.13 mm is 2.08 px. Both
+        // are clear of the one-device-pixel floor, which is the point: at the
+        // floorplan's own scale (0.79 px per unit) both weights floor to 1.0 and
+        // the measurement would prove the floor and nothing else. Two numbers that
+        // cannot both come out of a wrong conversion is what makes this a test.
+        //
+        // The two points at the corners set the bound to 0..100 by 0..100 so
+        // neither measured line sits on the page edge, where half of every stroke
+        // is outside the frame and clipping would be measured instead of width. A
+        // point inks nothing, so the bands are the two lines and only those.
+        let mut s = String::new();
+        s.push_str("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n");
+        s.push_str("0\nSECTION\n2\nENTITIES\n");
+        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n30\n11\n100\n21\n30\n370\n50\n");
+        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n70\n11\n100\n21\n70\n370\n13\n");
+        s.push_str("0\nPOINT\n8\n0\n10\n0\n20\n0\n");
+        s.push_str("0\nPOINT\n8\n0\n10\n100\n20\n100\n");
+        s.push_str("0\nENDSEC\n0\nEOF\n");
+        let (drawing, _r) = dxf::read(&s.replace('\n', "\r\n").into_bytes()).expect("the reader takes it");
+        let (rgba, w, h) = page(&drawing, 1600).expect("a page");
+        // Each line is a horizontal band, so the ink in a row divided by the page
+        // width is that row's coverage: summed over a band it is the band's
+        // thickness in pixels.
+        let mut rows: Vec<f64> = vec![0.0; h as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let i = (y * w as usize + x) * 4;
+                rows[y] += (255.0 - rgba[i] as f64) / 255.0;
+            }
+        }
+        let mut bands: Vec<(usize, usize)> = Vec::new();
+        let mut start: Option<usize> = None;
+        for (y, ink) in rows.iter().enumerate() {
+            if *ink > 1.0 {
+                if start.is_none() {
+                    start = Some(y);
+                }
+            } else if let Some(st) = start.take() {
+                bands.push((st, y));
+            }
+        }
+        if let Some(st) = start {
+            bands.push((st, h as usize));
+        }
+        let widths: Vec<f64> = bands.iter().map(|(a, b)| rows[*a..*b].iter().sum::<f64>() / w as f64).collect();
+        assert_eq!(widths.len(), 2, "two lines, two bands: bands {bands:?} widths {widths:?}");
+        // Sorted, because the bands come in page order and the page's y is flipped:
+        // the 0.13 mm line is the upper one and is therefore found first.
+        let mut sorted = widths.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(
+            (sorted[0] - 2.08).abs() < 0.5,
+            "0.13 mm at 16 px per unit is 2.08 px, measured {} in {widths:?}",
+            sorted[0]
+        );
+        assert!(
+            (sorted[1] - 8.0).abs() < 0.5,
+            "0.50 mm at 16 px per unit is 8.0 px, measured {} in {widths:?}",
+            sorted[1]
+        );
+    }
+
+    #[test]
     fn a_real_drawing_exports_a_page_that_is_inked_and_not_solid() {
         let (drawing, _) = floorplan();
         let (rgba, w, h) = page(&drawing, 1000).expect("a page");
@@ -263,7 +328,7 @@ mod tests {
             h as f64,
             0.0,
         );
-        assert_eq!(strokes, view.strokes(&drawing, 1.0).len(), "one path per stroke");
+        assert_eq!(strokes, view.strokes_weighted(&drawing, 1.0).len(), "one path per stroke");
         // And the text is on the page as filled shapes rather than as strokes, which
         // is what keeps a letter a letter: one closed path per glyph contour.
         let fills = text.matches("\nf\n").count();

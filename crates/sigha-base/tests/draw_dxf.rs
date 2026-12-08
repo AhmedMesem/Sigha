@@ -444,3 +444,76 @@ fn a_file_with_no_records_at_all_says_that_instead() {
     let (_d, r) = read(&f);
     assert!(r.notes.iter().any(|n| n.code == "dxf.no_entities"), "{:?}", r.notes);
 }
+
+#[test]
+fn a_line_weight_keeps_its_four_states_apart() {
+    // 370 is hundredths of a millimetre when it is a width, and an inheritance
+    // state when it is negative: -1 BYLAYER, -2 BYBLOCK, -3 the application
+    // default. They are four different things. Flattening BYBLOCK into "no
+    // weight" would make every door and window inside a block undrawable at the
+    // weight its insert asks for, because the width depends on which placement
+    // is being drawn and only the walker knows that.
+    let tables = "0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\nA-WALL\n70\n0\n62\n7\n6\nCONTINUOUS\n370\n13\n0\nENDTAB\n";
+    let entities = concat!(
+        "0\nLINE\n8\nA-WALL\n10\n0\n20\n0\n11\n10\n21\n0\n370\n50\n",
+        "0\nLINE\n8\nA-WALL\n10\n0\n20\n5\n11\n10\n21\n5\n370\n-1\n",
+        "0\nLINE\n8\nA-WALL\n10\n0\n20\n10\n11\n10\n21\n10\n370\n-2\n",
+        "0\nLINE\n8\nA-WALL\n10\n0\n20\n15\n11\n10\n21\n15\n370\n0\n",
+    );
+    let (d, _r) = read(&build("", tables, "", entities));
+    let states: Vec<LineWeight> = d.entities.iter().map(|e| e.lineweight).collect();
+    assert_eq!(
+        states,
+        vec![
+            LineWeight::Stated(0.50),
+            LineWeight::ByLayer,
+            LineWeight::ByBlock,
+            LineWeight::Stated(0.0),
+        ],
+        "a stated weight, BYLAYER, BYBLOCK and a stated zero are four different answers"
+    );
+    // And how they resolve before any placement is known: the stated ones as
+    // themselves, BYLAYER as the layer's 0.13 mm, BYBLOCK as not yet known.
+    let widths: Vec<Option<f32>> = d.entities.iter().map(|e| d.lineweight_mm(e)).collect();
+    assert_eq!(widths, vec![Some(0.50), Some(0.13), None, Some(0.0)],
+        "BYBLOCK cannot resolve without the insert that placed it, and None is that answer");
+    assert!(Drawing::lineweight_is_by_block(&d.entities[2]), "and the walker can see which one it is");
+    // A layer that states nothing leaves the chain at unknown rather than at an
+    // invented 0.25 mm.
+    let bare = "0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\nA-WALL\n70\n0\n62\n7\n6\nCONTINUOUS\n370\n-3\n0\nENDTAB\n";
+    let (d, _r) = read(&build("", bare, "", "0\nLINE\n8\nA-WALL\n10\n0\n20\n0\n11\n10\n21\n0\n370\n-1\n"));
+    let widths: Vec<Option<f32>> = d.entities.iter().map(|e| d.lineweight_mm(e)).collect();
+    assert_eq!(widths, vec![None], "a file that states no weight has no width");
+}
+
+#[test]
+fn a_block_placed_twice_resolves_its_weight_per_placement() {
+    // One block holding one line that says BYBLOCK, placed by two inserts that
+    // state 0.50 mm and 0.13 mm. The definition is written once and the width
+    // depends on which placement is being drawn, so an answer stored per block
+    // would give one width for both and pass a single-placement test.
+    let tables = "0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\nA-WALL\n70\n0\n62\n7\n6\nCONTINUOUS\n370\n-3\n0\nENDTAB\n";
+    let blocks = concat!(
+        "0\nBLOCK\n2\nDOOR\n70\n0\n10\n0\n20\n0\n",
+        "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n370\n-2\n",
+        "0\nENDBLK\n",
+    );
+    let entities = concat!(
+        "0\nINSERT\n2\nDOOR\n8\nA-WALL\n10\n0\n20\n0\n370\n50\n",
+        "0\nINSERT\n2\nDOOR\n8\nA-WALL\n10\n100\n20\n0\n370\n13\n",
+    );
+    let (d, _r) = read(&build("", tables, blocks, entities));
+    let widths: Vec<Option<f32>> = d
+        .drawn_entities_weighted()
+        .iter()
+        .map(|(_, _, _, w)| *w)
+        .collect();
+    assert_eq!(
+        widths,
+        vec![Some(0.50), Some(0.13)],
+        "one definition, two placements, two widths: the weight is per placement and not per block"
+    );
+    // And the same drawing's unweighted walk still returns the two records, so the
+    // two walks cannot disagree about what is drawn.
+    assert_eq!(d.drawn_entities().len(), 2);
+}
