@@ -96,6 +96,10 @@ impl<'a> Reader<'a> {
             return err("h264 cabac: this picture has no macroblocks");
         }
         let eng = Cabac::new(rbsp)?;
+        {
+            let (o0, r0) = eng.state();
+            eprintln!("ENGINE start range {r0} offset {o0}");
+        }
         Ok(Reader {
             eng,
             tuning: Tuning::default(),
@@ -115,17 +119,34 @@ impl<'a> Reader<'a> {
         let bin = self.eng.decision(&mut c)?;
         self.ctx[ctx_idx] = c;
         if self.tuning.trace {
-            eprintln!("  ctx {ctx_idx} state {:?} -> bin {bin} (bit {})", before, self.eng.tell());
+            let (offset, range) = self.eng.state();
+            eprintln!(
+                "  ctx {ctx_idx} state {:?} range {} offset {} -> bin {bin}",
+                before, range, offset
+            );
         }
         Ok(bin)
     }
 
     pub fn bypass(&mut self) -> Result<u32> {
-        self.eng.bypass()
+        let (offset, range) = self.eng.state();
+        let bit = self.eng.tell();
+        let bin = self.eng.bypass()?;
+        if self.tuning.trace {
+            let (o1, r1) = self.eng.state();
+            eprintln!("  BYP bit {bit} range {range} offset {offset} -> {r1}/{o1} bin {bin}");
+        }
+        Ok(bin)
     }
 
     pub fn terminate(&mut self) -> Result<bool> {
-        self.eng.terminate()
+        let (o0, r0) = self.eng.state();
+        let b = self.eng.terminate()?;
+        if self.tuning.trace {
+            let (o1, r1) = self.eng.state();
+            eprintln!("  TERM range {r0} offset {o0} -> bit {} range {r1} offset {o1}", b as u32);
+        }
+        Ok(b)
     }
 
     pub fn tell(&self) -> usize {
@@ -273,6 +294,9 @@ impl<'a> Reader<'a> {
                 let (gx, gy) = (mbx * 4 + bx, mby * 4 + by);
                 a = if gx == 0 { 1 } else { self.luma_block_cbf(gx - 1, gy) };
                 b = if gy == 0 { 1 } else { self.luma_block_cbf(gx, gy - 1) };
+                if self.tuning.dc {
+                    eprintln!("  nbr blk {blk} at ({bx},{by}) left ({},{}) {a} top ({},{}) {b}", gx as isize - 1, gy, gx, gy as isize - 1);
+                }
             }
             _ => {
                 let (bx, by) = (blk % 2, blk / 2);
