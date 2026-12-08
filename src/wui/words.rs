@@ -437,4 +437,21 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_stopped_converter_says_which_file_it_stopped_on_in_every_language() {
+        for lang in ALL.iter().map(|l| l.lang) {
+            let s = crate::wui::strings::refusal_words(
+                lang,
+                &crate::RefusalKind::ConverterStopped { path: "report.docx".to_string() },
+            );
+            assert!(s.contains("report.docx"), "{:?} lost the file name: {}", lang, s);
+            assert!(
+                !s.contains('{') && !s.contains('}'),
+                "{:?} left a slot in: {}",
+                lang,
+                s
+            );
+        }
+    }
 }

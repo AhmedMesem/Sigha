@@ -775,6 +775,33 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
             "تعمیر انجام شد، اما نسخه تعمیرشده هنوز شکست می‌خورد. {}",
             refusal_words(lang, inner)
         ),
+        (Lang::En, R::ConverterStopped { path }) => {
+            format!("The converter stopped while it was working on {path}. Nothing was written.")
+        }
+        (Lang::Ar, R::ConverterStopped { path }) => {
+            format!("توقف التحويل أثناء العمل على {path}. لم يُكتب شيء.")
+        }
+        (Lang::Fr, R::ConverterStopped { path }) => {
+            format!("Le convertisseur s'est arrêté pendant qu'il travaillait sur {path}. Rien n'a été écrit.")
+        }
+        (Lang::De, R::ConverterStopped { path }) => {
+            format!("Die Umwandlung wurde bei der Arbeit an {path} abgebrochen. Es wurde nichts geschrieben.")
+        }
+        (Lang::Es, R::ConverterStopped { path }) => {
+            format!("El conversor se detuvo mientras trabajaba en {path}. No se escribió nada.")
+        }
+        (Lang::Tr, R::ConverterStopped { path }) => {
+            format!("Dönüşüm {path} üzerinde çalışırken durdu. Hiçbir şey yazılmadı.")
+        }
+        (Lang::Ru, R::ConverterStopped { path }) => {
+            format!("Преобразователь остановился во время работы с {path}. Ничего не записано.")
+        }
+        (Lang::Uk, R::ConverterStopped { path }) => {
+            format!("Перетворювач зупинився під час роботи з {path}. Нічого не записано.")
+        }
+        (Lang::Fa, R::ConverterStopped { path }) => {
+            format!("تبدیل هنگام کار روی {path} متوقف شد. چیزی نوشته نشد.")
+        }
         (Lang::En, R::Failed) => "The conversion stopped before it finished.".into(),
         (Lang::Ar, R::Failed) => "توقف التحويل قبل أن يكتمل.".into(),
         (Lang::Fr, R::Failed) => "La conversion s'est arrêtée avant la fin.".into(),

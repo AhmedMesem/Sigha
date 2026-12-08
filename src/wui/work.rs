@@ -312,7 +312,7 @@ impl Queue {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert(&args)))
                     .unwrap_or_else(|_| {
                         Err(crate::Refusal::new(
-                            crate::RefusalKind::Failed,
+                            crate::RefusalKind::ConverterStopped { path: args.input.clone() },
                             format!("the converter stopped unexpectedly on {}; nothing was written", args.input),
                         ))
                     });
