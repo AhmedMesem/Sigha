@@ -9,7 +9,7 @@ pub mod audio_out;
 
 
 pub mod codecs;
-pub mod base;
+pub use sigha_base as base;
 pub mod formats;
 pub mod bmp_read;
 pub mod bmp_write;

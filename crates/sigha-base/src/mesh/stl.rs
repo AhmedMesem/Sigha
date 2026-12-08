@@ -1,5 +1,5 @@
 
-use crate::base::mesh::*;
+use crate::mesh::*;
 use std::collections::HashMap;
 
 struct Builder {

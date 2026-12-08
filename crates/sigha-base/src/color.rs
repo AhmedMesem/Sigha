@@ -6,7 +6,7 @@
 
 
 
-use crate::base::pixel::RgbF32;
+use crate::pixel::RgbF32;
 
 
 pub fn srgb_channel_to_linear(c: f32) -> f32 {

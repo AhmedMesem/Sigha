@@ -18,7 +18,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-pub use crate::base::deflate::inflate::adler32;
+pub use crate::deflate::inflate::adler32;
 
 const WINDOW: usize = 32_768;
 const MIN_MATCH: usize = 3;
@@ -671,14 +671,14 @@ pub fn deflate_raw(data: &[u8]) -> Vec<u8> {
 
 
 pub fn compress(data: &[u8]) -> Vec<u8> {
-    let mut scratch = crate::base::deflate::Scratch::new();
+    let mut scratch = crate::deflate::Scratch::new();
     compress_with(data, &mut scratch)
 }
 
 
 
-pub fn compress_with(data: &[u8], scratch: &mut crate::base::deflate::Scratch) -> Vec<u8> {
-    compress_with_effort(data, scratch, crate::base::deflate::enc::Effort::Default)
+pub fn compress_with(data: &[u8], scratch: &mut crate::deflate::Scratch) -> Vec<u8> {
+    compress_with_effort(data, scratch, crate::deflate::enc::Effort::Default)
 }
 
 
@@ -686,10 +686,10 @@ pub fn compress_with(data: &[u8], scratch: &mut crate::base::deflate::Scratch) -
 
 pub fn compress_with_effort(
     data: &[u8],
-    scratch: &mut crate::base::deflate::Scratch,
-    effort: crate::base::deflate::enc::Effort,
+    scratch: &mut crate::deflate::Scratch,
+    effort: crate::deflate::enc::Effort,
 ) -> Vec<u8> {
-    let body = crate::base::deflate::enc::deflate_with_effort(data, scratch, effort);
+    let body = crate::deflate::enc::deflate_with_effort(data, scratch, effort);
     let mut out = Vec::with_capacity(body.len() + 6);
     out.extend_from_slice(&[0x78, 0x9C]);
     out.extend_from_slice(&body);

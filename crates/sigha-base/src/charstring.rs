@@ -11,8 +11,8 @@
 
 
 
-use crate::base::cff::Index;
-use crate::base::font::{Bbox, OutlineSink};
+use crate::cff::Index;
+use crate::font::{Bbox, OutlineSink};
 
 const MAX_STACK: usize = 48;
 const MAX_DEPTH: usize = 10;

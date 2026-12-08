@@ -44,7 +44,7 @@ pub struct Font {
     glyf: (usize, usize),
     hmtx: (usize, usize),
     
-    cff: Option<(crate::base::cff::Program, usize, usize)>,
+    cff: Option<(crate::cff::Program, usize, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -113,7 +113,7 @@ impl Font {
             None
         } else if let Some(&(o, l)) = tables.get(b"CFF ") {
             let table = data.get(o..o + l).ok_or("font: CFF table out of bounds")?;
-            let program = crate::base::cff::Program::parse(table).ok_or("font: CFF table unreadable")?;
+            let program = crate::cff::Program::parse(table).ok_or("font: CFF table unreadable")?;
             Some((program, o, l))
         } else {
             return Err("font: no glyf outlines (CFF2 and other outline formats are not supported)".into());
