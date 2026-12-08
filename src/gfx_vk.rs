@@ -147,11 +147,11 @@ pub struct VkBackend {
     sets0: Vec<u64>,
     uniforms: Vec<Buffer>,
     atlas: VkAtlas,
-    /// A frame asked for a glyph the atlas had no room for. The atlas is
-    /// started over when the frame ends, never in the middle of one: a reset
-    /// mid-frame leaves every glyph the frame has already asked for pointing
-    /// at another glyph's pixels.
-    atlas_full: bool,
+    /// Set to the size of a glyph that found no room in the atlas. The atlas is
+    /// grown or started over when the frame ends, never in the middle of one:
+    /// either one mid-frame leaves every glyph the frame has already asked for
+    /// pointing at another glyph's pixels.
+    atlas_want: Option<(u32, u32)>,
     pictures: HashMap<u64, VkPic>,
     
     pic_sets: HashMap<TexId, u64>,
@@ -221,7 +221,7 @@ impl VkBackend {
             sets0,
             uniforms,
             atlas: VkAtlas { tex: atex, set: aset, size: ATLAS_START, cursor_x: 2, cursor_y: 2, row_h: 0, map: HashMap::new() },
-            atlas_full: false,
+            atlas_want: None,
             pictures: HashMap::new(),
             pic_sets: HashMap::new(),
             pic_tick: 0,
@@ -238,9 +238,22 @@ impl VkBackend {
     /// nothing in it depends on the atlas any more.
     fn end_frame(&mut self) {
         self.frame += 1;
-        if self.atlas_full {
+        let Some((w, h)) = self.atlas_want.take() else {
+            return;
+        };
+        let need = w.saturating_add(2).max(h.saturating_add(2));
+        let before = self.atlas.size;
+        while self.atlas.size < need && self.atlas.size < ATLAS_MAX {
+            if self.atlas_grow().is_err() {
+                break;
+            }
+        }
+        if self.atlas.size == before {
+            // Either the atlas is already big enough and full, or the glyph is
+            // larger than the largest atlas, or the device would not give us a
+            // larger one. Growing cannot help in any of them, so everything
+            // else gets a fresh atlas.
             self.atlas.reset();
-            self.atlas_full = false;
         }
     }
 
@@ -301,23 +314,13 @@ impl VkBackend {
             return (*uv, false);
         }
         let (w, h) = (raster.w, raster.h);
-        let mut pos = self.atlas.alloc(w, h);
-        // A glyph that does not fit grows the atlas until it does. One doubling
-        // is enough for the sizes a window uses and not for a zoomed view: a
-        // 300 point glyph at 8x is 2400 pixels wide, which needs 4096 and was
-        // given 2048, and the program then stopped on it.
-        while pos.is_none() && self.atlas.size < ATLAS_MAX {
-            if self.atlas_grow().is_err() {
-                break;
-            }
-            pos = self.atlas.alloc(w, h);
-        }
-        let Some(pos) = pos else {
-            // The atlas is full, or the glyph is larger than the largest atlas,
-            // or the device would not give us a larger one. Either way there is
-            // no room for it in this frame, so it draws nothing, and the atlas
-            // is started over when the frame ends.
-            self.atlas_full = true;
+        let Some(pos) = self.atlas.alloc(w, h) else {
+            // The atlas is full, or the glyph is larger than the largest atlas.
+            // Either way there is no room for it in this frame, so it draws
+            // nothing, and the frame ends by growing the atlas or starting it
+            // over. Growing it here would replace the texture every glyph the
+            // frame has already asked for is pointing into.
+            self.atlas_want = Some((w, h));
             return (self.atlas.blank_uv(), false);
         };
         if w > 0 && h > 0 {

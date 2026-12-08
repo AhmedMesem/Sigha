@@ -348,11 +348,13 @@ pub struct CpuBackend {
     
     moved_rows: Option<(u32, u32)>,
 
-    /// Set when a glyph found no room in the atlas. The atlas is started over
-    /// at the end of the frame, never in the middle of one: a reset mid-frame
-    /// leaves every glyph the frame has already asked for pointing at another
-    /// glyph's pixels.
-    atlas_full: bool,
+    /// Set to the size of a glyph that found no room in the atlas. The atlas is
+    /// grown or started over at the end of the frame, never in the middle of
+    /// one: growing or resetting mid-frame leaves every glyph the frame has
+    /// already asked for pointing at another glyph's pixels. The size is kept
+    /// rather than a flag so the grow at the frame boundary can make enough
+    /// room in one step instead of one doubling per frame.
+    atlas_want: Option<(u32, u32)>,
     
     spans_dump: Vec<(TexId, (u32, u32, u32, u32, Vec<u8>))>,
     tris_dump: Vec<String>,
@@ -431,7 +433,7 @@ impl CpuBackend {
             shm,
             upload_ms: 0.0,
             moved_rows: None,
-            atlas_full: false,
+            atlas_want: None,
             spans_dump: Vec::new(),
             tris_dump: Vec::new(),
             dump_done: false,
@@ -439,14 +441,24 @@ impl CpuBackend {
     }
 
     /// Called once a frame has been drawn. A frame that ran out of atlas room
-    /// starts the atlas over here, where nothing in it depends on the atlas any
-    /// more. The old path started it over in the middle of the frame instead,
-    /// which left every glyph the frame had already asked for pointing at
-    /// another glyph's pixels.
+    /// grows the atlas or starts it over here, where nothing in it depends on
+    /// the atlas any more. Growing and resetting both used to happen in the
+    /// middle of the frame instead, which left every glyph the frame had
+    /// already asked for pointing at another glyph's pixels.
     fn end_frame(&mut self) {
-        if self.atlas_full {
+        let Some((w, h)) = self.atlas_want.take() else {
+            return;
+        };
+        let need = w.saturating_add(2).max(h.saturating_add(2));
+        let before = self.atlas.size;
+        while self.atlas.size < need && self.atlas.size < ATLAS_MAX {
+            self.atlas.grow();
+        }
+        if self.atlas.size == before {
+            // Either the atlas is already big enough and full, or the glyph is
+            // larger than the largest atlas. Growing cannot help in either
+            // case, so everything else gets a fresh atlas.
             self.atlas.reset();
-            self.atlas_full = false;
         }
     }
 
@@ -1078,20 +1090,15 @@ impl TextSink for CpuBackend {
         }
         let t0 = Instant::now();
         let (w, h) = (raster.w, raster.h);
-        let mut pos = self.atlas.alloc(w, h);
-        // A glyph that does not fit grows the atlas until it does. One doubling
-        // was enough for the sizes a window uses and not for a zoomed view: a
-        // 300 point glyph at 8x is 2400 pixels wide, which needs 4096 and was
-        // given 2048, and the program then stopped on it.
-        while pos.is_none() && self.atlas.size < ATLAS_MAX {
-            self.atlas.grow();
-            pos = self.atlas.alloc(w, h);
-        }
-        let Some(pos) = pos else {
+        let Some(pos) = self.atlas.alloc(w, h) else {
             // The atlas is full, or the glyph is larger than the largest atlas.
             // Either way there is no room for it in this frame, so it draws
-            // nothing, and the atlas is started over when the frame ends.
-            self.atlas_full = true;
+            // nothing, and the frame ends by growing the atlas or starting it
+            // over. Growing it here would replace the pixels of every glyph the
+            // frame has already asked for, which is how the same zoomed view
+            // used to draw text from the wrong glyphs instead of stopping on a
+            // glyph it could not fit.
+            self.atlas_want = Some((w, h));
             return (ATLAS_ID, self.atlas.blank_uv(), false);
         };
         if w > 0 && h > 0 {
@@ -1339,8 +1346,15 @@ mod tests {
         let mut b = CpuBackend::headless(8, 8);
         let (w, h) = (2400u32, 8u32);
         let r = GlyphRaster { w, h, cov: vec![255u8; (w * h) as usize], x_off: 0.0, y_off: 0.0 };
+        // The atlas grows when a frame ends, so the frame the glyph arrives in
+        // draws nothing for it and the next one has the room.
         let (_tex, uv, new) = b.upload_glyph(7, &r);
-        assert!(new, "the glyph was uploaded");
+        assert!(!new, "a glyph too large for the atlas draws nothing in the frame it arrives in");
+        assert_eq!(uv, b.atlas.blank_uv(), "it samples the blank texel");
+        assert_eq!(b.atlas.size, ATLAS_START, "the atlas did not grow in the middle of a frame");
+        let _ = b.render(&[], 1.0, [0.0, 0.0, 0.0, 1.0], None);
+        let (_tex, uv, new) = b.upload_glyph(7, &r);
+        assert!(new, "the glyph was uploaded once the frame ended");
         assert_eq!(b.atlas.size, ATLAS_MAX, "the atlas grew until the glyph fit");
         assert_eq!(
             ((uv[2] - uv[0]) * b.atlas.size as f32).round(),
