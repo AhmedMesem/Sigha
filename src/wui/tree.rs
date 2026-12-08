@@ -191,9 +191,17 @@ fn paint_node(
     }
 }
 
-pub const ARABIC_MIN_PX: f32 = 14.0;
+/// The smallest size Arabic text is drawn at, in points: the ladder's `Medium`.
+///
+/// Arabic's floor is a higher rung, not a missing one: it needs more size than
+/// Latin to be legible at all, so it takes the step above rather than a size
+/// between two steps. Writing it as `Medium` says exactly that - Arabic's smallest
+/// is 16, Latin's is 12 - where a ninth step at 14 would say the ladder has a size
+/// that is not on the scale.
+pub const ARABIC_MIN_PX: f32 = crate::base::scale::Step::Medium.points();
 
-pub const TEXT_MIN_PX: f32 = 12.0;
+/// The smallest size text is drawn at, in points: the ladder's `Base`.
+pub const TEXT_MIN_PX: f32 = crate::base::scale::Step::Base.points();
 
 pub fn has_arabic_script(s: &str) -> bool {
     s.chars().any(|c| {
@@ -208,12 +216,41 @@ pub fn has_arabic_script(s: &str) -> bool {
     })
 }
 
-pub fn text_px(text: &str, px: f32) -> f32 {
-    if px < ARABIC_MIN_PX && has_arabic_script(text) {
-        ARABIC_MIN_PX
+/// Whether the text carries Arabic-Indic digits, which are not Arabic script for
+/// direction or shaping but are Arabic for size.
+pub fn has_arabic_digits(s: &str) -> bool {
+    s.chars().any(|c| matches!(c as u32, 0x0660..=0x0669 | 0x06f0..=0x06f9))
+}
+
+/// The smallest size a run of text may be drawn at: its script's floor.
+///
+/// Arabic-Indic digits count here even though [`has_arabic_script`] excludes them.
+/// The two questions are different: direction and shaping ask whether the run is
+/// Arabic script, and a run of digits is neither, but size asks what sits beside
+/// the run, and a number column of Arabic-Indic digits set at 12 next to Arabic
+/// labels at 16 is a four point mismatch inside one table - the digits look like
+/// a smaller size and their row heights disagree with the rows around them.
+pub fn text_floor(text: &str) -> crate::base::scale::Step {
+    if has_arabic_script(text) || has_arabic_digits(text) {
+        crate::base::scale::Step::Medium
     } else {
-        px
+        crate::base::scale::Step::Base
     }
+}
+
+/// The floor for a whole line: the highest floor among the scripts it contains.
+///
+/// A line that mixes scripts is floored by the script that needs the most, so the
+/// Latin half of an Arabic line is not set two steps smaller than the Arabic half.
+/// The caller that lays out a line hands every run of it here once, rather than
+/// asking [`text_floor`] per run and getting a different answer for each.
+pub fn line_floor<'a>(runs: impl IntoIterator<Item = &'a str>) -> crate::base::scale::Step {
+    runs.into_iter().map(text_floor).max().unwrap_or(crate::base::scale::Step::Base)
+}
+
+/// `px` raised to the floor of the script `text` is written in.
+pub fn text_px(text: &str, px: f32) -> f32 {
+    px.max(text_floor(text).points())
 }
 
 pub struct Text {
@@ -3168,14 +3205,17 @@ mod fit_tests {
             "agreed",
         ];
         let text = words.join(" ");
-        let w = Wrap::new(&text, 14.0, [0, 0, 0]);
+        // The floor of the script, not a number: this paragraph has Arabic in it,
+        // so it is laid out at the Arabic floor, and the pitch is that face's.
+        let px = super::ARABIC_MIN_PX;
+        let w = Wrap::new(&text, px, [0, 0, 0]);
         let node = w.layout(&mut ctx, Constraints { max_w: 260.0, max_h: 10_000.0 });
         let lines = w.lines(&mut ctx, 260.0).len();
         assert!(lines >= 2, "the paragraph wrapped to {lines} lines");
-        let pitch = ctx.engine.line_box(true, 14.0);
+        let pitch = ctx.engine.line_box(true, px);
         assert!(
             (node.size.h - lines as f32 * pitch).abs() < 0.05,
-            "the paragraph is {} high over {lines} lines, and one pitch of the Arabic face at 14 px is {pitch}",
+            "the paragraph is {} high over {lines} lines, and one pitch of the Arabic face at {px} px is {pitch}",
             node.size.h
         );
     }
@@ -3416,5 +3456,29 @@ mod fit_tests {
         let text = "اتصل على +201000000000 اليوم.";
         let lines = wrap(text, Dir::Rtl, 400.0);
         assert_eq!(lines, vec![text.to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod floor_tests {
+    use super::{line_floor, text_px};
+    use crate::base::scale::Step;
+
+    #[test]
+    fn the_floor_is_the_scripts_own_step_and_a_mixed_line_takes_the_higher_one() {
+        assert_eq!(text_px("latin text", 12.0), 12.0);
+        assert_eq!(text_px("نص عربي", 12.0), 16.0);
+        assert_eq!(text_px("نص عربي", 20.0), 20.0, "a size above the floor is left alone");
+        assert_eq!(line_floor(["latin text"]), Step::Base);
+        assert_eq!(line_floor(["نص عربي"]), Step::Medium);
+        assert_eq!(line_floor(["latin text", "نص عربي", "more latin"]), Step::Medium);
+        assert_eq!(line_floor(Vec::<&str>::new()), Step::Base);
+        // A number column: Arabic-Indic digits take the Arabic floor for size,
+        // so a digits-only cell is not four points smaller than the labels beside
+        // it, and it still carries no direction of its own.
+        assert_eq!(text_px("١٢٣٤", 12.0), 16.0);
+        assert_eq!(text_px("۱۲۳۴", 12.0), 16.0);
+        assert!(!super::has_arabic_script("١٢٣٤"), "digits are not Arabic script for direction");
+        assert_eq!(text_px("1234", 12.0), 12.0, "Latin digits stay on the Latin floor");
     }
 }
