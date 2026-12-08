@@ -130,6 +130,26 @@ impl Frame {
         }
         true
     }
+
+    /// Writes a pixel with no depth test at all: whatever is drawn last is what
+    /// is seen, and the depth buffer is neither consulted nor changed.
+    ///
+    /// This is painter's algorithm with a perfect painter. It is here so that a
+    /// check can show the depth test is doing work; nothing in this tree draws a
+    /// frame this way, and a frame drawn this way has no depths to ask about.
+    pub fn paint(&mut self, x: u32, y: u32, rgb: [u8; 3]) -> bool {
+        let Some(i) = self.index(x, y) else {
+            return false;
+        };
+        let at = i * 3;
+        match self.rgb.get_mut(at..at + 3) {
+            Some(px) => {
+                px.copy_from_slice(&rgb);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -175,5 +195,17 @@ mod tests {
         assert!(!f.plot(2, 0, 0.5, [255, 255, 255]));
         assert!(!f.plot(0, 9, 0.5, [255, 255, 255]));
         assert_eq!(f.covered(), 0);
+    }
+
+    #[test]
+    fn painting_writes_whatever_comes_last_and_keeps_no_depth() {
+        let mut f = Frame::new(2, 2, [0, 0, 0]);
+        f.reset();
+        assert!(f.paint(1, 1, [10, 20, 30]));
+        assert!(f.paint(1, 1, [40, 50, 60]), "painter's algorithm always writes");
+        assert_eq!(f.pixel(1, 1), Some([40, 50, 60]));
+        assert_eq!(f.depth_at(1, 1), Some(f64::INFINITY), "and it leaves no depth to ask about");
+        assert_eq!(f.covered(), 0, "so the frame does not claim a surface reached that pixel");
+        assert!(!f.paint(2, 0, [1, 2, 3]), "off the edge is still off the edge");
     }
 }

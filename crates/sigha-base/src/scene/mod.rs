@@ -1,5 +1,6 @@
-//! A scene: one camera, one directional light, one mesh under an animated
-//! transform, drawn into a frame at a time you name.
+//! A scene: one camera, one directional light, and a list of objects, each with
+//! its own mesh, material and animated transform, drawn into a frame at a time
+//! you name.
 //!
 //! The shape of the thing is deliberate. A scene holds data and no state: it is
 //! sampled at an absolute time in seconds and produces a picture, and asking for
@@ -9,20 +10,25 @@
 //! the property an animation is checked against, and it is a property of the
 //! code rather than of a test.
 //!
-//! Shading is flat: one colour per triangle, from the triangle's own normal and
-//! one directional light. That is not a limitation of the rasterizer, it is what
-//! this milestone can be checked against: a flat face has one value everywhere
-//! inside it, so a sample point taken anywhere on the face has an expected
-//! colour that can be computed outside this code and compared exactly. Smooth
-//! normals and a perspective-correct attribute are the next step, not this one.
+//! Objects are drawn in the order they are listed and each fragment carries the
+//! depth the projection gave it, so the order is not a claim about what is in
+//! front of what: two objects that cross are drawn correctly whichever comes
+//! first. `render_paint_over` is the same draw with the depth test turned off,
+//! which exists so a check can show that this is true rather than assumed.
+//!
+//! A triangle carries a normal at each of its three corners. Where the source
+//! had corner normals they are used and interpolated with the weights the
+//! surface point actually has; where it had none, the triangle's own face normal
+//! is used, which is flat shading. Both paths take the normal in world space,
+//! after the transform: a light does not turn with the object it lights.
 
 pub mod frame;
 pub mod mat;
 pub mod raster3d;
 
 pub use frame::{Frame, Stats};
-pub use raster3d::Vertex;
 pub use mat::{Mat4, Vec3, Vec4};
+pub use raster3d::Vertex;
 
 /// A perspective camera: where it is, what it looks at, and how wide it sees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,6 +170,9 @@ pub struct Spin {
 }
 
 impl Spin {
+    /// A transform that does not move: what an object that only stands there has.
+    pub const STILL: Spin = Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 0.0, lift: 0.0 };
+
     pub fn angle(&self, t: f64) -> f64 {
         if self.period <= 0.0 {
             return 0.0;
@@ -182,14 +191,39 @@ impl Spin {
     }
 }
 
+/// One thing in the scene: a mesh, what it is made of, and how it moves.
+///
+/// An object owns no depth and no position on screen; those belong to the frame
+/// and to the pixel. Two objects that intersect are two objects that intersect,
+/// and which of them a pixel shows is decided per pixel by the depth test, not
+/// by their order in the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Object {
+    pub geometry: Geometry,
+    pub material: Material,
+    pub spin: Spin,
+}
+
+impl Object {
+    pub fn new(geometry: Geometry, material: Material, spin: Spin) -> Object {
+        Object { geometry, material, spin }
+    }
+
+    /// An object that stands still.
+    pub fn still(geometry: Geometry, material: Material) -> Object {
+        Object { geometry, material, spin: Spin::STILL }
+    }
+}
+
 /// Everything needed to draw one picture, and nothing that changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     pub camera: Camera,
     pub light: DirectionalLight,
-    pub material: Material,
-    pub geometry: Geometry,
-    pub spin: Spin,
+    /// Drawn in this order. The order decides which triangle is offered to a
+    /// pixel first, and nothing else: a pixel keeps the nearest surface that
+    /// reached it, so the order cannot change the picture.
+    pub objects: Vec<Object>,
 }
 
 impl Scene {
@@ -198,64 +232,93 @@ impl Scene {
     /// Returns what the draw did, so a caller can tell a frame that drew
     /// something from a frame that quietly drew nothing.
     pub fn render(&self, t: f64, frame: &mut Frame) -> Stats {
+        self.draw(t, frame, true)
+    }
+
+    /// The same draw with the depth test turned off: every fragment is written
+    /// and the last one wins.
+    ///
+    /// This exists for one reason. A check that a frame is right has to be able
+    /// to show that the depth test is doing work, and the way to show that is to
+    /// draw the same scene without it and count the pixels that change. A
+    /// renderer that agrees with painter's order has not been shown to have a
+    /// depth buffer at all.
+    pub fn render_paint_over(&self, t: f64, frame: &mut Frame) -> Stats {
+        self.draw(t, frame, false)
+    }
+
+    fn draw(&self, t: f64, frame: &mut Frame, depth_test: bool) -> Stats {
         frame.reset();
         let mut stats = Stats::default();
         let Some(view) = self.camera.view() else {
             return stats;
         };
         let projection = self.camera.projection(frame.aspect());
-        let model = self.spin.model(t);
-        let mvp = projection.mul(&view).mul(&model);
-        let material = self.material;
+        let view_projection = projection.mul(&view);
         let light = self.light;
-        let mut shade = |n: Vec3| material.shade_bytes(n, &light);
         let mut poly: Vec<Vertex> = Vec::with_capacity(4);
-        for (i, tri) in self.geometry.triangles.iter().enumerate() {
-            let (Some(i0), Some(i1), Some(i2)) = (tri.first().copied(), tri.get(1).copied(), tri.get(2).copied()) else {
-                continue;
-            };
-            let (Some(p0), Some(p1), Some(p2)) = (
-                self.geometry.positions.get(i0 as usize).copied(),
-                self.geometry.positions.get(i1 as usize).copied(),
-                self.geometry.positions.get(i2 as usize).copied(),
-            ) else {
-                continue;
-            };
-            // The normal is taken in world space, not in the mesh's own: a light
-            // does not turn with the object it lights. Taking it before the
-            // transform gives a frame that looks plausible and is shaded as if
-            // the mesh had never moved.
-            let (w0, w1, w2) = (model.mul_point(p0), model.mul_point(p1), model.mul_point(p2));
-            let corners = self.geometry.corner_normals.get(i);
-            let (n0, n1, n2) = match corners {
-                Some(c) => {
-                    let turn = |n: Vec3| model.mul_direction(n).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
-                    (turn(c[0]), turn(c[1]), turn(c[2]))
+        for object in &self.objects {
+            let model = object.spin.model(t);
+            let mvp = view_projection.mul(&model);
+            let material = object.material;
+            let mut shade = |n: Vec3| material.shade_bytes(n, &light);
+            for (i, tri) in object.geometry.triangles.iter().enumerate() {
+                let (Some(i0), Some(i1), Some(i2)) = (tri.first().copied(), tri.get(1).copied(), tri.get(2).copied()) else {
+                    continue;
+                };
+                let (Some(p0), Some(p1), Some(p2)) = (
+                    object.geometry.positions.get(i0 as usize).copied(),
+                    object.geometry.positions.get(i1 as usize).copied(),
+                    object.geometry.positions.get(i2 as usize).copied(),
+                ) else {
+                    continue;
+                };
+                // The normal is taken in world space, not in the mesh's own: a
+                // light does not turn with the object it lights. Taking it
+                // before the transform gives a frame that looks plausible and is
+                // shaded as if the mesh had never moved.
+                let (w0, w1, w2) = (model.mul_point(p0), model.mul_point(p1), model.mul_point(p2));
+                let corners = object.geometry.corner_normals.get(i);
+                let (n0, n1, n2) = match corners {
+                    Some(c) => {
+                        let turn = |n: Vec3| model.mul_direction(n).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+                        (turn(c[0]), turn(c[1]), turn(c[2]))
+                    }
+                    None => match (w1 - w0).cross(w2 - w0).normalized() {
+                        Some(f) => (f, f, f),
+                        None => continue,
+                    },
+                };
+                poly.clear();
+                poly.push(Vertex::new(mvp.mul_homogeneous(p0), n0));
+                poly.push(Vertex::new(mvp.mul_homogeneous(p1), n1));
+                poly.push(Vertex::new(mvp.mul_homogeneous(p2), n2));
+                let cut = raster3d::clip_near(&poly);
+                if cut.len() < 3 {
+                    stats.clipped += 1;
+                    continue;
                 }
-                None => match (w1 - w0).cross(w2 - w0).normalized() {
-                    Some(f) => (f, f, f),
-                    None => continue,
-                },
-            };
-            poly.clear();
-            poly.push(Vertex::new(mvp.mul_homogeneous(p0), n0));
-            poly.push(Vertex::new(mvp.mul_homogeneous(p1), n1));
-            poly.push(Vertex::new(mvp.mul_homogeneous(p2), n2));
-            let cut = raster3d::clip_near(&poly);
-            if cut.len() < 3 {
-                stats.clipped += 1;
-                continue;
+                if depth_test {
+                    raster3d::fill(frame, &cut, &mut shade, &mut stats);
+                } else {
+                    raster3d::fill_paint_over(frame, &cut, &mut shade, &mut stats);
+                }
             }
-            raster3d::fill(frame, &cut, &mut shade, &mut stats);
         }
         stats
     }
 
-    /// The world position of every vertex at time `t`, in the order the geometry
-    /// lists them. A check compares these against its own arithmetic.
-    pub fn world_positions(&self, t: f64) -> Vec<Vec3> {
-        let model = self.spin.model(t);
-        self.geometry.positions.iter().map(|p| model.mul_point(*p)).collect()
+    /// The world position of every vertex at time `t`, one list per object, in
+    /// the order the scene lists them. A check compares these against its own
+    /// arithmetic.
+    pub fn world_positions(&self, t: f64) -> Vec<Vec<Vec3>> {
+        self.objects
+            .iter()
+            .map(|o| {
+                let model = o.spin.model(t);
+                o.geometry.positions.iter().map(|p| model.mul_point(*p)).collect()
+            })
+            .collect()
     }
 }
 
@@ -263,24 +326,54 @@ impl Scene {
 mod tests {
     use super::*;
 
+    fn camera() -> Camera {
+        Camera {
+            eye: Vec3::new(0.0, 0.0, 4.0),
+            target: Vec3::ZERO,
+            up: Vec3::new(0.0, 1.0, 0.0),
+            fovy_deg: 45.0,
+            near: 0.1,
+            far: 100.0,
+        }
+    }
+
+    fn light() -> DirectionalLight {
+        DirectionalLight { travel: Vec3::new(0.0, 0.0, -1.0), color: [1.0, 1.0, 1.0], intensity: 1.0 }
+    }
+
+    fn white() -> Material {
+        Material { albedo: [1.0, 1.0, 1.0], ambient: 0.0 }
+    }
+
     fn triangle_scene() -> Scene {
         Scene {
-            camera: Camera {
-                eye: Vec3::new(0.0, 0.0, 4.0),
-                target: Vec3::ZERO,
-                up: Vec3::new(0.0, 1.0, 0.0),
-                fovy_deg: 45.0,
-                near: 0.1,
-                far: 100.0,
-            },
-            light: DirectionalLight { travel: Vec3::new(0.0, 0.0, -1.0), color: [1.0, 1.0, 1.0], intensity: 1.0 },
-            material: Material { albedo: [1.0, 1.0, 1.0], ambient: 0.0 },
-            geometry: Geometry::flat(
-                vec![Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0), Vec3::new(0.0, 1.0, 0.0)],
-                vec![[0, 1, 2]],
-            ),
-            spin: Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 4.0, lift: 0.0 },
+            camera: camera(),
+            light: light(),
+            objects: vec![Object::new(
+                Geometry::flat(
+                    vec![Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0), Vec3::new(0.0, 1.0, 0.0)],
+                    vec![[0, 1, 2]],
+                ),
+                white(),
+                Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 4.0, lift: 0.0 },
+            )],
         }
+    }
+
+    /// A square facing the camera at depth `z`, in the colour given.
+    fn plate(z: f64, albedo: [f64; 3]) -> Object {
+        Object::still(
+            Geometry::flat(
+                vec![
+                    Vec3::new(-1.0, -1.0, z),
+                    Vec3::new(1.0, -1.0, z),
+                    Vec3::new(1.0, 1.0, z),
+                    Vec3::new(-1.0, 1.0, z),
+                ],
+                vec![[0, 1, 2], [0, 2, 3]],
+            ),
+            Material { albedo, ambient: 0.0 },
+        )
     }
 
     #[test]
@@ -308,9 +401,8 @@ mod tests {
     #[test]
     fn a_face_turned_away_from_the_light_gets_the_ambient_only() {
         let material = Material { albedo: [1.0, 1.0, 1.0], ambient: 0.2 };
-        let light = DirectionalLight { travel: Vec3::new(0.0, 0.0, -1.0), color: [1.0, 1.0, 1.0], intensity: 1.0 };
-        let away = material.shade_bytes(Vec3::new(0.0, 0.0, -1.0), &light);
-        let towards = material.shade_bytes(Vec3::new(0.0, 0.0, 1.0), &light);
+        let away = material.shade_bytes(Vec3::new(0.0, 0.0, -1.0), &light());
+        let towards = material.shade_bytes(Vec3::new(0.0, 0.0, 1.0), &light());
         assert_eq!(away, [51, 51, 51], "a fifth of the albedo");
         assert_eq!(towards, [255, 255, 255], "all of it");
     }
@@ -324,5 +416,47 @@ mod tests {
         assert_eq!(g.positions.len(), 3);
         assert_eq!(g.triangles.len(), 1);
         assert!(g.corner_normals.is_empty(), "no normals were in the file and none are invented");
+    }
+
+    #[test]
+    fn the_nearer_object_is_what_a_person_sees_whichever_is_drawn_first() {
+        let near = plate(-1.0, [1.0, 0.0, 0.0]);
+        let far = plate(-2.0, [0.0, 0.0, 1.0]);
+        let forward = Scene { camera: camera(), light: light(), objects: vec![near.clone(), far.clone()] };
+        let backward = Scene { camera: camera(), light: light(), objects: vec![far, near] };
+        let mut a = Frame::new(32, 32, [0, 0, 0]);
+        let mut b = Frame::new(32, 32, [0, 0, 0]);
+        forward.render(0.0, &mut a);
+        backward.render(0.0, &mut b);
+        assert_eq!(a.pixel(16, 16), Some([255, 0, 0]), "the nearer plate is red");
+        assert_eq!(a.rgb(), b.rgb(), "and the order of the list does not change one byte");
+    }
+
+    #[test]
+    fn painting_over_puts_the_farther_object_in_front_and_the_depth_test_does_not() {
+        let near = plate(-1.0, [1.0, 0.0, 0.0]);
+        let far = plate(-2.0, [0.0, 0.0, 1.0]);
+        let scene = Scene { camera: camera(), light: light(), objects: vec![near, far] };
+        let mut painted = Frame::new(32, 32, [0, 0, 0]);
+        scene.render_paint_over(0.0, &mut painted);
+        assert_eq!(painted.pixel(16, 16), Some([0, 0, 255]), "the far plate was drawn last, so it wins");
+        assert_eq!(painted.depth_at(16, 16), Some(f64::INFINITY), "and no depth was kept to disagree with it");
+        let mut tested = Frame::new(32, 32, [0, 0, 0]);
+        scene.render(0.0, &mut tested);
+        assert_eq!(tested.pixel(16, 16), Some([255, 0, 0]), "the depth test keeps the nearer one");
+        assert_ne!(painted.rgb(), tested.rgb(), "so the two draws are not the same picture");
+    }
+
+    #[test]
+    fn every_object_reports_its_own_world_positions() {
+        let scene = Scene {
+            camera: camera(),
+            light: light(),
+            objects: vec![plate(-1.0, [1.0, 0.0, 0.0]), plate(-2.0, [0.0, 0.0, 1.0])],
+        };
+        let world = scene.world_positions(0.0);
+        assert_eq!(world.len(), 2, "one list per object");
+        assert_eq!(world[0].len(), 4);
+        assert_eq!(world[1][0].z, -2.0);
     }
 }
