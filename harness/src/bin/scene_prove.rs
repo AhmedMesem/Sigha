@@ -1,27 +1,35 @@
 //! A scene drawn at 0.5 s and checked against arithmetic that shares no line
 //! with the renderer.
 //!
-//! Two cases run, and both have to pass:
+//! Three cases run, and all have to pass:
 //!
-//! * **cube** — twelve triangles built here, so the arithmetic can be checked
-//!   against something simple first.
-//! * **model** — a real mesh that goes through the tree's own writers and
-//!   readers: it is generated from a formula, written as an OBJ file by
-//!   `sigha_base::mesh`, read back from that file by the same module, and drawn
-//!   through `Geometry::from_mesh`. The reader's report is printed, because what
-//!   a format cannot carry is part of the result.
+//! * **cube** — twelve triangles built here, flat shaded, so the arithmetic can
+//!   be checked against something simple first.
+//! * **model** — a real mesh through the tree's own writers and readers: it is
+//!   generated from a formula, written as an OBJ file by `sigha_base::mesh`, read
+//!   back from that file by the same module, and drawn through
+//!   `Geometry::from_mesh`. Smooth shaded from the corner normals the file
+//!   carries. The reader's report is printed, because what a format cannot carry
+//!   is part of the result.
+//! * **plane** — two large triangles running from a metre in front of the eye to
+//!   thirty, with normals that differ by ninety degrees corner to corner. It is
+//!   the case that makes perspective-correct interpolation matter: across a
+//!   surface that foreshortens this hard, the depth-uncorrected answer is wrong
+//!   by degrees and not by rounding.
 //!
-//! For each case the check does this: for three points inside every triangle
-//! turned towards the camera, cast a ray from the eye through the centre of that
-//! pixel and find the nearest triangle of the whole mesh. If the nearest is the
-//! triangle being sampled, the frame at that pixel has to hold that face's
-//! colour and that point's depth. If it is not, the pixel belongs to something
-//! in front and the sample is skipped as occluded rather than counted as a pass.
+//! The check walks a grid of pixels. For each one it casts a ray from the eye
+//! through the centre of that pixel, finds the nearest triangle of the whole
+//! mesh, and holds the frame to that surface point's colour and depth. Where the
+//! ray meets nothing, the frame has to hold the clear colour. The normal at the
+//! surface point is the barycentric blend of the triangle's corner normals,
+//! turned with the mesh, which is what the renderer has to arrive at through a
+//! screen-space interpolation corrected for depth.
 //!
 //! Then the same comparison runs against frames that are wrong on purpose — one
 //! drawn 0.05 s late, one shifted two pixels, one whose expected projection is
-//! transposed — and the program fails if any of them passes. A check that cannot
-//! fail is not a check.
+//! transposed, and, where the mesh has corner normals, one read as flat faces —
+//! and the program fails if any of them passes. A check that cannot fail is not
+//! a check.
 //!
 //! The picture is written for a person to look at. The verdict comes from the
 //! numbers.
@@ -50,6 +58,9 @@ struct Setup {
     label: &'static str,
     positions: Vec<V3>,
     triangles: Vec<[u32; 3]>,
+    /// One entry per triangle, three normals each, in the same order as
+    /// `triangles`. Empty means every face is shaded by its own normal.
+    corner_normals: Vec<[V3; 3]>,
     eye: V3,
     target: V3,
     up: V3,
@@ -60,8 +71,8 @@ struct Setup {
     ambient: f64,
     period: f64,
     lift: f64,
-    /// How many triangles may be sampled, so a large model stays quick.
-    sample_stride: usize,
+    /// One pixel in this many is checked, in both directions.
+    pixel_stride: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +105,7 @@ fn turn_y(p: V3, a: f64) -> V3 {
 }
 
 fn place(s: &Setup, p: V3, t: f64) -> V3 {
-    let angle = std::f64::consts::TAU * t / s.period;
+    let angle = if s.period > 0.0 { std::f64::consts::TAU * t / s.period } else { 0.0 };
     let turned = turn_y(p, angle);
     [turned[0], turned[1] + s.lift * angle.sin(), turned[2]]
 }
@@ -154,7 +165,7 @@ fn project(s: &Setup, b: &Basis, m: &M4, p: V3) -> Option<(f64, f64, f64)> {
     Some(((ndc[0] * 0.5 + 0.5) * WIDTH as f64, (1.0 - (ndc[1] * 0.5 + 0.5)) * HEIGHT as f64, ndc[2]))
 }
 
-fn ray_through(s: &Setup, b: &Basis, x: u32, y: u32) -> V3 {
+fn ray_through(b: &Basis, x: u32, y: u32) -> V3 {
     let px = (x as f64 + 0.5) / WIDTH as f64;
     let py = (y as f64 + 0.5) / HEIGHT as f64;
     let f = 1.0 / (FOVY_DEG.to_radians() * 0.5).tan();
@@ -169,7 +180,7 @@ fn ray_through(s: &Setup, b: &Basis, x: u32, y: u32) -> V3 {
     unit(dir).unwrap_or(b.forward)
 }
 
-fn ray_triangle(o: V3, d: V3, a: V3, b: V3, c: V3) -> Option<f64> {
+fn ray_triangle(o: V3, d: V3, a: V3, b: V3, c: V3) -> Option<(f64, f64, f64)> {
     let e1 = sub(b, a);
     let e2 = sub(c, a);
     let pv = cross(d, e2);
@@ -189,21 +200,22 @@ fn ray_triangle(o: V3, d: V3, a: V3, b: V3, c: V3) -> Option<f64> {
         return None;
     }
     let t = dot(e2, qv) * inv;
-    if t > 1e-9 { Some(t) } else { None }
+    if t > 1e-9 { Some((t, u, v)) } else { None }
 }
 
-/// The nearest triangle of the whole mesh along a ray, and how far along it is.
-fn nearest(world: &[V3], triangles: &[[u32; 3]], o: V3, d: V3) -> Option<(f64, usize)> {
-    let mut best: Option<(f64, usize)> = None;
+/// The nearest triangle of the whole mesh along a ray: how far along it is, the
+/// barycentric weights of the point it lands on, and which triangle it is.
+fn nearest(world: &[V3], triangles: &[[u32; 3]], o: V3, d: V3) -> Option<(f64, f64, f64, usize)> {
+    let mut best: Option<(f64, f64, f64, usize)> = None;
     for (i, tri) in triangles.iter().enumerate() {
         let (Some(a), Some(b), Some(c)) =
             (world.get(tri[0] as usize), world.get(tri[1] as usize), world.get(tri[2] as usize))
         else {
             continue;
         };
-        if let Some(t) = ray_triangle(o, d, *a, *b, *c) {
-            if best.is_none_or(|(bt, _)| t < bt) {
-                best = Some((t, i));
+        if let Some((t, u, v)) = ray_triangle(o, d, *a, *b, *c) {
+            if best.is_none_or(|(bt, _, _, _)| t < bt) {
+                best = Some((t, u, v, i));
             }
         }
     }
@@ -224,6 +236,28 @@ fn shade(s: &Setup, normal: V3) -> [u8; 3] {
     out
 }
 
+/// The normal a surface point carries, from the three its triangle gives it.
+fn blend_normals(c: &[V3; 3], wa: f64, wb: f64, wc: f64) -> V3 {
+    let n = [
+        c[0][0] * wa + c[1][0] * wb + c[2][0] * wc,
+        c[0][1] * wa + c[1][1] * wb + c[2][1] * wc,
+        c[0][2] * wa + c[1][2] * wb + c[2][2] * wc,
+    ];
+    unit(n).unwrap_or([0.0, 0.0, 1.0])
+}
+
+/// Screen-space barycentric weights of a point: the ones a renderer that did not
+/// correct for depth would have interpolated its attributes with.
+fn screen_weights(a: (f64, f64), b: (f64, f64), c: (f64, f64), px: f64, py: f64) -> (f64, f64, f64) {
+    let d = (b.1 - c.1) * (a.0 - c.0) + (c.0 - b.0) * (a.1 - c.1);
+    if d.abs() < 1e-12 {
+        return (1.0, 0.0, 0.0);
+    }
+    let w0 = ((b.1 - c.1) * (px - c.0) + (c.0 - b.0) * (py - c.1)) / d;
+    let w1 = ((c.1 - a.1) * (px - c.0) + (a.0 - c.0) * (py - c.1)) / d;
+    (w0, w1, 1.0 - w0 - w1)
+}
+
 fn face_normal(world: &[V3], tri: &[u32; 3]) -> Option<V3> {
     let (Some(a), Some(b), Some(c)) = (world.get(tri[0] as usize), world.get(tri[1] as usize), world.get(tri[2] as usize))
     else {
@@ -242,7 +276,6 @@ struct Mismatch {
 }
 
 struct Sample {
-    face: usize,
     pixel: (u32, u32),
     expect_rgb: [u8; 3],
     got_rgb: [u8; 3],
@@ -250,103 +283,111 @@ struct Sample {
     got_z: f64,
 }
 
+#[derive(Default)]
 struct Outcome {
     samples: Vec<Sample>,
     bad: Vec<Mismatch>,
-    occluded: usize,
-    off_surface: usize,
+    /// Pixels the grid looked at where the model is not.
+    empty: usize,
+    /// Pixels where the frame was empty and the model is not.
+    missing: usize,
+    /// How many compared pixels an affine (depth-uncorrected) interpolation
+    /// would have shaded differently from the geometry.
+    affine_would_differ: usize,
+    /// The largest angle, in degrees, between the two normals.
+    affine_worst_deg: f64,
 }
 
-fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool) -> Outcome {
-    let mut bad = Vec::new();
-    let mut samples = Vec::new();
-    let mut occluded = 0;
-    let mut off_surface = 0;
+fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outcome {
+    let mut out = Outcome::default();
     let Some(b) = basis(s) else {
-        bad.push(Mismatch { at: "camera".into(), detail: "the eye, the target and up give no basis".into() });
-        return Outcome { samples, bad, occluded, off_surface };
+        out.bad.push(Mismatch { at: "camera".into(), detail: "the eye, the target and up give no basis".into() });
+        return out;
     };
     let m = perspective_matrix(WIDTH as f64 / HEIGHT as f64, transposed);
     let world = world_positions(s, t);
+    let angle = if s.period > 0.0 { std::f64::consts::TAU * t / s.period } else { 0.0 };
+    let stride = s.pixel_stride.max(1);
 
-    for (i, tri) in s.triangles.iter().enumerate() {
-        if i % s.sample_stride != 0 {
-            continue;
+    let mut y = stride / 2;
+    while y < HEIGHT {
+        let mut x = stride / 2;
+        while x < WIDTH {
+            let dir = ray_through(&b, x, y);
+            let got_rgb = frame.pixel(x, y).unwrap_or(CLEAR);
+            match nearest(&world, &s.triangles, s.eye, dir) {
+                None => {
+                    out.empty += 1;
+                    if got_rgb != CLEAR {
+                        out.bad.push(Mismatch {
+                            at: format!("pixel {x},{y}"),
+                            detail: format!("{got_rgb:?} was drawn where the model does not reach"),
+                        });
+                    }
+                }
+                Some((dist, u, v, i)) => {
+                    let Some(tri) = s.triangles.get(i) else {
+                        x += stride;
+                        continue;
+                    };
+                    let want = match (flat, s.corner_normals.get(i)) {
+                        (false, Some(cn)) => shade(s, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
+                        _ => match face_normal(&world, tri) {
+                            Some(n) => shade(s, n),
+                            None => {
+                                x += stride;
+                                continue;
+                            }
+                        },
+                    };
+                    let hit = [s.eye[0] + dir[0] * dist, s.eye[1] + dir[1] * dist, s.eye[2] + dir[2] * dist];
+                    let Some((_, _, hit_z)) = project(s, &b, &m, hit) else {
+                        out.bad.push(Mismatch { at: format!("pixel {x},{y}"), detail: "the hit does not project".into() });
+                        x += stride;
+                        continue;
+                    };
+                    if got_rgb == CLEAR {
+                        out.missing += 1;
+                    }
+                    if let (false, Some(cn)) = (flat, s.corner_normals.get(i)) {
+                        let (Some(sa), Some(sb), Some(sc)) = (
+                            project(s, &b, &m, world[tri[0] as usize]),
+                            project(s, &b, &m, world[tri[1] as usize]),
+                            project(s, &b, &m, world[tri[2] as usize]),
+                        ) else {
+                            x += stride;
+                            continue;
+                        };
+                        let (l0, l1, l2) =
+                            screen_weights((sa.0, sa.1), (sb.0, sb.1), (sc.0, sc.1), x as f64 + 0.5, y as f64 + 0.5);
+                        let affine = shade(s, turn_y(blend_normals(cn, l0, l1, l2), angle));
+                        if affine != want {
+                            out.affine_would_differ += 1;
+                            let p = blend_normals(cn, l0, l1, l2);
+                            let q = blend_normals(cn, 1.0 - u - v, u, v);
+                            let c = (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]).clamp(-1.0, 1.0);
+                            out.affine_worst_deg = out.affine_worst_deg.max(c.acos().to_degrees());
+                        }
+                    }
+                    let got_z = frame.depth_at(x, y).unwrap_or(f64::NAN);
+                    out.samples.push(Sample { pixel: (x, y), expect_rgb: want, got_rgb, expect_z: hit_z, got_z });
+                    if got_rgb != want {
+                        out.bad.push(Mismatch {
+                            at: format!("pixel {x},{y}"),
+                            detail: format!("colour {got_rgb:?}, the surface there is {want:?}"),
+                        });
+                    }
+                    if (got_z - hit_z).abs() > 1e-9 {
+                        out.bad.push(Mismatch {
+                            at: format!("pixel {x},{y}"),
+                            detail: format!("depth {got_z:.12}, the ray meets the surface at {hit_z:.12}"),
+                        });
+                    }
+                }
+            }
+            x += stride;
         }
-        let (Some(a), Some(bb), Some(c)) =
-            (world.get(tri[0] as usize), world.get(tri[1] as usize), world.get(tri[2] as usize))
-        else {
-            continue;
-        };
-        let Some(n) = face_normal(&world, tri) else {
-            continue;
-        };
-        let centroid = [(a[0] + bb[0] + c[0]) / 3.0, (a[1] + bb[1] + c[1]) / 3.0, (a[2] + bb[2] + c[2]) / 3.0];
-        // Facing is a fact about the geometry, not about the renderer's rule:
-        // the face is turned towards the camera when its normal points at the
-        // eye from its own middle.
-        if dot(n, sub(s.eye, centroid)) <= 0.0 {
-            continue;
-        }
-        let want = shade(s, n);
-        // Points well inside the triangle, so the pixel they land in is a pixel
-        // this face covers. A corner of a small triangle can land in a pixel
-        // whose centre is outside the triangle, and that pixel is then not a
-        // question about this face at all.
-        let mut pixels: Vec<(u32, u32)> = Vec::new();
-        for (w0, w1, w2) in [(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2), (0.2, 0.2, 0.6)] {
-            let p = [
-                a[0] * w0 + bb[0] * w1 + c[0] * w2,
-                a[1] * w0 + bb[1] * w1 + c[1] * w2,
-                a[2] * w0 + bb[2] * w1 + c[2] * w2,
-            ];
-            let Some((sx, sy, _)) = project(s, &b, &m, p) else {
-                bad.push(Mismatch { at: format!("face {i}"), detail: "a point of the face does not project".into() });
-                continue;
-            };
-            if sx < 0.0 || sy < 0.0 || sx >= WIDTH as f64 || sy >= HEIGHT as f64 {
-                continue;
-            }
-            let px = (sx.floor() as u32, sy.floor() as u32);
-            if !pixels.contains(&px) {
-                pixels.push(px);
-            }
-        }
-        for (x, y) in pixels {
-            let dir = ray_through(s, &b, x, y);
-            let Some((dist, who)) = nearest(&world, &s.triangles, s.eye, dir) else {
-                // The pixel centre is not on the model at all. Nothing to say
-                // about this face at this pixel.
-                off_surface += 1;
-                continue;
-            };
-            if who != i {
-                // Something is in front of this face at this pixel. Not a pass
-                // and not a failure: the sample is not about this face now.
-                occluded += 1;
-                continue;
-            }
-            let hit = [s.eye[0] + dir[0] * dist, s.eye[1] + dir[1] * dist, s.eye[2] + dir[2] * dist];
-            let Some((_, _, hit_z)) = project(s, &b, &m, hit) else {
-                bad.push(Mismatch { at: format!("face {i} pixel {x},{y}"), detail: "the hit does not project".into() });
-                continue;
-            };
-            let got_rgb = frame.pixel(x, y).unwrap_or([0, 0, 0]);
-            let got_z = frame.depth_at(x, y).unwrap_or(f64::NAN);
-            samples.push(Sample { face: i, pixel: (x, y), expect_rgb: want, got_rgb, expect_z: hit_z, got_z });
-            if got_rgb != want {
-                bad.push(Mismatch {
-                    at: format!("face {i} pixel {x},{y}"),
-                    detail: format!("colour {got_rgb:?}, the face's shade is {want:?}"),
-                });
-            }
-            if (got_z - hit_z).abs() > 1e-9 {
-                bad.push(Mismatch {
-                    at: format!("face {i} pixel {x},{y}"),
-                    detail: format!("depth {got_z:.12}, the ray meets the face at {hit_z:.12}"),
-                });
-            }
-        }
+        y += stride;
     }
 
     // Where the picture is, against where the projection says it is. Every
@@ -365,14 +406,12 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool) -> Outcome {
         }
     }
     if projected == 0 {
-        bad.push(Mismatch { at: "projection".into(), detail: "no vertex of the mesh projects".into() });
+        out.bad.push(Mismatch { at: "projection".into(), detail: "no vertex of the mesh projects".into() });
     }
-    // Both cases are framed to fit, so a projection that puts the model's box
-    // outside the frame is not this camera's projection.
     if lo.0 < -1.0 || lo.1 < -1.0 || hi.0 > WIDTH as f64 + 1.0 || hi.1 > HEIGHT as f64 + 1.0 {
-        bad.push(Mismatch {
+        out.bad.push(Mismatch {
             at: "projection".into(),
-            detail: format!("the projected box {lo:?} to {hi:?} is not inside the {}x{} frame", WIDTH, HEIGHT),
+            detail: format!("the projected box {lo:?} to {hi:?} is not inside the {WIDTH}x{HEIGHT} frame"),
         });
     }
     let mut outside = 0;
@@ -386,7 +425,7 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool) -> Outcome {
             if fx < lo.0 - 1.0 || fy < lo.1 - 1.0 || fx > hi.0 + 1.0 || fy > hi.1 + 1.0 {
                 outside += 1;
                 if outside <= 3 {
-                    bad.push(Mismatch {
+                    out.bad.push(Mismatch {
                         at: format!("pixel {x},{y}"),
                         detail: format!("drawn at {fx:.1},{fy:.1}, outside the projected box {lo:?} to {hi:?}"),
                     });
@@ -395,37 +434,13 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool) -> Outcome {
         }
     }
     if outside > 3 {
-        bad.push(Mismatch { at: "projection".into(), detail: format!("{outside} drawn pixels lie outside the projected box") });
+        out.bad.push(Mismatch { at: "projection".into(), detail: format!("{outside} drawn pixels lie outside the projected box") });
     }
-
-    // The other direction: pixels the model does not cover have to be the clear
-    // colour. A renderer that paints outside its own geometry is caught here and
-    // nowhere else.
-    let mut x = 4;
-    while x < WIDTH {
-        let mut y = 4;
-        while y < HEIGHT {
-            let dir = ray_through(s, &b, x, y);
-            if nearest(&world, &s.triangles, s.eye, dir).is_none() {
-                if let Some(px) = frame.pixel(x, y) {
-                    if px != CLEAR {
-                        bad.push(Mismatch {
-                            at: format!("pixel {x},{y}"),
-                            detail: format!("{px:?} was drawn where the model does not reach"),
-                        });
-                    }
-                }
-            }
-            y += 16;
-        }
-        x += 16;
-    }
-
-    Outcome { samples, bad, occluded, off_surface }
+    out
 }
 
 // ---------------------------------------------------------------------------
-// The two cases.
+// The three cases.
 // ---------------------------------------------------------------------------
 
 fn cube() -> (Vec<V3>, Vec<[u32; 3]>) {
@@ -462,6 +477,7 @@ fn cube_setup() -> Setup {
         label: "cube",
         positions,
         triangles,
+        corner_normals: Vec::new(),
         eye: [0.0, 1.6, 4.0],
         target: [0.0, 0.0, 0.0],
         up: [0.0, 1.0, 0.0],
@@ -472,7 +488,40 @@ fn cube_setup() -> Setup {
         ambient: 0.15,
         period: 4.0,
         lift: 0.25,
-        sample_stride: 1,
+        pixel_stride: 2,
+    }
+}
+
+/// Two triangles that run from a metre in front of the eye to thirty, with
+/// normals ninety degrees apart at the corners: the case where interpolating
+/// without correcting for depth is wrong by degrees rather than by rounding.
+fn plane_setup() -> Setup {
+    let positions = vec![
+        [-0.5, -0.4, -1.0],
+        [0.5, -0.4, -1.0],
+        [3.0, 3.0, -30.0],
+        [-3.0, 3.0, -30.0],
+    ];
+    let triangles = vec![[0, 1, 2], [0, 2, 3]];
+    let a = [0.0, 0.0, 1.0];
+    let b = [0.0, 1.0, 0.0];
+    let corner_normals = vec![[a, a, b], [a, b, b]];
+    Setup {
+        label: "plane",
+        positions,
+        triangles,
+        corner_normals,
+        eye: [0.0, 0.0, 0.0],
+        target: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        light_travel: [0.35, -1.0, -0.4],
+        light_color: [1.0, 1.0, 1.0],
+        intensity: 1.0,
+        albedo: [0.6, 0.75, 0.85],
+        ambient: 0.10,
+        period: 0.0,
+        lift: 0.0,
+        pixel_stride: 1,
     }
 }
 
@@ -524,8 +573,14 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
     // own reader. OBJ is the format chosen for it: the loss table has a
     // precision row for every format that stores f32 (stl.f32, ply.f32,
     // gltf.f32) and none for OBJ, and OBJ carries per-corner normals, which is
-    // what a smooth-shaded pass will need next.
-    let mut out = Mesh { positions: Vec::new(), triangles: Vec::new(), corner_normals: None, parts: Vec::new(), convention: Convention::of(Format::Obj) };
+    // what a smooth-shaded pass needs.
+    let mut out = Mesh {
+        positions: Vec::new(),
+        triangles: Vec::new(),
+        corner_normals: None,
+        parts: Vec::new(),
+        convention: Convention::of(Format::Obj),
+    };
     out.positions = positions.clone();
     out.triangles = triangles.clone();
     out.corner_normals = Some(corner_normals.clone());
@@ -535,8 +590,7 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
     let mut note = String::new();
     let _ = writeln!(
         note,
-        "{} written {} bytes as OBJ and read back: {} positions, {} triangles, normals {}",
-        path,
+        "\n{path} written {} bytes as OBJ and read back: {} positions, {} triangles, normals {}",
         std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
         back.positions.len(),
         back.triangles.len(),
@@ -563,6 +617,37 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
     }
     let _ = writeln!(note, "round trip: worst coordinate error {worst:e}");
 
+    let corners: Vec<[V3; 3]> = match &back.corner_normals {
+        Some(c) => c.iter().map(|t| [t[0], t[1], t[2]]).collect(),
+        None => Vec::new(),
+    };
+    if corners.len() != triangles.len() {
+        return Err(format!("the reader returned {} corner-normal triangles for {} triangles", corners.len(), triangles.len()));
+    }
+    // The file's normals have to be the surface's normals, or a smooth frame
+    // would be smooth about the wrong surface. The torus normal at a point is
+    // known in closed form, so this is a comparison and not a hope.
+    let mut worst_normal: f64 = 0.0;
+    for (i, tri) in triangles.iter().enumerate() {
+        for (k, index) in tri.iter().enumerate() {
+            let Some(p) = positions.get(*index as usize) else { continue };
+            let Some(given) = corners.get(i).and_then(|c| c.get(k)) else { continue };
+            // P = ((R + r cos v) cos u, r sin v, (R + r cos v) sin u), so the
+            // outward normal is (cos v cos u, sin v, cos v sin u), with
+            // cos v = (ring - R) / r and sin v = y / r.
+            let ring = (p[0] * p[0] + p[2] * p[2]).sqrt();
+            if ring <= 0.0 {
+                continue;
+            }
+            let cos_v = (ring - 0.75) / 0.30;
+            let sin_v = p[1] / 0.30;
+            let Some(analytic) = unit([p[0] / ring * cos_v, sin_v, p[2] / ring * cos_v]) else { continue };
+            let Some(given) = unit(*given) else { continue };
+            worst_normal = worst_normal.max((1.0 - dot(analytic, given)).abs());
+        }
+    }
+    let _ = writeln!(note, "file normals against the analytic surface: worst 1-cos {worst_normal:e}");
+
     // Frame the model from its own bounds, so the same camera rule would work
     // for any mesh the readers hand us.
     let mut lo = [f64::INFINITY; 3];
@@ -588,6 +673,7 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
             label: "model",
             positions,
             triangles,
+            corner_normals: corners,
             eye,
             target: centre,
             up: [0.0, 1.0, 0.0],
@@ -598,7 +684,7 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
             ambient: 0.15,
             period: 4.0,
             lift: 0.15 * radius,
-            sample_stride: 1,
+            pixel_stride: 4,
         },
         note,
     ))
@@ -622,8 +708,18 @@ fn scene_of(s: &Setup) -> Scene {
         material: Material { albedo: s.albedo, ambient: s.ambient },
         geometry: Geometry {
             positions: s.positions.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect(),
-            normals: Vec::new(),
             triangles: s.triangles.clone(),
+            corner_normals: s
+                .corner_normals
+                .iter()
+                .map(|t| {
+                    [
+                        Vec3::new(t[0][0], t[0][1], t[0][2]),
+                        Vec3::new(t[1][0], t[1][1], t[1][2]),
+                        Vec3::new(t[2][0], t[2][1], t[2][2]),
+                    ]
+                })
+                .collect(),
         },
         spin: Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: s.period, lift: s.lift },
     }
@@ -691,45 +787,72 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
         failures.push(format!("{}: only {} triangles reached the frame", s.label, stats.drawn));
     }
 
-    let out = check(s, &frame, TIME, false);
+    let out = check(s, &frame, TIME, false, false);
     let _ = writeln!(
         report,
-        "\n{} pixels compared, {} occluded (something in front), {} with the pixel centre off the model, {} disagree",
+        "\n{} pixels compared, {} empty where the model is not, {} empty where it is, {} disagree",
         out.samples.len(),
-        out.occluded,
-        out.off_surface,
+        out.empty,
+        out.missing,
         out.bad.len()
     );
-    for sample in out.samples.iter().take(6) {
+    for sample in out.samples.iter().take(5) {
         let _ = writeln!(
             report,
-            "  face {:>4}  pixel ({:>3},{:>3})  rgb {:?}  frame {:?}  z {:+.12}  frame {:+.12}",
-            sample.face, sample.pixel.0, sample.pixel.1, sample.expect_rgb, sample.got_rgb, sample.expect_z, sample.got_z
+            "  pixel ({:>3},{:>3})  rgb {:?}  frame {:?}  z {:+.12}  frame {:+.12}",
+            sample.pixel.0, sample.pixel.1, sample.expect_rgb, sample.got_rgb, sample.expect_z, sample.got_z
         );
+    }
+    if !s.corner_normals.is_empty() {
+        let _ = writeln!(
+            report,
+            "an affine interpolation would have shaded {} of those pixels differently, by up to {:.3} degrees",
+            out.affine_would_differ, out.affine_worst_deg
+        );
+        if out.affine_would_differ == 0 {
+            failures.push(format!("{}: this case cannot tell perspective correction from affine, so it proves nothing about it", s.label));
+        }
     }
     for m in out.bad.iter().take(8) {
         failures.push(format!("{}: {}: {}", s.label, m.at, m.detail));
     }
 
     // Controls: the same comparison, against frames that are wrong on purpose.
-    let mut late = Frame::new(WIDTH, HEIGHT, CLEAR);
-    scene.render(TIME + 0.05, &mut late);
-    let late_bad = check(s, &late, TIME, false).bad.len();
-    let _ = writeln!(report, "control: a frame drawn 0.05 s late fails {late_bad} sample points");
-    if late_bad == 0 {
-        failures.push(format!("{}: control failed, a frame at the wrong time passed", s.label));
+    if s.period > 0.0 || s.lift != 0.0 {
+        let mut late = Frame::new(WIDTH, HEIGHT, CLEAR);
+        scene.render(TIME + 0.05, &mut late);
+        let late_bad = check(s, &late, TIME, false, false).bad.len();
+        let _ = writeln!(report, "control: a frame drawn 0.05 s late fails {late_bad} sample points");
+        if late_bad == 0 {
+            failures.push(format!("{}: control failed, a frame at the wrong time passed", s.label));
+        }
+    } else {
+        let _ = writeln!(
+            report,
+            "control: this case holds still, so a frame at another time is this frame and the late control proves nothing here; it is the moving cases' control"
+        );
     }
 
-    let shift_bad = check(s, &shifted(&frame), TIME, false).bad.len();
+    let shift_bad = check(s, &shifted(&frame), TIME, false, false).bad.len();
     let _ = writeln!(report, "control: a frame shifted two pixels fails {shift_bad} sample points");
     if shift_bad == 0 {
         failures.push(format!("{}: control failed, a shifted frame passed", s.label));
     }
 
-    let transposed_bad = check(s, &frame, TIME, true).bad.len();
+    let transposed_bad = check(s, &frame, TIME, true, false).bad.len();
     let _ = writeln!(report, "control: a transposed projection fails {transposed_bad} sample points");
     if transposed_bad == 0 {
         failures.push(format!("{}: control failed, a transposed projection passed", s.label));
+    }
+
+    if s.corner_normals.is_empty() {
+        let _ = writeln!(report, "control: flat shading is this case's own shading, nothing to compare it against");
+    } else {
+        let flat_bad = check(s, &frame, TIME, false, true).bad.len();
+        let _ = writeln!(report, "control: the same frame read as flat-shaded faces fails {flat_bad} sample points");
+        if flat_bad == 0 {
+            failures.push(format!("{}: control failed, a smooth frame passed as flat", s.label));
+        }
     }
 
     let mut again = Frame::new(WIDTH, HEIGHT, CLEAR);
@@ -756,6 +879,7 @@ fn main() -> ExitCode {
     let mut failures: Vec<String> = Vec::new();
 
     failures.extend(run_case(&cube_setup(), "/tmp/scene-cube-0.500.ppm", &mut report));
+    failures.extend(run_case(&plane_setup(), "/tmp/scene-plane-0.500.ppm", &mut report));
 
     let model_path = std::env::args().nth(1).unwrap_or_else(|| "/tmp/scene-model.obj".to_string());
     match model_setup(&model_path) {

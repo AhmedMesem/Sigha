@@ -21,6 +21,7 @@ pub mod mat;
 pub mod raster3d;
 
 pub use frame::{Frame, Stats};
+pub use raster3d::Vertex;
 pub use mat::{Mat4, Vec3, Vec4};
 
 /// A perspective camera: where it is, what it looks at, and how wide it sees.
@@ -104,13 +105,21 @@ impl Material {
     }
 }
 
-/// Triangles over a set of positions, with a normal per vertex when the source
-/// had one.
+/// Triangles over a set of positions, with the normal each corner carries when
+/// the source had one.
+///
+/// The normals are kept per corner and not per vertex, which is what a mesh file
+/// gives and what makes a crease possible: two triangles that share a vertex can
+/// carry different normals there, and each is shaded with its own. A mesh with
+/// no normals keeps an empty list rather than a list of guesses, and the
+/// renderer falls back to the triangle's own face normal.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Geometry {
     pub positions: Vec<Vec3>,
-    pub normals: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
+    /// One entry per triangle, three normals each, in the same order as
+    /// `triangles`. Empty when the source had none.
+    pub corner_normals: Vec<[Vec3; 3]>,
 }
 
 fn from_array(a: &[f64; 3]) -> Vec3 {
@@ -121,26 +130,25 @@ impl Geometry {
     /// Takes the mesh this tree already reads from STL, OBJ, PLY, glTF and GLB
     /// and turns it into something a camera can be pointed at.
     ///
-    /// Corner normals are averaged onto the vertices they belong to, because the
-    /// scene wants one normal per vertex and a file gives one per corner. A mesh
-    /// with no normals keeps an empty list rather than a list of guesses.
+    /// Corner normals are carried across unchanged. Averaging them onto vertices
+    /// would be a decision this layer has no business making: a file that gives
+    /// two normals at one corner is telling us there is a crease there.
     pub fn from_mesh(mesh: &crate::mesh::Mesh) -> Geometry {
         let positions: Vec<Vec3> = mesh.positions.iter().map(from_array).collect();
         let triangles = mesh.triangles.clone();
-        let mut normals: Vec<Vec3> = Vec::new();
-        if let Some(corners) = &mesh.corner_normals {
-            let mut sum = vec![Vec3::ZERO; positions.len()];
-            for (tri, corner) in triangles.iter().zip(corners.iter()) {
-                for (k, index) in tri.iter().enumerate() {
-                    if let Some(slot) = sum.get_mut(*index as usize) {
-                        let n = corner.get(k).map(from_array).unwrap_or(Vec3::ZERO);
-                        *slot = *slot + n;
-                    }
-                }
-            }
-            normals = sum.into_iter().map(|n| n.normalized().unwrap_or(Vec3::ZERO)).collect();
-        }
-        Geometry { positions, normals, triangles }
+        let corner_normals = match &mesh.corner_normals {
+            Some(corners) => corners
+                .iter()
+                .map(|t| [from_array(&t[0]), from_array(&t[1]), from_array(&t[2])])
+                .collect(),
+            None => Vec::new(),
+        };
+        Geometry { positions, triangles, corner_normals }
+    }
+
+    /// Geometry with no normals: every triangle is shaded by its own face.
+    pub fn flat(positions: Vec<Vec3>, triangles: Vec<[u32; 3]>) -> Geometry {
+        Geometry { positions, triangles, corner_normals: Vec::new() }
     }
 }
 
@@ -198,8 +206,11 @@ impl Scene {
         let projection = self.camera.projection(frame.aspect());
         let model = self.spin.model(t);
         let mvp = projection.mul(&view).mul(&model);
-        let mut poly: Vec<Vec4> = Vec::with_capacity(4);
-        for tri in &self.geometry.triangles {
+        let material = self.material;
+        let light = self.light;
+        let mut shade = |n: Vec3| material.shade_bytes(n, &light);
+        let mut poly: Vec<Vertex> = Vec::with_capacity(4);
+        for (i, tri) in self.geometry.triangles.iter().enumerate() {
             let (Some(i0), Some(i1), Some(i2)) = (tri.first().copied(), tri.get(1).copied(), tri.get(2).copied()) else {
                 continue;
             };
@@ -210,22 +221,32 @@ impl Scene {
             ) else {
                 continue;
             };
-            // The normal is taken from the world positions, not from the mesh's
-            // own: a light does not turn with the object it lights. Taking it
-            // before the transform gives a frame that looks plausible and is
-            // shaded as if the mesh had never moved.
+            // The normal is taken in world space, not in the mesh's own: a light
+            // does not turn with the object it lights. Taking it before the
+            // transform gives a frame that looks plausible and is shaded as if
+            // the mesh had never moved.
             let (w0, w1, w2) = (model.mul_point(p0), model.mul_point(p1), model.mul_point(p2));
-            let Some(normal) = (w1 - w0).cross(w2 - w0).normalized() else {
-                continue;
+            let corners = self.geometry.corner_normals.get(i);
+            let (n0, n1, n2) = match corners {
+                Some(c) => {
+                    let turn = |n: Vec3| model.mul_direction(n).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+                    (turn(c[0]), turn(c[1]), turn(c[2]))
+                }
+                None => match (w1 - w0).cross(w2 - w0).normalized() {
+                    Some(f) => (f, f, f),
+                    None => continue,
+                },
             };
-            let color = self.material.shade_bytes(normal, &self.light);
             poly.clear();
-            poly.extend(raster3d::clip_near(&[mvp.mul_homogeneous(p0), mvp.mul_homogeneous(p1), mvp.mul_homogeneous(p2)]));
-            if poly.len() < 3 {
+            poly.push(Vertex::new(mvp.mul_homogeneous(p0), n0));
+            poly.push(Vertex::new(mvp.mul_homogeneous(p1), n1));
+            poly.push(Vertex::new(mvp.mul_homogeneous(p2), n2));
+            let cut = raster3d::clip_near(&poly);
+            if cut.len() < 3 {
                 stats.clipped += 1;
                 continue;
             }
-            raster3d::fill(frame, &poly, color, &mut stats);
+            raster3d::fill(frame, &cut, &mut shade, &mut stats);
         }
         stats
     }
@@ -254,11 +275,10 @@ mod tests {
             },
             light: DirectionalLight { travel: Vec3::new(0.0, 0.0, -1.0), color: [1.0, 1.0, 1.0], intensity: 1.0 },
             material: Material { albedo: [1.0, 1.0, 1.0], ambient: 0.0 },
-            geometry: Geometry {
-                positions: vec![Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0), Vec3::new(0.0, 1.0, 0.0)],
-                normals: Vec::new(),
-                triangles: vec![[0, 1, 2]],
-            },
+            geometry: Geometry::flat(
+                vec![Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0), Vec3::new(0.0, 1.0, 0.0)],
+                vec![[0, 1, 2]],
+            ),
             spin: Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 4.0, lift: 0.0 },
         }
     }
@@ -303,6 +323,6 @@ mod tests {
         let g = Geometry::from_mesh(&mesh);
         assert_eq!(g.positions.len(), 3);
         assert_eq!(g.triangles.len(), 1);
-        assert!(g.normals.is_empty(), "no normals were in the file and none are invented");
+        assert!(g.corner_normals.is_empty(), "no normals were in the file and none are invented");
     }
 }
