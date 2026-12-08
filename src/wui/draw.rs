@@ -44,6 +44,14 @@ pub enum Cmd {
         p: [(f32, f32); 3],
         color: [f32; 4],
     },
+    /// A quad as one shape, corners in order round it. Two triangles that share
+    /// an edge are not two shapes: a pixel on that edge carries half of each,
+    /// and drawn as two the pixel takes only the half that wins the fill rule.
+    /// One quad keeps both halves in one coverage tile, blended once.
+    Quad {
+        p: [(f32, f32); 4],
+        color: [f32; 4],
+    },
     
     Gradient {
         x: f32,
@@ -76,6 +84,19 @@ impl Cmd {
                 let y1 = p[0].1.max(p[1].1).max(p[2].1);
                 (x0, y0, x1 - x0, y1 - y0)
             }
+            Cmd::Quad { p, .. } => {
+                let mut x0 = p[0].0;
+                let mut y0 = p[0].1;
+                let mut x1 = p[0].0;
+                let mut y1 = p[0].1;
+                for q in p {
+                    x0 = x0.min(q.0);
+                    y0 = y0.min(q.1);
+                    x1 = x1.max(q.0);
+                    y1 = y1.max(q.1);
+                }
+                (x0, y0, x1 - x0, y1 - y0)
+            }
             
             Cmd::Clip(_) => (0.0, 0.0, 0.0, 0.0),
         }
@@ -93,6 +114,12 @@ impl Cmd {
                 *y += dy;
             }
             Cmd::Tri { p, .. } => {
+                for q in p.iter_mut() {
+                    q.0 += dx;
+                    q.1 += dy;
+                }
+            }
+            Cmd::Quad { p, .. } => {
                 for q in p.iter_mut() {
                     q.0 += dx;
                     q.1 += dy;

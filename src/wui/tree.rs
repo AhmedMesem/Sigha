@@ -2637,12 +2637,13 @@ fn magnifier(x: f32, y: f32, size: f32, rgb: [u8; 3], out: &mut Vec<Cmd>) {
     let (bx, by) = (x + s * 0.86, y + s * 0.86);
     let hw = s * 0.06;
     let (nx, ny) = (-d * hw, d * hw);
-    out.push(Cmd::Tri {
-        p: [(ax + nx, ay + ny), (ax - nx, ay - ny), (bx + nx, by + ny)],
-        color,
-    });
-    out.push(Cmd::Tri {
-        p: [(ax - nx, ay - ny), (bx - nx, by - ny), (bx + nx, by + ny)],
+    out.push(Cmd::Quad {
+        p: [
+            (ax + nx, ay + ny),
+            (ax - nx, ay - ny),
+            (bx - nx, by - ny),
+            (bx + nx, by + ny),
+        ],
         color,
     });
 }

@@ -207,6 +207,20 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 indices.extend_from_slice(&[base, base + 1, base + 2]);
                 p.white_tex
             }
+            // A quad is one shape. Its two triangles share an edge, and a pixel
+            // on that edge carries half of each: emitted as two draws, only the
+            // half that wins the fill rule reaches the framebuffer and the
+            // middle of a slanted stroke comes out dimmer than its ends. One
+            // span keeps both halves in one coverage tile, blended once.
+            Cmd::Quad { p: pts, color } => {
+                for q in pts {
+                    push_vertex(&mut verts, [q.0 * scale, q.1 * scale], [uv[0], uv[1]], *color);
+                }
+                for i in QUAD_INDICES {
+                    indices.push(base + i);
+                }
+                p.white_tex
+            }
             Cmd::Gradient { x, y, w, h, top, bottom } => {
                 
                 let (x0, y0) = (x * scale, y * scale);
