@@ -19,12 +19,23 @@
 //! the tree did not have; the reader is the tree's own, reachable now as
 //! `sigha_base::json`.
 //!
+//! `gate` is the only door a path comes through, and it is the part of the
+//! design above that is built rather than described: `Wanted` is the string an
+//! agent sent and has no accessor that yields a path, `Allowed` is what the gate
+//! admits, and a tool body takes `Allowed`. A session's roots are fixed at
+//! startup (`sigha --mcp --root DIR`), no root admits nothing, and every refusal
+//! is written as one line naming the path and the root it was compared against.
+//! Ring C of the design, the person's accept, is not here: it needs a window to
+//! put a card in.
+//!
 //! The binary is `sigha --mcp` in `crates/sigha-cli`, and the table it serves is
 //! `src/mcp.rs` in the application. One tool so far: `convert`.
 //!
 //! The tests take one connection through one request to one response, take a
 //! line one byte over the limit to a refusal that names the limit and ends the
-//! connection, and drive the real binary over a real pipe.
+//! connection, drive the real binary over a real pipe, and take the gate through
+//! `..`, a symlink that lands outside, a root that is a prefix of another name,
+//! a name that can walk, and a root that does not exist.
 //!
 //! # What this is
 //!
@@ -311,5 +322,6 @@
 
 pub mod dispatch;
 pub mod framing;
+pub mod gate;
 pub mod json;
 pub mod tool;
