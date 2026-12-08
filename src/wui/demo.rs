@@ -210,6 +210,8 @@ const PICK_HINT_W: f32 = 96.0;
 const FLOAT_RADIUS: f32 = 12.0;
 const FLOAT_SHADOW_ALPHA: f32 = 0.85;
 const FLOAT_PANEL_PAD: f32 = 12.0;
+/// The gap between a floating panel's title row and its body.
+const FLOAT_TITLE_GAP: f32 = 10.0;
 const PICK_SEG_W: f32 = 52.0;
 
 const ID_PICKER: u64 = 1961;
@@ -6676,7 +6678,9 @@ measured: None,
             children: vec![
                 boxed(Sized {
                     w: (cw - 64.0).max(40.0),
-                    h: FLOAT_TITLE_H,
+                    // The title row keeps a gap under it, the way the picker's
+                    // header does, so the first row is not crowded by it.
+                    h: FLOAT_TITLE_H + FLOAT_TITLE_GAP,
                     child: boxed(Row {
                         spacing: 0.0,
                         rtl: self.flow(),
@@ -6703,7 +6707,7 @@ measured: None,
             id: ID_FLOAT_ROW0,
             spacing: FLOAT_ROW_STEP - FLOAT_ROW_H,
             offset: self.float_scroll,
-            viewport_h: self.float_viewport(ch, FLOAT_PANEL_PAD),
+            viewport_h: self.float_viewport(ch - FLOAT_TITLE_GAP, FLOAT_PANEL_PAD),
             width: (cw - 2.0 * FLOAT_PANEL_PAD).max(80.0),
             content_h: rows.len() as f32 * FLOAT_ROW_STEP,
             fade_rgb: Some(rgb_of(theme::BG_RAISED)),
