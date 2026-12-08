@@ -79,6 +79,34 @@ const ID_BROWSE_ROW0: u64 = 20000;
 const ID_BROWSE_LIST: u64 = 950;
 
 const ID_FILE_ROW0: u64 = 4000;
+fn hit_in(hits: &[(u64, (f32, f32, f32, f32))], x: f32, y: f32) -> Option<u64> {
+    for (id, (hx, hy, hw, hh)) in hits.iter().rev() {
+        if x >= *hx && x < hx + hw && y >= *hy && y < hy + hh {
+            return Some(*id);
+        }
+    }
+    None
+}
+
+/// The hit table for an overlay drawn over the window: the window's own hits,
+/// then the scrim that catches every press the overlay does not claim, then the
+/// overlay's own nodes.
+///
+/// The order matters and it is not obvious: hit_in walks the table backwards and
+/// takes the first match, so the last push wins. A scrim pushed after the
+/// overlay covers the whole window and takes every press the overlay should
+/// have had, and the overlay then looks unclickable.
+fn overlay_hits(
+    base: Vec<(u64, (f32, f32, f32, f32))>,
+    rows: Vec<(u64, (f32, f32, f32, f32))>,
+    size: (f32, f32),
+) -> Vec<(u64, (f32, f32, f32, f32))> {
+    let mut h = base;
+    h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
+    h.extend(rows);
+    h
+}
+
 const ID_BACK: u64 = 10;
 const ID_REMOVE0: u64 = 6000;
 const ID_TAB0: u64 = 10000;
@@ -2112,12 +2140,7 @@ impl Demo {
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<u64> {
-        for (id, (hx, hy, hw, hh)) in self.hits.iter().rev() {
-            if x >= *hx && x < hx + hw && y >= *hy && y < hy + hh {
-                return Some(*id);
-            }
-        }
-        None
+        hit_in(&self.hits, x, y)
     }
 
     fn hit_rect(&self, id: u64) -> Option<(f32, f32, f32, f32)> {
@@ -7706,7 +7729,7 @@ measured: None,
         let pw = (PICK_W + crate::wui::tree::SHADOW_MARGIN_X).min(size.0 - 32.0);
         let ph = (PICK_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
         let win = self.picker_window(pw, ph);
-let mut h = self.base_hits_last.clone();
+        let mut rows: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
         let mut ctx = Ctx {
             engine,
             sink,
@@ -7732,11 +7755,10 @@ let mut h = self.base_hits_last.clone();
             cmds.push(c.shifted(fx, fy));
         }
         for (id, (x, y, w2, h2)) in ctx.hits.iter() {
-            h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+            rows.push((*id, (*x + fx, *y + fy, *w2, *h2)));
         }
         
-        h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
-        self.hits = h;
+        self.hits = overlay_hits(self.base_hits_last.clone(), rows, size);
         self.frames_rendered += 1;
         self.last_secs = now_secs;
         (cmds, uploads)
@@ -8695,5 +8717,43 @@ mod picker_shot {
         let path = "/downloads/shots/picker-after.png";
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
+}
+
+#[cfg(test)]
+mod overlay_hit_tests {
+    use super::{hit_in, overlay_hits, ID_BACK};
+
+    const PANEL: u64 = 1961;
+    const ROW: u64 = 9001;
+    const WINDOW: u64 = 42;
+
+    fn table() -> Vec<(u64, (f32, f32, f32, f32))> {
+        let base = vec![(WINDOW, (0.0, 0.0, 800.0, 600.0))];
+        let rows = vec![
+            (PANEL, (200.0, 150.0, 400.0, 300.0)),
+            (ROW, (220.0, 200.0, 360.0, 24.0)),
+        ];
+        overlay_hits(base, rows, (800.0, 600.0))
+    }
+
+    #[test]
+    fn a_row_takes_the_press() {
+        assert_eq!(hit_in(&table(), 300.0, 210.0), Some(ROW));
+    }
+
+    #[test]
+    fn the_panel_takes_the_press_where_the_window_is_behind_it() {
+        assert_eq!(hit_in(&table(), 300.0, 400.0), Some(PANEL));
+    }
+
+    #[test]
+    fn the_panel_takes_the_press_between_its_rows() {
+        assert_eq!(hit_in(&table(), 300.0, 300.0), Some(PANEL));
+    }
+
+    #[test]
+    fn the_scrim_takes_what_the_panel_does_not() {
+        assert_eq!(hit_in(&table(), 50.0, 50.0), Some(ID_BACK));
     }
 }
