@@ -1,0 +1,10 @@
+[package]
+name = "harness"
+version = "0.1.0"
+edition = "2024"
+description = "Development harnesses: encoders, decoders and measurement instruments, not part of the app"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-codecs = { path = "../crates/sigha-codecs" }

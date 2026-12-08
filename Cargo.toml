@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask"]
+members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask", "harness"]
 default-members = ["crates/sigha-cli"]
 
 [package]
