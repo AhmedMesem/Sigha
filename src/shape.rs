@@ -209,6 +209,41 @@ pub fn shape_run_cells(s: &str) -> String {
     out
 }
 
+/// Visual order for one grid row: entry `v` is the logical column drawn in
+/// visual cell `v`, and the flag says that cell sits in a right-to-left level,
+/// where a bracket is drawn mirrored.
+///
+/// The grid stays logical. The cursor, the wrap, the selection and everything a
+/// program writes keep counting cells in the order they arrived; only the paint
+/// reorders, so nothing downstream needs a second coordinate system.
+pub fn visual_columns(s: &str) -> Vec<(usize, bool)> {
+    use crate::base::bidi::{bracket_of, class_of, reorder, resolve, Dir};
+    let chars: Vec<char> = s.chars().collect();
+    let cls: Vec<_> = chars.iter().map(|&c| class_of(c)).collect();
+    let br: Vec<_> = chars.iter().map(|&c| bracket_of(c)).collect();
+    let res = resolve(&cls, &br, Dir::Ltr);
+    if res.levels.iter().any(|l| l.is_none()) || res.levels.len() != chars.len() {
+        return (0..chars.len()).map(|i| (i, false)).collect();
+    }
+    reorder(&res.levels)
+        .into_iter()
+        .map(|i| {
+            let rtl = res.levels.get(i).copied().flatten().map(|l| l & 1 == 1).unwrap_or(false);
+            (i, rtl)
+        })
+        .collect()
+}
+
+/// Where a logical column lands on screen, using the same map the paint draws
+/// with. A right-to-left line moves cells, so the cursor has to be placed by
+/// this map too or it sits on a character the program did not write.
+pub fn visual_cell_of(order: &[(usize, bool)], logical: usize) -> usize {
+    order
+        .iter()
+        .position(|&(l, _)| l == logical)
+        .unwrap_or(logical)
+}
+
 pub(crate) fn rev_clusters(s: &str) -> String {
     let mut clusters: Vec<String> = Vec::new();
     for c in s.chars() {
@@ -234,6 +269,66 @@ mod cell_tests {
                 "a cell cannot hold half a glyph, so {s:?} must keep its length"
             );
         }
+    }
+
+    #[test]
+    fn ascii_keeps_its_columns() {
+        assert_eq!(
+            super::visual_columns("abc"),
+            vec![(0, false), (1, false), (2, false)]
+        );
+    }
+
+    #[test]
+    fn an_arabic_run_is_drawn_right_to_left() {
+        let cols: Vec<usize> = super::visual_columns("\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{643}\u{645}")
+            .iter()
+            .map(|p| p.0)
+            .collect();
+        assert_eq!(cols, vec![9, 8, 7, 6, 5, 4, 3, 2, 1, 0], "the first letter written is drawn rightmost");
+    }
+
+    #[test]
+    fn latin_before_an_arabic_run_stays_put() {
+        let cols: Vec<usize> = super::visual_columns("ab \u{633}\u{644}\u{627}\u{645}")
+            .iter()
+            .map(|p| p.0)
+            .collect();
+        assert_eq!(cols, vec![0, 1, 2, 6, 5, 4, 3]);
+    }
+
+    #[test]
+    fn digits_inside_an_arabic_run_keep_their_order() {
+        let cols: Vec<usize> = super::visual_columns("\u{645} 12").iter().map(|p| p.0).collect();
+        let one = cols.iter().position(|&c| c == 2).expect("the 1 is drawn");
+        let two = cols.iter().position(|&c| c == 3).expect("the 2 is drawn");
+        assert!(one < two, "a number keeps its own order inside a right-to-left line");
+    }
+
+    #[test]
+    fn the_cursor_follows_its_letter_into_the_reordered_line() {
+        let order = super::visual_columns(
+            "\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{643}\u{645}",
+        );
+        assert_eq!(super::visual_cell_of(&order, 0), 9, "the first letter written is drawn rightmost");
+        assert_eq!(super::visual_cell_of(&order, 9), 0, "the last letter written is drawn leftmost");
+        assert_eq!(
+            super::visual_cell_of(&order, 4),
+            5,
+            "the space is inside the run, so it travels with it and stays between the words"
+        );
+    }
+
+    #[test]
+    fn a_bracket_between_two_arabic_letters_is_drawn_mirrored() {
+        let order = super::visual_columns("\u{633}(\u{645})");
+        let paren = order
+            .iter()
+            .find(|&&(l, _)| l == 1)
+            .expect("the bracket has a cell of its own");
+        assert!(paren.1, "a bracket inside a right-to-left level is mirrored");
+        assert_eq!(crate::base::bidi::mirror('('), Some(')'));
+        assert_eq!(crate::base::bidi::mirror(')'), Some('('));
     }
 
     #[test]
