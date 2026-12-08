@@ -22,6 +22,7 @@ pub mod bignum;
 pub mod chacha;
 pub mod curve25519;
 pub mod der;
+pub mod der_write;
 pub mod ecdsa;
 pub mod digest;
 pub mod hkdf;
