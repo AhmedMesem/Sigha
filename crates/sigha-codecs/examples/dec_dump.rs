@@ -1,5 +1,3 @@
-// Dump a decoded video as raw yuv420p, for frame-by-frame comparison against an
-// external reference decoder. Usage: dec_dump <input> <out.yuv>
 use std::io::Write;
 
 use sigha_codecs::media::video::source::Source;

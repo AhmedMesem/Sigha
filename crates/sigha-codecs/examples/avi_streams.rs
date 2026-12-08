@@ -1,5 +1,3 @@
-// What the AVI reader takes out of each stream header: the stream's format tag and
-// its channel count, next to the rest of what strh and strf carry.
 use sigha_codecs::media::container::avi;
 
 fn main() {

@@ -1083,18 +1083,6 @@ pub fn init_i(ctx: usize) -> Result<(i32, i32)> {
     }
 }
 
-// Tables 9-12 to 9-33 of ITU-T Rec. H.264 (03/2009): the variables m and n that
-// initialise every context. Column 0 is the table's own "I and SI" column, which
-// an I slice initialises from; columns 1 to 3 are the cabac_init_idc = 0, 1 and 2
-// columns, which a P or B slice picks from. A context a slice type never reaches
-// stays at (0, 0) and is never read.
-//
-// The published table misprints ctxIdx 541 as "641" in Table 9-26: the row sits
-// between 540 and 542 there, and Table 9-27 has its own row for 641 with different
-// values. Both contexts keep their own row here.
-//
-// examples/check_cabac_init compares column 0 against the INIT_I table this tree
-// already carried, entry for entry.
 pub const INIT_ALL: [[(i8, i16); 1024]; 4] = [
     [
         (20, -15), (2, 54), (3, 74), (20, -15), (2, 54), (3, 74), (-28, 127), (-23, 104),
@@ -1619,15 +1607,6 @@ pub const INIT_ALL: [[(i8, i16); 1024]; 4] = [
 ];
 
 
-// §9.3.1.1: a context's state and most probable symbol, from its m and n, the
-// slice's QP and, for P and B slices, the slice header's cabac_init_idc.
-//
-//   preCtxState = Clip3(1, 126, ((m * Clip3(0, 51, SliceQPY)) >> 4) + n)
-//   if preCtxState <= 63: pStateIdx = 63 - preCtxState, valMPS = 0
-//   else:                 pStateIdx = preCtxState - 64, valMPS = 1
-//
-// The shift is an arithmetic shift on a possibly negative product, which is what
-// the standard's ">>" means here and what Rust's >> does on i32.
 pub fn init_contexts(qp: i32, cabac_init_idc: u32, intra: bool) -> Result<[super::cabac::Ctx; 1024]> {
     let column = if intra {
         0

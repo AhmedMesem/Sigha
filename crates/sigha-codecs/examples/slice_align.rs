@@ -1,7 +1,3 @@
-// Where the slice data of a CABAC slice begins. A CABAC slice ends its header with
-// cabac_alignment_one_bit (7.3.2.11), so the arithmetic decoder starts on a byte
-// boundary; the first thing it reads is the 9-bit codIOffset of 9.3.1.2, which has
-// to be smaller than the initial codIRange of 510.
 use sigha_codecs::media::video::h264::nal::{self, Rbsp};
 use sigha_codecs::media::video::h264::{pps, slice, sps};
 
@@ -24,9 +20,6 @@ fn main() {
     }
     let sps = sps_opt.expect("no sequence parameter set");
     let pps = pps_opt.expect("no picture parameter set");
-    // A CAVLC slice has no cabac_alignment_one_bit, so the byte-alignment and codIOffset
-    // checks below do not apply to it. Saying so and stopping is the honest answer; the
-    // alternative is a failure that reports a defect in the stream that is not there.
     if !pps.cabac {
         println!(
             "entropy_coding_mode_flag 0: this slice is CAVLC, so there is no cabac_alignment_one_bit and no codIOffset to read"

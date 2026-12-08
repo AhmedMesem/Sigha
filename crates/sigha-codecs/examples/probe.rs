@@ -1,4 +1,3 @@
-// Print what the container readers see: streams, packet counts, first packet bytes.
 use sigha_codecs::media::container::{avi, mkv, mp4, mpegts};
 
 fn hex(d: &[u8], n: usize) -> String {
