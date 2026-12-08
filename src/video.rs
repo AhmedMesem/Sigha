@@ -457,17 +457,57 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
         if crate::codecs::media::container::mpegts::detect(&bytes).is_some() {
             let demux = crate::codecs::media::container::mpegts::read(&bytes)
                 .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
-            let Some(a) = demux
+            let Some((index, a)) = demux
                 .streams
                 .iter()
-                .find(|s| s.kind == crate::codecs::media::container::mpegts::Kind::Audio)
+                .enumerate()
+                .find(|(_, s)| s.kind == crate::codecs::media::container::mpegts::Kind::Audio)
             else {
                 return Ok(Sound::None);
             };
-            return Err(Ours::NotOurs(format!(
-                "the sound in {input} is {} inside a transport stream, and this build does not carry ADTS frames into the new file yet",
-                crate::codecs::media::container::mpegts::codec_label(a.stream_type)
-            )));
+            // A transport stream puts a header on every AAC frame and states the
+            // config nowhere; the file that receives the sound wants the frames
+            // bare with the config stated once. The headers are read rather than
+            // guessed, because each one carries the length of the frame after it,
+            // and the config is built from the values they state so it cannot
+            // describe a different track from the frames it is written beside.
+            let mut all: Vec<u8> = Vec::new();
+            for p in demux.packets.iter().filter(|p| p.stream == index) {
+                all.extend_from_slice(&p.data);
+            }
+            if !crate::codecs::media::audio::aac::is_adts(&all) {
+                return Err(Ours::NotOurs(format!(
+                    "the sound in {input} is {} and this build carries AAC in a transport stream",
+                    crate::codecs::media::container::mpegts::codec_label(a.stream_type)
+                )));
+            }
+            let parsed = crate::codecs::media::audio::aac::adts_frames(&all)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let Some(first) = parsed.first() else {
+                return Err(Ours::Failed(format!("{input}: the sound stream carries no frames")));
+            };
+            if first.object_type != 2 {
+                return Err(Ours::NotOurs(format!(
+                    "the sound in {input} is AAC object type {} and this build carries AAC-LC",
+                    first.object_type
+                )));
+            }
+            let asc =
+                crate::codecs::media::audio::aac::audio_specific_config(first.sample_rate, first.channels)
+                    .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let frames: Vec<(Vec<u8>, u32)> = parsed
+                .iter()
+                .map(|f| (all[f.start..f.end].to_vec(), 1024u32 * u32::from(f.blocks)))
+                .collect();
+            return Ok(Sound::Carry(Carried {
+                frames,
+                spec: AudioSpec {
+                    sample_rate: first.sample_rate,
+                    channels: first.channels,
+                    asc,
+                    priming: 0,
+                },
+            }));
         }
         return Err(Ours::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
@@ -1276,6 +1316,33 @@ mod carried_sound_tests {
                 assert_eq!(c.frames[1].0, vec![0x22u8; 42]);
             }
             _ => panic!("a file with an AAC track must have its sound carried"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A transport stream states no config: every frame carries its own header,
+    /// and each header states the length of the frame after it. The sound carried
+    /// out of one is those frames without the headers, and the config is built
+    /// from what the headers state, so the file that receives it declares the
+    /// track its frames actually are.
+    #[test]
+    fn the_sound_in_a_transport_stream_is_carried_without_its_frame_headers() {
+        let spec = AudioSpec { sample_rate: 44100, channels: 1, asc: vec![0x12u8, 0x08], priming: 0 };
+        let frames = vec![(vec![0x11u8; 40], 1024u32), (vec![0x22u8; 42], 1024u32)];
+        let mut ts = TsMux::new();
+        ts.set_audio(&spec, &frames);
+        ts.push(picture(&[0x65, 0x11, 0x22], 3600)).unwrap();
+        let path = written("sound.ts", &ts.transport_stream().unwrap());
+        match carried_audio(&path).expect("a transport stream this build wrote is readable") {
+            Sound::Carry(c) => {
+                assert_eq!(c.frames.len(), 2, "one frame in, one frame out");
+                assert_eq!(c.frames[0].0, vec![0x11u8; 40], "the header is not carried into the next file");
+                assert_eq!(c.frames[1].0, vec![0x22u8; 42]);
+                assert_eq!(c.spec.sample_rate, 44100);
+                assert_eq!(c.spec.channels, 1);
+                assert_eq!(c.spec.asc, vec![0x12u8, 0x08], "the config is built from what the headers state");
+            }
+            _ => panic!("a transport stream with sound must have its sound carried"),
         }
         let _ = std::fs::remove_file(&path);
     }
