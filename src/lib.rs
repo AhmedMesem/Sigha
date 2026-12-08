@@ -78,6 +78,7 @@ pub mod gfx_vk;
 pub mod x11_shm;
 pub mod video;
 pub mod video_out;
+pub mod vt;
 pub mod wui;
 pub mod xlsx_read;
 pub mod xlsx_write;

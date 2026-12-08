@@ -56,6 +56,7 @@ pub const COLUMNS: &str = "columns of a file this build writes, with no words of
 pub const JOINED: &str = "table values joined by a separator, with no words of its own";
 pub const ASSERT: &str = "a build-time assertion's message, read only when the assumption breaks";
 pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
+pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
 
 /// Sentences that are not interface text, each with the reason it is not.
 pub const NOT_TEXT: &[(&str, &str)] = &[
@@ -88,34 +89,24 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("48 px, the no-preview glyph, monochrome", SPECIMEN),
     ("app mark", SPECIMEN),
     ("width {w:.1}\n", CONSOLE),
-    ("close requested by the window manager", TRACE),
-    ("wui: resized {width}x{height}, surface {before:?} -> {after:?}, size_log {:.0}x{:.0}", TRACE),
-    ("wui: scale {:.3}, logical {:.0}x{:.0}", TRACE),
-    ("wui: SIGHA_BACKEND={} is not a backend this tree has (vulkan or cpu)", TRACE),
-    ("no raw display/window handle", TRACE),
-    ("wui: surface {sw}x{sh}, inner {pw}x{ph}, visible {}, scale {scale} from {scale_source}", TRACE),
-    ("wui: our own {kind} window: {e}; opening an {next} window instead, because DISPLAY is set", TRACE),
-    ("our own {next} window: {e}", TRACE),
-    ("wui: input trace: session={}, window fd={fd}, polls={polls}, scale={scale}", TRACE),
-    ("wui: input trace: {} event(s): {}", TRACE),
-    ("the window was destroyed", TRACE),
-    ("idle finished", TRACE),
-    ("shot saved", TRACE),
-    ("wui: shot failed: {e}", TRACE),
-    ("wui: loop ours ({kind})", TRACE),
-    ("no shot path", TRACE),
-    ("wui: {why}", TRACE),
-    ("wui: shot backend {}: {}", TRACE),
-    ("wui: shot written {path}", TRACE),
-    ("shot buffer size mismatch", TRACE),
     ("{name} \u{b7} {size}", JOINED),
     ("{cur} {word}", JOINED),
     ("الفاتورة 2026.pdf", SAMPLE),
     ("- first item", SAMPLE),
     ("first item", SAMPLE),
-    ("backend choice refused", TRACE),
     ("a function pointer is the size of a data pointer on every target we build for", ASSERT),
     ("unknown error", FALLBACK),
+    ("echo hi", SHELL_INPUT),
+    ("stty size", SHELL_INPUT),
+    ("printf 'a'; sleep 0.05; printf 'b'", SHELL_INPUT),
+    ("echo hello from the terminal", SHELL_INPUT),
+    ("# term grid {rows}x{cols}\n", CONSOLE),
+    ("# needs-joining rows {needs_joining:?}\n", CONSOLE),
+    ("asked for {v}", TRACE),
+    ("no SIGHA_BACKEND set, so our Vulkan backend was tried first and ran", TRACE),
+    ("no SIGHA_BACKEND set and Vulkan did not start ({vk_err}), so our CPU backend runs", TRACE),
+    ("the display's own scale", TRACE),
+    ("no source, 1.0", TRACE),
 ];
 
 fn tables() -> Vec<PathBuf> {
@@ -384,7 +375,16 @@ fn literals(text: &str) -> Vec<(usize, String, bool)> {
                             }
                             buf.push('u');
                         }
-                        other => buf.push(other),
+                        other => {
+                            if other == '\n' {
+                                // A line continuation inside a string: the
+                                // newline is not part of the value, but it is
+                                // still a line of the file, and losing it here
+                                // puts every later literal on the wrong line.
+                                line += 1;
+                            }
+                            buf.push(other)
+                        }
                     }
                     j += 2;
                     continue;

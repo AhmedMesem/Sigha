@@ -130,6 +130,7 @@ fn id_name(id: u64) -> &'static str {
         ID_FLOAT_CLOSE => "float-close",
         id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => "float-row",
         ID_SPLIT => "split-toggle",
+        ID_TERM => "terminal",
         ID_TREE_CLOSE => "tree-close",
         ID_BROWSE_MODE_FILES => "browse-mode-files",
         ID_BROWSE_MODE_FOLDERS => "browse-mode-folders",
@@ -176,6 +177,10 @@ const ID_ADD_TAB: u64 = 1860;
 const ID_SIDEBAR_TOGGLE: u64 = 1900;
 
 const START_TAB: &str = "\u{0}start";
+
+/// The terminal's tab. Like START_TAB it is not a path: it names a live child,
+/// not a file, and it is never written to the session.
+const TERM_TAB: &str = "\u{0}term";
 const ID_ACT_FILES: u64 = 1901;
 const ID_ACT_SETTINGS: u64 = 1902;
 
@@ -224,6 +229,10 @@ const VIEW_SETTINGS: u8 = 1;
 const VIEW_SEARCH: u8 = 2;
 const VIEW_CONV: u8 = 3;
 const ID_SPLIT: u64 = 1903;
+const ID_TERM: u64 = 1920;
+/// The height of the line the terminal tab puts above the grid when a line
+/// that needs joining is on it. One line, and only while it is true.
+const JOINING_STRIP_H: f32 = 26.0;
 
 const ID_PREVIEW: u64 = 1912;
 
@@ -783,6 +792,13 @@ pub struct Demo {
     
     focus: Option<u64>,
     
+    /// The terminal, when one is open. Its tab is TERM_TAB, and its child is a
+    /// real shell on a pty.
+    term: Option<crate::wui::term::Term>,
+    /// Where the terminal pane was laid out last frame, in logical pixels, so
+    /// the next frame can tell the child how many rows and columns that is.
+    term_px: std::cell::Cell<(f32, f32)>,
+
     browser: crate::wui::browser::Browser,
     browser_open: bool,
     browser_active: bool,
@@ -1301,6 +1317,8 @@ impl Demo {
             last_target: None,
             ocr_idx: 0,
             focus: None,
+            term: None,
+            term_px: std::cell::Cell::new((0.0, 0.0)),
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
             browser_active: false,
@@ -2450,6 +2468,12 @@ impl Demo {
             return;
         }
         let path = self.tabs.remove(idx);
+        if path == TERM_TAB {
+            // The child goes with the tab: hang it up and reap it.
+            if let Some(mut t) = self.term.take() {
+                t.hang_up();
+            }
+        }
         self.tab_scroll.retain(|(p, _)| p != &path);
         if self.active.as_deref() == Some(path.as_str()) {
             self.active = self.tabs.get(idx).or_else(|| self.tabs.last()).cloned();
@@ -2490,6 +2514,17 @@ impl Demo {
         if let Event::Key { key, pressed: true } = event {
             if self.dd_key(*key) {
                 return;
+            }
+        }
+        // A focused terminal takes the keyboard first: every printable key and
+        // every non-printable one belongs to the child, not to the file browser
+        // behind it. Ctrl+T never reaches here, because the window layer takes
+        // its own bindings before the app sees the event.
+        if self.active.as_deref() == Some(TERM_TAB) {
+            if let Some(t) = self.term.as_mut() {
+                if t.key(event) {
+                    return;
+                }
             }
         }
         let same_drop = self.in_drop_batch;
@@ -3951,12 +3986,147 @@ lane: 0.0,
         self.cycle_chrome();
     }
 
+    /// Ctrl+T: open a terminal tab, or close the one that is open. The tab is a
+    /// sentinel like START_TAB, so it inherits the tab row, the split and the
+    /// close button, and it is never written to the session: it names a live
+    /// child, not a file.
+    pub fn toggle_terminal(&mut self) {
+        if let Some(i) = self.tabs.iter().position(|t| t == TERM_TAB) {
+            self.close_tab(i);
+            return;
+        }
+        match crate::wui::term::Term::open(24, 80) {
+            Ok(t) => {
+                self.term = Some(t);
+                self.tabs.push(TERM_TAB.to_string());
+                self.active = Some(TERM_TAB.to_string());
+                self.view = VIEW_TREE;
+                self.close_ctx();
+                self.save_session();
+            }
+            Err(why) => {
+                // No pty, or no shell: say so where the app already says things,
+                // and leave no half-open tab behind.
+                eprintln!("wui: terminal: {why}");
+                self.notice = Some(std::borrow::Cow::Owned(why));
+            }
+        }
+    }
+
+    /// The pty's master, for the event loop's poll set.
+    pub fn term_fd(&self) -> Option<std::os::unix::io::RawFd> {
+        self.term.as_ref().map(|t| t.fd())
+    }
+
+    /// The session itself, for the proof instruments, which drive a real
+    /// command through the same terminal the window shows.
+    pub fn term_mut(&mut self) -> Option<&mut crate::wui::term::Term> {
+        self.term.as_mut()
+    }
+
+    /// Read what the child wrote. Called when its fd is readable and again at
+    /// the top of a frame, so nothing waits for the next key to be drawn.
+    pub fn drain_term(&mut self) -> bool {
+        match self.term.as_mut() {
+            Some(t) => t.drain(),
+            None => false,
+        }
+    }
+
+    /// Give the child the pane's rows and columns. The size comes from the last
+    /// frame's layout, so a resize reaches the child one frame after the pane
+    /// changed, which during a drag is invisible.
+    fn fit_term(&mut self, engine: &mut crate::wui::text::TextEngine) {
+        let (w, h) = self.term_px.get();
+        if w < 1.0 || h < 1.0 {
+            return;
+        }
+        let Some((cols, rows)) = crate::wui::term_view::TermView::fit(engine, w, h) else {
+            return;
+        };
+        if let Some(t) = self.term.as_mut() {
+            if let Err(why) = t.fit(rows, cols) {
+                eprintln!("wui: terminal resize: {why}");
+            }
+        }
+    }
+
+    fn terminal_view(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        let Some(t) = self.term.as_ref() else {
+            return self.watermark(w, h);
+        };
+        let unjoined = !t.grid.borrow().unjoined_rows().is_empty();
+        let strip = if unjoined { JOINING_STRIP_H } else { 0.0 };
+        let pane_h = (h - strip).max(1.0);
+        self.term_px.set((w, pane_h));
+        let pane: Box<dyn Widget> = boxed(Sized {
+            w,
+            h: pane_h,
+            child: boxed(crate::wui::term_view::TermView {
+                grid: std::rc::Rc::clone(&t.grid),
+                id: ID_TERM,
+                focused: self.active.as_deref() == Some(TERM_TAB),
+                cursor_on: t.exit.is_none(),
+            }),
+        });
+        if !unjoined {
+            return pane;
+        }
+        // A line in the tab, not only in the dump: the grid draws a joining
+        // script unjoined, and whoever is reading the window has to be told
+        // where the text is, or it reads as a fault in the file instead of a
+        // limit of this version.
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Sized {
+                    w,
+                    h: strip,
+                    child: boxed(Container {
+                        ring: None,
+                        ring_alpha: 1.0,
+                        color: solid(theme::BG_RAISED),
+                        padding: 0.0,
+                        fill_h: true,
+                        radius: 0.0,
+                        child: boxed(MinBox {
+                            w,
+                            h: strip,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![
+                                    boxed(Sized {
+                                        w: 10.0,
+                                        h: strip,
+                                        child: boxed(Gap(0.0)),
+                                    }),
+                                    boxed(Text::new(
+                                        self.t().terminal_unjoined,
+                                        12.0,
+                                        rgb_of(theme::STATE_WARNING),
+                                    )),
+                                ],
+                            }),
+                        }),
+                    }),
+                }),
+                pane,
+            ],
+        })
+    }
+
     fn doc_count(&self) -> usize {
         self.tabs.iter().filter(|t| t.as_str() != START_TAB).count()
     }
 
     fn tab_title(&self, path: &str) -> String {
-        if path == START_TAB {
+        if path == TERM_TAB {
+            self.t().terminal.to_string()
+        } else if path == START_TAB {
             self.t().new_tab.to_string()
         } else {
             path.to_string()
@@ -5343,6 +5513,9 @@ lane: 0.0,
     }
 
     fn document(&self, tab: &str, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
+        if tab == TERM_TAB {
+            return self.terminal_view(w, h);
+        }
         
         let path: &str = self.path_of(tab);
         let card_w = (w - 48.0).min(720.0);
@@ -7003,6 +7176,8 @@ lane: 0.0,
         now_secs: u32,
     ) -> (Vec<Cmd>, u32) {
         self.drain_jobs();
+        self.drain_term();
+        self.fit_term(engine);
         self.frames_seen = self.frames_seen.saturating_add(1);
         
         if let Some(ed) = self.docx_para.as_mut() {

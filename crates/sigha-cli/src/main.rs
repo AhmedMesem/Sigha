@@ -26,6 +26,14 @@ fn main() {
             "--max-bytes" => net.max_bytes = number(args.next(), "--max-bytes"),
             "--resume-from" => net.resume_from = number(args.next(), "--resume-from"),
             "--shot" => opts.shot = args.next(),
+            "--term-cmd" => opts.term.cmd = args.next(),
+            "--term-dump" => opts.term.dump = args.next(),
+            "--term-capture" => opts.term.capture = args.next(),
+            "--term-replay" => opts.term.replay = args.next(),
+            "--term-rows" => opts.term.rows = number(args.next(), "--term-rows") as usize,
+            "--term-cols" => opts.term.cols = number(args.next(), "--term-cols") as usize,
+            "--term-settle-ms" => opts.term.settle_ms = number(args.next(), "--term-settle-ms"),
+            "--term-timeout-ms" => opts.term.timeout_ms = number(args.next(), "--term-timeout-ms"),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
             "--tick" => opts.tick = args.next().and_then(|s| s.parse().ok()),
@@ -42,6 +50,9 @@ fn main() {
             other => {
                 eprintln!("unknown arg: {other}");
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
+                eprintln!("       wui --term-cmd <cmd> [--term-dump out.txt] [--term-capture out.bin] [--term-rows R] [--term-cols C]");
+                eprintln!("       wui --term-replay out.bin [--term-dump out.txt] [--term-rows R] [--term-cols C]");
+                eprintln!("SIGHA_SCENE=term with --shot paints the terminal tab");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
                 eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
                 eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
@@ -87,9 +98,15 @@ fn run(opts: wui::DemoOpts) -> Res<()> {
     
     let arabic = fileconv::font_source::face(fileconv::font_source::Slot::Arabic)?;
     let latin = fileconv::font_source::face(fileconv::font_source::Slot::Latin)?;
+    // The terminal's face is optional: a machine with no fixed-advance face
+    // that can hold a grid gets a terminal that says so, not a broken grid.
+    let mono = fileconv::font_source::face(fileconv::font_source::Slot::Mono)
+        .ok()
+        .and_then(|f| Font::from_bytes(f.bytes).ok());
     let fonts = Fonts {
         arabic: Font::from_bytes(arabic.bytes)?,
         latin: Font::from_bytes(latin.bytes)?,
+        mono,
     };
     wui::run(opts, fonts)
 }
