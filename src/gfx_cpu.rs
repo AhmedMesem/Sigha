@@ -549,7 +549,41 @@ impl CpuBackend {
             painted.iter_mut().for_each(|p| *p = false);
             let py = (by0 + ly as i32) as f32 + 0.5;
             
-            for &(ti, slo, shi) in walk.row(tris, py, bx0, bx1 - 1, hi_class, prof) {
+            let spans = walk.row(tris, py, bx0, bx1 - 1, hi_class, prof);
+            // A sliver thinner than a pixel can have no pixel centre inside it,
+            // and the sampler then reports nothing for a row the sweep covers:
+            // a 0.4px stroke at a fractional angle drew 4 rows of the 20 it
+            // covers, which is a dotted line. The tile is the record of what
+            // the row covers, so a row the sampler skipped is drawn from it,
+            // through the triangle that holds most of it.
+            let mut from_tile: Option<(usize, i32, i32)> = None;
+            if slanted && spans.is_empty() {
+                let (mut tlo, mut thi, mut peak) = (i32::MAX, i32::MIN, (0i32, 0u8));
+                for kx in 0..bw as i32 {
+                    let cv = cov_at(kx, ly);
+                    if cv == 0 {
+                        continue;
+                    }
+                    tlo = tlo.min(kx);
+                    thi = thi.max(kx);
+                    if cv > peak.1 {
+                        peak = (kx, cv);
+                    }
+                }
+                if thi >= tlo {
+                    let px = (bx0 + peak.0) as f32 + 0.5;
+                    let mut owner = (0usize, f32::NEG_INFINITY);
+                    for (i, t) in tris.iter().enumerate() {
+                        let (l0, l1, l2) = t.weights(px, py);
+                        let sum = l0.max(0.0) + l1.max(0.0) + l2.max(0.0);
+                        if sum > owner.1 {
+                            owner = (i, sum);
+                        }
+                    }
+                    from_tile = Some((owner.0, bx0 + tlo, bx0 + thi));
+                }
+            }
+            for &(ti, slo, shi) in spans.iter().chain(from_tile.iter()) {
                 let t = &tris[ti];
                 let sh = &shade[ti];
                 // The widened span is clipped to the band's box. A shape that

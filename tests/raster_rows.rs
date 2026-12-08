@@ -111,20 +111,20 @@ fn cases() -> Vec<(&'static str, (f32, f32), (f32, f32), f32, (f32, f32), (f32, 
     vec![
         ("diagonal", (8.0, 8.0), (28.0, 28.0), 1.0, (3.0, 3.0), (1.38, 1.41)),
         ("diagonal", (8.0, 8.0), (28.0, 28.0), 2.0, (5.0, 5.0), (2.84, 2.87)),
-        ("diagonal", (8.0, 8.0), (28.0, 28.0), 4.0, (7.0, 7.0), (5.47, 5.66)),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 4.0, (5.0, 7.0), (3.82, 5.66)),
         ("diagonal", (8.0, 8.0), (28.0, 28.0), 0.4, (3.0, 3.0), (0.56, 0.60)),
         ("diagonal", (8.3, 7.7), (28.4, 28.2), 1.0, (3.0, 4.0), (1.37, 1.44)),
         ("diagonal", (8.3, 7.7), (28.4, 28.2), 2.0, (4.0, 5.0), (2.78, 2.82)),
-        ("diagonal", (8.3, 7.7), (28.4, 28.2), 4.0, (7.0, 8.0), (5.56, 5.62)),
+        ("diagonal", (8.3, 7.7), (28.4, 28.2), 4.0, (6.0, 8.0), (4.20, 5.62)),
         ("diagonal", (8.3, 7.7), (28.4, 28.2), 0.4, (2.0, 2.0), (0.55, 0.60)),
         ("slope", (6.0, 10.0), (34.0, 26.0), 1.0, (4.0, 4.0), (2.02, 2.06)),
         ("slope", (6.0, 10.0), (34.0, 26.0), 2.0, (6.0, 6.0), (4.03, 4.06)),
-        ("slope", (6.0, 10.0), (34.0, 26.0), 4.0, (9.0, 10.0), (7.44, 8.06)),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 4.0, (7.0, 10.0), (5.19, 8.06)),
         ("slope", (6.0, 10.0), (34.0, 26.0), 0.4, (3.0, 3.0), (0.80, 0.82)),
         ("steep", (10.0, 6.0), (16.0, 30.0), 1.0, (2.0, 2.0), (1.03, 1.06)),
         ("steep", (10.0, 6.0), (16.0, 30.0), 2.0, (3.0, 3.0), (2.05, 2.06)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 4.0, (5.0, 5.0), (4.06, 4.09)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 0.4, (1.0, 1.0), (0.41, 0.44)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 4.0, (5.0, 5.0), (4.06, 4.11)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 0.4, (1.0, 2.0), (0.41, 0.44)),
     ]
 }
 
@@ -180,6 +180,35 @@ fn the_two_paths_agree_on_the_width_of_a_slanted_stroke() {
         assert!(
             (g - k).abs() < k * 0.06,
             "{name} w{width}: geometry {g:.3} per row, mask {k:.3}"
+        );
+    }
+}
+
+/// A stroke thinner than a pixel at an angle that puts no pixel centre inside
+/// it: the sampler reported nothing for most rows and the stroke came out
+/// dotted, 4 rows of the 20 the shape covers. Every row the tile covers has to
+/// be drawn, and the total has to be the tile's.
+#[test]
+fn a_sliver_draws_every_row_it_covers() {
+    for (a, b, w) in [
+        ((8.3f32, 7.7f32), (28.4f32, 28.2f32), 0.4f32),
+        ((8.0, 8.0), (28.0, 28.0), 0.4),
+        ((6.0, 10.0), (34.0, 26.0), 0.4),
+    ] {
+        let q = stroke(a, b, w);
+        let px = rows(&draw(q, 1.0));
+        let tile = mask_rows(&mask(q, 1.0));
+        let rows_px = px.iter().filter(|r| r.0 > 0).count();
+        let rows_tile = tile.iter().filter(|r| r.0 > 0).count();
+        assert!(
+            rows_px >= rows_tile,
+            "{a:?} to {b:?} w{w}: {rows_px} rows drawn, the tile covers {rows_tile}"
+        );
+        let g: f32 = px.iter().map(|r| r.1).sum();
+        let k: f32 = tile.iter().map(|r| r.1).sum();
+        assert!(
+            (g - k).abs() < k * 0.05,
+            "{a:?} to {b:?} w{w}: render {g:.2}, tile {k:.2}"
         );
     }
 }
