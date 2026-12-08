@@ -13,13 +13,18 @@
 //! that refuses rather than guesses, and a fault that says whether the
 //! connection can carry on after it. `dispatch` is the envelope: it checks a
 //! request, answers a notification with nothing, refuses a response that arrives
-//! where a request was expected, and answers every method with "no tool is named
-//! that", because no tool is built yet. `json` is the writer the tree did not
-//! have; the reader is the tree's own, reachable now as `sigha_base::json`.
+//! where a request was expected, and speaks `initialize`, `ping`, `tools/list`
+//! and `tools/call`. `tool` is the shape of a tool, so the table in the
+//! application is data and adding a tool is one line there. `json` is the writer
+//! the tree did not have; the reader is the tree's own, reachable now as
+//! `sigha_base::json`.
 //!
-//! The tests in those modules take one connection through one request to one
-//! response, and take a line one byte over the limit to a refusal that names the
-//! limit and ends the connection.
+//! The binary is `sigha --mcp` in `crates/sigha-cli`, and the table it serves is
+//! `src/mcp.rs` in the application. One tool so far: `convert`.
+//!
+//! The tests take one connection through one request to one response, take a
+//! line one byte over the limit to a refusal that names the limit and ends the
+//! connection, and drive the real binary over a real pipe.
 //!
 //! # What this is
 //!
@@ -50,9 +55,13 @@
 //! The writer it never had is `crate::json`: not the build-time one in `xtask`,
 //! which cannot be linked here, and not a second JSON in the tree.
 //!
-//! `MCP_VERSION` is one constant. A client that asks for a version this build
-//! does not speak is refused, naming both versions, rather than answered with a
-//! best guess.
+//! `dispatch::LATEST` is the newest revision this build speaks, and
+//! `dispatch::SUPPORTED` is the list it belongs to. A client that names one of
+//! those is answered with the same one; a client that names anything else is
+//! answered with `LATEST` and decides whether it can go on, which is what the
+//! specification asks for. The revision of 2026-07-28 begins a different era
+//! (no `initialize`, a `server/discover` advertisement instead), and this build
+//! does not speak it yet; `dispatch` says so where the constant is.
 //!
 //! # The decision: staged, and the person's accept is the only commit
 //!
@@ -303,3 +312,4 @@
 pub mod dispatch;
 pub mod framing;
 pub mod json;
+pub mod tool;

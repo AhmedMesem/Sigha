@@ -23,6 +23,7 @@ sigha-base = { path = "crates/sigha-base" }
 sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
 sigha-net = { path = "crates/sigha-net" }
+sigha-ipc = { path = "crates/sigha-ipc" }
 
 [profile.release]
 opt-level = 2

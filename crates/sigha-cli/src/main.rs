@@ -15,6 +15,7 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
+            "--mcp" => std::process::exit(fileconv::mcp::serve_stdio()),
             "--fetch" => std::process::exit(fileconv::fetch::cli::run(args.collect())),
             "--pe" => std::process::exit(pe_report(args.next())),
             "--matrix" => {
@@ -46,6 +47,7 @@ fn main() {
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
+                eprintln!("       sigha --mcp   (the tool server on stdin and stdout, for an agent)");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
                 eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
                 eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
