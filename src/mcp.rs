@@ -190,6 +190,7 @@ fn stage_word(stage: crate::progress::Stage) -> Option<String> {
         Stage::Cleaning => Some("cleaning".to_string()),
         Stage::Recognizing => Some("recognizing".to_string()),
         Stage::Assembling => Some("assembling".to_string()),
+        Stage::Encoding => Some("encoding".to_string()),
         Stage::Page { n, of } => Some(format!("page {n} of {of}")),
     }
 }

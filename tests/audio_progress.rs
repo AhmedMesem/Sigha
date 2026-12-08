@@ -101,3 +101,32 @@ fn a_trimmed_conversion_reports_against_what_it_will_deliver() {
         "the fraction is of the part it delivers, not of the whole file: {seen:?}"
     );
 }
+
+#[test]
+fn the_label_says_encoding_while_the_encoder_is_fed() {
+    let dir = scratch("stage");
+    let inp = dir.join("in.wav");
+    let out = dir.join("out.flac");
+    std::fs::write(&inp, wav(40_000)).expect("write the fixture");
+
+    fileconv::progress::reset();
+    fileconv::audio_out::convert(
+        inp.to_str().expect("utf-8 path"),
+        out.to_str().expect("utf-8 path"),
+        "wav",
+        "flac",
+        "audio",
+        None,
+        None,
+    )
+    .expect("converts");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (p, stage) = fileconv::progress::get();
+    assert_eq!(
+        stage,
+        fileconv::progress::Stage::Encoding,
+        "the label says what is happening, not what it started as"
+    );
+    assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
+}

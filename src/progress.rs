@@ -7,6 +7,8 @@ pub enum Stage {
     Cleaning,
     Recognizing,
     Assembling,
+    
+    Encoding,
     Page { n: usize, of: usize },
 }
 

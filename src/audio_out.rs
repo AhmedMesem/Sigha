@@ -59,11 +59,11 @@ pub fn convert(
         start,
         dur,
         Some(Box::new(|p: f32| {
-            crate::progress::set(0.05 + 0.95 * p, crate::progress::Stage::Reading);
+            crate::progress::set(0.05 + 0.95 * p, crate::progress::Stage::Encoding);
         })),
     ) {
         Ok(()) => {
-            crate::progress::set(1.0, crate::progress::Stage::Reading);
+            crate::progress::set(1.0, crate::progress::Stage::Encoding);
             Ok(format!("{input} -> {out}"))
         }
         Err(e) => Err(missing_decoder(&e.to_string(), input, in_ext, out_ext, from_kind)),
