@@ -284,7 +284,7 @@ impl Drop for Lib {
     }
 }
 
-unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> {
+unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> { unsafe {
     assert_eq!(
         std::mem::size_of::<T>(),
         std::mem::size_of::<*mut c_void>(),
@@ -299,9 +299,9 @@ unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> 
         ));
     }
     Ok(std::mem::transmute_copy(&p))
-}
+}}
 
-unsafe fn data(handle: *mut c_void, name: &CStr) -> Result<*const Interface, String> {
+unsafe fn data(handle: *mut c_void, name: &CStr) -> Result<*const Interface, String> { unsafe {
     let p = dlsym(handle, name.as_ptr());
     if p.is_null() {
         return Err(format!(
@@ -311,7 +311,7 @@ unsafe fn data(handle: *mut c_void, name: &CStr) -> Result<*const Interface, Str
         ));
     }
     Ok(p as *const Interface)
-}
+}}
 
 fn last_error() -> String {
     unsafe {

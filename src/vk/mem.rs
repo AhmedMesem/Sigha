@@ -142,7 +142,7 @@ impl Allocator {
         kind: Kind,
         optimal: bool,
         req: MemoryRequirements,
-    ) -> Result<Alloc, String> {
+    ) -> Result<Alloc, String> { unsafe {
         let ti = self
             .pick_type(kind, req.memoryTypeBits)
             .ok_or_else(|| format!("no memory type for {kind:?} (bits {:#x})", req.memoryTypeBits))?;
@@ -200,16 +200,16 @@ impl Allocator {
             mapped: if mapped.is_null() { null_mut() } else { mapped.add(off as usize) },
             block: bi,
         })
-    }
+    }}
 
-    pub unsafe fn free(&mut self, f: &Fns, device: Ptr, a: Alloc) {
+    pub unsafe fn free(&mut self, f: &Fns, device: Ptr, a: Alloc) { unsafe {
         let b = &mut self.blocks[a.block];
         b.free.free(a.offset, a.size);
         if b.dedicated && b.free.is_all_free() {
             (f.vkFreeMemory)(device, b.mem, null());
             b.live = false;
         }
-    }
+    }}
 
     pub fn stats(&self) -> (usize, u64, u64) {
         let live: Vec<&Block> = self.blocks.iter().filter(|b| b.live).collect();
@@ -218,11 +218,11 @@ impl Allocator {
         (live.len(), total, total - free)
     }
 
-    pub unsafe fn destroy(&mut self, f: &Fns, device: Ptr) {
+    pub unsafe fn destroy(&mut self, f: &Fns, device: Ptr) { unsafe {
         for b in self.blocks.drain(..) {
             if b.live {
                 (f.vkFreeMemory)(device, b.mem, null());
             }
         }
-    }
+    }}
 }

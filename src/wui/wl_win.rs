@@ -602,9 +602,9 @@ fn bind(
     }
 }
 
-unsafe fn shared<'a>(data: *mut c_void) -> &'a RefCell<Shared> {
+unsafe fn shared<'a>(data: *mut c_void) -> &'a RefCell<Shared> { unsafe {
     &*(data as *const RefCell<Shared>)
-}
+}}
 
 unsafe extern "C" fn registry_global(
     data: *mut c_void,
@@ -612,27 +612,27 @@ unsafe extern "C" fn registry_global(
     name: u32,
     interface: *const c_char,
     version: u32,
-) {
+) { unsafe {
     let s = shared(data);
     let iface = CStr::from_ptr(interface).to_string_lossy().into_owned();
     s.borrow_mut().globals.push((name, iface, version));
-}
+}}
 
-unsafe extern "C" fn registry_global_remove(data: *mut c_void, _registry: *mut Proxy, name: u32) {
+unsafe extern "C" fn registry_global_remove(data: *mut c_void, _registry: *mut Proxy, name: u32) { unsafe {
     let s = shared(data);
     s.borrow_mut().globals.retain(|(id, _, _)| *id != name);
-}
+}}
 
-unsafe extern "C" fn wm_base_ping(data: *mut c_void, wm_base: *mut Proxy, serial: u32) {
+unsafe extern "C" fn wm_base_ping(data: *mut c_void, wm_base: *mut Proxy, serial: u32) { unsafe {
     let s = shared(data);
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
     let version = (lib.proxy_get_version)(wm_base);
     
     (lib.proxy_marshal_flags)(wm_base, 3, std::ptr::null(), version, 0, serial);
     let _ = s;
-}
+}}
 
-unsafe extern "C" fn xdg_surface_configure(data: *mut c_void, xdg_surface: *mut Proxy, serial: u32) {
+unsafe extern "C" fn xdg_surface_configure(data: *mut c_void, xdg_surface: *mut Proxy, serial: u32) { unsafe {
     let s = shared(data);
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
     let version = (lib.proxy_get_version)(xdg_surface);
@@ -640,7 +640,7 @@ unsafe extern "C" fn xdg_surface_configure(data: *mut c_void, xdg_surface: *mut 
     let mut s = s.borrow_mut();
     s.configured = true;
     s.redraw = true;
-}
+}}
 
 unsafe extern "C" fn toplevel_configure(
     data: *mut c_void,
@@ -648,7 +648,7 @@ unsafe extern "C" fn toplevel_configure(
     width: i32,
     height: i32,
     _states: *mut Array,
-) {
+) { unsafe {
     let s = shared(data);
     let mut s = s.borrow_mut();
     
@@ -676,7 +676,7 @@ unsafe extern "C" fn toplevel_configure(
         s.events.push(Event::Resize { w, h });
     }
     s.redraw = true;
-}
+}}
 
 unsafe extern "C" fn noop_output_geometry(
     _d: *mut c_void,
@@ -699,15 +699,15 @@ unsafe extern "C" fn noop_output_mode(
     w: i32,
     h: i32,
     _refresh: i32,
-) {
+) { unsafe {
     if w > 0 && h > 0 {
         shared(data).borrow_mut().output_mode = (w as u32, h as u32);
     }
-}
+}}
 
 unsafe extern "C" fn noop_output_done(_d: *mut c_void, _o: *mut Proxy) {}
 
-unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, factor: i32) {
+unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, factor: i32) { unsafe {
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
     let s = shared(data);
     let (surface, logical) = {
@@ -738,22 +738,22 @@ unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, 
     
     s.events.push(Event::Scale(factor as f32));
     s.redraw = true;
-}
+}}
 
-unsafe extern "C" fn toplevel_close(data: *mut c_void, _toplevel: *mut Proxy) {
+unsafe extern "C" fn toplevel_close(data: *mut c_void, _toplevel: *mut Proxy) { unsafe {
     let s = shared(data);
     s.borrow_mut().closed = true;
-}
+}}
 
-unsafe extern "C" fn seat_name_event(data: *mut c_void, _seat: *mut Proxy, name: *const c_char) {
+unsafe extern "C" fn seat_name_event(data: *mut c_void, _seat: *mut Proxy, name: *const c_char) { unsafe {
     if name.is_null() {
         return;
     }
     let text = std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
     shared(data).borrow_mut().seat_name = Some(text);
-}
+}}
 
-unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps: u32) {
+unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps: u32) { unsafe {
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
     let Some((keyboard_listener, pointer_listener, touch_listener)) =
         DEVICE_LISTENERS.with(|l| l.get())
@@ -792,7 +792,7 @@ unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps
             Err(e) => eprintln!("wui: no touch: {e}"),
         }
     }
-}
+}}
 
 thread_local! {
     
@@ -890,25 +890,25 @@ fn window_listeners() -> *const WindowListeners {
 
 unsafe extern "C" fn noop_leave(_d: *mut c_void, _p: *mut Proxy, _s: u32, _q: *mut Proxy) {}
 
-unsafe extern "C" fn pointer_axis(data: *mut c_void, _p: *mut Proxy, _t: u32, axis: u32, value: i32) {
+unsafe extern "C" fn pointer_axis(data: *mut c_void, _p: *mut Proxy, _t: u32, axis: u32, value: i32) { unsafe {
     if axis != 0 {
         return;
     }
     let s = shared(data);
     let mut s = s.borrow_mut();
     s.axis_value = fixed(value) / AXIS_UNITS_PER_STEP;
-}
+}}
 
-unsafe extern "C" fn pointer_axis_discrete(data: *mut c_void, _p: *mut Proxy, axis: u32, discrete: i32) {
+unsafe extern "C" fn pointer_axis_discrete(data: *mut c_void, _p: *mut Proxy, axis: u32, discrete: i32) { unsafe {
     if axis != 0 {
         return;
     }
     let s = shared(data);
     let mut s = s.borrow_mut();
     s.axis_notches += discrete as f32;
-}
+}}
 
-unsafe extern "C" fn pointer_frame(data: *mut c_void, _p: *mut Proxy) {
+unsafe extern "C" fn pointer_frame(data: *mut c_void, _p: *mut Proxy) { unsafe {
     let s = shared(data);
     let mut s = s.borrow_mut();
     let steps = if s.axis_notches != 0.0 { s.axis_notches } else { s.axis_value };
@@ -918,7 +918,7 @@ unsafe extern "C" fn pointer_frame(data: *mut c_void, _p: *mut Proxy) {
         
         s.events.push(Event::Scroll { dx: 0.0, dy: -steps });
     }
-}
+}}
 unsafe extern "C" fn noop_axis_source(_d: *mut c_void, _p: *mut Proxy, _a: u32) {}
 unsafe extern "C" fn noop_axis_stop(_d: *mut c_void, _p: *mut Proxy, _t: u32, _a: u32) {}
 unsafe extern "C" fn noop_repeat(_d: *mut c_void, _p: *mut Proxy, _a: i32, _b: i32) {}
@@ -933,26 +933,26 @@ unsafe extern "C" fn keyboard_enter(
     _serial: u32,
     surface: *mut Proxy,
     _keys: *mut Array,
-) {
+) { unsafe {
     if std::env::var_os("SIGHA_TRACE_INPUT").is_some() {
         eprintln!("wui: trace keyboard enter");
     }
     let s = shared(data);
     s.borrow_mut().focused = Some(surface);
-}
+}}
 
 unsafe extern "C" fn keyboard_leave(
     data: *mut c_void,
     _keyboard: *mut Proxy,
     _serial: u32,
     _surface: *mut Proxy,
-) {
+) { unsafe {
     if std::env::var_os("SIGHA_TRACE_INPUT").is_some() {
         eprintln!("wui: trace keyboard leave");
     }
     let s = shared(data);
     s.borrow_mut().focused = None;
-}
+}}
 
 unsafe extern "C" fn keyboard_keymap(
     data: *mut c_void,
@@ -960,7 +960,7 @@ unsafe extern "C" fn keyboard_keymap(
     format: u32,
     fd: c_int,
     size: u32,
-) {
+) { unsafe {
     let s = shared(data);
     
     let file = std::fs::File::from_raw_fd(fd);
@@ -989,7 +989,7 @@ unsafe extern "C" fn keyboard_keymap(
         }
         Err(e) => eprintln!("wui: the compositor's keymap did not compile: {e}"),
     }
-}
+}}
 
 unsafe extern "C" fn keyboard_key(
     data: *mut c_void,
@@ -998,7 +998,7 @@ unsafe extern "C" fn keyboard_key(
     _time: u32,
     key: u32,
     state: u32,
-) {
+) { unsafe {
     let pressed = state != 0;
     
     let evdev = key.min(u16::MAX as u32) as u16;
@@ -1014,7 +1014,7 @@ unsafe extern "C" fn keyboard_key(
             s.events.push(Event::Text(c));
         }
     }
-}
+}}
 
 pub const START_MAXIMIZED: bool = true;
 
@@ -1026,7 +1026,7 @@ unsafe extern "C" fn keyboard_modifiers(
     _latched: u32,
     locked: u32,
     group: u32,
-) {
+) { unsafe {
     let s = shared(data);
     let mut s = s.borrow_mut();
     let Some(k) = s.keys.as_mut() else { return };
@@ -1037,7 +1037,7 @@ unsafe extern "C" fn keyboard_modifiers(
         let (ctrl, shift, alt, logo) = held;
         s.events.push(Event::Modifiers { ctrl, shift, alt, logo });
     }
-}
+}}
 
 fn fixed(v: i32) -> f32 {
     v as f32 / 256.0
@@ -1052,13 +1052,13 @@ unsafe extern "C" fn pointer_enter(
     _surface: *mut Proxy,
     x: i32,
     y: i32,
-) {
+) { unsafe {
     let (x, y) = (fixed(x), fixed(y));
     let s = shared(data);
     let mut s = s.borrow_mut();
     s.pointer = (x, y);
     s.events.push(Event::PointerMove { x, y });
-}
+}}
 
 unsafe extern "C" fn touch_down(
     data: *mut c_void,
@@ -1069,7 +1069,7 @@ unsafe extern "C" fn touch_down(
     id: i32,
     x: i32,
     y: i32,
-) {
+) { unsafe {
     let s = shared(data);
     let ours = { s.borrow().surface };
     if ours.is_null() || surface != ours {
@@ -1080,30 +1080,30 @@ unsafe extern "C" fn touch_down(
     let evs = s.touch.down(id, x, y);
     s.pointer = (x, y);
     s.events.extend(evs);
-}
+}}
 
-unsafe extern "C" fn touch_up(data: *mut c_void, _touch: *mut Proxy, _serial: u32, _time: u32, id: i32) {
+unsafe extern "C" fn touch_up(data: *mut c_void, _touch: *mut Proxy, _serial: u32, _time: u32, id: i32) { unsafe {
     let s = shared(data);
     let mut s = s.borrow_mut();
     let evs = s.touch.up(id);
     s.events.extend(evs);
-}
+}}
 
-unsafe extern "C" fn touch_motion(data: *mut c_void, _touch: *mut Proxy, _time: u32, id: i32, x: i32, y: i32) {
+unsafe extern "C" fn touch_motion(data: *mut c_void, _touch: *mut Proxy, _time: u32, id: i32, x: i32, y: i32) { unsafe {
     let (x, y) = (fixed(x), fixed(y));
     let s = shared(data);
     let mut s = s.borrow_mut();
     let evs = s.touch.motion(id, x, y);
     s.pointer = (x, y);
     s.events.extend(evs);
-}
+}}
 
-unsafe extern "C" fn touch_cancel(data: *mut c_void, _touch: *mut Proxy) {
+unsafe extern "C" fn touch_cancel(data: *mut c_void, _touch: *mut Proxy) { unsafe {
     let s = shared(data);
     let mut s = s.borrow_mut();
     let evs = s.touch.cancel();
     s.events.extend(evs);
-}
+}}
 
 fn touch_listener() -> wl_ffi::TouchListener {
     wl_ffi::TouchListener {
@@ -1121,13 +1121,13 @@ unsafe extern "C" fn noop_touch_frame(_d: *mut c_void, _t: *mut Proxy) {}
 unsafe extern "C" fn noop_touch_shape(_d: *mut c_void, _t: *mut Proxy, _id: i32, _x: i32, _y: i32) {}
 unsafe extern "C" fn noop_touch_orientation(_d: *mut c_void, _t: *mut Proxy, _id: i32, _o: i32) {}
 
-unsafe extern "C" fn pointer_motion(data: *mut c_void, _pointer: *mut Proxy, _time: u32, x: i32, y: i32) {
+unsafe extern "C" fn pointer_motion(data: *mut c_void, _pointer: *mut Proxy, _time: u32, x: i32, y: i32) { unsafe {
     let (x, y) = (fixed(x), fixed(y));
     let s = shared(data);
     let mut s = s.borrow_mut();
     s.pointer = (x, y);
     s.events.push(Event::PointerMove { x, y });
-}
+}}
 
 unsafe extern "C" fn pointer_button(
     data: *mut c_void,
@@ -1136,7 +1136,7 @@ unsafe extern "C" fn pointer_button(
     _time: u32,
     button: u32,
     state: u32,
-) {
+) { unsafe {
     let s = shared(data);
     let b = match button {
         0x110 => MouseButton::Left,
@@ -1151,7 +1151,7 @@ unsafe extern "C" fn pointer_button(
     } else {
         Event::PointerUp { x, y, button: b }
     });
-}
+}}
 
 impl Shared {
 }

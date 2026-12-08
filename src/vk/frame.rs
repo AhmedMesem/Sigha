@@ -193,7 +193,7 @@ unsafe fn make_buffer(
     size: u64,
     usage: u32,
     kind: Kind,
-) -> Result<Buffer, String> {
+) -> Result<Buffer, String> { unsafe {
     let ci = BufferCreateInfo {
         sType: 12,
         pNext: null(),
@@ -217,12 +217,12 @@ unsafe fn make_buffer(
     };
     check((f.vkBindBufferMemory)(device, h, a.memory, a.offset), "vkBindBufferMemory")?;
     Ok(Buffer { handle: h, alloc: a, size })
-}
+}}
 
-unsafe fn free_buffer(f: &Fns, device: Ptr, alloc: &mut super::mem::Allocator, b: Buffer) {
+unsafe fn free_buffer(f: &Fns, device: Ptr, alloc: &mut super::mem::Allocator, b: Buffer) { unsafe {
     (f.vkDestroyBuffer)(device, b.handle, null());
     alloc.free(f, device, b.alloc);
-}
+}}
 
 impl Vk {
     fn create_host_buffer_raw(&mut self, size: u64) -> Result<Buffer, String> {
@@ -534,7 +534,7 @@ impl Vk {
         self.def.graveyard.push((self.frame_no, tex, sets.to_vec()));
     }
 
-    unsafe fn reap_graveyard(&mut self) {
+    unsafe fn reap_graveyard(&mut self) { unsafe {
         let f = &*(&self.f as *const Fns);
         let d = self.device;
         let now = self.frame_no;
@@ -554,9 +554,9 @@ impl Vk {
             }
         }
         self.def.graveyard = keep;
-    }
+    }}
 
-    unsafe fn record_uploads(&mut self, cmd: Ptr, slot: usize) -> Result<(), String> {
+    unsafe fn record_uploads(&mut self, cmd: Ptr, slot: usize) -> Result<(), String> { unsafe {
         if self.def.uploads.is_empty() {
             return Ok(());
         }
@@ -585,9 +585,9 @@ impl Vk {
         }
         self.def.slot_staging[slot].push(staging);
         Ok(())
-    }
+    }}
 
-    pub(super) unsafe fn teardown_resources(&mut self) {
+    pub(super) unsafe fn teardown_resources(&mut self) { unsafe {
         let f = &*(&self.f as *const Fns);
         let d = self.device;
         for r in self.rings.drain(..) {
@@ -626,7 +626,7 @@ impl Vk {
             (f.vkDestroyPipeline)(d, p.pipeline, null());
             (f.vkDestroyPipelineLayout)(d, p.layout, null());
         }
-    }
+    }}
 
     pub fn render_shot<F>(&mut self, clear: [f32; 4], record: F) -> Result<Vec<u8>, String>
     where
@@ -779,7 +779,7 @@ impl Vk {
     unsafe fn frame_inner<F>(&mut self, clear: [f32; 4], record: F) -> Result<FrameStats, VkError>
     where
         F: FnOnce(&mut Pass) -> Result<(), String>,
-    {
+    { unsafe {
         let fail = |s: String| VkError::Fail(s);
         let mut st = FrameStats::default();
         if self.dirty || self.swapchain == 0 {
@@ -974,7 +974,7 @@ impl Vk {
         
         self.images[iidx].initialized = true;
         Ok(st)
-    }
+    }}
 }
 
 /// Test seams for the failure paths of this module.

@@ -201,7 +201,7 @@ impl Keymap {
         lib: &'static Lib,
         context: *mut c_void,
         map: *mut c_void,
-    ) -> Result<Keymap, String> {
+    ) -> Result<Keymap, String> { unsafe {
         let state = (lib.state_new)(map);
         if state.is_null() {
             (lib.keymap_unref)(map);
@@ -222,7 +222,7 @@ impl Keymap {
             depressed: 0,
             locked: 0,
         })
-    }
+    }}
 
     pub fn set_modifiers(
         &mut self,

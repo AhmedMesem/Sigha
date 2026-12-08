@@ -150,7 +150,7 @@ unsafe fn report_from(
     gipa: GetInstanceProcAddr,
     instance: Ptr,
     surface: Option<Handle>,
-) -> Result<Vec<(Ptr, AdapterReport)>, String> {
+) -> Result<Vec<(Ptr, AdapterReport)>, String> { unsafe {
     let enumerate: unsafe extern "system" fn(Ptr, *mut u32, *mut Ptr) -> VkResult = {
         let p = gipa(instance, c"vkEnumeratePhysicalDevices".as_ptr());
         if p.is_null() {
@@ -244,7 +244,7 @@ unsafe fn report_from(
         ));
     }
     Ok(out)
-}
+}}
 
 fn device_type_name(t: u32) -> &'static str {
     match t {
@@ -288,13 +288,13 @@ pub fn enumerate_report() -> Result<Vec<AdapterReport>, String> {
     }
 }
 
-unsafe fn destroy_instance(gipa: GetInstanceProcAddr, instance: Ptr) {
+unsafe fn destroy_instance(gipa: GetInstanceProcAddr, instance: Ptr) { unsafe {
     let p = gipa(instance, c"vkDestroyInstance".as_ptr());
     if !p.is_null() {
         let destroy: unsafe extern "system" fn(Ptr, *const c_void) = std::mem::transmute(p);
         destroy(instance, null());
     }
-}
+}}
 
 struct Frame {
     acquire_sem: Handle,
@@ -511,7 +511,7 @@ unsafe extern "system" fn debug_callback(
     types: u32,
     data: *const ffi::DebugUtilsMessengerCallbackDataEXT,
     _user: *mut std::ffi::c_void,
-) -> u32 {
+) -> u32 { unsafe {
     if data.is_null() {
         return 0;
     }
@@ -536,9 +536,9 @@ unsafe extern "system" fn debug_callback(
     // VK_FALSE: report and carry on. Aborting here would turn a warning into a
     // crash in a window the user is looking at.
     0
-}
+}}
 
-unsafe fn open_debug(gipa: GetInstanceProcAddr, instance: Ptr) -> Option<(ffi::DebugFns, Handle)> {
+unsafe fn open_debug(gipa: GetInstanceProcAddr, instance: Ptr) -> Option<(ffi::DebugFns, Handle)> { unsafe {
     let f = ffi::DebugFns::load(gipa, instance)?;
     let ci = ffi::DebugUtilsMessengerCreateInfoEXT {
         sType: 1_000_128_004,
@@ -558,14 +558,14 @@ unsafe fn open_debug(gipa: GetInstanceProcAddr, instance: Ptr) -> Option<(ffi::D
         return None;
     }
     Some((f, messenger))
-}
+}}
 
 impl Vk {
     pub fn new(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<Vk, String> {
         unsafe { Self::new_inner(display, window, w, h) }
     }
 
-    unsafe fn new_inner(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<Vk, String> {
+    unsafe fn new_inner(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<Vk, String> { unsafe {
         let gipa = open_loader()?;
         let g = Global::load(gipa)?;
 
@@ -870,13 +870,13 @@ impl Vk {
         vk.build_static()?;
         vk.build_swapchain()?;
         Ok(vk)
-    }
+    }}
 
     pub fn new_headless(w: u32, h: u32) -> Result<Vk, String> {
         unsafe { Self::new_headless_inner(w, h) }
     }
 
-    unsafe fn new_headless_inner(w: u32, h: u32) -> Result<Vk, String> {
+    unsafe fn new_headless_inner(w: u32, h: u32) -> Result<Vk, String> { unsafe {
         let gipa = open_loader()?;
         let g = Global::load(gipa)?;
         // VK_KHR_surface is enabled even though no surface is made: one function
@@ -1042,9 +1042,9 @@ impl Vk {
         };
         vk.build_static()?;
         Ok(vk)
-    }
+    }}
 
-    unsafe fn build_static(&mut self) -> Result<(), String> {
+    unsafe fn build_static(&mut self) -> Result<(), String> { unsafe {
         let f = &*(&self.f as *const Fns); 
         let d = self.device;
 
@@ -1144,9 +1144,9 @@ impl Vk {
             self.rings.push(ring);
         }
         Ok(())
-    }
+    }}
 
-    unsafe fn destroy_swapchain_objects(&mut self) {
+    unsafe fn destroy_swapchain_objects(&mut self) { unsafe {
         let f = &self.f;
         for im in self.images.drain(..) {
             (f.vkDestroyFramebuffer)(self.device, im.framebuffer, null());
@@ -1158,9 +1158,9 @@ impl Vk {
             self.front = 0;
             self.front_ready = false;
         }
-    }
+    }}
 
-    unsafe fn build_swapchain(&mut self) -> Result<(), String> {
+    unsafe fn build_swapchain(&mut self) -> Result<(), String> { unsafe {
         let f = &*(&self.f as *const Fns); 
         let d = self.device;
         (f.vkDeviceWaitIdle)(d);
@@ -1263,7 +1263,7 @@ impl Vk {
         }
         self.dirty = false;
         Ok(())
-    }
+    }}
 
     pub fn resize(&mut self, w: u32, h: u32) {
         self.want_size = (w, h);
