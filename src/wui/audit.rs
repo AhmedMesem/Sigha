@@ -94,6 +94,8 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("الفاتورة 2026.pdf", SAMPLE),
     ("- first item", SAMPLE),
     ("first item", SAMPLE),
+    ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", SAMPLE),
+    ("اتصل على +201000000000 اليوم.", SAMPLE),
     ("a function pointer is the size of a data pointer on every target we build for", ASSERT),
     ("unknown error", FALLBACK),
     ("echo hi", SHELL_INPUT),
