@@ -1,0 +1,10 @@
+# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
+# ngon-concave: one five-vertex face with a notch, so a fan from vertex 1 is not the polygon
+o ngon-concave
+v 0.000000 0.000000 0.000000
+v 2.000000 0.000000 0.000000
+v 2.000000 1.000000 0.000000
+v 1.000000 0.400000 0.000000
+v 0.000000 1.000000 0.000000
+vn 0.000000 0.000000 1.000000
+f 1//1 2//1 3//1 4//1 5//1

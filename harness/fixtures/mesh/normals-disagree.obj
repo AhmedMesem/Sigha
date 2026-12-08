@@ -1,0 +1,12 @@
+# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
+# normals-disagree: two faces share vertex 1 and give it normals ninety degrees apart
+o normals-disagree
+v 0.000000 0.000000 0.000000
+v 1.000000 0.000000 0.000000
+v 0.000000 1.000000 0.000000
+v 0.000000 -1.000000 0.000000
+vn 0.000000 0.000000 1.000000
+vn 0.000000 1.000000 0.000000
+vn 1.000000 0.000000 0.000000
+f 1//1 2//1 3//2
+f 2//1 1//3 4//2

@@ -1,0 +1,9 @@
+# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
+# indices-negative: the same two triangles, every index counted back from the last vertex defined: -1 is vertex 4
+o indices-negative
+v 0.000000 0.000000 0.000000
+v 1.000000 0.000000 0.000000
+v 1.000000 1.000000 0.000000
+v 0.000000 1.000000 0.000000
+f -4 -3 -2
+f -4 -2 -1

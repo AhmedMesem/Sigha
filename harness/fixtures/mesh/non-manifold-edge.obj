@@ -1,0 +1,11 @@
+# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
+# non-manifold-edge: three faces share the edge from vertex 1 to vertex 2
+o non-manifold-edge
+v 0.000000 0.000000 0.000000
+v 1.000000 0.000000 0.000000
+v 0.000000 1.000000 0.000000
+v 0.000000 0.000000 1.000000
+v 0.000000 -1.000000 0.000000
+f 1 2 3
+f 2 1 4
+f 1 2 5
