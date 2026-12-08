@@ -173,7 +173,12 @@ impl<'a> CabacI<'a> {
             let chroma = if b3 == 1 { 1 + self.decision(8)? } else { 0 };
             let mode = (self.decision(9)? << 1) | self.decision(10)?;
             let ty = 1 + b2 * 12 + chroma * 4 + mode;
-            (MbKind::I16x16, ty, mode, b2, chroma)
+            // Table 7-11 gives CodedBlockPatternLuma only two values for an
+            // Intra_16x16 macroblock: 0 when b2 is 0 and 15 when it is 1. Storing
+            // the bin itself leaves one 8x8 group coded instead of four, so three
+            // quarters of the luma AC blocks are never read and the arithmetic
+            // carries on from a stream position the reference has already left.
+            (MbKind::I16x16, ty, mode, b2 * 15, chroma)
         };
 
         for _ in 0..self.r.tuning.extra {
