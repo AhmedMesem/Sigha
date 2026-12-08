@@ -243,12 +243,94 @@ pub fn crash_point_before_rename() {
 }
 
 pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
-    write_landing(path, body, Landing::Replace)
+    write_landing(path, body, Landing::Replace, &link_files)
 }
 
 /// The same write as `write_atomic_with`, landing without replacing anything.
 pub fn write_new_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
-    write_landing(path, body, Landing::Fresh)
+    write_landing(path, body, Landing::Fresh, &link_files)
+}
+
+/// The same as `write_new_with`, with the landing handed in.
+///
+/// A filesystem without hard links cannot be had on every machine this is
+/// built on, so the decision is a parameter: a test passes a function that
+/// refuses the way those filesystems do and runs the path a person with a USB
+/// stick takes.
+#[cfg(test)]
+fn write_new_with_link<F>(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>, link: &F) -> Res<()>
+where
+    F: for<'a, 'b> Fn(&'a std::path::Path, &'b std::path::Path) -> std::io::Result<()>,
+{
+    write_landing(path, body, Landing::Fresh, link)
+}
+
+/// The landing a filesystem with links gets: a hard link from the temporary
+/// file to the name, which fails when something is already at the name.
+fn link_files(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::hard_link(from, to)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times the weaker landing was taken on this thread. A test can
+    /// only assert zero because the tests run on threads of their own.
+    static CLAIMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+enum Claiming {
+    /// The name was taken while it was being claimed.
+    Taken,
+    /// The filesystem refused the claim or the swap.
+    Refused(std::io::Error),
+}
+
+/// Claim `target` exclusively and put the temporary file's bytes over the claim.
+///
+/// This is what a filesystem without hard links gets instead of the link. The
+/// claim is `create_new`, which is exclusive, so the name is ours before
+/// anything is written at it, and the swap is a rename over a file we own,
+/// which is not a race. If the swap fails the claim is removed, so a refusal
+/// never leaves a file of ours at the name it says nothing was written to.
+///
+/// The cost on these filesystems, and it is real: a crash between the claim and
+/// the swap leaves a zero-length file at the final name. That file is visible,
+/// is named, and cannot be mistaken for a finished conversion, which is why it
+/// beats writing the bytes straight into the claimed file: a partial file that
+/// looks complete is the defect this whole path exists to remove. On a
+/// filesystem with links a crash leaves either nothing or the whole file.
+fn claim_and_swap(tmp: &std::path::Path, target: &std::path::Path) -> Result<(), Claiming> {
+    #[cfg(test)]
+    CLAIMS.with(|c| c.set(c.get() + 1));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(target) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Claiming::Taken),
+        Err(e) => return Err(Claiming::Refused(e)),
+    }
+    if let Err(e) = std::fs::rename(tmp, target) {
+        let _ = std::fs::remove_file(target);
+        return Err(Claiming::Refused(e));
+    }
+    Ok(())
+}
+
+/// The bookkeeping a landing does once the bytes are at the name.
+fn landed(p: &std::path::Path, target: &std::path::Path, path: &str, dir: &std::path::Path) {
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    if target != p {
+        // The name was taken between choosing it and having the bytes ready.
+        // The report has to say which name was used, or the person is pointed
+        // at a file they do not have.
+        let asked = p
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string());
+        NUMBERED.with(|n| *n.borrow_mut() = Some(asked));
+        let used = target.to_string_lossy().into_owned();
+        LAST_CLAIM.with(|n| *n.borrow_mut() = Some(used));
+    }
 }
 
 /// What a write does when something is already at the name it was given.
@@ -293,11 +375,15 @@ fn kept_mode_for(
     }
 }
 
-fn write_landing(
+fn write_landing<F>(
     path: &str,
     body: impl FnOnce(&mut std::fs::File) -> Res<()>,
     landing: Landing,
-) -> Res<()> {
+    link: &F,
+) -> Res<()>
+where
+    F: for<'a, 'b> Fn(&'a std::path::Path, &'b std::path::Path) -> std::io::Result<()>,
+{
     let p = std::path::Path::new(path);
 
     let kept_mode = kept_mode_for(p, path, &landing)?;
@@ -356,25 +442,10 @@ fn write_landing(
         }
         let mut target = p.to_path_buf();
         loop {
-            match std::fs::hard_link(&tmp, &target) {
+            match link(&tmp, &target) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&tmp);
-                    if let Ok(d) = std::fs::File::open(&dir) {
-                        let _ = d.sync_all();
-                    }
-                    if target != p {
-                        // The name was taken between choosing it and having the
-                        // bytes ready. The report has to say which name was
-                        // used, or the person is pointed at a file they do not
-                        // have.
-                        let asked = p
-                            .file_name()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path.to_string());
-                        NUMBERED.with(|n| *n.borrow_mut() = Some(asked));
-                        let used = target.to_string_lossy().into_owned();
-                        LAST_CLAIM.with(|n| *n.borrow_mut() = Some(used));
-                    }
+                    landed(p, &target, path, &dir);
                     return Ok(());
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -387,9 +458,34 @@ fn write_landing(
                         }
                     }
                 }
-                Err(e) => {
-                    let _ = std::fs::remove_file(&tmp);
-                    return Err(format!("{path}: nothing was written ({e})"));
+                Err(_) => {
+                    // The filesystem will not link: claim the name exclusively
+                    // and put the bytes over the claim. This is weaker than a
+                    // link by the crash window described on `claim_and_swap`,
+                    // and it is confined to the filesystems that cannot link.
+                    match claim_and_swap(&tmp, &target) {
+                        Ok(()) => {
+                            landed(p, &target, path, &dir);
+                            return Ok(());
+                        }
+                        Err(Claiming::Taken) => {
+                            let want = target.to_string_lossy().into_owned();
+                            match free_path(&want) {
+                                Ok(next) => target = std::path::PathBuf::from(next),
+                                Err(why) => {
+                                    let _ = std::fs::remove_file(&tmp);
+                                    return Err(why);
+                                }
+                            }
+                        }
+                        Err(Claiming::Refused(e)) => {
+                            let _ = std::fs::remove_file(&tmp);
+                            return Err(format!(
+                                "{path}: nothing was written, the file could not be landed in {} ({e})",
+                                dir.display()
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -1000,6 +1096,126 @@ mod tests {
         assert!(
             !dir.join("notes-2.txt").exists(),
             "a save must not leave the old file behind under a second name"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn names_in(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The way a filesystem with no hard links refuses one.
+    fn no_links(_from: &std::path::Path, _to: &std::path::Path) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+
+    #[test]
+    fn a_filesystem_without_links_lands_the_file_anyway() {
+        let dir = scratch("no-links");
+        let path = dir.join("out.pdf").to_string_lossy().into_owned();
+        clear_numbered_fallback();
+        write_new_with_link(
+            &path,
+            |f| {
+                use std::io::Write;
+                f.write_all(b"bytes").map_err(|e| e.to_string())
+            },
+            &no_links,
+        )
+        .expect("a filesystem that cannot link still has to take the file");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"bytes",
+            "the whole file has to be there, not a claim left behind"
+        );
+        assert_eq!(
+            names_in(&dir),
+            vec!["out.pdf".to_string()],
+            "one file, whole, and no temporary or placeholder left beside it"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_filesystem_without_links_still_keeps_the_name_exclusive() {
+        let dir = scratch("no-links-taken");
+        let path = dir.join("out.pdf").to_string_lossy().into_owned();
+        std::fs::write(&path, b"first").unwrap();
+        clear_numbered_fallback();
+        write_new_with_link(
+            &path,
+            |f| {
+                use std::io::Write;
+                f.write_all(b"second").map_err(|e| e.to_string())
+            },
+            &no_links,
+        )
+        .expect("a taken name is another name, not an error");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"first",
+            "the claim must fail on the file that is there, not write over it"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("out-2.pdf")).unwrap(),
+            b"second",
+            "the second write lands beside the first"
+        );
+        assert_eq!(
+            names_in(&dir),
+            vec!["out-2.pdf".to_string(), "out.pdf".to_string()],
+            "two files and nothing else: no placeholder and no temporary left behind"
+        );
+        clear_numbered_fallback();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_filesystem_that_links_never_reaches_the_weaker_landing() {
+        let dir = scratch("links-only");
+        let path = dir.join("out.pdf").to_string_lossy().into_owned();
+        write_new(&path, b"bytes").expect("the link lands it");
+        assert_eq!(std::fs::read(&path).unwrap(), b"bytes");
+        assert_eq!(
+            CLAIMS.with(|c| c.get()),
+            0,
+            "a filesystem that links must never take the claim and swap path, which is the weaker guarantee"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_landing_the_filesystem_refuses_says_so_and_names_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("landing-refused");
+        let path = dir.join("out.pdf").to_string_lossy().into_owned();
+        let folder = dir.clone();
+        // The temporary file is made in the folder and the landing comes after
+        // it, so making the folder read-only in between produces the refusal a
+        // filesystem that can neither link nor claim gives, on this machine.
+        let err = write_new_with(&path, |f| {
+            use std::io::Write;
+            f.write_all(b"bytes").map_err(|e| e.to_string())?;
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555))
+                .map_err(|e| e.to_string())
+        })
+        .expect_err("a landing the filesystem refuses must not report success");
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+        assert!(err.contains("nothing was written"), "{err}");
+        assert!(
+            err.contains(dir.to_string_lossy().as_ref()),
+            "the message has to name the folder the file could not be landed in: {err}"
+        );
+        assert!(
+            !std::path::Path::new(&path).exists(),
+            "a refused landing leaves nothing at the name"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
