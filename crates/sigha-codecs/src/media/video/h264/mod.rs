@@ -1,6 +1,9 @@
 pub mod avcc;
 pub mod cabac;
+pub mod cabac_i;
 pub mod cabac_init;
+pub mod cabac_p;
+pub mod cabac_res;
 pub mod cavlc;
 pub mod cavlc_tables;
 pub mod deblock;
