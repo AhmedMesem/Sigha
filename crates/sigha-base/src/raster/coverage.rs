@@ -52,6 +52,21 @@ const HSUB: u32 = 4;
 /// at most one whole pixel of overlap, each in [`HSUB`] parts.
 const FULL: u32 = SS * SS * HSUB;
 
+/// The widest gap, in subsamples, between two runs of one sub-scanline that is
+/// still read as no gap.
+///
+/// This is chosen, not derived. What is measured: the cut pairs in scene geom
+/// differ by up to 2.8e-4 subsamples (one float step at a tile position
+/// between 2048 and 4096), so a join of 6e-5 misses some and 1/1024 is about
+/// four such steps at that size. From 6e-5 up to 1/16 of a subsample the digests,
+/// the 98-fixture census and the pinned row masses do not move; at 1/4 the
+/// census edge mean moves from 30.3854 to 30.3851, which is the first sign a
+/// real sliver of background is being closed. Zero fails two pinned rows. The
+/// float step grows with the position, so a tile far from the origin would need
+/// a wider join than this one; raise it with that measurement, not to fix a
+/// different seam, because a gap of a quarter of a subsample is already background.
+const JOIN: f32 = 1.0 / 1024.0;
+
 pub struct Coverage {
     pub x: u32,
     pub y: u32,
@@ -184,6 +199,7 @@ pub fn fill_edges_bbox_rule(
     });
     let mut next = 0usize;
     let mut crossings: Vec<(f32, u32, i32)> = Vec::with_capacity(1024);
+    let mut runs: Vec<(f32, f32)> = Vec::with_capacity(64);
     for sy in (py0 * SS)..(py1 * SS) {
         let y = sy as f32 + 0.5 - dy;
         crossings.retain(|&(_, i, _)| edges.get(i as usize).is_some_and(|e| e.y0.max(e.y1) > y));
@@ -226,43 +242,55 @@ pub fn fill_edges_bbox_rule(
         }
         let row = (sy / SS - py0) as usize * bw as usize;
         let mut wind = 0i32;
-        let mut run_start = 0.0f32;
         let inside_at = |w: i32| match rule {
             Rule::NonZero => w != 0,
             Rule::EvenOdd => w & 1 != 0,
         };
+        runs.clear();
+        let mut run_start = 0.0f32;
         for &(x, _, wnd) in &crossings {
             let before = wind;
             wind += wnd;
             if !inside_at(before) && inside_at(wind) {
                 run_start = x;
             } else if inside_at(before) && !inside_at(wind) && x > run_start {
-                // A run is measured whole, from where the fill rule starts
-                // keeping the span to where it stops. Two triangles that meet
-                // inside a pixel make one run there; measured as two spans each
-                // rounds its own half and the pixel on the shared edge comes
-                // out a unit or two short of full.
-                let a0 = (run_start as f64).max(sx0 as f64).min(sx1 as f64);
-                let b0 = (x as f64).max(sx0 as f64).min(sx1 as f64);
-                if b0 > a0 {
-                    let ss_f = ss as f64;
-                    let mut p = (a0 / ss_f).floor().max(0.0) as usize;
-                    while p < bw as usize + px0 as usize {
-                        let pa = p as f64 * ss_f;
-                        if pa >= b0 {
-                            break;
-                        }
-                        let a = a0.max(pa);
-                        let b = b0.min(pa + ss_f);
-                        if b > a {
-                            let units = (((b - a) * HSUB as f64) + 0.5) as u32;
-                            let slot = row + p - px0 as usize;
-                            if let Some(v) = acc.get_mut(slot) {
-                                *v = v.saturating_add(units.min(SS * HSUB) as u16);
-                            }
-                        }
-                        p += 1;
+                // Two fan triangles meet along an edge both of them carry, and
+                // each reports it at the same position to within the rounding
+                // of the float. When the one that leaves is met before the one
+                // that enters the count touches zero for no width at all, and
+                // the run is cut in two there. A gap that narrow is not a gap.
+                match runs.last_mut() {
+                    Some(last) if run_start - last.1 <= JOIN => last.1 = x,
+                    _ => runs.push((run_start, x)),
+                }
+            }
+        }
+        for &(run_start, x) in &runs {
+            // A run is measured whole, from where the fill rule starts keeping
+            // the span to where it stops. Two triangles that meet inside a
+            // pixel make one run there; measured as two spans each rounds its
+            // own half and the pixel on the shared edge comes out a unit or two
+            // short of full.
+            let a0 = (run_start as f64).max(sx0 as f64).min(sx1 as f64);
+            let b0 = (x as f64).max(sx0 as f64).min(sx1 as f64);
+            if b0 > a0 {
+                let ss_f = ss as f64;
+                let mut p = (a0 / ss_f).floor().max(0.0) as usize;
+                while p < bw as usize + px0 as usize {
+                    let pa = p as f64 * ss_f;
+                    if pa >= b0 {
+                        break;
                     }
+                    let a = a0.max(pa);
+                    let b = b0.min(pa + ss_f);
+                    if b > a {
+                        let units = (((b - a) * HSUB as f64) + 0.5) as u32;
+                        let slot = row + p - px0 as usize;
+                        if let Some(v) = acc.get_mut(slot) {
+                            *v = v.saturating_add(units.min(SS * HSUB) as u16);
+                        }
+                    }
+                    p += 1;
                 }
             }
         }
