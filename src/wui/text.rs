@@ -92,23 +92,7 @@ pub struct ShapedGlyph {
 
 pub struct ShapedRun {
     pub glyphs: Vec<ShapedGlyph>,
-
-    pub advance: f32,
-
-    /// The runs the glyphs came from, in the order they are drawn: which way
-    /// each one runs, where it starts on the line, and which glyphs are its own.
-    pub runs: Vec<RunSpan>,
-}
-
-/// One run of one direction inside a shaped line.
-pub struct RunSpan {
-    pub rtl: bool,
-    /// Index of the run's first glyph in `ShapedRun::glyphs`.
-    pub first: usize,
-    pub count: usize,
-    /// Where the run starts, measured from the start of the line.
-    pub start: f32,
-    /// How far the run advances the pen.
+    
     pub advance: f32,
 }
 
@@ -285,11 +269,8 @@ impl TextEngine {
             (&self.fonts.arabic.font, &self.fonts.arabic.layout),
         ];
         let mut glyphs: Vec<ShapedGlyph> = Vec::new();
-        let mut runs: Vec<RunSpan> = Vec::new();
         let mut pen = 0.0f32;
-        for (rtl, run) in crate::text_tex::shaped_runs(text, size_dev, dir, &faces) {
-            let first = glyphs.len();
-            let start = pen;
+        for (_rtl, run) in crate::text_tex::shaped_runs(text, size_dev, dir, &faces) {
             for g in run {
                 glyphs.push(ShapedGlyph {
                     font: ENGINE_FACE_OF_SHAPER[g.font],
@@ -299,18 +280,10 @@ impl TextEngine {
                 });
                 pen += g.advance;
             }
-            runs.push(RunSpan {
-                rtl,
-                first,
-                count: glyphs.len() - first,
-                start: start / scale,
-                advance: (pen - start) / scale,
-            });
         }
         ShapedRun {
             glyphs,
             advance: pen / scale,
-            runs,
         }
     }
 }
@@ -485,86 +458,5 @@ impl crate::base::font::OutlineSink for Flatten {
     }
     fn close(&mut self) {
         self.seg(self.start);
-    }
-}
-
-#[cfg(test)]
-mod run_tests {
-    use super::*;
-    use crate::base::bidi::Dir;
-    use crate::wui::text::{Font, Fonts, TextEngine};
-
-    fn engine() -> TextEngine {
-        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
-        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
-        TextEngine::new(Fonts {
-            mono: None,
-            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
-            latin: Font::from_bytes(la.bytes).expect("latin font"),
-        })
-    }
-
-    const MIXED: &str = "PDF 2026 — البند المختلط";
-
-    #[test]
-    fn a_mixed_line_keeps_its_runs_in_the_order_they_are_drawn() {
-        let mut e = engine();
-        let r = e.shape_run(MIXED, Dir::Ltr, 14.0, 1.0);
-
-        let list: Vec<(bool, usize, usize, f32)> =
-            r.runs.iter().map(|x| (x.rtl, x.first, x.count, x.start)).collect();
-        for x in &r.runs {
-            println!("R rtl={} first={} count={} start={:.2} advance={:.2}", x.rtl, x.first, x.count, x.start, x.advance);
-        }
-        // The ordered list, as drawn: three Latin runs and then the Arabic one,
-        // each with the glyphs it owns and where it starts on the line. A change
-        // that swaps two runs, or moves a boundary, fails here rather than on a
-        // picture nobody looks at twice.
-        let want: Vec<(bool, usize, usize, f32)> = vec![
-            (false, 0, 4, 0.00),
-            (false, 4, 4, 31.89),
-            (false, 8, 3, 63.03),
-            (true, 11, 13, 84.81),
-        ];
-        assert_eq!(list.len(), want.len(), "runs drawn: {:?}", list);
-        for (i, (got, w)) in list.iter().zip(want.iter()).enumerate() {
-            assert_eq!(got.0, w.0, "run {i} direction: {:?}", list);
-            assert_eq!((got.1, got.2), (w.1, w.2), "run {i} glyphs: {:?}", list);
-            assert!(
-                (got.3 - w.3).abs() < 0.05,
-                "run {i} starts at {:.2}, not {:.2}: {:?}",
-                got.3,
-                w.3,
-                list
-            );
-        }
-
-        // the runs cover the glyphs, in order, with nothing dropped and nothing counted twice
-        let mut at = 0;
-        for x in &r.runs {
-            assert_eq!(x.first, at, "a run does not start where the last one ended");
-            at += x.count;
-        }
-        assert_eq!(at, r.glyphs.len(), "the runs do not cover every glyph");
-
-        // the two representations agree: each run's advance is the sum of its
-        // glyphs, and the next run starts where the last one left the pen
-        let mut pen = 0.0f32;
-        for x in &r.runs {
-            assert!((x.start - pen).abs() < 0.01, "run start {:.2} is not where the pen was {:.2}", x.start, pen);
-            // every glyph of the run is drawn inside the run: a glyph that
-            // sits outside its own run is a run list that disagrees with the line
-            for g in &r.glyphs[x.first..x.first + x.count] {
-                assert!(
-                    g.x >= x.start - 0.01 && g.x <= x.start + x.advance + 0.01,
-                    "a glyph at {:.2} is outside its run {:.2}..{:.2}",
-                    g.x,
-                    x.start,
-                    x.start + x.advance
-                );
-            }
-            pen += x.advance;
-        }
-        assert!((r.advance - pen).abs() < 0.05, "line advance {:.2} is not the runs {:.2}", r.advance, pen);
     }
 }
