@@ -534,10 +534,17 @@ fn style_field(style: &str, name: &str) -> Option<String> {
 }
 
 fn stop_of(el: &El) -> Option<Stop> {
+    if el.local() != "stop" {
+        return None;
+    }
     let style = el.attr("style").unwrap_or("");
+    // A stop with no offset takes the previous stop's offset, and the first
+    // one takes zero. Dropping such a stop instead made the ramp start at the
+    // next stop's colour and opacity, which is what a gradient whose first
+    // stop is written without an offset looked like.
     let offset = match el.attr("offset") {
         Some(v) => fraction(v),
-        None => return None,
+        None => -1.0,
     };
     let raw = el
         .attr("stop-color")
@@ -555,7 +562,7 @@ fn stop_of(el: &El) -> Option<Stop> {
     {
         color[3] = op.trim().parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0);
     }
-    Some(Stop { offset: offset.clamp(0.0, 1.0), color })
+    Some(Stop { offset, color })
 }
 
 fn stops_through_href(defs: &HashMap<String, El>, el: &El) -> Vec<Stop> {
@@ -564,6 +571,15 @@ fn stops_through_href(defs: &HashMap<String, El>, el: &El) -> Vec<Stop> {
         let own: Vec<Stop> = cur.elements().filter_map(stop_of).collect();
         if !own.is_empty() {
             let mut stops = own;
+            let mut last = 0.0f32;
+            for stop in stops.iter_mut() {
+                if stop.offset < 0.0 {
+                    stop.offset = last;
+                } else {
+                    stop.offset = stop.offset.clamp(0.0, 1.0);
+                    last = stop.offset;
+                }
+            }
             stops.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
             return stops;
         }
