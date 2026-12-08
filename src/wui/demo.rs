@@ -208,7 +208,7 @@ const PICK_ADD_W: f32 = 68.0;
 const PICK_HINT_W: f32 = 96.0;
 /// The frame every floating panel shares: one shadow, one radius, one padding.
 const FLOAT_RADIUS: f32 = 12.0;
-const FLOAT_SHADOW_ALPHA: f32 = 0.6;
+const FLOAT_SHADOW_ALPHA: f32 = 0.85;
 const FLOAT_PANEL_PAD: f32 = 12.0;
 const PICK_SEG_W: f32 = 52.0;
 
@@ -3890,12 +3890,18 @@ impl Demo {
         if let Some(f) = footer {
             kids.push(f);
         }
+        // w by h is the panel including its shadow: the shadow is part of the
+        // box the panel declares, and the content is inset by the room it needs.
+        // A panel that paints outside its own box gets clipped by whoever sized
+        // it, which reads as a weak shadow rather than as a cut-off one.
+        let cw = (w - crate::wui::tree::SHADOW_MARGIN_X).max(40.0);
+        let ch = (h - crate::wui::tree::SHADOW_MARGIN_Y).max(40.0);
         boxed(Shadow {
             r: FLOAT_RADIUS,
             alpha: FLOAT_SHADOW_ALPHA,
             child: boxed(Sized {
-                w,
-                h,
+                w: cw,
+                h: ch,
                 child: boxed(Hit {
                     id,
                     child: boxed(Container {
@@ -3918,8 +3924,10 @@ impl Demo {
 
     fn picker_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let t = self.t();
-        let ww = PICK_W.min(w);
-        let hh = PICK_H.min(h);
+        // The box the panel is given includes its shadow, so the content is
+        // what is left after the room the shadow needs.
+        let ww = PICK_W.min(w - crate::wui::tree::SHADOW_MARGIN_X);
+        let hh = PICK_H.min(h - crate::wui::tree::SHADOW_MARGIN_Y);
         let inner = ww - PICK_PAD * 2.0;
         let folders = self.browser.mode == crate::wui::browser::Mode::Folders;
 
@@ -4321,7 +4329,15 @@ measured: None,
             }),
         });
 
-        Self::float_panel(ID_PICKER, ww, hh, None, Some(header), list, Some(footer))
+        Self::float_panel(
+            ID_PICKER,
+            ww + crate::wui::tree::SHADOW_MARGIN_X,
+            hh + crate::wui::tree::SHADOW_MARGIN_Y,
+            None,
+            Some(header),
+            list,
+            Some(footer),
+        )
     }
 
     fn choose_view(&mut self, v: u8) {
@@ -7698,8 +7714,8 @@ measured: None,
             h: size.1,
             color: [0.0, 0.0, 0.0, 0.65],
         });
-        let pw = PICK_W.min(size.0 - 32.0);
-        let ph = PICK_H.min(size.1 - 32.0);
+        let pw = (PICK_W + crate::wui::tree::SHADOW_MARGIN_X).min(size.0 - 32.0);
+        let ph = (PICK_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
         let win = self.picker_window(pw, ph);
 let mut h = self.base_hits_last.clone();
         let mut ctx = Ctx {
