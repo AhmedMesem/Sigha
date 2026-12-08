@@ -862,12 +862,15 @@ impl X11 {
             target,
             &text,
         );
+        // A write that fails is answered rather than abandoned. The notify
+        // below then names no property, which is the protocol's way of saying
+        // there is nothing to read; returning without it would leave the
+        // requestor waiting for a reply that never comes. The failure travels
+        // in the answer, which is where the program that asked will see it.
+        let mut wrote = ty != 0;
         if ty != 0 {
             let format = if ty == self.atoms.atom { 32 } else { 8 };
-            if self.change_property(requestor, property, ty, &data, format).is_err() {
-                eprintln!("wui: selection property write failed");
-                return;
-            }
+            wrote = self.change_property(requestor, property, ty, &data, format).is_ok();
         }
         let mut note = [0u8; 32];
         note[0] = EV_SELECTION_NOTIFY;
@@ -875,7 +878,7 @@ impl X11 {
         note[8..12].copy_from_slice(&requestor.to_le_bytes());
         note[12..16].copy_from_slice(&self.atoms.clipboard.to_le_bytes());
         note[16..20].copy_from_slice(&target.to_le_bytes());
-        let prop = if ty == 0 { 0 } else { property };
+        let prop = if ty == 0 || !wrote { 0 } else { property };
         note[20..24].copy_from_slice(&prop.to_le_bytes());
         let mut req = vec![OP_SEND_EVENT, 0];
         req.extend_from_slice(&11u16.to_le_bytes());
