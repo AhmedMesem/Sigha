@@ -141,6 +141,25 @@ mod tests {
     }
 
     #[test]
+    fn the_page_is_the_drawings_bound_and_the_origin_is_its_corner() {
+        let (drawing, _) = floorplan();
+        let (lo, hi) = drawing.drawn_extents().expect("a real plan has a bound");
+        let (rgba, w, h) = page(&drawing, 800).expect("a page");
+        // No margin, and no tolerance: the height is the bound's aspect at this
+        // width and nothing else. A margin taken off the width and added back to
+        // the height moves this by whole pixels, so it is caught here.
+        let want_h = (w as f64 * (hi[1] - lo[1]) / (hi[0] - lo[0])).ceil() as u32;
+        assert_eq!(h, want_h, "the page is the drawing's bound at {w} px");
+        // And the bound reaches the page's edge: a margin would leave the edge
+        // column blank, which is what this counts.
+        let inked_in_column_0 = (0..h as usize).any(|y| {
+            let i = y * w as usize * 4;
+            rgba[i] < 240 || rgba[i + 1] < 240 || rgba[i + 2] < 240
+        });
+        assert!(inked_in_column_0, "the drawing's left edge is the page's left edge, so column 0 carries ink");
+    }
+
+    #[test]
     fn a_drawing_exports_a_vector_pdf_whose_stroke_count_is_the_drawings() {
         let (drawing, _) = floorplan();
         let dir = std::env::temp_dir().join(format!("sigha-pdf-{}", std::process::id()));
