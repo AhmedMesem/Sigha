@@ -11,6 +11,7 @@ pub mod cli;
 pub mod docx_edit;
 pub mod xlsx_edit;
 pub mod doctor;
+pub mod fetch;
 pub mod enhance;
 pub mod gif_write;
 pub mod docx_write;
