@@ -1,0 +1,14 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+license = "MIT"
+edition = "2021"
+publish = false
+
+# No dependencies at all, on purpose: these are the tools the tree is measured with, and they must
+# not be able to fail because a third-party crate moved. The one dependency it used to carry - the
+# product crate, for a digest - went on 2026-12-08, because it made every edit under src/ rebuild
+# the tool. The digest was copied in; nothing else in here wanted application code.
+[dependencies]
+# None, on purpose: the tool runs git and rust-analyzer over paths, so a change to
+# the product must not rebuild it.

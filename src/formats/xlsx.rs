@@ -1,0 +1,555 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use std::collections::HashMap;
+
+use crate::formats::opc::{self, Package, Rels};
+use crate::formats::xml::El;
+use crate::formats::{Error, Parsed};
+use crate::core::model::{Block, Doc, plain};
+
+
+pub const MAX_ROWS: usize = 100_000;
+
+pub const MAX_COLS: usize = 1_024;
+
+pub const MAX_MERGES: usize = 4_096;
+
+pub const MAX_SHARED: usize = 1_000_000;
+
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellKind {
+    Empty,
+    Number,
+    Date,
+    Text,
+    Bool,
+    Error,
+}
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    
+    
+    
+    pub text: String,
+    pub kind: CellKind,
+    
+    
+    
+    
+    pub inferred: bool,
+}
+
+impl Cell {
+    fn empty() -> Cell {
+        Cell { text: String::new(), kind: CellKind::Empty, inferred: false }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kind == CellKind::Empty
+    }
+}
+
+
+
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Direction {
+    #[default]
+    Ltr,
+    Rtl,
+}
+
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Merge {
+    pub first_row: u32,
+    pub first_col: u32,
+    pub last_row: u32,
+    pub last_col: u32,
+}
+
+
+#[derive(Clone, Debug, Default)]
+pub struct Sheet {
+    pub name: String,
+    
+    pub hidden: bool,
+    pub rows: Vec<Vec<Cell>>,
+    pub merges: Vec<Merge>,
+    
+    pub direction: Direction,
+}
+
+impl Sheet {
+    
+    pub fn text_rows(&self) -> Vec<Vec<String>> {
+        self.rows.iter().map(|r| r.iter().map(|c| c.text.clone()).collect()).collect()
+    }
+}
+
+
+#[derive(Clone, Debug, Default)]
+pub struct Workbook {
+    pub sheets: Vec<Sheet>,
+    
+    pub date1904: bool,
+    pub warnings: Vec<String>,
+}
+
+
+
+pub fn read(bytes: &[u8], limits: opc::Limits) -> Result<Workbook, Error> {
+    let mut pkg = Package::open(bytes, limits)?;
+    let mut warnings: Vec<String> = pkg.warnings().to_vec();
+
+    let book_part = workbook_part(&mut pkg)?;
+    let book = pkg.xml(&book_part)?.ok_or_else(|| Error::Package(opc::Error::Missing(book_part.clone())))?;
+    let rels = pkg.rels(&book_part)?;
+
+    let date1904 = book
+        .child("workbookPr")
+        .and_then(|p| p.attr("date1904"))
+        .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"));
+
+    let shared = shared_strings(&mut pkg, &rels, &mut warnings)?;
+    let styles = styles(&mut pkg, &rels)?;
+
+    let mut sheets: Vec<Sheet> = Vec::new();
+    for s in book.child("sheets").map(|e| e.elements()).into_iter().flatten() {
+        if s.local() != "sheet" {
+            continue;
+        }
+        let name = s.attr("name").unwrap_or("Sheet").to_string();
+        let hidden = matches!(s.attr("state"), Some("hidden" | "veryHidden"));
+        let Some(part) = s.attr_prefixed("id").and_then(|id| rels.by_id(id)).map(|r| r.target.clone()) else {
+            warnings.push(format!("sheet {name}: the workbook names no part for it, left out"));
+            continue;
+        };
+        let Some(xml) = pkg.xml(&part)? else {
+            warnings.push(format!("sheet {name}: {part} is missing, left out"));
+            continue;
+        };
+        let rows = sheet_rows(&xml, &shared, &styles, date1904, &name, &mut warnings);
+        let merges = sheet_merges(&xml, &name, &mut warnings);
+        
+        
+        let direction = match xml
+            .child("sheetViews")
+            .and_then(|v| v.child("sheetView"))
+            .and_then(|v| v.attr("rightToLeft"))
+        {
+            Some("1" | "true") => Direction::Rtl,
+            _ => Direction::Ltr,
+        };
+        sheets.push(Sheet { name, hidden, rows, merges, direction });
+    }
+    Ok(Workbook { sheets, date1904, warnings })
+}
+
+
+fn workbook_part(pkg: &mut Package) -> Result<String, Error> {
+    if let Some(r) = pkg.rels("")?.first("officeDocument")
+        && !r.external
+    {
+        return Ok(r.target.clone());
+    }
+    Ok("xl/workbook.xml".to_string())
+}
+
+fn part_or(rels: &Rels, pkg: &Package, kind: &str, default: &str) -> String {
+    rels.first(kind).map(|r| r.target.clone()).filter(|p| pkg.has(p)).unwrap_or_else(|| default.to_string())
+}
+
+fn shared_strings(pkg: &mut Package, rels: &Rels, warnings: &mut Vec<String>) -> Result<Vec<String>, Error> {
+    let part = part_or(rels, pkg, "sharedStrings", "xl/sharedStrings.xml");
+    let Some(root) = pkg.xml(&part)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for si in root.elements().filter(|e| e.local() == "si") {
+        if out.len() >= MAX_SHARED {
+            warnings.push(format!("shared strings past {MAX_SHARED} left out"));
+            break;
+        }
+        out.push(rich_text(si));
+    }
+    Ok(out)
+}
+
+
+
+fn rich_text(e: &El) -> String {
+    fn go(e: &El, s: &mut String) {
+        for c in e.elements() {
+            match c.local() {
+                "rPh" => {}
+                "t" => s.push_str(&c.text()),
+                _ => go(c, s),
+            }
+        }
+    }
+    let mut s = String::new();
+    go(e, &mut s);
+    s
+}
+
+
+
+
+#[derive(Clone, Copy, Debug)]
+struct DateKind {
+    date: bool,
+    time: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Styles {
+    
+    kind: Vec<Option<DateKind>>,
+}
+
+fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
+    let part = part_or(rels, pkg, "styles", "xl/styles.xml");
+    let Some(root) = pkg.xml(&part)? else {
+        return Ok(Styles::default());
+    };
+    let mut custom: HashMap<u16, String> = HashMap::new();
+    for nf in root.child("numFmts").map(|e| e.elements()).into_iter().flatten() {
+        if nf.local() != "numFmt" {
+            continue;
+        }
+        if let (Some(id), Some(code)) = (nf.attr("numFmtId"), nf.attr("formatCode"))
+            && let Ok(id) = id.trim().parse::<u16>()
+        {
+            custom.insert(id, code.to_string());
+        }
+    }
+    let mut kind = Vec::new();
+    for xf in root.child("cellXfs").map(|e| e.elements()).into_iter().flatten() {
+        if xf.local() != "xf" {
+            continue;
+        }
+        let id = xf.attr("numFmtId").and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(0);
+        kind.push(match custom.get(&id) {
+            Some(code) => scan_format(code),
+            None => builtin_date(id),
+        });
+    }
+    Ok(Styles { kind })
+}
+
+
+fn builtin_date(id: u16) -> Option<DateKind> {
+    match id {
+        14..=17 | 27..=36 | 50..=58 => Some(DateKind { date: true, time: false }),
+        18..=21 | 45..=47 => Some(DateKind { date: false, time: true }),
+        22 => Some(DateKind { date: true, time: true }),
+        _ => None,
+    }
+}
+
+
+
+fn scan_format(code: &str) -> Option<DateKind> {
+    let mut plain = String::new();
+    let mut chars = code.chars().peekable();
+    let mut elapsed_time = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                for d in chars.by_ref() {
+                    if d == '"' {
+                        break;
+                    }
+                }
+            }
+            '[' => {
+                
+                let mut inside = String::new();
+                for d in chars.by_ref() {
+                    if d == ']' {
+                        break;
+                    }
+                    inside.push(d.to_ascii_lowercase());
+                }
+                if !inside.is_empty() && inside.chars().all(|d| matches!(d, 'h' | 'm' | 's')) {
+                    elapsed_time = true;
+                }
+            }
+            '\\' | '_' | '*' => {
+                chars.next();
+            }
+            _ => plain.push(c.to_ascii_lowercase()),
+        }
+    }
+    let mut date = plain.contains(['y', 'd']);
+    let time = plain.contains(['h', 's']) || elapsed_time || plain.contains("am/pm") || plain.contains("a/p");
+    if plain.contains('m') && !date && !time {
+        
+        date = true;
+    }
+    if date || time {
+        Some(DateKind { date, time })
+    } else {
+        None
+    }
+}
+
+
+fn date_text(serial: f64, kind: DateKind, date1904: bool, name: &str, warnings: &mut Vec<String>) -> Option<String> {
+    if !serial.is_finite() || serial < 0.0 {
+        return None;
+    }
+    let limit = if date1904 { 69_380.0 } else { 2_958_465.0 };
+    if serial > limit {
+        return None;
+    }
+    let mut days = serial.floor() as i64;
+    let mut secs = ((serial - serial.floor()) * 86_400.0).round() as i64;
+    if secs >= 86_400 {
+        secs -= 86_400;
+        days += 1;
+    }
+    if !date1904 && days == 60 {
+        warnings.push(format!("sheet {name}: serial 60 is the 1900-02-29 Excel invented; written as that date"));
+        return Some(if kind.date { "1900-02-29".to_string() } else { clock(secs) });
+    }
+    
+    let base = if date1904 {
+        -24_107
+    } else if days < 60 {
+        -25_568
+    } else {
+        -25_569
+    };
+    let (y, m, d) = civil_from_days(base + days);
+    let date = format!("{y:04}-{m:02}-{d:02}");
+    Some(match (kind.date, kind.time) {
+        (true, true) if secs != 0 => format!("{date} {}", clock(secs)),
+        (false, true) => clock(secs),
+        _ => date,
+    })
+}
+
+fn clock(secs: i64) -> String {
+    format!("{:02}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
+}
+
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+
+
+
+fn cell_ref(r: &str) -> Option<(usize, usize)> {
+    let mut col = 0usize;
+    let mut row = 0usize;
+    let mut in_row = false;
+    for ch in r.trim().chars() {
+        if !in_row && ch.is_ascii_alphabetic() {
+            col = col * 26 + (ch.to_ascii_uppercase() as usize - 'A' as usize + 1);
+        } else if ch.is_ascii_digit() {
+            in_row = true;
+            row = row * 10 + (ch as usize - '0' as usize);
+        } else {
+            return None;
+        }
+    }
+    if row == 0 || col == 0 {
+        return None;
+    }
+    Some((row - 1, col - 1))
+}
+
+fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name: &str, warnings: &mut Vec<String>) -> Vec<Vec<Cell>> {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let Some(data) = xml.child("sheetData") else {
+        return rows;
+    };
+    let mut next_row = 0usize;
+    let mut over_rows = false;
+    let mut over_cols = false;
+    for row in data.elements().filter(|e| e.local() == "row") {
+        let r = row.attr("r").and_then(|v| v.trim().parse::<usize>().ok()).map_or(next_row, |n| n.saturating_sub(1));
+        if r >= MAX_ROWS {
+            over_rows = true;
+            continue;
+        }
+        while rows.len() < r {
+            rows.push(Vec::new());
+        }
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut next_col = 0usize;
+        for c in row.elements().filter(|e| e.local() == "c") {
+            let col = c.attr("r").and_then(cell_ref).map_or(next_col, |(_, col)| col);
+            if col >= MAX_COLS {
+                over_cols = true;
+                continue;
+            }
+            let cell = read_cell(c, shared, styles, date1904, name, warnings);
+            while cells.len() < col {
+                cells.push(Cell::empty());
+            }
+            if cells.len() == col {
+                cells.push(cell);
+            } else if let Some(slot) = cells.get_mut(col) {
+                *slot = cell;
+            }
+            next_col = col + 1;
+        }
+        while cells.last().is_some_and(Cell::is_empty) {
+            cells.pop();
+        }
+        if rows.len() == r {
+            rows.push(cells);
+        } else if let Some(slot) = rows.get_mut(r) {
+            *slot = cells;
+        }
+        next_row = r + 1;
+    }
+    while rows.last().is_some_and(|r| r.iter().all(Cell::is_empty)) {
+        rows.pop();
+    }
+    if over_rows {
+        warnings.push(format!("sheet {name}: rows past {MAX_ROWS} left out"));
+    }
+    if over_cols {
+        warnings.push(format!("sheet {name}: columns past {MAX_COLS} left out"));
+    }
+    rows
+}
+
+fn read_cell(c: &El, shared: &[String], styles: &Styles, date1904: bool, name: &str, warnings: &mut Vec<String>) -> Cell {
+    let t = c.attr("t").unwrap_or("n");
+    let raw = c.child("v").map(|v| v.text()).unwrap_or_default();
+    let raw = raw.trim();
+    if t != "inlineStr" && raw.is_empty() {
+        return Cell::empty();
+    }
+    match t {
+        "s" => match raw.parse::<usize>().ok().and_then(|i| shared.get(i)) {
+            Some(s) => Cell { text: s.clone(), kind: CellKind::Text, inferred: false },
+            None => {
+                warnings.push(format!("sheet {name}: a cell points at shared string {raw}, which is not there; left empty"));
+                Cell::empty()
+            }
+        },
+        "inlineStr" => {
+            let text = c.child("is").map(rich_text).unwrap_or_default();
+            if text.is_empty() {
+                Cell::empty()
+            } else {
+                Cell { text, kind: CellKind::Text, inferred: false }
+            }
+        }
+        "str" => Cell { text: raw.to_string(), kind: CellKind::Text, inferred: false },
+        "b" => Cell {
+            text: if raw == "1" || raw.eq_ignore_ascii_case("true") { "TRUE" } else { "FALSE" }.to_string(),
+            kind: CellKind::Bool,
+            inferred: false,
+        },
+        "e" => Cell { text: raw.to_string(), kind: CellKind::Error, inferred: false },
+        "d" => Cell { text: raw.to_string(), kind: CellKind::Date, inferred: false },
+        _ => {
+            let style = c.attr("s").and_then(|s| s.trim().parse::<usize>().ok()).and_then(|i| styles.kind.get(i)).copied().flatten();
+            if let Some(kind) = style
+                && let Ok(serial) = raw.parse::<f64>()
+                && let Some(text) = date_text(serial, kind, date1904, name, warnings)
+            {
+                return Cell { text, kind: CellKind::Date, inferred: false };
+            }
+            Cell { text: raw.to_string(), kind: CellKind::Number, inferred: false }
+        }
+    }
+}
+
+fn sheet_merges(xml: &El, name: &str, warnings: &mut Vec<String>) -> Vec<Merge> {
+    let mut out: Vec<Merge> = Vec::new();
+    let Some(m) = xml.child("mergeCells") else {
+        return out;
+    };
+    for e in m.elements().filter(|e| e.local() == "mergeCell") {
+        let Some((first, last)) = e.attr("ref").and_then(|r| r.split_once(':')) else {
+            continue;
+        };
+        let (Some((r1, c1)), Some((r2, c2))) = (cell_ref(first), cell_ref(last)) else {
+            continue;
+        };
+        if out.len() >= MAX_MERGES {
+            warnings.push(format!("sheet {name}: merged ranges past {MAX_MERGES} left out"));
+            break;
+        }
+        out.push(Merge {
+            first_row: r1 as u32,
+            first_col: c1 as u32,
+            last_row: r2 as u32,
+            last_col: c2 as u32,
+        });
+    }
+    out
+}
+
+
+
+
+
+
+
+pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
+    let wb = read(bytes, limits)?;
+    let mut doc = Doc::new();
+    let mut warnings = wb.warnings.clone();
+    for sheet in &wb.sheets {
+        if sheet.rows.is_empty() {
+            warnings.push(format!("sheet {} has no cells, left out", sheet.name));
+            continue;
+        }
+        if sheet.hidden {
+            warnings.push(format!("sheet {} is hidden in the file but read", sheet.name));
+        }
+        doc.push(Block::Heading(2, plain(&sheet.name)));
+        let mut rows = sheet.text_rows();
+        let header = if rows.len() > 1 { Some(rows.remove(0)) } else { None };
+        doc.push(Block::table(header, rows));
+    }
+    if doc.blocks.is_empty() {
+        return Err(Error::Package(opc::Error::Missing("cell data".into())));
+    }
+    Ok(Parsed { doc, warnings })
+}

@@ -1,0 +1,79 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+mod build;
+mod git_identity;
+mod json;
+mod md5;
+mod queue;
+mod ra_baseline;
+mod ra_diagnostics;
+mod ra_real;
+mod shaders;
+mod shot;
+mod thread_sweep;
+
+
+
+
+pub(crate) fn repo_root() -> Option<std::path::PathBuf> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if path.is_empty() { None } else { Some(std::path::PathBuf::from(path)) }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(|s| s.as_str()) {
+        Some("build") => std::process::exit(build::run(&args[1..])),
+        Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),
+        Some("ra-baseline") => std::process::exit(ra_baseline::run(&args[1..])),
+        Some("ra-real") => std::process::exit(ra_real::run(&args[1..])),
+        Some("regen-shaders") => std::process::exit(shaders::run(&args[1..])),
+        Some("shot") => std::process::exit(shot::run(&args[1..])),
+        Some("thread-sweep") => std::process::exit(thread_sweep::run(&args[1..])),
+        Some("queue") => std::process::exit(queue::run(&args[1..])),
+        Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
+        Some(
+            gone @ ("suite" | "fast" | "gates" | "test-warnings" | "external-sites"
+            | "compare-results" | "measure" | "make-indirect-cf"),
+        ) => {
+            eprintln!("xtask: `{gone}` was removed on 2026-12-08 with the tests, examples, fixtures and documents it ran or measured, so there is nothing here for it to do");
+            std::process::exit(2);
+        }
+        _ => {
+            eprintln!("usage: cargo xtask build [--release] [--cpu v2|v3] [-- CARGO ARGS]");
+            eprintln!("       cargo xtask ra-diagnostics <workspace root> <captured file>");
+            eprintln!("       cargo xtask ra-baseline [--check]");
+            eprintln!("       cargo xtask ra-real [--fail|--fail-on-errors]");
+            eprintln!("       cargo xtask regen-shaders [--translator PATH]");
+            eprintln!("       cargo xtask shot OUT.png [--demo NAME] [-- args...]");
+            eprintln!("       cargo xtask thread-sweep [MODEL.gguf MMPROJ.gguf] [--threads 1,2,4] [--tokens N]");
+            eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
+            eprintln!("       cargo xtask git-identity [--check]");
+            std::process::exit(2);
+        }
+    }
+}

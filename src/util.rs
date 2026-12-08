@@ -1,0 +1,981 @@
+
+
+pub type Res<T> = Result<T, String>;
+
+
+
+
+
+
+
+
+
+pub fn raster_threads() -> usize {
+    std::env::var("SIGHA_CPU_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
+}
+
+pub fn ext_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+pub fn stem_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_stem()
+        .and_then(|e| e.to_str())
+        .unwrap_or("out")
+        .to_string()
+}
+
+pub fn file_name_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|e| e.to_str())
+        .unwrap_or("out")
+        .to_string()
+}
+
+
+
+
+
+
+
+
+
+
+
+pub struct Names(());
+
+impl Names {
+    pub fn process() -> Names {
+        Names(())
+    }
+
+    
+    pub fn reserve(&self, want: &str) -> Res<String> {
+        free_path_with(want, 1000)
+    }
+
+    
+    
+    pub fn reserve_among(&self, want: &str, ceiling: u32) -> Res<String> {
+        free_path_with(want, ceiling)
+    }
+
+    
+    pub fn resolve(&self, input: &str, target: &str, ext: &str) -> Res<String> {
+        resolve_output(input, target, ext)
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    pub fn release(&self, name: &str) {
+        
+        let mut taken = taken_names().lock().unwrap_or_else(|e| e.into_inner());
+        let path = std::path::Path::new(name);
+        taken.remove(path);
+        let origin = claimed_origin().lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+        if let Some((want, n)) = origin {
+            let mut next = next_candidate().lock().unwrap_or_else(|e| e.into_inner());
+            let mark = next.entry(want).or_insert(2);
+            *mark = (*mark).min(n);
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+pub fn free_path(want: &str) -> Res<String> {
+    free_path_with(want, 1000)
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn next_candidate() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>> {
+    static NEXT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u32>>> =
+        std::sync::OnceLock::new();
+    NEXT.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+
+
+fn claimed_origin(
+) -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (String, u32)>> {
+    static ORIGIN: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (String, u32)>>,
+    > = std::sync::OnceLock::new();
+    ORIGIN.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn taken_names() -> &'static std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>> {
+    static TAKEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> =
+        std::sync::OnceLock::new();
+    TAKEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+std::thread_local! {
+    
+    
+    
+    
+    
+    
+    
+    static HELD: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+
+pub fn hold_name(name: &str) {
+    HELD.with(|h| h.borrow_mut().push(std::path::PathBuf::from(name)));
+}
+
+
+pub fn release_name(name: &str) {
+    HELD.with(|h| {
+        let mut v = h.borrow_mut();
+        if let Some(i) = v.iter().rposition(|p| p == std::path::Path::new(name)) {
+            v.remove(i);
+        }
+    });
+}
+
+fn held_here(p: &std::path::Path) -> bool {
+    HELD.with(|h| h.borrow().iter().any(|q| q == p))
+}
+
+
+
+
+
+
+
+fn free_path_with(want: &str, ceiling: u32) -> Res<String> {
+    let mut taken = taken_names().lock().unwrap_or_else(|e| e.into_inner());
+    let p = std::path::Path::new(want);
+    if !p.exists() && (!taken.contains(p) || held_here(p)) {
+        taken.insert(p.to_path_buf());
+        claimed_origin()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(p.to_path_buf(), (want.to_string(), 1));
+        next_candidate()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(want.to_string(), 2);
+        return Ok(want.to_string());
+    }
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let parent = p.parent().filter(|d| !d.as_os_str().is_empty());
+    
+    
+    
+    
+    
+    let start = {
+        let next = next_candidate().lock().unwrap_or_else(|e| e.into_inner());
+        next.get(want).copied().unwrap_or(2).max(2)
+    };
+    let scan = |from: u32,
+                to: u32,
+                taken: &mut std::collections::HashSet<std::path::PathBuf>|
+     -> Option<(u32, std::path::PathBuf)> {
+        for n in from..to {
+            let name = if ext.is_empty() {
+                format!("{}-{}", stem, n)
+            } else {
+                format!("{}-{}.{}", stem, n, ext)
+            };
+            let cand = match parent {
+                Some(d) => d.join(name),
+                None => std::path::PathBuf::from(name),
+            };
+            if !cand.exists() && !taken.contains(&cand) {
+                taken.insert(cand.clone());
+                return Some((n, cand));
+            }
+        }
+        None
+    };
+    let found = scan(start, ceiling, &mut taken).or_else(|| {
+        if start > 2 {
+            scan(2, start, &mut taken)
+        } else {
+            None
+        }
+    });
+    if let Some((n, cand)) = found {
+        claimed_origin()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(cand.clone(), (want.to_string(), n));
+        next_candidate()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(want.to_string(), n.saturating_add(1));
+        return Ok(cand.to_string_lossy().to_string());
+    }
+    Err(format!(
+        "{}: {} names are already taken beside it, so no free name was found; nothing was written. Move or rename the files, or choose another folder.",
+        want, ceiling.saturating_sub(2)
+    ))
+}
+
+
+
+
+
+
+
+
+pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
+    use std::io::Write;
+    let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
+    write_atomic_with(path, |f| {
+        let body = match stop {
+            Some(k) if k < bytes.len() => &bytes[..k],
+            _ => bytes,
+        };
+        f.write_all(body).map_err(|e| format!("{}: {}", path, e))
+    })
+}
+
+
+
+
+
+
+
+pub fn crash_point_before_rename() {
+    if std::env::var("SIGHA_WRITE_STOP_AFTER").is_ok() {
+        std::process::exit(70);
+    }
+}
+
+
+
+
+pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
+    let p = std::path::Path::new(path);
+    let dir = match p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        Some(d) => d.to_path_buf(),
+        None => std::path::PathBuf::from("."),
+    };
+    
+    sweep_once(&dir);
+    let name = p
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "out".to_string());
+    for n in 0..1000u32 {
+        let tmp = dir.join(format!(".{}.sigha-tmp-{}-{}", name, std::process::id(), n));
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {}", path, e)),
+        };
+        if let Err(e) = body(&mut f) {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = f.sync_all() {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("{}: {}", path, e));
+        }
+        
+        drop(f);
+        crash_point_before_rename();
+        return match std::fs::rename(&tmp, p) {
+            Ok(()) => {
+                
+                
+                if let Ok(d) = std::fs::File::open(&dir) {
+                    let _ = d.sync_all();
+                }
+                Ok(())
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(format!("{}: {}", path, e))
+            }
+        };
+    }
+    Err(format!("{}: could not make a temporary beside it", path))
+}
+
+thread_local! {
+    
+    
+    
+    static NUMBERED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn numbered_fallback() -> Option<String> {
+    NUMBERED.with(|n| n.borrow().clone())
+}
+
+pub fn clear_numbered_fallback() {
+    NUMBERED.with(|n| *n.borrow_mut() = None);
+}
+
+thread_local! {
+    
+    
+    static LAST_CLAIM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+pub fn hold_last_claim() -> Option<String> {
+    let name = LAST_CLAIM.with(|n| n.borrow_mut().take());
+    if let Some(ref n) = name {
+        hold_name(n);
+    }
+    name
+}
+
+
+
+pub fn clear_last_claim() {
+    LAST_CLAIM.with(|n| *n.borrow_mut() = None);
+}
+
+pub fn resolve_output(input: &str, target: &str, ext: &str) -> Res<String> {
+    let p = std::path::Path::new(target);
+    let is_dir = p.is_dir() || (!p.exists() && ext_of(target).is_empty());
+    let want = if is_dir {
+        let name = format!("{}.{}", stem_of(input), ext);
+        p.join(name).to_string_lossy().to_string()
+    } else {
+        target.to_string()
+    };
+    let got = free_path(&want)?;
+    LAST_CLAIM.with(|n| *n.borrow_mut() = Some(got.clone()));
+    if got != want {
+        let taken = std::path::Path::new(&want)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| want.clone());
+        NUMBERED.with(|n| *n.borrow_mut() = Some(taken));
+    }
+    Ok(got)
+}
+
+pub fn human_size(n: u64) -> String {
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < U.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{} {}", n, U[i])
+    } else {
+        format!("{:.1} {}", v, U[i])
+    }
+}
+
+pub fn ensure_parent(path: &str) -> Res<()> {
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create directory {}: {}", parent.display(), e))?;
+        }
+    }
+    Ok(())
+}
+
+
+
+
+
+
+pub fn which(bin: &str) -> Option<String> {
+    which_traced(bin).found
+}
+
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WhichTrace {
+    
+    pub found: Option<String>,
+    
+    pub dirs: Vec<String>,
+    
+    pub names: Vec<String>,
+}
+
+
+
+
+
+
+pub fn search_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            dirs.push(d.to_path_buf());
+        }
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    dirs.extend(std::env::split_paths(&path));
+    dirs
+}
+
+
+
+pub fn which_traced(bin: &str) -> WhichTrace {
+    let dirs = search_dirs();
+    let exts = executable_extensions();
+    let exts: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
+    let found = find_in(&dirs, bin, &exts, &|p| p.is_file()).map(|p| p.to_string_lossy().to_string());
+    WhichTrace {
+        found,
+        dirs: dirs.iter().map(|d| d.to_string_lossy().to_string()).collect(),
+        names: exts.iter().map(|e| format!("{bin}{e}")).collect(),
+    }
+}
+
+
+
+
+
+fn executable_extensions() -> Vec<String> {
+    if !cfg!(windows) {
+        return vec![String::new()];
+    }
+    let mut v = vec![String::new()];
+    if let Some(pe) = std::env::var_os("PATHEXT") {
+        for e in std::env::split_paths(&pe) {
+            let e = e.to_string_lossy().to_lowercase();
+            if e.starts_with('.') && !v.contains(&e) {
+                v.push(e);
+            }
+        }
+    }
+    if !v.iter().any(|e| e == ".exe") {
+        v.push(".exe".to_string());
+    }
+    v
+}
+
+
+
+
+
+pub fn find_in(
+    dirs: &[std::path::PathBuf],
+    bin: &str,
+    exts: &[&str],
+    exists: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    for dir in dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        for ext in exts {
+            let p = dir.join(format!("{bin}{ext}"));
+            if exists(&p) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+
+
+
+pub fn asset_dir(rel: &str) -> Option<String> {
+    let mut cands: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            cands.push(d.join("assets").join(rel));
+            let mut cur = Some(d);
+            for _ in 0..5 {
+                match cur.and_then(|c| c.parent()) {
+                    Some(p) => {
+                        cands.push(p.join("assets").join(rel));
+                        cur = Some(p);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    cands.push(std::path::PathBuf::from("assets").join(rel));
+    if let Ok(md) = std::env::var("FILECONV_ASSETS") {
+        cands.insert(0, std::path::PathBuf::from(md).join(rel));
+    }
+    cands
+        .into_iter()
+        .find(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+pub fn asset(rel: &str) -> Option<String> {
+    let mut cands: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            cands.push(d.join("assets").join(rel));
+            let mut cur = Some(d);
+            for _ in 0..5 {
+                match cur.and_then(|c| c.parent()) {
+                    Some(p) => {
+                        cands.push(p.join("assets").join(rel));
+                        cur = Some(p);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    cands.push(std::path::PathBuf::from("assets").join(rel));
+    if let Ok(md) = std::env::var("FILECONV_ASSETS") {
+        cands.insert(0, std::path::PathBuf::from(md).join(rel));
+    }
+    cands
+        .into_iter()
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+pub fn temp_dir() -> String {
+    let p = std::env::temp_dir().join(format!("fileconv-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&p);
+    p.to_string_lossy().to_string()
+}
+
+
+
+
+
+
+
+
+
+pub const MAX_PIXELS: u64 = 80_000_000;
+
+
+
+
+
+
+
+
+
+
+pub fn xml_esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&apos;"),
+            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => o.push(' '),
+            
+            
+            
+            
+            
+            
+            
+            
+            '\u{FFFE}' | '\u{FFFF}' => {}
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+pub fn check_pixels(what: &str, w: u32, h: u32) -> Res<()> {
+    let n = (w as u64) * (h as u64);
+    if n > MAX_PIXELS {
+        return Err(format!(
+            "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
+            n / 1_000_000,
+            MAX_PIXELS / 1_000_000
+        ));
+    }
+    Ok(())
+}
+
+
+
+
+
+pub fn output_within(
+    cmd: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut so = child.stdout.take();
+    let mut se = child.stderr.take();
+    let t_out = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = so.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = se.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break Some(st);
+        }
+        if start.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    match status {
+        Some(status) => {
+            let stdout = t_out.join().unwrap_or_default();
+            let stderr = t_err.join().unwrap_or_default();
+            Ok(std::process::Output { status, stdout, stderr })
+        }
+        None => {
+            
+            
+            
+            
+            
+            
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("did not finish within {} seconds and was stopped", limit.as_secs()),
+            ))
+        }
+    }
+}
+
+
+
+
+
+
+pub struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    pub fn beside(dir: &str) -> Res<Scratch> {
+        let base = if dir.is_empty() { std::path::PathBuf::from(".") } else { std::path::PathBuf::from(dir) };
+        std::fs::create_dir_all(&base).map_err(|e| format!("{}: {}", dir, e))?;
+        sweep_once(&base);
+        for n in 0..1000u32 {
+            let p = base.join(format!(".sigha-scratch-{}-{}", std::process::id(), n));
+            match std::fs::create_dir(&p) {
+                Ok(()) => return Ok(Scratch(p)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {}", p.display(), e)),
+            }
+        }
+        Err(format!("{}: could not make a scratch folder", dir))
+    }
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn sweep_stale(dir: &std::path::Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        
+        
+        Err(_) => return,
+    };
+    let mut files = 0usize;
+    let mut folders = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some((pid, is_scratch)) = debris_owner(name) else { continue };
+        if pid_alive(pid) {
+            continue;
+        }
+        
+        
+        let md = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let gone = if is_scratch {
+            md.is_dir() && std::fs::remove_dir_all(entry.path()).is_ok()
+        } else {
+            md.is_file() && std::fs::remove_file(entry.path()).is_ok()
+        };
+        if gone {
+            if is_scratch {
+                folders += 1;
+            } else {
+                files += 1;
+            }
+        }
+    }
+    let total = files + folders;
+    if total == 0 {
+        return;
+    }
+    
+    
+    eprintln!(
+        "{}: removed {total} left behind by a run that was interrupted (temporary files sigha made there, not your files)",
+        dir.display()
+    );
+    crate::trace::log(
+        "util",
+        &format!("swept {total} leftover(s) in {} ({files} file(s), {folders} folder(s))", dir.display()),
+    );
+}
+
+
+
+
+
+static SWEPT: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+
+
+
+
+fn sweep_once(dir: &std::path::Path) {
+    let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    {
+        
+        
+        let mut seen = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.iter().any(|p| p == &key) {
+            return;
+        }
+        seen.push(key);
+    }
+    sweep_stale(dir);
+}
+
+
+
+
+
+fn debris_owner(name: &str) -> Option<(u32, bool)> {
+    if let Some(rest) = name.strip_prefix(".sigha-scratch-") {
+        return pid_and_n(rest).map(|pid| (pid, true));
+    }
+    
+    
+    let (head, rest) = name.rsplit_once(".sigha-tmp-")?;
+    if !head.starts_with('.') {
+        return None;
+    }
+    pid_and_n(rest).map(|pid| (pid, false))
+}
+
+
+
+fn pid_and_n(rest: &str) -> Option<u32> {
+    let (pid, n) = rest.split_once('-')?;
+    let decimal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !decimal(pid) || !decimal(n) {
+        return None;
+    }
+    let pid: u32 = pid.parse().ok()?;
+    if n.parse::<u32>().is_err() {
+        return None;
+    }
+    if pid == 0 {
+        return None;
+    }
+    Some(pid)
+}
+
+
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    
+    
+    
+    
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    if pid > i32::MAX as u32 {
+        
+        return false;
+    }
+    
+    if unsafe { kill(pid as i32, 0) } == 0 {
+        return true;
+    }
+    
+    
+    std::io::Error::last_os_error().raw_os_error() == Some(1)
+}
+
+
+#[cfg(windows)]
+fn pid_alive(pid: u32) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    
+    
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            
+            
+            return std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED);
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        CloseHandle(handle);
+        ok != 0 && code == STILL_ACTIVE
+    }
+}
+
+
+
+#[cfg(not(any(unix, windows)))]
+fn pid_alive(_pid: u32) -> bool {
+    true
+}

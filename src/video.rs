@@ -1,0 +1,572 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+use crate::refusal::{Refusal, RefusalKind};
+use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
+use crate::codecs::enc::h264::{Config, Encoder};
+use crate::codecs::enc::mp4_write::{AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
+use crate::codecs::media::video::color;
+use crate::codecs::media::video::source::{OpenError, Source};
+
+
+
+
+
+
+pub fn cannot_decode(in_ext: &str, out_ext: &str, why: &str) -> Refusal {
+    Refusal::new(
+        RefusalKind::NotImplemented {
+            from_ext: in_ext.to_string(),
+            from_kind: why.to_string(),
+            to_ext: out_ext.to_string(),
+        },
+        format!(
+            ".{in_ext} -> .{out_ext}: this build cannot decode this stream yet - {why}. \
+             Nothing was written."
+        ),
+    )
+}
+
+fn ffmpeg() -> Res<String> {
+    which("ffmpeg").ok_or_else(|| {
+        "ffmpeg is not installed.\ninstall it with:  sudo apt install ffmpeg\n(or: sudo dnf install ffmpeg / brew install ffmpeg)".to_string()
+    })
+}
+
+
+
+
+
+
+
+
+pub fn duration(input: &str) -> Option<f64> {
+    let data = std::fs::read(input).ok()?;
+    crate::codecs::media::container::duration::seconds(&data)
+}
+
+
+
+
+fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) -> Res<()> {
+    let r = run(cmd, limit);
+    if r.is_err() {
+        let _ = std::fs::remove_file(out);
+    }
+    r
+}
+
+
+
+
+
+
+
+
+
+
+const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+fn run(mut cmd: std::process::Command, limit: std::time::Duration) -> Res<()> {
+    let out = crate::util::output_within(&mut cmd, limit)
+        .map_err(|e| format!("ffmpeg: {}", e))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let tail: Vec<&str> = err.lines().rev().take(6).collect();
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        return Err(format!("ffmpeg failed:\n{}", tail.join("\n")));
+    }
+    Ok(())
+}
+
+
+
+
+
+
+pub fn frame_times(count: u32, start: f64, total: f64) -> Vec<f64> {
+    let n = count.max(1);
+    if n == 1 {
+        return vec![start];
+    }
+    (0..n)
+        .map(|i| {
+            if total > 0.0 {
+                start + (total - start) * (i as f64 + 0.5) / n as f64
+            } else {
+                start + i as f64
+            }
+        })
+        .collect()
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cut {
+    
+    pub first: usize,
+    
+    pub count: usize,
+    
+    pub short_by: f64,
+}
+
+pub fn cut_window(times: &[f64], fps: u32, start: f64, dur: Option<f64>) -> Result<Cut, String> {
+    let start = start.max(0.0);
+    if times.is_empty() {
+        return Err("this clip has no frames".to_string());
+    }
+    let fps = fps.max(1);
+    let step = 1.0 / fps as f64;
+    
+    
+    let end = *times.last().unwrap_or(&0.0) + step;
+    let first = times
+        .iter()
+        .position(|t| *t + 1e-6 >= start)
+        .unwrap_or(times.len());
+    if first >= times.len() {
+        return Err(format!(
+            "this clip ends at {:.3}s, so there is no frame at {:.3}s to start from",
+            end, start
+        ));
+    }
+    let wanted = match dur {
+        Some(d) => (d.max(0.0) * fps as f64).round().max(1.0) as usize,
+        None => times.len() - first,
+    };
+    let available = times.len() - first;
+    let count = wanted.min(available);
+    let short_by = if count < wanted { (wanted - count) as f64 * step } else { 0.0 };
+    Ok(Cut { first, count, short_by })
+}
+
+
+
+const GIF_MAX_FRAME_BYTES: usize = 512 << 20;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+pub fn to_gif(
+    input: &str,
+    out: &str,
+    fps: u32,
+    width: u32,
+    start: Option<f64>,
+    dur: Option<f64>,
+) -> Result<String, Refusal> {
+    let fps = fps.clamp(1, 50);
+    ensure_parent(out).map_err(Refusal::write_failed)?;
+    let mut src = match Source::open(input) {
+        Ok(s) => s,
+        Err(OpenError::NotOurs(why)) => return Err(cannot_decode(&ext_of(input), "gif", &why)),
+        Err(OpenError::Broken(m)) => {
+            return Err(Refusal::unreadable("video", format!("{input}: {m}")))
+        }
+    };
+    let times = src.times();
+    let start_t = start.unwrap_or(0.0).max(0.0);
+    let end_t = match dur {
+        Some(d) => start_t + d.max(0.0),
+        None => src.seconds(),
+    };
+    let span = (end_t - start_t).max(0.0);
+    
+    
+    let asked: Vec<f64> = if span > 1e-9 {
+        let n = ((span * fps as f64).round() as usize).max(1);
+        (0..n).map(|k| start_t + k as f64 / fps as f64).collect()
+    } else {
+        times.iter().copied().filter(|t| *t + 1e-9 >= start_t).collect()
+    };
+    if asked.is_empty() {
+        return Err(Refusal::unreadable(
+            "video",
+            format!("{input}: this clip has no frames to show"),
+        ));
+    }
+    let (sw, sh) = (src.width(), src.height());
+    let (dw, dh) = match width as usize {
+        0 => (sw, sh),
+        w if w < sw => (
+            w,
+            (((sh as f64) * (w as f64) / (sw as f64)).round() as usize).max(1),
+        ),
+        _ => (sw, sh),
+    };
+    
+    
+    let pixels = asked.len().saturating_mul(dw).saturating_mul(dh).saturating_mul(3);
+    if pixels > GIF_MAX_FRAME_BYTES {
+        return Err(Refusal::new(
+            RefusalKind::Failed,
+            format!(
+                ".{} -> .gif: {} frame(s) at {}x{} is {} of pixels, more than this build writes \
+                 in one gif ({}). Nothing was written. Ask for fewer frames, a shorter span or a \
+                 narrower picture.",
+                ext_of(input),
+                asked.len(),
+                dw,
+                dh,
+                human_size(pixels as u64),
+                human_size(GIF_MAX_FRAME_BYTES as u64)
+            ),
+        ));
+    }
+    
+    let mut slot_of: Vec<Vec<usize>> = vec![Vec::new(); src.frame_count()];
+    for (slot, &t) in asked.iter().enumerate() {
+        let mut idx = 0usize;
+        for (i, &ft) in times.iter().enumerate() {
+            if ft <= t + 1e-6 {
+                idx = i;
+            } else {
+                break;
+            }
+        }
+        if let Some(row) = slot_of.get_mut(idx) {
+            row.push(slot);
+        }
+    }
+
+    let choice = src.color_choice();
+    let mut frames: Vec<Option<crate::pix::Pix>> = (0..asked.len()).map(|_| None).collect();
+    let mut rgb = vec![0u8; sw * sh * 3];
+    let mut made = 0usize;
+    for i in 0..src.frame_count() {
+        let frame = match src.next_frame() {
+            Ok(Some((_, f))) => f,
+            Ok(None) => break,
+            Err(e) => return Err(Refusal::unreadable("video", format!("{input}: {e}"))),
+        };
+        if slot_of[i].is_empty() {
+            continue;
+        }
+        color::yuv420p_to_rgb24(
+            &frame.y,
+            &frame.u,
+            &frame.v,
+            sw,
+            sh,
+            choice.matrix,
+            choice.range,
+            &mut rgb,
+        );
+        let buf = if (dw, dh) != (sw, sh) {
+            crate::resample::lanczos3_rgb(&rgb, sw, sh, dw, dh)
+        } else {
+            rgb.clone()
+        };
+        for &slot in &slot_of[i] {
+            let pix = crate::pix::Rgb8::from_raw(dw as u32, dh as u32, buf.clone()).ok_or_else(|| {
+                Refusal::write_failed(format!("{out}: the frame is not {dw}x{dh} RGB"))
+            })?;
+            frames[slot] = Some(crate::pix::Pix::Rgb8(pix));
+            made += 1;
+        }
+    }
+    if made < frames.len() {
+        let missing: Vec<String> = frames
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.is_none())
+            .map(|(i, _)| format!("{}", i + 1))
+            .collect();
+        return Err(Refusal::unreadable(
+            "video",
+            format!(
+                "{input}: no frame for gif frame(s) {}; the track ended earlier than its own \
+                 timing said",
+                missing.join(", ")
+            ),
+        ));
+    }
+    let frames: Vec<crate::pix::Pix> = frames.into_iter().map(|f| f.expect("checked above")).collect();
+    
+    
+    let delay_cs = ((100.0 / fps as f64).round() as u16).max(1);
+    let bytes = crate::gif_write::encode_frames_dithered(&frames, delay_cs)
+        .map_err(|e| Refusal::write_failed(format!("{out}: {e}")))?;
+    write_atomic(out, &bytes).map_err(Refusal::write_failed)?;
+    let mut line = format!("{} frame(s) at {} fps, {}x{}", frames.len(), fps, dw, dh);
+    if (dw, dh) != (sw, sh) {
+        line.push_str(&format!(
+            "; scaled {}x{} to {}x{} with a lanczos3 filter",
+            sw, sh, dw, dh
+        ));
+    }
+    if let Some(n) = &choice.note {
+        line.push_str(&format!("; {n}"));
+    }
+    Ok(line)
+}
+
+
+
+
+
+
+
+const TRANSCODE_QP: i32 = 26;
+
+
+
+
+enum Ours {
+    
+    
+    NotOurs(String),
+    
+    NotWritable(String),
+    
+    Failed(String),
+}
+
+
+struct Carried {
+    frames: Vec<(Vec<u8>, u32)>,
+    spec: AudioSpec,
+}
+
+
+
+
+
+
+fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
+    let bytes = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
+    if !crate::codecs::media::container::mp4::is_mp4(&bytes) {
+        
+        
+        
+        return Err(Ours::NotOurs(format!(
+            "{input} is not an MP4, so this build cannot carry its sound into the new file"
+        )));
+    }
+    let tracks = crate::codecs::media::container::mp4::tracks(&bytes)
+        .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+    let Some(a) = tracks.iter().find(|t| t.is_audio()) else {
+        return Ok(None);
+    };
+    if a.codec_label() != "aac" {
+        return Err(Ours::NotOurs(format!(
+            "the sound in {input} is {} and this build carries AAC only",
+            a.codec_label()
+        )));
+    }
+    let mut frames = Vec::with_capacity(a.packets.len());
+    for s in a.samples() {
+        let at = s.offset as usize;
+        frames.push((bytes[at..at + s.size as usize].to_vec(), s.duration));
+    }
+    Ok(Some(Carried {
+        frames,
+        spec: AudioSpec {
+            sample_rate: a.sample_rate,
+            channels: a.channels as u8,
+            asc: a.asc.clone(),
+            priming: a.edit_start as u32,
+        },
+    }))
+}
+
+
+
+
+
+
+fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
+    let out_ext = ext_of(out);
+    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov") {
+        return Err(Ours::NotWritable(format!(
+            ".{out_ext}: our own writer writes MP4, so this conversion has no writer yet"
+        )));
+    }
+    let mut src = Source::open(input).map_err(|e| match e {
+        OpenError::NotOurs(m) => Ours::NotOurs(m),
+        OpenError::Broken(m) => Ours::Failed(m),
+    })?;
+    let audio = carried_audio(input)?;
+    let (w, h) = (src.width(), src.height());
+    let times = src.times();
+    let fps = if times.len() > 1 && times[1] > times[0] {
+        (1.0 / (times[1] - times[0])).round().max(1.0) as u32
+    } else {
+        30
+    };
+    
+    
+    
+    let start_t = start.unwrap_or(0.0).max(0.0);
+    let cutting = start.is_some() || dur.is_some();
+    let cut = if cutting {
+        cut_window(&times, fps, start_t, dur).map_err(Ours::Failed)?
+    } else {
+        Cut { first: 0, count: times.len(), short_by: 0.0 }
+    };
+    if cutting && audio.is_some() {
+        
+        
+        
+        
+        return Err(Ours::NotOurs(
+            "cutting a clip that has sound needs an audio trimmer, and this build carries the \
+             track whole"
+                .to_string(),
+        ));
+    }
+    if cut.short_by > 0.0 && std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
+        
+        eprintln!(
+            "sigha: the cut runs {:.3}s past the end of the clip and stops there",
+            cut.short_by
+        );
+    }
+    let mut cfg = Config::new(w, h, TRANSCODE_QP);
+    cfg.inter = true;
+    cfg.deblock = true;
+    cfg.fps = fps;
+    let mut enc = Encoder::new(cfg).map_err(|e| Ours::Failed(format!("encoder: {e}")))?;
+    let mut writer = Mp4Writer::new();
+    writer
+        .set_video(VideoSpec {
+            width: w as u32,
+            height: h as u32,
+            timescale: 90000,
+            sps: enc.sps().to_vec(),
+            pps: enc.pps().to_vec(),
+        })
+        .map_err(|e| Ours::Failed(format!("mp4 video track: {e}")))?;
+    if let Some(a) = &audio {
+        writer
+            .set_audio(a.spec.clone())
+            .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+        for (bytes, d) in &a.frames {
+            writer
+                .push_audio(AudioSample::new(bytes.clone(), *d))
+                .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+        }
+    }
+    let mut prev_t = 0.0f64;
+    let mut i = 0usize;
+    let mut kept = 0usize;
+    loop {
+        let (t, f) = match src.next_frame() {
+            Ok(Some(v)) => v,
+            Ok(None) => break,
+            
+            
+            
+            Err(e) if kept == 0 && cutting => {
+                return Err(Ours::NotOurs(format!(
+                    "{input}: the stream could not be decoded as far as {start_t:.3}s - {e:?}"
+                )))
+            }
+            Err(e) => return Err(Ours::NotOurs(format!("{input}: {e:?}"))),
+        };
+        let idx = i;
+        i += 1;
+        if idx < cut.first {
+            
+            continue;
+        }
+        if kept >= cut.count {
+            break;
+        }
+        let f = f.visible();
+        let pic = enc
+            .encode(&f.y, &f.u, &f.v)
+            .map_err(|e| Ours::Failed(format!("encode frame {i}: {e}")))?;
+        let duration = if times.len() > idx + 1 {
+            ((times[idx + 1] - t) * 90000.0).round() as u32
+        } else {
+            ((t - prev_t) * 90000.0).round() as u32
+        };
+        writer
+            .push(Sample {
+                bytes: pic.avcc(),
+                duration: duration.max(1),
+                cts: 0,
+                sync: pic.key,
+            })
+            .map_err(|e| Ours::Failed(format!("mp4 sample {i}: {e}")))?;
+        prev_t = t;
+        kept += 1;
+    }
+    let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
+    write_atomic(out, &file).map_err(Ours::Failed)
+}
+
+pub fn transcode(
+    input: &str,
+    out: &str,
+    start: Option<f64>,
+    dur: Option<f64>,
+    limit: Option<std::time::Duration>,
+) -> Res<()> {
+    ensure_parent(out)?;
+    match transcode_ours(input, out, start, dur) {
+        Ok(()) => return Ok(()),
+        Err(Ours::Failed(m)) => return Err(m),
+        Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => {
+            
+            
+            
+            
+            
+            if std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
+                eprintln!("sigha: own transcode declined this file: {why}");
+            }
+        }
+    }
+    let bin = ffmpeg()?;
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args(["-y", "-loglevel", "error"]);
+    if let Some(s) = start {
+        cmd.args(["-ss", &format!("{:.3}", s)]);
+    }
+    cmd.args(["-i", input]);
+    if let Some(d) = dur {
+        cmd.args(["-t", &format!("{:.3}", d)]);
+    }
+    cmd.arg(out);
+    run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT))
+}

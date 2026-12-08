@@ -1,0 +1,340 @@
+
+
+
+
+
+
+use crate::codecs::media::util::{err, MediaError, Result};
+
+const ID_EBML_HEADER: u64 = 0x1A45DFA3;
+const ID_DOC_TYPE: u64 = 0x4282;
+const ID_SEGMENT: u64 = 0x18538067;
+const ID_INFO: u64 = 0x1549A966;
+const ID_TIMECODE_SCALE: u64 = 0x2AD7B1;
+const ID_DURATION: u64 = 0x4489;
+const ID_TRACKS: u64 = 0x1654AE6B;
+const ID_TRACK_ENTRY: u64 = 0xAE;
+const ID_TRACK_NUMBER: u64 = 0xD7;
+const ID_TRACK_TYPE: u64 = 0x83;
+const ID_CODEC_ID: u64 = 0x86;
+const ID_CODEC_PRIVATE: u64 = 0x63A2;
+const ID_DEFAULT_DURATION: u64 = 0x23E383;
+const ID_AUDIO: u64 = 0xE1;
+const ID_CODEC_DELAY: u64 = 0x56AA;
+const ID_SAMPLING_FREQ: u64 = 0xB5;
+const ID_CHANNELS: u64 = 0x9F;
+const ID_BIT_DEPTH: u64 = 0x6264;
+const ID_CLUSTER: u64 = 0x1F43B675;
+const ID_CLUSTER_TIMECODE: u64 = 0xE7;
+const ID_SIMPLE_BLOCK: u64 = 0xA3;
+const ID_BLOCK_GROUP: u64 = 0xA0;
+const ID_BLOCK: u64 = 0xA1;
+
+
+
+fn vint(d: &[u8], p: usize, keep_marker: bool) -> Result<(u64, usize)> {
+    if p >= d.len() { return err("mkv: read past end"); }
+    let b = d[p];
+    if b == 0 { return err("mkv: bad vint length"); }
+    let len = b.leading_zeros() as usize + 1;
+    if p + len > d.len() { return err("mkv: truncated vint"); }
+    let mut v: u64 = if keep_marker { b as u64 } else { (b as u64) & (0xFF >> len) };
+    for i in 1..len { v = (v << 8) | d[p + i] as u64; }
+    Ok((v, len))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct El { pub id: u64, pub body: usize, pub end: usize, pub unknown: bool }
+
+fn elements(d: &[u8], start: usize, end: usize) -> Result<Vec<El>> {
+    let mut out = Vec::new();
+    let mut p = start;
+    while p < end {
+        let (id, il) = vint(d, p, true)?;
+        let (sz, sl) = vint(d, p + il, false)?;
+        let body = p + il + sl;
+        
+        let unknown = sz == (1u64 << (7 * sl)) - 1;
+        let e = if unknown { end } else { body + sz as usize };
+        if e > end || e < body { return err(format!("mkv: element {id:#x} at {p} overruns its parent")); }
+        out.push(El { id, body, end: e, unknown });
+        if unknown { break; }
+        p = e;
+    }
+    Ok(out)
+}
+
+fn uint(d: &[u8], e: &El) -> u64 {
+    let mut v = 0u64;
+    for &b in &d[e.body..e.end] { v = (v << 8) | b as u64; }
+    v
+}
+fn f64_of(d: &[u8], e: &El) -> f64 {
+    match e.end - e.body { 4 => { let mut b = [0u8; 4]; b.copy_from_slice(&d[e.body..e.end]); f32::from_be_bytes(b) as f64 }
+        8 => { let mut b = [0u8; 8]; b.copy_from_slice(&d[e.body..e.end]); f64::from_be_bytes(b) }
+        _ => 0.0 }
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub number: u64,
+    pub track_type: u64,
+    pub codec_id: String,
+    pub sample_rate: f64,
+    pub channels: u16,
+    pub bits: u16,
+    pub default_duration_ns: u64,
+    
+    pub codec_private: Vec<u8>,
+    
+    pub packets: Vec<(u64, u32)>,
+    
+    pub codec_delay_ns: u64,
+    
+    
+    pub block_times_ns: Vec<i64>,
+    
+    
+    
+    pub block_key: Vec<Option<bool>>,
+    
+    
+    pub block_laced: Vec<bool>,
+}
+
+impl Track {
+    pub fn is_audio(&self) -> bool { self.track_type == 2 }
+
+    
+    
+    pub fn key_mark(&self, i: usize) -> &'static str {
+        match self.block_key.get(i) {
+            Some(Some(true)) => "1",
+            Some(Some(false)) => "0",
+            _ => "?",
+        }
+    }
+
+    
+    
+    
+    
+    
+    pub fn frame_times(&self) -> Result<Vec<(i64, Option<bool>)>> {
+        if let Some(i) = self.block_laced.iter().position(|l| *l) {
+            return err(format!(
+                "mkv: frame {} is inside a laced block, which stores one time for several frames; \
+                 this reader does not split lacing yet, so the frame times would be invented",
+                i + 1));
+        }
+        Ok(self.block_times_ns.iter().copied().zip(self.block_key.iter().copied()).collect())
+    }
+}
+
+
+
+fn laced(d: &[u8], p: usize, end: usize, flags: u8) -> Result<Vec<(usize, usize)>> {
+    let lacing = (flags >> 1) & 0x03;
+    if lacing == 0 { return Ok(vec![(p, end - p)]); }
+    
+    if p >= end { return err("mkv: empty laced block"); }
+    let n = d[p] as usize + 1;
+    let mut q = p + 1;
+    let mut sizes: Vec<usize> = Vec::with_capacity(n);
+    match lacing {
+        1 => { 
+            for _ in 0..n - 1 {
+                let mut s = 0usize;
+                loop {
+                    if q >= end { return err("mkv: truncated xiph lacing"); }
+                    let b = d[q]; q += 1; s += b as usize;
+                    if b != 255 { break; }
+                }
+                sizes.push(s);
+            }
+        }
+        2 => { 
+            let rest = end - q;
+            if rest % n != 0 { return err("mkv: fixed lacing does not divide evenly"); }
+            sizes.resize(n - 1, rest / n);
+        }
+        _ => { 
+            let (first, fl) = vint(d, q, false)?;
+            q += fl;
+            sizes.push(first as usize);
+            for _i in 1..n - 1 {
+                let (raw, l) = vint(d, q, false)?;
+                q += l;
+                let bias = (1u64 << (7 * l - 1)) - 1;
+                let delta = raw as i64 - bias as i64;
+                let prev = *sizes.last().unwrap() as i64;
+                let s = prev + delta;
+                if s < 0 { return err("mkv: negative ebml lacing size"); }
+                sizes.push(s as usize);
+            }
+        }
+    }
+    let used: usize = sizes.iter().sum();
+    if q + used > end { return err("mkv: laced frames overrun the block"); }
+    let mut out = Vec::with_capacity(n);
+    let mut o = q;
+    for s in sizes { out.push((o, s)); o += s; }
+    out.push((o, end - o)); 
+    Ok(out)
+}
+
+fn parse_track_entry(d: &[u8], e: &El) -> Result<Track> {
+    let (mut number, mut track_type, mut codec_id) = (0u64, 0u64, String::new());
+    let (mut sr, mut ch, mut bits, mut ddur) = (0f64, 0u16, 0u16, 0u64);
+    let mut cp: Vec<u8> = Vec::new();
+    let mut delay = 0u64;
+    for c in elements(d, e.body, e.end)? {
+        match c.id {
+            ID_TRACK_NUMBER => number = uint(d, &c),
+            ID_TRACK_TYPE => track_type = uint(d, &c),
+            ID_CODEC_ID => codec_id = String::from_utf8_lossy(&d[c.body..c.end]).trim_end_matches('\0').to_string(),
+            ID_DEFAULT_DURATION => ddur = uint(d, &c),
+            ID_CODEC_PRIVATE => cp = d[c.body..c.end].to_vec(),
+            ID_CODEC_DELAY => delay = uint(d, &c),
+            ID_AUDIO => {
+                for a in elements(d, c.body, c.end)? {
+                    match a.id {
+                        ID_SAMPLING_FREQ => sr = f64_of(d, &a),
+                        ID_CHANNELS => ch = uint(d, &a) as u16,
+                        ID_BIT_DEPTH => bits = uint(d, &a) as u16,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Track { number, track_type, codec_id, sample_rate: sr, channels: ch, bits, default_duration_ns: ddur, codec_private: cp, packets: Vec::new(), codec_delay_ns: delay, block_times_ns: Vec::new(), block_key: Vec::new(), block_laced: Vec::new() })
+}
+
+
+pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
+    let top = elements(d, 0, d.len())?;
+    
+    
+    
+    if let Some(h) = top.iter().find(|e| e.id == ID_EBML_HEADER) {
+        let doctype = elements(d, h.body, h.end)?
+            .into_iter()
+            .find(|c| c.id == ID_DOC_TYPE)
+            .map(|c| String::from_utf8_lossy(&d[c.body..c.end]).trim_end_matches('\0').to_string());
+        if let Some(dt) = doctype {
+            if dt != "matroska" && dt != "webm" {
+                return err(format!(
+                    "mkv: this EBML file declares DocType \"{dt}\", which is neither matroska \
+                     nor webm, so the elements inside it are not the ones this reader knows"));
+            }
+        }
+    }
+    let seg = top.iter().find(|e| e.id == ID_SEGMENT).ok_or_else(|| MediaError("mkv: no Segment".into()))?;
+    let kids = elements(d, seg.body, seg.end)?;
+    let mut out: Vec<Track> = Vec::new();
+    let mut scale = 1_000_000u64;
+    let mut duration = 0f64;
+    for e in &kids {
+        if e.id == ID_INFO {
+            for c in elements(d, e.body, e.end)? {
+                if c.id == ID_TIMECODE_SCALE { scale = uint(d, &c).max(1); }
+                if c.id == ID_DURATION { duration = f64_of(d, &c); }
+            }
+        } else if e.id == ID_TRACKS {
+            for c in elements(d, e.body, e.end)? {
+                if c.id == ID_TRACK_ENTRY { out.push(parse_track_entry(d, &c)?); }
+            }
+        }
+    }
+    
+    
+    
+    
+    
+    let mut queue: std::collections::VecDeque<El> =
+        kids.iter().filter(|e| e.id == ID_CLUSTER).copied().collect();
+    while let Some(cl) = queue.pop_front() {
+        let all = elements(d, cl.body, cl.end)?;
+        let stop = all.iter().position(|c| c.id == ID_CLUSTER).unwrap_or(all.len());
+        if let Some(next) = all.get(stop).copied() { queue.push_front(next); }
+        let kids2 = &all[..stop];
+        
+        
+        let mut cluster_tc: i64 = 0;
+        for c in kids2 {
+            if c.id == ID_CLUSTER_TIMECODE { cluster_tc = uint(d, c) as i64; }
+        }
+        for c in kids2 {
+            let block = match c.id {
+                ID_SIMPLE_BLOCK => Some((*c, true)),
+                ID_BLOCK_GROUP => None,
+                _ => continue,
+            };
+            let (blk, simple) = match block {
+                Some(x) => x,
+                None => {
+                    let g = elements(d, c.body, c.end)?;
+                    match g.into_iter().find(|x| x.id == ID_BLOCK) { Some(b) => (b, false), None => continue }
+                }
+            };
+            let (tn, tl) = vint(d, blk.body, false)?;
+            let p = blk.body + tl;
+            
+            
+            
+            if p + 3 > blk.end {
+                return err(format!(
+                    "mkv: the block at {} is {} byte(s) long, too short for a track number, a \
+                     timecode and flags ({} needed), so its frame cannot be placed",
+                    blk.body, blk.end - blk.body, tl + 3));
+            }
+            let rel = i16::from_be_bytes([d[p], d[p + 1]]);
+            let flags = d[p + 2];
+            let key = if simple { Some((flags & 0x80) != 0) } else { None };
+            let time_ns = (cluster_tc + rel as i64) * scale as i64;
+            let frames = laced(d, p + 3, blk.end, flags)?;
+            let laced_block = frames.len() > 1;
+            
+            
+            let Some(t) = out.iter_mut().find(|t| t.number == tn) else {
+                return err(format!(
+                    "mkv: a block at {} names track {tn}, which this file's Tracks element does \
+                     not declare; its frames would be dropped without a word",
+                    blk.body));
+            };
+            for (o, s) in frames {
+                t.packets.push((o as u64, s as u32));
+                t.block_times_ns.push(time_ns);
+                t.block_key.push(key);
+                t.block_laced.push(laced_block);
+            }
+        }
+    }
+    
+    let seconds = duration * scale as f64 / 1e9;
+    Ok((out, seconds))
+}
+
+pub fn audio_tracks(d: &[u8]) -> Result<Vec<Track>> {
+    let (ts, _) = tracks(d)?;
+    Ok(ts.into_iter().filter(|t| t.is_audio()).collect())
+}
+
+
+pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(t.packets.iter().map(|p| p.1 as usize).sum());
+    for &(off, sz) in &t.packets {
+        let a = off as usize;
+        let b = a + sz as usize;
+        if b > d.len() { return err(format!("mkv: frame at {a}+{sz} runs past the end of the file")); }
+        out.extend_from_slice(&d[a..b]);
+    }
+    Ok(out)
+}
+
+pub fn is_mkv(d: &[u8]) -> bool {
+    d.len() >= 4 && d[0] == 0x1A && d[1] == 0x45 && d[2] == 0xDF && d[3] == 0xA3
+}
+

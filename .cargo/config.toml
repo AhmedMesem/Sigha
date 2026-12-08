@@ -1,0 +1,19 @@
+[build]
+# The shipped default: SSE4.2 and POPCNT, which every x86-64 machine made since
+# 2009 has. Measured on one machine in one pass, against the previous default:
+# JPEG encode 11.3% faster on a 12 MP photograph, gif and png unchanged beyond
+# noise, binary size unchanged (-0.02%). A machine older than 2009 faults on this
+# binary, which is the price of the 11.3% and the reason the level is v2 and not
+# v3: AVX2 is 17.4% on the same encode but faults on anything before Haswell,
+# and this is a universal editor. v3 is an opt-in: `cargo xtask build --release --cpu v3`.
+rustflags = ["-C", "target-cpu=x86-64-v2"]
+
+[env]
+# Under cargo (test, run) the trace log goes into target/, never into the
+# user's real state folder. A released binary run outside cargo ignores this
+# and uses the same order it uses outside cargo: the state folder, then the log name.
+SIGHA_LOG = { value = "target/sigha-trace.log", relative = true }
+
+[alias]
+# cargo xtask: the task runner, ours, no third-party crates.
+xtask = "run --quiet --package xtask --"

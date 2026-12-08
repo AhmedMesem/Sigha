@@ -1,0 +1,301 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use super::cavlc_tables as t;
+use super::nal::Rbsp;
+use crate::codecs::media::util::{err, Result};
+
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockKind {
+    
+    
+    Luma4x4,
+    
+    
+    LumaAc,
+    
+    Chroma4x4,
+    
+    ChromaDc420,
+    
+    LumaDc420,
+}
+
+impl BlockKind {
+    fn max_num_coeff(self) -> usize {
+        match self {
+            BlockKind::Luma4x4 | BlockKind::LumaDc420 => 16,
+            BlockKind::LumaAc | BlockKind::Chroma4x4 => 15,
+            BlockKind::ChromaDc420 => 4,
+        }
+    }
+}
+
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Residual {
+    pub coeffs: [i32; 16],
+    pub total_coeff: usize,
+}
+
+
+
+
+
+fn read_vlc(rbsp: &mut Rbsp, table: &[(u32, u8, u32)]) -> Result<u32> {
+    let mut acc = 0u32;
+    for len in 1..=16u8 {
+        acc = (acc << 1) | rbsp.u(1)?;
+        for &(bits, blen, value) in table {
+            if blen == len && bits == acc {
+                return Ok(value);
+            }
+        }
+    }
+    err("h264: no CAVLC codeword matched in 16 bits, so the stream is corrupt or misaligned")
+}
+
+
+
+
+
+pub fn coeff_token(rbsp: &mut Rbsp, n_c: i32) -> Result<(usize, usize)> {
+    let table: &[(u32, u8, (u32, u32))] = match n_c {
+        -1 => &t::TABLE_9_5_COL_NC_M1,
+        -2 => &t::TABLE_9_5_COL_NC_M2,
+        0..=1 => &t::TABLE_9_5_COL0,
+        2..=3 => &t::TABLE_9_5_COL1,
+        4..=7 => &t::TABLE_9_5_COL2,
+        _ => &t::TABLE_9_5_COL3,
+    };
+    let mut acc = 0u32;
+    for len in 1..=16u8 {
+        acc = (acc << 1) | rbsp.u(1)?;
+        for &(bits, blen, value) in table {
+            if blen == len && bits == acc {
+                return Ok((value.0 as usize, value.1 as usize));
+            }
+        }
+    }
+    err("h264: no coeff_token codeword matched in 16 bits")
+}
+
+
+
+fn level(
+    rbsp: &mut Rbsp,
+    level_prefix: u32,
+    suffix_length: &mut u32,
+) -> Result<i32> {
+    
+    
+    
+    
+    let suffix_size = if level_prefix == 14 && *suffix_length == 0 {
+        4
+    } else if level_prefix >= 15 {
+        level_prefix - 3
+    } else {
+        *suffix_length
+    };
+    let suffix = if suffix_size > 0 { rbsp.u(suffix_size)? } else { 0 };
+
+    
+    
+    
+    
+    
+    
+    let mut level_code: i64 =
+        ((level_prefix.min(15) as i64) << *suffix_length) + suffix as i64;
+    if level_prefix >= 15 && *suffix_length == 0 {
+        level_code += 15;
+    }
+    if level_prefix >= 16 {
+        level_code += (1i64 << (level_prefix - 3)) - 4096;
+    }
+    Ok(level_code as i32)
+}
+
+
+
+const MAX_COEFF_LEVEL: u32 = 1 << 15;
+
+fn level_from_code(level_code: i64) -> i32 {
+    if level_code % 2 == 0 {
+        ((level_code + 2) / 2) as i32
+    } else {
+        (-(level_code + 1) / 2) as i32
+    }
+}
+
+
+
+
+
+pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Residual> {
+    let max_num_coeff = kind.max_num_coeff();
+    let (total_coeff, trailing_ones) = coeff_token(rbsp, n_c)?;
+    if total_coeff > max_num_coeff {
+        return err(format!(
+            "h264: coeff_token gives {} coefficients in a block that holds {}",
+            total_coeff, max_num_coeff
+        ));
+    }
+    let mut out = Residual { coeffs: [0; 16], total_coeff };
+    if total_coeff == 0 {
+        return Ok(out);
+    }
+
+    
+    for i in 0..trailing_ones {
+        let negative = rbsp.u(1)? == 1;
+        out.coeffs[i] = if negative { -1 } else { 1 };
+    }
+
+    
+    
+    let mut suffix_length: u32 = if total_coeff > 10 && trailing_ones < 3 { 1 } else { 0 };
+    for i in trailing_ones..total_coeff {
+        
+        let mut level_prefix = 0u32;
+        while rbsp.u(1)? == 0 {
+            level_prefix += 1;
+            if level_prefix > 32 {
+                return err("h264: level_prefix ran past 32 zeros, so the stream is misaligned");
+            }
+        }
+        let mut level_code = level(rbsp, level_prefix, &mut suffix_length)? as i64;
+        
+        
+        if i == trailing_ones && trailing_ones < 3 {
+            level_code += 2;
+        }
+        out.coeffs[i] = level_from_code(level_code);
+        
+        
+        
+        
+        
+        if out.coeffs[i].unsigned_abs() > MAX_COEFF_LEVEL {
+            return err(format!(
+                "h264: coefficient level {} is past the {MAX_COEFF_LEVEL} the transform can carry, so the stream is malformed",
+                out.coeffs[i]
+            ));
+        }
+        if suffix_length == 0 {
+            suffix_length = 1;
+        }
+        if out.coeffs[i].unsigned_abs() > (3 << (suffix_length - 1)) && suffix_length < 6 {
+            suffix_length += 1;
+        }
+    }
+
+    
+    
+    
+    let levels = out.coeffs;
+
+    
+    let total_zeros = if total_coeff < max_num_coeff {
+        let table: &[(u32, u8, u32)] = match kind {
+            BlockKind::ChromaDc420 => match total_coeff {
+                1 => &t::TZ_CHROMA_420_TZVLC_1,
+                2 => &t::TZ_CHROMA_420_TZVLC_2,
+                3 => &t::TZ_CHROMA_420_TZVLC_3,
+                _ => return err("h264: chroma DC total_zeros index out of range"),
+            },
+            BlockKind::Luma4x4 | BlockKind::LumaAc | BlockKind::Chroma4x4 | BlockKind::LumaDc420 => {
+                match total_coeff {
+                    1 => &t::TZ_LUMA_TZVLC_1,
+                    2 => &t::TZ_LUMA_TZVLC_2,
+                    3 => &t::TZ_LUMA_TZVLC_3,
+                    4 => &t::TZ_LUMA_TZVLC_4,
+                    5 => &t::TZ_LUMA_TZVLC_5,
+                    6 => &t::TZ_LUMA_TZVLC_6,
+                    7 => &t::TZ_LUMA_TZVLC_7,
+                    8 => &t::TZ_LUMA_TZVLC_8,
+                    9 => &t::TZ_LUMA_TZVLC_9,
+                    10 => &t::TZ_LUMA_TZVLC_10,
+                    11 => &t::TZ_LUMA_TZVLC_11,
+                    12 => &t::TZ_LUMA_TZVLC_12,
+                    13 => &t::TZ_LUMA_TZVLC_13,
+                    14 => &t::TZ_LUMA_TZVLC_14,
+                    15 => &t::TZ_LUMA_TZVLC_15,
+                    _ => return err("h264: luma total_zeros index out of range"),
+                }
+            }
+        };
+        read_vlc(rbsp, table)? as usize
+    } else {
+        0
+    };
+    if total_zeros > max_num_coeff - total_coeff {
+        return err(format!(
+            "h264: total_zeros {} cannot fit in {} coefficients",
+            total_zeros, total_coeff
+        ));
+    }
+
+    
+    
+    let mut runs = [0usize; 16];
+    let mut zeros_left = total_zeros;
+    for i in 0..total_coeff.saturating_sub(1) {
+        let run = if zeros_left > 0 {
+            let table: &[(u32, u8, u32)] = match zeros_left {
+                1 => &t::RB_ZL_1,
+                2 => &t::RB_ZL_2,
+                3 => &t::RB_ZL_3,
+                4 => &t::RB_ZL_4,
+                5 => &t::RB_ZL_5,
+                6 => &t::RB_ZL_6,
+                _ => &t::RB_ZL_GT_6,
+            };
+            read_vlc(rbsp, table)? as usize
+        } else {
+            0
+        };
+        if run > zeros_left {
+            return err("h264: run_before exceeds the zeros left in the block");
+        }
+        zeros_left -= run;
+        runs[i] = run;
+    }
+    runs[total_coeff - 1] = zeros_left;
+
+    
+    
+    
+    
+    
+    
+    
+    
+    out.coeffs = [0i32; 16];
+    let mut coeff_num: i64 = -1;
+    for j in 0..total_coeff {
+        let i = total_coeff - 1 - j;
+        coeff_num += runs[i] as i64 + 1;
+        if coeff_num < 0 || coeff_num >= max_num_coeff as i64 {
+            return err("h264: coefficient landed outside the block");
+        }
+        out.coeffs[coeff_num as usize] = levels[i];
+    }
+    Ok(out)
+}
+

@@ -1,0 +1,781 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use std::collections::HashMap;
+
+use crate::formats::images::{self, ImageBudget};
+use crate::formats::opc::{self, Package, Rels};
+use crate::formats::xml::El;
+use crate::formats::{Error, Parsed};
+use crate::core::model::{Block, Doc, Inline};
+
+const MAX_STYLE_CHAIN: usize = 16;
+
+
+type ListBuf = (String, bool, Vec<(u8, Vec<Inline>)>);
+
+#[derive(Default, Clone)]
+struct Style {
+    based_on: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    heading: Option<u8>,
+    
+    num: Option<(String, u8)>,
+}
+
+#[derive(Default)]
+struct Styles {
+    map: HashMap<String, Style>,
+}
+
+impl Styles {
+    fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Styles, opc::Error> {
+        let mut s = Styles::default();
+        let Some(part) = rels.first("styles").and_then(|r| pkg.xml(&r.target).ok().flatten()) else {
+            return Ok(s);
+        };
+        for st in part.elements().filter(|e| e.local() == "style") {
+            let Some(id) = st.attr("styleId") else { continue };
+            let name = st.child("name").and_then(|n| n.attr("val")).unwrap_or("");
+            let mut style = Style {
+                based_on: st.child("basedOn").and_then(|b| b.attr("val")).map(str::to_string),
+                heading: heading_of(name).or_else(|| heading_of(id)),
+                ..Style::default()
+            };
+            if let Some(rpr) = st.child("rPr") {
+                style.bold = flag(rpr, "b");
+                style.italic = flag(rpr, "i");
+            }
+            if let Some(ppr) = st.child("pPr") {
+                style.num = num_of(ppr);
+                if style.heading.is_none() {
+                    style.heading = ppr
+                        .child("outlineLvl")
+                        .and_then(|o| o.attr("val"))
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .map(|l| l.clamp(0, 8) + 1);
+                }
+            }
+            s.map.insert(id.to_string(), style);
+        }
+        Ok(s)
+    }
+
+    
+    fn chain<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Style> {
+        let mut cur = Some(id);
+        let mut n = 0;
+        std::iter::from_fn(move || {
+            let id = cur?;
+            if n >= MAX_STYLE_CHAIN {
+                return None;
+            }
+            n += 1;
+            let st = self.map.get(id)?;
+            cur = st.based_on.as_deref();
+            Some(st)
+        })
+    }
+
+    fn heading(&self, id: &str) -> Option<u8> {
+        self.chain(id).find_map(|s| s.heading)
+    }
+
+    fn bold(&self, id: &str) -> Option<bool> {
+        self.chain(id).find_map(|s| s.bold)
+    }
+
+    fn italic(&self, id: &str) -> Option<bool> {
+        self.chain(id).find_map(|s| s.italic)
+    }
+
+    fn num(&self, id: &str) -> Option<(String, u8)> {
+        self.chain(id).find_map(|s| s.num.clone())
+    }
+}
+
+
+
+fn heading_of(name: &str) -> Option<u8> {
+    let n = name.trim().to_ascii_lowercase().replace(['_', '-'], " ");
+    let n = n.trim();
+    if matches!(n, "title" | "titre" | "titel" | "titolo" | "titulo" | "título") {
+        return Some(1);
+    }
+    if matches!(n, "subtitle" | "sous titre" | "untertitel" | "sottotitolo" | "subtitulo" | "subtítulo") {
+        return Some(2);
+    }
+    for word in ["heading", "titre", "überschrift", "uberschrift", "encabezado", "titolo", "título", "kop"] {
+        if let Some(rest) = n.strip_prefix(word) {
+            let digits: String = rest.chars().filter(char::is_ascii_digit).collect();
+            if let Ok(l) = digits.parse::<u8>() {
+                return Some(l.clamp(1, 6));
+            }
+        }
+    }
+    None
+}
+
+
+fn flag(e: &El, name: &str) -> Option<bool> {
+    let el = e.child(name)?;
+    Some(!matches!(el.attr("val"), Some("0" | "false" | "off")))
+}
+
+fn num_of(ppr: &El) -> Option<(String, u8)> {
+    let num_pr = ppr.child("numPr")?;
+    let id = num_pr.child("numId").and_then(|n| n.attr("val"))?;
+    if id == "0" {
+        return None;
+    }
+    let level = num_pr.child("ilvl").and_then(|l| l.attr("val")).and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+    Some((id.to_string(), level))
+}
+
+#[derive(Default)]
+struct Numbering {
+    
+    lists: HashMap<String, Vec<bool>>,
+    
+    
+    
+    indents: HashMap<(String, u8), i64>,
+}
+
+impl Numbering {
+    fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Numbering, opc::Error> {
+        let mut n = Numbering::default();
+        let Some(part) = rels.first("numbering").and_then(|r| pkg.xml(&r.target).ok().flatten()) else {
+            return Ok(n);
+        };
+        let mut abstract_levels: HashMap<String, Vec<bool>> = HashMap::new();
+        let mut abstract_indents: HashMap<String, HashMap<u8, i64>> = HashMap::new();
+        for a in part.elements().filter(|e| e.local() == "abstractNum") {
+            let Some(id) = a.attr("abstractNumId") else { continue };
+            let mut v = vec![false; 9];
+            for lvl in a.elements().filter(|e| e.local() == "lvl") {
+                let Some(i) = lvl.attr("ilvl").and_then(|x| x.parse::<u8>().ok()) else { continue };
+                let fmt = lvl.child("numFmt").and_then(|f| f.attr("val")).unwrap_or("decimal");
+                if let Some(slot) = v.get_mut(usize::from(i)) {
+                    *slot = fmt != "bullet" && fmt != "none";
+                }
+                
+                
+                if let Some(left) = lvl
+                    .child("pPr")
+                    .and_then(|p| p.child("ind"))
+                    .or_else(|| lvl.child("ind"))
+                    .and_then(|ind| ind.attr("left").or_else(|| ind.attr("start")))
+                    .and_then(|x| x.trim().parse::<i64>().ok())
+                {
+                    abstract_indents.entry(id.to_string()).or_default().insert(i, left);
+                }
+            }
+            abstract_levels.insert(id.to_string(), v);
+            if let Some(ind) = abstract_indents.remove(id) {
+                for (lvl, left) in ind {
+                    n.indents.insert((id.to_string(), lvl), left);
+                }
+            }
+        }
+        for num in part.elements().filter(|e| e.local() == "num") {
+            let (Some(id), Some(abs)) = (num.attr("numId"), num.child("abstractNumId").and_then(|a| a.attr("val"))) else {
+                continue;
+            };
+            if let Some(v) = abstract_levels.get(abs) {
+                n.lists.insert(id.to_string(), v.clone());
+            }
+            let per_abs: Vec<(u8, i64)> = n
+                .indents
+                .iter()
+                .filter(|((a, _), _)| a == abs)
+                .map(|((_, lvl), left)| (*lvl, *left))
+                .collect();
+            for (lvl, left) in per_abs {
+                n.indents.insert((id.to_string(), lvl), left);
+            }
+        }
+        Ok(n)
+    }
+
+    
+    fn indent(&self, num_id: &str, level: u8) -> Option<i64> {
+        self.indents.get(&(num_id.to_string(), level)).copied()
+    }
+
+    fn ordered(&self, num_id: &str, level: u8) -> bool {
+        self.lists.get(num_id).and_then(|l| l.get(usize::from(level))).copied().unwrap_or(false)
+    }
+}
+
+#[derive(Clone, Default)]
+struct Fmt {
+    bold: bool,
+    italic: bool,
+    link: Option<String>,
+}
+
+pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> Result<Parsed, Error> {
+    let mut pkg = Package::open(bytes, limits)?;
+    let main = match pkg.main_part()? {
+        Some(m) => m,
+        None if pkg.has("word/document.xml") => "word/document.xml".to_string(),
+        None => return Err(Error::Package(opc::Error::Missing("word/document.xml".into()))),
+    };
+    let rels = pkg.rels(&main)?;
+    let styles = Styles::load(&mut pkg, &rels)?;
+    let numbering = Numbering::load(&mut pkg, &rels)?;
+    let title = core_title(&mut pkg);
+    let mut notes = Notes::load(&mut pkg, &rels)?;
+    let doc = pkg.xml(&main)?.ok_or_else(|| Error::Package(opc::Error::Missing(main.clone())))?;
+    let mut r = Reader {
+        pkg: &mut pkg,
+        rels: &rels,
+        styles: &styles,
+        numbering: &numbering,
+        budget: ImageBudget::new(images),
+        warnings: Vec::new(),
+        comments: 0,
+        out: Vec::new(),
+        list: None,
+        lefts: Vec::new(),
+        notes: &mut notes,
+    };
+    if let Some(body) = doc.child("body") {
+        r.blocks(body)?;
+    }
+    r.flush_list();
+    let taken = std::mem::take(&mut r.notes.taken);
+    if !taken.is_empty() {
+        r.out.push(Block::Heading(2, vec![Inline::new("Notes")]));
+        r.out.push(Block::List { ordered: true, items: taken.into_iter().map(|t| (0, vec![Inline::new(t)])).collect() });
+    }
+    let lefts = std::mem::take(&mut r.lefts);
+    let Reader { mut out, mut warnings, comments, .. } = r;
+    rank_levels(&mut out, &lefts);
+    warnings.extend(pkg.warnings().iter().cloned());
+    if comments > 0 {
+        warnings.push(crate::formats::warn::Warning::CommentDropped { count: comments }.text());
+    }
+    Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn rank_levels(blocks: &mut [Block], lefts: &[Option<i64>]) {
+    let mut distinct: Vec<i64> = lefts.iter().flatten().copied().collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let mut next = lefts.iter();
+    for b in blocks.iter_mut() {
+        let Block::List { items, .. } = b else { continue };
+        for (level, _) in items.iter_mut() {
+            let Some(left) = next.next().copied().flatten() else { continue };
+            if let Some(rank) = distinct.iter().position(|d| *d == left) {
+                *level = u8::try_from(rank).unwrap_or(u8::MAX);
+            }
+        }
+    }
+}
+
+
+struct Notes {
+    foot: HashMap<String, String>,
+    end: HashMap<String, String>,
+    
+    taken: Vec<String>,
+}
+
+impl Notes {
+    fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Notes, opc::Error> {
+        let mut n = Notes { foot: HashMap::new(), end: HashMap::new(), taken: Vec::new() };
+        for (kind, tag, into_foot) in [("footnotes", "footnote", true), ("endnotes", "endnote", false)] {
+            let Some(part) = rels.first(kind).and_then(|r| pkg.xml(&r.target).ok().flatten()) else { continue };
+            for note in part.elements().filter(|e| e.local() == tag) {
+                if matches!(note.attr("type"), Some("separator" | "continuationSeparator" | "continuationNotice")) {
+                    continue;
+                }
+                let Some(id) = note.attr("id") else { continue };
+                let text = blocks_text(note).trim().replace('\n', " ");
+                if text.is_empty() {
+                    continue;
+                }
+                if into_foot {
+                    n.foot.insert(id.to_string(), text);
+                } else {
+                    n.end.insert(id.to_string(), text);
+                }
+            }
+        }
+        Ok(n)
+    }
+}
+
+fn core_title(pkg: &mut Package<'_>) -> Option<String> {
+    let core = pkg.xml("docProps/core.xml").ok().flatten()?;
+    core.elements().find(|e| e.local() == "title").map(|t| t.text().trim().to_string()).filter(|t| !t.is_empty())
+}
+
+struct Reader<'p, 'a, 's> {
+    pkg: &'p mut Package<'a>,
+    rels: &'s Rels,
+    styles: &'s Styles,
+    numbering: &'s Numbering,
+    budget: ImageBudget,
+    warnings: Vec<String>,
+    
+    
+    comments: u32,
+    out: Vec<Block>,
+    
+    list: Option<ListBuf>,
+    
+    
+    
+    lefts: Vec<Option<i64>>,
+    notes: &'s mut Notes,
+}
+
+impl Reader<'_, '_, '_> {
+    fn warn(&mut self, msg: impl Into<String>) {
+        let m = msg.into();
+        if !self.warnings.contains(&m) && self.warnings.len() < 100 {
+            self.warnings.push(m);
+        }
+    }
+
+    
+    fn blocks(&mut self, e: &El) -> Result<(), Error> {
+        for c in e.elements() {
+            match c.local() {
+                "p" => self.paragraph(c)?,
+                "tbl" => {
+                    self.flush_list();
+                    self.table(c)?;
+                }
+                "sdt" => {
+                    if let Some(content) = c.child("sdtContent") {
+                        self.blocks(content)?;
+                    }
+                }
+                "sdtContent" | "ins" | "customXml" | "smartTag" | "moveTo" => self.blocks(c)?,
+                "del" | "moveFrom" => {}
+                "AlternateContent" => {
+                    if let Some(choice) = c.child("Choice") {
+                        self.blocks(choice)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn paragraph(&mut self, p: &El) -> Result<(), Error> {
+        let ppr = p.child("pPr");
+        let style_id = ppr.and_then(|x| x.child("pStyle")).and_then(|s| s.attr("val"));
+        let heading = style_id.and_then(|s| self.styles.heading(s));
+        let num = ppr.and_then(num_of).or_else(|| style_id.and_then(|s| self.styles.num(s)));
+        let base = Fmt {
+            bold: style_id.and_then(|s| self.styles.bold(s)).unwrap_or(false),
+            italic: style_id.and_then(|s| self.styles.italic(s)).unwrap_or(false),
+            link: None,
+        };
+        let mut inl = Vec::new();
+        let mut after: Vec<Block> = Vec::new();
+        self.inline(p, &base, &mut inl, &mut after)?;
+        trim(&mut inl);
+        if let Some((num_id, level)) = num {
+            let ordered = self.numbering.ordered(&num_id, level);
+            
+            let left = ppr
+                .and_then(|x| x.child("ind"))
+                .and_then(|ind| ind.attr("left").or_else(|| ind.attr("start")))
+                .and_then(|x| x.trim().parse::<i64>().ok())
+                .or_else(|| self.numbering.indent(&num_id, level));
+            self.lefts.push(left);
+            let same = matches!(&self.list, Some((id, ord, _)) if *id == num_id && *ord == ordered);
+            if same {
+                if let Some((_, _, items)) = self.list.as_mut() {
+                    items.push((level, inl));
+                }
+            } else {
+                self.flush_list();
+                self.list = Some((num_id, ordered, vec![(level, inl)]));
+            }
+        } else {
+            self.flush_list();
+            if !inl.is_empty() {
+                match heading {
+                    Some(l) => self.out.push(Block::Heading(l, inl)),
+                    None => self.out.push(Block::Para(inl)),
+                }
+            }
+        }
+        self.out.extend(after);
+        Ok(())
+    }
+
+    fn flush_list(&mut self) {
+        if let Some((_, ordered, items)) = self.list.take()
+            && !items.is_empty()
+        {
+            self.out.push(Block::List { ordered, items });
+        }
+    }
+
+    fn table(&mut self, tbl: &El) -> Result<(), Error> {
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut header: Option<Vec<String>> = None;
+        for tr in table_rows(tbl) {
+            let cells: Vec<&El> = tr.elements().filter(|c| c.local() == "tc").collect();
+            if cells.is_empty() {
+                continue;
+            }
+            let values: Vec<String> = cells.iter().map(|c| cell_text(c)).collect();
+            
+            
+            let marked = tr.child("trPr").and_then(|p| p.child("tblHeader")).is_some();
+            let first = rows.is_empty() && header.is_none();
+            if header.is_none() && (marked || first) {
+                header = Some(values);
+            } else {
+                rows.push(values);
+            }
+        }
+        if header.is_none() && rows.is_empty() {
+            return Ok(());
+        }
+        self.out.push(Block::table(header, rows));
+        Ok(())
+    }
+
+    fn inline(&mut self, e: &El, fmt: &Fmt, out: &mut Vec<Inline>, after: &mut Vec<Block>) -> Result<(), Error> {
+        for c in e.elements() {
+            match c.local() {
+                "t" => push_text(out, &c.text(), fmt),
+                "tab" | "ptab" => push_text(out, "\t", fmt),
+                "br" | "cr" => push_text(out, "\n", fmt),
+                "noBreakHyphen" => push_text(out, "\u{2011}", fmt),
+                "r" => {
+                    let rpr = c.child("rPr");
+                    let rstyle = rpr.and_then(|x| x.child("rStyle")).and_then(|s| s.attr("val"));
+                    let mut f = fmt.clone();
+                    if let Some(id) = rstyle {
+                        if let Some(b) = self.styles.bold(id) {
+                            f.bold = b;
+                        }
+                        if let Some(i) = self.styles.italic(id) {
+                            f.italic = i;
+                        }
+                    }
+                    if let Some(b) = rpr.and_then(|x| flag(x, "b")) {
+                        f.bold = b;
+                    }
+                    if let Some(i) = rpr.and_then(|x| flag(x, "i")) {
+                        f.italic = i;
+                    }
+                    self.inline(c, &f, out, after)?;
+                }
+                "hyperlink" => {
+                    let link = c
+                        .attr("id")
+                        .and_then(|id| self.rels.by_id(id))
+                        .map(|r| r.target.clone())
+                        .or_else(|| c.attr("anchor").map(|a| format!("#{a}")));
+                    let f = Fmt { link, ..fmt.clone() };
+                    self.inline(c, &f, out, after)?;
+                }
+                "fldSimple" => {
+                    let link = c.attr("instr").and_then(hyperlink_instr);
+                    let f = Fmt { link, ..fmt.clone() };
+                    self.inline(c, &f, out, after)?;
+                }
+                "footnoteReference" | "endnoteReference" => {
+                    let id = c.attr("id").unwrap_or("");
+                    let text = if c.local() == "footnoteReference" {
+                        self.notes.foot.get(id).cloned()
+                    } else {
+                        self.notes.end.get(id).cloned()
+                    };
+                    match text {
+                        Some(t) => {
+                            let mark = self.notes.taken.len() + 1;
+                            self.notes.taken.push(t);
+                            push_text(out, &format!("[{mark}]"), fmt);
+                        }
+                        None => self.warn(crate::formats::warn::Warning::NoteMissing.text()),
+                    }
+                }
+                "drawing" | "pict" => {
+                    if let Some(blocks) = self.drawing(c)? {
+                        after.extend(blocks);
+                    }
+                }
+                "txbxContent" => {
+                    
+                    let mut inner = self.sub_blocks(c)?;
+                    after.append(&mut inner);
+                }
+                "pPr" | "rPr" | "del" | "moveFrom" | "delText" | "instrText" | "delInstrText" | "Fallback" | "proofErr"
+                | "bookmarkStart" | "bookmarkEnd" => {}
+                
+                
+                
+                "commentReference" => self.comments += 1,
+                "commentRangeStart" | "commentRangeEnd" => {}
+                _ => self.inline(c, fmt, out, after)?,
+            }
+        }
+        Ok(())
+    }
+
+    
+    fn sub_blocks(&mut self, e: &El) -> Result<Vec<Block>, Error> {
+        let mut r = Reader {
+            pkg: self.pkg,
+            rels: self.rels,
+            styles: self.styles,
+            numbering: self.numbering,
+            budget: ImageBudget::new(images::ImageLimits::DEFAULT),
+            warnings: Vec::new(),
+        comments: 0,
+            out: Vec::new(),
+            list: None,
+            lefts: Vec::new(),
+            notes: self.notes,
+        };
+        r.blocks(e)?;
+        r.flush_list();
+        self.warnings.append(&mut r.warnings);
+        self.comments += r.comments;
+        Ok(std::mem::take(&mut r.out))
+    }
+
+    
+    fn drawing(&mut self, e: &El) -> Result<Option<Vec<Block>>, Error> {
+        let mut blip: Option<&El> = None;
+        let mut extent: Option<(u64, u64)> = None;
+        let mut alt = String::new();
+        let mut txbx: Option<&El> = None;
+        fn walk<'a>(
+            e: &'a El,
+            blip: &mut Option<&'a El>,
+            extent: &mut Option<(u64, u64)>,
+            alt: &mut String,
+            txbx: &mut Option<&'a El>,
+        ) {
+            for c in e.elements() {
+                match c.local() {
+                    "txbxContent" => *txbx = Some(c),
+                    "blip" | "imagedata" => *blip = Some(c),
+                    "extent" => {
+                        let cx = c.attr("cx").and_then(|v| v.parse::<u64>().ok());
+                        let cy = c.attr("cy").and_then(|v| v.parse::<u64>().ok());
+                        if let (Some(cx), Some(cy)) = (cx, cy) {
+                            *extent = Some((cx, cy));
+                        }
+                    }
+                    "docPr" => {
+                        if let Some(d) = c.attr("descr").or_else(|| c.attr("title")) {
+                            *alt = d.to_string();
+                        }
+                    }
+                    _ => walk(c, blip, extent, alt, txbx),
+                }
+            }
+        }
+        walk(e, &mut blip, &mut extent, &mut alt, &mut txbx);
+        if let Some(content) = txbx {
+            
+            return Ok(Some(self.sub_blocks(content)?));
+        }
+        let Some(el) = blip else { return Ok(None) };
+        let id = el.attr("embed").or_else(|| el.attr("id"));
+        let Some(target) = id.and_then(|i| self.rels.by_id(i)).map(|r| r.target.clone()) else {
+            if el.attr("link").is_some() {
+                self.warn(crate::formats::warn::Warning::PictureLinked.text());
+            } else {
+                self.warn(crate::formats::warn::Warning::DrawingEmpty.text());
+            }
+            return Ok(None);
+        };
+        Ok(self.picture(&target, &alt, extent)?.map(|b| vec![b]))
+    }
+
+    fn picture(&mut self, part: &str, alt: &str, extent: Option<(u64, u64)>) -> Result<Option<Block>, Error> {
+        let Some(declared) = self.pkg.declared_size(part) else {
+            self.warn(crate::formats::warn::Warning::PictureMissing { part: part.to_string() }.text());
+            return Ok(None);
+        };
+        self.budget.admit(declared)?;
+        let Some(bytes) = self.pkg.get(part)? else {
+            self.warn(crate::formats::warn::Warning::PictureMissing { part: part.to_string() }.text());
+            return Ok(None);
+        };
+        if images::media_type(&bytes).is_none() {
+            self.warn(crate::formats::warn::Warning::NotAPicture { part: part.to_string() }.text());
+            return Ok(None);
+        }
+        self.budget.charge(bytes.len() as u64)?;
+        let (w, h) = extent.unzip();
+        Ok(Some(Block::Image { alt: alt.to_string(), src: part.to_string(), data: images::image_data(bytes, w, h) }))
+    }
+}
+
+fn table_rows(tbl: &El) -> Vec<&El> {
+    fn go<'a>(e: &'a El, out: &mut Vec<&'a El>) {
+        for c in e.elements() {
+            match c.local() {
+                "tr" => out.push(c),
+                "sdt" => {
+                    if let Some(content) = c.child("sdtContent") {
+                        go(content, out);
+                    }
+                }
+                "sdtContent" | "ins" | "customXml" => go(c, out),
+                _ => {}
+            }
+        }
+    }
+    let mut v = Vec::new();
+    go(tbl, &mut v);
+    v
+}
+
+
+fn cell_text(cell: &El) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for c in cell.elements() {
+        match c.local() {
+            "p" => {
+                let mut s = String::new();
+                text_of_element(c, &mut s);
+                let s = s.trim().to_string();
+                if !s.is_empty() {
+                    parts.push(s);
+                }
+            }
+            "tbl" => {
+                for tr in table_rows(c) {
+                    let cells: Vec<String> = tr.elements().filter(|x| x.local() == "tc").map(cell_text).collect();
+                    if !cells.is_empty() {
+                        parts.push(cells.join(" "));
+                    }
+                }
+            }
+            "sdt" => {
+                if let Some(content) = c.child("sdtContent") {
+                    let t = cell_text(content);
+                    if !t.is_empty() {
+                        parts.push(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    parts.join(" ")
+}
+
+
+fn text_of_element(e: &El, s: &mut String) {
+    for c in e.elements() {
+        match c.local() {
+            "t" => s.push_str(&c.text()),
+            "tab" | "ptab" => s.push('\t'),
+            "br" | "cr" => s.push('\n'),
+            "noBreakHyphen" => s.push('\u{2011}'),
+            "del" | "moveFrom" | "delText" | "instrText" | "delInstrText" | "Fallback" | "pPr" | "rPr" => {}
+            _ => text_of_element(c, s),
+        }
+    }
+}
+
+
+fn blocks_text(e: &El) -> String {
+    let mut s = String::new();
+    for c in e.elements() {
+        match c.local() {
+            "p" => {
+                text_of_element(c, &mut s);
+                s.push('\n');
+            }
+            "tbl" => {
+                for tr in table_rows(c) {
+                    let cells: Vec<String> = tr.elements().filter(|x| x.local() == "tc").map(cell_text).collect();
+                    s.push_str(&cells.join("\t"));
+                    s.push('\n');
+                }
+            }
+            _ => s.push_str(&blocks_text(c)),
+        }
+    }
+    s
+}
+
+fn hyperlink_instr(instr: &str) -> Option<String> {
+    let t = instr.trim();
+    let rest = t.get(..9).filter(|h| h.eq_ignore_ascii_case("hyperlink")).map(|_| &t[9..])?;
+    let start = rest.find('"')? + 1;
+    let end = rest[start..].find('"')? + start;
+    let url = rest.get(start..end)?.trim();
+    (!url.is_empty()).then(|| url.to_string())
+}
+
+fn trim(inl: &mut Vec<Inline>) {
+    if let Some(first) = inl.first_mut() {
+        first.text = first.text.trim_start().to_string();
+    }
+    if let Some(last) = inl.last_mut() {
+        last.text = last.text.trim_end().to_string();
+    }
+    inl.retain(|i| !i.text.is_empty());
+}
+
+fn push_text(out: &mut Vec<Inline>, text: &str, fmt: &Fmt) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(last) = out.last_mut()
+        && last.bold == fmt.bold
+        && last.italic == fmt.italic
+        && last.link == fmt.link
+    {
+        last.text.push_str(text);
+        return;
+    }
+    out.push(Inline { text: text.to_string(), bold: fmt.bold, italic: fmt.italic, code: false, link: fmt.link.clone() });
+}

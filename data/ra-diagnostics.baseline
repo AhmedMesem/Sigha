@@ -1,0 +1,83 @@
+WeakWarning	inactive_code	crates/sigha-codecs/src/ocr.rs:22	code is inactive due to #[cfg] directives: target_arch = "x86_64" is enabled
+WeakWarning	inactive_code	crates/sigha-codecs/src/simd/sad.rs:110	code is inactive due to #[cfg] directives: target_arch = "aarch64" is disabled
+WeakWarning	inactive_code	crates/sigha-codecs/src/simd/sad.rs:42	code is inactive due to #[cfg] directives: target_arch = "aarch64" is disabled
+WeakWarning	inactive_code	src/font_source.rs:273	code is inactive due to #[cfg] directives: target_os = "windows" is disabled
+WeakWarning	inactive_code	src/font_source.rs:282	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:164	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:179	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:195	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:202	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:222	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:247	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:295	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:418	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/gfx_cpu.rs:431	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/qari.rs:153	code is inactive due to #[cfg] directives: target_arch = "x86_64" is enabled
+WeakWarning	inactive_code	src/qari.rs:227	code is inactive due to #[cfg] directives: target_arch = "x86_64" is enabled
+WeakWarning	inactive_code	src/util.rs:947	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/util.rs:975	code is inactive due to #[cfg] directives: unix is enabled
+WeakWarning	inactive_code	src/vk/ffi.rs:738	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/vk/ffi.rs:755	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/mod.rs:45	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/mod.rs:47	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/mod.rs:49	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/mod.rs:51	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:154	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:163	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:175	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:178	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:180	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:182	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:185	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:191	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:221	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:225	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:228	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:237	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/wake.rs:27	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:106	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:108	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:120	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:122	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:134	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:136	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:147	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:149	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:162	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:164	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:182	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:184	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:202	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:204	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:234	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:236	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:248	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:250	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:260	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:265	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:289	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:306	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:310	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:327	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:47	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:49	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:63	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:65	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:78	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:80	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/win.rs:92	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/win.rs:94	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:1776	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:1782	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:1861	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:1872	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:197	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:201	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:232	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:238	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:256	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:258	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	inactive_code	src/wui/window.rs:269	code is inactive due to #[cfg] directives: windows is disabled
+WeakWarning	inactive_code	src/wui/window.rs:271	code is inactive due to #[cfg] directives: target_os = "macos" is disabled
+WeakWarning	remove-unnecessary-else	crates/sigha-formats/src/xml.rs:241	remove unnecessary else block
+WeakWarning	remove-unnecessary-else	src/md_read.rs:96	remove unnecessary else block

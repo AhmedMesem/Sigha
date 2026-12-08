@@ -1,0 +1,8589 @@
+
+
+
+
+
+
+
+
+use super::draw::{rgba, Cmd};
+use super::fs_tree::{Disclosure, Tree as FsTree};
+use super::input::{Event, Key, MouseButton};
+use super::text::TextEngine;
+use super::session::Session;
+use super::theme;
+use super::tree::{
+    Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
+    Gap, Hit, Inset, MinBox, Ring, Row, ScrollColumn, Sized, Text, TextSink, TextField, Widget,
+};
+use super::tree::{Dropdown, OptionRow};
+
+
+
+
+const fn rgb_of(c: theme::Rgba) -> [u8; 3] {
+    [c[0], c[1], c[2]]
+}
+
+
+
+const fn solid(c: theme::Rgba) -> [f32; 4] {
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        c[3] as f32 / 255.0,
+    ]
+}
+
+
+
+const SIDEBAR_TITLE_H: f32 = 36.0;
+const SIDEBAR_MAX: f32 = 320.0;
+const SIDEBAR_MIN: f32 = 220.0;
+
+
+const TOPBAR_H: f32 = 36.0;
+
+const ACTIVITY_W: f32 = 48.0;
+
+
+
+
+
+const TAB_ROW_H: f32 = 40.0;
+const TAB_ROW_H_SMALL: f32 = 32.0;
+
+
+const EDGE_REVEAL: f32 = 8.0;
+const ROW_H: f32 = 40.0;
+
+
+
+const ROW_RADIUS: f32 = 12.0;
+
+
+
+
+
+const ROW_EDGE_INSET: f32 = 12.0;
+const ROW_EDGE_H: f32 = 16.0;
+
+
+const FOOTER_H: f32 = 41.0;
+const ROW_STEP: f32 = 48.0;
+
+
+
+const PREVIEW_STEP: f32 = 40.0;
+
+
+
+
+
+const ROW_WORD_W: f32 = 76.0;
+
+
+const ID_ACTION: u64 = 1;
+const ID_OCR: u64 = 2;
+const ID_QUALITY: u64 = 3;
+const ID_TREE: u64 = 5;
+const ID_HOME: u64 = 6;
+const ID_BROWSE: u64 = 7;
+const ID_BROWSE_TAB: u64 = 8;
+const ID_PATH: u64 = 9;
+const ID_BROWSE_ADD: u64 = 11;
+const ID_BROWSE_UP: u64 = 12;
+
+
+const ID_FILTER: u64 = 13;
+
+const ID_SEC_TABS: u64 = 14;
+const ID_SEC_FILES: u64 = 15;
+
+
+const FILTER_FIELD_H: f32 = 32.0;
+
+const FILTER_RULE_GAP: f32 = 10.0;
+
+
+
+
+
+const FILTER_BAND_H: f32 = FILTER_FIELD_H + FILTER_RULE_GAP + 1.0;
+
+
+
+const FILE_ROW_CAP: u64 = 1000;
+const REMOVE_CAP: u64 = 1000;
+const TAB_CAP: u64 = 200;
+const TABCLOSE_CAP: u64 = 200;
+const BROWSE_ROW_CAP: u64 = 2000;
+const LANG_ROW_CAP: u64 = 200;
+const MENU_ITEM_CAP: u64 = 64;
+
+const ID_BROWSE_ROW0: u64 = 20000;
+const ID_BROWSE_LIST: u64 = 950;
+
+
+const ID_FILE_ROW0: u64 = 4000;
+const ID_BACK: u64 = 10;
+const ID_REMOVE0: u64 = 6000;
+const ID_TAB0: u64 = 10000;
+const ID_TABCLOSE0: u64 = 10400;
+
+const ID_DOC_VIEW: u64 = 1300;
+
+
+
+const BATCH_WORKERS: usize = 4;
+
+
+
+
+
+fn id_name(id: u64) -> &'static str {
+    match id {
+        ID_ACTION => "actions",
+        ID_OCR => "ocr-chip",
+        ID_QUALITY => "quality-chip",
+        ID_TREE => "file-list",
+        ID_HOME => "home-tab",
+        ID_BROWSE => "browse",
+        ID_FILTER => "filter-field",
+        ID_SEC_TABS => "section-tabs",
+        ID_SEC_FILES => "section-files",
+        ID_BROWSE_TAB => "browser-tab",
+        ID_PATH => "path-field",
+        ID_BROWSE_ADD => "browse-add",
+        ID_BROWSE_UP => "browse-up",
+        ID_BROWSE_LIST => "browse-list",
+        ID_BACK => "back",
+        ID_DOC_VIEW => "doc-view",
+        ID_LANG_AUTO => "lang-auto",
+        ID_LANG_LIST => "lang-list",
+        ID_ENGINE_TESS => "engine-tesseract",
+        ID_ENGINE_QARI => "engine-qari",
+        ID_DD_ENGINE => "dropdown-engine",
+        ID_DD_LANG => "dropdown-language",
+        ID_DD_SCRIM => "dropdown-scrim",
+        ID_DD_UI_LANG => "dropdown-ui-language",
+        ID_ADD_TAB => "add-tab",
+        ID_SIDEBAR_TOGGLE => "sidebar-toggle",
+        ID_ACT_FILES => "activity-files",
+        ID_ACT_SETTINGS => "activity-settings",
+        ID_ACT_TABS => "activity-tabs",
+        ID_FLOAT => "float-window",
+        ID_FLOAT_CLOSE => "float-close",
+        id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => "float-row",
+        ID_SPLIT => "split-toggle",
+        ID_TREE_CLOSE => "tree-close",
+        ID_BROWSE_MODE_FILES => "browse-mode-files",
+        ID_BROWSE_MODE_FOLDERS => "browse-mode-folders",
+        ID_LANG_ROW_SETTING => "settings-language",
+        ID_PANE_DIVIDER => "pane-divider",
+        ID_PANE_A => "pane-a",
+        ID_PANE_B => "pane-b",
+        _ if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => "file-remove",
+        _ if (ID_START0..ID_START0 + 8).contains(&id) => "start-row",
+        _ if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id) => "file-row",
+        _ if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id) => "remove",
+        _ if (ID_TAB0..ID_TAB0 + TAB_CAP).contains(&id) => "tab",
+        _ if (ID_TABCLOSE0..ID_TABCLOSE0 + 40).contains(&id) => "tab-close",
+        _ if (ID_LANG_ROW0..ID_LANG_ROW0 + LANG_ROW_CAP).contains(&id) => "lang-row",
+        _ if (ID_UI_LANG_ROW0..ID_UI_LANG_ROW0 + UI_LANG_ROW_CAP).contains(&id) => "ui-lang-row",
+        _ if (ID_MENU_ITEM0..ID_MENU_ITEM0 + MENU_ITEM_CAP).contains(&id) => "menu-item",
+        _ if (ID_CTX_ITEM0..ID_CTX_ITEM0 + CTX_ITEM_CAP).contains(&id) => "ctx-item",
+        _ if (ID_BROWSE_ROW0..ID_BROWSE_ROW0 + BROWSE_ROW_CAP).contains(&id) => "browse-row",
+        _ if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id) => "tree-row",
+        _ => "other",
+    }
+}
+
+
+
+
+
+const ID_LANG_AUTO: u64 = 1600;
+const ID_LANG_ROW0: u64 = 30000;
+const ID_LANG_LIST: u64 = 1700;
+
+const ID_ENGINE_TESS: u64 = 1610;
+const ID_ENGINE_QARI: u64 = 1611;
+
+
+const ID_DD_ENGINE: u64 = 1620;
+const ID_DD_LANG: u64 = 1621;
+const ID_DD_SCRIM: u64 = 1622;
+
+
+
+
+const ID_DD_UI_LANG: u64 = 1623;
+const ID_UI_LANG_ROW0: u64 = 32000;
+const UI_LANG_ROW_CAP: u64 = 40;
+
+
+const ID_MENU_ITEM0: u64 = 40000;
+
+
+
+const ID_CTX_ITEM0: u64 = 44000;
+const CTX_ITEM_CAP: u64 = 16;
+const ID_ADD_TAB: u64 = 1860;
+const ID_SIDEBAR_TOGGLE: u64 = 1900;
+
+
+
+
+const START_TAB: &str = "\u{0}start";
+const ID_ACT_FILES: u64 = 1901;
+const ID_ACT_SETTINGS: u64 = 1902;
+
+
+
+const ID_ACT_TABS: u64 = 1914;
+
+
+const ID_FLOAT: u64 = 1915;
+const ID_FLOAT_CLOSE: u64 = 1916;
+
+
+
+const ID_FLOAT_ROW0: u64 = 1930;
+
+
+fn picker_list_h(hh: f32) -> f32 {
+    (hh - 2.0 * PICK_PAD - PICK_HEAD - PICK_FOOT).max(PICK_ROW_H)
+}
+
+
+
+const PICK_W: f32 = 560.0;
+const PICK_H: f32 = 400.0;
+const PICK_HEAD: f32 = 40.0;
+
+
+
+const PANEL_GAP: f32 = 8.0;
+const PICK_FOOT: f32 = 32.0;
+const PICK_ROW_H: f32 = 36.0;
+const PICK_PAD: f32 = 12.0;
+
+
+const PICK_ADD_W: f32 = 68.0;
+const PICK_HINT_W: f32 = 110.0;
+const PICK_SEG_W: f32 = 52.0;
+
+
+
+
+
+
+
+
+const UP_SLOT_MIN: f32 = 24.0;
+const ID_PICKER: u64 = 1961;
+const ID_PICK_FOOT: u64 = 1962;
+const FLOAT_ROW_CAP: u64 = 32;
+const FLOAT_ROW_H: f32 = 32.0;
+const FLOAT_ROW_STEP: f32 = 36.0;
+
+const FLOAT_W: f32 = 480.0;
+const FLOAT_H: f32 = 320.0;
+
+
+
+
+const FLOAT_TITLE_H: f32 = 28.0;
+const FLOAT_PAD: f32 = 16.0;
+
+const FLOAT_HEAD: f32 = FLOAT_PAD + FLOAT_TITLE_H;
+
+
+
+const VIEW_TREE: u8 = 0;
+const VIEW_SETTINGS: u8 = 1;
+const VIEW_TABS: u8 = 2;
+const ID_SPLIT: u64 = 1903;
+
+
+const ID_PREVIEW: u64 = 1912;
+
+
+const ID_PREVIEW_B: u64 = 1913;
+
+
+
+
+
+
+
+
+const PAGE_PX: u32 = 1344;
+
+
+#[derive(Clone)]
+struct Page {
+    rgba: std::sync::Arc<Vec<u8>>,
+    w: u32,
+    h: u32,
+}
+
+
+
+#[derive(Clone)]
+enum Preview {
+    Pages {
+        pages: Vec<Page>,
+        
+        
+        
+        
+        
+        unread: usize,
+    },
+    Text(Vec<String>),
+    
+    
+    
+    Error(Fail, String),
+    Empty,
+    
+    
+    Loading,
+}
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Fail {
+    Missing,
+    Unreadable,
+    
+    
+    
+    Locked,
+}
+
+
+
+
+
+
+
+
+
+struct PreviewStore {
+    tx: std::sync::mpsc::Sender<(PreviewKey, String, String)>,
+    rx: std::sync::mpsc::Receiver<(PreviewKey, Preview)>,
+    cache: std::collections::HashMap<PreviewKey, (Preview, u64)>,
+    pending: std::collections::HashMap<PreviewKey, std::time::Instant>,
+    tick: u64,
+    
+    
+    
+    requests: u32,
+}
+
+
+
+type PreviewKey = (String, String);
+
+
+
+
+const PREVIEW_CACHE_CAP: usize = 4;
+
+impl PreviewStore {
+    fn new() -> Self {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<(PreviewKey, String, String)>();
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<(PreviewKey, Preview)>();
+        
+        
+        let _ = std::thread::Builder::new()
+            .name("sigha-preview".to_string())
+            .spawn(move || {
+                while let Ok((key, path, kind)) = req_rx.recv() {
+                    let t0 = std::time::Instant::now();
+                    let p = load_preview(&path, &kind);
+                    if std::env::var("SIGHA_TRACE_PREVIEW").ok().as_deref() == Some("1") {
+                        let what = match &p {
+                            Preview::Pages { pages: pg, .. } => format!("pages={}", pg.len()),
+                            Preview::Text(l) => format!("lines={}", l.len()),
+                            Preview::Error(f, _) => format!("error={f:?}"),
+                            Preview::Empty => "empty".to_string(),
+                            Preview::Loading => "loading".to_string(),
+                        };
+                        eprintln!("wui: preview load path={} {what} ms={}", key.0, t0.elapsed().as_millis());
+                    }
+                    if res_tx.send((key, p)).is_err() {
+                        break;
+                    }
+                }
+            });
+        Self {
+            tx: req_tx,
+            rx: res_rx,
+            cache: std::collections::HashMap::new(),
+            pending: std::collections::HashMap::new(),
+            tick: 0,
+            requests: 0,
+        }
+    }
+
+    
+    
+    fn drain(&mut self) {
+        while let Ok((key, p)) = self.rx.try_recv() {
+            self.pending.remove(&key);
+            self.tick += 1;
+            self.cache.insert(key, (p, self.tick));
+            self.trim();
+        }
+    }
+
+    
+    fn trim(&mut self) {
+        while self.cache.len() > PREVIEW_CACHE_CAP {
+            let Some(old) = self
+                .cache
+                .iter()
+                .min_by_key(|(_, (_, seen))| *seen)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            self.cache.remove(&old);
+        }
+    }
+
+    
+    
+    fn forget(&mut self, path: &str) {
+        self.cache.retain(|(p, _), _| p != path);
+        self.pending.retain(|(p, _), _| p != path);
+    }
+
+    
+    
+    fn get(&mut self, path: String, kind: String) -> Preview {
+        self.drain();
+        self.tick += 1;
+        let key: PreviewKey = (path.clone(), kind.clone());
+        if let Some((p, seen)) = self.cache.get_mut(&key) {
+            *seen = self.tick;
+            return p.clone();
+        }
+        if self.pending.insert(key.clone(), std::time::Instant::now()).is_none() {
+            self.requests += 1;
+            let _ = self.tx.send((key, path, kind));
+        }
+        Preview::Loading
+    }
+
+    
+    
+    fn fail_for(&mut self, path: &str) -> Option<Fail> {
+        self.drain();
+        self.cache.iter().find_map(|((p, _), (v, _))| match v {
+            Preview::Error(f, _) if p == path => Some(*f),
+            _ => None,
+        })
+    }
+
+    
+    fn busy(&mut self) -> bool {
+        self.drain();
+        !self.pending.is_empty()
+    }
+}
+
+
+
+
+
+
+
+
+fn load_preview(path: &str, kind: &str) -> Preview {
+    let p = load_preview_inner(path, kind);
+    if let Preview::Error(f, why) = &p {
+        
+        if std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1") {
+            eprintln!("wui: preview failed path={path} kind={kind} class={f:?} cause={why}");
+        }
+    }
+    p
+}
+
+
+
+
+
+
+
+
+
+
+fn preview_page(
+    path: &str,
+    page: usize,
+    dpi: u32,
+    fallback: &dyn Fn(usize, u32) -> Option<crate::pix::Rgba8>,
+    needs_fallback: &mut std::collections::HashSet<usize>,
+    partial: &mut std::collections::HashSet<usize>,
+) -> Option<crate::pix::Rgba8> {
+    if !needs_fallback.contains(&page) {
+        if let Ok((r, st)) = crate::pdf_raster::render_page(path, page, dpi) {
+            if st.first_risk().is_none() && r.w > 0 && r.h > 0 {
+                let mut rgba = Vec::with_capacity((r.w as usize) * (r.h as usize) * 4);
+                for px in r.rgb.as_chunks::<3>().0 {
+                    rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                }
+                if let Some(img) = crate::pix::Rgba8::from_raw(r.w, r.h, rgba) {
+                    return Some(img);
+                }
+            }
+            if st.first_risk().is_some() {
+                needs_fallback.insert(page);
+            }
+        }
+    }
+    match fallback(page, dpi) {
+        Some(img) => {
+            partial.remove(&page);
+            Some(img)
+        }
+        None => {
+            if needs_fallback.contains(&page) {
+                partial.insert(page);
+            }
+            None
+        }
+    }
+}
+
+
+fn load_preview_inner(path: &str, kind: &str) -> Preview {
+    if !std::path::Path::new(path).exists() {
+        return Preview::Error(Fail::Missing, format!("{path}: no such file"));
+    }
+    match kind {
+        "pdf" => {
+            
+            
+            
+            
+            
+            let facts = match pdf_facts(path) {
+                Ok(f) => f,
+                Err(e) => return Preview::Error(Fail::Unreadable, e),
+            };
+            if facts.locked {
+                return Preview::Error(Fail::Locked, format!("{path}: needs a password"));
+            }
+            let n = facts.pages;
+            
+            
+            
+            
+            let scratch = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                path.hash(&mut h);
+                std::env::temp_dir()
+                    .join(format!("sigha-preview-{}-{:x}", std::process::id(), h.finish()))
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            
+            
+            
+            
+            
+            
+            
+            let fallback = |page: usize, dpi: u32| -> Option<crate::pix::Rgba8> {
+                crate::pdf_read::page_to_image(path, page, dpi, &scratch)
+                    .ok()
+                    .and_then(|f| crate::imgconv::read_picture(&f).ok())
+                    .map(|p| {
+                        let r = p.to_rgba8();
+                        crate::pix::Rgba8::from_raw(r.width(), r.height(), r.into_raw()).expect("a full buffer")
+                    })
+            };
+            let mut needs_fallback: std::collections::HashSet<usize> = std::collections::HashSet::new();
+            let mut partial: std::collections::HashSet<usize> = std::collections::HashSet::new();
+            let mut pages = Vec::new();
+            for i in 1..=n.min(12) {
+                
+                
+                
+                let dpi0 = if i == 1 { 48 } else { 96 };
+                let Some(first) = preview_page(path, i, dpi0, &fallback, &mut needs_fallback, &mut partial) else { continue };
+                
+                
+                
+                let rgba = if first.width() < PAGE_PX {
+                    
+                    let dpi = (dpi0 as f32 * PAGE_PX as f32 / first.width() as f32).ceil() as u32;
+                    preview_page(path, i, dpi.max(dpi0), &fallback, &mut needs_fallback, &mut partial).unwrap_or(first)
+                } else {
+                    first
+                };
+                pages.push(Page {
+                    w: rgba.width(),
+                    h: rgba.height(),
+                    rgba: std::sync::Arc::new(rgba.into_raw()),
+                });
+            }
+            if pages.is_empty() {
+                
+                
+                
+                
+                Preview::Error(Fail::Unreadable, format!("{path}: no page could be drawn"))
+            } else {
+                
+                
+                
+                Preview::Pages { pages, unread: facts.unread + partial.len() }
+            }
+        }
+        "image" => match open_picture(path) {
+            Ok(img) => {
+                let rgba = img.to_rgba8();
+                Preview::Pages {
+                    pages: vec![Page {
+                        w: rgba.width(),
+                        h: rgba.height(),
+                        rgba: std::sync::Arc::new(rgba.into_raw()),
+                    }],
+                    unread: 0,
+                }
+            }
+            Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
+        },
+        "txt" | "md" | "html" => match std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| crate::repair::text_of_bytes(&b).ok_or_else(|| "not readable as text".to_string()))
+        {
+            Ok(text) => {
+                let lines: Vec<String> = text
+                    .lines()
+                    .map(|l| l.trim_end().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                if lines.is_empty() {
+                    Preview::Empty
+                } else {
+                    Preview::Text(lines)
+                }
+            }
+            Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
+        },
+        
+        
+        _ => Preview::Empty,
+    }
+}
+
+
+
+
+
+fn pdf_bytes(objects: &[Vec<u8>], encrypt: bool) -> Vec<u8> {
+    
+    
+    
+    let mut all: Vec<Vec<u8>> = objects.to_vec();
+    if encrypt {
+        let zeros = "00".repeat(32);
+        all.push(format!("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{zeros}> /U <{zeros}> >>").into_bytes());
+    }
+    let encrypt_object = all.len();
+    let objects: &[Vec<u8>] = &all;
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for off in &offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R", objects.len() + 1).as_bytes());
+    if encrypt {
+        out.extend_from_slice(format!(" /Encrypt {encrypt_object} 0 R").as_bytes());
+    }
+    out.extend_from_slice(b" >>\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+
+
+
+
+fn pdf_with_one_unread_page() -> Vec<u8> {
+    let box_page = b"0 0 1 rg 40 40 220 120 re f\n".to_vec();
+    let bad: Vec<u8> = vec![0x00, 0x01, 0x02, 0x03];
+    let stream = |body: &[u8], flate: bool| {
+        let filter = if flate { " /Filter /FlateDecode" } else { "" };
+        let mut o = format!("<< /Length {}{} >>\nstream\n", body.len(), filter).into_bytes();
+        o.extend_from_slice(body);
+        o.extend_from_slice(b"\nendstream");
+        o
+    };
+    pdf_bytes(
+        &[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R >>".to_vec(),
+            stream(&box_page, false),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 6 0 R >>".to_vec(),
+            stream(&bad, true),
+        ],
+        false,
+    )
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+struct PdfFacts {
+    pages: usize,
+    unread: usize,
+    locked: bool,
+}
+
+fn pdf_facts(path: &str) -> Result<PdfFacts, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let pdf = match crate::formats::pdf::Pdf::open(&bytes) {
+        Ok(p) => p,
+        Err(crate::formats::Error::Encrypted) => {
+            return Ok(PdfFacts { pages: 0, unread: 0, locked: true });
+        }
+        Err(e) => return Err(format!("{path}: {e}")),
+    };
+    if pdf.catalog().map_err(|e| format!("{path}: {e}"))?.is_none() {
+        return Err(format!("{path}: no document catalog"));
+    }
+    let pages = pdf.pages().map_err(|e| format!("{path}: {e}"))?.len();
+    Ok(PdfFacts { pages, unread: pdf.contents_unread.get(), locked: false })
+}
+
+
+
+
+
+fn unread_note(t: &crate::wui::strings::S, n: usize, num: impl Fn(usize) -> String) -> String {
+    match n {
+        1 => t.unread_page_one.to_string(),
+        2 => t.unread_pages_two.to_string(),
+        n => t.unread_pages_many.replace("{}", &num(n)),
+    }
+}
+
+
+
+
+
+fn open_picture(path: &str) -> Result<crate::pix::Pix, String> {
+    crate::imgconv::read_picture(path)
+}
+
+
+
+fn pic_key(path: &str, i: usize) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    i.hash(&mut h);
+    h.finish()
+}
+const ID_LANG_ROW_SETTING: u64 = 1904;
+
+
+const ID_ENGINE_ROW_SETTING: u64 = 1913;
+const ID_PICKER_ROW_SETTING: u64 = 1914;
+
+
+
+fn line_label_language(s: &crate::wui::strings::S) -> &'static str {
+    s.interface_language
+}
+fn line_label_engine(s: &crate::wui::strings::S) -> &'static str {
+    s.engine_header
+}
+fn line_label_picker(s: &crate::wui::strings::S) -> &'static str {
+    s.picker_header
+}
+
+
+
+
+
+
+
+
+struct SettingLine {
+    
+    id: u64,
+    
+    
+    control: fn(&Demo) -> Dropdown,
+    label: fn(&crate::wui::strings::S) -> &'static str,
+}
+
+
+
+
+const SETTINGS_LINES: &[SettingLine] = &[
+    SettingLine {
+        id: ID_LANG_ROW_SETTING,
+        control: Demo::ui_lang_dropdown,
+        label: line_label_language,
+    },
+    SettingLine {
+        id: ID_ENGINE_ROW_SETTING,
+        control: Demo::engine_dropdown,
+        label: line_label_engine,
+    },
+    SettingLine {
+        id: ID_PICKER_ROW_SETTING,
+        control: Demo::lang_dropdown,
+        label: line_label_picker,
+    },
+];
+
+
+const ID_TREE_CLOSE: u64 = 1908;
+const ID_BROWSE_MODE_FILES: u64 = 1909;
+const ID_BROWSE_MODE_FOLDERS: u64 = 1910;
+
+
+
+const ID_TREE_ROW0: u64 = 62000;
+const TREE_ROW_CAP: u64 = 1200;
+
+
+
+const ID_PANE_DIVIDER: u64 = 1905;
+const ID_PANE_A: u64 = 1906;
+const ID_PANE_B: u64 = 1907;
+const ID_FILEREMOVE0: u64 = 61000;
+const FILEREMOVE_CAP: u64 = 200;
+
+const ID_START0: u64 = 50000;
+const MENU_W: f32 = 216.0;
+
+const MENU_PAD: f32 = 8.0;
+const MENU_ROW_H: f32 = 36.0;
+
+
+const MENU_ITEMS: [&str; 8] = [
+    "تحويل المحدد",
+    "إضافة ملفات",
+    "تحديد الكل",
+    "إلغاء التحديد",
+    "إزالة المحدد",
+    "مسح القائمة",
+    "الرئيسية",
+    "إغلاق التبويب",
+];
+const OCR: [&str; 2] = ["بدون", "مع"];
+const QUALITY: [&str; 3] = ["عالية", "متوسطة", "منخفضة"];
+
+fn ar(n: usize) -> String {
+    let mut s = String::new();
+    for c in n.to_string().chars() {
+        s.push(match c {
+            '0' => '٠',
+            '1' => '١',
+            '2' => '٢',
+            '3' => '٣',
+            '4' => '٤',
+            '5' => '٥',
+            '6' => '٦',
+            '7' => '٧',
+            '8' => '٨',
+            '9' => '٩',
+            other => other,
+        });
+    }
+    s
+}
+
+
+
+
+
+
+
+fn card_line(line: &str, blocks_fmt: &dyn Fn(usize) -> String) -> String {
+    let Some((_, rest)) = line.split_once(" -> ") else {
+        return line.to_string();
+    };
+    
+    
+    let (out, size) = match rest.split_once(" [") {
+        Some((o, z)) => (o, z.split(']').next().unwrap_or("")),
+        None => (rest, ""),
+    };
+    
+    
+    
+    let size = size.split(';').next().unwrap_or("").trim();
+    let size = match size.split_once(" blocks") {
+        Some((n, "")) if n.parse::<usize>().is_ok() => blocks_fmt(n.parse().unwrap_or(0)),
+        _ => size.to_string(),
+    };
+    let size = size.as_str();
+    let name = out.trim().rsplit(['/', '\\']).next().unwrap_or(out).trim();
+    if size.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} \u{b7} {size}")
+    }
+}
+
+
+
+fn wrap_words(s: &str, max: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in s.split_whitespace() {
+        let need = if cur.is_empty() { w.chars().count() } else { cur.chars().count() + 1 + w.chars().count() };
+        if need > max && !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+
+
+
+
+fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
+    debug_assert!(lh_factor > 0.0, "scene sets lh_factor before build");
+    lh_factor * crate::wui::tree::text_px(text, px)
+}
+
+
+
+
+
+
+fn note_lines(s: &str) -> Vec<String> {
+    let budget = (46.0 * 12.0 / crate::wui::tree::text_px(s, 12.0)).floor() as usize;
+    wrap_words(s, budget)
+}
+
+
+
+
+
+
+
+struct Launch {
+    plain: bool,
+    remembered: Option<std::path::PathBuf>,
+    persist: bool,
+}
+
+pub struct Demo {
+    pub frames_rendered: u64,
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    persist: bool,
+    last_secs: u32,
+    pointer: (f32, f32),
+    pressed: Option<u64>,
+    hits: Vec<(u64, (f32, f32, f32, f32))>,
+    
+    
+    
+    
+    
+    pub scroll_hint: Option<((f32, f32, f32, f32), f32)>,
+    files: Vec<FileEntry>,
+    hover_file: Option<String>,
+    
+    
+    
+    
+    demo_hot: Option<u64>,
+    
+    
+    
+    in_drop_batch: bool,
+    
+    tabs: Vec<String>,
+    active: Option<String>,
+    
+    
+    preview: Option<String>,
+    
+    tab_scroll: Vec<(String, f32)>,
+    
+    
+    
+    last_target: Option<String>,
+    ocr_idx: usize,
+    quality_idx: usize,
+    
+    
+    focus: Option<u64>,
+    
+    
+    browser: crate::wui::browser::Browser,
+    browser_open: bool,
+    browser_active: bool,
+    
+    
+    
+    compact: bool,
+    
+    view: u8,
+    
+    
+    
+    
+    
+    
+    
+    
+    split: bool,
+    
+    pane_b: Option<String>,
+    
+    focus_pane: u8,
+    
+    
+    split_ratio: f32,
+    divider_drag: bool,
+    
+    content_rect: std::cell::Cell<(f32, f32, f32, f32)>,
+    
+    before_browser: Option<String>,
+    tree_scroll: f32,
+    
+    
+    
+    tree_viewport: std::cell::Cell<f32>,
+    
+    
+    
+    tree_content: std::cell::Cell<f32>,
+    
+    
+    
+    
+    
+    lh_factor: std::cell::Cell<f32>,
+    
+    
+    dd_open: Option<u8>,
+    
+    
+    
+    
+    dd_scroll: f32,
+    dd_highlight: usize,
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    notice: Option<std::borrow::Cow<'static, str>>,
+    
+    trace_input: bool,
+    
+    
+    
+    
+    
+    
+    
+    pending_scroll: Option<f32>,
+    
+    
+    
+    
+    scroll_seq: Vec<f32>,
+    scroll_step: usize,
+    
+    
+    frames_seen: u32,
+    
+    
+    
+    selected: Vec<usize>,
+    
+    ctx: Option<CtxMenu>,
+    
+    float_open: Option<u8>,
+    
+    
+    docx_para: Option<crate::wui::docx_para::Editor>,
+    
+    float_scroll: f32,
+    
+    
+    
+    float_fh: std::cell::Cell<f32>,
+    
+    
+    
+    
+    filter: String,
+    filter_caret: usize,
+    filter_focus: bool,
+    
+    
+    
+    tabs_collapsed: bool,
+    files_collapsed: bool,
+    
+    
+    
+    sidebar_hidden: bool,
+    
+    
+    
+    sidebar_w_override: Option<f32>,
+    
+    grip_drag: Option<(f32, f32)>,
+    
+    
+    
+    
+    
+    session_on: bool,
+    
+    
+    
+    session_saved: Session,
+    
+    
+    sb_w_now: std::cell::Cell<f32>,
+    
+    
+    
+    ui_lang: crate::wui::strings::Lang,
+    
+    
+    
+    
+    
+    ui_lang_cover: Vec<bool>,
+    
+    
+    
+    
+    settings_path: Option<std::path::PathBuf>,
+    
+    
+    
+    menu_open: bool,
+    menu_idx: Option<usize>,
+    menu_anchor: (f32, f32, f32, f32),
+    
+    
+    
+    lang: crate::wui::lang::Picker,
+    
+    
+    
+    
+    
+    previews: std::cell::RefCell<PreviewStore>,
+    
+    
+    preview_scroll: f32,
+    preview_scroll_b: f32,
+    
+    
+    preview_viewport: std::cell::Cell<f32>,
+    preview_content: std::cell::Cell<f32>,
+    
+    
+    
+    folder: Option<FsTree>,
+    
+    glyphs: bool,
+    
+    
+    
+    icon_sheet: bool,
+    
+    
+    fams: bool,
+    pair: bool,
+    
+    
+    
+    identities:
+        std::cell::RefCell<std::collections::HashMap<String, Option<crate::sniff::Identified>>>,
+    
+    
+    
+    queue: std::sync::Arc<crate::wui::work::Queue>,
+    job_rx: Vec<std::sync::mpsc::Receiver<crate::wui::work::Event>>,
+    job_files: std::collections::HashMap<u64, std::path::PathBuf>,
+}
+
+
+
+
+#[derive(Clone, Debug, PartialEq)]
+struct FileEntry {
+    path: std::path::PathBuf,
+    name: String,
+    
+    
+    busy: bool,
+    
+    
+    
+    report: Option<crate::Outcome>,
+    
+    
+    refusal: Option<crate::Refusal>,
+    
+    
+    
+    editing: bool,
+}
+
+impl FileEntry {
+    fn new(p: &std::path::Path) -> FileEntry {
+        
+        
+        let abs = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(p))
+                .unwrap_or_else(|_| p.to_path_buf())
+        };
+        let name = abs
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| abs.to_string_lossy().into_owned());
+        FileEntry {
+            path: abs,
+            name,
+            busy: false,
+            report: None,
+            refusal: None,
+            editing: false,
+        }
+    }
+}
+
+fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
+    Box::new(w)
+}
+
+
+
+
+
+
+
+
+
+fn page_indicator_text(lang: crate::wui::strings::Lang, cur: String, total: String) -> String {
+    fill2(crate::wui::strings::s(lang).page_of, &cur, &total)
+}
+
+
+
+
+
+
+
+fn word_says_something(t: &crate::wui::strings::S, word: &str) -> bool {
+    word != t.ready_add
+}
+
+
+
+
+fn name_column(text_w: f32, word_shown: bool) -> f32 {
+    if word_shown {
+        (text_w - ROW_WORD_W - 8.0).max(40.0)
+    } else {
+        text_w.max(40.0)
+    }
+}
+
+fn row_word(t: &crate::wui::strings::S, dir: bool, accepted: bool) -> &'static str {
+    if dir {
+        t.folder
+    } else if accepted {
+        t.ready_add
+    } else {
+        t.unsupported
+    }
+}
+
+
+
+
+fn fill2(t: &str, a: &str, b: &str) -> String {
+    match t.split_once("{}") {
+        Some((head, tail)) => format!("{head}{a}{}", tail.replacen("{}", b, 1)),
+        None => t.to_string(),
+    }
+}
+
+
+const PAGE_GAP: f32 = 16.0;
+
+
+
+
+
+
+fn page_blocks(pages: &[Page], w: f32, h: f32) -> Vec<(f32, f32)> {
+    pages
+        .iter()
+        .map(|pg| {
+            
+            
+            
+            
+            
+            
+            let k = (w / pg.w as f32).min(h / pg.h as f32).min(1.0);
+            (pg.w as f32 * k, pg.h as f32 * k)
+        })
+        .collect()
+}
+
+
+const DEMO_NAMES: [&str; 6] = [
+    "تقرير-السنة.docx",
+    "الفاتورة 2026.pdf",
+    "scan-محرر-الأخبار.png",
+    "ملاحظات.txt",
+    "مقال-قصير.html",
+    "بيانات.csv",
+];
+
+
+
+
+
+const DEMO_MD: &str =
+    "# الفاتورة رقم ٤٥٨\n\nتقرير السنة المالية ٢٠٢٦، الدفعة الأولى.\n\n- البند الأول\n- البند الثاني\n- PDF 2026 — البند المختلط\n";
+const DEMO_TXT: &str =
+    "ملاحظات الاجتماع\nالبند الأول\nالبند الثاني\n";
+const DEMO_HTML: &str = "<html dir=\"rtl\"><body><h1>مقال قصير</h1><p>فقرة أولى بالعربية.</p></body></html>";
+const DEMO_CSV: &str =
+    "الاسم,المبلغ\nأحمد,٢٧\nسارة,٣١\n";
+
+
+const DEMO_PNG: (u32, u32) = (240, 160);
+
+
+fn demo_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("sigha-demo")
+}
+
+
+
+
+
+
+fn demo_doc() -> Option<std::path::PathBuf> {
+    doc_from(std::env::var("SIGHA_DEMO_DOC").ok().as_deref())
+}
+
+
+
+
+fn doc_from(raw: Option<&str>) -> Option<std::path::PathBuf> {
+    let p = std::path::PathBuf::from(raw?.trim());
+    if p.is_file() { Some(p) } else { None }
+}
+
+
+const SEED_STAMP: &str = ".seed";
+
+
+
+static SEED_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+
+
+
+
+fn fixture_version() -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for n in DEMO_NAMES {
+        eat(n.as_bytes());
+        eat(b"\0");
+    }
+    eat(DEMO_MD.as_bytes());
+    eat(DEMO_TXT.as_bytes());
+    eat(DEMO_HTML.as_bytes());
+    eat(DEMO_CSV.as_bytes());
+    eat(&DEMO_PNG.0.to_le_bytes());
+    eat(&DEMO_PNG.1.to_le_bytes());
+    h
+}
+
+
+
+
+fn read_seed_stamp(text: &str, version: u64) -> Option<Vec<(String, u64)>> {
+    let mut lines = text.lines();
+    if lines.next()?.trim().parse::<u64>().ok()? != version {
+        return None;
+    }
+    let mut out = Vec::new();
+    for line in lines {
+        let (len, name) = line.split_once('\t')?;
+        out.push((name.to_string(), len.trim().parse().ok()?));
+    }
+    Some(out)
+}
+
+
+
+
+
+
+
+
+
+
+fn seed_demo_files(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let version = fixture_version();
+    let stamp_path = dir.join(SEED_STAMP);
+    let known = std::fs::read_to_string(&stamp_path)
+        .ok()
+        .and_then(|t| read_seed_stamp(&t, version));
+    
+    
+    let ours = |name: &str| -> bool {
+        known
+            .as_ref()
+            .and_then(|k| k.iter().find(|(n, _)| n == name))
+            .map(|(_, len)| {
+                std::fs::metadata(dir.join(name))
+                    .map(|m| m.len() == *len)
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
+    };
+    
+    
+    
+    
+    
+    let tag = format!(
+        "{}-{}",
+        std::process::id(),
+        SEED_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let put = |name: &str, bytes: &[u8]| {
+        let tmp = dir.join(format!(".seed-{tag}.{}", seed_ext(name)));
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join(name));
+        }
+    };
+    
+    
+    for name in [DEMO_NAMES[0], DEMO_NAMES[1]] {
+        if ours(name) {
+            continue;
+        }
+        let tmp_md = dir.join(format!(".seed-{tag}.md"));
+        let tmp_out = dir.join(format!(".seed-{tag}.{}", seed_ext(name)));
+        if std::fs::write(&tmp_md, DEMO_MD).is_ok() {
+            let mut a = crate::Args::default();
+            a.input = tmp_md.to_string_lossy().into_owned();
+            a.target = tmp_out.to_string_lossy().into_owned();
+            let _ = crate::convert(&a);
+            let _ = std::fs::remove_file(&tmp_md);
+            if std::fs::metadata(&tmp_out).map(|m| m.len() > 0).unwrap_or(false) {
+                let _ = std::fs::rename(&tmp_out, dir.join(name));
+            }
+        }
+    }
+    if !ours(DEMO_NAMES[2]) {
+        let img = crate::pix::Rgb8::from_fn(DEMO_PNG.0, DEMO_PNG.1, |x, y| {
+            [
+                (x * 255 / DEMO_PNG.0) as u8,
+                (y * 255 / DEMO_PNG.1) as u8,
+                150,
+            ]
+        });
+        let tmp = dir.join(format!(".seed-{tag}.png"));
+        let _ = crate::png_write::save(&crate::pix::Pix::Rgb8(img), &tmp.to_string_lossy());
+        let _ = std::fs::rename(&tmp, dir.join(DEMO_NAMES[2]));
+    }
+    for (name, bytes) in [
+        (DEMO_NAMES[3], DEMO_TXT.as_bytes()),
+        (DEMO_NAMES[4], DEMO_HTML.as_bytes()),
+        (DEMO_NAMES[5], DEMO_CSV.as_bytes()),
+    ] {
+        if !ours(name) {
+            put(name, bytes);
+        }
+    }
+    
+    
+    let mut stamp = format!("{version}\n");
+    for name in DEMO_NAMES {
+        let len = std::fs::metadata(dir.join(name))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        stamp.push_str(&format!("{len}\t{name}\n"));
+    }
+    let tmp = dir.join(format!(".seed-{tag}.stamp"));
+    if std::fs::write(&tmp, stamp.as_bytes()).is_ok() {
+        let _ = std::fs::rename(&tmp, &stamp_path);
+    }
+}
+
+
+
+
+fn seed_ext(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or("bin")
+}
+
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CtxItem {
+    Convert,
+    Edit,
+    Info,
+    View,
+    Save,
+    
+    Paragraph,
+}
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CtxTarget {
+    File,
+    Folder,
+}
+
+
+
+
+const CTX_LISTS: &[(CtxTarget, bool, &[CtxItem])] = &[
+    (
+        CtxTarget::File,
+        false,
+        &[CtxItem::Convert, CtxItem::Edit, CtxItem::Info],
+    ),
+    (
+        CtxTarget::File,
+        true,
+        &[
+            CtxItem::Convert,
+            CtxItem::Info,
+            CtxItem::View,
+            CtxItem::Save,
+            CtxItem::Paragraph,
+        ],
+    ),
+    
+    
+    
+    (CtxTarget::Folder, false, &[CtxItem::Info]),
+];
+
+
+
+
+
+struct CtxMenu {
+    target: CtxTarget,
+    idx: usize,
+    at: (f32, f32),
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum IconState {
+    Disabled,
+    Off,
+    Hot,
+    On,
+    OnHot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct IconFace {
+    pub glyph: theme::Rgba,
+    
+    pub fill: Option<theme::Rgba>,
+}
+
+pub(crate) fn icon_face(state: IconState) -> IconFace {
+    match state {
+        IconState::Disabled => IconFace {
+            glyph: theme::TEXT_DISABLED,
+            fill: Some(theme::BG_SUNKEN),
+        },
+        IconState::Off => IconFace {
+            glyph: theme::TEXT_SECONDARY,
+            fill: None,
+        },
+        IconState::Hot => IconFace {
+            glyph: theme::TEXT_PRIMARY,
+            fill: Some(theme::BG_HOVER),
+        },
+        IconState::On => IconFace {
+            glyph: theme::TEXT_PRIMARY,
+            fill: Some(theme::BG_SELECTED),
+        },
+        
+        
+        
+        
+        IconState::OnHot => IconFace {
+            glyph: theme::TEXT_PRIMARY,
+            fill: Some(theme::BG_SELECTED),
+        },
+    }
+}
+
+
+
+pub(crate) fn icon_state(enabled: bool, on: bool, hot: bool) -> IconState {
+    match (enabled, on, hot) {
+        (false, _, _) => IconState::Disabled,
+        (true, true, true) => IconState::OnHot,
+        (true, true, false) => IconState::On,
+        (true, false, true) => IconState::Hot,
+        (true, false, false) => IconState::Off,
+    }
+}
+
+impl Demo {
+    pub fn new() -> Demo {
+        Demo::assemble(std::env::var("SIGHA_DEMO").ok(), false)
+    }
+
+    
+    
+    
+
+    
+    
+    
+    
+    fn assemble(raw: Option<String>, seed_files: bool) -> Demo {
+        let plain = raw.as_deref().map(str::is_empty).unwrap_or(true) && !seed_files;
+        
+        
+        
+        
+        
+        let persist = plain && !cfg!(test);
+        let remembered = if persist {
+            crate::wui::fs_tree::load_folder()
+        } else {
+            None
+        };
+        Demo::assemble_with(raw, seed_files, Launch { plain, remembered, persist })
+    }
+
+    fn assemble_with(raw: Option<String>, seed_files: bool, launch: Launch) -> Demo {
+        let raw_seeds = raw.unwrap_or_default();
+        let seeds: Vec<&str> = raw_seeds.split('+').collect();
+        
+        
+        
+        
+        
+        let files: Vec<FileEntry> = if !seed_files && raw_seeds.is_empty() {
+            Vec::new()
+        } else {
+            
+            
+            let demo_dir = demo_dir();
+            seed_demo_files(&demo_dir);
+            DEMO_NAMES
+                .iter()
+                .map(|n| FileEntry::new(&demo_dir.join(n)))
+                .collect()
+        };
+        let mut d = Demo {
+            frames_rendered: 0,
+            last_secs: 0,
+            pointer: (0.0, 0.0),
+            pressed: None,
+            hits: Vec::new(),
+            scroll_hint: None,
+            files,
+            hover_file: None,
+            demo_hot: None,
+            in_drop_batch: false,
+            tabs: Vec::new(),
+            preview: None,
+            active: None,
+            tab_scroll: Vec::new(),
+            last_target: None,
+            ocr_idx: 0,
+            quality_idx: 0,
+            focus: None,
+            browser: crate::wui::browser::Browser::new(),
+            browser_open: false,
+            browser_active: false,
+            compact: false,
+            split: false,
+            pane_b: None,
+            focus_pane: 0,
+            split_ratio: 0.5,
+            divider_drag: false,
+            content_rect: std::cell::Cell::new((0.0, 0.0, 0.0, 0.0)),
+            view: 0,
+            before_browser: None,
+            tree_scroll: 0.0,
+            tree_viewport: std::cell::Cell::new(0.0),
+            tree_content: std::cell::Cell::new(0.0),
+            lh_factor: std::cell::Cell::new(0.0),
+            dd_open: None,
+            dd_scroll: 0.0,
+            dd_highlight: 0,
+            notice: None,
+            trace_input: std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1"),
+            
+            
+            pending_scroll: std::env::var("SIGHA_SCROLL_ROWS")
+                .ok()
+                .and_then(|v| v.split(',').next().and_then(|x| x.trim().parse::<f32>().ok()))
+                .filter(|v| *v != 0.0),
+            scroll_seq: std::env::var("SIGHA_SCROLL_ROWS")
+                .ok()
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).filter(|x| *x != 0.0).collect())
+                .unwrap_or_default(),
+            scroll_step: 0,
+            frames_seen: 0,
+            selected: Vec::new(),
+            ctx: None,
+            float_open: None,
+            docx_para: None,
+            float_scroll: 0.0,
+            float_fh: std::cell::Cell::new(FLOAT_H),
+            filter: String::new(),
+            filter_caret: 0,
+            filter_focus: false,
+            tabs_collapsed: false,
+            files_collapsed: false,
+            sidebar_hidden: false,
+            sidebar_w_override: None,
+            session_on: false,
+            session_saved: Session::default(),
+            grip_drag: None,
+            sb_w_now: std::cell::Cell::new(280.0),
+            lang: crate::wui::lang::Picker::new(),
+            
+            
+            
+            
+            ui_lang: if launch.persist {
+                crate::wui::settings::ui_lang()
+            } else {
+                crate::wui::strings::Lang::from_env()
+            },
+            settings_path: None,
+            ui_lang_cover: crate::wui::text::fonts_cover_all(
+                &crate::wui::strings::SETTINGS
+                    .iter()
+                    .map(|r| r.sample)
+                    .collect::<Vec<_>>(),
+            ),
+            menu_open: false,
+            menu_idx: None,
+            menu_anchor: (0.0, 0.0, 0.0, 0.0),
+            previews: std::cell::RefCell::new(PreviewStore::new()),
+            identities: std::cell::RefCell::new(std::collections::HashMap::new()),
+            queue: crate::wui::work::Queue::new(),
+            job_rx: Vec::new(),
+            job_files: std::collections::HashMap::new(),
+            preview_scroll: 0.0,
+            preview_scroll_b: 0.0,
+            preview_viewport: std::cell::Cell::new(0.0),
+            preview_content: std::cell::Cell::new(0.0),
+            folder: None,
+            glyphs: seeds.iter().any(|t| *t == "glyphs"),
+            icon_sheet: seeds.iter().any(|t| *t == "icons"),
+            fams: seeds.iter().any(|t| *t == "fams"),
+            pair: seeds.iter().any(|t| *t == "pair"),
+            persist: launch.persist,
+        };
+        
+        
+        
+        
+        
+        
+        
+        
+        if launch.plain {
+            d.folder = launch.remembered.map(FsTree::open);
+            d.new_tab();
+        }
+        
+        
+        
+        
+        if d.files.len() >= 2 {
+            d.open_tab(&d.files[0].name.clone());
+            d.open_tab(&d.files[1].name.clone());
+        }
+        
+        
+        if seeds.iter().any(|t| *t == "ctx") {
+            if d.files.len() >= 3 {
+                d.selected = vec![0, 2];
+            }
+            d.open_ctx_at(300.0, 300.0, CtxTarget::File, None);
+        }
+        
+        
+        
+        
+        
+        for seed in seeds {
+            match seed {
+                
+                
+                "blank" => {
+                    d.files.clear();
+                    d.tabs.clear();
+                    d.active = None;
+                    d.pane_b = None;
+                    d.split = false;
+                }
+                "hover_btn" => d.pointer = (880.0, 35.0),
+                "press_btn" => {
+                    d.pointer = (880.0, 35.0);
+                    d.pressed = Some(ID_ACTION);
+                }
+                "hover_row" => d.pointer = (880.0, 320.0),
+                "focus_row" => d.focus = Some(ID_TREE + 100),
+                
+                "browse" => d.open_browser(),
+                
+                "browse_folders" => {
+                    d.open_browser();
+                    d.browser.mode = crate::wui::browser::Mode::Folders;
+                    d.browser.reload();
+                }
+                "browse_err" => {
+                    d.open_browser();
+                    d.browser
+                        .open(std::path::Path::new("/definitely/not/here"));
+                }
+                
+                
+                "tree" => {
+                    let p = std::env::var("SIGHA_DEMO_FOLDER")
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(|_| {
+                            std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"))
+                        });
+                    let mut t = FsTree::open(p);
+                    
+                    
+                    if let Some(first) = t.rows.iter().find(|r| r.dir).map(|r| r.path.clone()) {
+                        t.toggle(&first);
+                    }
+                    d.folder = Some(t);
+                }
+                "home" => {
+                    d.tabs.clear();
+                    d.tab_scroll.clear();
+                    d.active = None;
+                }
+                
+                
+                
+                
+                
+                
+                "wide" => {
+                    d.sidebar_w_override = Some(220.0);
+                }
+                "folded" => {
+                    d.files_collapsed = true;
+                }
+                "filtered" => {
+                    d.tabs.clear();
+                    d.tab_scroll.clear();
+                    d.active = None;
+                    let word = std::env::var("SIGHA_DEMO_FILTER")
+                        .unwrap_or_else(|_| "pdf".to_string());
+                    d.filter = word;
+                    d.filter_caret = d.filter.chars().count();
+                    d.filter_focus = true;
+                    
+                    
+                    let f = d.filter.clone();
+                    if let Some(t) = d.folder.as_mut() {
+                        t.set_filter(&f);
+                    }
+                }
+                
+                
+                "compact" => d.compact = true,
+                "reveal" => {
+                    d.compact = true;
+                    d.pointer = (if d.flow() { 899.0 } else { 1.0 }, 300.0);
+                }
+                "settings" => {
+                    d.view = VIEW_SETTINGS;
+                    d.compact = false;
+                }
+                
+                
+                
+                
+                
+                "shot_lang_closed" => {
+                    d.view = VIEW_SETTINGS;
+                    d.compact = false;
+                    if let Some(code) = crate::lang::LANGUAGES
+                        .iter()
+                        .max_by_key(|l| l.native.chars().count())
+                        .map(|l| l.code)
+                    {
+                        d.lang.choose(Some(code.to_string()));
+                    }
+                }
+                
+                
+                
+                
+                
+                
+                
+                "shot_select_all" => {
+                    d.selected = (0..d.files.len()).collect();
+                }
+                
+                
+                
+                
+                "shot_active_hover" => {
+                    if let Some(f) = d.files.get(1) {
+                        d.active = Some(f.name.clone());
+                    }
+                    d.demo_hot = Some(ID_FILE_ROW0 + 1);
+                }
+                
+                
+                
+                
+                "shot_row_hover" => {
+                    d.demo_hot = Some(ID_FILE_ROW0 + 2);
+                }
+                
+                
+                
+                
+                
+                
+                "shot_page" => d.seed_page(),
+                
+                
+                
+                "shot_page_select" => {
+                    d.seed_page();
+                    if d.files.len() > 2 {
+                        d.selected = vec![2];
+                    }
+                }
+                
+                
+                
+                
+                
+                "shot_hover_pair" => {
+                    d.seed_page();
+                    if d.files.len() > 3 {
+                        d.selected = vec![3];
+                        d.demo_hot = Some(ID_FILE_ROW0 + 2);
+                    }
+                }
+                "shot_lang_open" => {
+                    d.view = VIEW_SETTINGS;
+                    d.compact = false;
+                    d.dd_open = Some(1);
+                }
+                
+                
+                
+                
+                "shot_lang_bottom" => {
+                    d.view = VIEW_SETTINGS;
+                    d.compact = false;
+                    d.click(ID_LANG_ROW_SETTING);
+                    for _ in 0..8 {
+                        d.handle(&Event::Scroll { dx: 0.0, dy: -1.0 });
+                    }
+                }
+                
+                
+                
+                "settings_qari" => {
+                    d.view = VIEW_SETTINGS;
+                    d.compact = false;
+                    
+                    
+                    
+                    
+                    d.lang = crate::wui::lang::Picker::with_state(&[], Ok(()));
+                    d.lang.choose_engine(crate::ocr::OcrEngine::Qari);
+                }
+                
+                "tabview" => {
+                    d.view = VIEW_TABS;
+                    d.compact = false;
+                }
+                
+                
+                "ctxat" => {
+                    
+                    
+                    let i = d.show_seeded_pdf();
+                    d.open_ctx_at(900.0, 430.0, CtxTarget::File, Some(i));
+                }
+                
+                
+                
+                
+                "hidden" => {
+                    d.open_browser();
+                    d.browser.show_hidden = true;
+                    d.browser.reload();
+                }
+                "convertwin" => {
+                    
+                    let i = d.show_seeded_pdf();
+                    d.open_ctx_at(900.0, 430.0, CtxTarget::File, Some(i));
+                    d.ctx_action(CtxItem::Convert);
+                }
+                
+                "editlist" => {
+                    let file = if d.files.is_empty() { None } else { Some(0) };
+                    d.open_ctx_at(900.0, 430.0, CtxTarget::File, file);
+                    d.ctx_action(CtxItem::Edit);
+                    d.open_ctx_at(900.0, 430.0, CtxTarget::File, file);
+                }
+                
+                
+                
+                
+                "para" => {
+                    let demo_dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&demo_dir);
+                    seed_demo_files(&demo_dir);
+                    let path = demo_dir.join(DEMO_NAMES[0]);
+                    d.files.push(FileEntry::new(&path));
+                    d.selected = vec![d.files.len() - 1];
+                    d.set_editing(true);
+                    d.open_paragraph_editor(&path.to_string_lossy());
+                }
+                
+                "folderlist" => {
+                    d.open_ctx_at(900.0, 430.0, CtxTarget::Folder, None);
+                }
+                "drag" => {
+                    d.compact = false;
+                    d.hover_file = Some(d.files[0].name.clone());
+                }
+                
+                
+                "one" => {
+                    d.compact = false;
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                "four" => {
+                    d.compact = false;
+                    for i in 0..4.min(d.files.len()) {
+                        let n = d.files[i].name.clone();
+                        d.open_tab(&n);
+                    }
+                    d.files[0].busy = true;
+                }
+                
+                
+                
+                
+                "splitdocs" => {
+                    d.compact = false;
+                    let a = d.files[1].name.clone();
+                    d.open_tab(&a);
+                    let b = d.files[3].name.clone();
+                    d.open_tab(&b);
+                    d.active = Some(a);
+                    d.pane_b = Some(b);
+                    d.split = true;
+                    d.focus_pane = 1;
+                    d.preview_scroll = 180.0;
+                    d.preview_scroll_b = 24.0;
+                }
+                
+                
+                
+                
+                
+                "pages" => {
+                    d.compact = false;
+                    match demo_doc() {
+                        Some(p) => {
+                            d.files.insert(0, FileEntry::new(&p));
+                            let n = d.files[0].name.clone();
+                            d.open_tab(&n);
+                        }
+                        None => {
+                            let n = d.files[1].name.clone();
+                            d.open_tab(&n);
+                        }
+                    }
+                }
+                "pages2" => {
+                    d.compact = false;
+                    match demo_doc() {
+                        Some(p) => {
+                            d.files.insert(0, FileEntry::new(&p));
+                            let n = d.files[0].name.clone();
+                            d.open_tab(&n);
+                        }
+                        None => {
+                            let n = d.files[1].name.clone();
+                            d.open_tab(&n);
+                        }
+                    }
+                    d.preview_scroll = 1000.0;
+                }
+                
+                
+                
+                "lies" => {
+                    d.compact = false;
+                    let dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let src = dir.join("scan-محرر-الأخبار.png");
+                    let lie = dir.join("صورة-الفاتورة.pdf");
+                    if let Ok(bytes) = std::fs::read(&src) {
+                        let _ = std::fs::write(&lie, bytes);
+                    }
+                    d.files.insert(0, FileEntry::new(&lie));
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                
+                
+                
+                "damaged" => {
+                    d.compact = false;
+                    let dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let bad = dir.join("تقرير-متضرر.txt");
+                    let mut bytes = "تقرير الربع الرابع\n".as_bytes().to_vec();
+                    bytes.push(0xE9);
+                    bytes.extend_from_slice(b"\n");
+                    let _ = std::fs::write(&bad, &bytes);
+                    for n in ["تقرير-متضرر.md", "تقرير-متضرر-2.md", "تقرير-متضرر.pdf.bak"] {
+                        let _ = std::fs::remove_file(dir.join(n));
+                    }
+                    d.files.insert(0, FileEntry::new(&bad));
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                
+                
+                
+                "repaired" => {
+                    d.compact = false;
+                    let dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let bad = dir.join("تقرير-متضرر.txt");
+                    
+                    
+                    
+                    let mut bytes = "تقرير الربع الرابع\n".as_bytes().to_vec();
+                    bytes.push(0xE9);
+                    bytes.extend_from_slice(b"\n");
+                    let _ = std::fs::write(&bad, &bytes);
+                    let out = dir.join("تقرير-متضرر-out.txt");
+                    let _ = std::fs::remove_file(&out);
+                    let mut args = crate::Args::default();
+                    args.input = bad.to_string_lossy().into_owned();
+                    args.target = out.to_string_lossy().into_owned();
+                    let report = crate::convert_detailed(&args).ok();
+                    let mut e = FileEntry::new(&bad);
+                    e.report = report;
+                    d.files.insert(0, e);
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                
+                
+                
+                
+                
+                "unread" => {
+                    d.compact = false;
+                    let dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let p = dir.join("تقرير-صفحتان.pdf");
+                    let _ = std::fs::write(&p, pdf_with_one_unread_page());
+                    d.files.insert(0, FileEntry::new(&p));
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                "broken" => {
+                    let p = demo_dir().join("تقرير-الربع.pdf");
+                    d.files.insert(0, FileEntry::new(&p));
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                "split" => {
+                    d.compact = false;
+                    for i in 0..2.min(d.files.len()) {
+                        let n = d.files[i].name.clone();
+                        d.open_tab(&n);
+                    }
+                    d.pane_b = d
+                        .tabs
+                        .iter()
+                        .find(|t| Some(t.as_str()) != d.active.as_deref())
+                        .cloned();
+                    d.split = true;
+                    d.focus_pane = 1;
+                    d.files[0].busy = true;
+                }
+                "splitdrag" => {
+                    d.compact = false;
+                    for i in 0..2.min(d.files.len()) {
+                        let n = d.files[i].name.clone();
+                        d.open_tab(&n);
+                    }
+                    d.pane_b = d
+                        .tabs
+                        .iter()
+                        .find(|t| Some(t.as_str()) != d.active.as_deref())
+                        .cloned();
+                    d.split = true;
+                    d.focus_pane = 1;
+                    d.divider_drag = true;
+                }
+                "tabs" => {
+                    d.compact = false;
+                    let n1 = d.files[0].name.clone();
+                    d.open_tab(&n1);
+                    let n2 = d.files[1].name.clone();
+                    d.open_tab(&n2);
+                    d.files[0].busy = true;
+                }
+                
+                
+                "newtab" => {
+                    let n = d.files[0].name.clone();
+                    d.open_tab(&n);
+                }
+                
+                "txt" => {
+                    let n = d.files[3].name.clone();
+                    d.open_tab(&n);
+                }
+                "img" => {
+                    let n = d.files[2].name.clone();
+                    d.open_tab(&n);
+                }
+                
+                
+                "scrolled" => {
+                    d.preview_scroll = 240.0;
+                }
+                "preview" => {
+                    d.tabs.clear();
+                    d.tab_scroll.clear();
+                    d.active = None;
+                    d.preview = Some(d.files[0].name.clone());
+                }
+                
+                
+                
+                
+                "latin" => {
+                    let dir = demo_dir();
+                    d.files.insert(0, FileEntry::new(&dir.join("report.pdf")));
+                }
+                "menu" => {
+                    d.menu_open = true;
+                    d.menu_idx = Some(0);
+                }
+                "lang" => d.lang.set_text(
+                    "تقرير السنة المالية ٢٠٢٦ — الفاتورة رقم ٤٥٨، الدفعة الأولى",
+                    crate::wui::strings::Lang::Ar,
+                ),
+                _ => {}
+            }
+        }
+        d
+    }
+
+    
+    fn t(&self) -> &'static crate::wui::strings::S {
+        crate::wui::strings::s(self.ui_lang)
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn flow(&self) -> bool {
+        self.ui_lang.rtl()
+    }
+
+    
+    
+    
+    
+    
+    
+    fn panel_left(&self) -> bool {
+        true
+    }
+
+    
+    
+    fn repair_words(&self, what: &crate::repair::RepairKind) -> String {
+        use crate::repair::RepairKind as K;
+        use crate::wui::strings::{counted, Noun};
+        let l = self.ui_lang;
+        let t = self.t();
+        match *what {
+            K::Xref { objects } => t.rep_xref.replace("{}", &counted(l, Noun::Object, objects)),
+            K::ZipDirectory { entries } => t.rep_zip.replace("{}", &counted(l, Noun::Entry, entries)),
+            K::JpegTail => t.rep_jpeg.to_string(),
+            K::Utf8 { replaced } => t.rep_utf8.replace("{}", &self.num(replaced)),
+            K::Cp1256 { chars } => t.rep_cp1256.replace("{}", &self.num(chars)),
+            K::Utf16 { chars } => t.rep_utf16.replace("{}", &self.num(chars)),
+            K::PngCrc { fixed, dropped } => {
+                let mut s = t.rep_png.replace("{}", &counted(l, Noun::Chunk, fixed));
+                if dropped > 0 {
+                    s.push_str(&t.rep_png_dropped.replace("{}", &counted(l, Noun::BadChunk, dropped)));
+                }
+                s
+            }
+        }
+    }
+
+    fn num(&self, n: usize) -> String {
+        if self.ui_lang.rtl() {
+            ar(n)
+        } else {
+            n.to_string()
+        }
+    }
+
+    
+    pub fn hit_name_at(&self, x: f32, y: f32) -> Option<&'static str> {
+        self.hit_at(x, y).map(id_name)
+    }
+
+    fn hit_at(&self, x: f32, y: f32) -> Option<u64> {
+        for (id, (hx, hy, hw, hh)) in self.hits.iter().rev() {
+            if x >= *hx && x < hx + hw && y >= *hy && y < hy + hh {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    
+    fn hit_rect(&self, id: u64) -> Option<(f32, f32, f32, f32)> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|(hid, _)| *hid == id)
+            .map(|(_, r)| *r)
+    }
+
+    
+    
+    
+    pub fn take_scroll_hint(&mut self) -> Option<((f32, f32, f32, f32), f32)> {
+        self.scroll_hint.take()
+    }
+
+    fn hot(&self, id: u64) -> bool {
+        if self.demo_hot == Some(id) {
+            return true;
+        }
+        self.hit_at(self.pointer.0, self.pointer.1) == Some(id)
+    }
+
+    
+    
+    
+    pub fn paste(&mut self, s: String) {
+        
+        if self.browser_active && self.browser.editing {
+            for c in s.trim().trim_matches('"').chars() {
+                self.browser.type_char(c);
+            }
+            return;
+        }
+        
+        
+        
+        
+        let before = self.files.len();
+        let mut saw_any = false;
+        let mut skipped = 0usize;
+        let mut opened_folder = false;
+        for line in s.lines() {
+            let line = line.trim().trim_matches('"').trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            saw_any = true;
+            let path = line.strip_prefix("file://").unwrap_or(line);
+            
+            
+            
+            let pb = std::path::Path::new(path);
+            if pb.is_dir() {
+                self.open_folder(pb.to_path_buf());
+                opened_folder = true;
+            } else if pb.is_file() {
+                self.add_path(path);
+            } else {
+                skipped += 1;
+            }
+        }
+        if self.files.len() == before && !opened_folder {
+            self.notice = Some(std::borrow::Cow::Borrowed(if saw_any {
+                self.t().paste_no_path
+            } else {
+                self.t().paste_empty
+            }));
+        } else if skipped > 0 {
+            
+            
+            
+            self.notice = Some(std::borrow::Cow::Owned(
+                crate::wui::strings::skipped_line(self.ui_lang, skipped),
+            ));
+        } else {
+            self.notice = None;
+        }
+    }
+
+    
+    
+    fn add_paths(&mut self, paths: &[std::path::PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let before = self.files.len();
+        for p in paths {
+            self.files.insert(0, FileEntry::new(p));
+        }
+        let added = self.files.len() - before;
+        for i in 0..added {
+            let name = self.files[i].name.clone();
+            self.open_tab(&name);
+        }
+        self.hover_file = None;
+        self.selected = (0..added).collect();
+        
+        
+        self.float_open = Some(0);
+        self.float_scroll = 0.0;
+        self.browser_active = false;
+    }
+
+    
+    
+    
+    
+    fn open_folder(&mut self, path: std::path::PathBuf) {
+        if self.persist {
+            crate::wui::fs_tree::save_folder(&path);
+        }
+        self.folder = Some(FsTree::open(path));
+        self.tree_scroll = 0.0;
+        self.browser_active = false;
+        self.view = 0;
+    }
+
+    
+    
+    
+    fn open_from_tree(&mut self, path: &std::path::PathBuf) {
+        let name = match self.files.iter().find(|f| f.path == *path) {
+            Some(f) => f.name.clone(),
+            None => {
+                let entry = FileEntry::new(path);
+                let name = entry.name.clone();
+                self.files.insert(0, entry);
+                name
+            }
+        };
+        self.open_tab(&name);
+    }
+
+    
+    
+    pub fn open_files(&mut self) {
+        
+        
+        if self.menu_open {
+            self.close_menu();
+        }
+        self.open_browser();
+    }
+
+    
+    
+    
+    
+    
+    fn start_job(&mut self, file: usize, target_ext: &str) -> Option<u64> {
+        let entry = self.files.get_mut(file)?;
+        if entry.busy {
+            return None;
+        }
+        let input = entry.path.clone();
+        let stem = input.file_stem()?.to_string_lossy().into_owned();
+        let want = input.with_file_name(format!("{stem}.{target_ext}"));
+        
+        
+        let mut args = crate::Args::default();
+        args.lang = self.lang.tessdata();
+        args.engine = self.lang.engine();
+        
+        
+        let id = self.queue.add_with(&input, want, args)?;
+        entry.busy = true;
+        entry.report = None;
+        entry.refusal = None;
+        self.job_files.insert(id, input);
+        Some(id)
+    }
+
+    
+    
+    
+    
+    
+    
+    fn start_batch(&mut self, idx: &[usize], target_ext: &str) {
+        let mut started = 0usize;
+        for &i in idx {
+            if self.start_job(i, target_ext).is_some() {
+                started += 1;
+            }
+        }
+        if started == 0 {
+            return;
+        }
+        let workers = started.min(BATCH_WORKERS).max(1);
+        self.job_rx.push(self.queue.spawn(workers));
+    }
+
+    
+    
+    pub fn set_waker(&mut self, w: std::sync::Arc<crate::wui::wake::Waker>) {
+        self.queue.set_waker(w);
+    }
+
+    pub fn jobs_running(&self) -> bool {
+        !self.job_files.is_empty() || self.previews.borrow_mut().busy()
+    }
+
+    
+    
+    
+    fn drain_jobs(&mut self) {
+        use crate::wui::work::State;
+        let done = drain_receivers(&mut self.job_rx);
+        for (id, st) in done {
+            let Some(path) = self.job_files.remove(&id) else { continue };
+            let repaired = self.queue.repair(id);
+            if let Some(e) = self.files.iter_mut().find(|f| f.path == path) {
+                e.busy = false;
+                match st {
+                    State::Done(line) => {
+                        let warnings = self.queue.warnings(id);
+                        e.report = Some(crate::Outcome { line, repaired, warnings });
+                    }
+                    State::Failed(why) => e.refusal = Some(why),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    
+    
+    fn subject_file(&self) -> Option<usize> {
+        if let Some(i) = self.selected.iter().copied().min() {
+            return Some(i);
+        }
+        let n = self.active.as_deref()?;
+        self.files.iter().position(|f| f.name == n)
+    }
+
+    
+    
+    
+    fn subject_kind(&self) -> Option<String> {
+        let i = self.subject_file()?;
+        let path = self.files[i].path.to_string_lossy().to_string();
+        Some(self.kind_of_file(&path))
+    }
+
+    
+    
+    
+    fn targets(&self) -> Vec<&'static str> {
+        let Some(i) = self.subject_file() else {
+            return Vec::new();
+        };
+        let path = self.files[i].path.to_string_lossy().to_string();
+        let kind = self.kind_of_file(&path);
+        crate::targets_for(&kind, &crate::util::ext_of(&path))
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    fn row_label(&self, target: &str) -> String {
+        let format = target.to_uppercase();
+        let Some(kind) = self.subject_kind() else {
+            return format;
+        };
+        let mut labels: Vec<&'static str> = Vec::new();
+        for r in crate::routes(&kind, target) {
+            if !labels.contains(&r.label) {
+                labels.push(r.label);
+            }
+        }
+        if labels.is_empty() {
+            format
+        } else {
+            format!("{format} · {}", labels.join(" / "))
+        }
+    }
+
+    
+    
+    
+    
+    fn show_seeded_pdf(&mut self) -> usize {
+        let i = self
+            .files
+            .iter()
+            .position(|f| f.name.ends_with(".pdf"))
+            .or_else(|| self.files.iter().position(|f| f.name.ends_with(".txt")))
+            .unwrap_or(0);
+        if let Some(f) = self.files.get(i) {
+            let n = f.name.clone();
+            self.open_tab(&n);
+            self.active = Some(n);
+        }
+        i
+    }
+
+    
+    
+    
+    fn float_targets(&self) -> Vec<&'static str> {
+        let all = self.targets();
+        let Some(first) = self.default_target() else {
+            return all;
+        };
+        let mut out = Vec::with_capacity(all.len());
+        out.push(first);
+        out.extend(all.into_iter().filter(|t| *t != first));
+        out
+    }
+
+    
+    
+    fn default_target(&self) -> Option<&'static str> {
+        let t = self.targets();
+        self.last_target
+            .as_deref()
+            .and_then(|l| t.iter().copied().find(|x| *x == l))
+            .or_else(|| t.first().copied())
+    }
+
+    
+    
+    
+    
+    
+    fn commit(&mut self, target: Option<&str>) {
+        let Some(ext) = target
+            .map(|t| t.to_string())
+            .or_else(|| self.default_target().map(|t| t.to_string()))
+        else {
+            self.close_ctx();
+            return;
+        };
+        if target.is_some() {
+            self.last_target = Some(ext.clone());
+        }
+        let mut idx: Vec<usize> = if self.selected.is_empty() {
+            self.active
+                .as_deref()
+                .and_then(|n| self.files.iter().position(|f| f.name == n))
+                .into_iter()
+                .collect()
+        } else {
+            self.selected.clone()
+        };
+        idx.sort_unstable();
+        idx.dedup();
+        self.start_batch(&idx, &ext);
+        self.close_ctx();
+    }
+
+    
+    
+    fn remove_files(&mut self, mut idx: Vec<usize>) {
+        idx.sort_unstable();
+        idx.dedup();
+        idx.reverse();
+        for i in idx {
+            if i < self.files.len() {
+                let gone = self.files.remove(i);
+                if let Some(t) = self.tabs.iter().position(|p| p == &gone.name) {
+                    self.close_tab(t);
+                }
+            }
+        }
+        self.selected.clear();
+    }
+
+    fn close_menu(&mut self) {
+        self.menu_open = false;
+        self.menu_idx = None;
+        self.focus = Some(ID_ACTION);
+    }
+
+    
+    
+    fn menu_action(&mut self, i: usize) {
+        self.menu_open = false;
+        self.menu_idx = None;
+        self.focus = Some(ID_ACTION);
+        match i {
+            0 => {
+                if !self.files.is_empty() {
+                    self.float_open = Some(0);
+                    self.float_scroll = 0.0;
+                }
+            }
+            1 => self.open_browser(),
+            2 => self.selected = (0..self.files.len()).collect(),
+            3 => self.selected.clear(),
+            4 => {
+                let idx = self.selected.clone();
+                self.remove_files(idx);
+            }
+            5 => {
+                
+                let all: Vec<usize> = (0..self.files.len()).collect();
+                self.remove_files(all);
+            }
+            6 => {
+                self.active = None;
+                self.close_ctx();
+            }
+            _ => {
+                if let Some(active) = self.active.clone() {
+                    if let Some(pos) = self.tabs.iter().position(|p| *p == active) {
+                        self.close_tab(pos);
+                    }
+                }
+            }
+        }
+    }
+
+    fn open_browser(&mut self) {
+        self.browser_open = true;
+        self.browser_active = true;
+        
+        
+        
+        let start = if self.persist {
+            crate::wui::fs_tree::load_picker_dir()
+        } else {
+            None
+        }
+        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from));
+        if let Some(dir) = start {
+            self.browser.open(&dir);
+        }
+        self.before_browser = self.active.clone();
+        self.browser.reload();
+    }
+
+    
+    
+    pub fn toggle_hidden(&mut self) {
+        if !self.browser_active {
+            return;
+        }
+        self.browser.show_hidden = !self.browser.show_hidden;
+        self.browser.reload();
+    }
+
+    
+    
+    pub fn select_all(&mut self) {
+        if !self.browser_active || self.browser.mode == crate::wui::browser::Mode::Folders {
+            return;
+        }
+        self.browser.selected = self
+            .browser
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.dir && e.accepted)
+            .map(|(i, _)| i)
+            .collect();
+    }
+
+    fn close_browser(&mut self) {
+        self.browser_active = false;
+        self.active = self.before_browser.clone();
+        self.browser.editing = false;
+    }
+
+    
+    
+    fn add_path(&mut self, p: &str) {
+        let p = p.trim();
+        if p.is_empty() {
+            return;
+        }
+        
+        
+        if let Some(i) = self.files.iter().position(|f| f.path.to_string_lossy() == p) {
+            self.hover_file = None;
+            self.selected = vec![i];
+            self.float_open = Some(0);
+            self.float_scroll = 0.0;
+            return;
+        }
+        self.files
+            .insert(0, FileEntry::new(std::path::Path::new(p)));
+        self.hover_file = None;
+        self.notice = None;
+        
+        
+        
+        let name = self.files[0].name.clone();
+        self.open_tab(&name);
+        self.selected = vec![0];
+        self.float_open = Some(0);
+        self.float_scroll = 0.0;
+    }
+
+    
+    
+    
+    
+    
+    fn seed_page(&mut self) {
+        self.compact = false;
+        let n = match self.files.get(1) {
+            Some(f) => f.name.clone(),
+            None => return,
+        };
+        self.open_tab(&n);
+        
+        
+        self.active = Some(n.clone());
+        
+        
+        
+        
+        
+        let read = self.read_path(self.path_of(&n)).to_string();
+        let kind = self.kind_of_file(&read);
+        let w = PAGE_PX;
+        let h = (PAGE_PX as f32 * 1.414) as u32;
+        let mut rgba = vec![0xFFu8; (w * h * 4) as usize];
+        let mut band = |y0: u32, x0: u32, x1: u32, ink: u8| {
+            for y in y0..(y0 + 6).min(h) {
+                for x in x0..x1.min(w) {
+                    let i = ((y * w + x) * 4) as usize;
+                    rgba[i] = ink;
+                    rgba[i + 1] = ink;
+                    rgba[i + 2] = ink;
+                }
+            }
+        };
+        let margin = 120u32;
+        let mut i = 0usize;
+        let mut y = 200u32;
+        while y < h - 200 {
+            let short = if i % 4 == 3 { 320 } else { 0 };
+            band(y, margin, w - margin - short, 0x33);
+            i += 1;
+            y += 56;
+        }
+        let page = Page {
+            rgba: std::sync::Arc::new(rgba),
+            w,
+            h,
+        };
+        let mut store = self.previews.borrow_mut();
+        store.pending.remove(&(read.clone(), kind.clone()));
+        store.cache.insert(
+            (read, kind),
+            (
+                Preview::Pages {
+                    pages: vec![page],
+                    unread: 0,
+                },
+                1,
+            ),
+        );
+    }
+
+    
+    
+    fn open_tab(&mut self, path: &str) {
+        self.open_tab_inner(path, true);
+        self.save_session();
+    }
+
+    
+    
+    
+    
+    fn restore_tab(&mut self, path: &str) {
+        self.open_tab_inner(path, false);
+    }
+
+    
+    
+    fn open_tab_inner(&mut self, path: &str, note_recent: bool) {
+        
+        
+        
+        
+        let seed_dir = demo_dir();
+        let p = std::path::Path::new(path);
+        if note_recent && self.persist && !p.starts_with(&seed_dir) && p.is_file() {
+            crate::wui::recents::add(p);
+        }
+        if !self.tabs.iter().any(|t| t == path) {
+            self.tabs.push(path.to_string());
+            self.tab_scroll.push((path.to_string(), 0.0));
+        }
+        self.active = Some(path.to_string());
+        self.close_ctx();
+    }
+
+    
+    
+    
+    
+    
+    
+    pub(crate) fn session(&self) -> Session {
+        let mut s = Session {
+            panel_width: self.sidebar_w_override.map(|w| w.clamp(SIDEBAR_MIN, SIDEBAR_MAX)),
+            files: Vec::new(),
+        };
+        for t in &self.tabs {
+            if t == START_TAB {
+                continue;
+            }
+            let p = std::path::Path::new(t);
+            if p.is_file() {
+                s.files.push(p.to_path_buf());
+            }
+        }
+        s
+    }
+
+    
+    
+    
+    
+    pub(crate) fn restore_session(&mut self) {
+        self.session_on = true;
+        let s = Session::load(SIDEBAR_MIN, SIDEBAR_MAX);
+        self.restore(&s);
+    }
+
+    
+    
+    
+    pub(crate) fn restore(&mut self, s: &Session) {
+        if let Some(w) = s.panel_width {
+            self.sidebar_w_override = Some(w.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
+        }
+        for p in &s.files {
+            if p.is_file() {
+                if let Some(t) = p.to_str() {
+                    self.restore_tab(t);
+                }
+            }
+        }
+        self.session_saved = self.session();
+    }
+
+    
+    pub(crate) fn save_session(&mut self) {
+        if !self.session_on {
+            return;
+        }
+        let now = self.session();
+        if now != self.session_saved {
+            now.save();
+            self.session_saved = now;
+        }
+    }
+
+    
+    
+    
+    fn new_tab(&mut self) {
+        if let Some(i) = self.tabs.iter().position(|t| t == START_TAB) {
+            self.active = self.tabs.get(i).cloned();
+        } else {
+            self.tabs.push(START_TAB.to_string());
+            self.active = Some(START_TAB.to_string());
+        }
+        self.close_ctx();
+        self.save_session();
+    }
+
+    
+    
+    fn close_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() {
+            return;
+        }
+        let path = self.tabs.remove(idx);
+        self.tab_scroll.retain(|(p, _)| p != &path);
+        if self.active.as_deref() == Some(path.as_str()) {
+            self.active = self.tabs.get(idx).or_else(|| self.tabs.last()).cloned();
+        }
+        
+        
+        if self.pane_b.as_deref() == Some(path.as_str()) {
+            self.pane_b = None;
+            self.split = false;
+            self.focus_pane = 0;
+        }
+        if self.active.is_none() {
+            self.split = false;
+            self.pane_b = None;
+        }
+        self.save_session();
+    }
+
+    
+    
+    pub(crate) fn shown_document(&self) -> Option<String> {
+        
+        
+        
+        match self.active.as_deref() {
+            Some(START_TAB) | None => None,
+            Some(p) => Some(p.to_string()),
+        }
+    }
+
+    
+    
+    
+    fn promote_preview(&mut self) {
+        if let Some(p) = self.preview.take() {
+            self.open_tab(&p);
+        }
+    }
+
+    pub fn handle(&mut self, event: &Event) {
+        if self.dd_open.is_some() && matches!(event, Event::Key { key: Key::Escape, pressed: true }) {
+            self.dd_open = None;
+            return;
+        }
+        
+        
+        if let Event::Key { key, pressed: true } = event {
+            if self.dd_key(*key) {
+                return;
+            }
+        }
+        let same_drop = self.in_drop_batch;
+        self.in_drop_batch = matches!(event, Event::FileDrop { .. });
+        
+        
+        
+        if self.filter_focus {
+            match event {
+                Event::Text(c) => {
+                    let mut v: Vec<char> = self.filter.chars().collect();
+                    let at = self.filter_caret.min(v.len());
+                    v.insert(at, *c);
+                    self.filter = v.into_iter().collect();
+                    self.filter_caret = at + 1;
+                    self.sync_filter();
+                    return;
+                }
+                Event::Key { key: Key::Backspace, pressed: true } => {
+                    let mut v: Vec<char> = self.filter.chars().collect();
+                    if self.filter_caret > 0 && self.filter_caret <= v.len() {
+                        v.remove(self.filter_caret - 1);
+                        self.filter = v.into_iter().collect();
+                        self.filter_caret -= 1;
+                    }
+                    self.sync_filter();
+                    return;
+                }
+                Event::Key { key: Key::Escape, pressed: true } => {
+                    self.filter_focus = false;
+                    self.filter.clear();
+                    self.filter_caret = 0;
+                    self.sync_filter();
+                    return;
+                }
+                Event::Key { key: Key::Enter, pressed: true } => {
+                    self.filter_focus = false;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        
+        
+        if self.docx_para.is_some() {
+            let mut ed = self.docx_para.take().expect("just checked");
+            let used = ed.handle(event);
+            if !ed.wants_close() {
+                self.docx_para = Some(ed);
+            }
+            
+            
+            if used {
+                return;
+            }
+        }
+        
+        
+        
+        
+        if self.ctx_key(event) {
+            return;
+        }
+        
+        
+        if self.browser_active {
+            match event {
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                } => {
+                    self.close_browser();
+                    return;
+                }
+                Event::Key {
+                    key: Key::Up,
+                    pressed: true,
+                } => {
+                    self.browser.move_cursor(-1);
+                    return;
+                }
+                Event::Key {
+                    key: Key::Down,
+                    pressed: true,
+                } => {
+                    self.browser.move_cursor(1);
+                    return;
+                }
+                Event::Key {
+                    key: Key::Enter,
+                    pressed: true,
+                } => {
+                    if self.browser.editing {
+                        self.browser.submit_path();
+                        self.browser.editing = false;
+                    } else if self.browser.mode == crate::wui::browser::Mode::Folders {
+                        self.open_folder(self.browser.path.clone());
+                    } else if let Some(paths) = self.browser.enter() {
+                        
+                        
+                        if self.persist {
+                            crate::wui::fs_tree::save_picker_dir(&self.browser.path.clone());
+                        }
+                        self.add_paths(&paths);
+                    }
+                    return;
+                }
+                Event::Key {
+                    key: Key::Left,
+                    pressed: true,
+                } if self.browser.editing => {
+                    self.browser.left();
+                    return;
+                }
+                Event::Key {
+                    key: Key::Right,
+                    pressed: true,
+                } if self.browser.editing => {
+                    self.browser.right();
+                    return;
+                }
+                Event::Key {
+                    key: Key::Backspace,
+                    pressed: true,
+                } if self.browser.editing => {
+                    self.browser.backspace();
+                    return;
+                }
+                
+                
+                Event::Key {
+                    key: Key::Backspace,
+                    pressed: true,
+                } => {
+                    self.browser.up();
+                    return;
+                }
+                
+                
+                Event::Text(' ') => {
+                    if !self.browser.editing {
+                        let i = self.browser.cursor;
+                        if self
+                            .browser
+                            .entries
+                            .get(i)
+                            .map(|e| !e.dir)
+                            .unwrap_or(false)
+                        {
+                            self.browser.toggle(i);
+                        }
+                        return;
+                    }
+                }
+                
+                
+                
+                Event::Key {
+                    key: Key::Tab,
+                    pressed: true,
+                } => {
+                    let order = [ID_BROWSE_UP, ID_BROWSE_LIST, ID_PICK_FOOT];
+                    let at = self
+                        .focus
+                        .and_then(|f| order.iter().position(|o| *o == f));
+                    self.focus = Some(order[match at {
+                        Some(i) => (i + 1) % order.len(),
+                        None => 0,
+                    }]);
+                    return;
+                }
+                Event::Text(c) if self.browser.editing => {
+                    self.browser.type_char(*c);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        
+        
+        
+        if self.menu_open {
+            match event {
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                } => {
+                    self.close_menu();
+                    return;
+                }
+                Event::Key {
+                    key: Key::Down,
+                    pressed: true,
+                } => {
+                    let n = MENU_ITEMS.len();
+                    self.menu_idx = Some((self.menu_idx.unwrap_or(0) + 1) % n);
+                    return;
+                }
+                Event::Key {
+                    key: Key::Up,
+                    pressed: true,
+                } => {
+                    let n = MENU_ITEMS.len();
+                    self.menu_idx = Some((self.menu_idx.unwrap_or(0) + n - 1) % n);
+                    return;
+                }
+                Event::Key {
+                    key: Key::Enter,
+                    pressed: true,
+                } => {
+                    let i = self.menu_idx.unwrap_or(0);
+                    self.menu_action(i);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        match event {
+            Event::PointerMove { x, y } => {
+                self.pointer = (*x, *y);
+                
+                
+                
+                if let Some((sx, sw)) = self.grip_drag {
+                    
+                    
+                    let d = if self.panel_left() { *x - sx } else { sx - *x };
+                    self.sidebar_w_override = Some(sw + d);
+                }
+                if self.divider_drag {
+                    let (cx, _, cw, _) = self.content_rect.get();
+                    if cw > 16.0 {
+                        let local = if self.flow() {
+                            cx + cw - *x
+                        } else {
+                            *x - cx
+                        };
+                        self.split_ratio = (local / (cw - 8.0)).clamp(0.0, 1.0);
+                    }
+                }
+            }
+            
+            
+            
+            Event::PointerDown {
+                x,
+                y,
+                button: MouseButton::Right,
+            } => {
+                
+                
+                if self.ctx.is_some() {
+                    self.close_ctx();
+                    return;
+                }
+                if self.float_open.is_some() {
+                    return;
+                }
+                let hit = self.hit_at(*x, *y).and_then(|id| self.ctx_hit(id));
+                match hit {
+                    
+                    Some(None) => self.open_ctx_at(*x, *y, CtxTarget::Folder, None),
+                    Some(Some(i)) => self.open_ctx_at(*x, *y, CtxTarget::File, Some(i)),
+                    None => {}
+                }
+            }
+            Event::PointerDown {
+                x,
+                y,
+                button: MouseButton::Left,
+            } => {
+                
+                
+                
+                
+                let (cx, cy, cw, ch) = self.content_rect.get();
+                let edge = if self.panel_left() { cx } else { cx + cw };
+                if !self.compact && (*x - edge).abs() <= 4.0 && *y >= cy && *y <= cy + ch {
+                    self.grip_drag = Some((*x, self.sb_w_now.get()));
+                    return;
+                }
+                let id = self.hit_at(*x, *y);
+                if id == Some(ID_PANE_DIVIDER) {
+                    self.divider_drag = true;
+                }
+                
+                
+                if self.menu_open
+                    && id != Some(ID_ACTION)
+                    && !matches!(id, Some(i) if (ID_MENU_ITEM0..ID_MENU_ITEM0 + MENU_ITEM_CAP).contains(&i))
+                {
+                    self.close_menu();
+                    return;
+                }
+                
+                
+                if self.ctx.is_some()
+                    && !matches!(id, Some(i) if (ID_CTX_ITEM0..ID_CTX_ITEM0 + CTX_ITEM_CAP).contains(&i))
+                {
+                    self.close_ctx();
+                    return;
+                }
+                self.pressed = id;
+                self.focus = id;
+            }
+            Event::PointerUp {
+                x,
+                y,
+                button: MouseButton::Left,
+            } => {
+                self.divider_drag = false;
+                
+                
+                if self.grip_drag.is_some() {
+                    self.grip_drag = None;
+                    self.save_session();
+                } else {
+                    self.grip_drag = None;
+                }
+                if let (Some(p), Some(u)) = (self.pressed, self.hit_at(*x, *y)) {
+                    if p == u {
+                        self.click(p);
+                    }
+                }
+                self.pressed = None;
+            }
+            Event::Scroll { dy, .. } => {
+                
+                
+                if self.dd_wheel(*dy) {
+                    return;
+                }
+                
+                
+                if self.float_open.is_some() {
+                    let rows = self.float_targets().len() as f32;
+                    let view = self.float_viewport(self.float_fh.get());
+                    let max = (rows * FLOAT_ROW_STEP - view).max(0.0);
+                    let before = self.float_scroll;
+                    
+                    self.float_scroll = (self.float_scroll - dy * FLOAT_ROW_STEP).clamp(0.0, max);
+                    let moved = self.float_scroll - before;
+                    self.scroll_hint = self.hit_rect(ID_FLOAT_ROW0).map(|r| (r, moved));
+                    return;
+                }
+                let hit = self.hit_at(self.pointer.0, self.pointer.1);
+                
+                
+                
+                
+                
+                
+                if hit == Some(ID_PREVIEW) || hit == Some(ID_PREVIEW_B) {
+                    
+                    let pane = if hit == Some(ID_PREVIEW) { 0 } else { 1 };
+                    self.scroll_preview(pane, -dy * PREVIEW_STEP);
+                    return;
+                }
+                if self.wheel_over_list(hit) {
+                    
+                    
+                    
+                    
+                    
+                    self.scroll_list(*dy * ROW_STEP);
+                }
+            }
+            
+            
+            
+            
+            Event::Key {
+                key: k @ (Key::Up | Key::Down | Key::Home | Key::End),
+                pressed: true,
+            } if self.float_open.is_some() => {
+                let rows = self.float_targets().len() as f32;
+                let view = self.float_viewport(self.float_fh.get());
+                let max = (rows * FLOAT_ROW_STEP - view).max(0.0);
+                let before = self.float_scroll;
+                self.float_scroll = match k {
+                    Key::Up => (before - FLOAT_ROW_STEP).max(0.0),
+                    Key::Down => (before + FLOAT_ROW_STEP).min(max),
+                    Key::Home => 0.0,
+                    Key::End => max,
+                    _ => before,
+                };
+                let moved = self.float_scroll - before;
+                self.scroll_hint = self.hit_rect(ID_FLOAT_ROW0).map(|r| (r, moved));
+            }
+            
+            
+            Event::Key {
+                key: k @ (Key::Up | Key::Down | Key::Home | Key::End),
+                pressed: true,
+            } if self.ctx.is_none()
+                && matches!(
+                    self.hit_at(self.pointer.0, self.pointer.1),
+                    Some(ID_PREVIEW) | Some(ID_PREVIEW_B)
+                ) =>
+            {
+                let pane = if self.hit_at(self.pointer.0, self.pointer.1) == Some(ID_PREVIEW) {
+                    0
+                } else {
+                    1
+                };
+                let page = self.preview_viewport.get().max(40.0);
+                match k {
+                    Key::Up => self.scroll_preview(pane, -40.0),
+                    Key::Down => self.scroll_preview(pane, 40.0),
+                    Key::Home => self.set_pane_scroll(pane, 0.0),
+                    Key::End => self.scroll_preview(pane, page * 1000.0),
+                    _ => {}
+                }
+            }
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } => {
+                
+                
+                if self.float_open.is_some() {
+                    self.float_open = None;
+                } else {
+                    self.close_ctx();
+                }
+            }
+            Event::FileDrop { path, x, y } => {
+                let p = path.to_string_lossy().into_owned();
+                
+                
+                
+                let target = self.hit_at(*x, *y);
+                let on_main = target == Some(ID_DOC_VIEW) || target.is_none();
+                let rows_before = self.files.len();
+                let earlier = self.selected.clone();
+                self.add_path(&p);
+                if same_drop {
+                    
+                    let shift = self.files.len() - rows_before;
+                    let mut all: Vec<usize> = earlier.iter().map(|i| i + shift).collect();
+                    for i in std::mem::take(&mut self.selected) {
+                        if !all.contains(&i) {
+                            all.push(i);
+                        }
+                    }
+                    all.sort_unstable();
+                    self.selected = all;
+                }
+                if on_main {
+                    
+                    
+                    
+                    self.open_tab(&p);
+                    self.close_ctx();
+                }
+            }
+            Event::FileHover { path, .. } => {
+                self.hover_file = path.as_ref().map(|p| p.to_string_lossy().into_owned());
+            }
+            _ => {}
+        }
+    }
+
+    fn pane_scroll(&self, pane: usize) -> f32 {
+        if pane == 0 {
+            self.preview_scroll
+        } else {
+            self.preview_scroll_b
+        }
+    }
+
+    fn set_pane_scroll(&mut self, pane: usize, v: f32) {
+        if pane == 0 {
+            self.preview_scroll = v;
+        } else {
+            self.preview_scroll_b = v;
+        }
+    }
+
+    
+    
+    
+    pub fn bench_scroll(&mut self, delta: f32) {
+        self.scroll_preview(0, delta);
+    }
+
+    
+    
+    
+    pub fn bench_scroll_state(&self) -> (f32, f32, f32, f32) {
+        (
+            self.preview_scroll,
+            self.preview_scroll_max(),
+            self.preview_content.get(),
+            self.preview_viewport.get(),
+        )
+    }
+
+    
+    
+    
+    fn preview_scroll_max(&self) -> f32 {
+        (self.preview_content.get() - self.preview_viewport.get()).max(0.0)
+    }
+
+    
+    
+    
+    fn scroll_preview(&mut self, pane: usize, delta: f32) {
+        let max = self.preview_scroll_max();
+        let before = self.pane_scroll(pane);
+        let v = (before + delta).clamp(0.0, max);
+        self.set_pane_scroll(pane, v);
+        let id = if pane == 0 { ID_PREVIEW } else { ID_PREVIEW_B };
+        self.scroll_hint = self.hit_rect(id).map(|r| (r, v - before));
+    }
+
+
+    
+    
+    
+    
+    fn remember_ui_lang(&self, lang: crate::wui::strings::Lang) {
+        if !self.persist {
+            return;
+        }
+        let s = crate::wui::settings::Settings { lang: Some(lang) };
+        let _ = match &self.settings_path {
+            Some(p) => s.save_at(p),
+            None => s.save(),
+        };
+    }
+
+    
+    
+    
+    
+    fn open_dd(&mut self, which: u8) {
+        self.dd_scroll = 0.0;
+        self.dd_highlight = 0;
+        self.dd_open = Some(which);
+        let mut dd = self.open_dropdown();
+        dd.open();
+        self.dd_scroll = dd.scroll;
+        self.dd_highlight = dd.highlight;
+    }
+
+    
+    fn open_dropdown(&self) -> Dropdown {
+        match self.dd_open {
+            Some(0) => self.engine_dropdown(),
+            Some(1) => self.lang_dropdown(),
+            _ => self.ui_lang_dropdown(),
+        }
+    }
+
+    
+    
+    
+    fn dd_key(&mut self, key: Key) -> bool {
+        if self.dd_open.is_none() {
+            return false;
+        }
+        let mut dd = self.open_dropdown();
+        match key {
+            Key::Down => dd.move_highlight(1),
+            Key::Up => dd.move_highlight(-1),
+            Key::Home => dd.highlight_end(false),
+            Key::End => dd.highlight_end(true),
+            Key::Enter => {
+                if let Some(id) = dd.choose_highlight() {
+                    self.dd_open = None;
+                    self.click(id);
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        self.dd_highlight = dd.highlight;
+        self.dd_scroll = dd.scroll;
+        true
+    }
+
+    
+    
+    
+    
+    fn dd_wheel(&mut self, dy: f32) -> bool {
+        if self.dd_open.is_none() {
+            return false;
+        }
+        let dd = self.open_dropdown();
+        let row_h = dd.row_h;
+        let max = (dd.content_h() - dd.viewport_h()).max(0.0);
+        self.dd_scroll = (self.dd_scroll - dy * row_h).clamp(0.0, max);
+        
+        
+        
+        
+        let top = (self.dd_scroll / row_h).floor() as usize;
+        let bottom = (top + dd.rows_visible()).min(dd.rows.len()).saturating_sub(1);
+        if self.dd_highlight < top || self.dd_highlight > bottom {
+            self.dd_highlight = (top..=bottom)
+                .find(|i| dd.rows[*i].enabled)
+                .unwrap_or(top);
+        }
+        true
+    }
+
+    fn click(&mut self, id: u64) {
+        let was_open = self.dd_open.take();
+        
+        
+        if self.docx_para.is_some() {
+            let mut ed = self.docx_para.take().expect("just checked");
+            if !ed.click(id) && id == ID_BACK {
+                ed.close();
+            }
+            if !ed.wants_close() {
+                self.docx_para = Some(ed);
+            }
+            return;
+        }
+        match id {
+            ID_DD_SCRIM => {}
+            ID_DD_ENGINE => {
+                if was_open == Some(0) {
+                    self.dd_open = None;
+                } else {
+                    self.open_dd(0);
+                }
+            }
+            ID_DD_LANG => {
+                if self.lang.languages_enabled() {
+                    if was_open == Some(1) {
+                        self.dd_open = None;
+                    } else {
+                        self.open_dd(1);
+                    }
+                }
+            }
+            ID_DD_UI_LANG => {
+                if was_open == Some(2) {
+                    self.dd_open = None;
+                } else {
+                    self.open_dd(2);
+                }
+            }
+            
+            
+            id if (ID_CTX_ITEM0..ID_CTX_ITEM0 + CTX_ITEM_CAP).contains(&id) => {
+                let i = (id - ID_CTX_ITEM0) as usize;
+                if let Some(item) = self.ctx_items().get(i).copied() {
+                    self.ctx_action(item);
+                }
+            }
+            ID_ACTION => {
+                self.menu_open = !self.menu_open;
+                self.menu_idx = if self.menu_open { Some(0) } else { None };
+            }
+            
+            
+            
+            ID_ADD_TAB => self.open_files(),
+            
+            
+            ID_PANE_A => self.focus_pane = 0,
+            ID_PANE_B => self.focus_pane = 1,
+            ID_ACT_FILES => self.choose_view(0),
+            ID_ACT_SETTINGS => self.choose_view(1),
+            ID_ACT_TABS => self.choose_view(VIEW_TABS),
+            
+            
+            
+            ID_SPLIT => {
+                if self.split {
+                    self.split = false;
+                    self.pane_b = None;
+                    self.focus_pane = 0;
+                } else if self.split_enabled() {
+                    let other = self
+                        .tabs
+                        .iter()
+                        .rev()
+                        .find(|t| t.as_str() != START_TAB && Some(t.as_str()) != self.active.as_deref())
+                        .cloned();
+                    self.pane_b = other;
+                    self.split = true;
+                    self.focus_pane = 1;
+                }
+            }
+            
+            
+            
+            
+            
+            
+            
+            
+            id if SETTINGS_LINES.iter().any(|l| l.id == id) => {
+                if let Some(line) = SETTINGS_LINES.iter().find(|l| l.id == id) {
+                    self.click((line.control)(self).id);
+                }
+            }
+            id if (ID_START0..ID_START0 + 8).contains(&id) => self.start_action((id - ID_START0) as usize),
+            ID_DOC_VIEW => self.promote_preview(),
+            id if (ID_MENU_ITEM0..ID_MENU_ITEM0 + MENU_ITEM_CAP).contains(&id) => {
+                self.menu_action((id - ID_MENU_ITEM0) as usize);
+            }
+            
+            
+            ID_BACK => {
+                if self.docx_para.is_some() {
+                    self.docx_para = None;
+                } else if self.float_open.is_some() {
+                    self.float_open = None;
+                } else {
+                    self.close_ctx();
+                }
+            }
+            
+            
+            id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => {
+                let i = (id - ID_FLOAT_ROW0 - 1) as usize;
+                if let Some(t) = self.float_targets().get(i).copied() {
+                    self.last_target = Some(t.to_string());
+                    self.float_open = None;
+                    self.commit(Some(t));
+                }
+            }
+            ID_FLOAT_CLOSE => self.float_open = None,
+            ID_TREE_CLOSE => {
+                self.folder = None;
+                self.tree_scroll = 0.0;
+            }
+            ID_BROWSE_MODE_FILES => {
+                self.browser.mode = crate::wui::browser::Mode::Files;
+                self.browser.reload();
+            }
+            ID_BROWSE_MODE_FOLDERS => {
+                self.browser.mode = crate::wui::browser::Mode::Folders;
+                self.browser.reload();
+            }
+            id if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id) => {
+                let i = (id - ID_TREE_ROW0) as usize;
+                let row = self.folder.as_ref().and_then(|t| t.rows.get(i)).cloned();
+                if let Some(row) = row {
+                    if row.dir {
+                        if let Some(t) = self.folder.as_mut() {
+                            t.toggle(&row.path);
+                        }
+                        self.tree_scroll = 0.0;
+                    } else if row.accepted {
+                        self.open_from_tree(&row.path);
+                    }
+                }
+            }
+            ID_BROWSE => self.open_browser(),
+            ID_FILTER => {
+                self.filter_focus = true;
+                self.filter_caret = self.filter.chars().count();
+            }
+            ID_SIDEBAR_TOGGLE => self.sidebar_hidden = !self.sidebar_hidden,
+            ID_SEC_TABS => self.tabs_collapsed = !self.tabs_collapsed,
+            ID_SEC_FILES => self.files_collapsed = !self.files_collapsed,
+            ID_BROWSE_TAB => self.browser_active = true,
+            ID_PATH => {
+                self.browser.editing = true;
+                self.browser.caret = self.browser.field.chars().count();
+            }
+            ID_BROWSE_UP => self.browser.up(),
+            ID_BROWSE_ADD => {
+                
+                
+                if self.browser.mode == crate::wui::browser::Mode::Folders {
+                    self.open_folder(self.browser.path.clone());
+                } else if let Some(paths) = self.browser.enter() {
+                    self.add_paths(&paths);
+                }
+            }
+            id if (ID_BROWSE_ROW0..ID_BROWSE_ROW0 + BROWSE_ROW_CAP).contains(&id) => {
+                let i = (id - ID_BROWSE_ROW0) as usize;
+                let dir = self.browser.entries.get(i).map(|e| e.dir).unwrap_or(false);
+                if dir {
+                    if let Some(p) = self.browser.entries.get(i).map(|e| e.path.clone()) {
+                        self.browser.open(&p);
+                    }
+                } else {
+                    self.browser.toggle(i);
+                }
+            }
+            ID_OCR => self.ocr_idx = (self.ocr_idx + 1) % OCR.len(),
+            ID_LANG_AUTO => {
+                
+                if self.lang.languages_enabled() {
+                    self.lang.choose(None);
+                }
+            }
+            ID_ENGINE_TESS => self.lang.choose_engine(crate::ocr::OcrEngine::Tesseract),
+            ID_ENGINE_QARI => self.lang.choose_engine(crate::ocr::OcrEngine::Qari),
+            id if (ID_LANG_ROW0..ID_LANG_ROW0 + LANG_ROW_CAP).contains(&id) => {
+                let i = (id - ID_LANG_ROW0) as usize;
+                
+                
+                if let Some(code) = self.lang.rows.get(i).filter(|r| r.available && self.lang.languages_enabled()).map(|r| r.code.clone()) {
+                    self.lang.choose(Some(code));
+                }
+            }
+            id if (ID_UI_LANG_ROW0..ID_UI_LANG_ROW0 + UI_LANG_ROW_CAP).contains(&id) => {
+                let i = (id - ID_UI_LANG_ROW0) as usize;
+                
+                
+                
+                if let Some(r) = crate::wui::strings::SETTINGS.get(i) {
+                    if let Ok(lang) = r.state(self.ui_lang_cover.get(i).copied().unwrap_or(false)) {
+                        self.ui_lang = lang;
+                        self.dd_open = None;
+                        self.remember_ui_lang(lang);
+                    }
+                }
+            }
+            ID_QUALITY => self.quality_idx = (self.quality_idx + 1) % QUALITY.len(),
+            id if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => {
+                
+                
+                
+                let i = (id - ID_FILEREMOVE0) as usize;
+                if let Some(gone) = self.files.get(i).map(|f| f.name.clone()) {
+                    if let Some(t) = self.tabs.iter().position(|p| p == &gone) {
+                        self.close_tab(t);
+                    }
+                    self.files.retain(|f| f.name != gone);
+                    self.selected.retain(|&s| s != i);
+                }
+            }
+            id if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id) => {
+                
+                
+                let i = (id - ID_REMOVE0) as usize;
+                if i < self.tabs.len() {
+                    let gone = self.tabs.remove(i);
+                    self.files.retain(|f| f.name != gone);
+                    if self.active.as_deref() == Some(gone.as_str()) {
+                        self.active = self.tabs.get(i).or_else(|| self.tabs.last()).cloned();
+                    }
+                }
+            }
+            id if (ID_TABCLOSE0..ID_TABCLOSE0 + TABCLOSE_CAP).contains(&id) => {
+                self.close_tab((id - ID_TABCLOSE0) as usize);
+            }
+            id if (ID_TAB0..ID_TAB0 + TAB_CAP).contains(&id) => {
+                let i = (id - ID_TAB0) as usize;
+                if let Some(path) = self.tabs.get(i).cloned() {
+                    self.activate_tab(&path);
+                }
+            }
+            id if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id) => {
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                let i = (id - ID_FILE_ROW0) as usize;
+                if let Some(name) = self.files.get(i).map(|f| f.name.clone()) {
+                    self.activate_tab(&name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    
+
+    
+    
+    
+    
+    
+    fn tree_row(&self, i: usize, r: &crate::wui::fs_tree::Row, width: f32) -> Box<dyn Widget> {
+        let id = ID_TREE_ROW0 + i as u64;
+        let hovered = self.hot(id);
+        let mut fill = rgb_of(theme::BG_RAISED);
+        if hovered {
+            fill = rgb_of(theme::BG_HOVER_RAISED);
+        }
+        let indent = r.depth as f32 * 12.0;
+        let mark_w = 16.0;
+        let body_w = (width - 32.0 - indent - mark_w - 8.0).max(60.0);
+        let mark: Box<dyn Widget> = if r.dir {
+            boxed(Disclosure {
+                open: r.open,
+                rtl: self.flow(),
+                size: mark_w,
+                rgb: rgb_of(theme::TEXT_SECONDARY),
+            })
+        } else {
+            boxed(Gap(mark_w))
+        };
+        let body: Box<dyn Widget> = if r.dir {
+            let (fid, fpolys) = crate::wui::fileicon::unified(&r.name, true);
+            boxed(MinBox {
+                w: body_w,
+                h: 20.0,
+                child: boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![boxed(Sized {
+                        w: 16.0,
+                        h: 20.0,
+                        child: boxed(FileIcon {
+                            fam: crate::wui::fileicon::Fam::Folder,
+                            rgb: rgb_of(theme::TEXT_SECONDARY),
+                            size: 16.0,
+                            nudge: 3.0,
+                            polys: Some(fpolys),
+                            id: fid,
+                        }),
+                    }), boxed(Text::ltr(
+                        &r.name,
+                        14.0,
+                        rgb_of(theme::TEXT_PRIMARY),
+                    ))],
+                }),
+            })
+        } else {
+            
+            
+            
+            
+            let name_rgb = if r.accepted {
+                rgb_of(theme::TEXT_PRIMARY)
+            } else {
+                rgb_of(theme::TEXT_SECONDARY)
+            };
+            boxed(Row {
+                spacing: 12.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    self.row_icon(&self.path_of(&r.name).to_string(), &r.name, r.accepted),
+                    boxed(MinBox {
+                        w: (body_w - 28.0).max(40.0),
+                        h: 20.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed({
+                                
+                                
+                                
+                                let mut t = Text::new(&r.name, 14.0, name_rgb);
+                                t.dir = if self.flow() {
+                                    crate::core::bidi::Dir::Rtl
+                                } else {
+                                    crate::core::bidi::Dir::Ltr
+                                };
+                                t
+                            })],
+                        }),
+                    }),
+                ],
+            })
+        };
+        boxed(Hit {
+            id,
+            child: boxed(Sized {
+                w: width,
+                h: ROW_H,
+                child: boxed(Container {
+                    ring_alpha: 1.0,
+                    ring: if self.focus == Some(id) {
+                        Some(rgb_of(theme::FOCUS_RING))
+                    } else {
+                        None
+                    },
+                    color: rgba(fill[0], fill[1], fill[2], 255),
+                    
+                    
+                    
+                    
+                    padding: 4.0,
+                    fill_h: true,
+                    radius: 12.0,
+                    child: boxed(Row {
+                        spacing: 8.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![boxed(Gap(indent)), mark, body],
+                    }),
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    fn file_row(&self, i: usize, name: &str, width: f32) -> Box<dyn Widget> {
+        let selected = self.selected.contains(&i);
+        let _open = self.tabs.iter().any(|t| t == name);
+        let hovered = self.hot(ID_FILE_ROW0 + i as u64);
+        let down = hovered && self.pressed == Some(ID_FILE_ROW0 + i as u64);
+        let mut fill = rgb_of(theme::BG_RAISED);
+        if hovered {
+            fill = rgb_of(theme::BG_HOVER_RAISED);
+        }
+        if down || selected {
+            fill = rgb_of(theme::BG_SELECTED_RAISED);
+        }
+        
+        
+        
+        
+        
+        let x_rgb = if hovered {
+            rgb_of(theme::STATE_ERROR)
+        } else {
+            rgb_of(theme::TEXT_DISABLED)
+        };
+        
+        
+        
+        
+        
+        
+        
+        
+        let is_active = self.active.as_deref() == Some(name);
+        
+        
+        
+        
+        
+        
+        
+        let edge: Box<dyn Widget> = if is_active {
+            boxed(Column {
+                spacing: 0.0,
+                fill_w: false,
+                children: vec![
+                    boxed(Gap(ROW_EDGE_INSET)),
+                    boxed(Fill {
+                        w: 2.0,
+                        h: ROW_EDGE_H,
+                        rgb: rgb_of(theme::ACCENT_PRIMARY),
+                        alpha: 1.0,
+                        radius: 1.0,
+                    }),
+                ],
+            })
+        } else {
+            
+            
+            
+            
+            boxed(Sized {
+                w: 2.0,
+                h: ROW_EDGE_H,
+                child: boxed(Gap(0.0)),
+            })
+        };
+        
+        
+        
+        
+        let hairline = if hovered {
+            Some(rgb_of(theme::hover_hairline([
+                fill[0],
+                fill[1],
+                fill[2],
+                0xFF,
+            ])))
+        } else {
+            None
+        };
+        let text_w = (width - 2.0 - 10.0 - 16.0 - 12.0 - 24.0 - 10.0).max(40.0);
+        
+        
+        
+        
+        
+        let word = row_word(self.t(), false, crate::wui::fs_tree::accepted(name));
+        let word_says_something = word_says_something(self.t(), word);
+        let name_w = name_column(text_w, word_says_something);
+        
+        
+        
+        let inner = boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: [0.0, 0.0, 0.0, 0.0],
+            padding: 4.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Row {
+                spacing: 12.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    self.row_icon(&self.path_of(name).to_string(), name, selected),
+                    boxed(MinBox {
+                        w: name_w,
+                        h: 24.0,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: vec![boxed(Gap(4.0)), boxed(Row {
+                                spacing: 8.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed({
+                                    
+                                    
+                                    
+                                    let mut t = Text::new(
+                                        name,
+                                        14.0,
+                                        rgb_of(theme::TEXT_PRIMARY),
+                                    );
+                                    t.dir = if self.flow() {
+                                        crate::core::bidi::Dir::Rtl
+                                    } else {
+                                        crate::core::bidi::Dir::Ltr
+                                    };
+                                    t
+                                })],
+                            })],
+                        }),
+                    }),
+                    
+                    
+                    
+                    boxed(Column {
+                        spacing: 0.0,
+                        fill_w: false,
+                        children: if word_says_something {
+                            vec![boxed(Gap(4.0)), boxed(Sized {
+                                w: ROW_WORD_W,
+                                h: 24.0,
+                                child: boxed(Row {
+                                    spacing: 0.0,
+                                    rtl: self.flow(),
+                                    fill_w: true,
+                                    center: false,
+                                    children: vec![boxed(Text::new(
+                                        word,
+                                        11.0,
+                                        rgb_of(theme::TEXT_SECONDARY),
+                                    ))],
+                                }),
+                            })]
+                        } else {
+                            Vec::new()
+                        },
+                    }),
+                    boxed(Column { spacing: 0.0, fill_w: false, children: vec![boxed(Gap(4.0)), boxed(MinBox {
+                        w: 24.0,
+                        h: 24.0,
+                        child: boxed(Hit {
+                            id: ID_FILEREMOVE0 + i as u64,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: true,
+                                children: vec![boxed(Text::ltr(
+                                    "×",
+                                    16.0,
+                                    x_rgb,
+                                ))],
+                            }),
+                        }),
+                    })] }),
+                ],
+            }),
+        });
+        let (first, second) = if self.flow() {
+            (edge, inner)
+        } else {
+            (inner, edge)
+        };
+        boxed(Hit {
+            id: ID_FILE_ROW0 + i as u64,
+            child: boxed(Sized {
+                w: width,
+                h: ROW_H,
+                child: boxed(Container {
+                ring_alpha: 1.0,
+                    ring: if self.focus == Some(ID_FILE_ROW0 + i as u64) {
+                        Some(rgb_of(theme::ACCENT_PRIMARY))
+                    } else {
+                        hairline
+                    },
+                    color: rgba(fill[0], fill[1], fill[2], 255),
+                    padding: 0.0,
+                    fill_h: true,
+                    radius: ROW_RADIUS,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![first, second],
+                    }),
+                }),
+            }),
+        })
+    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn picker_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        let t = self.t();
+        let ww = PICK_W.min(w);
+        let hh = PICK_H.min(h);
+        let inner = ww - PICK_PAD * 2.0;
+        let folders = self.browser.mode == crate::wui::browser::Mode::Folders;
+
+        
+        let mut up = Button::new(ID_BROWSE_UP, t.up);
+        up.bg = rgb_of(theme::BG_RAISED);
+        up.fg = rgb_of(theme::TEXT_PRIMARY);
+        up.px = 12.0;
+        up.pad_x = 4.0;
+        up.pad_y = 2.0;
+        up.ring = rgb_of(theme::FOCUS_RING);
+        up.focus = self.focus == Some(ID_BROWSE_UP);
+        up.hot = self.hot(ID_BROWSE_UP);
+        up.down = self.pressed == Some(ID_BROWSE_UP);
+
+        let path = self.browser.path.to_string_lossy().to_string();
+        let path_w = (inner - 12.0 - UP_SLOT_MIN - 8.0 - 8.0 - PICK_SEG_W * 2.0).max(80.0);
+
+        
+        
+        let seg = |id: u64, label: &str, on: bool| -> Box<dyn Widget> {
+            boxed(Hit {
+                id,
+                child: boxed(Sized {
+                    w: PICK_SEG_W,
+                    h: 28.0,
+                    child: boxed(Container {
+                        ring: if on {
+                            Some(rgb_of(theme::BORDER_SUBTLE))
+                        } else {
+                            None
+                        },
+                        ring_alpha: 1.0,
+                        color: solid(theme::BG_RAISED),
+                        padding: 0.0,
+                        fill_h: true,
+                        radius: 8.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![boxed(Text::new(
+                                label,
+                                12.0,
+                                rgb_of(if on {
+                                    theme::TEXT_PRIMARY
+                                } else {
+                                    theme::TEXT_SECONDARY
+                                }),
+                            ))],
+                        }),
+                    }),
+                }),
+            })
+        };
+
+        let header = boxed(Sized {
+            w: inner,
+            h: PICK_HEAD,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_RAISED),
+                padding: 6.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![
+                        
+                        
+                        
+                        boxed(MinBox {
+                            w: 24.0,
+                            h: 24.0,
+                            child: boxed(up),
+                        }),
+                        boxed(Sized {
+                            w: path_w,
+                            h: 20.0,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                
+                                
+                                
+                                
+                                
+                                
+                                children: vec![boxed({
+                                    let mut t = Text::ltr(&path, 14.0, rgb_of(theme::TEXT_PRIMARY));
+                                    t.ellipsis = EllipsisSide::Start;
+                                    t
+                                })],
+                            }),
+                        }),
+                        boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: false,
+                            center: false,
+                            children: vec![
+                                seg(ID_BROWSE_MODE_FILES, t.files_mode, !folders),
+                                seg(ID_BROWSE_MODE_FOLDERS, t.folders_mode, folders),
+                            ],
+                        }),
+                    ],
+                }),
+            }),
+        });
+
+        
+        
+        
+        let mut dirs: Vec<usize> = Vec::new();
+        let mut files: Vec<usize> = Vec::new();
+        let mut hidden_count = 0usize;
+        for (i, e) in self.browser.entries.iter().enumerate() {
+            if e.dir {
+                dirs.push(i);
+            } else if e.accepted {
+                files.push(i);
+            } else if !folders {
+                hidden_count += 1;
+            }
+        }
+        dirs.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
+        files.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
+        let mut idx = dirs;
+        if !folders {
+            idx.extend(files);
+        }
+
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        for &i in &idx {
+            let e = &self.browser.entries[i];
+            let picked = self.browser.selected.contains(&i);
+            let cursor = self.browser.cursor == i;
+            let hovered = self.hot(ID_BROWSE_ROW0 + i as u64);
+            let mut fill = if picked {
+                rgb_of(theme::BG_SELECTED_RAISED)
+            } else {
+                rgb_of(theme::BG_RAISED)
+            };
+            if hovered {
+                fill = rgb_of(theme::BG_HOVER_RAISED);
+            }
+            rows.push(boxed(Hit {
+                id: ID_BROWSE_ROW0 + i as u64,
+                child: boxed(Sized {
+                    w: inner,
+                    h: PICK_ROW_H,
+                    child: boxed(Container {
+                        ring_alpha: 1.0,
+                        ring: if cursor {
+                            Some(rgb_of(theme::hover_hairline([
+                                fill[0],
+                                fill[1],
+                                fill[2],
+                                0xFF,
+                            ])))
+                        } else {
+                            None
+                        },
+                        color: rgba(fill[0], fill[1], fill[2], 255),
+                        padding: 8.0,
+                        fill_h: true,
+                        radius: 12.0,
+                        child: boxed(Row {
+                            spacing: 8.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![
+                                self.row_icon(&e.path.to_string_lossy(), &e.name, false),
+                                boxed(MinBox {
+                                    w: (inner - 16.0 - 8.0 - 16.0).max(60.0),
+                                    h: 20.0,
+                                    child: boxed(Row {
+                                        spacing: 0.0,
+                                        rtl: self.flow(),
+                                        fill_w: true,
+                                        center: false,
+                                        children: vec![boxed({
+                                            
+                                            
+                                            
+                                            
+                                            
+                                            
+                                            
+                                            
+                                            
+                                            let mut t = Text::new(
+                                                &e.name,
+                                                14.0,
+                                                rgb_of(theme::TEXT_PRIMARY),
+                                            );
+                                            t.dir = if self.flow() {
+                                                crate::core::bidi::Dir::Rtl
+                                            } else {
+                                                crate::core::bidi::Dir::Ltr
+                                            };
+                                            t
+                                        })],
+                                    }),
+                                }),
+                            ],
+                        }),
+                    }),
+                }),
+            }));
+        }
+
+        
+        
+        let list: Box<dyn Widget> = match self.browser.error {
+            Some(line) => boxed(MinBox {
+                w: inner,
+                h: 20.0,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![boxed(Text::new(line, 14.0, rgb_of(theme::TEXT_SECONDARY)))],
+                }),
+            }),
+            None => boxed(ScrollColumn {
+                id: ID_BROWSE_LIST,
+                spacing: 8.0,
+                offset: 0.0,
+                
+                viewport_h: (hh - PICK_HEAD - PICK_FOOT).max(PICK_ROW_H),
+                width: inner,
+                content_h: PICK_ROW_H * idx.len() as f32,
+                fade_rgb: Some(rgb_of(theme::BG_RAISED)),
+                bar_w: 4.0,
+                bar_inset: 0.0,
+                bar_rgb: [62, 67, 80],
+                bar_alpha: 0.4,
+bar_rtl: self.flow(),
+lane: 0.0,
+                children: rows,
+            }),
+        };
+
+        
+        
+        
+        let list = boxed(Sized {
+            w: inner,
+            h: picker_list_h(hh),
+            child: list,
+        });
+
+        
+        
+        let hidden = hidden_count + self.browser.dotfiles_hidden;
+        let hidden_txt = if hidden > 0 {
+            let line = crate::wui::strings::hidden_line(self.ui_lang, hidden);
+            if self.browser.show_hidden {
+                format!("{} \u{b7} {}", t.hidden_shown, line)
+            } else {
+                line
+            }
+        } else {
+            String::new()
+        };
+        
+        
+        
+        let mut add = Button::new(ID_BROWSE_ADD, t.add_word);
+        add.bg = rgb_of(theme::BG_SUNKEN);
+        add.fg = rgb_of(theme::TEXT_PRIMARY);
+        add.px = 11.0;
+        add.pad_x = 10.0;
+        add.pad_y = 1.0;
+        add.full_w = true;
+        add.ring = rgb_of(theme::FOCUS_RING);
+        add.focus = self.focus == Some(ID_BROWSE_ADD);
+        add.hot = self.hot(ID_BROWSE_ADD);
+        add.down = self.pressed == Some(ID_BROWSE_ADD);
+        let hint = format!("Enter \u{b7} Esc: {}", t.cancel_word);
+        let footer = boxed(Sized {
+            w: inner,
+            h: PICK_FOOT,
+            child: boxed(Hit {
+                id: ID_PICK_FOOT,
+                child: boxed(Container {
+                ring: if self.focus == Some(ID_PICK_FOOT) {
+                    Some(rgb_of(theme::BORDER_STRONG))
+                } else {
+                    None
+                },
+                ring_alpha: 1.0,
+                color: solid(theme::BG_RAISED),
+                padding: 8.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![
+                        boxed(MinBox {
+                            w: (inner - 16.0 - 8.0 - PICK_ADD_W - 8.0 - PICK_HINT_W).max(40.0),
+                            h: 16.0,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::new(
+                                    &hidden_txt,
+                                    11.0,
+                                    rgb_of(theme::TEXT_SECONDARY),
+                                ))],
+                            }),
+                        }),
+                        boxed(Sized {
+                            w: PICK_ADD_W,
+                            h: 16.0,
+                            child: boxed(add),
+                        }),
+                        boxed(MinBox {
+                            w: PICK_HINT_W,
+                            h: 16.0,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::new(
+                                    &hint,
+                                    11.0,
+                                    rgb_of(theme::TEXT_SECONDARY),
+                                ))],
+                            }),
+                        }),
+                    ],
+                }),
+                }),
+            }),
+        });
+
+        boxed(Sized {
+            w: ww,
+            h: hh,
+            child: boxed(Hit {
+                id: ID_PICKER,
+                child: boxed(Container {
+                    ring: Some(rgb_of(theme::BORDER_STRONG)),
+                    ring_alpha: 1.0,
+                    color: solid(theme::BG_RAISED),
+                    padding: PICK_PAD,
+                    fill_h: true,
+                    radius: 12.0,
+                    child: boxed(Column {
+                        spacing: 0.0,
+                        fill_w: true,
+                        children: vec![header, list, footer],
+                    }),
+                }),
+            }),
+        })
+    }
+
+
+    
+    
+    
+    
+    
+    
+    
+    fn choose_view(&mut self, v: u8) {
+        if self.view == v && !self.compact {
+            self.compact = true;
+        } else {
+            
+            
+            
+            
+            if self.view != v {
+                self.tree_scroll = 0.0;
+            }
+            self.view = v;
+            self.compact = false;
+        }
+    }
+
+    
+    
+    
+    fn split_enabled(&self) -> bool {
+        let (_, _, cw, _) = self.content_rect.get();
+        self.doc_count() >= 2 && cw >= 648.0
+    }
+
+    
+    
+    fn activate_tab(&mut self, path: &str) {
+        if self.split && self.focus_pane == 1 {
+            self.pane_b = Some(path.to_string());
+        } else {
+            self.open_tab(path);
+        }
+    }
+
+    
+    pub fn toggle_compact(&mut self) {
+        self.compact = !self.compact;
+    }
+
+    
+    
+    fn doc_count(&self) -> usize {
+        self.tabs.iter().filter(|t| t.as_str() != START_TAB).count()
+    }
+
+    
+    fn tab_title(&self, path: &str) -> String {
+        if path == START_TAB {
+            self.t().new_tab.to_string()
+        } else {
+            path.to_string()
+        }
+    }
+
+    
+    
+    
+    
+    
+    
+    fn tabs_header_label(&self) -> String {
+        format!("{} ({})", self.t().tabs, self.num(self.tabs.len()))
+    }
+
+    
+    
+    fn panel_revealed(&self, size: (f32, f32)) -> bool {
+        if !self.compact {
+            return false;
+        }
+        let sidebar_w = self.sidebar_width(size.0);
+        self.sb_w_now.set(sidebar_w);
+        let edge = if self.panel_left() {
+            self.pointer.0
+        } else {
+            size.0 - self.pointer.0
+        };
+        let inside = if self.panel_left() {
+            self.pointer.0 <= sidebar_w + ACTIVITY_W
+        } else {
+            self.pointer.0 >= size.0 - sidebar_w - ACTIVITY_W
+        };
+        let r = edge <= EDGE_REVEAL || inside;
+        if std::env::var("SIGHA_TRACE_REVEAL").is_ok() {
+            eprintln!(
+                "wui: reveal compact={} pointer=({:.0},{:.0}) edge={:.0} inside={} -> {}",
+                self.compact, self.pointer.0, self.pointer.1, edge, inside, r
+            );
+        }
+        r
+    }
+
+    
+    
+    fn top_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        let title = self
+            .shown_document()
+            .or_else(|| self.browser_active.then(|| self.t().open_files.to_string()))
+            .unwrap_or_else(|| self.t().start_title.to_string());
+        boxed(Sized {
+            w,
+            h,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_SIDEBAR),
+                padding: 16.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![
+                        boxed(MinBox {
+                            
+                            
+                            
+                            w: (w - 32.0 - 24.0).max(40.0),
+                            h: 20.0,
+                            child: boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::ltr(
+                                    &title,
+                                    12.0,
+                                    rgb_of(theme::TEXT_SECONDARY),
+                                ))],
+                            }),
+                        }),
+                        
+                        
+                        
+                        self.icon_button(ID_ADD_TAB, "+", true, false),
+                    ],
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    
+    fn activity_item(&self, id: u64, selected: bool, icon: Box<dyn Widget>) -> Box<dyn Widget> {
+        let face = icon_face(icon_state(true, selected, self.hot(id)));
+        let fill = match face.fill {
+            Some(c) => solid(c),
+            None => [0.0, 0.0, 0.0, 0.0],
+        };
+        boxed(Hit {
+            id,
+            child: boxed(Sized {
+                w: 24.0,
+                h: 24.0,
+                child: boxed(Container {
+                    ring_alpha: 1.0,
+                    ring: if self.focus == Some(id) {
+                        Some(rgb_of(theme::FOCUS_RING))
+                    } else {
+                        None
+                    },
+                    color: fill,
+                    padding: 4.0,
+                    fill_h: true,
+                    radius: 8.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![icon],
+                    }),
+                }),
+            }),
+        })
+    }
+
+    
+    
+    fn activity_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        
+        
+        
+        let ink = |on: bool| rgb_of(icon_face(icon_state(true, on, false)).glyph);
+        let files_icon = boxed(Column {
+            spacing: 3.0,
+            fill_w: false,
+            children: vec![
+                boxed(Fill {
+                    w: 14.0,
+                    h: 2.0,
+                    rgb: ink(self.view == VIEW_TREE),
+                    alpha: 1.0,
+                    radius: 1.0,
+                }),
+                boxed(Fill {
+                    w: 14.0,
+                    h: 2.0,
+                    rgb: ink(self.view == VIEW_TREE),
+                    alpha: 1.0,
+                    radius: 1.0,
+                }),
+                boxed(Fill {
+                    w: 10.0,
+                    h: 2.0,
+                    rgb: ink(self.view == VIEW_TREE),
+                    alpha: 1.0,
+                    radius: 1.0,
+                }),
+            ],
+        });
+        let gear = boxed(Ring {
+            fraction: 1.0,
+            diameter: 16.0,
+            thickness: 2.0,
+            color: {
+                let c = ink(self.view == VIEW_SETTINGS);
+                rgba(c[0], c[1], c[2], 255)
+            },
+            track: {
+                let c = ink(self.view == VIEW_SETTINGS);
+                rgba(c[0], c[1], c[2], 255)
+            },
+        });
+        
+        
+        
+        let tabs_icon = boxed(Column {
+            spacing: 2.0,
+            fill_w: false,
+            children: vec![
+                boxed(Fill {
+                    w: 9.0,
+                    h: 4.0,
+                    rgb: ink(self.view == VIEW_TABS),
+                    alpha: 1.0,
+                    radius: 1.5,
+                }),
+                boxed(Fill {
+                    w: 14.0,
+                    h: 8.0,
+                    rgb: ink(self.view == VIEW_TABS),
+                    alpha: 1.0,
+                    radius: 2.0,
+                }),
+            ],
+        });
+        boxed(Sized {
+            w,
+            h,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                
+                
+                
+                color: solid(theme::BG_BASE),
+                padding: 12.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Column {
+                    spacing: 8.0,
+                    fill_w: true,
+                    children: vec![
+                        boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![self.activity_item(ID_ACT_FILES, self.view == VIEW_TREE, files_icon)],
+                        }),
+                        boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![self.activity_item(ID_ACT_TABS, self.view == VIEW_TABS, tabs_icon)],
+                        }),
+                        boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![self.activity_item(ID_ACT_SETTINGS, self.view == VIEW_SETTINGS, gear)],
+                        }),
+                    ],
+                }),
+            }),
+        })
+    }
+
+    
+    
+    fn icon_button(&self, id: u64, glyph: &str, enabled: bool, on: bool) -> Box<dyn Widget> {
+        let face = icon_face(icon_state(enabled, on, self.hot(id)));
+        
+        
+        let rgb = if self.focus == Some(id) {
+            rgb_of(theme::TEXT_PRIMARY)
+        } else {
+            rgb_of(face.glyph)
+        };
+        
+        
+        
+        let fill = match face.fill {
+            Some(c) => solid(c),
+            None => [0.0, 0.0, 0.0, 0.0],
+        };
+        boxed(Hit {
+            id,
+            child: boxed(Sized {
+                w: 24.0,
+                h: 24.0,
+                child: boxed(Container {
+                ring_alpha: 1.0,
+                    ring: if enabled && self.focus == Some(id) {
+                        Some(rgb_of(theme::FOCUS_RING))
+                    } else {
+                        None
+                    },
+                    color: fill,
+                    padding: 0.0,
+                    fill_h: true,
+                    radius: 8.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![if glyph == "split" {
+                            boxed(crate::wui::tree::SplitIcon { rgb })
+                        } else {
+                            boxed(Text::ltr(glyph, 16.0, rgb))
+                        }],
+                    }),
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    fn tab_section(&self, w: f32, small: bool) -> Box<dyn Widget> {
+        if self.tabs.is_empty() {
+            return boxed(Gap(0.0));
+        }
+        let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
+        
+        
+        
+        
+        
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        if self.split {
+            let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+            let a = self.active.as_ref().and_then(|p| self.tabs.iter().position(|t| t == p));
+            let b = self
+                .pane_b
+                .as_ref()
+                .and_then(|p| self.tabs.iter().position(|t| t == p));
+            if let (Some(a), Some(b)) = (a, b) {
+                order.retain(|&i| i != a && i != b);
+                order.insert(0, a);
+                order.insert(1, b);
+            }
+            let mut pair: Vec<Box<dyn Widget>> = Vec::new();
+            for (n, &i) in order.iter().enumerate() {
+                let path = &self.tabs[i];
+                if n < 2 && order.len() >= 2 {
+                    pair.push(self.tab_row(i, path, w, row_h));
+                } else {
+                    rows.push(self.tab_row(i, path, w, row_h));
+                }
+            }
+            if pair.len() == 2 {
+                rows.insert(
+                    0,
+                    boxed(Container {
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                        ring_alpha: 0.11,
+                        color: solid(theme::BG_SIDEBAR),
+                        
+                        
+                        
+                        
+                        padding: 1.0,
+                        fill_h: false,
+                        radius: 12.0,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: pair,
+                        }),
+                    }),
+                );
+            }
+        } else {
+            for (i, path) in self.tabs.iter().enumerate() {
+                rows.push(self.tab_row(i, path, w, row_h));
+            }
+        }
+        
+        
+        if self.tabs_collapsed && self.filter.trim().is_empty() {
+            rows.clear();
+        }
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Column {
+                    spacing: 8.0,
+                    fill_w: true,
+                    children: rows,
+                }),
+                boxed(Gap(16.0)),
+            ],
+        })
+    }
+
+    
+    
+    fn tab_row(&self, i: usize, path: &str, width: f32, h: f32) -> Box<dyn Widget> {
+        let id = ID_TAB0 + i as u64;
+        let active = self.active.as_deref() == Some(path);
+        let hovered = self.hot(id);
+        
+        
+        let base = if active {
+            theme::BG_SELECTED
+        } else if hovered {
+            theme::BG_HOVER
+        } else {
+            theme::BG_SIDEBAR
+        };
+        
+        
+        let fill = rgb_of(base);
+        
+        
+        
+        
+        
+        
+        let inner = boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: [0.0, 0.0, 0.0, 0.0],
+            padding: 4.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(Gap(8.0)),
+                    if path == START_TAB {
+                        
+                        
+                        
+                        
+                        boxed(Sized {
+                            w: 16.0,
+                            h: 20.0,
+                            child: boxed(crate::wui::tree::Mark::new(
+                                16.0,
+                                rgb_of(if active {
+                                    theme::TEXT_PRIMARY
+                                } else {
+                                    theme::TEXT_SECONDARY
+                                }),
+                            )),
+                        })
+                    } else {
+                        self.row_icon(path, path, active)
+                    },
+                    boxed(MinBox {
+                        w: (width - 32.0 - 16.0 - 8.0 - 16.0 - 8.0).max(40.0),
+                        h: 24.0,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: {
+                                let lines: Vec<Box<dyn Widget>> = vec![boxed(Gap(4.0)), boxed(Row {
+                                    spacing: 0.0,
+                                    rtl: self.flow(),
+                                    fill_w: true,
+                                    center: false,
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    children: vec![boxed(if path == START_TAB {
+                                        Text::new(
+                                            &self.tab_title(path),
+                                            14.0,
+                                            rgb_of(theme::TEXT_PRIMARY),
+                                        )
+                                    } else {
+                                        Text::ltr(
+                                            &self.tab_title(path),
+                                            14.0,
+                                            rgb_of(theme::TEXT_PRIMARY),
+                                        )
+                                    })],
+                                })];
+                                lines
+                            },
+                        }),
+                    }),
+                    boxed(Column {
+                        spacing: 0.0,
+                        fill_w: false,
+                        children: vec![
+                            
+                            
+                            
+                            
+                            boxed(Gap(8.0)),
+                            boxed(MinBox {
+                                w: 16.0,
+                                h: 16.0,
+                                child: boxed(Hit {
+                                    id: ID_REMOVE0 + i as u64,
+                                    child: boxed(Row {
+                                        spacing: 0.0,
+                                        rtl: self.flow(),
+                                        fill_w: true,
+                                        center: true,
+                                        children: vec![boxed(Text::ltr(
+                                            "×",
+                                            16.0,
+                                            if hovered {
+                                                rgb_of(theme::TEXT_PRIMARY)
+                                            } else {
+                                                rgb_of(theme::TEXT_SECONDARY)
+                                            },
+                                        ))],
+                                    }),
+                                }),
+                            }),
+                        ],
+                    }),
+                    boxed(Gap(8.0)),
+                ],
+            }),
+        });
+        
+        
+        
+        
+        let _ = h;
+        let edge = boxed(Gap(2.0));
+        let (first, second) = if self.flow() {
+            (edge, inner)
+        } else {
+            (inner, edge)
+        };
+        boxed(Hit {
+            id,
+            child: boxed(Sized {
+                w: width,
+                h,
+                child: boxed(Container {
+                ring_alpha: 1.0,
+                    ring: if self.focus == Some(id) {
+                        Some(rgb_of(theme::FOCUS_RING))
+                    } else {
+                        None
+                    },
+                    color: rgba(fill[0], fill[1], fill[2], 255),
+                    padding: 0.0,
+                    fill_h: true,
+                    radius: 12.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![first, second],
+                    }),
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    
+    fn settings_rows(&self, w: f32) -> Box<dyn Widget> {
+        let mut rows: Vec<Box<dyn Widget>> = Vec::with_capacity(SETTINGS_LINES.len());
+        for line in SETTINGS_LINES {
+            let id = line.id;
+            let hovered = self.hot(id);
+            let fill = Self::settings_row_fill(hovered);
+            
+            
+            let value = (line.control)(self).current_label().to_string();
+            rows.push(boxed(Hit {
+                id,
+                child: boxed(MinBox {
+                    w,
+                    h: 36.0,
+                    child: boxed(Container {
+                        ring_alpha: 1.0,
+                        ring: if self.focus == Some(id) {
+                            Some(rgb_of(theme::FOCUS_RING))
+                        } else {
+                            None
+                        },
+                        color: rgba(fill[0], fill[1], fill[2], 255),
+                        padding: 12.0,
+                        
+                        
+                        
+                        fill_h: false,
+                        radius: 8.0,
+                        child: boxed(Row {
+                            spacing: 8.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![
+                                boxed(Text::new(
+                                    (line.label)(self.t()),
+                                    14.0,
+                                    rgb_of(theme::TEXT_PRIMARY),
+                                )),
+                                boxed(Text::new(&value, 12.0, rgb_of(theme::TEXT_SECONDARY))),
+                            ],
+                        }),
+                    }),
+                }),
+            }));
+        }
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: rows,
+        })
+    }
+
+    fn settings_page(&self, _w: f32, _h: f32) -> Box<dyn Widget> {
+        
+        
+        let mut lines: Vec<Box<dyn Widget>> = vec![
+            boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![boxed(Text::new(
+                    self.t().settings,
+                    16.0,
+                    rgb_of(theme::TEXT_PRIMARY),
+                ))],
+            }),
+            boxed(Gap(20.0)),
+        ];
+        for (i, line) in SETTINGS_LINES.iter().enumerate() {
+            if i > 0 {
+                lines.push(boxed(Gap(12.0)));
+            }
+            lines.push(self.setting_line((line.label)(self.t()), boxed((line.control)(self))));
+        }
+        boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: solid(theme::BG_BASE),
+            padding: 24.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Column {
+                spacing: 0.0,
+                fill_w: true,
+                children: lines,
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    fn sidebar_width(&self, win: f32) -> f32 {
+        let auto = (win * 0.28).clamp(SIDEBAR_MIN, SIDEBAR_MAX).min(win * 0.5);
+        match self.sidebar_w_override {
+            Some(w) => w.clamp(SIDEBAR_MIN, SIDEBAR_MAX).min(win * 0.5),
+            None => auto,
+        }
+    }
+
+    
+    
+    
+    fn sync_filter(&mut self) {
+        if let Some(t) = self.folder.as_mut() {
+            t.set_filter(&self.filter);
+        }
+    }
+
+    fn shows(&self, name: &str) -> bool {
+        crate::wui::fs_tree::name_matches(&self.filter, name)
+    }
+
+    
+    
+    
+    
+    fn filter_field(&self, w: f32) -> TextField {
+        let mut f = TextField::new(ID_FILTER, w, 32.0);
+        f.value = self.filter.clone();
+        f.caret = self.filter_caret;
+        f.focused = self.filter_focus;
+        
+        
+        
+        
+        f.bg = rgb_of(theme::BG_FIELD);
+        f.border = rgb_of(theme::BORDER_SUBTLE);
+        f.fg = rgb_of(theme::TEXT_PRIMARY);
+        f.dim = rgb_of(theme::TEXT_SECONDARY);
+        f.ring = rgb_of(theme::FOCUS_RING);
+        f.placeholder = self.t().filter_hint.to_string();
+        
+        
+        
+        
+        f.magnifier = true;
+        
+        
+        f.dir = if self.flow() {
+            crate::core::bidi::Dir::Rtl
+        } else {
+            crate::core::bidi::Dir::Ltr
+        };
+        f
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn filter_band(&self, inner_w: f32) -> Box<dyn Widget> {
+        boxed(MinBox {
+            w: inner_w,
+            h: FILTER_BAND_H,
+            child: boxed(Column {
+                spacing: 0.0,
+                fill_w: true,
+                children: vec![
+                    boxed(MinBox {
+                        w: inner_w,
+                        h: FILTER_FIELD_H,
+                        child: boxed(self.filter_field(inner_w)),
+                    }),
+                    boxed(Gap(FILTER_RULE_GAP)),
+                    boxed(Fill {
+                        w: inner_w,
+                        h: 1.0,
+                        rgb: rgb_of(theme::BORDER_STRONG),
+                        alpha: 1.0,
+                        radius: 0.0,
+                    }),
+                ],
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    fn sidebar_title(&self, inner_w: f32) -> Box<dyn Widget> {
+        boxed(MinBox {
+            w: inner_w,
+            h: SIDEBAR_TITLE_H,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(MinBox {
+                        w: (inner_w - 24.0).max(40.0),
+                        h: 20.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::new(
+                                self.t().explorer,
+                                13.0,
+                                rgb_of(theme::TEXT_SECONDARY),
+                            ))],
+                        }),
+                    }),
+                    boxed(MinBox {
+                        w: 16.0,
+                        h: 16.0,
+                        child: boxed(Hit {
+                            id: ID_SIDEBAR_TOGGLE,
+                            child: boxed(Text::ltr("\u{ab}", 14.0, rgb_of(theme::TEXT_SECONDARY))),
+                        }),
+                    }),
+                ],
+            }),
+        })
+    }
+
+    fn panel_frame(&self, inner_w: f32, children: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
+        
+        
+        
+        
+        boxed(Inset::all(
+            PANEL_GAP,
+            boxed(Container {
+                ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                ring_alpha: 1.0,
+                color: solid(theme::BG_SIDEBAR),
+                padding: 16.0,
+                fill_h: true,
+                radius: 12.0,
+                child: boxed(Column {
+                    spacing: 0.0,
+                    fill_w: true,
+                    children: {
+                        
+                        
+                        
+                        let mut all: Vec<Box<dyn Widget>> =
+                            vec![self.sidebar_title(inner_w)];
+                        all.extend(children);
+                        all
+                    },
+                }),
+            }),
+        ))
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn file_count_label(&self) -> Option<String> {
+        let n = match &self.folder {
+            Some(t) => t.rows.iter().filter(|r| !r.dir).count(),
+            None => self.files.iter().filter(|f| self.shows(&f.name)).count(),
+        };
+        if n == 0 {
+            None
+        } else {
+            Some(crate::wui::strings::counted(
+                self.ui_lang,
+                crate::wui::strings::Noun::File,
+                n,
+            ))
+        }
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    fn list_footer(&self, inner_w: f32) -> Box<dyn Widget> {
+        let Some(line) = self.notice.as_deref() else {
+            return boxed(Gap(FOOTER_H));
+        };
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Gap(8.0)),
+                
+                
+                
+                
+                boxed(Sized {
+                    w: inner_w,
+                    h: 1.0,
+                    child: boxed(Container {
+                        ring: None,
+                        ring_alpha: 1.0,
+                        color: solid(theme::BORDER_SUBTLE),
+                        padding: 0.0,
+                        fill_h: true,
+                        radius: 0.0,
+                        child: boxed(Gap(0.0)),
+                    }),
+                }),
+                boxed(Gap(8.0)),
+                boxed(MinBox {
+                    w: inner_w,
+                    h: 24.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![boxed(Text::new(
+                            line,
+                            12.0,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        ))],
+                    }),
+                }),
+            ],
+        })
+    }
+
+    fn sidebar(&self, now_secs: u32, w: f32, h: f32) -> Box<dyn Widget> {
+        let _ = now_secs;
+        
+        
+        
+        let h = h - 2.0 * PANEL_GAP - SIDEBAR_TITLE_H;
+        let inner_w = w - 32.0 - 2.0 * PANEL_GAP;
+        let small = h < 500.0;
+        
+        
+        
+        
+        let filter = |inner_w: f32| self.filter_band(inner_w);
+        if self.view == VIEW_TABS {
+            
+            
+            
+            let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
+            let step = row_h + 8.0;
+            let mut kids: Vec<Box<dyn Widget>> = vec![
+                boxed(Gap(8.0)),
+                filter(inner_w),
+                boxed(Gap(8.0)),
+                
+                
+                
+                boxed(MinBox {
+                    w: inner_w,
+                    h: 28.0,
+                    child: boxed(Row {
+                        spacing: 8.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![boxed(Text::new(
+                            &self.tabs_header_label(),
+                            14.0,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        ))],
+                    }),
+                }),
+                boxed(Gap(8.0)),
+            ];
+            let stack = 16.0 + 8.0 + FILTER_BAND_H + 8.0 + 28.0 + 8.0 + FOOTER_H + 16.0;
+            let avail = (h - stack).max(row_h * 2.0);
+            let n = ((avail + 8.0) / step).floor().max(2.0);
+            let vh = n * step - 8.0;
+            self.tree_viewport.set(vh);
+            kids.push(boxed(ScrollColumn {
+                id: ID_TREE,
+                spacing: 8.0,
+                offset: self.tree_scroll,
+                viewport_h: vh,
+                width: inner_w,
+                content_h: (self.tabs.len() as f32 * step).max(0.0),
+                fade_rgb: Some(rgb_of(theme::BG_SIDEBAR)),
+                bar_w: 4.0,
+                bar_inset: 0.0,
+                bar_rgb: [62, 67, 80],
+                bar_alpha: 0.4,
+                bar_rtl: self.flow(),
+                lane: 0.0,
+                children: vec![self.tab_section(inner_w, small)],
+            }));
+            return self.panel_frame(inner_w, kids);
+        }
+        let mut children: Vec<Box<dyn Widget>> = vec![
+            boxed(Gap(8.0)),
+            
+            
+            
+            filter(inner_w),
+            boxed(Gap(8.0)),
+        ];
+        match self.view {
+            1 => {
+                children.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![boxed(Text::new(
+                        self.t().settings,
+                        16.0,
+                        rgb_of(theme::TEXT_PRIMARY),
+                    ))],
+                }));
+                children.push(boxed(Gap(8.0)));
+                children.push(self.settings_rows(inner_w));
+            }
+            _ => {
+                
+                
+                
+                
+                let header: Box<dyn Widget> = match &self.folder {
+                    Some(t) => {
+                        let name = t
+                            .root
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| t.root.to_string_lossy().into_owned());
+                        boxed(MinBox {
+                            w: inner_w,
+                            h: 28.0,
+                            child: boxed(Row {
+                                spacing: 8.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: true,
+                                children: vec![
+                                    boxed(Disclosure {
+                                        open: !self.files_collapsed,
+                                        rtl: self.flow(),
+                                        size: 16.0,
+                                        rgb: rgb_of(theme::TEXT_SECONDARY),
+                                    }),
+                                    boxed(MinBox {
+                                        w: (inner_w - 40.0).max(40.0),
+                                        h: 20.0,
+                                        child: boxed(Row {
+                                            spacing: 8.0,
+                                            rtl: self.flow(),
+                                            fill_w: true,
+                                            center: false,
+                                            children: {
+                                                let mut kids: Vec<Box<dyn Widget>> =
+                                                    vec![boxed(Text::new(
+                                                        &name,
+                                                        16.0,
+                                                        rgb_of(theme::TEXT_PRIMARY),
+                                                    ))];
+                                                
+                                                
+                                                
+                                                if let Some(count) = self.file_count_label() {
+                                                    kids.push(boxed(Text::new(
+                                                        &count,
+                                                        12.0,
+                                                        rgb_of(theme::TEXT_SECONDARY),
+                                                    )));
+                                                }
+                                                kids
+                                            },
+                                        }),
+                                    }),
+                                    boxed(MinBox {
+                                        w: 16.0,
+                                        h: 16.0,
+                                        child: boxed(Hit {
+                                            id: ID_TREE_CLOSE,
+                                            child: boxed(Text::ltr(
+                                                "×",
+                                                14.0,
+                                                rgb_of(theme::TEXT_SECONDARY),
+                                            )),
+                                        }),
+                                    }),
+                                ],
+                            }),
+                        })
+                    }
+                    
+                    
+                    
+                    
+                    None if self.files.is_empty() => boxed(MinBox {
+                        w: inner_w,
+                        h: 28.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::new(
+                                self.t().no_folder,
+                                14.0,
+                                rgb_of(theme::TEXT_SECONDARY),
+                            ))],
+                        }),
+                    }),
+                    
+                    
+                    None => boxed(Gap(0.0)),
+                };
+                let header_h = 28.0 + 8.0;
+                children.push(boxed(Hit {
+                    id: ID_SEC_FILES,
+                    child: header,
+                }));
+                
+                
+                children.push(boxed(Gap(8.0)));
+                let mut rows: Vec<Box<dyn Widget>> = Vec::with_capacity(self.files.len());
+                match &self.folder {
+                    Some(t) => {
+                        if t.rows.is_empty() {
+                            rows.push(boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::new(
+                                    self.t().empty_folder,
+                                    14.0,
+                                    rgb_of(theme::TEXT_SECONDARY),
+                                ))],
+                            }));
+                        }
+                        for (i, r) in t.rows.iter().enumerate() {
+                            rows.push(self.tree_row(i, r, inner_w));
+                        }
+                    }
+                    None => {
+                        for (i, f) in self.files.iter().enumerate() {
+                            
+                            
+                            
+                            
+                            if self.shows(&f.name) {
+                                rows.push(self.file_row(i, &f.name, inner_w));
+                            }
+                        }
+                    }
+                }
+                if self.files_collapsed && self.filter.trim().is_empty() {
+                    rows.clear();
+                }
+                
+                
+                
+                
+                let stack = 16.0 + 8.0 + header_h + FOOTER_H + 16.0 + FILTER_BAND_H + 8.0;
+                let avail = (h - stack).max(ROW_H * 2.0);
+                let n = ((avail + 8.0) / ROW_STEP).floor().max(2.0);
+                let vh = n * ROW_STEP - 8.0;
+                self.tree_viewport.set(vh);
+                
+                
+                
+                let content_h = (rows.len() as f32 * ROW_STEP - 8.0).max(0.0);
+                self.tree_content.set(content_h);
+                children.push(boxed(ScrollColumn {
+                    id: ID_TREE,
+                    spacing: 8.0,
+                    offset: self.tree_scroll,
+                    viewport_h: vh,
+                    width: inner_w,
+                    content_h,
+                    fade_rgb: Some(rgb_of(theme::BG_SIDEBAR)),
+                    bar_w: 4.0,
+                    bar_inset: 0.0,
+                    bar_rgb: [62, 67, 80],
+                    bar_alpha: 0.4,
+bar_rtl: self.flow(),
+lane: 0.0,
+                    children: rows,
+                }));
+                
+                
+                
+                
+                
+                children.push(boxed(Gap((avail - vh).max(0.0))));
+                children.push(self.list_footer(inner_w));
+            }
+        }
+        self.panel_frame(inner_w, children)
+    }
+
+    fn home_screen(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        
+        
+        
+        
+        let zone_w = (w - 160.0).max(120.0);
+        let content_h = 32.0 + 16.0 + 160.0 + 24.0 + 36.0 + 16.0 + 16.0;
+        boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: solid(theme::BG_BASE),
+            padding: 24.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Column {
+                spacing: 0.0,
+                fill_w: true,
+                children: vec![
+                    boxed(Gap(((h - 48.0 - content_h) * 0.5).max(8.0))),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(Text::new(
+                            self.t().start_title,
+                            24.0,
+                            rgb_of(theme::TEXT_PRIMARY),
+                        ))],
+                    }),
+                    boxed(Gap(16.0)),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(DropZone::new(zone_w, 160.0, self.t().drop_here))],
+                    }),
+                    boxed(Gap(24.0)),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed({
+                            let mut b = Button::new(ID_BROWSE, self.t().open_files);
+                            b.bg = rgb_of(theme::BG_RAISED);
+                            b.fg = rgb_of(theme::TEXT_PRIMARY);
+                            b.px = 12.0;
+                            b.pad_y = 8.0;
+                            b.ring = rgb_of(theme::FOCUS_RING);
+                            b.focus = self.focus == Some(ID_BROWSE);
+                            b.hot = self.hot(ID_BROWSE);
+                            b.down = self.pressed == Some(ID_BROWSE);
+                            b
+                        })],
+                    }),
+                    boxed(Gap(16.0)),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(Text::new(
+                            self.t().paste_hint,
+                            12.0,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        ))],
+                    }),
+                ],
+            }),
+        })
+    }
+
+    
+    
+    
+    fn start_action(&mut self, i: usize) {
+        match i {
+            0 => self.open_files(),
+            1 => self.handle(&Event::PasteRequested),
+            _ => {}
+        }
+    }
+
+    
+    
+    fn pane(&self, doc: Option<String>, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
+        match doc {
+            Some(p) if p != START_TAB => self.document(&p, w, h, pane),
+            _ => self.watermark(w, h),
+        }
+    }
+
+    
+    
+    
+    
+    
+    
+    fn watermark(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        let card_w = (w - 48.0).min(720.0);
+        let card_h = (h - 48.0).max(240.0);
+        
+        let mark = (w * 0.36).clamp(160.0, 260.0);
+        boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: solid(theme::BG_BASE),
+            padding: 24.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                children: vec![boxed(Sized {
+                    w: card_w,
+                    h: card_h,
+                    child: boxed(Container {
+                        ring: None,
+                        ring_alpha: 1.0,
+                        
+                        
+                        
+                        color: solid(theme::BG_BASE),
+                        padding: 24.0,
+                        fill_h: true,
+                        radius: 0.0,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: vec![
+                                boxed(Gap(((card_h - 48.0 - mark) * 0.5).max(0.0))),
+                                boxed(Row {
+                                    spacing: 0.0,
+                                    rtl: self.flow(),
+                                    fill_w: true,
+                                    center: true,
+                                    children: vec![boxed(
+                                        Mark::new(mark, rgb_of(theme::TEXT_PRIMARY))
+                                            .with_alpha(0.12),
+                                    )],
+                                }),
+                            ],
+                        }),
+                    }),
+                })],
+            }),
+        })
+    }
+
+    
+    
+    fn path_of<'a>(&'a self, name: &'a str) -> &'a str {
+        self.files
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.path.to_str().unwrap_or(name))
+            .unwrap_or(name)
+    }
+
+    
+    
+    
+    fn identity_of(&self, path: &str) -> Option<crate::sniff::Identified> {
+        let mut cache = self.identities.borrow_mut();
+        cache
+            .entry(path.to_string())
+            .or_insert_with(|| crate::sniff::identify(path).ok())
+            .clone()
+    }
+
+    
+    
+    fn kind_of_file(&self, path: &str) -> String {
+        let claimed = crate::util::ext_of(path);
+        let hint = crate::kind_of(&claimed);
+        match self.identity_of(path) {
+            Some(id) => id.kind(hint).unwrap_or(hint).to_string(),
+            None => hint.to_string(),
+        }
+    }
+
+    
+    
+    
+    
+    
+    fn row_family(&self, path: &str, name: &str) -> crate::wui::fileicon::Fam {
+        let cached = self
+            .identities
+            .borrow()
+            .get(path)
+            .and_then(|i| i.as_ref().and_then(|i| i.sniff.as_ref().map(|s| s.kind.to_string())));
+        match cached {
+            Some(kind) => crate::wui::fileicon::family(&kind),
+            None => crate::wui::fileicon::family_of_name(name),
+        }
+    }
+
+    
+    
+    
+    
+    fn icon_ink(&self, fam: crate::wui::fileicon::Fam, emphasis: bool) -> [u8; 3] {
+        use crate::wui::fileicon::Fam;
+        let ink = match fam {
+            Fam::Pdf => theme::TYPE_PDF,
+            Fam::Doc => theme::TYPE_DOC,
+            Fam::Text => theme::TYPE_TEXT,
+            Fam::Sheet => theme::TYPE_SHEET,
+            Fam::Slides => theme::TYPE_SLIDES,
+            Fam::Image => theme::TYPE_IMAGE,
+            Fam::Audio => theme::TYPE_AUDIO,
+            Fam::Video => theme::TYPE_VIDEO,
+            Fam::Model => theme::TYPE_MODEL,
+            Fam::Archive => theme::TYPE_ARCHIVE,
+            Fam::Folder => theme::TYPE_FOLDER,
+            Fam::Generic => theme::TYPE_GENERIC,
+        };
+        
+        
+        let _ = emphasis;
+        rgb_of(ink)
+    }
+
+    
+    
+    
+    
+    fn preview_glyph(&self, path: &str, ink: [u8; 3]) -> Box<dyn Widget> {
+        let fam = self.row_family(path, path);
+        let (polys, id) = match crate::wui::fileicon::material(path) {
+            Some((id, polys)) => (Some(polys), id),
+            None => (None, 0),
+        };
+        boxed(FileIcon {
+            fam,
+            rgb: ink,
+            size: 48.0,
+            nudge: 0.0,
+            polys,
+            id,
+        })
+    }
+
+    
+    
+    
+    
+    fn row_icon(&self, path: &str, name: &str, emphasis: bool) -> Box<dyn Widget> {
+        let _ = path;
+        let fam = self.row_family(path, name);
+        
+        
+        let (id, polys) = crate::wui::fileicon::unified(name, false);
+        let ink = if emphasis {
+            rgb_of(theme::TEXT_PRIMARY)
+        } else {
+            rgb_of(theme::TEXT_SECONDARY)
+        };
+        boxed(Sized {
+            w: 16.0,
+            h: 20.0,
+            child: boxed(FileIcon {
+                fam,
+                rgb: ink,
+                size: 16.0,
+                nudge: 7.0,
+                polys: Some(polys),
+                id,
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    fn read_path(&self, path: &str) -> String {
+        self.entry_for(path)
+            .and_then(|f| f.report.as_ref())
+            .and_then(|o| o.repaired.as_ref())
+            .map(|r| r.copy.clone())
+            .unwrap_or_else(|| path.to_string())
+    }
+
+    
+    fn entry_for(&self, path: &str) -> Option<&FileEntry> {
+        self.files
+            .iter()
+            .find(|f| f.path == std::path::Path::new(path))
+    }
+
+    
+    
+    
+    fn read_failed(&self, name: &str) -> Option<Fail> {
+        let path = self.read_path(self.path_of(name));
+        self.previews.borrow_mut().fail_for(&path)
+    }
+
+    
+    fn fail_text(&self, f: Fail) -> &'static str {
+        match f {
+            Fail::Missing => self.t().not_found,
+            Fail::Unreadable => self.t().unreadable,
+            Fail::Locked => self.t().needs_password,
+        }
+    }
+
+    
+    
+    
+    
+    
+    fn file_status(&self, name: &str, ground: bool) -> (String, [u8; 3]) {
+        let busy = self
+            .files
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.busy)
+            .unwrap_or(false);
+        if busy {
+            
+            
+            
+            let running = self.files.iter().filter(|f| f.busy).count();
+            let mut line = self.t().converting.to_string();
+            if running == 1 {
+                if let Some(st) = crate::wui::strings::stage_line(self.ui_lang, crate::progress::get().1) {
+                    line = format!("{} · {}", line, st);
+                }
+            }
+            return (line, rgb_of(theme::ACCENT_PRIMARY));
+        }
+        if let Some(fail) = self.read_failed(name) {
+            
+            
+            
+            return (
+                self.fail_text(fail).to_string(),
+                rgb_of(theme::STATE_ERROR_ON_SELECTED),
+            );
+        }
+        
+        
+        
+        
+        if self.files.iter().any(|f| f.name == name && f.refusal.is_some()) {
+            return (self.t().failed.to_string(), rgb_of(theme::STATE_ERROR_ON_SELECTED));
+        }
+        let report = self
+            .files
+            .iter()
+            .find(|f| f.name == name)
+            .and_then(|f| f.report.clone());
+        if let Some(o) = report {
+            return match o.repaired {
+                Some(_) => (self.t().repaired.to_string(), rgb_of(theme::STATE_WARNING)),
+                None => (self.t().done.to_string(), rgb_of(theme::caption(ground))),
+            };
+        }
+        (self.t().ready.to_string(), rgb_of(theme::caption(ground)))
+    }
+
+    
+    
+    
+    
+    fn preview_of(&self, path: &str) -> Preview {
+        let read = self.read_path(path);
+        let kind = self.kind_of_file(&read);
+        self.previews.borrow_mut().get(read, kind)
+    }
+
+    
+    
+    
+    
+    fn document(&self, tab: &str, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
+        
+        
+        let path: &str = self.path_of(tab);
+        let card_w = (w - 48.0).min(720.0);
+        
+        let card_h = (h - 48.0).max(240.0);
+        let inner_w = card_w - 48.0;
+        
+        
+        
+        
+        let mut notes: Vec<(String, [u8; 3], EllipsisSide)> = Vec::new();
+        
+        
+        if let Some(f) = self.entry_for(path) {
+            if let Some(o) = f.report.as_ref() {
+                
+                
+                notes.push((card_line(&o.line, &|n| crate::wui::strings::counted(self.ui_lang, crate::wui::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
+                
+                
+                
+                let mut seen: Vec<std::mem::Discriminant<crate::formats::warn::Warning>> = Vec::new();
+                for w in &o.warnings {
+                    let d = std::mem::discriminant(w);
+                    if seen.contains(&d) {
+                        continue;
+                    }
+                    seen.push(d);
+                    for line in note_lines(&crate::wui::strings::warning_words(self.ui_lang, w)) {
+                        notes.push((line, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
+                    }
+                }
+            } else if let Some(why) = f.refusal.as_ref() {
+                
+                
+                for line in note_lines(&crate::wui::strings::refusal_words(self.ui_lang, &why.kind)) {
+                    notes.push((line, rgb_of(theme::STATE_ERROR_ON_SELECTED), EllipsisSide::End));
+                }
+            }
+        }
+        let claimed = crate::util::ext_of(path);
+        if let Some(id) = self.identity_of(path) {
+            if id.disagrees(crate::kind_of(&claimed), &claimed) {
+                if let Some(sn) = id.sniff.as_ref() {
+                    notes.push((
+                        fill2(self.t().content_is_not, sn.format, &claimed),
+                        rgb_of(theme::STATE_WARNING),
+                        EllipsisSide::End,
+                    ));
+                }
+            }
+        }
+        if let Some(rep) = self
+            .entry_for(path)
+            .and_then(|f| f.report.as_ref())
+            .and_then(|o| o.repaired.as_ref())
+        {
+            
+            
+            
+            
+            
+            
+            for line in note_lines(&self.repair_words(&rep.what)) {
+                notes.push((line, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
+            }
+        }
+        
+        
+        
+        let preview = self.preview_of(path);
+        
+        
+        
+        
+        
+        if let Preview::Pages { unread, .. } = &preview {
+            if *unread > 0 {
+                let line = unread_note(self.t(), *unread, |n| self.num(n));
+                for l in note_lines(&line) {
+                    notes.push((l, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
+                }
+            }
+        }
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        let indicator: Option<String> = match &preview {
+            Preview::Pages { pages, .. } if pages.len() > 1 => Some(page_indicator_text(
+                self.ui_lang,
+                self.num(self.top_page(&preview, inner_w, pane)),
+                self.num(pages.len()),
+            )),
+            _ => None,
+        };
+        let lh = self.lh_factor.get();
+        let facts_h = text_h(lh, indicator.as_deref().unwrap_or(""), 12.0)
+            + notes
+                .iter()
+                .map(|(l, _, _)| 8.0 + text_h(lh, l, 12.0))
+                .sum::<f32>();
+        let preview_h = (card_h - 48.0 - facts_h - 24.0).max(48.0);
+        let _failed = matches!(preview, Preview::Error(..));
+        
+        
+        
+        
+        let (word, word_rgb) = self.file_status(tab, false);
+        let (status, status_rgb) = if word == self.t().ready {
+            
+            
+            let line = match std::fs::metadata(path) {
+                Ok(m) => self
+                    .t()
+                    .size_ready
+                    .replace("{size}", &crate::wui::strings::size_text(self.ui_lang, m.len())),
+                Err(_) => word.clone(),
+            };
+            (line, word_rgb)
+        } else {
+            (word, word_rgb)
+        };
+        
+        
+        
+        
+        
+        
+        let _ = (&status, status_rgb);
+        let mut facts: Vec<Box<dyn Widget>> = vec![
+            boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                
+                
+                children: vec![boxed(Text::ltr(
+                    indicator.as_deref().unwrap_or(""),
+                    12.0,
+                    rgb_of(theme::TEXT_SECONDARY),
+                ))],
+            }),
+        ];
+        
+        
+        
+        
+        
+        
+        
+        for (i, (line, rgb, side)) in notes.into_iter().enumerate() {
+            facts.insert(1 + i * 2, boxed(Gap(8.0)));
+            facts.insert(
+                2 + i * 2,
+                boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed({
+                        let mut t = Text::new(&line, 12.0, rgb);
+                        t.ellipsis = side;
+                        t
+                    })],
+                }),
+            );
+        }
+        facts.push(boxed(Gap(0.0)));
+        let mut stack: Vec<Box<dyn Widget>> = vec![
+            boxed(Sized {
+                w: inner_w,
+                h: preview_h,
+                child: self.preview_area(path, &preview, inner_w, preview_h, pane),
+            }),
+            boxed(Gap(24.0)),
+        ];
+        stack.append(&mut facts);
+        boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: solid(theme::BG_BASE),
+            padding: 24.0,
+            fill_h: true,
+            radius: 0.0,
+            child: boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                children: vec![boxed(Sized {
+                    w: card_w,
+                    h: card_h,
+                    child: boxed(Container {
+                        ring: None,
+                        ring_alpha: 1.0,
+                        
+                        
+                        
+                        color: solid(theme::BG_CANVAS),
+                        padding: 24.0,
+                        fill_h: true,
+                        radius: 12.0,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: stack,
+                        }),
+                    }),
+                })],
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    fn preview_area(
+        &self,
+        path: &str,
+        preview: &Preview,
+        w: f32,
+        h: f32,
+        pane: usize,
+    ) -> Box<dyn Widget> {
+        let mut kids: Vec<Box<dyn Widget>> = Vec::new();
+        match preview {
+            Preview::Pages { pages, .. } => {
+                let n = pages.len();
+                let blocks = page_blocks(pages, w, h);
+                for (i, pg) in pages.iter().enumerate() {
+                    let (pw, ph) = blocks[i];
+                    kids.push(boxed(Sized {
+                        w,
+                        h: ph,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![boxed(Sized {
+                                w: pw,
+                                h: ph,
+                                child: boxed(crate::wui::tree::Pic {
+                                    key: pic_key(path, i),
+                                    w: pg.w,
+                                    h: pg.h,
+                                    rgba: pg.rgba.clone(),
+                                }),
+                            })],
+                        }),
+                    }));
+                    if i + 1 < n {
+                        kids.push(boxed(Gap(PAGE_GAP)));
+                    }
+                }
+            }
+            Preview::Text(lines) => {
+                for line in lines {
+                    kids.push(boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![boxed(Text::new(
+                            
+                            
+                            
+                            &line.replace('\u{FFFD}', "?"),
+                            14.0,
+                            rgb_of(theme::TEXT_PRIMARY),
+                        ))],
+                    }));
+                    kids.push(boxed(Gap(12.0)));
+                }
+            }
+            Preview::Error(fail, _why) => {
+                
+                
+                kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![self.preview_glyph(path, rgb_of(theme::STATE_ERROR))],
+                }));
+                kids.push(boxed(Gap(16.0)));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    
+                    
+                    
+                    children: vec![boxed(Text::new(
+                        self.fail_text(*fail),
+                        12.0,
+                        rgb_of(theme::STATE_ERROR_ON_SELECTED),
+                    ))],
+                }));
+            }
+            Preview::Loading => {
+                
+                
+                
+                kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![self.preview_glyph(path, rgb_of(theme::TEXT_DISABLED))],
+                }));
+                kids.push(boxed(Gap(16.0)));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Text::new(
+                        self.t().preview_loading,
+                        
+                        
+                        12.0,
+                        rgb_of(theme::TEXT_SECONDARY),
+                    ))],
+                }));
+            }
+            Preview::Empty => {
+                
+                
+                kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![self.preview_glyph(path, rgb_of(theme::TEXT_DISABLED))],
+                }));
+                kids.push(boxed(Gap(16.0)));
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Text::new(
+                        self.t().no_preview,
+                        12.0,
+                        rgb_of(theme::TEXT_SECONDARY),
+                    ))],
+                }));
+            }
+        }
+        let content_h = self.preview_content_h(preview, w);
+        
+        
+        
+        
+        
+        
+        self.preview_content.set(content_h);
+        self.preview_viewport.set(h);
+        
+        
+        
+        let area: Box<dyn Widget> = boxed(crate::wui::tree::ScrollColumn {
+            id: if pane == 0 { ID_PREVIEW } else { ID_PREVIEW_B },
+            spacing: 0.0,
+            offset: self.pane_scroll(pane),
+            viewport_h: h,
+            width: w,
+            content_h,
+            fade_rgb: None,
+            
+            
+            bar_w: 8.0,
+            bar_inset: 2.0,
+            bar_rgb: [
+                theme::BG_HOVER_RAISED[0],
+                theme::BG_HOVER_RAISED[1],
+                theme::BG_HOVER_RAISED[2],
+            ],
+            bar_alpha: 1.0,
+            bar_rtl: self.flow(),
+            
+            
+            
+            
+            
+            lane: if content_h > h + 0.5 { 12.0 } else { 0.0 },
+            children: kids,
+        });
+        
+        
+        
+        
+        let _ = pane;
+        return area;
+    }
+
+    
+    
+    fn top_page(&self, preview: &Preview, w: f32, pane: usize) -> usize {
+        let Preview::Pages { pages, .. } = preview else {
+            return 1;
+        };
+        let mut y = 0.0;
+        for (i, pg) in pages.iter().enumerate() {
+            let k = (w / pg.w as f32).min(1.0);
+            let ph = pg.h as f32 * k;
+            if self.pane_scroll(pane) < y + ph + 16.0 || i + 1 == pages.len() {
+                return i + 1;
+            }
+            y += ph + 16.0;
+        }
+        1
+    }
+
+    
+    
+    fn preview_content_h(&self, preview: &Preview, w: f32) -> f32 {
+        match preview {
+            Preview::Pages { pages, .. } => {
+                let mut y = 0.0;
+                for (i, pg) in pages.iter().enumerate() {
+                    let k = (w / pg.w as f32).min(1.0);
+                    y += pg.h as f32 * k;
+                    if i + 1 < pages.len() {
+                        y += 16.0;
+                    }
+                }
+                y
+            }
+            Preview::Text(lines) => lines.len() as f32 * (20.0 + 12.0),
+            Preview::Empty | Preview::Error(..) | Preview::Loading => 80.0,
+        }
+    }
+
+    
+    
+    fn engine_dropdown(&self) -> Dropdown {
+        let reason = match self.lang.qari_state() {
+            Ok(()) => None,
+            Err(crate::qari::Unavailable::NoModels(_)) => Some(self.t().picker_qari_no_models),
+            Err(crate::qari::Unavailable::NoAvx2) => Some(self.t().picker_qari_no_avx2),
+            Err(crate::qari::Unavailable::NotX86) => Some(self.t().picker_qari_not_x86),
+        };
+        let mut qari = OptionRow::new(ID_ENGINE_QARI, "Qari");
+        if let Some(r) = reason {
+            qari = qari.disabled(r);
+        }
+        let sel = if self.lang.engine() == crate::ocr::OcrEngine::Qari { 1 } else { 0 };
+        let mut d = Dropdown::new(
+            ID_DD_ENGINE,
+            vec![OptionRow::new(ID_ENGINE_TESS, "Tesseract"), qari],
+            sel,
+        );
+        d.open = self.dd_open == Some(0);
+        d.scroll = self.dd_scroll;
+        d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
+        d.rtl = self.flow();
+        d.hot = self.hot(ID_DD_ENGINE);
+        d
+    }
+
+    
+    
+    
+    
+    fn lang_dropdown(&self) -> Dropdown {
+        let mut rows = vec![OptionRow::new(ID_LANG_AUTO, self.t().picker_auto)];
+        let mut sel = 0;
+        for (i, r) in self.lang.rows.iter().enumerate() {
+            let mut row = OptionRow::new(ID_LANG_ROW0 + i as u64, &r.name);
+            if r.rtl {
+                row = row.rtl();
+            }
+            if !r.available {
+                row = row.disabled(self.t().picker_model_missing);
+            }
+            if self.lang.chosen.as_deref() == Some(r.code.as_str()) {
+                sel = i + 1;
+            }
+            rows.push(row);
+        }
+        let mut d = Dropdown::new(ID_DD_LANG, rows, sel);
+        d.open = self.dd_open == Some(1);
+        d.scroll = self.dd_scroll;
+        d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
+        d.rtl = self.flow();
+        d.hot = self.hot(ID_DD_LANG);
+        d.enabled = self.lang.languages_enabled();
+        
+        
+        
+        
+        
+        d.reason = if d.enabled {
+            None
+        } else {
+            Some(self.t().picker_qari_arabic_only.to_string())
+        };
+        d
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn ui_lang_dropdown(&self) -> Dropdown {
+        let mut rows = Vec::new();
+        let mut sel = 0;
+        for (i, r) in crate::wui::strings::SETTINGS.iter().enumerate() {
+            let covered = self.ui_lang_cover.get(i).copied().unwrap_or(false);
+            
+            
+            
+            
+            let name = if covered { r.native } else { r.label };
+            let mut row = OptionRow::new(ID_UI_LANG_ROW0 + i as u64, name);
+            if r.rtl {
+                row = row.rtl();
+            }
+            match r.state(covered) {
+                Ok(lang) => {
+                    if lang == self.ui_lang {
+                        sel = i;
+                    }
+                }
+                Err(crate::wui::strings::NotYet::NoGlyphs) => {
+                    row = row.disabled(self.t().ui_lang_no_glyphs);
+                }
+                Err(crate::wui::strings::NotYet::NoStrings) => {
+                    row = row.disabled(self.t().ui_lang_no_strings);
+                }
+            }
+            rows.push(row);
+        }
+        let mut d = Dropdown::new(ID_DD_UI_LANG, rows, sel);
+        d.open = self.dd_open == Some(2);
+        d.scroll = self.dd_scroll;
+        d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
+        d.rtl = self.flow();
+        d.hot = self.hot(ID_DD_UI_LANG);
+        d
+    }
+
+    
+    
+    
+    
+    
+    
+    fn settings_row_fill(hovered: bool) -> [u8; 3] {
+        if hovered {
+            rgb_of(theme::BG_HOVER)
+        } else {
+            rgb_of(theme::BG_RAISED)
+        }
+    }
+
+    
+    
+    
+    
+    
+    fn setting_line(&self, label: &str, control: Box<dyn Widget>) -> Box<dyn Widget> {
+        boxed(Row {
+            spacing: 12.0,
+            rtl: self.flow(),
+            fill_w: true,
+            center: false,
+            children: vec![boxed(Text::new(label, 14.0, rgb_of(theme::TEXT_SECONDARY))), control],
+        })
+    }
+
+
+
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    fn ctx_hit(&self, id: u64) -> Option<Option<usize>> {
+        if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id) {
+            let i = (id - ID_TREE_ROW0) as usize;
+            let row = self.folder.as_ref().and_then(|t| t.rows.get(i));
+            return match row {
+                Some(r) if r.dir => Some(None),
+                Some(r) => self.files.iter().position(|f| f.name == r.name).map(Some),
+                None => None,
+            };
+        }
+        if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id) {
+            let i = (id - ID_FILE_ROW0) as usize;
+            return if i < self.files.len() { Some(Some(i)) } else { None };
+        }
+        None
+    }
+
+    fn open_ctx_at(&mut self, x: f32, y: f32, target: CtxTarget, file: Option<usize>) {
+        if let Some(i) = file {
+            self.selected = vec![i];
+        }
+        
+        
+        self.menu_open = false;
+        self.menu_idx = None;
+        self.float_open = None;
+        self.ctx = Some(CtxMenu {
+            target,
+            idx: 0,
+            at: (x, y),
+        });
+    }
+
+    
+    
+    fn items_for(&self, target: CtxTarget) -> Vec<CtxItem> {
+        let editing = target == CtxTarget::File && self.editing_now();
+        CTX_LISTS
+            .iter()
+            .find(|(t, mode, _)| *t == target && *mode == editing)
+            .map(|(_, _, list)| list.to_vec())
+            .unwrap_or_default()
+    }
+
+    
+    fn ctx_items(&self) -> Vec<CtxItem> {
+        match self.ctx.as_ref() {
+            Some(menu) => self.items_for(menu.target),
+            None => Vec::new(),
+        }
+    }
+
+    
+    
+    fn ctx_key(&mut self, event: &Event) -> bool {
+        let n = self.ctx_items().len();
+        if n == 0 {
+            return false;
+        }
+        match event {
+            Event::Key {
+                key: Key::Down,
+                pressed: true,
+            } => {
+                if let Some(menu) = self.ctx.as_mut() {
+                    menu.idx = (menu.idx + 1) % n;
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Up,
+                pressed: true,
+            } => {
+                if let Some(menu) = self.ctx.as_mut() {
+                    menu.idx = (menu.idx + n - 1) % n;
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Enter,
+                pressed: true,
+            } => {
+                let idx = self.ctx.as_ref().map(|m| m.idx).unwrap_or(0);
+                let item = self.ctx_items().get(idx).copied();
+                match item {
+                    Some(item) => self.ctx_action(item),
+                    None => self.close_ctx(),
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } => {
+                self.close_ctx();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn close_ctx(&mut self) {
+        self.ctx = None;
+    }
+
+    
+    
+    
+    fn ctx_action(&mut self, item: CtxItem) {
+        match item {
+            CtxItem::Convert => {
+                self.close_ctx();
+                self.float_open = Some(0);
+                self.float_scroll = 0.0;
+            }
+            CtxItem::Edit => {
+                self.set_editing(true);
+                self.close_ctx();
+            }
+            CtxItem::Info => {
+                self.close_ctx();
+                self.float_open = Some(2);
+            }
+            CtxItem::View => {
+                self.set_editing(false);
+                self.close_ctx();
+            }
+            
+            
+            
+            CtxItem::Save => self.close_ctx(),
+            
+            
+            CtxItem::Paragraph => {
+                self.close_ctx();
+                let path = self
+                    .subject_file()
+                    .and_then(|i| self.files.get(i))
+                    .map(|f| f.path.to_string_lossy().into_owned());
+                if let Some(path) = path {
+                    self.open_paragraph_editor(&path);
+                }
+            }
+        }
+    }
+
+    
+    fn ctx_label(&self, item: CtxItem) -> String {
+        let t = self.t();
+        match item {
+            CtxItem::Convert => t.convert_word.to_string(),
+            CtxItem::Edit => t.edit_word.to_string(),
+            CtxItem::Info => t.details_word.to_string(),
+            CtxItem::View => t.view_word.to_string(),
+            CtxItem::Save => t.save_word.to_string(),
+            CtxItem::Paragraph => crate::wui::docx_para::title(self.ui_lang).to_string(),
+        }
+    }
+
+    fn editing_now(&self) -> bool {
+        self.subject_file()
+            .map_or(false, |i| self.files.get(i).map_or(false, |f| f.editing))
+    }
+
+    
+
+    
+    
+    
+    pub(crate) fn open_paragraph_editor(&mut self, path: &str) {
+        self.docx_para = Some(crate::wui::docx_para::Editor::open(path, self.ui_lang, self.flow()));
+    }
+
+    fn set_editing(&mut self, on: bool) {
+        if let Some(i) = self.subject_file() {
+            if let Some(f) = self.files.get_mut(i) {
+                f.editing = on;
+            }
+        }
+    }
+
+
+    
+    
+    
+    
+    
+    fn float_viewport(&self, fh: f32) -> f32 {
+        let avail = (fh - FLOAT_HEAD - FLOAT_PAD).max(FLOAT_ROW_H);
+        let gap = FLOAT_ROW_STEP - FLOAT_ROW_H;
+        let n = ((avail + gap) / FLOAT_ROW_STEP).floor().max(1.0);
+        n * FLOAT_ROW_STEP - gap
+    }
+
+    
+    
+    fn float_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
+        let title = match self.float_open {
+            Some(0) => self.t().convert_word.to_string(),
+            _ => self.t().info_word.to_string(),
+        };
+        boxed(Sized {
+            w: FLOAT_W.min(w),
+            h: FLOAT_H.min(h),
+            child: boxed(Hit {
+                id: ID_FLOAT,
+                child: boxed(Container {
+                    
+                    
+                    
+                    
+                    ring: Some(rgb_of(theme::BORDER_STRONG)),
+                    ring_alpha: 1.0,
+                    color: solid(theme::BG_RAISED),
+                    padding: 16.0,
+                    fill_h: true,
+                    radius: 12.0,
+                    child: boxed(Column {
+                        spacing: 0.0,
+                        fill_w: true,
+                        children: vec![
+                            boxed(Row {
+                                spacing: 8.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![
+                                    boxed(Sized {
+                                        w: (w - 64.0).max(40.0),
+                                        h: FLOAT_TITLE_H,
+                                        child: boxed(Row {
+                                            spacing: 0.0,
+                                            rtl: self.flow(),
+                                            fill_w: true,
+                                            center: false,
+                                            children: vec![boxed(Text::new(
+                                                &title,
+                                                16.0,
+                                                rgb_of(theme::TEXT_PRIMARY),
+                                            ))],
+                                        }),
+                                    }),
+                                    boxed(Hit {
+                                        id: ID_FLOAT_CLOSE,
+                                        child: boxed(Text::ltr(
+                                            "\u{d7}",
+                                            16.0,
+                                            rgb_of(theme::TEXT_SECONDARY),
+                                        )),
+                                    }),
+                                ],
+                            }),
+                            
+                            
+                            
+                            
+                            boxed(ScrollColumn {
+                                id: ID_FLOAT_ROW0,
+                                spacing: FLOAT_ROW_STEP - FLOAT_ROW_H,
+                                offset: self.float_scroll,
+                                viewport_h: self.float_viewport(FLOAT_H.min(h)),
+                                width: (w - 2.0 * FLOAT_PAD).max(80.0),
+                                content_h: self.float_targets().len() as f32 * FLOAT_ROW_STEP,
+                                fade_rgb: Some(rgb_of(theme::BG_RAISED)),
+                                bar_w: 4.0,
+                                bar_inset: 0.0,
+                                bar_rgb: [62, 67, 80],
+                                bar_alpha: 0.4,
+                                bar_rtl: self.flow(),
+                                lane: 0.0,
+                                children: self.float_rows(w),
+                            }),
+                        ],
+                    }),
+                }),
+            }),
+        })
+    }
+
+    
+    
+    fn float_rows(&self, w: f32) -> Vec<Box<dyn Widget>> {
+        let targets = self.float_targets();
+        let quick = self.default_target();
+        targets
+            .iter()
+            .take(FLOAT_ROW_CAP as usize)
+            .enumerate()
+            .map(|(i, t)| {
+                let is_quick = Some(*t) == quick;
+                let rgb = if is_quick {
+                    rgb_of(theme::ACCENT_PRIMARY)
+                } else {
+                    rgb_of(theme::TEXT_PRIMARY)
+                };
+                boxed(Sized {
+                    w: (w - 2.0 * FLOAT_PAD).max(80.0),
+                    h: FLOAT_ROW_H,
+                    child: boxed(Hit {
+                        id: ID_FLOAT_ROW0 + 1 + i as u64,
+                        child: boxed(Row {
+                            spacing: 8.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::ltr(&self.row_label(t), 13.0, rgb))],
+                        }),
+                    }),
+                })
+            })
+            .collect()
+    }
+
+    
+    
+    
+    
+    
+    fn list_panel(
+        &self,
+        w: f32,
+        h: f32,
+        labels: &[String],
+        id0: u64,
+        sel: Option<usize>,
+    ) -> Box<dyn Widget> {
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        for (i, label) in labels.iter().enumerate() {
+            let id = id0 + i as u64;
+            let mut b = Button::new(id, label);
+            b.full_w = true;
+            b.bg = rgb_of(theme::BG_RAISED);
+            b.fg = rgb_of(theme::TEXT_PRIMARY);
+            b.px = 13.0;
+            b.pad_y = 8.0;
+            b.ring = rgb_of(theme::FOCUS_RING);
+            
+            
+            b.focus = sel == Some(i);
+            
+            
+            b.lead = true;
+            b.dir = if self.ui_lang.rtl() {
+                crate::core::bidi::Dir::Rtl
+            } else {
+                crate::core::bidi::Dir::Ltr
+            };
+            b.hot = self.hot(id);
+            b.down = self.pressed == Some(id);
+            
+            
+            rows.push(boxed(Sized {
+                w: (w - 2.0 * MENU_PAD).max(80.0),
+                h: MENU_ROW_H,
+                child: boxed(b),
+            }));
+        }
+        boxed(Sized {
+            w,
+            h,
+            child: boxed(Container {
+                ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                ring_alpha: 1.0,
+                color: solid(theme::BG_RAISED),
+                padding: MENU_PAD,
+                fill_h: false,
+                radius: 10.0,
+                child: boxed(Column {
+                    
+                    
+                    spacing: 0.0,
+                    fill_w: true,
+                    children: rows,
+                }),
+            }),
+        })
+    }
+
+    
+    
+    fn draw_menu(
+        &self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        scale: f32,
+        size: (f32, f32),
+        cmds: &mut Vec<Cmd>,
+        hits: &mut Vec<(u64, (f32, f32, f32, f32))>,
+        uploads: &mut u32,
+    ) {
+        let (ax, ay, _aw, ah) = self.menu_anchor;
+        let labels: Vec<String> = self.t().menu.iter().map(|s| s.to_string()).collect();
+        self.draw_list(
+            engine,
+            sink,
+            scale,
+            size,
+            cmds,
+            hits,
+            uploads,
+            (ax, ay + ah + 6.0),
+            &labels,
+            ID_MENU_ITEM0,
+            self.menu_idx,
+        );
+    }
+
+    
+    
+    
+    fn draw_ctx_list(
+        &self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        scale: f32,
+        size: (f32, f32),
+        cmds: &mut Vec<Cmd>,
+        hits: &mut Vec<(u64, (f32, f32, f32, f32))>,
+        uploads: &mut u32,
+    ) {
+        let Some(menu) = self.ctx.as_ref() else {
+            return;
+        };
+        let labels: Vec<String> = self.ctx_items().iter().map(|i| self.ctx_label(*i)).collect();
+        self.draw_list(
+            engine,
+            sink,
+            scale,
+            size,
+            cmds,
+            hits,
+            uploads,
+            menu.at,
+            &labels,
+            ID_CTX_ITEM0,
+            Some(menu.idx),
+        );
+    }
+
+    
+    
+    #[allow(clippy::too_many_arguments)]
+    fn draw_list(
+        &self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        scale: f32,
+        size: (f32, f32),
+        cmds: &mut Vec<Cmd>,
+        hits: &mut Vec<(u64, (f32, f32, f32, f32))>,
+        uploads: &mut u32,
+        at: (f32, f32),
+        labels: &[String],
+        id0: u64,
+        sel: Option<usize>,
+    ) {
+        let mw = MENU_W.min(size.0 - 16.0).max(120.0);
+        let mh = MENU_ROW_H * labels.len() as f32 + 2.0 * MENU_PAD;
+        let mx = at.0.min((size.0 - mw - 8.0).max(8.0)).max(8.0);
+        let my = at.1.min((size.1 - mh - 8.0).max(8.0)).max(8.0);
+        let panel = self.list_panel(mw, mh, labels, id0, sel);
+        let mut ctx = Ctx {
+            engine,
+            sink,
+            scale,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut pcmds = Vec::new();
+        crate::wui::tree::render(
+            panel.as_ref(),
+            &mut ctx,
+            Constraints {
+                max_w: mw,
+                max_h: mh,
+            },
+            &mut pcmds,
+        );
+        *uploads += ctx.uploads;
+        for c in pcmds {
+            cmds.push(c.shifted(mx, my));
+        }
+        for (id, (x, y, w, h)) in ctx.hits {
+            hits.push((id, (x + mx, y + my, w, h)));
+        }
+    }
+
+    
+    
+    
+    fn glyph_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        for px in [9.0f32, 12.0, 16.0, 24.0] {
+            rows.push(boxed(Row {
+                spacing: 12.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    
+                    boxed(Text::new("التعرف: بدون", px, rgb_of(theme::TEXT_PRIMARY)).without_floor()),
+                    boxed(Text::new(&format!("{px}px"), 11.0, rgb_of(theme::TEXT_SECONDARY))),
+                ],
+            }));
+        }
+        rows.push(boxed(Gap(16.0)));
+        
+        
+        for (t, px) in [("التعرّف: بدون", 28.0f32), ("التعرف: بدون", 28.0)] {
+            rows.push(boxed(Row {
+                spacing: 12.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(Text::new(t, px, rgb_of(theme::TEXT_PRIMARY))),
+                    boxed(Text::new(&format!("{px}px"), 11.0, rgb_of(theme::TEXT_SECONDARY))),
+                ],
+            }));
+        }
+        rows.push(boxed(Gap(16.0)));
+        for (label, t) in [
+            ("LTR", Text::ltr("تقرير-السنة.docx", 16.0, rgb_of(theme::TEXT_PRIMARY))),
+            ("AUTO", Text::new("تقرير-السنة.docx", 16.0, rgb_of(theme::TEXT_PRIMARY))),
+            ("LTR2", Text::ltr("scan-محرر-الأخبار.png", 16.0, rgb_of(theme::TEXT_PRIMARY))),
+            ("DIGITS", Text::new("الملفات (٧) ٠١٢٣٤٥٦٧٨٩ ٪", 16.0, rgb_of(theme::TEXT_PRIMARY))),
+        ] {
+            rows.push(boxed(Row {
+                spacing: 12.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![boxed(t), boxed(Text::new(label, 11.0, rgb_of(theme::TEXT_SECONDARY)))],
+            }));
+        }
+        boxed(Sized {
+            w: size.0,
+            h: size.1,
+            child: boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+                color: solid(theme::BG_BASE),
+                padding: 24.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Column {
+                    spacing: 10.0,
+                    fill_w: true,
+                    children: rows,
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    
+    fn pair_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
+        use crate::wui::fileicon::{converted, Fam};
+        let cell = |w: Box<dyn Widget>, label: &str| -> Box<dyn Widget> {
+            boxed(Column {
+                spacing: 4.0,
+                fill_w: false,
+                children: vec![w, boxed(Text::ltr(label, 11.0, rgb_of(theme::TEXT_SECONDARY)))],
+            })
+        };
+        let (wid, wpoly) = converted("word").unwrap();
+        let (pid, ppoly) = converted("pdf").unwrap();
+        boxed(Sized {
+            w: size.0,
+            h: size.1,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_BASE),
+                padding: 20.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Row {
+                    spacing: 28.0,
+                    rtl: false,
+                    fill_w: true,
+                    center: false,
+                    children: vec![
+                        cell(boxed(FileIcon { fam: Fam::Doc, rgb: rgb_of(theme::INK_BLUE), size: 16.0, nudge: 0.0, polys: None, id: 0 }), "hand doc"),
+                        cell(boxed(FileIcon { fam: Fam::Doc, rgb: rgb_of(theme::INK_BLUE), size: 16.0, nudge: 0.0, polys: Some(wpoly), id: wid }), "conv word"),
+                        cell(self.row_icon("x.docx", "x.docx", false), "row_icon"),
+                        cell(boxed(FileIcon { fam: Fam::Pdf, rgb: rgb_of(theme::INK_RED), size: 16.0, nudge: 0.0, polys: None, id: 0 }), "hand pdf"),
+                        cell(boxed(FileIcon { fam: Fam::Pdf, rgb: rgb_of(theme::INK_RED), size: 16.0, nudge: 0.0, polys: Some(ppoly), id: pid }), "conv pdf"),
+                    ],
+                }),
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    fn fams_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
+        use crate::wui::fileicon::Fam;
+        let all: [(Fam, &str); 12] = [
+            (Fam::Pdf, "pdf"),
+            (Fam::Doc, "word"),
+            (Fam::Text, "text"),
+            (Fam::Sheet, "sheet"),
+            (Fam::Slides, "slides"),
+            (Fam::Image, "image"),
+            (Fam::Audio, "audio"),
+            (Fam::Video, "video"),
+            (Fam::Model, "3d"),
+            (Fam::Archive, "archive"),
+            (Fam::Folder, "folder"),
+            (Fam::Generic, "generic"),
+        ];
+        let ink = rgb_of(theme::TEXT_PRIMARY);
+        let label = rgb_of(theme::TEXT_SECONDARY);
+        let band = |px: f32, caption: &'static str, mono: bool| -> Box<dyn Widget> {
+            let mut cells: Vec<Box<dyn Widget>> = Vec::new();
+            for (fam, name) in all.iter() {
+                cells.push(boxed(Column {
+                    spacing: 6.0,
+                    fill_w: false,
+                    children: vec![
+                        boxed(FileIcon {
+                            fam: *fam,
+                            rgb: if mono { ink } else { self.icon_ink(*fam, false) },
+                            size: px,
+                            nudge: 0.0,
+                            polys: None,
+                            id: 0,
+                        }),
+                        boxed(Text::ltr(name, 11.0, label)),
+                    ],
+                }));
+            }
+            boxed(Column {
+                spacing: 8.0,
+                fill_w: true,
+                children: vec![
+                    boxed(Text::ltr(caption, 11.0, label)),
+                    boxed(Row {
+                        spacing: 22.0,
+                        rtl: false,
+                        fill_w: true,
+                        center: false,
+                        children: cells,
+                    }),
+                ],
+            })
+        };
+        let marks: Vec<Box<dyn Widget>> = [16.0f32, 24.0, 32.0, 48.0]
+            .iter()
+            .map(|s| {
+                boxed(Column {
+                    spacing: 6.0,
+                    fill_w: false,
+                    children: vec![
+                        boxed(Mark::new(*s, rgb_of(theme::TEXT_PRIMARY))),
+                        boxed(Text::ltr(&format!("{s:.0}"), 11.0, label)),
+                    ],
+                })
+            })
+            .collect();
+        boxed(Sized {
+            w: size.0,
+            h: size.1,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_BASE),
+                padding: 20.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Column {
+                    spacing: 18.0,
+                    fill_w: true,
+                    children: vec![
+                        boxed(Text::ltr("format families", 13.0, ink)),
+                        band(16.0, "16 px, the row size, in the family hue", false),
+                        band(16.0, "16 px, monochrome", true),
+                        band(48.0, "48 px, the no-preview glyph, monochrome", true),
+                        boxed(Column {
+                            spacing: 8.0,
+                            fill_w: true,
+                            children: vec![
+                                boxed(Text::ltr("app mark", 11.0, label)),
+                                boxed(Row {
+                                    spacing: 22.0,
+                                    rtl: false,
+                                    fill_w: true,
+                                    center: false,
+                                    children: marks,
+                                }),
+                            ],
+                        }),
+                    ],
+                }),
+            }),
+        })
+    }
+
+    fn icon_sheet_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
+        use crate::wui::fileicon::{converted, family_of_name};
+        
+        
+        let names: Vec<&str> = crate::wui::fileicon_data::ICONS.iter().map(|(n, _)| *n).collect();
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        for chunk in names.chunks(7) {
+            let mut cells: Vec<Box<dyn Widget>> = Vec::new();
+            for n in chunk {
+                let (id, polys) = match converted(n) {
+                    Some(v) => v,
+                    None => (0, &[] as &'static [&'static [(f32, f32)]]),
+                };
+                
+                
+                let fam = family_of_name(&format!("x.{n}"));
+                let ink = crate::wui::fileicon::hue_of(n);
+                cells.push(boxed(Column {
+                    spacing: 4.0,
+                    fill_w: false,
+                    children: vec![
+                        boxed(FileIcon {
+                            fam,
+                            rgb: rgb_of(ink),
+                            size: 40.0,
+                            nudge: 0.0,
+                            polys: Some(polys),
+                            id,
+                        }),
+                        boxed(Text::ltr(n, 11.0, rgb_of(theme::TEXT_SECONDARY))),
+                    ],
+                }));
+            }
+            rows.push(boxed(Row {
+                spacing: 24.0,
+                rtl: false,
+                fill_w: true,
+                center: false,
+                children: cells,
+            }));
+        }
+        boxed(Sized {
+            w: size.0,
+            h: size.1,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_BASE),
+                padding: 20.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Column {
+                    spacing: 10.0,
+                    fill_w: true,
+                    children: rows,
+                }),
+            }),
+        })
+    }
+
+    fn build(&self, now_secs: u32, size: (f32, f32)) -> Box<dyn Widget> {
+        if self.glyphs {
+            return self.glyph_screen(size);
+        }
+        if self.pair {
+            return self.pair_screen(size);
+        }
+        if self.fams {
+            return self.fams_screen(size);
+        }
+        if self.icon_sheet {
+            return self.icon_sheet_screen(size);
+        }
+        
+        let sidebar_w = self.sidebar_width(size.0);
+        self.sb_w_now.set(sidebar_w);
+        
+        
+        
+        
+        
+        let top_h = 0.0;
+        let body_h = size.1.max(0.0);
+
+        
+        
+        
+        
+        
+        
+        
+        
+        let panel_in_layout = !self.compact;
+        let sidebar_shown = panel_in_layout && !self.sidebar_hidden;
+        let panel_w = ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 };
+        let revealed = self.panel_revealed(size);
+
+        let content_w = if panel_in_layout {
+            (size.0 - panel_w).max(200.0)
+        } else {
+            size.0
+        };
+
+        if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
+            eprintln!(
+                "wui: layout flow={} compact={} panel_in_layout={} sidebar_w={:.0} content_w={:.0} size={:?}",
+                self.flow(), self.compact, panel_in_layout, sidebar_w, content_w, size
+            );
+        }
+
+        
+        
+        
+        
+        
+        
+        let split_on =
+            self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;
+        let pane_min = 320.0;
+        let pane_a_w = ((content_w - 8.0) * self.split_ratio)
+            .clamp(pane_min, (content_w - 8.0 - pane_min).max(pane_min));
+        let pane_b_w = (content_w - 8.0 - pane_a_w).max(pane_min);
+        
+        
+        let content_x = if self.panel_left() {
+            ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 }
+        } else {
+            0.0
+        };
+        self.content_rect
+            .set((content_x, top_h, content_w, body_h));
+        let divider_x = if self.flow() {
+            content_x + pane_b_w
+        } else {
+            content_x + pane_a_w
+        };
+        if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
+            eprintln!(
+                "wui: layout flow={} compact={} split={} content_w={:.0} pane_a={:.0} pane_b={:.0}",
+                self.flow(), self.compact, split_on, content_w, pane_a_w, pane_b_w
+            );
+        }
+
+        let content_inner: Box<dyn Widget> = if self.view == VIEW_SETTINGS {
+            self.settings_page(content_w, body_h)
+        } else if let Some(path) = self.shown_document() {
+            boxed(Hit {
+                id: ID_DOC_VIEW,
+                child: self.document(&path, content_w, body_h, 0),
+            })
+        } else if self.active.as_deref() == Some(START_TAB) {
+            
+            
+            
+            self.home_screen(content_w, body_h)
+        } else {
+            
+            self.watermark(content_w, body_h)
+        };
+
+        
+        
+        
+        
+        let content = if split_on {
+            
+            
+            
+            let pane_a = boxed(Hit {
+                id: ID_PANE_A,
+                child: boxed(Sized {
+                    w: pane_a_w,
+                    h: body_h,
+                    child: self.pane(self.active.clone(), pane_a_w, body_h, 0),
+                }),
+            });
+            let pane_b = boxed(Hit {
+                id: ID_PANE_B,
+                child: boxed(Sized {
+                    w: pane_b_w,
+                    h: body_h,
+                    child: self.pane(self.pane_b.clone(), pane_b_w, body_h, 1),
+                }),
+            });
+            let divider = boxed(Hit {
+                id: ID_PANE_DIVIDER,
+                child: boxed(Sized {
+                    w: 8.0,
+                    h: body_h,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(Fill {
+                            
+                            w: if self.divider_drag { 2.0 } else { 1.0 },
+                            h: body_h,
+                            rgb: if self.divider_drag {
+                                rgb_of(theme::ACCENT_PRIMARY)
+                            } else {
+                                rgb_of(theme::BORDER_SUBTLE)
+                            },
+                            alpha: if self.divider_drag { 1.0 } else { 0.2 },
+                            radius: 0.0,
+                        })],
+                    }),
+                }),
+            });
+            
+            
+            boxed(Sized {
+                w: content_w,
+                h: body_h,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![pane_a, divider, pane_b],
+                }),
+            })
+        } else {
+            boxed(Sized {
+                w: content_w,
+                h: body_h,
+                child: content_inner,
+            })
+        };
+        let _ = divider_x;
+
+        
+        
+        
+        
+        
+        
+        
+        
+        let mut row: Vec<Box<dyn Widget>> = Vec::new();
+        row.push(content);
+        if sidebar_shown {
+            
+            
+            
+            
+            row.push(boxed(Sized {
+                w: sidebar_w,
+                h: body_h,
+                
+                
+                
+                
+                
+                child: boxed(Container {
+                    ring: None,
+                    ring_alpha: 1.0,
+                    color: solid(theme::BG_BASE),
+                    padding: 8.0,
+                    fill_h: true,
+                    radius: 0.0,
+                    child: boxed(Container {
+                        
+                        
+                        
+                        
+                        
+                        ring: None,
+                        ring_alpha: 1.0,
+                        color: solid(theme::BG_BASE),
+                        padding: 0.0,
+                        fill_h: true,
+                        radius: 12.0,
+                        child: self.sidebar(now_secs, sidebar_w - 16.0, body_h - 16.0),
+                    }),
+                }),
+            }));
+        }
+        row.push(boxed(Sized {
+            w: ACTIVITY_W,
+            h: body_h,
+            child: self.activity_bar(ACTIVITY_W, body_h),
+        }));
+        let _ = revealed;
+
+        boxed(Container {
+            ring: None,
+            ring_alpha: 1.0,
+            color: solid(theme::BG_BASE),
+            padding: 0.0,
+            fill_h: false,
+            radius: 0.0,
+            child: boxed(Column {
+                spacing: 0.0,
+                fill_w: true,
+                children: vec![
+                    boxed(Sized {
+                        w: size.0,
+                        h: top_h,
+                        child: self.top_bar(size.0, top_h),
+                    }),
+                    boxed(Sized {
+                        w: size.0,
+                        h: body_h,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            
+                            
+                            rtl: self.panel_left(),
+                            fill_w: true,
+                            center: false,
+                            children: row,
+                        }),
+                    }),
+                ],
+            }),
+        })
+    }
+
+    
+    
+    
+    
+    
+    fn wheel_over_list(&self, hit: Option<u64>) -> bool {
+        matches!(hit, Some(ID_TREE))
+            || matches!(hit, Some(id) if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id))
+            || matches!(hit, Some(id) if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id))
+            || matches!(hit, Some(id) if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id))
+    }
+
+    
+    
+    
+    
+    fn scroll_list(&mut self, dy: f32) {
+        
+        
+        
+        let content_h = self.tree_content.get();
+        let viewport_h = self.tree_viewport.get();
+        let max = (content_h - viewport_h).max(0.0);
+        let before = self.tree_scroll;
+        self.tree_scroll = (self.tree_scroll - dy).clamp(0.0, max);
+        let moved = self.tree_scroll - before;
+        self.scroll_hint = self.hit_rect(ID_TREE).map(|r| (r, moved));
+        if self.trace_input {
+            println!(
+                "wui: trace scroll dy={dy:.1} tree_scroll={:.1} viewport_h={viewport_h:.1} content_h={content_h:.1}",
+                self.tree_scroll
+            );
+        }
+    }
+
+    pub fn scene(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+        now_secs: u32,
+    ) -> (Vec<Cmd>, u32) {
+        self.drain_jobs();
+        self.frames_seen = self.frames_seen.saturating_add(1);
+        
+        
+        
+        if let Some(ed) = self.docx_para.as_mut() {
+            if ed.take_dirty() {
+                let path = ed.path().to_string();
+                self.previews.borrow_mut().forget(&path);
+            }
+        }
+        
+        
+        if let Some(rows) = self.pending_scroll {
+            if self.trace_input {
+                println!(
+                    "wui: trace hook content={:.1} viewport={:.1} frames={}",
+                    self.tree_content.get(),
+                    self.tree_viewport.get(),
+                    self.frames_seen
+                );
+            }
+            
+            
+            
+            if self.frames_seen >= 2 && self.tree_content.get() > self.tree_viewport.get() {
+                
+                
+                let step = self.scroll_seq.get(self.scroll_step).copied().unwrap_or(rows);
+                self.scroll_step += 1;
+                if self.scroll_step >= self.scroll_seq.len() {
+                    self.pending_scroll = None;
+                }
+                self.scroll_list(-step * ROW_STEP);
+            }
+        }
+        self.lh_factor.set(engine.line_height(1.0));
+        let tree = self.build(now_secs, size);
+        let mut cmds = Vec::new();
+        let mut uploads = 0u32;
+        let base_hits;
+        {
+            let mut ctx = Ctx {
+                engine,
+                sink,
+                scale,
+                uploads: 0,
+                hits: Vec::new(),
+                clip: None,
+            };
+            crate::wui::tree::render(
+                tree.as_ref(),
+                &mut ctx,
+                Constraints {
+                    max_w: size.0,
+                    max_h: size.1,
+                },
+                &mut cmds,
+            );
+            uploads += ctx.uploads;
+            base_hits = ctx.hits;
+        }
+
+        
+        
+        if let Some((_, r)) = base_hits.iter().find(|(id, _)| *id == ID_ACTION) {
+            self.menu_anchor = *r;
+        }
+
+        
+        
+        
+        
+        if self.compact && self.panel_revealed(size) {
+            let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
+            let body_h = (size.1 - top_h).max(0.0);
+            let sidebar_w = self.sidebar_width(size.0);
+        self.sb_w_now.set(sidebar_w);
+            
+            
+            let x0 = if self.panel_left() { 0.0 } else { size.0 - sidebar_w - ACTIVITY_W };
+            let mut panel_hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
+            {
+                let mut ctx = Ctx {
+                    engine,
+                    sink,
+                    scale,
+                    uploads: 0,
+                    hits: Vec::new(),
+                    clip: None,
+                };
+                let mut scmds = Vec::new();
+                
+                
+                let bar = boxed(Sized {
+                    w: ACTIVITY_W,
+                    h: body_h,
+                    child: self.activity_bar(ACTIVITY_W, body_h),
+                });
+                let panel = boxed(Sized {
+                    w: sidebar_w,
+                    h: body_h,
+                    child: self.sidebar(now_secs, sidebar_w, body_h),
+                });
+                
+                let (first, second) = (panel, bar);
+                let tree = boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: false,
+                    center: false,
+                    children: vec![first, second],
+                });
+                crate::wui::tree::render(
+                    tree.as_ref(),
+                    &mut ctx,
+                    Constraints {
+                        max_w: sidebar_w + ACTIVITY_W,
+                        max_h: body_h,
+                    },
+                    &mut scmds,
+                );
+                uploads += ctx.uploads;
+                for c in scmds {
+                    cmds.push(c.shifted(x0, top_h));
+                }
+                for (id, r) in ctx.hits {
+                    panel_hits.push((id, r));
+                }
+            }
+            if !self.menu_open && self.ctx.is_none() {
+                let mut h = base_hits.clone();
+                h.extend(panel_hits);
+                self.hits = h;
+                self.frames_rendered += 1;
+                self.last_secs = now_secs;
+                return (cmds, uploads);
+            }
+        }
+
+        
+        
+        
+        if self.hover_file.is_some() {
+            let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
+            let body_h = (size.1 - top_h).max(0.0);
+            let base = rgb_of(theme::BG_BASE);
+            cmds.push(Cmd::Rect {
+                x: 0.0,
+                y: top_h,
+                w: size.0,
+                h: body_h,
+                color: [
+                    base[0] as f32 / 255.0,
+                    base[1] as f32 / 255.0,
+                    base[2] as f32 / 255.0,
+                    0.92,
+                ],
+            });
+            
+            let strong = rgb_of(theme::BORDER_STRONG);
+            let col = [
+                strong[0] as f32 / 255.0,
+                strong[1] as f32 / 255.0,
+                strong[2] as f32 / 255.0,
+                1.0,
+            ];
+            let inset = 24.0;
+            let dash: f32 = 8.0;
+            let gap: f32 = 8.0;
+            let mut x = inset;
+            while x < size.0 - inset {
+                let w = dash.min(size.0 - inset - x);
+                cmds.push(Cmd::Rect { x, y: top_h + inset, w, h: 2.0, color: col });
+                cmds.push(Cmd::Rect {
+                    x,
+                    y: size.1 - inset - 2.0,
+                    w,
+                    h: 2.0,
+                    color: col,
+                });
+                x += dash + gap;
+            }
+            let mut y = top_h + inset;
+            while y < size.1 - inset {
+                let hh = dash.min(size.1 - inset - y);
+                cmds.push(Cmd::Rect { x: inset, y, w: 2.0, h: hh, color: col });
+                cmds.push(Cmd::Rect {
+                    x: size.0 - inset - 2.0,
+                    y,
+                    w: 2.0,
+                    h: hh,
+                    color: col,
+                });
+                y += dash + gap;
+            }
+            
+            let cap = boxed(MinBox {
+                w: size.0,
+                h: 24.0,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Text::new(
+                        self.t().drop_here,
+                        14.0,
+                        rgb_of(theme::TEXT_PRIMARY),
+                    ))],
+                }),
+            });
+            let mut ctx = Ctx {
+                engine,
+                sink,
+                scale,
+                uploads: 0,
+                hits: Vec::new(),
+                clip: None,
+            };
+            let mut ccmds = Vec::new();
+            crate::wui::tree::render(
+                cap.as_ref(),
+                &mut ctx,
+                Constraints {
+                    max_w: size.0,
+                    max_h: 24.0,
+                },
+                &mut ccmds,
+            );
+            uploads += ctx.uploads;
+            for c in ccmds {
+                cmds.push(c.shifted(0.0, top_h + body_h / 2.0 - 12.0));
+            }
+        }
+
+        
+        
+        
+        if self.browser_active {
+            cmds.push(Cmd::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: size.0,
+                h: size.1,
+                color: [0.0, 0.0, 0.0, 0.65],
+            });
+            let pw = PICK_W.min(size.0 - 32.0);
+            let ph = PICK_H.min(size.1 - 32.0);
+            let win = self.picker_window(pw, ph);
+            let mut h = base_hits;
+            let mut ctx = Ctx {
+                engine,
+                sink,
+                scale,
+                uploads: 0,
+                hits: Vec::new(),
+                clip: None,
+            };
+            let mut wcmds = Vec::new();
+            crate::wui::tree::render(
+                win.as_ref(),
+                &mut ctx,
+                Constraints {
+                    max_w: pw,
+                    max_h: ph,
+                },
+                &mut wcmds,
+            );
+            uploads += ctx.uploads;
+            let fx = (size.0 - pw) / 2.0;
+            let fy = (size.1 - ph) / 2.0;
+            for c in wcmds {
+                cmds.push(c.shifted(fx, fy));
+            }
+            for (id, (x, y, w2, h2)) in ctx.hits.iter() {
+                h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+            }
+            
+            
+            
+            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
+            self.hits = h;
+            self.frames_rendered += 1;
+            self.last_secs = now_secs;
+            return (cmds, uploads);
+        }
+        
+        
+        if self.docx_para.is_some() {
+            let (ecmds, ehits, euploads) = {
+                let ed = self.docx_para.as_ref().expect("just checked");
+                ed.render(engine, sink, scale, size)
+            };
+            cmds.extend(ecmds);
+            uploads += euploads;
+            
+            
+            
+            let mut h = base_hits;
+            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
+            h.extend(ehits);
+            self.hits = h;
+            self.frames_rendered += 1;
+            self.last_secs = now_secs;
+            return (cmds, uploads);
+        }
+        if self.float_open.is_some() {
+            cmds.push(Cmd::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: size.0,
+                h: size.1,
+                color: [0.0, 0.0, 0.0, 0.65],
+            });
+            let fw = 480.0f32.min(size.0 - 32.0);
+            let fh = 320.0f32.min(size.1 - 32.0);
+            self.float_fh.set(fh);
+            let win = self.float_window(fw, fh);
+            let mut h = base_hits;
+            let mut ctx = Ctx {
+                engine,
+                sink,
+                scale,
+                uploads: 0,
+                hits: Vec::new(),
+                clip: None,
+            };
+            let mut wcmds = Vec::new();
+            crate::wui::tree::render(
+                win.as_ref(),
+                &mut ctx,
+                Constraints {
+                    max_w: fw,
+                    max_h: fh,
+                },
+                &mut wcmds,
+            );
+            uploads += ctx.uploads;
+            let fx = (size.0 - fw) / 2.0;
+            let fy = (size.1 - fh) / 2.0;
+            for c in wcmds {
+                cmds.push(c.shifted(fx, fy));
+            }
+            for (id, (x, y, w2, h2)) in ctx.hits.iter() {
+                h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+            }
+            
+            
+            
+            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
+            self.hits = h;
+            self.frames_rendered += 1;
+            self.last_secs = now_secs;
+            return (cmds, uploads);
+        }
+        
+        
+        
+        if self.ctx.is_some() {
+            let mut h = base_hits;
+            self.draw_ctx_list(engine, sink, scale, size, &mut cmds, &mut h, &mut uploads);
+            self.hits = h;
+            self.frames_rendered += 1;
+            self.last_secs = now_secs;
+            return (cmds, uploads);
+        }
+        
+        
+        
+        
+        
+        if let Some(which) = self.dd_open {
+            let (cid, dd) = match which {
+                0 => (ID_DD_ENGINE, self.engine_dropdown()),
+                1 => (ID_DD_LANG, self.lang_dropdown()),
+                _ => (ID_DD_UI_LANG, self.ui_lang_dropdown()),
+            };
+            let control = base_hits.iter().rev().find(|(id, _)| *id == cid).map(|(_, r)| *r);
+            match control {
+                Some(control) => {
+                    let bounds = (0.0, 0.0, size.0, size.1);
+                    let mut wctx = Ctx {
+                        engine,
+                        sink,
+                        scale,
+                        uploads: 0,
+                        hits: Vec::new(),
+                        clip: None,
+                    };
+                    let pw = dd.popup_width(&mut wctx);
+                    let rect = dd.popup_rect(control, bounds, pw);
+                    let mut h = base_hits;
+                    h.push((ID_DD_SCRIM, bounds));
+                    let mut ctx = Ctx {
+                        engine,
+                        sink,
+                        scale,
+                        uploads: 0,
+                        hits: Vec::new(),
+                        clip: None,
+                    };
+                    dd.paint_popup(&mut ctx, rect, &mut cmds);
+                    uploads += ctx.uploads;
+                    h.extend(ctx.hits);
+                    self.hits = h;
+                    self.frames_rendered += 1;
+                    self.last_secs = now_secs;
+                    return (cmds, uploads);
+                }
+                None => self.dd_open = None,
+            }
+        }
+        if !self.menu_open {
+            self.hits = base_hits;
+            self.frames_rendered += 1;
+            self.last_secs = now_secs;
+            return (cmds, uploads);
+        }
+        let mut h = base_hits;
+        self.draw_menu(engine, sink, scale, size, &mut cmds, &mut h, &mut uploads);
+        self.hits = h;
+        self.frames_rendered += 1;
+        self.last_secs = now_secs;
+        return (cmds, uploads);
+
+    }
+}
+
+
+
+
+
+
+
+
+fn drain_receivers(
+    rxs: &mut Vec<std::sync::mpsc::Receiver<crate::wui::work::Event>>,
+) -> Vec<(u64, crate::wui::work::State)> {
+    use crate::wui::work::Event;
+    use std::sync::mpsc::TryRecvError;
+    let mut done = Vec::new();
+    rxs.retain(|rx| loop {
+        match rx.try_recv() {
+            Ok(Event::Finished(id, st)) => done.push((id, st)),
+            Ok(_) => {}
+            Err(TryRecvError::Empty) => break true,
+            Err(TryRecvError::Disconnected) => break false,
+        }
+    });
+    done
+}
+
+
+
+
+
+
+
+

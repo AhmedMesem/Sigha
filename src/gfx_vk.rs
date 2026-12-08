@@ -1,0 +1,559 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use crate::raw_handle::{RawDisplayHandle, RawWindowHandle};
+
+use crate::draw_expand::{expand, Batch, Expanded, ExpandParams, VERTEX_BYTES};
+use crate::gfx_backend::{Backend, FrameStats, PresentMode, RenderFail};
+use crate::util::Res;
+use crate::vk::frame::{
+    Buffer, PipelineSpec, Texture, DESC_SAMPLED_IMAGE, DESC_SAMPLER, DESC_UNIFORM_BUFFER, FORMAT_R8, FORMAT_RGBA8,
+    FORMAT_RGBA32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
+};
+use crate::vk::{Vk, VkError, FRAMES_IN_FLIGHT};
+use crate::wui::draw::{Cmd, TexId};
+use crate::wui::text::GlyphRaster;
+use crate::wui::tree::TextSink;
+
+const WUI_SPV: &[u8] = include_bytes!("vk/wui.spv");
+
+
+pub const ATLAS_ID: TexId = 1;
+const ATLAS_START: u32 = 1024;
+const ATLAS_MAX: u32 = 4096;
+
+const PICTURES_MAX: usize = 4;
+
+struct VkAtlas {
+    tex: Texture,
+    set: u64,
+    size: u32,
+    cursor_x: u32,
+    cursor_y: u32,
+    row_h: u32,
+    map: HashMap<u64, [f32; 4]>,
+}
+
+impl VkAtlas {
+    
+    fn white_pixels(size: u32) -> Vec<u8> {
+        let mut px = vec![0u8; (size * size) as usize];
+        px[0] = 255;
+        px[1] = 255;
+        px[size as usize] = 255;
+        px[size as usize + 1] = 255;
+        px
+    }
+
+    fn white_uv(&self) -> [f32; 4] {
+        let u = 0.5 / self.size as f32;
+        [u, u, u, u]
+    }
+
+    
+    
+    fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
+        let (pw, ph) = (w + 2, h + 2);
+        if self.cursor_x + pw > self.size {
+            self.cursor_x = 0;
+            self.cursor_y += self.row_h + 1;
+            self.row_h = 0;
+        }
+        if self.cursor_y + ph > self.size {
+            return None;
+        }
+        let pos = (self.cursor_x + 1, self.cursor_y + 1);
+        self.cursor_x += pw;
+        self.row_h = self.row_h.max(ph);
+        Some(pos)
+    }
+
+    fn reset(&mut self) {
+        self.cursor_x = 2;
+        self.cursor_y = 2;
+        self.row_h = 0;
+        self.map.clear();
+    }
+}
+
+struct VkPic {
+    tex: Texture,
+    set: u64,
+    w: u32,
+    h: u32,
+    id: TexId,
+    
+    
+    seen: u64,
+}
+
+
+struct Planned {
+    pipe: usize,
+    set1: u64,
+    first_index: u32,
+    index_count: u32,
+    vertex_offset: u32,
+    
+    
+    
+    clip: Option<(i32, i32, i32, i32)>,
+}
+
+
+
+
+
+fn scissor_for(
+    clip: Option<(i32, i32, i32, i32)>,
+    dirty: Option<(u32, u32, u32, u32)>,
+    extent: (u32, u32),
+) -> Option<(u32, u32, u32, u32)> {
+    let (mut x0, mut y0) = (0i64, 0i64);
+    let (mut x1, mut y1) = (extent.0 as i64, extent.1 as i64);
+    if let Some((a, b, c, d)) = clip {
+        x0 = x0.max(a as i64);
+        y0 = y0.max(b as i64);
+        x1 = x1.min(c as i64);
+        y1 = y1.min(d as i64);
+    }
+    if let Some((dx, dy, dw, dh)) = dirty {
+        x0 = x0.max(dx as i64);
+        y0 = y0.max(dy as i64);
+        x1 = x1.min(dx as i64 + dw as i64);
+        y1 = y1.min(dy as i64 + dh as i64);
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some((x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+pub struct VkBackend {
+    vk: Vk,
+    desc: String,
+    l1: u64,
+    pipe_glyph: usize,
+    pipe_pic: usize,
+    sampler: u64,
+    sets0: Vec<u64>,
+    uniforms: Vec<Buffer>,
+    atlas: VkAtlas,
+    pictures: HashMap<u64, VkPic>,
+    
+    pic_sets: HashMap<TexId, u64>,
+    
+    pic_tick: u64,
+    next_pic: TexId,
+    upload_ms: f32,
+}
+
+impl VkBackend {
+    pub fn new(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<VkBackend, String> {
+        let mut vk = Vk::new(display, window, w, h)?;
+        let desc = format!("{} ({}, {})", vk.adapter.name, vk.adapter.device_type, vk.adapter.driver_name);
+        let l0 = vk.create_set_layout(&[(0, DESC_UNIFORM_BUFFER, STAGE_VERTEX)])?;
+        let l1 = vk.create_set_layout(&[(0, DESC_SAMPLED_IMAGE, STAGE_FRAGMENT), (1, DESC_SAMPLER, STAGE_FRAGMENT)])?;
+        let attrs = &[(0, FORMAT_RG32F, 0), (1, FORMAT_RG32F, 8), (2, FORMAT_RGBA32F, 16)];
+        let pipe_glyph = vk.create_pipeline(&PipelineSpec {
+            spv: WUI_SPV,
+            vs: c"vs",
+            fs: c"fs",
+            stride: 32,
+            attrs,
+            set_layouts: &[l0, l1],
+        })?;
+        let pipe_pic = vk.create_pipeline(&PipelineSpec {
+            spv: WUI_SPV,
+            vs: c"vs",
+            fs: c"fs_pic",
+            stride: 32,
+            attrs,
+            set_layouts: &[l0, l1],
+        })?;
+        let mut sets0 = Vec::new();
+        let mut uniforms = Vec::new();
+        for _ in 0..FRAMES_IN_FLIGHT {
+            let u = vk.create_host_buffer(256)?;
+            let s = vk.create_set(l0)?;
+            vk.write_uniform(s, 0, &u, 16);
+            uniforms.push(u);
+            sets0.push(s);
+        }
+        let sampler = vk.create_sampler_linear()?;
+        let atex = vk.create_texture(ATLAS_START, ATLAS_START, FORMAT_R8, 1, &VkAtlas::white_pixels(ATLAS_START))?;
+        let aset = vk.create_set(l1)?;
+        vk.write_texture(aset, 0, &atex);
+        vk.write_sampler(aset, 1, sampler);
+        Ok(VkBackend {
+            vk,
+            desc,
+            l1,
+            pipe_glyph,
+            pipe_pic,
+            sampler,
+            sets0,
+            uniforms,
+            atlas: VkAtlas { tex: atex, set: aset, size: ATLAS_START, cursor_x: 2, cursor_y: 2, row_h: 0, map: HashMap::new() },
+            pictures: HashMap::new(),
+            pic_sets: HashMap::new(),
+            pic_tick: 0,
+            next_pic: 2,
+            upload_ms: 0.0,
+        })
+    }
+
+    
+    
+    
+    
+    fn plan(&self, ex: &Expanded) -> Vec<Planned> {
+        let trace = std::env::var_os("SIGHA_VK_BATCH").is_some();
+        let mut out: Vec<Planned> = Vec::with_capacity(ex.batches.len());
+        let mut clip_changes = 0u32;
+        let mut tex_changes = 0u32;
+        let mut prev: Option<(u32, Option<(i32, i32, i32, i32)>)> = None;
+        for b in &ex.batches {
+            if let Some((pt, pc)) = prev {
+                if pt != b.tex {
+                    tex_changes += 1;
+                }
+                if pc != b.clip {
+                    clip_changes += 1;
+                }
+            }
+            prev = Some((b.tex, b.clip));
+            let (pipe, set1) = if b.tex == ATLAS_ID {
+                (self.pipe_glyph, self.atlas.set)
+            } else if let Some(&s) = self.pic_sets.get(&b.tex) {
+                (self.pipe_pic, s)
+            } else {
+                out.push(Planned { pipe: self.pipe_glyph, set1: self.atlas.set, first_index: b.first_index, index_count: 0, vertex_offset: b.vertex_offset, clip: b.clip });
+                continue;
+            };
+            out.push(Planned { pipe, set1, first_index: b.first_index, index_count: b.index_count, vertex_offset: b.vertex_offset, clip: b.clip });
+        }
+        if trace {
+            eprintln!(
+                "vk batch: batches {} planned {} clip_changes {} tex_changes {}",
+                ex.batches.len(),
+                out.len(),
+                clip_changes,
+                tex_changes
+            );
+        }
+        out
+    }
+
+    fn atlas_grow(&mut self) -> Result<(), String> {
+        let size = self.atlas.size * 2;
+        let tex = self.vk.create_texture(size, size, FORMAT_R8, 1, &VkAtlas::white_pixels(size))?;
+        let set = self.vk.create_set(self.l1)?;
+        self.vk.write_texture(set, 0, &tex);
+        self.vk.write_sampler(set, 1, self.sampler);
+        let old = std::mem::replace(
+            &mut self.atlas,
+            VkAtlas { tex, set, size, cursor_x: 2, cursor_y: 2, row_h: 0, map: HashMap::new() },
+        );
+        self.vk.retire_texture(old.tex, &[old.set]);
+        Ok(())
+    }
+
+    fn atlas_upload(&mut self, key: u64, raster: &GlyphRaster) -> ([f32; 4], bool) {
+        if let Some(uv) = self.atlas.map.get(&key) {
+            return (*uv, false);
+        }
+        let (w, h) = (raster.w, raster.h);
+        let pos = match self.atlas.alloc(w, h) {
+            Some(p) => p,
+            None => {
+                if self.atlas.size >= ATLAS_MAX {
+                    
+                    
+                    
+                    
+                    self.atlas.reset();
+                    let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
+                    self.atlas.alloc(w, h).expect("empty atlas fits one glyph")
+                } else {
+                    if self.atlas_grow().is_err() {
+                        
+                        
+                        self.atlas.reset();
+                        let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
+                    }
+                    self.atlas.alloc(w, h).expect("fresh atlas fits one glyph")
+                }
+            }
+        };
+        if w > 0 && h > 0 {
+            let _ = self.vk.queue_texture_update(&self.atlas.tex, pos.0, pos.1, w, h, 1, &raster.cov);
+        }
+        let s = self.atlas.size as f32;
+        let uv = [pos.0 as f32 / s, pos.1 as f32 / s, (pos.0 + w) as f32 / s, (pos.1 + h) as f32 / s];
+        self.atlas.map.insert(key, uv);
+        (uv, true)
+    }
+}
+
+impl TextSink for VkBackend {
+    fn upload_glyph(&mut self, key: u64, raster: &GlyphRaster) -> (TexId, [f32; 4], bool) {
+        let t0 = Instant::now();
+        let (uv, uploaded) = self.atlas_upload(key, raster);
+        if uploaded {
+            self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
+        }
+        (ATLAS_ID, uv, uploaded)
+    }
+
+    fn upload_picture(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<TexId> {
+        if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+            return None;
+        }
+        self.pic_tick += 1;
+        let now = self.pic_tick;
+        if let Some(p) = self.pictures.get_mut(&key) {
+            if p.w == w && p.h == h {
+                p.seen = now;
+                return Some(p.id);
+            }
+        }
+        if self.pictures.len() >= PICTURES_MAX && !self.pictures.contains_key(&key) {
+            
+            
+            let old = self
+                .pictures
+                .iter()
+                .min_by_key(|(_, p)| p.seen)
+                .map(|(k, _)| *k);
+            if let Some(old) = old {
+                let p = self.pictures.remove(&old).unwrap();
+                self.pic_sets.remove(&p.id);
+                self.vk.retire_texture(p.tex, &[p.set]);
+            }
+        }
+        
+        
+        if let Some(p) = self.pictures.remove(&key) {
+            self.pic_sets.remove(&p.id);
+            self.vk.retire_texture(p.tex, &[p.set]);
+        }
+        let t0 = Instant::now();
+        let bytes = &rgba[..(w as usize) * (h as usize) * 4];
+        let tex = self.vk.create_texture(w, h, FORMAT_RGBA8, 4, bytes).ok()?;
+        let set = self.vk.create_set(self.l1).ok()?;
+        self.vk.write_texture(set, 0, &tex);
+        self.vk.write_sampler(set, 1, self.sampler);
+        let id = self.next_pic;
+        self.next_pic += 1;
+        self.pic_sets.insert(id, set);
+        self.pictures.insert(key, VkPic { tex, set, w, h, id, seen: now });
+        self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
+        Some(id)
+    }
+}
+
+impl Backend for VkBackend {
+    fn description(&self) -> &str {
+        &self.desc
+    }
+
+    fn kind(&self) -> &'static str {
+        "vulkan"
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.vk.resize(width, height);
+    }
+
+    fn physical_size(&self) -> (u32, u32) {
+        self.vk.extent()
+    }
+
+    
+    
+    fn keeps_its_frame(&self) -> bool {
+        self.vk.keeps_frame()
+    }
+
+    
+    
+    fn scroll_blit(&mut self, rect: (u32, u32, u32, u32), dy: i32) -> bool {
+        self.vk.scroll_blit(rect, dy)
+    }
+
+    fn present_mode(&self) -> PresentMode {
+        match self.vk.present_mode_name() {
+            "FIFO" => PresentMode::Fifo,
+            "FIFO_RELAXED" => PresentMode::FifoRelaxed,
+            "MAILBOX" => PresentMode::Mailbox,
+            "IMMEDIATE" => PresentMode::Immediate,
+            _ => PresentMode::Fifo,
+        }
+    }
+
+    fn render(
+        &mut self,
+        cmds: &[Cmd],
+        scale: f32,
+        clear: [f64; 4],
+        dirty: Option<(u32, u32, u32, u32)>,
+    ) -> Result<FrameStats, RenderFail> {
+        let mut stats = FrameStats::default();
+        stats.upload_ms = self.upload_ms;
+        self.upload_ms = 0.0;
+        let t = Instant::now();
+        let mut ex = expand(cmds, &ExpandParams { scale, white_tex: ATLAS_ID, white_uv: self.atlas.white_uv() });
+        
+        
+        
+        
+        if std::env::var_os("SIGHA_VK_PROBE").is_some() {
+            let (pw, ph) = self.vk.extent();
+            let uv = self.atlas.white_uv();
+            let col = [0.18f32, 0.18, 0.27, 1.0];
+            let mut verts = Vec::with_capacity(4 * VERTEX_BYTES);
+            for (x, y) in [(0.0f32, 0.0f32), (pw as f32, 0.0), (0.0, ph as f32), (pw as f32, ph as f32)] {
+                for f in [x, y, uv[0], uv[1], col[0], col[1], col[2], col[3]] {
+                    verts.extend_from_slice(&f.to_le_bytes());
+                }
+            }
+            ex = Expanded {
+                verts,
+                indices: vec![0, 1, 2, 0, 2, 3],
+                batches: vec![Batch { tex: ATLAS_ID, first_index: 0, index_count: 6, vertex_offset: 0, clip: None }],
+                spans: Vec::new(),
+                quads: 1,
+            };
+        }
+        let expand_ms = t.elapsed().as_secs_f32() * 1000.0;
+        stats.quads = ex.quads;
+        stats.draws = ex.batches.len() as u32;
+        let clear = [clear[0] as f32, clear[1] as f32, clear[2] as f32, clear[3] as f32];
+        let planned = self.plan(&ex);
+        let sets0: Vec<u64> = self.sets0.clone();
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        let fraglog = std::env::var_os("SIGHA_VK_FRAGLOG").is_some();
+        let shaded = std::cell::Cell::new(0u64);
+        let shaded_ref = &shaded;
+        let uptr: [usize; 2] = [self.uniforms[0].ptr() as usize, self.uniforms[1].ptr() as usize];
+        let tiny = std::env::var_os("SIGHA_VK_TINY").is_some();
+        let nodraw = std::env::var_os("SIGHA_VK_NODRAW").is_some();
+        let record = move |p: &mut crate::vk::frame::Pass| -> Result<(), String> {
+            let (w, h) = (p.extent.0 as f32, p.extent.1 as f32);
+            unsafe {
+                let u = std::slice::from_raw_parts_mut(uptr[p.slot] as *mut f32, 4);
+                u.copy_from_slice(&[w, h, 0.0, 0.0]);
+            }
+            let g = p.upload(&ex.verts, &ex.indices)?;
+            for b in &planned {
+                let Some((sx, sy, sw, sh)) = scissor_for(b.clip, dirty, p.extent) else { continue };
+                
+                
+                
+                
+                
+                if nodraw {
+                    continue;
+                }
+                if tiny {
+                    p.set_scissor(0, 0, 1, 1);
+                    shaded_ref.set(shaded_ref.get() + 1);
+                } else {
+                    p.set_scissor(sx, sy, sw, sh);
+                    shaded_ref.set(shaded_ref.get() + (sw as u64) * (sh as u64));
+                }
+                p.bind_pipeline(b.pipe);
+                p.bind_set(0, sets0[p.slot]);
+                p.bind_set(1, b.set1);
+                p.draw_geo(&g, b.first_index, b.index_count, b.vertex_offset);
+            }
+            if fraglog {
+                eprintln!("vk frags: {} shaded px per frame", shaded_ref.get());
+            }
+            Ok(())
+        };
+        match self.vk.frame(clear, record) {
+            Ok(s) => {
+                if std::env::var_os("SIGHA_VK_SPLIT").is_some() {
+                    eprintln!(
+                        "vk split: fence {:.2} acquire {:.2} encode {:.2} submit {:.2} present {:.2}",
+                        s.fence_ms, s.acquire_ms, s.encode_ms, s.submit_ms, s.present_ms
+                    );
+                }
+                stats.acquire_ms = s.acquire_ms;
+                stats.submit_ms = s.submit_ms;
+                stats.present_ms = s.present_ms;
+                
+                stats.expand_ms = expand_ms + s.encode_ms;
+                Ok(stats)
+            }
+            Err(VkError::Skip) => Err(RenderFail::NotReady),
+            Err(VkError::Fail(e)) => Err(RenderFail::Broken(e)),
+        }
+    }
+
+    fn render_offscreen(&mut self, cmds: &[Cmd], scale: f32, clear: [f64; 4]) -> Res<Vec<u8>> {
+        let ex = expand(cmds, &ExpandParams { scale, white_tex: ATLAS_ID, white_uv: self.atlas.white_uv() });
+        let clear = [clear[0] as f32, clear[1] as f32, clear[2] as f32, clear[3] as f32];
+        let planned = self.plan(&ex);
+        let sets0: Vec<u64> = self.sets0.clone();
+
+        
+        
+        
+        
+        let uptr: [usize; 2] = [self.uniforms[0].ptr() as usize, self.uniforms[1].ptr() as usize];
+        let record = move |p: &mut crate::vk::frame::Pass| -> Result<(), String> {
+            let (w, h) = (p.extent.0 as f32, p.extent.1 as f32);
+            unsafe {
+                let u = std::slice::from_raw_parts_mut(uptr[p.slot] as *mut f32, 4);
+                u.copy_from_slice(&[w, h, 0.0, 0.0]);
+            }
+            let g = p.upload(&ex.verts, &ex.indices)?;
+            for b in &planned {
+                let Some((sx, sy, sw, sh)) = scissor_for(b.clip, None, p.extent) else { continue };
+                p.set_scissor(sx, sy, sw, sh);
+                p.bind_pipeline(b.pipe);
+                p.bind_set(0, sets0[p.slot]);
+                p.bind_set(1, b.set1);
+                p.draw_geo(&g, b.first_index, b.index_count, b.vertex_offset);
+            }
+            Ok(())
+        };
+        self.vk.render_shot(clear, record)
+    }
+}
+

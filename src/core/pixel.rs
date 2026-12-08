@@ -1,0 +1,225 @@
+
+
+
+
+
+
+
+use crate::core::refusal::{Refusal, Res};
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rgb8 {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Rgb8 {
+    pub const fn new(r: u8, g: u8, b: u8) -> Self {
+        Rgb8 { r, g, b }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rgba8 {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Rgba8 {
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Rgba8 { r, g, b, a }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Gray8 {
+    pub v: u8,
+}
+
+impl Gray8 {
+    pub const fn new(v: u8) -> Self {
+        Gray8 { v }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RgbF32 {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+}
+
+impl RgbF32 {
+    pub const fn new(r: f32, g: f32, b: f32) -> Self {
+        RgbF32 { r, g, b }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RgbaF32 {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl RgbaF32 {
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        RgbaF32 { r, g, b, a }
+    }
+}
+
+
+#[derive(Debug, Clone)]
+pub struct Image<P> {
+    width: u32,
+    height: u32,
+    data: Vec<P>,
+}
+
+impl<P: Copy> Image<P> {
+    
+    pub fn filled(width: u32, height: u32, fill: P) -> Res<Self> {
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| Refusal::from("image: width x height overflows usize"))?;
+        Ok(Image {
+            width,
+            height,
+            data: vec![fill; len],
+        })
+    }
+
+    
+    pub fn from_vec(width: u32, height: u32, data: Vec<P>) -> Res<Self> {
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| Refusal::from("image: width x height overflows usize"))?;
+        if data.len() != len {
+            return Err(Refusal::from(format!(
+                "image: {} x {} wants {len} pixels, got {}",
+                width,
+                height,
+                data.len()
+            )));
+        }
+        Ok(Image { width, height, data })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    fn index(&self, x: u32, y: u32) -> Option<usize> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        (y as usize)
+            .checked_mul(self.width as usize)
+            .and_then(|row| row.checked_add(x as usize))
+    }
+
+    
+    pub fn get(&self, x: u32, y: u32) -> Option<&P> {
+        self.index(x, y).and_then(|i| self.data.get(i))
+    }
+
+    
+    pub fn set(&mut self, x: u32, y: u32, value: P) -> bool {
+        match self.index(x, y) {
+            Some(i) => {
+                if let Some(slot) = self.data.get_mut(i) {
+                    *slot = value;
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    
+    pub fn row(&self, y: u32) -> Option<&[P]> {
+        let start = (y < self.height)
+            .then_some(y as usize)
+            .and_then(|row| row.checked_mul(self.width as usize))?;
+        self.data.get(start..start + self.width as usize)
+    }
+
+    
+    pub fn as_slice(&self) -> &[P] {
+        &self.data
+    }
+
+    
+    pub fn view(&self) -> View<'_, P> {
+        View {
+            data: &self.data,
+            width: self.width,
+            height: self.height,
+            stride: self.width as usize,
+        }
+    }
+}
+
+
+#[derive(Debug, Clone)]
+pub struct View<'a, P> {
+    data: &'a [P],
+    width: u32,
+    height: u32,
+    stride: usize,
+}
+
+impl<'a, P: Copy> View<'a, P> {
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    
+    pub fn get(&self, x: u32, y: u32) -> Option<&P> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let i = (y as usize)
+            .checked_mul(self.stride)
+            .and_then(|row| row.checked_add(x as usize))?;
+        self.data.get(i)
+    }
+
+    
+    
+    pub fn sub(&self, x: u32, y: u32, width: u32, height: u32) -> Option<View<'a, P>> {
+        let right = x.checked_add(width)?;
+        let bottom = y.checked_add(height)?;
+        if right > self.width || bottom > self.height {
+            return None;
+        }
+        let start = (y as usize)
+            .checked_mul(self.stride)
+            .and_then(|row| row.checked_add(x as usize))?;
+        let data = self.data.get(start..)?;
+        Some(View {
+            data,
+            width,
+            height,
+            stride: self.stride,
+        })
+    }
+}
+
