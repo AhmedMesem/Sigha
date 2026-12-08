@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::Error;
+use crate::warn::Warning;
 use crate::pdf::{Dict, Obj, Page, Pdf};
 
 const MAX_FORM_DEPTH: usize = 8;
@@ -42,6 +43,16 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// What the reader had to guess, offered as warnings a route can show.
+    /// Carries the numbers and no sentence, so each language builds its own.
+    pub fn warnings(&self) -> Vec<Warning> {
+        let mut v = Vec::new();
+        if self.fallback > 0 {
+            v.push(Warning::TextGuessed { guessed: self.fallback, total: self.codes });
+        }
+        v
+    }
+
     
     /// How much of the text the reader actually read, as a fraction. A
     /// character it guessed from the fallback table counts against it: a guess
@@ -2054,6 +2065,21 @@ mod guessed_character_tests {
         ));
         out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
         out.into_bytes()
+    }
+
+    #[test]
+    fn the_guessed_count_is_offered_as_a_warning() {
+        let data = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm <818283> Tj ET");
+        let (_text, stats) = extract_with_stats(&data).expect("the page reads");
+        assert!(stats.fallback > 0 && stats.codes > 0, "the fixture must guess");
+        assert_eq!(
+            stats.warnings(),
+            vec![Warning::TextGuessed { guessed: stats.fallback, total: stats.codes }],
+            "the warning carries the reader's own counts"
+        );
+        let clean = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm (ABC) Tj ET");
+        let (_text, clean_stats) = extract_with_stats(&clean).expect("the page reads");
+        assert!(clean_stats.warnings().is_empty(), "nothing was guessed here");
     }
 
     #[test]
