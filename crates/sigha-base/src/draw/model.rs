@@ -364,6 +364,32 @@ impl Geometry {
 
 /// One entity: its geometry, the layer it belongs to, and its own colour when it
 /// overrides the layer's.
+/// What a file said about one entity's line weight.
+///
+/// The four states are kept apart because they resolve differently: `Stated` is a
+/// width, `ByLayer` is the layer's width, `ByBlock` is the width of the insert
+/// that placed this entity and therefore depends on which placement you are
+/// drawing, and `Default` is the file declining to say. A renderer that flattened
+/// `ByBlock` and `Default` together would draw every door and window in every
+/// block at the same floor and no table could say why.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineWeight {
+    /// The file stated this width, in millimetres.
+    Stated(f32),
+    /// 370 = -1: take the layer's weight.
+    ByLayer,
+    /// 370 = -2: take the weight of the block that placed this entity.
+    ByBlock,
+    /// 370 = -3, or no 370 at all: the file stated no weight.
+    Default,
+}
+
+impl Default for LineWeight {
+    fn default() -> Self {
+        LineWeight::Default
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entity {
     /// Index into [`Drawing::layers`]. A reader appends a layer for a name the
@@ -378,6 +404,16 @@ pub struct Entity {
     pub handle: Option<u64>,
     /// The identifier of the entity that owns this one, when the file states it.
     pub owner: Option<u64>,
+    /// The entity's own line weight, as the file stated it.
+    ///
+    /// DXF writes 370 as hundredths of a millimetre, and uses its negative values
+    /// for inheritance states rather than for widths: -1 is BYLAYER, -2 is
+    /// BYBLOCK, -3 is the application default. Those are four different things and
+    /// collapsing them into "no weight" loses the one the page needs, because
+    /// BYBLOCK means "the weight of the block that placed me" and that can only be
+    /// resolved per placement. Zero is a stated weight and stays `Stated(0.0)`: a
+    /// file that asks for a hairline has asked for something.
+    pub lineweight: LineWeight,
 }
 
 /// A block definition: geometry with a name and a base point, placed by inserts.
@@ -479,6 +515,75 @@ impl Drawing {
             self.collect(e, 0, Place::IDENTITY, &mut out);
         }
         out
+    }
+
+    /// The same records, each with the line weight the file gives it in mm.
+    ///
+    /// `None` means the file stated no weight that resolves here: the page draws
+    /// it at the one-device-pixel floor and the table says so.
+    ///
+    /// BYBLOCK is resolved against the insert that placed the entity, so one block
+    /// placed twice by two inserts of different weights is two different widths.
+    /// That is the only way a door defined once and used fifty times can be drawn
+    /// at the weight each placement asks for. A block's entity on layer 0 with no
+    /// weight of its own takes the same inherited weight: layer 0 inside a block
+    /// means "as the insert", which is the convention the file already uses for
+    /// colour.
+    pub fn drawn_entities_weighted(&self) -> Vec<(u16, Color, Geometry, Option<f32>)> {
+        let mut out = Vec::new();
+        for e in &self.entities {
+            self.collect_weighted(e, 0, Place::IDENTITY, None, &mut out);
+        }
+        out
+    }
+
+    fn collect_weighted(
+        &self,
+        e: &Entity,
+        depth: u16,
+        m: Place,
+        inherited: Option<f32>,
+        out: &mut Vec<(u16, Color, Geometry, Option<f32>)>,
+    ) {
+        const MAX_DEPTH: u16 = 32;
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let (placed, at, scale, rotation_deg) = match &e.kind {
+            Geometry::Insert { block, at, scale, rotation_deg } => (Some(*block), *at, *scale, *rotation_deg),
+            Geometry::Dimension { block: Some(b), at } => (Some(*b), *at, [1.0, 1.0], 0.0),
+            _ => (None, [0.0, 0.0], [1.0, 1.0], 0.0),
+        };
+        match placed {
+            Some(i) => {
+                if let Some(b) = self.block(i) {
+                    let here = Place::insert(at, b.base, scale, rotation_deg).then(&m);
+                    // What this placement hands down to what it places.
+                    let inner = self.lineweight_mm(e);
+                    for inner_e in &b.entities {
+                        self.collect_weighted(inner_e, depth + 1, here, inner, out);
+                    }
+                }
+            }
+            None => {
+                let w = self.weight_of(e, depth, inherited);
+                out.push((e.layer, e.color, e.kind.placed(&m), w));
+            }
+        }
+    }
+
+    fn weight_of(&self, e: &Entity, depth: u16, inherited: Option<f32>) -> Option<f32> {
+        match e.lineweight {
+            LineWeight::Stated(mm) => Some(mm),
+            LineWeight::ByBlock => inherited,
+            LineWeight::ByLayer | LineWeight::Default => {
+                if depth > 0 && e.layer == 0 {
+                    inherited.or_else(|| self.lineweight_mm(e))
+                } else {
+                    self.lineweight_mm(e)
+                }
+            }
+        }
     }
 
     fn collect(&self, e: &Entity, depth: u16, m: Place, out: &mut Vec<(u16, Color, Geometry)>) {
@@ -610,6 +715,34 @@ impl Drawing {
             }
         }
         if any && min[0] <= max[0] { Some((min, max)) } else { None }
+    }
+
+    /// The width the file states for one entity, in millimetres, outside any
+    /// block placement.
+    ///
+    /// The chain is the entity's own weight, then its layer's, then nothing: a
+    /// file that states no weight has no width, and a reader that invents one -
+    /// 0.25 mm, or a heavier line for whichever layer sounds structural - is
+    /// guessing at a value the file did not give. `None` means the page draws it
+    /// at the one-device-pixel floor and says so.
+    ///
+    /// `ByBlock` resolves to `None` here and not to the layer's weight: at this
+    /// level there is no placing insert to ask, so the honest answer is that the
+    /// width is not yet known. `by_block` is what a walker that knows the
+    /// placement resolves against the insert's own weight.
+    pub fn lineweight_mm(&self, e: &Entity) -> Option<f32> {
+        match e.lineweight {
+            LineWeight::Stated(mm) => Some(mm),
+            LineWeight::ByLayer | LineWeight::Default => {
+                self.layers.get(e.layer as usize).and_then(|l| l.lineweight_mm)
+            }
+            LineWeight::ByBlock => None,
+        }
+    }
+
+    /// Whether this entity's weight comes from the block that placed it.
+    pub fn lineweight_is_by_block(e: &Entity) -> bool {
+        matches!(e.lineweight, LineWeight::ByBlock)
     }
 
     /// What the reader found, as counts a loss table can be written from.
@@ -891,7 +1024,7 @@ mod tests {
     use super::*;
 
     fn ent(kind: Geometry) -> Entity {
-        Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None }
+        Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None, lineweight: LineWeight::Default }
     }
 
     fn seg(a: Point2, b: Point2) -> Geometry {

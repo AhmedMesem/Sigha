@@ -175,10 +175,50 @@ impl View {
     /// a second time and without the two walks disagreeing.
     pub fn strokes(&self, drawing: &Drawing, width_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
         let mut out = Vec::new();
-        let half = (width_px.max(0.5)) / 2.0;
         for (layer, color, g) in drawing.drawn_entities() {
+            self.push_geometry(&mut out, layer, color, &g, width_px);
+        }
+        out
+    }
+
+    /// The same quads, each at the width the file states for it.
+    ///
+    /// The weight arrives in millimetres and is converted through the drawing's
+    /// own unit and this view's scale, then floored at `floor_px`: a weight
+    /// thinner than a device pixel is drawn at one device pixel, which is what a
+    /// CAD viewer does and what keeps a 0.13 mm line visible on a plan two metres
+    /// across. A file that states no weight, and a drawing whose unit is unknown,
+    /// both draw at the floor - the difference between them is what the loss table
+    /// says, not what the page shows.
+    pub fn strokes_weighted(&self, drawing: &Drawing, floor_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
+        let scale = (self.to_screen([1.0, 0.0])[0] - self.to_screen([0.0, 0.0])[0]).abs();
+        let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
+        let floor = floor_px.max(0.5);
+        let mut out = Vec::new();
+        for (layer, color, g, mm) in drawing.drawn_entities_weighted() {
+            let width = match mm {
+                Some(mm) if per_metre > 0.0 => {
+                    (mm as f64 / 1000.0 * per_metre * scale).max(floor)
+                }
+                _ => floor,
+            };
+            self.push_geometry(&mut out, layer, color, &g, width);
+        }
+        out
+    }
+
+    fn push_geometry(
+        &self,
+        out: &mut Vec<(u16, Color, [Point2; 4])>,
+        layer: u16,
+        color: Color,
+        g: &Geometry,
+        width_px: f64,
+    ) {
+        let half = (width_px.max(0.5)) / 2.0;
+        {
             let mut qs: Vec<[Point2; 4]> = Vec::new();
-            match &g {
+            match g {
                 Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false),
                 Geometry::Polyline { points, bulges, closed } => {
                     let runs = polyline_runs(points, bulges, *closed, self);
@@ -219,7 +259,6 @@ impl View {
             }
             out.extend(qs.into_iter().map(|q| (layer, color, q)));
         }
-        out
     }
 }
 
@@ -365,6 +404,7 @@ mod tests {
             kind: Geometry::Line { a, b },
             handle: None,
             owner: None,
+            lineweight: crate::draw::LineWeight::Default,
         }
     }
 
@@ -376,7 +416,7 @@ mod tests {
 
     fn drawing_with(kind: Geometry) -> Drawing {
         let mut d = Drawing::new(drawing_convention(Unit::Millimetre));
-        d.entities.push(Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None });
+        d.entities.push(Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None, lineweight: crate::draw::LineWeight::Default });
         d
     }
 
@@ -465,6 +505,7 @@ mod tests {
             },
             handle: None,
             owner: None,
+            lineweight: crate::draw::LineWeight::Default,
         });
         let v = View::fit(([-1.0, -1.0], [11.0, 11.0]), 600.0, 600.0, 10.0);
         let quads = v.quads(&d, 1.0);
