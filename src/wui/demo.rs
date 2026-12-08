@@ -4434,10 +4434,9 @@ measured: None,
     /// window's". When the program asked for no mouse at all there is nothing to
     /// take the plain drag away from, so a plain drag selects.
     ///
-    /// The column the pointer is over is a screen column and the grid holds
-    /// logical ones, so it goes through the same map the paint draws with. The
-    /// selection itself is stored as grid cells from there on, which is what
-    /// makes a right-to-left line copy in the order it was written.
+    /// The selection is stored as the cells the pointer went over, in the
+    /// screen's own columns, and the text it produces is worked out through the
+    /// column map when a copy reads it.
     fn term_select(&mut self, ev: &Event) {
         if let Event::PointerUp { .. } = ev {
             self.term_drag = false;
@@ -4478,13 +4477,15 @@ measured: None,
             if cells.is_empty() {
                 return;
             }
-            let text: String = cells.iter().map(|c| c.ch).collect();
+            // The column the pointer is over, on the screen. The text a copy
+            // produces goes through the column map when it is read, because the
+            // span a drag covers is not a range of logical columns on a line
+            // drawn right to left.
             let vis_col = (((x - ox) / adv).floor().max(0.0)) as usize;
-            let col = crate::wui::term_sel::logical_col(&text, vis_col.min(cells.len() - 1));
             let visible = (h / line).floor().max(0.0) as usize;
             let kept = g.kept_rows();
             let row = crate::wui::term_sel::kept_row(kept, visible, 0, screen_row);
-            (row, col, kept)
+            (row, vis_col.min(cells.len() - 1), kept)
         };
         let (row, col, kept) = at;
         if down {
@@ -4575,6 +4576,19 @@ measured: None,
     /// and the plain one is the child's.
     pub fn shift_held(&self) -> bool {
         self.shift
+    }
+
+    /// The text the terminal's selection covers, in the order the program wrote
+    /// it, or nothing when there is no selection to copy.
+    pub fn term_selection_text(&self) -> Option<String> {
+        let sel = (*self.term_sel.borrow())?;
+        if sel.is_empty() {
+            return None;
+        }
+        let t = self.term.as_ref()?;
+        let g = t.grid.borrow();
+        let out = sel.text(&g);
+        Some(out)
     }
 
     /// Whether the terminal is the tab on screen. The keys the window takes are
