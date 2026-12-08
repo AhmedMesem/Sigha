@@ -112,7 +112,7 @@ fn edit_cell(path: &str, sheet: &str, cell: &str, write: Write, must_contain: Op
         format!("{path}: the workbook names {part} but the archive does not contain it")
     })?;
     let new_bytes = replace_part(&bytes, &entries, entry, edited.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
-    write_atomically(path, &new_bytes)?;
+    crate::util::write_atomic(path, &new_bytes)?;
     Ok(format!(
         "{path}  [cell {cell} on {sheet} rewritten, {} bytes of {part} replaced, {} other parts copied unchanged; cells that depend on it keep their cached values until the workbook recalculates]",
         edited.len(),
@@ -603,22 +603,3 @@ fn escape(s: &str) -> String {
     out
 }
 
-fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
-    use std::io::Write;
-    let target = std::path::Path::new(path);
-    let dir = target.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "workbook.xlsx".to_string());
-    let tmp = dir.join(format!(".{name}.sigha-{}.tmp", std::process::id()));
-    let result = (|| -> std::io::Result<()> {
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, target)
-    })();
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{path}: cannot write the edited workbook: {e}"));
-    }
-    Ok(())
-}
