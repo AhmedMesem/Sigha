@@ -128,3 +128,26 @@ fn a_font_dictionary_is_read_once_however_many_strings_use_it() {
     let (_, stats) = render("reads", &pdf);
     assert_eq!(stats.type3_loads, 1);
 }
+
+/// A glyph that declares d1 is uncoloured: the text state's fill colour paints
+/// it, and a colour operator inside its description is ignored. The page sets
+/// red; the glyph's own description asks for green.
+#[test]
+fn an_uncoloured_glyph_is_painted_with_the_fill_colour_of_the_text_state() {
+    let content = "1 0 0 rg BT /F3 1 Tf 0 0 Td (a) Tj ET";
+    let body = "100 0 0 0 100 100 d1 0 1 0 rg 0 0 100 100 re f";
+    let pdf = document_showing(content, "", "", "", body);
+    let (px, stats) = render("d1", &pdf);
+    assert_eq!(px, [255, 0, 0], "the glyph takes the text state's red, not its own green");
+    assert_eq!(refused(&stats), 0);
+}
+
+/// A glyph that declares d0 is coloured, and its own colour operators stand.
+#[test]
+fn a_coloured_glyph_keeps_the_colour_it_asks_for() {
+    let content = "1 0 0 rg BT /F3 1 Tf 0 0 Td (a) Tj ET";
+    let body = "100 0 d0 0 1 0 rg 0 0 100 100 re f";
+    let pdf = document_showing(content, "", "", "", body);
+    let (px, _) = render("d0", &pdf);
+    assert_eq!(px, [0, 255, 0]);
+}

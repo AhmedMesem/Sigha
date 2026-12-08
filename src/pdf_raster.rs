@@ -1799,6 +1799,9 @@ fn run_type3_glyph(
     let mut pending_clip: Option<Rule> = None;
     
     let mut declared: Option<f32> = None;
+    // d1 declares the glyph uncoloured: the text state paints it, and the
+    // colour operators in its description are not applied.
+    let mut uncoloured = false;
     
     let mut saved: Vec<(
         GState,
@@ -1950,6 +1953,8 @@ fn run_type3_glyph(
                         cur.clear();
                     }
                     "w" => lw = n(0),
+                    "rg" | "g" | "k" | "RG" | "G" | "K" | "cs" | "CS" | "sc" | "scn" | "SC" | "SCN"
+                        if uncoloured => {}
                     "rg" | "g" | "k" => {
                         let v = colour_of(op, &nums);
                         fill = v;
@@ -2027,7 +2032,10 @@ fn run_type3_glyph(
                         }
                     }
                     
-                    "d0" | "d1" => declared = nums.first().copied(),
+                    "d0" | "d1" => {
+                        declared = nums.first().copied();
+                        uncoloured = op == "d1";
+                    }
                     
                     _ => bump(stats, op),
                 }
