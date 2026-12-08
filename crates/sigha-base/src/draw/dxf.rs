@@ -44,6 +44,7 @@ struct Header {
     extmin: [Option<f64>; 2],
     extmax: [Option<f64>; 2],
     codepage: Option<String>,
+    ltscale: Option<f64>,
 }
 
 /// A pair cursor over the file: a group code and a value that borrows the input.
@@ -361,6 +362,21 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
         (Some(a), Some(b)) if a[0] <= b[0] && a[1] <= b[1] => Some((a, b)),
         _ => None,
     };
+    // $LTSCALE multiplies every dash length. Absent, the format's own default is
+    // 1.0, so the patterns are drawn at the lengths the file writes; a file that
+    // states zero or a negative number states something that is not a scale, so it
+    // is reported and the patterns keep their own lengths rather than vanishing.
+    match hdr.ltscale {
+        Some(s) if s > 0.0 => r.dwg.linetype_scale = s,
+        Some(s) => r.report.note(
+            "dxf.ltscale",
+            format!("the drawing states $LTSCALE {s}, which is not a length, so the dash patterns are drawn at their own lengths"),
+        ),
+        None => r.report.note(
+            "dxf.ltscale_missing",
+            "the drawing states no $LTSCALE, so the dash patterns are drawn at the lengths the file writes".to_string(),
+        ),
+    }
     if let Some(v) = &hdr.acadver {
         r.report.note("dxf.version", format!("written by DXF version {v}"));
     }
@@ -453,7 +469,7 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
         r.report.note(
             "dxf.tables_not_carried",
             format!(
-                "the tables hold {} linetype(s), {} dimension style(s) and {} viewport(s); linetypes are carried with their dash patterns and nothing draws them yet, and dimension styles and viewports are not carried",
+                "the tables hold {} linetype(s), {} dimension style(s) and {} viewport(s); linetypes are carried with their dash patterns and the strokes are dashed from them, and dimension styles and viewports are not carried",
                 r.ltype_count, r.dimstyle_count, r.viewport_count
             ),
         );
@@ -486,6 +502,7 @@ fn header_pair(hdr: &mut Header, var: &str, code: i32, value: &[u8]) {
         ("$LUNITS", 70) => hdr.lunits = hdr.lunits.or_else(|| parse_i64(v).map(|c| c as i32)),
         ("$LUPREC", 70) => hdr.luprec = hdr.luprec.or_else(|| parse_i64(v).map(|c| c as i32)),
         ("$DWGCODEPAGE", 3) => hdr.codepage = Some(String::from_utf8_lossy(v).to_string()),
+        ("$LTSCALE", 40) => hdr.ltscale = parse_f64(v),
         ("$EXTMIN", 10) => hdr.extmin[0] = parse_f64(v),
         ("$EXTMIN", 20) => hdr.extmin[1] = parse_f64(v),
         ("$EXTMAX", 10) => hdr.extmax[0] = parse_f64(v),

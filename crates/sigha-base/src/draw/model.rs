@@ -580,7 +580,14 @@ impl Drawing {
     /// weight of its own takes the same inherited weight: layer 0 inside a block
     /// means "as the insert", which is the convention the file already uses for
     /// colour.
-    pub fn drawn_entities_weighted(&self) -> Vec<(u16, Color, Geometry, Option<f32>)> {
+    /// Every record the drawing draws, with the width it draws at and the dash
+    /// pattern it draws with.
+    ///
+    /// The pattern is resolved while the entity is still in hand, because a
+    /// flattened record no longer knows which layer it came from. `None` means the
+    /// stroke is solid: either nothing names a linetype, or the one named is
+    /// Continuous, or the file does not define it.
+    pub fn drawn_entities_weighted(&self) -> Vec<(u16, Color, Geometry, Option<f32>, Option<Vec<f64>>)> {
         let mut out = Vec::new();
         for e in &self.entities {
             self.collect_weighted(e, 0, Place::IDENTITY, None, &mut out);
@@ -594,7 +601,7 @@ impl Drawing {
         depth: u16,
         m: Place,
         inherited: Option<f32>,
-        out: &mut Vec<(u16, Color, Geometry, Option<f32>)>,
+        out: &mut Vec<(u16, Color, Geometry, Option<f32>, Option<Vec<f64>>)>,
     ) {
         const MAX_DEPTH: u16 = 32;
         if depth > MAX_DEPTH {
@@ -618,7 +625,8 @@ impl Drawing {
             }
             None => {
                 let w = self.weight_of(e, depth, inherited);
-                out.push((e.layer, e.color, e.kind.placed(&m), w));
+                let dash = self.dash_pattern(e).map(|p| p.to_vec());
+                out.push((e.layer, e.color, e.kind.placed(&m), w, dash));
             }
         }
     }

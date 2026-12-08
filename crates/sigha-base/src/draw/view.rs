@@ -189,14 +189,19 @@ impl View {
         // size - that is what this replaced.
         let floor = floor_px;
         let mut out = Vec::new();
-        for (layer, color, g, mm) in drawing.drawn_entities_weighted() {
+        for (layer, color, g, mm, dash) in drawing.drawn_entities_weighted() {
             let width = match mm {
                 Some(mm) if per_metre > 0.0 => {
                     (mm as f64 / 1000.0 * per_metre * scale).max(floor)
                 }
                 _ => floor,
             };
-            self.push_geometry(&mut out, layer, color, &g, width);
+            // A dash length is in the drawing's own unit, so it takes the two
+            // conversions a weight takes: the file's linetype scale, and this
+            // view's device units per drawing unit. A file with no $LTSCALE reads
+            // as 1.0, which is the format's own default and not a guess.
+            let pat = dash.map(|p| dash_in_device(&p, drawing.linetype_scale * scale));
+            self.push_geometry(&mut out, layer, color, &g, width, pat.as_deref());
         }
         out
     }
@@ -208,21 +213,27 @@ impl View {
         color: Color,
         g: &Geometry,
         width_px: f64,
+        dash: Option<&[f64]>,
     ) {
         let half = width_px / 2.0;
         {
+            // One state for the whole record, so the dash phase carries across the
+            // runs of a polyline instead of restarting at every vertex: a dashed
+            // polyline whose dashes reset at each corner is not the pattern the
+            // file states.
+            let mut state = DashState::new();
             let mut qs: Vec<[Point2; 4]> = Vec::new();
             match g {
-                Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false),
+                Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false, dash, &mut state),
                 Geometry::Polyline { points, bulges, closed } => {
                     let runs = polyline_runs(points, bulges, *closed, self);
                     for run in runs {
-                        push_run(&mut qs, &run, self, half, false);
+                        push_run(&mut qs, &run, self, half, false, dash, &mut state);
                     }
                 }
                 Geometry::Circle { center, radius } => {
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, 0.0, std::f64::consts::TAU, self);
-                    push_run(&mut qs, &pts, self, half, true);
+                    push_run(&mut qs, &pts, self, half, true, dash, &mut state);
                 }
                 Geometry::Arc { center, radius, start_deg, end_deg } => {
                     let a = start_deg.to_radians();
@@ -231,7 +242,7 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, a, sweep, self);
-                    push_run(&mut qs, &pts, self, half, false);
+                    push_run(&mut qs, &pts, self, half, false, dash, &mut state);
                 }
                 Geometry::Ellipse { center, major_axis, ratio, start_rad, end_rad } => {
                     let mut sweep = end_rad - start_rad;
@@ -239,9 +250,9 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, *major_axis, *ratio, *start_rad, sweep, self);
-                    push_run(&mut qs, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9);
+                    push_run(&mut qs, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9, dash, &mut state);
                 }
-                Geometry::Spline { points, .. } => push_run(&mut qs, points, self, half, false),
+                Geometry::Spline { points, .. } => push_run(&mut qs, points, self, half, false, dash, &mut state),
                 // A point, a text item, a fill and a dimension are not lines; the
                 // view census counts them so the window can say what it is missing.
                 Geometry::Point { .. }
@@ -261,7 +272,15 @@ impl View {
 /// The four corners are the segment's ends offset by half the width along the
 /// segment's normal, so a horizontal and a vertical line come out the same width,
 /// and a diagonal one is not thinner than it looks.
-fn push_run(out: &mut Vec<[Point2; 4]>, pts: &[Point2], view: &View, half: f64, close: bool) {
+fn push_run(
+    out: &mut Vec<[Point2; 4]>,
+    pts: &[Point2],
+    view: &View,
+    half: f64,
+    close: bool,
+    dash: Option<&[f64]>,
+    state: &mut DashState,
+) {
     if pts.len() < 2 {
         return;
     }
@@ -271,21 +290,111 @@ fn push_run(out: &mut Vec<[Point2; 4]>, pts: &[Point2], view: &View, half: f64, 
     for i in 0..n {
         let Some(next_world) = pts.get((i + 1) % pts.len()).copied() else { continue };
         let next = view.to_screen(next_world);
-        let dx = next[0] - prev[0];
-        let dy = next[1] - prev[1];
-        let len = (dx * dx + dy * dy).sqrt();
-        if len > 0.0 {
-            let nx = -dy / len * half;
-            let ny = dx / len * half;
-            out.push([
-                [prev[0] + nx, prev[1] + ny],
-                [next[0] + nx, next[1] + ny],
-                [next[0] - nx, next[1] - ny],
-                [prev[0] - nx, prev[1] - ny],
-            ]);
-        }
+        push_segment(out, prev, next, half, dash, state);
         prev = next;
     }
+}
+
+/// One segment, or the visible parts of it when a dash pattern applies.
+///
+/// The pattern is walked in device units along the segment, and a piece that
+/// crosses a pattern boundary is cut there rather than moved to it: the dashes
+/// stay on the line, which is the difference between a dashed line and a line of
+/// dashes near the line.
+fn push_segment(
+    out: &mut Vec<[Point2; 4]>,
+    a: Point2,
+    b: Point2,
+    half: f64,
+    dash: Option<&[f64]>,
+    state: &mut DashState,
+) {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let len = (dx * dx + dy * dy).sqrt();
+    if !(len > 0.0) {
+        return;
+    }
+    let elements = match dash {
+        Some(p) if !p.is_empty() => dash_elements(p, half),
+        _ => {
+            push_quad(out, a, b, half);
+            return;
+        }
+    };
+    let (ux, uy) = (dx / len, dy / len);
+    if !state.started {
+        state.started = true;
+        state.idx = 0;
+        state.left = elements[0].0;
+    }
+    let mut t = 0.0;
+    while t < len {
+        if state.left <= 0.0 {
+            state.idx = (state.idx + 1) % elements.len();
+            state.left = elements[state.idx].0;
+        }
+        let step = state.left.min(len - t);
+        if elements[state.idx].1 {
+            let from = [a[0] + ux * t, a[1] + uy * t];
+            let to = [a[0] + ux * (t + step), a[1] + uy * (t + step)];
+            push_quad(out, from, to, half);
+        }
+        t += step;
+        state.left -= step;
+    }
+}
+
+/// One segment as a quad, whatever it crosses.
+fn push_quad(out: &mut Vec<[Point2; 4]>, a: Point2, b: Point2, half: f64) {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let len = (dx * dx + dy * dy).sqrt();
+    if !(len > 0.0) {
+        return;
+    }
+    let nx = -dy / len * half;
+    let ny = dx / len * half;
+    out.push([
+        [a[0] + nx, a[1] + ny],
+        [b[0] + nx, b[1] + ny],
+        [b[0] - nx, b[1] - ny],
+        [a[0] - nx, a[1] - ny],
+    ]);
+}
+
+/// Where the last segment left off in the pattern.
+///
+/// Held across the segments and runs of one record so the phase continues: a
+/// pattern restarted at every vertex draws a dash at each corner whatever the
+/// pattern says.
+struct DashState {
+    idx: usize,
+    left: f64,
+    started: bool,
+}
+
+impl DashState {
+    fn new() -> DashState {
+        DashState { idx: 0, left: 0.0, started: false }
+    }
+}
+
+/// The pattern as lengths and whether each one is drawn.
+///
+/// A negative element is a gap and a positive one is a dash. Zero is a dot, which
+/// the format draws as a point; here it is drawn as one stroke width long, because
+/// a zero-length quad is nothing and a dot that draws nothing is a gap.
+fn dash_elements(pattern: &[f64], half: f64) -> Vec<(f64, bool)> {
+    pattern
+        .iter()
+        .map(|v| if *v < 0.0 { (-*v, false) } else if *v == 0.0 { (2.0 * half, true) } else { (*v, true) })
+        .collect()
+}
+
+/// A pattern given in drawing units, as device lengths.
+fn dash_in_device(pattern: &[f64], device_per_unit: f64) -> Vec<f64> {
+    pattern.iter().map(|v| v * device_per_unit).collect()
 }
 
 /// How many segments a curve of this screen radius needs at half a pixel of chord
