@@ -772,8 +772,8 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
 
 /// Whether a container can hold this audio codec as it stands. Only the
 /// containers this build's fallback is asked for are listed; anything else
-/// leaves the decision to ffmpeg's own copy, which fails loudly instead of
-/// picking an encoder.
+/// leaves the decision to the copy a program that is not ours carries, which
+/// fails loudly instead of picking an encoder.
 fn carries_audio(container: &str, codec: &crate::codecs::media::audio::track::TrackCodec) -> bool {
     use crate::codecs::media::audio::track::TrackCodec;
     let label = match codec {
@@ -840,11 +840,12 @@ pub fn transcode(
     if let Some(d) = dur {
         cmd.args(["-t", &format!("{:.3}", d)]);
     }
-    // ffmpeg picks its own encoder for the output container when nothing is
-    // said, and for Matroska that default is Vorbis: a lossy re-encode of
-    // sound that was already coded. Ask for the stream as it stands, and when
-    // the output container is one we know cannot hold it, say so here instead
-    // of letting a default choose an encoder.
+    // A program that is not ours picks its own encoder for the output
+    // container when nothing is said, and for Matroska that default is
+    // Vorbis: a lossy re-encode of sound that was already coded. Ask for the
+    // stream as it stands, and when the output container is one we know
+    // cannot hold it, say so here instead of letting a default choose an
+    // encoder.
     let out_ext = std::path::Path::new(out)
         .extension()
         .and_then(|e| e.to_str())
