@@ -8,6 +8,16 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     if !is_bmp(data) || data.len() < 26 {
         return None;
     }
+    // The twelve-byte header that OS/2 1.x wrote holds two sixteen-bit sizes,
+    // and the forty-byte header every other bitmap carries holds two
+    // thirty-two-bit ones. Reading the short layout as the long one takes the
+    // plane count and the bit depth for the picture's size, which turns a valid
+    // forty by twenty-four file into one claiming fifteen million pixels.
+    if u32_at(data, 14)? == 12 {
+        let w = u16_at(data, 18)? as u32;
+        let h = u16_at(data, 20)? as u32;
+        return (w > 0 && h > 0).then_some((w, h));
+    }
     let w = i32::from_le_bytes([data[18], data[19], data[20], data[21]]);
     let h = i32::from_le_bytes([data[22], data[23], data[24], data[25]]);
     (w > 0 && h != 0).then_some((w as u32, h.unsigned_abs()))
