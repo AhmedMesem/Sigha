@@ -4,10 +4,27 @@ use fileconv::util::Res;
 use fileconv::wui;
 use fileconv::wui::text::{Font, Fonts};
 
+/// The usage text, printed by --help on stdout and by an unknown argument on
+/// stderr. One copy, so the two cannot drift apart.
+const USAGE: &str = concat!(
+    "usage: sigha <input> <output> | no positional paths opens the window [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>\n",
+    "       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab\n",
+    "       the grid dumper is harness/bin/term_probe, not this binary\n",
+    "       sigha --mcp [--root DIR]... [--allow-direct-writes]\n",
+    "                                      (the tool server on stdin and stdout, for an agent;\n",
+    "                                       with no --root it may touch no path at all, and without\n",
+    "                                       --allow-direct-writes it will not replace a file that is there)\n",
+    "       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]\n",
+    "       --max-bytes N refuses a response larger than N bytes; it does not cut one short\n",
+    "       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]\n",
+    "       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole\n",
+    "SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2\n",
+    "       sigha --help prints this and exits 0; sigha --version prints the version and exits 0\n",
+);
+
 fn main() {
     let mut opts = wui::DemoOpts::default();
     let mut args = std::env::args().skip(1);
-    
     let mut paths: Vec<String> = Vec::new();
     let mut get: Option<String> = None;
     let mut out: Option<String> = None;
@@ -17,6 +34,14 @@ fn main() {
     let mut allow_direct_writes = false;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--help" | "-h" => {
+                print!("{USAGE}");
+                std::process::exit(0);
+            }
+            "--version" | "-V" => {
+                println!("sigha {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             "--doctor" => std::process::exit(fileconv::doctor::run()),
             "--mcp" => mcp = true,
             "--allow-direct-writes" => allow_direct_writes = true,
@@ -57,18 +82,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | no positional paths opens the window [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
-                eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
-                eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
-                eprintln!("       sigha --mcp [--root DIR]... [--allow-direct-writes]");
-                eprintln!("                                      (the tool server on stdin and stdout, for an agent;");
-                eprintln!("                                       with no --root it may touch no path at all, and without");
-                eprintln!("                                       --allow-direct-writes it will not replace a file that is there)");
-                eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
-                eprintln!("       --max-bytes N refuses a response larger than N bytes; it does not cut one short");
-                eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
-                eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
-                eprintln!("SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2");
+                eprint!("{USAGE}");
                 std::process::exit(2);
             }
         }
@@ -110,8 +124,7 @@ fn main() {
     }
 }
 
-fn number(value: Option<String>, flag: &str) -> u64 {
-    match value.as_deref().map(|s| s.parse::<u64>()) {
+fn number(value: Option<String>, flag: &str) -> u64 {    match value.as_deref().map(|s| s.parse::<u64>()) {
         Some(Ok(n)) => n,
         _ => {
             eprintln!("{flag} needs a number");
