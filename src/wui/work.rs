@@ -140,6 +140,21 @@ impl Queue {
         self.repairs.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
     }
 
+    /// The file this job writes, as the queue settled on it.
+    ///
+    /// A job asks for a name and the queue may hand it another one when the
+    /// first is taken. This is the name that gets written, so it is the only
+    /// one worth showing: the name asked for may point at somebody else's
+    /// file, and the name built by swapping the extension on the input may
+    /// point at nothing.
+    pub fn output(&self, id: u64) -> Option<PathBuf> {
+        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.iter()
+            .find(|j| j.id == id)
+            .map(|j| j.target.clone())
+            .filter(|p| !p.as_os_str().is_empty())
+    }
+
     pub fn len(&self) -> usize {
         self.jobs.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
@@ -287,5 +302,75 @@ pub fn convert_one(input: impl Into<PathBuf>, target: impl Into<PathBuf>, mut ar
     match crate::convert(&args) {
         Ok(line) => State::Done(line),
         Err(why) => State::Failed(crate::Refusal::from(why)),
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-output-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_job_that_has_an_output_hands_back_the_name_the_queue_reserved() {
+        let dir = scratch("reserved");
+        let input = dir.join("report.txt");
+        std::fs::write(&input, b"hello").unwrap();
+        // somebody else's file already sits on the name the job asks for
+        let want = dir.join("report.pdf");
+        std::fs::write(&want, b"taken").unwrap();
+
+        let q = Queue::new();
+        let a = q.add_with(&input, &want, Args::default()).unwrap();
+        let b = q.add_with(&input, &want, Args::default()).unwrap();
+
+        let out_a = q.output(a).expect("a job that has an output must hand it back");
+        let out_b = q.output(b).expect("a job that has an output must hand it back");
+
+        assert_ne!(out_a, want, "the name asked for was taken, so it is not the output");
+        assert_ne!(out_b, want, "the name asked for was taken, so it is not the output");
+        assert_ne!(out_a, out_b, "two jobs must never be told they write one file");
+        assert_eq!(out_a.extension().unwrap(), "pdf");
+        assert_eq!(out_b.extension().unwrap(), "pdf");
+        let stem = out_a.file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(
+            stem.starts_with("report"),
+            "the reserved name keeps the stem it was asked for, got {stem}"
+        );
+    }
+
+    #[test]
+    fn a_job_with_no_output_hands_back_nothing() {
+        let q = Queue::new();
+        assert!(q.output(404).is_none(), "an id no job has cannot have an output");
+
+        // a job that never got a name has no output either
+        q.jobs.lock().unwrap().push(Job {
+            id: 77,
+            input: PathBuf::from("/tmp/nothing.txt"),
+            target: PathBuf::new(),
+            args: Args::default(),
+            state: State::Waiting,
+        });
+        assert!(q.output(77).is_none(), "an empty path is not an output");
+    }
+
+    #[test]
+    fn a_finished_job_still_hands_back_what_it_wrote() {
+        let q = Queue::new();
+        let wrote = PathBuf::from("/tmp/out/report-2.pdf");
+        q.jobs.lock().unwrap().push(Job {
+            id: 91,
+            input: PathBuf::from("/tmp/out/report.txt"),
+            target: wrote.clone(),
+            args: Args::default(),
+            state: State::Done("done".into()),
+        });
+        assert!(q.output(91) == Some(wrote), "the queue keeps the name after the job ends");
     }
 }
