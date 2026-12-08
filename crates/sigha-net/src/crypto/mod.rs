@@ -25,3 +25,4 @@ pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;
 pub mod rsa;
+pub mod x509;
