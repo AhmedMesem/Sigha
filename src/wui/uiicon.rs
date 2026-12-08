@@ -314,8 +314,51 @@ pub fn tabs_dev(dev: u32, _w: f32) -> Vec<Poly> {
 pub fn ring_dev(dev: u32, w: f32) -> Vec<Poly> {
     let s = dev as f32;
     let c = s * 0.5 - 0.5;
-    let r_mid = (s * 0.25).round();
+    // 0.35 of the box is the width the bars occupy, so the ring carries the
+    // same weight as the three glyphs it is drawn beside. It was 0.25, which
+    // is a diameter of 8 at 16 and read underweight on the rail.
+    let r_mid = s * 0.35;
     ring(c, c, r_mid, w, 64)
+}
+
+/// The four glyphs the rail shows, by index, drawn for a device size.
+pub fn rail_dev(which: u8, dev: u32) -> Vec<Poly> {
+    let w = stroke_for(dev);
+    match which {
+        0 => bars_dev(dev, w),
+        1 => search_dev(dev, w),
+        2 => tabs_dev(dev, w),
+        _ => ring_dev(dev, w),
+    }
+}
+
+/// The coverage of one of those glyphs at the size it will be shown at,
+/// cached by glyph and device size. The geometry is already in device pixels,
+/// so the scale is 1: the mask is the glyph drawn for that size, not a larger
+/// one shrunk down.
+pub fn mask_of(which: u8, dev: u32) -> std::rc::Rc<super::text::GlyphRaster> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<(u8, u32), std::rc::Rc<super::text::GlyphRaster>>> =
+            RefCell::new(HashMap::new());
+    }
+    if let Some(r) = CACHE.with(|c| c.borrow().get(&(which, dev)).cloned()) {
+        return r;
+    }
+    let polys = rail_dev(which, dev);
+    let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
+    let edges = crate::base::raster::poly_edges(&refs, 1.0, 0.0, 0.0);
+    let cov = crate::base::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
+    let r = std::rc::Rc::new(super::text::GlyphRaster {
+        w: dev,
+        h: dev,
+        cov,
+        x_off: 0.0,
+        y_off: 0.0,
+    });
+    CACHE.with(|c| c.borrow_mut().insert((which, dev), r.clone()));
+    r
 }
 
 #[cfg(test)]
@@ -439,4 +482,33 @@ mod four_tests {
             .expect("sheet written");
     }
 
+}
+
+#[cfg(test)]
+mod rail_mask_tests {
+    use super::*;
+
+    // The rail draws these through the mask, so the mask is what a person sees.
+    // A glyph drawn for the wrong size still has ink, so the size of the mask
+    // is checked as well as its ink: at 12 the glyph is 12 device pixels, not a
+    // 16 one scaled down.
+    #[test]
+    fn the_rail_mask_is_the_glyph_drawn_for_that_size() {
+        for dev in [12u32, 16, 24] {
+            for which in 0u8..4 {
+                let m = mask_of(which, dev);
+                assert_eq!((m.w, m.h), (dev, dev), "glyph {which} at {dev}");
+                let ink: u32 = m.cov.iter().map(|c| *c as u32).sum();
+                assert!(ink > 0, "glyph {which} at {dev} has no coverage");
+            }
+        }
+    }
+
+    #[test]
+    fn the_settings_ring_is_not_heavier_than_the_bars() {
+        let dev = 16u32;
+        let ring_ink: u32 = mask_of(3, dev).cov.iter().map(|c| *c as u32).sum();
+        let bars_ink: u32 = mask_of(0, dev).cov.iter().map(|c| *c as u32).sum();
+        assert!(ring_ink < bars_ink, "ring {ring_ink} bars {bars_ink}");
+    }
 }
