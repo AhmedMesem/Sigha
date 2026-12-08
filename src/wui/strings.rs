@@ -343,7 +343,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "تنظيف الصورة",
             recognizing: "التعرف على النص",
             assembling: "تجميع النص",
-            encoding: "encoding",
+            encoding: "ترميز النص",
             page: "صفحة",
             of: "من",
         },
@@ -352,7 +352,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "limpando a imagem",
             recognizing: "reconhecendo o texto",
             assembling: "montando o texto",
-            encoding: "encoding",
+            encoding: "codificando o texto",
             page: "página",
             of: "de",
         },
@@ -361,7 +361,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "nettoyage de l'image",
             recognizing: "reconnaissance du texte",
             assembling: "assemblage du texte",
-            encoding: "encoding",
+            encoding: "encodage du texte",
             page: "page",
             of: "sur",
         },
@@ -370,7 +370,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "Bild wird bereinigt",
             recognizing: "Text wird erkannt",
             assembling: "Text wird zusammengesetzt",
-            encoding: "encoding",
+            encoding: "Text wird kodiert",
             page: "Seite",
             of: "von",
         },
@@ -379,7 +379,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "limpiando la imagen",
             recognizing: "reconociendo el texto",
             assembling: "ensamblando el texto",
-            encoding: "encoding",
+            encoding: "codificando el texto",
             page: "página",
             of: "de",
         },
@@ -388,7 +388,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "görüntü temizleniyor",
             recognizing: "metin tanınıyor",
             assembling: "metin birleştiriliyor",
-            encoding: "encoding",
+            encoding: "metin kodlanıyor",
             page: "sayfa",
             of: "/",
         },
@@ -397,7 +397,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "очистка изображения",
             recognizing: "распознавание текста",
             assembling: "сборка текста",
-            encoding: "encoding",
+            encoding: "кодирование текста",
             page: "страница",
             of: "из",
         },
@@ -406,7 +406,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "очищення зображення",
             recognizing: "розпізнавання тексту",
             assembling: "збирання тексту",
-            encoding: "encoding",
+            encoding: "кодування тексту",
             page: "сторінка",
             of: "з",
         },
@@ -415,7 +415,7 @@ fn stage_words(lang: Lang) -> StageWords {
             cleaning: "پاک‌سازی تصویر",
             recognizing: "تشخیص متن",
             assembling: "ترکیب متن",
-            encoding: "encoding",
+            encoding: "رمزگذاری متن",
             page: "صفحه",
             of: "از",
         },
@@ -2320,4 +2320,31 @@ pub fn s(lang: Lang) -> &'static S {
         Lang::Pt => &PT,
         Lang::Fa => &FA,
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A slot still holding the English word is a slot nobody filled: every
+    // language but English carries its own word for this stage.
+    #[test]
+    fn every_language_but_english_has_its_own_encoding_word() {
+        for info in ALL {
+            let w = stage_words(info.lang);
+            assert!(
+                !w.encoding.trim().is_empty(),
+                "{:?} has no word for this stage",
+                info.lang
+            );
+            if info.lang != Lang::En {
+                assert_ne!(
+                    w.encoding, "encoding",
+                    "{:?} still shows the English word",
+                    info.lang
+                );
+            }
+        }
+    }
+
 }
