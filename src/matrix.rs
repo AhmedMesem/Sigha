@@ -119,11 +119,10 @@ const IMAGE_TARGETS: &[&str] = &["png", "jpg", "bmp", "tiff", "webp", "gif", "md
 
 /// The targets an image input writes through OCR, which needs a program
 /// outside the build unless the in-tree engine is chosen.
-/// The drawing formats this build reads. Empty today: the DXF reader is written
-/// on its own branch and has not landed, and DWG has no reader at all. The list
-/// is here so that a name in `INPUT_EXTS` is refused for a stated reason rather
-/// than left unknown, which is the one thing the user ruled out.
-pub const DRAWING_READS: &[&str] = &[];
+/// The drawing formats this build reads: DXF, and only DXF. DWG is named
+/// beside it with no reader, so that a `.dwg` is refused for a stated reason
+/// rather than left unknown, which is the one thing the user ruled out.
+pub const DRAWING_READS: &[&str] = &["dxf"];
 
 /// What a drawing is expected to produce: a page and a picture, which is what
 /// the drawing lane owes. DWG offers neither until a reader exists.
@@ -176,6 +175,7 @@ pub const INPUT_EXTS: &[(&str, &str)] = &[
     ("glb", "mesh"),
     ("ply", "mesh"),
     ("3mf", "mesh"),
+    ("dxf", "drawing"),
     ("dwg", "drawing"),
     ("csv", "csv"),
     ("tsv", "tsv"),
