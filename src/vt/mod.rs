@@ -8,7 +8,9 @@
 
 use std::collections::VecDeque;
 
+mod mouse;
 mod parse;
+pub use mouse::{encode_mouse, MouseAction, MouseMode};
 use parse::Parser;
 pub use parse::{is_rgb, State};
 
@@ -136,6 +138,10 @@ pub struct Grid {
     /// ESC[200~ and ESC[201~, so it can tell a paste from typing. A shell uses
     /// it to stop auto-indent from mangling what was pasted.
     pub bracketed_paste: bool,
+    /// Which pointer events the program asked for with DECSET 1000, 1002 or
+    /// 1003, and whether it asked for the decimal encoding of 1006.
+    pub mouse_mode: MouseMode,
+    pub mouse_sgr: bool,
     /// The title the program in the terminal set with OSC 0 or OSC 2.
     pub osc_title: String,
     /// The screen that was up before the alternate one.
@@ -169,6 +175,8 @@ impl Grid {
             insert_mode: false,
             app_cursor: false,
             bracketed_paste: false,
+            mouse_mode: MouseMode::Off,
+            mouse_sgr: false,
             osc_title: String::new(),
             alt: None,
         }
@@ -684,6 +692,21 @@ mod tests {
         assert_eq!((g.cursor_row, g.cursor_col), (0, 3));
         assert_eq!(g.rows(), 2);
         assert_eq!(g.cols(), 4);
+    }
+
+    #[test]
+    fn a_program_asks_for_the_pointer_and_the_grid_records_how_much() {
+        let mut g = Grid::new(4, 20);
+        assert_eq!(g.mouse_mode, MouseMode::Off, "a fresh grid keeps the pointer");
+        g.feed(b"\x1b[?1000h");
+        assert_eq!(g.mouse_mode, MouseMode::Normal);
+        g.feed(b"\x1b[?1002h");
+        assert_eq!(g.mouse_mode, MouseMode::ButtonEvent, "the last mode a program sets wins");
+        g.feed(b"\x1b[?1006h");
+        assert!(g.mouse_sgr, "1006 only changes how the numbers are written");
+        g.feed(b"\x1b[?1002l");
+        assert_eq!(g.mouse_mode, MouseMode::Off, "turning the mode off returns the pointer");
+        assert!(g.mouse_sgr, "and leaves the encoding alone");
     }
 
     #[test]
