@@ -372,6 +372,50 @@ mod roundtrip {
         assert_eq!(checked, 20, "five formats into the other four");
     }
 
+
+    /// A file that carries colour and texture coordinates, through the entry
+    /// points a person's conversion goes through, announcing each loss once.
+    ///
+    /// The model has five fields and none of them can hold a colour or a texture
+    /// coordinate, so the loss happens on the read, where the file carries them
+    /// and there is nowhere to put them. What this checks is the flow: that the
+    /// read announces both, and that the conversion onward does not announce them
+    /// a second time. Two notes for one fact teach a person to ignore both, which
+    /// is worse than a note missing.
+    ///
+    /// The cube in the tests above is the other half of this: a mesh with nothing
+    /// to lose, where silence is the correct answer. Both meshes are the claim.
+    #[test]
+    fn a_file_that_carries_colour_and_coordinates_announces_each_loss_once() {
+        let dir = std::env::temp_dir().join("coloured");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let src = dir.join("coloured.ply");
+        let text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty float s\nproperty float t\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0 0.5 0.5\n1 0 0 0 255 0 0.5 0.5\n0 1 0 0 0 255 0.5 0.5\n3 0 1 2\n";
+        std::fs::write(&src, text).expect("the fixture file");
+        let (mesh, report) = read_path(&src).expect("a coloured triangle reads");
+        assert_eq!(mesh.triangles.len(), 1);
+        assert!(
+            report.has("ply.attributes"),
+            "the colour has no field in the model, so the read announces it"
+        );
+        assert!(
+            report.has("ply.texcoords"),
+            "and so do the texture coordinates"
+        );
+        let carried = ["attribute", "texcoord", "colour", ".vt"];
+        for to in ["stl", "obj", "ply", "gltf", "glb"] {
+            let (_, wn, _) = convert(&mesh, to);
+            let again: Vec<&&str> = wn
+                .iter()
+                .filter(|c| carried.iter().any(|k| c.contains(k)))
+                .collect();
+            assert!(
+                again.is_empty(),
+                "{to} announces a loss the read already announced: {again:?}"
+            );
+        }
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.
