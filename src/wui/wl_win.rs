@@ -112,6 +112,12 @@ struct Shared {
     axis_value: f32,
     
     output_scale: i32,
+
+    /// The outputs the surface has been told it is on, and every output's last
+    /// reported scale. A surface takes the scale of the screen it is actually
+    /// showing on, not of whichever output happened to speak last.
+    surface_outputs: Vec<*mut Proxy>,
+    output_scales: Vec<(*mut Proxy, i32)>,
     
     scale_known: bool,
     
@@ -148,6 +154,8 @@ impl Shared {
             axis_notches: 0.0,
             axis_value: 0.0,
             output_scale: 1,
+            surface_outputs: Vec::new(),
+            output_scales: Vec::new(),
             scale_known: false,
             surface: std::ptr::null_mut(),
             focused: None,
@@ -302,6 +310,14 @@ impl Window {
             }
 
             let surface = new_id(lib, compositor, 0, lib.wl_surface_interface)?;
+            if (lib.proxy_add_listener)(
+                surface,
+                std::ptr::addr_of!((*listeners).surface) as *const *const c_void,
+                data,
+            ) != 0
+            {
+                eprintln!("wui: wl_surface listener refused");
+            }
             let xdg_surface = new_id_with(lib, wm_base, 2, &XDG_SURFACE, surface)?;
             eprintln!("wui: startup: xdg_surface made");
             if (lib.proxy_add_listener)(
@@ -708,26 +724,41 @@ unsafe extern "C" fn noop_output_mode(
 
 unsafe extern "C" fn noop_output_done(_d: *mut c_void, _o: *mut Proxy) {}
 
-unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, factor: i32) { unsafe {
+/// The scale a surface takes from the outputs it is on: the largest of them,
+/// because a window spanning two screens is only crisp at the finer one.
+fn pick_scale(scales: &[i32]) -> Option<i32> {
+    scales.iter().copied().filter(|v| *v > 0).max()
+}
+
+/// The scales of the outputs the surface is on, in the order they were entered.
+fn surface_scales(s: &Shared) -> Vec<i32> {
+    s.surface_outputs
+        .iter()
+        .filter_map(|p| {
+            s.output_scales
+                .iter()
+                .find(|(q, _)| q == p)
+                .map(|(_, v)| *v)
+        })
+        .collect()
+}
+
+fn apply_scale(s: &mut Shared, factor: i32) {
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
-    let s = shared(data);
-    let (surface, logical) = {
-        let mut s = s.borrow_mut();
-        let factor = if factor > 0 { factor } else { 1 };
-        s.scale_known = true;
-        if s.output_scale == factor {
-            return;
-        }
-        s.output_scale = factor;
-        (s.surface, s.logical)
-    };
-    let mut s = s.borrow_mut();
-    let factor = s.output_scale;
-    if !surface.is_null() {
-        
-        let version = (lib.proxy_get_version)(surface);
-        (lib.proxy_marshal_flags)(surface, 8, std::ptr::null(), version, 0, factor);
+    let factor = if factor > 0 { factor } else { 1 };
+    s.scale_known = true;
+    if s.output_scale == factor {
+        return;
     }
+    s.output_scale = factor;
+    let surface = s.surface;
+    if !surface.is_null() {
+        unsafe {
+            let version = (lib.proxy_get_version)(surface);
+            (lib.proxy_marshal_flags)(surface, 8, std::ptr::null(), version, 0, factor);
+        }
+    }
+    let logical = s.logical;
     if logical.0 > 0 && logical.1 > 0 {
         let want = (logical.0 * factor as u32, logical.1 * factor as u32);
         if s.size != want {
@@ -736,10 +767,56 @@ unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, 
             s.events.push(Event::Resize { w, h });
         }
     }
-    
     s.events.push(Event::Scale(factor as f32));
     s.redraw = true;
+}
+
+unsafe extern "C" fn output_scale_event(data: *mut c_void, output: *mut Proxy, factor: i32) { unsafe {
+    let s = shared(data);
+    let factor = if factor > 0 { factor } else { 1 };
+    let effective = {
+        let mut s = s.borrow_mut();
+        match s.output_scales.iter_mut().find(|(p, _)| *p == output) {
+            Some(slot) => slot.1 = factor,
+            None => s.output_scales.push((output, factor)),
+        }
+        // An output sets the surface's scale only while the surface is on it.
+        // Before the first enter there is nothing to compare, and the last
+        // output to speak is the best answer available.
+        let on = surface_scales(&s);
+        pick_scale(&on).unwrap_or(factor)
+    };
+    let mut s = s.borrow_mut();
+    apply_scale(&mut s, effective);
 }}
+
+unsafe extern "C" fn surface_enter(data: *mut c_void, _surface: *mut Proxy, output: *mut Proxy) { unsafe {
+    let s = shared(data);
+    let mut s = s.borrow_mut();
+    if !s.surface_outputs.contains(&output) {
+        s.surface_outputs.push(output);
+    }
+    let on = surface_scales(&s);
+    if let Some(factor) = pick_scale(&on) {
+        apply_scale(&mut s, factor);
+    }
+}}
+
+unsafe extern "C" fn surface_leave(data: *mut c_void, _surface: *mut Proxy, output: *mut Proxy) { unsafe {
+    let s = shared(data);
+    let mut s = s.borrow_mut();
+    s.surface_outputs.retain(|p| *p != output);
+    let on = surface_scales(&s);
+    if let Some(factor) = pick_scale(&on) {
+        apply_scale(&mut s, factor);
+    }
+}}
+
+/// The sixth version's per-surface preferences. This client still takes its
+/// scale from the outputs the surface is on, so both are no-ops; they exist
+/// because the dispatcher reads the slot whether or not the event is acted on.
+unsafe extern "C" fn noop_preferred_scale(_d: *mut c_void, _s: *mut Proxy, _factor: i32) {}
+unsafe extern "C" fn noop_preferred_transform(_d: *mut c_void, _s: *mut Proxy, _t: u32) {}
 
 unsafe extern "C" fn toplevel_close(data: *mut c_void, _toplevel: *mut Proxy) { unsafe {
     let s = shared(data);
@@ -828,6 +905,7 @@ struct WindowListeners {
     wm_base: wl_ffi::WmBaseListener,
     seat: wl_ffi::SeatListener,
     output: wl_ffi::OutputListener,
+    surface: wl_ffi::SurfaceListener,
     xdg_surface: wl_ffi::XdgSurfaceListener,
     toplevel: wl_ffi::ToplevelListener,
 }
@@ -867,6 +945,12 @@ fn build_listeners() -> WindowListeners {
             mode: Some(noop_output_mode),
             done: Some(noop_output_done),
             scale: Some(output_scale_event),
+        },
+        surface: wl_ffi::SurfaceListener {
+            enter: Some(surface_enter),
+            leave: Some(surface_leave),
+            preferred_buffer_scale: Some(noop_preferred_scale),
+            preferred_buffer_transform: Some(noop_preferred_transform),
         },
         xdg_surface: wl_ffi::XdgSurfaceListener { configure: Some(xdg_surface_configure) },
         
@@ -1226,5 +1310,23 @@ mod message_tables {
             vec!["xdg_wm_base:n".to_string(), "xdg_surface:n?oo".to_string()],
             "the positioner and the popup are the only object-creating messages this file leaves unwired"
         );
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::pick_scale;
+
+    #[test]
+    fn the_finest_screen_wins() {
+        assert_eq!(pick_scale(&[1, 2]), Some(2));
+        assert_eq!(pick_scale(&[2, 1]), Some(2));
+        assert_eq!(pick_scale(&[2, 2]), Some(2));
+    }
+
+    #[test]
+    fn no_output_known_is_no_answer() {
+        assert_eq!(pick_scale(&[]), None);
+        assert_eq!(pick_scale(&[0, -1]), None);
     }
 }
