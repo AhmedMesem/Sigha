@@ -6,7 +6,7 @@ use super::session::Session;
 use super::theme;
 use super::tree::{
     Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
-    Gap, Hit, Inset, MinBox, Ring, Row, ScrollColumn, Sized, Text, TextSink, TextField, Widget,
+    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Sized, Text, TextSink, TextField, Widget,
     Wrap,
 };
 use super::tree::{Dropdown, OptionRow};
@@ -4622,101 +4622,25 @@ measured: None,
     fn activity_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
         
         let ink = |on: bool| rgb_of(icon_face(icon_state(true, on, false)).glyph);
-        let files_icon = boxed(Column {
-            spacing: 3.0,
-            fill_w: false,
-            children: vec![
-                boxed(Fill {
-                    w: 14.0,
-                    h: 2.0,
-                    rgb: ink(self.view == VIEW_TREE),
-                    alpha: 1.0,
-                    radius: 1.0,
-                }),
-                boxed(Fill {
-                    w: 14.0,
-                    h: 2.0,
-                    rgb: ink(self.view == VIEW_TREE),
-                    alpha: 1.0,
-                    radius: 1.0,
-                }),
-                boxed(Fill {
-                    w: 10.0,
-                    h: 2.0,
-                    rgb: ink(self.view == VIEW_TREE),
-                    alpha: 1.0,
-                    radius: 1.0,
-                }),
-            ],
+        let files_icon = boxed(crate::wui::tree::PathIcon {
+            which: 0,
+            size: 16.0,
+            rgb: ink(self.view == VIEW_TREE),
         });
-        let gear = boxed(Ring {
-            fraction: 1.0,
-            diameter: 16.0,
-            thickness: 2.0,
-            color: {
-                let c = ink(self.view == VIEW_SETTINGS);
-                rgba(c[0], c[1], c[2], 255)
-            },
-            track: {
-                let c = ink(self.view == VIEW_SETTINGS);
-                rgba(c[0], c[1], c[2], 255)
-            },
+        let search_icon = boxed(crate::wui::tree::PathIcon {
+            which: 1,
+            size: 16.0,
+            rgb: ink(self.view == VIEW_SEARCH),
         });
-        
-        let search_icon = boxed(Column {
-            spacing: 1.0,
-            fill_w: false,
-            children: vec![
-                boxed(Ring {
-                    fraction: 1.0,
-                    diameter: 11.0,
-                    thickness: 2.0,
-                    color: {
-                        let c = ink(self.view == VIEW_SEARCH);
-                        rgba(c[0], c[1], c[2], 255)
-                    },
-                    track: {
-                        let c = ink(self.view == VIEW_SEARCH);
-                        rgba(c[0], c[1], c[2], 255)
-                    },
-                }),
-                boxed(Row {
-                    spacing: 0.0,
-                    rtl: false,
-                    fill_w: false,
-                    center: false,
-                    children: vec![
-                        boxed(Gap(7.0)),
-                        boxed(Fill {
-                            w: 1.5,
-                            h: 4.0,
-                            rgb: ink(self.view == VIEW_SEARCH),
-                            alpha: 1.0,
-                            radius: 0.75,
-                        }),
-                    ],
-                }),
-            ],
+        let tabs_icon = boxed(crate::wui::tree::PathIcon {
+            which: 2,
+            size: 16.0,
+            rgb: ink(self.view == VIEW_CONV),
         });
-        let tabs_icon = boxed(Column {
-            spacing: 2.0,
-            fill_w: false,
-            children: vec![
-                boxed(Fill {
-                    w: 9.0,
-                    h: 4.0,
-                    rgb: ink(self.view == VIEW_CONV),
-                    alpha: 1.0,
-                    radius: 1.5,
-                }),
-                boxed(Fill {
-                    w: 14.0,
-                    h: 8.0,
-                    rgb: ink(self.view == VIEW_CONV),
-                    alpha: 1.0,
-                    radius: 2.0,
-                }),
-            ],
+        let gear = boxed(crate::wui::tree::PathIcon {
+            which: 3,
+            size: 16.0,
+            rgb: ink(self.view == VIEW_SETTINGS),
         });
         boxed(Sized {
             w,

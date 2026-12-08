@@ -833,6 +833,50 @@ impl Widget for SplitIcon {
     }
 }
 
+/// An icon drawn from path geometry: the glyph is rasterised at the size it is
+/// shown at and drawn as a mask. The rail used to be built out of rings and
+/// bars; this draws the same rail from the geometry the icon sheets show.
+pub struct PathIcon {
+    pub which: u8,
+    pub size: f32,
+    pub rgb: [u8; 3],
+}
+
+impl Widget for PathIcon {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.size.min(c.max_w),
+                h: self.size.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let s = self.size.min(node.size.w).min(node.size.h);
+        if s <= 0.0 {
+            return;
+        }
+        let dev = (s * ctx.scale).round().max(1.0) as u32;
+        let raster = super::uiicon::mask_of(self.which, dev);
+        let key = 0x9000_0000_0000_0000u64 | ((self.which as u64) << 24) | dev as u64;
+        let (tex, uv, _) = ctx.sink.upload_glyph(key, &raster);
+        let x0 = origin.0 + (node.size.w - s) * 0.5;
+        let y0 = origin.1 + (node.size.h - s) * 0.5;
+        out.push(Cmd::Image {
+            tex,
+            src: uv,
+            x: x0,
+            y: y0,
+            w: s,
+            h: s,
+            color: col(self.rgb, 1.0),
+        });
+    }
+}
+
 pub struct FileIcon {
     pub fam: super::fileicon::Fam,
     pub rgb: [u8; 3],
