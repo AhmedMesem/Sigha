@@ -298,6 +298,22 @@ pub struct Route {
     pub detail: &'static str,
 }
 
+/// Every output a document source can be written to. A cell here is a promise
+/// the window makes, so it holds only targets `routes` can actually return.
+pub const DOC_OUTS: &[(&str, &[&str])] = &[
+    ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("odt", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("epub", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("rtf", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("xlsx", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
+    ("pptx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("md", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("html", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("txt", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
+    ("csv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
+    ("tsv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
+];
+
 pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
     
     if ok == "pptx" {
@@ -306,19 +322,7 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
     let r = |label, detail| Route { label, detail };
     let doc = || r("document", "read it and write it out");
     
-    let doc_outs: &[(&str, &[&str])] = &[
-        ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("odt", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("epub", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("rtf", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("xlsx", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf", "pptx"]),
-        ("pptx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("md", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("html", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("txt", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
-        ("csv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf", "pptx"]),
-        ("tsv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf", "pptx"]),
-    ];
+    let doc_outs = DOC_OUTS;
     match (ik, ok) {
         
         ("pdf", "txt") | ("pdf", "md") | ("pdf", "html") => vec![
@@ -332,7 +336,7 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         ("pdf", "png") | ("pdf", "jpg") => {
             vec![r("render pages", "our own renderer at the chosen dpi")]
         }
-        ("pdf", "docx") | ("pdf", "odt") | ("pdf", "epub") | ("pdf", "rtf") | ("pdf", "pptx") | ("pdf", "pdf") => vec![doc()],
+        ("pdf", "docx") | ("pdf", "odt") | ("pdf", "epub") | ("pdf", "rtf") | ("pdf", "pdf") => vec![doc()],
         ("image", "txt") | ("image", "md") | ("image", "html") => {
             vec![r("OCR", "read the pixels with tesseract")]
         }
@@ -1420,3 +1424,6 @@ fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusa
 pub fn build_stamp() -> String {
     format!("{}+{}", env!("SIGHA_GIT_SHA"), env!("SIGHA_GIT_DIRTY"))
 }
+
+#[cfg(test)]
+mod route_tests;
