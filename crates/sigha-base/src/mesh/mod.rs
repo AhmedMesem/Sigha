@@ -4,6 +4,7 @@ pub mod loss;
 mod model;
 pub mod gltf;
 pub mod obj;
+pub mod ply;
 pub mod stl;
 pub use model::*;
 
@@ -15,6 +16,7 @@ pub fn read_path(path: &Path) -> Result<(Mesh, Report), Error> {
         "gltf" | "glb" => gltf::read_path(path),
         "stl" => stl::read(&std::fs::read(path).map_err(Error::io)?),
         "obj" => obj::read(&std::fs::read(path).map_err(Error::io)?),
+        "ply" => ply::read(&std::fs::read(path).map_err(Error::io)?),
         other => Err(Error::Unsupported {
             feature: format!("file extension .{}", other),
             detail: "expected .stl, .obj, .gltf or .glb".into(),
@@ -27,12 +29,13 @@ pub fn write_path(mesh: &Mesh, path: &Path) -> Result<Report, Error> {
     let w = match ext.as_str() {
         "stl" => stl::write_binary(mesh)?,
         "obj" => obj::write(mesh)?,
+        "ply" => ply::write_binary(mesh)?,
         "gltf" => gltf::write_gltf_embedded(mesh)?,
         "glb" => gltf::write_glb(mesh)?,
         other => {
             return Err(Error::Unsupported {
                 feature: format!("file extension .{}", other),
-                detail: "expected .stl, .obj, .gltf or .glb".into(),
+                detail: "expected .stl, .obj, .gltf, .glb or .ply".into(),
             })
         }
     };

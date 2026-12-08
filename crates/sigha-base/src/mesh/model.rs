@@ -14,6 +14,7 @@ pub enum Format {
     Obj,
     Gltf,
     Glb,
+    Ply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +88,7 @@ pub const WARNING_CODES: &[&str] = &[
     "normals.against_winding",
     "stl.mixed_conventions",
     "stl.part_names",
+    "ply.part_names",
 ];
 
 #[derive(Clone, Debug, PartialEq)]

@@ -855,8 +855,15 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let written = match out_ext.as_str() {
                 "stl" => crate::base::mesh::stl::write_binary(&mesh),
                 "obj" => crate::base::mesh::obj::write(&mesh),
+                "ply" => crate::base::mesh::ply::write_binary(&mesh),
                 "glb" => crate::base::mesh::gltf::write_glb(&mesh),
-                _ => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
+                "gltf" => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
+                other => {
+                    return Err(Refusal::write_failed(format!(
+                        "{}: this build writes stl, obj, ply, gltf and glb, and nothing for .{}",
+                        out, other
+                    )))
+                }
             }
             .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?;
             util::write_atomic(&out, &written.bytes).map_err(Refusal::write_failed)?;
