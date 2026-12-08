@@ -254,7 +254,7 @@ fn refine(hist: &KeyMap<u32>, palette: &mut [[u8; 3]], index: &mut PaletteIndex)
 fn refine_n(
     hist: &KeyMap<u32>,
     palette: &mut [[u8; 3]],
-    index: &mut PaletteIndex,
+    _index: &mut PaletteIndex,
     passes: usize,
 ) -> ClusterStats {
     let mut stats = ClusterStats::new(palette.len());
@@ -262,13 +262,12 @@ fn refine_n(
         return stats;
     }
     for _ in 0..passes {
-        
-        index.reset();
+        let green = GreenOrder::new(palette);
         let mut sums = vec![[0u64; 3]; palette.len()];
         stats = ClusterStats::new(palette.len());
         for (&k, &n) in hist.iter() {
             let c = unkey(k);
-            let i = index.pick(palette, &c).0 as usize;
+            let i = green.nearest(palette, &c) as usize;
             let d = dist2(&c, &palette[i]);
             for ch in 0..3 {
                 sums[i][ch] += c[ch] as u64 * n as u64;
@@ -719,6 +718,58 @@ impl PaletteIndex {
 const NO_KEY: u32 = u32::MAX;
 
 const MEMO_SLOTS: usize = 1 << 12;
+
+/// The palette in green order, for a nearest-colour scan that stops once the
+/// green gap alone is farther than the best distance found so far. Exact: a
+/// candidate past that point cannot be nearer, because its distance is at
+/// least its green gap, and the scan runs both ways from the pixel's own green.
+///
+/// This is for the palette refinement, which asks once per histogram colour
+/// per pass. The cell index the pixel loop uses costs a scan of every palette
+/// entry to build a cell, and the refinement pays that far more often than it
+/// saves, because its queries are one per colour rather than one per pixel.
+struct GreenOrder {
+    order: Vec<u8>,
+}
+
+impl GreenOrder {
+    fn new(palette: &[[u8; 3]]) -> GreenOrder {
+        // palette.len() is 256 as often as not, and 256 as a u8 is zero, which
+        // would build an empty order and answer every query with entry 0.
+        let mut order: Vec<u8> = (0..palette.len()).map(|i| i as u8).collect();
+        order.sort_unstable_by_key(|&i| palette[i as usize][1]);
+        GreenOrder { order }
+    }
+
+    fn nearest(&self, palette: &[[u8; 3]], p: &[u8]) -> u8 {
+        let at = self.order.partition_point(|&i| palette[i as usize][1] < p[1]);
+        let mut best = u32::MAX;
+        let mut best_i = 0u8;
+        for &i in self.order[at..].iter() {
+            let g = palette[i as usize][1] as i32 - p[1] as i32;
+            if (g * g) as u32 > best {
+                break;
+            }
+            let d = dist2(p, &palette[i as usize]);
+            if d < best || (d == best && i < best_i) {
+                best = d;
+                best_i = i;
+            }
+        }
+        for &i in self.order[..at].iter().rev() {
+            let g = palette[i as usize][1] as i32 - p[1] as i32;
+            if (g * g) as u32 > best {
+                break;
+            }
+            let d = dist2(p, &palette[i as usize]);
+            if d < best || (d == best && i < best_i) {
+                best = d;
+                best_i = i;
+            }
+        }
+        best_i
+    }
+}
 
 fn memo_slot(k: u32) -> usize {
     (k.wrapping_mul(0x9E37_79B1) >> 20) as usize & (MEMO_SLOTS - 1)
