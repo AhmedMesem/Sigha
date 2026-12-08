@@ -17,6 +17,9 @@
 //! - [`dxf`] (landed): the tagged group-code text format, read straight off the
 //!   byte buffer, with blocks kept as placements and every loss reported.
 //!
+//! - [`view`] (landed): the transform from the drawing's units to screen pixels, and
+//!   the quads a line becomes where the command set has no stroked segment.
+//!
 //! The binary drafting format every CAD program also writes is not read here, and
 //! it is refused by name with the version it declares rather than opened and
 //! guessed at; that refusal lives with the format sniffing in the app, where a
@@ -25,6 +28,7 @@
 pub mod aci;
 pub mod dxf;
 pub mod model;
+pub mod view;
 
 pub use model::*;
 
