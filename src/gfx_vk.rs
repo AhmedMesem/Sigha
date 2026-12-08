@@ -49,8 +49,21 @@ impl VkAtlas {
         [u, u, u, u]
     }
 
+    /// The transparent texel beside the white one. A picture that samples it
+    /// draws nothing, which is what a glyph with no room in the atlas should
+    /// do: the run still lays out, because an advance comes from the shape and
+    /// not from the raster.
+    fn blank_uv(&self) -> [f32; 4] {
+        let u = 2.5 / self.size as f32;
+        let v = 0.5 / self.size as f32;
+        [u, v, u, v]
+    }
+
     fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
-        let (pw, ph) = (w + 2, h + 2);
+        let (pw, ph) = (w.saturating_add(2), h.saturating_add(2));
+        if pw > self.size || ph > self.size {
+            return None;
+        }
         if self.cursor_x + pw > self.size {
             self.cursor_x = 0;
             self.cursor_y += self.row_h + 1;
@@ -134,6 +147,11 @@ pub struct VkBackend {
     sets0: Vec<u64>,
     uniforms: Vec<Buffer>,
     atlas: VkAtlas,
+    /// A frame asked for a glyph the atlas had no room for. The atlas is
+    /// started over when the frame ends, never in the middle of one: a reset
+    /// mid-frame leaves every glyph the frame has already asked for pointing
+    /// at another glyph's pixels.
+    atlas_full: bool,
     pictures: HashMap<u64, VkPic>,
     
     pic_sets: HashMap<TexId, u64>,
@@ -203,6 +221,7 @@ impl VkBackend {
             sets0,
             uniforms,
             atlas: VkAtlas { tex: atex, set: aset, size: ATLAS_START, cursor_x: 2, cursor_y: 2, row_h: 0, map: HashMap::new() },
+            atlas_full: false,
             pictures: HashMap::new(),
             pic_sets: HashMap::new(),
             pic_tick: 0,
@@ -214,9 +233,15 @@ impl VkBackend {
 
     /// Called once a frame has been drawn. Every upload from here until the
     /// next frame belongs to the frame after this one, so the budgets can tell
-    /// a picture this frame paints from one an earlier frame left behind.
+    /// a picture this frame paints from one an earlier frame left behind. A
+    /// frame that ran out of atlas room starts the atlas over here, where
+    /// nothing in it depends on the atlas any more.
     fn end_frame(&mut self) {
         self.frame += 1;
+        if self.atlas_full {
+            self.atlas.reset();
+            self.atlas_full = false;
+        }
     }
 
     fn plan(&self, ex: &Expanded) -> Vec<Planned> {
@@ -276,23 +301,24 @@ impl VkBackend {
             return (*uv, false);
         }
         let (w, h) = (raster.w, raster.h);
-        let pos = match self.atlas.alloc(w, h) {
-            Some(p) => p,
-            None => {
-                if self.atlas.size >= ATLAS_MAX {
-                    
-                    self.atlas.reset();
-                    let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
-                    self.atlas.alloc(w, h).expect("empty atlas fits one glyph")
-                } else {
-                    if self.atlas_grow().is_err() {
-                        
-                        self.atlas.reset();
-                        let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
-                    }
-                    self.atlas.alloc(w, h).expect("fresh atlas fits one glyph")
-                }
+        let mut pos = self.atlas.alloc(w, h);
+        // A glyph that does not fit grows the atlas until it does. One doubling
+        // is enough for the sizes a window uses and not for a zoomed view: a
+        // 300 point glyph at 8x is 2400 pixels wide, which needs 4096 and was
+        // given 2048, and the program then stopped on it.
+        while pos.is_none() && self.atlas.size < ATLAS_MAX {
+            if self.atlas_grow().is_err() {
+                break;
             }
+            pos = self.atlas.alloc(w, h);
+        }
+        let Some(pos) = pos else {
+            // The atlas is full, or the glyph is larger than the largest atlas,
+            // or the device would not give us a larger one. Either way there is
+            // no room for it in this frame, so it draws nothing, and the atlas
+            // is started over when the frame ends.
+            self.atlas_full = true;
+            return (self.atlas.blank_uv(), false);
         };
         if w > 0 && h > 0 {
             let _ = self.vk.queue_texture_update(&self.atlas.tex, pos.0, pos.1, w, h, 1, &raster.cov);
