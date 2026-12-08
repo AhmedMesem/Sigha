@@ -14,6 +14,8 @@
 //! second copy in this file would be a second answer to what a YUV triple means.
 
 use crate::base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Sampler, Scene, Texture, Vec3};
+use crate::codecs::media::video::color::{self, Matrix, Range};
+use crate::codecs::media::video::mpeg4_decode::Frame as Decoded;
 
 /// The full vertical field of view of the preview camera, in degrees.
 pub const FOVY_DEG: f64 = 45.0;
@@ -96,6 +98,26 @@ pub fn render(width: u32, height: u32, frame: Texture, overlay: Option<Object>, 
 /// takes texels rather than a frame.
 pub fn texture(width: usize, height: usize, texels: Vec<[u8; 3]>, sampler: Sampler) -> Option<Texture> {
     Texture::new(width, height, texels, sampler)
+}
+
+/// A decoded frame as a texture, through the video module's own conversion.
+///
+/// The decoder's planes are padded to a macroblock grid or left tight, and the
+/// frame says which; `visible()` trims the padding, so the texture is the
+/// picture rather than the picture plus the rows the decoder had to round up to.
+/// The colour matrix and range are the caller's, because which pair applies is a
+/// property of the stream rather than of the frame.
+pub fn texture_from_frame(frame: &Decoded, matrix: Matrix, range: Range, sampler: Sampler) -> Option<Texture> {
+    let visible = frame.visible();
+    let (w, h) = (visible.width, visible.height);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (stride_y, stride_c) = visible.strides();
+    let mut rgb = vec![0u8; w * h * 3];
+    color::yuv420p_to_rgb24(&visible.y, &visible.u, &visible.v, w, h, stride_y, stride_c, matrix, range, &mut rgb);
+    let texels: Vec<[u8; 3]> = rgb.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    Texture::new(w, h, texels, sampler)
 }
 
 #[cfg(test)]
@@ -183,6 +205,32 @@ mod tests {
         let a = render(64, 48, frame.clone(), Some(overlay.clone()), 0.0);
         let b = render(64, 48, frame, Some(overlay), 1.0);
         assert_ne!(a.rgb(), b.rgb(), "a quarter turn later the picture is different");
+    }
+
+
+    /// The plane walk is the part that is easy to get wrong: a frame whose top
+    /// half is white and bottom half black has to give a texture whose first row
+    /// is bright and whose last row is dark. If the rows are swapped the video
+    /// is upside down, and if the chroma stride is wrong the colours smear.
+    #[test]
+    fn a_decoded_frame_becomes_a_texture_the_right_way_up() {
+        let (w, h) = (4usize, 4usize);
+        let mut y = vec![235u8; w * h];
+        for row in 2..4 {
+            for col in 0..w {
+                y[row * w + col] = 16;
+            }
+        }
+        let cw = w.div_ceil(2);
+        let ch = h.div_ceil(2);
+        let frame = Decoded { width: w, height: h, y, u: vec![128u8; cw * ch], v: vec![128u8; cw * ch] };
+        let tex = texture_from_frame(&frame, Matrix::Bt709, Range::Limited, Sampler::Nearest).expect("a texture");
+        assert_eq!((tex.width, tex.height), (w, h), "the texture is the picture, not the padding");
+        let top = tex.texel(0, 0);
+        let bottom = tex.texel(0, 3);
+        assert!(top[0] > 200 && top[1] > 200 && top[2] > 200, "the white half is bright: {top:?}");
+        assert!(bottom[0] < 60 && bottom[1] < 60 && bottom[2] < 60, "the black half is dark: {bottom:?}");
+        assert_eq!(top, tex.texel(3, 0), "the row is uniform across");
     }
 
 }
