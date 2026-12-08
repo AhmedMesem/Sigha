@@ -181,6 +181,8 @@ pub struct Gradient {
     pub y2: f32,
     pub cx: f32,
     pub cy: f32,
+    pub fx: f32,
+    pub fy: f32,
     pub r: f32,
     pub stops: Vec<Stop>,
     pub spread: Spread,
@@ -465,6 +467,8 @@ fn gradients_of(defs: &HashMap<String, El>) -> Vec<Gradient> {
                 .map(|v| fraction(&v))
                 .unwrap_or(fallback)
         };
+        let cx = f("cx", 0.5);
+        let cy = f("cy", 0.5);
         out.push(Gradient {
             id: id.clone(),
             linear,
@@ -472,8 +476,10 @@ fn gradients_of(defs: &HashMap<String, El>) -> Vec<Gradient> {
             y1: f("y1", 0.0),
             x2: f("x2", 1.0),
             y2: f("y2", 0.0),
-            cx: f("cx", 0.5),
-            cy: f("cy", 0.5),
+            cx,
+            cy,
+            fx: f("fx", cx),
+            fy: f("fy", cy),
             r: f("r", 0.5),
             stops,
             spread,
