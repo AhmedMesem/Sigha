@@ -1,5 +1,5 @@
 use crate::pix::Rgb8;
-use crate::svg::{FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
+use crate::svg::{Clip, FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
 use crate::base::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
 
 pub const FLATTEN_TOLERANCE: f32 = 0.2;
@@ -328,6 +328,72 @@ fn rule_of(rule: FillRule) -> Rule {
     }
 }
 
+/// The clip region of one item as a coverage byte per pixel, the intersection
+/// of every clip path that reached it: within one clip path the parts union by
+/// highest coverage, and separate clip paths on nested elements intersect.
+fn clip_mask(clips: &[Clip], device_view: Mat, w: u32, h: u32, tol: f32) -> Vec<u8> {
+    let n = (w * h) as usize;
+    let mut mask: Vec<u8> = Vec::new();
+    for clip in clips {
+        let base = device_view.then(clip.ctm);
+        let mut piece = vec![0u8; n];
+        for (path, local, rule) in &clip.parts {
+            let m = base.then(*local);
+            let loops = flatten(path, tol);
+            if loops.is_empty() {
+                continue;
+            }
+            let polys: Vec<Vec<(f32, f32)>> =
+                loops.iter().map(|l| l.iter().map(|&(x, y)| m.apply(x, y)).collect()).collect();
+            let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
+            let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
+            if edges.is_empty() {
+                continue;
+            }
+            let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(*rule));
+            for row in 0..cov.h {
+                let y = cov.y + row;
+                for col in 0..cov.w {
+                    let c = match cov.data.get((row * cov.w + col) as usize) {
+                        Some(v) => *v,
+                        None => continue,
+                    };
+                    if c == 0 {
+                        continue;
+                    }
+                    let i = (y * w + cov.x + col) as usize;
+                    if let Some(slot) = piece.get_mut(i) {
+                        if *slot < c {
+                            *slot = c;
+                        }
+                    }
+                }
+            }
+        }
+        if mask.is_empty() {
+            mask = piece;
+        } else {
+            for (a, b) in mask.iter_mut().zip(piece.iter()) {
+                *a = (((*a as u32) * (*b as u32) + 127) / 255) as u8;
+            }
+        }
+    }
+    mask
+}
+
+fn clip_coverage(cov: &mut Coverage, mask: &[u8], w: u32) {
+    for row in 0..cov.h {
+        let y = cov.y + row;
+        for col in 0..cov.w {
+            let i = (y * w + cov.x + col) as usize;
+            let m = mask.get(i).copied().unwrap_or(0) as u32;
+            if let Some(slot) = cov.data.get_mut((row * cov.w + col) as usize) {
+                *slot = (((*slot as u32) * m + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 pub fn render(scene: &Scene, scale: f32) -> Target {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let w = ((scene.width * scale).ceil() as u32).max(1);
@@ -337,6 +403,11 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
         let m = device.then(scene.view).then(item.ctm);
+        let clip = if item.clip.is_empty() {
+            None
+        } else {
+            Some(clip_mask(&item.clip, device.then(scene.view), w, h, tol))
+        };
         let loops = flatten(&item.path, tol);
         if loops.is_empty() {
             continue;
@@ -349,7 +420,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
         if let Some(paint) = item.fill.as_ref() {
             let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
             if !edges.is_empty() {
-                let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(item.fill_rule));
+                let mut cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(item.fill_rule));
+                if let Some(cm) = clip.as_ref() {
+                    clip_coverage(&mut cov, cm, w);
+                }
                 paint_coverage(&mut data, w, &cov, paint, scene, &loops, m, item.opacity);
             }
         }
@@ -412,7 +486,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                         }
                     }
                 }
-                let cov = Coverage { x: lo.0, y: lo.1, w: bw, h: bh, data: data_buf };
+                let mut cov = Coverage { x: lo.0, y: lo.1, w: bw, h: bh, data: data_buf };
+                if let Some(cm) = clip.as_ref() {
+                    clip_coverage(&mut cov, cm, w);
+                }
                 paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity);
             }
         }
@@ -850,4 +927,98 @@ mod tests {
         let half = t.pixel(62, 50)[0] as i32;
         assert!((half - 128).abs() < 20, "halfway along the ray is mid grey, got {half}");
     }
+    fn dark_count(t: &Target) -> u32 {
+        let mut n = 0;
+        for y in 0..t.h {
+            for x in 0..t.w {
+                if t.pixel(x, y) != [255, 255, 255] {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn a_clip_keeps_only_what_lies_inside_it() {
+        // A black square over the whole page, clipped by a circle of radius 4
+        // at the centre of a 16 by 16 page. The circle holds pi * 16 = 50.3
+        // pixels, so the dark count has to sit between the inscribed square,
+        // 32, and the circumscribed one, 64, and within a fifth of the area.
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><circle cx=\"8\" cy=\"8\" r=\"4\"/></clipPath></defs><rect width=\"16\" height=\"16\" fill=\"#000\" clip-path=\"url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(8, 8), [0, 0, 0], "the centre of the circle is inside the clip");
+        assert_eq!(t.pixel(1, 1), [255, 255, 255], "the corner is outside the clip");
+        assert_eq!(t.pixel(14, 8), [255, 255, 255], "so is the middle of the right edge");
+        let dark = dark_count(&t);
+        let area = std::f32::consts::PI * 16.0;
+        assert!(dark >= 32 && dark <= 64, "dark pixels {dark} outside the square bounds");
+        assert!((dark as f32 - area).abs() <= area * 0.2, "dark pixels {dark} against the circle's {area}");
+    }
+
+    #[test]
+    fn a_clip_on_a_group_reaches_every_child() {
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><rect x=\"0\" y=\"0\" width=\"8\" height=\"16\"/></clipPath></defs><g clip-path=\"url(#c)\"><rect x=\"0\" y=\"0\" width=\"4\" height=\"4\" fill=\"#000\"/><rect x=\"12\" y=\"0\" width=\"4\" height=\"4\" fill=\"#000\"/></g></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(1, 1), [0, 0, 0], "the child inside the clip is painted");
+        assert_eq!(t.pixel(13, 1), [255, 255, 255], "the child outside the clip is not");
+    }
+
+    #[test]
+    fn an_even_odd_clip_keeps_the_hole_it_declares() {
+        // The hole is made by the two subpaths of one path, which is how a
+        // clip path is written in the wild: the rule applies within a part,
+        // while separate parts of a clip path union, as the spec says.
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\" clip-rule=\"evenodd\"><path d=\"M2,2 L14,2 L14,14 L2,14 Z M5,5 L11,5 L11,11 L5,11 Z\"/></clipPath></defs><rect width=\"16\" height=\"16\" fill=\"#000\" clip-path=\"url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(8, 8), [255, 255, 255], "the inner square is a hole in an even-odd clip");
+        assert_eq!(t.pixel(3, 8), [0, 0, 0], "the ring between the two squares is kept");
+        assert_eq!(t.pixel(0, 8), [255, 255, 255], "outside the outer square is clipped away");
+    }
+
+    #[test]
+    fn separate_parts_of_a_clip_path_union() {
+        // Two squares that touch at their edge: a nonzero union paints the
+        // seam between them, where an intersection would leave it blank.
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><rect x=\"2\" y=\"2\" width=\"5\" height=\"12\"/><rect x=\"7\" y=\"2\" width=\"5\" height=\"12\"/></clipPath></defs><rect width=\"16\" height=\"16\" fill=\"#000\" clip-path=\"url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(7, 8), [0, 0, 0], "the seam belongs to the union");
+        assert_eq!(t.pixel(12, 8), [255, 255, 255], "past the union it is clipped away");
+    }
+
+    #[test]
+    fn a_clip_that_already_contains_the_shape_renders_the_same_bytes() {
+        let plain = doc("width=\"16\" height=\"16\"><rect x=\"4\" y=\"4\" width=\"8\" height=\"8\" fill=\"#000\"/></svg>");
+        let clipped = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><rect x=\"0\" y=\"0\" width=\"16\" height=\"16\"/></clipPath></defs><rect x=\"4\" y=\"4\" width=\"8\" height=\"8\" fill=\"#000\" clip-path=\"url(#c)\"/></svg>");
+        assert_eq!(render(&plain, 1.0).data, render(&clipped, 1.0).data);
+    }
+
+    #[test]
+    fn clip_units_of_object_bounding_box_are_fractions_of_the_shape() {
+        // The shape is 8 by 8 at 4,4, so a clip rect of 0,0 by 0.5,1 in
+        // bounding box units keeps the left half: columns 4 to 7, nothing at 8.
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\" clipPathUnits=\"objectBoundingBox\"><rect x=\"0\" y=\"0\" width=\"0.5\" height=\"1\"/></clipPath></defs><rect x=\"4\" y=\"4\" width=\"8\" height=\"8\" fill=\"#000\" clip-path=\"url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(4, 8), [0, 0, 0]);
+        assert_eq!(t.pixel(7, 8), [0, 0, 0]);
+        assert_eq!(t.pixel(8, 8), [255, 255, 255]);
+        assert_eq!(t.pixel(11, 8), [255, 255, 255]);
+    }
+
+    #[test]
+    fn a_clip_path_written_in_the_style_attribute_is_honoured() {
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><rect x=\"0\" y=\"0\" width=\"8\" height=\"16\"/></clipPath></defs><rect width=\"16\" height=\"16\" fill=\"#000\" style=\"clip-path:url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(2, 8), [0, 0, 0]);
+        assert_eq!(t.pixel(12, 8), [255, 255, 255]);
+    }
+
+    #[test]
+    fn a_clip_cuts_a_stroke_as_well_as_a_fill() {
+        let s = doc("width=\"16\" height=\"16\"><defs><clipPath id=\"c\"><rect x=\"0\" y=\"0\" width=\"8\" height=\"16\"/></clipPath></defs><line x1=\"0\" y1=\"8\" x2=\"16\" y2=\"8\" stroke=\"#000\" stroke-width=\"4\" clip-path=\"url(#c)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(4, 8), [0, 0, 0], "the stroke inside the clip is drawn");
+        assert_eq!(t.pixel(12, 8), [255, 255, 255], "the stroke past the clip edge is not");
+    }
+
 }
