@@ -5488,6 +5488,7 @@ lane: 0.0,
             .and_then(|f| f.report.as_ref())
             .and_then(|o| o.repaired.as_ref())
             .map(|r| r.copy.clone())
+            .filter(|copy| !copy.is_empty())
             .unwrap_or_else(|| path.to_string())
     }
 

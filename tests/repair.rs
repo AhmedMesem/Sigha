@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fileconv::{convert_detailed, Args, RefusalKind};
+use fileconv::{convert, convert_detailed, Args, RefusalKind};
 
 /// A 1x1 rgba png, 70 bytes, checksums intact.
 const PNG_1X1: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489\
@@ -168,6 +168,15 @@ fn a_png_with_a_broken_checksum_is_repaired_and_the_picture_reads_back() {
         Err(r) => panic!("the written picture does not read back: {}", r.text),
     }
     assert!(back.exists());
+
+    // The conversion succeeded, so the copy it read was folded into the output
+    // and removed: one input leaves one file, and it is the output.
+    assert!(
+        !dir.join("broken.repaired.png").exists(),
+        "a successful conversion keeps no copy"
+    );
+    let note = ok.repaired.expect("a repair is still reported");
+    assert!(note.copy.is_empty(), "a note with no copy left names no path: {note:?}");
 }
 
 #[test]
@@ -177,27 +186,43 @@ fn the_repaired_copy_goes_into_the_output_directory_and_never_the_input_one() {
     let out_dir = base.join("out");
     std::fs::create_dir_all(&in_dir).expect("the input directory");
     std::fs::create_dir_all(&out_dir).expect("the output directory");
-    let input = in_dir.join("broken.png");
-    std::fs::write(&input, broken_png()).expect("the broken file");
-    let target = out_dir.join("out.png");
+    // A page with no text: the repair works and the conversion after it stops,
+    // so the copy is the one thing the run leaves and it has to be in the
+    // output directory, not beside the file the person handed over.
+    let input = in_dir.join("broken.pdf");
+    std::fs::write(&input, PDF_NO_XREF).expect("the broken file");
+    let target = out_dir.join("out.txt");
 
     match convert_detailed(&args(&input, &target)) {
-        Ok(o) => assert!(o.repaired.is_some(), "{}", o.sentence()),
-        Err(r) => panic!("{}", r.text),
+        Ok(o) => panic!("a blank page cannot become text: {}", o.sentence()),
+        Err(r) => assert!(r.text.contains("rebuilt xref"), "{}", r.text),
     }
 
     assert_eq!(
         files(&in_dir),
-        vec!["broken.png".to_string()],
+        vec!["broken.pdf".to_string()],
         "nothing may be written beside the file a person handed over"
     );
-    let written = files(&out_dir);
-    assert!(
-        written.contains(&"broken.repaired.png".to_string()),
-        "the repaired copy belongs in the output directory: {written:?}"
+    assert_eq!(
+        files(&out_dir),
+        vec!["broken.repaired.pdf".to_string()],
+        "the copy belongs in the output directory and the target stays unwritten"
     );
-    assert!(
-        written.contains(&"out.png".to_string()),
-        "the output belongs in the output directory: {written:?}"
+}
+
+#[test]
+fn a_repair_that_converts_names_no_copy_and_leaves_one_file() {
+    let dir = scratch("one-file");
+    let input = dir.join("broken.png");
+    std::fs::write(&input, broken_png()).expect("the broken file");
+    let target = dir.join("out.png");
+
+    let line = convert(&args(&input, &target)).expect("the picture converts once it is repaired");
+    assert!(!line.contains("repaired copy is"), "there is no copy left to name: {line}");
+    assert!(line.contains("CRC recomputed"), "the repair is still reported: {line}");
+    assert_eq!(
+        files(&dir),
+        vec!["broken.png".to_string(), "out.png".to_string()],
+        "one input, one output, and nothing left between them"
     );
 }
