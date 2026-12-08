@@ -125,23 +125,33 @@ impl Track {
 }
 
 fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
+    fn at(d: &[u8], i: usize) -> Result<u8> {
+        match d.get(i) {
+            Some(v) => Ok(*v),
+            None => err("mp4: box shorter than its own header"),
+        }
+    }
+    fn four(d: &[u8], i: usize) -> Result<[u8; 4]> {
+        match d.get(i..i + 4) {
+            Some(s) => Ok([s[0], s[1], s[2], s[3]]),
+            None => err("mp4: box shorter than its own header"),
+        }
+    }
     let tkhd = need(d, trak, b"tkhd")?;
-    let ver = d[tkhd.body];
+    let ver = at(d, tkhd.body)?;
     let id = if ver == 1 { u32be(d, tkhd.body + 20)? } else { u32be(d, tkhd.body + 12)? };
     let mdia = need(d, trak, b"mdia")?;
     let mdhd = need(d, &mdia, b"mdhd")?;
-    let mv = d[mdhd.body];
+    let mv = at(d, mdhd.body)?;
     let (timescale, duration) = if mv == 1 { (u32be(d, mdhd.body + 20)?, u64be(d, mdhd.body + 24)?) }
         else { (u32be(d, mdhd.body + 12)?, u32be(d, mdhd.body + 16)? as u64) };
     let hdlr = need(d, &mdia, b"hdlr")?;
-    let mut handler = [0u8; 4];
-    handler.copy_from_slice(&d[hdlr.body + 8..hdlr.body + 12]);
+    let handler = four(d, hdlr.body + 8)?;
     let minf = need(d, &mdia, b"minf")?;
     let stbl = need(d, &minf, b"stbl")?;
     let stsd = need(d, &stbl, b"stsd")?;
     
-    let mut codec = [0u8; 4];
-    codec.copy_from_slice(&d[stsd.body + 12..stsd.body + 16]); 
+    let codec = four(d, stsd.body + 12)?;
     let e = stsd.body + 8; 
     let (mut channels, mut bits, mut sample_rate) = (0u16, 0u16, 0u32);
     if e + 36 <= d.len() {
@@ -156,10 +166,15 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
     let stsz = need(d, &stbl, b"stsz")?;
     let fixed = u32be(d, stsz.body + 4)?;
     let count = u32be(d, stsz.body + 8)? as usize;
+    let base = stsz.body + 12;
+    if base > stsz.end { return err("mp4: stsz shorter than its own header"); }
+    if fixed == 0 {
+        if count > (stsz.end - base) / 4 { return err("mp4: stsz shorter than its sample count"); }
+    } else if count > d.len() {
+        return err("mp4: stsz declares more samples than the file has bytes");
+    }
     let mut sizes: Vec<u32> = Vec::with_capacity(count);
     if fixed == 0 {
-        let base = stsz.body + 12;
-        if base + count * 4 > stsz.end { return err("mp4: stsz shorter than its sample count"); }
         for i in 0..count { sizes.push(u32be(d, base + i * 4)?); }
     } else {
         sizes.resize(count, fixed);
