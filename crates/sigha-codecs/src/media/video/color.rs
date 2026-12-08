@@ -19,25 +19,54 @@ fn coef(m: Matrix) -> (i32, i32, i32, i32, i32) {
 pub struct Choice {
     pub matrix: Matrix,
     pub range: Range,
-    
+    /// What had to be guessed, in the words the person is shown, or nothing when
+    /// the file said both things itself.
     pub note: Option<String>,
 }
 
-pub fn choose(declared: Option<Matrix>, full_range: bool, height: usize) -> Choice {
-    let range = if full_range { Range::Full } else { Range::Limited };
-    match declared {
-        Some(m) => Choice {
-            matrix: m,
-            range,
-            note: if full_range { None } else { Some(format!("assumed limited range for a frame with no colour metadata")) },
-        },
-        None => {
-            let m = if height >= 720 { Matrix::Bt709 } else { Matrix::Bt601 };
-            let name = if m == Matrix::Bt709 { "BT.709" } else { "BT.601" };
-            let kind = if height >= 720 { "HD" } else { "SD" };
-            Choice { matrix: m, range, note: Some(format!("assumed {name} for an {kind} frame with no colour metadata")) }
-        }
-    }
+/// What to believe about a frame's colour, given what its stream declared.
+///
+/// The two declarations are independent: a stream can carry a matrix without a
+/// range flag, or a range without a matrix. Each one that is missing is guessed,
+/// and the guess is said out loud. A file that declares both is told nothing,
+/// because nothing was assumed about it.
+///
+/// The guess for a matrix is the height rule: BT.709 from 720 lines up, BT.601
+/// below. It is not a claim about the picture. It is the convention of the tool
+/// that made most untagged files, so an untagged file reads the way the rest of
+/// the world already shows it. ffmpeg picks its own matrix by the same rule and
+/// writes nothing: a 1600x1000 file it makes is untagged and 709, a 640x360 one
+/// is untagged and 601, and a file scaled down from a tagged source keeps its tag
+/// and never reaches this rule.
+///
+/// The class the rule gets wrong is a file that is untagged, under 720 lines, and
+/// actually 709. Three things produce it: a screen recording of a window or a
+/// cropped region, where the content was RGB and the encoder was set to 709 with
+/// the VUI left out; a small square or vertical export cut from a 709 timeline by
+/// an exporter that writes no VUI; and an image sequence or GIF turned into video
+/// by a tool that converted with 709 and tagged nothing. On a 480x270 preview of
+/// 709 content read as BT.601, the picture lands up to 38 code values from the
+/// 709 one. Moving the branch to 709 would buy that class and cost the common one
+/// 22, on 601 data at 480 lines read as 709.
+///
+/// Phone video is not in that class, and this rule is not about it. A phone
+/// writes BT.709 in the stream, and portrait video is coded 1080x1920, so the
+/// height is the long side and the rule reaches 709 before the tag matters.
+pub fn choose(declared: Option<Matrix>, declared_range: Option<Range>, height: usize) -> Choice {
+    let range = declared_range.unwrap_or(Range::Limited);
+    let matrix = match declared {
+        Some(m) => m,
+        None => if height >= 720 { Matrix::Bt709 } else { Matrix::Bt601 },
+    };
+    let name = if matrix == Matrix::Bt709 { "BT.709" } else { "BT.601" };
+    let kind = if height >= 720 { "HD" } else { "SD" };
+    let note = match (declared, declared_range) {
+        (Some(_), Some(_)) => None,
+        (None, None) => Some(format!("assumed {name} and limited range for an {kind} frame with no colour metadata")),
+        (None, Some(_)) => Some(format!("assumed {name} for an {kind} frame that does not name its matrix")),
+        (Some(_), None) => Some("assumed limited range for a frame that does not say its range".to_string()),
+    };
+    Choice { matrix, range, note }
 }
 
 #[inline]
@@ -335,5 +364,61 @@ pub fn convert_matrix(y: &[u16], u: &[u16], v: &[u16], w: usize, h: usize, sub: 
             out_u[k] = nu;
             out_v[k] = nv;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The defect this fixes: a file that declares its matrix and its range was
+    /// told the range had been assumed, and told it had no colour metadata at all.
+    #[test]
+    fn a_frame_that_declares_its_matrix_and_range_is_told_nothing() {
+        let c = choose(Some(Matrix::Bt709), Some(Range::Limited), 720);
+        assert_eq!(c.matrix, Matrix::Bt709);
+        assert_eq!(c.range, Range::Limited);
+        assert!(c.note.is_none(), "a file that declared both was told {:?}", c.note);
+    }
+
+    #[test]
+    fn a_frame_that_declares_a_full_range_is_told_nothing() {
+        let c = choose(Some(Matrix::Bt709), Some(Range::Full), 720);
+        assert_eq!(c.range, Range::Full);
+        assert!(c.note.is_none(), "a file that declared both was told {:?}", c.note);
+    }
+
+    #[test]
+    fn a_frame_that_declares_only_its_range_is_not_told_its_range_was_assumed() {
+        let c = choose(None, Some(Range::Limited), 720);
+        assert_eq!(c.matrix, Matrix::Bt709);
+        let note = c.note.expect("the matrix was guessed, and that has to be said");
+        assert!(!note.contains("range"), "the range was declared and the note talks about it anyway: {note}");
+    }
+
+    #[test]
+    fn a_frame_that_declares_only_its_matrix_is_not_told_its_matrix_was_assumed() {
+        let c = choose(Some(Matrix::Bt601), None, 720);
+        assert_eq!(c.matrix, Matrix::Bt601, "a declared matrix is not a guess, whatever the height says");
+        assert_eq!(c.range, Range::Limited);
+        let note = c.note.expect("the range was guessed, and that has to be said");
+        assert!(!note.contains("BT."), "the matrix was declared and the note talks about it anyway: {note}");
+    }
+
+    #[test]
+    fn a_frame_with_no_metadata_is_told_which_two_things_were_guessed() {
+        let c = choose(None, None, 480);
+        assert_eq!(c.matrix, Matrix::Bt601);
+        assert_eq!(c.range, Range::Limited);
+        let note = c.note.expect("two things were guessed, and both have to be said");
+        assert!(note.contains("BT.601") && note.contains("limited range"), "{note}");
+    }
+
+    #[test]
+    fn the_height_rule_still_switches_at_720_lines() {
+        assert_eq!(choose(None, None, 480).matrix, Matrix::Bt601);
+        assert_eq!(choose(None, None, 719).matrix, Matrix::Bt601);
+        assert_eq!(choose(None, None, 720).matrix, Matrix::Bt709);
+        assert_eq!(choose(None, None, 1080).matrix, Matrix::Bt709);
     }
 }
