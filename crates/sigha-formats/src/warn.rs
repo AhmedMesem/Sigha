@@ -16,6 +16,11 @@ pub enum Warning {
     ChecksumMismatch { name: String },
     
     ImageIncomplete,
+
+    /// A media container said something that changes what the result means.
+    /// It carries the kind and how much, never a sentence, so each language
+    /// builds its own.
+    ContainerNote { issue: ContainerIssue, count: usize },
     
     CommentDropped { count: u32 },
     
@@ -24,6 +29,15 @@ pub enum Warning {
     PictureReplaced { pictures: Vec<ReplacedPicture> },
     
     PictureDropped { page: u32, why: String },
+}
+
+/// What a media container did that the reader could not use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainerIssue {
+    /// The file ends in bytes too few to make a whole packet.
+    TrailingBytes,
+    /// Entries the container lists that the reader does not use.
+    Skipped,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +49,25 @@ pub struct ReplacedPicture {
     
     pub page: u32,
 }
+
+#[cfg(test)]
+mod container_note_tests {
+    use super::*;
+
+    #[test]
+    fn a_container_note_survives_the_round_trip_through_text() {
+        for w in [
+            Warning::TextGuessed { guessed: 3, total: 3 },
+            Warning::TextGuessed { guessed: 12, total: 40 },
+            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 40 },
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 7 },
+        ] {
+            assert_eq!(Warning::parse(&w.text()), Some(w.clone()), "{}", w.text());
+        }
+    }
+}
+
 
 impl ReplacedPicture {
     fn text(&self) -> String {
@@ -62,6 +95,15 @@ impl Warning {
             Warning::SizeMismatch { name } => format!("{name}: size does not match the directory; read anyway"),
             Warning::ChecksumMismatch { name } => format!("{name}: checksum does not match; read anyway"),
             Warning::ImageIncomplete => "the image data ends early, so part of the picture is missing".into(),
+            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count } => format!(
+                "in this file's container: the file ends in {count} bytes, too few for a whole packet, so the packets at the end are missing"
+            ),
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 } => {
+                "in this file's container: one entry in this file's stream list was not read".into()
+            }
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count } => format!(
+                "in this file's container: {count} entries in this file's stream list were not read"
+            ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
             Warning::CommentDropped { count: 1 } => {
                 "a comment in this document was not carried over, so the converted file has none of it".into()
@@ -97,6 +139,32 @@ impl Warning {
         ] {
             if w.text() == s {
                 return Some(w);
+            }
+        }
+        const K: &str = "in this file's container: ";
+        if let Some(rest) = s.strip_prefix(K) {
+            const T: &str = "the file ends in ";
+            const T_END: &str = " bytes, too few for a whole packet, so the packets at the end are missing";
+            if let Some(n) = rest.strip_prefix(T).and_then(|r| r.strip_suffix(T_END)) {
+                if let Ok(count) = n.parse::<usize>() {
+                    return Some(Warning::ContainerNote {
+                        issue: ContainerIssue::TrailingBytes,
+                        count,
+                    });
+                }
+            }
+            const S_ONE: &str = "one entry in this file's stream list was not read";
+            if rest == S_ONE {
+                return Some(Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 });
+            }
+            const S_END: &str = " entries in this file's stream list were not read";
+            if let Some(n) = rest.strip_suffix(S_END) {
+                if let Ok(count) = n.parse::<usize>() {
+                    return Some(Warning::ContainerNote {
+                        issue: ContainerIssue::Skipped,
+                        count,
+                    });
+                }
             }
         }
         if let Some(p) = s.strip_prefix(A) {

@@ -87,6 +87,54 @@ impl Md5 {
     }
 }
 
+
+/// What a container told us that changes what this reader can promise about
+/// the file, without stopping it from reading. The route turns these into the
+/// warnings the document side already uses; the codec crates cannot name that
+/// type, so the fact travels as data and is translated once, at the route.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackNote {
+    /// Bytes at the end of the file, too few to make a whole packet.
+    TrailingBytes(usize),
+    /// Entries the container lists that this reader does not use.
+    Skipped(usize),
+}
+
+/// The notes a container's own counts amount to, in the order worth telling:
+/// what was left out first, then what the file is missing at the end.
+pub fn container_notes(skipped: usize, trailing: usize) -> Vec<TrackNote> {
+    let mut v = Vec::new();
+    if skipped > 0 {
+        v.push(TrackNote::Skipped(skipped));
+    }
+    if trailing > 0 {
+        v.push(TrackNote::TrailingBytes(trailing));
+    }
+    v
+}
+
+#[cfg(test)]
+mod container_note_tests {
+    use super::*;
+
+    #[test]
+    fn a_container_with_nothing_to_report_has_no_notes() {
+        assert!(container_notes(0, 0).is_empty());
+    }
+
+    #[test]
+    fn what_was_left_out_is_said_before_what_the_end_is_missing() {
+        let notes = container_notes(2, 40);
+        assert_eq!(
+            notes,
+            vec![TrackNote::Skipped(2), TrackNote::TrailingBytes(40)]
+        );
+        assert_eq!(notes[0], TrackNote::Skipped(2));
+        assert_eq!(notes[1], TrackNote::TrailingBytes(40));
+    }
+}
+
+
 pub struct BitWriter { pub out: Vec<u8>, acc: u64, n: u32 }
 impl BitWriter {
     pub fn new() -> Self { BitWriter { out: Vec::new(), acc: 0, n: 0 } }

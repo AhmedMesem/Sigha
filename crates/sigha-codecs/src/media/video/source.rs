@@ -6,7 +6,7 @@ use super::h264::sps;
 use super::mpeg4_decode::Frame;
 use super::sequence::VideoSource;
 use crate::media::container::{avi, mp4, mpegts};
-use crate::media::util::MediaError;
+use crate::media::util::{container_notes, MediaError, TrackNote};
 
 pub use super::sequence::OpenError;
 
@@ -68,7 +68,14 @@ impl Source {
                 for p in &packets {
                     append_h264_chunk(&mut bytes, &p.data);
                 }
-                H264Track::from_annex_b(bytes, times, "h264".to_string(), seconds, packets.len())
+                H264Track::from_annex_b(
+                    bytes,
+                    times,
+                    "h264".to_string(),
+                    seconds,
+                    packets.len(),
+                    container_notes(demux.skipped.len(), 0),
+                )
                     .map(Source::H264)
             }
             "mpeg4" => VideoSource::from_avi(data).map(Source::Mpeg4),
@@ -90,6 +97,14 @@ impl Source {
         match self {
             Source::Mpeg4(s) => s.height(),
             Source::H264(s) => s.height,
+        }
+    }
+
+    /// What the container said that the route should pass on to the user.
+    pub fn notes(&self) -> &[TrackNote] {
+        match self {
+            Source::Mpeg4(s) => s.notes(),
+            Source::H264(s) => &s.notes,
         }
     }
 
@@ -171,6 +186,7 @@ pub struct H264Track {
     pub seconds: f64,
     matrix: Option<color::Matrix>,
     full_range: bool,
+    pub notes: Vec<TrackNote>,
 }
 
 impl H264Track {
@@ -218,7 +234,7 @@ impl H264Track {
             }
         }
 
-        Self::from_annex_b(stream, times, fourcc, track.seconds(), samples.len())
+        Self::from_annex_b(stream, times, fourcc, track.seconds(), samples.len(), Vec::new())
     }
 
     fn from_annex_b(
@@ -227,6 +243,7 @@ impl H264Track {
         codec: String,
         seconds: f64,
         expected: usize,
+        notes: Vec<TrackNote>,
     ) -> Result<H264Track, OpenError> {
         let nals = nal::split_annex_b(&stream);
         let sps_nal = nals.iter().find(|n| n.kind == 7).ok_or_else(|| {
@@ -278,6 +295,7 @@ impl H264Track {
             seconds,
             matrix,
             full_range: header.has_vui_colour && header.full_range,
+            notes,
         })
     }
 
@@ -308,7 +326,14 @@ impl H264Track {
             return Err(OpenError::Broken("mpegts: the video stream carries no packets".into()));
         }
         let seconds = times.last().copied().unwrap_or(0.0);
-        Self::from_annex_b(bytes, times, "h264".to_string(), seconds, 0)
+        Self::from_annex_b(
+            bytes,
+            times,
+            "h264".to_string(),
+            seconds,
+            0,
+            container_notes(demux.skipped.len(), demux.trailing_bytes),
+        )
     }
 }
 

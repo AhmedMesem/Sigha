@@ -1,7 +1,7 @@
 use super::mpeg4::{self, Vol, VopType};
 use super::mpeg4_decode::{self, Frame};
 use crate::media::container::{avi, mkv, mp4};
-use crate::media::util::{err, MediaError};
+use crate::media::util::{container_notes, err, MediaError, TrackNote};
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -34,12 +34,17 @@ pub struct VideoSource {
     pub codec: String,
     
     pub seconds: f64,
+
+    pub notes: Vec<TrackNote>,
 }
 
 impl VideoSource {
     pub fn width(&self) -> usize { self.vol.width }
     pub fn height(&self) -> usize { self.vol.height }
     pub fn frame_count(&self) -> usize { self.samples.len() }
+
+    /// What the container said that the route should pass on to the user.
+    pub fn notes(&self) -> &[TrackNote] { &self.notes }
 
     pub fn times(&self) -> Vec<f64> { self.samples.iter().map(|s| s.2).collect() }
 
@@ -90,6 +95,7 @@ impl VideoSource {
             out: None,
             codec: fourcc,
             seconds,
+            notes: Vec::new(),
         })
     }
 
@@ -122,6 +128,7 @@ impl VideoSource {
             out: None,
             codec: t.codec_id.clone(),
             seconds,
+            notes: Vec::new(),
         })
     }
 
@@ -169,6 +176,7 @@ impl VideoSource {
             out: None,
             codec: "mpeg4".to_string(),
             seconds,
+            notes: container_notes(demux.skipped.len(), 0),
         })
     }
 

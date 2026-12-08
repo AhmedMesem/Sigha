@@ -492,6 +492,7 @@ fn format_name(lang: Lang, kind_or_ext: &str) -> String {
 
 pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
     use sigha_formats::warn::Warning as W;
+    use sigha_formats::warn::ContainerIssue as CI;
     match (lang, w) {
         (Lang::En, W::NoteMissing) => "A note is referred to that the document does not have.".into(),
         (Lang::Ar, W::NoteMissing) => "المستند يشير إلى حاشية غير موجودة فيه.".into(),
@@ -638,7 +639,88 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
         (Lang::Fa, W::OcrEngineDigits { major, minor }) => format!(
             "موتور تشخیص متن روی این دستگاه نسخهٔ {major}.{minor} است و رقم‌های عربی را اشتباه می‌خواند، پس عددها و درصدهای اینجا ممکن است نادرست باشند."
         ),
-    }
+        (Lang::En, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "The file that holds this video ends {count} bytes short of a whole packet, so its last packets are missing."
+        ),
+        (Lang::Ar, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "ينتهي الملف الذي يحتوي هذا الفيديو قبل اكتمال آخر حزمة بـ{count} بايت، لذا فإن الحزم الأخيرة فيه مفقودة."
+        ),
+        (Lang::Fr, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "Le fichier qui contient cette vidéo s'arrête {count} octets avant la fin d'un paquet, donc ses derniers paquets manquent."
+        ),
+        (Lang::De, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "Die Datei mit diesem Video endet {count} Bytes vor dem Ende eines Pakets, daher fehlen ihre letzten Pakete."
+        ),
+        (Lang::Es, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "El archivo que contiene este vídeo termina {count} bytes antes de completar un paquete, así que faltan sus últimos paquetes."
+        ),
+        (Lang::Tr, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "Bu videoyu içeren dosya bir paketin sonundan {count} bayt önce bitiyor, bu yüzden son paketleri eksik."
+        ),
+        (Lang::Ru, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "Файл с этим видео обрывается за {count} байт до конца пакета, поэтому его последние пакеты отсутствуют."
+        ),
+        (Lang::Uk, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "Файл із цим відео обривається за {count} байтів до кінця пакета, тому його останні пакети відсутні."
+        ),
+        (Lang::Fa, W::ContainerNote { issue: CI::TrailingBytes, count }) => format!(
+            "فایلی که این ویدیو را در خود دارد {count} بایت پیش از پایان یک بسته تمام می‌شود، پس بسته‌های آخر آن از دست رفته است."
+        ),
+        (Lang::En, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "One entry in this file's stream list was not read, so a stream in it may be missing.".into()
+        }
+        (Lang::Ar, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "لم يُقرأ مُدخل واحد في قائمة مسارات هذا الملف، لذا قد يكون أحد المسارات مفقودًا.".into()
+        }
+        (Lang::Fr, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "Une entrée de la liste des flux de ce fichier n'a pas été lue, donc un flux peut manquer.".into()
+        }
+        (Lang::De, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "Ein Eintrag in der Stromliste dieser Datei wurde nicht gelesen, daher kann ein Strom fehlen.".into()
+        }
+        (Lang::Es, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "No se leyó una entrada de la lista de flujos de este archivo, así que puede faltar un flujo.".into()
+        }
+        (Lang::Tr, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "Bu dosyanın akış listesindeki bir girdi okunmadı, bu yüzden bir akış eksik olabilir.".into()
+        }
+        (Lang::Ru, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "Одна запись в списке потоков этого файла не была прочитана, поэтому один поток может отсутствовать.".into()
+        }
+        (Lang::Uk, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "Один запис у списку потоків цього файлу не прочитано, тому один потік може бути відсутній.".into()
+        }
+        (Lang::Fa, W::ContainerNote { issue: CI::Skipped, count: 1 }) => {
+            "یک مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است یک جریان از دست رفته باشد.".into()
+        }
+        (Lang::En, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} entries in this file's stream list were not read, so a stream in it may be missing."
+        ),
+        (Lang::Ar, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "لم تُقرأ {count} مُدخلات في قائمة مسارات هذا الملف، لذا قد تكون بعض المسارات مفقودة."
+        ),
+        (Lang::Fr, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} entrées de la liste des flux de ce fichier n'ont pas été lues, donc des flux peuvent manquer."
+        ),
+        (Lang::De, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} Einträge in der Stromliste dieser Datei wurden nicht gelesen, daher können Ströme fehlen."
+        ),
+        (Lang::Es, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "No se leyeron {count} entradas de la lista de flujos de este archivo, así que pueden faltar flujos."
+        ),
+        (Lang::Tr, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "Bu dosyanın akış listesindeki {count} girdi okunmadı, bu yüzden bazı akışlar eksik olabilir."
+        ),
+        (Lang::Ru, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} записей в списке потоков этого файла не были прочитаны, поэтому часть потоков может отсутствовать."
+        ),
+        (Lang::Uk, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} записів у списку потоків цього файлу не прочитано, тому частина потоків може бути відсутня."
+        ),
+        (Lang::Fa, W::ContainerNote { issue: CI::Skipped, count }) => format!(
+            "{count} مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است برخی جریان‌ها از دست رفته باشند."
+        ),
+}
 }
 
 fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {
