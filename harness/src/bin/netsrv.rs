@@ -68,7 +68,7 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
     let mut parts = request.split(' ');
     let _method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("/").to_string();
-    let mut range: Option<usize> = None;
+    let mut range: Option<(usize, Option<usize>)> = None;
     for line in lines {
         if line.is_empty() {
             break;
@@ -81,8 +81,18 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
             continue;
         }
         if let Some(rest) = value.trim().strip_prefix("bytes=") {
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            range = digits.parse().ok();
+            // `bytes=A-B` and `bytes=A-` are different questions. The second asks
+            // for everything from A on; the first asks for a span, which is what
+            // a caller that knows the length sends when it cuts a file into
+            // pieces, and answering it with the rest of the file would be an
+            // answer to a question nobody asked.
+            let (first, last) = match rest.split_once('-') {
+                Some((a, b)) => (a, Some(b)),
+                None => (rest, None),
+            };
+            if let Ok(start) = first.trim().parse::<usize>() {
+                range = Some((start, last.and_then(|v| v.trim().parse::<usize>().ok())));
+            }
         }
     }
     let b = body();
@@ -156,16 +166,25 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
         s.write_all(&b)?;
     } else if path.starts_with("/range") {
         match range {
-            Some(start) if start >= b.len() => {
+            Some((start, _)) if start >= b.len() => {
                 // Past the end: 416 with the total, and no body.
                 let total = format!("bytes */{}", b.len());
                 head(&mut s, "416 Range Not Satisfiable", &[("Content-Range", &total)], Some(0))?;
             }
-            Some(start) => {
-                let part = &b[start..];
-                let cr = format!("bytes {}-{}/{}", start, b.len() - 1, b.len());
-                head(&mut s, "206 Partial Content", &[("Content-Range", &cr)], Some(part.len()))?;
-                s.write_all(part)?;
+            Some((start, last)) => {
+                let end = match last {
+                    Some(want) => want.min(b.len() - 1),
+                    None => b.len() - 1,
+                };
+                if end < start {
+                    let total = format!("bytes */{}", b.len());
+                    head(&mut s, "416 Range Not Satisfiable", &[("Content-Range", &total)], Some(0))?;
+                } else {
+                    let part = &b[start..=end];
+                    let cr = format!("bytes {}-{}/{}", start, end, b.len());
+                    head(&mut s, "206 Partial Content", &[("Content-Range", &cr)], Some(part.len()))?;
+                    s.write_all(part)?;
+                }
             }
             None => {
                 head(&mut s, "200 OK", &[], Some(b.len()))?;

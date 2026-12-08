@@ -36,7 +36,13 @@ use super::{Error, Url, dns};
 pub struct Options {
     pub deadline: Duration,
     pub max_bytes: u64,
+    /// The first byte wanted. Zero means the file starts at zero.
     pub resume_from: u64,
+    /// The last byte wanted, inclusive. With `resume_from` this is the whole
+    /// span a caller asks for, which is how a file is cut into pieces: a
+    /// downloader that knows the length asks for `0..=n`, `n+1..=2n` and so on,
+    /// and each answer is checked against the span it asked for.
+    pub until: Option<u64>,
     pub max_redirects: u8,
     pub user_agent: String,
 }
@@ -47,6 +53,7 @@ impl Default for Options {
             deadline: Duration::from_secs(30),
             max_bytes: 64 << 20,
             resume_from: 0,
+            until: None,
             max_redirects: 10,
             user_agent: format!("sigha/{}", env!("CARGO_PKG_VERSION")),
         }
@@ -67,6 +74,12 @@ pub struct Fetched {
     pub range_ignored: bool,
     pub framing: &'static str,
     pub chunks: usize,
+    /// How long the resource is, when the reply says. It comes from the total
+    /// in a `Content-Range`, or from `Content-Length` on a reply that is the
+    /// whole file. None means the reply did not say, and a caller that needs to
+    /// cut a file into pieces has to find out some other way rather than
+    /// assume the bytes it got are all of it.
+    pub total: Option<u64>,
     pub elapsed: Duration,
 }
 
@@ -92,6 +105,9 @@ impl Fetched {
         if self.range_ignored {
             s.push_str(", the server ignored the byte range and sent the whole file");
         }
+        if let Some(total) = self.total {
+            s.push_str(&format!(", the resource is {} bytes", total));
+        }
         if self.chunks > 0 {
             s.push_str(&format!(", {} chunks", self.chunks));
         }
@@ -108,6 +124,7 @@ enum Attempt {
         range_ignored: bool,
         framing: &'static str,
         chunks: usize,
+        total: Option<u64>,
     },
     Moved(String),
 }
@@ -118,7 +135,7 @@ pub fn fetch(raw: &str, opts: &Options) -> Result<Fetched, Error> {
     let mut redirects: Vec<Url> = Vec::new();
     loop {
         match once(&url, opts, &deadline)? {
-            Attempt::Body { bytes, status, reason, resumed_at, range_ignored, framing, chunks } => {
+            Attempt::Body { bytes, status, reason, resumed_at, range_ignored, framing, chunks, total } => {
                 return Ok(Fetched {
                     bytes,
                     status,
@@ -129,6 +146,7 @@ pub fn fetch(raw: &str, opts: &Options) -> Result<Fetched, Error> {
                     range_ignored,
                     framing,
                     chunks,
+                    total,
                     elapsed: deadline.elapsed(),
                 });
             }
@@ -155,8 +173,16 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
     let conn = Conn::open(&addrs, *deadline)?;
     let mut conn = Buffered::new(conn);
     let mut extra: Vec<(&str, String)> = Vec::new();
-    if opts.resume_from > 0 {
-        extra.push(("Range", format!("bytes={}-", opts.resume_from)));
+    // A span is asked for whenever either end of it is named. `bytes=0-99` is a
+    // range request too, and a server that answers it with the whole file has
+    // ignored a range even though the range started at zero.
+    let wants_range = opts.resume_from > 0 || opts.until.is_some();
+    if wants_range {
+        let end = match opts.until {
+            Some(last) => format!("-{}", last),
+            None => "-".to_string(),
+        };
+        extra.push(("Range", format!("bytes={}{}", opts.resume_from, end)));
     }
     http::send(&mut conn, url, &extra, &opts.user_agent)?;
     let head = http::read_head(&mut conn)?;
@@ -164,6 +190,7 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
         200 | 203 | 206 => {
             let mut resumed_at = None;
             let mut range_ignored = false;
+            let mut total: Option<u64> = None;
             if head.status == 206 {
                 let value = head
                     .get("content-range")
@@ -189,7 +216,8 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
                     });
                 }
                 resumed_at = Some(start);
-            } else if opts.resume_from > 0 {
+                total = range.total;
+            } else if wants_range {
                 range_ignored = true;
             }
             if range_ignored
@@ -201,6 +229,11 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
                     cap: opts.max_bytes,
                 });
             }
+            // A reply that is the whole file says how long the file is in its
+            // content length; a reply that is part of one said so in the range.
+            if total.is_none() {
+                total = http::content_length(&head)?;
+            }
             let mut bytes = Vec::new();
             let body = http::read_body(&mut conn, &head, opts.max_bytes, &mut bytes)?;
             Ok(Attempt::Body {
@@ -211,6 +244,7 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
                 range_ignored,
                 framing: body.framing,
                 chunks: body.chunks,
+                total,
             })
         }
         204 | 304 => Ok(Attempt::Body {
@@ -221,6 +255,7 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
             range_ignored: false,
             framing: "none",
             chunks: 0,
+            total: None,
         }),
         416 => {
             let total = head.get("content-range").and_then(|v| parse_content_range(v).ok()).and_then(|r| r.total);
@@ -233,6 +268,7 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
                     range_ignored: false,
                     framing: "none",
                     chunks: 0,
+                    total: Some(t),
                 }),
                 Some(t) => Err(Error::Range {
                     detail: format!("asked to resume at byte {} but the file is {} bytes", opts.resume_from, t),
