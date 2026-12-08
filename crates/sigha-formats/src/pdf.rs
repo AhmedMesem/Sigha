@@ -1242,7 +1242,7 @@ impl<'a> Pdf<'a> {
                 }
                 "ASCIIHexDecode" | "AHx" => ascii_hex(&data),
                 "ASCII85Decode" | "A85" => ascii_85(&data)?,
-                "RunLengthDecode" | "RL" => run_length(&data),
+                "RunLengthDecode" | "RL" => run_length(&data, MAX_STREAM)?,
                 
                 "LZWDecode" | "LZW" => {
                     let early_change =
@@ -1423,8 +1423,8 @@ fn be(bytes: &[u8]) -> u64 {
     v
 }
 
-fn run_length(data: &[u8]) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::with_capacity(data.len() * 2);
+fn run_length(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+    let mut out: Vec<u8> = Vec::with_capacity(data.len().saturating_mul(2).min(limit));
     let mut i = 0usize;
     while i < data.len() {
         let n = data[i];
@@ -1434,19 +1434,31 @@ fn run_length(data: &[u8]) -> Vec<u8> {
             0..=127 => {
                 let len = n as usize + 1;
                 let end = (i + len).min(data.len());
+                if out.len().saturating_add(end - i) > limit {
+                    return Err(Error::Limit { what: "bytes in a decoded stream", limit: limit as u64 });
+                }
                 out.extend_from_slice(&data[i..end]);
                 i = end;
             }
             _ => {
                 let Some(&b) = data.get(i) else { break };
                 i += 1;
-                for _ in 0..257 - n as usize {
+                // One pair names up to a hundred and twenty-eight copies, so a
+                // stream of pairs asks for sixty-four times its own length. The
+                // flate, LZW and ASCII85 decoders in the same chain are each
+                // given the stream limit; this one was not, and the check after
+                // the chain runs only once the whole expansion is in memory.
+                let run = 257 - n as usize;
+                if out.len().saturating_add(run) > limit {
+                    return Err(Error::Limit { what: "bytes in a decoded stream", limit: limit as u64 });
+                }
+                for _ in 0..run {
                     out.push(b);
                 }
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
@@ -1593,4 +1605,35 @@ fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
         prior = line;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod run_length_tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_of_pairs_stops_at_the_limit() {
+        // A thousand and twenty-four pairs ask for a hundred and twenty-eight
+        // bytes each: a hundred and thirty-one thousand from two thousand bytes
+        // of file.
+        let mut data = Vec::new();
+        for _ in 0..1024 {
+            data.extend_from_slice(&[0x81, b'A']);
+        }
+        let got = run_length(&data, 4096);
+        assert!(
+            matches!(got, Err(Error::Limit { .. })),
+            "the expansion was not stopped at the limit: {:?}",
+            got.map(|v| v.len())
+        );
+    }
+
+    #[test]
+    fn a_short_stream_still_decodes() {
+        let data = vec![0x81, b'A', 0x00, b'B', 0x80];
+        let got = run_length(&data, 1024).expect("the stream decoded");
+        let mut want = vec![b'A'; 128];
+        want.push(b'B');
+        assert_eq!(got, want);
+    }
 }
