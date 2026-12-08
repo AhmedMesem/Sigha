@@ -300,7 +300,94 @@ pub fn loss_table(report: &Report, drawing: &Drawing, page_w_pt: f32) -> String 
     let mut text =
         crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text();
     text.push_str(&weight_lines(drawing, page_w_pt as f64));
+    text.push_str(&linetype_lines(drawing, page_w_pt as f64));
     text
+}
+
+/// What the page does with the linetypes, in the page's own units.
+///
+/// A linetype is not lost. It is carried, and at some page scales it stops being
+/// visible, which is a different fact and the one worth printing: the shortest dash
+/// the page draws and the width that same stroke is drawn at, in the same unit. When
+/// the dash is shorter than the width, the pattern is applied and cannot be seen.
+fn linetype_lines(drawing: &Drawing, page_w_pt: f64) -> String {
+    let Some((lo, hi)) = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+    else {
+        return String::new();
+    };
+    let scale = page_w_pt / (hi[0] - lo[0]).abs().max(1e-9);
+    let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
+    let floor = weight_floor(page_w_pt);
+    let named_by_layer = drawing.layers.iter().filter(|l| l.linetype.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case("Continuous"))).count();
+    let named_by_entity = drawing.entities.iter().filter(|e| e.linetype.is_some()).count();
+    let mut dashed = 0usize;
+    let mut shortest: Option<f64> = None;
+    let mut shortest_units: Option<f64> = None;
+    let mut width_of_shortest = 0.0f64;
+    for (_, _, _, mm, dash) in drawing.drawn_entities_weighted() {
+        let Some(p) = dash else { continue };
+        dashed += 1;
+        let w = match mm {
+            Some(mm) if per_metre > 0.0 => (mm as f64 / 1000.0 * per_metre * scale).max(floor),
+            _ => floor,
+        };
+        for e in &p {
+            if *e > 0.0 {
+                let d = e * drawing.linetype_scale * scale;
+                if shortest.is_none_or(|s| d < s) {
+                    shortest = Some(d);
+                    shortest_units = Some(*e);
+                    width_of_shortest = w;
+                }
+            }
+        }
+    }
+    let mut out = format!(
+        "linetypes: {} defined, {named_by_layer} named by a layer and {named_by_entity} by an entity, {dashed} drawn record(s) dashed\n",
+        drawing.linetypes.len()
+    );
+    if let Some(d) = shortest {
+        let verdict = if d < width_of_shortest {
+            "so each dash is shorter than the line is thick and the pattern is applied but not visible at this scale"
+        } else {
+            "so the pattern is visible at this scale"
+        };
+        out.push_str(&format!(
+            "linetypes: the shortest dash on this page is {d:.4} pt against a stroke width of {width_of_shortest:.4} pt at {page_w_pt:.0} pt across, {verdict}\n"
+        ));
+    }
+    // The window does not scale its floor with anything: CadPane holds one device
+    // pixel (src/wui/cad.rs:57), so zooming grows the dash and leaves the floor
+    // where it is. The pane width is named because both numbers depend on it.
+    // The boundary, said plainly rather than left for the reader to infer: when the
+    // pattern cannot be seen, a person has no way to tell this drawing from one whose
+    // entities have no linetype at all, and this row is the only place that says so.
+    if shortest.is_some_and(|d| d < width_of_shortest) {
+        out.push_str(
+            "linetypes: a person who opens this drawing and does not see dashes has no way to tell it from a drawing whose entities name no linetype, and this row is the only thing that does\n",
+        );
+    }
+    if let Some(units) = shortest_units {
+        let pane_w = 1600.0f64;
+        let pane_px_per_unit = pane_w / (hi[0] - lo[0]).abs().max(1e-9);
+        let floor_px = 1.0f64;
+        let dash_px = units * drawing.linetype_scale * pane_px_per_unit;
+        let visible_at = floor_px / (units * drawing.linetype_scale);
+        let on_screen = if dash_px < floor_px {
+            format!(
+                "so the pattern is drawn and not visible; it reaches the stroke's width at {visible_at:.1} px per unit, about {:.1}x the fit zoom",
+                visible_at / pane_px_per_unit
+            )
+        } else {
+            "so the pattern is visible at fit in that pane".to_string()
+        };
+        out.push_str(&format!(
+            "linetypes on screen: at fit in a {pane_w:.0} px pane the shortest dash is {dash_px:.4} px against a {floor_px:.0} px stroke, {on_screen}\n"
+        ));
+    }
+    out
 }
 
 /// Write the loss table beside the page.
@@ -416,6 +503,59 @@ mod tests {
             (median - 0.2).abs() < 1e-9,
             "the caller asked for a 0.2 floor and the page draws at {median}"
         );
+    }
+
+    /// The wrong answers this row is written against, counted first.
+    ///
+    /// A row that measured the window with the page's floor would print a ratio of
+    /// 0.30 at fit where the truth is 0.099, and it would never say that zooming
+    /// changes anything, which is the one thing a person reading it needs to know.
+    /// A row that measured the page against a fixed 1 pt width instead of the page's
+    /// floor would print 0.30 at 842 pt and 0.16 at 1600 pt, and would be a lie at
+    /// every page size but the one it was written at. Both are why the assertions
+    /// below name the numbers and the pane.
+    #[test]
+    fn the_linetype_row_says_carried_and_at_what_ratio_not_lost() {
+        // Two facts a person has to be able to check: what is carried, and the two
+        // lengths that decide whether it can be seen. The floorplan defines 26
+        // linetypes, 4 layers name a non-Continuous one, 26 entities name their own,
+        // and 118 drawn records come out dashed. Its shortest dash is 0.125 drawing
+        // units, which at 842 pt across a 2022.52 unit span is 0.0520 pt, against a
+        // stroke width of weight_floor(842) = 0.1754 pt.
+        let (drawing, _r) = floorplan();
+        let line = linetype_lines(&drawing, 842.0);
+        assert!(
+            line.contains("26 defined, 4 named by a layer and 26 by an entity, 118 drawn record(s) dashed"),
+            "{line}"
+        );
+        assert!(
+            line.contains("0.0520 pt against a stroke width of 0.1754 pt at 842 pt across"),
+            "{line}"
+        );
+        assert!(line.contains("not visible at this scale"), "{line}");
+        assert!(
+            line.contains("at fit in a 1600 px pane the shortest dash is 0.0989 px against a 1 px stroke"),
+            "{line}"
+        );
+        assert!(line.contains("about 10.1x the fit zoom"), "{line}");
+        assert!(
+            line.contains("has no way to tell it from a drawing whose entities name no linetype"),
+            "the row has to say what a person cannot tell, not only what is carried: {line}"
+        );
+        assert!(!line.contains("lost"), "the row must not call a carried linetype lost: {line}");
+
+        // The same drawing with every pattern a hundred times longer: the ratio
+        // crosses over and the row has to say the other thing. A row that only ever
+        // prints one verdict is a row nobody can tell from a constant.
+        let mut longer = drawing.clone();
+        for lt in &mut longer.linetypes {
+            for e in &mut lt.pattern {
+                *e *= 100.0;
+            }
+        }
+        let line = linetype_lines(&longer, 842.0);
+        assert!(line.contains("the pattern is visible at this scale"), "{line}");
+        assert!(line.contains("the pattern is visible at fit in that pane"), "{line}");
     }
 
     #[test]
