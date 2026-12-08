@@ -392,6 +392,10 @@ pub struct Pdf<'a> {
     pub adler_bad: std::cell::Cell<usize>,
     
     pub streams_lost: std::cell::Cell<usize>,
+
+    /// Content streams refused because they asked for more than the reader
+    /// will decode. Kept apart from the damaged ones: the text may be there.
+    pub streams_too_large: std::cell::Cell<usize>,
     
     pub contents_unread: std::cell::Cell<usize>,
     
@@ -421,6 +425,7 @@ impl<'a> Pdf<'a> {
             rebuilt: false,
             adler_bad: std::cell::Cell::new(0),
             streams_lost: std::cell::Cell::new(0),
+            streams_too_large: std::cell::Cell::new(0),
             contents_unread: std::cell::Cell::new(0),
             truncated: std::cell::Cell::new(0),
             unfiltered_flate: std::cell::Cell::new(0),
@@ -1341,6 +1346,9 @@ impl<'a> Pdf<'a> {
                                 contents.extend_from_slice(&bytes);
                                 read_any = true;
                             }
+                            Err(Error::Limit { .. }) => {
+                                self.streams_too_large.set(self.streams_too_large.get() + 1);
+                            }
                             Err(_) => {
                                 
                                 self.streams_lost.set(self.streams_lost.get() + 1);
@@ -1356,6 +1364,9 @@ impl<'a> Pdf<'a> {
                         Ok(bytes) => {
                             contents = bytes;
                             read_any = true;
+                        }
+                        Err(Error::Limit { .. }) => {
+                            self.streams_too_large.set(self.streams_too_large.get() + 1);
                         }
                         Err(_) => self.streams_lost.set(self.streams_lost.get() + 1),
                     }

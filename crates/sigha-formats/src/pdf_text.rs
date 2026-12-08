@@ -40,6 +40,12 @@ pub struct Stats {
     pub reverse_mapped: usize,
     
     pub reverse_unmapped: usize,
+
+    /// Content streams refused for asking more bytes than the reader decodes.
+    pub streams_over_limit: usize,
+
+    /// Content streams that are damaged and could not be decoded.
+    pub streams_damaged: usize,
 }
 
 impl Stats {
@@ -49,6 +55,15 @@ impl Stats {
         let mut v = Vec::new();
         if self.fallback > 0 {
             v.push(Warning::TextGuessed { guessed: self.fallback, total: self.codes });
+        }
+        // A page whose content stream was refused has no text and no reason to
+        // show for it. The two causes read differently on purpose: one is a
+        // limit this reader sets, the other is a broken stream.
+        if self.streams_over_limit > 0 {
+            v.push(Warning::StreamsOverLimit { count: self.streams_over_limit });
+        }
+        if self.streams_damaged > 0 {
+            v.push(Warning::StreamsDamaged { count: self.streams_damaged });
         }
         v
     }
@@ -155,6 +170,8 @@ pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
     }
     stats.length_recovered = pdf.length_repaired.get();
     stats.rebuilt = pdf.rebuilt;
+    stats.streams_over_limit = pdf.streams_too_large.get();
+    stats.streams_damaged = pdf.streams_lost.get();
     
     let unread = pdf
         .contents_unread
@@ -209,6 +226,8 @@ pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::pdf_runs::Page>, Stats), Error>
     }
     stats.length_recovered = pdf.length_repaired.get();
     stats.rebuilt = pdf.rebuilt;
+    stats.streams_over_limit = pdf.streams_too_large.get();
+    stats.streams_damaged = pdf.streams_lost.get();
     
     let unread = pdf.contents_unread.get();
     if unread > 0 && out.iter().all(|p| p.runs.is_empty() && p.rules.is_empty()) {
@@ -2072,6 +2091,16 @@ mod guessed_character_tests {
         ));
         out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
         out.into_bytes()
+    }
+
+    #[test]
+    fn a_refused_stream_is_offered_as_a_warning() {
+        let mut stats = Stats::default();
+        stats.streams_damaged = 2;
+        stats.streams_over_limit = 1;
+        let w = stats.warnings();
+        assert!(w.contains(&Warning::StreamsDamaged { count: 2 }), "a damaged stream is not reported: {w:?}");
+        assert!(w.contains(&Warning::StreamsOverLimit { count: 1 }), "a stream over the limit is not reported: {w:?}");
     }
 
     #[test]
