@@ -159,6 +159,56 @@ pub fn shape_run(s: &str) -> String {
     out
 }
 
+/// Joining forms for a fixed grid: one output character per input character.
+///
+/// `shape_run` merges lam-alef into a single glyph, which is right for text laid
+/// out as a paragraph and wrong for a terminal cell. A cell is the unit of the
+/// cursor, of the selection and of a click, so a glyph spanning two cells would
+/// give all three a second coordinate system. This shares the joining table and
+/// never merges, so a shaped row can be drawn by column index.
+pub fn shape_run_cells(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    let mut prev_joins = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if is_mark(c) {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        if is_tatweel(c) {
+            out.push(c);
+            prev_joins = true;
+            i += 1;
+            continue;
+        }
+        let Some(form) = form_of(c) else {
+            out.push(c);
+            prev_joins = false;
+            i += 1;
+            continue;
+        };
+        let mut j = i + 1;
+        while j < chars.len() && is_mark(chars[j]) {
+            j += 1;
+        }
+        let next = chars.get(j).copied();
+        let next_joins = next.map(joins_backward).unwrap_or(false);
+        let glyph = match (prev_joins, next_joins) {
+            (true, true) if form.med != '\0' => form.med,
+            (true, _) => form.fin,
+            (false, true) if form.ini != '\0' => form.ini,
+            _ => form.iso,
+        };
+        out.push(glyph);
+        prev_joins = joins_forward(c);
+        i += 1;
+    }
+    out
+}
+
 pub(crate) fn rev_clusters(s: &str) -> String {
     let mut clusters: Vec<String> = Vec::new();
     for c in s.chars() {
@@ -169,4 +219,26 @@ pub(crate) fn rev_clusters(s: &str) -> String {
     }
     clusters.reverse();
     clusters.concat()
+}
+
+#[cfg(test)]
+mod cell_tests {
+    use super::{shape_run, shape_run_cells};
+
+    #[test]
+    fn cell_shaping_never_changes_the_number_of_characters() {
+        for s in ["لا", "سلام", "بِسْمِ", "abc", "لا إله"] {
+            assert_eq!(
+                shape_run_cells(s).chars().count(),
+                s.chars().count(),
+                "a cell cannot hold half a glyph, so {s:?} must keep its length"
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_path_still_merges_lam_alef_and_the_cell_path_does_not() {
+        assert_eq!(shape_run("لا").chars().count(), 1, "the text path keeps the ligature");
+        assert_eq!(shape_run_cells("لا").chars().count(), 2, "the grid keeps two cells");
+    }
 }
