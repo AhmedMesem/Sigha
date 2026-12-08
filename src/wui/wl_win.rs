@@ -36,10 +36,26 @@ const fn msg(name: &'static CStr, signature: &'static CStr) -> Message {
     Message { name: name.as_ptr(), signature: signature.as_ptr(), types: std::ptr::null() }
 }
 
+const fn msg_t(
+    name: &'static CStr,
+    signature: &'static CStr,
+    types: *const *const Interface,
+) -> Message {
+    Message { name: name.as_ptr(), signature: signature.as_ptr(), types }
+}
+
+#[repr(transparent)]
+struct Types<const N: usize>([*const Interface; N]);
+
+unsafe impl<const N: usize> Sync for Types<N> {}
+
+static XDG_GET_SURFACE_TYPES: Types<2> = Types([&XDG_SURFACE, std::ptr::null()]);
+static XDG_GET_TOPLEVEL_TYPES: Types<1> = Types([&XDG_TOPLEVEL]);
+
 static XDG_WM_BASE_REQUESTS: [Message; 4] = [
     msg(c"destroy", c""),
     msg(c"create_positioner", c"n"),
-    msg(c"get_xdg_surface", c"no"),
+    msg_t(c"get_xdg_surface", c"no", XDG_GET_SURFACE_TYPES.0.as_ptr()),
     msg(c"pong", c"u"),
 ];
 static XDG_WM_BASE_EVENTS: [Message; 1] = [msg(c"ping", c"u")];

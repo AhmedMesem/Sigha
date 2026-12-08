@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::media::container::mpegts::{crc32, Demux, Kind, PacketSize};
+use crate::media::container::mpegts::{crc32, Demux, Kind};
 use crate::media::util::{err, Result};
 
 const SYNC: u8 = 0x47;
@@ -336,7 +336,7 @@ pub const TICKS_PER_SECOND: i64 = CLOCK;
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
-    use crate::media::container::mpegts::{read, Packet};
+    use crate::media::container::mpegts::{read, Packet, PacketSize};
 
     fn stream(pid: u16, stream_type: u8, kind: Kind) -> crate::media::container::mpegts::Stream {
         crate::media::container::mpegts::Stream {

@@ -286,10 +286,9 @@ enum Preview {
     },
     Text(Vec<String>),
     /// A drawing, kept as a drawing: the pane draws its geometry, not a picture
-    /// of it. `report` is what the reader could not carry, in counts.
+    /// of it.
     Cad {
         drawing: std::sync::Arc<crate::base::draw::Drawing>,
-        report: String,
     },
     
     Error(Fail, String),
@@ -615,9 +614,8 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
         },
         
         "drawing" => match crate::base::draw::read_path(std::path::Path::new(path)) {
-            Ok((drawing, report)) => Preview::Cad {
+            Ok((drawing, _)) => Preview::Cad {
                 drawing: std::sync::Arc::new(drawing),
-                report: report.loss_table(),
             },
             // A DWG arrives here too, and what comes back is the refusal that
             // names its version rather than an attempt to read it.
@@ -1146,6 +1144,16 @@ impl FileEntry {
 
 fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(w)
+}
+
+/// A gap that takes horizontal room in a Row. `Gap` only carries height, so a
+/// gap between leading and trailing children in a row needs a box of its own.
+fn hspace(w: f32) -> Box<dyn Widget> {
+    boxed(Sized {
+        w,
+        h: 0.0,
+        child: boxed(Gap(0.0)),
+    })
 }
 
 fn size_word(bytes: u64) -> String {
@@ -2094,7 +2102,7 @@ impl Demo {
     }
 
     fn panel_left(&self) -> bool {
-        true
+        !self.flow()
     }
 
     fn repair_words(&self, what: &crate::repair::RepairKind) -> String {
@@ -4679,51 +4687,6 @@ measured: None,
         r
     }
 
-    fn top_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        let title = self
-            .shown_document()
-            .or_else(|| self.browser_active.then(|| self.t().open_files.to_string()))
-            .unwrap_or_else(|| self.t().start_title.to_string());
-        boxed(Sized {
-            w,
-            h,
-            child: boxed(Container {
-                ring: None,
-                ring_alpha: 1.0,
-                color: solid(theme::BG_SIDEBAR),
-                padding: 16.0,
-                fill_h: true,
-                radius: 0.0,
-                child: boxed(Row {
-                    spacing: 8.0,
-                    rtl: self.flow(),
-                    fill_w: true,
-                    center: false,
-                    children: vec![
-                        boxed(MinBox {
-                            
-                            w: (w - 32.0 - 24.0).max(40.0),
-                            h: 20.0,
-                            child: boxed(Row {
-                                spacing: 0.0,
-                                rtl: self.flow(),
-                                fill_w: true,
-                                center: false,
-                                children: vec![boxed(Text::ltr(
-                                    &title,
-                                    12.0,
-                                    rgb_of(theme::TEXT_SECONDARY),
-                                ))],
-                            }),
-                        }),
-                        
-                        self.icon_button(ID_ADD_TAB, "+", true, false),
-                    ],
-                }),
-            }),
-        })
-    }
-
     fn activity_item(&self, id: u64, selected: bool, icon: Box<dyn Widget>) -> Box<dyn Widget> {
         let face = icon_face(icon_state(true, selected, self.hot(id)));
         let fill = match face.fill {
@@ -4733,8 +4696,8 @@ measured: None,
         boxed(Hit {
             id,
             child: boxed(Sized {
-                w: 24.0,
-                h: 24.0,
+                w: 32.0,
+                h: 32.0,
                 child: boxed(Container {
                     ring_alpha: 1.0,
                     ring: if self.focus == Some(id) {
@@ -4743,9 +4706,9 @@ measured: None,
                         None
                     },
                     color: fill,
-                    padding: 4.0,
+                    padding: 7.0,
                     fill_h: true,
-                    radius: 8.0,
+                    radius: 10.0,
                     child: boxed(Row {
                         spacing: 0.0,
                         rtl: self.flow(),
@@ -4763,22 +4726,22 @@ measured: None,
         let ink = |on: bool| rgb_of(icon_face(icon_state(true, on, false)).glyph);
         let files_icon = boxed(crate::wui::tree::PathIcon {
             which: 0,
-            size: 16.0,
+            size: 18.0,
             rgb: ink(self.view == VIEW_TREE),
         });
         let search_icon = boxed(crate::wui::tree::PathIcon {
             which: 1,
-            size: 16.0,
+            size: 18.0,
             rgb: ink(self.view == VIEW_SEARCH),
         });
         let tabs_icon = boxed(crate::wui::tree::PathIcon {
             which: 2,
-            size: 16.0,
+            size: 18.0,
             rgb: ink(self.view == VIEW_CONV),
         });
         let gear = boxed(crate::wui::tree::PathIcon {
             which: 3,
-            size: 16.0,
+            size: 18.0,
             rgb: ink(self.view == VIEW_SETTINGS),
         });
         boxed(Sized {
@@ -4789,11 +4752,11 @@ measured: None,
                 ring_alpha: 1.0,
                 
                 color: solid(theme::BG_BASE),
-                padding: 12.0,
+                padding: 8.0,
                 fill_h: true,
                 radius: 0.0,
                 child: boxed(Column {
-                    spacing: 8.0,
+                    spacing: 6.0,
                     fill_w: true,
                     children: vec![
                         boxed(Row {
@@ -4817,6 +4780,7 @@ measured: None,
                             center: true,
                             children: vec![self.activity_item(ID_ACT_CONV, self.view == VIEW_CONV, tabs_icon)],
                         }),
+                        boxed(Gap((h - 168.0).max(8.0))),
                         boxed(Row {
                             spacing: 0.0,
                             rtl: self.flow(),
@@ -5029,7 +4993,7 @@ measured: None,
                         children: vec![
                             
                             boxed(Gap(8.0)),
-                            boxed(MinBox {
+                            boxed(Sized {
                                 w: 16.0,
                                 h: 16.0,
                                 child: boxed(Hit {
@@ -5277,7 +5241,11 @@ measured: None,
                         h: 16.0,
                         child: boxed(Hit {
                             id: ID_SIDEBAR_TOGGLE,
-                            child: boxed(Text::ltr("\u{ab}", 14.0, rgb_of(theme::TEXT_SECONDARY))),
+                            child: boxed(Text::ltr(
+                                if self.flow() { "\u{bb}" } else { "\u{ab}" },
+                                14.0,
+                                rgb_of(theme::TEXT_SECONDARY),
+                            )),
                         }),
                     }),
                 ],
@@ -5640,9 +5608,15 @@ measured: None,
     }
 
     fn home_screen(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        
-        let zone_w = (w - 160.0).max(120.0);
-        let content_h = 32.0 + 16.0 + 160.0 + 24.0 + 36.0 + 16.0 + 16.0;
+        let zone_w = (w - 160.0).clamp(120.0, 760.0);
+        let zone_h = 180.0;
+        let content_h = 56.0 + 18.0 + 36.0 + 22.0 + zone_h + 28.0 + 40.0;
+        let mut zone = DropZone::new(zone_w, zone_h, self.t().drop_here);
+        zone.hint = Some(self.t().paste_hint.to_string());
+        zone.px = 15.0;
+        zone.hint_px = 12.0;
+        let dash = theme::mix(theme::BORDER_STRONG, theme::ACCENT_PRIMARY, 0.22);
+        zone.rgb = [dash[0], dash[1], dash[2]];
         boxed(Container {
             ring: None,
             ring_alpha: 1.0,
@@ -5660,21 +5634,32 @@ measured: None,
                         rtl: self.flow(),
                         fill_w: true,
                         center: true,
-                        children: vec![boxed(Text::new(
-                            self.t().start_title,
-                            24.0,
-                            rgb_of(theme::TEXT_PRIMARY),
+                        children: vec![boxed(Mark::new(
+                            56.0,
+                            rgb_of(theme::ACCENT_PRIMARY),
                         ))],
                     }),
-                    boxed(Gap(16.0)),
+                    boxed(Gap(18.0)),
                     boxed(Row {
                         spacing: 0.0,
                         rtl: self.flow(),
                         fill_w: true,
                         center: true,
-                        children: vec![boxed(DropZone::new(zone_w, 160.0, self.t().drop_here))],
+                        children: vec![boxed(Text::new(
+                            self.t().start_title,
+                            28.0,
+                            rgb_of(theme::TEXT_PRIMARY),
+                        ))],
                     }),
-                    boxed(Gap(24.0)),
+                    boxed(Gap(22.0)),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(zone)],
+                    }),
+                    boxed(Gap(28.0)),
                     boxed(Row {
                         spacing: 0.0,
                         rtl: self.flow(),
@@ -5682,28 +5667,19 @@ measured: None,
                         center: true,
                         children: vec![boxed({
                             let mut b = Button::new(ID_BROWSE, self.t().open_files);
-                            b.bg = rgb_of(theme::BG_RAISED);
-                            b.fg = rgb_of(theme::TEXT_PRIMARY);
-                            b.px = 12.0;
-                            b.pad_y = 8.0;
+                            b.bg = rgb_of(theme::ACCENT_PRIMARY);
+                            b.hover_bg = Some(rgb_of(theme::ACCENT_PRIMARY_HOVER));
+                            b.fg = rgb_of(theme::ACCENT_ON);
+                            b.px = 14.0;
+                            b.pad_x = 22.0;
+                            b.pad_y = 10.0;
+                            b.radius = 10.0;
                             b.ring = rgb_of(theme::FOCUS_RING);
                             b.focus = self.focus == Some(ID_BROWSE);
                             b.hot = self.hot(ID_BROWSE);
                             b.down = self.pressed == Some(ID_BROWSE);
                             b
                         })],
-                    }),
-                    boxed(Gap(16.0)),
-                    boxed(Row {
-                        spacing: 0.0,
-                        rtl: self.flow(),
-                        fill_w: true,
-                        center: true,
-                        children: vec![boxed(Text::new(
-                            self.t().paste_hint,
-                            12.0,
-                            rgb_of(theme::TEXT_SECONDARY),
-                        ))],
                     }),
                 ],
             }),
@@ -7314,7 +7290,6 @@ measured: None,
         let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
         
-        let top_h = 0.0;
         let body_h = size.1.max(0.0);
 
         let panel_in_layout = !self.compact && !self.focus_mode;
@@ -7350,7 +7325,7 @@ measured: None,
         
         let content_x = if self.panel_left() { panel_w } else { 0.0 };
         self.content_rect
-            .set((content_x, top_h, content_w, body_h));
+            .set((content_x, 0.0, content_w, body_h));
         let divider_x = if self.flow() {
             content_x + pane_b_w
         } else {
@@ -7506,28 +7481,13 @@ measured: None,
             padding: 0.0,
             fill_h: false,
             radius: 0.0,
-            child: boxed(Column {
+            child: boxed(Row {
                 spacing: 0.0,
+                
+                rtl: self.panel_left(),
                 fill_w: true,
-                children: vec![
-                    boxed(Sized {
-                        w: size.0,
-                        h: top_h,
-                        child: self.top_bar(size.0, top_h),
-                    }),
-                    boxed(Sized {
-                        w: size.0,
-                        h: body_h,
-                        child: boxed(Row {
-                            spacing: 0.0,
-                            
-                            rtl: self.panel_left(),
-                            fill_w: true,
-                            center: false,
-                            children: row,
-                        }),
-                    }),
-                ],
+                center: false,
+                children: row,
             }),
         })
     }
@@ -7542,9 +7502,9 @@ measured: None,
             .map(|t| self.tab_title(t))
             .unwrap_or_default();
         let mut kids: Vec<Box<dyn Widget>> = vec![
-            boxed(Gap(16.0)),
+            hspace(12.0),
             boxed(MinBox {
-                w: (w - 140.0).max(80.0),
+                w: (w - 180.0).max(80.0),
                 h: 24.0,
                 child: boxed(Row {
                     spacing: 0.0,
@@ -7553,26 +7513,50 @@ measured: None,
                     center: true,
                     children: vec![boxed(Text::ltr(
                         &title,
-                        14.0,
+                        13.0,
                         rgb_of(theme::TEXT_PRIMARY),
                     ))],
                 }),
             }),
+            self.icon_button(ID_ADD_TAB, "+", true, false),
         ];
         if self.split_enabled() {
             kids.push(self.icon_button(ID_SPLIT, "split", true, self.split));
-            kids.push(boxed(Gap(12.0)));
         }
-        boxed(Sized {
-            w,
-            h: TOOLBAR_H,
-            child: boxed(Row {
-                spacing: 0.0,
-                rtl: self.flow(),
-                fill_w: true,
-                center: true,
-                children: kids,
-            }),
+        kids.push(hspace(12.0));
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Sized {
+                    w,
+                    h: TOOLBAR_H - 1.0,
+                    child: boxed(Inset {
+                        left: 0.0,
+                        top: 8.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: kids,
+                        }),
+                    }),
+                }),
+                boxed(Sized {
+                    w,
+                    h: 1.0,
+                    child: boxed(Fill {
+                        w,
+                        h: 1.0,
+                        rgb: rgb_of(theme::BORDER_SUBTLE),
+                        alpha: 0.45,
+                        radius: 0.0,
+                    }),
+                }),
+            ],
         })
     }
 
@@ -7619,7 +7603,7 @@ measured: None,
             let (word, rgb) = self.file_status(tab, true);
             parts.push((word, rgb, false));
         }
-        let mut kids: Vec<Box<dyn Widget>> = vec![boxed(Gap(16.0))];
+        let mut kids: Vec<Box<dyn Widget>> = vec![hspace(16.0)];
         for (n, (text, rgb, clickable)) in parts.iter().enumerate() {
             if n > 0 {
                 kids.push(boxed(Text::ltr("  ·  ", 12.0, rgb_of(theme::TEXT_SECONDARY))));
@@ -7631,16 +7615,39 @@ measured: None,
                 t
             });
         }
-        boxed(Sized {
-            w,
-            h: STATUS_LINE_H,
-            child: boxed(Row {
-                spacing: 0.0,
-                rtl: self.flow(),
-                fill_w: true,
-                center: true,
-                children: kids,
-            }),
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Sized {
+                    w,
+                    h: 1.0,
+                    child: boxed(Fill {
+                        w,
+                        h: 1.0,
+                        rgb: rgb_of(theme::BORDER_SUBTLE),
+                        alpha: 0.45,
+                        radius: 0.0,
+                    }),
+                }),
+                boxed(Sized {
+                    w,
+                    h: STATUS_LINE_H - 1.0,
+                    child: boxed(Inset {
+                        left: 0.0,
+                        top: 3.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: kids,
+                        }),
+                    }),
+                }),
+            ],
         })
     }
 
@@ -8525,8 +8532,8 @@ mod paint_tests {
         let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
         cmds.into_iter()
             .filter(|c| {
-                let (x, y, w, h) = c.bounds();
-                x < 40.0 && y < 180.0 && w <= 24.0 && h <= 24.0
+                let (x, _y, w, h) = c.bounds();
+                x < 40.0 && w <= 24.0 && h <= 24.0
             })
             .collect()
     }
@@ -8539,9 +8546,9 @@ mod paint_tests {
         let rail = rail_commands();
         let masks = rail
             .iter()
-            .filter(|c| matches!(c, Cmd::Image { w, h, .. } if (*w - 16.0).abs() < 0.01 && (*h - 16.0).abs() < 0.01))
+            .filter(|c| matches!(c, Cmd::Image { w, h, .. } if (*w - 18.0).abs() < 0.01 && (*h - 18.0).abs() < 0.01))
             .count();
-        assert_eq!(masks, 4, "the rail should draw four 16 px icon masks");
+        assert_eq!(masks, 4, "the rail should draw four 18 px icon masks");
         let arcs = rail.iter().filter(|c| matches!(c, Cmd::Arc { .. })).count();
         assert_eq!(arcs, 0, "the rail should draw no arcs");
     }
@@ -8561,7 +8568,7 @@ mod paint_tests {
         let rail = cmds
             .iter()
             .position(|c| matches!(c, Cmd::Image { x, y, w, h, .. }
-                if *x < 40.0 && *y < 180.0 && (*w - 16.0).abs() < 0.01 && (*h - 16.0).abs() < 0.01));
+                if *x < 40.0 && *y < 180.0 && (*w - 18.0).abs() < 0.01 && (*h - 18.0).abs() < 0.01));
         let scrim = cmds.iter().position(|c| matches!(c, Cmd::Rect { x, y, w, h, color }
                 if *x == 0.0 && *y == 0.0 && *w == 1440.0 && *h == 900.0 && (color[3] - 0.65).abs() < 1e-6));
         assert!(rail.is_some(), "the window behind the panel was not drawn");

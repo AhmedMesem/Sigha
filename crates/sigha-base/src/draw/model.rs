@@ -786,7 +786,7 @@ impl Drawing {
         let mut min = [f64::INFINITY, f64::INFINITY];
         let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
         let mut any = false;
-        let mut put = |p: Point2, min: &mut [f64; 2], max: &mut [f64; 2], any: &mut bool| {
+        let put = |p: Point2, min: &mut [f64; 2], max: &mut [f64; 2], any: &mut bool| {
             if p[0].is_finite() && p[1].is_finite() {
                 min[0] = min[0].min(p[0]);
                 min[1] = min[1].min(p[1]);

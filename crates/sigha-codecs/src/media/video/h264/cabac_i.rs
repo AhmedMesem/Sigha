@@ -190,7 +190,6 @@ impl<'a> CabacI<'a> {
             // as they are read. Reading every flag at one fixed context is
             // right only for the first macroblock, where no neighbour exists.
             for blk in 0..16 {
-                let inc = self.r.intra4x4_pred_inc(mbx, mby, blk);
                 let (left, top) = self.r.intra4x4_neighbours(mbx, mby, blk);
                 let pred = match (left, top) {
                     (Some(a), Some(b)) => a.min(b),

@@ -1732,8 +1732,6 @@ struct Painted {
     invented_pixels: f64,
     /// Length of the boundary between the invented region and everything else.
     invented_boundary: f64,
-    /// Area the polygon encloses that nothing draws.
-    missing: f64,
 }
 
 fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, samples: u32) -> Painted {
@@ -1743,7 +1741,6 @@ fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, 
         invented: 0.0,
         invented_pixels: 0.0,
         invented_boundary: 0.0,
-        missing: 0.0,
     };
     let Some(n) = face.normal() else { return empty };
     let (i, j) = Face::axes(n);
@@ -1791,7 +1788,7 @@ fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, 
 
     let mut poly = vec![false; nx * ny];
     let mut draw = vec![false; nx * ny];
-    let (mut polygon_cells, mut drawn_cells, mut invented_cells, mut missing_cells) = (0usize, 0usize, 0usize, 0usize);
+    let (mut polygon_cells, mut drawn_cells, mut invented_cells) = (0usize, 0usize, 0usize);
     let mut invented_pixels = 0.0f64;
     for gy in 0..ny {
         for gx in 0..nx {
@@ -1823,7 +1820,6 @@ fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, 
                 invented_pixels += cell_area / pixel_area_at(dist);
             }
             if inside && !drawn {
-                missing_cells += 1;
             }
         }
     }
@@ -1855,7 +1851,6 @@ fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, 
         invented: invented_cells as f64 * cell_area,
         invented_pixels,
         invented_boundary: boundary as f64 * cell,
-        missing: missing_cells as f64 * cell_area,
     }
 }
 

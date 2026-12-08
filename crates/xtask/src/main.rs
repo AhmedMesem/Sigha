@@ -1,6 +1,7 @@
 mod build;
 mod gates;
 mod git_identity;
+#[allow(dead_code)]
 mod json;
 mod md5;
 mod queue;

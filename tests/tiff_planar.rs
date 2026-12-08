@@ -6,7 +6,6 @@
 //! offset table before the reader is asked for pixels, so a builder that wrote
 //! the strips in the wrong place cannot be mistaken for a reader defect.
 
-use fileconv::pix::Pix;
 
 const W: u32 = 4;
 const H: u32 = 3;

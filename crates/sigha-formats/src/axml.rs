@@ -471,7 +471,7 @@ mod tests {
             let mut at = 8 + 28 + 4 * i;
             let off = u32_at(b, at) as usize;
             at = 8 + start + off;
-            let mut read_length = |at: &mut usize| -> usize {
+            let read_length = |at: &mut usize| -> usize {
                 let first = b[*at];
                 if first & 0x80 != 0 {
                     let len = (((first & 0x7f) as usize) << 8) | b[*at + 1] as usize;

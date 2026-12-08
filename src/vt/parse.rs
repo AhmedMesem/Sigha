@@ -76,29 +76,6 @@ impl Parser {
         self.text.clear();
     }
 
-    fn p(&self, i: usize) -> u16 {
-        if i < self.n {
-            self.params[i]
-        } else {
-            0
-        }
-    }
-
-    /// A parameter with its default applied: most sequences mean 1 when the
-    /// parameter is missing or zero.
-    fn p1(&self, i: usize) -> usize {
-        let v = self.p(i);
-        if v == 0 {
-            1
-        } else {
-            v as usize
-        }
-    }
-
-    fn joined_at(&self, i: usize) -> bool {
-        i < self.n && self.joined[i]
-    }
-
     fn end_param(&mut self) {
         if self.n < MAX_PARAMS {
             self.params[self.n] = self.cur.min(u16::MAX as u32) as u16;

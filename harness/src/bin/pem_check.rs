@@ -39,17 +39,6 @@ impl Report {
         }
     }
 
-    fn accepts<T: std::fmt::Debug, E: std::fmt::Debug + std::fmt::Display>(&mut self, name: &str, got: Result<T, E>) {
-        self.checks += 1;
-        match got {
-            Ok(_) => println!("ok   {}", name),
-            Err(e) => {
-                self.failed += 1;
-                println!("FAIL {}: refused something valid: {}", name, e);
-            }
-        }
-    }
-
     fn refuses<T: std::fmt::Debug, E: std::fmt::Debug + std::fmt::Display>(&mut self, name: &str, got: Result<T, E>) {
         self.checks += 1;
         match got {
