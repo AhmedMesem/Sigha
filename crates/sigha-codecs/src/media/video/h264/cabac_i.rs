@@ -264,8 +264,12 @@ impl<'a> CabacI<'a> {
                 self.bypass()?;
             }
         }
+        // 7.3.5 / 9.3.3.1.3: a luma 4x4 block has residual data only when its
+        // own bit in CodedBlockPatternLuma is set, for Intra_4x4 as much as for
+        // Intra_16x16. Reading a block the pattern leaves out shifts every
+        // syntax element after it.
         for blk in 0..16 {
-            let coded = if kind == MbKind::I16x16 { (luma_cbp >> (blk / 4)) & 1 != 0 } else { true };
+            let coded = (luma_cbp >> (blk / 4)) & 1 != 0;
             if !coded {
                 continue;
             }
