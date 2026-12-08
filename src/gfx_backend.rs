@@ -97,6 +97,9 @@ impl TextSink for Box<dyn Backend> {
     fn upload_picture(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<crate::wui::draw::TexId> {
         (**self).upload_picture(key, w, h, rgba)
     }
+    fn upload_surface(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<crate::wui::draw::TexId> {
+        (**self).upload_surface(key, w, h, rgba)
+    }
 }
 
 pub fn backend_ok(requested: Option<&str>, chosen: &str) -> Result<(), String> {

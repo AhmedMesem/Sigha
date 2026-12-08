@@ -19,6 +19,15 @@ const ATLAS_MAX: u32 = 4096;
 
 const PICTURES_MAX: usize = 4;
 
+/// Live surfaces are counted apart from pictures.
+///
+/// A picture is evicted when it has not been seen for a while, which is right
+/// for a page and wrong for a frame: a surface is redrawn every frame and the
+/// page beside it is not, so one budget would let a stream eat the pages or a
+/// page eat the stream depending on which painted first. Two, because the
+/// window can show two panes and each can hold a player.
+const SURFACES_MAX: usize = 2;
+
 struct CpuAtlas {
     
     px: Vec<u8>,
@@ -98,6 +107,11 @@ struct CpuPic {
     id: TexId,
     
     seen: u64,
+
+    /// A surface is drawn again next frame and its pixels change; a picture is
+    /// what it is. Only pictures are evicted by the picture budget, and only
+    /// surfaces by the surface budget.
+    live: bool,
 }
 
 enum TexRef<'a> {
@@ -877,11 +891,13 @@ impl TextSink for CpuBackend {
                 return Some(p.id);
             }
         }
-        if self.pictures.len() >= PICTURES_MAX && !self.pictures.contains_key(&key) {
+        let kept = self.pictures.values().filter(|p| !p.live).count();
+        if kept >= PICTURES_MAX && !self.pictures.contains_key(&key) {
             
             if let Some(old) = self
                 .pictures
                 .iter()
+                .filter(|(_, p)| !p.live)
                 .min_by_key(|(_, p)| p.seen)
                 .map(|(k, _)| *k)
             {
@@ -893,7 +909,53 @@ impl TextSink for CpuBackend {
         let id = self.next_pic;
         self.next_pic += 1;
         let px = rgba[..(w as usize) * (h as usize) * 4].to_vec();
-        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now });
+        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: false });
+        self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
+        Some(id)
+    }
+
+    fn upload_surface(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<TexId> {
+        if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+            return None;
+        }
+        let n = (w as usize) * (h as usize) * 4;
+        let t0 = Instant::now();
+        self.pic_tick += 1;
+        let now = self.pic_tick;
+
+        let refreshed = self.pictures.get_mut(&key).map(|p| {
+            if p.w == w && p.h == h {
+                p.px.copy_from_slice(&rgba[..n]);
+            } else {
+                p.px.clear();
+                p.px.extend_from_slice(&rgba[..n]);
+                p.w = w;
+                p.h = h;
+            }
+            p.live = true;
+            p.seen = now;
+            p.id
+        });
+        if let Some(id) = refreshed {
+            self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
+            return Some(id);
+        }
+        let live = self.pictures.values().filter(|p| p.live).count();
+        if live >= SURFACES_MAX {
+            if let Some(old) = self
+                .pictures
+                .iter()
+                .filter(|(_, p)| p.live)
+                .min_by_key(|(_, p)| p.seen)
+                .map(|(k, _)| *k)
+            {
+                self.pictures.remove(&old);
+            }
+        }
+        let id = self.next_pic;
+        self.next_pic += 1;
+        let px = rgba[..n].to_vec();
+        self.pictures.insert(key, CpuPic { px, w, h, id, seen: now, live: true });
         self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
         Some(id)
     }
@@ -1003,4 +1065,98 @@ impl Backend for CpuBackend {
         CpuBackend::render_offscreen_with_threads(self, cmds, scale, clear, None)
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 2x2 tile of one colour, opaque, so a drawn pixel is exactly that colour.
+    fn tile(v: u8) -> Vec<u8> {
+        let mut p = Vec::new();
+        for _ in 0..4 {
+            p.extend_from_slice(&[v, v, v, 255]);
+        }
+        p
+    }
+
+    fn image(tex: TexId) -> Cmd {
+        Cmd::Image {
+            tex,
+            src: [0.0, 0.0, 1.0, 1.0],
+            x: 0.0,
+            y: 0.0,
+            w: 2.0,
+            h: 2.0,
+            color: [1.0, 1.0, 1.0, 1.0],
+        }
+    }
+
+    /// The defect this closes: a refresh on an existing key used to return the
+    /// old pixels, so a player would show its first frame forever and look like
+    /// a decoder that stopped.
+    #[test]
+    fn drawing_a_surface_twice_shows_the_second_frame() {
+        let mut b = CpuBackend::headless(8, 8);
+        let first = b.upload_surface(9, 2, 2, &tile(30)).expect("first frame");
+        let _ = b.render(&[image(first)], 1.0, [0.0, 0.0, 0.0, 1.0], None);
+        assert_eq!(&b.fb[0..4], &[30u8, 30, 30, 255][..], "the first frame is on screen");
+
+        let second = b.upload_surface(9, 2, 2, &tile(220)).expect("second frame");
+        assert_eq!(first, second, "a surface keeps its texture id");
+        let _ = b.render(&[image(second)], 1.0, [0.0, 0.0, 0.0, 1.0], None);
+        assert_eq!(&b.fb[0..4], &[220u8, 220, 220, 255][..], "the window shows the new frame");
+    }
+
+    /// The two verbs differ in what the key means, and a picture must keep
+    /// returning the pixels it was given: a page is uploaded once and painted
+    /// many times, so re-copying it on every paint would be a copy per frame.
+    #[test]
+    fn a_picture_key_keeps_its_pixels_and_a_surface_key_replaces_them() {
+        let mut b = CpuBackend::headless(8, 8);
+        assert!(b.upload_picture(1, 2, 2, &tile(10)).is_some());
+        assert!(b.upload_picture(1, 2, 2, &tile(200)).is_some());
+        assert_eq!(b.pictures[&1].px, tile(10), "a picture is what it is");
+
+        assert!(b.upload_surface(2, 2, 2, &tile(10)).is_some());
+        assert!(b.upload_surface(2, 2, 2, &tile(200)).is_some());
+        assert_eq!(b.pictures[&2].px, tile(200), "a surface is where it goes");
+    }
+
+    /// The defect this closes: one budget shared by pages and frames lets a
+    /// stream evict a page, and which one it eats then depends on paint order.
+    #[test]
+    fn a_surface_never_takes_a_page_s_slot_and_a_page_never_takes_a_surface_s() {
+        let mut b = CpuBackend::headless(8, 8);
+        for k in 0..PICTURES_MAX as u64 {
+            assert!(b.upload_picture(k, 2, 2, &tile(1)).is_some());
+        }
+        assert!(b.upload_surface(100, 2, 2, &tile(2)).is_some());
+        for k in 0..PICTURES_MAX as u64 {
+            assert!(b.pictures.contains_key(&k), "the surface took a page's slot");
+        }
+
+        assert!(b.upload_picture(99, 2, 2, &tile(3)).is_some());
+        assert!(b.pictures.contains_key(&100), "a page evicted the surface");
+        assert_eq!(
+            b.pictures.len(),
+            PICTURES_MAX + 1,
+            "four pages and one surface, and the fifth page replaced a page"
+        );
+    }
+
+    #[test]
+    fn a_third_surface_replaces_the_oldest_surface() {
+        let mut b = CpuBackend::headless(8, 8);
+        for k in 0..SURFACES_MAX as u64 {
+            assert!(b.upload_surface(k, 2, 2, &tile(1)).is_some());
+        }
+        assert!(b.upload_surface(50, 2, 2, &tile(1)).is_some());
+        assert_eq!(
+            b.pictures.values().filter(|p| p.live).count(),
+            SURFACES_MAX,
+            "the surface budget holds"
+        );
+        assert!(!b.pictures.contains_key(&0), "the oldest surface went");
+    }
 }
