@@ -1,0 +1,192 @@
+
+
+
+
+
+
+use crate::media::util::{err, Result};
+use crate::media::video::h264::nal::Rbsp;
+
+#[derive(Debug, Clone)]
+pub struct Sps {
+    pub profile_idc: u8,
+    pub constraint_flags: u8,
+    pub level_idc: u8,
+    pub id: u32,
+    pub log2_max_frame_num: u32,
+    pub pic_order_cnt_type: u32,
+    pub log2_max_pic_order_cnt_lsb: u32,
+    pub delta_pic_order_always_zero: bool,
+    pub offset_for_non_ref_pic: i32,
+    pub offset_for_top_to_bottom_field: i32,
+    pub offsets_for_ref_frame: Vec<i32>,
+    pub max_num_ref_frames: u32,
+    pub gaps_in_frame_num_allowed: bool,
+    pub pic_width_in_mbs: usize,
+    pub pic_height_in_map_units: usize,
+    pub direct_8x8_inference: bool,
+    pub crop: (usize, usize, usize, usize),
+    
+    pub matrix_coefficients: Option<u8>,
+    
+    pub full_range: bool,
+    pub has_vui_colour: bool,
+}
+
+impl Sps {
+    pub fn width(&self) -> usize {
+        
+        self.pic_width_in_mbs * 16 - 2 * (self.crop.0 + self.crop.1)
+    }
+
+    pub fn height(&self) -> usize {
+        self.pic_height_in_map_units * 16 - 2 * (self.crop.2 + self.crop.3)
+    }
+
+    pub fn profile_name(&self) -> &'static str { profile_name(self.profile_idc) }
+}
+
+pub fn profile_name(profile_idc: u8) -> &'static str {
+    match profile_idc {
+        66 => "baseline",
+        77 => "main",
+        88 => "extended",
+        100 => "high",
+        110 => "high 10",
+        122 => "high 4:2:2",
+        244 => "high 4:4:4 predictive",
+        44 => "cavlc 4:4:4",
+        83 => "scalable baseline",
+        86 => "scalable high",
+        118 => "multiview high",
+        128 => "sterescopic high",
+        _ => "unnamed profile",
+    }
+}
+
+pub fn parse(rbsp: &[u8]) -> Result<Sps> {
+    let mut r = Rbsp::new(rbsp);
+    let profile_idc = r.u(8)? as u8;
+    let constraint_flags = r.u(8)? as u8;
+    let level_idc = r.u(8)? as u8;
+    let id = r.ue()?;
+    
+    
+    
+    let extended = matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135);
+    if extended {
+        let chroma_format_idc = r.ue()?;
+        if chroma_format_idc != 1 {
+            return err(format!(
+                "h264: chroma_format_idc {chroma_format_idc} is not decoded here; this build does 4:2:0 only"
+            ));
+        }
+        let luma_depth = r.ue()?;
+        let chroma_depth = r.ue()?;
+        if luma_depth != 0 || chroma_depth != 0 {
+            return err(format!(
+                "h264: {}-bit luma and {}-bit chroma are not decoded here; this build does 8-bit only",
+                luma_depth + 8,
+                chroma_depth + 8
+            ));
+        }
+        let _qpprime_y_zero_transform_bypass = r.flag()?;
+        let scaling = r.flag()?;
+        if scaling {
+            return err("h264: a sequence scaling matrix is present, and this build does not apply scaling lists yet");
+        }
+    }
+    
+    
+    
+    
+    
+    
+    
+    
+    if !matches!(profile_idc, 66 | 77 | 88 | 100) {
+        return err(format!(
+            "h264: profile_idc {profile_idc} ({}) is not decoded here; this build does baseline (66), extended (88), main (77) and high (100)",
+            profile_name(profile_idc)
+        ));
+    }
+    let log2_max_frame_num = r.ue()? + 4;
+    let pic_order_cnt_type = r.ue()?;
+    let mut log2_max_pic_order_cnt_lsb = 0;
+    let mut delta_pic_order_always_zero = false;
+    let mut offset_for_non_ref_pic = 0;
+    let mut offset_for_top_to_bottom_field = 0;
+    let mut offsets_for_ref_frame = Vec::new();
+    match pic_order_cnt_type {
+        0 => log2_max_pic_order_cnt_lsb = r.ue()? + 4,
+        1 => {
+            delta_pic_order_always_zero = r.flag()?;
+            offset_for_non_ref_pic = r.se()?;
+            offset_for_top_to_bottom_field = r.se()?;
+            let n = r.ue()?;
+            if n > 255 { return err(format!("h264: num_ref_frames_in_pic_order_cnt_cycle {n} is out of range")); }
+            for _ in 0..n { offsets_for_ref_frame.push(r.se()?); }
+        }
+        2 => {}
+        other => return err(format!("h264: pic_order_cnt_type {other} is not defined by the standard")),
+    }
+    let max_num_ref_frames = r.ue()?;
+    let gaps_in_frame_num_allowed = r.flag()?;
+    let pic_width_in_mbs = r.ue()? as usize + 1;
+    let pic_height_in_map_units = r.ue()? as usize + 1;
+    let frame_mbs_only = r.flag()?;
+    if !frame_mbs_only {
+        return err("h264: frame_mbs_only_flag is 0, so the stream is interlaced, and this build decodes progressive frames only");
+    }
+    let direct_8x8_inference = r.flag()?;
+    let crop = if r.flag()? {
+        (r.ue()? as usize, r.ue()? as usize, r.ue()? as usize, r.ue()? as usize)
+    } else {
+        (0, 0, 0, 0)
+    };
+    
+    
+    
+    
+    let (crop_w, crop_h) = (2 * (crop.0 + crop.1), 2 * (crop.2 + crop.3));
+    if crop_w >= pic_width_in_mbs * 16 || crop_h >= pic_height_in_map_units * 16 {
+        return err(format!(
+            "h264: the crop removes {crop_w}x{crop_h} from a {0}x{1} macroblock grid, so the frame has no size",
+            pic_width_in_mbs * 16,
+            pic_height_in_map_units * 16
+        ));
+    }
+    let mut matrix_coefficients = None;
+    let mut full_range = false;
+    let mut has_vui_colour = false;
+    if r.flag()? {
+        
+        
+        if r.flag()? {
+            let aspect_ratio_idc = r.u(8)? as u8;
+            if aspect_ratio_idc == 255 {
+                let _sar_width = r.u(16)?;
+                let _sar_height = r.u(16)?;
+            }
+        }
+        if r.flag()? { let _overscan_appropriate = r.flag()?; }
+        if r.flag()? {
+            let _video_format = r.u(3)?;
+            full_range = r.flag()?;
+            if r.flag()? {
+                let _colour_primaries = r.u(8)?;
+                let _transfer_characteristics = r.u(8)?;
+                matrix_coefficients = Some(r.u(8)? as u8);
+                has_vui_colour = true;
+            }
+        }
+    }
+    Ok(Sps {
+        profile_idc, constraint_flags, level_idc, id, log2_max_frame_num, pic_order_cnt_type,
+        log2_max_pic_order_cnt_lsb, delta_pic_order_always_zero, offset_for_non_ref_pic,
+        offset_for_top_to_bottom_field, offsets_for_ref_frame, max_num_ref_frames,
+        gaps_in_frame_num_allowed, pic_width_in_mbs, pic_height_in_map_units,
+        direct_8x8_inference, crop, matrix_coefficients, full_range, has_vui_colour,
+    })
+}
+

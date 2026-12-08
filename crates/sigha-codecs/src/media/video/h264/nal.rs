@@ -1,0 +1,204 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use crate::media::util::{err, Result};
+
+
+#[derive(Clone, Copy, Debug)]
+pub struct Nal<'a> {
+    
+    pub nal_ref_idc: u8,
+    
+    pub kind: u8,
+    pub payload: &'a [u8],
+}
+
+impl<'a> Nal<'a> {
+    fn from_bytes(b: &'a [u8]) -> Result<Nal<'a>> {
+        if b.is_empty() { return err("h264: empty NAL unit"); }
+        if b[0] & 0x80 != 0 { return err("h264: NAL header has the forbidden_zero_bit set, so the framing is wrong"); }
+        Ok(Nal { nal_ref_idc: (b[0] >> 5) & 3, kind: b[0] & 0x1f, payload: &b[1..] })
+    }
+
+    
+    pub fn rbsp(&self) -> Vec<u8> { unescape(self.payload) }
+}
+
+
+
+
+
+
+pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
+    let mut starts = Vec::new();
+    let mut i = 0usize;
+    while i + 2 < data.len() {
+        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            
+            let begin = if i > 0 && data[i - 1] == 0 { i - 1 } else { i };
+            starts.push((begin, i + 3));
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    let mut out = Vec::new();
+    for (n, &(_, body)) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).map(|&(begin, _)| begin).unwrap_or(data.len());
+        let mut stop = end;
+        while stop > body && data[stop - 1] == 0 { stop -= 1; }
+        if stop > body {
+            if let Ok(nal) = Nal::from_bytes(&data[body..stop]) { out.push(nal); }
+        }
+    }
+    out
+}
+
+
+
+pub fn split_avcc(data: &[u8], length_size: usize) -> Result<Vec<Nal<'_>>> {
+    if !(1..=4).contains(&length_size) {
+        return err(format!("h264: avcC length size {length_size} is not 1, 2 or 4"));
+    }
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < data.len() {
+        if i + length_size > data.len() {
+            return err("h264: an AVCC sample ended inside a length field");
+        }
+        let mut len = 0usize;
+        for k in 0..length_size { len = (len << 8) | data[i + k] as usize; }
+        i += length_size;
+        if len == 0 { continue; }
+        if i + len > data.len() {
+            return err(format!("h264: an AVCC sample says a NAL is {len} bytes but only {} are left", data.len() - i));
+        }
+        out.push(Nal::from_bytes(&data[i..i + len])?);
+        i += len;
+    }
+    Ok(out)
+}
+
+
+
+pub fn unescape(ebsp: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ebsp.len());
+    let mut zeros = 0usize;
+    for &b in ebsp {
+        if zeros >= 2 && b == 3 {
+            zeros = 0;
+            continue;
+        }
+        out.push(b);
+        if b == 0 { zeros += 1; } else { zeros = 0; }
+    }
+    out
+}
+
+
+pub struct Rbsp<'a> {
+    d: &'a [u8],
+    bit: usize,
+}
+
+impl<'a> Rbsp<'a> {
+    pub fn new(d: &'a [u8]) -> Self { Rbsp { d, bit: 0 } }
+    pub fn tell(&self) -> usize { self.bit }
+    
+    
+    pub fn len_bits(&self) -> usize { self.d.len() * 8 }
+    pub fn is_empty(&self) -> bool { self.bit >= self.d.len() * 8 }
+
+    pub fn u(&mut self, n: u32) -> Result<u32> {
+        let mut v = 0u32;
+        for _ in 0..n {
+            let byte = self.bit / 8;
+            if byte >= self.d.len() { return err("h264: RBSP ended mid-field"); }
+            let b = (self.d[byte] >> (7 - (self.bit % 8))) & 1;
+            v = (v << 1) | b as u32;
+            self.bit += 1;
+        }
+        Ok(v)
+    }
+
+    pub fn flag(&mut self) -> Result<bool> { Ok(self.u(1)? == 1) }
+
+    
+    pub fn ue(&mut self) -> Result<u32> {
+        let mut zeros = 0u32;
+        while self.u(1)? == 0 {
+            zeros += 1;
+            if zeros > 31 { return err("h264: EXP-Golomb run of 32 zeros, so the stream is misaligned"); }
+        }
+        let rest = if zeros == 0 { 0 } else { self.u(zeros)? };
+        Ok(((1u64 << zeros) - 1 + rest as u64) as u32)
+    }
+
+    
+    pub fn se(&mut self) -> Result<i32> {
+        let k = self.ue()? as i64;
+        Ok(if k % 2 == 1 { ((k + 1) / 2) as i32 } else { (-(k / 2)) as i32 })
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    pub fn te(&mut self, range: u32) -> Result<u32> {
+        if range == 0 {
+            return Ok(0);
+        }
+        if range == 1 {
+            return Ok(1 - self.u(1)?);
+        }
+        let v = self.ue()?;
+        if v > range {
+            return err(format!(
+                "h264: te(v) read {v} above the range {range} the syntax allows, so the stream is misaligned"
+            ));
+        }
+        Ok(v)
+    }
+
+    
+    
+    pub fn more_rbsp_data(&self) -> bool {
+        let total = self.d.len() * 8;
+        if self.bit >= total { return false; }
+        
+        
+        
+        
+        
+        let mut last = None;
+        let mut k = self.bit;
+        while k < total {
+            if self.bit_at(k) == 1 { last = Some(k); }
+            k += 1;
+        }
+        match last {
+            Some(p) => p > self.bit,
+            None => false,
+        }
+    }
+
+    fn bit_at(&self, k: usize) -> u32 { ((self.d[k / 8] >> (7 - (k % 8))) & 1) as u32 }
+}
+
