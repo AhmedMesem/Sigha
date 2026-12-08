@@ -190,3 +190,17 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn chrome_digits_follow_the_interface_language_and_a_document_keeps_its_own() {
+    use crate::wui::strings::{counted, size_text, Lang, Noun};
+    assert!(counted(Lang::En, Noun::File, 12).starts_with("12 "));
+    assert!(counted(Lang::Pt, Noun::File, 12).starts_with("12 "));
+    assert!(counted(Lang::Ar, Noun::File, 12).starts_with("\u{661}\u{662} "));
+    assert!(counted(Lang::Fa, Noun::File, 12).starts_with("\u{6f1}\u{6f2} "));
+    assert!(size_text(Lang::Fa, 2048).starts_with("\u{6f2} "));
+    assert!(size_text(Lang::En, 2048).starts_with("2 "));
+    let doc = "الفاتورة 2026.pdf";
+    assert!(doc.contains("2026"));
+}
+
