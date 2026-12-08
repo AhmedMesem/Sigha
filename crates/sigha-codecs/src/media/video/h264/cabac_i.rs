@@ -120,22 +120,22 @@ impl<'a> CabacI<'a> {
         flag(a) + 2 * flag(b)
     }
 
+    // Equation 9-11: ctxIdxInc = condTermFlagA + 2 * condTermFlagB, plus 4 for
+    // the second bin. The two bins ask different questions of a neighbour: the
+    // first asks whether it codes any chroma, the second whether it codes both.
     fn cbp_chroma_inc(&self, x: usize, y: usize, bin: usize) -> usize {
-        let mut inc = 0usize;
-        for m in [
-            if x > 0 { self.r.mb_at(x - 1, y) } else { None },
-            if y > 0 { self.r.mb_at(x, y - 1) } else { None },
-        ] {
-            if let Some(m) = m {
-                if m.kind.is_some() {
+        let flag = |m: Option<&super::cabac_res::MbState>| -> usize {
+            match m {
+                Some(m) if m.kind.is_some() => {
                     let hit = if bin == 0 { m.chroma_cbp != 0 } else { m.chroma_cbp == 2 };
-                    if hit {
-                        inc += 1;
-                    }
+                    usize::from(hit)
                 }
+                _ => 0,
             }
-        }
-        inc
+        };
+        let a = if x > 0 { self.r.mb_at(x - 1, y) } else { None };
+        let b = if y > 0 { self.r.mb_at(x, y - 1) } else { None };
+        flag(a) + 2 * flag(b)
     }
 
     fn qp_delta_inc(&self, addr: usize) -> usize {
