@@ -356,7 +356,13 @@ fn main() {
             continue;
         }
         let ours = std::panic::catch_unwind(|| {
-            fileconv::pdf_raster::render_page(pdf.to_str().unwrap_or(""), 1, dpi)
+            let path = pdf.to_str().unwrap_or("");
+            std::fs::read(path)
+                .map_err(|e| format!("{}: {}", path, e))
+                .and_then(|bytes| {
+                    let doc = fileconv::pdf_raster::Doc::open(path, &bytes)?;
+                    doc.render(1, dpi, None)
+                })
         });
         let ours = match ours {
             Ok(Ok((r, _))) => Img { w: r.w, h: r.h, rgb: r.rgb },

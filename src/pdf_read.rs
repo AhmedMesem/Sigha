@@ -724,10 +724,11 @@ fn filter_name(stream: &Stream) -> String {
     }
 }
 
-pub fn page_to_image(path: &str, page: usize, dpi: u32, tmpdir: &str) -> Res<String> {
+pub fn page_to_image(doc: &crate::pdf_raster::Doc, page: usize, dpi: u32, tmpdir: &str) -> Res<String> {
     std::fs::create_dir_all(tmpdir).map_err(|e| format!("{}: {}", tmpdir, e))?;
-    let (raster, _stats) = crate::pdf_raster::render_page(path, page, dpi)
-        .map_err(|e| format!("{}: page {}: {}", path, page, e))?;
+    let (raster, _stats) = doc
+        .render(page, dpi, None)
+        .map_err(|e| format!("{}: page {}: {}", doc.path(), page, e))?;
     let out = std::path::Path::new(tmpdir).join(format!("ocrpage-{:03}.png", page));
     let out_s = out.to_string_lossy().to_string();
     save_page(&raster, &out_s)?;

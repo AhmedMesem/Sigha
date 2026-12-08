@@ -425,7 +425,13 @@ fn preview_page(
     partial: &mut std::collections::HashSet<usize>,
 ) -> Option<crate::pix::Rgba8> {
     if !needs_fallback.contains(&page) {
-        if let Ok((r, st)) = crate::pdf_raster::render_page(path, page, dpi) {
+        let drawn = match std::fs::read(path) {
+            Ok(bytes) => crate::pdf_raster::Doc::open(path, &bytes)
+                .ok()
+                .and_then(|doc| doc.render(page, dpi, None).ok()),
+            Err(_) => None,
+        };
+        if let Some((r, st)) = drawn {
             if st.first_risk().is_none() && r.w > 0 && r.h > 0 {
                 let mut rgba = Vec::with_capacity((r.w as usize) * (r.h as usize) * 4);
                 for px in r.rgb.as_chunks::<3>().0 {
@@ -481,7 +487,9 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             };
             
             let fallback = |page: usize, dpi: u32| -> Option<crate::pix::Rgba8> {
-                crate::pdf_read::page_to_image(path, page, dpi, &scratch)
+                let bytes = std::fs::read(path).ok()?;
+                let doc = crate::pdf_raster::Doc::open(path, &bytes).ok()?;
+                crate::pdf_read::page_to_image(&doc, page, dpi, &scratch)
                     .ok()
                     .and_then(|f| crate::imgconv::read_picture(&f).ok())
                     .map(|p| {
