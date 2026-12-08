@@ -1,29 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 pub struct Font {
@@ -38,7 +12,6 @@ pub struct Font {
     cmap: (usize, usize),
     cmap_kind: CmapKind,
     
-    
     symbolic: bool,
     loca: (usize, usize),
     glyf: (usize, usize),
@@ -52,13 +25,9 @@ enum CmapKind {
     Format4,
     Format12,
     
-    
-    
     Format0,
     Format6,
 }
-
-
 
 fn rank_of(kind: CmapKind, pid: u16) -> u8 {
     match (kind, pid) {
@@ -87,7 +56,6 @@ fn tag(d: &[u8], o: usize) -> Option<[u8; 4]> {
 }
 
 impl Font {
-    
     
     pub fn parse_owned(owned: std::sync::Arc<[u8]>) -> Result<Font, String> {
         let data: &[u8] = &owned;
@@ -132,7 +100,6 @@ impl Font {
         let descender = be16(data, hhea.0 + 6).ok_or("font: hhea")? as i16;
         let num_hmetrics = be16(data, hhea.0 + 34).ok_or("font: hhea")?;
 
-        
         let n = be16(data, cmap.0 + 2).ok_or("font: cmap")? as usize;
         let mut best: Option<(CmapKind, usize, usize)> = None;
         let mut best_rank = 0u8;
@@ -145,8 +112,6 @@ impl Font {
             let sub = cmap.0 + off;
             let format = be16(data, sub).ok_or("font: cmap")?;
             let unicode = matches!((pid, eid), (3, 1) | (3, 10) | (0, 3) | (0, 4) | (0, 6));
-            
-            
             
             let byte_enc = matches!((pid, eid), (1, 0) | (3, 0));
             if !unicode && !byte_enc {
@@ -217,23 +182,16 @@ impl Font {
         self.tables.contains_key(t)
     }
 
-    
     pub fn parse(data: &[u8]) -> Result<Font, String> {
         Self::parse_owned(std::sync::Arc::from(data))
     }
 
-    
-    
-    
     pub fn global_bbox(&self) -> (i16, i16, i16, i16) {
         let h = self.tables.get(b"head").map_or(0, |t| t.0);
         let r = |o: usize| be16(&self.data, h + o).map_or(0, |v| v as i16);
         (r(36), r(38), r(40), r(42))
     }
 
-    
-    
-    
     pub fn capital_height(&self) -> Option<i16> {
         let &(o, l) = self.tables.get(b"OS/2")?;
         let t = self.data.get(o..o.checked_add(l)?)?;
@@ -248,15 +206,6 @@ impl Font {
         be16(t, 88).map(|v| v as i16)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     #[allow(clippy::indexing_slicing)]
     pub fn postscript_name(&self) -> Option<String> {
         let &(o, l) = self.tables.get(b"name")?;
@@ -279,21 +228,11 @@ impl Font {
         None
     }
 
-    
-    
-    
-    
-    
-    
     pub fn gid_for_cid(&self, cid: u32) -> Option<u16> {
         let (program, _, _) = self.cff.as_ref()?;
         u16::try_from(program.gid_for_cid(cid)?).ok()
     }
 
-    
-    
-    
-    
     pub fn cff_is_cid_keyed(&self) -> bool {
         self.cff.as_ref().is_some_and(|(program, _, _)| program.is_cid())
     }
@@ -306,13 +245,11 @@ impl Font {
         &self.data
     }
 
-    
     pub fn table(&self, t: &[u8; 4]) -> Option<&[u8]> {
         let (off, len) = *self.tables.get(t)?;
         self.data.get(off..off + len)
     }
 
-    
     fn map_format4(&self, cp: u32) -> Option<u16> {
         if cp > 0xffff {
             return None;
@@ -349,7 +286,6 @@ impl Font {
         None
     }
 
-    
     fn map_format12(&self, cp: u32) -> Option<u16> {
         let d: &[u8] = &self.data;
         let base = self.cmap.0;
@@ -366,13 +302,19 @@ impl Font {
                 lo = mid + 1;
             } else {
                 let sg = be32(d, g + 8)?;
-                return Some((sg + (cp - start)) as u16);
+                // A glyph id at or past numGlyphs is not a glyph: the cmap entry is treated as
+                // absent, so the caller falls through to the next font in the fallback chain
+                // rather than drawing a glyph the font never assigned to this code point.
+                let gid = sg + (cp - start);
+                if gid >= self.num_glyphs as u32 {
+                    return None;
+                }
+                return Some(gid as u16);
             }
         }
         None
     }
 
-    
     fn map_format0(&self, code: u32) -> Option<u16> {
         if code > 0xff {
             return None;
@@ -380,7 +322,6 @@ impl Font {
         be16(&self.data, self.cmap.0 + 6 + code as usize * 2)
     }
 
-    
     fn map_format6(&self, code: u32) -> Option<u16> {
         let d: &[u8] = &self.data;
         let base = self.cmap.0;
@@ -392,21 +333,15 @@ impl Font {
         be16(d, base + 10 + (code - first) as usize * 2)
     }
 
-    
-    
     pub fn cmap_is_byte_indexed(&self) -> bool {
         matches!(self.cmap_kind, CmapKind::Format0 | CmapKind::Format6)
     }
 
-    
-    
-    
     pub fn glyph_index_by_code(&self, code: u32) -> Option<u16> {
         self.glyph_index(code)
     }
 
     pub fn glyph_index(&self, cp: u32) -> Option<u16> {
-        
         
         let cp = if self.symbolic && cp >= 0xf000 { cp & 0xff } else { cp };
         let g = match self.cmap_kind {
@@ -431,8 +366,6 @@ impl Font {
         be16(&self.data, self.hmtx.0 + i as usize * 4)
     }
 
-    
-    
     pub fn glyph_lsb_bbox(&self, gid: u16) -> (i16, Option<(i16, i16, i16, i16)>) {
         let d: &[u8] = &self.data;
         let n = self.num_hmetrics;
@@ -458,20 +391,11 @@ impl Font {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn glyph_bbox(&self, gid: u16) -> Option<(i16, i16, i16, i16)> {
         if gid >= self.num_glyphs {
             return None;
         }
         if self.cff.is_some() {
-            
             
             let b = self.outline(gid, &mut NullSink)?;
             let t = |v: f32| (v.is_finite() && v >= f32::from(i16::MIN) && v <= f32::from(i16::MAX)).then_some(v as i16);
@@ -497,19 +421,12 @@ impl Font {
             be16(&self.data, g + 8)? as i16,
         );
         
-        
-        
-        
         if bbox == (0, 0, 0, 0) && self.outline(gid, &mut NullSink).is_none() {
             return None;
         }
         Some(bbox)
     }
 
-    
-    
-    
-    
     pub fn glyph_data(&self, gid: u16) -> &[u8] {
         if gid >= self.num_glyphs {
             return &[];
@@ -522,7 +439,6 @@ impl Font {
         }
     }
 
-    
     pub fn glyph_header(&self, gid: u16) -> Option<(i16, usize, usize)> {
         let start = self.loca_offset(gid)?;
         let end = self.loca_offset(gid + 1)?;
@@ -534,8 +450,6 @@ impl Font {
     }
 }
 
-
-
 pub trait OutlineSink {
     fn move_to(&mut self, x: f32, y: f32);
     fn line_to(&mut self, x: f32, y: f32);
@@ -543,8 +457,6 @@ pub trait OutlineSink {
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32);
     fn close(&mut self);
 }
-
-
 
 struct NullSink;
 
@@ -555,7 +467,6 @@ impl OutlineSink for NullSink {
     fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
     fn close(&mut self) {}
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bbox {
@@ -594,13 +505,7 @@ impl Affine {
     }
 }
 
-
-
 const MAX_COMPONENT_DEPTH: u8 = 32;
-
-
-
-
 
 struct Contour<'s> {
     sink: &'s mut dyn OutlineSink,
@@ -705,10 +610,6 @@ fn f2dot14(d: &[u8], o: usize) -> Option<f32> {
 }
 
 impl Font {
-    
-    
-    
-    
     
     pub fn outline(&self, gid: u16, sink: &mut dyn OutlineSink) -> Option<Bbox> {
         if let Some((program, o, l)) = &self.cff {
@@ -856,9 +757,6 @@ impl Font {
     }
 }
 
-
-
-
 pub fn is_cff_sfnt(data: &[u8]) -> bool {
     let Some(n) = be16(data, 4) else { return false };
     let signature = data.get(0..4) == Some(b"OTTO".as_slice());
@@ -867,8 +765,6 @@ pub fn is_cff_sfnt(data: &[u8]) -> bool {
     });
     has_cff_table || (signature && n > 0 && !has_glyf_table(data, n))
 }
-
-
 
 fn is_unsupported_outlines(data: &[u8]) -> bool {
     let Some(n) = be16(data, 4) else { return false };
@@ -883,19 +779,12 @@ fn has_glyf_table(data: &[u8], n: u16) -> bool {
     (0..n as usize).any(|i| matches!(tag(data, 12 + i * 16), Some(t) if &t == b"glyf"))
 }
 
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontRefusal {
     Cff,
     Collection,
     Unreadable,
 }
-
-
 
 pub fn refusal_of(data: &[u8]) -> FontRefusal {
     if is_unsupported_outlines(data) {
@@ -906,5 +795,3 @@ pub fn refusal_of(data: &[u8]) -> FontRefusal {
         FontRefusal::Unreadable
     }
 }
-
-
