@@ -207,6 +207,18 @@ pub struct Stroke {
     pub dash_offset: f32,
 }
 
+/// A filter that applies to an element and everything under it. Only the
+/// Gaussian blur is read, because that is the only primitive any file in the
+/// set uses. `seq` tells two separate elements that share one filter definition
+/// apart, so each becomes its own layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Filter {
+    pub key: String,
+    pub seq: u32,
+    pub sigma: f32,
+    pub region: [f32; 4],
+}
+
 /// A resolved clip path. Each part is a shape, the transform that carries its
 /// own coordinates into `ctm`, and the rule its fill is taken with. `ctm` is
 /// the transform of the element that referenced the clip, because a clip path
@@ -226,6 +238,7 @@ pub struct Item {
     pub stroke: Option<Stroke>,
     pub opacity: f32,
     pub clip: Vec<Clip>,
+    pub filter: Option<Filter>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -285,6 +298,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     let mut defs: HashMap<String, El> = HashMap::new();
     collect_defs(&root, &mut defs);
     scene.gradients = gradients_of(&defs);
+    let filters = filters_of(&defs);
 
     let (w_attr, h_attr) = (root.attr("width"), root.attr("height"));
     let vb = root.attr("viewBox").and_then(parse_view_box);
@@ -315,7 +329,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     };
 
     let style = Style::default();
-    walk(&root, Mat::ID, &style, &defs, &mut scene, 0, &[])?;
+    walk(&root, Mat::ID, &style, &defs, &filters, &mut scene, 0, &[], None)?;
     Ok(scene)
 }
 
@@ -358,6 +372,38 @@ fn without_doctype(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
+/// Every filter definition that is a single Gaussian blur, keyed by id, with
+/// its region as fractions of the element's bounding box.
+fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, [f32; 4])> {
+    let mut out = HashMap::new();
+    for (id, el) in defs {
+        if el.local() != "filter" {
+            continue;
+        }
+        let mut sigma = None;
+        for c in el.elements() {
+            if c.local() == "feGaussianBlur" {
+                if let Some(v) = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()) {
+                    sigma = Some(v);
+                }
+            }
+        }
+        let Some(sigma) = sigma else { continue };
+        if !(sigma > 0.0) {
+            continue;
+        }
+        let region_of = |name: &str, fallback: f32| -> f32 {
+            match el.attr(name) {
+                Some(v) => fraction(v),
+                None => fallback,
+            }
+        };
+        let region = [region_of("x", -0.1), region_of("y", -0.1), region_of("width", 1.2), region_of("height", 1.2)];
+        out.insert(id.clone(), (sigma, region));
+    }
+    out
+}
+
 fn collect_defs(el: &El, out: &mut HashMap<String, El>) {
     if let Some(id) = el.attr("id") {
         out.insert(id.to_string(), el.clone());
@@ -382,6 +428,30 @@ fn clip_ref(el: &El) -> Option<String> {
         let mut it = decl.splitn(2, ':');
         if let (Some(k), Some(v)) = (it.next(), it.next()) {
             if k.trim() == "clip-path" {
+                if v.trim() == "none" {
+                    return None;
+                }
+                return reference(v.trim());
+            }
+        }
+    }
+    None
+}
+
+/// The filter an element asks for, from the attribute or from its style.
+fn filter_ref(el: &El) -> Option<String> {
+    if let Some(v) = el.attr("filter") {
+        if v.trim() == "none" {
+            return None;
+        }
+        if let Some(id) = reference(v) {
+            return Some(id);
+        }
+    }
+    for decl in el.attr("style")?.split(';') {
+        let mut it = decl.splitn(2, ':');
+        if let (Some(k), Some(v)) = (it.next(), it.next()) {
+            if k.trim() == "filter" {
                 if v.trim() == "none" {
                     return None;
                 }
@@ -702,7 +772,7 @@ fn viewport(vb: [f32; 4], w: f32, h: f32, par: Option<&str>) -> Mat {
     Mat([kx, 0.0, 0.0, ky, tx, ty])
 }
 
-fn shape_path(el: &El, w: f32, h: f32) -> Option<Path> {
+fn shape_path(el: &El, _w: f32, _h: f32) -> Option<Path> {
     let tag = el.local();
     let path = match tag {
         "path" => el.attr("d").map(parse_path).unwrap_or_default(),
@@ -762,7 +832,7 @@ fn shape_path(el: &El, w: f32, h: f32) -> Option<Path> {
     (!path.is_empty()).then_some(path)
 }
 
-fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &mut Scene, depth: u32, inherited: &[Clip]) -> Result<(), String> {
+fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: Option<&Filter>) -> Result<(), String> {
     if depth > 64 {
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
@@ -773,6 +843,12 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
     if let Some(c) = clip_of(el, ctm, defs) {
         clips.push(c);
     }
+    let mut filter = inherited_filter.cloned();
+    if let Some(key) = filter_ref(el) {
+        if let Some((sigma, region)) = filters.get(&key) {
+            filter = Some(Filter { key, seq: scene.items.len() as u32, sigma: *sigma, region: *region });
+        }
+    }
     let tag = el.local();
     match tag {
         "defs" | "symbol" | "clipPath" | "linearGradient" | "radialGradient" | "style" | "title" | "desc" | "metadata" => {
@@ -780,7 +856,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
         }
         "g" | "a" | "svg" | "switch" => {
             for c in el.elements() {
-                walk(c, ctm, &style, defs, scene, depth + 1, &clips)?;
+                walk(c, ctm, &style, defs, filters, scene, depth + 1, &clips, filter.as_ref())?;
             }
             return Ok(());
         }
@@ -793,7 +869,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
                             moved.attrs.push(("transform".to_string(), format!("translate({x},{y})")));
                         }
                     }
-                    walk(&moved, ctm, &style, defs, scene, depth + 1, &clips)?;
+                    walk(&moved, ctm, &style, defs, filters, scene, depth + 1, &clips, filter.as_ref())?;
                 }
             }
             return Ok(());
@@ -815,7 +891,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
         dash: style.dash.clone(),
         dash_offset: style.dash_offset,
     });
-    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip: clips });
+    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip: clips, filter });
     Ok(())
 }
 

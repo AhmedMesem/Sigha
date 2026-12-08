@@ -1,5 +1,5 @@
 use crate::pix::Rgb8;
-use crate::svg::{Clip, FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
+use crate::svg::{Clip, Filter, FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
 use crate::base::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
 
 pub const FLATTEN_TOLERANCE: f32 = 0.2;
@@ -419,6 +419,64 @@ fn rule_of(rule: FillRule) -> Rule {
     }
 }
 
+
+impl Layer {
+    /// Blur at half resolution: average 2 by 2 blocks, convolve the small
+    /// image, then sample it back up bilinearly. Only the filter region and the
+    /// kernel's reach are written back.
+    fn blur_reduced(&mut self, sigma: f32, region: [f32; 4]) {
+        let sw = (self.w + 1) / 2;
+        let sh = (self.h + 1) / 2;
+        let mut small = vec![0.0f32; (sw as usize) * (sh as usize) * 4];
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let i = ((y * self.w + x) * 4) as usize;
+                let j = (((y / 2) * sw + x / 2) * 4) as usize;
+                for c in 0..4 {
+                    small[j + c] += self.data.get(i + c).copied().unwrap_or(0.0) * 0.25;
+                }
+            }
+        }
+        let mut half = Layer { w: sw, h: sh, data: small, lo: (self.lo.0 / 2, self.lo.1 / 2), hi: (self.hi.0 / 2, self.hi.1 / 2) };
+        let (rx0, ry0, rx1, ry1) = self.region_rect(region);
+        let rect = (rx0 / 2, ry0 / 2, rx1 / 2 + 1, ry1 / 2 + 1);
+        half.convolution(sigma * 0.5, rect);
+        // Bilinear reconstruction, sampled at the centre of each device pixel.
+        let (rx0, ry0, rx1, ry1) = self.region_rect(region);
+        let pad = (3.0 * sigma).ceil() as i32;
+        let x0 = (rx0 - pad).clamp(0, self.w as i32 - 1);
+        let x1 = (rx1 + pad).clamp(0, self.w as i32 - 1);
+        let y0 = (ry0 - pad).clamp(0, self.h as i32 - 1);
+        let y1 = (ry1 + pad).clamp(0, self.h as i32 - 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let fx = (x as f32 + 0.5) * 0.5 - 0.5;
+                let fy = (y as f32 + 0.5) * 0.5 - 0.5;
+                let ix = fx.floor();
+                let iy = fy.floor();
+                let tx = fx - ix;
+                let ty = fy - iy;
+                let ix0 = (ix as i32).clamp(0, sw as i32 - 1);
+                let iy0 = (iy as i32).clamp(0, sh as i32 - 1);
+                let ix1 = (ix as i32 + 1).clamp(0, sw as i32 - 1);
+                let iy1 = (iy as i32 + 1).clamp(0, sh as i32 - 1);
+                let mut acc = [0.0f32; 4];
+                for c in 0..4usize {
+                    let p00 = half.data.get(((iy0 * sw as i32 + ix0) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
+                    let p10 = half.data.get(((iy0 * sw as i32 + ix1) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
+                    let p01 = half.data.get(((iy1 * sw as i32 + ix0) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
+                    let p11 = half.data.get(((iy1 * sw as i32 + ix1) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
+                    let top = p00 + (p10 - p00) * tx;
+                    let bottom = p01 + (p11 - p01) * tx;
+                    acc[c] = top + (bottom - top) * ty;
+                }
+                let i = ((y as u32 * self.w + x as u32) * 4) as usize;
+                self.data[i..i + 4].copy_from_slice(&acc);
+            }
+        }
+    }
+}
+
 /// The clip region of one item as a coverage byte per pixel, the intersection
 /// of every clip path that reached it: within one clip path the parts union by
 /// highest coverage, and separate clip paths on nested elements intersect.
@@ -485,15 +543,269 @@ fn clip_coverage(cov: &mut Coverage, mask: &[u8], w: u32) {
     }
 }
 
+/// One element's own image while its filter is applied: premultiplied RGBA,
+/// transparent where nothing was painted, so a blur fades into the page rather
+/// than into a background colour.
+struct Layer {
+    w: u32,
+    h: u32,
+    data: Vec<f32>,
+    lo: (u32, u32),
+    hi: (u32, u32),
+}
+
+impl Layer {
+    fn new(w: u32, h: u32) -> Layer {
+        Layer { w, h, data: vec![0.0; (w as usize) * (h as usize) * 4], lo: (u32::MAX, u32::MAX), hi: (0, 0) }
+    }
+
+    fn mark(&mut self, x: u32, y: u32) {
+        self.lo = (self.lo.0.min(x), self.lo.1.min(y));
+        self.hi = (self.hi.0.max(x), self.hi.1.max(y));
+    }
+
+    fn paint(&mut self, cov: &Coverage, paint: &Paint, scene: &Scene, loops: &[Vec<(f32, f32)>], m: Mat, opacity: f32) {
+        match paint {
+            Paint::Solid(rgba) => self.add_solid(cov, *rgba, opacity),
+            Paint::Ref(id) => {
+                let Some(g) = scene.gradients.iter().find(|g| &g.id == id) else {
+                    return;
+                };
+                let to_user = match g.units {
+                    Units::UserSpace => g.ctm,
+                    Units::BoundingBox => unit_box(loops).then(g.ctm),
+                };
+                let Some(inv) = invert(m.then(to_user)) else {
+                    return;
+                };
+                self.add_gradient(cov, g, inv, opacity);
+            }
+        }
+    }
+
+    fn add_solid(&mut self, cov: &Coverage, rgba: [f32; 4], opacity: f32) {
+        let a0 = rgba[3].clamp(0.0, 1.0) * opacity.clamp(0.0, 1.0);
+        if a0 <= 0.0 {
+            return;
+        }
+        let src = [rgba[0].clamp(0.0, 1.0), rgba[1].clamp(0.0, 1.0), rgba[2].clamp(0.0, 1.0)];
+        for row in 0..cov.h {
+            let y = cov.y + row;
+            for col in 0..cov.w {
+                let c = match cov.data.get((row * cov.w + col) as usize) {
+                    Some(v) => *v,
+                    None => continue,
+                };
+                if c == 0 {
+                    continue;
+                }
+                let x = cov.x + col;
+                let a = a0 * (c as f32 / 255.0);
+                let i = ((y * self.w + x) * 4) as usize;
+                for k in 0..3 {
+                    if let Some(slot) = self.data.get_mut(i + k) {
+                        *slot = src[k] * a + *slot * (1.0 - a);
+                    }
+                }
+                if let Some(slot) = self.data.get_mut(i + 3) {
+                    *slot = a + *slot * (1.0 - a);
+                }
+                self.mark(x, y);
+            }
+        }
+    }
+
+    fn add_gradient(&mut self, cov: &Coverage, g: &Gradient, inv: Mat, opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
+        for row in 0..cov.h {
+            let y = cov.y + row;
+            for col in 0..cov.w {
+                let c = match cov.data.get((row * cov.w + col) as usize) {
+                    Some(v) => *v,
+                    None => continue,
+                };
+                if c == 0 {
+                    continue;
+                }
+                let x = cov.x + col;
+                let (gx, gy) = inv.apply(x as f32 + 0.5, y as f32 + 0.5);
+                let rgba = sample(g, (gx, gy));
+                let alpha = rgba[3].clamp(0.0, 1.0) * opacity;
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let a = c as f32 / 255.0 * alpha;
+                let i = ((y * self.w + x) * 4) as usize;
+                for k in 0..3 {
+                    if let Some(slot) = self.data.get_mut(i + k) {
+                        *slot = rgba[k].clamp(0.0, 1.0) * a + *slot * (1.0 - a);
+                    }
+                }
+                if let Some(slot) = self.data.get_mut(i + 3) {
+                    *slot = a + *slot * (1.0 - a);
+                }
+                self.mark(x, y);
+            }
+        }
+    }
+
+    /// The filter region in device pixels: the painted bounds grown by the
+    /// region's fractions of themselves.
+    fn region_rect(&self, region: [f32; 4]) -> (i32, i32, i32, i32) {
+        if self.hi.0 < self.lo.0 {
+            return (0, -1, 0, -1);
+        }
+        let (bx, by) = (self.lo.0 as f32, self.lo.1 as f32);
+        let (bw, bh) = ((self.hi.0 - self.lo.0 + 1) as f32, (self.hi.1 - self.lo.1 + 1) as f32);
+        let x0 = bx + region[0] * bw;
+        let y0 = by + region[1] * bh;
+        let x1 = x0 + region[2] * bw;
+        let y1 = y0 + region[3] * bh;
+        (x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32)
+    }
+
+    /// A separable Gaussian, the same convolution along each axis, on all four
+    /// premultiplied channels at once. The radius is three standard deviations,
+    /// where the weights are small enough to drop. Only the rows and columns
+    /// the filter region can reach are touched, which is the difference between
+    /// a blur of the shape and a blur of the whole page.
+    fn blur(&mut self, sigma: f32, region: [f32; 4]) {
+        if !(sigma > 0.0) || !sigma.is_finite() {
+            return;
+        }
+        // Above REDUCED_FROM the blur runs at half resolution. The derivation:
+        // a 2 by 2 box downsample adds f^2 / 12 = 1/3 of a pixel of variance
+        // and the bilinear reconstruction adds about f^2 / 6 = 2/3, so the
+        // resampling adds about f^2 / 4 = 1 pixel of variance in total. Keeping
+        // that under one per cent of sigma squared needs sigma >= 10, and at
+        // that point the error in sigma is sqrt(1 + 1/100) - 1 = 0.5 per cent,
+        // a twentieth of a pixel at the radius of three sigma.
+        const REDUCED_FROM: f32 = 10.0;
+        if sigma >= REDUCED_FROM {
+            self.blur_reduced(sigma, region);
+            return;
+        }
+        let rect = self.region_rect(region);
+        self.convolution(sigma, rect);
+    }
+
+    /// The separable convolution itself, over an explicit device rectangle.
+    fn convolution(&mut self, sigma: f32, rect: (i32, i32, i32, i32)) {
+        let r = (3.0 * sigma).ceil() as i32;
+        let mut k: Vec<f32> = Vec::with_capacity((2 * r + 1) as usize);
+        let mut sum = 0.0;
+        for i in -r..=r {
+            let v = (-((i * i) as f32) / (2.0 * sigma * sigma)).exp();
+            k.push(v);
+            sum += v;
+        }
+        if sum <= 0.0 {
+            return;
+        }
+        for v in k.iter_mut() {
+            *v /= sum;
+        }
+        let (w, h) = (self.w as i32, self.h as i32);
+        let (rx0, ry0, rx1, ry1) = rect;
+        let x0 = (rx0 - r).clamp(0, w - 1);
+        let x1 = (rx1 + r).clamp(0, w - 1);
+        let y0 = (ry0 - r).clamp(0, h - 1);
+        let y1 = (ry1 + r).clamp(0, h - 1);
+        if x1 < x0 || y1 < y0 {
+            return;
+        }
+        let mut tmp = vec![0.0f32; self.data.len()];
+        for y in (y0 - r).clamp(0, h - 1)..=y1 {
+            for x in x0..=x1 {
+                let mut acc = [0.0f32; 4];
+                for (t, weight) in k.iter().enumerate() {
+                    let sx = (x + t as i32 - r).clamp(0, w - 1);
+                    let i = ((y * w + sx) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += self.data.get(i + c).copied().unwrap_or(0.0) * weight;
+                    }
+                }
+                let i = ((y * w + x) * 4) as usize;
+                tmp[i..i + 4].copy_from_slice(&acc);
+            }
+        }
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let mut acc = [0.0f32; 4];
+                for (t, weight) in k.iter().enumerate() {
+                    let sy = (y + t as i32 - r).clamp(0, h - 1);
+                    let i = ((sy * w + x) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += tmp.get(i + c).copied().unwrap_or(0.0) * weight;
+                    }
+                }
+                let i = ((y * w + x) * 4) as usize;
+                self.data[i..i + 4].copy_from_slice(&acc);
+            }
+        }
+    }
+
+    /// Place the layer over the page, inside the filter region and nowhere else.
+    fn composite(&self, out: &mut [u8], region: [f32; 4]) {
+        if self.hi.0 < self.lo.0 {
+            return;
+        }
+        let (bx, by) = (self.lo.0 as f32, self.lo.1 as f32);
+        let (bw, bh) = ((self.hi.0 - self.lo.0 + 1) as f32, (self.hi.1 - self.lo.1 + 1) as f32);
+        let rx0 = bx + region[0] * bw;
+        let ry0 = by + region[1] * bh;
+        let rx1 = rx0 + region[2] * bw;
+        let ry1 = ry0 + region[3] * bh;
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                if px < rx0 || px > rx1 || py < ry0 || py > ry1 {
+                    continue;
+                }
+                let i = ((y * self.w + x) * 4) as usize;
+                let a = self.data.get(i + 3).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                if a <= 0.0 {
+                    continue;
+                }
+                let o = ((y * self.w + x) * 3) as usize;
+                for c in 0..3 {
+                    let src = self.data.get(i + c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                    let dst = out.get(o + c).copied().unwrap_or(255) as f32 / 255.0;
+                    if let Some(slot) = out.get_mut(o + c) {
+                        *slot = ((src + dst * (1.0 - a)).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn render(scene: &Scene, scale: f32) -> Target {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let w = ((scene.width * scale).ceil() as u32).max(1);
     let h = ((scene.height * scale).ceil() as u32).max(1);
     let mut data = vec![255u8; w as usize * h as usize * 3];
+    // An element with a filter is painted into its own transparent layer and
+    // the layer is blurred once, then placed over the page. Everything under
+    // one filtered element shares that layer, so a group is blurred as one
+    // image instead of each child being blurred on its own.
+    let mut layer: Option<(Filter, f32, Layer)> = None;
     let device = Mat::scale(scale, scale);
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
         let m = device.then(scene.view).then(item.ctm);
+        let want = item.filter.as_ref().map(|f| (f.key.clone(), f.seq));
+        let have = layer.as_ref().map(|l| (l.0.key.clone(), l.0.seq));
+        if want != have {
+            if let Some((f, sigma, mut l)) = layer.take() {
+                l.blur(sigma, f.region);
+                l.composite(&mut data, f.region);
+            }
+            if let Some(f) = item.filter.clone() {
+                let sigma = f.sigma * m.scale_factor();
+                layer = Some((f, sigma, Layer::new(w, h)));
+            }
+        }
         let clip = if item.clip.is_empty() {
             None
         } else {
@@ -515,7 +827,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 if let Some(cm) = clip.as_ref() {
                     clip_coverage(&mut cov, cm, w);
                 }
-                paint_coverage(&mut data, w, &cov, paint, scene, &loops, m, item.opacity);
+                match layer.as_mut() {
+                    Some(l) => l.2.paint(&cov, paint, scene, &loops, m, item.opacity),
+                    None => paint_coverage(&mut data, w, &cov, paint, scene, &loops, m, item.opacity),
+                }
             }
         }
         if let Some(stroke) = item.stroke.as_ref() {
@@ -600,9 +915,16 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 if let Some(cm) = clip.as_ref() {
                     clip_coverage(&mut cov, cm, w);
                 }
-                paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity);
+                match layer.as_mut() {
+                    Some(l) => l.2.paint(&cov, &stroke.paint, scene, &loops, m, item.opacity),
+                    None => paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity),
+                }
             }
         }
+    }
+    if let Some((f, sigma, mut l)) = layer.take() {
+        l.blur(sigma, f.region);
+        l.composite(&mut data, f.region);
     }
     Target { w, h, data }
 }
@@ -1213,6 +1535,57 @@ mod tests {
         assert_eq!(butt.pixel(4, 8), [255, 255, 255], "the butt cap stops at the dash end");
         assert!(round.pixel(4, 8)[0] < 128, "the round cap reaches past it, got {:?}", round.pixel(4, 8));
         assert_eq!(round.pixel(6, 8), [255, 255, 255], "and no further than half the width");
+    }
+
+    #[test]
+    fn a_blur_softens_the_edge_it_covers() {
+        // A step edge blurred by a Gaussian of sigma 4: at 1.5 pixels outside
+        // the edge the coverage is half erfc(1.5 / (sigma * sqrt 2)) = 0.354,
+        // and at 6 pixels out it is 0.067, so the far pixel is nearly white.
+        let s = doc("width=\"60\" height=\"60\"><defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"4\"/></filter></defs><rect x=\"10\" y=\"10\" width=\"20\" height=\"40\" fill=\"#000\" filter=\"url(#b)\"/></svg>");
+        let t = render(&s, 1.0);
+        let middle = t.pixel(20, 30)[0];
+        assert!(middle < 10, "the middle stays nearly fully covered, got {middle}");
+        let near = t.pixel(31, 30)[0];
+        assert!(near > 140 && near < 190, "1.5 outside the edge is about 0.354 coverage, got {near}");
+        let far = t.pixel(36, 30)[0];
+        assert!(far > 220, "6 pixels out is nearly white, got {far}");
+        assert_eq!(t.pixel(55, 30), [255, 255, 255], "and well away it is white");
+    }
+
+    #[test]
+    fn a_blurred_group_is_blurred_as_one_image() {
+        // Two squares that share an edge, inside one filtered group. Blurred
+        // together the seam keeps full coverage; blurred one child at a time it
+        // would dip, because each child fades out at the seam on its own.
+        let s = doc("width=\"80\" height=\"80\"><defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"3\"/></filter></defs><g filter=\"url(#b)\"><rect x=\"20\" y=\"20\" width=\"20\" height=\"40\" fill=\"#000\"/><rect x=\"40\" y=\"20\" width=\"20\" height=\"40\" fill=\"#000\"/></g></svg>");
+        let t = render(&s, 1.0);
+        let seam = t.pixel(40, 40);
+        let inside = t.pixel(30, 40);
+        assert_eq!(seam, inside, "the seam is as covered as the inside, got {seam:?} against {inside:?}");
+    }
+
+    #[test]
+    fn a_filter_that_is_not_a_blur_leaves_the_shape_alone() {
+        // Only the Gaussian blur is read. A filter built from other primitives
+        // is not half applied: the shape is drawn as if it had none.
+        let plain = doc("width=\"16\" height=\"16\"><rect x=\"4\" y=\"4\" width=\"8\" height=\"8\" fill=\"#000\"/></svg>");
+        let filtered = doc("width=\"16\" height=\"16\"><defs><filter id=\"f\"><feFlood flood-color=\"#ff0000\"/></filter></defs><rect x=\"4\" y=\"4\" width=\"8\" height=\"8\" fill=\"#000\" filter=\"url(#f)\"/></svg>");
+        assert_eq!(render(&plain, 1.0).data, render(&filtered, 1.0).data);
+    }
+
+    #[test]
+    fn a_large_blur_still_lands_where_the_gaussian_says() {
+        // sigma 12 is above the switch to half resolution, so this pins the
+        // reduced path rather than the plain convolution: at 1.5 pixels outside
+        // a step edge the coverage is half erfc(1.5 / (12 * sqrt 2)) = 0.45,
+        // which is 140 on a black shape over white.
+        let s = doc("width=\"160\" height=\"160\"><defs><filter id=\"b\" x=\"-0.5\" y=\"-0.5\" width=\"2\" height=\"2\"><feGaussianBlur stdDeviation=\"12\"/></filter></defs><rect x=\"50\" y=\"50\" width=\"60\" height=\"60\" fill=\"#000\" filter=\"url(#b)\"/></svg>");
+        let t = render(&s, 1.0);
+        let near = t.pixel(111, 80)[0];
+        assert!(near > 120 && near < 165, "1.5 outside the edge is about 0.45 coverage, got {near}");
+        let far = t.pixel(140, 80)[0];
+        assert!(far > 240, "6 sigma out is white again, got {far}");
     }
 
 }
