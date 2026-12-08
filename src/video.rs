@@ -2,6 +2,7 @@ use crate::refusal::{Refusal, RefusalKind};
 use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
 use crate::codecs::enc::mkv_write::{self, MkvWriter};
+use crate::codecs::media::container::{mpegts, mpegts_mux};
 use crate::codecs::enc::mp4_write::{avcc_payload, AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
 use crate::codecs::media::video::color;
 use crate::codecs::media::video::source::{OpenError, Source};
@@ -454,6 +455,7 @@ fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, O
 enum Sink {
     Mp4(Mp4Writer),
     Mkv(MkvWriter),
+    Ts(TsMux),
 }
 
 impl Sink {
@@ -461,6 +463,7 @@ impl Sink {
         match self {
             Sink::Mp4(w) => w.push(s),
             Sink::Mkv(w) => w.push(s),
+            Sink::Ts(t) => t.push(s),
         }
     }
 
@@ -468,15 +471,172 @@ impl Sink {
         match self {
             Sink::Mp4(w) => w.finish(),
             Sink::Mkv(w) => w.finish(),
+            Sink::Ts(t) => t.transport_stream(),
         }
+    }
+}
+
+/// A transport stream is written from packets and times, so the encoder's
+/// access units are held until the file is written. The muxer then takes what
+/// the reader would have handed it from a file that already held these streams.
+struct TsMux {
+    /// The pictures in Annex B with their duration in 90 kHz ticks.
+    video: Vec<(Vec<u8>, u32, bool)>,
+    audio: Vec<(Vec<u8>, u32)>,
+    spec: Option<AudioSpec>,
+}
+
+impl TsMux {
+    fn new() -> TsMux {
+        TsMux { video: Vec::new(), audio: Vec::new(), spec: None }
+    }
+
+    fn set_audio(&mut self, spec: &AudioSpec, frames: &[(Vec<u8>, u32)]) {
+        self.spec = Some(spec.clone());
+        self.audio = frames.to_vec();
+    }
+
+    fn push(&mut self, s: Sample) -> Result<(), crate::codecs::media::util::MediaError> {
+        let bytes = Self::annex_b(&s.bytes)?;
+        self.video.push((bytes, s.duration, s.sync));
+        Ok(())
+    }
+
+    /// The encoder hands out pictures with a length in front of each NAL, which
+    /// is what MP4 stores. A transport stream carries the same NALs with a
+    /// start code in front of them instead.
+    fn annex_b(sample: &[u8]) -> Result<Vec<u8>, crate::codecs::media::util::MediaError> {
+        use crate::codecs::media::util::MediaError;
+        let mut out = Vec::with_capacity(sample.len() + 8);
+        let mut at = 0usize;
+        while at < sample.len() {
+            if at + 4 > sample.len() {
+                return Err(MediaError(format!(
+                    "a picture ends in the middle of a length field at byte {at}"
+                )));
+            }
+            let len = u32::from_be_bytes([sample[at], sample[at + 1], sample[at + 2], sample[at + 3]]) as usize;
+            at += 4;
+            if len == 0 || at + len > sample.len() {
+                return Err(MediaError(format!(
+                    "a picture states a {len}-byte NAL at byte {at} of {}",
+                    sample.len()
+                )));
+            }
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(&sample[at..at + len]);
+            at += len;
+        }
+        Ok(out)
+    }
+
+    /// One audio access unit with the header a transport stream needs in front
+    /// of it. A frame that already carries one keeps it; a bare frame is given
+    /// one built from the file's own configuration.
+    fn framed(&self, bytes: &[u8]) -> Vec<u8> {
+        if bytes.len() > 1 && bytes[0] == 0xff && bytes[1] & 0xf0 == 0xf0 {
+            return bytes.to_vec();
+        }
+        let Some(spec) = &self.spec else {
+            return bytes.to_vec();
+        };
+        const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+        let index = RATES.iter().position(|r| *r == spec.sample_rate).unwrap_or(4) as u8;
+        let object = spec.asc.first().map(|b| b >> 3).unwrap_or(2).max(1);
+        let channels = spec.channels.min(7) as u8;
+        let len = bytes.len() + 7;
+        let mut out = Vec::with_capacity(len);
+        out.push(0xff);
+        out.push(0xf1); // the format, layer 0, no check value
+        out.push(((object - 1) << 6) | (index << 2) | (channels >> 2));
+        out.push(((channels & 3) << 6) | ((len >> 11) as u8 & 0x03));
+        out.push((len >> 3) as u8);
+        out.push((((len & 7) as u8) << 5) | 0x1f);
+        out.push(0xfc);
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    fn transport_stream(&self) -> Result<Vec<u8>, crate::codecs::media::util::MediaError> {
+        let with_audio = self.spec.is_some() && !self.audio.is_empty();
+        let mut streams = vec![mpegts::Stream {
+            pid: 0x100,
+            stream_type: 0x1b,
+            declared: 0x1b,
+            kind: mpegts::Kind::Video,
+            program: 1,
+            pcr_pid: 0x100,
+        }];
+        if with_audio {
+            streams.push(mpegts::Stream {
+                pid: 0x101,
+                stream_type: 0x0f,
+                declared: 0x0f,
+                kind: mpegts::Kind::Audio,
+                program: 1,
+                pcr_pid: 0x100,
+            });
+        }
+        let rate = i64::from(self.spec.as_ref().map(|s| s.sample_rate.max(1)).unwrap_or(48_000));
+        let mut packets: Vec<mpegts::Packet> = Vec::new();
+        let mut vpts = 0i64;
+        // Counted in samples and divided once per frame, so the audio clock is
+        // the frame count and not a sum of rounded steps.
+        let mut asamples = 0i64;
+        let (mut v, mut a) = (0usize, 0usize);
+        while v < self.video.len() || a < self.audio.len() {
+            let take_video = a >= self.audio.len() || (v < self.video.len() && vpts <= asamples * 90_000 / rate);
+            if take_video {
+                if let Some((bytes, dur, key)) = self.video.get(v) {
+                    packets.push(mpegts::Packet {
+                        stream: 0,
+                        pts: Some(vpts),
+                        dts: Some(vpts),
+                        duration: Some(*dur),
+                        key: *key,
+                        data: bytes.clone(),
+                    });
+                    vpts += i64::from(*dur);
+                }
+                v += 1;
+            } else {
+                if let Some((bytes, dur)) = self.audio.get(a) {
+                    let pts = asamples * 90_000 / rate;
+                    packets.push(mpegts::Packet {
+                        stream: 1,
+                        pts: Some(pts),
+                        dts: Some(pts),
+                        duration: None,
+                        key: true,
+                        data: self.framed(bytes),
+                    });
+                    asamples += i64::from(*dur);
+                }
+                a += 1;
+            }
+        }
+        let demux = mpegts::Demux {
+            layout: mpegts::PacketSize::Ts188,
+            programs: Vec::new(),
+            streams,
+            packets,
+            pcr: Vec::new(),
+            skipped: Vec::new(),
+            null_packets: 0,
+            continuity_gaps: 0,
+            resyncs: 0,
+            trailing_bytes: 0,
+        };
+        mpegts_mux::write(&demux).map(|w| w.bytes)
     }
 }
 
 fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
     let out_ext = ext_of(out);
-    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") {
+    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts") {
         return Err(Ours::NotWritable(format!(
-            ".{out_ext}: our own writer writes MP4, so this conversion has no writer yet"
+            ".{out_ext}: our own writer writes MP4, Matroska and a transport stream, so this \
+             conversion has no writer yet"
         )));
     }
     let mut src = Source::open(input).map_err(|e| match e {
@@ -536,6 +696,12 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         })
         .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
         Sink::Mkv(sink)
+    } else if out_ext == "ts" {
+        let mut mux = TsMux::new();
+        if let Some(a) = &audio {
+            mux.set_audio(&a.spec, &a.frames);
+        }
+        Sink::Ts(mux)
     } else {
         let mut sink = Mp4Writer::new();
         sink.set_video(VideoSpec {
