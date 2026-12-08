@@ -46,6 +46,7 @@ pub mod mac;
 pub mod xkb;
 pub mod theme;
 pub mod tree;
+pub mod uiicon;
 #[cfg(target_os = "linux")]
 pub mod wl_ffi;
 #[cfg(target_os = "linux")]
