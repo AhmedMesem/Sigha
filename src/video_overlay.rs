@@ -1,0 +1,188 @@
+//! The merge seam: a video frame as a surface in the scene, with the mesh drawn
+//! over it, in one picture.
+//!
+//! Nothing here touches a window, a decoder or a file. A frame that has already
+//! been decoded is turned into a texture, the texture becomes a surface the
+//! camera sees whole, and the overlay is an ordinary object in front of it. The
+//! two go through one renderer with one depth buffer, so "3D over video" is not
+//! two pictures composited afterwards: a triangle that is behind the surface is
+//! hidden by it, and a triangle in front of it covers it, from the same depth
+//! test.
+//!
+//! The colour conversion from a decoder's planes to texels is not here. It is
+//! one conversion in one place, in the video module that already owns it, and a
+//! second copy in this file would be a second answer to what a YUV triple means.
+
+use crate::base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Sampler, Scene, Texture, Vec3};
+
+/// The full vertical field of view of the preview camera, in degrees.
+pub const FOVY_DEG: f64 = 45.0;
+
+/// How far in front of the camera the video surface stands, in world units.
+pub const SURFACE_DISTANCE: f64 = 4.0;
+
+/// The camera that looks at the surface square on. The surface is sized for it,
+/// so the frame fills the picture exactly at this distance and a mesh with a
+/// radius up to about one unit sits between the camera and the surface.
+pub fn camera() -> Camera {
+    Camera {
+        eye: Vec3::new(0.0, 0.0, SURFACE_DISTANCE - 1.0),
+        target: Vec3::new(0.0, 0.0, -1.0),
+        up: Vec3::new(0.0, 1.0, 0.0),
+        fovy_deg: FOVY_DEG,
+        near: 0.05,
+        far: 100.0,
+    }
+}
+
+/// A quad, one unit behind the origin, that the camera sees exactly.
+///
+/// The texture's `v` runs down and the world's `y` runs up, so the bottom of the
+/// surface carries `v = 1`. Getting that backwards shows a video upside down and
+/// is worth a test rather than a comment.
+pub fn surface(aspect: f64) -> Geometry {
+    let half_h = SURFACE_DISTANCE * (FOVY_DEG.to_radians() * 0.5).tan();
+    let half_w = half_h * aspect.max(1e-6);
+    let z = -1.0;
+    let positions = vec![
+        Vec3::new(-half_w, -half_h, z),
+        Vec3::new(half_w, -half_h, z),
+        Vec3::new(half_w, half_h, z),
+        Vec3::new(-half_w, half_h, z),
+    ];
+    let triangles = vec![[0, 1, 2], [0, 2, 3]];
+    let corner_uvs = vec![
+        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+        [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+    ];
+    Geometry::textured(positions, triangles, corner_uvs)
+}
+
+/// A material that shows a texture exactly as it is: full albedo, fully lit
+/// without needing a light, so the frame's colours are not shaded by the scene's
+/// lighting model.
+pub fn surface_material() -> Material {
+    Material { albedo: [1.0, 1.0, 1.0], ambient: 1.0 }
+}
+
+/// A light from the camera's side, so a mesh in front of the frame is lit rather
+/// than black. It does not reach the video surface, which is fully ambient.
+pub fn light() -> DirectionalLight {
+    DirectionalLight { travel: Vec3::new(-0.35, -0.55, -0.75), color: [1.0, 1.0, 1.0], intensity: 1.0 }
+}
+
+/// The frame as a surface, with `overlay` in front of it when there is one.
+pub fn scene(aspect: f64, frame: Texture, overlay: Option<Object>) -> Scene {
+    let mut objects = Vec::with_capacity(1 + usize::from(overlay.is_some()));
+    // The surface first, so the overlay's triangles are offered to each pixel
+    // afterwards. The depth test decides what is in front, not this order.
+    objects.push(Object::textured(surface(aspect), surface_material(), crate::base::scene::Spin::STILL, frame));
+    if let Some(object) = overlay {
+        objects.push(object);
+    }
+    Scene { camera: camera(), light: light(), objects }
+}
+
+/// The picture: a frame of `width` by `height` pixels.
+pub fn render(width: u32, height: u32, frame: Texture, overlay: Option<Object>, t: f64) -> Frame {
+    let mut picture = Frame::new(width, height, [0, 0, 0]);
+    let aspect = if height == 0 { 1.0 } else { width as f64 / height as f64 };
+    scene(aspect, frame, overlay).render(t, &mut picture);
+    picture
+}
+
+/// A texture from a grid of texels that are already colour. The decoder's planes
+/// become these through the video module's own conversion, which is why this
+/// takes texels rather than a frame.
+pub fn texture(width: usize, height: usize, texels: Vec<[u8; 3]>, sampler: Sampler) -> Option<Texture> {
+    Texture::new(width, height, texels, sampler)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::scene::Spin;
+
+    fn solid(w: usize, h: usize, colour: [u8; 3]) -> Texture {
+        texture(w, h, vec![colour; w * h], Sampler::Nearest).expect("a texture of the right size")
+    }
+
+    fn pixel(picture: &Frame, x: u32, y: u32) -> [u8; 3] {
+        picture.pixel(x, y).expect("inside the picture")
+    }
+
+    #[test]
+    fn the_frame_fills_the_picture() {
+        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), None, 0.0);
+        for (x, y) in [(0, 0), (63, 0), (0, 47), (63, 47), (32, 24)] {
+            assert_eq!(pixel(&picture, x, y), [200, 40, 20], "the frame covers {x},{y}");
+        }
+    }
+
+    /// The surface's v runs down and the world's y runs up. A frame whose top
+    /// row is red and whose bottom row is blue has to come out red on top.
+    #[test]
+    fn the_frame_is_not_upside_down() {
+        let texels: Vec<[u8; 3]> = (0..16)
+            .map(|i| if i < 8 { [255, 0, 0] } else { [0, 0, 255] })
+            .collect();
+        let tex = texture(4, 4, texels, Sampler::Nearest).expect("4 by 4");
+        let picture = render(64, 48, tex, None, 0.0);
+        assert_eq!(pixel(&picture, 32, 2), [255, 0, 0], "the top of the picture is the top of the frame");
+        assert_eq!(pixel(&picture, 32, 45), [0, 0, 255], "the bottom is the bottom");
+    }
+
+    /// The mesh is in front of the frame, and the depth test is what puts it
+    /// there: the same draw with the depth test off must not put it behind.
+    #[test]
+    fn the_mesh_is_drawn_over_the_frame() {
+        let positions = vec![
+            Vec3::new(-0.5, -0.5, 0.0),
+            Vec3::new(0.5, -0.5, 0.0),
+            Vec3::new(0.5, 0.5, 0.0),
+            Vec3::new(-0.5, 0.5, 0.0),
+        ];
+        let geometry = Geometry::flat(positions, vec![[0, 1, 2], [0, 2, 3]]);
+        let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
+        let overlay = Object::still(geometry, material);
+        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), Some(overlay), 0.0);
+        let middle = pixel(&picture, 32, 24);
+        assert!(middle[1] > 200 && middle[0] < 40, "the mesh is over the frame at the centre: {middle:?}");
+        assert_eq!(pixel(&picture, 1, 1), [200, 40, 20], "the frame shows where the mesh is not");
+    }
+
+    /// A mesh behind the surface is hidden by it. This is what "one renderer"
+    /// buys: a second composite would have drawn it on top of the video.
+    #[test]
+    fn a_mesh_behind_the_surface_is_hidden_by_it() {
+        let positions = vec![
+            Vec3::new(-0.5, -0.5, -2.0),
+            Vec3::new(0.5, -0.5, -2.0),
+            Vec3::new(0.5, 0.5, -2.0),
+            Vec3::new(-0.5, 0.5, -2.0),
+        ];
+        let geometry = Geometry::flat(positions, vec![[0, 1, 2], [0, 2, 3]]);
+        let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
+        let overlay = Object::still(geometry, material);
+        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), Some(overlay), 0.0);
+        assert_eq!(pixel(&picture, 32, 24), [200, 40, 20], "the surface covers the mesh behind it");
+    }
+
+    #[test]
+    fn a_spinning_overlay_moves_with_the_clock() {
+        let positions = vec![
+            Vec3::new(-0.4, -0.6, 0.0),
+            Vec3::new(0.4, -0.6, 0.0),
+            Vec3::new(0.0, 0.6, 0.0),
+        ];
+        let geometry = Geometry::flat(positions, vec![[0, 1, 2]]);
+        let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
+        let spin = Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 4.0, lift: 0.0 };
+        let overlay = Object::new(geometry, material, spin);
+        let frame = solid(4, 4, [200, 40, 20]);
+        let a = render(64, 48, frame.clone(), Some(overlay.clone()), 0.0);
+        let b = render(64, 48, frame, Some(overlay), 1.0);
+        assert_ne!(a.rgb(), b.rgb(), "a quarter turn later the picture is different");
+    }
+
+}
