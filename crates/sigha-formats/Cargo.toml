@@ -2,6 +2,10 @@
 name = "sigha-formats"
 version = "0.1.0"
 edition = "2024"
+# The compiler this tree is built and tested with. Nothing older has been run,
+# so nothing older is promised: cargo refuses an older one by name instead of
+# failing somewhere inside the build.
+rust-version = "1.100"
 description = "Document formats: readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, PPTX, HTML, Markdown, CSV and the document model"
 license = "MIT"
 publish = false
