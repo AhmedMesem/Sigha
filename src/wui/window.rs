@@ -1773,11 +1773,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
 }
 
 pub fn run(opts: DemoOpts, fonts: Fonts) -> Res<()> {
-    // A proof run needs no window and no display: it is a real child on a real
-    // pty, and the grid it writes out is the one the window would paint.
-    if opts.shot.is_none() && term_probe::wanted(&opts.term) {
-        return term_probe::run(&opts.term);
-    }
     let Some(kind) = own_session() else {
         
         if opts.shot.is_some() {

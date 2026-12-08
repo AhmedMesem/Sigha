@@ -27,13 +27,6 @@ fn main() {
             "--resume-from" => net.resume_from = number(args.next(), "--resume-from"),
             "--shot" => opts.shot = args.next(),
             "--term-cmd" => opts.term.cmd = args.next(),
-            "--term-dump" => opts.term.dump = args.next(),
-            "--term-capture" => opts.term.capture = args.next(),
-            "--term-replay" => opts.term.replay = args.next(),
-            "--term-rows" => opts.term.rows = number(args.next(), "--term-rows") as usize,
-            "--term-cols" => opts.term.cols = number(args.next(), "--term-cols") as usize,
-            "--term-settle-ms" => opts.term.settle_ms = number(args.next(), "--term-settle-ms"),
-            "--term-timeout-ms" => opts.term.timeout_ms = number(args.next(), "--term-timeout-ms"),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
             "--tick" => opts.tick = args.next().and_then(|s| s.parse().ok()),
@@ -50,9 +43,8 @@ fn main() {
             other => {
                 eprintln!("unknown arg: {other}");
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
-                eprintln!("       wui --term-cmd <cmd> [--term-dump out.txt] [--term-capture out.bin] [--term-rows R] [--term-cols C]");
-                eprintln!("       wui --term-replay out.bin [--term-dump out.txt] [--term-rows R] [--term-cols C]");
-                eprintln!("SIGHA_SCENE=term with --shot paints the terminal tab");
+                eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
+                eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
                 eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
                 eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
