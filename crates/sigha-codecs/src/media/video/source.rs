@@ -5,7 +5,7 @@ use super::h264::p_slice::{decode_stream, LoopFilter};
 use super::h264::sps;
 use super::mpeg4_decode::Frame;
 use super::sequence::VideoSource;
-use crate::media::container::{avi, mp4, mpegts};
+use crate::media::container::{avi, mkv, mp4, mpegts};
 use crate::media::util::{container_notes, MediaError, TrackNote};
 
 pub use super::sequence::OpenError;
@@ -28,6 +28,9 @@ impl Source {
         }
         if mpegts::detect(&data).is_some() {
             return H264Track::from_ts(data).map(Source::H264);
+        }
+        if mkv::is_mkv(&data) {
+            return H264Track::from_mkv(data).map(Source::H264);
         }
         if is_avi(&data) {
             return Self::from_avi(data);
@@ -306,6 +309,73 @@ impl H264Track {
             },
             notes,
         })
+    }
+
+    /// Matroska keeps H.264 the way MP4 does, as length-prefixed access units
+    /// with the parameter sets in the track's CodecPrivate, so the reader hands
+    /// back the same thing to from_annex_b once the frames are concatenated.
+    fn from_mkv(data: Vec<u8>) -> Result<H264Track, OpenError> {
+        let (tracks, seconds) = mkv::tracks(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let track = tracks
+            .iter()
+            .find(|t| t.track_type == 1)
+            .ok_or_else(|| OpenError::Broken("mkv: no video track in this file".into()))?;
+        if track.codec_id != "V_MPEG4/ISO/AVC" {
+            return Err(OpenError::NotOurs(format!(
+                "mkv: the video track here is {}, and this build decodes H.264 from Matroska",
+                track.codec_id
+            )));
+        }
+        if track.codec_private.is_empty() {
+            return Err(OpenError::Broken(
+                "mkv: the video track carries no CodecPrivate, so its parameter sets are not in \
+                 the file and nothing can be decoded from it"
+                .into(),
+            ));
+        }
+        let cfg = avcc::parse(&track.codec_private).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let times: Vec<f64> = track
+            .frame_times()
+            .map_err(|e| OpenError::NotOurs(e.to_string()))?
+            .into_iter()
+            .map(|(ns, _)| ns as f64 / 1e9)
+            .collect();
+
+        let mut stream: Vec<u8> = Vec::new();
+        for set in &cfg.sps {
+            stream.extend_from_slice(&[0, 0, 1]);
+            stream.extend_from_slice(set);
+        }
+        for set in &cfg.pps {
+            stream.extend_from_slice(&[0, 0, 1]);
+            stream.extend_from_slice(set);
+        }
+        let all = mkv::extract(&data, track).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let mut at = 0usize;
+        for &(_, size) in &track.packets {
+            let end = at + size as usize;
+            if end > all.len() {
+                return Err(OpenError::Broken(format!(
+                    "mkv: a frame runs past the end of the extracted track at byte {at}"
+                )));
+            }
+            let units = nal::split_avcc(&all[at..end], cfg.length_size)
+                .map_err(|e| OpenError::Broken(e.to_string()))?;
+            for n in units {
+                stream.extend_from_slice(&[0, 0, 1, (n.nal_ref_idc << 5) | n.kind]);
+                stream.extend_from_slice(n.payload);
+            }
+            at = end;
+        }
+
+        Self::from_annex_b(
+            stream,
+            times,
+            "h264 (matroska)".to_string(),
+            seconds,
+            track.packets.len(),
+            Vec::new(),
+        )
     }
 
     fn from_ts(data: Vec<u8>) -> Result<H264Track, OpenError> {

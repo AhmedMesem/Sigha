@@ -1,7 +1,8 @@
 use crate::refusal::{Refusal, RefusalKind};
 use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
-use crate::codecs::enc::mp4_write::{AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
+use crate::codecs::enc::mkv_write::{self, MkvWriter};
+use crate::codecs::enc::mp4_write::{avcc_payload, AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
 use crate::codecs::media::video::color;
 use crate::codecs::media::video::source::{OpenError, Source};
 
@@ -327,7 +328,61 @@ enum Sound {
 fn carried_audio(input: &str) -> Result<Sound, Ours> {
     let bytes = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
     if !crate::codecs::media::container::mp4::is_mp4(&bytes) {
-        
+        // A container this build cannot carry sound out of still has to say
+        // whether the file has sound at all. A file with no audio track needs
+        // nothing carried, and refusing it here sent the whole conversion to
+        // the external tool over an audio track that does not exist.
+        if crate::codecs::media::container::mkv::is_mkv(&bytes) {
+            let audio = crate::codecs::media::container::mkv::audio_tracks(&bytes)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let Some(a) = audio.first() else {
+                return Ok(Sound::None);
+            };
+            if a.codec_id != "A_AAC" {
+                return Err(Ours::NotOurs(format!(
+                    "the sound in {input} is {} and this build carries AAC only",
+                    a.codec_id
+                )));
+            }
+            if a.codec_private.is_empty() {
+                return Err(Ours::Failed(format!(
+                    "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
+                )));
+            }
+            let rate = a.sample_rate.round() as u32;
+            let ch = a.channels as u8;
+            let all = crate::codecs::media::container::mkv::extract(&bytes, a)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let mut frames = Vec::with_capacity(a.packets.len());
+            let mut at = 0usize;
+            for &(_, size) in &a.packets {
+                let end = at + size as usize;
+                if end > all.len() {
+                    return Err(Ours::Failed(format!(
+                        "{input}: an AAC frame runs past the end of the extracted track at byte {at}"
+                    )));
+                }
+                frames.push((all[at..end].to_vec(), 1024u32));
+                at = end;
+            }
+            // Matroska states the encoder delay in nanoseconds; the MP4 track
+            // wants it in samples, and falls back to one AAC frame when the
+            // file does not say.
+            let priming = if a.codec_delay_ns > 0 {
+                (a.codec_delay_ns as f64 * rate as f64 / 1e9).round() as u32
+            } else {
+                0
+            };
+            return Ok(Sound::Carry(Carried {
+                frames,
+                spec: AudioSpec {
+                    sample_rate: rate,
+                    channels: ch,
+                    asc: a.codec_private.clone(),
+                    priming,
+                },
+            }));
+        }
         return Err(Ours::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
         )));
@@ -394,9 +449,32 @@ fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, O
     })
 }
 
+/// Both writers take the same sample types, so the encode loop does not care
+/// which container is behind it.
+enum Sink {
+    Mp4(Mp4Writer),
+    Mkv(MkvWriter),
+}
+
+impl Sink {
+    fn push(&mut self, s: Sample) -> Result<(), crate::codecs::media::util::MediaError> {
+        match self {
+            Sink::Mp4(w) => w.push(s),
+            Sink::Mkv(w) => w.push(s),
+        }
+    }
+
+    fn finish(&self) -> Result<Vec<u8>, crate::codecs::media::util::MediaError> {
+        match self {
+            Sink::Mp4(w) => w.finish(),
+            Sink::Mkv(w) => w.finish(),
+        }
+    }
+}
+
 fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
     let out_ext = ext_of(out);
-    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov") {
+    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") {
         return Err(Ours::NotWritable(format!(
             ".{out_ext}: our own writer writes MP4, so this conversion has no writer yet"
         )));
@@ -438,9 +516,29 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
     cfg.deblock = true;
     cfg.fps = fps;
     let mut enc = Encoder::new(cfg).map_err(|e| Ours::Failed(format!("encoder: {e}")))?;
-    let mut writer = Mp4Writer::new();
-    writer
-        .set_video(VideoSpec {
+    let matroska = out_ext == "mkv";
+    if matroska && audio.is_some() {
+        return Err(Ours::NotOurs(
+            "Matroska output with sound: this build's Matroska writer carries the video track but \
+             not the AAC priming, so the sound would start a frame early"
+                .to_string(),
+        ));
+    }
+    let mut writer = if matroska {
+        let mut sink = MkvWriter::new();
+        sink.set_video(mkv_write::VideoTrack {
+            codec_id: "V_MPEG4/ISO/AVC".to_string(),
+            codec_private: avcc_payload(enc.sps(), enc.pps()),
+            width: w as u32,
+            height: h as u32,
+            timescale: 90000,
+            default_duration_ns: (1_000_000_000.0 / fps.max(1) as f64).round() as u64,
+        })
+        .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
+        Sink::Mkv(sink)
+    } else {
+        let mut sink = Mp4Writer::new();
+        sink.set_video(VideoSpec {
             width: w as u32,
             height: h as u32,
             timescale: 90000,
@@ -448,16 +546,16 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
             pps: enc.pps().to_vec(),
         })
         .map_err(|e| Ours::Failed(format!("mp4 video track: {e}")))?;
-    if let Some(a) = &audio {
-        writer
-            .set_audio(a.spec.clone())
-            .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
-        for (bytes, d) in &a.frames {
-            writer
-                .push_audio(AudioSample::new(bytes.clone(), *d))
+        if let Some(a) = &audio {
+            sink.set_audio(a.spec.clone())
                 .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+            for (bytes, d) in &a.frames {
+                sink.push_audio(AudioSample::new(bytes.clone(), *d))
+                    .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+            }
         }
-    }
+        Sink::Mp4(sink)
+    };
     let mut prev_t = 0.0f64;
     let mut i = 0usize;
     let mut kept = 0usize;
