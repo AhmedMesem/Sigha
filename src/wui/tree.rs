@@ -1128,6 +1128,83 @@ fn tie_dir(chars: impl Iterator<Item = char>, paragraph_rtl: bool) -> &'static s
     ""
 }
 
+fn is_joiner(c: char) -> bool {
+    crate::shape::is_mark(c)
+        || matches!(
+            c,
+            '\u{200D}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FE20}'..='\u{FE2F}'
+                | '\u{20E3}'
+                | '\u{E0020}'..='\u{E007F}'
+                | '\u{1F3FB}'..='\u{1F3FF}'
+        )
+}
+
+fn is_regional(c: char) -> bool {
+    matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
+}
+
+fn hangul(c: char) -> u8 {
+    match c as u32 {
+        0x1100..=0x115F | 0xA960..=0xA97C => 1,
+        0x1160..=0x11A7 | 0xD7B0..=0xD7C6 => 2,
+        0x11A8..=0x11FF | 0xD7CB..=0xD7FB => 3,
+        0xAC00..=0xD7A3 => {
+            if (c as u32 - 0xAC00) % 28 == 0 {
+                4
+            } else {
+                5
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn joins(prev: char, c: char, regional: usize) -> bool {
+    if is_joiner(c) || prev == '\u{200D}' {
+        return true;
+    }
+    // a lam and the alef after it are one ligature, so cutting between them
+    // changes the letter rather than shortening the word
+    if prev == '\u{0644}' && crate::shape::lam_alef(c).is_some() {
+        return true;
+    }
+    if is_regional(c) && is_regional(prev) {
+        return regional % 2 == 1;
+    }
+    matches!(
+        (hangul(prev), hangul(c)),
+        (1, 1) | (1, 2) | (2, 2) | (2, 3) | (3, 3) | (4, 2) | (4, 3) | (5, 2) | (5, 3)
+    )
+}
+
+// the byte offsets a cut may land on: the start of every grapheme cluster
+pub fn cluster_starts(s: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut prev: Option<char> = None;
+    let mut regional = 0usize;
+    for (i, c) in s.char_indices() {
+        let starts = match prev {
+            None => true,
+            Some(p) => !joins(p, c, regional),
+        };
+        regional = if is_regional(c) { regional + 1 } else { 0 };
+        if starts {
+            out.push(i);
+        }
+        prev = Some(c);
+    }
+    out
+}
+
+fn is_word_break(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '\u{00A0}' | '-' | '\u{2010}' | '\u{2013}' | '\u{2014}' | '_' | '.' | ','
+    )
+}
+
 pub fn fit_text(
     ctx: &mut Ctx,
     text: &str,
@@ -1149,49 +1226,64 @@ pub fn fit_text_side(
     if ctx.engine.measure(text, dir, px, ctx.scale).0 <= max_w {
         return text.to_string();
     }
-    
+
     const ELLIPSIS: &str = "\u{2026}";
     if ctx.engine.measure(ELLIPSIS, dir, px, ctx.scale).0 > max_w {
         return String::new();
     }
-    
+
     let paragraph_rtl = match dir {
         crate::base::bidi::Dir::Rtl => true,
         crate::base::bidi::Dir::Ltr => false,
         crate::base::bidi::Dir::Auto => crate::script::is_rtl_text(text),
     };
-    
+
+    // the dot belongs to the extension. A name cut to "report\u{2026}docx" has lost
+    // the one part that says what kind of file it is.
     let (body, tail) = match side {
         EllipsisSide::End => match split_extension(text) {
-            
-            Some((stem, ext)) => (stem, ext.to_string()),
+            Some((stem, ext)) => (stem, format!(".{ext}")),
             None => (text, String::new()),
         },
         EllipsisSide::Start => (text, String::new()),
     };
-    let mut cuts: Vec<usize> = Vec::new();
-    let mut prev: Option<char> = None;
-    for (i, c) in body.char_indices() {
-        let splits_ligature = prev == Some('\u{0644}') && crate::shape::lam_alef(c).is_some();
-        let starts_cluster = i == 0 || (!crate::shape::is_mark(c) && !splits_ligature);
-        if starts_cluster {
-            cuts.push(i);
+
+    let starts = cluster_starts(body);
+    let mut words: Vec<usize> = starts
+        .iter()
+        .copied()
+        .filter(|i| {
+            *i > 0 && body[..*i].chars().next_back().map(is_word_break).unwrap_or(false)
+        })
+        .collect();
+    let mut all: Vec<usize> = starts.into_iter().filter(|i| *i > 0 && *i < body.len()).collect();
+    match side {
+        EllipsisSide::End => {
+            words.sort_unstable_by(|a, b| b.cmp(a));
+            all.sort_unstable_by(|a, b| b.cmp(a));
         }
-        prev = Some(c);
+        EllipsisSide::Start => {
+            words.sort_unstable();
+            all.sort_unstable();
+        }
     }
-    cuts.push(body.len());
-    
-    for &cut in match side {
-        EllipsisSide::End => cuts.iter().rev().collect::<Vec<_>>(),
-        EllipsisSide::Start => cuts.iter().collect::<Vec<_>>(),
-    } {
+
+    for &cut in words.iter().chain(all.iter()) {
         let mut cand = String::with_capacity(text.len() + 8);
-        
         match side {
             EllipsisSide::End => {
                 cand.push_str(&body[..cut]);
                 cand.push_str(ELLIPSIS);
-                cand.push_str(tie_dir(body[..cut].chars().rev(), paragraph_rtl));
+                // with an extension kept, the ellipsis is drawn as part of that
+                // block so it sits at the visual end of the line for either
+                // direction; with nothing after it, it hugs the word it cut
+                cand.push_str(if tail.is_empty() {
+                    tie_dir(body[..cut].chars().rev(), paragraph_rtl)
+                } else if paragraph_rtl {
+                    "\u{200E}"
+                } else {
+                    ""
+                });
                 cand.push_str(&tail);
             }
             EllipsisSide::Start => {
@@ -2635,5 +2727,103 @@ impl Widget for TextField {
                 color: col(self.ring, 1.0),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+    use crate::base::bidi::Dir;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(&mut self, _key: u64, _r: &GlyphRaster) -> (super::super::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    fn fit(text: &str, dir: Dir, max_w: f32) -> String {
+        let mut e = engine();
+        let mut sink = Sink;
+        let mut ctx = Ctx {
+            engine: &mut e,
+            sink: &mut sink,
+            scale: 1.0,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        fit_text_side(&mut ctx, text, 14.0, dir, max_w, EllipsisSide::End)
+    }
+
+    const ARABIC_NAME: &str = "\u{062a}\u{0642}\u{0631}\u{064a}\u{0631}-\u{0627}\u{0644}\u{0633}\u{0646}\u{0629}-\u{0627}\u{0644}\u{0645}\u{0627}\u{0644}\u{064a}\u{0629}-\u{0627}\u{0644}\u{0637}\u{0648}\u{064a}\u{0644}\u{0629}.docx";
+
+    #[test]
+    fn a_cut_name_keeps_the_dot_before_its_extension() {
+        for dir in [Dir::Ltr, Dir::Rtl] {
+            let out = fit(ARABIC_NAME, dir, 70.0);
+            assert!(out.contains('\u{2026}'), "{out:?} has no ellipsis");
+            assert!(out.ends_with(".docx"), "{out:?} lost the dot or the extension");
+        }
+    }
+
+    #[test]
+    fn the_ellipsis_is_drawn_next_to_the_extension_at_the_visual_end() {
+        for (dir, text) in [
+            (Dir::Ltr, ARABIC_NAME),
+            (Dir::Rtl, ARABIC_NAME),
+            (Dir::Ltr, "quarterly-report-2026-final-version.pdf"),
+            (Dir::Rtl, "quarterly-report-2026-final-version.pdf"),
+        ] {
+            let out = fit(text, dir, 70.0);
+            let runs = crate::base::bidi::visual_runs_dir(&out, dir);
+            let ell = runs.iter().position(|(_, s)| s.contains('\u{2026}'));
+            let ext = runs.iter().position(|(_, s)| s.contains(".docx") || s.contains(".pdf"));
+            let (Some(e), Some(x)) = (ell, ext) else {
+                panic!("{out:?} lost the ellipsis or the extension: {runs:?}")
+            };
+            assert!(
+                e.abs_diff(x) <= 1,
+                "the ellipsis and the extension are drawn apart in {out:?}: {runs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_lands_between_clusters_not_inside_one() {
+        let marked = "e\u{0301}\u{0301}-a\u{0301}b\u{0301}c\u{0301}d\u{0301}.pdf";
+        for i in cluster_starts(marked) {
+            let c = marked[i..].chars().next().expect("a char at every start");
+            assert!(
+                !crate::shape::is_mark(c),
+                "a cut at {i} would land on the mark {c:?} and draw it alone"
+            );
+        }
+        let arabic_marked = "\u{0645}\u{064f}\u{062d}\u{064e}\u{0645}\u{064e}\u{0651}\u{062f}.txt";
+        for i in cluster_starts(arabic_marked) {
+            let c = arabic_marked[i..].chars().next().expect("a char at every start");
+            assert!(!crate::shape::is_mark(c), "a cut at {i} lands on {c:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_prefers_a_word_break_over_the_middle_of_a_word() {
+        let out = fit("quarterly-report-2026-final-version.pdf", Dir::Ltr, 120.0);
+        let stem = out.split('\u{2026}').next().unwrap_or("");
+        let last = stem.chars().next_back().expect("a kept stem");
+        assert!(
+            "-_ .".contains(last),
+            "{out:?} was cut inside a word, at {last:?}"
+        );
     }
 }
