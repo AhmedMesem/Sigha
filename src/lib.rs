@@ -25,6 +25,7 @@ pub mod font_parse;
 pub mod font_source;
 pub mod mark_anchors;
 pub mod mesh_preview;
+pub mod mesh_report;
 pub mod video_overlay;
 pub mod font_subset;
 pub mod jpeg_write;
