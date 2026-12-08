@@ -42,9 +42,20 @@ pub fn camera() -> Camera {
 /// The texture's `v` runs down and the world's `y` runs up, so the bottom of the
 /// surface carries `v = 1`. Getting that backwards shows a video upside down and
 /// is worth a test rather than a comment.
-pub fn surface(aspect: f64) -> Geometry {
-    let half_h = SURFACE_DISTANCE * (FOVY_DEG.to_radians() * 0.5).tan();
-    let half_w = half_h * aspect.max(1e-6);
+pub fn surface(view_aspect: f64, frame_aspect: f64) -> Geometry {
+    let view_half_h = SURFACE_DISTANCE * (FOVY_DEG.to_radians() * 0.5).tan();
+    let view_half_w = view_half_h * view_aspect.max(1e-6);
+    // The frame keeps its own shape. A frame wider than the picture is as wide
+    // as the picture and shorter than it; a narrower one is as tall as the
+    // picture and narrower. Stretching a 16:9 frame into a 4:3 picture is a
+    // defect a person sees immediately and no assertion on a square frame
+    // catches, which is why this is a test and not a comment.
+    let frame_aspect = frame_aspect.max(1e-6);
+    let (half_w, half_h) = if frame_aspect >= view_aspect.max(1e-6) {
+        (view_half_w, view_half_w / frame_aspect)
+    } else {
+        (view_half_h * frame_aspect, view_half_h)
+    };
     let z = -1.0;
     let positions = vec![
         Vec3::new(-half_w, -half_h, z),
@@ -75,10 +86,11 @@ pub fn light() -> DirectionalLight {
 
 /// The frame as a surface, with `overlay` in front of it when there is one.
 pub fn scene(aspect: f64, frame: Texture, overlay: Option<Object>) -> Scene {
+    let frame_aspect = if frame.height == 0 { 1.0 } else { frame.width as f64 / frame.height as f64 };
     let mut objects = Vec::with_capacity(1 + usize::from(overlay.is_some()));
     // The surface first, so the overlay's triangles are offered to each pixel
     // afterwards. The depth test decides what is in front, not this order.
-    objects.push(Object::textured(surface(aspect), surface_material(), crate::base::scene::Spin::STILL, frame));
+    objects.push(Object::textured(surface(aspect, frame_aspect), surface_material(), crate::base::scene::Spin::STILL, frame));
     if let Some(object) = overlay {
         objects.push(object);
     }
@@ -86,8 +98,8 @@ pub fn scene(aspect: f64, frame: Texture, overlay: Option<Object>) -> Scene {
 }
 
 /// The picture: a frame of `width` by `height` pixels.
-pub fn render(width: u32, height: u32, frame: Texture, overlay: Option<Object>, t: f64) -> Frame {
-    let mut picture = Frame::new(width, height, [0, 0, 0]);
+pub fn render(width: u32, height: u32, background: [u8; 3], frame: Texture, overlay: Option<Object>, t: f64) -> Frame {
+    let mut picture = Frame::new(width, height, background);
     let aspect = if height == 0 { 1.0 } else { width as f64 / height as f64 };
     scene(aspect, frame, overlay).render(t, &mut picture);
     picture
@@ -152,7 +164,7 @@ pub fn render_video_at(
         }
     }
     let (time, texture) = last.ok_or_else(|| format!("{path}: no frames decoded"))?;
-    Ok((render(width, height, texture, overlay, time), time, choice.note))
+    Ok((render(width, height, [0, 0, 0], texture, overlay, time), time, choice.note))
 }
 
 #[cfg(test)]
@@ -169,8 +181,9 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_fills_the_picture() {
-        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), None, 0.0);
+    fn the_frame_fills_the_picture_when_it_has_the_picture_shape() {
+        // 8 by 6 is 4:3, the same shape as a 64 by 48 picture.
+        let picture = render(64, 48, [0, 0, 0], solid(8, 6, [200, 40, 20]), None, 0.0);
         for (x, y) in [(0, 0), (63, 0), (0, 47), (63, 47), (32, 24)] {
             assert_eq!(pixel(&picture, x, y), [200, 40, 20], "the frame covers {x},{y}");
         }
@@ -184,7 +197,8 @@ mod tests {
             .map(|i| if i < 8 { [255, 0, 0] } else { [0, 0, 255] })
             .collect();
         let tex = texture(4, 4, texels, Sampler::Nearest).expect("4 by 4");
-        let picture = render(64, 48, tex, None, 0.0);
+        let _ = &tex;
+        let picture = render(64, 48, [0, 0, 0], tex, None, 0.0);
         assert_eq!(pixel(&picture, 32, 2), [255, 0, 0], "the top of the picture is the top of the frame");
         assert_eq!(pixel(&picture, 32, 45), [0, 0, 255], "the bottom is the bottom");
     }
@@ -202,7 +216,7 @@ mod tests {
         let geometry = Geometry::flat(positions, vec![[0, 1, 2], [0, 2, 3]]);
         let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
         let overlay = Object::still(geometry, material);
-        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), Some(overlay), 0.0);
+        let picture = render(64, 48, [0, 0, 0], solid(8, 6, [200, 40, 20]), Some(overlay), 0.0);
         let middle = pixel(&picture, 32, 24);
         assert!(middle[1] > 200 && middle[0] < 40, "the mesh is over the frame at the centre: {middle:?}");
         assert_eq!(pixel(&picture, 1, 1), [200, 40, 20], "the frame shows where the mesh is not");
@@ -221,7 +235,7 @@ mod tests {
         let geometry = Geometry::flat(positions, vec![[0, 1, 2], [0, 2, 3]]);
         let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
         let overlay = Object::still(geometry, material);
-        let picture = render(64, 48, solid(4, 4, [200, 40, 20]), Some(overlay), 0.0);
+        let picture = render(64, 48, [0, 0, 0], solid(8, 6, [200, 40, 20]), Some(overlay), 0.0);
         assert_eq!(pixel(&picture, 32, 24), [200, 40, 20], "the surface covers the mesh behind it");
     }
 
@@ -236,9 +250,9 @@ mod tests {
         let material = Material { albedo: [0.0, 1.0, 0.0], ambient: 1.0 };
         let spin = Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: 4.0, lift: 0.0 };
         let overlay = Object::new(geometry, material, spin);
-        let frame = solid(4, 4, [200, 40, 20]);
-        let a = render(64, 48, frame.clone(), Some(overlay.clone()), 0.0);
-        let b = render(64, 48, frame, Some(overlay), 1.0);
+        let frame = solid(8, 6, [200, 40, 20]);
+        let a = render(64, 48, [0, 0, 0], frame.clone(), Some(overlay.clone()), 0.0);
+        let b = render(64, 48, [0, 0, 0], frame, Some(overlay), 1.0);
         assert_ne!(a.rgb(), b.rgb(), "a quarter turn later the picture is different");
     }
 
@@ -279,5 +293,55 @@ mod tests {
     fn a_path_that_is_not_a_video_is_an_error_that_names_it() {
         let err = render_video_at("/tmp/sigha-no-such-clip.mp4", 0.0, 64, 48, None).unwrap_err();
         assert!(err.contains("sigha-no-such-clip.mp4"), "the error names the file: {err}");
+    }
+
+    /// A frame that is not the picture's shape keeps its own shape, and the
+    /// space it does not fill is the background the caller chose.
+    ///
+    /// Two things are asserted rather than described. The drawn shape is
+    /// measured as a width-to-height ratio and compared with 16 by 9, not with a
+    /// pixel count, so a change to the picture size cannot make it pass. And the
+    /// band is compared with the background the scene was given, which is not
+    /// black here, so a letterbox that hardcodes black fails.
+    #[test]
+    fn a_wider_frame_keeps_its_shape_and_leaves_bands_of_the_background() {
+        let background = [10, 20, 30];
+        let frame_colour = [200, 40, 20];
+        let picture = render(64, 48, background, solid(16, 9, frame_colour), None, 0.0);
+
+        assert_eq!(pixel(&picture, 32, 0), background, "the top band is the background");
+        assert_eq!(pixel(&picture, 32, 47), background, "the bottom band is the background");
+        assert_eq!(pixel(&picture, 32, 24), frame_colour, "the frame is in the middle");
+
+        // The drawn shape, measured: how far the frame reaches across and down
+        // through the centre.
+        let mut wide = 0;
+        for x in 0..64 {
+            if pixel(&picture, x, 24) == frame_colour {
+                wide += 1;
+            }
+        }
+        let mut tall = 0;
+        for y in 0..48 {
+            if pixel(&picture, 32, y) == frame_colour {
+                tall += 1;
+            }
+        }
+        let ratio = wide as f64 / tall as f64;
+        assert!(
+            (ratio - 16.0 / 9.0).abs() < 0.05,
+            "the frame keeps its own shape: {wide} by {tall} is {ratio:.3}, and 16 by 9 is 1.778"
+        );
+
+        // And the bands are equal, because the frame is centred.
+        let mut top = 0;
+        while top < 48 && pixel(&picture, 32, top) == background {
+            top += 1;
+        }
+        let mut bottom = 0;
+        while bottom < 48 && pixel(&picture, 32, 47 - bottom) == background {
+            bottom += 1;
+        }
+        assert_eq!(top, bottom, "the bars are equal: {top} above, {bottom} below");
     }
 }
