@@ -33,5 +33,4 @@ lto = true
 codegen-units = 1
 
 [lints.rust]
-unsafe_op_in_unsafe_fn = "allow"
 unfulfilled_lint_expectations = "deny"
