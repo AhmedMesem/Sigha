@@ -16,12 +16,20 @@ use crate::codecs::media::container::mp4;
 pub struct Options {
     pub uri: String,
     pub root: String,
+    /// The file the download is written to.
+    ///
+    /// It replaces a file that is already there. This is not the conversion
+    /// path's rule and the difference is who chose the name: a conversion
+    /// picks one and can collide with another conversion's pick, which nobody
+    /// intended, while this name came from the person on the command line, so
+    /// replacing it is what they asked for.
     pub out: String,
     pub cap: u32,
     pub transfer: transfer::Options,
 }
 
 const USAGE: &str = "usage: sigha --fetch <address> --out <file> [--root <directory>] [--cap 1080] [--workers 4] [--attempts 3]\n\
+--out names the file the download is written to, and replaces the file if one is already there.\n\
 exit 0 verified, 3 partial, 4 every byte arrived and this program could not check them, 1 refused before it started.\n\
 a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole";
 
