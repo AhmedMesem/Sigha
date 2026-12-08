@@ -46,46 +46,48 @@ pub enum Kind {
 
 #[derive(Clone, Debug)]
 pub struct Stream {
-    
+
     
     pub number: usize,
     pub kind: Kind,
+
     
-    
-    
+
     pub label: &'static str,
-    
+
     
     pub handler: [u8; 4],
-    
+
     pub time_base: (u32, u32),
-    
+
     pub start: u32,
-    
+
     pub length: u32,
     pub sample_rate: u32,
+
     
-    
-    
+
     pub block_align: u16,
     pub bits: u16,
     pub width: u32,
     pub height: u32,
-    
+
     pub avg_bytes_per_sec: u32,
+
     
-    
+    pub compression: [u8; 4],
+
     pub format_tag: u16,
-    
+
     pub channels: u16,
 }
 
 impl Stream {
+
     
+
     
-    
-    
-    
+
     
     pub fn units(&self, bytes: usize) -> Option<i64> {
         let (scale, rate) = self.time_base;
@@ -104,16 +106,16 @@ impl Stream {
 
 #[derive(Clone, Debug)]
 pub struct Packet {
-    
+
     pub stream: usize,
-    
+
     pub pts: i64,
-    
+
     pub dts: i64,
-    
+
     
     pub duration: Option<i64>,
-    
+
     
     pub key: bool,
     pub data: Vec<u8>,
@@ -133,18 +135,18 @@ pub struct Demux {
     pub streams: Vec<Stream>,
     pub packets: Vec<Packet>,
     pub skipped: Vec<Skipped>,
-    
+
     
     pub frame_micros: u32,
     pub width: u32,
     pub height: u32,
-    
+
     pub indexed: bool,
-    
+
     pub chunks: usize,
-    
+
     pub padding: usize,
-    
+
     pub containers: usize,
 }
 
@@ -216,10 +218,10 @@ fn numbered(id: [u8; 4]) -> Option<(usize, [u8; 2])> {
 #[derive(Debug)]
 struct Chunk<'a> {
     id: [u8; 4],
-    
+
     at: usize,
     body: &'a [u8],
-    
+
     padded: bool,
 }
 
@@ -252,11 +254,11 @@ fn chunks(d: &[u8], at: usize, end: usize) -> Result<Vec<Chunk<'_>>> {
 
 struct Ctx {
     streams: Vec<Stream>,
-    
+
     media: Vec<(usize, usize)>,
-    
+
     index: Option<Vec<(u32, u32)>>,
-    
+
     movi_base: Option<usize>,
     skipped: Vec<Skipped>,
     frame_micros: u32,
@@ -322,7 +324,7 @@ pub fn read(d: &[u8]) -> Result<Demux> {
         };
         let key = flags.binary_search_by_key(at, |e| e.0).ok().map(|i| flags[i].1 & 0x10 != 0).unwrap_or(false);
         let (pts, duration) = match code {
-            
+
             [b'd', b'c'] | [b'd', b'b'] => {
                 let pts = cursor[stream] + frames[stream];
                 frames[stream] += 1;
@@ -365,9 +367,9 @@ impl Ctx {
         for ch in chunks(d, at, end)? {
             match &ch.id {
                 b"RIFF" => {
+
                     
-                    
-                    
+
                     if ch.body.starts_with(b"AVI ") || ch.body.starts_with(b"AVIX") {
                         self.containers += 1;
                         self.walk(d, ch.at + 12, ch.at + 8 + ch.body.len())?;
@@ -401,7 +403,7 @@ impl Ctx {
     fn movi(&mut self, d: &[u8], at: usize, end: usize) -> Result<()> {
         for ch in chunks(d, at, end)? {
             match &ch.id {
-                
+
                 
                 b"LIST" => self.movi(d, ch.at + 12, ch.at + 8 + ch.body.len())?,
                 b"JUNK" | b"ix00" | b"ix01" | b"ix02" | b"ix03" => {
@@ -439,7 +441,7 @@ impl Ctx {
         Ok(())
     }
 
-    
+
     fn strl(&mut self, d: &[u8], at: usize, end: usize) -> Result<()> {
         let chs = chunks(d, at, end)?;
         let mut kind = Kind::Other;
@@ -454,6 +456,7 @@ impl Ctx {
         let mut width = 0u32;
         let mut height = 0u32;
         let mut label = "unknown";
+        let mut compression = [0u8; 4];
         let mut format_tag = 0u16;
         let mut channels = 0u16;
         for ch in &chs {
@@ -476,6 +479,7 @@ impl Ctx {
                 b"strf" => match kind {
                     Kind::Video => {
                         let fourcc: [u8; 4] = ch.body.get(16..20).map(|s| [s[0], s[1], s[2], s[3]]).unwrap_or([0; 4]);
+                        compression = fourcc;
                         width = le32(ch.body, 4).unwrap_or(0);
                         height = le32(ch.body, 8).unwrap_or(0);
                         label = video_label(fourcc);
@@ -515,6 +519,7 @@ impl Ctx {
             width,
             height,
             avg_bytes_per_sec: avg,
+            compression,
             format_tag,
             channels,
         });

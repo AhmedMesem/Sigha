@@ -14,10 +14,11 @@ fn main() {
     for s in &file.streams {
         let packets = file.packets.iter().filter(|p| p.stream == s.number).count();
         println!(
-            "stream {} kind {:?} handler {:?} format_tag {} channels {} rate {} bits {} block_align {} {}x{}",
+            "stream {} kind {:?} handler {:?} compression {:?} format_tag {} channels {} rate {} bits {} block_align {} {}x{}",
             s.number,
             s.kind,
             String::from_utf8_lossy(&s.handler),
+            String::from_utf8_lossy(&s.compression),
             s.format_tag,
             s.channels,
             s.sample_rate,
