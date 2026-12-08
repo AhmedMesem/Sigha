@@ -176,3 +176,81 @@ fn a_packed_tiff_with_separate_planes_is_refused_rather_than_decoded_wrong() {
         "the refusal does not say what it cannot do: {msg}"
     );
 }
+
+/// The same separate-plane layout in tiles: three planes, one 16x16 tile each,
+/// which is the shape a tiled scan of colour samples in separate planes has.
+fn planar_tiled_tiff() -> Vec<u8> {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    const SIDE: u32 = 16;
+    let tags = 12usize;
+    let ifd = 8usize;
+    let after_ifd = ifd + 2 + tags * 12 + 4;
+    let bits_at = after_ifd;
+    let offsets_at = bits_at + 6;
+    let counts_at = offsets_at + 4 * SAMPLES;
+    let data_at = counts_at + 4 * SAMPLES;
+    let tile_bytes = (SIDE * SIDE) as usize;
+
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"II");
+    out.extend_from_slice(&42u16.to_le_bytes());
+    out.extend_from_slice(&(ifd as u32).to_le_bytes());
+    out.extend_from_slice(&(tags as u16).to_le_bytes());
+    out.extend_from_slice(&entry(256, LONG, 1, SIDE));
+    out.extend_from_slice(&entry(257, LONG, 1, SIDE));
+    out.extend_from_slice(&entry(258, SHORT, 3, bits_at as u32));
+    out.extend_from_slice(&entry(259, SHORT, 1, 1));
+    out.extend_from_slice(&entry(262, SHORT, 1, 2));
+    out.extend_from_slice(&entry(277, SHORT, 1, SAMPLES as u32));
+    out.extend_from_slice(&entry(284, SHORT, 1, 2));
+    out.extend_from_slice(&entry(322, LONG, 1, SIDE));
+    out.extend_from_slice(&entry(323, LONG, 1, SIDE));
+    out.extend_from_slice(&entry(324, LONG, 3, offsets_at as u32));
+    out.extend_from_slice(&entry(325, LONG, 3, counts_at as u32));
+    out.extend_from_slice(&entry(339, SHORT, 1, 1));
+    out.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(out.len(), bits_at, "the bits array is not where the tag says");
+    for _ in 0..SAMPLES {
+        out.extend_from_slice(&8u16.to_le_bytes());
+    }
+    assert_eq!(out.len(), offsets_at, "the tile offsets are not where the tag says");
+    for p in 0..SAMPLES {
+        out.extend_from_slice(&((data_at + p * tile_bytes) as u32).to_le_bytes());
+    }
+    assert_eq!(out.len(), counts_at, "the tile counts are not where the tag says");
+    for _ in 0..SAMPLES {
+        out.extend_from_slice(&(tile_bytes as u32).to_le_bytes());
+    }
+    assert_eq!(out.len(), data_at, "the tiles do not start where the offsets say");
+    for p in 0..SAMPLES {
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                out.push(((p as u32 * 60 + y * 3 + x) & 0xff) as u8);
+            }
+        }
+    }
+    out
+}
+
+/// Tiled separate planes is the other layout the stitch cannot walk: it reads
+/// the chunk list as one plane's worth of tiles and treats each tile as
+/// chunky, so the first plane's bytes become the whole picture and the other
+/// two planes are never read. It has to say so.
+#[test]
+fn a_tiled_tiff_with_separate_planes_is_refused_rather_than_decoded_wrong() {
+    let file = planar_tiled_tiff();
+    let got = fileconv::tiff_read::decode(&file);
+    let msg = match got {
+        Ok(pix) => panic!(
+            "a tiled three-plane file decoded to a {} by {} picture instead of being refused",
+            pix.width(),
+            pix.height()
+        ),
+        Err(e) => e,
+    };
+    assert!(
+        msg.contains("separate planes"),
+        "the refusal does not say what it cannot do: {msg}"
+    );
+}

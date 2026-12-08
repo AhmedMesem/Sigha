@@ -529,6 +529,14 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
         }
     }
 
+    if l.tile.is_some() && l.planar == 2 {
+        // A separate-plane file carries one set of tiles per plane, and the
+        // stitch walks the chunk list as if there were one plane's worth: it
+        // would read the first plane's tiles as chunky samples, find them
+        // short, and paint a picture out of them with the other planes never
+        // read. Refusing is the honest answer until the stitch learns planes.
+        return Err("tiff: tiled files with separate planes are not supported".into());
+    }
     if let Some((tw, tl)) = l.tile {
         return stitch_tiles(data, &ifd, &l, tw, tl, le, notes);
     }
