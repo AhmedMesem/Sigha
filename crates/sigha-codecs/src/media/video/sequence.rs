@@ -71,7 +71,7 @@ impl VideoSource {
         let fourcc = t.codec_name();
         if &t.codec != b"mp4v" {
             return Err(OpenError::NotOurs(format!(
-                "this build decodes MPEG-4 Part 2 video; the video track here is {}",
+                "this build decodes H.264 and MPEG-4 Part 2 video; the video track here is {}",
                 mp4_codec_name(&fourcc))));
         }
         if t.asc.is_empty() {
@@ -106,7 +106,7 @@ impl VideoSource {
         
         if t.codec_id != "V_MPEG4/ISO/ASP" {
             return Err(OpenError::NotOurs(format!(
-                "this build decodes MPEG-4 Part 2 video; the video track here is {}",
+                "this build decodes H.264 and MPEG-4 Part 2 video; the video track here is {}",
                 mkv_codec_name(&t.codec_id))));
         }
         let vol = mpeg4::parse_vol(&t.codec_private).map_err(|e| vol_error(&e.to_string()))?;
@@ -142,8 +142,8 @@ impl VideoSource {
             .ok_or_else(|| OpenError::Broken("avi: this file carries no video stream".into()))?;
         if stream.label != "mpeg4" {
             return Err(OpenError::NotOurs(format!(
-                "avi: the video stream here is {}, and this build decodes MPEG-4 Part 2 video \
-                 from an AVI",
+                "avi: the video stream here is {}, and this build decodes H.264 and MPEG-4 Part 2 \
+                 video from an AVI",
                 stream.label
             )));
         }
