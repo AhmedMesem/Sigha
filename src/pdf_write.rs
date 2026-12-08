@@ -1742,6 +1742,52 @@ mod tests {
         ys
     }
 
+    // The marker's side is the paragraph's resolved direction, not the side of
+    // the first strong letter in it. A paragraph that opens with a latin word
+    // and is mostly arabic resolves to the right, and its marker has to follow
+    // the paragraph: deciding from the first letter puts the marker on the
+    // other side of the page from the words it introduces.
+    #[test]
+    fn a_marker_stands_on_the_paragraph_side_not_on_the_side_of_its_first_letter() {
+        let text = "report \u{627}\u{644}\u{062a}\u{0642}\u{0631}\u{064a}\u{0631} \u{627}\u{644}\u{0633}\u{0646}\u{0648}\u{064a}";
+        assert!(
+            !crate::script::is_rtl_text("report"),
+            "the letter the paragraph starts with is latin"
+        );
+        assert!(
+            crate::script::is_rtl_text(text),
+            "the paragraph as a whole resolves to the right"
+        );
+
+        let fonts = Fonts::load().expect("a face for each slot");
+        let mut ctx = Ctx {
+            pdf: Pdf::new(),
+            fonts,
+            ordered_run: 0,
+            replaced: Vec::new(),
+        };
+        ctx.block(&Block::List {
+            ordered: false,
+            items: vec![(0, plain(text))],
+        });
+        ctx.pdf.finish();
+
+        let marker_x = ctx
+            .pdf
+            .pages
+            .iter()
+            .flat_map(|p| p.iter())
+            .find_map(|op| match op {
+                Op::Text { glyphs, .. } => glyphs.first().map(|g| g.1),
+                _ => None,
+            })
+            .expect("the marker is drawn");
+        assert!(
+            marker_x > PAGE_W / 2.0,
+            "the marker stands on the paragraph's side, and it is at {marker_x}"
+        );
+    }
+
     fn three_lines() -> Doc {
         Doc {
             title: None,
