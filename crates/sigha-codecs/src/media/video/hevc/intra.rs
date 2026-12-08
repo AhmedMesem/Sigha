@@ -5,7 +5,7 @@ pub const INTRA_DC: u32 = 1;
 pub const INTRA_ANGULAR_MIN: u32 = 2;
 pub const INTRA_ANGULAR_MAX: u32 = 34;
 
-const INTRA_PRED_ANGLE: [i32; 33] = [
+pub const INTRA_PRED_ANGLE: [i32; 33] = [
     32, 26, 21, 17, 13, 9, 5, 2, 0, -2, -5, -9, -13, -17, -21, -26, -32, -26, -21, -17, -13, -9,
     -5, -2, 0, 2, 5, 9, 13, 17, 21, 26, 32,
 ];
