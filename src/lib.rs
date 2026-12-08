@@ -1564,6 +1564,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                             RefusalKind::RepairFailed {
                                 what: rep.what,
                                 inner: Box::new(second.kind.clone()),
+                                copy: rep.path.display().to_string(),
                             },
                             format!(
                                 "{}\nthe file itself was repaired ({}), and the repaired copy is saved at {}. Nothing was written to {}.",
