@@ -54,12 +54,18 @@ fn chroma_for_wide(r: Range, c: i64) -> i64 {
     }
 }
 
-pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, m: Matrix, r: Range, out: &mut [u8]) {
-    assert!(y.len() >= w * h, "luma plane too short");
+pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, stride_y: usize, stride_c: usize, m: Matrix, r: Range, out: &mut [u8]) {
+    if w == 0 || h == 0 {
+        return;
+    }
     let cw = w.div_ceil(2);
     let ch = h.div_ceil(2);
-    assert!(u.len() >= cw * ch && v.len() >= cw * ch, "chroma plane too short");
-    assert!(out.len() >= w * h * 3, "rgb buffer too short");
+    assert!(stride_y >= w, "luma stride is narrower than the picture");
+    assert!(stride_c >= cw, "chroma stride is narrower than the picture");
+    assert!(y.len() >= stride_y * (h - 1) + w, "luma plane too short");
+    assert!(u.len() >= stride_c * (ch - 1) + cw, "chroma plane too short");
+    assert!(v.len() >= stride_c * (ch - 1) + cw, "chroma plane too short");
+    assert!(out.len() >= w * h * 3, "rgb24 buffer too short");
     let (yc, rv, gu, gv, bu) = coef(m);
     let (y_off, y_scale) = match r {
         Range::Limited => (16, yc),
@@ -68,10 +74,11 @@ pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, m: Mat
     };
     let (rv, gu, gv, bu) = (chroma_for(r, rv), chroma_for(r, gu), chroma_for(r, gv), chroma_for(r, bu));
     for j in 0..h {
-        let crow = (j / 2) * cw;
+        let yrow = j * stride_y;
+        let crow = (j / 2) * stride_c;
         for i in 0..w {
             let c = crow + i / 2;
-            let yt = (y[j * w + i] as i32 - y_off) * y_scale;
+            let yt = (y[yrow + i] as i32 - y_off) * y_scale;
             let uu = u[c] as i32 - 128;
             let vv = v[c] as i32 - 128;
             let rr = (yt + rv * vv + ONE / 2) >> 16;
@@ -84,6 +91,50 @@ pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, m: Mat
         }
     }
 }
+
+// The presentation path needs the same conversion with an alpha byte, and
+// writing it here beats writing rgb24 and expanding it afterwards: the second
+// pass over pixels that were just written costs more than the extra store. It
+// is a sibling rather than a flag or a layout parameter on the function above,
+// so that the numbers on that measured path cannot move.
+pub fn yuv420p_to_rgba(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, stride_y: usize, stride_c: usize, m: Matrix, r: Range, out: &mut [u8]) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    let cw = w.div_ceil(2);
+    let ch = h.div_ceil(2);
+    assert!(stride_y >= w, "luma stride is narrower than the picture");
+    assert!(stride_c >= cw, "chroma stride is narrower than the picture");
+    assert!(y.len() >= stride_y * (h - 1) + w, "luma plane too short");
+    assert!(u.len() >= stride_c * (ch - 1) + cw, "chroma plane too short");
+    assert!(v.len() >= stride_c * (ch - 1) + cw, "chroma plane too short");
+    assert!(out.len() >= w * h * 4, "rgba buffer too short");
+    let (yc, rv, gu, gv, bu) = coef(m);
+    let (y_off, y_scale) = match r {
+        Range::Limited => (16, yc),
+        Range::Full => (0, ONE),
+    };
+    let (rv, gu, gv, bu) = (chroma_for(r, rv), chroma_for(r, gu), chroma_for(r, gv), chroma_for(r, bu));
+    for j in 0..h {
+        let yrow = j * stride_y;
+        let crow = (j / 2) * stride_c;
+        for i in 0..w {
+            let c = crow + i / 2;
+            let yt = (y[yrow + i] as i32 - y_off) * y_scale;
+            let uu = u[c] as i32 - 128;
+            let vv = v[c] as i32 - 128;
+            let rr = (yt + rv * vv + ONE / 2) >> 16;
+            let gg = (yt - gu * uu - gv * vv + ONE / 2) >> 16;
+            let bb = (yt + bu * uu + ONE / 2) >> 16;
+            let o = (j * w + i) * 4;
+            out[o] = clip(rr);
+            out[o + 1] = clip(gg);
+            out[o + 2] = clip(bb);
+            out[o + 3] = 255;
+        }
+    }
+}
+
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Subsampling {
@@ -151,6 +202,14 @@ fn rgb_at(y: i64, u: i64, v: i64, depth: u8, m: Matrix, r: Range) -> (i64, i64, 
     let bb = (yt + bu * uu + (1 << 15)) >> 16;
     (rr.clamp(0, max), gg.clamp(0, max), bb.clamp(0, max))
 }
+
+// The same arithmetic as rgb_at at eight bits, for callers that sample a plane
+// pixel by pixel rather than converting a whole frame.
+pub fn yuv_pixel(y: u8, u: u8, v: u8, m: Matrix, r: Range) -> [u8; 3] {
+    let (rr, gg, bb) = rgb_at(y as i64, u as i64, v as i64, 8, m, r);
+    [rr as u8, gg as u8, bb as u8]
+}
+
 
 pub fn yuv_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, sub: Subsampling, m: Matrix, r: Range, out: &mut [u8]) {
     assert!(y.len() >= w * h, "luma plane too short");

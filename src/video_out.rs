@@ -85,7 +85,8 @@ pub fn frames(
             continue;
         }
         rgb.resize(w * h * 3, 0);
-        color::yuv420p_to_rgb24(&frame.y, &frame.u, &frame.v, w, h, choice.matrix, choice.range, &mut rgb);
+        let (stride_y, stride_c) = frame.strides();
+        color::yuv420p_to_rgb24(&frame.y, &frame.u, &frame.v, w, h, stride_y, stride_c, choice.matrix, choice.range, &mut rgb);
         let (bw, bh, buf) = match width {
             Some(max_w) if max_w as usize > 0 && (max_w as usize) < w => {
                 let (nw, nh, b) = shrink(&rgb, w, h, max_w as usize);

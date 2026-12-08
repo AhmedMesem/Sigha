@@ -7,5 +7,6 @@ license = "MIT"
 publish = false
 
 [dependencies]
+sigha-base = { path = "../crates/sigha-base" }
 sigha-codecs = { path = "../crates/sigha-codecs" }
 sigha-net = { path = "../crates/sigha-net" }

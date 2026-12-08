@@ -11,7 +11,19 @@ pub struct Frame {
 }
 
 impl Frame {
-    
+    /// The plane layout these planes were allocated with: the macroblock grid
+    /// when the planes are padded to it, the frame's own width when they are
+    /// tight. Whoever converts a plane has to know which of the two it is.
+    pub fn strides(&self) -> (usize, usize) {
+        let (cw, ch) = (self.width.div_ceil(2), self.height.div_ceil(2));
+        if self.y.len() == self.width * self.height && self.u.len() == cw * ch {
+            (self.width, cw)
+        } else {
+            let (pw, _ph) = plane_dims(self.width, self.height);
+            (pw, pw / 2)
+        }
+    }
+
     pub fn visible(&self) -> Frame {
         if self.y.len() == self.width * self.height
             && self.u.len() == self.width.div_ceil(2) * self.height.div_ceil(2)
