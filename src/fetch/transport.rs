@@ -9,6 +9,19 @@ use crate::base::refusal::Res;
 use std::path::PathBuf;
 
 pub trait Transport: Sync {
+    /// Where the bytes came from, in one word, for the sentence a person reads
+    /// at the end of a download.
+    fn kind(&self) -> &'static str {
+        "file"
+    }
+    /// What the source did that the report has to carry, in its own words.
+    ///
+    /// A source that says one thing and does another is not a detail to log:
+    /// the pieces were cut to what it said, so a file built on it is built on a
+    /// claim this program now knows is false, and the sentence has to say so.
+    fn notes(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The size of the resource when the source can say, without fetching it.
     fn size(&self, uri: &str) -> Res<Option<u64>>;
     /// Fetch a whole resource, or `length` bytes from `offset`.

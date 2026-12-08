@@ -9,7 +9,7 @@
 use super::end::{EndState, Gap, refuse};
 use super::plan::{Audio, Caps, Format, Protocol, Video};
 use super::transport::Transport;
-use super::{assemble, mpd, m3u8, page, plan, probe, state, transfer, transport, verify};
+use super::{assemble, mpd, m3u8, page, plan, probe, remote, state, transfer, transport, verify, wire};
 use crate::base::refusal::Res;
 use crate::codecs::media::container::mp4;
 
@@ -21,7 +21,7 @@ pub struct Options {
     pub transfer: transfer::Options,
 }
 
-const USAGE: &str = "usage: sigha --fetch <address> --root <directory> --out <file> [--cap 1080] [--workers 4] [--attempts 3]\n\
+const USAGE: &str = "usage: sigha --fetch <address> --out <file> [--root <directory>] [--cap 1080] [--workers 4] [--attempts 3]\n\
 exit 0 verified, 3 partial, 4 every byte arrived and this program could not check them, 1 refused before it started.\n\
 a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole";
 
@@ -79,28 +79,42 @@ fn parse(args: &[String]) -> Result<Options, String> {
         }
         i += 1;
     }
-    Ok(Options {
-        uri: uri.ok_or("no address: give one with --fetch")?,
-        root: root.ok_or("no directory: give one with --root")?,
-        out: out.ok_or("no output: give one with --out")?,
-        cap,
-        transfer: opts,
-    })
+    let uri = uri.ok_or("no address: give one with --fetch")?;
+    // A url carries its own root, so a directory is only needed when the
+    // address is a name inside one.
+    let root = match root {
+        Some(r) => r,
+        None if remote::Remote::handles(&uri) => String::new(),
+        None => return Err("no directory: give one with --root".to_string()),
+    };
+    Ok(Options { uri, root, out: out.ok_or("no output: give one with --out")?, cap, transfer: opts })
 }
 
 fn go(o: &Options) -> Res<EndState> {
-    let t = transport::Directory::new(&o.root);
+    // The address decides which transport: a url is fetched over the network
+    // through the seam in `wire`, anything else is a name inside the
+    // directory. Both are the same trait, so the rest of the path cannot tell
+    // them apart and does not need to.
+    let t: Box<dyn Transport> = if remote::Remote::handles(&o.uri) {
+        Box::new(remote::Remote::new(
+            Box::new(wire::NetWire::new(std::time::Duration::from_secs(120), 64 << 20)),
+            8 << 20,
+        ))
+    } else {
+        Box::new(transport::Directory::new(&o.root))
+    };
+    let t = &*t;
     let head = t.get(&o.uri, None)?;
     match probe::classify(&head) {
-        probe::What::Playlist => playlist(o, &t, &o.uri, String::from_utf8_lossy(&head).to_string()),
-        probe::What::Manifest => manifest(o, &t, &head),
+        probe::What::Playlist => playlist(o, t, &o.uri, String::from_utf8_lossy(&head).to_string()),
+        probe::What::Manifest => manifest(o, t, &head),
         probe::What::Media { .. } => {
             let reason = format!("chose {} by its content, not by its extension", o.uri);
             println!("{reason}");
             let dir = parts_dir(o);
             let j = state::Journal::at(&journal_path(o));
-            let got = transfer::progressive(&t, &o.uri, None, &dir, &j, &o.transfer)?;
-            finish(o, &got, verify::Expected::default(), &reason, &[])
+            let got = transfer::progressive(t, &o.uri, None, &dir, &j, &o.transfer)?;
+            finish(o, &got, verify::Expected::default(), &reason, &[], t)
         }
         probe::What::Page => {
             let html = String::from_utf8_lossy(&head).to_string();
@@ -116,7 +130,7 @@ fn clone_options(o: &Options) -> Options {
     Options { uri: o.uri.clone(), root: o.root.clone(), out: o.out.clone(), cap: o.cap, transfer: o.transfer.clone() }
 }
 
-fn playlist(o: &Options, t: &transport::Directory, uri: &str, text: String) -> Res<EndState> {
+fn playlist(o: &Options, t: &dyn Transport, uri: &str, text: String) -> Res<EndState> {
     let first = m3u8::parse(&text)?;
     match first.kind {
         m3u8::Kind::Master => {
@@ -198,7 +212,7 @@ fn dummy_variant() -> m3u8::Variant {
 
 fn media_playlist(
     o: &Options,
-    t: &transport::Directory,
+    t: &dyn Transport,
     uri: &str,
     media: m3u8::Playlist,
     reason: &str,
@@ -234,10 +248,10 @@ fn media_playlist(
     let j = state::Journal::at(&journal_path(o));
     let mut got = transfer::pieces(t, &pieces, &dir, &j, &o.transfer)?;
     let unchecked = cut_short(&mut got, &pieces, &media, media.map.as_ref().map(|_| 0));
-    finish(o, &got, exp, reason, &unchecked)
+    finish(o, &got, exp, reason, &unchecked, t)
 }
 
-fn manifest(o: &Options, t: &transport::Directory, head: &[u8]) -> Res<EndState> {
+fn manifest(o: &Options, t: &dyn Transport, head: &[u8]) -> Res<EndState> {
     let mut m = mpd::parse(head)?;
     // An address inside the document is relative to the document's own
     // location, the same rule the playlist path follows, unless the document
@@ -285,7 +299,7 @@ fn manifest(o: &Options, t: &transport::Directory, head: &[u8]) -> Res<EndState>
     let mut got = transfer::pieces(t, &pieces, &dir, &j, &o.transfer)?;
     let unchecked = cut_short_manifest(&mut got, &pieces, declared, rep.addressing.init().map(|_| 0));
     let reason = choice.reason.clone();
-    finish(o, &got, exp, &reason, &unchecked)
+    finish(o, &got, exp, &reason, &unchecked, t)
 }
 
 fn format_of(rep: &mpd::Representation) -> Format {
@@ -607,6 +621,7 @@ fn finish(
     exp: verify::Expected,
     reason: &str,
     unchecked: &[usize],
+    t: &dyn Transport,
 ) -> Res<EndState> {
     let joined = assemble::concat(&got.parts, &o.out)?;
     if got.gaps.is_empty() {
@@ -628,7 +643,8 @@ fn finish(
             };
             end = EndState::Unverified(super::end::Unverified { why });
         }
-        println!("{}: {}", o.out, end.line());
+        let end = with_source_notes(end, &t.notes());
+        println!("{}: {}", o.out, end.line(t.kind()));
         return Ok(end);
     }
     // Assemble what did arrive and report it as partial: an hour of transfer is
@@ -644,10 +660,32 @@ fn finish(
             }
         }
     }
-    let end = EndState::Partial(super::end::Partial { gaps });
-    println!("{}: {}", o.out, end.line());
+    let end = with_source_notes(EndState::Partial(super::end::Partial { gaps }), &t.notes());
+    println!("{}: {}", o.out, end.line(t.kind()));
     let _ = reason;
     Ok(end)
+}
+
+/// What a source that contradicted itself does to the answer.
+///
+/// A note never makes a report better. A verified file becomes unverified,
+/// because the pieces were cut to a length the source has now contradicted and
+/// the file was built on a claim this program knows is false; a partial stays
+/// partial, and the note joins the gaps so the sentence still carries it.
+fn with_source_notes(end: EndState, notes: &[String]) -> EndState {
+    if notes.is_empty() {
+        return end;
+    }
+    match end {
+        EndState::Verified => EndState::Unverified(super::end::Unverified { why: notes.join("; ") }),
+        EndState::Partial(mut p) => {
+            for n in notes {
+                p.gaps.push(Gap { at: "the source".into(), what: n.clone() });
+            }
+            EndState::Partial(p)
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -915,5 +953,25 @@ mod tests {
         let o = options("m.mpd", dir.to_str().unwrap(), &out("dynamic.mp4"));
         let e = go(&o).unwrap_err();
         assert!(e.message().contains("live"), "{}", e.message());
+    }
+
+    #[test]
+    fn a_source_that_contradicted_itself_cannot_come_out_verified() {
+        let note = "the source sent 1000 bytes when 500 were asked for at 0, so the length it declared is not the length it has".to_string();
+        let e = with_source_notes(EndState::Verified, &[note.clone()]);
+        assert!(matches!(e, EndState::Unverified(_)), "{e:?}");
+        assert!(e.line("http").contains("sent 1000 bytes"), "{}", e.line("http"));
+        assert!(e.line("http").ends_with("(http)"), "{}", e.line("http"));
+        let p = EndState::Partial(crate::fetch::end::Partial {
+            gaps: vec![crate::fetch::end::Gap { at: "segment 3".into(), what: "short".into() }],
+        });
+        match with_source_notes(p, &[note]) {
+            EndState::Partial(p) => {
+                assert_eq!(p.gaps.len(), 2, "the gap that was already there is kept");
+                assert_eq!(p.gaps[1].at, "the source");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(with_source_notes(EndState::Verified, &[]), EndState::Verified);
     }
 }

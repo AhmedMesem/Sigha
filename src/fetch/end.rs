@@ -59,10 +59,16 @@ impl EndState {
         }
     }
 
-    /// The one sentence a person reads. It always names the state first, and
-    /// for the two states that are not success it says what was found.
-    pub fn line(&self) -> String {
-        match self {
+    /// The one sentence a person reads. It always names the state first, says
+    /// what was found when the state is not success, and ends with where the
+    /// bytes came from.
+    ///
+    /// The source is part of the sentence and not a detail beside it: a person
+    /// reading "verified" has to know whether the file came off a network or
+    /// off a disk, and that is a question about trust rather than about
+    /// transport.
+    pub fn line(&self, source: &str) -> String {
+        let body = match self {
             EndState::Verified => {
                 "verified: every byte arrived and the first and last frames decoded".to_string()
             }
@@ -77,7 +83,8 @@ impl EndState {
             EndState::Unverified(u) => {
                 format!("unverified: every byte arrived, but this program cannot check them: {}", u.why)
             }
-        }
+        };
+        format!("{body} ({source})")
     }
 }
 
@@ -154,7 +161,7 @@ mod tests {
             Gap { at: "segment 12".into(), what: "65536 bytes short".into() },
             Gap { at: "the last frame".into(), what: "no slice header".into() },
         ]);
-        assert_eq!(s.line(), "partial: segment 12: 65536 bytes short (and 1 more)");
+        assert_eq!(s.line("file"), "partial: segment 12: 65536 bytes short (and 1 more) (file)");
         assert_eq!(s.name(), "partial");
     }
 
@@ -162,8 +169,8 @@ mod tests {
     fn an_unverified_file_says_what_could_not_be_checked() {
         let s = unverified("no hevc decoder, so the first and last frames could not be decoded");
         assert_eq!(
-            s.line(),
-            "unverified: every byte arrived, but this program cannot check them: no hevc decoder, so the first and last frames could not be decoded"
+            s.line("http"),
+            "unverified: every byte arrived, but this program cannot check them: no hevc decoder, so the first and last frames could not be decoded (http)"
         );
     }
 }
