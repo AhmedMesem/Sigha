@@ -279,7 +279,11 @@ impl<'a> CabacI<'a> {
                 continue;
             }
             let cat = if kind == MbKind::I16x16 { CAT_LUMA_AC } else { CAT_LUMA_4X4 };
-            let (start, end, max) = if kind == MbKind::I16x16 { (1, 15, 15) } else { (0, 15, 16) };
+            // 7.3.5.3.1 passes max( 0, startIdx - 1 ) to residual_block, and for
+            // an Intra_16x16 AC block startIdx is 1, so the first coefficient read
+            // is levelListIdx 0. Starting at 1 skips the first AC coefficient and
+            // shifts every context after it by one.
+            let (start, end, max) = if kind == MbKind::I16x16 { (0, 14, 15) } else { (0, 15, 16) };
             let inc = self.r.cbf_inc(cat, mbx, mby, blk, 0);
             let (c, any) = self.r.residual_block(cat, start, end, max, inc)?;
             coeffs += count(&c);
