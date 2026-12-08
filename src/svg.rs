@@ -1812,4 +1812,41 @@ mod tests {
         let segs = s.items.first().map(|i| i.path.segs.len()).unwrap_or(0);
         assert_eq!(segs, 6);
     }
+
+    #[test]
+    fn a_blend_filter_resolves_to_a_graph_with_named_inputs() {
+        // What feBlend needs and the single-blur model could not express: two
+        // inputs, named, in document order, with the second one still the raw
+        // source rather than the first node's result.
+        let src = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><defs><filter id=\"f\"><feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"2\" result=\"b\"/><feColorMatrix in=\"b\" type=\"saturate\" values=\"0\" result=\"c\"/><feBlend in=\"c\" in2=\"SourceGraphic\" mode=\"multiply\"/></filter></defs></svg>";
+        let root = xml::parse(src).expect("the fixture parses");
+        let mut defs = HashMap::new();
+        collect_defs(&root, &mut defs);
+        let g = filters_of(&defs);
+        let f = g.get("f").expect("the filter is a graph");
+        assert_eq!(f.nodes.len(), 3, "three primitives, three nodes, got {:?}", f.nodes);
+        match &f.nodes[0] {
+            FxNode::Blur { input, sigma, result } => {
+                assert_eq!(*input, FxInput::Source, "the blur reads the source");
+                assert_eq!(*sigma, 2.0, "stdDeviation is the sigma");
+                assert_eq!(result, "b", "its result is named");
+            }
+            other => assert!(false, "the first node is the blur, got {other:?}"),
+        }
+        match &f.nodes[1] {
+            FxNode::Matrix { input, result, .. } => {
+                assert_eq!(*input, FxInput::Named("b".to_string()), "the matrix reads the blur");
+                assert_eq!(result, "c", "its result is named");
+            }
+            other => assert!(false, "the second node is the matrix, got {other:?}"),
+        }
+        match &f.nodes[2] {
+            FxNode::Blend { input, input2, mode, .. } => {
+                assert_eq!(*input, FxInput::Named("c".to_string()), "in reads the matrix");
+                assert_eq!(*input2, FxInput::Source, "in2 is the raw source, not the chain's end");
+                assert_eq!(*mode, BlendMode::Multiply, "the mode is read from the attribute");
+            }
+            other => assert!(false, "the third node is the blend, got {other:?}"),
+        }
+    }
 }

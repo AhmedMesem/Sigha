@@ -1942,4 +1942,23 @@ mod tests {
         assert_eq!(t.pixel(2, 2), [255, 255, 255], "and outside the shape nothing changed");
     }
 
+
+    #[test]
+    fn a_blurred_blend_keeps_its_bytes() {
+        // A pin, not a comparison: one small render at a fixed size, hashed, so
+        // any change to the filter graph that moves a pixel shows up here with a
+        // number in it. FNV-1a over the RGB bytes of a 32 by 32 render at scale
+        // 1, produced by `cargo test --lib a_blurred_blend_keeps_its_bytes` on
+        // this tree. The rasteriser is ours and single threaded, so the bytes do
+        // not depend on the machine; if that ever stops being true, pin the
+        // graph shape instead of this hash.
+        let s = doc("width=\"32\" height=\"32\"><defs><filter id=\"f\"><feGaussianBlur stdDeviation=\"2\" result=\"b\"/><feBlend in=\"b\" in2=\"SourceGraphic\" mode=\"multiply\"/></filter></defs><rect x=\"8\" y=\"8\" width=\"16\" height=\"16\" fill=\"#3c78c8\" filter=\"url(#f)\"/></svg>");
+        let t = render(&s, 1.0);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in &t.data {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        assert_eq!(h, 0xe2c6_fb6a_d241_7e25, "the render hash, got {h:#x}");
+    }
 }
