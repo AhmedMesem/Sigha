@@ -6787,7 +6787,7 @@ measured: None,
                                 center: false,
                                 children: vec![boxed(Text::new(
                                     &line,
-                                    10.0,
+                                    crate::wui::tree::TEXT_MIN_PX,
                                     rgb_of(theme::TEXT_SECONDARY),
                                 ))],
                             }),
