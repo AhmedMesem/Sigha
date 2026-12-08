@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::deblock::{self, MbFilter};
 use super::decode;
 use super::dpb::{Dpb, Picture as Buffered};
@@ -27,20 +12,9 @@ use super::slice;
 use super::sps::{self, Sps};
 use crate::media::util::{err, Result};
 
-
-
-
-
 pub(crate) struct Picture {
     pub frame: Frame,
 }
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopFilter {
@@ -48,34 +22,9 @@ pub enum LoopFilter {
     On,
 }
 
-
-
-
-
-
-
 pub fn decode_stream(stream: &[u8], filter: LoopFilter) -> Result<Vec<Frame>> {
     Ok(decode_pictures(stream, filter)?.into_iter().map(|p| p.frame).collect())
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<Picture>> {
     let nals = nal::split_annex_b(stream);
@@ -83,21 +32,12 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
         return err("h264: the stream has no NAL units");
     }
     
-    
-    
-    
-    
     let mut sps_raw: Vec<u8> = Vec::new();
     let mut pps_raw: Vec<u8> = Vec::new();
     let mut sps: Option<Sps> = None;
     let mut pps: Option<Pps> = None;
     
-    
-    
-    
     let mut dpb: Option<Dpb<Frame>> = None;
-    
-    
     
     let mut poc_state = slice::PocState::new();
     let mut out: Vec<Picture> = Vec::new();
@@ -127,10 +67,6 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                 };
                 let header = slice::parse(&n.rbsp(), sps, pps, n.kind, n.nal_ref_idc)?;
                 
-                
-                
-                
-                
                 let mut one = sps_raw.clone();
                 one.extend_from_slice(&pps_raw);
                 let mut picture_slices: Vec<(Vec<u8>, slice::SliceHeader)> = Vec::new();
@@ -157,16 +93,10 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                 skip_before = j;
                 if n.kind == 5 {
                     
-                    
-                    
-                    
                     let first = match filter {
                         LoopFilter::On => decode::decode_idr_deblocked(&one)?,
                         LoopFilter::Off => decode::decode_idr(&one)?,
                     };
-                    
-                    
-                    
                     
                     poc_state = slice::PocState::new();
                     let (top, bottom) = poc_state.picture_order_count(&first.slice, &first.sps)?;
@@ -175,7 +105,6 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                         Dpb::new(first.sps.max_num_ref_frames as usize, first.sps.log2_max_frame_num)
                     });
                     buffer.max_refs = (first.sps.max_num_ref_frames as usize).max(1);
-                    
                     
                     buffer.insert(
                         Buffered {
@@ -189,19 +118,11 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                         first.slice.marking.as_ref(),
                     )?;
                     
-                    
-                    
-                    
-                    
                     out.push(Picture {
                         frame: first.frame,
                     });
                     saw_idr = true;
                 } else if matches!(header.slice_type, slice::SliceType::I) {
-                    
-                    
-                    
-                    
                     
                     let pic = match filter {
                         LoopFilter::On => decode::decode_i_picture_deblocked(&one)?,
@@ -234,13 +155,8 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                     };
                     let (top, bottom) = poc_state.picture_order_count(&header, sps)?;
                     
-                    
-                    
-                    
                     let poc = top.min(bottom);
                     let picture = {
-                        
-                        
                         
                         decode_picture(&picture_slices, sps, pps, buffer, filter)?
                     };
@@ -269,7 +185,6 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
     Ok(out)
 }
 
-
 fn decode_picture(
     slices: &[(Vec<u8>, slice::SliceHeader)],
     sps: &Sps,
@@ -278,39 +193,22 @@ fn decode_picture(
     filter: LoopFilter,
 ) -> Result<Picture> {
     
-    
-    
     pps::check_supported(pps)?;
     let width_mbs = sps.pic_width_in_mbs;
     let height_mbs = sps.pic_height_in_map_units;
     let total = width_mbs * height_mbs;
     
-    
-    
-    
-    
     let (w4, h4) = (width_mbs * 4, height_mbs * 4);
     let mut frame = Frame::new(sps.width(), sps.height());
     let mut qp_y = vec![0i32; total];
     
-    
-    
-    
     let mut mbs = vec![MbFilter::all_intra(); total];
 
-    
-    
-    
-    
-    
     let mut first_header: Option<slice::SliceHeader> = None;
     let mut count = 0usize;
     let mut next_mb = 0usize;
     for (index, (rbsp, header)) in slices.iter().enumerate() {
         let header = header.clone();
-        
-        
-        
         
         let end = slices
             .get(index + 1)
@@ -329,8 +227,6 @@ fn decode_picture(
             ));
         }
         
-        
-        
         let refs = reference_list(
             buffer,
             header.num_ref_idx_l0,
@@ -338,8 +234,6 @@ fn decode_picture(
             header.frame_num,
             sps.log2_max_frame_num,
         )?;
-        
-        
         
         let mut counts = Counts::new(width_mbs, height_mbs);
         let mut modes = Modes::new(width_mbs, height_mbs);
@@ -351,9 +245,6 @@ fn decode_picture(
         }
         let slice_base = pps.pic_init_qp + header.slice_qp_delta;
         let start = header.first_mb_in_slice as usize;
-        
-        
-        
         
         let slice_start = reconstruct::SliceStart { first_mb: start, width_mbs };
         let mut qp = -1i32;
@@ -369,7 +260,6 @@ fn decode_picture(
             let (mb_x, mb_y) = (addr % width_mbs, addr / width_mbs);
             let mv = skip_vector(&grid, mb_x, mb_y, w4, h4);
             copy_prediction(&mut frame, &refs, header.weights.as_ref(), mb_x, mb_y, mv)?;
-            
             
             let mb_qp = if qp < 0 { slice_base } else { qp };
             qp_y[addr] = mb_qp;
@@ -388,10 +278,6 @@ fn decode_picture(
         let (mb_x, mb_y) = (addr % width_mbs, addr / width_mbs);
         let parsed = mb::parse_p(&mut reader, 1, header.num_ref_idx_l0).map_err(|e| {
             
-            
-            
-            
-            
             crate::media::util::MediaError(format!(
                 "h264: this build does not decode something in the macroblock syntax of this slice, which runs from macroblock {start} to {end} (stopped at {addr}): {e}"
             ))
@@ -400,9 +286,6 @@ fn decode_picture(
         qp_y[addr] = qp;
         match &parsed.kind {
             MbKind::Inter { partition, mvd, ref_idx, sub_types } => {
-                
-                
-                
                 
                 let cells = mb::partition_rects(*partition, sub_types)?;
                 if cells.len() != mvd.len() {
@@ -414,9 +297,6 @@ fn decode_picture(
                     ));
                 }
                 let mut mvs: Vec<Mv> = Vec::with_capacity(cells.len());
-                
-                
-                
                 
                 let mut ref_idxs: Vec<u32> = Vec::with_capacity(cells.len());
                 for (cell, d) in cells.iter().zip(mvd) {
@@ -447,15 +327,8 @@ fn decode_picture(
                 )
                 .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
                 
-                
-                
-                
                 let mut record_mv = [Mv::ZERO; 16];
                 let mut record_ref = [-1i8; 16];
-                
-                
-                
-                
                 
                 let canonical: Vec<i8> = ref_idxs
                     .iter()
@@ -477,10 +350,6 @@ fn decode_picture(
                         }
                     }
                 }
-                
-                
-                
-                
                 
                 let mut coeff = 0u16;
                 for by in 0..4usize {
@@ -508,8 +377,6 @@ fn decode_picture(
                 )
                 .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
                 fill_cells(&mut grid, w4, h4, mb_x * 4, mb_y * 4, 4, 4, Neighbour::no_prediction());
-                
-                
                 
                 mbs[addr] = MbFilter::all_intra();
             }
@@ -545,14 +412,9 @@ fn decode_picture(
         ));
     }
 
-    
-    
-    
-    
     if filter == LoopFilter::On && header.disable_deblocking_filter_idc == 2 && count > 1 {
         return err("h264: this picture asks for the loop filter everywhere except across its slice boundaries, and this build filters a whole picture");
     }
-    
     
     if filter == LoopFilter::On && header.disable_deblocking_filter_idc != 1 {
         let params = deblock::LoopFilterParams {
@@ -565,8 +427,6 @@ fn decode_picture(
     Ok(Picture { frame })
 }
 
-
-
 fn cell_at(grid: &[Neighbour], x: i32, y: i32, w4: usize, h4: usize) -> Neighbour {
     if x < 0 || y < 0 || x as usize >= w4 || y as usize >= h4 {
         Neighbour::UNAVAILABLE
@@ -574,13 +434,6 @@ fn cell_at(grid: &[Neighbour], x: i32, y: i32, w4: usize, h4: usize) -> Neighbou
         grid[(y as usize) * w4 + (x as usize)]
     }
 }
-
-
-
-
-
-
-
 
 fn neighbours_at(
     grid: &[Neighbour],
@@ -596,8 +449,6 @@ fn neighbours_at(
     let d = cell_at(grid, x as i32 - 1, y as i32 - 1, w4, h4);
     (a, b, c, d)
 }
-
-
 
 fn fill_cells(
     grid: &mut [Neighbour],
@@ -619,25 +470,14 @@ fn fill_cells(
     }
 }
 
-
-
 fn skip_vector(grid: &[Neighbour], mb_x: usize, mb_y: usize, w4: usize, h4: usize) -> Mv {
     let (a, b, mut c, d) = neighbours_at(grid, w4, h4, mb_x * 4, mb_y * 4, 4);
-    
-    
-    
     
     if !c.available && d.available {
         c = d;
     }
     motion::skip(a, b, c)
 }
-
-
-
-
-
-
 
 fn partition_ref_index(partition: PPartition, cell: &mb::SubPartition, ref_idx: &[u32]) -> u32 {
     let index = match partition {
@@ -649,24 +489,6 @@ fn partition_ref_index(partition: PPartition, cell: &mb::SubPartition, ref_idx: 
     *ref_idx.get(index).unwrap_or(&0)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn predict_partition(
     partition: PPartition,
     cell: &mb::SubPartition,
@@ -677,8 +499,6 @@ fn predict_partition(
     want: u32,
 ) -> Mv {
     
-    
-    
     let c_eff = if !c.available && diag.available { diag } else { c };
     let matches = |n: Neighbour| n.available && n.ref_idx == want as i32;
     let preferred = match partition {
@@ -688,14 +508,11 @@ fn predict_partition(
     };
     match preferred {
         
-        
-        
         None => motion::predict(a, b, c_eff, want),
         Some(n) if matches(n) => n.mv,
         Some(_) => motion::predict(a, b, c_eff, want),
     }
 }
-
 
 fn copy_prediction(
     frame: &mut Frame,
@@ -706,13 +523,10 @@ fn copy_prediction(
     mv: Mv,
 ) -> Result<()> {
     
-    
-    
     let reference = inter_recon::pick(refs, 0)?;
     let (px, py) = (mb_x * 16, mb_y * 16);
     let (cx, cy) = (mb_x * 8, mb_y * 8);
     let mut luma = motion::luma_block(reference, px as i32, py as i32, 16, 16, mv);
-    
     
     inter_recon::weight_block(&mut luma, weights, 0, 0)?;
     for y in 0..16usize {
@@ -732,22 +546,6 @@ fn copy_prediction(
     Ok(())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn reference_list<'a>(
     dpb: &'a Dpb<Frame>,
     active: u32,
@@ -757,9 +555,6 @@ fn reference_list<'a>(
 ) -> Result<Vec<&'a Frame>> {
     let max_pic_num = 1i64 << log2_max_frame_num;
     let curr = current_frame_num as i64;
-    
-    
-    
     
     let wrap = |frame_num: u32| -> i64 {
         let f = frame_num as i64;
@@ -794,12 +589,6 @@ fn reference_list<'a>(
     }
     entries.truncate(active as usize);
 
-    
-    
-    
-    
-    
-    
     let filler = *entries.last().expect("the list is not empty");
     entries.push(filler);
     let mut pred = curr;
@@ -840,8 +629,6 @@ fn reference_list<'a>(
         let at = place_at.min(entries.len());
         entries.insert(at, pic);
         
-        
-        
         let mut i = at + 1;
         while i < entries.len() {
             if (entries[i].0, entries[i].1) == key {
@@ -855,14 +642,6 @@ fn reference_list<'a>(
     entries.truncate(active as usize);
     Ok(entries.into_iter().map(|e| e.2).collect())
 }
-
-
-
-
-
-
-
-
 
 pub const REFUSALS: &[(&str, &str)] = &[
     (
@@ -886,5 +665,3 @@ pub const REFUSALS: &[(&str, &str)] = &[
         "tried: frame 1's chroma went from 34 Cb and 54 Cr differing samples to 106 and 141",
     ),
 ];
-
-

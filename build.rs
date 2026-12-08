@@ -1,19 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
 use std::process::Command;
-
-
-
 
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
@@ -24,10 +9,6 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    
-    
-    
-    
     
     let head = git(&["rev-parse", "--git-path", "HEAD"]).unwrap_or_else(|| ".git/HEAD".to_string());
     println!("cargo:rerun-if-changed={head}");
@@ -40,8 +21,6 @@ fn main() {
     let sha = git(&["rev-parse", "--short", "HEAD"])
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "unknown".to_string());
-    
-    
     
     let dirty = match git(&["status", "--porcelain"]) {
         Some(s) if s.is_empty() => "clean",

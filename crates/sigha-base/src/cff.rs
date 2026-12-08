@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, Default)]
 pub struct Index {
     ranges: Vec<(usize, usize)>,
@@ -22,18 +9,15 @@ impl Index {
         self.ranges.len()
     }
 
-    
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
 
-    
     pub fn get<'a>(&self, i: usize, data: &'a [u8]) -> Option<&'a [u8]> {
         let (start, end) = *self.ranges.get(i)?;
         data.get(start..end)
     }
 }
-
 
 pub type Dict = Vec<(Vec<f64>, u16)>;
 
@@ -50,7 +34,6 @@ fn be32(data: &[u8], at: usize) -> Option<u32> {
     }
     Some(v)
 }
-
 
 pub fn index(data: &[u8], at: usize) -> Option<(Index, usize)> {
     let count = usize::from(be16(data, at)?);
@@ -92,7 +75,6 @@ pub fn index(data: &[u8], at: usize) -> Option<(Index, usize)> {
     let next = data_at.checked_add(offsets.last().copied()?.checked_sub(1)?)?;
     Some((Index { ranges }, next))
 }
-
 
 pub fn dict(data: &[u8]) -> Option<Dict> {
     let mut out = Vec::new();
@@ -180,7 +162,6 @@ fn number_of(entries: &Dict, op: u16, default: f64) -> f64 {
     operands_of(entries, op).and_then(|v| v.first().copied()).unwrap_or(default)
 }
 
-
 #[derive(Clone, Debug, Default)]
 pub struct Private {
     
@@ -190,8 +171,6 @@ pub struct Private {
     
     pub subrs: Index,
 }
-
-
 
 const STANDARD_STRINGS: [&str; 391] = [
     ".notdef", "space", "exclam", "quotedbl", "numbersign", "dollar", "percent", "ampersand",
@@ -250,9 +229,6 @@ const STANDARD_STRINGS: [&str; 391] = [
     "Regular", "Roman", "Semibold",
 ];
 
-
-
-
 const STANDARD_ENCODING: [(u8, &str); 150] = [
     (0x00, ".notdef"), (0x20, "space"), (0x21, "exclam"), (0x22, "quotedbl"),
     (0x23, "numbersign"), (0x24, "dollar"), (0x25, "percent"), (0x26, "ampersand"),
@@ -287,7 +263,6 @@ const STANDARD_ENCODING: [(u8, &str); 150] = [
     (0xf9, "oslash"), (0xfa, "oe"), (0xfb, "germandbls"),
 ];
 
-
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     charstrings: Index,
@@ -297,11 +272,9 @@ pub struct Program {
     
     fd_select: Vec<u8>,
     
-    
     cids: Vec<u32>,
     
     strings: Index,
-    
     
     sids: Vec<u16>,
     
@@ -374,29 +347,14 @@ fn fd_select(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-
-
-
-
-
 fn cid_charset(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u32>> {
     let runs = charset_runs(data, at, glyphs)?;
     Some(runs.into_iter().map(u32::from).collect())
 }
 
-
-
-
-
 fn name_charset(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u16>> {
     charset_runs(data, at, glyphs)
 }
-
-
-
-
-
-
 
 fn charset_runs(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u16>> {
     if glyphs == 0 {
@@ -436,8 +394,6 @@ fn charset_runs(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u16>> {
     Some(out)
 }
 
-
-
 fn units_per_em_of(entries: &Dict) -> f32 {
     let scale = operands_of(entries, TOP_FONT_MATRIX)
         .and_then(|v| v.first().copied())
@@ -469,9 +425,6 @@ impl Program {
         let glyphs = charstrings.len();
         let cid = operands_of(&entries, TOP_ROS).is_some();
         
-        
-        
-        
         let cids = if cid {
             match offset_of(&entries, TOP_CHARSET) {
                 None | Some(0) => (0..glyphs as u32).collect(),
@@ -481,8 +434,6 @@ impl Program {
         } else {
             Vec::new()
         };
-        
-        
         
         let sids = if cid {
             Vec::new()
@@ -533,7 +484,6 @@ impl Program {
         self.cid
     }
 
-    
     pub fn units_per_em(&self) -> f32 {
         if self.upem > 0.0 {
             self.upem
@@ -542,10 +492,6 @@ impl Program {
         }
     }
 
-    
-    
-    
-    
     pub fn gid_for_cid(&self, cid: u32) -> Option<usize> {
         if !self.cid {
             return None;
@@ -553,9 +499,6 @@ impl Program {
         self.cids.iter().position(|&c| c == cid)
     }
 
-    
-    
-    
     pub fn gid_for_sid(&self, sid: u16) -> Option<usize> {
         if self.cid {
             return None;
@@ -563,15 +506,11 @@ impl Program {
         self.sids.iter().position(|&s| s == sid)
     }
 
-    
-    
     pub fn gid_for_standard_code(&self, code: u8, data: &[u8]) -> Option<usize> {
         let name = STANDARD_ENCODING.iter().find(|(c, _)| *c == code).map(|(_, n)| *n)?;
         self.gid_for_name(name, data)
     }
 
-    
-    
     pub fn gid_for_name(&self, name: &str, data: &[u8]) -> Option<usize> {
         if self.cid {
             return None;
@@ -579,9 +518,6 @@ impl Program {
         (1..self.sids.len()).find(|&g| self.sid_name(self.sids[g], data).as_deref() == Some(name))
     }
 
-    
-    
-    
     pub fn sid_name(&self, sid: u16, data: &[u8]) -> Option<String> {
         if let Some(name) = STANDARD_STRINGS.get(usize::from(sid)) {
             return Some((*name).to_string());
@@ -590,10 +526,6 @@ impl Program {
         Some(String::from_utf8_lossy(self.strings.get(i, data)?).into_owned())
     }
 
-    
-    
-    
-    
     pub fn advance(&self, gid: usize, data: &[u8]) -> Option<f64> {
         let code = self.charstring(gid, data)?;
         let private = self.private_of(gid)?;
@@ -615,7 +547,6 @@ impl Program {
         &self.global_subrs
     }
 
-    
     pub fn private_of(&self, gid: usize) -> Option<&Private> {
         if gid >= self.charstrings.len() {
             return None;
@@ -624,10 +555,6 @@ impl Program {
         self.privates.get(fd)
     }
 
-    
-    
-    
-    
     pub fn outline(
         &self,
         gid: usize,
@@ -642,7 +569,6 @@ impl Program {
             return bbox;
         };
         
-        
         let base = self.gid_for_standard_code(seac.bchar, data)?;
         let accent = self.gid_for_standard_code(seac.achar, data)?;
         let mut union: Option<crate::font::Bbox> = None;
@@ -651,7 +577,6 @@ impl Program {
             let private = self.private_of(g)?;
             let mut shifted = Shifted { sink: &mut *sink, dx, dy };
             let b = crate::charstring::outline(part, data, &self.global_subrs, &private.subrs, &mut shifted)?;
-            
             
             let b = crate::font::Bbox { x_min: b.x_min + dx, y_min: b.y_min + dy, x_max: b.x_max + dx, y_max: b.y_max + dy };
             union = Some(match (union, b) {
@@ -667,13 +592,10 @@ impl Program {
         union
     }
 
-    
-
     pub fn font_dict_count(&self) -> usize {
         self.privates.len()
     }
 }
-
 
 struct Shifted<'a> {
     sink: &'a mut dyn crate::font::OutlineSink,
@@ -699,4 +621,3 @@ impl crate::font::OutlineSink for Shifted<'_> {
         self.sink.close()
     }
 }
-

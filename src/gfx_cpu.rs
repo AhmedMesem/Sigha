@@ -1,25 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -34,7 +12,6 @@ use crate::wui::tree::TextSink;
 use crate::base::raster::{self, Stats as Profile};
 #[cfg(target_os = "linux")]
 use crate::x11_shm::X11Shm;
-
 
 pub const ATLAS_ID: TexId = 1;
 const ATLAS_START: u32 = 1024;
@@ -68,8 +45,6 @@ impl CpuAtlas {
         [u, u, u, u]
     }
 
-    
-    
     fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
         let (pw, ph) = (w + 2, h + 2);
         if self.cursor_x + pw > self.size {
@@ -122,20 +97,13 @@ struct CpuPic {
     h: u32,
     id: TexId,
     
-    
     seen: u64,
 }
-
-
 
 enum TexRef<'a> {
     Atlas(&'a [u8], u32),
     Pic(&'a [u8], u32, u32),
 }
-
-
-
-
 
 trait PresentSink {
     fn ensure(&mut self, w: u32, h: u32) -> Result<*mut u8, String>;
@@ -161,13 +129,6 @@ impl PresentSink for X11Shm {
         X11Shm::put_band(self, y0, y1).map_err(|e| e.to_string())
     }
 }
-
-
-
-
-
-
-
 
 #[cfg(windows)]
 struct WinDib {
@@ -226,8 +187,6 @@ impl WinDib {
         WinDib { hwnd, fb: vec![0u8; (w as usize) * (h as usize) * 4], w, h }
     }
 
-    
-    
     fn header(&self) -> BitmapInfoHeader {
         BitmapInfoHeader {
             bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
@@ -299,16 +258,10 @@ impl PresentSink for crate::wui::mac::LayerPresent {
         Ok(crate::wui::mac::LayerPresent::ensure(self, w, h))
     }
 
-    
-    
     fn put_band(&mut self, _y0: u32, _y1: u32) -> Result<(), String> {
         self.present()
     }
 }
-
-
-
-
 
 fn present_band(
     sink: &mut dyn PresentSink,
@@ -354,9 +307,6 @@ pub struct CpuBackend {
     shm: Option<Box<dyn PresentSink>>,
     upload_ms: f32,
     
-    
-    
-    
     moved_rows: Option<(u32, u32)>,
     
     spans_dump: Vec<(TexId, (u32, u32, u32, u32, Vec<u8>))>,
@@ -364,32 +314,14 @@ pub struct CpuBackend {
     dump_done: bool,
 }
 
-
-
-
-
-
-
 struct Shade {
     uv: [[f32; 2]; 3],
     col: [[f32; 4]; 3],
     
-    
-    
-    
-    
-    
-    
-    
-    
     solid: bool,
 }
 
-
 impl CpuBackend {
-    
-    
-    
     
     #[cfg(target_os = "linux")]
     pub fn new(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<CpuBackend, String> {
@@ -397,7 +329,6 @@ impl CpuBackend {
             RawWindowHandle::Xlib(wh) => wh.window as u32,
             RawWindowHandle::Xcb(wh) => wh.window.get(),
             RawWindowHandle::Wayland(_) => {
-                
                 
                 let (display, surface, shm) = crate::wui::wl_win::shm_handles()
                     .ok_or_else(|| "cpu backend on wayland: no window on this thread".to_string())?;
@@ -416,9 +347,6 @@ impl CpuBackend {
         Ok(CpuBackend::with_shm(Some(Box::new(shm)), w, h, "cpu/shm (x11)".to_string()))
     }
 
-    
-    
-    
     #[cfg(windows)]
     pub fn new(_display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<CpuBackend, String> {
         let hwnd = match window {
@@ -429,9 +357,6 @@ impl CpuBackend {
         Ok(CpuBackend::with_shm(Some(Box::new(dib)), w, h, "cpu/gdi (win32)".to_string()))
     }
 
-    
-    
-    
     #[cfg(target_os = "macos")]
     pub fn new(_display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<CpuBackend, String> {
         let view = match window {
@@ -442,7 +367,6 @@ impl CpuBackend {
         Ok(CpuBackend::with_shm(Some(Box::new(sink)), w, h, "cpu/layer (appkit)".to_string()))
     }
 
-    
     pub fn headless(w: u32, h: u32) -> CpuBackend {
         CpuBackend::with_shm(None, w, h, "cpu (offscreen)".to_string())
     }
@@ -467,9 +391,6 @@ impl CpuBackend {
         }
     }
 
-    
-    
-    
     fn sample_r8(px: &[u8], size: u32, u: f32, v: f32) -> f32 {
         let x = u * size as f32 - 0.5;
         let y = v * size as f32 - 0.5;
@@ -488,7 +409,6 @@ impl CpuBackend {
         top + (bot - top) * fy
     }
 
-    
     fn sample_rgba(px: &[u8], w: u32, h: u32, u: f32, v: f32) -> [f32; 4] {
         let x = u * w as f32 - 0.5;
         let y = v * h as f32 - 0.5;
@@ -511,19 +431,6 @@ impl CpuBackend {
         out
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     #[allow(clippy::too_many_arguments)]
     fn span_band(
         fb: &mut [u8],
@@ -579,7 +486,6 @@ impl CpuBackend {
         for ly in 0..bh {
             let py = (by0 + ly as i32) as f32 + 0.5;
             
-            
             for &(ti, slo, shi) in walk.row(tris, py, bx0, bx1 - 1, hi_class, prof) {
                 let t = &tris[ti];
                 let sh = &shade[ti];
@@ -598,20 +504,6 @@ impl CpuBackend {
                         continue;
                     }
                     
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     let mut cc = [0.0f32; 4];
                     if sh.solid {
                         cc = sh.col[0];
@@ -620,8 +512,6 @@ impl CpuBackend {
                             cc[k] = l0 * sh.col[0][k] + l1 * sh.col[1][k] + l2 * sh.col[2][k];
                         }
                     }
-                    
-                    
                     
                     let src = if sh.solid && matches!(tex, TexRef::Atlas(..)) {
                         prof.solid += 1;
@@ -656,8 +546,6 @@ impl CpuBackend {
                     }
                     if src[3] == 1.0 {
                         
-                        
-                        
                         prof.opaque += 1;
                     }
                     raster::blend_over_at(fb, di, src);
@@ -668,9 +556,6 @@ impl CpuBackend {
         Some((bx0 as u32, by0 as u32, bw, bh, m))
     }
 
-    
-    
-    
     fn render_offscreen_with_threads(
         &mut self,
         cmds: &[Cmd],
@@ -700,9 +585,6 @@ impl CpuBackend {
         Ok(self.fb.clone())
     }
 
-    
-    
-    
     fn rasterize_rect(
         &mut self,
         cmds: &[Cmd],
@@ -714,8 +596,6 @@ impl CpuBackend {
         self.rasterize_with_threads(cmds, scale, clear, stats, None, Some(rect));
     }
 
-    
-    
     fn rasterize_with_threads(
         &mut self,
         cmds: &[Cmd],
@@ -756,11 +636,6 @@ impl CpuBackend {
         let row_bytes = self.w as usize * 4;
         let (r0, r1) = (ry0 as usize * row_bytes, ry1 as usize * row_bytes);
         
-        
-        
-        
-        
-        
         let (c0, c1) = (rx0 as usize * 4, rx1 as usize * 4);
         for row in self.fb[r0..r1].chunks_exact_mut(row_bytes) {
             for px in row[c0..c1].as_chunks_mut::<4>().0 {
@@ -770,7 +645,6 @@ impl CpuBackend {
         let CpuBackend { fb, atlas, pictures, w: fw, h: fh, .. } = self;
         let (fw, _fh) = (*fw, *fh);
         
-        
         let fb = &mut fb[r0..r1];
         let mut dump: Option<Vec<(TexId, (u32, u32, u32, u32, Vec<u8>), String)>> =
             std::env::var_os("SIGHA_CPU_DUMP").map(|_| Vec::new());
@@ -779,12 +653,6 @@ impl CpuBackend {
         }
         self.dump_done = dump.is_some();
 
-        
-        
-        
-        
-        
-        
         let wuv = atlas.white_uv();
         let white = [wuv[0], wuv[1]];
         let render_band = |tris: &mut Vec<raster::Triangle>,
@@ -822,8 +690,6 @@ impl CpuBackend {
                         col[k] = vc;
                     }
                     
-                    
-                    
                     let (tri, swapped) = match raster::Triangle::new(
                         raster::Pt::new(p[0][0], p[0][1]),
                         raster::Pt::new(p[1][0], p[1][1]),
@@ -837,13 +703,6 @@ impl CpuBackend {
                         col.swap(1, 2);
                     }
                     
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     let solid = uv[0] == white
                         && uv[1] == white
                         && uv[2] == white
@@ -852,7 +711,6 @@ impl CpuBackend {
                     tris.push(tri);
                     shade.push(Shade { uv, col, solid });
                 }
-                
                 
                 let clip = match b.clip {
                     Some((x, y, x1, y1)) => Some((
@@ -891,15 +749,12 @@ impl CpuBackend {
             }
         };
 
-        
-        
         let skip = std::env::var("SIGHA_CPU_PROFILE")
             .ok()
             .and_then(|v| v.parse::<u8>().ok())
             .unwrap_or(0);
         let mut prof = Profile::default();
         if let Some(mut d) = dump {
-            
             
             let mut tris = Vec::new();
             let mut shade = Vec::new();
@@ -988,7 +843,6 @@ impl TextSink for CpuBackend {
             None => {
                 if self.atlas.size >= ATLAS_MAX {
                     
-                    
                     self.atlas.reset();
                 } else {
                     self.atlas.grow();
@@ -1024,7 +878,6 @@ impl TextSink for CpuBackend {
             }
         }
         if self.pictures.len() >= PICTURES_MAX && !self.pictures.contains_key(&key) {
-            
             
             if let Some(old) = self
                 .pictures
@@ -1113,8 +966,6 @@ impl Backend for CpuBackend {
         dirty: Option<(u32, u32, u32, u32)>,
     ) -> Result<FrameStats, RenderFail> {
         
-        
-        
         let (rx, ry, rw, rh) = match dirty {
             Some((x, y, w, h)) => (
                 x.min(self.w),
@@ -1135,9 +986,6 @@ impl Backend for CpuBackend {
         }
         self.rasterize_rect(cmds, scale, clear, &mut stats, (rx, ry, rx + rw, ry + rh));
         
-        
-        
-        
         let (py0, py1) = match self.moved_rows.take() {
             Some((a, b)) => (a.min(ry), b.max(ry + rh).min(self.h)),
             None => (ry, (ry + rh).min(self.h)),
@@ -1156,4 +1004,3 @@ impl Backend for CpuBackend {
     }
 
 }
-

@@ -1,23 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::font_parse::Font;
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Slot {
@@ -26,8 +10,6 @@ pub enum Slot {
 }
 
 impl Slot {
-    
-    
     
     fn rel(self) -> &'static str {
         match self {
@@ -43,11 +25,6 @@ impl Slot {
         }
     }
 
-    
-    
-    
-    
-    
     fn probe(self) -> &'static str {
         match self {
             Slot::Arabic => "ابتثجحخدذرزسشصضطظعغفقكلمنهوي٠١٢٣٤٥٦٧٨٩",
@@ -62,11 +39,6 @@ impl Slot {
         }
     }
 
-    
-    
-    
-    
-    
     fn families(self) -> &'static [&'static str] {
         match self {
             Slot::Arabic => &[
@@ -98,23 +70,17 @@ impl Slot {
     }
 }
 
-
 pub struct Face {
     pub bytes: Vec<u8>,
     
     pub origin: String,
     pub from_system: bool,
     
-    
-    
     pub bold_missing: bool,
-    
-    
     
     pub weight: u16,
     pub italic: bool,
 }
-
 
 struct Candidate {
     path: PathBuf,
@@ -125,14 +91,9 @@ struct Candidate {
     latin: bool,
 }
 
-
 pub fn face(slot: Slot) -> Result<Face, String> {
     face_styled(slot, false)
 }
-
-
-
-
 
 pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     let rel = if bold { slot.rel_bold() } else { slot.rel() };
@@ -150,7 +111,6 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
         });
     }
     if bold {
-        
         
         if let Some(path) = crate::util::asset(slot.rel()) {
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path))?;
@@ -176,7 +136,6 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
         return Err(no_face_message(slot));
     }
     
-    
     let mut bold_missing = false;
     if bold {
         let bold_pool: Vec<&Candidate> = pool.iter().copied().filter(|c| c.weight >= 600).collect();
@@ -201,9 +160,6 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     })
 }
 
-
-
-
 fn rank(slot: Slot, c: &Candidate, wanted: u16) -> (usize, u16, u8, String) {
     let family_rank = slot
         .families()
@@ -223,8 +179,6 @@ fn say(
     weight: u16,
     italic: bool,
 ) {
-    
-    
     
     static SAID: std::sync::Mutex<Vec<(Slot, bool)>> = std::sync::Mutex::new(Vec::new());
     {
@@ -261,7 +215,6 @@ fn no_face_message(slot: Slot) -> String {
         slot.rel().trim_start_matches("fonts/")
     )
 }
-
 
 fn font_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -305,13 +258,6 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-
-
-
-
-
-
-
 fn system_faces() -> &'static Vec<Candidate> {
     static FACES: OnceLock<Vec<Candidate>> = OnceLock::new();
     FACES.get_or_init(|| {
@@ -329,9 +275,6 @@ fn system_faces() -> &'static Vec<Candidate> {
     })
 }
 
-
-
-
 #[derive(Default)]
 struct Budget {
     files: u32,
@@ -348,8 +291,6 @@ impl Budget {
 }
 
 const MAX_DEPTH: u8 = 4;
-
-
 
 const MAX_BYTES: u64 = 24 * 1024 * 1024;
 
@@ -369,8 +310,6 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<Candidate>, budget: &mut Budget) {
             continue;
         }
         let Ok(meta) = path.metadata() else { continue };
-        
-        
         
         if !meta.is_file() {
             continue;
@@ -402,19 +341,9 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<Candidate>, budget: &mut Budget) {
     }
 }
 
-
-
-
-
-
-
-
 fn gsub_has_arab(font: &Font) -> bool {
     gsub_has_script(font, b"arab")
 }
-
-
-
 
 fn gsub_has_script(font: &Font, tag: &[u8; 4]) -> bool {
     let Some(t) = font.table(b"GSUB") else { return false };
@@ -439,9 +368,6 @@ fn is_face_file(path: &Path) -> bool {
     )
 }
 
-
-
-
 fn style_of(font: &Font) -> (u16, bool) {
     let weight = font
         .table(b"OS/2")
@@ -462,10 +388,6 @@ fn style_of(font: &Font) -> (u16, bool) {
     }
     (weight, italic)
 }
-
-
-
-
 
 fn family_name(font: &Font) -> Option<String> {
     let t = font.table(b"name")?;

@@ -1,18 +1,8 @@
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
-
 
 use sigha_base::cff::{be16, dict, index, Index};
 
 use crate::pdf::{Dict, Obj, Pdf};
-
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cff {
@@ -37,7 +27,6 @@ fn offset_of(entries: &[(Vec<f64>, u16)], op: u16) -> Option<usize> {
     Some(v as usize)
 }
 
-
 pub(crate) fn parse(data: &[u8]) -> Option<Cff> {
     let header_size = usize::from(*data.get(2)?);
     let (_, after_names) = index(data, header_size)?;
@@ -51,9 +40,6 @@ pub(crate) fn parse(data: &[u8]) -> Option<Cff> {
     let (glyphs, _) = index(data, charstrings)?;
     Some(Cff { glyphs: glyphs.len(), charset, encoding, cid, strings })
 }
-
-
-
 
 static STANDARD_STRINGS: [&str; 391] = [
     ".notdef",
@@ -459,14 +445,6 @@ impl Cff {
         Some(String::from_utf8_lossy(self.strings.get(i, data)?).into_owned())
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub(crate) fn glyph_names(&self, data: &[u8]) -> Option<Vec<String>> {
         if self.cid {
             return None;
@@ -475,7 +453,6 @@ impl Cff {
         sids.iter().map(|sid| self.name(*sid, data)).collect()
     }
 
-    
     fn sids(&self, data: &[u8]) -> Option<Vec<u16>> {
         if self.cid {
             return None;
@@ -524,7 +501,6 @@ impl Cff {
         Some(sids)
     }
 
-    
     pub(crate) fn codes(&self, data: &[u8]) -> Option<Codes> {
         match self.encoding {
             0 => return Some(Codes::Standard),
@@ -570,7 +546,6 @@ impl Cff {
                 }
             }
             
-            
             _ => return None,
         }
         if supplemented {
@@ -588,7 +563,6 @@ impl Cff {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub(crate) enum Codes {
     
@@ -598,15 +572,6 @@ pub(crate) enum Codes {
     
     Expert,
 }
-
-
-
-
-
-
-
-
-
 
 pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec<Option<u16>>> {
     let cff = parse(data)?;
@@ -621,7 +586,6 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
             gid_of.entry(name.as_str()).or_insert(g);
         }
     }
-    
     
     let mut by_code: HashMap<u8, String> =
         crate::pdf_text::type1c_encoding_of(data).unwrap_or_default();
@@ -650,11 +614,6 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
             *slot = gid_of.get(name.as_str()).copied();
         }
     }
-    
-    
-    
-    
-    
     
     let base = font
         .get("Encoding")
@@ -700,4 +659,3 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
     }
     Some(table)
 }
-

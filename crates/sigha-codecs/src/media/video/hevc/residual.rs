@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::cabac::{
     Cabac, B_CODED_SUB_BLOCK, B_COEFF_ABS_GREATER1, B_COEFF_ABS_GREATER2, B_LAST_SIG_X,
     B_LAST_SIG_Y, B_SIG_COEFF, B_TRANSFORM_SKIP,
@@ -19,9 +5,7 @@ use super::cabac::{
 use super::scan::{scan_order, ScanIdx};
 use crate::media::util::{err, Result};
 
-
 const CTX_IDX_MAP: [usize; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8];
-
 
 pub struct Params {
     pub c_idx: usize,
@@ -35,14 +19,12 @@ pub struct Params {
     pub is_inter: bool,
 }
 
-
 pub struct Block {
     
     pub levels: Vec<i32>,
     
     pub transform_skip: bool,
 }
-
 
 fn last_sig_prefix_ctx_inc(bin_idx: u32, c_idx: usize, log2_size: usize) -> usize {
     let (offset, shift) = if c_idx == 0 {
@@ -56,7 +38,6 @@ fn last_sig_prefix_ctx_inc(bin_idx: u32, c_idx: usize, log2_size: usize) -> usiz
     ((bin_idx as usize) >> shift) + offset
 }
 
-
 fn coded_sub_block_ctx_inc(c_idx: usize, csbf_left: bool, csbf_below: bool) -> usize {
     let csbf_ctx = csbf_left as usize + csbf_below as usize;
     if c_idx == 0 {
@@ -65,7 +46,6 @@ fn coded_sub_block_ctx_inc(c_idx: usize, csbf_left: bool, csbf_below: bool) -> u
         2 + csbf_ctx.min(1)
     }
 }
-
 
 fn sig_coeff_ctx_inc(
     p: &Params,
@@ -145,9 +125,6 @@ fn sig_coeff_ctx_inc(
     }
 }
 
-
-
-
 struct Greater1State {
     ctx_set: usize,
     greater1_ctx: usize,
@@ -196,7 +173,6 @@ impl Greater1State {
         self.have_last_flag = false;
     }
 
-    
     fn ctx_inc(&mut self, c_idx: usize) -> usize {
         if self.have_last_flag && self.greater1_ctx > 0 {
             if self.last_flag == 1 {
@@ -213,7 +189,6 @@ impl Greater1State {
         }
     }
 
-    
     fn greater2_ctx_inc(&self, c_idx: usize) -> usize {
         if c_idx > 0 {
             self.ctx_set + 4
@@ -222,8 +197,6 @@ impl Greater1State {
         }
     }
 }
-
-
 
 fn decode_tr_prefix(
     cabac: &mut Cabac,
@@ -242,8 +215,6 @@ fn decode_tr_prefix(
     value
 }
 
-
-
 fn decode_tr_bypass(cabac: &mut Cabac, c_max: u32) -> u32 {
     let mut value = 0u32;
     while value < c_max {
@@ -256,9 +227,7 @@ fn decode_tr_bypass(cabac: &mut Cabac, c_max: u32) -> u32 {
     value
 }
 
-
 fn decode_last_sig(cabac: &mut Cabac, p: &Params) -> (usize, usize) {
-    
     
     let c_max = (p.log2_size as u32) * 2 - 1;
     let x_prefix = decode_tr_prefix(cabac, B_LAST_SIG_X, c_max, |bin| {
@@ -284,7 +253,6 @@ fn decode_last_sig(cabac: &mut Cabac, p: &Params) -> (usize, usize) {
     (x, y)
 }
 
-
 pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
     if p.persistent_rice_adaptation {
         return err("hevc: persistent_rice_adaptation_enabled_flag is not supported");
@@ -299,8 +267,6 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
         transform_skip = cabac.decision(B_TRANSFORM_SKIP + ctx_inc) == 1;
     }
     if transform_skip && p.is_inter {
-        
-        
         
         return err("hevc: inter transform skip (explicit RDPCM) is not supported");
     }
@@ -318,8 +284,6 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
     let sub_scan = scan_order(2, p.scan_idx);
     let mut coded_sub_block = vec![false; sub_side * sub_side];
 
-    
-    
     let mut last_sub = sub_side * sub_side;
     let mut last_scan_pos = 16usize;
     'outer: for i in (0..sub_side * sub_side).rev() {
@@ -368,7 +332,6 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
             coded_sub_block[x_s * sub_side + y_s] = true;
         }
 
-        
         let start = if i == last_sub { last_scan_pos } else { 16 };
         let mut sig_in_scan_order: Vec<usize> = Vec::new();
         for k in (0..start).rev() {
@@ -402,7 +365,6 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
             sig_in_scan_order.push(last_scan_pos);
         }
 
-        
         let mut greater1 = [0u32; 16];
         let mut num_greater1 = 0;
         let mut last_greater1_scan_pos: Option<usize> = None;
@@ -437,14 +399,12 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
             && first_sig_scan_pos != 16
             && last_sig_scan_pos.saturating_sub(first_sig_scan_pos) > 3;
 
-        
         let mut greater2 = [0u32; 16];
         if let Some(pos) = last_greater1_scan_pos {
             let ctx_inc = g1.greater2_ctx_inc(p.c_idx);
             greater2[pos] = cabac.decision(B_COEFF_ABS_GREATER2 + ctx_inc);
         }
 
-        
         let mut sign = [0u32; 16];
         for &k in &sig_in_scan_order {
             let hidden = p.sign_data_hiding_enabled && sign_hidden && k == first_sig_scan_pos;
@@ -453,7 +413,6 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
             }
         }
 
-        
         let mut num_sig_coeff = 0;
         let mut sum_abs_level = 0i64;
         let mut first_remaining_in_sub_block = true;
@@ -513,4 +472,3 @@ pub fn decode(cabac: &mut Cabac, p: &Params) -> Result<Block> {
         transform_skip,
     })
 }
-

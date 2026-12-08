@@ -1,25 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
-
 
 const LEVEL_SCALE: [i32; 6] = [40, 45, 51, 57, 64, 72];
 
@@ -95,12 +74,10 @@ pub static T32: [[i16; 32]; 32] = [
     [4, -13, 22, -31, 38, -46, 54, -61, 67, -73, 78, -82, 85, -88, 90, -90, 90, -90, 88, -85, 82, -78, 73, -67, 61, -54, 46, -38, 31, -22, 13, -4],
 ];
 
-
 fn log2(n: usize) -> u32 {
     debug_assert!(n.is_power_of_two());
     n.trailing_zeros()
 }
-
 
 fn coeff_min() -> i32 {
     -32768
@@ -109,8 +86,6 @@ fn coeff_min() -> i32 {
 fn coeff_max() -> i32 {
     32767
 }
-
-
 
 pub fn dequant(levels: &[i32], n: usize, qp: i32, bit_depth: u32) -> Result<Vec<i32>> {
     if levels.len() != n * n {
@@ -132,12 +107,6 @@ pub fn dequant(levels: &[i32], n: usize, qp: i32, bit_depth: u32) -> Result<Vec<
     }
     Ok(out)
 }
-
-
-
-
-
-
 
 fn inverse_1d(x: &[i32], n: usize, dst: bool) -> Vec<i32> {
     let mut y = vec![0i32; n];
@@ -173,8 +142,6 @@ fn inverse_1d(x: &[i32], n: usize, dst: bool) -> Vec<i32> {
     y
 }
 
-
-
 pub fn inverse_2d(d: &[i32], n: usize, dst: bool) -> Vec<i32> {
     let mut e = vec![0i32; n * n];
     for x in 0..n {
@@ -199,8 +166,6 @@ pub fn inverse_2d(d: &[i32], n: usize, dst: bool) -> Vec<i32> {
     r
 }
 
-
-
 pub fn inverse_2d_with_final_shift(d: &[i32], n: usize, dst: bool) -> Vec<i32> {
     let mut r = inverse_2d(d, n, dst);
     for v in r.iter_mut() {
@@ -208,4 +173,3 @@ pub fn inverse_2d_with_final_shift(d: &[i32], n: usize, dst: bool) -> Vec<i32> {
     }
     r
 }
-

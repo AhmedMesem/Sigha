@@ -1,4 +1,3 @@
-
 use std::fmt;
 
 #[derive(Debug)]
@@ -36,7 +35,6 @@ static CRC8: [u8; 256] = crc8_table();
 static CRC16: [u16; 256] = crc16_table();
 pub fn crc8(d: &[u8]) -> u8 { d.iter().fold(0u8, |c, &b| CRC8[(c ^ b) as usize]) }
 pub fn crc16(d: &[u8]) -> u16 { d.iter().fold(0u16, |c, &b| (c << 8) ^ CRC16[((c >> 8) as u8 ^ b) as usize]) }
-
 
 pub struct Md5 { s: [u32; 4], buf: Vec<u8>, len: u64 }
 const MD5_S: [u32; 64] = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
@@ -89,7 +87,6 @@ impl Md5 {
     }
 }
 
-
 pub struct BitWriter { pub out: Vec<u8>, acc: u64, n: u32 }
 impl BitWriter {
     pub fn new() -> Self { BitWriter { out: Vec::new(), acc: 0, n: 0 } }
@@ -116,16 +113,6 @@ impl BitWriter {
     pub fn reset(&mut self) { self.out.clear(); self.acc = 0; self.n = 0; }
 }
 
-
-
-
-
-
-
-
-
-
-
 const fn crc16_slice_tables() -> [[u16; 256]; 8] {
     let mut t = [[0u16; 256]; 8];
     let mut i = 0;
@@ -150,7 +137,6 @@ const fn crc16_slice_tables() -> [[u16; 256]; 8] {
 }
 static CRC16S: [[u16; 256]; 8] = crc16_slice_tables();
 
-
 pub fn crc16_8(d: &[u8]) -> u16 {
     let mut c: u16 = 0;
     let mut i = 0;
@@ -170,4 +156,3 @@ pub fn crc16_8(d: &[u8]) -> u16 {
     while i < d.len() { c = (c << 8) ^ CRC16[((c >> 8) as u8 ^ d[i]) as usize]; i += 1; }
     c
 }
-

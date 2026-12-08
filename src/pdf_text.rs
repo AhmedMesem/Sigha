@@ -1,12 +1,3 @@
-
-
-
-
-
-
-
-
-
 use crate::script;
 use crate::util::Res;
 use crate::pdf_access::{self as acc, Oid};
@@ -14,8 +5,6 @@ use sigha_formats::pdf::{Dict, Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
 
 use crate::base::glyph_data;
-
-
 
 #[derive(Debug, Clone)]
 pub(crate) enum Tok {
@@ -26,22 +15,9 @@ pub(crate) enum Tok {
     Op(String),
 }
 
-
-
-
-
-
-
 pub(crate) fn tokenize(data: &[u8]) -> Vec<Tok> {
     tokenize_at(data, 0).unwrap_or_default()
 }
-
-
-
-
-
-
-
 
 pub(crate) fn try_tokenize(data: &[u8]) -> Result<Vec<Tok>, sigha_formats::Error> {
     tokenize_at(data, 0)
@@ -237,7 +213,6 @@ fn read_array(
     let mut i = start + 1;
     let n = data.len();
     
-    
     let mut inner_start = i;
     let mut end = n;
     while i < n {
@@ -285,8 +260,6 @@ fn read_array(
     let _ = inner_start;
     Ok((toks, (end + 1).min(n)))
 }
-
-
 
 pub(crate) struct Decoder {
     two_byte: bool,
@@ -341,21 +314,12 @@ impl Decoder {
         out
     }
 
-    
-    
-    
-    
     pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<(String, f32)> {
         let mut out = Vec::new();
         if self.two_byte {
             let mut i = 0;
             while i + 1 < bytes.len() {
                 let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
-                
-                
-                
-                
-                
                 
                 let text = self.to_unicode.get(&code).cloned().unwrap_or_default();
                 let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
@@ -379,25 +343,8 @@ impl Decoder {
         out
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub(crate) fn drawn(&self, bytes: &[u8]) -> (Vec<(u32, Option<char>, f32)>, Option<String>) {
         let codes = self.glyph_chars(bytes);
-        
-        
-        
         
         let cid_text = if self.two_byte {
             Some(self.glyphs(bytes).iter().map(|(s, _)| s.as_str()).collect::<String>())
@@ -415,8 +362,6 @@ impl Decoder {
                 let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
                 let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
                 
-                
-                
                 let c = self.to_unicode.get(&code).and_then(|s| s.chars().next());
                 out.push((code, c, w));
                 i += 2;
@@ -424,13 +369,6 @@ impl Decoder {
         } else {
             for &b in bytes {
                 let code = b as u32;
-                
-                
-                
-                
-                
-                
-                
                 
                 let c = if self.stated_encoding || !self.embedded {
                     self.simple.get(code as usize).copied().flatten()
@@ -472,11 +410,6 @@ impl Decoder {
         w * size / 1000.0
     }
 
-    
-    
-    
-    
-    
     fn advance_spaced(&self, bytes: &[u8], size: f32, char_space: f32, word_space: f32) -> f32 {
         let (glyphs, spaces) = if self.two_byte {
             let mut glyphs = 0usize;
@@ -496,8 +429,6 @@ impl Decoder {
         self.advance(bytes, size) + glyphs as f32 * char_space + spaces as f32 * word_space
     }
 }
-
-
 
 fn push_expanded(out: &mut String, c: char) {
     match c {
@@ -545,9 +476,6 @@ fn win_ansi(b: u8) -> Option<char> {
         _ => None,
     }
 }
-
-
-
 
 const MAX_CMAP_RANGE: u32 = 65_536;
 
@@ -618,10 +546,6 @@ fn parse_to_unicode(data: &[u8]) -> HashMap<u32, String> {
                     j = nj;
                     let base = hex_to_utf16(&to_hex(&d));
                     let first = base.chars().next().unwrap_or('\u{0}');
-                    
-                    
-                    
-                    
                     
                     let last = hi_n.min(lo_n.saturating_add(MAX_CMAP_RANGE - 1));
                     for (k, code) in (lo_n..=last).enumerate() {
@@ -712,11 +636,6 @@ fn hex_to_utf16(h: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
-
-
-
-
-
 pub(crate) fn has_embedded_program(doc: &Pdf, id: Oid) -> bool {
     let Some(d) = acc::dict_at(doc, id) else { return false };
     let fd = match d.get("FontDescriptor") {
@@ -731,8 +650,6 @@ pub(crate) fn has_embedded_program(doc: &Pdf, id: Oid) -> bool {
 pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::base::font::Font> {
     let d = acc::dict_at(doc, id)?;
     let subtype = d.name("Subtype")?;
-    
-    
     
     if subtype != "TrueType" && subtype != "Type1" {
         return None;
@@ -754,17 +671,10 @@ pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::base::fo
     crate::base::font::Font::parse(&acc::data_or_raw(doc, &st)).ok()
 }
 
-
-
-
-
-
-
 pub(crate) struct SimpleCff {
     pub program: crate::base::cff::Program,
     
     pub data: Vec<u8>,
-    
     
     pub code_to_gid: Vec<Option<u16>>,
 }
@@ -789,14 +699,6 @@ pub(crate) fn embedded_simple_cff(doc: &Pdf, id: Oid) -> Option<SimpleCff> {
     let code_to_gid = sigha_formats::pdf_cff::simple_code_to_gid(doc, &d, &data)?;
     Some(SimpleCff { program, data, code_to_gid })
 }
-
-
-
-
-
-
-
-
 
 fn type3_declared_widths(doc: &Pdf, dict: &Dict) -> Vec<(u32, f32)> {
     let mut out = Vec::new();
@@ -886,10 +788,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
         
         if let Some(fc) = dict.get("FirstChar").and_then(int_of) {
             
-            
-            
-            
-            
             let widths = match dict.get("Widths") {
                 Some(Obj::Array(a)) => Some(a.clone()),
                 Some(Obj::Ref(n, g)) => match acc::object(doc, (*n, *g)) {
@@ -907,9 +805,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
             }
         }
         
-        
-        
-        
         if d.widths.is_empty() {
             if let Some(cff) = embedded_simple_cff(doc, id) {
                 for (code, gid) in cff.code_to_gid.iter().enumerate() {
@@ -926,7 +821,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
         d.stated_encoding = dict.get("Encoding").is_some();
         d.embedded = has_embedded_program(doc, id);
         let mut table = base_table(if is_truetype { "WinAnsiEncoding" } else { "StandardEncoding" });
-        
         
         let enc_obj = dict.get("Encoding").map(|o| match o {
             Obj::Ref(n, g) => acc::object(doc, (*n, *g)).unwrap_or(Obj::Null),
@@ -992,10 +886,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
         d.simple = table;
         if is_type3 {
             
-            
-            
-            
-            
             let m = dict
                 .array("FontMatrix")
                 .and_then(|a| a.first().and_then(acc::num))
@@ -1005,18 +895,11 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                 *w *= scale;
             }
             
-            
-            
-            
-            
-            
             d.default_width = 0.0;
             for (code, w) in type3_declared_widths(doc, &dict) {
                 d.widths.entry(code).or_insert(w * scale);
             }
         }
-        
-        
         
         if d.widths.is_empty() && !is_type3 {
             if let Some(face) = embedded_simple_face(doc, id) {
@@ -1034,8 +917,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                 }
             }
         }
-        
-        
         
         if d.widths.is_empty() && !is_type3 {
             let base = dict.name("BaseFont").unwrap_or_default().to_string();
@@ -1058,7 +939,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
     }
     d
 }
-
 
 fn int_of(o: &Obj) -> Option<i64> {
     match o {
@@ -1098,9 +978,6 @@ fn parse_cid_widths(arr: &[Obj], out: &mut HashMap<u32, f32>) {
         i += 1;
     }
 }
-
-
-
 
 fn type1_builtin_encoding(doc: &Pdf, font: &Dict) -> Option<Vec<(u32, char)>> {
     let fd = match font.get("FontDescriptor")? {
@@ -1151,8 +1028,6 @@ fn base_table(name: &str) -> Vec<Option<char>> {
     }
 }
 
-
-
 pub(crate) fn glyph_name_to_char(name: &str) -> Option<char> {
     let name = name.split('.').next().unwrap_or(name);
     if let Some(hex) = name.strip_prefix("uni") {
@@ -1173,14 +1048,6 @@ pub(crate) fn glyph_name_to_char(name: &str) -> Option<char> {
     char::from_u32(glyph_data::AGL[i].1)
 }
 
-
-
-
-
-
-
-
-
 #[derive(Clone)]
 pub struct Run {
     pub x: f32,
@@ -1191,21 +1058,15 @@ pub struct Run {
     
     pub rot: bool,
     
-    
-    
     pub blank_after: bool,
     
-    
-    
     pub blank_before: bool,
-    
     
     pub hidden: bool,
 }
 
 impl std::fmt::Debug for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        
         
         f.debug_struct("Run")
             .field("x", &self.x)
@@ -1219,8 +1080,6 @@ impl std::fmt::Debug for Run {
             .finish()
     }
 }
-
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Page {
@@ -1245,9 +1104,6 @@ pub(crate) fn mul(m: &[f32; 6], n: [f32; 6]) -> [f32; 6] {
     ]
 }
 
-
-
-
 pub(crate) fn page_resources(doc: &Pdf, page: &RawPage) -> Dict {
     let mut res = page.resources.clone();
     for key in ["Font", "XObject"] {
@@ -1262,11 +1118,6 @@ pub(crate) fn page_resources(doc: &Pdf, page: &RawPage) -> Dict {
     res
 }
 
-
-
-
-
-
 fn push_glyph_text(out: &mut String, s: &str) {
     let base = script::presentation_to_base(s);
     let s = base.as_str();
@@ -1279,12 +1130,6 @@ fn push_glyph_text(out: &mut String, s: &str) {
     }
     out.push_str(s);
 }
-
-
-
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
@@ -1308,9 +1153,6 @@ impl Rule {
         self.len() <= 0.0
     }
 }
-
-
-
 
 #[derive(Clone, Copy)]
 struct GState {
@@ -1342,13 +1184,10 @@ impl GState {
         }
     }
 
-    
-    
     fn scale(&self) -> f32 {
         (self.ctm[0] * self.ctm[3] - self.ctm[1] * self.ctm[2]).abs().sqrt().max(0.01)
     }
 }
-
 
 #[derive(Default)]
 struct Path {
@@ -1390,7 +1229,6 @@ impl Path {
     }
 }
 
-
 fn nums_from_end(stack: &[Tok], n: usize) -> Option<Vec<f32>> {
     if stack.len() < n {
         return None;
@@ -1405,7 +1243,6 @@ fn nums_from_end(stack: &[Tok], n: usize) -> Option<Vec<f32>> {
     Some(v)
 }
 
-
 fn white_components(nums: &[f32], cmyk: bool) -> bool {
     if cmyk {
         
@@ -1414,7 +1251,6 @@ fn white_components(nums: &[f32], cmyk: bool) -> bool {
         !nums.is_empty() && nums.iter().all(|v| *v >= 0.95)
     }
 }
-
 
 fn push_rule(rules: &mut Vec<Rule>, a: (f32, f32), b: (f32, f32), width: f32) {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -1437,8 +1273,6 @@ fn push_rule(rules: &mut Vec<Rule>, a: (f32, f32), b: (f32, f32), width: f32) {
         });
     }
 }
-
-
 
 fn paint(path: &Path, gs: GState, stroke: bool, fill: bool, rules: &mut Vec<Rule>) {
     if path.is_empty() {
@@ -1465,7 +1299,6 @@ fn paint(path: &Path, gs: GState, stroke: bool, fill: bool, rules: &mut Vec<Rule
             let (x0, y0, x1, y1) = (r[0].0, r[0].1, r[2].0, r[2].1);
             let (bw, bh) = (x1 - x0, y1 - y0);
             
-            
             if bw.min(bh) <= 2.5 {
                 if bw >= bh {
                     push_rule(rules, (x0, (y0 + y1) / 2.0), (x1, (y0 + y1) / 2.0), bh.max(0.3));
@@ -1476,8 +1309,6 @@ fn paint(path: &Path, gs: GState, stroke: bool, fill: bool, rules: &mut Vec<Rule
         }
     }
 }
-
-
 
 fn merge_rules(rules: &mut Vec<Rule>) {
     let mut out: Vec<Rule> = Vec::new();
@@ -1513,7 +1344,6 @@ fn merge_rules(rules: &mut Vec<Rule>) {
     *rules = out;
 }
 
-
 fn page_content(doc: &Pdf, page: &RawPage) -> (Vec<Run>, Vec<Rule>, Option<String>) {
     if page.contents.is_empty() {
         return (Vec::new(), Vec::new(), None);
@@ -1536,11 +1366,6 @@ fn page_content(doc: &Pdf, page: &RawPage) -> (Vec<Run>, Vec<Rule>, Option<Strin
     );
     merge_rules(&mut rules);
     
-    
-    
-    
-    
-    
     if runs.iter().any(|r| r.hidden) {
         let visible: Vec<(f32, f32, f32)> = runs
             .iter()
@@ -1559,8 +1384,6 @@ fn page_content(doc: &Pdf, page: &RawPage) -> (Vec<Run>, Vec<Rule>, Option<Strin
     }
     (runs, rules, refusal)
 }
-
-
 
 fn run_content(
     doc: &Pdf,
@@ -1594,9 +1417,6 @@ fn run_content(
     let mut path = Path::default();
     let mut clip_next = false;
 
-    
-    
-    
     let toks = match try_tokenize(content) {
         Ok(t) => t,
         Err(e) => {
@@ -1699,11 +1519,6 @@ fn run_content(
                             let adv = dec.advance_spaced(s, font_size, gs.char_space, gs.word_space)
                                 * gs.h_scale;
                             
-                            
-                            
-                            
-                            
-                            
                             if gs.render != 7 {
                                 let first = runs.len();
                                 push_run(runs, &text, tm, gs.ctm, font_size, adv);
@@ -1738,9 +1553,6 @@ fn run_content(
                                     }
                                     Tok::Num(v) => {
                                         adv_total -= v * font_size / 1000.0;
-                                        
-                                        
-                                        
                                         
                                         if *v < -150.0 && !text.ends_with(' ') {
                                             text.push(' ');
@@ -1819,7 +1631,6 @@ fn run_content(
                     }
                     "c" | "v" | "y" => {
                         
-                        
                         let n = if op == "c" { 6 } else { 4 };
                         if let Some(v) = nums_from_end(&stack, n) {
                             let (x, y) = (v[n - 2], v[n - 1]);
@@ -1834,7 +1645,6 @@ fn run_content(
                         }
                         let stroke = matches!(op.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*");
                         let fill = matches!(op.as_str(), "f" | "F" | "f*" | "B" | "B*" | "b" | "b*");
-                        
                         
                         if !(clip_next && !stroke && !fill) {
                             paint(&path, gs, stroke, fill, rules);
@@ -1863,9 +1673,6 @@ fn cached_decoder<'a>(
         None => Decoder::empty(),
     })
 }
-
-
-
 
 fn do_form(
     doc: &Pdf,
@@ -1926,14 +1733,6 @@ fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f
         if !text.is_empty() {
             if let Some(last) = out.last_mut() {
                 
-                
-                
-                
-                
-                
-                
-                
-                
                 let (bx, by) = xform(tm[4], tm[5], ctm);
                 let tol = (last.size * 0.35).max(1.0);
                 let right_edge = bx + last.size * 0.28;
@@ -1971,11 +1770,6 @@ fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f
         hidden: false,
     });
 }
-
-
-
-
-
 
 fn split_blocks<'a>(runs: Vec<&'a Run>, depth: u32) -> Vec<Vec<&'a Run>> {
     if depth > 6 || runs.len() < 16 {
@@ -2050,11 +1844,6 @@ fn runs_to_lines(runs: &[Run]) -> Vec<String> {
     out
 }
 
-
-
-
-
-
 pub(crate) fn space_between(prev_end: f32, prev_blank: bool, c: &Run) -> bool {
     prev_blank || c.blank_before || c.x - prev_end > c.size * 0.18
 }
@@ -2084,10 +1873,6 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
         }
     }
     
-    
-    
-    
-    
     let edges: Vec<(f32, f32)> = lines
         .iter()
         .map(|(_, items)| {
@@ -2102,7 +1887,6 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
     let flush_right = edges.iter().filter(|e| right_edge - e.1 <= 1.0).count();
     let base = if flush_left > flush_right { Base::Ltr } else { Base::Rtl };
     
-    
     let tie = flush_left == flush_right;
 
     let mut out = Vec::new();
@@ -2111,11 +1895,6 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
         let mut line = String::new();
         let mut prev_end: Option<f32> = None;
         let mut prev_blank = false;
-        
-        
-        
-        
-        
         
         let line_base = match items.split_last() {
             Some((last, rest))
@@ -2128,10 +1907,6 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
             }
             _ => base,
         };
-        
-        
-        
-        
         
         for c in items {
             if let Some(pe) = prev_end {
@@ -2149,10 +1924,6 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
     out
 }
 
-
-
-
-
 #[derive(Clone, Copy, PartialEq)]
 enum Base {
     Rtl,
@@ -2168,10 +1939,6 @@ fn visual_to_logical_in(line: &str, base: Base) -> String {
     if line.is_empty() {
         return line;
     }
-    
-    
-    
-    
     
     let mut tail = String::new();
     let mut body = line.clone();
@@ -2194,15 +1961,12 @@ fn visual_to_logical_rtl(line: &str) -> String {
         return line;
     }
     
-    
-    
     let dir = if script::is_rtl_text(&line) { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
     let cls: Vec<crate::base::bidi::Class> = chars.iter().map(|&c| crate::base::bidi::class_of(c)).collect();
     let br = vec![crate::base::bidi::Bracket::None; chars.len()];
     let r = crate::base::bidi::resolve(&cls, &br, dir);
     let order = crate::base::bidi::reorder(&r.levels);
-    
     
     let out: String = order
         .into_iter()
@@ -2213,12 +1977,6 @@ fn visual_to_logical_rtl(line: &str) -> String {
         .collect();
     script::tidy_spaces(&out)
 }
-
-
-
-
-
-
 
 pub fn pages(path: &str) -> Res<Vec<Page>> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
@@ -2238,8 +1996,6 @@ pub fn pages(path: &str) -> Res<Vec<Page>> {
     }
     Ok(out)
 }
-
-
 
 fn page_size(doc: &Pdf, page: &RawPage) -> (f32, f32) {
     let boxv = crate::pdf_page_images::inherited(doc, &page.dict, "CropBox")

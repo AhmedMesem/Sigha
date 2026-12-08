@@ -1,5 +1,3 @@
-
-
 use crate::model::*;
 
 pub fn parse(src: &str) -> Doc {
@@ -11,7 +9,6 @@ pub fn parse(src: &str) -> Doc {
         let line = lines[i];
         let trimmed = line.trim();
 
-        
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             let fence = &trimmed[..3];
             let mut code = String::new();
@@ -31,7 +28,6 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
 
-        
         if trimmed.len() >= 3
             && (trimmed.chars().all(|c| c == '-')
                 || trimmed.chars().all(|c| c == '*')
@@ -42,14 +38,12 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
 
-        
         if let Some(h) = heading(trimmed) {
             doc.push(Block::Heading(h.0, h.1));
             i += 1;
             continue;
         }
 
-        
         if trimmed.contains('|') && i + 1 < lines.len() && is_table_sep(lines[i + 1].trim()) {
             let header = split_row(trimmed);
             i += 2;
@@ -62,7 +56,6 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
 
-        
         if trimmed.starts_with('>') {
             let mut buf = String::new();
             while i < lines.len() && lines[i].trim().starts_with('>') {
@@ -77,7 +70,6 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
 
-        
         if let Some((indent, ordered, _)) = list_marker(line) {
             let mut items: Vec<(u8, Vec<Inline>)> = Vec::new();
             while i < lines.len() {
@@ -89,10 +81,6 @@ pub fn parse(src: &str) -> Doc {
                     i += 1;
                 } else if lines[i].trim().is_empty() {
                     break;
-                
-                
-                
-                
                 
                 } else if lines[i].starts_with("  ") && !items.is_empty() {
                     
@@ -111,7 +99,6 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
 
-        
         let mut buf = String::new();
         while i < lines.len() {
             let t = lines[i].trim();
@@ -157,8 +144,6 @@ fn is_table_sep(s: &str) -> bool {
 
 fn split_row(s: &str) -> Vec<String> {
     let s = s.trim().trim_start_matches('|').trim_end_matches('|');
-    
-    
     
     let mut cells = Vec::new();
     let mut cur = String::new();

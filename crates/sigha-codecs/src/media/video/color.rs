@@ -1,15 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Matrix { Bt601, Bt709, Bt2020 }
 
@@ -24,35 +12,16 @@ fn coef(m: Matrix) -> (i32, i32, i32, i32, i32) {
         Matrix::Bt601 => (1164 * ONE / 1000, 1596 * ONE / 1000, 391 * ONE / 1000, 813 * ONE / 1000, 2018 * ONE / 1000),
         Matrix::Bt709 => (1164 * ONE / 1000, 1793 * ONE / 1000, 213 * ONE / 1000, 533 * ONE / 1000, 2120 * ONE / 1000),
         
-        
-        
-        
-        
         Matrix::Bt2020 => (1164 * ONE / 1000, 1679 * ONE / 1000, 187 * ONE / 1000, 650 * ONE / 1000, 2141 * ONE / 1000),
     }
 }
-
 
 pub struct Choice {
     pub matrix: Matrix,
     pub range: Range,
     
-    
-    
     pub note: Option<String>,
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn choose(declared: Option<Matrix>, full_range: bool, height: usize) -> Choice {
     let range = if full_range { Range::Full } else { Range::Limited };
@@ -74,16 +43,8 @@ pub fn choose(declared: Option<Matrix>, full_range: bool, height: usize) -> Choi
 #[inline]
 fn clip(x: i32) -> u8 { if x < 0 { 0 } else if x > 255 { 255 } else { x as u8 } }
 
-
-
-
-
-
-
-
 #[inline]
 fn chroma_for(r: Range, c: i32) -> i32 { chroma_for_wide(r, c as i64) as i32 }
-
 
 #[inline]
 fn chroma_for_wide(r: Range, c: i64) -> i64 {
@@ -92,9 +53,6 @@ fn chroma_for_wide(r: Range, c: i64) -> i64 {
         Range::Full => c * 224 / 255,
     }
 }
-
-
-
 
 pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, m: Matrix, r: Range, out: &mut [u8]) {
     assert!(y.len() >= w * h, "luma plane too short");
@@ -127,7 +85,6 @@ pub fn yuv420p_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, m: Mat
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Subsampling {
     
@@ -139,7 +96,6 @@ pub enum Subsampling {
 }
 
 impl Subsampling {
-    
     
     pub fn chroma_size(self, w: usize, h: usize) -> (usize, usize) {
         match self {
@@ -159,27 +115,12 @@ impl Subsampling {
     }
 }
 
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Plane { Luma, Chroma }
-
-
-
-
-
-
-
-
-
-
-
 
 fn coefs_at(m: Matrix, depth: u8) -> (i64, i64, i64, i64, i64) {
     let (yc8, rv8, gu8, gv8, bu8) = coef(m);
     if depth == 8 {
-        
-        
         
         return (yc8 as i64, rv8 as i64, gu8 as i64, gv8 as i64, bu8 as i64);
     }
@@ -190,10 +131,8 @@ fn coefs_at(m: Matrix, depth: u8) -> (i64, i64, i64, i64, i64) {
     (luma, chroma(rv8), chroma(gu8), chroma(gv8), chroma(bu8))
 }
 
-
 fn rgb_at(y: i64, u: i64, v: i64, depth: u8, m: Matrix, r: Range) -> (i64, i64, i64) {
     let (luma, rv, gu, gv, bu) = coefs_at(m, depth);
-    
     
     let (rv, gu, gv, bu) = (chroma_for_wide(r, rv), chroma_for_wide(r, gu), chroma_for_wide(r, gv), chroma_for_wide(r, bu));
     let s = (depth as i64) - 8;
@@ -213,10 +152,6 @@ fn rgb_at(y: i64, u: i64, v: i64, depth: u8, m: Matrix, r: Range) -> (i64, i64, 
     (rr.clamp(0, max), gg.clamp(0, max), bb.clamp(0, max))
 }
 
-
-
-
-
 pub fn yuv_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, sub: Subsampling, m: Matrix, r: Range, out: &mut [u8]) {
     assert!(y.len() >= w * h, "luma plane too short");
     let (cw, ch) = sub.chroma_size(w, h);
@@ -233,10 +168,6 @@ pub fn yuv_to_rgb24(y: &[u8], u: &[u8], v: &[u8], w: usize, h: usize, sub: Subsa
         }
     }
 }
-
-
-
-
 
 pub fn yuv16_to_rgb48(y: &[u16], u: &[u16], v: &[u16], w: usize, h: usize, sub: Subsampling, depth: u8, m: Matrix, r: Range, out: &mut [u16]) {
     assert!((8..=16).contains(&depth), "depth {depth} is outside 8..=16");
@@ -257,7 +188,6 @@ pub fn yuv16_to_rgb48(y: &[u16], u: &[u16], v: &[u16], w: usize, h: usize, sub: 
     }
 }
 
-
 pub fn rgb48_to_rgb24(src: &[u16], out: &mut [u8]) {
     assert!(out.len() >= src.len(), "rgb24 buffer too short");
     for (i, &s) in src.iter().enumerate() {
@@ -265,17 +195,9 @@ pub fn rgb48_to_rgb24(src: &[u16], out: &mut [u8]) {
     }
 }
 
-
-
-
 fn div_round(a: i64, b: i64) -> i64 {
     if a >= 0 { (a + b / 2) / b } else { -((-a + b / 2) / b) }
 }
-
-
-
-
-
 
 pub fn convert_range(src: &[u16], depth: u8, plane: Plane, from: Range, to: Range, out: &mut [u16]) {
     assert!((8..=16).contains(&depth), "depth {depth} is outside 8..=16");
@@ -300,7 +222,6 @@ pub fn convert_range(src: &[u16], depth: u8, plane: Plane, from: Range, to: Rang
     }
 }
 
-
 fn weights(m: Matrix) -> (f64, f64) {
     match m {
         Matrix::Bt601 => (0.299, 0.114),
@@ -324,12 +245,6 @@ fn yuv_from_rgb(r: f64, g: f64, b: f64, m: Matrix) -> (f64, f64, f64) {
     let y = kr * r + kg * g + kb * b;
     (y, (b - y) / (2.0 * (1.0 - kb)), (r - y) / (2.0 * (1.0 - kr)))
 }
-
-
-
-
-
-
 
 pub fn convert_matrix(y: &[u16], u: &[u16], v: &[u16], w: usize, h: usize, sub: Subsampling, depth: u8, from: Matrix, to: Matrix, out_y: &mut [u16], out_u: &mut [u16], out_v: &mut [u16]) {
     assert!((8..=16).contains(&depth), "depth {depth} is outside 8..=16");
@@ -363,4 +278,3 @@ pub fn convert_matrix(y: &[u16], u: &[u16], v: &[u16], w: usize, h: usize, sub: 
         }
     }
 }
-

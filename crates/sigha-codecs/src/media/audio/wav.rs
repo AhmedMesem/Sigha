@@ -1,4 +1,3 @@
-
 use super::AudioBuffer;
 use crate::media::util::{err, Result};
 
@@ -47,23 +46,16 @@ pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
     super::int_block(sr, ch, bits as u8, s)
 }
 
-
-
-
 pub fn encode(a: &AudioBuffer) -> Result<Vec<u8>> {
     let mut cur = std::io::Cursor::new(Vec::new());
     write_to(&mut crate::media::audio::BufferSource::new(a)?, &mut cur)?;
     Ok(cur.into_inner())
 }
 
-
-
 fn container(bits: u8) -> Result<(u16, u32)> {
     Ok(match bits { 1..=8 => (8, 8 - bits as u32), 9..=16 => (16, 16 - bits as u32),
         17..=24 => (24, 24 - bits as u32), 25..=32 => (32, 32 - bits as u32), _ => return err("bad bit depth") })
 }
-
-
 
 pub fn write_to<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std::io::Seek>(src: &mut S, w: &mut W) -> Result<()> {
     let f = src.format();
@@ -105,8 +97,6 @@ pub fn write_to<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std
     loop {
         let n = src.read_block(&mut samples, 65536)?;
         if n == 0 { break; }
-        
-        
         
         bytes_out.clear();
         bytes_out.resize(samples.len() * bytes, 0);
@@ -154,9 +144,6 @@ pub fn write_to<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std
 fn wr(e: std::io::Error) -> crate::media::util::MediaError {
     crate::media::util::MediaError(format!("wav: write failed: {e}"))
 }
-
-
-
 
 pub struct WavReader<R: std::io::Read> {
     r: R,

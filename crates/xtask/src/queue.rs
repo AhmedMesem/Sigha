@@ -1,45 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,7 +14,6 @@ struct Options {
     base: Option<String>,
     run: Option<PathBuf>,
 }
-
 
 #[derive(Clone)]
 struct Outcome {
@@ -75,7 +32,6 @@ impl Outcome {
         )
     }
 }
-
 
 struct BatchReport {
     index: usize,
@@ -127,7 +83,6 @@ fn rev(dir: &Path, spec: &str) -> Result<String, String> {
     git(dir, &["rev-parse", spec]).map(|s| s.trim().to_string())
 }
 
-
 fn parse_order(text: &str) -> Vec<String> {
     text.lines()
         .map(|l| l.trim())
@@ -149,20 +104,11 @@ fn chunk(order: Vec<String>, size: usize) -> VecDeque<Vec<String>> {
     out
 }
 
-
-
-
-
-
-
-
 fn run_check(dir: &Path, run_dir: &Path, label: &str, program: &str, args: &[&str], resume: bool) -> Outcome {
     let log = run_dir.join(format!("{label}.log"));
     let head_file = run_dir.join(format!("{label}.head"));
     let head = rev(dir, "HEAD").unwrap_or_default();
     let done_file = run_dir.join(format!("{label}.done"));
-    
-    
     
     let done = fs::read_to_string(&done_file).map(|d| d.trim().to_string()).ok();
     let reuse = resume
@@ -203,9 +149,6 @@ fn run_check(dir: &Path, run_dir: &Path, label: &str, program: &str, args: &[&st
     out
 }
 
-
-
-
 fn two_checks(dir: &Path, run_dir: &Path, label: &str, resume: bool) -> Vec<Outcome> {
     vec![
         run_check(dir, run_dir, &format!("{label}-build"), "cargo", &["check", "--offline", "--workspace", "--all-targets"], resume),
@@ -215,11 +158,6 @@ fn two_checks(dir: &Path, run_dir: &Path, label: &str, resume: bool) -> Vec<Outc
 
 fn all_green(outcomes: &[Outcome]) -> bool { outcomes.iter().all(|o| o.ok) }
 
-
-
-
-
-
 fn worktree_add(repo: &Path, at: &Path, sha: &str) -> Result<bool, String> {
     let at_s = at.display().to_string();
     let marker = at.with_extension("head");
@@ -227,13 +165,8 @@ fn worktree_add(repo: &Path, at: &Path, sha: &str) -> Result<bool, String> {
         .map(|l| l.lines().any(|line| line.trim() == format!("worktree {at_s}")))
         .unwrap_or(false);
     
-    
-    
-    
     let same_head = fs::read_to_string(&marker).map(|m| m.trim() == sha).unwrap_or(false);
     if registered && same_head {
-        
-        
         
         let _ = git(at, &["cherry-pick", "--abort"]);
         git(at, &["reset", "--hard", sha])?;
@@ -258,11 +191,6 @@ fn worktree_remove(repo: &Path, at: &Path) {
         .current_dir(repo)
         .status();
 }
-
-
-
-
-
 
 fn queue_ref(branch: &str) -> String { format!("refs/queue/{branch}") }
 
@@ -302,9 +230,7 @@ fn apply_branch(dir: &Path, base: &str, branch: &str) -> Result<(), String> {
     }
 }
 
-
 fn land(repo: &Path, remote: &str, head: &str, dry_run: bool) -> Result<(), String> {
-    
     
     let _ = git(repo, &["fetch", remote, "main"]);
     let current = git(repo, &["rev-parse", "FETCH_HEAD"]).unwrap_or_default();
@@ -508,7 +434,6 @@ pub fn run(args: &[String]) -> i32 {
     }
     println!("queue: {} branches, {} per batch, run directory {}", order.len(), opts.batch, run_dir.display());
 
-    
     let base = match &opts.base {
         Some(b) => b.clone(),
         None => {
@@ -527,7 +452,6 @@ pub fn run(args: &[String]) -> i32 {
     };
     println!("queue: base main {base}");
 
-    
     let mut missing: Vec<(String, String)> = Vec::new();
     for branch in &order {
         if let Err(e) = fetch_branch(&repo, &opts.remote, branch) {
@@ -647,7 +571,6 @@ pub fn run(args: &[String]) -> i32 {
             continue;
         }
 
-        
         println!("queue: batch {index} is red; bisecting {} branch(es)", applied.len());
         let mut prefix_green: Option<String> = None;
         let mut culprit: Option<(usize, Vec<Outcome>)> = None;
@@ -752,4 +675,3 @@ pub fn run(args: &[String]) -> i32 {
         1
     }
 }
-

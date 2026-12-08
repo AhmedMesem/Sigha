@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::Pix;
 
 const TAG_WIDTH: u16 = 256;
@@ -36,24 +21,12 @@ const COMPRESSION_DEFLATE: u16 = 8;
 const PHOTOMETRIC_BLACK_IS_ZERO: u16 = 1;
 const PHOTOMETRIC_RGB: u16 = 2;
 
-
-
 pub fn encode(img: &Pix) -> Vec<u8> {
     let (w, h, samples, bits, photometric, bytes, extra) = samples_of(img);
     let row_bytes = w as usize * samples as usize * (bits as usize / 8);
     let rows_per_strip = h.clamp(1, 64);
     let strip_count = h.div_ceil(rows_per_strip) as usize;
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     let mut strips: Vec<Vec<u8>> = Vec::with_capacity(strip_count);
     for i in 0..strip_count {
         let y0 = i as u32 * rows_per_strip;
@@ -64,7 +37,6 @@ pub fn encode(img: &Pix) -> Vec<u8> {
     }
     let compression = COMPRESSION_DEFLATE;
 
-    
     let mut tags: Vec<(u16, u16, u32, Vec<u32>)> = Vec::new();
     tags.push((TAG_WIDTH, TYPE_LONG, 1, vec![w]));
     tags.push((TAG_HEIGHT, TYPE_LONG, 1, vec![h]));
@@ -82,7 +54,6 @@ pub fn encode(img: &Pix) -> Vec<u8> {
     tags.push((TAG_SAMPLE_FORMAT, TYPE_SHORT, samples as u32, vec![1; samples as usize]));
     tags.sort_by_key(|t| t.0);
 
-    
     let mut data = Vec::new();
     data.extend_from_slice(b"II");
     data.extend_from_slice(&42u16.to_le_bytes());
@@ -95,7 +66,6 @@ pub fn encode(img: &Pix) -> Vec<u8> {
         data.extend_from_slice(s);
     }
 
-    
     let mut arrays: Vec<(u16, u32)> = Vec::new();
     let mut arrays_bytes: Vec<u8> = Vec::new();
     for (tag, typ, count, values) in tags.iter_mut() {
@@ -182,9 +152,7 @@ fn samples_of(img: &Pix) -> (u32, u32, u16, u16, u16, Vec<u8>, u16) {
     }
 }
 
-
 pub fn save(img: &Pix, path: &str) -> Result<(), String> {
     let data = encode(img);
     crate::util::write_atomic(path, &data)
 }
-

@@ -1,82 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::font_parse::{be16, Font};
-
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LangSys {
@@ -103,8 +25,6 @@ pub struct Lookup {
     pub flag: u16,
     pub mark_filtering_set: Option<u16>,
     pub subtables: u16,
-    
-    
     
     pub subtable_offsets: Vec<usize>,
 }
@@ -231,8 +151,6 @@ impl Layout {
     }
 }
 
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ClassDef {
     pub ranges: Vec<(u16, u16, u16)>,
@@ -292,8 +210,6 @@ pub struct Gdef {
     pub has_attach_list: bool,
     pub has_lig_caret_list: bool,
     
-    
-    
     pub mark_sets: Vec<Vec<u16>>,
 }
 
@@ -332,8 +248,6 @@ impl Gdef {
                 for i in 0..count {
                     let at = off + 4 + i * 4;
                     
-                    
-                    
                     let hi = be16(data, at).ok_or("gdef: short mark glyph set offsets")? as usize;
                     let lo = be16(data, at + 2).ok_or("gdef: short mark glyph set offsets")? as usize;
                     let cov = (hi << 16) | lo;
@@ -365,7 +279,6 @@ impl Gdef {
     }
 }
 
-
 pub struct FontLayout {
     pub gdef: Option<Gdef>,
     pub gsub: Option<Layout>,
@@ -393,7 +306,6 @@ impl FontLayout {
         })
     }
 }
-
 
 pub fn coverage(data: &[u8], o: usize) -> Result<Vec<u16>, String> {
     let format = be16(data, o).ok_or("coverage: no format")?;
@@ -433,7 +345,6 @@ pub fn coverage(data: &[u8], o: usize) -> Result<Vec<u16>, String> {
     Ok(out)
 }
 
-
 pub fn single_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, u16)>, String> {
     let format = be16(data, sub).ok_or("single subst: no format")?;
     let cov_off = be16(data, sub + 2).ok_or("single subst: no coverage offset")? as usize;
@@ -464,9 +375,6 @@ pub fn single_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, u16)>, String> 
     }
     Ok(out)
 }
-
-
-
 
 pub fn ligature_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>, u16)>, String> {
     let format = be16(data, sub).ok_or("ligature subst: no format")?;
@@ -505,19 +413,11 @@ pub fn ligature_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>, u16
     Ok(out)
 }
 
-
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct LookupRecord {
     pub sequence_index: u16,
     pub lookup_index: u16,
 }
-
-
-
-
-
-
 
 pub fn extension(data: &[u8], sub: usize) -> Result<(u16, usize), String> {
     let format = be16(data, sub).ok_or("extension: no format")?;
@@ -535,12 +435,6 @@ pub fn extension(data: &[u8], sub: usize) -> Result<(u16, usize), String> {
     Ok((kind, sub + off))
 }
 
-
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainContext3 {
     pub backtrack: Vec<Vec<u16>>,
@@ -548,9 +442,6 @@ pub struct ChainContext3 {
     pub lookahead: Vec<Vec<u16>>,
     pub records: Vec<LookupRecord>,
 }
-
-
-
 
 pub fn chain_context3(data: &[u8], sub: usize) -> Result<ChainContext3, String> {
     let format = be16(data, sub).ok_or("chain context: no format")?;
@@ -591,22 +482,12 @@ pub fn chain_context3(data: &[u8], sub: usize) -> Result<ChainContext3, String> 
     })
 }
 
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChainContext1 {
     pub covered: Vec<u16>,
     
     pub rule_sets: Vec<Vec<ChainContext3>>,
 }
-
-
 
 pub fn chain_context1(data: &[u8], sub: usize) -> Result<ChainContext1, String> {
     let format = be16(data, sub).ok_or("chain context 1: no format")?;
@@ -640,8 +521,6 @@ pub fn chain_context1(data: &[u8], sub: usize) -> Result<ChainContext1, String> 
     }
     Ok(ChainContext1 { covered, rule_sets })
 }
-
-
 
 fn chain_rule1(data: &[u8], at: usize, first: u16) -> Result<ChainContext3, String> {
     let mut p = at;
@@ -691,11 +570,6 @@ fn chain_rule1(data: &[u8], at: usize, first: u16) -> Result<ChainContext3, Stri
     })
 }
 
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChainContext2 {
     pub covered: Vec<u16>,
@@ -705,7 +579,6 @@ pub struct ChainContext2 {
     
     pub rules: Vec<(Vec<u16>, Vec<u16>, Vec<u16>, Vec<LookupRecord>)>,
 }
-
 
 pub fn subtable_format(data: &[u8], sub: usize) -> Result<u16, String> {
     be16(data, sub).ok_or_else(|| "subtable: no format".to_string())
@@ -730,12 +603,9 @@ pub fn chain_context2(data: &[u8], sub: usize) -> Result<ChainContext2, String> 
     }
     let set_count = be16(data, sub + 10).ok_or("chain context: no class set count")?;
     
-    
-    
     let mut rules = Vec::new();
     for i in 0..set_count as usize {
         let set_off = be16(data, sub + 12 + i * 2).ok_or("chain context: no class set offset")? as usize;
-        
         
         if set_off == 0 {
             continue;
@@ -756,8 +626,6 @@ pub fn chain_context2(data: &[u8], sub: usize) -> Result<ChainContext2, String> 
                 Ok(v)
             };
             let backtrack = read_classes(&mut p)?;
-            
-            
             
             let input_count = be16(data, p).ok_or("chain class rule: no input count")? as usize;
             p += 2;
@@ -780,8 +648,6 @@ pub fn chain_context2(data: &[u8], sub: usize) -> Result<ChainContext2, String> 
                 });
             }
             
-            
-            
             let mut full_input = Vec::with_capacity(input.len() + 1);
             full_input.push(i as u16);
             full_input.extend(input);
@@ -796,9 +662,6 @@ pub fn chain_context2(data: &[u8], sub: usize) -> Result<ChainContext2, String> 
         rules,
     })
 }
-
-
-
 
 pub struct ReverseChain1 {
     pub covered: Vec<u16>,
@@ -836,8 +699,6 @@ pub fn reverse_chain1(data: &[u8], sub: usize) -> Result<ReverseChain1, String> 
     let count = be16(data, p).ok_or("reverse chain: no glyph count")?;
     p += 2;
     
-    
-    
     if count as usize != covered.len() {
         return Err(format!(
             "reverse chain: coverage names {} and the substitute array holds {count}",
@@ -845,17 +706,12 @@ pub fn reverse_chain1(data: &[u8], sub: usize) -> Result<ReverseChain1, String> 
         ));
     }
     
-    
-    
     let mut substitutes = Vec::with_capacity(count as usize);
     for k in 0..count as usize {
         substitutes.push(be16(data, p + k * 2).ok_or("reverse chain: short substitute array")?);
     }
     Ok(ReverseChain1 { covered, backtrack, lookahead, substitutes })
 }
-
-
-
 
 pub struct PairPos2 {
     pub covered: Vec<u16>,
@@ -923,8 +779,6 @@ pub fn pair_pos2(data: &[u8], sub: usize) -> Result<PairPos2, String> {
     Ok(PairPos2 { covered, class1, class2, class1_count, class2_count, records })
 }
 
-
-
 pub fn multiple_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>)>, String> {
     let format = be16(data, sub).ok_or("multiple subst: no format")?;
     if format != 1 {
@@ -955,8 +809,6 @@ pub fn multiple_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>)>, S
     }
     Ok(out)
 }
-
-
 
 pub fn alternate_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>)>, String> {
     let format = be16(data, sub).ok_or("alternate subst: no format")?;
@@ -989,8 +841,6 @@ pub fn alternate_subst(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<u16>)>, 
     Ok(out)
 }
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ValueRecord {
     pub x_placement: i16,
@@ -1020,7 +870,6 @@ fn value_record(d: &[u8], o: usize, flags: u16) -> Result<(ValueRecord, usize), 
         v.y_advance = take(&mut p)?;
     }
     
-    
     for bit in [0x0010u16, 0x0020, 0x0040, 0x0080] {
         if flags & bit != 0 {
             let _ = be16(d, p).ok_or("value record: short device offset")?;
@@ -1030,15 +879,12 @@ fn value_record(d: &[u8], o: usize, flags: u16) -> Result<(ValueRecord, usize), 
     Ok((v, p - o))
 }
 
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct PairValue {
     pub second: u16,
     pub first_value: ValueRecord,
     pub second_value: ValueRecord,
 }
-
-
 
 pub fn pair_pos(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<PairValue>)>, String> {
     let format = be16(data, sub).ok_or("pair pos: no format")?;
@@ -1081,12 +927,6 @@ pub fn pair_pos(data: &[u8], sub: usize) -> Result<Vec<(u16, Vec<PairValue>)>, S
     Ok(out)
 }
 
-
-
-
-
-
-
 pub fn single_pos(data: &[u8], sub: usize) -> Result<Vec<(u16, ValueRecord)>, String> {
     let format = be16(data, sub).ok_or("single pos: no format")?;
     let cov_off = be16(data, sub + 2).ok_or("single pos: no coverage offset")? as usize;
@@ -1118,8 +958,6 @@ pub fn single_pos(data: &[u8], sub: usize) -> Result<Vec<(u16, ValueRecord)>, St
     }
 }
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Anchor {
     pub x: i16,
@@ -1132,7 +970,6 @@ pub fn anchor(d: &[u8], o: usize) -> Result<Anchor, String> {
     let y = be16(d, o + 4).ok_or("anchor: no y")? as i16;
     match format {
         1 => Ok(Anchor { x, y }),
-        
         
         2 => {
             let _point = be16(d, o + 6).ok_or("anchor: no anchor point")?;
@@ -1147,18 +984,12 @@ pub fn anchor(d: &[u8], o: usize) -> Result<Anchor, String> {
     }
 }
 
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntryExit {
     pub glyph: u16,
     pub entry: Option<Anchor>,
     pub exit: Option<Anchor>,
 }
-
-
-
 
 pub fn cursive_pos(data: &[u8], sub: usize) -> Result<Vec<EntryExit>, String> {
     let format = be16(data, sub).ok_or("cursive pos: no format")?;
@@ -1190,7 +1021,6 @@ pub fn cursive_pos(data: &[u8], sub: usize) -> Result<Vec<EntryExit>, String> {
     Ok(out)
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MarkRecord {
     pub class: u16,
@@ -1212,19 +1042,13 @@ fn mark_array(d: &[u8], o: usize) -> Result<Vec<MarkRecord>, String> {
     Ok(out)
 }
 
-
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MarkAttach {
     
     pub marks: Vec<(u16, u16, Anchor)>,
     
-    
     pub attaches: Vec<(u16, u16, u16, Anchor)>,
 }
-
-
 
 pub fn mark_attach(data: &[u8], sub: usize, kind: u16) -> Result<MarkAttach, String> {
     let format = be16(data, sub).ok_or("mark attach: no format")?;
@@ -1261,7 +1085,6 @@ pub fn mark_attach(data: &[u8], sub: usize, kind: u16) -> Result<MarkAttach, Str
     match kind {
         4 | 6 => {
             
-            
             let count = be16(data, array).ok_or("attach array: no count")?;
             if count as usize != other_glyphs.len() {
                 return Err(format!(
@@ -1281,7 +1104,6 @@ pub fn mark_attach(data: &[u8], sub: usize, kind: u16) -> Result<MarkAttach, Str
             }
         }
         5 => {
-            
             
             let count = be16(data, array).ok_or("ligature array: no count")?;
             if count as usize != other_glyphs.len() {
@@ -1320,4 +1142,3 @@ pub fn mark_attach(data: &[u8], sub: usize, kind: u16) -> Result<MarkAttach, Str
         attaches,
     })
 }
-

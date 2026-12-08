@@ -1,18 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::arch::x86_64::*;
-
 
 pub const MR: usize = 6;
 
@@ -24,14 +10,9 @@ pub const KC: usize = 256;
 
 pub const NC: usize = 512;
 
-
 pub fn avx2_available() -> bool {
     is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c")
 }
-
-
-
-
 
 fn par_rows<F>(c: &mut [f32], m: usize, n: usize, threads: usize, f: F)
 where
@@ -58,21 +39,15 @@ where
     });
 }
 
-
-
-
-
 pub fn prefill_legacy() -> bool {
     PREFILL_LEGACY.load(std::sync::atomic::Ordering::Relaxed)
 }
-
 
 pub fn set_prefill_legacy(on: bool) {
     PREFILL_LEGACY.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 static PREFILL_LEGACY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 
 pub fn init_prefill_legacy_from_env() {
     if std::env::var("RUTRIX_PREFILL_LEGACY").map(|v| v == "1").unwrap_or(false) {
@@ -85,16 +60,9 @@ thread_local! {
     static TL_PB: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-
-
-
-
 fn panel_scratch(n: usize) -> Vec<f32> {
     vec![0.0f32; n]
 }
-
-
-
 
 pub fn sgemm_naive(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize) {
     assert_eq!(a.len(), m * k);
@@ -112,7 +80,6 @@ pub fn sgemm_naive(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: u
     });
 }
 
-
 pub fn reference_f64(a: &[f32], b: &[f32], m: usize, k: usize, n: usize) -> Vec<f32> {
     assert_eq!(a.len(), m * k);
     assert_eq!(b.len(), k * n);
@@ -129,7 +96,6 @@ pub fn reference_f64(a: &[f32], b: &[f32], m: usize, k: usize, n: usize) -> Vec<
     c
 }
 
-
 pub fn max_rel_err(c: &[f32], r: &[f32]) -> f64 {
     assert_eq!(c.len(), r.len());
     let mut md = 0.0f64;
@@ -140,9 +106,6 @@ pub fn max_rel_err(c: &[f32], r: &[f32]) -> f64 {
     }
     md / mr.max(1e-30)
 }
-
-
-
 
 fn pack_a(a: &[f32], lda: usize, ic: usize, mc: usize, pc: usize, kc: usize, buf: &mut [f32]) {
     let mut o = 0;
@@ -162,7 +125,6 @@ fn pack_a(a: &[f32], lda: usize, ic: usize, mc: usize, pc: usize, kc: usize, buf
     }
 }
 
-
 fn pack_b(b: &[f32], ldb: usize, pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]) {
     let mut o = 0;
     let mut jr = 0;
@@ -178,11 +140,7 @@ fn pack_b(b: &[f32], ldb: usize, pc: usize, kc: usize, jc: usize, nc: usize, buf
     }
 }
 
-
-
 type Micro = unsafe fn(usize, *const f32, *const f32, *mut f32, usize, usize, usize);
-
-
 
 unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) {
     
@@ -204,7 +162,6 @@ unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc
         }
     }
 }
-
 
 #[target_feature(enable = "avx2,fma")]
 unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) {
@@ -238,8 +195,6 @@ unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: 
     }
 }
 
-
-
 fn gemm_packed(
     micro: Micro,
     a: &[f32],
@@ -253,7 +208,6 @@ fn gemm_packed(
     assert_eq!(a.len(), m * k);
     assert_eq!(b.len(), k * n);
     let threads = threads.max(1).min(m.max(1));
-    
     
     let mut pa_all: Vec<f32> = panel_scratch(threads * MC * KC);
     let mut pb_all: Vec<f32> = panel_scratch(threads * KC * NC);
@@ -310,40 +264,18 @@ fn gemm_packed(
     });
 }
 
-
 pub fn sgemm_blocked_scalar(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize) {
     gemm_packed(micro_scalar, a, b, c, m, k, n, threads);
 }
-
-
-
 
 pub fn sgemm_blocked_avx2(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");
     gemm_packed(micro_avx2, a, b, c, m, k, n, threads);
 }
 
-
 pub fn sgemm_square_avx2(a: &[f32], b: &[f32], c: &mut [f32], n: usize, threads: usize) {
     sgemm_blocked_avx2(a, b, c, n, n, n, threads);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub type PackB<'a> = &'a (dyn Fn(usize, usize, usize, usize, &mut [f32]) + Sync);
 
@@ -358,23 +290,11 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
     let cols_per = n.div_ceil(threads);
     let c_addr = c.as_mut_ptr() as usize;
     
-    
-    
-    
-    
-    
-    
     const A_HOIST_FLOATS: usize = 512 * 1024; 
     let n_ic = m.div_ceil(MC);
     let n_pc = k.div_ceil(KC);
     let hoist = n_ic * n_pc * MC * KC <= A_HOIST_FLOATS;
     let pa_stride = if hoist { n_ic * n_pc * MC * KC } else { MC * KC };
-    
-    
-    
-    
-    
-    
     
     let legacy = prefill_legacy();
     if legacy {
@@ -445,7 +365,6 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
                         while ir < mc {
                             let mr = MR.min(mc - ir);
                             
-                            
                             unsafe {
                                 micro(
                                     kc,
@@ -478,7 +397,6 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
         return;
     }
     
-    
     if let Some(pool) = pool {
         if pool.threads() >= threads {
             pool.run(&|t: usize| {
@@ -505,25 +423,18 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
     });
 }
 
-
-
 pub fn sgemm_packed_bq_scalar(a: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize, pack_b: PackB) {
     gemm_packed_bq(micro_scalar, a, c, m, k, n, threads, pack_b, None);
 }
-
-
-
 
 pub fn sgemm_packed_bq_avx2(a: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize, pack_b: PackB) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");
     gemm_packed_bq(micro_avx2, a, c, m, k, n, threads, pack_b, None);
 }
 
-
 pub fn sgemm_square_scalar(a: &[f32], b: &[f32], c: &mut [f32], n: usize, threads: usize) {
     sgemm_blocked_scalar(a, b, c, n, n, n, threads);
 }
-
 
 pub fn sgemm_packed_bq_avx2_pool(a: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, pool: &crate::ocr::pool::Pool, pack_b: PackB) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");

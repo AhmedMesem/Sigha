@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LzwError {
     
@@ -40,7 +23,6 @@ const CLEAR: u16 = 256;
 const EOD: u16 = 257;
 const FIRST: u16 = 258;
 
-
 struct Bits<'a> {
     d: &'a [u8],
     pos: usize,
@@ -57,9 +39,6 @@ impl<'a> Bits<'a> {
         Ok(v)
     }
 }
-
-
-
 
 pub fn lzw_decode(data: &[u8], early_change: bool, limit: Option<usize>) -> Result<Vec<u8>, LzwError> {
     let mut b = Bits { d: data, pos: 0 };
@@ -118,11 +97,6 @@ pub fn lzw_decode(data: &[u8], early_change: bool, limit: Option<usize>) -> Resu
         out.extend_from_slice(&entry);
         prev = Some(entry);
 
-        
-        
-        
-        
-        
         let next_free = entries.len() + FIRST as usize;
         let threshold = (1usize << width) - if early_change { 1 } else { 0 };
         if next_free >= threshold && width < 12 {
@@ -130,4 +104,3 @@ pub fn lzw_decode(data: &[u8], early_change: bool, limit: Option<usize>) -> Resu
         }
     }
 }
-

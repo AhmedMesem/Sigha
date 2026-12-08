@@ -1,13 +1,3 @@
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 
 pub const ERR_MISSING: &str = "المسار غير موجود";
@@ -19,7 +9,6 @@ pub struct Entry {
     pub path: PathBuf,
     pub dir: bool,
     
-    
     pub accepted: bool,
 }
 
@@ -29,14 +18,9 @@ fn ext_of(name: &str) -> String {
         .unwrap_or_default()
 }
 
-
-
-
 fn accepted(name: &str) -> bool {
     crate::kind_of(&ext_of(name)) != "unknown"
 }
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -56,8 +40,6 @@ pub struct Browser {
     pub field: String,
     pub caret: usize,
     pub editing: bool,
-    
-    
     
     pub show_hidden: bool,
     
@@ -84,9 +66,6 @@ impl Browser {
         b
     }
 
-    
-    
-    
     pub fn open(&mut self, p: &Path) {
         self.field = p.to_string_lossy().into_owned();
         self.caret = self.field.chars().count();
@@ -112,7 +91,6 @@ impl Browser {
             }
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
             
-            
             if self.mode == Mode::Folders && !is_dir {
                 continue;
             }
@@ -134,7 +112,6 @@ impl Browser {
         self.path = p.to_path_buf();
         self.entries = dirs;
         if self.mode == Mode::Folders {
-            
             
             self.selected.clear();
             self.cursor = 0;
@@ -158,9 +135,6 @@ impl Browser {
         }
     }
 
-    
-    
-    
     pub fn enter(&mut self) -> Option<Vec<PathBuf>> {
         let cur = self.entries.get(self.cursor).cloned();
         if let Some(e) = &cur {
@@ -191,8 +165,6 @@ impl Browser {
         }
     }
 
-    
-    
     pub fn toggle(&mut self, i: usize) {
         self.cursor = i;
         match self.entries.get(i) {
@@ -240,7 +212,6 @@ impl Browser {
         self.caret = (self.caret + 1).min(self.field.chars().count());
     }
 
-    
     pub fn submit_path(&mut self) {
         let p = PathBuf::from(self.field.trim());
         self.open(&p);
@@ -254,4 +225,3 @@ impl Browser {
             .unwrap_or(self.field.len())
     }
 }
-

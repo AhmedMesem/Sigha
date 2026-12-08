@@ -1,21 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
-
-
-
 
 pub mod kind {
     pub const TRAIL_N: u8 = 0;
@@ -45,7 +28,6 @@ pub mod kind {
     pub const SEI_SUFFIX: u8 = 40;
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Nal<'a> {
     
@@ -74,29 +56,22 @@ impl<'a> Nal<'a> {
         Ok(Nal { kind, layer_id, temporal_id_plus1, payload: &b[2..] })
     }
 
-    
     pub fn rbsp(&self) -> Vec<u8> {
         unescape(self.payload)
     }
 
-    
     pub fn is_vcl(&self) -> bool {
         self.kind <= 31
     }
 
-    
     pub fn is_irap(&self) -> bool {
         (16..=23).contains(&self.kind)
     }
 
-    
-    
     pub fn is_idr(&self) -> bool {
         self.kind == kind::IDR_W_RADL || self.kind == kind::IDR_N_LP
     }
 
-    
-    
     pub fn name(&self) -> &'static str {
         match self.kind {
             kind::TRAIL_N => "TRAIL_N",
@@ -129,13 +104,6 @@ impl<'a> Nal<'a> {
     }
 }
 
-
-
-
-
-
-
-
 pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
     let mut starts = Vec::new();
     let mut i = 0usize;
@@ -162,11 +130,6 @@ pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
     out
 }
 
-
-
-
-
-
 pub fn split_length_prefixed(data: &[u8], length_size: usize) -> Vec<Nal<'_>> {
     let mut out = Vec::new();
     if !(1..=4).contains(&length_size) {
@@ -190,7 +153,6 @@ pub fn split_length_prefixed(data: &[u8], length_size: usize) -> Vec<Nal<'_>> {
     out
 }
 
-
 pub fn unescape(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut zeros = 0usize;
@@ -208,11 +170,6 @@ pub fn unescape(data: &[u8]) -> Vec<u8> {
     }
     out
 }
-
-
-
-
-
 
 #[derive(Clone)]
 pub struct Bits<'a> {
@@ -237,7 +194,6 @@ impl<'a> Bits<'a> {
         self.pos % 8 == 0
     }
 
-    
     pub fn u(&mut self, n: u32) -> Result<u32> {
         if n == 0 {
             return Ok(0);
@@ -271,8 +227,6 @@ impl<'a> Bits<'a> {
         Ok(self.u(1)? == 1)
     }
 
-    
-    
     pub fn ue(&mut self) -> Result<u32> {
         let mut zeros = 0u32;
         loop {
@@ -291,7 +245,6 @@ impl<'a> Bits<'a> {
         Ok(((1u32 << zeros) - 1) + rest)
     }
 
-    
     pub fn se(&mut self) -> Result<i32> {
         let k = self.ue()?;
         if k & 1 == 1 {
@@ -301,7 +254,6 @@ impl<'a> Bits<'a> {
         }
     }
 
-    
     pub fn byte_alignment(&mut self) -> Result<()> {
         if self.u(1)? != 1 {
             return err("hevc: byte_alignment is missing its alignment bit");
@@ -314,8 +266,6 @@ impl<'a> Bits<'a> {
         Ok(())
     }
 
-    
-    
     pub fn more_rbsp_data(&self) -> bool {
         let total = self.data.len() * 8;
         if self.pos >= total {
@@ -332,4 +282,3 @@ impl<'a> Bits<'a> {
         self.pos < stop_bit
     }
 }
-

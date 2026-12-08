@@ -1,41 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{MediaError, Result};
-
-
-
 
 pub const INIT_I: [Option<(i8, i16)>; 1024] = [
     Some((20, -15)),
@@ -1064,7 +1027,6 @@ pub const INIT_I: [Option<(i8, i16)>; 1024] = [
     Some((-30, 127)),
 ];
 
-
 pub fn init_i(ctx: usize) -> Result<(i32, i32)> {
     if ctx == 276 {
         return Err(MediaError(
@@ -1605,7 +1567,6 @@ pub const INIT_ALL: [[(i8, i16); 1024]; 4] = [
         (-5, 79), (-11, 104), (-11, 91), (-30, 127), (-5, 79), (-11, 104), (-11, 91), (-30, 127),
     ],
 ];
-
 
 pub fn init_contexts(qp: i32, cabac_init_idc: u32, intra: bool) -> Result<[super::cabac::Ctx; 1024]> {
     let column = if intra {

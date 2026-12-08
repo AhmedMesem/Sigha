@@ -1,19 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::bits::Rbsp;
-
 
 pub struct Params {
     pub width: usize,
@@ -21,9 +6,6 @@ pub struct Params {
     pub width_mbs: usize,
     pub height_mbs: usize,
 }
-
-
-
 
 const LEVELS: &[(u8, u64, u64)] = &[
     (10, 99, 1_485),
@@ -43,10 +25,6 @@ const LEVELS: &[(u8, u64, u64)] = &[
     (51, 36_864, 983_040),
 ];
 
-
-
-
-
 pub fn level_for(width_mbs: usize, height_mbs: usize, fps: u32) -> Option<u8> {
     let frame_mbs = (width_mbs * height_mbs) as u64;
     let per_second = frame_mbs * fps as u64;
@@ -56,16 +34,13 @@ pub fn level_for(width_mbs: usize, height_mbs: usize, fps: u32) -> Option<u8> {
         .map(|&(idc, _, _)| idc)
 }
 
-
 pub fn sps(p: &Params, level_idc: u8, num_ref_frames: u32) -> Vec<u8> {
     let mut w = Rbsp::new();
     w.put(66, 8); 
     
-    
     w.put(0xC0, 8);
     w.put(level_idc as u64, 8);
     w.ue(0); 
-    
     
     w.ue(0); 
     w.ue(0); 
@@ -76,8 +51,6 @@ pub fn sps(p: &Params, level_idc: u8, num_ref_frames: u32) -> Vec<u8> {
     w.ue((p.height_mbs - 1) as u32);
     w.flag(true); 
     w.flag(true); 
-    
-    
     
     let crop_right = (p.width_mbs * 16 - p.width) / 2;
     let crop_bottom = (p.height_mbs * 16 - p.height) / 2;
@@ -92,8 +65,6 @@ pub fn sps(p: &Params, level_idc: u8, num_ref_frames: u32) -> Vec<u8> {
     w.flag(false); 
     super::bits::nal(3, 7, &w.finish())
 }
-
-
 
 pub fn pps() -> Vec<u8> {
     let mut w = Rbsp::new();
@@ -115,9 +86,6 @@ pub fn pps() -> Vec<u8> {
     super::bits::nal(3, 8, &w.finish())
 }
 
-
-
-
 pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32) {
     w.ue(0); 
     w.ue(7); 
@@ -125,8 +93,6 @@ pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32) {
     w.put(0, 4); 
     w.ue(idr_pic_id); 
     w.put(0, 4); 
-    
-    
     
     w.flag(false);
     w.flag(false);
@@ -139,13 +105,6 @@ pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32) {
         w.ue(1); 
     }
 }
-
-
-
-
-
-
-
 
 pub fn p_slice_header(w: &mut Rbsp, qp: i32, deblock: bool, frame_num: u32, poc_lsb: u32) {
     w.ue(0); 
@@ -166,4 +125,3 @@ pub fn p_slice_header(w: &mut Rbsp, qp: i32, deblock: bool, frame_num: u32, poc_
         w.ue(1); 
     }
 }
-

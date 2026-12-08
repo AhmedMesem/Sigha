@@ -1,4 +1,3 @@
-
 pub mod avi;
 pub mod duration;
 pub mod mkv;

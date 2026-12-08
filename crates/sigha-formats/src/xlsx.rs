@@ -1,34 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
 use sigha_base::model::{Block, Doc, plain};
-
 
 pub const MAX_ROWS: usize = 100_000;
 
@@ -37,7 +12,6 @@ pub const MAX_COLS: usize = 1_024;
 pub const MAX_MERGES: usize = 4_096;
 
 pub const MAX_SHARED: usize = 1_000_000;
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellKind {
@@ -49,17 +23,11 @@ pub enum CellKind {
     Error,
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
     
-    
-    
     pub text: String,
     pub kind: CellKind,
-    
-    
-    
     
     pub inferred: bool,
 }
@@ -74,16 +42,12 @@ impl Cell {
     }
 }
 
-
-
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {
     #[default]
     Ltr,
     Rtl,
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Merge {
@@ -92,7 +56,6 @@ pub struct Merge {
     pub last_row: u32,
     pub last_col: u32,
 }
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
@@ -112,7 +75,6 @@ impl Sheet {
     }
 }
 
-
 #[derive(Clone, Debug, Default)]
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
@@ -120,8 +82,6 @@ pub struct Workbook {
     pub date1904: bool,
     pub warnings: Vec<String>,
 }
-
-
 
 pub fn read(bytes: &[u8], limits: opc::Limits) -> Result<Workbook, Error> {
     let mut pkg = Package::open(bytes, limits)?;
@@ -157,7 +117,6 @@ pub fn read(bytes: &[u8], limits: opc::Limits) -> Result<Workbook, Error> {
         let rows = sheet_rows(&xml, &shared, &styles, date1904, &name, &mut warnings);
         let merges = sheet_merges(&xml, &name, &mut warnings);
         
-        
         let direction = match xml
             .child("sheetViews")
             .and_then(|v| v.child("sheetView"))
@@ -170,7 +129,6 @@ pub fn read(bytes: &[u8], limits: opc::Limits) -> Result<Workbook, Error> {
     }
     Ok(Workbook { sheets, date1904, warnings })
 }
-
 
 fn workbook_part(pkg: &mut Package) -> Result<String, Error> {
     if let Some(r) = pkg.rels("")?.first("officeDocument")
@@ -201,8 +159,6 @@ fn shared_strings(pkg: &mut Package, rels: &Rels, warnings: &mut Vec<String>) ->
     Ok(out)
 }
 
-
-
 fn rich_text(e: &El) -> String {
     fn go(e: &El, s: &mut String) {
         for c in e.elements() {
@@ -217,9 +173,6 @@ fn rich_text(e: &El) -> String {
     go(e, &mut s);
     s
 }
-
-
-
 
 #[derive(Clone, Copy, Debug)]
 struct DateKind {
@@ -263,7 +216,6 @@ fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
     Ok(Styles { kind })
 }
 
-
 fn builtin_date(id: u16) -> Option<DateKind> {
     match id {
         14..=17 | 27..=36 | 50..=58 => Some(DateKind { date: true, time: false }),
@@ -272,8 +224,6 @@ fn builtin_date(id: u16) -> Option<DateKind> {
         _ => None,
     }
 }
-
-
 
 fn scan_format(code: &str) -> Option<DateKind> {
     let mut plain = String::new();
@@ -320,7 +270,6 @@ fn scan_format(code: &str) -> Option<DateKind> {
     }
 }
 
-
 fn date_text(serial: f64, kind: DateKind, date1904: bool, name: &str, warnings: &mut Vec<String>) -> Option<String> {
     if !serial.is_finite() || serial < 0.0 {
         return None;
@@ -360,7 +309,6 @@ fn clock(secs: i64) -> String {
     format!("{:02}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
 }
 
-
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
@@ -373,9 +321,6 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
-
-
-
 
 fn cell_ref(r: &str) -> Option<(usize, usize)> {
     let mut col = 0usize;
@@ -524,12 +469,6 @@ fn sheet_merges(xml: &El, name: &str, warnings: &mut Vec<String>) -> Vec<Merge> 
     }
     out
 }
-
-
-
-
-
-
 
 pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
     let wb = read(bytes, limits)?;

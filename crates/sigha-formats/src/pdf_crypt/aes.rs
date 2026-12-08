@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 const SBOX: [u8; 256] = [
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
     0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
@@ -39,7 +26,6 @@ fn inv_sbox() -> [u8; 256] {
     }
     inv
 }
-
 
 fn xtime(a: u8) -> u8 {
     (a << 1) ^ if a & 0x80 != 0 { 0x1b } else { 0 }
@@ -119,7 +105,6 @@ impl Aes {
         }
     }
 
-    
     fn shift_rows(state: &mut [u8; 16]) {
         for r in 1..4 {
             let row = [state[r], state[4 + r], state[8 + r], state[12 + r]];
@@ -198,8 +183,6 @@ impl Aes {
     }
 }
 
-
-
 pub fn cbc_encrypt_nopad(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     let aes = Aes::new(key)?;
     if iv.len() != 16 || data.len() % 16 != 0 {
@@ -220,9 +203,6 @@ pub fn cbc_encrypt_nopad(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> 
     }
     Some(out)
 }
-
-
-
 
 pub fn cbc_decrypt_padded(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     let aes = Aes::new(key)?;
@@ -251,5 +231,3 @@ pub fn cbc_decrypt_padded(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>>
     out.truncate(out.len() - pad);
     Some(out)
 }
-
-

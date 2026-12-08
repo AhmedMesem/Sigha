@@ -1,22 +1,10 @@
-
-
-
-
-
-
-
-
-
 use crate::ocr::gguf::Gguf;
 use crate::ocr::model::{argmax, Model};
 use crate::ocr::pool::Pool;
 use crate::ocr::vit::Vit;
 use crate::ocr::vlimg;
 
-
 pub const DEFAULT_PROMPT: &str = "Below is the image of one page of a document, as well as some raw textual content that was previously extracted for it. Just return the plain text representation of this document as if you were reading it naturally. Do not hallucinate.";
-
-
 
 const MIN_PIXELS: i64 = 8 * 28 * 28;
 const MAX_PIXELS: i64 = 4096 * 28 * 28;
@@ -31,7 +19,6 @@ pub struct OcrArgs<'a> {
     pub mmproj: Option<&'a str>,
     pub image: Option<&'a str>,
     
-    
     pub embs: Option<(&'a str, usize, usize)>,
     pub prompt: &'a str,
     pub max_tokens: usize,
@@ -39,8 +26,6 @@ pub struct OcrArgs<'a> {
     pub ctx: usize,
     pub ckpt: Option<&'a str>,
 }
-
-
 
 fn pack_payload(last_token: u32, text: &str) -> Vec<u8> {
     let mut p = Vec::with_capacity(4 + text.len());
@@ -59,8 +44,6 @@ fn unpack_payload(p: &[u8]) -> Result<(u32, String), String> {
 }
 
 pub fn run(args: &OcrArgs) -> Result<String, String> {
-    
-    
     
     crate::ocr::knobs::check()?;
     if let Some(line) = crate::ocr::knobs::announcement() {
@@ -125,7 +108,6 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             let resized = if (rw, rh) == (img.w, img.h) { img } else { vlimg::resize_bicubic(&img, rw, rh) };
             let norm = vlimg::to_f32_norm(&resized, mean, std);
 
-            
             if let Ok(prefix) = std::env::var("RUTRIX_VIT_DUMP") {
                 let mut b = Vec::with_capacity(norm.len() * 4);
                 for v in &norm {
@@ -169,7 +151,6 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
                 ));
             }
 
-            
             let pad_id = model
                 .tok
                 .id_of("<|image_pad|>")
@@ -197,8 +178,6 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             ids.extend(std::iter::repeat(pad_id).take(n_img));
             ids.extend_from_slice(&suffix);
 
-            
-            
             let mut pos3 = Vec::with_capacity(m);
             for i in 0..p0 {
                 pos3.push((i as i64, i as i64, i as i64));
@@ -248,7 +227,6 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
         }
     };
 
-    
     if std::env::var("RUTRIX_TOP").is_ok() {
         let mut idx: Vec<usize> = (0..logits.len()).collect();
         idx.sort_by(|&a, &b| logits[b].partial_cmp(&logits[a]).unwrap());
@@ -296,21 +274,7 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             break;
         }
         
-        
-        
-        
-        
-        
-        
         gen_ids.push(next);
-        
-        
-        
-        
-        
-        
-        
-        
         
         let win_chars: usize = std::env::var("RUTRIX_REPEAT_CHARS")
             .ok()

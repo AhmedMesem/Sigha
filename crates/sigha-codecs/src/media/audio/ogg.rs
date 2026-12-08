@@ -1,41 +1,13 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
-
 
 #[derive(Clone, Debug)]
 pub struct Packet {
     pub data: Vec<u8>,
     
-    
     pub granule: Option<u64>,
     pub bos: bool,
     pub eos: bool,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Logical {
@@ -44,9 +16,6 @@ pub struct Logical {
 }
 
 const HEADER: usize = 27;
-
-
-
 
 fn crc32_ogg(data: &[u8]) -> u32 {
     let mut crc: u32 = 0;
@@ -59,7 +28,6 @@ fn crc32_ogg(data: &[u8]) -> u32 {
     crc
 }
 
-
 pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
     let mut streams: Vec<Logical> = Vec::new();
     
@@ -67,7 +35,6 @@ pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
     let mut pos = 0usize;
     while pos < d.len() {
         if d.len() - pos < HEADER {
-            
             
             break;
         }
@@ -82,9 +49,6 @@ pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
         let granule = u64::from_le_bytes(d[pos + 6..pos + 14].try_into().unwrap());
         let serial = u32::from_le_bytes(d[pos + 14..pos + 18].try_into().unwrap());
         let crc_stored = u32::from_le_bytes(d[pos + 22..pos + 26].try_into().unwrap());
-        
-        
-        
         
         if !streams.iter().any(|s| s.serial == serial) {
             streams.push(Logical { serial, packets: Vec::new() });
@@ -125,7 +89,6 @@ pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
         if let Some(p) = partial.iter_mut().find(|(s, _)| *s == serial) {
             if !continues {
                 
-                
                 p.1.clear();
             }
         } else {
@@ -151,8 +114,6 @@ pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
     Ok(streams)
 }
 
-
 pub fn first_stream<'a>(streams: &'a [Logical], f: impl Fn(&[u8]) -> bool) -> Option<&'a Logical> {
     streams.iter().find(|s| s.packets.first().map(|p| f(&p.data)).unwrap_or(false))
 }
-

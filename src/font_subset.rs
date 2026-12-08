@@ -1,58 +1,21 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::BTreeSet;
 
 use crate::font_parse::{be16, Font};
 
-
 pub struct Subset {
     pub program: Vec<u8>,
     
-    
     pub kept: BTreeSet<u16>,
 }
-
-
-
-
 
 pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
     let f = Font::parse(data)?;
     if f.is_cff() {
         
-        
         return Err("font_subset: a CFF font cannot be subset into glyf".into());
     }
     let num_glyphs = f.num_glyphs();
     let mut kept: BTreeSet<u16> = BTreeSet::new();
-    
-    
     
     kept.insert(0);
     for (gid, _) in keep {
@@ -61,11 +24,6 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
         }
         kept.insert(*gid);
     }
-    
-    
-    
-    
-    
     
     let mut stack: Vec<u16> = kept.iter().copied().collect();
     while let Some(g) = stack.pop() {
@@ -82,7 +40,6 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
         }
     }
 
-    
     let mut glyf: Vec<u8> = Vec::new();
     let mut loca: Vec<u32> = Vec::with_capacity(num_glyphs as usize + 1);
     for g in 0..num_glyphs {
@@ -124,7 +81,6 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
         (*b"post", post_v3()),
     ];
     
-    
     for t in [b"name", b"OS/2", b"cvt ", b"fpgm", b"prep", b"gasp"] {
         if let Some(b) = f.table(t) {
             tables.push((*t, b.to_vec()));
@@ -134,8 +90,6 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
     let program = assemble(tables);
     Ok(Subset { program, kept })
 }
-
-
 
 fn components(f: &Font, gid: u16) -> Result<Vec<u16>, String> {
     let b = f.glyph_data(gid);
@@ -170,10 +124,6 @@ fn components(f: &Font, gid: u16) -> Result<Vec<u16>, String> {
     Ok(out)
 }
 
-
-
-
-
 fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
     let mut pairs: Vec<(u32, u16)> = Vec::new();
     for (gid, ch) in keep {
@@ -186,7 +136,6 @@ fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
     pairs.sort();
     pairs.dedup_by_key(|(cp, _)| *cp);
 
-    
     let mut segs: Vec<(u16, u16, i32)> = Vec::new();
     for (cp, gid) in &pairs {
         let (cp, gid) = (*cp as u16, *gid as i32);
@@ -238,15 +187,11 @@ fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
     out
 }
 
-
-
 fn post_v3() -> Vec<u8> {
     let mut v = vec![0u8; 32];
     v[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
     v
 }
-
-
 
 fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     tables.sort_by(|a, b| a.0.cmp(&b.0));
@@ -288,8 +233,6 @@ fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     out
 }
 
-
-
 fn checksum(b: &[u8]) -> u32 {
     let mut sum = 0u32;
     let mut i = 0;
@@ -302,4 +245,3 @@ fn checksum(b: &[u8]) -> u32 {
     }
     sum
 }
-

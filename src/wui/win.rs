@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -25,10 +11,8 @@ use super::xcb::Xcb;
 #[cfg(target_os = "linux")]
 use super::xkb::Keymap;
 
-
 pub struct Pump {
     pub events: Vec<InputEvent>,
-    
     
     pub destroyed: bool,
 }
@@ -38,7 +22,6 @@ impl Pump {
         Pump { events: Vec::new(), destroyed: false }
     }
 }
-
 
 pub enum Win {
     #[cfg(target_os = "linux")]
@@ -53,8 +36,6 @@ pub enum Win {
 
 impl Win {
     
-    
-    
     pub fn request_redraw(&self) {
         match self {
             #[cfg(target_os = "linux")]
@@ -68,8 +49,6 @@ impl Win {
         }
     }
 
-    
-    
     pub fn output_px(&self) -> Option<(u32, u32)> {
         match self {
             #[cfg(target_os = "linux")]
@@ -83,7 +62,6 @@ impl Win {
         }
     }
 
-    
     pub fn set_maximized(&self, on: bool) {
         match self {
             #[cfg(target_os = "linux")]
@@ -97,7 +75,6 @@ impl Win {
         }
     }
 
-    
     pub fn is_maximized(&self) -> bool {
         match self {
             #[cfg(target_os = "linux")]
@@ -111,7 +88,6 @@ impl Win {
         }
     }
 
-    
     pub fn scale_int(&self) -> u32 {
         match self {
             #[cfg(target_os = "linux")]
@@ -125,7 +101,6 @@ impl Win {
         }
     }
 
-    
     pub fn take_redraw(&self) -> bool {
         match self {
             #[cfg(target_os = "linux")]
@@ -152,8 +127,6 @@ impl Win {
         }
     }
 
-    
-    
     pub fn inner_size(&self) -> (u32, u32) {
         match self {
             #[cfg(target_os = "linux")]
@@ -167,14 +140,8 @@ impl Win {
         }
     }
 
-    
-    
-    
-    
-    
     pub fn scale(&self) -> Option<f64> {
         match self {
-            
             
             #[cfg(target_os = "linux")]
             Win::X11(w) => w.scale(),
@@ -187,14 +154,10 @@ impl Win {
         }
     }
 
-    
-    
-    
     pub fn request_inner_size(&mut self, w: u32, h: u32) {
         match self {
             #[cfg(target_os = "linux")]
             Win::X11(win) => win.resize(w, h),
-            
             
             #[cfg(target_os = "linux")]
             Win::Wayland(_) => {
@@ -207,11 +170,6 @@ impl Win {
         }
     }
 
-    
-    
-    
-    
-    
     pub fn raw_handles(
         &self,
     ) -> Option<(crate::raw_handle::RawDisplayHandle, crate::raw_handle::RawWindowHandle)> {
@@ -239,7 +197,6 @@ impl Win {
         }
     }
 
-    
     pub fn backend_name(&self) -> &'static str {
         match self {
             #[cfg(target_os = "linux")]
@@ -253,7 +210,6 @@ impl Win {
         }
     }
 
-    
     pub fn pump(&mut self) -> Pump {
         match self {
             #[cfg(target_os = "linux")]
@@ -273,7 +229,6 @@ impl Win {
                 Ok(events) => Pump { events, destroyed: w.is_closed() },
                 Err(e) => {
                     
-                    
                     eprintln!("wui: wayland: {e}");
                     Pump { events: Vec::new(), destroyed: true }
                 }
@@ -281,10 +236,6 @@ impl Win {
         }
     }
 
-    
-    
-    
-    
     pub fn polls(&self) -> bool {
         match self {
             #[cfg(target_os = "macos")]
@@ -294,8 +245,6 @@ impl Win {
         }
     }
 
-    
-    
     pub fn fd(&self) -> Option<super::wake::Fd> {
         match self {
             #[cfg(target_os = "linux")]
@@ -303,25 +252,20 @@ impl Win {
             #[cfg(target_os = "linux")]
             Win::Wayland(w) => Some(w.fd()),
             
-            
             #[cfg(windows)]
             Win::Win32(_) => None,
-            
             
             #[cfg(target_os = "macos")]
             Win::Mac(_) => None,
         }
     }
 
-    
     #[cfg(target_os = "linux")]
-    
     
     pub fn surface(&self) -> Option<(&Xcb, u32)> {
         match self {
             #[cfg(target_os = "linux")]
             Win::X11(w) => Some(w.surface()),
-            
             
             #[cfg(target_os = "linux")]
             Win::Wayland(_) => None,
@@ -331,31 +275,21 @@ impl Win {
     }
 }
 
-
 #[cfg(target_os = "linux")]
 pub struct X11Win {
     x: X11,
     id: u32,
     
-    
-    
     xcb: Xcb,
     size: (u32, u32),
-    
     
     scale: Option<f32>,
     redraw: Arc<AtomicBool>,
     
-    
     last_state: u16,
-    
-    
     
     #[cfg(target_os = "linux")]
     keymap: Option<Keymap>,
-    
-    
-    
     
     touch: super::touch::Touch,
 }
@@ -363,28 +297,20 @@ pub struct X11Win {
 #[cfg(target_os = "linux")]
 impl X11Win {
     
-    
-    
     pub fn output_px(&self) -> Option<(u32, u32)> {
         self.x.screen_px()
     }
 
-    
     pub fn scale_int(&self) -> u32 {
         self.scale.map(|s| s.round().max(1.0) as u32).unwrap_or(1)
     }
 
-    
     pub fn open(title: &str, w: u32, h: u32, min: (u32, u32)) -> Result<X11Win, String> {
-        
-        
         
         let display = std::env::var("DISPLAY").ok();
         X11Win::open_on(display.as_deref(), title, w, h, min)
     }
 
-    
-    
     pub fn open_on(
         display: Option<&str>,
         title: &str,
@@ -397,11 +323,8 @@ impl X11Win {
             .create_input_output_window(w as u16, h as u16)
             .map_err(|e| format!("x11 create window: {e}"))?;
         
-        
         x.select_input(id, x11::WINDOW_EVENT_MASK)
             .map_err(|e| format!("x11 select input: {e}"))?;
-        
-        
         
         if let Err(e) = x.select_touch(id) {
             eprintln!("wui: no touch on this server: {e}");
@@ -423,7 +346,6 @@ impl X11Win {
             }
         };
         
-        
         let scale = x.scale().map(|s| s as f32);
         Ok(X11Win {
             x,
@@ -439,40 +361,30 @@ impl X11Win {
         })
     }
 
-    
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
-    
     pub fn scale(&self) -> Option<f64> {
         self.scale.map(|s| s as f64)
     }
 
-    
     pub fn resize(&mut self, w: u32, h: u32) {
         let _ = self.x.resize_window(self.id, w as u16, h as u16);
     }
 
-    
-    
-    
     pub fn surface(&self) -> (&Xcb, u32) {
         (&self.xcb, self.id)
     }
 
-    
     pub fn request_redraw(&self) {
         self.redraw.store(true, Ordering::Relaxed);
     }
 
-    
     pub fn take_redraw(&self) -> bool {
         self.redraw.swap(false, Ordering::Relaxed)
     }
 
-    
-    
     pub fn redraw_flag(&self) -> Arc<AtomicBool> {
         self.redraw.clone()
     }
@@ -481,9 +393,6 @@ impl X11Win {
         let mut out = Pump::empty();
         for ev in self.x.pump() {
             match ev {
-                
-                
-                
                 
                 X11Event::Expose => {
                     self.redraw.store(true, Ordering::Relaxed);
@@ -498,7 +407,6 @@ impl X11Win {
                     });
                 }
                 
-                
                 X11Event::Scale(s) => {
                     self.scale = Some(s);
                     self.redraw.store(true, Ordering::Relaxed);
@@ -511,9 +419,7 @@ impl X11Win {
                         out.events.push(InputEvent::Key { key, pressed: press });
                     }
                     
-                    
                     out.events.push(InputEvent::KeyCode { code: evdev, pressed: press });
-                    
                     
                     if press {
                         if let Some(c) = self.text(evdev, state) {
@@ -525,7 +431,6 @@ impl X11Win {
                     self.modifiers(state, &mut out.events);
                     let (x, y) = (x as f32, y as f32);
                     match (button, press) {
-                        
                         
                         (4, true) => out.events.push(InputEvent::Scroll { dx: 0.0, dy: 1.0 }),
                         (5, true) => out.events.push(InputEvent::Scroll { dx: 0.0, dy: -1.0 }),
@@ -547,13 +452,10 @@ impl X11Win {
                     y: y as f32,
                 }),
                 
-                
                 X11Event::Enter { x, y } => out.events.push(InputEvent::PointerMove {
                     x: x as f32,
                     y: y as f32,
                 }),
-                
-                
                 
                 X11Event::Touch { id, x, y, phase } => {
                     let (x, y) = (x as f32, y as f32);
@@ -573,11 +475,6 @@ impl X11Win {
         out
     }
 
-    
-    
-    
-    
-    
     #[cfg(target_os = "linux")]
     fn text(&mut self, evdev: u16, state: u16) -> Option<char> {
         let km = self.keymap.as_mut()?;
@@ -592,7 +489,6 @@ impl X11Win {
         km.text(evdev)
     }
 
-    
     fn modifiers(&mut self, state: u16, out: &mut Vec<InputEvent>) {
         if state == self.last_state {
             return;
@@ -607,26 +503,15 @@ impl X11Win {
     }
 }
 
-
 const MOD_SHIFT: u16 = 1 << 0;
 const MOD_CONTROL: u16 = 1 << 2;
 const MOD_CAPS: u16 = 1 << 1; 
 const MOD_ALT: u16 = 1 << 3; 
 const MOD_LOGO: u16 = 1 << 6; 
 
-
-
-
 fn group_of(state: u16) -> u32 {
     ((state >> 13) & 0x3) as u32
 }
-
-
-
-
-
-
-
 
 fn evdev_code(keycode: u8) -> u16 {
     (keycode as u16).saturating_sub(8)
@@ -640,4 +525,3 @@ fn mouse_button(button: u8) -> MouseButton {
         other => MouseButton::Other(other as u16),
     }
 }
-

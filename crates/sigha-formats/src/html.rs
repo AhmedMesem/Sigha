@@ -1,15 +1,6 @@
-
-
-
-
-
-
-
-
 #![allow(clippy::indexing_slicing)]
 
 use core::fmt;
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -51,7 +42,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct El {
     pub name: String,
@@ -70,7 +60,6 @@ impl El {
         El { name: name.to_string(), attrs: Vec::new(), children: Vec::new() }
     }
 
-    
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
@@ -82,7 +71,6 @@ impl El {
         })
     }
 
-    
     pub fn own_text(&self) -> String {
         let mut s = String::new();
         for n in &self.children {
@@ -93,7 +81,6 @@ impl El {
         s
     }
 
-    
     pub fn text(&self) -> String {
         let mut s = String::new();
         self.walk(&mut |t| s.push_str(t));
@@ -110,7 +97,6 @@ impl El {
     }
 }
 
-
 fn is_void(name: &str) -> bool {
     matches!(
         name,
@@ -119,11 +105,9 @@ fn is_void(name: &str) -> bool {
     )
 }
 
-
 fn is_raw(name: &str) -> bool {
     matches!(name, "script" | "style")
 }
-
 
 fn closes_p(name: &str) -> bool {
     matches!(
@@ -133,7 +117,6 @@ fn closes_p(name: &str) -> bool {
             | "main" | "nav" | "ol" | "p" | "pre" | "section" | "table" | "ul"
     )
 }
-
 
 pub fn parse(input: &[u8], lim: Limits) -> Result<El, Error> {
     if input.len() > lim.max_input {
@@ -256,7 +239,6 @@ pub fn parse(input: &[u8], lim: Limits) -> Result<El, Error> {
         i = j;
         if is_raw(&name) {
             
-            
             let end = match find_ci(b, i, format!("</{name}").as_bytes()) {
                 Some(at) => at,
                 None => b.len(),
@@ -317,9 +299,6 @@ fn attach(stack: &mut [El], el: El) {
         parent.children.push(Node::El(el));
     }
 }
-
-
-
 
 fn push_text(stack: &mut [El], raw: &str) {
     
@@ -383,7 +362,6 @@ fn skip_past(b: &[u8], from: usize, pat: &[u8]) -> usize {
     b.len()
 }
 
-
 fn find_ci(b: &[u8], from: usize, pat: &[u8]) -> Option<usize> {
     if pat.is_empty() || b.len() < pat.len() {
         return None;
@@ -415,7 +393,6 @@ fn read_attr_name(b: &[u8], from: usize) -> (String, usize) {
     let name = String::from_utf8_lossy(&b[from..i]).to_ascii_lowercase();
     (name, i)
 }
-
 
 pub fn unescape(s: &str) -> String {
     if !s.contains('&') {
@@ -505,19 +482,7 @@ fn named(name: &str) -> Option<char> {
     })
 }
 
-
-
-
-
-
-
-
-
-
-
 use sigha_base::model::{text_of, Block, Doc, Inline, TableBuf};
-
-
 
 enum Ev<'a> {
     Start(&'a El),
@@ -540,7 +505,6 @@ fn attr_of<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
     attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
-
 pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
     let root = parse(input, lim)?;
     let mut evs: Vec<Ev> = Vec::new();
@@ -561,7 +525,6 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
     let mut list_stack: Vec<(bool, u64)> = Vec::new();
     let mut heading: Option<u8> = None;
 
-    
     let mut tbl: Option<TableBuf> = None;
     let mut tbl_rtl = false;
     let mut row: Vec<String> = Vec::new();
@@ -622,8 +585,6 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                     "li" => {
                         let txt = text_of(&cur);
                         if !txt.trim().is_empty() {
-                            
-                            
                             
                             let (ordered, _) = list_stack.last().copied().unwrap_or((false, 1));
                             let inl = std::mem::take(&mut cur);
@@ -771,9 +732,6 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
             }
             "table" => {
                 flush_para(&mut doc, &mut cur, quote_depth);
-                
-                
-                
                 
                 tbl_rtl = attr_of(attrs, "dir").map(|d| d.eq_ignore_ascii_case("rtl")).unwrap_or(false)
                     || attr_of(attrs, "style")

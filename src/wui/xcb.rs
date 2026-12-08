@@ -1,23 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 type XcbConnect = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut c_void;
@@ -34,7 +14,6 @@ unsafe extern "C" {
 
 const RTLD_NOW: c_int = 2;
 
-
 pub struct Xcb {
     lib: *mut c_void,
     conn: *mut c_void,
@@ -42,13 +21,9 @@ pub struct Xcb {
     generate_id: XcbGenerateId,
 }
 
-
-
 unsafe impl Send for Xcb {}
 
 impl Xcb {
-    
-    
     
     pub fn open(display: Option<&str>) -> Result<Xcb, String> {
         let display = display
@@ -65,8 +40,6 @@ impl Xcb {
                 return Err(format!("libxcb.so.1: {}", last_error()));
             }
             let sym = |name: &CStr| -> *mut c_void { dlsym(lib, name.as_ptr()) };
-            
-            
             
             let p_connect = sym(c"xcb_connect");
             let p_disconnect = sym(c"xcb_disconnect");
@@ -100,14 +73,10 @@ impl Xcb {
         }
     }
 
-    
     pub fn ptr(&self) -> *mut c_void {
         self.conn
     }
 
-    
-    
-    
     pub fn next_id(&self) -> u32 {
         unsafe { (self.generate_id)(self.conn) }
     }
@@ -134,4 +103,3 @@ fn last_error() -> String {
         }
     }
 }
-

@@ -1,27 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::c_void;
 use std::num::{NonZeroIsize, NonZeroU32};
 use std::ptr::NonNull;
-
 
 #[derive(Clone, Copy, Debug)]
 pub enum RawDisplayHandle {
@@ -37,7 +16,6 @@ pub enum RawDisplayHandle {
     AppKit(AppKitDisplayHandle),
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub enum RawWindowHandle {
     
@@ -51,8 +29,6 @@ pub enum RawWindowHandle {
     
     AppKit(AppKitWindowHandle),
 }
-
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct XcbDisplayHandle {
@@ -69,8 +45,6 @@ impl XcbDisplayHandle {
     }
 }
 
-
-
 #[derive(Clone, Copy, Debug)]
 pub struct XcbWindowHandle {
     
@@ -85,8 +59,6 @@ impl XcbWindowHandle {
         Self { window, visual_id: None }
     }
 }
-
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct XlibDisplayHandle {
@@ -103,8 +75,6 @@ impl XlibDisplayHandle {
     }
 }
 
-
-
 #[derive(Clone, Copy, Debug)]
 pub struct XlibWindowHandle {
     
@@ -120,7 +90,6 @@ impl XlibWindowHandle {
     }
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct WaylandDisplayHandle {
     
@@ -134,7 +103,6 @@ impl WaylandDisplayHandle {
     }
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct WaylandWindowHandle {
     
@@ -147,7 +115,6 @@ impl WaylandWindowHandle {
         Self { surface }
     }
 }
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct WindowsDisplayHandle;
@@ -165,7 +132,6 @@ impl Default for WindowsDisplayHandle {
     }
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Win32WindowHandle {
     
@@ -180,7 +146,6 @@ impl Win32WindowHandle {
         Self { window, hinstance: None }
     }
 }
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct AppKitDisplayHandle;
@@ -197,8 +162,6 @@ impl Default for AppKitDisplayHandle {
         Self::new()
     }
 }
-
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct AppKitWindowHandle {

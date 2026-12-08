@@ -1,34 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::Pix;
 
 const FILE_HEADER_SIZE: u32 = 14;
@@ -36,17 +5,13 @@ const INFO_HEADER_SIZE: u32 = 40;
 const V4_HEADER_SIZE: u32 = 108;
 const GREY_ENTRIES: u32 = 256;
 
-
 fn narrow(v: u16) -> u8 {
     ((v as u32 + 128) / 257) as u8
 }
 
-
 pub fn encode(p: &Pix) -> Result<Vec<u8>, String> {
     let (w, h) = p.dimensions();
 
-    
-    
     let (bpp, samples): (u32, Vec<u8>) = match p {
         Pix::L8(b) => (1, b.as_raw().to_vec()),
         Pix::La8(b) => (1, b.as_raw().as_chunks::<2>().0.iter().map(|px| px[0]).collect()),
@@ -63,14 +28,12 @@ pub fn encode(p: &Pix) -> Result<Vec<u8>, String> {
 
     let mut out: Vec<u8> = Vec::with_capacity(total as usize);
 
-    
     out.extend_from_slice(b"BM");
     out.extend_from_slice(&(total as u32).to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes()); 
     out.extend_from_slice(&0u16.to_le_bytes()); 
     out.extend_from_slice(&(offset as u32).to_le_bytes());
 
-    
     out.extend_from_slice(&header.to_le_bytes());
     out.extend_from_slice(&(w as i32).to_le_bytes());
     out.extend_from_slice(&(h as i32).to_le_bytes()); 
@@ -100,7 +63,6 @@ pub fn encode(p: &Pix) -> Result<Vec<u8>, String> {
         }
     }
 
-    
     let pad = (stride - w as u64 * bpp as u64) as usize;
     let row_len = w as usize * bpp as usize;
     for y in (0..h as usize).rev() {
@@ -124,8 +86,6 @@ pub fn encode(p: &Pix) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-
-
 fn layout(w: u32, h: u32, bpp: u32, header: u32, palette_entries: u32) -> Result<(u64, u64, u64, u64), String> {
     let stride = (w as u64 * bpp as u64).div_ceil(4) * 4;
     let pixels = stride * h as u64;
@@ -136,5 +96,3 @@ fn layout(w: u32, h: u32, bpp: u32, header: u32, palette_entries: u32) -> Result
     }
     Ok((stride, pixels, offset, total))
 }
-
-

@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::model::*;
 use crate::script;
 use crate::util::{ensure_parent, Res};
@@ -24,15 +10,12 @@ fn esc(s: &str) -> String {
     crate::util::xml_esc(s)
 }
 
-
-
 fn para(text: &str, tag: &str) -> String {
     let dir = if script::is_rtl_text(text) { " dir=\"rtl\"" } else { "" };
     format!("<{tag}{dir}>{}</{tag}>", esc(text).replace('\n', "<br/>"))
 }
 
 fn table_html(header: &Option<Vec<String>>, rows: &[Vec<String>], rtl: bool) -> String {
-    
     
     let dir = if rtl { " dir=\"rtl\"" } else { "" };
     let mut s = format!("<table{dir}>");
@@ -94,8 +77,6 @@ fn body_html(blocks: &[&Block]) -> String {
             Block::Table { header, rows, rtl, .. } => {
                 close_list(&mut out, &mut list_open);
                 
-                
-                
                 let header: Option<Vec<String>> = header
                     .as_ref()
                     .map(|h| h.iter().map(|c| c.text.clone()).collect());
@@ -137,9 +118,6 @@ fn xhtml(title: &str, body: &str) -> String {
     )
 }
 
-
-
-
 fn sections(doc: &Doc) -> Vec<(String, Vec<&Block>)> {
     let mut out: Vec<(String, Vec<&Block>)> = Vec::new();
     let mut current: Vec<&Block> = Vec::new();
@@ -161,11 +139,6 @@ fn sections(doc: &Doc) -> Vec<(String, Vec<&Block>)> {
     out
 }
 
-
-
-
-
-
 fn identifier(title: &str, chapters: &[String]) -> String {
     let mut buf = Vec::new();
     buf.extend_from_slice(title.as_bytes());
@@ -181,9 +154,6 @@ fn identifier(title: &str, chapters: &[String]) -> String {
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!("urn:uuid:{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
-
-
-
 
 fn modified_stamp(t: Option<std::time::SystemTime>) -> String {
     let secs = t
@@ -262,8 +232,6 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
     write_modified(doc, out, None)
 }
 
-
-
 pub fn write_modified(doc: &Doc, out: &str, modified: Option<std::time::SystemTime>) -> Res<()> {
     ensure_parent(out)?;
     crate::util::write_atomic_with(out, |f| write_zip(doc, f, modified))
@@ -303,4 +271,3 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File, modified: Option<std::time::Syste
     f.write_all(&bytes).map_err(|e| format!("zip write: {}", e))?;
     Ok(())
 }
-

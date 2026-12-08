@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 use super::draw::{rgba, Cmd};
 use super::fs_tree::{Disclosure, Tree as FsTree};
 use super::input::{Event, Key, MouseButton};
@@ -18,14 +10,9 @@ use super::tree::{
 };
 use super::tree::{Dropdown, OptionRow};
 
-
-
-
 const fn rgb_of(c: theme::Rgba) -> [u8; 3] {
     [c[0], c[1], c[2]]
 }
-
-
 
 const fn solid(c: theme::Rgba) -> [f32; 4] {
     [
@@ -36,53 +23,31 @@ const fn solid(c: theme::Rgba) -> [f32; 4] {
     ]
 }
 
-
-
 const SIDEBAR_TITLE_H: f32 = 36.0;
 const SIDEBAR_MAX: f32 = 320.0;
 const SIDEBAR_MIN: f32 = 220.0;
-
 
 const TOPBAR_H: f32 = 36.0;
 
 const ACTIVITY_W: f32 = 48.0;
 
-
-
-
-
 const TAB_ROW_H: f32 = 40.0;
 const TAB_ROW_H_SMALL: f32 = 32.0;
-
 
 const EDGE_REVEAL: f32 = 8.0;
 const ROW_H: f32 = 40.0;
 
-
-
 const ROW_RADIUS: f32 = 12.0;
-
-
-
-
 
 const ROW_EDGE_INSET: f32 = 12.0;
 const ROW_EDGE_H: f32 = 16.0;
 
-
 const FOOTER_H: f32 = 41.0;
 const ROW_STEP: f32 = 48.0;
 
-
-
 const PREVIEW_STEP: f32 = 40.0;
 
-
-
-
-
 const ROW_WORD_W: f32 = 76.0;
-
 
 const ID_ACTION: u64 = 1;
 const ID_OCR: u64 = 2;
@@ -94,24 +59,16 @@ const ID_PATH: u64 = 9;
 const ID_BROWSE_ADD: u64 = 11;
 const ID_BROWSE_UP: u64 = 12;
 
-
 const ID_FILTER: u64 = 13;
 
 const ID_SEC_TABS: u64 = 14;
 const ID_SEC_FILES: u64 = 15;
 
-
 const FILTER_FIELD_H: f32 = 32.0;
 
 const FILTER_RULE_GAP: f32 = 10.0;
 
-
-
-
-
 const FILTER_BAND_H: f32 = FILTER_FIELD_H + FILTER_RULE_GAP + 1.0;
-
-
 
 const FILE_ROW_CAP: u64 = 1000;
 const REMOVE_CAP: u64 = 1000;
@@ -124,7 +81,6 @@ const MENU_ITEM_CAP: u64 = 64;
 const ID_BROWSE_ROW0: u64 = 20000;
 const ID_BROWSE_LIST: u64 = 950;
 
-
 const ID_FILE_ROW0: u64 = 4000;
 const ID_BACK: u64 = 10;
 const ID_REMOVE0: u64 = 6000;
@@ -133,13 +89,7 @@ const ID_TABCLOSE0: u64 = 10400;
 
 const ID_DOC_VIEW: u64 = 1300;
 
-
-
 const BATCH_WORKERS: usize = 4;
-
-
-
-
 
 fn id_name(id: u64) -> &'static str {
     match id {
@@ -198,10 +148,6 @@ fn id_name(id: u64) -> &'static str {
     }
 }
 
-
-
-
-
 const ID_LANG_AUTO: u64 = 1600;
 const ID_LANG_ROW0: u64 = 30000;
 const ID_LANG_LIST: u64 = 1700;
@@ -209,76 +155,48 @@ const ID_LANG_LIST: u64 = 1700;
 const ID_ENGINE_TESS: u64 = 1610;
 const ID_ENGINE_QARI: u64 = 1611;
 
-
 const ID_DD_ENGINE: u64 = 1620;
 const ID_DD_LANG: u64 = 1621;
 const ID_DD_SCRIM: u64 = 1622;
-
-
-
 
 const ID_DD_UI_LANG: u64 = 1623;
 const ID_UI_LANG_ROW0: u64 = 32000;
 const UI_LANG_ROW_CAP: u64 = 40;
 
-
 const ID_MENU_ITEM0: u64 = 40000;
-
-
 
 const ID_CTX_ITEM0: u64 = 44000;
 const CTX_ITEM_CAP: u64 = 16;
 const ID_ADD_TAB: u64 = 1860;
 const ID_SIDEBAR_TOGGLE: u64 = 1900;
 
-
-
-
 const START_TAB: &str = "\u{0}start";
 const ID_ACT_FILES: u64 = 1901;
 const ID_ACT_SETTINGS: u64 = 1902;
 
-
-
 const ID_ACT_TABS: u64 = 1914;
-
 
 const ID_FLOAT: u64 = 1915;
 const ID_FLOAT_CLOSE: u64 = 1916;
 
-
-
 const ID_FLOAT_ROW0: u64 = 1930;
-
 
 fn picker_list_h(hh: f32) -> f32 {
     (hh - 2.0 * PICK_PAD - PICK_HEAD - PICK_FOOT).max(PICK_ROW_H)
 }
 
-
-
 const PICK_W: f32 = 560.0;
 const PICK_H: f32 = 400.0;
 const PICK_HEAD: f32 = 40.0;
-
-
 
 const PANEL_GAP: f32 = 8.0;
 const PICK_FOOT: f32 = 32.0;
 const PICK_ROW_H: f32 = 36.0;
 const PICK_PAD: f32 = 12.0;
 
-
 const PICK_ADD_W: f32 = 68.0;
 const PICK_HINT_W: f32 = 110.0;
 const PICK_SEG_W: f32 = 52.0;
-
-
-
-
-
-
-
 
 const UP_SLOT_MIN: f32 = 24.0;
 const ID_PICKER: u64 = 1961;
@@ -290,36 +208,21 @@ const FLOAT_ROW_STEP: f32 = 36.0;
 const FLOAT_W: f32 = 480.0;
 const FLOAT_H: f32 = 320.0;
 
-
-
-
 const FLOAT_TITLE_H: f32 = 28.0;
 const FLOAT_PAD: f32 = 16.0;
 
 const FLOAT_HEAD: f32 = FLOAT_PAD + FLOAT_TITLE_H;
-
-
 
 const VIEW_TREE: u8 = 0;
 const VIEW_SETTINGS: u8 = 1;
 const VIEW_TABS: u8 = 2;
 const ID_SPLIT: u64 = 1903;
 
-
 const ID_PREVIEW: u64 = 1912;
-
 
 const ID_PREVIEW_B: u64 = 1913;
 
-
-
-
-
-
-
-
 const PAGE_PX: u32 = 1344;
-
 
 #[derive(Clone)]
 struct Page {
@@ -328,50 +231,28 @@ struct Page {
     h: u32,
 }
 
-
-
 #[derive(Clone)]
 enum Preview {
     Pages {
         pages: Vec<Page>,
         
-        
-        
-        
-        
         unread: usize,
     },
     Text(Vec<String>),
     
-    
-    
     Error(Fail, String),
     Empty,
     
-    
     Loading,
 }
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Fail {
     Missing,
     Unreadable,
     
-    
-    
     Locked,
 }
-
-
-
-
-
-
-
-
 
 struct PreviewStore {
     tx: std::sync::mpsc::Sender<(PreviewKey, String, String)>,
@@ -380,17 +261,10 @@ struct PreviewStore {
     pending: std::collections::HashMap<PreviewKey, std::time::Instant>,
     tick: u64,
     
-    
-    
     requests: u32,
 }
 
-
-
 type PreviewKey = (String, String);
-
-
-
 
 const PREVIEW_CACHE_CAP: usize = 4;
 
@@ -398,7 +272,6 @@ impl PreviewStore {
     fn new() -> Self {
         let (req_tx, req_rx) = std::sync::mpsc::channel::<(PreviewKey, String, String)>();
         let (res_tx, res_rx) = std::sync::mpsc::channel::<(PreviewKey, Preview)>();
-        
         
         let _ = std::thread::Builder::new()
             .name("sigha-preview".to_string())
@@ -431,8 +304,6 @@ impl PreviewStore {
         }
     }
 
-    
-    
     fn drain(&mut self) {
         while let Ok((key, p)) = self.rx.try_recv() {
             self.pending.remove(&key);
@@ -442,7 +313,6 @@ impl PreviewStore {
         }
     }
 
-    
     fn trim(&mut self) {
         while self.cache.len() > PREVIEW_CACHE_CAP {
             let Some(old) = self
@@ -457,15 +327,11 @@ impl PreviewStore {
         }
     }
 
-    
-    
     fn forget(&mut self, path: &str) {
         self.cache.retain(|(p, _), _| p != path);
         self.pending.retain(|(p, _), _| p != path);
     }
 
-    
-    
     fn get(&mut self, path: String, kind: String) -> Preview {
         self.drain();
         self.tick += 1;
@@ -481,8 +347,6 @@ impl PreviewStore {
         Preview::Loading
     }
 
-    
-    
     fn fail_for(&mut self, path: &str) -> Option<Fail> {
         self.drain();
         self.cache.iter().find_map(|((p, _), (v, _))| match v {
@@ -491,19 +355,11 @@ impl PreviewStore {
         })
     }
 
-    
     fn busy(&mut self) -> bool {
         self.drain();
         !self.pending.is_empty()
     }
 }
-
-
-
-
-
-
-
 
 fn load_preview(path: &str, kind: &str) -> Preview {
     let p = load_preview_inner(path, kind);
@@ -515,15 +371,6 @@ fn load_preview(path: &str, kind: &str) -> Preview {
     }
     p
 }
-
-
-
-
-
-
-
-
-
 
 fn preview_page(
     path: &str,
@@ -563,17 +410,12 @@ fn preview_page(
     }
 }
 
-
 fn load_preview_inner(path: &str, kind: &str) -> Preview {
     if !std::path::Path::new(path).exists() {
         return Preview::Error(Fail::Missing, format!("{path}: no such file"));
     }
     match kind {
         "pdf" => {
-            
-            
-            
-            
             
             let facts = match pdf_facts(path) {
                 Ok(f) => f,
@@ -584,9 +426,6 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             }
             let n = facts.pages;
             
-            
-            
-            
             let scratch = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -596,12 +435,6 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                     .to_string_lossy()
                     .into_owned()
             };
-            
-            
-            
-            
-            
-            
             
             let fallback = |page: usize, dpi: u32| -> Option<crate::pix::Rgba8> {
                 crate::pdf_read::page_to_image(path, page, dpi, &scratch)
@@ -617,12 +450,8 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             let mut pages = Vec::new();
             for i in 1..=n.min(12) {
                 
-                
-                
                 let dpi0 = if i == 1 { 48 } else { 96 };
                 let Some(first) = preview_page(path, i, dpi0, &fallback, &mut needs_fallback, &mut partial) else { continue };
-                
-                
                 
                 let rgba = if first.width() < PAGE_PX {
                     
@@ -639,13 +468,8 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             }
             if pages.is_empty() {
                 
-                
-                
-                
                 Preview::Error(Fail::Unreadable, format!("{path}: no page could be drawn"))
             } else {
-                
-                
                 
                 Preview::Pages { pages, unread: facts.unread + partial.len() }
             }
@@ -683,18 +507,11 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
         },
         
-        
         _ => Preview::Empty,
     }
 }
 
-
-
-
-
 fn pdf_bytes(objects: &[Vec<u8>], encrypt: bool) -> Vec<u8> {
-    
-    
     
     let mut all: Vec<Vec<u8>> = objects.to_vec();
     if encrypt {
@@ -725,10 +542,6 @@ fn pdf_bytes(objects: &[Vec<u8>], encrypt: bool) -> Vec<u8> {
     out
 }
 
-
-
-
-
 fn pdf_with_one_unread_page() -> Vec<u8> {
     let box_page = b"0 0 1 rg 40 40 220 120 re f\n".to_vec();
     let bad: Vec<u8> = vec![0x00, 0x01, 0x02, 0x03];
@@ -752,18 +565,6 @@ fn pdf_with_one_unread_page() -> Vec<u8> {
     )
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 struct PdfFacts {
     pages: usize,
     unread: usize,
@@ -786,10 +587,6 @@ fn pdf_facts(path: &str) -> Result<PdfFacts, String> {
     Ok(PdfFacts { pages, unread: pdf.contents_unread.get(), locked: false })
 }
 
-
-
-
-
 fn unread_note(t: &crate::wui::strings::S, n: usize, num: impl Fn(usize) -> String) -> String {
     match n {
         1 => t.unread_page_one.to_string(),
@@ -798,15 +595,9 @@ fn unread_note(t: &crate::wui::strings::S, n: usize, num: impl Fn(usize) -> Stri
     }
 }
 
-
-
-
-
 fn open_picture(path: &str) -> Result<crate::pix::Pix, String> {
     crate::imgconv::read_picture(path)
 }
-
-
 
 fn pic_key(path: &str, i: usize) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -817,11 +608,8 @@ fn pic_key(path: &str, i: usize) -> u64 {
 }
 const ID_LANG_ROW_SETTING: u64 = 1904;
 
-
 const ID_ENGINE_ROW_SETTING: u64 = 1913;
 const ID_PICKER_ROW_SETTING: u64 = 1914;
-
-
 
 fn line_label_language(s: &crate::wui::strings::S) -> &'static str {
     s.interface_language
@@ -833,24 +621,13 @@ fn line_label_picker(s: &crate::wui::strings::S) -> &'static str {
     s.picker_header
 }
 
-
-
-
-
-
-
-
 struct SettingLine {
     
     id: u64,
     
-    
     control: fn(&Demo) -> Dropdown,
     label: fn(&crate::wui::strings::S) -> &'static str,
 }
-
-
-
 
 const SETTINGS_LINES: &[SettingLine] = &[
     SettingLine {
@@ -870,17 +647,12 @@ const SETTINGS_LINES: &[SettingLine] = &[
     },
 ];
 
-
 const ID_TREE_CLOSE: u64 = 1908;
 const ID_BROWSE_MODE_FILES: u64 = 1909;
 const ID_BROWSE_MODE_FOLDERS: u64 = 1910;
 
-
-
 const ID_TREE_ROW0: u64 = 62000;
 const TREE_ROW_CAP: u64 = 1200;
-
-
 
 const ID_PANE_DIVIDER: u64 = 1905;
 const ID_PANE_A: u64 = 1906;
@@ -893,7 +665,6 @@ const MENU_W: f32 = 216.0;
 
 const MENU_PAD: f32 = 8.0;
 const MENU_ROW_H: f32 = 36.0;
-
 
 const MENU_ITEMS: [&str; 8] = [
     "تحويل المحدد",
@@ -927,24 +698,15 @@ fn ar(n: usize) -> String {
     s
 }
 
-
-
-
-
-
-
 fn card_line(line: &str, blocks_fmt: &dyn Fn(usize) -> String) -> String {
     let Some((_, rest)) = line.split_once(" -> ") else {
         return line.to_string();
     };
     
-    
     let (out, size) = match rest.split_once(" [") {
         Some((o, z)) => (o, z.split(']').next().unwrap_or("")),
         None => (rest, ""),
     };
-    
-    
     
     let size = size.split(';').next().unwrap_or("").trim();
     let size = match size.split_once(" blocks") {
@@ -959,8 +721,6 @@ fn card_line(line: &str, blocks_fmt: &dyn Fn(usize) -> String) -> String {
         format!("{name} \u{b7} {size}")
     }
 }
-
-
 
 fn wrap_words(s: &str, max: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
@@ -981,30 +741,15 @@ fn wrap_words(s: &str, max: usize) -> Vec<String> {
     lines
 }
 
-
-
-
-
 fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
     debug_assert!(lh_factor > 0.0, "scene sets lh_factor before build");
     lh_factor * crate::wui::tree::text_px(text, px)
 }
 
-
-
-
-
-
 fn note_lines(s: &str) -> Vec<String> {
     let budget = (46.0 * 12.0 / crate::wui::tree::text_px(s, 12.0)).floor() as usize;
     wrap_words(s, budget)
 }
-
-
-
-
-
-
 
 struct Launch {
     plain: bool,
@@ -1015,77 +760,45 @@ struct Launch {
 pub struct Demo {
     pub frames_rendered: u64,
     
-    
-    
-    
-    
-    
-    
-    
-    
     persist: bool,
     last_secs: u32,
     pointer: (f32, f32),
     pressed: Option<u64>,
     hits: Vec<(u64, (f32, f32, f32, f32))>,
     
-    
-    
-    
-    
     pub scroll_hint: Option<((f32, f32, f32, f32), f32)>,
     files: Vec<FileEntry>,
     hover_file: Option<String>,
     
-    
-    
-    
     demo_hot: Option<u64>,
-    
-    
     
     in_drop_batch: bool,
     
     tabs: Vec<String>,
     active: Option<String>,
     
-    
     preview: Option<String>,
     
     tab_scroll: Vec<(String, f32)>,
     
-    
-    
     last_target: Option<String>,
     ocr_idx: usize,
     
-    
     focus: Option<u64>,
-    
     
     browser: crate::wui::browser::Browser,
     browser_open: bool,
     browser_active: bool,
     
-    
-    
     compact: bool,
     
     view: u8,
-    
-    
-    
-    
-    
-    
-    
     
     split: bool,
     
     pane_b: Option<String>,
     
     focus_pane: u8,
-    
     
     split_ratio: f32,
     divider_drag: bool,
@@ -1095,62 +808,27 @@ pub struct Demo {
     before_browser: Option<String>,
     tree_scroll: f32,
     
-    
-    
     tree_viewport: std::cell::Cell<f32>,
-    
-    
     
     tree_content: std::cell::Cell<f32>,
     
-    
-    
-    
-    
     lh_factor: std::cell::Cell<f32>,
-    
     
     dd_open: Option<u8>,
     
-    
-    
-    
     dd_scroll: f32,
     dd_highlight: usize,
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     notice: Option<std::borrow::Cow<'static, str>>,
     
     trace_input: bool,
     
-    
-    
-    
-    
-    
-    
     pending_scroll: Option<f32>,
-    
-    
-    
     
     scroll_seq: Vec<f32>,
     scroll_step: usize,
     
-    
     frames_seen: u32,
-    
-    
     
     selected: Vec<usize>,
     
@@ -1158,141 +836,84 @@ pub struct Demo {
     
     float_open: Option<u8>,
     
-    
     docx_para: Option<crate::wui::docx_para::Editor>,
     
     float_scroll: f32,
     
-    
-    
     float_fh: std::cell::Cell<f32>,
-    
-    
-    
     
     filter: String,
     filter_caret: usize,
     filter_focus: bool,
     
-    
-    
     tabs_collapsed: bool,
     files_collapsed: bool,
     
-    
-    
     sidebar_hidden: bool,
-    
-    
     
     sidebar_w_override: Option<f32>,
     
     grip_drag: Option<(f32, f32)>,
     
-    
-    
-    
-    
     session_on: bool,
-    
-    
     
     session_saved: Session,
     
-    
     sb_w_now: std::cell::Cell<f32>,
-    
-    
     
     ui_lang: crate::wui::strings::Lang,
     
-    
-    
-    
-    
     ui_lang_cover: Vec<bool>,
     
-    
-    
-    
     settings_path: Option<std::path::PathBuf>,
-    
-    
     
     menu_open: bool,
     menu_idx: Option<usize>,
     menu_anchor: (f32, f32, f32, f32),
     
-    
-    
     lang: crate::wui::lang::Picker,
     
-    
-    
-    
-    
     previews: std::cell::RefCell<PreviewStore>,
-    
     
     preview_scroll: f32,
     preview_scroll_b: f32,
     
-    
     preview_viewport: std::cell::Cell<f32>,
     preview_content: std::cell::Cell<f32>,
-    
-    
     
     folder: Option<FsTree>,
     
     glyphs: bool,
     
-    
-    
     icon_sheet: bool,
-    
     
     fams: bool,
     pair: bool,
     
-    
-    
     identities:
         std::cell::RefCell<std::collections::HashMap<String, Option<crate::sniff::Identified>>>,
-    
-    
     
     queue: std::sync::Arc<crate::wui::work::Queue>,
     job_rx: Vec<std::sync::mpsc::Receiver<crate::wui::work::Event>>,
     job_files: std::collections::HashMap<u64, std::path::PathBuf>,
 }
 
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 struct FileEntry {
     path: std::path::PathBuf,
     name: String,
     
-    
     busy: bool,
-    
-    
     
     report: Option<crate::Outcome>,
     
-    
     refusal: Option<crate::Refusal>,
-    
-    
     
     editing: bool,
 }
 
 impl FileEntry {
     fn new(p: &std::path::Path) -> FileEntry {
-        
         
         let abs = if p.is_absolute() {
             p.to_path_buf()
@@ -1320,30 +941,13 @@ fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(w)
 }
 
-
-
-
-
-
-
-
-
 fn page_indicator_text(lang: crate::wui::strings::Lang, cur: String, total: String) -> String {
     fill2(crate::wui::strings::s(lang).page_of, &cur, &total)
 }
 
-
-
-
-
-
-
 fn word_says_something(t: &crate::wui::strings::S, word: &str) -> bool {
     word != t.ready_add
 }
-
-
-
 
 fn name_column(text_w: f32, word_shown: bool) -> f32 {
     if word_shown {
@@ -1363,9 +967,6 @@ fn row_word(t: &crate::wui::strings::S, dir: bool, accepted: bool) -> &'static s
     }
 }
 
-
-
-
 fn fill2(t: &str, a: &str, b: &str) -> String {
     match t.split_once("{}") {
         Some((head, tail)) => format!("{head}{a}{}", tail.replacen("{}", b, 1)),
@@ -1373,30 +974,18 @@ fn fill2(t: &str, a: &str, b: &str) -> String {
     }
 }
 
-
 const PAGE_GAP: f32 = 16.0;
-
-
-
-
-
 
 fn page_blocks(pages: &[Page], w: f32, h: f32) -> Vec<(f32, f32)> {
     pages
         .iter()
         .map(|pg| {
             
-            
-            
-            
-            
-            
             let k = (w / pg.w as f32).min(h / pg.h as f32).min(1.0);
             (pg.w as f32 * k, pg.h as f32 * k)
         })
         .collect()
 }
-
 
 const DEMO_NAMES: [&str; 6] = [
     "تقرير-السنة.docx",
@@ -1407,10 +996,6 @@ const DEMO_NAMES: [&str; 6] = [
     "بيانات.csv",
 ];
 
-
-
-
-
 const DEMO_MD: &str =
     "# الفاتورة رقم ٤٥٨\n\nتقرير السنة المالية ٢٠٢٦، الدفعة الأولى.\n\n- البند الأول\n- البند الثاني\n- PDF 2026 — البند المختلط\n";
 const DEMO_TXT: &str =
@@ -1419,41 +1004,24 @@ const DEMO_HTML: &str = "<html dir=\"rtl\"><body><h1>مقال قصير</h1><p>ف
 const DEMO_CSV: &str =
     "الاسم,المبلغ\nأحمد,٢٧\nسارة,٣١\n";
 
-
 const DEMO_PNG: (u32, u32) = (240, 160);
-
 
 fn demo_dir() -> std::path::PathBuf {
     std::env::temp_dir().join("sigha-demo")
 }
 
-
-
-
-
-
 fn demo_doc() -> Option<std::path::PathBuf> {
     doc_from(std::env::var("SIGHA_DEMO_DOC").ok().as_deref())
 }
-
-
-
 
 fn doc_from(raw: Option<&str>) -> Option<std::path::PathBuf> {
     let p = std::path::PathBuf::from(raw?.trim());
     if p.is_file() { Some(p) } else { None }
 }
 
-
 const SEED_STAMP: &str = ".seed";
 
-
-
 static SEED_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-
-
-
 
 fn fixture_version() -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1476,9 +1044,6 @@ fn fixture_version() -> u64 {
     h
 }
 
-
-
-
 fn read_seed_stamp(text: &str, version: u64) -> Option<Vec<(String, u64)>> {
     let mut lines = text.lines();
     if lines.next()?.trim().parse::<u64>().ok()? != version {
@@ -1492,15 +1057,6 @@ fn read_seed_stamp(text: &str, version: u64) -> Option<Vec<(String, u64)>> {
     Some(out)
 }
 
-
-
-
-
-
-
-
-
-
 fn seed_demo_files(dir: &std::path::Path) {
     let _ = std::fs::create_dir_all(dir);
     let version = fixture_version();
@@ -1508,7 +1064,6 @@ fn seed_demo_files(dir: &std::path::Path) {
     let known = std::fs::read_to_string(&stamp_path)
         .ok()
         .and_then(|t| read_seed_stamp(&t, version));
-    
     
     let ours = |name: &str| -> bool {
         known
@@ -1522,10 +1077,6 @@ fn seed_demo_files(dir: &std::path::Path) {
             .unwrap_or(false)
     };
     
-    
-    
-    
-    
     let tag = format!(
         "{}-{}",
         std::process::id(),
@@ -1537,7 +1088,6 @@ fn seed_demo_files(dir: &std::path::Path) {
             let _ = std::fs::rename(&tmp, dir.join(name));
         }
     };
-    
     
     for name in [DEMO_NAMES[0], DEMO_NAMES[1]] {
         if ours(name) {
@@ -1578,7 +1128,6 @@ fn seed_demo_files(dir: &std::path::Path) {
         }
     }
     
-    
     let mut stamp = format!("{version}\n");
     for name in DEMO_NAMES {
         let len = std::fs::metadata(dir.join(name))
@@ -1592,16 +1141,9 @@ fn seed_demo_files(dir: &std::path::Path) {
     }
 }
 
-
-
-
 fn seed_ext(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or("bin")
 }
-
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CtxItem {
@@ -1614,17 +1156,11 @@ enum CtxItem {
     Paragraph,
 }
 
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CtxTarget {
     File,
     Folder,
 }
-
-
-
 
 const CTX_LISTS: &[(CtxTarget, bool, &[CtxItem])] = &[
     (
@@ -1644,35 +1180,14 @@ const CTX_LISTS: &[(CtxTarget, bool, &[CtxItem])] = &[
         ],
     ),
     
-    
-    
     (CtxTarget::Folder, false, &[CtxItem::Info]),
 ];
-
-
-
-
 
 struct CtxMenu {
     target: CtxTarget,
     idx: usize,
     at: (f32, f32),
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum IconState {
@@ -1709,17 +1224,12 @@ pub(crate) fn icon_face(state: IconState) -> IconFace {
             fill: Some(theme::BG_SELECTED),
         },
         
-        
-        
-        
         IconState::OnHot => IconFace {
             glyph: theme::TEXT_PRIMARY,
             fill: Some(theme::BG_SELECTED),
         },
     }
 }
-
-
 
 pub(crate) fn icon_state(enabled: bool, on: bool, hot: bool) -> IconState {
     match (enabled, on, hot) {
@@ -1736,20 +1246,8 @@ impl Demo {
         Demo::assemble(std::env::var("SIGHA_DEMO").ok(), false)
     }
 
-    
-    
-    
-
-    
-    
-    
-    
     fn assemble(raw: Option<String>, seed_files: bool) -> Demo {
         let plain = raw.as_deref().map(str::is_empty).unwrap_or(true) && !seed_files;
-        
-        
-        
-        
         
         let persist = plain && !cfg!(test);
         let remembered = if persist {
@@ -1764,14 +1262,9 @@ impl Demo {
         let raw_seeds = raw.unwrap_or_default();
         let seeds: Vec<&str> = raw_seeds.split('+').collect();
         
-        
-        
-        
-        
         let files: Vec<FileEntry> = if !seed_files && raw_seeds.is_empty() {
             Vec::new()
         } else {
-            
             
             let demo_dir = demo_dir();
             seed_demo_files(&demo_dir);
@@ -1820,7 +1313,6 @@ impl Demo {
             notice: None,
             trace_input: std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1"),
             
-            
             pending_scroll: std::env::var("SIGHA_SCROLL_ROWS")
                 .ok()
                 .and_then(|v| v.split(',').next().and_then(|x| x.trim().parse::<f32>().ok()))
@@ -1849,9 +1341,6 @@ impl Demo {
             grip_drag: None,
             sb_w_now: std::cell::Cell::new(280.0),
             lang: crate::wui::lang::Picker::new(),
-            
-            
-            
             
             ui_lang: if launch.persist {
                 crate::wui::settings::ui_lang()
@@ -1885,26 +1374,15 @@ impl Demo {
             persist: launch.persist,
         };
         
-        
-        
-        
-        
-        
-        
-        
         if launch.plain {
             d.folder = launch.remembered.map(FsTree::open);
             d.new_tab();
         }
         
-        
-        
-        
         if d.files.len() >= 2 {
             d.open_tab(&d.files[0].name.clone());
             d.open_tab(&d.files[1].name.clone());
         }
-        
         
         if seeds.iter().any(|t| *t == "ctx") {
             if d.files.len() >= 3 {
@@ -1913,13 +1391,8 @@ impl Demo {
             d.open_ctx_at(300.0, 300.0, CtxTarget::File, None);
         }
         
-        
-        
-        
-        
         for seed in seeds {
             match seed {
-                
                 
                 "blank" => {
                     d.files.clear();
@@ -1949,7 +1422,6 @@ impl Demo {
                         .open(std::path::Path::new("/definitely/not/here"));
                 }
                 
-                
                 "tree" => {
                     let p = std::env::var("SIGHA_DEMO_FOLDER")
                         .map(std::path::PathBuf::from)
@@ -1957,7 +1429,6 @@ impl Demo {
                             std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"))
                         });
                     let mut t = FsTree::open(p);
-                    
                     
                     if let Some(first) = t.rows.iter().find(|r| r.dir).map(|r| r.path.clone()) {
                         t.toggle(&first);
@@ -1969,11 +1440,6 @@ impl Demo {
                     d.tab_scroll.clear();
                     d.active = None;
                 }
-                
-                
-                
-                
-                
                 
                 "wide" => {
                     d.sidebar_w_override = Some(220.0);
@@ -1991,13 +1457,11 @@ impl Demo {
                     d.filter_caret = d.filter.chars().count();
                     d.filter_focus = true;
                     
-                    
                     let f = d.filter.clone();
                     if let Some(t) = d.folder.as_mut() {
                         t.set_filter(&f);
                     }
                 }
-                
                 
                 "compact" => d.compact = true,
                 "reveal" => {
@@ -2008,10 +1472,6 @@ impl Demo {
                     d.view = VIEW_SETTINGS;
                     d.compact = false;
                 }
-                
-                
-                
-                
                 
                 "shot_lang_closed" => {
                     d.view = VIEW_SETTINGS;
@@ -2025,18 +1485,9 @@ impl Demo {
                     }
                 }
                 
-                
-                
-                
-                
-                
-                
                 "shot_select_all" => {
                     d.selected = (0..d.files.len()).collect();
                 }
-                
-                
-                
                 
                 "shot_active_hover" => {
                     if let Some(f) = d.files.get(1) {
@@ -2045,21 +1496,11 @@ impl Demo {
                     d.demo_hot = Some(ID_FILE_ROW0 + 1);
                 }
                 
-                
-                
-                
                 "shot_row_hover" => {
                     d.demo_hot = Some(ID_FILE_ROW0 + 2);
                 }
                 
-                
-                
-                
-                
-                
                 "shot_page" => d.seed_page(),
-                
-                
                 
                 "shot_page_select" => {
                     d.seed_page();
@@ -2067,10 +1508,6 @@ impl Demo {
                         d.selected = vec![2];
                     }
                 }
-                
-                
-                
-                
                 
                 "shot_hover_pair" => {
                     d.seed_page();
@@ -2085,9 +1522,6 @@ impl Demo {
                     d.dd_open = Some(1);
                 }
                 
-                
-                
-                
                 "shot_lang_bottom" => {
                     d.view = VIEW_SETTINGS;
                     d.compact = false;
@@ -2097,14 +1531,9 @@ impl Demo {
                     }
                 }
                 
-                
-                
                 "settings_qari" => {
                     d.view = VIEW_SETTINGS;
                     d.compact = false;
-                    
-                    
-                    
                     
                     d.lang = crate::wui::lang::Picker::with_state(&[], Ok(()));
                     d.lang.choose_engine(crate::ocr::OcrEngine::Qari);
@@ -2115,16 +1544,11 @@ impl Demo {
                     d.compact = false;
                 }
                 
-                
                 "ctxat" => {
-                    
                     
                     let i = d.show_seeded_pdf();
                     d.open_ctx_at(900.0, 430.0, CtxTarget::File, Some(i));
                 }
-                
-                
-                
                 
                 "hidden" => {
                     d.open_browser();
@@ -2145,9 +1569,6 @@ impl Demo {
                     d.open_ctx_at(900.0, 430.0, CtxTarget::File, file);
                 }
                 
-                
-                
-                
                 "para" => {
                     let demo_dir = demo_dir();
                     let _ = std::fs::create_dir_all(&demo_dir);
@@ -2167,7 +1588,6 @@ impl Demo {
                     d.hover_file = Some(d.files[0].name.clone());
                 }
                 
-                
                 "one" => {
                     d.compact = false;
                     let n = d.files[0].name.clone();
@@ -2182,9 +1602,6 @@ impl Demo {
                     d.files[0].busy = true;
                 }
                 
-                
-                
-                
                 "splitdocs" => {
                     d.compact = false;
                     let a = d.files[1].name.clone();
@@ -2198,10 +1615,6 @@ impl Demo {
                     d.preview_scroll = 180.0;
                     d.preview_scroll_b = 24.0;
                 }
-                
-                
-                
-                
                 
                 "pages" => {
                     d.compact = false;
@@ -2233,8 +1646,6 @@ impl Demo {
                     d.preview_scroll = 1000.0;
                 }
                 
-                
-                
                 "lies" => {
                     d.compact = false;
                     let dir = demo_dir();
@@ -2248,8 +1659,6 @@ impl Demo {
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
-                
-                
                 
                 "damaged" => {
                     d.compact = false;
@@ -2268,15 +1677,11 @@ impl Demo {
                     d.open_tab(&n);
                 }
                 
-                
-                
                 "repaired" => {
                     d.compact = false;
                     let dir = demo_dir();
                     let _ = std::fs::create_dir_all(&dir);
                     let bad = dir.join("تقرير-متضرر.txt");
-                    
-                    
                     
                     let mut bytes = "تقرير الربع الرابع\n".as_bytes().to_vec();
                     bytes.push(0xE9);
@@ -2294,10 +1699,6 @@ impl Demo {
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
-                
-                
-                
-                
                 
                 "unread" => {
                     d.compact = false;
@@ -2354,7 +1755,6 @@ impl Demo {
                     d.files[0].busy = true;
                 }
                 
-                
                 "newtab" => {
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
@@ -2369,7 +1769,6 @@ impl Demo {
                     d.open_tab(&n);
                 }
                 
-                
                 "scrolled" => {
                     d.preview_scroll = 240.0;
                 }
@@ -2379,9 +1778,6 @@ impl Demo {
                     d.active = None;
                     d.preview = Some(d.files[0].name.clone());
                 }
-                
-                
-                
                 
                 "latin" => {
                     let dir = demo_dir();
@@ -2401,46 +1797,18 @@ impl Demo {
         d
     }
 
-    
     fn t(&self) -> &'static crate::wui::strings::S {
         crate::wui::strings::s(self.ui_lang)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn flow(&self) -> bool {
         self.ui_lang.rtl()
     }
 
-    
-    
-    
-    
-    
-    
     fn panel_left(&self) -> bool {
         true
     }
 
-    
-    
     fn repair_words(&self, what: &crate::repair::RepairKind) -> String {
         use crate::repair::RepairKind as K;
         use crate::wui::strings::{counted, Noun};
@@ -2471,7 +1839,6 @@ impl Demo {
         }
     }
 
-    
     pub fn hit_name_at(&self, x: f32, y: f32) -> Option<&'static str> {
         self.hit_at(x, y).map(id_name)
     }
@@ -2485,7 +1852,6 @@ impl Demo {
         None
     }
 
-    
     fn hit_rect(&self, id: u64) -> Option<(f32, f32, f32, f32)> {
         self.hits
             .iter()
@@ -2494,9 +1860,6 @@ impl Demo {
             .map(|(_, r)| *r)
     }
 
-    
-    
-    
     pub fn take_scroll_hint(&mut self) -> Option<((f32, f32, f32, f32), f32)> {
         self.scroll_hint.take()
     }
@@ -2508,9 +1871,6 @@ impl Demo {
         self.hit_at(self.pointer.0, self.pointer.1) == Some(id)
     }
 
-    
-    
-    
     pub fn paste(&mut self, s: String) {
         
         if self.browser_active && self.browser.editing {
@@ -2519,9 +1879,6 @@ impl Demo {
             }
             return;
         }
-        
-        
-        
         
         let before = self.files.len();
         let mut saw_any = false;
@@ -2534,8 +1891,6 @@ impl Demo {
             }
             saw_any = true;
             let path = line.strip_prefix("file://").unwrap_or(line);
-            
-            
             
             let pb = std::path::Path::new(path);
             if pb.is_dir() {
@@ -2555,8 +1910,6 @@ impl Demo {
             }));
         } else if skipped > 0 {
             
-            
-            
             self.notice = Some(std::borrow::Cow::Owned(
                 crate::wui::strings::skipped_line(self.ui_lang, skipped),
             ));
@@ -2565,8 +1918,6 @@ impl Demo {
         }
     }
 
-    
-    
     fn add_paths(&mut self, paths: &[std::path::PathBuf]) {
         if paths.is_empty() {
             return;
@@ -2583,16 +1934,11 @@ impl Demo {
         self.hover_file = None;
         self.selected = (0..added).collect();
         
-        
         self.float_open = Some(0);
         self.float_scroll = 0.0;
         self.browser_active = false;
     }
 
-    
-    
-    
-    
     fn open_folder(&mut self, path: std::path::PathBuf) {
         if self.persist {
             crate::wui::fs_tree::save_folder(&path);
@@ -2603,9 +1949,6 @@ impl Demo {
         self.view = 0;
     }
 
-    
-    
-    
     fn open_from_tree(&mut self, path: &std::path::PathBuf) {
         let name = match self.files.iter().find(|f| f.path == *path) {
             Some(f) => f.name.clone(),
@@ -2619,10 +1962,7 @@ impl Demo {
         self.open_tab(&name);
     }
 
-    
-    
     pub fn open_files(&mut self) {
-        
         
         if self.menu_open {
             self.close_menu();
@@ -2630,11 +1970,6 @@ impl Demo {
         self.open_browser();
     }
 
-    
-    
-    
-    
-    
     fn start_job(&mut self, file: usize, target_ext: &str) -> Option<u64> {
         let entry = self.files.get_mut(file)?;
         if entry.busy {
@@ -2644,11 +1979,9 @@ impl Demo {
         let stem = input.file_stem()?.to_string_lossy().into_owned();
         let want = input.with_file_name(format!("{stem}.{target_ext}"));
         
-        
         let mut args = crate::Args::default();
         args.lang = self.lang.tessdata();
         args.engine = self.lang.engine();
-        
         
         let id = self.queue.add_with(&input, want, args)?;
         entry.busy = true;
@@ -2658,12 +1991,6 @@ impl Demo {
         Some(id)
     }
 
-    
-    
-    
-    
-    
-    
     fn start_batch(&mut self, idx: &[usize], target_ext: &str) {
         let mut started = 0usize;
         for &i in idx {
@@ -2678,8 +2005,6 @@ impl Demo {
         self.job_rx.push(self.queue.spawn(workers));
     }
 
-    
-    
     pub fn set_waker(&mut self, w: std::sync::Arc<crate::wui::wake::Waker>) {
         self.queue.set_waker(w);
     }
@@ -2688,9 +2013,6 @@ impl Demo {
         !self.job_files.is_empty() || self.previews.borrow_mut().busy()
     }
 
-    
-    
-    
     fn drain_jobs(&mut self) {
         use crate::wui::work::State;
         let done = drain_receivers(&mut self.job_rx);
@@ -2711,8 +2033,6 @@ impl Demo {
         }
     }
 
-    
-    
     fn subject_file(&self) -> Option<usize> {
         if let Some(i) = self.selected.iter().copied().min() {
             return Some(i);
@@ -2721,18 +2041,12 @@ impl Demo {
         self.files.iter().position(|f| f.name == n)
     }
 
-    
-    
-    
     fn subject_kind(&self) -> Option<String> {
         let i = self.subject_file()?;
         let path = self.files[i].path.to_string_lossy().to_string();
         Some(self.kind_of_file(&path))
     }
 
-    
-    
-    
     fn targets(&self) -> Vec<&'static str> {
         let Some(i) = self.subject_file() else {
             return Vec::new();
@@ -2742,13 +2056,6 @@ impl Demo {
         crate::targets_for(&kind, &crate::util::ext_of(&path))
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn row_label(&self, target: &str) -> String {
         let format = target.to_uppercase();
         let Some(kind) = self.subject_kind() else {
@@ -2767,10 +2074,6 @@ impl Demo {
         }
     }
 
-    
-    
-    
-    
     fn show_seeded_pdf(&mut self) -> usize {
         let i = self
             .files
@@ -2786,9 +2089,6 @@ impl Demo {
         i
     }
 
-    
-    
-    
     fn float_targets(&self) -> Vec<&'static str> {
         let all = self.targets();
         let Some(first) = self.default_target() else {
@@ -2800,8 +2100,6 @@ impl Demo {
         out
     }
 
-    
-    
     fn default_target(&self) -> Option<&'static str> {
         let t = self.targets();
         self.last_target
@@ -2810,11 +2108,6 @@ impl Demo {
             .or_else(|| t.first().copied())
     }
 
-    
-    
-    
-    
-    
     fn commit(&mut self, target: Option<&str>) {
         let Some(ext) = target
             .map(|t| t.to_string())
@@ -2841,8 +2134,6 @@ impl Demo {
         self.close_ctx();
     }
 
-    
-    
     fn remove_files(&mut self, mut idx: Vec<usize>) {
         idx.sort_unstable();
         idx.dedup();
@@ -2864,8 +2155,6 @@ impl Demo {
         self.focus = Some(ID_ACTION);
     }
 
-    
-    
     fn menu_action(&mut self, i: usize) {
         self.menu_open = false;
         self.menu_idx = None;
@@ -2907,8 +2196,6 @@ impl Demo {
         self.browser_open = true;
         self.browser_active = true;
         
-        
-        
         let start = if self.persist {
             crate::wui::fs_tree::load_picker_dir()
         } else {
@@ -2922,8 +2209,6 @@ impl Demo {
         self.browser.reload();
     }
 
-    
-    
     pub fn toggle_hidden(&mut self) {
         if !self.browser_active {
             return;
@@ -2932,8 +2217,6 @@ impl Demo {
         self.browser.reload();
     }
 
-    
-    
     pub fn select_all(&mut self) {
         if !self.browser_active || self.browser.mode == crate::wui::browser::Mode::Folders {
             return;
@@ -2954,14 +2237,11 @@ impl Demo {
         self.browser.editing = false;
     }
 
-    
-    
     fn add_path(&mut self, p: &str) {
         let p = p.trim();
         if p.is_empty() {
             return;
         }
-        
         
         if let Some(i) = self.files.iter().position(|f| f.path.to_string_lossy() == p) {
             self.hover_file = None;
@@ -2975,8 +2255,6 @@ impl Demo {
         self.hover_file = None;
         self.notice = None;
         
-        
-        
         let name = self.files[0].name.clone();
         self.open_tab(&name);
         self.selected = vec![0];
@@ -2984,11 +2262,6 @@ impl Demo {
         self.float_scroll = 0.0;
     }
 
-    
-    
-    
-    
-    
     fn seed_page(&mut self) {
         self.compact = false;
         let n = match self.files.get(1) {
@@ -2997,12 +2270,7 @@ impl Demo {
         };
         self.open_tab(&n);
         
-        
         self.active = Some(n.clone());
-        
-        
-        
-        
         
         let read = self.read_path(self.path_of(&n)).to_string();
         let kind = self.kind_of_file(&read);
@@ -3047,27 +2315,16 @@ impl Demo {
         );
     }
 
-    
-    
     fn open_tab(&mut self, path: &str) {
         self.open_tab_inner(path, true);
         self.save_session();
     }
 
-    
-    
-    
-    
     fn restore_tab(&mut self, path: &str) {
         self.open_tab_inner(path, false);
     }
 
-    
-    
     fn open_tab_inner(&mut self, path: &str, note_recent: bool) {
-        
-        
-        
         
         let seed_dir = demo_dir();
         let p = std::path::Path::new(path);
@@ -3082,12 +2339,6 @@ impl Demo {
         self.close_ctx();
     }
 
-    
-    
-    
-    
-    
-    
     pub(crate) fn session(&self) -> Session {
         let mut s = Session {
             panel_width: self.sidebar_w_override.map(|w| w.clamp(SIDEBAR_MIN, SIDEBAR_MAX)),
@@ -3105,19 +2356,12 @@ impl Demo {
         s
     }
 
-    
-    
-    
-    
     pub(crate) fn restore_session(&mut self) {
         self.session_on = true;
         let s = Session::load(SIDEBAR_MIN, SIDEBAR_MAX);
         self.restore(&s);
     }
 
-    
-    
-    
     pub(crate) fn restore(&mut self, s: &Session) {
         if let Some(w) = s.panel_width {
             self.sidebar_w_override = Some(w.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
@@ -3132,7 +2376,6 @@ impl Demo {
         self.session_saved = self.session();
     }
 
-    
     pub(crate) fn save_session(&mut self) {
         if !self.session_on {
             return;
@@ -3144,9 +2387,6 @@ impl Demo {
         }
     }
 
-    
-    
-    
     fn new_tab(&mut self) {
         if let Some(i) = self.tabs.iter().position(|t| t == START_TAB) {
             self.active = self.tabs.get(i).cloned();
@@ -3158,8 +2398,6 @@ impl Demo {
         self.save_session();
     }
 
-    
-    
     fn close_tab(&mut self, idx: usize) {
         if idx >= self.tabs.len() {
             return;
@@ -3169,7 +2407,6 @@ impl Demo {
         if self.active.as_deref() == Some(path.as_str()) {
             self.active = self.tabs.get(idx).or_else(|| self.tabs.last()).cloned();
         }
-        
         
         if self.pane_b.as_deref() == Some(path.as_str()) {
             self.pane_b = None;
@@ -3183,11 +2420,7 @@ impl Demo {
         self.save_session();
     }
 
-    
-    
     pub(crate) fn shown_document(&self) -> Option<String> {
-        
-        
         
         match self.active.as_deref() {
             Some(START_TAB) | None => None,
@@ -3195,9 +2428,6 @@ impl Demo {
         }
     }
 
-    
-    
-    
     fn promote_preview(&mut self) {
         if let Some(p) = self.preview.take() {
             self.open_tab(&p);
@@ -3210,7 +2440,6 @@ impl Demo {
             return;
         }
         
-        
         if let Event::Key { key, pressed: true } = event {
             if self.dd_key(*key) {
                 return;
@@ -3218,8 +2447,6 @@ impl Demo {
         }
         let same_drop = self.in_drop_batch;
         self.in_drop_batch = matches!(event, Event::FileDrop { .. });
-        
-        
         
         if self.filter_focus {
             match event {
@@ -3257,7 +2484,6 @@ impl Demo {
             }
         }
         
-        
         if self.docx_para.is_some() {
             let mut ed = self.docx_para.take().expect("just checked");
             let used = ed.handle(event);
@@ -3265,19 +2491,14 @@ impl Demo {
                 self.docx_para = Some(ed);
             }
             
-            
             if used {
                 return;
             }
         }
         
-        
-        
-        
         if self.ctx_key(event) {
             return;
         }
-        
         
         if self.browser_active {
             match event {
@@ -3313,7 +2534,6 @@ impl Demo {
                         self.open_folder(self.browser.path.clone());
                     } else if let Some(paths) = self.browser.enter() {
                         
-                        
                         if self.persist {
                             crate::wui::fs_tree::save_picker_dir(&self.browser.path.clone());
                         }
@@ -3343,7 +2563,6 @@ impl Demo {
                     return;
                 }
                 
-                
                 Event::Key {
                     key: Key::Backspace,
                     pressed: true,
@@ -3351,7 +2570,6 @@ impl Demo {
                     self.browser.up();
                     return;
                 }
-                
                 
                 Event::Text(' ') => {
                     if !self.browser.editing {
@@ -3368,8 +2586,6 @@ impl Demo {
                         return;
                     }
                 }
-                
-                
                 
                 Event::Key {
                     key: Key::Tab,
@@ -3392,8 +2608,6 @@ impl Demo {
                 _ => {}
             }
         }
-        
-        
         
         if self.menu_open {
             match event {
@@ -3435,10 +2649,7 @@ impl Demo {
             Event::PointerMove { x, y } => {
                 self.pointer = (*x, *y);
                 
-                
-                
                 if let Some((sx, sw)) = self.grip_drag {
-                    
                     
                     let d = if self.panel_left() { *x - sx } else { sx - *x };
                     self.sidebar_w_override = Some(sw + d);
@@ -3456,14 +2667,11 @@ impl Demo {
                 }
             }
             
-            
-            
             Event::PointerDown {
                 x,
                 y,
                 button: MouseButton::Right,
             } => {
-                
                 
                 if self.ctx.is_some() {
                     self.close_ctx();
@@ -3486,9 +2694,6 @@ impl Demo {
                 button: MouseButton::Left,
             } => {
                 
-                
-                
-                
                 let (cx, cy, cw, ch) = self.content_rect.get();
                 let edge = if self.panel_left() { cx } else { cx + cw };
                 if !self.compact && (*x - edge).abs() <= 4.0 && *y >= cy && *y <= cy + ch {
@@ -3500,7 +2705,6 @@ impl Demo {
                     self.divider_drag = true;
                 }
                 
-                
                 if self.menu_open
                     && id != Some(ID_ACTION)
                     && !matches!(id, Some(i) if (ID_MENU_ITEM0..ID_MENU_ITEM0 + MENU_ITEM_CAP).contains(&i))
@@ -3508,7 +2712,6 @@ impl Demo {
                     self.close_menu();
                     return;
                 }
-                
                 
                 if self.ctx.is_some()
                     && !matches!(id, Some(i) if (ID_CTX_ITEM0..ID_CTX_ITEM0 + CTX_ITEM_CAP).contains(&i))
@@ -3526,7 +2729,6 @@ impl Demo {
             } => {
                 self.divider_drag = false;
                 
-                
                 if self.grip_drag.is_some() {
                     self.grip_drag = None;
                     self.save_session();
@@ -3542,11 +2744,9 @@ impl Demo {
             }
             Event::Scroll { dy, .. } => {
                 
-                
                 if self.dd_wheel(*dy) {
                     return;
                 }
-                
                 
                 if self.float_open.is_some() {
                     let rows = self.float_targets().len() as f32;
@@ -3561,11 +2761,6 @@ impl Demo {
                 }
                 let hit = self.hit_at(self.pointer.0, self.pointer.1);
                 
-                
-                
-                
-                
-                
                 if hit == Some(ID_PREVIEW) || hit == Some(ID_PREVIEW_B) {
                     
                     let pane = if hit == Some(ID_PREVIEW) { 0 } else { 1 };
@@ -3574,16 +2769,9 @@ impl Demo {
                 }
                 if self.wheel_over_list(hit) {
                     
-                    
-                    
-                    
-                    
                     self.scroll_list(*dy * ROW_STEP);
                 }
             }
-            
-            
-            
             
             Event::Key {
                 key: k @ (Key::Up | Key::Down | Key::Home | Key::End),
@@ -3603,7 +2791,6 @@ impl Demo {
                 let moved = self.float_scroll - before;
                 self.scroll_hint = self.hit_rect(ID_FLOAT_ROW0).map(|r| (r, moved));
             }
-            
             
             Event::Key {
                 key: k @ (Key::Up | Key::Down | Key::Home | Key::End),
@@ -3633,7 +2820,6 @@ impl Demo {
                 pressed: true,
             } => {
                 
-                
                 if self.float_open.is_some() {
                     self.float_open = None;
                 } else {
@@ -3642,8 +2828,6 @@ impl Demo {
             }
             Event::FileDrop { path, x, y } => {
                 let p = path.to_string_lossy().into_owned();
-                
-                
                 
                 let target = self.hit_at(*x, *y);
                 let on_main = target == Some(ID_DOC_VIEW) || target.is_none();
@@ -3663,8 +2847,6 @@ impl Demo {
                     self.selected = all;
                 }
                 if on_main {
-                    
-                    
                     
                     self.open_tab(&p);
                     self.close_ctx();
@@ -3693,16 +2875,10 @@ impl Demo {
         }
     }
 
-    
-    
-    
     pub fn bench_scroll(&mut self, delta: f32) {
         self.scroll_preview(0, delta);
     }
 
-    
-    
-    
     pub fn bench_scroll_state(&self) -> (f32, f32, f32, f32) {
         (
             self.preview_scroll,
@@ -3712,16 +2888,10 @@ impl Demo {
         )
     }
 
-    
-    
-    
     fn preview_scroll_max(&self) -> f32 {
         (self.preview_content.get() - self.preview_viewport.get()).max(0.0)
     }
 
-    
-    
-    
     fn scroll_preview(&mut self, pane: usize, delta: f32) {
         let max = self.preview_scroll_max();
         let before = self.pane_scroll(pane);
@@ -3731,11 +2901,6 @@ impl Demo {
         self.scroll_hint = self.hit_rect(id).map(|r| (r, v - before));
     }
 
-
-    
-    
-    
-    
     fn remember_ui_lang(&self, lang: crate::wui::strings::Lang) {
         if !self.persist {
             return;
@@ -3747,10 +2912,6 @@ impl Demo {
         };
     }
 
-    
-    
-    
-    
     fn open_dd(&mut self, which: u8) {
         self.dd_scroll = 0.0;
         self.dd_highlight = 0;
@@ -3761,7 +2922,6 @@ impl Demo {
         self.dd_highlight = dd.highlight;
     }
 
-    
     fn open_dropdown(&self) -> Dropdown {
         match self.dd_open {
             Some(0) => self.engine_dropdown(),
@@ -3770,9 +2930,6 @@ impl Demo {
         }
     }
 
-    
-    
-    
     fn dd_key(&mut self, key: Key) -> bool {
         if self.dd_open.is_none() {
             return false;
@@ -3797,10 +2954,6 @@ impl Demo {
         true
     }
 
-    
-    
-    
-    
     fn dd_wheel(&mut self, dy: f32) -> bool {
         if self.dd_open.is_none() {
             return false;
@@ -3809,9 +2962,6 @@ impl Demo {
         let row_h = dd.row_h;
         let max = (dd.content_h() - dd.viewport_h()).max(0.0);
         self.dd_scroll = (self.dd_scroll - dy * row_h).clamp(0.0, max);
-        
-        
-        
         
         let top = (self.dd_scroll / row_h).floor() as usize;
         let bottom = (top + dd.rows_visible()).min(dd.rows.len()).saturating_sub(1);
@@ -3825,7 +2975,6 @@ impl Demo {
 
     fn click(&mut self, id: u64) {
         let was_open = self.dd_open.take();
-        
         
         if self.docx_para.is_some() {
             let mut ed = self.docx_para.take().expect("just checked");
@@ -3863,7 +3012,6 @@ impl Demo {
                 }
             }
             
-            
             id if (ID_CTX_ITEM0..ID_CTX_ITEM0 + CTX_ITEM_CAP).contains(&id) => {
                 let i = (id - ID_CTX_ITEM0) as usize;
                 if let Some(item) = self.ctx_items().get(i).copied() {
@@ -3875,18 +3023,13 @@ impl Demo {
                 self.menu_idx = if self.menu_open { Some(0) } else { None };
             }
             
-            
-            
             ID_ADD_TAB => self.open_files(),
-            
             
             ID_PANE_A => self.focus_pane = 0,
             ID_PANE_B => self.focus_pane = 1,
             ID_ACT_FILES => self.choose_view(0),
             ID_ACT_SETTINGS => self.choose_view(1),
             ID_ACT_TABS => self.choose_view(VIEW_TABS),
-            
-            
             
             ID_SPLIT => {
                 if self.split {
@@ -3906,13 +3049,6 @@ impl Demo {
                 }
             }
             
-            
-            
-            
-            
-            
-            
-            
             id if SETTINGS_LINES.iter().any(|l| l.id == id) => {
                 if let Some(line) = SETTINGS_LINES.iter().find(|l| l.id == id) {
                     self.click((line.control)(self).id);
@@ -3924,7 +3060,6 @@ impl Demo {
                 self.menu_action((id - ID_MENU_ITEM0) as usize);
             }
             
-            
             ID_BACK => {
                 if self.docx_para.is_some() {
                     self.docx_para = None;
@@ -3934,7 +3069,6 @@ impl Demo {
                     self.close_ctx();
                 }
             }
-            
             
             id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => {
                 let i = (id - ID_FLOAT_ROW0 - 1) as usize;
@@ -3987,7 +3121,6 @@ impl Demo {
             ID_BROWSE_UP => self.browser.up(),
             ID_BROWSE_ADD => {
                 
-                
                 if self.browser.mode == crate::wui::browser::Mode::Folders {
                     self.open_folder(self.browser.path.clone());
                 } else if let Some(paths) = self.browser.enter() {
@@ -4017,15 +3150,12 @@ impl Demo {
             id if (ID_LANG_ROW0..ID_LANG_ROW0 + LANG_ROW_CAP).contains(&id) => {
                 let i = (id - ID_LANG_ROW0) as usize;
                 
-                
                 if let Some(code) = self.lang.rows.get(i).filter(|r| r.available && self.lang.languages_enabled()).map(|r| r.code.clone()) {
                     self.lang.choose(Some(code));
                 }
             }
             id if (ID_UI_LANG_ROW0..ID_UI_LANG_ROW0 + UI_LANG_ROW_CAP).contains(&id) => {
                 let i = (id - ID_UI_LANG_ROW0) as usize;
-                
-                
                 
                 if let Some(r) = crate::wui::strings::SETTINGS.get(i) {
                     if let Ok(lang) = r.state(self.ui_lang_cover.get(i).copied().unwrap_or(false)) {
@@ -4037,8 +3167,6 @@ impl Demo {
             }
             id if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => {
                 
-                
-                
                 let i = (id - ID_FILEREMOVE0) as usize;
                 if let Some(gone) = self.files.get(i).map(|f| f.name.clone()) {
                     if let Some(t) = self.tabs.iter().position(|p| p == &gone) {
@@ -4049,7 +3177,6 @@ impl Demo {
                 }
             }
             id if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id) => {
-                
                 
                 let i = (id - ID_REMOVE0) as usize;
                 if i < self.tabs.len() {
@@ -4071,17 +3198,6 @@ impl Demo {
             }
             id if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id) => {
                 
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
                 let i = (id - ID_FILE_ROW0) as usize;
                 if let Some(name) = self.files.get(i).map(|f| f.name.clone()) {
                     self.activate_tab(&name);
@@ -4091,13 +3207,6 @@ impl Demo {
         }
     }
 
-    
-
-    
-    
-    
-    
-    
     fn tree_row(&self, i: usize, r: &crate::wui::fs_tree::Row, width: f32) -> Box<dyn Widget> {
         let id = ID_TREE_ROW0 + i as u64;
         let hovered = self.hot(id);
@@ -4148,9 +3257,6 @@ impl Demo {
             })
         } else {
             
-            
-            
-            
             let name_rgb = if r.accepted {
                 rgb_of(theme::TEXT_PRIMARY)
             } else {
@@ -4172,8 +3278,6 @@ impl Demo {
                             fill_w: true,
                             center: false,
                             children: vec![boxed({
-                                
-                                
                                 
                                 let mut t = Text::new(&r.name, 14.0, name_rgb);
                                 t.dir = if self.flow() {
@@ -4202,9 +3306,6 @@ impl Demo {
                     },
                     color: rgba(fill[0], fill[1], fill[2], 255),
                     
-                    
-                    
-                    
                     padding: 4.0,
                     fill_h: true,
                     radius: 12.0,
@@ -4220,10 +3321,6 @@ impl Demo {
         })
     }
 
-    
-    
-    
-    
     fn file_row(&self, i: usize, name: &str, width: f32) -> Box<dyn Widget> {
         let selected = self.selected.contains(&i);
         let _open = self.tabs.iter().any(|t| t == name);
@@ -4237,30 +3334,13 @@ impl Demo {
             fill = rgb_of(theme::BG_SELECTED_RAISED);
         }
         
-        
-        
-        
-        
         let x_rgb = if hovered {
             rgb_of(theme::STATE_ERROR)
         } else {
             rgb_of(theme::TEXT_DISABLED)
         };
         
-        
-        
-        
-        
-        
-        
-        
         let is_active = self.active.as_deref() == Some(name);
-        
-        
-        
-        
-        
-        
         
         let edge: Box<dyn Widget> = if is_active {
             boxed(Column {
@@ -4279,18 +3359,12 @@ impl Demo {
             })
         } else {
             
-            
-            
-            
             boxed(Sized {
                 w: 2.0,
                 h: ROW_EDGE_H,
                 child: boxed(Gap(0.0)),
             })
         };
-        
-        
-        
         
         let hairline = if hovered {
             Some(rgb_of(theme::hover_hairline([
@@ -4304,15 +3378,9 @@ impl Demo {
         };
         let text_w = (width - 2.0 - 10.0 - 16.0 - 12.0 - 24.0 - 10.0).max(40.0);
         
-        
-        
-        
-        
         let word = row_word(self.t(), false, crate::wui::fs_tree::accepted(name));
         let word_says_something = word_says_something(self.t(), word);
         let name_w = name_column(text_w, word_says_something);
-        
-        
         
         let inner = boxed(Container {
             ring: None,
@@ -4341,8 +3409,6 @@ impl Demo {
                                 center: false,
                                 children: vec![boxed({
                                     
-                                    
-                                    
                                     let mut t = Text::new(
                                         name,
                                         14.0,
@@ -4358,8 +3424,6 @@ impl Demo {
                             })],
                         }),
                     }),
-                    
-                    
                     
                     boxed(Column {
                         spacing: 0.0,
@@ -4438,20 +3502,6 @@ impl Demo {
         })
     }
     
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn picker_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let t = self.t();
         let ww = PICK_W.min(w);
@@ -4459,7 +3509,6 @@ impl Demo {
         let inner = ww - PICK_PAD * 2.0;
         let folders = self.browser.mode == crate::wui::browser::Mode::Folders;
 
-        
         let mut up = Button::new(ID_BROWSE_UP, t.up);
         up.bg = rgb_of(theme::BG_RAISED);
         up.fg = rgb_of(theme::TEXT_PRIMARY);
@@ -4474,8 +3523,6 @@ impl Demo {
         let path = self.browser.path.to_string_lossy().to_string();
         let path_w = (inner - 12.0 - UP_SLOT_MIN - 8.0 - 8.0 - PICK_SEG_W * 2.0).max(80.0);
 
-        
-        
         let seg = |id: u64, label: &str, on: bool| -> Box<dyn Widget> {
             boxed(Hit {
                 id,
@@ -4530,8 +3577,6 @@ impl Demo {
                     center: false,
                     children: vec![
                         
-                        
-                        
                         boxed(MinBox {
                             w: 24.0,
                             h: 24.0,
@@ -4545,11 +3590,6 @@ impl Demo {
                                 rtl: self.flow(),
                                 fill_w: true,
                                 center: false,
-                                
-                                
-                                
-                                
-                                
                                 
                                 children: vec![boxed({
                                     let mut t = Text::ltr(&path, 14.0, rgb_of(theme::TEXT_PRIMARY));
@@ -4573,9 +3613,6 @@ impl Demo {
             }),
         });
 
-        
-        
-        
         let mut dirs: Vec<usize> = Vec::new();
         let mut files: Vec<usize> = Vec::new();
         let mut hidden_count = 0usize;
@@ -4647,14 +3684,6 @@ impl Demo {
                                         center: false,
                                         children: vec![boxed({
                                             
-                                            
-                                            
-                                            
-                                            
-                                            
-                                            
-                                            
-                                            
                                             let mut t = Text::new(
                                                 &e.name,
                                                 14.0,
@@ -4676,8 +3705,6 @@ impl Demo {
             }));
         }
 
-        
-        
         let list: Box<dyn Widget> = match self.browser.error {
             Some(line) => boxed(MinBox {
                 w: inner,
@@ -4709,17 +3736,12 @@ lane: 0.0,
             }),
         };
 
-        
-        
-        
         let list = boxed(Sized {
             w: inner,
             h: picker_list_h(hh),
             child: list,
         });
 
-        
-        
         let hidden = hidden_count + self.browser.dotfiles_hidden;
         let hidden_txt = if hidden > 0 {
             let line = crate::wui::strings::hidden_line(self.ui_lang, hidden);
@@ -4731,8 +3753,6 @@ lane: 0.0,
         } else {
             String::new()
         };
-        
-        
         
         let mut add = Button::new(ID_BROWSE_ADD, t.add_word);
         add.bg = rgb_of(theme::BG_SUNKEN);
@@ -4831,21 +3851,10 @@ lane: 0.0,
         })
     }
 
-
-    
-    
-    
-    
-    
-    
-    
     fn choose_view(&mut self, v: u8) {
         if self.view == v && !self.compact {
             self.compact = true;
         } else {
-            
-            
-            
             
             if self.view != v {
                 self.tree_scroll = 0.0;
@@ -4855,16 +3864,11 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
     fn split_enabled(&self) -> bool {
         let (_, _, cw, _) = self.content_rect.get();
         self.doc_count() >= 2 && cw >= 648.0
     }
 
-    
-    
     fn activate_tab(&mut self, path: &str) {
         if self.split && self.focus_pane == 1 {
             self.pane_b = Some(path.to_string());
@@ -4873,18 +3877,14 @@ lane: 0.0,
         }
     }
 
-    
     pub fn toggle_compact(&mut self) {
         self.compact = !self.compact;
     }
 
-    
-    
     fn doc_count(&self) -> usize {
         self.tabs.iter().filter(|t| t.as_str() != START_TAB).count()
     }
 
-    
     fn tab_title(&self, path: &str) -> String {
         if path == START_TAB {
             self.t().new_tab.to_string()
@@ -4893,18 +3893,10 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
-    
     fn tabs_header_label(&self) -> String {
         format!("{} ({})", self.t().tabs, self.num(self.tabs.len()))
     }
 
-    
-    
     fn panel_revealed(&self, size: (f32, f32)) -> bool {
         if !self.compact {
             return false;
@@ -4931,8 +3923,6 @@ lane: 0.0,
         r
     }
 
-    
-    
     fn top_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let title = self
             .shown_document()
@@ -4956,8 +3946,6 @@ lane: 0.0,
                     children: vec![
                         boxed(MinBox {
                             
-                            
-                            
                             w: (w - 32.0 - 24.0).max(40.0),
                             h: 20.0,
                             child: boxed(Row {
@@ -4973,8 +3961,6 @@ lane: 0.0,
                             }),
                         }),
                         
-                        
-                        
                         self.icon_button(ID_ADD_TAB, "+", true, false),
                     ],
                 }),
@@ -4982,12 +3968,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
-    
     fn activity_item(&self, id: u64, selected: bool, icon: Box<dyn Widget>) -> Box<dyn Widget> {
         let face = icon_face(icon_state(true, selected, self.hot(id)));
         let fill = match face.fill {
@@ -5022,11 +4002,7 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn activity_bar(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        
-        
         
         let ink = |on: bool| rgb_of(icon_face(icon_state(true, on, false)).glyph);
         let files_icon = boxed(Column {
@@ -5070,8 +4046,6 @@ lane: 0.0,
             },
         });
         
-        
-        
         let tabs_icon = boxed(Column {
             spacing: 2.0,
             fill_w: false,
@@ -5098,8 +4072,6 @@ lane: 0.0,
             child: boxed(Container {
                 ring: None,
                 ring_alpha: 1.0,
-                
-                
                 
                 color: solid(theme::BG_BASE),
                 padding: 12.0,
@@ -5136,19 +4108,14 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn icon_button(&self, id: u64, glyph: &str, enabled: bool, on: bool) -> Box<dyn Widget> {
         let face = icon_face(icon_state(enabled, on, self.hot(id)));
-        
         
         let rgb = if self.focus == Some(id) {
             rgb_of(theme::TEXT_PRIMARY)
         } else {
             rgb_of(face.glyph)
         };
-        
-        
         
         let fill = match face.fill {
             Some(c) => solid(c),
@@ -5186,18 +4153,11 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
     fn tab_section(&self, w: f32, small: bool) -> Box<dyn Widget> {
         if self.tabs.is_empty() {
             return boxed(Gap(0.0));
         }
         let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
-        
-        
-        
-        
         
         let mut rows: Vec<Box<dyn Widget>> = Vec::new();
         if self.split {
@@ -5226,19 +4186,9 @@ lane: 0.0,
                     0,
                     boxed(Container {
                         
-                        
-                        
-                        
-                        
-                        
-                        
-                        
                         ring: Some(rgb_of(theme::BORDER_SUBTLE)),
                         ring_alpha: 0.11,
                         color: solid(theme::BG_SIDEBAR),
-                        
-                        
-                        
                         
                         padding: 1.0,
                         fill_h: false,
@@ -5257,7 +4207,6 @@ lane: 0.0,
             }
         }
         
-        
         if self.tabs_collapsed && self.filter.trim().is_empty() {
             rows.clear();
         }
@@ -5275,13 +4224,10 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn tab_row(&self, i: usize, path: &str, width: f32, h: f32) -> Box<dyn Widget> {
         let id = ID_TAB0 + i as u64;
         let active = self.active.as_deref() == Some(path);
         let hovered = self.hot(id);
-        
         
         let base = if active {
             theme::BG_SELECTED
@@ -5291,13 +4237,7 @@ lane: 0.0,
             theme::BG_SIDEBAR
         };
         
-        
         let fill = rgb_of(base);
-        
-        
-        
-        
-        
         
         let inner = boxed(Container {
             ring: None,
@@ -5314,9 +4254,6 @@ lane: 0.0,
                 children: vec![
                     boxed(Gap(8.0)),
                     if path == START_TAB {
-                        
-                        
-                        
                         
                         boxed(Sized {
                             w: 16.0,
@@ -5346,11 +4283,6 @@ lane: 0.0,
                                     fill_w: true,
                                     center: false,
                                     
-                                    
-                                    
-                                    
-                                    
-                                    
                                     children: vec![boxed(if path == START_TAB {
                                         Text::new(
                                             &self.tab_title(path),
@@ -5373,9 +4305,6 @@ lane: 0.0,
                         spacing: 0.0,
                         fill_w: false,
                         children: vec![
-                            
-                            
-                            
                             
                             boxed(Gap(8.0)),
                             boxed(MinBox {
@@ -5406,9 +4335,6 @@ lane: 0.0,
                 ],
             }),
         });
-        
-        
-        
         
         let _ = h;
         let edge = boxed(Gap(2.0));
@@ -5445,19 +4371,12 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
-    
     fn settings_rows(&self, w: f32) -> Box<dyn Widget> {
         let mut rows: Vec<Box<dyn Widget>> = Vec::with_capacity(SETTINGS_LINES.len());
         for line in SETTINGS_LINES {
             let id = line.id;
             let hovered = self.hot(id);
             let fill = Self::settings_row_fill(hovered);
-            
             
             let value = (line.control)(self).current_label().to_string();
             rows.push(boxed(Hit {
@@ -5474,8 +4393,6 @@ lane: 0.0,
                         },
                         color: rgba(fill[0], fill[1], fill[2], 255),
                         padding: 12.0,
-                        
-                        
                         
                         fill_h: false,
                         radius: 8.0,
@@ -5505,7 +4422,6 @@ lane: 0.0,
     }
 
     fn settings_page(&self, _w: f32, _h: f32) -> Box<dyn Widget> {
-        
         
         let mut lines: Vec<Box<dyn Widget>> = vec![
             boxed(Row {
@@ -5542,11 +4458,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
     fn sidebar_width(&self, win: f32) -> f32 {
         let auto = (win * 0.28).clamp(SIDEBAR_MIN, SIDEBAR_MAX).min(win * 0.5);
         match self.sidebar_w_override {
@@ -5555,9 +4466,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
     fn sync_filter(&mut self) {
         if let Some(t) = self.folder.as_mut() {
             t.set_filter(&self.filter);
@@ -5568,18 +4476,11 @@ lane: 0.0,
         crate::wui::fs_tree::name_matches(&self.filter, name)
     }
 
-    
-    
-    
-    
     fn filter_field(&self, w: f32) -> TextField {
         let mut f = TextField::new(ID_FILTER, w, 32.0);
         f.value = self.filter.clone();
         f.caret = self.filter_caret;
         f.focused = self.filter_focus;
-        
-        
-        
         
         f.bg = rgb_of(theme::BG_FIELD);
         f.border = rgb_of(theme::BORDER_SUBTLE);
@@ -5588,11 +4489,7 @@ lane: 0.0,
         f.ring = rgb_of(theme::FOCUS_RING);
         f.placeholder = self.t().filter_hint.to_string();
         
-        
-        
-        
         f.magnifier = true;
-        
         
         f.dir = if self.flow() {
             crate::base::bidi::Dir::Rtl
@@ -5602,15 +4499,6 @@ lane: 0.0,
         f
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn filter_band(&self, inner_w: f32) -> Box<dyn Widget> {
         boxed(MinBox {
             w: inner_w,
@@ -5637,13 +4525,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn sidebar_title(&self, inner_w: f32) -> Box<dyn Widget> {
         boxed(MinBox {
             w: inner_w,
@@ -5684,9 +4565,6 @@ lane: 0.0,
 
     fn panel_frame(&self, inner_w: f32, children: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
         
-        
-        
-        
         boxed(Inset::all(
             PANEL_GAP,
             boxed(Container {
@@ -5701,8 +4579,6 @@ lane: 0.0,
                     fill_w: true,
                     children: {
                         
-                        
-                        
                         let mut all: Vec<Box<dyn Widget>> =
                             vec![self.sidebar_title(inner_w)];
                         all.extend(children);
@@ -5713,15 +4589,6 @@ lane: 0.0,
         ))
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn file_count_label(&self) -> Option<String> {
         let n = match &self.folder {
             Some(t) => t.rows.iter().filter(|r| !r.dir).count(),
@@ -5738,14 +4605,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     fn list_footer(&self, inner_w: f32) -> Box<dyn Widget> {
         let Some(line) = self.notice.as_deref() else {
             return boxed(Gap(FOOTER_H));
@@ -5755,9 +4614,6 @@ lane: 0.0,
             fill_w: true,
             children: vec![
                 boxed(Gap(8.0)),
-                
-                
-                
                 
                 boxed(Sized {
                     w: inner_w,
@@ -5795,19 +4651,12 @@ lane: 0.0,
     fn sidebar(&self, now_secs: u32, w: f32, h: f32) -> Box<dyn Widget> {
         let _ = now_secs;
         
-        
-        
         let h = h - 2.0 * PANEL_GAP - SIDEBAR_TITLE_H;
         let inner_w = w - 32.0 - 2.0 * PANEL_GAP;
         let small = h < 500.0;
         
-        
-        
-        
         let filter = |inner_w: f32| self.filter_band(inner_w);
         if self.view == VIEW_TABS {
-            
-            
             
             let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
             let step = row_h + 8.0;
@@ -5815,8 +4664,6 @@ lane: 0.0,
                 boxed(Gap(8.0)),
                 filter(inner_w),
                 boxed(Gap(8.0)),
-                
-                
                 
                 boxed(MinBox {
                     w: inner_w,
@@ -5861,8 +4708,6 @@ lane: 0.0,
         let mut children: Vec<Box<dyn Widget>> = vec![
             boxed(Gap(8.0)),
             
-            
-            
             filter(inner_w),
             boxed(Gap(8.0)),
         ];
@@ -5883,9 +4728,6 @@ lane: 0.0,
                 children.push(self.settings_rows(inner_w));
             }
             _ => {
-                
-                
-                
                 
                 let header: Box<dyn Widget> = match &self.folder {
                     Some(t) => {
@@ -5925,8 +4767,6 @@ lane: 0.0,
                                                         rgb_of(theme::TEXT_PRIMARY),
                                                     ))];
                                                 
-                                                
-                                                
                                                 if let Some(count) = self.file_count_label() {
                                                     kids.push(boxed(Text::new(
                                                         &count,
@@ -5955,9 +4795,6 @@ lane: 0.0,
                         })
                     }
                     
-                    
-                    
-                    
                     None if self.files.is_empty() => boxed(MinBox {
                         w: inner_w,
                         h: 28.0,
@@ -5974,7 +4811,6 @@ lane: 0.0,
                         }),
                     }),
                     
-                    
                     None => boxed(Gap(0.0)),
                 };
                 let header_h = 28.0 + 8.0;
@@ -5982,7 +4818,6 @@ lane: 0.0,
                     id: ID_SEC_FILES,
                     child: header,
                 }));
-                
                 
                 children.push(boxed(Gap(8.0)));
                 let mut rows: Vec<Box<dyn Widget>> = Vec::with_capacity(self.files.len());
@@ -6008,9 +4843,6 @@ lane: 0.0,
                     None => {
                         for (i, f) in self.files.iter().enumerate() {
                             
-                            
-                            
-                            
                             if self.shows(&f.name) {
                                 rows.push(self.file_row(i, &f.name, inner_w));
                             }
@@ -6021,16 +4853,11 @@ lane: 0.0,
                     rows.clear();
                 }
                 
-                
-                
-                
                 let stack = 16.0 + 8.0 + header_h + FOOTER_H + 16.0 + FILTER_BAND_H + 8.0;
                 let avail = (h - stack).max(ROW_H * 2.0);
                 let n = ((avail + 8.0) / ROW_STEP).floor().max(2.0);
                 let vh = n * ROW_STEP - 8.0;
                 self.tree_viewport.set(vh);
-                
-                
                 
                 let content_h = (rows.len() as f32 * ROW_STEP - 8.0).max(0.0);
                 self.tree_content.set(content_h);
@@ -6051,10 +4878,6 @@ lane: 0.0,
                     children: rows,
                 }));
                 
-                
-                
-                
-                
                 children.push(boxed(Gap((avail - vh).max(0.0))));
                 children.push(self.list_footer(inner_w));
             }
@@ -6063,9 +4886,6 @@ lane: 0.0,
     }
 
     fn home_screen(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        
-        
-        
         
         let zone_w = (w - 160.0).max(120.0);
         let content_h = 32.0 + 16.0 + 160.0 + 24.0 + 36.0 + 16.0 + 16.0;
@@ -6136,9 +4956,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
     fn start_action(&mut self, i: usize) {
         match i {
             0 => self.open_files(),
@@ -6147,8 +4964,6 @@ lane: 0.0,
         }
     }
 
-    
-    
     fn pane(&self, doc: Option<String>, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
         match doc {
             Some(p) if p != START_TAB => self.document(&p, w, h, pane),
@@ -6156,12 +4971,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
-    
     fn watermark(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let card_w = (w - 48.0).min(720.0);
         let card_h = (h - 48.0).max(240.0);
@@ -6185,8 +4994,6 @@ lane: 0.0,
                     child: boxed(Container {
                         ring: None,
                         ring_alpha: 1.0,
-                        
-                        
                         
                         color: solid(theme::BG_BASE),
                         padding: 24.0,
@@ -6215,8 +5022,6 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn path_of<'a>(&'a self, name: &'a str) -> &'a str {
         self.files
             .iter()
@@ -6225,9 +5030,6 @@ lane: 0.0,
             .unwrap_or(name)
     }
 
-    
-    
-    
     fn identity_of(&self, path: &str) -> Option<crate::sniff::Identified> {
         let mut cache = self.identities.borrow_mut();
         cache
@@ -6236,8 +5038,6 @@ lane: 0.0,
             .clone()
     }
 
-    
-    
     fn kind_of_file(&self, path: &str) -> String {
         let claimed = crate::util::ext_of(path);
         let hint = crate::kind_of(&claimed);
@@ -6247,11 +5047,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
     fn row_family(&self, path: &str, name: &str) -> crate::wui::fileicon::Fam {
         let cached = self
             .identities
@@ -6264,10 +5059,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
     fn icon_ink(&self, fam: crate::wui::fileicon::Fam, emphasis: bool) -> [u8; 3] {
         use crate::wui::fileicon::Fam;
         let ink = match fam {
@@ -6285,15 +5076,10 @@ lane: 0.0,
             Fam::Generic => theme::TYPE_GENERIC,
         };
         
-        
         let _ = emphasis;
         rgb_of(ink)
     }
 
-    
-    
-    
-    
     fn preview_glyph(&self, path: &str, ink: [u8; 3]) -> Box<dyn Widget> {
         let fam = self.row_family(path, path);
         let (polys, id) = match crate::wui::fileicon::material(path) {
@@ -6310,14 +5096,9 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
     fn row_icon(&self, path: &str, name: &str, emphasis: bool) -> Box<dyn Widget> {
         let _ = path;
         let fam = self.row_family(path, name);
-        
         
         let (id, polys) = crate::wui::fileicon::unified(name, false);
         let ink = if emphasis {
@@ -6339,10 +5120,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
     fn read_path(&self, path: &str) -> String {
         self.entry_for(path)
             .and_then(|f| f.report.as_ref())
@@ -6351,22 +5128,17 @@ lane: 0.0,
             .unwrap_or_else(|| path.to_string())
     }
 
-    
     fn entry_for(&self, path: &str) -> Option<&FileEntry> {
         self.files
             .iter()
             .find(|f| f.path == std::path::Path::new(path))
     }
 
-    
-    
-    
     fn read_failed(&self, name: &str) -> Option<Fail> {
         let path = self.read_path(self.path_of(name));
         self.previews.borrow_mut().fail_for(&path)
     }
 
-    
     fn fail_text(&self, f: Fail) -> &'static str {
         match f {
             Fail::Missing => self.t().not_found,
@@ -6375,11 +5147,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
     fn file_status(&self, name: &str, ground: bool) -> (String, [u8; 3]) {
         let busy = self
             .files
@@ -6388,8 +5155,6 @@ lane: 0.0,
             .map(|f| f.busy)
             .unwrap_or(false);
         if busy {
-            
-            
             
             let running = self.files.iter().filter(|f| f.busy).count();
             let mut line = self.t().converting.to_string();
@@ -6402,16 +5167,11 @@ lane: 0.0,
         }
         if let Some(fail) = self.read_failed(name) {
             
-            
-            
             return (
                 self.fail_text(fail).to_string(),
                 rgb_of(theme::STATE_ERROR_ON_SELECTED),
             );
         }
-        
-        
-        
         
         if self.files.iter().any(|f| f.name == name && f.refusal.is_some()) {
             return (self.t().failed.to_string(), rgb_of(theme::STATE_ERROR_ON_SELECTED));
@@ -6430,22 +5190,13 @@ lane: 0.0,
         (self.t().ready.to_string(), rgb_of(theme::caption(ground)))
     }
 
-    
-    
-    
-    
     fn preview_of(&self, path: &str) -> Preview {
         let read = self.read_path(path);
         let kind = self.kind_of_file(&read);
         self.previews.borrow_mut().get(read, kind)
     }
 
-    
-    
-    
-    
     fn document(&self, tab: &str, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
-        
         
         let path: &str = self.path_of(tab);
         let card_w = (w - 48.0).min(720.0);
@@ -6453,19 +5204,12 @@ lane: 0.0,
         let card_h = (h - 48.0).max(240.0);
         let inner_w = card_w - 48.0;
         
-        
-        
-        
         let mut notes: Vec<(String, [u8; 3], EllipsisSide)> = Vec::new();
-        
         
         if let Some(f) = self.entry_for(path) {
             if let Some(o) = f.report.as_ref() {
                 
-                
                 notes.push((card_line(&o.line, &|n| crate::wui::strings::counted(self.ui_lang, crate::wui::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
-                
-                
                 
                 let mut seen: Vec<std::mem::Discriminant<sigha_formats::warn::Warning>> = Vec::new();
                 for w in &o.warnings {
@@ -6479,7 +5223,6 @@ lane: 0.0,
                     }
                 }
             } else if let Some(why) = f.refusal.as_ref() {
-                
                 
                 for line in note_lines(&crate::wui::strings::refusal_words(self.ui_lang, &why.kind)) {
                     notes.push((line, rgb_of(theme::STATE_ERROR_ON_SELECTED), EllipsisSide::End));
@@ -6504,23 +5247,12 @@ lane: 0.0,
             .and_then(|o| o.repaired.as_ref())
         {
             
-            
-            
-            
-            
-            
             for line in note_lines(&self.repair_words(&rep.what)) {
                 notes.push((line, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
             }
         }
         
-        
-        
         let preview = self.preview_of(path);
-        
-        
-        
-        
         
         if let Preview::Pages { unread, .. } = &preview {
             if *unread > 0 {
@@ -6530,14 +5262,6 @@ lane: 0.0,
                 }
             }
         }
-        
-        
-        
-        
-        
-        
-        
-        
         
         let indicator: Option<String> = match &preview {
             Preview::Pages { pages, .. } if pages.len() > 1 => Some(page_indicator_text(
@@ -6556,12 +5280,8 @@ lane: 0.0,
         let preview_h = (card_h - 48.0 - facts_h - 24.0).max(48.0);
         let _failed = matches!(preview, Preview::Error(..));
         
-        
-        
-        
         let (word, word_rgb) = self.file_status(tab, false);
         let (status, status_rgb) = if word == self.t().ready {
-            
             
             let line = match std::fs::metadata(path) {
                 Ok(m) => self
@@ -6575,11 +5295,6 @@ lane: 0.0,
             (word, word_rgb)
         };
         
-        
-        
-        
-        
-        
         let _ = (&status, status_rgb);
         let mut facts: Vec<Box<dyn Widget>> = vec![
             boxed(Row {
@@ -6588,7 +5303,6 @@ lane: 0.0,
                 fill_w: true,
                 center: true,
                 
-                
                 children: vec![boxed(Text::ltr(
                     indicator.as_deref().unwrap_or(""),
                     12.0,
@@ -6596,12 +5310,6 @@ lane: 0.0,
                 ))],
             }),
         ];
-        
-        
-        
-        
-        
-        
         
         for (i, (line, rgb, side)) in notes.into_iter().enumerate() {
             facts.insert(1 + i * 2, boxed(Gap(8.0)));
@@ -6649,8 +5357,6 @@ lane: 0.0,
                         ring: None,
                         ring_alpha: 1.0,
                         
-                        
-                        
                         color: solid(theme::BG_CANVAS),
                         padding: 24.0,
                         fill_h: true,
@@ -6666,10 +5372,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
     fn preview_area(
         &self,
         path: &str,
@@ -6719,8 +5421,6 @@ lane: 0.0,
                         center: false,
                         children: vec![boxed(Text::new(
                             
-                            
-                            
                             &line.replace('\u{FFFD}', "?"),
                             14.0,
                             rgb_of(theme::TEXT_PRIMARY),
@@ -6730,7 +5430,6 @@ lane: 0.0,
                 }
             }
             Preview::Error(fail, _why) => {
-                
                 
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
@@ -6747,8 +5446,6 @@ lane: 0.0,
                     fill_w: true,
                     center: true,
                     
-                    
-                    
                     children: vec![boxed(Text::new(
                         self.fail_text(*fail),
                         12.0,
@@ -6757,8 +5454,6 @@ lane: 0.0,
                 }));
             }
             Preview::Loading => {
-                
-                
                 
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
@@ -6777,14 +5472,12 @@ lane: 0.0,
                     children: vec![boxed(Text::new(
                         self.t().preview_loading,
                         
-                        
                         12.0,
                         rgb_of(theme::TEXT_SECONDARY),
                     ))],
                 }));
             }
             Preview::Empty => {
-                
                 
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
@@ -6810,15 +5503,8 @@ lane: 0.0,
         }
         let content_h = self.preview_content_h(preview, w);
         
-        
-        
-        
-        
-        
         self.preview_content.set(content_h);
         self.preview_viewport.set(h);
-        
-        
         
         let area: Box<dyn Widget> = boxed(crate::wui::tree::ScrollColumn {
             id: if pane == 0 { ID_PREVIEW } else { ID_PREVIEW_B },
@@ -6828,7 +5514,6 @@ lane: 0.0,
             width: w,
             content_h,
             fade_rgb: None,
-            
             
             bar_w: 8.0,
             bar_inset: 2.0,
@@ -6840,23 +5525,14 @@ lane: 0.0,
             bar_alpha: 1.0,
             bar_rtl: self.flow(),
             
-            
-            
-            
-            
             lane: if content_h > h + 0.5 { 12.0 } else { 0.0 },
             children: kids,
         });
-        
-        
-        
         
         let _ = pane;
         return area;
     }
 
-    
-    
     fn top_page(&self, preview: &Preview, w: f32, pane: usize) -> usize {
         let Preview::Pages { pages, .. } = preview else {
             return 1;
@@ -6873,8 +5549,6 @@ lane: 0.0,
         1
     }
 
-    
-    
     fn preview_content_h(&self, preview: &Preview, w: f32) -> f32 {
         match preview {
             Preview::Pages { pages, .. } => {
@@ -6893,8 +5567,6 @@ lane: 0.0,
         }
     }
 
-    
-    
     fn engine_dropdown(&self) -> Dropdown {
         let reason = match self.lang.qari_state() {
             Ok(()) => None,
@@ -6920,10 +5592,6 @@ lane: 0.0,
         d
     }
 
-    
-    
-    
-    
     fn lang_dropdown(&self) -> Dropdown {
         let mut rows = vec![OptionRow::new(ID_LANG_AUTO, self.t().picker_auto)];
         let mut sel = 0;
@@ -6948,10 +5616,6 @@ lane: 0.0,
         d.hot = self.hot(ID_DD_LANG);
         d.enabled = self.lang.languages_enabled();
         
-        
-        
-        
-        
         d.reason = if d.enabled {
             None
         } else {
@@ -6960,23 +5624,11 @@ lane: 0.0,
         d
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn ui_lang_dropdown(&self) -> Dropdown {
         let mut rows = Vec::new();
         let mut sel = 0;
         for (i, r) in crate::wui::strings::SETTINGS.iter().enumerate() {
             let covered = self.ui_lang_cover.get(i).copied().unwrap_or(false);
-            
-            
-            
             
             let name = if covered { r.native } else { r.label };
             let mut row = OptionRow::new(ID_UI_LANG_ROW0 + i as u64, name);
@@ -7007,12 +5659,6 @@ lane: 0.0,
         d
     }
 
-    
-    
-    
-    
-    
-    
     fn settings_row_fill(hovered: bool) -> [u8; 3] {
         if hovered {
             rgb_of(theme::BG_HOVER)
@@ -7021,11 +5667,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
-    
-    
     fn setting_line(&self, label: &str, control: Box<dyn Widget>) -> Box<dyn Widget> {
         boxed(Row {
             spacing: 12.0,
@@ -7036,23 +5677,6 @@ lane: 0.0,
         })
     }
 
-
-
-
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn ctx_hit(&self, id: u64) -> Option<Option<usize>> {
         if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id) {
             let i = (id - ID_TREE_ROW0) as usize;
@@ -7075,7 +5699,6 @@ lane: 0.0,
             self.selected = vec![i];
         }
         
-        
         self.menu_open = false;
         self.menu_idx = None;
         self.float_open = None;
@@ -7086,8 +5709,6 @@ lane: 0.0,
         });
     }
 
-    
-    
     fn items_for(&self, target: CtxTarget) -> Vec<CtxItem> {
         let editing = target == CtxTarget::File && self.editing_now();
         CTX_LISTS
@@ -7097,7 +5718,6 @@ lane: 0.0,
             .unwrap_or_default()
     }
 
-    
     fn ctx_items(&self) -> Vec<CtxItem> {
         match self.ctx.as_ref() {
             Some(menu) => self.items_for(menu.target),
@@ -7105,8 +5725,6 @@ lane: 0.0,
         }
     }
 
-    
-    
     fn ctx_key(&mut self, event: &Event) -> bool {
         let n = self.ctx_items().len();
         if n == 0 {
@@ -7158,9 +5776,6 @@ lane: 0.0,
         self.ctx = None;
     }
 
-    
-    
-    
     fn ctx_action(&mut self, item: CtxItem) {
         match item {
             CtxItem::Convert => {
@@ -7181,10 +5796,7 @@ lane: 0.0,
                 self.close_ctx();
             }
             
-            
-            
             CtxItem::Save => self.close_ctx(),
-            
             
             CtxItem::Paragraph => {
                 self.close_ctx();
@@ -7199,7 +5811,6 @@ lane: 0.0,
         }
     }
 
-    
     fn ctx_label(&self, item: CtxItem) -> String {
         let t = self.t();
         match item {
@@ -7217,11 +5828,6 @@ lane: 0.0,
             .map_or(false, |i| self.files.get(i).map_or(false, |f| f.editing))
     }
 
-    
-
-    
-    
-    
     pub(crate) fn open_paragraph_editor(&mut self, path: &str) {
         self.docx_para = Some(crate::wui::docx_para::Editor::open(path, self.ui_lang, self.flow()));
     }
@@ -7234,12 +5840,6 @@ lane: 0.0,
         }
     }
 
-
-    
-    
-    
-    
-    
     fn float_viewport(&self, fh: f32) -> f32 {
         let avail = (fh - FLOAT_HEAD - FLOAT_PAD).max(FLOAT_ROW_H);
         let gap = FLOAT_ROW_STEP - FLOAT_ROW_H;
@@ -7247,8 +5847,6 @@ lane: 0.0,
         n * FLOAT_ROW_STEP - gap
     }
 
-    
-    
     fn float_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let title = match self.float_open {
             Some(0) => self.t().convert_word.to_string(),
@@ -7260,9 +5858,6 @@ lane: 0.0,
             child: boxed(Hit {
                 id: ID_FLOAT,
                 child: boxed(Container {
-                    
-                    
-                    
                     
                     ring: Some(rgb_of(theme::BORDER_STRONG)),
                     ring_alpha: 1.0,
@@ -7306,9 +5901,6 @@ lane: 0.0,
                                 ],
                             }),
                             
-                            
-                            
-                            
                             boxed(ScrollColumn {
                                 id: ID_FLOAT_ROW0,
                                 spacing: FLOAT_ROW_STEP - FLOAT_ROW_H,
@@ -7332,8 +5924,6 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn float_rows(&self, w: f32) -> Vec<Box<dyn Widget>> {
         let targets = self.float_targets();
         let quick = self.default_target();
@@ -7366,11 +5956,6 @@ lane: 0.0,
             .collect()
     }
 
-    
-    
-    
-    
-    
     fn list_panel(
         &self,
         w: f32,
@@ -7390,9 +5975,7 @@ lane: 0.0,
             b.pad_y = 8.0;
             b.ring = rgb_of(theme::FOCUS_RING);
             
-            
             b.focus = sel == Some(i);
-            
             
             b.lead = true;
             b.dir = if self.ui_lang.rtl() {
@@ -7402,7 +5985,6 @@ lane: 0.0,
             };
             b.hot = self.hot(id);
             b.down = self.pressed == Some(id);
-            
             
             rows.push(boxed(Sized {
                 w: (w - 2.0 * MENU_PAD).max(80.0),
@@ -7422,7 +6004,6 @@ lane: 0.0,
                 radius: 10.0,
                 child: boxed(Column {
                     
-                    
                     spacing: 0.0,
                     fill_w: true,
                     children: rows,
@@ -7431,8 +6012,6 @@ lane: 0.0,
         })
     }
 
-    
-    
     fn draw_menu(
         &self,
         engine: &mut TextEngine,
@@ -7460,9 +6039,6 @@ lane: 0.0,
         );
     }
 
-    
-    
-    
     fn draw_ctx_list(
         &self,
         engine: &mut TextEngine,
@@ -7492,8 +6068,6 @@ lane: 0.0,
         );
     }
 
-    
-    
     #[allow(clippy::too_many_arguments)]
     fn draw_list(
         &self,
@@ -7541,9 +6115,6 @@ lane: 0.0,
         }
     }
 
-    
-    
-    
     fn glyph_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
         let mut rows: Vec<Box<dyn Widget>> = Vec::new();
         for px in [9.0f32, 12.0, 16.0, 24.0] {
@@ -7560,7 +6131,6 @@ lane: 0.0,
             }));
         }
         rows.push(boxed(Gap(16.0)));
-        
         
         for (t, px) in [("التعرّف: بدون", 28.0f32), ("التعرف: بدون", 28.0)] {
             rows.push(boxed(Row {
@@ -7608,12 +6178,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
-    
     fn pair_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
         use crate::wui::fileicon::{converted, Fam};
         let cell = |w: Box<dyn Widget>, label: &str| -> Box<dyn Widget> {
@@ -7652,10 +6216,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
     fn fams_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
         use crate::wui::fileicon::Fam;
         let all: [(Fam, &str); 12] = [
@@ -7762,7 +6322,6 @@ lane: 0.0,
     fn icon_sheet_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
         use crate::wui::fileicon::{converted, family_of_name};
         
-        
         let names: Vec<&str> = crate::wui::fileicon_data::ICONS.iter().map(|(n, _)| *n).collect();
         let mut rows: Vec<Box<dyn Widget>> = Vec::new();
         for chunk in names.chunks(7) {
@@ -7772,7 +6331,6 @@ lane: 0.0,
                     Some(v) => v,
                     None => (0, &[] as &'static [&'static [(f32, f32)]]),
                 };
-                
                 
                 let fam = family_of_name(&format!("x.{n}"));
                 let ink = crate::wui::fileicon::hue_of(n);
@@ -7836,21 +6394,9 @@ lane: 0.0,
         let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
         
-        
-        
-        
-        
         let top_h = 0.0;
         let body_h = size.1.max(0.0);
 
-        
-        
-        
-        
-        
-        
-        
-        
         let panel_in_layout = !self.compact;
         let sidebar_shown = panel_in_layout && !self.sidebar_hidden;
         let panel_w = ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 };
@@ -7869,19 +6415,12 @@ lane: 0.0,
             );
         }
 
-        
-        
-        
-        
-        
-        
         let split_on =
             self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;
         let pane_min = 320.0;
         let pane_a_w = ((content_w - 8.0) * self.split_ratio)
             .clamp(pane_min, (content_w - 8.0 - pane_min).max(pane_min));
         let pane_b_w = (content_w - 8.0 - pane_a_w).max(pane_min);
-        
         
         let content_x = if self.panel_left() {
             ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 }
@@ -7911,21 +6450,13 @@ lane: 0.0,
             })
         } else if self.active.as_deref() == Some(START_TAB) {
             
-            
-            
             self.home_screen(content_w, body_h)
         } else {
             
             self.watermark(content_w, body_h)
         };
 
-        
-        
-        
-        
         let content = if split_on {
-            
-            
             
             let pane_a = boxed(Hit {
                 id: ID_PANE_A,
@@ -7969,7 +6500,6 @@ lane: 0.0,
                 }),
             });
             
-            
             boxed(Sized {
                 w: content_w,
                 h: body_h,
@@ -7990,28 +6520,13 @@ lane: 0.0,
         };
         let _ = divider_x;
 
-        
-        
-        
-        
-        
-        
-        
-        
         let mut row: Vec<Box<dyn Widget>> = Vec::new();
         row.push(content);
         if sidebar_shown {
             
-            
-            
-            
             row.push(boxed(Sized {
                 w: sidebar_w,
                 h: body_h,
-                
-                
-                
-                
                 
                 child: boxed(Container {
                     ring: None,
@@ -8021,10 +6536,6 @@ lane: 0.0,
                     fill_h: true,
                     radius: 0.0,
                     child: boxed(Container {
-                        
-                        
-                        
-                        
                         
                         ring: None,
                         ring_alpha: 1.0,
@@ -8066,7 +6577,6 @@ lane: 0.0,
                         child: boxed(Row {
                             spacing: 0.0,
                             
-                            
                             rtl: self.panel_left(),
                             fill_w: true,
                             center: false,
@@ -8078,11 +6588,6 @@ lane: 0.0,
         })
     }
 
-    
-    
-    
-    
-    
     fn wheel_over_list(&self, hit: Option<u64>) -> bool {
         matches!(hit, Some(ID_TREE))
             || matches!(hit, Some(id) if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id))
@@ -8090,13 +6595,7 @@ lane: 0.0,
             || matches!(hit, Some(id) if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id))
     }
 
-    
-    
-    
-    
     fn scroll_list(&mut self, dy: f32) {
-        
-        
         
         let content_h = self.tree_content.get();
         let viewport_h = self.tree_viewport.get();
@@ -8124,15 +6623,12 @@ lane: 0.0,
         self.drain_jobs();
         self.frames_seen = self.frames_seen.saturating_add(1);
         
-        
-        
         if let Some(ed) = self.docx_para.as_mut() {
             if ed.take_dirty() {
                 let path = ed.path().to_string();
                 self.previews.borrow_mut().forget(&path);
             }
         }
-        
         
         if let Some(rows) = self.pending_scroll {
             if self.trace_input {
@@ -8144,10 +6640,7 @@ lane: 0.0,
                 );
             }
             
-            
-            
             if self.frames_seen >= 2 && self.tree_content.get() > self.tree_viewport.get() {
-                
                 
                 let step = self.scroll_seq.get(self.scroll_step).copied().unwrap_or(rows);
                 self.scroll_step += 1;
@@ -8184,22 +6677,15 @@ lane: 0.0,
             base_hits = ctx.hits;
         }
 
-        
-        
         if let Some((_, r)) = base_hits.iter().find(|(id, _)| *id == ID_ACTION) {
             self.menu_anchor = *r;
         }
 
-        
-        
-        
-        
         if self.compact && self.panel_revealed(size) {
             let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
             let body_h = (size.1 - top_h).max(0.0);
             let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
-            
             
             let x0 = if self.panel_left() { 0.0 } else { size.0 - sidebar_w - ACTIVITY_W };
             let mut panel_hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
@@ -8213,7 +6699,6 @@ lane: 0.0,
                     clip: None,
                 };
                 let mut scmds = Vec::new();
-                
                 
                 let bar = boxed(Sized {
                     w: ACTIVITY_W,
@@ -8261,9 +6746,6 @@ lane: 0.0,
             }
         }
 
-        
-        
-        
         if self.hover_file.is_some() {
             let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
             let body_h = (size.1 - top_h).max(0.0);
@@ -8357,9 +6839,6 @@ lane: 0.0,
             }
         }
 
-        
-        
-        
         if self.browser_active {
             cmds.push(Cmd::Rect {
                 x: 0.0,
@@ -8400,15 +6879,12 @@ lane: 0.0,
                 h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
             }
             
-            
-            
             h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
             self.hits = h;
             self.frames_rendered += 1;
             self.last_secs = now_secs;
             return (cmds, uploads);
         }
-        
         
         if self.docx_para.is_some() {
             let (ecmds, ehits, euploads) = {
@@ -8417,8 +6893,6 @@ lane: 0.0,
             };
             cmds.extend(ecmds);
             uploads += euploads;
-            
-            
             
             let mut h = base_hits;
             h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
@@ -8469,16 +6943,12 @@ lane: 0.0,
                 h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
             }
             
-            
-            
             h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
             self.hits = h;
             self.frames_rendered += 1;
             self.last_secs = now_secs;
             return (cmds, uploads);
         }
-        
-        
         
         if self.ctx.is_some() {
             let mut h = base_hits;
@@ -8488,10 +6958,6 @@ lane: 0.0,
             self.last_secs = now_secs;
             return (cmds, uploads);
         }
-        
-        
-        
-        
         
         if let Some(which) = self.dd_open {
             let (cid, dd) = match which {
@@ -8550,13 +7016,6 @@ lane: 0.0,
     }
 }
 
-
-
-
-
-
-
-
 fn drain_receivers(
     rxs: &mut Vec<std::sync::mpsc::Receiver<crate::wui::work::Event>>,
 ) -> Vec<(u64, crate::wui::work::State)> {
@@ -8573,11 +7032,3 @@ fn drain_receivers(
     });
     done
 }
-
-
-
-
-
-
-
-

@@ -1,29 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::frame::Frame;
 use super::nal::Rbsp;
 use super::{deblock, mb, nal, pps, reconstruct, slice, sps};
 use crate::media::util::{err, Result};
-
-
-
-
 
 #[derive(Debug, Clone)]
 pub struct Decoded {
@@ -33,24 +11,12 @@ pub struct Decoded {
     pub slice: slice::SliceHeader,
     pub macroblocks: usize,
     
-    
-    
     pub qp_y: Vec<i32>,
 }
-
 
 pub fn decode_idr(stream: &[u8]) -> Result<Decoded> {
     decode_intra(stream, true)
 }
-
-
-
-
-
-
-
-
-
 
 pub fn decode_i_picture(stream: &[u8]) -> Result<Decoded> {
     decode_intra(stream, false)
@@ -80,16 +46,12 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
         None => return err("h264: the stream has no picture parameter set"),
     };
     
-    
-    
-    
     pps::check_supported(&pps)?;
 
     let mut frame: Option<Frame> = None;
     let mut header_out: Option<slice::SliceHeader> = None;
     let mut decoded_mbs = 0usize;
     let mut qp_grid: Vec<i32> = Vec::new();
-    
     
     let mut next_mb = 0usize;
 
@@ -126,14 +88,10 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
             qp_grid = vec![0i32; total_mbs];
         }
         
-        
-        
         let mut counts = reconstruct::Counts::new(width_mbs, height_mbs);
         let mut modes = reconstruct::Modes::new(width_mbs, height_mbs);
         
         let mut rbsp_reader = Rbsp::new(&rbsp);
-        
-        
         
         for _ in 0..header.header_bits {
             rbsp_reader.u(1)?;
@@ -143,17 +101,11 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
         let mut qp = -1i32;
         let mut addr = start;
         
-        
-        
         while addr < total_mbs && rbsp_reader.more_rbsp_data() {
             let mb_x = addr % width_mbs;
             let mb_y = addr / width_mbs;
             let parsed = mb::parse_i(&mut rbsp_reader, 1)
                 .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {} at bit {})", e, addr, rbsp_reader.tell())))?;
-            
-            
-            
-            
             
             let slice_base = pps.pic_init_qp + header.slice_qp_delta;
             let next_qp = reconstruct::mb_qp(qp, parsed.qp_delta, slice_base);
@@ -176,11 +128,6 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
             decoded_mbs += 1;
             addr += 1;
         }
-        
-        
-        
-        
-        
         
         if rbsp_reader.more_rbsp_data() {
             return err(format!(
@@ -215,24 +162,15 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
     }
 }
 
-
-
-
-
-
-
 pub fn decode_idr_deblocked(stream: &[u8]) -> Result<Decoded> {
     deblock_intra(decode_idr(stream)?)
 }
-
 
 pub fn decode_i_picture_deblocked(stream: &[u8]) -> Result<Decoded> {
     deblock_intra(decode_i_picture(stream)?)
 }
 
 fn deblock_intra(mut decoded: Decoded) -> Result<Decoded> {
-    
-    
     
     if decoded.slice.disable_deblocking_filter_idc == 1 {
         return Ok(decoded);
@@ -245,8 +183,6 @@ fn deblock_intra(mut decoded: Decoded) -> Result<Decoded> {
             decoded.pps.second_chroma_qp_index_offset,
         ],
     };
-    
-    
     
     let mbs = vec![
         deblock::MbFilter::all_intra();
@@ -262,5 +198,3 @@ fn deblock_intra(mut decoded: Decoded) -> Result<Decoded> {
     )?;
     Ok(decoded)
 }
-
-

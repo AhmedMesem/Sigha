@@ -1,27 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub struct ImageU8 {
     pub w: usize,
     pub h: usize,
     pub data: Vec<u8>,
 }
-
-
 
 pub fn load_ppm(path: &str) -> Result<ImageU8, String> {
     let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
@@ -72,8 +53,6 @@ pub fn load_ppm(path: &str) -> Result<ImageU8, String> {
     Ok(ImageU8 { w, h, data: raw[i..i + need].to_vec() })
 }
 
-
-
 fn round_half_even(x: f64) -> i64 {
     let f = x.floor();
     let d = x - f;
@@ -88,10 +67,6 @@ fn round_half_even(x: f64) -> i64 {
     };
     r as i64
 }
-
-
-
-
 
 pub fn smart_resize(w: usize, h: usize, align: i64, min_pixels: i64, max_pixels: i64) -> (usize, usize) {
     let (w, h) = (w as i64, h as i64);
@@ -116,10 +91,7 @@ pub fn smart_resize(w: usize, h: usize, align: i64, min_pixels: i64, max_pixels:
     (w_bar as usize, h_bar as usize)
 }
 
-
-
 const PRECISION_BITS: i32 = 32 - 8 - 2; 
-
 
 fn bicubic_filter(mut x: f64) -> f64 {
     const A: f64 = -0.5;
@@ -134,8 +106,6 @@ fn bicubic_filter(mut x: f64) -> f64 {
         0.0
     }
 }
-
-
 
 fn precompute_weights(in_size: usize, out_size: usize) -> (Vec<(i32, i32)>, Vec<i32>, usize) {
     let filter_support = 2.0f64; 
@@ -187,8 +157,6 @@ fn clip8(v: i32) -> u8 {
     v.clamp(0, 255) as u8
 }
 
-
-
 pub fn resize_bicubic(img: &ImageU8, out_w: usize, out_h: usize) -> ImageU8 {
     let (in_w, in_h) = (img.w, img.h);
     
@@ -236,8 +204,6 @@ pub fn resize_bicubic(img: &ImageU8, out_w: usize, out_h: usize) -> ImageU8 {
     }
     ImageU8 { w: out_w, h: out_h, data: out }
 }
-
-
 
 pub fn to_f32_norm(img: &ImageU8, mean: [f32; 3], std: [f32; 3]) -> Vec<f32> {
     let plane = img.w * img.h;

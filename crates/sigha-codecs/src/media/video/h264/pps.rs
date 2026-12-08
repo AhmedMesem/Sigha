@@ -1,5 +1,3 @@
-
-
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
 
@@ -63,30 +61,13 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
     })
 }
 
-
-
-
-
-
-
-
-
 pub fn check_supported(p: &Pps) -> Result<()> {
-    
-    
-    
-    
-    
     
     if p.cabac {
         return err(
             "h264: this stream is entropy-coded with CABAC; this build decodes the CAVLC syntax only",
         );
     }
-    
-    
-    
-    
     
     if p.transform_8x8_mode {
         return err(

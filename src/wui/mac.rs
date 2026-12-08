@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -22,7 +5,6 @@ use std::sync::Arc;
 use super::input::{CursorKind, Event as InputEvent, Key, MouseButton};
 use super::mac_abi::*;
 use crate::msg;
-
 
 pub struct Pump {
     pub events: Vec<InputEvent>,
@@ -45,16 +27,12 @@ impl MacWin {
     pub fn open(title: &str, w: u32, h: u32, min: (u32, u32)) -> Result<MacWin, String> {
         unsafe {
             
-            
             let pool = msg!(Id; msg!(Id; cls::NSAutoreleasePool(), sels::alloc()), sels::init());
             let app = msg!(Id; cls::NSApplication(), sels::sharedApplication());
             if app.is_null() {
                 return Err("NSApplication.sharedApplication returned nil".into());
             }
             msg!((); app, sels::setActivationPolicy(), isize = ACTIVATION_REGULAR);
-            
-            
-            
             
             let rect = NSRect { origin: NSPoint { x: 100.0, y: 100.0 }, size: NSSize { width: w as f64, height: h as f64 } };
             let style = STYLE_TITLED | STYLE_CLOSABLE | STYLE_MINIATURIZABLE | STYLE_RESIZABLE;
@@ -100,8 +78,6 @@ impl MacWin {
         if s >= 1.0 { s } else { 1.0 }
     }
 
-    
-    
     unsafe fn read_size(&self) -> (u32, u32) {
         let r = msg_rect(self.view, sels::bounds());
         let w = (r.size.width * self.scale).round().max(1.0) as u32;
@@ -109,7 +85,6 @@ impl MacWin {
         (w, h)
     }
 
-    
     pub fn raw_handles(&self) -> Option<(crate::raw_handle::RawDisplayHandle, crate::raw_handle::RawWindowHandle)> {
         use crate::raw_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
         let view = std::ptr::NonNull::new(self.view)?;
@@ -125,8 +100,6 @@ impl MacWin {
     pub fn scale(&self) -> Option<f64> {
         Some(self.scale)
     }
-    
-    
     
     pub fn set_cursor(&mut self, kind: CursorKind) {
         self.cursor = kind;
@@ -159,8 +132,6 @@ impl MacWin {
         self.redraw.swap(false, Ordering::SeqCst)
     }
 
-    
-    
     pub fn resize(&mut self, w: u32, h: u32) {
         unsafe {
             let s = NSSize { width: w as f64 / self.scale, height: h as f64 / self.scale };
@@ -204,8 +175,6 @@ impl MacWin {
         Pump { events, destroyed: self.closed }
     }
 
-    
-    
     unsafe fn point(&self, ev: Id) -> (f32, f32) {
         let p = msg!(NSPoint; ev, sels::locationInWindow());
         let r = msg_rect(self.view, sels::bounds());
@@ -215,7 +184,6 @@ impl MacWin {
     }
 
     unsafe fn decode(&mut self, ev: Id, out: &mut Vec<InputEvent>) {
-        
         
         let w = msg!(Id; ev, sels::window());
         let ty = msg!(usize; ev, sels::type_());
@@ -248,10 +216,8 @@ impl MacWin {
                 let dx = msg!(f64; ev, sels::scrollingDeltaX());
                 let dy = msg!(f64; ev, sels::scrollingDeltaY());
                 
-                
                 let precise = msg!(i8; ev, sels::hasPreciseScrollingDeltas()) != 0;
                 let k = if precise { self.scale } else { 10.0 * self.scale };
-                
                 
                 out.push(InputEvent::Scroll { dx: (dx * k) as f32, dy: (-dy * k) as f32 });
             }
@@ -287,9 +253,6 @@ impl MacWin {
                     out.push(InputEvent::Key { key: Key::Other, pressed });
                 }
                 
-                
-                
-                
                 if pressed && flags & (MOD_COMMAND | MOD_CONTROL) == 0 {
                     let s = msg!(Id; ev, sels::characters());
                     if !s.is_null() {
@@ -323,9 +286,6 @@ impl Drop for MacWin {
     }
 }
 
-
-
-
 pub fn clip_read_text() -> Option<String> {
     unsafe {
         let pool = msg!(Id; msg!(Id; cls::NSAutoreleasePool(), sels::alloc()), sels::init());
@@ -345,7 +305,6 @@ pub fn clip_read_text() -> Option<String> {
     }
 }
 
-
 pub fn clip_write_text(text: &str) -> bool {
     
     let Ok(c) = std::ffi::CString::new(text) else { return false };
@@ -362,10 +321,6 @@ pub fn clip_write_text(text: &str) -> bool {
         ok
     }
 }
-
-
-
-
 
 pub struct LayerPresent {
     pub view: Id,
@@ -393,8 +348,6 @@ impl LayerPresent {
         self.fb.as_mut_ptr()
     }
 
-    
-    
     pub fn present(&mut self) -> Result<(), String> {
         unsafe {
             let copy: Box<Vec<u8>> = Box::new(self.fb.clone());

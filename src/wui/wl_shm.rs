@@ -1,22 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::c_void;
 
 use super::wl_ffi::{self, Proxy};
@@ -36,7 +17,6 @@ const MAP_SHARED: i32 = 1;
 const WL_SHM_FORMAT_ARGB8888: u32 = 0;
 const NBUF: usize = 2;
 
-
 #[repr(C)]
 struct BufferListener {
     release: Option<unsafe extern "C" fn(*mut c_void, *mut Proxy)>,
@@ -55,12 +35,10 @@ unsafe extern "C" fn buffer_release(data: *mut c_void, _buffer: *mut Proxy) {
 
 thread_local! {
     
-    
     static RELEASED: std::cell::Cell<[bool; NBUF]> = const { std::cell::Cell::new([true; NBUF]) };
 }
 
 static BUFFER_LISTENER: BufferListener = BufferListener { release: Some(buffer_release) };
-
 
 pub struct WlShm {
     display: *mut c_void,
@@ -78,7 +56,6 @@ pub struct WlShm {
 
 impl WlShm {
     
-    
     pub fn connect(display: *mut c_void, surface: *mut Proxy, shm: *mut Proxy) -> WlShm {
         WlShm {
             display,
@@ -95,7 +72,6 @@ impl WlShm {
         }
     }
 
-    
     pub fn ensure(&mut self, w: u32, h: u32) -> Result<*mut u8, String> {
         if w == 0 || h == 0 {
             return Err("wl_shm: a zero-sized surface has no buffer".to_string());
@@ -103,8 +79,6 @@ impl WlShm {
         if (w, h) != (self.w, self.h) || self.buffers[0].is_null() {
             self.make(w, h)?;
         }
-        
-        
         
         let mut idx = self.cur;
         RELEASED.with(|r| {
@@ -116,7 +90,6 @@ impl WlShm {
         Ok(self.maps[idx])
     }
 
-    
     pub fn put_band(&mut self, y0: u32, y1: u32) -> Result<(), String> {
         let rows = y1.saturating_sub(y0);
         if rows == 0 || self.buffers[self.cur].is_null() {

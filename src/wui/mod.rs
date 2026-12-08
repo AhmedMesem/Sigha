@@ -1,22 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub mod browser;
 pub mod recents;
 pub mod demo;
@@ -35,9 +16,6 @@ pub mod settings;
 pub mod strings;
 pub mod text;
 pub mod touch;
-
-
-
 
 #[cfg(target_os = "linux")]
 pub mod xcb;

@@ -1,24 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::{Pix, Rgb8, Rgba8};
-
 
 pub fn is_bmp(data: &[u8]) -> bool {
     data.len() >= 18 && &data[0..2] == b"BM"
 }
-
-
 
 pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     if !is_bmp(data) || data.len() < 26 {
@@ -43,7 +27,6 @@ fn i32_at(d: &[u8], at: usize) -> Option<i32> {
     u32_at(d, at).map(|v| v as i32)
 }
 
-
 fn channel(v: u32, mask: u32) -> u8 {
     if mask == 0 {
         return 0;
@@ -53,7 +36,6 @@ fn channel(v: u32, mask: u32) -> u8 {
     let raw = (v & mask) >> shift;
     ((raw * 255 + max / 2) / max) as u8
 }
-
 
 pub fn decode(data: &[u8]) -> Result<Pix, String> {
     if !is_bmp(data) {
@@ -108,7 +90,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         return Err(format!("bmp: {width} by {height} is larger than this reader accepts"));
     }
 
-    
     let entry = if dib == 12 { 3 } else { 4 };
     let palette_at = 14 + dib;
     let palette_len = if bpp <= 8 {
@@ -129,7 +110,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         return Err(format!("bmp: {bpp} bits per pixel with no palette"));
     }
 
-    
     let (mask_r, mask_g, mask_b, mask_a) = if bpp == 16 || bpp == 32 {
         if compression == 3 {
             let at = 14 + 40;
@@ -193,7 +173,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
             alpha[y * width as usize + x] = a;
         }
     }
-    
     
     if bpp == 32 && alpha.iter().any(|&a| a != 0) {
         let mut out = Rgba8::new(width, height);

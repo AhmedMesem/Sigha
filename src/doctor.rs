@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,8 +6,6 @@ pub enum Verdict {
     Ok,
     
     Degraded,
-    
-    
     
     Silent,
     
@@ -35,8 +22,6 @@ impl Verdict {
         }
     }
 }
-
-
 
 pub struct FeatureSpec {
     pub id: &'static str,
@@ -166,7 +151,6 @@ pub const FONT_FILES: &[&str] = &[
     "fonts/NotoSansCJK-Regular.otf",
 ];
 
-
 const SCRIPT_FONTS: &[(&str, &str)] = &[("Chinese, Japanese or Korean", "fonts/NotoSansCJK-Regular.otf")];
 const PDF_FONT_FILES: &[&str] = &[
     "fonts/LiberationSans-Regular.ttf",
@@ -197,9 +181,6 @@ fn lib_dirs() -> Vec<PathBuf> {
     }
     v
 }
-
-
-
 
 pub fn find_lib(soname: &str) -> Option<String> {
     lib_dirs()
@@ -249,10 +230,6 @@ fn scale_hint() -> String {
     format!("not known without a window (the window reads it from the session when it opens; {hint})")
 }
 
-
-
-
-
 fn probe_gpu() -> Gpu {
     match std::panic::catch_unwind(crate::vk::probe) {
         Ok(Ok(a)) => Gpu::Found {
@@ -279,7 +256,6 @@ fn probe_gpu() -> Gpu {
         }
     }
 }
-
 
 pub fn gather(with_gpu: bool) -> Env {
     let wayland_display = std::env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty());
@@ -318,7 +294,6 @@ pub fn gather(with_gpu: bool) -> Env {
         gpu: if with_gpu { probe_gpu() } else { Gpu::Skipped },
         fonts,
         
-        
         bundled_fonts: Vec::new(),
         tools,
         vulkan,
@@ -335,9 +310,6 @@ fn tool_found(env: &Env, name: &str) -> bool {
 fn spec(id: &str) -> &'static FeatureSpec {
     FEATURES.iter().find(|f| f.id == id).expect("known feature id")
 }
-
-
-
 
 pub struct Line {
     pub spec: &'static FeatureSpec,
@@ -360,27 +332,13 @@ fn good(id: &str, detail: String) -> Line {
     Line { spec: spec(id), verdict: Verdict::Ok, detail, en: None, ar: None }
 }
 
-
-
-
-
 fn degraded(id: &str, detail: String) -> Line {
     Line { spec: spec(id), verdict: Verdict::Degraded, detail, en: None, ar: None }
 }
 
-
-
 pub fn verdicts(env: &Env) -> Vec<Line> {
     let mut out = Vec::new();
 
-    
-    
-    
-    
-    
-    
-    
-    
     let mut causes: Vec<(&str, &str)> = Vec::new();
     let mut slower: Vec<(&str, &str)> = Vec::new();
     if env.session != "wayland" && env.session != "x11" {
@@ -412,7 +370,6 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         out.push(good("window", d));
     }
 
-    
     let missing_pdf_font = PDF_FONT_FILES
         .iter()
         .find(|f| !env.fonts.iter().any(|(n, p)| n.as_str() == **f && p.is_some()));
@@ -421,19 +378,8 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         None => out.push(good("pdf_output", "all four font files found".into())),
     }
 
-    
-    
-    
-    
-
-    
-    
-    
-    
     out.push(good("pdf_text", "this program's reader is the only one; no second reader".into()));
 
-    
-    
     let missing_scripts: Vec<&str> = SCRIPT_FONTS
         .iter()
         .filter(|(_, f)| !env.fonts.iter().any(|(n, p)| n.as_str() == *f && p.is_some()))
@@ -452,7 +398,6 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         });
     }
 
-    
     if !tool_found(env, "tesseract") {
         out.push(bad("ocr_tesseract", Verdict::Unavailable, "tesseract is not on PATH".into(), "tesseract"));
     } else {
@@ -463,14 +408,11 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         out.push(good("ocr_tesseract", format!("tesseract found; models: {}", if langs.is_empty() { "none".into() } else { langs.join(", ") })));
     }
 
-    
     match &env.qari {
         Ok(()) => out.push(good("ocr_qari", "CPU and model files found".into())),
         Err(e) => out.push(bad("ocr_qari", Verdict::Unavailable, e.clone(), "Qari")),
     }
 
-    
-    
     if tool_found(env, "ffmpeg") {
         out.push(good("video_audio", "ffmpeg found".into()));
     } else {
@@ -484,8 +426,6 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
 fn yes(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
 }
-
-
 
 pub fn render(env: &Env) -> String {
     let mut s = String::new();
@@ -522,7 +462,6 @@ pub fn render(env: &Env) -> String {
         Gpu::None(why) => {
             s.push_str("GPU adapter: none\n");
             s.push_str("graphics backend: none\n");
-            
             
             s.push_str(&format!("cause: {why}\n"));
         }
@@ -580,10 +519,7 @@ pub fn render(env: &Env) -> String {
     s
 }
 
-
-
 pub fn run() -> i32 {
     print!("{}", render(&gather(true)));
     0
 }
-

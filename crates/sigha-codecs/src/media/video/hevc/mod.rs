@@ -1,30 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub mod cabac;
 pub mod ctu;
 pub mod ctx_tables;
@@ -40,7 +13,6 @@ pub mod transform;
 
 use crate::media::util::Result;
 
-
 #[derive(Clone, Debug, Default)]
 pub struct StreamInfo {
     pub sps: Vec<sps::Sps>,
@@ -48,9 +20,6 @@ pub struct StreamInfo {
     pub vcl_units: usize,
     pub idr_units: usize,
 }
-
-
-
 
 pub fn probe(data: &[u8]) -> Result<StreamInfo> {
     let mut info = StreamInfo::default();

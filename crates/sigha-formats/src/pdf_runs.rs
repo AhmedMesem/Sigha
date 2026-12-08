@@ -1,15 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub x: f32,
@@ -20,19 +8,12 @@ pub struct Run {
     
     pub rot: bool,
     
-    
     pub blank_after: bool,
-    
     
     pub blank_before: bool,
     
-    
-    
-    
     pub hidden: bool,
 }
-
-
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Page {
@@ -45,11 +26,6 @@ pub struct Page {
     
     pub rules: Vec<Rule>,
 }
-
-
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
@@ -74,25 +50,13 @@ impl Rule {
     }
 }
 
-
-
-
-
-
-
-
 pub const SLOPE_SHARE: f32 = 0.002;
-
 
 pub const MERGE_TOLERANCE: f32 = 0.7;
 
-
 const MIN_RULE_LENGTH: f32 = 0.5;
 
-
-
 pub const BAR_MAX_THICKNESS: f32 = 2.5;
-
 
 pub fn mul(m: &[f32; 6], n: [f32; 6]) -> [f32; 6] {
     [
@@ -104,8 +68,6 @@ pub fn mul(m: &[f32; 6], n: [f32; 6]) -> [f32; 6] {
         m[4] * n[1] + m[5] * n[3] + n[5],
     ]
 }
-
-
 
 pub fn push_rule(rules: &mut Vec<Rule>, a: (f32, f32), b: (f32, f32), width: f32) {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -129,8 +91,6 @@ pub fn push_rule(rules: &mut Vec<Rule>, a: (f32, f32), b: (f32, f32), width: f32
         });
     }
 }
-
-
 
 pub fn merge_rules(rules: &mut Vec<Rule>) {
     let mut out: Vec<Rule> = Vec::new();
@@ -165,4 +125,3 @@ pub fn merge_rules(rules: &mut Vec<Rule>) {
     }
     *rules = out;
 }
-

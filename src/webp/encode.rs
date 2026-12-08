@@ -1,58 +1,15 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub static P_TILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static P_MATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static P_HUFF: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static P_WRITE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-
-
-
-
-
-
 const MAX_DISTANCE: usize = (1 << 19) - 1 - 120;
 
 const MAX_CODE_LEN: u16 = 15;
 
-
 const CODE_LENGTH_ORDER: [usize; 19] = [
     17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
-
 
 struct BitWriter {
     out: Vec<u8>,
@@ -84,7 +41,6 @@ impl BitWriter {
         self.bits(1, value as u32);
     }
 
-    
     fn finish(mut self) -> Vec<u8> {
         if self.n > 0 {
             self.out.push((self.acc & 0xff) as u8);
@@ -92,7 +48,6 @@ impl BitWriter {
         self.out
     }
 }
-
 
 fn reverse(mut value: u32, n: u32) -> u32 {
     let mut out = 0u32;
@@ -102,12 +57,6 @@ fn reverse(mut value: u32, n: u32) -> u32 {
     }
     out
 }
-
-
-
-
-
-
 
 fn code_lengths(freqs: &[u32], max_len: u16) -> Vec<u16> {
     let mut lengths = vec![0u16; freqs.len()];
@@ -125,10 +74,6 @@ fn code_lengths(freqs: &[u32], max_len: u16) -> Vec<u16> {
         return lengths;
     }
 
-    
-    
-    
-    
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
     let count = used.len();
@@ -156,9 +101,6 @@ fn code_lengths(freqs: &[u32], max_len: u16) -> Vec<u16> {
         lengths[symbol] = depth;
     }
 
-    
-    
-    
     let cap = max_len as usize;
     let longest = lengths.iter().cloned().max().unwrap_or(0) as usize;
     if longest > cap {
@@ -196,7 +138,6 @@ fn code_lengths(freqs: &[u32], max_len: u16) -> Vec<u16> {
     lengths
 }
 
-
 fn canonical(lengths: &[u16]) -> Vec<(u32, u32)> {
     let mut count = [0u32; MAX_CODE_LEN as usize + 1];
     for &l in lengths {
@@ -226,14 +167,12 @@ fn canonical(lengths: &[u16]) -> Vec<(u32, u32)> {
     out
 }
 
-
 fn write_tree(w: &mut BitWriter, lengths: &[u16]) -> Result<(), String> {
     let used: Vec<usize> = lengths.iter().enumerate().filter(|(_, l)| **l > 0).map(|(i, _)| i).collect();
     if used.is_empty() {
         return Err("vp8l: a Huffman tree with no symbols cannot be written".to_string());
     }
     if used.len() <= 2 && used.iter().all(|&x| x < 256) {
-        
         
         w.bit(true);
         w.bit(used.len() == 2);
@@ -252,8 +191,6 @@ fn write_tree(w: &mut BitWriter, lengths: &[u16]) -> Result<(), String> {
 
     w.bit(false);
 
-    
-    
     let mut sequence: Vec<(u32, u32)> = Vec::new(); 
     let mut i = 0usize;
     while i < lengths.len() {
@@ -297,8 +234,6 @@ fn write_tree(w: &mut BitWriter, lengths: &[u16]) -> Result<(), String> {
     }
     let cl_lengths = code_lengths(&freq, 7);
 
-    
-    
     let mut count = 4usize;
     for (slot, &order) in CODE_LENGTH_ORDER.iter().enumerate() {
         if cl_lengths[order] > 0 {
@@ -310,8 +245,6 @@ fn write_tree(w: &mut BitWriter, lengths: &[u16]) -> Result<(), String> {
         w.bits(3, cl_lengths[order] as u32);
     }
 
-    
-    
     w.bit(false);
 
     let codes = canonical(&cl_lengths);
@@ -383,9 +316,6 @@ fn distance_code(distance: usize, width: usize) -> usize {
     if distance == width { 1 } else if distance == 1 { 2 } else { distance + 120 }
 }
 
-
-
-
 const MAX_GROUPS: usize = 4;
 
 const GROUP_BITS: u32 = 6;
@@ -437,8 +367,6 @@ fn write_stream(w: &mut BitWriter, pixels: &[u32], width: usize, top: bool, chai
     if top {
         if ngroups > 1 {
             
-            
-            
             w.bit(true);
             w.bits(3, size_bits - 2);
             let mut map = Vec::with_capacity(tile_group.len());
@@ -488,11 +416,9 @@ fn write_stream(w: &mut BitWriter, pixels: &[u32], width: usize, top: bool, chai
     Ok(())
 }
 
-
 fn new_hist() -> Vec<Vec<u32>> {
     vec![vec![0u32; 280], vec![0; 256], vec![0; 256], vec![0; 256], vec![0; 40]]
 }
-
 
 fn add_token(hist: &mut [Vec<u32>], token: Token, width: usize) {
     match token {
@@ -509,7 +435,6 @@ fn add_token(hist: &mut [Vec<u32>], token: Token, width: usize) {
     }
 }
 
-
 fn group_of(tile_group: &[u8], pos: usize, width: usize, size_bits: u32, mw: usize) -> usize {
     if tile_group.len() <= 1 || width == 0 {
         return 0;
@@ -519,15 +444,6 @@ fn group_of(tile_group: &[u8], pos: usize, width: usize, size_bits: u32, mw: usi
     let tile = (y >> size_bits) * mw + (x >> size_bits);
     tile_group.get(tile).copied().unwrap_or(0) as usize
 }
-
-
-
-
-
-
-
-
-
 
 fn choose_groups(tokens: &[Token], starts: &[usize], width: usize, height: usize) -> (u32, usize, Vec<u8>) {
     let sb = GROUP_BITS;
@@ -548,7 +464,6 @@ fn choose_groups(tokens: &[Token], starts: &[usize], width: usize, height: usize
         }
     }
     let k = MAX_GROUPS.min(ntiles);
-    
     
     let mut order: Vec<usize> = (0..ntiles).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(hist_total(&tile_hists[i])));
@@ -607,7 +522,6 @@ fn hist_total(h: &[Vec<u32>]) -> u64 {
     h.iter().map(|ch| ch.iter().map(|&n| n as u64).sum::<u64>()).sum()
 }
 
-
 fn cost_table(c: &[Vec<u32>]) -> Vec<i64> {
     let total: u64 = hist_total(c).max(1);
     let log_total = (total as f64).log2();
@@ -615,9 +529,6 @@ fn cost_table(c: &[Vec<u32>]) -> Vec<i64> {
         .flat_map(|ch| {
             ch.iter().map(move |&n| {
                 if n == 0 {
-                    
-                    
-                    
                     
                     ((log_total + 10.0) * 16.0) as i64
                 } else {
@@ -641,7 +552,6 @@ fn hist_cost(h: &[Vec<u32>], table: &[i64]) -> i64 {
     }
     cost
 }
-
 
 fn residuals(pixels: &[u32], width: usize, mode: u32) -> Vec<u32> {
     let mut out = Vec::with_capacity(pixels.len());
@@ -679,11 +589,7 @@ fn subtract_green(pixels: &[u32]) -> Vec<u32> {
     }).collect()
 }
 
-
-
 const TILE_BITS: u32 = 9;
-
-
 
 fn predicted(pixels: &[u32], width: usize, i: usize, mode: u32) -> u32 {
     if i == 0 {
@@ -712,7 +618,6 @@ fn predicted(pixels: &[u32], width: usize, i: usize, mode: u32) -> u32 {
     }
 }
 
-
 fn residual(pixels: &[u32], width: usize, i: usize, mode: u32) -> u32 {
     let p = pixels[i];
     let q = predicted(pixels, width, i, mode);
@@ -722,14 +627,6 @@ fn residual(pixels: &[u32], width: usize, i: usize, mode: u32) -> u32 {
     }
     d
 }
-
-
-
-
-
-
-
-
 
 fn tile_residuals(pixels: &[u32], width: usize, height: usize) -> (Vec<u32>, Vec<u32>) {
     let side = 1usize << TILE_BITS;
@@ -816,38 +713,11 @@ fn body_for(width: u32, height: u32, alpha: bool, pixels: &[u32], mode: Option<u
     Ok(w.finish())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const CHAIN: usize = 16;
 
 pub fn encode_lossless(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     encode_lossless_tuned(width, height, rgba, CHAIN)
 }
-
-
-
 
 pub fn encode_lossless_with_icc(
     width: u32,
@@ -858,9 +728,6 @@ pub fn encode_lossless_with_icc(
     encode_lossless_meta(width, height, rgba, CHAIN, icc, None)
 }
 
-
-
-
 pub fn encode_lossless_with_meta(
     width: u32,
     height: u32,
@@ -870,8 +737,6 @@ pub fn encode_lossless_with_meta(
 ) -> Result<Vec<u8>, String> {
     encode_lossless_meta(width, height, rgba, CHAIN, icc, exif)
 }
-
-
 
 pub fn encode_lossless_tuned(width: u32, height: u32, rgba: &[u8], chain: usize) -> Result<Vec<u8>, String> {
     encode_lossless_meta(width, height, rgba, chain, None, None)
@@ -910,11 +775,6 @@ fn encode_lossless_meta(
         pixels.push(((a as u32) << 24) | ((pixel[0] as u32) << 16) | ((pixel[1] as u32) << 8) | pixel[2] as u32);
     }
 
-    
-    
-    
-    
-    
     let mut body = body_for(width, height, alpha, &pixels, None, false, chain, false)?;
     for sg in [false, true] {
         let candidate = body_for(width, height, alpha, &pixels, None, sg, chain, true)?;
@@ -923,13 +783,8 @@ fn encode_lossless_meta(
         }
     }
 
-    
-    
     let mut chunks: Vec<u8> = Vec::new();
     if icc.is_some() || exif.is_some() {
-        
-        
-        
         
         let mut vp8x = [0u8; 10];
         vp8x[0] = (if icc.is_some() { 0x20 } else { 0 })
@@ -949,7 +804,6 @@ fn encode_lossless_meta(
     }
     push_chunk(&mut chunks, b"VP8L", &body);
     
-    
     if let Some(block) = exif {
         push_chunk(&mut chunks, b"EXIF", block);
     }
@@ -962,8 +816,6 @@ fn encode_lossless_meta(
     Ok(out)
 }
 
-
-
 fn push_chunk(out: &mut Vec<u8>, fourcc: &[u8; 4], body: &[u8]) {
     out.extend_from_slice(fourcc);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -972,5 +824,3 @@ fn push_chunk(out: &mut Vec<u8>, fourcc: &[u8; 4], body: &[u8]) {
         out.push(0);
     }
 }
-
-

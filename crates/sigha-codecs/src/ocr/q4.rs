@@ -1,32 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::arch::x86_64::*;
-
 
 pub const Q4_BLOCK: usize = 32;
 
 pub const Q4_BLOCK_BYTES: usize = 18;
-
-
-
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -38,13 +14,11 @@ pub struct Q4Block {
 impl Q4Block {
     pub const ZERO: Q4Block = Q4Block { scale: 0, qs: [0x88; 16] }; 
 
-    
     #[inline]
     pub fn scale_f32(&self) -> f32 {
         crate::ocr::f16::f16_to_f32(self.scale)
     }
 }
-
 
 pub fn quantize(x: &[f32]) -> Vec<Q4Block> {
     assert!(
@@ -58,9 +32,6 @@ pub fn quantize(x: &[f32]) -> Vec<Q4Block> {
         for &v in blk {
             amax = amax.max(v.abs());
         }
-        
-        
-        
         
         let scale_h = if amax == 0.0 {
             0
@@ -86,7 +57,6 @@ pub fn quantize(x: &[f32]) -> Vec<Q4Block> {
     out
 }
 
-
 pub fn dequantize(blocks: &[Q4Block]) -> Vec<f32> {
     let mut out = Vec::with_capacity(blocks.len() * Q4_BLOCK);
     for blk in blocks {
@@ -102,7 +72,6 @@ pub fn dequantize(blocks: &[Q4Block]) -> Vec<f32> {
     }
     out
 }
-
 
 pub fn dot_scalar(blocks: &[Q4Block], x: &[f32]) -> f32 {
     assert_eq!(x.len(), blocks.len() * Q4_BLOCK, "dot: x length must match blocks");
@@ -127,9 +96,6 @@ unsafe fn hsum_ps(v: __m256) -> f32 {
     _mm256_storeu_ps(t.as_mut_ptr(), v);
     t.iter().sum()
 }
-
-
-
 
 pub fn dot_avx2(blocks: &[Q4Block], x: &[f32]) -> f32 {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
@@ -167,7 +133,6 @@ unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 {
     hsum_ps(_mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3)))
 }
 
-
 pub fn dot(blocks: &[Q4Block], x: &[f32]) -> f32 {
     if crate::ocr::gemm::avx2_available() {
         dot_avx2(blocks, x)
@@ -176,14 +141,10 @@ pub fn dot(blocks: &[Q4Block], x: &[f32]) -> f32 {
     }
 }
 
-
 pub fn blocks_per_row(ncols: usize) -> usize {
     assert!(ncols % Q4_BLOCK == 0, "ncols must be a multiple of {Q4_BLOCK}");
     ncols / Q4_BLOCK
 }
-
-
-
 
 pub fn dequant_blocks_into(blocks: &[Q4Block], out: &mut [f32]) {
     assert_eq!(out.len(), blocks.len() * Q4_BLOCK, "dequant_blocks_into: out length");
@@ -222,24 +183,6 @@ unsafe fn dequant_blocks_avx2(blocks: &[Q4Block], out: &mut [f32]) {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub struct XQ8 {
     pub qs: Vec<i8>,
     pub scales: Vec<f32>,
@@ -249,13 +192,10 @@ pub struct XQ8 {
 
 impl XQ8 {
     
-    
     pub fn new() -> XQ8 {
         XQ8 { qs: Vec::new(), scales: Vec::new(), corr: Vec::new() }
     }
 
-    
-    
     pub fn dequantize(&self) -> Vec<f32> {
         assert_eq!(self.scales.len() * Q4_BLOCK, self.qs.len(), "dequantize: block count");
         let mut out = vec![0.0f32; self.qs.len()];
@@ -272,16 +212,11 @@ impl Default for XQ8 {
     }
 }
 
-
-
 pub fn quantize_x(x: &[f32]) -> XQ8 {
     let mut out = XQ8::new();
     quantize_x_into(x, &mut out);
     out
 }
-
-
-
 
 pub fn quantize_x_into(x: &[f32], out: &mut XQ8) {
     assert!(x.len() % Q4_BLOCK == 0, "quantize_x: length {} not a multiple of 32", x.len());
@@ -317,14 +252,6 @@ fn quantize_x_scalar(x: &[f32], out: &mut XQ8) {
     }
 }
 
-
-
-
-
-
-
-
-
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
     let sign = _mm256_set1_ps(-0.0);
@@ -354,8 +281,6 @@ unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
         }
         if !amax.is_finite() {
             
-            
-            
             let mut s32 = 0i32;
             for (j, &v) in blk.iter().enumerate() {
                 let q = if amax == 0.0 { 0.0 } else { (v / (amax / 127.0)).round().clamp(-127.0, 127.0) };
@@ -371,9 +296,6 @@ unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
         let dv = _mm256_set1_ps(d);
         let qf = |v: __m256| -> __m256i {
             let q = _mm256_div_ps(v, dv);
-            
-            
-            
             
             let t = _mm256_round_ps(q, _MM_FROUND_TO_ZERO);
             let f = _mm256_sub_ps(q, t);
@@ -407,10 +329,8 @@ unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
     }
 }
 
-
 pub fn dot_q4xq8_scalar(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     assert_eq!(xq.scales.len(), blocks.len(), "dot_q4xq8: block count mismatch");
-    
     
     assert_eq!(xq.qs.len(), blocks.len() * Q4_BLOCK, "dot_q4xq8: qs length mismatch");
     assert_eq!(xq.corr.len(), blocks.len(), "dot_q4xq8: corr length mismatch");
@@ -427,7 +347,6 @@ pub fn dot_q4xq8_scalar(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     acc
 }
 
-
 pub fn dot_q4xq8_avx2(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
     assert_eq!(xq.scales.len(), blocks.len(), "dot_q4xq8: block count mismatch");
@@ -438,8 +357,6 @@ pub fn dot_q4xq8_avx2(blocks: &[Q4Block], xq: &XQ8) -> f32 {
 
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 {
-    
-    
     
     let nib = _mm256_set1_epi8(0x0F);
     let eight = _mm256_set1_epi8(8);
@@ -464,7 +381,6 @@ unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 {
         }};
     }
     
-    
     while bi + 4 <= nb {
         let ws = _mm_cvtph_ps(_mm_set_epi16(
             0, 0, 0, 0,
@@ -487,11 +403,6 @@ unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     }
     hsum_ps(_mm256_add_ps(acc0, acc1))
 }
-
-
-
-
-
 
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
@@ -527,9 +438,6 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
         out[r] = hsum_ps(acc[r]);
     }
 }
-
-
-
 
 pub fn dot_rows_q4xq8(weights: &[Q4Block], bpr: usize, xq: &XQ8, out: &mut [f32], group: usize, prefetch: bool) {
     assert_eq!(weights.len(), out.len() * bpr);
@@ -569,27 +477,9 @@ pub fn dot_rows_q4xq8(weights: &[Q4Block], bpr: usize, xq: &XQ8, out: &mut [f32]
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
 pub struct Q4Line(pub [u8; 64]);
-
-
 
 pub struct Q4Rep4 {
     pub lines: Vec<Q4Line>,
@@ -597,7 +487,6 @@ pub struct Q4Rep4 {
     pub groups: usize,
     pub bpr: usize,
 }
-
 
 pub fn repack4(blocks: &[Q4Block], bpr: usize) -> Q4Rep4 {
     assert!(bpr > 0 && blocks.len() % bpr == 0, "repack4: blocks must be whole rows");
@@ -673,7 +562,6 @@ unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 
     out[3] = _mm_cvtss_f32(_mm_shuffle_ps(hi, hi, 0x55));
 }
 
-
 pub fn dot_rep4(rep: &Q4Rep4, g0: usize, g1: usize, xq: &XQ8, out: &mut [f32]) {
     assert!(g0 <= g1 && g1 <= rep.groups);
     assert_eq!(out.len(), 4 * (g1 - g0));
@@ -686,10 +574,6 @@ pub fn dot_rep4(rep: &Q4Rep4, g0: usize, g1: usize, xq: &XQ8, out: &mut [f32]) {
         out[(g - g0) * 4..(g - g0) * 4 + 4].copy_from_slice(&o);
     }
 }
-
-
-
-
 
 pub struct ActQ8 {
     pub m: usize,
@@ -715,8 +599,6 @@ pub fn quantize_acts(a: &[f32], m: usize, k: usize) -> ActQ8 {
     }
     out
 }
-
-
 
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j0: usize, i0: usize, i1: usize, out: &mut [[f32; 4]; R]) {
@@ -769,8 +651,6 @@ unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j
     }
 }
 
-
-
 pub fn gemm_rep4_int(rep: &Q4Rep4, act: &ActQ8, c: &mut [f32], r_tile: usize) {
     let n = rep.groups * 4;
     assert_eq!(c.len(), act.m * n);
@@ -806,11 +686,6 @@ pub fn gemm_rep4_int(rep: &Q4Rep4, act: &ActQ8, c: &mut [f32], r_tile: usize) {
         }
     }
 }
-
-
-
-
-
 
 pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize, g0: usize, g1: usize) {
     const MB: usize = 64;
@@ -853,9 +728,7 @@ pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize
     }
 }
 
-
 pub const ROWS_GROUP: usize = 1;
-
 
 pub fn dot_q4xq8(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     if crate::ocr::gemm::avx2_available() {
@@ -865,14 +738,9 @@ pub fn dot_q4xq8(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     }
 }
 
-
-
-
-
 pub fn matvec_scalar(weights: &[Q4Block], ncols: usize, x: &[f32], out: &mut [f32], threads: usize) {
     matvec_with(dot_scalar, weights, ncols, x, out, threads)
 }
-
 
 pub fn matvec_avx2(weights: &[Q4Block], ncols: usize, x: &[f32], out: &mut [f32], threads: usize) {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
@@ -915,8 +783,6 @@ fn matvec_with(
     });
 }
 
-
-
 pub fn matvec_pool_int(
     pool: &crate::ocr::pool::Pool,
     weights: &[Q4Block],
@@ -945,8 +811,6 @@ pub fn matvec_pool_int(
         }
     });
 }
-
-
 
 pub fn matvec_pool(
     pool: &crate::ocr::pool::Pool,

@@ -1,24 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::ctx_tables as t;
 use crate::media::util::{err, Result};
-
 
 #[derive(Clone, Copy, Default)]
 pub struct Ctx {
@@ -40,9 +21,6 @@ const fn max_len(table: &[&[u8]; 3]) -> usize {
 const fn after(base: usize, table: &[&[u8]; 3]) -> usize {
     base + max_len(table)
 }
-
-
-
 
 pub const B_SAO_MERGE: usize = 0;
 pub const B_SAO_TYPE_IDX: usize = after(B_SAO_MERGE, &t::SAO_MERGE);
@@ -72,8 +50,6 @@ pub const B_SIG_COEFF: usize = after(B_CODED_SUB_BLOCK, &t::CODED_SUB_BLOCK);
 pub const B_COEFF_ABS_GREATER1: usize = after(B_SIG_COEFF, &t::SIG_COEFF);
 pub const B_COEFF_ABS_GREATER2: usize = after(B_COEFF_ABS_GREATER1, &t::COEFF_ABS_GREATER1);
 pub const NUM_CTX: usize = after(B_COEFF_ABS_GREATER2, &t::COEFF_ABS_GREATER2);
-
-
 
 const TABLES: [(&[&[u8]; 3], usize); 27] = [
     (&t::SAO_MERGE, B_SAO_MERGE),
@@ -105,8 +81,6 @@ const TABLES: [(&[&[u8]; 3], usize); 27] = [
     (&t::COEFF_ABS_GREATER2, B_COEFF_ABS_GREATER2),
 ];
 
-
-
 pub fn init_type(slice_is_i: bool, slice_is_p: bool, cabac_init_flag: bool) -> usize {
     if slice_is_i {
         0
@@ -122,10 +96,6 @@ pub fn init_type(slice_is_i: bool, slice_is_p: bool, cabac_init_flag: bool) -> u
         2
     }
 }
-
-
-
-
 
 pub fn init_contexts(ctx: &mut [Ctx], init_type: usize, slice_qp: i32) {
     for slot in ctx.iter_mut() {
@@ -147,12 +117,6 @@ pub fn init_contexts(ctx: &mut [Ctx], init_type: usize, slice_qp: i32) {
         }
     }
 }
-
-
-
-
-
-
 
 struct BitSource<'a> {
     data: &'a [u8],
@@ -186,22 +150,18 @@ impl<'a> BitSource<'a> {
     }
 }
 
-
 pub struct Cabac<'a> {
     src: BitSource<'a>,
     range: u32,
     offset: u32,
     pub ctx: [Ctx; NUM_CTX],
     
-    
     pub bins: u64,
-    
     
     pub bypass_bins: u64,
 }
 
 impl<'a> Cabac<'a> {
-    
     
     pub fn new(data: &'a [u8]) -> Cabac<'a> {
         let mut src = BitSource::new(data);
@@ -224,7 +184,6 @@ impl<'a> Cabac<'a> {
         self.src.pos
     }
 
-    
     pub fn decision(&mut self, ctx_idx: usize) -> u32 {
         let c = &mut self.ctx[ctx_idx];
         let q_range = ((self.range >> 6) & 3) as usize;
@@ -248,7 +207,6 @@ impl<'a> Cabac<'a> {
         bin
     }
 
-    
     fn renormalize(&mut self) {
         while self.range < 256 {
             self.range <<= 1;
@@ -256,9 +214,6 @@ impl<'a> Cabac<'a> {
         }
     }
 
-    
-    
-    
     pub fn ctx_state(&self, idx: usize) -> (u8, u8) {
         (self.ctx[idx].state, self.ctx[idx].mps)
     }
@@ -277,7 +232,6 @@ impl<'a> Cabac<'a> {
         bin
     }
 
-    
     pub fn bypass_bits(&mut self, n: u32) -> u32 {
         let mut v = 0;
         for _ in 0..n {
@@ -286,7 +240,6 @@ impl<'a> Cabac<'a> {
         v
     }
 
-    
     pub fn terminate(&mut self) -> bool {
         self.range -= 2;
         if self.offset >= self.range {
@@ -297,15 +250,10 @@ impl<'a> Cabac<'a> {
         }
     }
 
-    
-    
-    
     pub fn align_bypass(&mut self) {
         self.range = 256;
     }
 
-    
-    
     pub fn bypass_egk(&mut self, k: u32) -> Result<u32> {
         let mut value = 0u32;
         let mut k = k;
@@ -322,4 +270,3 @@ impl<'a> Cabac<'a> {
         Ok(value)
     }
 }
-

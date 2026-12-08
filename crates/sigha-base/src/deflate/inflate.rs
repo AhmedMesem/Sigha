@@ -1,22 +1,4 @@
-
-
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InflateError {
@@ -63,15 +45,6 @@ impl std::fmt::Display for InflateError {
     }
 }
 
-
-
-
-
-
-
-
-
-
 struct Bits<'a> {
     d: &'a [u8],
     pos: usize,
@@ -84,13 +57,8 @@ impl<'a> Bits<'a> {
         Bits { d, pos: 0, buf: 0, cnt: 0 }
     }
 
-    
-    
     #[inline]
     fn refill(&mut self) {
-        
-        
-        
         
         if self.cnt <= 56 {
             if let Some(chunk) = self
@@ -119,7 +87,6 @@ impl<'a> Bits<'a> {
         }
     }
 
-    
     #[inline]
     fn has(&mut self, n: u32) -> bool {
         if self.cnt < n {
@@ -128,7 +95,6 @@ impl<'a> Bits<'a> {
         self.cnt >= n
     }
 
-    
     #[inline]
     fn peek(&self, n: u32) -> u32 {
         (self.buf & ((1u64 << n) - 1)) as u32
@@ -140,7 +106,6 @@ impl<'a> Bits<'a> {
         self.cnt -= n;
     }
 
-    
     #[inline]
     fn bits(&mut self, n: u32) -> Result<u32, InflateError> {
         if n == 0 {
@@ -160,31 +125,14 @@ impl<'a> Bits<'a> {
         self.cnt -= r;
     }
 
-    
     fn consumed(&self) -> usize {
         self.pos * 8 - self.cnt as usize
     }
 }
 
-
-
 const ROOT_BITS: u32 = 9;
 const ROOT_SIZE: usize = 1 << ROOT_BITS;
 const ROOT_MASK: u64 = (ROOT_SIZE as u64) - 1;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 struct Huff {
     root: Vec<u32>,
@@ -193,9 +141,6 @@ struct Huff {
     counts: [u16; 16],
     symbols: Vec<u16>,
 }
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Table {
@@ -207,9 +152,6 @@ impl Huff {
     fn new(lengths: &[u8], table: Table) -> Result<Huff, InflateError> {
         let mut counts = [0u16; 16];
         for &l in lengths {
-            
-            
-            
             
             let slot = counts.get_mut(l as usize).ok_or(InflateError::BadCode)?;
             *slot += 1;
@@ -228,9 +170,6 @@ impl Huff {
             }
         }
         
-        
-        
-        
         if left > 0 && max_len != 0 && (table == Table::CodeLengths || max_len != 1) {
             return Err(InflateError::BadCode);
         }
@@ -246,14 +185,12 @@ impl Huff {
             }
         }
         
-        
         let mut next_code = [0u32; 16];
         let mut code = 0u32;
         for len in 1..16 {
             code = (code + counts[len - 1] as u32) << 1;
             next_code[len] = code;
         }
-        
         
         let mut root = vec![0u32; ROOT_SIZE];
         let mut long = vec![0u32; ROOT_SIZE];
@@ -322,19 +259,9 @@ impl Huff {
         Ok(Huff { root, long, sub, counts, symbols })
     }
 
-    
-    
-    
-    
-    
-    
     #[inline]
     fn decode(&self, b: &mut Bits) -> Result<u16, InflateError> {
         if b.has(ROOT_BITS) {
-            
-            
-            
-            
             
             let at = (b.buf & ROOT_MASK) as usize;
             let Some(&e) = self.root.get(at) else { return self.decode_slow(b) };
@@ -363,9 +290,6 @@ impl Huff {
         self.decode_slow(b)
     }
 
-    
-    
-    
     fn decode_slow(&self, b: &mut Bits) -> Result<u16, InflateError> {
         let mut code: i32 = 0;
         let mut first: i32 = 0;
@@ -417,7 +341,6 @@ fn fixed_tables() -> &'static (Huff, Huff) {
             };
         }
         
-        
         let dist = [5u8; 32];
         (
             Huff::new(&litlen, Table::Symbols).expect("fixed literal table"),
@@ -425,15 +348,6 @@ fn fixed_tables() -> &'static (Huff, Huff) {
         )
     })
 }
-
-
-
-
-
-
-
-
-
 
 pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
     if is_zlib(data) {
@@ -444,15 +358,12 @@ pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
     inflate_limited(data, Some(limit))
 }
 
-
 fn is_zlib(data: &[u8]) -> bool {
     match data {
         [cmf, flg, ..] => cmf & 0x0f == 8 && ((*cmf as u16) << 8 | *flg as u16) % 31 == 0,
         _ => false,
     }
 }
-
-
 
 impl InflateError {
     pub fn message(self) -> &'static str {
@@ -476,9 +387,6 @@ pub fn inflate_limited(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inf
     inflate_used(data, limit).map(|(out, _)| out)
 }
 
-
-
-
 pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize), InflateError> {
     let mut b = Bits::new(data);
     let mut out: Vec<u8> = Vec::new();
@@ -495,7 +403,6 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
                     return Err(InflateError::BadBlock);
                 }
                 check_limit(&out, len, limit)?;
-                
                 
                 let mut left = len;
                 while left > 0 && b.cnt >= 8 {
@@ -544,10 +451,6 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
                         return Err(InflateError::BadBlock);
                     }
                     check_limit(&out, len, limit)?;
-                    
-                    
-                    
-                    
                     
                     let start = out.len() - d;
                     let mut done = 0;
@@ -630,18 +533,6 @@ fn dynamic_tables(b: &mut Bits) -> Result<(Huff, Huff), InflateError> {
     Ok((lit, dist))
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug)]
 pub struct Adler32 {
     a: u32,
@@ -654,7 +545,6 @@ impl Adler32 {
         Adler32 { a: 1, b: 0 }
     }
 
-    
     pub fn write(&mut self, data: &[u8]) {
         const MOD: u64 = 65521;
         const RUN: usize = 4096;
@@ -665,9 +555,6 @@ impl Adler32 {
             for g in &mut groups {
                 let mut s1: u64 = 0;
                 let mut s2: u64 = 0;
-                
-                
-                
                 
                 for (k, &byte) in g.iter().enumerate() {
                     s1 += byte as u64;
@@ -687,7 +574,6 @@ impl Adler32 {
         self.b = b as u32;
     }
 
-    
     pub fn finish(&self) -> u32 {
         (self.b << 16) | self.a
     }
@@ -699,15 +585,11 @@ impl Default for Adler32 {
     }
 }
 
-
-
 pub fn adler32(data: &[u8]) -> u32 {
     let mut sum = Adler32::new();
     sum.write(data);
     sum.finish()
 }
-
-
 
 pub fn zlib_inflate(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, InflateError> {
     if data.len() < 6 {
@@ -725,13 +607,11 @@ pub fn zlib_inflate(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
         return Err(InflateError::ZlibDict);
     }
     
-    
     if cmf >> 4 > 7 {
         return Err(InflateError::ZlibWindow);
     }
     let body = &data[2..data.len() - 4];
     let (out, used) = inflate_used(body, limit)?;
-    
     
     if used != body.len() {
         return Err(InflateError::ZlibJunk);
@@ -743,8 +623,6 @@ pub fn zlib_inflate(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
     Ok(out)
 }
 
-
-
 pub fn flate_decode(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, InflateError> {
     match zlib_inflate(data, limit) {
         Ok(v) => Ok(v),
@@ -754,4 +632,3 @@ pub fn flate_decode(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
         },
     }
 }
-

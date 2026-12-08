@@ -1,30 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::arch::x86_64::*;
 
 use crate::ocr::f16::{f16_from_f32, f16_from_le, f16_to_f32};
 use crate::ocr::gguf;
 use crate::ocr::pool::Pool;
 use crate::ocr::q4::{self, Q4Block, Q4_BLOCK, Q4_BLOCK_BYTES};
-
-
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -46,10 +25,6 @@ pub const Q8_BLOCK_BYTES: usize = 34;
 
 pub const Q4K_BLOCK: usize = 256;
 pub const Q4K_BLOCK_BYTES: usize = 144; 
-
-
-
-
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -81,7 +56,6 @@ impl Q4KBlock {
     }
 }
 
-
 pub fn q4k_dequant_blocks_into(blocks: &[Q4KBlock], out: &mut [f32]) {
     for (bi, b) in blocks.iter().enumerate() {
         let d = b.d_f32();
@@ -101,12 +75,9 @@ pub fn q4k_dequant_blocks_into(blocks: &[Q4KBlock], out: &mut [f32]) {
     }
 }
 
-
-
 pub fn xsum32(xq: &q4::XQ8) -> Vec<i32> {
     xq.qs.chunks_exact(32).map(|c| c.iter().map(|&v| v as i32).sum()).collect()
 }
-
 
 pub fn dot_q4k_xq8_scalar(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 {
     let mut acc = 0.0f32;
@@ -126,14 +97,12 @@ pub fn dot_q4k_xq8_scalar(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f3
             let g0 = bi * 8 + 2 * j;
             let g1 = g0 + 1;
             
-            
             acc += xq.scales[g0] * (d * s0 as f32 * sum0 as f32 - dmin * m0 as f32 * xsum[g0] as f32);
             acc += xq.scales[g1] * (d * s1 as f32 * sum1 as f32 - dmin * m1 as f32 * xsum[g1] as f32);
         }
     }
     acc
 }
-
 
 pub fn dot_q4k_xq8(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 {
     if crate::ocr::gemm::avx2_available() {
@@ -175,8 +144,6 @@ unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f
             let g0 = bi * 8 + 2 * j;
             let g1 = g0 + 1;
             
-            
-            
             acc += xq.scales[g0] * (d * s0 as f32 * slo - dmin * m0 as f32 * xsum[g0] as f32);
             acc += xq.scales[g1] * (d * s1 as f32 * shi - dmin * m1 as f32 * xsum[g1] as f32);
         }
@@ -184,13 +151,11 @@ unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f
     acc
 }
 
-
 use crate::ocr::gemm::KC;
 
 #[derive(Clone)]
 pub enum QTensor {
     F32 { data: Vec<f32>, cols: usize },
-    
     
     Q4 { blocks: Vec<Q4Block>, cols: usize, rep: Option<std::sync::Arc<q4::Q4Rep4>> },
     Q8 { blocks: Vec<Q8Block>, cols: usize },
@@ -199,7 +164,6 @@ pub enum QTensor {
 }
 
 impl QTensor {
-    
     
     pub fn rows(&self) -> usize {
         let cols = self.cols();
@@ -223,7 +187,6 @@ impl QTensor {
         }
     }
 
-    
     pub fn block(&self) -> usize {
         match self {
             QTensor::F32 { .. } => 0,
@@ -233,15 +196,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn check_block_alignment(&self, name: &str) -> Result<(), String> {
         let b = self.block();
         if b == 0 {
@@ -262,7 +216,6 @@ impl QTensor {
         }
     }
 
-    
     pub fn nbytes(&self) -> usize {
         match self {
             QTensor::F32 { data, .. } => data.len() * 4,
@@ -281,7 +234,6 @@ impl QTensor {
         }
     }
 
-    
     pub fn from_gguf(ty: u32, raw: &[u8], cols: usize, rows: usize) -> QTensor {
         match ty {
             gguf::GGML_TYPE_F32 => {
@@ -356,7 +308,6 @@ impl QTensor {
                             amax = amax.max(v.abs());
                         }
                         
-                        
                         let scale_h = f16_from_f32(amax / 127.0);
                         let scale = f16_to_f32(scale_h);
                         let inv = if scale > 0.0 { 1.0 / scale } else { 0.0 };
@@ -373,13 +324,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn row_f32_into(&self, row: usize, out: &mut [f32]) {
         if let QTensor::Q4K { blocks, cols } = self {
             let bpr = cols / Q4K_BLOCK;
@@ -410,7 +354,6 @@ impl QTensor {
         v
     }
 
-    
     pub fn row_dot_scalar(&self, row: usize, x: &[f32]) -> f32 {
         
         let cols = self.cols();
@@ -450,10 +393,7 @@ impl QTensor {
         }
     }
 
-    
     pub fn row_dot(&self, row: usize, x: &[f32]) -> f32 {
-        
-        
         
         let cols = self.cols();
         assert_eq!(x.len(), cols, "row_dot: x length must equal cols");
@@ -481,7 +421,6 @@ impl QTensor {
         }
     }
 
-    
     pub fn matvec_st(&self, x: &[f32], out: &mut [f32]) {
         if let QTensor::Q4K { .. } = self {
             for r in 0..self.rows() {
@@ -495,12 +434,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
-    
     pub fn dequant_rows_t_into(&self, row0: usize, nrows: usize, out: &mut [f32]) {
         if let QTensor::Q4K { .. } = self {
             let cols = self.cols();
@@ -555,22 +488,10 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn matmul_into(&self, a: &[f32], m: usize, c: &mut [f32], threads: usize) {
         self.matmul_into_opt(a, m, c, threads, None)
     }
 
-    
     pub fn matmul_into_pool(&self, a: &[f32], m: usize, c: &mut [f32], pool: &Pool) {
         self.matmul_into_opt(a, m, c, pool.threads(), Some(pool))
     }
@@ -578,7 +499,6 @@ impl QTensor {
     fn matmul_into_opt(&self, a: &[f32], m: usize, c: &mut [f32], threads: usize, pool: Option<&Pool>) {
         let k = self.cols();
         let n = self.rows();
-        
         
         debug_assert!(
             self.check_block_alignment("matmul").is_ok(),
@@ -650,12 +570,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
-    
     pub fn matmul_prefill_int(&self, a: &[f32], m: usize, c: &mut [f32], pool: &Pool) -> bool {
         let (rep, k, n) = match self {
             QTensor::Q4 { rep: Some(rep), cols, .. } => (rep, *cols, self.rows()),
@@ -708,14 +622,6 @@ impl QTensor {
         true
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn matmul_int(&self, a: &[f32], m: usize, c: &mut [f32], pool: &Pool) {
         let k = self.cols();
         let n = self.rows();
@@ -725,9 +631,6 @@ impl QTensor {
             return;
         }
         if matches!(self, QTensor::F32 { .. }) {
-            
-            
-            
             
             for j in 0..m {
                 let x = &a[j * k..(j + 1) * k];
@@ -749,21 +652,12 @@ impl QTensor {
                 for (j, x) in xq_ref.iter().enumerate() {
                     let v = self.row_dot_xq8(r, x);
                     
-                    
                     unsafe { *(c_addr as *mut f32).add(j * n + r) = v };
                 }
             }
         });
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn matvec(&self, pool: &Pool, x: &[f32], out: &mut [f32]) {
         let rows = self.rows();
         assert_eq!(out.len(), rows, "matvec: out length must equal rows");
@@ -777,11 +671,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
     pub fn matvec_xq(&self, pool: &Pool, xq: &q4::XQ8, out: &mut [f32]) {
         let rows = self.rows();
         assert_eq!(out.len(), rows, "matvec_xq: out length must equal rows");
@@ -789,14 +678,10 @@ impl QTensor {
         match self {
             QTensor::F32 { .. } => {
                 
-                
-                
-                
                 let x = xq.dequantize();
                 self.matvec_rows(pool, out, &|t, r| t.row_dot(r, &x));
             }
             QTensor::Q4 { rep: Some(rep), .. } => {
-                
                 
                 let groups = rep.groups;
                 let t = pool.threads().min(groups.max(1));
@@ -838,7 +723,6 @@ impl QTensor {
                         let g1 = ((i + 1) * per).min(groups);
                         if g0 < g1 {
                             
-                            
                             let b = unsafe { std::slice::from_raw_parts(bp as *const Q8Block, groups * 4 * bpr) };
                             let o = unsafe { std::slice::from_raw_parts_mut((out_addr as *mut f32).add(g0 * 4), (g1 - g0) * 4) };
                             q8_dot4_rows(b, bpr, g0, g1, xq, o);
@@ -858,11 +742,6 @@ impl QTensor {
         }
     }
 
-    
-    
-    
-    
-    
     pub fn matvec_decode(&self, pool: &Pool, xq: &q4::XQ8, x: &[f32], out: &mut [f32]) {
         assert_eq!(out.len(), self.rows(), "matvec_decode: out length must equal rows");
         assert_eq!(x.len(), self.cols(), "matvec_decode: x length must equal cols");
@@ -878,7 +757,6 @@ impl QTensor {
         self.matvec_rows(pool, out, &|t, r| t.row_dot(r, x));
     }
 
-    
     pub fn row_dot_xq8(&self, row: usize, xq: &q4::XQ8) -> f32 {
         match self {
             QTensor::Q4 { blocks, cols, .. } => {
@@ -914,16 +792,6 @@ impl QTensor {
         });
     }
 }
-
-
-
-
-
-
-
-
-
-
 
 type BTile = [f32; 16 * KC];
 
@@ -1009,9 +877,6 @@ fn pack_b_f32(data: &[f32], k: usize, pc: usize, kc: usize, jc: usize, nc: usize
     debug_assert!(o <= buf.len());
 }
 
-
-
-
 pub fn q8_dequant_blocks_into(blocks: &[Q8Block], out: &mut [f32]) {
     assert_eq!(out.len(), blocks.len() * Q8_BLOCK, "q8_dequant_blocks_into: out length");
     if crate::ocr::gemm::avx2_available() {
@@ -1041,8 +906,6 @@ unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) {
         _mm256_storeu_ps(o.add(24), _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(hi, 8))), s));
     }
 }
-
-
 
 pub fn q8_dot_xq8(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
     assert_eq!(xq.scales.len(), blocks.len(), "q8_dot_xq8: block count mismatch");
@@ -1085,13 +948,6 @@ unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
     }
     acc
 }
-
-
-
-
-
-
-
 
 pub fn q8_dot4_rows(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) {
     if crate::ocr::gemm::avx2_available() {
@@ -1158,9 +1014,6 @@ unsafe fn hsum_ps(v: __m256) -> f32 {
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 {
     
-    
-    
-    
     assert_eq!(a.len(), b.len(), "dot_f32_avx2: lengths differ, {} against {}", a.len(), b.len());
     let n = a.len();
     let mut acc0 = _mm256_setzero_ps();
@@ -1207,16 +1060,6 @@ unsafe fn q8_dot_avx2(blocks: &[Q8Block], x: &[f32]) -> f32 {
     hsum_ps(_mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3)))
 }
 
-
-
-
-
-
-
-
-
-
-
 pub fn q6k_dequant_block(b: &[u8], out: &mut [f32; 256]) {
     assert_eq!(b.len(), 210, "q6k_dequant_block: a Q6_K super-block is 210 bytes");
     let d = f16_from_le(&b[208..210]);
@@ -1240,8 +1083,3 @@ pub fn q6k_dequant_block(b: &[u8], out: &mut [f32; 256]) {
         }
     }
 }
-
-
-
-
-

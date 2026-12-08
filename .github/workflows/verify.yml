@@ -1,6 +1,5 @@
 name: verify
 
-
 on:
   schedule:
     - cron: '7 7 * * *'     # daily, 09:07 Cairo: linux and windows
@@ -10,7 +9,6 @@ on:
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
-
 
 jobs:
   linux:

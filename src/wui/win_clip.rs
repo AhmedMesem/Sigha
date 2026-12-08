@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::c_void;
 
 const CF_UNICODETEXT: u32 = 13;
@@ -32,12 +21,9 @@ extern "system" {
     fn GlobalSize(mem: *mut c_void) -> usize;
 }
 
-
 struct Open;
 
 impl Open {
-    
-    
     
     fn acquire() -> Option<Open> {
         for _ in 0..10 {
@@ -56,7 +42,6 @@ impl Drop for Open {
     }
 }
 
-
 pub fn read_text() -> Option<String> {
     let _open = Open::acquire()?;
     unsafe {
@@ -69,8 +54,6 @@ pub fn read_text() -> Option<String> {
             return None;
         }
         
-        
-        
         let max = GlobalSize(h) / 2;
         let mut n = 0;
         while n < max && *p.add(n) != 0 {
@@ -82,15 +65,12 @@ pub fn read_text() -> Option<String> {
     }
 }
 
-
-
 struct Calls {
     set: unsafe extern "system" fn(u32, *mut c_void) -> *mut c_void,
     free: unsafe extern "system" fn(*mut c_void) -> *mut c_void,
 }
 
 const REAL: Calls = Calls { set: SetClipboardData, free: GlobalFree };
-
 
 pub fn write_text(text: &str) -> bool {
     write_with(text, &REAL)

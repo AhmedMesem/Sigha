@@ -1,34 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
 
-
 pub const SYNC: u8 = 0x47;
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PacketSize {
@@ -57,13 +29,6 @@ impl PacketSize {
     }
 }
 
-
-
-
-
-
-
-
 pub fn detect(d: &[u8]) -> Option<PacketSize> {
     for ps in [PacketSize::Ts188, PacketSize::M2ts192, PacketSize::Ts204] {
         let n = ps.bytes();
@@ -84,15 +49,10 @@ pub fn detect(d: &[u8]) -> Option<PacketSize> {
     None
 }
 
-
 pub struct TsPacket<'a> {
     pub offset: usize,
     pub bytes: &'a [u8],
 }
-
-
-
-
 
 pub struct Packets<'a> {
     d: &'a [u8],
@@ -116,8 +76,6 @@ impl<'a> Iterator for Packets<'a> {
                 let offset = self.at;
                 self.at += n;
                 
-                
-                
                 return Some(TsPacket { offset, bytes: &self.d[offset..offset + 188] });
             }
             self.at += 1;
@@ -126,9 +84,6 @@ impl<'a> Iterator for Packets<'a> {
         None
     }
 }
-
-
-
 
 pub struct Header {
     pub pid: u16,
@@ -160,9 +115,6 @@ pub fn header(p: &[u8]) -> Result<Header> {
 fn b3_scrambling(b: u8) -> u8 {
     (b >> 6) & 0x03
 }
-
-
-
 
 pub struct Adaptation<'a> {
     pub discontinuity: bool,
@@ -196,7 +148,6 @@ pub fn adaptation<'a>(p: &'a [u8], h: &Header) -> Result<Adaptation<'a>> {
             return err("mpegts: PCR flag set but the field is too short");
         }
         
-        
         let base = ((a[1] as i64) << 25) | ((a[2] as i64) << 17) | ((a[3] as i64) << 9) | ((a[4] as i64) << 1) | ((a[5] as i64) >> 7);
         let ext = (((a[5] & 0x01) as i64) << 8) | a[6] as i64;
         pcr = Some(base * 300 + ext);
@@ -204,13 +155,8 @@ pub fn adaptation<'a>(p: &'a [u8], h: &Header) -> Result<Adaptation<'a>> {
     Ok(Adaptation { discontinuity: flags & 0x80 != 0, random_access: flags & 0x40 != 0, pcr, payload })
 }
 
-
-
 const PID_PAT: u16 = 0x0000;
 const PID_NULL: u16 = 0x1fff;
-
-
-
 
 const fn crc_table() -> [u32; 256] {
     let mut t = [0u32; 256];
@@ -237,7 +183,6 @@ pub fn crc32(d: &[u8]) -> u32 {
     c
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Video,
@@ -245,26 +190,19 @@ pub enum Kind {
     Other,
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Stream {
     pub pid: u16,
     
-    
-    
     pub stream_type: u8,
-    
-    
     
     pub declared: u8,
     pub kind: Kind,
-    
     
     pub program: u16,
     
     pub pcr_pid: u16,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Program {
@@ -273,10 +211,6 @@ pub struct Program {
     pub pcr_pid: u16,
     pub streams: Vec<Stream>,
 }
-
-
-
-
 
 pub fn probe_private(d: &[u8], layout: PacketSize, pid: u16) -> Option<u8> {
     let mut it = Packets::new(d, layout);
@@ -291,7 +225,6 @@ pub fn probe_private(d: &[u8], layout: PacketSize, pid: u16) -> Option<u8> {
             continue;
         }
         
-        
         return Some(match (payload[0], payload[1]) {
             (0xff, b) if b & 0xf6 == 0xf0 => 0x0f,
             (0xff, b) if b & 0xe0 == 0xe0 => 0x03,
@@ -301,8 +234,6 @@ pub fn probe_private(d: &[u8], layout: PacketSize, pid: u16) -> Option<u8> {
     }
     None
 }
-
-
 
 pub fn codec_label(stream_type: u8) -> &'static str {
     match stream_type {
@@ -330,8 +261,6 @@ pub fn kind_of(stream_type: u8) -> Kind {
     }
 }
 
-
-
 pub fn refusal(stream_type: u8) -> Option<&'static str> {
     match stream_type {
         0x11 => Some("LATM/LOAS audio: the framing is a length-prefixed AudioSpecificConfig stream this reader does not parse"),
@@ -343,14 +272,12 @@ pub fn refusal(stream_type: u8) -> Option<&'static str> {
     }
 }
 
-
 #[derive(Default)]
 struct Section {
     buf: Vec<u8>,
 }
 
 impl Section {
-    
     
     fn declared(&self) -> Option<usize> {
         if self.buf.len() < 3 {
@@ -359,7 +286,6 @@ impl Section {
         Some(3 + (((self.buf[1] & 0x0f) as usize) << 8 | self.buf[2] as usize))
     }
 
-    
     fn drain(&mut self, out: &mut Vec<Vec<u8>>) {
         loop {
             let Some(total) = self.declared() else { return };
@@ -375,7 +301,6 @@ impl Section {
             out.push(std::mem::take(&mut self.buf));
             self.buf = rest;
             
-            
             if self.buf.first() == Some(&0xff) {
                 self.buf.clear();
                 return;
@@ -383,8 +308,6 @@ impl Section {
         }
     }
 
-    
-    
     fn feed(&mut self, payload: &[u8], unit_start: bool, out: &mut Vec<Vec<u8>>) {
         if !unit_start {
             self.buf.extend_from_slice(payload);
@@ -394,7 +317,6 @@ impl Section {
         if payload.is_empty() {
             return;
         }
-        
         
         let skip = payload[0] as usize;
         if 1 + skip > payload.len() {
@@ -422,7 +344,6 @@ fn check_crc(s: &[u8]) -> Result<()> {
     Ok(())
 }
 
-
 pub fn parse_pat(s: &[u8]) -> Result<Vec<(u16, u16)>> {
     if s.is_empty() || s[0] != 0x00 {
         return err("mpegts: this is not a PAT (table_id is not 0x00)");
@@ -445,7 +366,6 @@ pub fn parse_pat(s: &[u8]) -> Result<Vec<(u16, u16)>> {
     Ok(out)
 }
 
-
 pub fn parse_pmt(s: &[u8]) -> Result<Program> {
     if s.is_empty() || s[0] != 0x02 {
         return err("mpegts: this is not a PMT (table_id is not 0x02)");
@@ -467,10 +387,6 @@ pub fn parse_pmt(s: &[u8]) -> Result<Program> {
     Ok(Program { number, pmt_pid: 0, pcr_pid, streams })
 }
 
-
-
-
-
 pub fn parse_timestamp(b: &[u8]) -> Option<i64> {
     if b.len() < 5 {
         return None;
@@ -485,7 +401,6 @@ pub fn parse_timestamp(b: &[u8]) -> Option<i64> {
         | (((b[4] as i64) >> 1) & 0x7f))
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Packet {
     
@@ -495,15 +410,11 @@ pub struct Packet {
     
     pub dts: Option<i64>,
     
-    
-    
-    
     pub duration: Option<u32>,
     
     pub key: bool,
     pub data: Vec<u8>,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Skipped {
@@ -512,7 +423,6 @@ pub struct Skipped {
     pub why: &'static str,
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Pcr {
     pub packet: usize,
@@ -520,7 +430,6 @@ pub struct Pcr {
     pub ticks: i64,
     pub pid: u16,
 }
-
 
 #[derive(Debug)]
 pub struct Demux {
@@ -535,12 +444,9 @@ pub struct Demux {
     pub resyncs: usize,
 }
 
-
 pub fn read(d: &[u8]) -> Result<Demux> {
     let layout = detect(d).ok_or_else(|| MediaError("mpegts: no 188, 192 or 204-byte packet grid in this file".into()))?;
 
-    
-    
     let mut pat_sections: Vec<Vec<u8>> = Vec::new();
     let mut pmt_sections: Vec<Vec<u8>> = Vec::new();
     let mut pmt_pids: Vec<u16> = Vec::new();
@@ -601,13 +507,10 @@ pub fn read(d: &[u8]) -> Result<Demux> {
         for s in &p.streams {
             if streams.iter().any(|x| x.pid == s.pid) {
                 
-                
                 return err(format!("mpegts: PID {} is in more than one program's map", s.pid));
             }
             let mut eff = s.clone();
             if eff.stream_type == 0x06 {
-                
-                
                 
                 if let Some(t) = probe_private(d, layout, eff.pid) {
                     eff.stream_type = t;
@@ -621,10 +524,8 @@ pub fn read(d: &[u8]) -> Result<Demux> {
         }
     }
     
-    
     let index_of = |pid: u16| streams.iter().position(|s| s.pid == pid);
 
-    
     let mut pes: Vec<Option<Open>> = streams.iter().map(|_| None).collect();
     let mut packets: Vec<Packet> = Vec::new();
     let mut pcr: Vec<Pcr> = Vec::new();
@@ -650,8 +551,6 @@ pub fn read(d: &[u8]) -> Result<Demux> {
                 pcr.push(Pcr { packet: packet_index, ticks, pid: h.pid });
             }
             let Some(si) = index_of(h.pid) else { continue };
-            
-            
             
             let cc = h.continuity;
             let expects_payload = !a.payload.is_empty();
@@ -679,9 +578,6 @@ pub fn read(d: &[u8]) -> Result<Demux> {
         }
     }
 
-    
-    
-    
     let mut next_dts: Vec<Option<i64>> = vec![None; streams.len()];
     for i in (0..packets.len()).rev() {
         let si = packets[i].stream;
@@ -701,7 +597,6 @@ pub fn read(d: &[u8]) -> Result<Demux> {
     Ok(Demux { layout, programs, streams, packets, pcr, skipped, null_packets, continuity_gaps: gaps, resyncs })
 }
 
-
 struct Open {
     buf: Vec<u8>,
     random_access: bool,
@@ -712,7 +607,6 @@ impl Open {
         Open { buf: first.to_vec(), random_access }
     }
 }
-
 
 fn flush(index: usize, stream: &Stream, open: Open, out: &mut Vec<Packet>) -> Result<()> {
     let (payload, pts, dts) = pes_header(&open.buf)?;
@@ -725,8 +619,6 @@ fn flush(index: usize, stream: &Stream, open: Open, out: &mut Vec<Packet>) -> Re
         Kind::Other => Ok(()),
     }
 }
-
-
 
 pub fn pes_header(b: &[u8]) -> Result<(&[u8], Option<i64>, Option<i64>)> {
     if b.len() < 6 || b[0] != 0x00 || b[1] != 0x00 || b[2] != 0x01 {
@@ -762,19 +654,7 @@ pub fn pes_header(b: &[u8]) -> Result<(&[u8], Option<i64>, Option<i64>)> {
     Ok((&b[9 + hdr_len..], pts, dts))
 }
 
-
-
-
-
-
-
-
 fn video_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, dts: Option<i64>, random_access: bool, out: &mut Vec<Packet>) -> Result<()> {
-    
-    
-    
-    
-    
     
     if stream.stream_type == 0x24 {
         let mut annex_b: Vec<u8> = Vec::with_capacity(payload.len() + 64);
@@ -808,9 +688,6 @@ fn video_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
     };
     let mut bounds = if starts.is_empty() { vec![0] } else { starts };
     
-    
-    
-    
     if bounds[0] != 0 {
         bounds[0] = 0;
     }
@@ -830,13 +707,6 @@ fn video_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
     Ok(())
 }
 
-
-
-
-
-
-
-
 fn audio_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, dts: Option<i64>, out: &mut Vec<Packet>) -> Result<()> {
     let mut at = 0usize;
     let mut time = pts;
@@ -846,11 +716,6 @@ fn audio_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
             0x03 | 0x04 => mpeg_audio_frame(&payload[at..]),
             _ => Some((payload.len() - at, 0, 0)),
         };
-        
-        
-        
-        
-        
         
         let (len, samples, rate) = match framed {
             Some(f) => f,
@@ -869,22 +734,16 @@ fn audio_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
     Ok(())
 }
 
-
 pub struct Nal {
     pub start: usize,
     pub kind: u8,
 }
-
-
-
 
 pub fn nal_units(d: &[u8]) -> Vec<Nal> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 3 < d.len() {
         if d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 {
-            
-            
             
             let start = if i > 0 && d[i - 1] == 0 { i - 1 } else { i };
             out.push(Nal { start, kind: d[i + 3] & 0x1f });
@@ -895,8 +754,6 @@ pub fn nal_units(d: &[u8]) -> Vec<Nal> {
     }
     out
 }
-
-
 
 fn start_codes(d: &[u8], codes: &[u8]) -> Vec<usize> {
     let mut out = Vec::new();
@@ -912,7 +769,6 @@ fn start_codes(d: &[u8], codes: &[u8]) -> Vec<usize> {
     out
 }
 
-
 fn picture_is_intra(d: &[u8]) -> bool {
     let mut i = 0;
     while i + 6 <= d.len() {
@@ -924,7 +780,6 @@ fn picture_is_intra(d: &[u8]) -> bool {
     }
     false
 }
-
 
 pub fn adts_frame(d: &[u8]) -> Option<(usize, u32, u32)> {
     const RATES: [u32; 16] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350, 0, 0, 0];
@@ -943,8 +798,6 @@ pub fn adts_frame(d: &[u8]) -> Option<(usize, u32, u32)> {
     
     Some((len, 1024, rate))
 }
-
-
 
 pub fn mpeg_audio_frame(d: &[u8]) -> Option<(usize, u32, u32)> {
     const BITRATE_V1_L1: [u32; 15] = [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448];
@@ -986,4 +839,3 @@ pub fn mpeg_audio_frame(d: &[u8]) -> Option<(usize, u32, u32)> {
     };
     Some((len as usize, samples, rate))
 }
-

@@ -1,20 +1,9 @@
-
-
-
-
-
-
-
-
-
-
 use crate::Error;
 use crate::crc::crc32;
 use crate::deflate;
 use crate::images::{ImageBudget, ImageLimits};
 use crate::pdf::{Dict, Obj, Pdf, Stream};
 use sigha_base::model::ImageData;
-
 
 #[derive(Debug)]
 pub struct Found {
@@ -23,16 +12,11 @@ pub struct Found {
     pub data: ImageData,
 }
 
-
 #[derive(Debug)]
 pub struct Skipped {
     pub page: usize,
     pub reason: String,
 }
-
-
-
-
 
 pub fn extract(bytes: &[u8], limits: ImageLimits) -> Result<(Vec<Found>, Vec<Skipped>), Error> {
     let pdf = Pdf::open(bytes)?;
@@ -58,7 +42,6 @@ pub fn extract(bytes: &[u8], limits: ImageLimits) -> Result<(Vec<Found>, Vec<Ski
     }
     Ok((found, skipped))
 }
-
 
 fn picture(pdf: &Pdf<'_>, stream: &Stream, budget: &mut ImageBudget) -> Result<Option<ImageData>, Error> {
     let dict = &stream.dict;
@@ -95,7 +78,6 @@ fn picture(pdf: &Pdf<'_>, stream: &Stream, budget: &mut ImageBudget) -> Result<O
     Ok(Some(data))
 }
 
-
 fn filters(pdf: &Pdf<'_>, dict: &Dict) -> Vec<String> {
     match dict.get("Filter").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) {
         Some(Obj::Name(name)) => vec![name],
@@ -109,7 +91,6 @@ fn filters(pdf: &Pdf<'_>, dict: &Dict) -> Vec<String> {
         _ => Vec::new(),
     }
 }
-
 
 fn samples_to_png(pdf: &Pdf<'_>, dict: &Dict, samples: Vec<u8>) -> Result<ImageData, Error> {
     let width = dict.int("Width").unwrap_or(0);
@@ -194,7 +175,6 @@ fn colour_space(pdf: &Pdf<'_>, dict: &Dict) -> Result<Colour, Error> {
         _ => Err(Error::Pdf("a picture with an unreadable colour space".to_string())),
     }
 }
-
 
 fn png(width: u32, height: u32, colour: u8, palette: Option<&[u8]>, samples: &[u8], channels: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(samples.len() / 2 + 128);

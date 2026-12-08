@@ -1,37 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::font_layout::{
     chain_context2, chain_context3, cursive_pos, extension, mark_attach, pair_pos, pair_pos2, single_pos, Anchor, Gdef, Layout,
     Lookup, PairPos2, PairValue,
@@ -46,13 +12,7 @@ const FLAG_USE_MARK_FILTERING_SET: u16 = 0x0010;
 const FLAG_IGNORE_BASE: u16 = 0x0002;
 const FLAG_IGNORE_LIGATURES: u16 = 0x0004;
 
-
 fn feature_lookups(gpos: &Layout, script_tag: &[u8; 4], tags: &[[u8; 4]]) -> Vec<u16> {
-    
-    
-    
-    
-    
     
     let Some(script) = gpos.scripts.iter().find(|s| &s.tag == script_tag) else {
         return Vec::new();
@@ -85,13 +45,6 @@ fn class_of(gdef: Option<&Gdef>, gid: u16) -> u16 {
     gdef.map(|g| g.glyph_class(gid)).unwrap_or(0)
 }
 
-
-
-
-
-
-
-
 fn skipped(flag: u16, mark_set: Option<&[u16]>, gdef: Option<&Gdef>, gid: u16) -> bool {
     let class = class_of(gdef, gid);
     let mark = class == 3 && mark_set.map(|set| set.contains(&gid)).unwrap_or(true);
@@ -99,12 +52,6 @@ fn skipped(flag: u16, mark_set: Option<&[u16]>, gdef: Option<&Gdef>, gid: u16) -
         || (flag & FLAG_IGNORE_LIGATURES != 0 && class == 2)
         || (mark && flag & FLAG_IGNORE_MARKS != 0)
 }
-
-
-
-
-
-
 
 fn flags_of<'a>(lookup: &Lookup, gdef: Option<&'a Gdef>) -> Result<(u16, Option<&'a [u16]>), String> {
     if lookup.flag & FLAG_USE_MARK_FILTERING_SET == 0 {
@@ -123,8 +70,6 @@ fn flags_of<'a>(lookup: &Lookup, gdef: Option<&'a Gdef>) -> Result<(u16, Option<
     };
     Ok((lookup.flag, Some(set.as_slice())))
 }
-
-
 
 enum Pairs {
     Named(Vec<(u16, Vec<PairValue>)>),
@@ -158,10 +103,6 @@ fn add(glyph: &mut GlyphInfo, v: ValueRecord) {
     glyph.x_advance += i32::from(v.x_advance);
 }
 
-
-
-
-
 fn resolve_extension(data: &[u8], lookup: &Lookup) -> Result<(u16, Vec<usize>), String> {
     if lookup.kind != 9 {
         return Ok((lookup.kind, lookup.subtable_offsets.clone()));
@@ -175,8 +116,6 @@ fn resolve_extension(data: &[u8], lookup: &Lookup) -> Result<(u16, Vec<usize>), 
     }
     Ok((kind, out))
 }
-
-
 
 fn apply_single(
     data: &[u8],
@@ -200,27 +139,10 @@ fn apply_single(
     Ok(())
 }
 
-
-
-
-
-
 thread_local! {
     static REFUSED_IN_CHAINS: std::cell::Cell<[usize; 10]> = const { std::cell::Cell::new([0; 10]) };
     static CHAIN_MATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 const CHAIN_NESTING_LIMIT: u32 = 6;
 
@@ -237,11 +159,9 @@ fn count_match() {
     CHAIN_MATCHES.with(|c| c.set(c.get() + 1));
 }
 
-
 pub fn refused_in_chains() -> [usize; 10] {
     REFUSED_IN_CHAINS.with(|c| c.get())
 }
-
 
 pub fn chain_matches() -> usize {
     CHAIN_MATCHES.with(|c| c.get())
@@ -251,19 +171,6 @@ pub fn reset_refused_in_chains() {
     REFUSED_IN_CHAINS.with(|c| c.set([0; 10]));
     CHAIN_MATCHES.with(|c| c.set(0));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn apply_at_position(
     data: &[u8],
@@ -316,10 +223,6 @@ fn apply_at_position(
         }
         4..=6 => {
             
-            
-            
-            
-            
             if skipped(flag, mset, gdef, buf[pos].gid) {
                 return Ok(());
             }
@@ -331,8 +234,6 @@ fn apply_at_position(
         }
         8 => {
             
-            
-            
             if depth + 1 >= CHAIN_NESTING_LIMIT {
                 count_refused(8);
                 return Ok(());
@@ -341,16 +242,11 @@ fn apply_at_position(
         }
         other => {
             
-            
             count_refused(other);
             Ok(())
         }
     }
 }
-
-
-
-
 
 fn apply_chain_class(
     data: &[u8],
@@ -451,9 +347,6 @@ fn apply_chain_class(
     }
     Ok(())
 }
-
-
-
 
 fn apply_chain(
     data: &[u8],
@@ -623,7 +516,6 @@ pub fn apply_gpos(
     for lookup_index in feature_lookups(gpos, script_tag, &[*b"kern"]) {
         let Some(lookup) = gpos.lookups.get(lookup_index as usize) else { continue };
         
-        
         let (flag, mset) = flags_of(lookup, gdef)?;
         let (kind, subs) = resolve_extension(data, lookup)?;
         if kind == 1 {
@@ -631,8 +523,6 @@ pub fn apply_gpos(
             continue;
         }
         if kind == 8 {
-            
-            
             
             if rtl {
                 buf.reverse();
@@ -676,35 +566,12 @@ pub fn apply_gpos(
                     advanced = true;
                 }
                 
-                
                 i = if advanced || j == i + 1 { j } else { i + 1 };
             }
         }
     }
     Ok(())
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn apply_cursive_lookup(
     data: &[u8],
@@ -761,7 +628,6 @@ fn apply_cursive_lookup(
         }
     }
     
-    
     let local: Vec<i32> = buf.iter().map(|g| g.y_offset).collect();
     for k in 0..n {
         let mut total = local[k];
@@ -780,13 +646,6 @@ fn apply_cursive_lookup(
         }
     }
     
-    
-    
-    
-    
-    
-    
-    
     let mut base: Option<usize> = None;
     for k in 0..n {
         if class_of(gdef, buf[k].gid) == 3 {
@@ -800,7 +659,6 @@ fn apply_cursive_lookup(
     }
     Ok(())
 }
-
 
 pub fn apply_cursive(
     data: &[u8],
@@ -821,11 +679,6 @@ pub fn apply_cursive(
     }
     Ok(())
 }
-
-
-
-
-
 
 pub fn apply_marks(
     data: &[u8],
@@ -895,7 +748,6 @@ fn apply_one(ma: &MarkAttach, kind: u16, gdef: Option<&Gdef>, buf: &mut [GlyphIn
     }
 }
 
-
 pub fn zero_mark_widths(gdef: Option<&Gdef>, buf: &mut [GlyphInfo]) {
     for info in buf.iter_mut() {
         if class_of(gdef, info.gid) == 3 {
@@ -904,16 +756,9 @@ pub fn zero_mark_widths(gdef: Option<&Gdef>, buf: &mut [GlyphInfo]) {
     }
 }
 
-
-
 pub fn kern_lookups(gpos: &Layout, script_tag: &[u8; 4]) -> Vec<u16> {
     feature_lookups(gpos, script_tag, &[*b"kern"])
 }
-
-
-
-
-
 
 fn kern_pairs(data: &[u8]) -> Vec<((u16, u16), i32)> {
     let be16 = |o: usize| -> Option<u16> {
@@ -950,24 +795,10 @@ fn kern_pairs(data: &[u8]) -> Vec<((u16, u16), i32)> {
     out
 }
 
-
-
-
-
-
-
 fn split_pair_value(value: i32) -> (i32, i32) {
     let first = value >> 1;
     (first, value - first)
 }
-
-
-
-
-
-
-
-
 
 pub fn apply_kern_fallback(data: &[u8], buf: &mut [GlyphInfo]) -> usize {
     let pairs = kern_pairs(data);
@@ -988,10 +819,3 @@ pub fn apply_kern_fallback(data: &[u8], buf: &mut [GlyphInfo]) -> usize {
     }
     applied
 }
-
-
-
-
-
-
-

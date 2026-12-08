@@ -1,5 +1,3 @@
-
-
 use crate::pdf_page_images::{self, deref, float_of, int_of, Oid};
 use crate::util::Res;
 use sigha_formats::pdf_text::{PageBody, PageCause, PageOutcome as TextPageOutcome};
@@ -9,48 +7,22 @@ pub fn page_count(path: &str) -> Res<usize> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     let pdf = Pdf::open(&bytes).map_err(|e| crate::pdf_access::open_error(path, e))?;
     
-    
-    
     if pdf.catalog().map_err(|e| format!("{}: {}", path, e))?.is_none() {
         return Err(format!("{}: no document catalog", path));
     }
     Ok(pdf.pages().map_err(|e| format!("{}: {}", path, e))?.len())
 }
 
-
-
-
-
-
-
 fn crate_text(path: &str) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     sigha_formats::pdf_text::extract(&bytes).map_err(|e| format!("{}: {}", path, e))
 }
 
-
-
-
-
-
-
-
-
 pub fn has_text_layer(path: &str) -> Res<bool> {
-    
-    
     
     let t = crate_text(path)?;
     Ok(t.chars().filter(|c| !c.is_whitespace()).count() > 40)
 }
-
-
-
-
-
-
-
-
 
 pub struct PageOutcome {
     
@@ -58,24 +30,10 @@ pub struct PageOutcome {
     
     pub file: String,
     
-    
     pub note: Option<String>,
-    
-    
     
     pub pictures: Vec<String>,
 }
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32) -> Res<Vec<PageOutcome>> {
     std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {}", out_dir, e))?;
@@ -93,7 +51,6 @@ pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32
             .to_string();
         match crate::pdf_raster::render_page(path, page, dpi) {
             Ok((raster, stats)) => {
-                
                 
                 save_page(&raster, &file)?;
                 let pictures = stats.image_refusals.iter().map(|(why, _)| why.clone()).collect();
@@ -113,13 +70,10 @@ pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32
     Ok(out)
 }
 
-
 fn save_page(r: &crate::pdf_raster::Raster, path: &str) -> Res<()> {
     let pix = crate::pix::Rgb8::from_raw(r.w, r.h, r.rgb.clone()).ok_or("bad raster size")?;
     crate::imgconv::save_pix(&crate::pix::Pix::Rgb8(pix), path)
 }
-
-
 
 fn drawn_note(s: &crate::pdf_raster::Stats) -> Option<String> {
     if !s.image_refusals.is_empty() {
@@ -136,8 +90,6 @@ fn drawn_note(s: &crate::pdf_raster::Stats) -> Option<String> {
     None
 }
 
-
-
 pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<String>> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     let pdf = Pdf::open(&bytes).map_err(|e| crate::pdf_access::open_error(path, e))?;
@@ -152,7 +104,6 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
         let mut placements = pdf_page_images::placements(&pdf, page);
         let mut from_annotations = false;
         if placements.is_empty() {
-            
             
             placements = pdf_page_images::annotation_placements(&pdf, page);
             from_annotations = true;
@@ -172,8 +123,6 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
             }
         }
         
-        
-        
         if from_annotations && placements.len() == 1 {
             if let Some(stream) = stream_at(&pdf, placements[0].0) {
                 if let Some(img) = decode_image(&pdf, &stream) {
@@ -183,8 +132,6 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
                         270 => img.orient(8),
                         _ => img,
                     };
-                    
-                    
                     
                     crate::imgconv::save_pix(&turned, &file_s)?;
                     out.push(file_s);
@@ -200,19 +147,10 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
             }
             Ok(_) => out.push(String::new()), 
             
-            
-            
             Err(e) => return Err(format!("{}: page {}: {}", path, page_no, e)),
         }
     }
     if out.iter().all(|s| s.is_empty()) {
-        
-        
-        
-        
-        
-        
-        
         
         let n = out.len();
         return Err(format!(
@@ -225,17 +163,12 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
     Ok(out)
 }
 
-
 fn page_rotation(pdf: &Pdf, page: &Dict) -> i64 {
     match pdf_page_images::inherited(pdf, page, "Rotate") {
         Some(Obj::Int(r)) => r.rem_euclid(360) / 90 * 90,
         _ => 0,
     }
 }
-
-
-
-
 
 fn compose_page_image(
     pdf: &Pdf,
@@ -244,8 +177,6 @@ fn compose_page_image(
     rotate: i64,
     max_px: f32,
 ) -> Result<Option<crate::pix::Pix>, String> {
-    
-    
     
     let mut declared: u64 = 0;
     for (id, _) in placements {
@@ -288,10 +219,6 @@ fn compose_page_image(
     let (y0, y1) = (bx[1].min(bx[3]), bx[1].max(bx[3]));
     let (pw, ph) = (x1 - x0, y1 - y0);
     
-    
-    
-    
-    
     let finish = |img: crate::pix::Pix| match rotate {
         90 => img.orient(6),
         180 => img.orient(3),
@@ -319,16 +246,11 @@ fn compose_page_image(
         return Ok(None);
     }
     
-    
-    
     if max_px.is_finite() && pw * s * ph * s > max_px {
         s = (max_px / (pw * ph)).sqrt();
     }
     let cw = ((pw * s).round() as u32).clamp(1, 20000);
     let ch = ((ph * s).round() as u32).clamp(1, 20000);
-    
-    
-    
     
     let total = u64::from(cw) * u64::from(ch);
     if total > MAX_CANVAS_PIXELS {
@@ -382,13 +304,7 @@ fn compose_page_image(
     Ok(Some(finish(crate::pix::Pix::Rgb8(canvas))))
 }
 
-
-
 const MAX_CANVAS_PIXELS: u64 = 40_000_000;
-
-
-
-
 
 const MAX_DECODED_PIXELS: u64 = 40_000_000;
 
@@ -397,7 +313,6 @@ struct Cs {
     
     palette: Option<Vec<u8>>,
 }
-
 
 fn stream_at(pdf: &Pdf, id: Oid) -> Option<Stream> {
     match pdf.object(id.0, id.1).ok().flatten()? {
@@ -445,9 +360,6 @@ fn cs_info(pdf: &Pdf, o: &Obj) -> Cs {
                         _ => Vec::new(),
                     };
                     
-                    
-                    
-                    
                     let entries = if base.n == 0 { 0 } else { table.len() / base.n };
                     let hival = hival.min(entries.saturating_sub(1));
                     let mut pal = Vec::with_capacity((hival + 1) * 3);
@@ -478,14 +390,6 @@ fn to_rgb(px: &[u8], n: usize) -> [u8; 3] {
     }
 }
 
-
-
-
-
-
-
-
-
 fn decode_map(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32, f32)>> {
     let Obj::Array(a) = deref(pdf, obj?) else { return None };
     if n == 0 || a.len() < 2 * n {
@@ -499,9 +403,6 @@ fn decode_map(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32, f32)>>
     }
     Some(out)
 }
-
-
-
 
 fn colour_key_ranges(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32, f32)>> {
     let Obj::Array(a) = deref(pdf, obj?) else { return None };
@@ -517,8 +418,6 @@ fn colour_key_ranges(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32,
     Some(out)
 }
 
-
-
 fn key_alpha(samples: &[u8], n: usize, ranges: &[(f32, f32)]) -> Vec<u8> {
     let mut out = Vec::with_capacity(samples.len() / n.max(1));
     for px in samples.chunks_exact(n.max(1)) {
@@ -532,7 +431,6 @@ fn key_alpha(samples: &[u8], n: usize, ranges: &[(f32, f32)]) -> Vec<u8> {
     out
 }
 
-
 fn decoded_sample(v: u8, pair: Option<(f32, f32)>) -> u8 {
     match pair {
         None => v,
@@ -542,8 +440,6 @@ fn decoded_sample(v: u8, pair: Option<(f32, f32)>) -> u8 {
         }
     }
 }
-
-
 
 fn apply_decode_map(pix: crate::pix::Pix, map: &[(f32, f32)]) -> crate::pix::Pix {
     use crate::pix::{L8, Pix, Rgb8};
@@ -569,28 +465,14 @@ fn apply_decode_map(pix: crate::pix::Pix, map: &[(f32, f32)]) -> crate::pix::Pix
     }
 }
 
-
-
-
-
-
-
-
-
-
 pub(crate) fn decode_image(pdf: &Pdf, stream: &Stream) -> Option<crate::pix::Pix> {
     decode_image_with_key(pdf, stream).ok().map(|(pix, _)| pix)
 }
-
-
 
 pub(crate) fn decode_image_with_key(
     pdf: &Pdf,
     stream: &Stream,
 ) -> Result<(crate::pix::Pix, Option<Vec<u8>>), String> {
-    
-    
-    
     
     let dw = stream.dict.get("Width").and_then(int_of);
     let dh = stream.dict.get("Height").and_then(int_of);
@@ -601,7 +483,6 @@ pub(crate) fn decode_image_with_key(
             ));
         }
         
-        
         if let Err(why) = crate::util::check_pixels("pdf image", w as u32, h as u32) {
             return Err(format!("the picture declares {w}x{h}, so it is not drawn: {why}"));
         }
@@ -609,20 +490,13 @@ pub(crate) fn decode_image_with_key(
     let filter = filter_name(stream);
     if filter.split(',').last() == Some("DCTDecode") {
         
-        
-        
-        
         if filter.split(',').last() == Some("DCTDecode") {
-            
             
             let jpeg = pdf
                 .decode_stream(stream)
                 .map_err(|e| format!("the JPEG's data could not be unwrapped: {e}"))?;
             let pix = crate::jpeg_read::decode(&jpeg)
                 .map_err(|e| format!("the JPEG did not decode: {e}"))?;
-            
-            
-            
             
             let n = stream
                 .dict
@@ -636,7 +510,6 @@ pub(crate) fn decode_image_with_key(
                 Some(map) => apply_decode_map(pix, &map),
                 None => pix,
             };
-            
             
             let key = colour_key_ranges(pdf, stream.dict.get("Mask"), n).map(|r| {
                 let raw = pix.to_rgb8().into_raw();
@@ -727,8 +600,6 @@ pub(crate) fn decode_image_with_key(
             };
             let v = if cs.palette.is_some() || bpc >= 8 { v } else { v * 255 / max };
             
-            
-            
             let v = match (cs.palette.is_some(), &map) {
                 (false, Some(m)) => decoded_sample(v.min(255) as u8, m.get(i % n).copied()) as u32,
                 _ => v.min(255),
@@ -736,8 +607,6 @@ pub(crate) fn decode_image_with_key(
             samples.push(v as u8);
         }
     }
-    
-    
     
     let key = match cs.palette {
         Some(_) => None,
@@ -779,8 +648,6 @@ pub(crate) fn decode_image_with_key(
     Ok((made, key))
 }
 
-
-
 fn decode_jbig2(pdf: &Pdf, stream: &Stream) -> Option<Vec<u8>> {
     let w = stream.dict.get("Width").and_then(int_of)? as usize;
     let h = stream.dict.get("Height").and_then(int_of)? as usize;
@@ -805,8 +672,6 @@ fn decode_jbig2(pdf: &Pdf, stream: &Stream) -> Option<Vec<u8>> {
     });
     crate::jbig2::decode(&pdf.decode_stream(stream).ok()?, globals.as_deref(), w, h)
 }
-
-
 
 fn decode_ccitt(pdf: &Pdf, stream: &Stream) -> Option<Vec<u8>> {
     let parms = stream.dict.get("DecodeParms").or_else(|| stream.dict.get("DP")).map(|o| deref(pdf, o));
@@ -857,17 +722,6 @@ fn filter_name(stream: &Stream) -> String {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub fn page_to_image(path: &str, page: usize, dpi: u32, tmpdir: &str) -> Res<String> {
     std::fs::create_dir_all(tmpdir).map_err(|e| format!("{}: {}", tmpdir, e))?;
     let (raster, _stats) = crate::pdf_raster::render_page(path, page, dpi)
@@ -878,23 +732,14 @@ pub fn page_to_image(path: &str, page: usize, dpi: u32, tmpdir: &str) -> Res<Str
     Ok(out_s)
 }
 
-
-
 fn is_unreadable_char(c: char) -> bool {
     let u = c as u32;
     u == 0xFFFD || (0xE000..=0xF8FF).contains(&u) || (u < 0x20 && c != '\n' && c != '\t')
 }
 
-
-
-
 pub fn unreadable_chars(s: &str) -> usize {
     s.chars().filter(|c| is_unreadable_char(*c)).count()
 }
-
-
-
-
 
 fn text_ok_over(s: &str, min: usize) -> bool {
     let n = s.chars().filter(|c| !c.is_whitespace()).count();
@@ -904,22 +749,12 @@ fn text_ok_over(s: &str, min: usize) -> bool {
     (unreadable_chars(s) as f32) < 0.05 * n as f32
 }
 
-
-
-
-
-
 pub fn page_text(pages: &[TextPageOutcome], index: usize) -> String {
     match pages.get(index).map(|p| &p.outcome) {
         Some(PageBody::Text(t)) => t.clone(),
         _ => String::new(),
     }
 }
-
-
-
-
-
 
 pub fn cause_note(cause: PageCause) -> &'static str {
     match cause {
@@ -929,7 +764,6 @@ pub fn cause_note(cause: PageCause) -> &'static str {
         PageCause::ContentStreamUnreadable => "the page's content stream could not be read",
     }
 }
-
 
 pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
     pages
@@ -941,17 +775,6 @@ pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
         .collect()
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, bool) {
     let Ok(bytes) = std::fs::read(path) else {
         return (Vec::new(), false);
@@ -962,11 +785,6 @@ pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, bool) {
     }
 }
 
-
-
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayerVerdict {
     
@@ -974,19 +792,12 @@ pub enum LayerVerdict {
     
     Absent,
     
-    
     Garbage,
-    
-    
     
     WrongScript { wanted: String },
 }
 
-
 pub const PAGE_MIN_CHARS: usize = 8;
-
-
-
 
 fn wanted_script(lang: &str) -> Option<(fn(char) -> bool, &'static str)> {
     let has = |code: &str| lang.split('+').any(|l| l.trim().eq_ignore_ascii_case(code));
@@ -995,13 +806,6 @@ fn wanted_script(lang: &str) -> Option<(fn(char) -> bool, &'static str)> {
     }
     None
 }
-
-
-
-
-
-
-
 
 pub fn layer_verdict(text: &str, lang: &str) -> LayerVerdict {
     let n = text.chars().filter(|c| !c.is_whitespace()).count();
@@ -1024,24 +828,8 @@ pub fn layer_verdict(text: &str, lang: &str) -> LayerVerdict {
     LayerVerdict::Good
 }
 
-
-
-
-
-
-
-
-
-
-
 pub fn extract_text_best(path: &str) -> Res<String> {
     let _prof = crate::prof::guard(crate::prof::PARSE);
     
-    
-    
     Ok(crate_text(path).unwrap_or_default())
 }
-
-
-
-

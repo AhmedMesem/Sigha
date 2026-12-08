@@ -1,23 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
 use crate::media::video::h264::pps::Pps;
 use crate::media::video::h264::sps::Sps;
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceType {
@@ -39,21 +23,13 @@ impl SliceType {
         }
     }
 
-    
     pub fn is_intra(self) -> bool {
         matches!(self, SliceType::I | SliceType::Si)
     }
 }
 
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListMod {
-    
     
     Sub { abs_diff_pic_num_minus1: u32 },
     
@@ -61,11 +37,6 @@ pub enum ListMod {
     
     LongTerm { long_term_pic_num: u32 },
 }
-
-
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Weight {
@@ -75,14 +46,11 @@ pub struct Weight {
     pub chroma_o: [i32; 2],
 }
 
-
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PredWeights {
     pub luma_log2: u32,
     pub chroma_log2: u32,
     pub l0: Vec<Weight>,
-    
     
     pub l1: Vec<Weight>,
 }
@@ -108,19 +76,11 @@ pub struct SliceHeader {
     pub num_ref_idx_l0: u32,
     pub num_ref_idx_l1: u32,
     
-    
-    
-    
     pub list_modification: bool,
-    
-    
     
     pub list_mod_l0: Vec<ListMod>,
     
-    
-    
     pub weights: Option<PredWeights>,
-    
     
     pub cabac_init_idc: u32,
     
@@ -130,7 +90,6 @@ pub struct SliceHeader {
     
     pub slice_qs_delta: i32,
     
-    
     pub disable_deblocking_filter_idc: u32,
     pub slice_alpha_c0_offset_div2: i32,
     pub slice_beta_offset_div2: i32,
@@ -138,13 +97,7 @@ pub struct SliceHeader {
     pub header_bits: usize,
 }
 
-
-
-
 pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -> Result<SliceHeader> {
-    
-    
-    
     
     let mut r = Rbsp::new(rbsp);
     let first_mb_in_slice = r.ue()?;
@@ -176,9 +129,6 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
     }
     let frame_num = r.u(sps.log2_max_frame_num)?;
 
-    
-    
-    
     if sps.pic_height_in_map_units == 0 {
         return err("h264: sequence parameter set has no picture height");
     }
@@ -222,12 +172,6 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         }
     }
 
-    
-    
-    
-    
-    
-    
     let mut direct_spatial_mv_pred = true;
     let mut num_ref_idx_l0 = pps.num_ref_idx_l0_default;
     let mut num_ref_idx_l1 = pps.num_ref_idx_l1_default;
@@ -252,8 +196,6 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         }
         if slice_type == SliceType::B && r.flag()? {
             
-            
-            
             list_modification = true;
             read_list_modification(&mut r)?;
         }
@@ -271,22 +213,8 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
 
     let marking = if nal_ref_idc != 0 { Some(read_marking(&mut r, idr)?) } else { None };
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     let cabac_init_idc = if pps.cabac && !slice_type.is_intra() { r.ue()? } else { 0 };
     let slice_qp_delta = r.se()?;
-    
     
     let sp_for_switch_flag = if slice_type == SliceType::Sp { r.flag()? } else { false };
     let slice_qs_delta = if matches!(slice_type, SliceType::Sp | SliceType::Si) { r.se()? } else { 0 };
@@ -307,9 +235,6 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         }
     }
 
-    
-    
-    
     if pps.cabac {
         while r.tell() % 8 != 0 {
             if r.u(1)? != 1 {
@@ -352,9 +277,6 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
     })
 }
 
-
-
-
 fn read_list_modification(r: &mut Rbsp) -> Result<Vec<ListMod>> {
     let mut ops = Vec::new();
     loop {
@@ -378,11 +300,6 @@ fn read_list_modification(r: &mut Rbsp) -> Result<Vec<ListMod>> {
         }
     }
 }
-
-
-
-
-
 
 fn read_pred_weight_table(r: &mut Rbsp, l0: u32, l1: u32, is_b: bool) -> Result<PredWeights> {
     let luma_log2 = r.ue()?;
@@ -426,7 +343,6 @@ fn read_pred_weight_table(r: &mut Rbsp, l0: u32, l1: u32, is_b: bool) -> Result<
     Ok(PredWeights { luma_log2, chroma_log2, l0: l0_weights, l1: l1_weights })
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mmco {
     
@@ -438,12 +354,10 @@ pub enum Mmco {
     
     SetMaxLongTermIndex { max_long_term_frame_idx_plus1: u32 },
     
-    
     ClearAll { long_term_frame_idx: u32 },
     
     CurrentToLong { long_term_frame_idx: u32 },
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefPicMarking {
@@ -502,8 +416,6 @@ fn read_marking(r: &mut Rbsp, idr: bool) -> Result<RefPicMarking> {
     Ok(RefPicMarking { no_output_of_prior_pics: false, long_term_reference: false, adaptive, ops })
 }
 
-
-
 #[derive(Debug, Clone, Default)]
 pub struct PocState {
     prev_msb: i32,
@@ -518,10 +430,6 @@ impl PocState {
         PocState::default()
     }
 
-    
-    
-    
-    
     pub fn picture_order_count(&mut self, h: &SliceHeader, sps: &Sps) -> Result<(i32, i32)> {
         let max_frame_num = 1u32 << sps.log2_max_frame_num;
         let (top, bottom) = match sps.pic_order_cnt_type {

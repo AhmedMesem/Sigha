@@ -1,18 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![allow(clippy::indexing_slicing)]
-
 
 const MAX_MATCH: usize = 258;
 
@@ -22,9 +8,6 @@ const HASH_BITS: u32 = 15;
 const HASH_SIZE: usize = 1 << HASH_BITS;
 
 const MAX_CHAIN: usize = 128;
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effort {
@@ -43,8 +26,6 @@ impl Effort {
     }
 }
 
-
-
 const BLOCK_TOKENS: usize = 8192;
 
 const LENGTH_BASE: [u16; 29] = [
@@ -58,7 +39,6 @@ const DIST_BASE: [u16; 30] = [
 const DIST_EXTRA: [u8; 30] =
     [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 
-
 const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
 #[derive(Clone, Copy)]
@@ -67,14 +47,10 @@ enum Token {
     Match { len: u16, dist: u16 },
 }
 
-
 pub fn deflate(input: &[u8]) -> Vec<u8> {
     let mut scratch = Scratch::new();
     deflate_with(input, &mut scratch)
 }
-
-
-
 
 #[derive(Default)]
 pub struct Scratch {
@@ -89,20 +65,12 @@ impl Scratch {
     }
 }
 
-
 pub fn deflate_with(input: &[u8], scratch: &mut Scratch) -> Vec<u8> {
     deflate_with_effort(input, scratch, Effort::Default)
 }
 
-
-
-
 pub fn deflate_with_effort(input: &[u8], scratch: &mut Scratch, effort: Effort) -> Vec<u8> {
     let tokens = lz77_into_effort(input, scratch, effort.chain());
-    
-    
-    
-    
     
     let dynamic = bytes_of(tokens.chunks(BLOCK_TOKENS).map(|piece| dynamic_bits(&tally(piece))).sum());
     let fixed = fixed_len(&tally(tokens));
@@ -115,8 +83,6 @@ pub fn deflate_with_effort(input: &[u8], scratch: &mut Scratch, effort: Effort) 
         stored(input)
     }
 }
-
-
 
 fn coded(tokens: &[Token], kind: Kind) -> Vec<u8> {
     let mut w = Bits::new(tokens.len() + 64);
@@ -133,17 +99,11 @@ fn coded(tokens: &[Token], kind: Kind) -> Vec<u8> {
     }
 }
 
-
-
-
-
-
 pub fn deflate_or_stored(input: &[u8]) -> (Vec<u8>, bool) {
     let packed = deflate(input);
     let deflated = packed.len() < stored_len(input.len());
     (packed, deflated)
 }
-
 
 pub fn stored(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len() + 5);
@@ -163,7 +123,6 @@ pub fn stored(input: &[u8]) -> Vec<u8> {
     out
 }
 
-
 fn stored_len(n: usize) -> usize {
     let mut rest = n;
     let mut total = 0;
@@ -178,12 +137,6 @@ fn stored_len(n: usize) -> usize {
     total
 }
 
-
-
-
-
-
-
 fn lz77_into_effort<'a>(input: &[u8], scratch: &'a mut Scratch, chain_limit: usize) -> &'a [Token] {
     let Scratch { head, prev, tokens } = scratch;
     tokens.clear();
@@ -194,25 +147,16 @@ fn lz77_into_effort<'a>(input: &[u8], scratch: &'a mut Scratch, chain_limit: usi
     head.clear();
     head.resize(HASH_SIZE, -1);
     
-    
-    
-    
-    
     prev.clear();
     prev.resize(WINDOW, -1);
     let mut i = 0;
     while i < input.len() {
         let (mut len, mut dist) = find(input, head, prev, i, chain_limit);
         
-        
         if len == MIN_MATCH && dist > 4096 {
             len = 0;
             dist = 0;
         }
-        
-        
-        
-        
         
         if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {
             let (next, _) = find(input, head, prev, i + 1, chain_limit);
@@ -251,7 +195,6 @@ fn insert(input: &[u8], head: &mut [i32], prev: &mut [i32], i: usize) {
     }
 }
 
-
 fn find(input: &[u8], head: &[i32], prev: &[i32], i: usize, chain_limit: usize) -> (usize, usize) {
     if i + MIN_MATCH > input.len() {
         return (0, 0);
@@ -263,9 +206,6 @@ fn find(input: &[u8], head: &[i32], prev: &[i32], i: usize, chain_limit: usize) 
     let mut chain = 0;
     while cand >= 0 && (cand as usize) >= limit && chain < chain_limit {
         let c = cand as usize;
-        
-        
-        
         
         let mut n = 0;
         while n + 8 <= max {
@@ -294,8 +234,6 @@ fn find(input: &[u8], head: &[i32], prev: &[i32], i: usize, chain_limit: usize) 
     if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }
 }
 
-
-
 struct Tally {
     lit: [u32; 286],
     dist: [u32; 30],
@@ -322,9 +260,6 @@ fn tally(tokens: &[Token]) -> Tally {
     t
 }
 
-
-
-
 fn data_bits(t: &Tally, lit_len: &[u8], dist_len: &[u8]) -> u64 {
     let mut bits = t.len_extra + t.dist_extra;
     for (s, &n) in t.lit.iter().enumerate() {
@@ -336,13 +271,9 @@ fn data_bits(t: &Tally, lit_len: &[u8], dist_len: &[u8]) -> u64 {
     bits
 }
 
-
 fn bytes_of(bits: u64) -> usize {
     bits.div_ceil(8) as usize
 }
-
-
-
 
 fn dynamic_bits(t: &Tally) -> u64 {
     let lit_len = build_lengths(&t.lit, 15);
@@ -352,34 +283,21 @@ fn dynamic_bits(t: &Tally) -> u64 {
     3 + header.bits_written() + data_bits(t, &lit_len, &dist_len)
 }
 
-
 fn fixed_bits(t: &Tally) -> u64 {
     let lit_len = fixed_lengths();
     let dist_len = vec![5u8; 30];
     3 + data_bits(t, &lit_len, &dist_len)
 }
 
-
-
-
 fn fixed_len(t: &Tally) -> usize {
     bytes_of(fixed_bits(t))
 }
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Fixed,
     Dynamic,
 }
-
-
-
-
-
-
-
 
 fn emit_block_end(tokens: &[Token], kind: Kind, w: &mut Bits, final_block: bool) {
     let mut lit_freq = [0u32; 286];
@@ -458,10 +376,6 @@ fn fixed_lengths() -> Vec<u8> {
     l
 }
 
-
-
-
-
 fn build_lengths(freq: &[u32], max_bits: u8) -> Vec<u8> {
     let mut f: Vec<u32> = freq.to_vec();
     loop {
@@ -528,15 +442,11 @@ fn huffman(freq: &[u32]) -> Vec<u8> {
                 }
             }
             
-            
             lengths[s] = depth.clamp(1, 255) as u8;
         }
     }
     lengths
 }
-
-
-
 
 fn reversed(lengths: &[u8]) -> Vec<u32> {
     let codes = canonical(lengths);
@@ -550,7 +460,6 @@ fn reversed(lengths: &[u8]) -> Vec<u32> {
     }
     out
 }
-
 
 fn canonical(lengths: &[u8]) -> Vec<u32> {
     let mut count = [0u32; 16];
@@ -574,8 +483,6 @@ fn canonical(lengths: &[u8]) -> Vec<u32> {
     }
     codes
 }
-
-
 
 fn write_dynamic_header(w: &mut Bits, lit_len: &[u8], dist_len: &[u8]) {
     let hlit = lit_len.iter().rposition(|&l| l > 0).map(|p| p + 1).unwrap_or(257).max(257);
@@ -610,7 +517,6 @@ fn write_dynamic_header(w: &mut Bits, lit_len: &[u8], dist_len: &[u8]) {
         }
     }
 }
-
 
 fn run_length(all: &[u8]) -> Vec<(u8, u32)> {
     let mut out = Vec::new();
@@ -656,10 +562,6 @@ fn run_length(all: &[u8]) -> Vec<(u8, u32)> {
     out
 }
 
-
-
-
-
 enum Sink {
     Buf(Vec<u8>),
     Count(usize),
@@ -687,8 +589,6 @@ impl Bits {
         }
     }
 
-    
-    
     fn bits_written(&self) -> u64 {
         let whole = match &self.out {
             Sink::Buf(v) => v.len() as u64,
@@ -696,9 +596,6 @@ impl Bits {
         };
         whole * 8 + u64::from(self.n)
     }
-
-    
-    
 
     fn bits(&mut self, value: u32, count: u32) {
         self.acc |= u64::from(value) << self.n;
@@ -728,4 +625,3 @@ impl Bits {
         }
     }
 }
-

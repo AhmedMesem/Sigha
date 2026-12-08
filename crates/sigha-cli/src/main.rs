@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use fileconv::util::Res;
@@ -24,8 +7,6 @@ use fileconv::wui::text::{Font, Fonts};
 fn main() {
     let mut opts = wui::DemoOpts::default();
     let mut args = std::env::args().skip(1);
-    
-    
     
     let mut paths: Vec<String> = Vec::new();
     while let Some(a) = args.next() {
@@ -69,8 +50,6 @@ fn main() {
 }
 
 fn run(opts: wui::DemoOpts) -> Res<()> {
-    
-    
     
     let arabic = fileconv::font_source::face(fileconv::font_source::Slot::Arabic)?;
     let latin = fileconv::font_source::face(fileconv::font_source::Slot::Latin)?;

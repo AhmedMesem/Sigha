@@ -1,31 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const TCOEF_INTRA: &[(u32, u8, u8, u8, u16)] = &[
     (0b10, 2, 0, 0, 1),
     (0b0111, 4, 1, 0, 1),
@@ -236,16 +208,6 @@ pub const TCOEF_INTER: &[(u32, u8, u8, u8, u16)] = &[
     (0b000001010111, 12, 0, 26, 1),
 ];
 
-
-
-
-
-
-
-
-
-
-
 pub fn lmax(table: &[(u32, u8, u8, u8, u16)], last: bool, run: usize) -> Option<i32> {
     let want = last as u8;
     table
@@ -254,10 +216,6 @@ pub fn lmax(table: &[(u32, u8, u8, u8, u16)], last: bool, run: usize) -> Option<
         .map(|&(_, _, _, _, level)| level as i32)
         .max()
 }
-
-
-
-
 
 pub fn rmax(table: &[(u32, u8, u8, u8, u16)], last: bool, level: i32) -> Option<usize> {
     let want = last as u8;
@@ -268,15 +226,6 @@ pub fn rmax(table: &[(u32, u8, u8, u8, u16)], last: bool, level: i32) -> Option<
         .map(|&(_, _, _, r, _)| r as usize)
         .max()
 }
-
-
-
-
-
-
-
-
-
 
 pub const MCBPC_I: &[(u16, u8, u8, u8)] = &[
     
@@ -450,12 +399,6 @@ pub const MVD: &[(u16, u8, i32)] = &[
     (0b0000000000100, 13, 32),  
 ];
 
-
-
-
-
-
-
 pub const DC_SIZE_LUMINANCE: &[(u16, u8, u8)] = &[
     (0b011, 3, 0),
     (0b11, 2, 1),
@@ -487,5 +430,3 @@ pub const DC_SIZE_CHROMINANCE: &[(u16, u8, u8)] = &[
     (0b00000000001, 11, 11),
     (0b000000000001, 12, 12),
 ];
-
-

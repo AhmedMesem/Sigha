@@ -1,25 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::frame::Frame;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mv {
@@ -35,14 +14,6 @@ impl Mv {
     }
 }
 
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Neighbour {
     pub available: bool,
@@ -54,13 +25,10 @@ impl Neighbour {
     pub const UNAVAILABLE: Neighbour =
         Neighbour { available: false, ref_idx: -1, mv: Mv::ZERO };
 
-    
     pub fn inter(ref_idx: u32, mv: Mv) -> Neighbour {
         Neighbour { available: true, ref_idx: ref_idx as i32, mv }
     }
 
-    
-    
     pub fn no_prediction() -> Neighbour {
         Neighbour { available: true, ref_idx: -1, mv: Mv::ZERO }
     }
@@ -71,13 +39,6 @@ fn median3(a: i32, b: i32, c: i32) -> i32 {
     let hi = a.max(b.max(c));
     a + b + c - lo - hi
 }
-
-
-
-
-
-
-
 
 pub fn predict(a: Neighbour, b: Neighbour, c: Neighbour, ref_idx: u32) -> Mv {
     let (a, b, c) = if !b.available && !c.available && a.available {
@@ -100,12 +61,6 @@ pub fn predict(a: Neighbour, b: Neighbour, c: Neighbour, ref_idx: u32) -> Mv {
     }
 }
 
-
-
-
-
-
-
 pub fn skip(a: Neighbour, b: Neighbour, c: Neighbour) -> Mv {
     if !a.available || !b.available {
         return Mv::ZERO;
@@ -119,11 +74,9 @@ pub fn skip(a: Neighbour, b: Neighbour, c: Neighbour) -> Mv {
     predict(a, b, c, 0)
 }
 
-
 fn at(frame: &Frame, plane: usize, x: i32, y: i32) -> i32 {
     frame.sample(plane, x.max(0) as usize, y.max(0) as usize) as i32
 }
-
 
 fn tap6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
     a - 5 * b + 20 * c + 20 * d - 5 * e + f
@@ -132,11 +85,6 @@ fn tap6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
 fn clip(v: i32) -> i32 {
     v.max(0).min(255)
 }
-
-
-
-
-
 
 pub fn luma_block(ref_frame: &Frame, x0: i32, y0: i32, w: usize, h: usize, mv: Mv) -> Vec<i32> {
     let ix = x0 + (mv.x >> 2);
@@ -159,7 +107,6 @@ pub fn luma_block(ref_frame: &Frame, x0: i32, y0: i32, w: usize, h: usize, mv: M
             let v = if fx == 0 && fy == 0 {
                 g(x, y)
             } else if fy == 0 {
-                
                 
                 let b = half(b1(x, y));
                 match fx {
@@ -198,7 +145,6 @@ pub fn luma_block(ref_frame: &Frame, x0: i32, y0: i32, w: usize, h: usize, mv: M
                 (half(side) + j + 1) >> 1
             } else {
                 
-                
                 let by = if fy == 1 { y } else { y + 1 };
                 let hx = if fx == 1 { x } else { x + 1 };
                 (half(b1(x, by)) + half(h1(hx, y)) + 1) >> 1
@@ -208,10 +154,6 @@ pub fn luma_block(ref_frame: &Frame, x0: i32, y0: i32, w: usize, h: usize, mv: M
     }
     out
 }
-
-
-
-
 
 pub fn chroma_block(
     ref_frame: &Frame,
@@ -251,4 +193,3 @@ pub fn chroma_block(
     }
     out
 }
-

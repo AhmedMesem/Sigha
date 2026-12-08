@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 type ContextNew = unsafe extern "C" fn(u32) -> *mut c_void;
@@ -27,7 +10,6 @@ type StateNew = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type StateUnref = unsafe extern "C" fn(*mut c_void);
 type StateUpdateMask = unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, u32, u32) -> u32;
 type StateKeyGetUtf8 = unsafe extern "C" fn(*mut c_void, u32, *mut c_char, usize) -> c_int;
-
 
 #[repr(C)]
 struct RuleNames {
@@ -47,9 +29,7 @@ unsafe extern "C" {
 
 const RTLD_NOW: c_int = 2;
 
-
 const KEYMAP_FORMAT_TEXT: u32 = 1;
-
 
 struct Lib {
     handle: *mut c_void,
@@ -64,8 +44,6 @@ struct Lib {
     state_update_mask: StateUpdateMask,
     state_key_get_utf8: StateKeyGetUtf8,
 }
-
-
 
 unsafe impl Send for Lib {}
 unsafe impl Sync for Lib {}
@@ -138,17 +116,11 @@ fn last_error() -> String {
     }
 }
 
-
-
-
-
 pub struct Keymap {
     lib: &'static Lib,
     context: *mut c_void,
     map: *mut c_void,
     state: *mut c_void,
-    
-    
     
     shift: u32,
     lock: u32,
@@ -156,17 +128,11 @@ pub struct Keymap {
     mod1: u32,
     mod4: u32,
     
-    
     depressed: u32,
     locked: u32,
 }
 
 impl Keymap {
-    
-    
-    
-    
-    
     
     pub fn from_environment() -> Result<Keymap, String> {
         let env = |k: &str| std::env::var(k).ok();
@@ -179,7 +145,6 @@ impl Keymap {
         )
     }
 
-    
     pub fn from_names(
         rules: Option<&str>,
         model: Option<&str>,
@@ -215,8 +180,6 @@ impl Keymap {
         }
     }
 
-    
-    
     pub fn from_string(text: &str) -> Result<Keymap, String> {
         let lib = lib()?;
         let c = CString::new(text).map_err(|_| "the keymap text has a NUL".to_string())?;
@@ -261,10 +224,6 @@ impl Keymap {
         })
     }
 
-    
-    
-    
-    
     pub fn set_modifiers(
         &mut self,
         ctrl: bool,
@@ -288,19 +247,10 @@ impl Keymap {
             depressed |= bit(self.mod4);
         }
         
-        
         let locked = if caps { bit(self.lock) } else { 0 };
         self.set_state_mask(depressed, locked, group);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn set_state_mask(&mut self, depressed: u32, locked: u32, group: u32) {
         self.depressed = depressed;
         self.locked = locked;
@@ -309,17 +259,11 @@ impl Keymap {
         }
     }
 
-    
     pub fn held(&self) -> (bool, bool, bool, bool) {
         let on = |i: u32| i != u32::MAX && self.depressed & (1 << i) != 0;
         (on(self.control), on(self.shift), on(self.mod1), on(self.mod4))
     }
 
-    
-    
-    
-    
-    
     pub fn text(&self, evdev: u16) -> Option<char> {
         let mut buf = [0i8; 8];
         let n = unsafe {
@@ -338,24 +282,16 @@ impl Keymap {
         let mut chars = s.chars();
         let c = chars.next()?;
         
-        
         if chars.next().is_some() || c.is_control() {
             return None;
         }
         Some(c)
     }
 
-    
-    
     pub fn caps_on(&self) -> bool {
         self.lock != 0
     }
 }
-
-
-
-
-
 
 fn bit(index: u32) -> u32 {
     if index == u32::MAX {
@@ -375,7 +311,6 @@ impl Drop for Keymap {
     }
 }
 
-
 fn lib() -> Result<&'static Lib, String> {
     static ONCE: std::sync::OnceLock<Result<Lib, String>> = std::sync::OnceLock::new();
     match ONCE.get_or_init(Lib::load) {
@@ -383,5 +318,3 @@ fn lib() -> Result<&'static Lib, String> {
         Err(e) => Err(e.clone()),
     }
 }
-
-

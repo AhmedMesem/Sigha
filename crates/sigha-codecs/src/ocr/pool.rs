@@ -1,33 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-
-
-
-
-
-
-
 type Job = *const (dyn Fn(usize) + Sync);
-
-
-
 
 #[derive(Clone, Copy)]
 struct SendJob(Job);
@@ -82,9 +58,7 @@ impl Pool {
                         g.job.unwrap().0
                     };
                     
-                    
                     let job: &(dyn Fn(usize) + Sync) = unsafe { &*job };
-                    
                     
                     let res = catch_unwind(AssertUnwindSafe(|| job(id)));
                     let mut g = sh.st.lock().unwrap();
@@ -105,14 +79,11 @@ impl Pool {
         self.n
     }
 
-    
     pub fn run(&self, f: &(dyn Fn(usize) + Sync)) {
         if self.n == 1 {
             f(0);
             return;
         }
-        
-        
         
         assert!(
             !self.busy.swap(true, Ordering::AcqRel),
@@ -126,11 +97,6 @@ impl Pool {
         }
         let _clear = Clear(&self.busy);
 
-        
-        
-        
-        
-        
         let job: Job = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), Job>(f) };
         {
             let mut g = self.shared.st.lock().unwrap();
@@ -164,4 +130,3 @@ impl Drop for Pool {
         }
     }
 }
-

@@ -1,13 +1,3 @@
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 use crate::images::{self, ImageBudget};
@@ -17,7 +7,6 @@ use crate::{Error, Parsed};
 use sigha_base::model::{Block, Doc, Inline};
 
 const MAX_STYLE_CHAIN: usize = 16;
-
 
 const MAX_REPEAT: usize = 256;
 const MAX_SPACES: usize = 256;
@@ -75,7 +64,6 @@ impl Styles {
         }
     }
 
-    
     fn font(&self, name: Option<&str>) -> (Option<bool>, Option<bool>) {
         let (mut bold, mut italic) = (None, None);
         let mut cur = name;
@@ -88,8 +76,6 @@ impl Styles {
         (bold, italic)
     }
 
-    
-    
     fn heading_level(&self, name: Option<&str>) -> Option<u8> {
         let mut cur = name;
         for _ in 0..MAX_STYLE_CHAIN {
@@ -160,7 +146,6 @@ impl Reader<'_, '_> {
         }
     }
 
-    
     fn blocks(&mut self, e: &El) -> Result<(), Error> {
         for c in e.elements() {
             match c.local() {
@@ -241,9 +226,6 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
-    
-    
-    
     fn note(&mut self, n: &El, fmt: &Fmt, out: &mut Vec<Inline>) -> Result<(), Error> {
         let text = match n.child("note-body") {
             Some(body) => self.flatten(body)?,
@@ -269,7 +251,6 @@ impl Reader<'_, '_> {
         self.out.push(Block::List { ordered: true, items });
     }
 
-    
     fn flatten(&mut self, e: &El) -> Result<String, Error> {
         let saved = std::mem::take(&mut self.out);
         let res = self.blocks(e);
@@ -389,7 +370,6 @@ impl Reader<'_, '_> {
         }
     }
 
-    
     fn frame(&mut self, f: &El, extras: &mut Vec<Block>) -> Result<(), Error> {
         let alt = f
             .child("title")
@@ -445,7 +425,6 @@ fn repeat(e: &El, attr: &str) -> usize {
     e.attr(attr).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1)
 }
 
-
 fn collapse(t: &str) -> String {
     let mut s = String::with_capacity(t.len());
     let mut space = false;
@@ -477,9 +456,6 @@ fn push_text(out: &mut Vec<Inline>, text: &str, fmt: &Fmt) {
     }
     out.push(Inline { text: text.to_string(), bold: fmt.bold, italic: fmt.italic, code: false, link: fmt.link.clone() });
 }
-
-
-
 
 fn tidy(inl: &mut Vec<Inline>) {
     if let Some(first) = inl.first_mut() {

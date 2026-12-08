@@ -1,21 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::time::Instant;
 
 use crate::ocr::gguf::{self, Gguf};
@@ -86,17 +68,12 @@ pub struct Model {
     rope_sin: Vec<f32>,
     rope_cos: Vec<f32>,
     
-    
-    
     xq: crate::ocr::q4::XQ8,
     pub pos: usize,
     pub max_ctx: usize,
     pub weight_bytes: usize,
     
-    
     inv_freq: Vec<f32>,
-    
-    
     
     pub rope_delta: i64,
     
@@ -109,13 +86,9 @@ struct HeadSub {
     tmp: Vec<f32>,
 }
 
-
-
 pub fn rmsnorm_into(x: &[f32], w: &[f32], eps: f32, out: &mut [f32]) {
     assert_eq!(x.len(), w.len());
     assert_eq!(x.len(), out.len());
-    
-    
     
     let mut s0 = 0.0f64;
     let mut s1 = 0.0f64;
@@ -143,9 +116,6 @@ pub fn silu(x: f32) -> f32 {
     x / (1.0 + (-x).exp())
 }
 
-
-
-
 pub const PROF_NAMES: [&str; 13] = [
     "embed", "rmsnorm", "quantize", "qkv", "rope+kvcopy", "attention",
     "attn-out(wo)", "ffn gate+up", "silu*mul", "ffn down", "lm_head", "sampling", "fwd+logits copy",
@@ -157,12 +127,6 @@ thread_local! {
 pub fn prof_add(i: usize, d: std::time::Duration) {
     PROF.with(|p| p.borrow_mut()[i] += d.as_nanos());
 }
-
-
-
-
-
-
 
 pub fn prof_report(tokens: usize) {
     PROF.with(|p| {
@@ -211,13 +175,6 @@ pub fn softmax_inplace(v: &mut [f32]) {
     }
 }
 
-
-
-
-
-
-
-
 pub fn rope_inplace(v: &mut [f32], n_heads: usize, head_dim: usize, pos: usize, inv_freq: &[f32]) {
     assert_eq!(v.len(), n_heads * head_dim);
     let half = head_dim / 2;
@@ -233,11 +190,6 @@ pub fn rope_inplace(v: &mut [f32], n_heads: usize, head_dim: usize, pos: usize, 
         }
     }
 }
-
-
-
-
-
 
 pub fn rope_inplace_tab(v: &mut [f32], n_heads: usize, head_dim: usize, pos: usize, sin: &[f32], cos: &[f32]) {
     assert_eq!(v.len(), n_heads * head_dim);
@@ -256,13 +208,6 @@ pub fn rope_inplace_tab(v: &mut [f32], n_heads: usize, head_dim: usize, pos: usi
         }
     }
 }
-
-
-
-
-
-
-
 
 pub fn rope_mrope_inplace(
     v: &mut [f32],
@@ -326,12 +271,6 @@ pub fn argmax(v: &[f32]) -> u32 {
     best as u32
 }
 
-
-
-
-
-
-
 fn attn_row(
     qh: &[f32],
     kc: &[f32],
@@ -378,12 +317,9 @@ fn attn_row(
     }
 }
 
-
 #[target_feature(enable = "avx2,fma")]
 unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 {
     use std::arch::x86_64::*;
-    
-    
     
     assert_eq!(a.len(), b.len(), "dot4_avx2: lengths differ, {} against {}", a.len(), b.len());
     let n = a.len();
@@ -414,11 +350,9 @@ unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 {
     r
 }
 
-
 #[target_feature(enable = "avx2,fma")]
 unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) {
     use std::arch::x86_64::*;
-    
     
     assert_eq!(x.len(), y.len(), "axpy_avx2: lengths differ, {} against {}", x.len(), y.len());
     let n = x.len();
@@ -435,7 +369,6 @@ unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) {
     }
 }
 
-
 pub fn logsumexp(v: &[f32]) -> f64 {
     let mut m = f32::NEG_INFINITY;
     for &x in v {
@@ -449,9 +382,6 @@ pub fn logsumexp(v: &[f32]) -> f64 {
     }
     m as f64 + s.ln()
 }
-
-
-
 
 fn par_for(pool: &Pool, n: usize, f: &(dyn Fn(usize, usize) + Sync)) {
     let t = pool.threads().min(n).max(1);
@@ -479,14 +409,10 @@ fn matmul_dispatch(t: &QTensor, a: &[f32], m: usize, c: &mut [f32], int_dots: bo
     }
 }
 
-
-
 fn load_qtensor(g: &mut Gguf, name: &str) -> Result<QTensor, String> {
     let info = g.tensor(name).ok_or_else(|| format!("gguf: tensor {name} is missing"))?.clone();
     let raw = g.read_raw(name)?;
     let t = QTensor::from_gguf(info.ty, &raw, info.cols(), info.rows());
-    
-    
     
     t.check_block_alignment(name)?;
     Ok(t)
@@ -539,8 +465,6 @@ impl Model {
         if n_head == 0 {
             return Err("gguf: attention.head_count is 0".to_string());
         }
-        
-        
         
         let n_kv = match g.u32s_of(&k("attention.head_count_kv")) {
             Some(v) => {
@@ -676,9 +600,6 @@ impl Model {
                 + l.wd.nbytes();
         }
 
-        
-        
-        
         if max_ctx == 0 {
             return Err("model: context length must be at least 1".to_string());
         }
@@ -787,10 +708,6 @@ impl Model {
         self.pool = Pool::new(n);
     }
 
-    
-    
-    
-    
     pub fn save_state(&self, path: &str, payload: &[u8]) -> Result<(), String> {
         use std::io::Write;
         let tmp = format!("{path}.tmp");
@@ -811,8 +728,6 @@ impl Model {
         Ok(())
     }
 
-    
-    
     pub fn load_state(&mut self, path: &str) -> Result<Vec<u8>, String> {
         use std::io::Read;
         let mut f = std::fs::File::open(path).map_err(|e| format!("load_state {path}: {e}"))?;
@@ -847,26 +762,18 @@ impl Model {
         self.pos = 0;
     }
 
-    
-    
     pub fn forward(&mut self, token: u32, pos: usize) -> &[f32] {
         self.forward_opt(token, pos, true, true)
     }
 
-    
-    
     pub fn forward_ref(&mut self, token: u32, pos: usize) -> &[f32] {
         self.forward_opt(token, pos, true, false)
     }
 
-    
-    
-    
     pub fn forward_hidden(&mut self, token: u32, pos: usize) {
         let _ = self.forward_opt(token, pos, false, true);
     }
 
-    
     pub fn forward_ref_hidden(&mut self, token: u32, pos: usize) {
         let _ = self.forward_opt(token, pos, false, false);
     }
@@ -902,11 +809,9 @@ impl Model {
 
             if int_dots {
                 
-                
                 crate::ocr::q4::quantize_x_into(&buf.h, xq);
                 prof_add(2, tm.elapsed());
                 tm = std::time::Instant::now();
-                
                 
                 layer.wq.matvec_decode(pool, xq, &buf.h, &mut buf.q);
                 layer.wk.matvec_decode(pool, xq, &buf.h, &mut buf.k);
@@ -935,7 +840,6 @@ impl Model {
             tm = std::time::Instant::now();
 
             if cfg.rope_sections.iter().any(|&s| s != 0) {
-                
                 
                 let p = pos as i64 + *rope_delta;
                 rope_mrope_inplace(&mut buf.q, n_head, hd, p, p, p, cfg.rope_sections, inv_freq);
@@ -1025,8 +929,6 @@ impl Model {
         &buf.logits
     }
 
-    
-    
     pub fn hidden_logits(&mut self, hidden_row: &[f32]) -> &[f32] {
         let Model { cfg, out, embd, out_norm, pool, buf, xq, head_sub, .. } = self;
         assert_eq!(hidden_row.len(), cfg.n_embd, "hidden_logits: row length must equal n_embd");
@@ -1045,18 +947,9 @@ impl Model {
         &buf.logits
     }
 
-    
-    
-    
-    
-    
     pub fn restrict_head_arabic(&mut self) -> Option<(usize, usize)> {
         let outm = self.out.as_ref().unwrap_or(&self.embd);
         let QTensor::Q8 { blocks, cols } = outm else { return None };
-        
-        
-        
-        
         
         assert_eq!(
             cols % 32,
@@ -1083,9 +976,6 @@ impl Model {
         Some((n, vocab))
     }
 
-    
-    
-    
     pub fn hidden_logits_ref(&mut self, hidden_row: &[f32]) -> &[f32] {
         let Model { cfg, out, embd, out_norm, pool, buf, .. } = self;
         assert_eq!(hidden_row.len(), cfg.n_embd, "hidden_logits_ref: row length must equal n_embd");
@@ -1095,16 +985,10 @@ impl Model {
         &buf.logits
     }
 
-    
-    
-    
-    
     pub fn hidden_logits_rows(&self, hidden: &[f32], rows: usize) -> Vec<f32> {
         self.hidden_logits_rows_opt(hidden, rows, false)
     }
 
-    
-    
     pub fn hidden_logits_rows_opt(&self, hidden: &[f32], rows: usize, int_dots: bool) -> Vec<f32> {
         let n_embd = self.cfg.n_embd;
         let vocab = self.cfg.vocab;
@@ -1124,33 +1008,17 @@ impl Model {
         logits
     }
 
-    
-    
-    
-    
     pub fn rollback_to(&mut self, n: usize) {
         assert!(n <= self.max_ctx, "rollback_to: {n} is beyond the kv cache");
         self.pos = n;
     }
 
-    
-    
-    
-    
-    
-    
     pub const PREFILL_BATCH_MIN: usize = 13;
 
-    
-    
-    
     pub fn prefill(&mut self, ids: &[u32]) -> PrefillOut {
         self.prefill_opt(ids, true)
     }
 
-    
-    
-    
     fn prefill_opt(&mut self, ids: &[u32], int_dots: bool) -> PrefillOut {
         if ids.len() < Self::PREFILL_BATCH_MIN {
             return self.prefill_sequential_opt(ids, int_dots);
@@ -1160,10 +1028,6 @@ impl Model {
         self.prefill_batched_ex(ids, false, ig, None, None)
     }
 
-    
-    
-    
-    
     pub fn prefill_vl(
         &mut self,
         ids: &[u32],
@@ -1183,8 +1047,6 @@ impl Model {
         self.prefill_batched_ex(ids, false, ig, Some(emb_over), Some(pos3))
     }
 
-    
-    
     fn prefill_sequential_opt(&mut self, ids: &[u32], int_dots: bool) -> PrefillOut {
         let t0 = Instant::now();
         let m = ids.len();
@@ -1205,25 +1067,10 @@ impl Model {
         PrefillOut { hidden, tokens: m, secs: t0.elapsed().as_secs_f64() }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn prefill_batched(&mut self, ids: &[u32]) -> PrefillOut {
         self.prefill_batched_opt(ids, false)
     }
 
-    
-    
-    
     pub fn prefill_batched_int(&mut self, ids: &[u32]) -> PrefillOut {
         self.prefill_batched_opt(ids, true)
     }
@@ -1260,7 +1107,6 @@ impl Model {
         let gqa = n_head / n_kv;
         let inv_sqrt_hd = 1.0 / (hd as f32).sqrt();
         
-
         let mut x = vec![0.0f32; m * n_embd];
         let mut h = vec![0.0f32; m * n_embd];
         let mut q = vec![0.0f32; m * q_rows];
@@ -1306,7 +1152,6 @@ impl Model {
             matmul_dispatch(&layer.wv, &h, m, &mut vv, int_dots, igemm, pool);
             {
                 
-                
                 let (qp, kp, vp) = (q.as_mut_ptr() as usize, kk.as_mut_ptr() as usize, vv.as_mut_ptr() as usize);
                 let (kcp, vcp) = (kcache[li].as_mut_ptr() as usize, vcache[li].as_mut_ptr() as usize);
                 par_for(pool, m, &|r0, r1| {
@@ -1345,7 +1190,6 @@ impl Model {
             let kc = &kcache[li];
             let vc = &vcache[li];
             {
-                
                 
                 let (qp, ap) = (q.as_ptr() as usize, attn.as_mut_ptr() as usize);
                 let nt = if crate::ocr::gemm::prefill_legacy() { 1 } else { pool.threads().min(m).max(1) };
@@ -1431,10 +1275,6 @@ impl Model {
         PrefillOut { hidden: x, tokens: m, secs: t0.elapsed().as_secs_f64() }
     }
 
-    
-    
-    
-    
     pub fn output_nll(&self, hidden: &[f32], rows: usize, targets: &[u32]) -> (f64, usize) {
         let n_embd = self.cfg.n_embd;
         assert_eq!(hidden.len(), rows * n_embd, "output_nll: hidden must be rows x n_embd");
@@ -1465,14 +1305,10 @@ impl Model {
         (total, rows)
     }
 
-    
     pub fn generate(&mut self, prompt: &str, max_new: usize, stop: &[u32]) -> GenResult {
         self.generate_opt(prompt, max_new, stop, true)
     }
 
-    
-    
-    
     pub fn generate_ref(&mut self, prompt: &str, max_new: usize, stop: &[u32]) -> GenResult {
         self.generate_opt(prompt, max_new, stop, false)
     }
@@ -1482,7 +1318,6 @@ impl Model {
         if ids.is_empty() {
             return GenResult { text: String::new(), ids: Vec::new(), prefill_tokens: 0, prefill_s: 0.0, decode_tokens: 0, decode_s: 0.0 };
         }
-        
         
         if ids.len() > self.max_ctx {
             ids.drain(..ids.len() - self.max_ctx);
@@ -1529,17 +1364,10 @@ impl Model {
         }
     }
 
-    
-    
-    
-    
     pub fn perplexity(&mut self, text: &str, ctx: usize) -> PplResult {
         self.perplexity_with(text, ctx, false)
     }
 
-    
-    
-    
     pub fn perplexity_with(&mut self, text: &str, ctx: usize, int_prefill: bool) -> PplResult {
         let saved = self.int_prefill;
         self.int_prefill = int_prefill;
@@ -1551,10 +1379,8 @@ impl Model {
     fn perplexity_inner(&mut self, text: &str, ctx: usize) -> PplResult {
         let ids = self.tok.encode(text);
         
-        
         let ctx = ctx.min(self.max_ctx).min(ids.len()).max(1);
         if ids.len() < 3 || ctx < 3 {
-            
             
             return PplResult { ppl: f64::NAN, mean_nll: f64::NAN, scored: 0, windows: 0, tokens: ids.len(), secs: 0.0 };
         }
@@ -1641,7 +1467,6 @@ pub struct PplResult {
     pub secs: f64,
 }
 
-
 pub fn peak_rss_mb() -> Option<f64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
     for line in s.lines() {
@@ -1653,13 +1478,9 @@ pub fn peak_rss_mb() -> Option<f64> {
     None
 }
 
-
-
 pub fn chatml_prompt(user: &str) -> String {
     format!("<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n")
 }
-
-
 
 fn head_token_allowed(b: &[u8]) -> bool {
     let ok = |c: u32| {
@@ -1701,4 +1522,3 @@ fn head_token_allowed(b: &[u8]) -> bool {
     }
     true
 }
-

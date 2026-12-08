@@ -1,4 +1,3 @@
-
 use crate::mesh::*;
 use std::collections::HashMap;
 
@@ -41,12 +40,6 @@ impl Builder {
     }
 }
 
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     if bytes.is_empty() {
@@ -77,21 +70,10 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     Err(Error::malformed("STL", "byte 0", format!("{} bytes is too short for binary STL (84 minimum) and the content is not ASCII STL", bytes.len())))
 }
 
-
-
-
 fn f32_at(b: &[u8], o: usize) -> Option<f64> {
     let at: [u8; 4] = b.get(o..o.checked_add(4)?)?.try_into().ok()?;
     Some(f32::from_le_bytes(at) as f64)
 }
-
-
-
-
-
-
-
-
 
 fn read_binary(bytes: &[u8], count: usize) -> Result<(Mesh, Report), Error> {
     let mut b = Builder::new(Format::StlBinary);
@@ -120,8 +102,6 @@ fn read_binary(bytes: &[u8], count: usize) -> Result<(Mesh, Report), Error> {
     }
     if count > 0 {
         
-        
-        
         let name = String::from_utf8_lossy(bytes.get(..80).unwrap_or(bytes)).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string();
         b.mesh.parts.push(Part { name, first_triangle: 0, triangle_count: count });
     }
@@ -136,9 +116,6 @@ fn num(tok: &str, line: usize) -> Result<f64, Error> {
     }
 }
 
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn vec3(toks: &[&str], line: usize) -> Result<Vec3, Error> {
     if toks.len() != 3 {
@@ -146,31 +123,6 @@ fn vec3(toks: &[&str], line: usize) -> Result<Vec3, Error> {
     }
     Ok([num(toks[0], line)?, num(toks[1], line)?, num(toks[2], line)?])
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn read_ascii(text: &str) -> Result<(Mesh, Report), Error> {
@@ -248,12 +200,6 @@ fn read_ascii(text: &str) -> Result<(Mesh, Report), Error> {
     b.finish(report, "STL ASCII")
 }
 
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn facet_normals(mesh: &Mesh, report: &mut Report) -> Vec<Vec3> {
     let mut computed = 0usize;
@@ -316,14 +262,6 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
 fn sanitize(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn write_ascii(mesh: &Mesh) -> Result<Written, Error> {

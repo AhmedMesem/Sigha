@@ -1,12 +1,4 @@
-
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum VopType { I, P, B, S }
@@ -17,8 +9,6 @@ impl VopType {
     }
 }
 
-
-
 pub struct Vop {
     pub offset: usize,
     pub kind: VopType,
@@ -26,8 +16,6 @@ pub struct Vop {
 
 const VOP_START: [u8; 4] = [0x00, 0x00, 0x01, 0xB6];
 const GOV_START: [u8; 4] = [0x00, 0x00, 0x01, 0xB3];
-
-
 
 pub fn find_vop(sample: &[u8]) -> Result<Vop> {
     let at = sample.windows(4).position(|w| w == VOP_START)
@@ -43,14 +31,12 @@ pub fn find_vop(sample: &[u8]) -> Result<Vop> {
     Ok(Vop { offset: at, kind })
 }
 
-
 pub struct Summary {
     pub frames: usize,
     pub i: usize,
     pub p: usize,
     pub b: usize,
     pub s: usize,
-    
     
     pub with_header_bytes: usize,
     
@@ -74,10 +60,7 @@ pub fn summarise(samples: &[&[u8]]) -> Result<Summary> {
     Ok(out)
 }
 
-
-
 pub struct Bits<'a> { d: &'a [u8], bit: usize }
-
 
 impl<'a> Bits<'a> {
     pub fn tell(&self) -> usize { self.bit }
@@ -102,13 +85,11 @@ impl<'a> Bits<'a> {
     pub fn bits_read(&self) -> usize { self.bit }
 }
 
-
 #[derive(Debug)]
 pub struct Vol {
     pub width: usize,
     pub height: usize,
     pub verid: u8,
-    
     
     pub parsed_through_not_8_bit: bool,
     
@@ -116,26 +97,16 @@ pub struct Vol {
     
     pub quant_type: bool,
     
-    
     pub interlaced: bool,
-    
-    
     
     pub resync_markers: bool,
 }
 
-
-
 pub fn parse_vol(asc: &[u8]) -> Result<Vol> {
-    
-    
-    
     
     if asc.len() < 6 { return err("mpeg4: the decoder config is too short to hold a visual object sequence"); }
     let vos = u32::from_be_bytes([asc[0], asc[1], asc[2], asc[3]]);
     if vos != 0x1B0 { return err(format!("mpeg4: expected a visual object sequence start code, got 0x{vos:06X}")); }
-    
-    
     
     check_profile(asc[4])?;
     let at = (0..asc.len().saturating_sub(4))
@@ -177,9 +148,6 @@ pub fn parse_vol(asc: &[u8]) -> Result<Vol> {
     let height = b.u(13)? as usize;
     b.marker()?;
     
-    
-    
-    
     let interlaced = b.flag()?;
     let _obmc_disable = b.flag()?;
     let sprite = if verid == 1 { b.u(1)? } else { b.u(2)? };
@@ -191,19 +159,13 @@ pub fn parse_vol(asc: &[u8]) -> Result<Vol> {
         if b.flag()? { for _ in 0..64 { let _ = b.u(8)?; } }
     }
     
-    
-    
     if verid != 1 && b.flag()? {
         return err("mpeg4: quarter_sample is not decoded here; this build does Simple Profile, which has no quarter-pel");
     }
     let complexity_estimation_disable = b.flag()?;
     if !complexity_estimation_disable { return err("mpeg4: complexity estimation is not decoded here"); }
     
-    
-    
     let resync_marker_disabled = b.flag()?;
-    
-    
     
     if b.flag()? {
         if b.flag()? { return err("mpeg4: reversible_vlc is not decoded here"); }
@@ -216,10 +178,6 @@ pub fn parse_vol(asc: &[u8]) -> Result<Vol> {
         time_resolution: _vop_time_increment_resolution.max(1), quant_type, interlaced,
         resync_markers: !resync_marker_disabled })
 }
-
-
-
-
 
 pub fn idct_reference(coeffs: &[i32; 64], out: &mut [i32; 64]) {
     let mut cos = [[0f64; 8]; 8];
@@ -242,7 +200,6 @@ pub fn idct_reference(coeffs: &[i32; 64], out: &mut [i32; 64]) {
     }
 }
 
-
 #[derive(Debug)]
 pub struct VopHeader {
     pub kind: VopType,
@@ -255,14 +212,11 @@ pub struct VopHeader {
     pub coded: bool,
 }
 
-
 pub fn parse_vop(sample: &[u8], vol: &Vol) -> Result<VopHeader> {
     let v = find_vop(sample)?;
     let mut b = Bits::new(&sample[v.offset..]);
     let sc = b.u(32)?;
     if sc != 0x1B6 { return err("mpeg4: expected a VOP start code"); }
-    
-    
     
     let kind = match b.u(2)? {
         0 => VopType::I,
@@ -287,12 +241,7 @@ pub fn parse_vop(sample: &[u8], vol: &Vol) -> Result<VopHeader> {
     Ok(VopHeader { kind, time_increment, quant, intra_dc_vlc_thr, coded: true })
 }
 
-
-
 pub fn check_profile(profile_level: u8) -> Result<()> {
-    
-    
-    
     
     match profile_level {
         0x00..=0x09 => Ok(()),
@@ -300,5 +249,3 @@ pub fn check_profile(profile_level: u8) -> Result<()> {
             "mpeg4: profile_and_level_indication 0x{v:02X} is not decoded here; this build does Simple Profile only")),
     }
 }
-
-

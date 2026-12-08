@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -19,7 +8,6 @@ pub const GGML_TYPE_Q4_0: u32 = 2;
 pub const GGML_TYPE_Q8_0: u32 = 8;
 pub const GGML_TYPE_Q4_K: u32 = 12;
 pub const GGML_TYPE_Q6_K: u32 = 14;
-
 
 pub fn type_layout(ty: u32) -> Option<(usize, usize)> {
     match ty {
@@ -44,7 +32,6 @@ pub fn type_name(ty: u32) -> &'static str {
         _ => "other",
     }
 }
-
 
 #[derive(Debug, Clone)]
 pub enum Val {
@@ -106,7 +93,6 @@ pub struct TensorInfo {
     pub ty: u32,
     pub offset: u64,
     
-    
     nbytes: u64,
 }
 
@@ -126,7 +112,6 @@ impl TensorInfo {
         self.nbytes as usize
     }
 
-    
     fn nbytes_checked(&self) -> Result<u64, String> {
         let (bs, be) = type_layout(self.ty)
             .ok_or_else(|| format!("gguf: tensor {} has unsupported ggml type {}", self.name, self.ty))?;
@@ -153,9 +138,6 @@ pub struct Gguf {
     pub tensors: Vec<TensorInfo>,
     index: HashMap<String, usize>,
 }
-
-
-
 
 struct Rd {
     r: BufReader<File>,
@@ -245,7 +227,6 @@ impl Rd {
                     return Err(format!("gguf: array of {n} values exceeds the {left} bytes left"));
                 }
                 
-                
                 let mut a = Vec::with_capacity((n as usize).min(1 << 20));
                 for _ in 0..n {
                     a.push(self.val(et, depth + 1)?);
@@ -284,9 +265,6 @@ impl Gguf {
         }
         let n_tensors = r.u64()?;
         let n_kv = r.u64()?;
-        
-        
-        
         
         for (what, n) in [("tensors", n_tensors), ("metadata entries", n_kv)] {
             if n > len {
@@ -330,8 +308,6 @@ impl Gguf {
         let data_start = align_up(header_end, alignment);
         let file = r.r.into_inner();
 
-        
-        
         for t in tensors.iter_mut() {
             let n = t.nbytes_checked()?;
             let end = data_start
@@ -362,7 +338,6 @@ impl Gguf {
         self.index.get(name).map(|&i| &self.tensors[i])
     }
 
-    
     pub fn read_raw(&mut self, name: &str) -> Result<Vec<u8>, String> {
         let info = self
             .tensor(name)
@@ -370,7 +345,6 @@ impl Gguf {
             .clone();
         let n = info.nbytes();
         let at = self.data_start + info.offset;
-        
         
         if at.checked_add(n as u64).map_or(true, |end| end > self.file_len()) {
             return Err(format!("gguf: tensor {name} runs past the end of the file"));
@@ -388,8 +362,6 @@ impl Gguf {
     pub fn has(&self, name: &str) -> bool {
         self.index.contains_key(name)
     }
-
-    
 
     pub fn u32_of(&self, key: &str) -> Option<u32> {
         self.meta.get(key).and_then(|v| v.as_u32())
@@ -420,4 +392,3 @@ impl Gguf {
         Some(out)
     }
 }
-

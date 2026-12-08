@@ -1,24 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const SS: u32 = 4;
-
 
 pub struct Coverage {
     pub x: u32,
@@ -28,7 +8,6 @@ pub struct Coverage {
     pub data: Vec<u8>,
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Edge {
     pub x0: f32,
@@ -37,12 +16,7 @@ pub struct Edge {
     pub y1: f32,
 }
 
-
-
-
 pub fn poly_edges(subpaths: &[&[(f32, f32)]], k: f32, ox: f32, oy: f32) -> Vec<Edge> {
-    
-    
     
     let (k, ox, oy) = (k * SS as f32, ox * SS as f32, oy * SS as f32);
     let mut out = Vec::new();
@@ -64,12 +38,6 @@ pub fn poly_edges(subpaths: &[&[(f32, f32)]], k: f32, ox: f32, oy: f32) -> Vec<E
     out
 }
 
-
-
-
-
-
-
 pub fn fill_edges(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Vec<u8> {
     let c = fill_edges_bbox(edges, w, h, dx, dy);
     let mut out = vec![0u8; (w * h) as usize];
@@ -80,17 +48,6 @@ pub fn fill_edges(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Vec<u8> {
     }
     out
 }
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Coverage {
     if w == 0 || h == 0 || edges.is_empty() {
@@ -121,9 +78,6 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
     let (sx0, sx1) = (px0 * SS, px1 * SS);
     let mut cov = vec![0u8; (bw * bh) as usize];
 
-    
-    
-    
     let tops: Vec<f32> = edges.iter().map(|e| e.y0.min(e.y1)).collect();
     let mut order: Vec<u32> = (0..edges.len() as u32).collect();
     order.sort_by(|&a, &b| {
@@ -133,16 +87,6 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
             .then(a.cmp(&b))
     });
     let mut next = 0usize;
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     let mut crossings: Vec<(f32, u32, i32)> = Vec::with_capacity(1024);
     for sy in (py0 * SS)..(py1 * SS) {
@@ -189,14 +133,6 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
         for &(x, _, wnd) in &crossings {
             if wind != 0 && x > prev_x {
                 
-                
-                
-                
-                
-                
-                
-                
-                
                 let lo = ((prev_x as f64) - 0.5).ceil().max(sx0 as f64).min(sx1 as f64) as usize;
                 let hi = ((x as f64) - 0.5).ceil().max(sx0 as f64).min(sx1 as f64) as usize;
                 if hi > lo {
@@ -219,4 +155,3 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
     }
     Coverage { x: px0, y: py0, w: bw, h: bh, data: cov }
 }
-

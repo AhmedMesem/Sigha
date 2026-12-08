@@ -1,27 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn sad_16x16(
     a: &[u8],
     a_off: usize,
@@ -35,8 +11,6 @@ pub fn sad_16x16(
     {
         if std::arch::is_x86_feature_detected!("sse2") {
             
-            
-            
             return unsafe { x86::sad_16x16(a, a_off, a_stride, b, b_off, b_stride, cap) };
         }
     }
@@ -44,13 +18,11 @@ pub fn sad_16x16(
     {
         if std::arch::is_aarch64_feature_detected!("neon") {
             
-            
             return unsafe { neon::sad_16x16(a, a_off, a_stride, b, b_off, b_stride, cap) };
         }
     }
     scalar(a, a_off, a_stride, b, b_off, b_stride, cap)
 }
-
 
 pub fn scalar(
     a: &[u8],
@@ -129,7 +101,6 @@ mod neon {
             let va = vld1q_u8(pa);
             let vb = vld1q_u8(pb);
             
-            
             let d = vabdq_u8(va, vb);
             
             let pair = vpaddlq_u8(d);
@@ -143,4 +114,3 @@ mod neon {
         sad
     }
 }
-

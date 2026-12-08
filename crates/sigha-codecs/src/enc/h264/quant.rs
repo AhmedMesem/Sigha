@@ -1,27 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::video::h264::transform;
-
-
-
-
-
 
 pub fn scan_order() -> [usize; 16] {
     let mut out = [0usize; 16];
@@ -35,9 +12,6 @@ pub fn scan_order() -> [usize; 16] {
     out
 }
 
-
-
-
 pub fn pos_class(i: usize) -> usize {
     let (x, y) = (i % 4, i / 4);
     match (x % 2, y % 2) {
@@ -47,13 +21,7 @@ pub fn pos_class(i: usize) -> usize {
     }
 }
 
-
-
-
-
-
 pub fn decoder_scale(m: usize, class: usize) -> i32 {
-    
     
     let pos = match class {
         0 => 0,
@@ -66,24 +34,6 @@ pub fn decoder_scale(m: usize, class: usize) -> i32 {
     block[pos]
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn forward_table() -> [[i32; 4]; 6] {
     const MF: [[i32; 4]; 6] = [
         [13107, 5243, 8066, 0],
@@ -95,11 +45,6 @@ pub fn forward_table() -> [[i32; 4]; 6] {
     ];
     MF
 }
-
-
-
-
-
 
 pub fn forward_transform(block: &[i32; 16]) -> [i32; 16] {
     let mut tmp = [0i32; 16];
@@ -123,13 +68,6 @@ pub fn forward_transform(block: &[i32; 16]) -> [i32; 16] {
     out
 }
 
-
-
-
-
-
-
-
 pub fn quantise(w: &[i32; 16], qp: i32, mf: &[[i32; 4]; 6]) -> [i32; 16] {
     let qp = qp.clamp(0, 51);
     let m = (qp % 6) as usize;
@@ -145,18 +83,11 @@ pub fn quantise(w: &[i32; 16], qp: i32, mf: &[[i32; 4]; 6]) -> [i32; 16] {
     out
 }
 
-
-
 pub fn quantise_ac(w: &[i32; 16], qp: i32, mf: &[[i32; 4]; 6]) -> [i32; 16] {
     let mut levels = quantise(w, qp, mf);
     levels[0] = 0;
     levels
 }
-
-
-
-
-
 
 pub fn forward_hadamard_luma(dc: &mut [i32; 16]) {
     for y in 0..4 {
@@ -177,7 +108,6 @@ pub fn forward_hadamard_luma(dc: &mut [i32; 16]) {
     }
 }
 
-
 pub fn forward_hadamard_chroma(dc: &mut [i32; 4]) {
     let (c00, c01, c10, c11) = (dc[0], dc[1], dc[2], dc[3]);
     let (t00, t01, t10, t11) = (c00 + c10, c01 + c11, c00 - c10, c01 - c11);
@@ -195,14 +125,6 @@ fn div_round(numerator: i64, denominator: i64) -> i32 {
     v as i32
 }
 
-
-
-
-
-
-
-
-
 pub fn quantise_dc_luma(w00: &[i32; 16], qp: i32) -> [i32; 16] {
     let qp = qp.clamp(0, 51);
     let m = (qp % 6) as usize;
@@ -217,12 +139,6 @@ pub fn quantise_dc_luma(w00: &[i32; 16], qp: i32) -> [i32; 16] {
     }
     out
 }
-
-
-
-
-
-
 
 pub fn quantise_dc_chroma(w00: &[i32; 4], qp: i32) -> [i32; 4] {
     let qp = qp.clamp(0, 51);
@@ -239,9 +155,6 @@ pub fn quantise_dc_chroma(w00: &[i32; 4], qp: i32) -> [i32; 4] {
     out
 }
 
-
-
-
 pub fn reconstruct(levels_raster: &[i32; 16], qp: i32, pred: &[i32; 16], ac_only: bool) -> [i32; 16] {
     let mut block = *levels_raster;
     let scaling = transform::scaling_for(true);
@@ -256,4 +169,3 @@ pub fn reconstruct(levels_raster: &[i32; 16], qp: i32, pred: &[i32; 16], ac_only
     }
     block
 }
-

@@ -1,59 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Pt {
     pub x: f32,
@@ -65,10 +9,6 @@ impl Pt {
         Pt { x, y }
     }
 }
-
-
-
-
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Stats {
@@ -88,7 +28,6 @@ pub struct Stats {
     pub solid: u64,
     
     pub opaque: u64,
-    
     
     pub px_tests_hi: u64,
     pub edge_tests_hi: u64,
@@ -111,25 +50,12 @@ impl Stats {
     }
 }
 
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy)]
 pub struct Triangle {
     p0: Pt,
     p1: Pt,
     p2: Pt,
     inv_d: f32,
-    
-    
-    
-    
-    
-    
     
     tl0: bool,
     tl1: bool,
@@ -141,9 +67,6 @@ pub struct Triangle {
 }
 
 impl Triangle {
-    
-    
-    
     
     pub fn new(a: Pt, b: Pt, c: Pt) -> Option<(Triangle, bool)> {
         let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
@@ -182,7 +105,6 @@ impl Triangle {
         Some((t, swapped))
     }
 
-    
     pub fn points(&self) -> [Pt; 3] {
         [self.p0, self.p1, self.p2]
     }
@@ -195,8 +117,6 @@ impl Triangle {
         }
     }
 
-    
-    
     #[inline]
     pub fn edge_val(&self, i: usize, px: f32, py: f32) -> f32 {
         match i {
@@ -218,10 +138,6 @@ impl Triangle {
         }
     }
 
-    
-    
-    
-    
     #[inline]
     pub fn weights(&self, px: f32, py: f32) -> (f32, f32, f32) {
         (
@@ -231,15 +147,12 @@ impl Triangle {
         )
     }
 
-    
-    
     #[inline]
     pub fn cond(&self, i: usize, px: f32, py: f32) -> bool {
         let l = self.edge_val(i, px, py);
         l > 0.0 || (l == 0.0 && self.tl(i))
     }
 
-    
     #[inline]
     pub fn covers(&self, px: f32, py: f32) -> Option<(f32, f32, f32)> {
         let (l0, l1, l2) = self.weights(px, py);
@@ -253,12 +166,6 @@ impl Triangle {
         }
     }
 
-    
-    
-    
-    
-    
-    
     #[inline]
     pub fn row_span(
         &self,
@@ -356,14 +263,6 @@ impl Triangle {
     }
 }
 
-
-
-
-
-
-
-
-
 #[derive(Default)]
 pub struct SpanWalk {
     hits: Vec<(usize, i32, i32)>,
@@ -384,8 +283,6 @@ impl SpanWalk {
         }
     }
 
-    
-    
     pub fn row(
         &mut self,
         tris: &[Triangle],
@@ -410,7 +307,6 @@ impl SpanWalk {
         }
         self.taken.clear();
         for (ti, lo, hi) in self.hits.iter().copied() {
-            
             
             self.segs.clear();
             self.segs.push((lo, hi));
@@ -443,19 +339,10 @@ impl SpanWalk {
     }
 }
 
-
-
-
-
 #[inline]
 pub fn to_u8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
-
-
-
-
-
 
 #[inline]
 pub fn blend_over(dst: &mut [u8; 4], src: [f32; 4]) {
@@ -472,8 +359,6 @@ pub fn blend_over(dst: &mut [u8; 4], src: [f32; 4]) {
     }
 }
 
-
-
 #[inline]
 pub fn blend_over_at(fb: &mut [u8], at: usize, src: [f32; 4]) {
     let end = match at.checked_add(4) {
@@ -481,18 +366,12 @@ pub fn blend_over_at(fb: &mut [u8], at: usize, src: [f32; 4]) {
         None => return,
     };
     
-    
-    
-    
     let px = match fb.get_mut(at..end).map(<&mut [u8; 4]>::try_from) {
         Some(Ok(px)) => px,
         _ => return,
     };
     blend_over(px, src);
 }
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scissor {
@@ -507,7 +386,6 @@ impl Scissor {
         Scissor { x0, y0, x1, y1 }
     }
 
-    
     pub fn intersect(self, o: Scissor) -> Scissor {
         Scissor {
             x0: self.x0.max(o.x0),
@@ -517,24 +395,14 @@ impl Scissor {
         }
     }
 
-    
     pub fn is_empty(self) -> bool {
         self.x0 >= self.x1 || self.y0 >= self.y1
     }
 
-    
-    
     pub fn surface(w: u32, h: u32) -> Scissor {
         Scissor::new(0, 0, w as i32, h as i32)
     }
 }
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone)]
 pub struct Mask {
@@ -562,7 +430,6 @@ impl Mask {
         self.h
     }
 
-    
     pub fn get(&self, x: u32, y: u32) -> u8 {
         if x >= self.w || y >= self.h {
             return 0;
@@ -571,7 +438,6 @@ impl Mask {
         self.data.get(i).copied().unwrap_or(0)
     }
 
-    
     pub fn set(&mut self, x: u32, y: u32, v: u8) -> bool {
         if x >= self.w || y >= self.h {
             return false;
@@ -586,20 +452,16 @@ impl Mask {
         }
     }
 
-    
-    
     pub fn multiply(&mut self, x: u32, y: u32, m: u8) {
         let cur = self.get(x, y);
         let v = (cur as u32 * m as u32 / 255) as u8;
         self.set(x, y, v);
     }
 
-    
     pub fn as_slice(&self) -> &[u8] {
         &self.data
     }
 
-    
     pub fn area_coverage(&self, dw: u32, dh: u32, x: u32, y: u32) -> u8 {
         mask_area_coverage(&self.data, self.w, self.h, dw, dh, x, y)
     }
@@ -608,17 +470,6 @@ impl Mask {
         self.data
     }
 }
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn mask_area_coverage(mask: &[u8], mw: u32, mh: u32, dw: u32, dh: u32, x: u32, y: u32) -> u8 {
     if mw == 0 || mh == 0 || dw == 0 || dh == 0 || x >= dw || y >= dh {
@@ -657,4 +508,3 @@ pub fn mask_area_coverage(mask: &[u8], mw: u32, mh: u32, dw: u32, dh: u32, x: u3
     }
     to_u8(sum / area / 255.0)
 }
-

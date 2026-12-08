@@ -1,33 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
-
-
 
 pub const REFUSALS: &[(&str, &str)] = &[
     ("a second audio track", "one audio track is written; a second would need a third sample table and a third chunk layout"),
@@ -40,9 +11,7 @@ pub const REFUSALS: &[(&str, &str)] = &[
     ("a sample entry this writer does not know", "only avc1 is written; every other codec needs its own entry and config box"),
 ];
 
-
 const MAX_SAMPLE: usize = u32::MAX as usize;
-
 
 #[derive(Clone, Debug)]
 pub struct VideoSpec {
@@ -51,7 +20,6 @@ pub struct VideoSpec {
     
     pub height: u32,
     
-    
     pub timescale: u32,
     
     pub sps: Vec<u8>,
@@ -59,35 +27,22 @@ pub struct VideoSpec {
     pub pps: Vec<u8>,
 }
 
-
-
-
-
-
 #[derive(Clone, Debug)]
 pub struct AudioSpec {
-    
     
     pub sample_rate: u32,
     
     pub channels: u8,
     
-    
     pub asc: Vec<u8>,
-    
-    
-    
     
     pub priming: u32,
 }
 
-
 #[derive(Clone, Debug)]
 pub struct AudioSample {
     
-    
     pub bytes: Vec<u8>,
-    
     
     pub duration: u32,
 }
@@ -98,14 +53,12 @@ impl AudioSample {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Sample {
     
     pub bytes: Vec<u8>,
     
     pub duration: u32,
-    
     
     pub cts: i32,
     
@@ -118,10 +71,6 @@ impl Sample {
         Sample { bytes, duration, cts: 0, sync: true }
     }
 }
-
-
-
-
 
 #[derive(Default)]
 pub struct Mp4Writer {
@@ -136,8 +85,6 @@ impl Mp4Writer {
         Mp4Writer::default()
     }
 
-    
-    
     pub fn set_video(&mut self, spec: VideoSpec) -> Result<()> {
         if self.video.is_some() {
             return refuse("more than one video track", "a second set_video call");
@@ -164,8 +111,6 @@ impl Mp4Writer {
         Ok(())
     }
 
-    
-    
     pub fn set_audio(&mut self, spec: AudioSpec) -> Result<()> {
         if self.audio.is_some() {
             return refuse("a second audio track", "a second set_audio call");
@@ -186,7 +131,6 @@ impl Mp4Writer {
         Ok(())
     }
 
-    
     pub fn push_audio(&mut self, s: AudioSample) -> Result<()> {
         if self.audio.is_none() {
             return err("mp4_write: an audio sample arrived before the audio track was declared");
@@ -204,12 +148,10 @@ impl Mp4Writer {
         Ok(())
     }
 
-    
     pub fn audio_len(&self) -> usize {
         self.audio_samples.len()
     }
 
-    
     pub fn push(&mut self, s: Sample) -> Result<()> {
         if self.video.is_none() {
             return err("mp4_write: a sample arrived before the video track was declared");
@@ -227,7 +169,6 @@ impl Mp4Writer {
         Ok(())
     }
 
-    
     pub fn len(&self) -> usize {
         self.samples.len()
     }
@@ -236,7 +177,6 @@ impl Mp4Writer {
         self.samples.is_empty()
     }
 
-    
     pub fn finish(&self) -> Result<Vec<u8>> {
         let spec = match &self.video {
             Some(v) => v,
@@ -245,7 +185,6 @@ impl Mp4Writer {
         if self.samples.is_empty() {
             return refuse("a track with no samples", "nothing was pushed");
         }
-        
         
         let audio = match (&self.audio, self.audio_samples.is_empty()) {
             (None, _) => None,
@@ -258,8 +197,6 @@ impl Mp4Writer {
         let mdat_header = 8u64;
         let first = ftyp.len() as u64 + mdat_header;
 
-        
-        
         let order = match audio {
             None => (0..self.samples.len()).map(|i| (false, i)).collect(),
             Some(a) => interleave_order(&self.samples, spec.timescale, a.sample_rate, &self.audio_samples),
@@ -274,7 +211,6 @@ impl Mp4Writer {
         }
         let mdat_len = at - first;
 
-        
         let mut video_offsets: Vec<u64> = vec![0; self.samples.len()];
         let mut audio_offsets: Vec<u64> = vec![0; self.audio_samples.len()];
         for (n, &(is_audio, i)) in order.iter().enumerate() {
@@ -309,8 +245,6 @@ fn refuse<T>(name: &str, detail: &str) -> Result<T> {
     Err(MediaError(format!("mp4_write: {name} is not written here ({detail})")))
 }
 
-
-
 fn boxed(ty: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(body.len() + 8);
     v.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
@@ -336,8 +270,6 @@ fn ftyp_box() -> Vec<u8> {
     boxed(b"ftyp", &b)
 }
 
-
-
 fn unity_matrix() -> [u8; 36] {
     let mut m = [0u8; 36];
     m[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -353,8 +285,6 @@ fn moov_box(
     audio: Option<(&AudioSpec, &[AudioSample], &[u64])>,
 ) -> Result<Vec<u8>> {
     let video_total: u64 = samples.iter().map(|s| s.duration as u64).sum();
-    
-    
     
     let movie_ts = spec.timescale;
     let audio_total: u64 = audio.map(|(_, a, _)| a.iter().map(|s| s.duration as u64).sum()).unwrap_or(0);
@@ -373,19 +303,12 @@ fn moov_box(
     Ok(boxed(b"moov", &body))
 }
 
-
 fn scale_ticks(ticks: u64, from: u32, to: u32) -> u64 {
     if from == 0 {
         return 0;
     }
     ((ticks as u128 * to as u128 + from as u128 / 2) / from as u128) as u64
 }
-
-
-
-
-
-
 
 fn interleave_order(
     video: &[Sample],
@@ -422,7 +345,6 @@ fn interleave_order(
 fn mvhd_box(timescale: u32, duration: u64, next_track_id: u32) -> Vec<u8> {
     let mut b = Vec::new();
     if duration > u32::MAX as u64 {
-        
         
         b.extend_from_slice(&0u64.to_be_bytes()); 
         b.extend_from_slice(&0u64.to_be_bytes()); 
@@ -469,7 +391,6 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     t.extend_from_slice(&(spec.height << 16).to_be_bytes());
     body.extend_from_slice(&full_box(b"tkhd", 0, 7, &t));
 
-    
     let mut mdia = Vec::new();
     let mut md = Vec::new();
     md.extend_from_slice(&0u32.to_be_bytes()); 
@@ -487,14 +408,12 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     h.extend_from_slice(b"VideoHandler\0");
     mdia.extend_from_slice(&full_box(b"hdlr", 0, 0, &h));
 
-    
     let mut minf = Vec::new();
     let mut vm = Vec::new();
     vm.extend_from_slice(&0u16.to_be_bytes()); 
     vm.extend_from_slice(&[0u8; 6]); 
     minf.extend_from_slice(&full_box(b"vmhd", 0, 1, &vm));
 
-    
     let mut dref_body = Vec::new();
     dref_body.extend_from_slice(&1u32.to_be_bytes()); 
     dref_body.extend_from_slice(&full_box(b"url ", 0, 1, &[]));
@@ -509,13 +428,11 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
 fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec<u8>> {
     let mut b = Vec::new();
 
-    
     let mut stsd = Vec::new();
     stsd.extend_from_slice(&1u32.to_be_bytes()); 
     stsd.extend_from_slice(&avc1_entry(spec));
     b.extend_from_slice(&full_box(b"stsd", 0, 0, &stsd));
 
-    
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for s in samples {
         match runs.last_mut() {
@@ -531,8 +448,6 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
     }
     b.extend_from_slice(&full_box(b"stts", 0, 0, &stts));
 
-    
-    
     if samples.iter().any(|s| s.cts != 0) {
         let negative = samples.iter().any(|s| s.cts < 0);
         let mut cruns: Vec<(u32, i32)> = Vec::new();
@@ -547,15 +462,11 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
         for (count, off) in &cruns {
             ctts.extend_from_slice(&count.to_be_bytes());
             
-            
-            
             ctts.extend_from_slice(&(*off as u32).to_be_bytes());
         }
         b.extend_from_slice(&full_box(b"ctts", if negative { 1 } else { 0 }, 0, &ctts));
     }
 
-    
-    
     let mut stsc = Vec::new();
     stsc.extend_from_slice(&1u32.to_be_bytes()); 
     stsc.extend_from_slice(&1u32.to_be_bytes()); 
@@ -563,7 +474,6 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
     stsc.extend_from_slice(&1u32.to_be_bytes()); 
     b.extend_from_slice(&full_box(b"stsc", 0, 0, &stsc));
 
-    
     let mut stsz = Vec::new();
     stsz.extend_from_slice(&0u32.to_be_bytes()); 
     stsz.extend_from_slice(&(samples.len() as u32).to_be_bytes());
@@ -572,9 +482,6 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
     }
     b.extend_from_slice(&full_box(b"stsz", 0, 0, &stsz));
 
-    
-    
-    
     let wide = offsets.iter().any(|&o| o > u32::MAX as u64);
     let mut stco = Vec::new();
     stco.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
@@ -587,8 +494,6 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
     }
     b.extend_from_slice(&full_box(if wide { b"co64" } else { b"stco" }, 0, 0, &stco));
 
-    
-    
     if samples.iter().any(|s| !s.sync) {
         let syncs: Vec<u32> = samples
             .iter()
@@ -621,11 +526,9 @@ fn audio_trak_box(
         ));
     }
     
-    
     let presented = total - a.priming as u64;
     let dur_movie = scale_ticks(presented, a.sample_rate, movie_ts);
     let mut body = Vec::new();
-    
     
     let mut t = Vec::new();
     t.extend_from_slice(&0u32.to_be_bytes()); 
@@ -643,8 +546,6 @@ fn audio_trak_box(
     t.extend_from_slice(&0u32.to_be_bytes()); 
     body.extend_from_slice(&full_box(b"tkhd", 0, 7, &t));
 
-    
-    
     if a.priming > 0 {
         let mut elst = Vec::new();
         elst.extend_from_slice(&1u32.to_be_bytes()); 
@@ -654,7 +555,6 @@ fn audio_trak_box(
         body.extend_from_slice(&boxed(b"edts", &full_box(b"elst", 0, 0, &elst)));
     }
 
-    
     let mut mdia = Vec::new();
     let mut md = Vec::new();
     md.extend_from_slice(&0u32.to_be_bytes()); 
@@ -672,7 +572,6 @@ fn audio_trak_box(
     h.extend_from_slice(b"SoundHandler\0");
     mdia.extend_from_slice(&full_box(b"hdlr", 0, 0, &h));
 
-    
     let mut minf = Vec::new();
     let mut sm = Vec::new();
     sm.extend_from_slice(&0u16.to_be_bytes()); 
@@ -689,9 +588,6 @@ fn audio_trak_box(
     body.extend_from_slice(&boxed(b"mdia", &mdia));
     Ok(boxed(b"trak", &body))
 }
-
-
-
 
 fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Result<Vec<u8>> {
     let mut b = Vec::new();
@@ -716,8 +612,6 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
     }
     b.extend_from_slice(&full_box(b"stts", 0, 0, &stts));
 
-    
-    
     let mut stsc = Vec::new();
     stsc.extend_from_slice(&1u32.to_be_bytes()); 
     stsc.extend_from_slice(&1u32.to_be_bytes()); 
@@ -747,7 +641,6 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
     Ok(b)
 }
 
-
 fn mp4a_entry(a: &AudioSpec) -> Vec<u8> {
     let mut e = Vec::new();
     e.extend_from_slice(&[0u8; 6]); 
@@ -764,8 +657,6 @@ fn mp4a_entry(a: &AudioSpec) -> Vec<u8> {
     boxed(b"mp4a", &e)
 }
 
-
-
 fn esds_box(a: &AudioSpec) -> Vec<u8> {
     
     let mut dsi = Vec::new();
@@ -773,8 +664,6 @@ fn esds_box(a: &AudioSpec) -> Vec<u8> {
     push_desc_len(&mut dsi, a.asc.len());
     dsi.extend_from_slice(&a.asc);
 
-    
-    
     let mut dcd = Vec::new();
     dcd.push(0x40); 
     dcd.push(0x15); 
@@ -799,8 +688,6 @@ fn esds_box(a: &AudioSpec) -> Vec<u8> {
     full_box(b"esds", 0, 0, &b)
 }
 
-
-
 fn push_desc_len(out: &mut Vec<u8>, len: usize) {
     if len < 0x80 {
         out.push(len as u8);
@@ -813,7 +700,6 @@ fn push_desc_len(out: &mut Vec<u8>, len: usize) {
         ]);
     }
 }
-
 
 fn avc1_entry(spec: &VideoSpec) -> Vec<u8> {
     let mut e = Vec::new();
@@ -835,7 +721,6 @@ fn avc1_entry(spec: &VideoSpec) -> Vec<u8> {
     boxed(b"avc1", &e)
 }
 
-
 fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut b = Vec::new();
     b.push(1); 
@@ -852,8 +737,6 @@ fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     boxed(b"avcC", &b)
 }
 
-
 pub fn refusals() -> &'static [(&'static str, &'static str)] {
     REFUSALS
 }
-

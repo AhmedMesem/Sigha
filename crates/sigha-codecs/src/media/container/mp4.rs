@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
 
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +17,6 @@ fn u64be(d: &[u8], o: usize) -> Result<u64> {
     b.copy_from_slice(&d[o..o + 8]);
     Ok(u64::from_be_bytes(b))
 }
-
 
 pub fn boxes(d: &[u8], start: usize, end: usize) -> Result<Vec<Bx>> {
     let mut out = Vec::new();
@@ -54,7 +47,6 @@ pub fn need(d: &[u8], b: &Bx, ty: &[u8; 4]) -> Result<Bx> {
     child(d, b, ty)?.ok_or_else(|| MediaError(format!("mp4: missing {} box", String::from_utf8_lossy(ty))))
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Track {
     pub id: u32,
@@ -72,7 +64,6 @@ pub struct Track {
     
     pub packets: Vec<(u64, u32)>,
     
-    
     pub edit_start: u64,
     
     pub edit_duration: Option<(u64, u32)>,
@@ -83,14 +74,8 @@ pub struct Track {
     
     pub sync: Vec<u32>,
     
-    
-    
-    
-    
     pub entry_boxes: Vec<([u8; 4], usize, usize)>,
 }
-
-
 
 pub struct Sample {
     pub dts: i64,
@@ -105,7 +90,6 @@ impl Track {
     pub fn is_audio(&self) -> bool { &self.handler == b"soun" }
     pub fn codec_name(&self) -> String { String::from_utf8_lossy(&self.codec).to_string() }
     
-    
     pub fn codec_label(&self) -> &'static str {
         if &self.codec == b"mp4a" {
             return match self.object_type { 0x40 | 0x66 | 0x67 | 0x68 => "aac", 0x69 | 0x6B => "mp3", 0xDD => "vorbis", 0 => "mp4a?", _ => "mp4a" };
@@ -113,8 +97,6 @@ impl Track {
         match &self.codec { b"alac" => "alac", b"Opus" => "opus", b"fLaC" => "flac", b"ac-3" => "ac3", b"ec-3" => "eac3", _ => "other" }
     }
     pub fn seconds(&self) -> f64 { if self.timescale == 0 { 0.0 } else { self.duration as f64 / self.timescale as f64 } }
-    
-    
     
     pub fn samples(&self) -> Vec<Sample> {
         let total = self.packets.len();
@@ -127,9 +109,6 @@ impl Track {
             for _ in 0..cnt { if coffs.len() >= total { break; } coffs.push(off as i64); }
         }
         let mut out = Vec::with_capacity(total);
-        
-        
-        
         
         let shift = self.edit_start as i64;
         let mut dts: i64 = 0;
@@ -170,7 +149,6 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
         bits = u16be(d, e + 26)?;
         sample_rate = u32be(d, e + 32)? >> 16; 
     }
-    
     
     let entry_size = if e + 4 <= d.len() { u32be(d, e)? as usize } else { 0 };
     let boxes = if entry_size >= 8 { entry_boxes(d, e + 16, e + entry_size) } else { Vec::new() };
@@ -280,7 +258,6 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
     Ok(Track { id, handler, timescale, duration, codec, channels, bits, sample_rate, object_type, asc, packets, edit_start, edit_duration, stts, ctts, sync, entry_boxes: boxes })
 }
 
-
 pub fn tracks(d: &[u8]) -> Result<Vec<Track>> {
     let top = boxes(d, 0, d.len())?;
     let moov = top.iter().find(|b| &b.ty == b"moov").ok_or_else(|| MediaError("mp4: no moov box".into()))?;
@@ -297,11 +274,9 @@ pub fn tracks(d: &[u8]) -> Result<Vec<Track>> {
     Ok(out)
 }
 
-
 pub fn audio_tracks(d: &[u8]) -> Result<Vec<Track>> {
     Ok(tracks(d)?.into_iter().filter(|t| t.is_audio()).collect())
 }
-
 
 pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(t.total_bytes() as usize);
@@ -313,10 +288,6 @@ pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-
-
-
-
 
 fn entry_boxes(d: &[u8], from: usize, end: usize) -> Vec<([u8; 4], usize, usize)> {
     let end = end.min(d.len());
@@ -343,13 +314,7 @@ pub fn is_mp4(d: &[u8]) -> bool {
     d.len() >= 12 && &d[4..8] == b"ftyp"
 }
 
-
-
-
 pub fn esds(d: &[u8], entry: usize) -> Result<(u8, Vec<u8>)> {
-    
-    
-    
     
     let lim = (entry + 300).min(d.len());
     let mut esds_at = None;
@@ -383,7 +348,6 @@ pub fn esds(d: &[u8], entry: usize) -> Result<(u8, Vec<u8>)> {
     Ok((oti, Vec::new()))
 }
 
-
 fn descriptor(d: &[u8], mut p: usize, end: usize) -> Result<(u8, usize, usize)> {
     if p >= end { return err("mp4: descriptor past end"); }
     let tag = d[p];
@@ -400,7 +364,6 @@ fn descriptor(d: &[u8], mut p: usize, end: usize) -> Result<(u8, usize, usize)> 
     Ok((tag, p, p + len))
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct AacConfig { pub object_type: u8, pub freq_index: u8, pub channels: u8 }
 
@@ -411,7 +374,6 @@ pub fn aac_config(asc: &[u8]) -> Result<AacConfig> {
     let ch = (asc[1] >> 3) & 0x0f;
     Ok(AacConfig { object_type: ot, freq_index: fi, channels: ch })
 }
-
 
 pub fn adts_wrap(frames: &[u8], offs: &[(u64, u32)], cfg: AacConfig) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(frames.len() + offs.len() * 7);
@@ -431,4 +393,3 @@ pub fn adts_wrap(frames: &[u8], offs: &[(u64, u32)], cfg: AacConfig) -> Result<V
     }
     Ok(out)
 }
-

@@ -1,8 +1,3 @@
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoiningType {
     U,
@@ -14,7 +9,6 @@ pub enum JoiningType {
 }
 
 use JoiningType::*;
-
 
 pub static JOINING_RANGES: &[(u32, u32, JoiningType)] = &[
     (0x620, 0x620, D),
@@ -177,10 +171,6 @@ pub static JOINING_RANGES: &[(u32, u32, JoiningType)] = &[
     (0x1E94B, 0x1E94B, T),
 ];
 
-
-
-
-
 pub static JOINING_EXPLICIT_U: &[(u32, u32)] = &[
     (0x600, 0x605),
     (0x608, 0x608),
@@ -214,8 +204,6 @@ pub static JOINING_EXPLICIT_U: &[(u32, u32)] = &[
     (0x110BD, 0x110BD),
     (0x110CD, 0x110CD),
 ];
-
-
 
 pub static CCC_RANGES: &[(u32, u32, u8)] = &[
     (0x300, 0x314, 230),
@@ -641,8 +629,6 @@ pub static CCC_RANGES: &[(u32, u32, u8)] = &[
     (0x1E944, 0x1E949, 230),
     (0x1E94A, 0x1E94A, 7),
 ];
-
-
 
 pub static DECOMP: &[(u32, [u32; 2])] = &[
     (0xC0, [0x41, 0x300]),
@@ -2728,8 +2714,6 @@ pub static DECOMP: &[(u32, [u32; 2])] = &[
     (0x2FA1D, [0x2A600, 0x0]),
 ];
 
-
-
 pub static COMPOSE: &[(u32, u32, u32)] = &[
     (0x3C, 0x338, 0x226E),
     (0x3D, 0x338, 0x2260),
@@ -3697,7 +3681,6 @@ pub static COMPOSE: &[(u32, u32, u32)] = &[
     (0x16D69, 0x16D67, 0x16D6A),
 ];
 
-
 pub mod gc {
     pub const UPPERCASE_LETTER: u8 = 0;
     pub const LOWERCASE_LETTER: u8 = 1;
@@ -3731,10 +3714,7 @@ pub mod gc {
     pub const UNASSIGNED: u8 = 29;
 }
 
-
 pub static GC_ABBR: &[&str] = &["Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn"];
-
-
 
 pub static GC_RANGES: &[(u32, u32, u8)] = &[
     (0x0, 0x1F, 25),

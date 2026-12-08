@@ -1,5 +1,3 @@
-
-
 pub static AGL: &[(&str, u32)] = &[
     ("A", 0x0041),
     ("AE", 0x00C6),

@@ -1,38 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const FLAT_4X4_16: [i32; 16] = [16; 16];
-
-
-
-
-
-
-
-
-
 
 const ZIGZAG_4X4: [(usize, usize); 16] = [
     (0, 0),
@@ -53,7 +19,6 @@ const ZIGZAG_4X4: [(usize, usize); 16] = [
     (3, 3),
 ];
 
-
 pub fn inverse_scan_4x4(levels: &[i32; 16]) -> [i32; 16] {
     let mut out = [0i32; 16];
     for (scan, &(row, column)) in ZIGZAG_4X4.iter().enumerate() {
@@ -61,12 +26,6 @@ pub fn inverse_scan_4x4(levels: &[i32; 16]) -> [i32; 16] {
     }
     out
 }
-
-
-
-
-
-
 
 pub fn inverse_scan_4x4_ac(levels: &[i32; 16]) -> [i32; 16] {
     let mut out = [0i32; 16];
@@ -77,13 +36,7 @@ pub fn inverse_scan_4x4_ac(levels: &[i32; 16]) -> [i32; 16] {
     out
 }
 
-
-
-
-
-
 fn norm_adjust_4x4(m: usize, pos: usize) -> i32 {
-    
     
     const V: [[i32; 4]; 6] = [
         [10, 16, 13, 11],
@@ -96,14 +49,6 @@ fn norm_adjust_4x4(m: usize, pos: usize) -> i32 {
     V[m][pos]
 }
 
-
-
-
-
-
-
-
-
 fn pos_class(i: usize) -> usize {
     let (x, y) = (i % 4, i / 4);
     match (x % 2, y % 2) {
@@ -113,15 +58,11 @@ fn pos_class(i: usize) -> usize {
     }
 }
 
-
-
-
 pub fn chroma_qp(qpi: i32, offset: i32) -> i32 {
     let qpi = (qpi + offset).clamp(0, 51);
     if qpi < 30 {
         qpi
     } else {
-        
         
         const TABLE: [i32; 22] = [
             29, 30, 31, 32, 32, 33, 34, 34, 35, 35, 36, 36, 37, 37, 37, 38, 38, 38, 39, 39, 39, 39,
@@ -131,26 +72,12 @@ pub fn chroma_qp(qpi: i32, offset: i32) -> i32 {
     }
 }
 
-
-
-
-
-
-
-
 pub fn dequantise(levels: &mut [i32; 16], q_p: i32, scaling: &[i32; 16]) {
     let q_p = q_p.clamp(0, 51);
     let m = (q_p % 6) as usize;
     let shift = q_p / 6;
     for i in 0..16 {
         let scale = scaling[i] * norm_adjust_4x4(m, pos_class(i));
-        
-        
-        
-        
-        
-        
-        
         
         let value = levels[i] * scale;
         levels[i] = if q_p >= 24 {
@@ -161,26 +88,11 @@ pub fn dequantise(levels: &mut [i32; 16], q_p: i32, scaling: &[i32; 16]) {
     }
 }
 
-
-
-
-
-
-
-
-
 pub fn dequantise_ac(levels: &mut [i32; 16], q_p: i32, scaling: &[i32; 16]) {
     let dc = levels[0];
     dequantise(levels, q_p, scaling);
     levels[0] = dc;
 }
-
-
-
-
-
-
-
 
 pub fn hadamard_luma_dc(dc: &mut [i32; 16]) {
     for y in 0..4 {
@@ -201,10 +113,6 @@ pub fn hadamard_luma_dc(dc: &mut [i32; 16]) {
     }
 }
 
-
-
-
-
 pub fn hadamard_chroma_dc(dc: &mut [i32; 4]) {
     let (c00, c01, c10, c11) = (dc[0], dc[1], dc[2], dc[3]);
     let (t00, t01, t10, t11) = (c00 + c10, c01 + c11, c00 - c10, c01 - c11);
@@ -214,21 +122,7 @@ pub fn hadamard_chroma_dc(dc: &mut [i32; 4]) {
     dc[3] = t10 - t11;
 }
 
-
-
-
-
-
-
-
 pub fn scale_dc(values: &mut [i32], q_p: i32, scaling0: i32, shift: u32) {
-    
-    
-    
-    
-    
-    
-    
     
     debug_assert!(
         shift == 5 || shift == 6,
@@ -256,11 +150,6 @@ pub fn scale_dc(values: &mut [i32], q_p: i32, scaling0: i32, shift: u32) {
         }
     }
 }
-
-
-
-
-
 
 pub fn inverse_transform(block: &mut [i32; 16]) {
     
@@ -298,21 +187,9 @@ pub fn inverse_transform(block: &mut [i32; 16]) {
     }
 }
 
-
-
-
-
-
-
 pub fn scaling_for(intra: bool) -> [i32; 16] {
-    
-    
-    
     
     let _ = intra;
     
-    
-    
     FLAT_4X4_16
 }
-

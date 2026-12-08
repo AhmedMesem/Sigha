@@ -1,44 +1,14 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::refusal::Refusal;
 use crate::video;
 use crate::codecs::media::video::color;
 use crate::codecs::media::video::source::{OpenError, Source};
 
-
 pub enum Frames {
     
     Ours { files: Vec<String>, notes: Vec<String> },
     
-    
-    
     NotOurs { why: String },
 }
-
-
-
-
-
-
-
 
 pub fn frames(
     input: &str,
@@ -90,9 +60,6 @@ pub fn frames(
         wanted.push((idx, slot));
     }
 
-    
-    
-    
     let choice = src.color_choice();
     if let Some(n) = &choice.note {
         notes.push(n.clone());
@@ -154,10 +121,6 @@ pub fn frames(
     Ok(Frames::Ours { files, notes })
 }
 
-
-
-
-
 fn shrink(rgb: &[u8], w: usize, h: usize, max_w: usize) -> (usize, usize, Vec<u8>) {
     let nw = max_w.max(1).min(w);
     let nh = ((h * nw) + w / 2) / w;
@@ -188,4 +151,3 @@ fn shrink(rgb: &[u8], w: usize, h: usize, max_w: usize) -> (usize, usize, Vec<u8
     }
     (nw, nh, out)
 }
-

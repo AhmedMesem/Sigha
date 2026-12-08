@@ -1,34 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::util::Res;
 use sigha_formats::opc::{Limits, Package};
-
-
-
-
-
-
-
 
 pub fn package_warnings(path: &str) -> Res<Vec<String>> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -61,16 +32,10 @@ pub fn package_warnings(path: &str) -> Res<Vec<String>> {
     Ok(out)
 }
 
-
-
-
-
-
 pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Option<&str>) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let entries = read_directory(&bytes).map_err(|e| format!("{path}: {e}"))?;
 
-    
     let mut pkg = Package::open(&bytes, Limits::DOCUMENT).map_err(|e| format!("{path}: {e}"))?;
     let main = pkg.main_part().map_err(|e| format!("{path}: {e}"))?.ok_or_else(|| {
         format!("{path}: the package names no main document part, so there is no paragraph to edit")
@@ -81,9 +46,6 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
         .ok_or_else(|| format!("{path}: the package names {main} but does not contain it"))?;
     let xml = String::from_utf8(xml_bytes).map_err(|_| format!("{path}: {main} is not UTF-8 text"))?;
 
-    
-    
-    
     let mut macro_part: Option<String> = None;
     let mut external_links = 0usize;
     for entry in &entries {
@@ -99,8 +61,6 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
             }
         }
     }
-    
-    
     
     if let Some(part) = macro_part {
         return Err(format!(
@@ -125,11 +85,6 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
     ))
 }
 
-
-
-
-
-
 pub fn paragraph_text(path: &str, index: usize) -> Res<String> {
     let xml = document_xml(path)?;
     let spans = paragraph_spans(&xml);
@@ -142,13 +97,10 @@ pub fn paragraph_text(path: &str, index: usize) -> Res<String> {
     Ok(plain_text(&xml[start..end]))
 }
 
-
-
 pub fn paragraph_count(path: &str) -> Res<usize> {
     let xml = document_xml(path)?;
     Ok(paragraph_spans(&xml).len())
 }
-
 
 fn document_xml(path: &str) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -163,9 +115,6 @@ fn document_xml(path: &str) -> Res<String> {
     String::from_utf8(xml_bytes).map_err(|_| format!("{path}: {main} is not UTF-8 text"))
 }
 
-
-
-
 fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&str>) -> Result<String, String> {
     let spans = paragraph_spans(xml);
     let (start, end) = *spans.get(index).ok_or_else(|| {
@@ -176,8 +125,6 @@ fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&
     })?;
     let body = &xml[start..end];
 
-    
-    
     for (needle, what, name) in [
         ("<w:fldSimple", "a field", "field"),
         ("<w:fldChar", "a field", "field"),
@@ -195,8 +142,6 @@ fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&
             ));
         }
     }
-    
-    
     
     if body.contains("<w:hyperlink") {
         return Err(format!(
@@ -243,7 +188,6 @@ fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&
     out.push_str(&xml[end..]);
     Ok(out)
 }
-
 
 fn paragraph_spans(xml: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
@@ -293,7 +237,6 @@ fn paragraph_spans(xml: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-
 fn run_spans(body: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut at = 0;
@@ -315,8 +258,6 @@ fn run_spans(body: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-
-
 fn find_tag(hay: &str, needle: &str, from: usize) -> Option<usize> {
     let mut at = from;
     while let Some(rel) = hay[at..].find(needle) {
@@ -330,11 +271,6 @@ fn find_tag(hay: &str, needle: &str, from: usize) -> Option<usize> {
     None
 }
 
-
-
-
-
-
 fn set_run_text(run: &str, text: &str) -> Option<String> {
     let (open, close) = text_element(run)?;
     let mut out = String::with_capacity(run.len() + text.len());
@@ -345,7 +281,6 @@ fn set_run_text(run: &str, text: &str) -> Option<String> {
     out.push_str(&run[close..]);
     Some(out)
 }
-
 
 fn clear_run_text(run: &str) -> String {
     let mut out = String::with_capacity(run.len());
@@ -362,14 +297,12 @@ fn clear_run_text(run: &str) -> String {
     out
 }
 
-
 fn text_element(run: &str) -> Option<(usize, usize)> {
     let found = find_tag(run, "<w:t", 0)?;
     let gt = found + run[found..].find('>')? + 1;
     let rel = run[gt..].find("</w:t>")?;
     Some((found, gt + rel + "</w:t>".len()))
 }
-
 
 fn plain_text(body: &str) -> String {
     let mut out = String::new();
@@ -400,20 +333,7 @@ fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-
-
-
-
-
-
-
-
-
 pub(crate) use sigha_formats::zip::{read_directory, replace_part};
-
-
-
-
 
 fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
     let target = std::path::Path::new(path);
@@ -421,7 +341,6 @@ fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
     let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "document.docx".to_string());
     let temp = dir.join(format!(".{name}.sigha-{}.tmp", std::process::id()));
     let write = std::fs::write(&temp, bytes).and_then(|_| {
-        
         
         std::fs::File::open(&temp)?.sync_all()
     });
@@ -436,40 +355,17 @@ fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
     Ok(())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pos {
     pub para: usize,
     pub char_off: usize,
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub anchor: Pos,
     pub head: Pos,
 }
-
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
@@ -479,7 +375,6 @@ pub struct Style {
     pub rtl: bool,
 }
 
-
 pub struct Run {
     pub run_index: usize,
     pub char_start: usize,
@@ -487,39 +382,25 @@ pub struct Run {
     pub style: Style,
 }
 
-
 pub struct Para {
     pub index: usize,
     pub text: String,
     pub runs: Vec<Run>,
 }
 
-
 pub struct DocModel {
     pub path: String,
     xml: String,
     pub paragraphs: Vec<Para>,
-    
-    
-    
     
     undo: Vec<String>,
     undo_bytes: usize,
     undo_cap: usize,
 }
 
-
-
-
-
 pub const UNDO_CAP_BYTES: usize = 32 * 1024 * 1024;
 
-
-
-
 pub const POSITION_MISSING: &str = "The editor could not find what it was about to change, so nothing was changed. Reopen the document and try again. (refused: edit_refusal_position_missing)";
-
-
 
 pub fn open_model(path: &str) -> Res<DocModel> {
     let xml = document_xml(path)?;
@@ -537,7 +418,6 @@ pub fn open_model(path: &str) -> Res<DocModel> {
 
 impl DocModel {
     
-    
     pub fn with_undo_cap(mut self, bytes: usize) -> Self {
         self.undo_cap = bytes;
         self.trim_undo();
@@ -548,19 +428,14 @@ impl DocModel {
         !self.undo.is_empty()
     }
 
-    
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
     }
 
-    
     pub fn undo_bytes(&self) -> usize {
         self.undo_bytes
     }
 
-    
-    
-    
     pub fn undo(&mut self) -> bool {
         let Some(xml) = self.undo.pop() else { return false };
         self.undo_bytes -= xml.len();
@@ -602,7 +477,6 @@ impl DocModel {
     }
 }
 
-
 pub fn char_style_at(model: &DocModel, at: Pos) -> Res<Style> {
     let para = model.paragraphs.get(at.para).ok_or_else(|| {
         POSITION_MISSING.to_string()
@@ -612,9 +486,6 @@ pub fn char_style_at(model: &DocModel, at: Pos) -> Res<Style> {
     })?;
     Ok(run.style)
 }
-
-
-
 
 pub fn insert_text(model: &mut DocModel, at: Pos, text: &str) -> Res<()> {
     guarded(model, |m| insert_text_edit(m, at, text))
@@ -655,7 +526,6 @@ fn insert_text_edit(model: &mut DocModel, at: Pos, text: &str) -> Res<()> {
     Ok(())
 }
 
-
 pub fn delete_range(model: &mut DocModel, from: Pos, to: Pos) -> Res<()> {
     guarded(model, |m| delete_range_edit(m, from, to))
 }
@@ -691,9 +561,6 @@ fn delete_range_edit(model: &mut DocModel, from: Pos, to: Pos) -> Res<()> {
     Ok(())
 }
 
-
-
-
 pub fn set_style(model: &mut DocModel, sel: Selection, style: Style, on: bool) -> Res<()> {
     guarded(model, |m| set_style_edit(m, sel, style, on))
 }
@@ -713,8 +580,6 @@ fn set_style_edit(model: &mut DocModel, sel: Selection, style: Style, on: bool) 
     let _para = model.paragraphs.get(lo.para).ok_or_else(|| {
         POSITION_MISSING.to_string()
     })?;
-    
-    
     
     split_at(model, lo.para, lo.char_off)?;
     split_at(model, lo.para, hi.char_off)?;
@@ -747,14 +612,6 @@ fn set_style_edit(model: &mut DocModel, sel: Selection, style: Style, on: bool) 
     merge_runs(model, lo.para)?;
     Ok(())
 }
-
-
-
-
-
-
-
-
 
 fn guarded<T>(model: &mut DocModel, edit: impl FnOnce(&mut DocModel) -> Res<T>) -> Res<T> {
     let before = model.xml.clone();
@@ -797,27 +654,6 @@ fn split_at(model: &mut DocModel, para_index: usize, char_off: usize) -> Res<()>
     Ok(())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn merge_runs(model: &mut DocModel, para_index: usize) -> Res<()> {
     loop {
         let mut pair: Option<(usize, usize, String)> = None;
@@ -846,8 +682,6 @@ fn merge_runs(model: &mut DocModel, para_index: usize) -> Res<()> {
     }
 }
 
-
-
 fn join_runs(left: &str, right: &str) -> Option<String> {
     let open_end = left.find('>')? + 1;
     let open_tag = &left[..open_end];
@@ -855,7 +689,6 @@ fn join_runs(left: &str, right: &str) -> Option<String> {
         return None;
     }
     let text = format!("{}{}", plain_text(left), plain_text(right));
-    
     
     split_run(left, left.chars().count())?;
     split_run(right, right.chars().count())?;
@@ -896,7 +729,6 @@ fn split_run(element: &str, char_off: usize) -> Option<(String, String)> {
     Some((make(&left_text), make(&right_text)))
 }
 
-
 fn properties_of(element: &str) -> String {
     match properties_span(element) {
         Some((s, e)) => element[s..e].to_string(),
@@ -913,7 +745,6 @@ fn properties_span(element: &str) -> Option<(usize, usize)> {
     let close = element[gt..].find("</w:rPr>")? + gt + "</w:rPr>".len();
     Some((at, close))
 }
-
 
 pub fn save(model: &DocModel) -> Res<String> {
     let bytes = std::fs::read(&model.path).map_err(|e| format!("{}: {e}", model.path))?;
@@ -935,12 +766,6 @@ pub fn save(model: &DocModel) -> Res<String> {
         entries.len() - 1
     ))
 }
-
-
-
-
-
-
 
 pub fn is_cluster_start(text: &str, char_off: usize) -> bool {
     let chars: Vec<char> = text.chars().collect();
@@ -977,11 +802,6 @@ fn check_cluster(para: &Para, char_off: usize) -> Res<()> {
     ))
 }
 
-
-
-
-
-
 fn run_at(para: &Para, char_off: usize) -> Option<&Run> {
     let total: usize = para.runs.iter().map(|r| r.text.chars().count()).sum();
     if char_off >= total {
@@ -991,7 +811,6 @@ fn run_at(para: &Para, char_off: usize) -> Option<&Run> {
         .iter()
         .find(|r| char_off >= r.char_start && char_off < r.char_start + r.text.chars().count())
 }
-
 
 fn run_span_in(model: &DocModel, para_index: usize, run_index: usize) -> Res<(usize, usize)> {
     let (ps, pe) = *paragraph_spans(&model.xml)
@@ -1003,7 +822,6 @@ fn run_span_in(model: &DocModel, para_index: usize, run_index: usize) -> Res<(us
         .ok_or_else(|| POSITION_MISSING.to_string())?;
     Ok((ps + rs, ps + re))
 }
-
 
 fn run_element_spans(body: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
@@ -1040,7 +858,6 @@ fn run_style(element: &str) -> Style {
     }
     style
 }
-
 
 fn apply_style(element: &str, style: Style, on: bool) -> Option<String> {
     let mut out = element.to_string();
@@ -1091,7 +908,6 @@ fn apply_style(element: &str, style: Style, on: bool) -> Option<String> {
     Some(out)
 }
 
-
 fn splice_text(element: &str, from: usize, to: usize, insert: &str) -> Option<String> {
     
     let mut out = String::with_capacity(element.len() + insert.len());
@@ -1116,7 +932,6 @@ fn splice_text(element: &str, from: usize, to: usize, insert: &str) -> Option<St
         let mut new_text: String = text.chars().take(local_from).collect();
         new_text.push_str(insert);
         new_text.extend(text.chars().skip(local_to));
-        
         
         let tag = &element[found..gt];
         let mut open_tag = if tag.ends_with("/>") { tag.trim_end_matches("/>").to_string() + ">" } else { tag.to_string() };

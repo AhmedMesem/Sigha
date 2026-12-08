@@ -1,34 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -159,22 +128,11 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     
-    
-    
     if fail_on_errors && !real_errors.is_empty() {
         return 1;
     }
     0
 }
-
-
-
-
-
-
-
-
-
 
 fn split_path_module_errors(
     root: &Path,
@@ -225,8 +183,6 @@ fn split_path_module_errors(
     (path_module_errors, cascade, files)
 }
 
-
-
 fn rust_sources(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -247,7 +203,6 @@ fn rust_sources(root: &Path) -> Vec<PathBuf> {
     }
     out
 }
-
 
 fn declares_affected_module(file: &Path, affected: &BTreeSet<PathBuf>) -> bool {
     let Ok(text) = std::fs::read_to_string(file) else { return false };
@@ -282,8 +237,6 @@ fn declares_affected_module(file: &Path, affected: &BTreeSet<PathBuf>) -> bool {
     }
     false
 }
-
-
 
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();

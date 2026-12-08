@@ -1,45 +1,21 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::flac;
 use super::{stream_int, Source, StreamFormat};
 use crate::media::container::{mkv, mp4};
 use crate::media::util::{err, MediaError, Result};
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrackCodec {
     
     Aac,
     
-    
     Pcm { bytes: usize, big_endian: bool, unsigned: bool },
     
     Flac,
-    
     
     Other(String),
 }
 
 impl TrackCodec {
-    
     
     pub fn name(&self) -> String {
         match self {
@@ -54,14 +30,10 @@ impl TrackCodec {
         }
     }
 
-    
     pub fn is_lossless(&self) -> bool {
         matches!(self, TrackCodec::Pcm { .. } | TrackCodec::Flac)
     }
 
-    
-    
-    
     pub fn undecoded(&self) -> String {
         format!(
             "audio: the first audio track is {}; this build does not decode it",
@@ -69,8 +41,6 @@ impl TrackCodec {
         )
     }
 }
-
-
 
 pub fn first_track(d: &[u8]) -> Result<Option<TrackCodec>> {
     if mp4::is_mp4(d) {
@@ -91,8 +61,6 @@ pub fn first_track(d: &[u8]) -> Result<Option<TrackCodec>> {
     }
     Ok(None)
 }
-
-
 
 fn mp4_codec(t: &mp4::Track) -> TrackCodec {
     match &t.codec {
@@ -123,9 +91,6 @@ fn mp4_codec(t: &mp4::Track) -> TrackCodec {
     }
 }
 
-
-
-
 fn mkv_codec(t: &mkv::Track) -> TrackCodec {
     let bits = t.bits as usize;
     match t.codec_id.as_str() {
@@ -153,17 +118,12 @@ fn mkv_codec(t: &mkv::Track) -> TrackCodec {
     }
 }
 
-
-
-
-
 pub fn undecoded_codec(e: &str) -> Option<String> {
     let at = e.find("the first audio track is ")?;
     let rest = &e[at + "the first audio track is ".len()..];
     let end = rest.find("; this build does not decode it")?;
     Some(rest[..end].to_string())
 }
-
 
 pub struct TrackReader {
     kind: Kind,
@@ -174,9 +134,6 @@ enum Kind {
     Pcm(Pcm),
     Flac(flac::FlacReader<std::io::Cursor<Vec<u8>>>),
 }
-
-
-
 
 struct Pcm {
     f: StreamFormat,
@@ -278,8 +235,6 @@ impl Source for Pcm {
 
 impl TrackReader {
     
-    
-    
     pub fn new(d: Vec<u8>, codec: &TrackCodec) -> Result<TrackReader> {
         if mp4::is_mp4(&d) {
             let t = mp4::audio_tracks(&d)?
@@ -344,10 +299,6 @@ impl TrackReader {
         }
     }
 
-    
-    
-    
-    
     fn flac(d: Vec<u8>, packets: Vec<(u64, u32)>, codec_private: &[u8]) -> Result<TrackReader> {
         let mut s: Vec<u8> = Vec::with_capacity(
             8 + codec_private.len() + packets.iter().map(|p| p.1 as usize).sum::<usize>(),
@@ -392,4 +343,3 @@ impl Source for TrackReader {
         }
     }
 }
-

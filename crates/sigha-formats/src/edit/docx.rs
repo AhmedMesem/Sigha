@@ -1,23 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::edit::adapter::{Capabilities, FormatAdapter, Res, WriteOptions, Written};
 use crate::edit::ledger::{Feature, Fidelity, Ledger};
 use crate::edit::model::{
@@ -27,8 +7,6 @@ use crate::zip;
 use crate::opc::{Limits as OpcLimits, Package};
 
 pub const FAMILY: &str = "docx";
-
-
 
 const MAIN_FALLBACK: &str = "word/document.xml";
 
@@ -99,7 +77,6 @@ impl FormatAdapter for Docx {
         let edited = doc.edited();
         if edited.is_empty() && !doc.is_overlaid(main_id) {
             
-            
             return Ok(Written {
                 bytes: raw.to_vec(),
                 parts_rewritten: Vec::new(),
@@ -154,9 +131,6 @@ impl FormatAdapter for Docx {
             }
         }
 
-        
-        
-        
         let mut comments = comments_part;
         let mut tracked = 0;
         let mut fields = 0;
@@ -194,9 +168,6 @@ impl FormatAdapter for Docx {
         out
     }
 }
-
-
-
 
 fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<sigha_base::model::Block>) {
     use sigha_base::model::{Block, Cell, Inline};
@@ -245,8 +216,6 @@ fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<sigha_base::model::Bloc
     }
 }
 
-
-
 fn main_part_name(raw: &[u8]) -> Res<String> {
     let mut pkg = Package::open(raw, OpcLimits::DOCUMENT).map_err(|e| format!("{e}"))?;
     match pkg.main_part().map_err(|e| format!("{e}"))? {
@@ -255,8 +224,6 @@ fn main_part_name(raw: &[u8]) -> Res<String> {
         None => Err("the package names no main document part, so there is nothing to edit".to_string()),
     }
 }
-
-
 
 fn main_part_of(doc: &EditDoc) -> Res<PartId> {
     for id in doc.tree.roots() {
@@ -268,7 +235,6 @@ fn main_part_of(doc: &EditDoc) -> Res<PartId> {
     }
     Err("this document has no body, so there is nothing to save".to_string())
 }
-
 
 pub fn source_from_bytes(raw: &[u8]) -> Res<Source> {
     let entries = zip::read_directory(raw)?;
@@ -296,8 +262,6 @@ fn part_kind(name: &str) -> PartKind {
     }
 }
 
-
-
 fn is_modelled_part(lower: &str) -> bool {
     lower == "[content_types].xml"
         || lower.ends_with(".rels")
@@ -318,8 +282,6 @@ fn is_modelled_part(lower: &str) -> bool {
         || (lower.starts_with("word/header") && lower.ends_with(".xml"))
         || (lower.starts_with("word/footer") && lower.ends_with(".xml"))
 }
-
-
 
 fn body_content(bytes: &[u8]) -> Option<Span> {
     let whole = Span::new(0, bytes.len());
@@ -369,7 +331,6 @@ fn paragraph_node(tree: &mut Tree, bytes: &[u8], part: PartId, elem: &Elem) -> R
     node.props = Props::Word(WordProps::default());
     for (name, child) in direct_children(bytes, elem.content) {
         if name != "w:r" {
-            
             
             node.retained.push(Retained {
                 at_child: node.runs.len(),
@@ -421,8 +382,6 @@ fn table_node(tree: &mut Tree, bytes: &[u8], part: PartId, elem: &Elem) -> Res<N
     Ok(tree.push(table))
 }
 
-
-
 fn new_main_part(bytes: &[u8], doc: &EditDoc, part: PartId, edited: &[NodeId]) -> Res<Vec<u8>> {
     let mut jobs: Vec<(Span, Vec<u8>)> = Vec::new();
     for id in edited {
@@ -445,7 +404,6 @@ fn new_main_part(bytes: &[u8], doc: &EditDoc, part: PartId, edited: &[NodeId]) -
     apply(bytes, jobs)
 }
 
-
 fn apply(bytes: &[u8], mut jobs: Vec<(Span, Vec<u8>)>) -> Res<Vec<u8>> {
     jobs.sort_by(|a, b| b.0.start.cmp(&a.0.start));
     let mut out = bytes.to_vec();
@@ -457,8 +415,6 @@ fn apply(bytes: &[u8], mut jobs: Vec<(Span, Vec<u8>)>) -> Res<Vec<u8>> {
     }
     Ok(out)
 }
-
-
 
 fn text_element(elem: &[u8], text: &str) -> Res<Vec<u8>> {
     let open_end = elem.iter().position(|b| *b == b'>').ok_or_else(|| "a text element has no end to its tag".to_string())?;
@@ -482,8 +438,6 @@ fn text_element(elem: &[u8], text: &str) -> Res<Vec<u8>> {
     Ok(out)
 }
 
-
-
 fn refuse_constructs(body: &[u8], span: Span) -> Res<()> {
     for (needle, what, name) in [
         (&b"<w:fldSimple"[..], "a field", "edit_readonly_field"),
@@ -505,8 +459,6 @@ fn refuse_constructs(body: &[u8], span: Span) -> Res<()> {
     }
     Ok(())
 }
-
-
 
 fn count(hay: &[u8], needle: &[u8]) -> u32 {
     if needle.is_empty() || hay.len() < needle.len() {
@@ -550,9 +502,6 @@ fn unescape(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-
-
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Elem {
     pub(crate) span: Span,
@@ -567,8 +516,6 @@ struct Tag {
     name_start: usize,
     name_end: usize,
 }
-
-
 
 fn next_tag(bytes: &[u8], from: usize, end: usize) -> Option<Tag> {
     let mut at = from;
@@ -597,7 +544,6 @@ fn next_tag(bytes: &[u8], from: usize, end: usize) -> Option<Tag> {
     }
     None
 }
-
 
 pub(crate) fn direct_children(bytes: &[u8], within: Span) -> Vec<(String, Elem)> {
     let mut out = Vec::new();
@@ -634,10 +580,6 @@ pub(crate) fn direct_children(bytes: &[u8], within: Span) -> Vec<(String, Elem)>
     out
 }
 
-
-
-
-
 fn run_flag(bytes: &[u8], within: Span, name: &str) -> bool {
     let Some((_, rpr)) = direct_children(bytes, within).into_iter().find(|(n, _)| n == "w:rPr") else {
         return false;
@@ -651,7 +593,6 @@ fn run_flag(bytes: &[u8], within: Span, name: &str) -> bool {
     }
 }
 
-
 fn attr_value(bytes: &[u8], elem: Elem, name: &str) -> Option<String> {
     let tag = String::from_utf8_lossy(&bytes[elem.span.start..elem.content.start]).to_string();
     let needle = format!("{name}=\"");
@@ -660,4 +601,3 @@ fn attr_value(bytes: &[u8], elem: Elem, name: &str) -> Option<String> {
     let end = rest.find('"')?;
     Some(rest.get(..end)?.to_string())
 }
-

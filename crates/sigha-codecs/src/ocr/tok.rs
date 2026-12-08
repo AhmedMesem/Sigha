@@ -1,26 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 use crate::ocr::gguf::Gguf;
-
 
 pub fn byte_to_char_table() -> [char; 256] {
     let mut t = ['\0'; 256];
@@ -65,24 +45,10 @@ fn is_ws(c: char) -> bool {
     c.is_whitespace()
 }
 
-
-
-
-
-
-
-
-
-
 #[inline]
 fn is_letter(c: char) -> bool {
     c.is_alphabetic() && !in_alpha_non_letter(c as u32)
 }
-
-
-
-
-
 
 static ALPHA_NON_LETTER: &[u32] = &[
     0x345, 0x345, 0x363, 0x36F, 0x5B0, 0x5BD, 0x5BF, 0x5BF, 0x5C1, 0x5C2, 0x5C4, 0x5C5,
@@ -132,7 +98,6 @@ static ALPHA_NON_LETTER: &[u32] = &[
     0x1E01B, 0x1E021, 0x1E023, 0x1E024, 0x1E026, 0x1E02A, 0x1E947, 0x1E947, 0x1F130, 0x1F149,
     0x1F150, 0x1F169, 0x1F170, 0x1F189,
 ];
-
 
 #[inline]
 fn in_alpha_non_letter(c: u32) -> bool {
@@ -184,7 +149,6 @@ impl Tokenizer {
         let mut merges = HashMap::with_capacity(merges_raw.len());
         for (rank, m) in merges_raw.iter().enumerate() {
             
-            
             let mut it = m.splitn(2, ' ');
             let l = it.next().unwrap_or("");
             let r = it.next().unwrap_or("");
@@ -203,7 +167,6 @@ impl Tokenizer {
             merges.insert(pair_key(li, ri), (rank as u32, mi));
         }
 
-        
         let mut specials: Vec<(String, u32)> = Vec::new();
         if let Some(types) = g.u32s_of("tokenizer.ggml.token_type") {
             for (i, &t) in types.iter().enumerate() {
@@ -232,7 +195,6 @@ impl Tokenizer {
         self.ids.get(token).copied()
     }
 
-    
     pub fn pre_tokenize(&self, text: &str) -> Vec<String> {
         let ch: Vec<char> = text.chars().collect();
         let n = ch.len();
@@ -246,12 +208,10 @@ impl Tokenizer {
         out
     }
 
-    
     fn match_at(&self, ch: &[char], i: usize) -> Option<usize> {
         let n = ch.len();
         let c = ch[i];
 
-        
         if c == '\'' && i + 1 < n {
             let l = ch[i + 1].to_ascii_lowercase();
             match l {
@@ -270,7 +230,6 @@ impl Tokenizer {
             }
         }
 
-        
         {
             let mut j = i;
             if !(c == '\r' || c == '\n' || is_letter(c) || is_number(c)) {
@@ -285,12 +244,10 @@ impl Tokenizer {
             }
         }
 
-        
         if is_number(c) {
             return Some(i + 1);
         }
 
-        
         {
             let start = if c == ' ' { i + 1 } else { i };
             if start < n && !is_ws(ch[start]) && !is_letter(ch[start]) && !is_number(ch[start]) {
@@ -305,7 +262,6 @@ impl Tokenizer {
             }
         }
 
-        
         if is_ws(c) {
             let mut p = i;
             while p < n && is_ws(ch[p]) {
@@ -327,7 +283,6 @@ impl Tokenizer {
             }
         }
 
-        
         if is_ws(c) {
             let mut p = i;
             while p < n && is_ws(ch[p]) {
@@ -341,7 +296,6 @@ impl Tokenizer {
             }
         }
 
-        
         if is_ws(c) {
             let mut p = i;
             while p < n && is_ws(ch[p]) {
@@ -353,7 +307,6 @@ impl Tokenizer {
         None
     }
 
-    
     fn bpe_piece(&self, piece: &str, out: &mut Vec<u32>) {
         let mut syms: Vec<u32> = piece.as_bytes().iter().map(|&b| self.byte_id[b as usize]).collect();
         if syms.len() < 2 {
@@ -387,7 +340,6 @@ impl Tokenizer {
         out.extend_from_slice(&syms);
     }
 
-    
     pub fn encode(&self, text: &str) -> Vec<u32> {
         let mut out = Vec::new();
         let mut plain_start = 0usize;
@@ -429,8 +381,6 @@ impl Tokenizer {
         }
     }
 
-    
-    
     pub fn decode(&self, ids: &[u32]) -> String {
         let table = byte_to_char_table();
         let mut inv: HashMap<char, u8> = HashMap::with_capacity(256);
@@ -447,7 +397,6 @@ impl Tokenizer {
                 match inv.get(&c) {
                     Some(&b) => bytes.push(b),
                     
-                    
                     None => bytes.extend_from_slice(c.to_string().as_bytes()),
                 }
             }
@@ -455,7 +404,6 @@ impl Tokenizer {
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
-    
     pub fn decode_into(&self, id: u32, out: &mut Vec<u8>) {
         let table = byte_to_char_table();
         let mut inv: HashMap<char, u8> = HashMap::with_capacity(256);
@@ -472,4 +420,3 @@ impl Tokenizer {
         }
     }
 }
-

@@ -1,29 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::model::*;
 use crate::util::Res;
 
 fn esc(s: &str) -> String {
     crate::util::xml_esc(s)
 }
-
 
 struct Slide {
     title: String,
@@ -34,15 +14,12 @@ fn text_of(inlines: &[Inline]) -> String {
     inlines.iter().map(|i| i.text.as_str()).collect()
 }
 
-
-
 fn slides(doc: &Doc) -> Vec<Slide> {
     let mut out: Vec<Slide> = Vec::new();
     let mut body: Vec<String> = Vec::new();
     for block in &doc.blocks {
         match block {
             Block::Heading(1, inlines) => {
-                
                 
                 match out.last_mut() {
                     Some(last) => last.lines.extend(std::mem::take(&mut body)),
@@ -82,8 +59,6 @@ fn slides(doc: &Doc) -> Vec<Slide> {
             Block::Image { alt, src, .. } => body.push(format!("[image: {}] ({})", alt, src)),
         }
     }
-    
-    
     
     match out.last_mut() {
         Some(last) => last.lines.extend(body),
@@ -173,7 +148,6 @@ fn pack(slides: &[Slide]) -> Res<Vec<u8>> {
     sigha_formats::zip_write::zip(&refs).map_err(|e| format!("pptx: {}", e))
 }
 
-
 pub fn write(doc: &Doc, path: &str) -> Res<()> {
     let bytes = to_pptx(doc)?;
     crate::util::ensure_parent(path)?;
@@ -187,4 +161,3 @@ pub fn to_pptx(doc: &Doc) -> Res<Vec<u8>> {
     }
     pack(&s)
 }
-

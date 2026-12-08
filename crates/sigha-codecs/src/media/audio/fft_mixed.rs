@@ -1,33 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::f64::consts::PI;
 
 use crate::media::audio::mdct::Fft;
 
-
 const R: usize = 15;
-
-
-
-
 
 #[derive(Clone, Debug)]
 pub struct FftMixed {
@@ -35,18 +10,12 @@ pub struct FftMixed {
     n2: usize,
     pow2: Option<Fft>,
     
-    
     tw: Vec<(f64, f64)>,
-    
     
     dft: Vec<(f64, f64)>,
 }
 
 impl FftMixed {
-    
-    
-    
-    
     
     pub fn new(n: usize) -> FftMixed {
         assert!(
@@ -74,18 +43,6 @@ impl FftMixed {
 
     pub fn len(&self) -> usize { self.n }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn forward(&self, re: &mut [f32], im: &mut [f32]) {
         let (n, n2) = (self.n, self.n2);
         assert!(re.len() == n && im.len() == n, "a {n}-point transform, not {}", re.len());
@@ -124,10 +81,6 @@ impl FftMixed {
         }
     }
 
-    
-    
-    
-    
     pub fn inverse(&self, re: &mut [f32], im: &mut [f32]) {
         for v in im.iter_mut() {
             *v = -*v;

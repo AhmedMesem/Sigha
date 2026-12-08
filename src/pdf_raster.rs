@@ -1,80 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pdf_text::{build_decoder, try_tokenize, Decoder, Tok};
 use crate::util::Res;
 use crate::wui::raster::{fill_edges, fill_edges_bbox, poly_edges};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
-
-
-
-
 
 pub mod gsplit {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -87,17 +16,11 @@ pub mod gsplit {
     }
     counters!(GLYPHS, DECODE_NS, LOOKUP_NS, OUTLINE_NS, EDGES_NS, COVER_NS, BLEND_NS, SHAPE_NS);
 
-    
     #[inline]
     pub fn add(c: &AtomicU64, t: std::time::Instant) {
         c.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     }
 }
-
-
-
-
-
 
 mod rprof {
     use std::cell::RefCell;
@@ -153,13 +76,11 @@ mod rprof {
     }
 }
 
-
 pub struct Raster {
     pub w: u32,
     pub h: u32,
     pub rgb: Vec<u8>,
 }
-
 
 #[derive(Default, Debug)]
 pub struct Stats {
@@ -168,75 +89,39 @@ pub struct Stats {
     pub clips: usize,
     pub glyphs: usize,
     
-    
     pub annotation_streams: usize,
     
-    
-    
-    
     pub annotation_streams_refused: usize,
-    
-    
-    
     
     pub annotation_refs_refused: usize,
     pub ignored_ops: Vec<(String, usize)>,
     
-    
-    
-    
     pub colour_refused: Vec<(String, usize)>,
-    
     
     pub iccbased_alternate: usize,
     
-    
     pub iccbased_components: usize,
-    
-    
-    
     
     pub image_refusals: Vec<(String, usize)>,
     
-    
     pub images: usize,
-    
-    
     
     pub image_decodes: usize,
     
-    
     pub shadings: usize,
-    
-    
     
     pub shading_refusals: Vec<(String, usize)>,
     
-    
-    
     pub clip_pixels: usize,
-    
-    
     
     pub defaulted_media_box: bool,
 }
-
-
-
-
-
-
-
-
-
 
 pub fn op_can_change_pixels(op: &str) -> bool {
     !matches!(op, "MP" | "DP" | "BMC" | "BDC" | "EMC" | "BX" | "EX" | "i" | "ri")
 }
 
 impl Stats {
-    
-    
     
     pub fn first_risk(&self) -> Option<(&str, usize)> {
         self.ignored_ops
@@ -245,12 +130,6 @@ impl Stats {
             .map(|(op, n)| (op.as_str(), *n))
     }
 }
-
-
-
-
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ColourSpace {
@@ -268,9 +147,6 @@ impl Default for ColourSpace {
 }
 
 impl ColourSpace {
-    
-    
-    
     
     fn named(name: &str) -> ColourSpace {
         match name {
@@ -290,8 +166,6 @@ impl ColourSpace {
         }
     }
 
-    
-    
     fn colour(&self, ops: &[f32]) -> Option<[f32; 3]> {
         let n = |i: usize| ops.get(i).copied().unwrap_or(0.0);
         match (self, ops.len()) {
@@ -353,12 +227,7 @@ fn mul(m: [f32; 6], n: [f32; 6]) -> [f32; 6] {
     ]
 }
 
-
-
-
-
 pub const DEFAULT_MEDIABOX: [f32; 4] = [0.0, 0.0, 612.0, 792.0];
-
 
 fn media_box(doc: &Pdf, page: &RawPage) -> Option<[f32; 4]> {
     let mut cur = Some(page.dict.clone());
@@ -377,7 +246,6 @@ fn media_box(doc: &Pdf, page: &RawPage) -> Option<[f32; 4]> {
     }
     None
 }
-
 
 fn page_rotate(doc: &Pdf, page: &RawPage) -> i64 {
     let mut cur = Some(page.dict.clone());
@@ -409,8 +277,6 @@ fn numbers(stack: &[Tok], n: usize) -> Option<Vec<f32>> {
     Some(out)
 }
 
-
-
 fn flatten_cubic(out: &mut Vec<(f32, f32)>, p0: (f32, f32), c1: (f32, f32), c2: (f32, f32), p1: (f32, f32)) {
     const N: usize = 16;
     let mut prev = p0;
@@ -424,12 +290,6 @@ fn flatten_cubic(out: &mut Vec<(f32, f32)>, p0: (f32, f32), c1: (f32, f32), c2: 
     }
     let _ = prev;
 }
-
-
-
-
-
-
 
 fn stroke_subpaths(
     subpaths: &[Vec<(f32, f32)>],
@@ -515,10 +375,6 @@ fn stroke_subpaths(
     for (pts, is_closed) in runs {
         let n = pts.len();
         let segs = if is_closed { n } else { n - 1 };
-        
-        
-        
-        
         
         let mut small = vec![false; n];
         for i in 0..n {
@@ -660,8 +516,6 @@ fn stroke_subpaths(
     }
 }
 
-
-
 struct FaceSet {
     faces: Vec<(bool, bool, crate::base::font::Font)>,
 }
@@ -682,9 +536,6 @@ impl FaceSet {
             }
         }
         if faces.is_empty() {
-            
-            
-            
             
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| {
@@ -710,11 +561,6 @@ impl FaceSet {
             .map(|(_, _, f)| f)
     }
 }
-
-
-
-
-
 
 struct OutlineSink {
     m: [f32; 6],
@@ -798,8 +644,6 @@ impl crate::base::font::OutlineSink for OutlineSink {
     }
 }
 
-
-
 #[derive(Clone)]
 struct TextState {
     font: Option<Oid>,
@@ -817,22 +661,11 @@ impl Default for TextState {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
 #[derive(Default, Clone)]
 struct Resources {
     fonts: HashMap<String, Oid>,
     xobjects: HashMap<String, Oid>,
     shadings: HashMap<String, Oid>,
-    
     
     colours: HashMap<String, Obj>,
 }
@@ -855,7 +688,6 @@ fn resources_from(doc: &Pdf, res: Option<&Obj>) -> Resources {
     }
 }
 
-
 fn resources_named(doc: &Pdf, res: Option<&Obj>, key: &str) -> HashMap<String, Oid> {
     let mut out = HashMap::new();
     let Some(rd) = res.and_then(|o| acc::deref_dict(doc, o)) else { return out };
@@ -868,7 +700,6 @@ fn resources_named(doc: &Pdf, res: Option<&Obj>, key: &str) -> HashMap<String, O
     }
     out
 }
-
 
 fn page_shadings(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
     let mut cur = Some(page.dict.clone());
@@ -886,7 +717,6 @@ fn page_shadings(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
     HashMap::new()
 }
 
-
 fn page_colours(doc: &Pdf, page: &RawPage) -> HashMap<String, Obj> {
     let mut cur = Some(page.dict.clone());
     for _ in 0..32 {
@@ -903,8 +733,6 @@ fn page_colours(doc: &Pdf, page: &RawPage) -> HashMap<String, Obj> {
     HashMap::new()
 }
 
-
-
 fn resources_colours(doc: &Pdf, res: Option<&Obj>) -> HashMap<String, Obj> {
     let mut out = HashMap::new();
     let Some(rd) = res.and_then(|o| acc::deref_dict(doc, o)) else { return out };
@@ -915,16 +743,6 @@ fn resources_colours(doc: &Pdf, res: Option<&Obj>) -> HashMap<String, Obj> {
     }
     out
 }
-
-
-
-
-
-
-
-
-
-
 
 fn space_for(doc: &Pdf, name: &str, res: Option<&Resources>, stats: &mut Stats) -> ColourSpace {
     let cs = ColourSpace::named(name);
@@ -995,12 +813,6 @@ fn page_xobjects(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
     out
 }
 
-
-
-
-
-
-
 pub fn image_refusal_reason(filter: &str) -> Option<&'static str> {
     match filter {
         "JPXDecode" | "JPX" => Some(
@@ -1010,18 +822,7 @@ pub fn image_refusal_reason(filter: &str) -> Option<&'static str> {
     }
 }
 
-
-
-
-
-
-
-
-
 pub(crate) const MAX_RENDER_BYTES: u64 = 1 << 30;
-
-
-
 
 fn fits_budget(w: u32, h: u32) -> bool {
     (w as u64)
@@ -1029,11 +830,6 @@ fn fits_budget(w: u32, h: u32) -> bool {
         .and_then(|n| n.checked_mul(3))
         .is_some_and(|n| n <= MAX_RENDER_BYTES)
 }
-
-
-
-
-
 
 fn rgb8_plane(pix: crate::pix::Pix) -> (u32, u32, Vec<u8>) {
     let rgb = match pix {
@@ -1043,8 +839,6 @@ fn rgb8_plane(pix: crate::pix::Pix) -> (u32, u32, Vec<u8>) {
     let (w, h) = (rgb.width(), rgb.height());
     (w, h, rgb.into_raw())
 }
-
-
 
 fn image_pixels(doc: &Pdf, oid: Oid) -> Result<(u32, u32, Vec<u8>, Option<Vec<u8>>), String> {
     let stream = acc::stream_at(doc, oid)
@@ -1068,26 +862,14 @@ fn image_pixels(doc: &Pdf, oid: Oid) -> Result<(u32, u32, Vec<u8>, Option<Vec<u8
         ));
     }
     
-    
-    
-    
     if matches!(stream.dict.get("ImageMask"), Some(Obj::Bool(true))) {
         return Err("it is an /ImageMask, a stencil painted in the fill colour, not a picture".to_string());
     }
-    
-    
-    
-    
-    
     
     let (pix, key) = crate::pdf_read::decode_image_with_key(doc, &stream)?;
     let (w, h, rgb) = rgb8_plane(pix);
     Ok((w, h, rgb, key))
 }
-
-
-
-
 
 fn image_alpha(doc: &Pdf, oid: Oid) -> Option<(u32, u32, Vec<u8>)> {
     let stream = acc::stream_at(doc, oid)?;
@@ -1102,13 +884,6 @@ fn image_alpha(doc: &Pdf, oid: Oid) -> Option<(u32, u32, Vec<u8>)> {
     Some((w, h, rgb.chunks(3).map(|c| c[0]).collect()))
 }
 
-
-
-
-
-
-
-
 struct Decoded {
     w: u32,
     h: u32,
@@ -1118,9 +893,7 @@ struct Decoded {
     alpha: Option<(u32, u32, Vec<u8>)>,
 }
 
-
 type ImageCache = std::collections::HashMap<Oid, Option<std::rc::Rc<Decoded>>>;
-
 
 fn decode_image(doc: &Pdf, oid: Oid) -> Result<Decoded, String> {
     let (w, h, px, key, is_mask) = match image_pixels(doc, oid) {
@@ -1128,30 +901,16 @@ fn decode_image(doc: &Pdf, oid: Oid) -> Result<Decoded, String> {
         Err(why) => match image_mask(doc, oid) {
             Some((w, h, p)) => (w, h, p, None, true),
             
-            
             None => return Err(why),
         },
     };
-    
-    
     
     let key_alpha = key.map(|a| (w, h, a));
     let alpha = image_alpha(doc, oid).or(key_alpha);
     Ok(Decoded { w, h, px, is_mask, alpha })
 }
 
-
-
-
-
-
-
-
-
-
 const MIN_ROWS_PER_BAND: u32 = 8;
-
-
 
 fn bands_for(y0: u32, y1: u32, threads: usize) -> Vec<(u32, u32)> {
     let rows = y1.saturating_sub(y0);
@@ -1173,16 +932,6 @@ fn bands_for(y0: u32, y1: u32, threads: usize) -> Vec<(u32, u32)> {
     }
     out
 }
-
-
-
-
-
-
-
-
-
-
 
 fn in_row_bands<T, F>(r: &mut Raster, y0: u32, y1: u32, threads: usize, f: F) -> Vec<T>
 where
@@ -1214,10 +963,6 @@ where
     })
 }
 
-
-
-
-
 fn paint_image(
     doc: &Pdf,
     oid: Oid,
@@ -1236,7 +981,6 @@ fn paint_image(
         let decoded = match decode_image(doc, oid) {
             Ok(d) => Some(std::rc::Rc::new(d)),
             Err(why) => {
-                
                 
                 bump_reason(&mut stats.image_refusals, &why);
                 None
@@ -1296,8 +1040,6 @@ fn paint_image(
                 let dst = (((y - ya) as usize * w as usize + x as usize) * 3) as usize;
                 if is_mask {
                     
-                    
-                    
                     if px[(sy * iw + sx) as usize] != 0 {
                         continue;
                     }
@@ -1307,18 +1049,8 @@ fn paint_image(
                 } else {
                     let s = ((sy * iw + sx) * 3) as usize;
                     
-                    
-                    
-                    
-                    
-                    
                     let a = match &alpha {
                         Some((aw, ah, ap)) => {
-                            
-                            
-                            
-                            
-                            
                             
                             let bx = minx.floor();
                             let by = miny.floor();
@@ -1353,14 +1085,6 @@ fn paint_image(
     stats.images += 1;
     true
 }
-
-
-
-
-
-
-
-
 
 fn paint_shading(
     doc: &Pdf,
@@ -1402,7 +1126,6 @@ fn paint_shading(
         Some(Obj::Name(n)) => ColourSpace::named(&n),
         _ => ColourSpace::Other("none".to_string()),
     };
-    
     
     let Some(f) = d.get("Function").and_then(|o| acc::deref_dict(doc, o)) else { return false };
     if one(f.get("FunctionType")) != Some(2.0) {
@@ -1471,9 +1194,6 @@ fn paint_shading(
     true
 }
 
-
-
-
 fn image_mask(doc: &Pdf, oid: Oid) -> Option<(u32, u32, Vec<u8>)> {
     let stream = acc::stream_at(doc, oid)?;
     if !matches!(stream.dict.get("ImageMask"), Some(Obj::Bool(true))) {
@@ -1488,7 +1208,6 @@ fn image_mask(doc: &Pdf, oid: Oid) -> Option<(u32, u32, Vec<u8>)> {
     }
     Some((w, h, out))
 }
-
 
 fn page_fonts(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
     let mut out = HashMap::new();
@@ -1517,7 +1236,6 @@ fn page_fonts(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
     out
 }
 
-
 fn resources_fonts(doc: &Pdf, res: Option<&Obj>) -> HashMap<String, Oid> {
     let mut out = HashMap::new();
     let Some(rd) = res.and_then(|o| acc::deref_dict(doc, o)) else { return out };
@@ -1530,7 +1248,6 @@ fn resources_fonts(doc: &Pdf, res: Option<&Obj>) -> HashMap<String, Oid> {
     }
     out
 }
-
 
 fn resources_xobjects(doc: &Pdf, res: Option<&Obj>) -> HashMap<String, Oid> {
     let mut out = HashMap::new();
@@ -1551,33 +1268,22 @@ fn is_bold(doc: &Pdf, id: Oid) -> bool {
     name.contains("Bold") || name.contains("bold")
 }
 
-
-
-
 #[derive(Default)]
 struct TextCaches {
     decoders: HashMap<Oid, Decoder>,
     
-    
-    
-    
     cid_fonts: HashMap<Oid, Option<CidFont>>,
     programs: HashMap<Oid, Option<crate::base::font::Font>>,
-    
     
     simple_cff: HashMap<Oid, Option<crate::pdf_text::SimpleCff>>,
     pre_shaped_seen: std::collections::HashSet<Oid>,
     embedded_trace: std::collections::HashSet<Oid>,
 }
 
-
-
 enum Own<'a> {
     Sfnt(&'a crate::base::font::Font, u16),
     Cff(&'a crate::pdf_text::SimpleCff, usize),
 }
-
-
 
 #[allow(clippy::too_many_arguments)]
 fn show_text(
@@ -1608,12 +1314,8 @@ fn show_text(
         return;
     }
     
-    
-    
-    
     if bytes.len() == 2 && !caches.pre_shaped_seen.contains(&font_id) {
         let cid = ((bytes[0] as u16) << 8) | bytes[1] as u16;
-        
         
         let loaded = caches
             .cid_fonts
@@ -1623,14 +1325,8 @@ fn show_text(
             let m = mul(mul([ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts], *tm), ctm);
             let mut sink = OutlineSink { m, upem: 1000.0, subpaths: Vec::new() };
             
-            
-            
             let handled = match (&font.program, &font.face, &font.cff) {
                 (CidProgram::TrueType(_), Some(face), _) => {
-                    
-                    
-                    
-                    
                     
                     let gid = if face.is_cff() && face.cff_is_cid_keyed() {
                         face.gid_for_cid(u32::from(cid))
@@ -1653,19 +1349,15 @@ fn show_text(
                         true
                     }
                     
-                    
                     None => false,
                 },
                 _ => false,
             };
             
-            
             if !sink.subpaths.is_empty() {
                 paint(r, &sink.subpaths, solid(colour), clip, threads);
                 stats.glyphs += 1;
             }
-            
-            
             
             if handled && caches.embedded_trace.insert(font_id) {
                 eprintln!(
@@ -1674,8 +1366,6 @@ fn show_text(
                 );
             }
             if handled {
-                
-                
                 
                 let w = {
                     let dec = caches.decoders.entry(font_id).or_insert_with(|| build_decoder(doc, font_id));
@@ -1690,10 +1380,6 @@ fn show_text(
         caches.pre_shaped_seen.insert(font_id);
     }
     
-    
-    
-    
-    
     let t_decode = std::time::Instant::now();
     let (codes, cid_text) = {
         let dec = caches.decoders.entry(font_id).or_insert_with(|| build_decoder(doc, font_id));
@@ -1705,13 +1391,6 @@ fn show_text(
         None => codes.iter().filter_map(|(_, c, _)| *c).collect(),
     };
     
-    
-    
-    
-    
-    
-    
-    
     let own = match caches.programs.entry(font_id) {
         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
         std::collections::hash_map::Entry::Vacant(e) => {
@@ -1719,7 +1398,6 @@ fn show_text(
         }
     };
     let own_face = own.as_ref();
-    
     
     let own_cff = match caches.simple_cff.entry(font_id) {
         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -1747,7 +1425,6 @@ fn show_text(
         })
     });
     
-    
     if !own_covers && !shaping_text.is_empty() && shaping_text.chars().any(|c| c as u32 > 0x7f) {
         let mut doc_tx = 0.0f32;
         for (_, c, w) in &codes {
@@ -1759,8 +1436,6 @@ fn show_text(
         }
     }
     let glyphs = codes;
-    
-    
     
     if std::env::var("SIGHA_TEXT_TRACE").is_ok() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1793,9 +1468,6 @@ fn show_text(
     for (code, ch, w) in glyphs {
         let space = ch == Some(' ');
         
-        
-        
-        
         let t_lookup = std::time::Instant::now();
         let by_code = own_face.is_some_and(|f| f.cmap_is_byte_indexed());
         let printable = ch.is_some_and(|c| c != ' ' && c != '\u{00a0}');
@@ -1819,7 +1491,6 @@ fn show_text(
             });
         gsplit::add(&gsplit::LOOKUP_NS, t_lookup);
         if let Some(own) = chosen {
-            
             
             if printable || by_code || matches!(own, Own::Cff(..)) {
                 {
@@ -1854,12 +1525,6 @@ fn show_text(
     }
 }
 
-
-
-
-
-
-
 #[allow(clippy::too_many_arguments)]
 fn show_shaped(
     text: &str,
@@ -1885,8 +1550,6 @@ fn show_shaped(
     };
     gsplit::add(&gsplit::SHAPE_NS, t_shape);
     let base = mul(mul([ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts], *tm), ctm);
-    
-    
     
     let shaped_total: f32 = runs.iter().flat_map(|r| r.glyphs.iter()).map(|g| g.advance).sum();
     let doc_dev = doc_tx * dev;
@@ -1923,25 +1586,18 @@ fn show_shaped(
     drawn > 0
 }
 
-
 fn tj_shift(n: f32, ts: &TextState, tm: &mut [f32; 6]) {
     let tx = -n / 1000.0 * ts.size * ts.tz;
     tm[4] += tx * tm[0];
     tm[5] += tx * tm[1];
 }
 
-
-
 enum CidProgram {
     
     TrueType(Vec<u8>),
     
-    
     Cff(Vec<u8>),
 }
-
-
-
 
 fn embedded_cid_program(doc: &Pdf, font_id: Oid) -> Option<CidProgram> {
     let d = acc::dict_at(doc, font_id)?;
@@ -1964,12 +1620,9 @@ fn embedded_cid_program(doc: &Pdf, font_id: Oid) -> Option<CidProgram> {
         let ff = acc::oid(o)?;
         let st = acc::stream_at(doc, ff)?;
         
-        
         let subtype = st.dict.name("Subtype").map(str::to_owned).unwrap_or_default();
         return match subtype.as_str() {
             "CIDFontType0C" => Some(CidProgram::Cff(acc::data_or_raw(doc, &st))),
-            
-            
             
             "OpenType" => Some(CidProgram::TrueType(acc::data_or_raw(doc, &st))),
             other => {
@@ -1985,7 +1638,6 @@ fn embedded_cid_program(doc: &Pdf, font_id: Oid) -> Option<CidProgram> {
     let st = acc::stream_at(doc, ff)?;
     Some(CidProgram::TrueType(acc::data_or_raw(doc, &st)))
 }
-
 
 struct CidFont {
     program: CidProgram,
@@ -2004,30 +1656,9 @@ fn load_cid_font(doc: &Pdf, font_id: Oid) -> Option<CidFont> {
     Some(CidFont { program, face, cff })
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn resolved(doc: &Pdf, o: &Obj) -> Obj {
     acc::deref(doc, o)
 }
-
 
 fn num_of(o: &Obj) -> Option<f32> {
     acc::num(o)
@@ -2085,15 +1716,11 @@ fn load_type3(doc: &Pdf, font_id: Oid) -> Option<Type3> {
     Some(Type3 { matrix, first, widths, procs, enc })
 }
 
-
 const TYPE3_OPS: &[&str] = &[
     "m", "l", "c", "v", "y", "h", "re", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "n",
     "w", "d0", "d1", "rg", "RG", "g", "G", "k", "K", "q", "Q", "cs", "CS", "sc", "scn", "SC",
     "SCN", "W", "W*", "J", "j", "M", "i", "ri",
 ];
-
-
-
 
 fn run_type3_glyph(
     doc: &Pdf,
@@ -2111,11 +1738,7 @@ fn run_type3_glyph(
     };
     let data = acc::data_or_raw(doc, &st);
     
-    
-    
     let toks = try_tokenize(&data).map_err(|e| e.to_string())?;
-    
-    
     
     for t in &toks {
         if let Tok::Op(op) = t {
@@ -2132,19 +1755,15 @@ fn run_type3_glyph(
         }
     }
     
-    
     let px_per_unit = (m[0] * m[0] + m[1] * m[1]).sqrt();
     let mut subpaths: Vec<Vec<(f32, f32)>> = Vec::new();
     let mut cur: Vec<(f32, f32)> = Vec::new();
-    
     
     let mut all_closed = true;
     let mut start = (0.0f32, 0.0f32);
     let mut pen = (0.0f32, 0.0f32);
     let mut fill = colour;
     let mut stroke = colour;
-    
-    
     
     let mut fill_cs = ColourSpace::default();
     let mut stroke_cs = ColourSpace::default();
@@ -2154,17 +1773,10 @@ fn run_type3_glyph(
     let mut gs = GState::default();
     let mut painted = false;
     
-    
-    
-    
     let mut local: Option<std::rc::Rc<ClipMask>> = None;
     let mut pending_clip = false;
     
-    
-    
     let mut declared: Option<f32> = None;
-    
-    
     
     let mut saved: Vec<(
         GState,
@@ -2190,9 +1802,6 @@ fn run_type3_glyph(
             Tok::Op(op) => {
                 let n = |i: usize| nums.get(i).copied().unwrap_or(0.0);
                 
-                
-                
-                
                 if pending_clip
                     && matches!(
                         op.as_str(),
@@ -2200,7 +1809,6 @@ fn run_type3_glyph(
                     )
                 {
                     if local.is_none() {
-                        
                         
                         local = clip.map(|m| std::rc::Rc::new(m.clone()));
                     }
@@ -2308,13 +1916,8 @@ fn run_type3_glyph(
                         stroke = v;
                     }
                     
-                    
-                    
-                    
                     "cs" | "CS" => {
                         if let Some(name) = last_name.clone() {
-                            
-                            
                             
                             let cs = space_for(doc, &name, None, stats);
                             if let ColourSpace::Other(other) = &cs {
@@ -2349,8 +1952,6 @@ fn run_type3_glyph(
                         }
                     }
                     
-                    
-                    
                     "W" | "W*" => {
                         pending_clip = true;
                         stats.clips += 1;
@@ -2383,18 +1984,7 @@ fn run_type3_glyph(
                         }
                     }
                     
-                    
-                    
-                    
-                    
-                    
-                    
                     "d0" | "d1" => declared = nums.first().copied(),
-                    
-                    
-                    
-                    
-                    
                     
                     _ => bump(stats, op),
                 }
@@ -2408,7 +1998,6 @@ fn run_type3_glyph(
     }
     Ok(declared)
 }
-
 
 fn colour_of(op: &str, nums: &[f32]) -> [f32; 3] {
     let n = |i: usize| nums.get(i).copied().unwrap_or(0.0);
@@ -2426,8 +2015,6 @@ fn colour_of(op: &str, nums: &[f32]) -> [f32; 3] {
         _ => [0.0, 0.0, 0.0],
     }
 }
-
-
 
 #[allow(clippy::too_many_arguments)]
 fn show_type3(
@@ -2465,9 +2052,6 @@ fn show_type3(
             }
         }
         
-        
-        
-        
         let w = t3
             .widths
             .get((code - t3.first).max(0) as usize)
@@ -2480,14 +2064,9 @@ fn show_type3(
     }
 }
 
-
 pub fn render_page(path: &str, page: usize, dpi: u32) -> Res<(Raster, Stats)> {
     render_page_with_threads(path, page, dpi, None)
 }
-
-
-
-
 
 pub fn render_page_with_threads(
     path: &str,
@@ -2511,29 +2090,20 @@ pub fn render_page_with_threads(
         .and_then(|i| pages.get(i))
         .ok_or_else(|| format!("{}: no page {}", path, page))?;
     
-    
     let (mb, defaulted_media_box) = match media_box(&doc, raw) {
         Some(mb) => (mb, false),
         None => (DEFAULT_MEDIABOX, true),
     };
     let scale = dpi as f32 / 72.0;
     
-    
-    
     let (box_w, box_h) = (mb[2] - mb[0], mb[3] - mb[1]);
     let rot = page_rotate(&doc, raw);
     let (pw_pt, ph_pt) = if rot == 90 || rot == 270 { (box_h, box_w) } else { (box_w, box_h) };
-    
-    
     
     let pw = (pw_pt * scale).ceil().max(1.0) as u32;
     let ph = (ph_pt * scale).ceil().max(1.0) as u32;
     let content = raw.contents.clone();
 
-    
-    
-    
-    
     let needed = (pw as u64)
         .checked_mul(ph as u64)
         .and_then(|n| n.checked_mul(3))
@@ -2545,10 +2115,6 @@ pub fn render_page_with_threads(
     let mut stats = Stats::default();
     stats.defaulted_media_box = defaulted_media_box;
 
-    
-    
-    
-    
     let base = {
         let to_origin = [1.0, 0.0, 0.0, 1.0, -mb[0], -mb[1]];
         let turn = match rot {
@@ -2596,20 +2162,9 @@ pub fn render_page_with_threads(
     Ok((it.r, it.stats))
 }
 
-
-
-
-
-
-
-
-
-
 struct Interp<'a> {
     doc: &'a Pdf<'a>,
     r: Raster,
-    
-    
     
     threads: usize,
     stats: Stats,
@@ -2630,23 +2185,14 @@ struct Interp<'a> {
     tm: [f32; 6],
     tlm: [f32; 6],
     
-    
     sc: f32,
     
-    
-    
     depth: u32,
-    
     
     seen: std::collections::HashSet<Oid>,
 }
 
 impl<'a> Interp<'a> {
-    
-    
-    
-    
-    
     
     fn run(&mut self, content: &[u8], res: &Resources, ctm: [f32; 6]) -> Res<()> {
         self.gs.ctm = ctm;
@@ -2836,10 +2382,6 @@ impl<'a> Interp<'a> {
                             ];
                         }
                     }
-                    
-                    
-                    
-                    
                     
                     "cs" | "CS" => {
                         let name = self.ops.iter().rev().find_map(|t| match t {
@@ -3070,16 +2612,12 @@ impl<'a> Interp<'a> {
                         let target = name.as_deref().and_then(|n| res.xobjects.get(n).copied());
                         let painted = match target {
                             
-                            
-                            
                             Some(oid) if is_form(self.doc, oid) => self.draw_form(oid),
                             Some(oid) => paint_image(self.doc, oid, &mut self.images, self.gs.ctm, self.gs.fill, self.clip.as_deref(), &mut self.r, &mut self.stats, self.threads),
                             None => false,
                         };
                         if !painted {
                             bump(&mut self.stats, &op);
-                            
-                            
                             
                             if let Some(oid) = target {
                                 if let Some(why) = refusal_of(self.doc, oid) {
@@ -3098,13 +2636,6 @@ impl<'a> Interp<'a> {
         Ok(())
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn draw_form(&mut self, oid: Oid) -> bool {
         const MAX_FORM_DEPTH: u32 = 16;
         if self.depth >= MAX_FORM_DEPTH || self.seen.contains(&oid) {
@@ -3115,12 +2646,9 @@ impl<'a> Interp<'a> {
         let matrix = matrix_of(&d);
         let res = d.get("Resources");
         
-        
         let ctm = mul(matrix, self.gs.ctm);
         let saved_gs = self.gs.clone();
         let saved_clip = self.clip.clone();
-        
-        
         
         if let Some(Obj::Array(a)) = d.get("BBox") {
             let v: Vec<f32> = a.iter().filter_map(num_of).collect();
@@ -3131,7 +2659,6 @@ impl<'a> Interp<'a> {
                     .iter()
                     .map(|&(x, y)| xform(x, y, ctm))
                     .collect();
-                
                 
                 let mut scratch = Stats::default();
                 set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch);
@@ -3147,15 +2674,12 @@ impl<'a> Interp<'a> {
         ok
     }
 
-    
     fn run_stream(&mut self, stream: &sigha_formats::pdf::Stream, res: Option<&Obj>, ctm: [f32; 6]) -> Res<()> {
         let bytes = self.doc.decode_stream(stream).map_err(|e| e.to_string())?;
         let res = resources_from(self.doc, res);
         self.run(&bytes, &res, ctm)
     }
 
-    
-    
     fn clip_to_box(&mut self, d: &sigha_formats::pdf::Dict, key: &str, ctm: [f32; 6]) {
         let Some(b) = rect_of(d, key) else { return };
         let pts: Vec<(f32, f32)> = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
@@ -3167,21 +2691,6 @@ impl<'a> Interp<'a> {
         set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn draw_annotations(&mut self, page: &RawPage, base: [f32; 6]) {
         let Some(annots) = page.dict.get("Annots") else { return };
         let Obj::Array(list) = acc::deref(self.doc, annots) else { return };
@@ -3200,11 +2709,6 @@ impl<'a> Interp<'a> {
             }
             let Some(ap) = d.get("AP").and_then(|o| acc::deref_dict(self.doc, o)) else { continue };
             let Some(n) = ap.get("N") else { continue };
-            
-            
-            
-            
-            
             
             let oid = match n {
                 Obj::Ref(..) => match acc::deref(self.doc, n) {
@@ -3231,12 +2735,6 @@ impl<'a> Interp<'a> {
                 continue;
             };
             let matrix = matrix_of(&sd);
-            
-            
-            
-            
-            
-            
             
             let mut upright: Option<(f32, f32, f32, f32)> = None;
             let ctm = if flags & 16 != 0 {
@@ -3266,7 +2764,6 @@ impl<'a> Interp<'a> {
             self.sc = (ctm[0] * ctm[0] + ctm[1] * ctm[1]).sqrt();
             match upright {
                 
-                
                 Some((dx, dy, w, h)) => {
                     let mut scratch = Stats::default();
                     let pts = vec![(dx, dy), (dx + w, dy), (dx + w, dy + h), (dx, dy + h)];
@@ -3276,7 +2773,6 @@ impl<'a> Interp<'a> {
             }
             match self.run_stream(&stream, res, ctm) {
                 Ok(()) => self.stats.annotation_streams += 1,
-                
                 
                 Err(_) => self.stats.annotation_streams_refused += 1,
             }
@@ -3338,14 +2834,6 @@ fn stroke_paint(
     paint(r, &outline, solid(gs.stroke), clip, threads);
 }
 
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipMask {
     
@@ -3365,7 +2853,6 @@ impl ClipMask {
         &self.data[start..start + width]
     }
 
-    
     pub fn sample(&self, x: u32, y: u32) -> u8 {
         if x < self.x0 || x >= self.x1 || y < self.y0 || y >= self.y1 {
             return 0;
@@ -3373,17 +2860,14 @@ impl ClipMask {
         self.row(y)[(x - self.x0) as usize]
     }
 
-    
     pub fn area(&self) -> usize {
         ((self.x1 - self.x0) as usize) * ((self.y1 - self.y0) as usize)
     }
 
-    
     fn nothing(x0: u32, y0: u32) -> ClipMask {
         ClipMask { x0, y0, x1: x0, y1: y0, data: Vec::new() }
     }
 }
-
 
 fn paint(
     r: &mut Raster,
@@ -3408,11 +2892,7 @@ fn paint(
     let _ = in_row_bands(r, cov.y, cov.y + cov.h, threads, |ya, yb, band| {
         for y in ya..yb {
             
-            
-            
-            
             let row = (y - cov.y) as usize;
-            
             
             let mask = match clip {
                 None => None,
@@ -3436,24 +2916,12 @@ fn paint(
                         continue;
                     }
                     
-                    
-                    
-                    
                     a = (a * mrow[(x - mx0) as usize] as u32 + 127) / 255;
                     if a == 0 {
                         continue;
                     }
                 }
                 let inv = 255 - a;
-                
-                
-                
-                
-                
-                
-                
-                
-                
                 
                 let [cr, cg, cb] = colour(x, y);
                 band[i] = ((cr as u32 * a + band[i] as u32 * inv + 127) / 255) as u8;
@@ -3465,7 +2933,6 @@ fn paint(
     gsplit::add(&gsplit::BLEND_NS, t_blend);
 }
 
-
 fn solid(colour: [f32; 3]) -> impl Fn(u32, u32) -> [u8; 3] {
     let b = [
         (colour[0] * 255.0).round().clamp(0.0, 255.0) as u8,
@@ -3474,13 +2941,6 @@ fn solid(colour: [f32; 3]) -> impl Fn(u32, u32) -> [u8; 3] {
     ];
     move |_, _| b
 }
-
-
-
-
-
-
-
 
 fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
     if subpaths.len() != 1 {
@@ -3505,8 +2965,6 @@ fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
         return None;
     }
     
-    
-    
     for i in 0..4 {
         let (ax, ay) = sp[i];
         let (bx, by) = sp[(i + 1) % 4];
@@ -3525,8 +2983,6 @@ fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
         }
     }
     
-    
-    
     Some((
         minx.round().max(0.0) as u32,
         miny.round().max(0.0) as u32,
@@ -3534,14 +2990,6 @@ fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
         maxy.round().max(0.0) as u32,
     ))
 }
-
-
-
-
-
-
-
-
 
 fn set_clip(
     clip: &mut Option<std::rc::Rc<ClipMask>>,
@@ -3554,9 +3002,6 @@ fn set_clip(
     if subpaths.is_empty() {
         return;
     }
-    
-    
-    
     
     let mut x0 = f32::INFINITY;
     let mut y0 = f32::INFINITY;
@@ -3578,7 +3023,6 @@ fn set_clip(
     let bx1 = x1.ceil().max(0.0).min(w as f32) as u32;
     let by1 = y1.ceil().max(0.0).min(h as f32) as u32;
     
-    
     let (rx0, ry0, rx1, ry1) = match clip.as_deref() {
         Some(m) => (bx0.max(m.x0), by0.max(m.y0), bx1.min(m.x1), by1.min(m.y1)),
         None => (bx0, by0, bx1, by1),
@@ -3590,7 +3034,6 @@ fn set_clip(
         return;
     }
     let mut data = if let Some((qx0, qy0, qx1, qy1)) = integral_rect(subpaths) {
-        
         
         if rprof::on() {
             eprintln!("clip rect {qx0},{qy0} -> {qx1},{qy1} on {w}x{h}");
@@ -3608,12 +3051,10 @@ fn set_clip(
     } else {
         let refs: Vec<&[(f32, f32)]> = subpaths.iter().map(|s| s.as_slice()).collect();
         
-        
         let edges = poly_edges(&refs, 1.0, -(rx0 as f32), -(ry0 as f32));
         fill_edges(&edges, bw, bh, 0.0, 0.0)
     };
     if let Some(m) = clip.as_deref() {
-        
         
         for y in ry0..ry1 {
             let row = ((y - ry0) * bw) as usize;
@@ -3630,11 +3071,6 @@ fn set_clip(
     *clip = Some(std::rc::Rc::new(ClipMask { x0: rx0, y0: ry0, x1: rx1, y1: ry1, data }));
 }
 
-
-
-
-
-
 #[derive(Default, Debug, Clone, Copy)]
 pub struct MismatchSplit {
     
@@ -3649,20 +3085,12 @@ pub struct MismatchSplit {
     pub colour: u64,
     pub bbox: (u32, u32, u32, u32),
     
-    
-    
     pub size: Option<(u32, u32, u32, u32)>,
     
     pub worst: (u8, u32, u32, [u8; 3], [u8; 3]),
 }
 
-
-
-
 pub fn mismatch_split(ours: &Raster, reference: &[u8], ref_w: u32, ref_h: u32) -> MismatchSplit {
-    
-    
-    
     
     if ours.w != ref_w || ours.h != ref_h {
         return MismatchSplit { size: Some((ours.w, ours.h, ref_w, ref_h)), ..Default::default() };
@@ -3720,22 +3148,9 @@ pub fn write_png(r: &Raster, out: &str) -> Res<()> {
     crate::png_write::save(&crate::pix::Pix::Rgb8(pix), out)
 }
 
-
-
-
-
-
-
 fn is_form(doc: &Pdf, oid: Oid) -> bool {
     acc::stream_at(doc, oid).map(|s| s.dict.name("Subtype") == Some("Form")).unwrap_or(false)
 }
-
-
-
-
-
-
-
 
 fn rect_of_deref(doc: &Pdf, d: &sigha_formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
     let arr = d.get(key)?;
@@ -3756,7 +3171,6 @@ fn rect_of(d: &sigha_formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
     Some([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
 }
 
-
 fn matrix_of(d: &sigha_formats::pdf::Dict) -> [f32; 6] {
     let Some(Obj::Array(a)) = d.get("Matrix") else { return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
     let v: Vec<f32> = a.iter().filter_map(num_of).collect();
@@ -3766,9 +3180,6 @@ fn matrix_of(d: &sigha_formats::pdf::Dict) -> [f32; 6] {
         [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     }
 }
-
-
-
 
 fn matrixed_box(bbox: [f32; 4], matrix: [f32; 6]) -> (f32, f32, f32, f32) {
     let mut tx0 = f32::INFINITY;
@@ -3823,15 +3234,3 @@ fn bump(stats: &mut Stats, op: &str) {
         stats.ignored_ops.push((op.to_string(), 1));
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-

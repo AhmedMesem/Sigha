@@ -1,6 +1,3 @@
-
-
-
 use crate::model::*;
 use crate::script;
 use crate::util::{ensure_parent, Res};
@@ -14,10 +11,6 @@ fn esc(s: &str) -> String {
 fn run_xml(text: &str, bold: bool, rtl: bool) -> String {
     run_fmt(text, bold, false, false, rtl)
 }
-
-
-
-
 
 fn run_fmt(text: &str, bold: bool, italic: bool, code: bool, rtl: bool) -> String {
     let mut rpr = String::new();
@@ -42,9 +35,6 @@ fn run_fmt(text: &str, bold: bool, italic: bool, code: bool, rtl: bool) -> Strin
         rpr, t
     )
 }
-
-
-
 
 fn inline_runs_xml(inl: &[Inline], bold: bool) -> String {
     if inl.is_empty() {
@@ -79,8 +69,6 @@ fn para_xml(text: &str, style: Option<&str>, bold: bool, indent: i32) -> String 
         run_xml(text, bold, rtl)
     )
 }
-
-
 
 fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32) -> String {
     let rtl = script::is_rtl_text(&inline_text(inl));
@@ -228,8 +216,6 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     
-    
-    
     let mut zip = ZipWriter::new();
     let parts: [(&str, &str); 5] = [
         ("[Content_Types].xml", CONTENT_TYPES),
@@ -252,4 +238,3 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
         .map_err(|e| format!("zip write: {}", e))?;
     Ok(())
 }
-

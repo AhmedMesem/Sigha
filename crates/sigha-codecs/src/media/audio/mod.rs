@@ -26,16 +26,9 @@ use super::util::{err, MediaError, Result};
 pub use sigha_base::audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
 pub use track::{first_track, undecoded_codec, TrackCodec};
 
-
-
-
 pub type AudioBuffer = AudioBlock;
 
 pub type StreamFormat = StreamAudio;
-
-
-
-
 
 fn core_err(e: sigha_base::refusal::Refusal) -> MediaError { MediaError(e.to_string()) }
 
@@ -49,8 +42,6 @@ pub fn int_format(bits: u8) -> Result<SampleFormat> {
     }
 }
 
-
-
 pub fn layout_of(channels: u16) -> Result<ChannelLayout> {
     match channels {
         0 => err("audio: zero channels"),
@@ -60,22 +51,14 @@ pub fn layout_of(channels: u16) -> Result<ChannelLayout> {
     }
 }
 
-
 pub fn stream_int(sample_rate: u32, channels: u16, bits: u8) -> Result<StreamFormat> {
     let f = StreamAudio::new(int_format(bits)?, layout_of(channels)?, sample_rate).map_err(core_err)?;
     Ok(f.with_source_bits(bits))
 }
 
-
-
-
-
-
-
 pub fn stream_float(sample_rate: u32, channels: u16) -> Result<StreamFormat> {
     StreamAudio::new(SampleFormat::F32, layout_of(channels)?, sample_rate).map_err(core_err)
 }
-
 
 pub fn int_block(sample_rate: u32, channels: u16, bits: u8, samples: Vec<i32>) -> Result<AudioBuffer> {
     let mut f = stream_int(sample_rate, channels, bits)?;
@@ -83,9 +66,6 @@ pub fn int_block(sample_rate: u32, channels: u16, bits: u8, samples: Vec<i32>) -
     f = f.with_total_frames((samples.len() / nch) as u64);
     AudioBlock::from_int(f, samples).map_err(core_err)
 }
-
-
-
 
 pub fn int_samples(b: &AudioBuffer) -> Result<&[i32]> {
     match &b.samples {
@@ -102,7 +82,6 @@ pub fn read_bytes(d: &[u8]) -> Result<AudioBuffer> {
     if d.len() >= 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"WAVE" { return wav::decode(d); }
     if d.len() >= 4 && &d[0..4] == b"fLaC" { return flac::decode(d); }
     
-    
     if aac::is_adts(d) {
         let p = aac_dec::decode_to_pcm16(d)?;
         let ints: Vec<i32> = p.samples.iter().map(|&s| s as i32).collect();
@@ -116,9 +95,6 @@ fn looks_like_ogg(d: &[u8]) -> bool {
     d.len() >= 4 && &d[0..4] == b"OggS"
 }
 
-
-
-
 fn ogg_audio(d: &[u8]) -> Result<AudioBuffer> {
     let streams = ogg::logical(d)?;
     let opus = streams.iter().any(|s| s.packets.first().map(|p| p.data.starts_with(b"OpusHead")).unwrap_or(false));
@@ -131,7 +107,6 @@ fn ogg_audio(d: &[u8]) -> Result<AudioBuffer> {
 fn looks_like_mp3(d: &[u8]) -> bool {
     (d.len() >= 3 && &d[0..3] == b"ID3") || (d.len() >= 2 && d[0] == 0xFF && d[1] & 0xE0 == 0xE0)
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Wav, Flac, Aac, OggVorbis }
@@ -147,7 +122,6 @@ impl Format {
     pub fn extension(self) -> &'static str { match self { Format::Wav => "wav", Format::Flac => "flac", Format::Aac => "aac", Format::OggVorbis => "ogg" } }
 }
 
-
 pub fn detect(d: &[u8]) -> Option<Format> {
     if d.len() >= 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"WAVE" { Some(Format::Wav) }
     else if d.len() >= 4 && &d[0..4] == b"fLaC" { Some(Format::Flac) }
@@ -159,7 +133,6 @@ pub fn detect(d: &[u8]) -> Option<Format> {
         })
     } else { None }
 }
-
 
 #[derive(Clone, Debug)]
 pub struct AudioInfo { pub format: Format, pub sample_rate: u32, pub channels: u16, pub bits: u8, pub frames: Option<u64> }
@@ -182,7 +155,6 @@ pub fn probe(d: &[u8]) -> Result<AudioInfo> {
     }
 }
 
-
 pub fn encode(a: &AudioBuffer, f: Format) -> Result<Vec<u8>> {
     match f {
         Format::Wav => wav::encode(a),
@@ -192,35 +164,17 @@ pub fn encode(a: &AudioBuffer, f: Format) -> Result<Vec<u8>> {
     }
 }
 
-
-
-
 pub fn default_bitrate(a: &AudioBuffer) -> u32 {
     if a.stream.channels().max(1) > 1 { 128_000 } else { 96_000 }
 }
-
-
-
 
 pub fn encode_aac_stats(a: &AudioBuffer, bitrate: u32) -> Result<aac_stream::Encoded> {
     aac_stream::encode_buffer(a, bitrate)
 }
 
-
 pub fn encode_aac(a: &AudioBuffer, bitrate: u32) -> Result<Vec<u8>> { Ok(encode_aac_stats(a, bitrate)?.adts) }
 
-
 pub fn convert(input: &[u8], to: Format) -> Result<Vec<u8>> { encode(&read_bytes(input)?, to) }
-
-
-
-
-
-
-
-
-
-
 
 pub fn stream_from_buffer(a: &AudioBuffer) -> StreamFormat {
     let mut f = a.stream;
@@ -228,20 +182,10 @@ pub fn stream_from_buffer(a: &AudioBuffer) -> StreamFormat {
     f
 }
 
-
-
-
-
-
-
-
 pub trait Source {
     fn format(&self) -> StreamFormat;
     fn read_block(&mut self, out: &mut Vec<i32>, max_frames: usize) -> Result<usize>;
 
-    
-    
-    
     fn read_into_block(&mut self, out: &mut AudioBlock, max_frames: usize) -> Result<usize> {
         if out.stream.format.is_float() {
             return err("audio: read_into_block is for integer streams; a float source keeps its own block");
@@ -252,8 +196,6 @@ pub trait Source {
         Ok(n)
     }
 }
-
-
 
 pub struct BufferSource<'a> { f: StreamFormat, s: &'a [i32], pos: usize, nch: usize }
 impl<'a> BufferSource<'a> {
@@ -274,9 +216,6 @@ impl<'a> Source for BufferSource<'a> {
     }
 }
 
-
-
-
 pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
@@ -290,11 +229,9 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         return Ok(Box::new(flac::FlacReader::new(f)?));
     }
     
-    
     if aac::is_adts(&head[..n]) {
         return Ok(Box::new(AacSource::open(path)?));
     }
-    
     
     if crate::media::container::mp4::is_mp4(&head[..n])
         || crate::media::container::mkv::is_mkv(&head[..n])
@@ -312,9 +249,6 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
     err("unrecognized audio format")
 }
 
-
-
-
 fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
     match first_track(&d)? {
         None => err("audio: the container has no audio track"),
@@ -323,7 +257,6 @@ fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
         Some(other) => err(other.undecoded()),
     }
 }
-
 
 pub struct OwnedSource { f: StreamFormat, s: Vec<i32>, pos: usize, nch: usize }
 impl Source for OwnedSource {
@@ -339,9 +272,6 @@ impl Source for OwnedSource {
     }
 }
 
-
-
-
 pub struct AacSource { r: aac_dec::AacReader, f: StreamFormat }
 
 impl AacSource {
@@ -350,8 +280,6 @@ impl AacSource {
         let f = stream_int(r.sample_rate(), r.channels(), 16)?;
         Ok(AacSource { r, f })
     }
-    
-    
     
     pub fn from_bytes(d: Vec<u8>) -> Result<AacSource> {
         let r = aac_dec::AacReader::from_bytes(d)?;
@@ -375,9 +303,6 @@ impl Source for AacSource {
         Ok(frames)
     }
 }
-
-
-
 
 pub struct TrimSource { inner: Box<dyn Source>, skip: u64, left: Option<u64> }
 
@@ -423,8 +348,6 @@ impl Source for TrimSource {
     }
 }
 
-
-
 pub fn convert_file_range(inp: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<()> {
     use std::io::{BufWriter, Write};
     let fmt = Format::from_extension(out).ok_or_else(|| super::util::MediaError("output must be .wav, .flac or .aac".into()))?;
@@ -435,7 +358,6 @@ pub fn convert_file_range(inp: &str, out: &str, start: Option<f64>, dur: Option<
     match fmt {
         Format::Wav => wav::write_to(&mut src, &mut w)?,
         Format::Flac => flac::encode_stream(&mut src, &mut w)?,
-        
         
         Format::Aac => {
             let ch = src.format().channels().max(1);
@@ -449,7 +371,4 @@ pub fn convert_file_range(inp: &str, out: &str, start: Option<f64>, dur: Option<
     Ok(())
 }
 
-
 pub fn convert_file(inp: &str, out: &str) -> Result<()> { convert_file_range(inp, out, None, None) }
-
-

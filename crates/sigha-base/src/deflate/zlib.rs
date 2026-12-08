@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::cmp::Reverse;
@@ -43,7 +28,6 @@ const DIST_EXTRA: [u8; 30] = [
     13,
 ];
 
-
 const CL_ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
@@ -69,8 +53,6 @@ fn dist_code(dist: u16) -> (u16, u8, u16) {
     }
     (i as u16, DIST_EXTRA[i], dist - DIST_BASE[i])
 }
-
-
 
 struct Finder<'a> {
     data: &'a [u8],
@@ -99,7 +81,6 @@ impl<'a> Finder<'a> {
         self.head[h] = at as i32;
     }
 
-    
     fn find(&self, at: usize) -> (usize, usize) {
         if at + MIN_MATCH > self.data.len() {
             return (0, 0);
@@ -115,7 +96,6 @@ impl<'a> Finder<'a> {
             if dist == 0 || dist > WINDOW {
                 break;
             }
-            
             
             let probe = best_len.min(max_len - 1);
             if self.data[c + probe] == self.data[at + probe] {
@@ -159,7 +139,6 @@ fn tokenize(data: &[u8]) -> Vec<Tok> {
             continue;
         }
         
-        
         if at + 1 < data.len() {
             finder.insert(at);
             let (next_len, _) = finder.find(at + 1);
@@ -181,9 +160,6 @@ fn tokenize(data: &[u8]) -> Vec<Tok> {
     }
     toks
 }
-
-
-
 
 fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
     let n = freqs.len();
@@ -236,9 +212,6 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
     let limit = max_bits as usize;
     let max_depth = depths.iter().copied().max().unwrap_or(0) as usize;
     if max_depth > limit {
-        
-        
-        
         
         for &sym in &syms {
             if depths[sym] as usize > limit {
@@ -293,7 +266,6 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
         }
         if kraft_sum(&depths, max_bits) != target {
             
-            
             let n = syms.len();
             let mut floor = 0usize;
             while (1usize << (floor + 1)) <= n {
@@ -344,8 +316,6 @@ fn codes_from_lengths(lengths: &[u8]) -> Vec<u16> {
     out
 }
 
-
-
 struct BitWriter {
     out: Vec<u8>,
     bits: u32,
@@ -367,8 +337,6 @@ impl BitWriter {
         }
     }
 
-    
-    
     fn put_code(&mut self, code: u16, len: u8) {
         let mut reversed = 0u32;
         for i in 0..len {
@@ -385,8 +353,6 @@ impl BitWriter {
     }
 }
 
-
-
 fn frequencies(toks: &[Tok]) -> (Vec<u32>, Vec<u32>) {
     let mut lit = vec![0u32; 286];
     let mut dist = vec![0u32; 30];
@@ -402,7 +368,6 @@ fn frequencies(toks: &[Tok]) -> (Vec<u32>, Vec<u32>) {
     lit[256] += 1; 
     (lit, dist)
 }
-
 
 fn rle_lengths(lengths: &[u8]) -> Vec<(u8, u8, u16)> {
     let mut out: Vec<(u8, u8, u16)> = Vec::new();
@@ -465,8 +430,6 @@ fn build_trees(lit_freq: &[u32], dist_freq: &[u32]) -> Trees {
     let lit_len = build_lengths(lit_freq, 15);
     let dist_len = build_lengths(dist_freq, 15);
 
-    
-    
     let mut hlit = 286;
     while hlit > 257 && lit_len[hlit - 1] == 0 {
         hlit -= 1;
@@ -582,13 +545,6 @@ fn write_dynamic(toks: &[Tok], trees: &Trees) -> Vec<u8> {
 
 fn fixed_trees() -> Trees {
     
-    
-    
-    
-    
-    
-    
-    
     let mut lit_len = vec![0u8; 288];
     for (sym, slot) in lit_len.iter_mut().enumerate() {
         *slot = match sym {
@@ -640,10 +596,6 @@ fn write_stored(data: &[u8]) -> Vec<u8> {
     out
 }
 
-
-
-
-
 pub fn deflate_raw(data: &[u8]) -> Vec<u8> {
     if data.is_empty() {
         return write_stored(data);
@@ -668,21 +620,14 @@ pub fn deflate_raw(data: &[u8]) -> Vec<u8> {
     best
 }
 
-
-
 pub fn compress(data: &[u8]) -> Vec<u8> {
     let mut scratch = crate::deflate::Scratch::new();
     compress_with(data, &mut scratch)
 }
 
-
-
 pub fn compress_with(data: &[u8], scratch: &mut crate::deflate::Scratch) -> Vec<u8> {
     compress_with_effort(data, scratch, crate::deflate::enc::Effort::Default)
 }
-
-
-
 
 pub fn compress_with_effort(
     data: &[u8],
@@ -697,11 +642,6 @@ pub fn compress_with_effort(
     out
 }
 
-
-
-
-
-
 pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 2 + 16);
     out.extend_from_slice(&[0x78, 0x9C]);
@@ -709,4 +649,3 @@ pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&adler32(data).to_be_bytes());
     out
 }
-

@@ -1,38 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::frame::Frame;
 use super::motion::Mv;
 use crate::media::util::{err, Result};
-
-
 
 const ALPHA: [u8; 52] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
@@ -42,7 +10,6 @@ const ALPHA: [u8; 52] = [
     162, 182, 203, 226, 255, 255, 
 ];
 
-
 const BETA: [u8; 52] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
     2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 
@@ -50,8 +17,6 @@ const BETA: [u8; 52] = [
     11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 
     16, 16, 17, 17, 18, 18, 
 ];
-
-
 
 const TC0: [[u8; 3]; 52] = [
     [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], 
@@ -71,11 +36,6 @@ const TC0: [[u8; 3]; 52] = [
     [9, 12, 18], [10, 13, 20], [11, 15, 23], [13, 17, 25], 
 ];
 
-
-
-
-
-
 #[derive(Debug, Clone, Copy)]
 pub struct LoopFilterParams {
     pub alpha_c0_offset_div2: i32,
@@ -94,51 +54,19 @@ fn clip3(lo: i32, hi: i32, v: i32) -> i32 {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy)]
 pub struct MbFilter {
     
     pub intra: bool,
     
-    
-    
-    
-    
-    
-    
     pub coeff: u16,
     
-    
     pub ref_idx: [i8; 16],
-    
-    
-    
-    
     
     pub mv: [Mv; 16],
 }
 
 impl MbFilter {
-    
-    
-    
-    
-    
-    
     
     pub fn all_intra() -> MbFilter {
         MbFilter {
@@ -153,16 +81,6 @@ impl MbFilter {
         (self.coeff >> (blk & 15)) & 1 != 0
     }
 }
-
-
-
-
-
-
-
-
-
-
 
 fn boundary_strength(
     p: &MbFilter,
@@ -187,12 +105,6 @@ fn boundary_strength(
     0
 }
 
-
-
-
-
-
-
 fn filter_edge(
     s: &mut [i32; 8],
     bs: u8,
@@ -212,10 +124,6 @@ fn filter_edge(
     let (p3, p2, p1, p0) = (s[0], s[1], s[2], s[3]);
     let (q0, q1, q2, q3) = (s[4], s[5], s[6], s[7]);
 
-    
-    
-    
-    
     if (p0 - q0).abs() >= alpha || (p1 - p0).abs() >= beta || (q1 - q0).abs() >= beta {
         return;
     }
@@ -235,7 +143,6 @@ fn filter_edge(
         s[3] = (p0 + delta).clamp(0, 255);
         s[4] = (q0 - delta).clamp(0, 255);
         
-        
         if !chroma && a_p < beta {
             s[2] = p1 + clip3(-tc0, tc0, (p2 + ((p0 + q0 + 1) >> 1) - (p1 << 1)) >> 1);
         }
@@ -246,12 +153,8 @@ fn filter_edge(
         return;
     }
 
-    
     let flat = (p0 - q0).abs() < ((alpha >> 2) + 2);
     if chroma {
-        
-        
-        
         
         s[3] = (2 * p1 + p0 + q1 + 2) >> 2;
         s[4] = (2 * q1 + q0 + p1 + 2) >> 2;
@@ -273,10 +176,6 @@ fn filter_edge(
     }
 }
 
-
-
-
-
 struct Plane<'a> {
     data: &'a mut [u8],
     stride: usize,
@@ -285,7 +184,6 @@ struct Plane<'a> {
 }
 
 impl Plane<'_> {
-    
     
     #[allow(clippy::too_many_arguments)]
     fn vertical(
@@ -319,8 +217,6 @@ impl Plane<'_> {
         }
     }
 
-    
-    
     #[allow(clippy::too_many_arguments)]
     fn horizontal(
         &mut self,
@@ -352,23 +248,6 @@ impl Plane<'_> {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn luma_blocks(
     seg: usize,
@@ -409,8 +288,6 @@ fn filter_plane(
     let size = if chroma { 8 } else { 16 };
     let edges = size / 4;
     
-    
-    
     let groups = if chroma { 2 } else { 1 };
     let lines = if chroma { 2 } else { 4 };
     for mb_y in 0..height_mbs {
@@ -423,15 +300,6 @@ fn filter_plane(
                 if edge_x == 0 {
                     continue;
                 }
-                
-                
-                
-                
-                
-                
-                
-                
-                
                 
                 let p_addr = if e == 0 { addr - 1 } else { addr };
                 let qp_p = if e == 0 { qp[p_addr] } else { qp_q };
@@ -488,13 +356,6 @@ fn filter_plane(
     }
 }
 
-
-
-
-
-
-
-
 pub fn filter_picture(
     frame: &mut Frame,
     qp: &[i32],
@@ -526,10 +387,6 @@ pub fn filter_picture(
     let mut luma = Plane { data: y, stride: *stride_y, width, height };
     filter_plane(&mut luma, qp, mbs, width_mbs, height_mbs, alpha_offset, beta_offset, 0);
 
-    
-    
-    
-    
     let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     let mut chroma_qp = vec![0i32; needed];
     for plane in 0..2usize {
@@ -547,4 +404,3 @@ pub fn filter_picture(
     }
     Ok(())
 }
-

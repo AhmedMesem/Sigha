@@ -1,29 +1,11 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::cavlc_tables as t;
 use super::nal::Rbsp;
 use crate::media::util::{err, Result};
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
     
-    
     Luma4x4,
-    
     
     LumaAc,
     
@@ -44,17 +26,11 @@ impl BlockKind {
     }
 }
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Residual {
     pub coeffs: [i32; 16],
     pub total_coeff: usize,
 }
-
-
-
-
 
 fn read_vlc(rbsp: &mut Rbsp, table: &[(u32, u8, u32)]) -> Result<u32> {
     let mut acc = 0u32;
@@ -68,10 +44,6 @@ fn read_vlc(rbsp: &mut Rbsp, table: &[(u32, u8, u32)]) -> Result<u32> {
     }
     err("h264: no CAVLC codeword matched in 16 bits, so the stream is corrupt or misaligned")
 }
-
-
-
-
 
 pub fn coeff_token(rbsp: &mut Rbsp, n_c: i32) -> Result<(usize, usize)> {
     let table: &[(u32, u8, (u32, u32))] = match n_c {
@@ -94,16 +66,11 @@ pub fn coeff_token(rbsp: &mut Rbsp, n_c: i32) -> Result<(usize, usize)> {
     err("h264: no coeff_token codeword matched in 16 bits")
 }
 
-
-
 fn level(
     rbsp: &mut Rbsp,
     level_prefix: u32,
     suffix_length: &mut u32,
 ) -> Result<i32> {
-    
-    
-    
     
     let suffix_size = if level_prefix == 14 && *suffix_length == 0 {
         4
@@ -114,12 +81,6 @@ fn level(
     };
     let suffix = if suffix_size > 0 { rbsp.u(suffix_size)? } else { 0 };
 
-    
-    
-    
-    
-    
-    
     let mut level_code: i64 =
         ((level_prefix.min(15) as i64) << *suffix_length) + suffix as i64;
     if level_prefix >= 15 && *suffix_length == 0 {
@@ -131,8 +92,6 @@ fn level(
     Ok(level_code as i32)
 }
 
-
-
 const MAX_COEFF_LEVEL: u32 = 1 << 15;
 
 fn level_from_code(level_code: i64) -> i32 {
@@ -142,10 +101,6 @@ fn level_from_code(level_code: i64) -> i32 {
         (-(level_code + 1) / 2) as i32
     }
 }
-
-
-
-
 
 pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Residual> {
     let max_num_coeff = kind.max_num_coeff();
@@ -161,14 +116,11 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         return Ok(out);
     }
 
-    
     for i in 0..trailing_ones {
         let negative = rbsp.u(1)? == 1;
         out.coeffs[i] = if negative { -1 } else { 1 };
     }
 
-    
-    
     let mut suffix_length: u32 = if total_coeff > 10 && trailing_ones < 3 { 1 } else { 0 };
     for i in trailing_ones..total_coeff {
         
@@ -181,15 +133,10 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         }
         let mut level_code = level(rbsp, level_prefix, &mut suffix_length)? as i64;
         
-        
         if i == trailing_ones && trailing_ones < 3 {
             level_code += 2;
         }
         out.coeffs[i] = level_from_code(level_code);
-        
-        
-        
-        
         
         if out.coeffs[i].unsigned_abs() > MAX_COEFF_LEVEL {
             return err(format!(
@@ -205,12 +152,8 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         }
     }
 
-    
-    
-    
     let levels = out.coeffs;
 
-    
     let total_zeros = if total_coeff < max_num_coeff {
         let table: &[(u32, u8, u32)] = match kind {
             BlockKind::ChromaDc420 => match total_coeff {
@@ -251,8 +194,6 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         ));
     }
 
-    
-    
     let mut runs = [0usize; 16];
     let mut zeros_left = total_zeros;
     for i in 0..total_coeff.saturating_sub(1) {
@@ -278,14 +219,6 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
     }
     runs[total_coeff - 1] = zeros_left;
 
-    
-    
-    
-    
-    
-    
-    
-    
     out.coeffs = [0i32; 16];
     let mut coeff_num: i64 = -1;
     for j in 0..total_coeff {
@@ -298,4 +231,3 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
     }
     Ok(out)
 }
-

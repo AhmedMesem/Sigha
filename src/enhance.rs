@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use crate::model::Doc;
 use crate::util::Res;
 
@@ -30,7 +24,6 @@ impl Mode {
         }
     }
 }
-
 
 pub struct Ctx<'a> {
     pub source_kind: &'a str,
@@ -63,11 +56,6 @@ impl Enhancer for Direct {
         Ok(())
     }
 }
-
-
-
-
-
 
 pub struct AiNotWired;
 

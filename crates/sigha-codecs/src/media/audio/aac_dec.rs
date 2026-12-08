@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use super::aac::*;
 use super::aac_tables;
@@ -16,11 +5,6 @@ use std::f64::consts::PI;
 
 const TNS_MAX_BANDS_LONG: [usize; 12] = [31, 31, 34, 40, 42, 51, 46, 46, 42, 42, 42, 39];
 const TNS_MAX_BANDS_SHORT: [usize; 12] = [9, 9, 10, 14, 14, 14, 14, 14, 14, 14, 14, 14];
-
-
-
-
-
 
 struct Fft { n: usize, rev: Vec<u32>, stages: Vec<(Vec<f32>, Vec<f32>)> }
 impl Fft {
@@ -69,7 +53,6 @@ impl Fft {
     }
 }
 
-
 struct Dct4 { n: usize, fft: Fft, c1: Vec<f32>, s1: Vec<f32>, c2: Vec<f32>, s2: Vec<f32>, re: Vec<f32>, im: Vec<f32> }
 impl Dct4 {
     fn new(n: usize) -> Dct4 {
@@ -102,7 +85,6 @@ impl Dct4 {
     }
 }
 
-
 struct Imdct { n: usize, dct: Dct4, tmp: Vec<f32> }
 impl Imdct {
     fn new(n: usize) -> Imdct { Imdct { n, dct: Dct4::new(n), tmp: vec![0.0; n] } }
@@ -127,7 +109,6 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-
 fn kbd_rise(n: usize, alpha: f64) -> Vec<f32> {
     let w: Vec<f64> = (0..=n).map(|i| { let r = 2.0 * i as f64 / n as f64 - 1.0; bessel_i0(PI * alpha * (1.0 - r * r).max(0.0).sqrt()) }).collect();
     let total: f64 = w.iter().sum();
@@ -135,8 +116,6 @@ fn kbd_rise(n: usize, alpha: f64) -> Vec<f32> {
     (0..n).map(|i| { acc += w[i]; (acc / total).sqrt() as f32 }).collect()
 }
 fn sine_rise(n: usize) -> Vec<f32> { (0..n).map(|i| (PI * (i as f64 + 0.5) / (2 * n) as f64).sin() as f32).collect() }
-
-
 
 #[derive(Clone, Default)]
 struct TnsFilter { length: usize, order: usize, down: bool, lpc: [f32; 24] }
@@ -359,7 +338,6 @@ impl AacDecoder {
         Ok(ics)
     }
 
-    
     fn dequant(&mut self, ics: &Ics, spec: &mut [f32; 1024]) -> Result<()> {
         let fs = self.fs_index;
         let info = &ics.info;
@@ -438,7 +416,6 @@ impl AacDecoder {
         }
     }
 
-    
     fn synth(&mut self, ch: usize, ics: &Ics, spec: &[f32; 1024], out: &mut [f32], stride: usize) {
         let info = &ics.info;
         let cur = info.window_shape as usize & 1;
@@ -487,7 +464,6 @@ impl AacDecoder {
         self.prev_shape[ch] = info.window_shape;
     }
 
-    
     pub fn decode_frame(&mut self, payload: &[u8]) -> Result<Vec<f32>> {
         let mut b = Bits::new(payload);
         let nch = self.channels;
@@ -590,8 +566,6 @@ impl AacDecoder {
     }
 }
 
-
-
 pub fn decode_adts_f32(d: &[u8]) -> Result<(u32, usize, Vec<f32>)> {
     let frames = adts_frames(d)?;
     let f0 = frames.first().ok_or_else(|| crate::media::util::MediaError("aac: no frames".into()))?;
@@ -603,9 +577,7 @@ pub fn decode_adts_f32(d: &[u8]) -> Result<(u32, usize, Vec<f32>)> {
     Ok((f0.sample_rate, nch, out))
 }
 
-
 pub struct Pcm16 { pub sample_rate: u32, pub channels: u16, pub samples: Vec<i16> }
-
 
 struct AacSource {
     sample_rate: u32,
@@ -651,10 +623,6 @@ fn open_aac(d: &[u8]) -> Result<AacSource> {
     }
 }
 
-
-
-
-
 pub fn decode_stream_pcm16(d: &[u8], mut sink: impl FnMut(&[i16]) -> Result<()>) -> Result<(u32, u16)> {
     let src = open_aac(d)?;
     let nch = src.channels;
@@ -682,9 +650,6 @@ pub fn decode_stream_pcm16(d: &[u8], mut sink: impl FnMut(&[i16]) -> Result<()>)
     Ok((src.sample_rate, nch as u16))
 }
 
-
-
-
 pub struct AacReader {
     d: Vec<u8>,
     src: AacSource,
@@ -711,7 +676,6 @@ impl AacReader {
     pub fn sample_rate(&self) -> u32 { self.src.sample_rate }
     pub fn channels(&self) -> u16 { self.src.channels as u16 }
     
-    
     pub fn next_frame(&mut self) -> Result<Option<&[i16]>> {
         loop {
             if self.remaining_frames == Some(0) { return Ok(None); }
@@ -737,10 +701,8 @@ impl AacReader {
     }
 }
 
-
 pub fn decode_to_pcm16(d: &[u8]) -> Result<Pcm16> {
     let mut samples = Vec::new();
     let (sr, ch) = decode_stream_pcm16(d, |b| { samples.extend_from_slice(b); Ok(()) })?;
     Ok(Pcm16 { sample_rate: sr, channels: ch, samples })
 }
-

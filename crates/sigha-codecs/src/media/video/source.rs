@@ -1,26 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::color;
 use super::h264::avcc;
 use super::h264::nal;
@@ -33,10 +10,7 @@ use crate::media::util::MediaError;
 
 pub use super::sequence::OpenError;
 
-
-
 pub const MAX_DECODED_BYTES: usize = 512 << 20;
-
 
 pub enum Source {
     Mpeg4(VideoSource),
@@ -44,8 +18,6 @@ pub enum Source {
 }
 
 impl Source {
-    
-    
     
     pub fn open(path: &str) -> Result<Source, OpenError> {
         let data = std::fs::read(path).map_err(|e| OpenError::Broken(format!("{path}: {e}")))?;
@@ -61,15 +33,9 @@ impl Source {
             return Self::from_avi(data);
         }
         
-        
         Ok(Source::Mpeg4(VideoSource::open(path)?))
     }
 
-    
-    
-    
-    
-    
     fn from_avi(data: Vec<u8>) -> Result<Source, OpenError> {
         let label = {
             let demux = avi::read(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
@@ -134,7 +100,6 @@ impl Source {
         }
     }
 
-    
     pub fn times(&self) -> Vec<f64> {
         match self {
             Source::Mpeg4(s) => s.times(),
@@ -156,8 +121,6 @@ impl Source {
         }
     }
 
-    
-    
     pub fn next_frame(&mut self) -> Result<Option<(f64, &Frame)>, MediaError> {
         match self {
             Source::Mpeg4(s) => s.next_frame(),
@@ -172,9 +135,6 @@ impl Source {
         }
     }
 
-    
-    
-    
     pub fn color_choice(&self) -> color::Choice {
         match self {
             Source::Mpeg4(_) => color::choose(None, false, self.height()),
@@ -187,13 +147,10 @@ fn mib(bytes: usize) -> String {
     format!("{:.0} MiB", bytes as f64 / (1024.0 * 1024.0))
 }
 
-
-
 fn avc_fourcc(data: &[u8]) -> Result<Option<String>, OpenError> {
     let tracks = mp4::tracks(data).map_err(|e| OpenError::Broken(e.to_string()))?;
     let track = match tracks.iter().find(|t| &t.handler == b"vide") {
         Some(t) => t,
-        
         
         None => return Ok(None),
     };
@@ -203,7 +160,6 @@ fn avc_fourcc(data: &[u8]) -> Result<Option<String>, OpenError> {
         _ => None,
     })
 }
-
 
 pub struct H264Track {
     frames: Vec<Frame>,
@@ -217,16 +173,6 @@ pub struct H264Track {
     full_range: bool,
 }
 
-
-
-
-
-
-
-
-
-
-
 impl H264Track {
     fn from_mp4(data: Vec<u8>, fourcc: String) -> Result<H264Track, OpenError> {
         let tracks = mp4::tracks(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
@@ -235,9 +181,6 @@ impl H264Track {
             .find(|t| &t.handler == b"vide")
             .ok_or_else(|| OpenError::Broken("mp4: no video track in this file".into()))?;
 
-        
-        
-        
         let blob = avcc::find_avcc(&data).ok_or_else(|| {
             OpenError::Broken(format!(
                 "mp4: the {fourcc} track has no avcC record, so its parameter sets are not in the \
@@ -250,9 +193,6 @@ impl H264Track {
         let timescale = if track.timescale == 0 { 1 } else { track.timescale };
         let times: Vec<f64> = samples.iter().map(|s| s.pts as f64 / timescale as f64).collect();
 
-        
-        
-        
         let mut stream: Vec<u8> = Vec::new();
         for set in &cfg.sps {
             stream.extend_from_slice(&[0, 0, 1]);
@@ -278,25 +218,9 @@ impl H264Track {
             }
         }
 
-        
-        
-        
-        
-        
-        
         Self::from_annex_b(stream, times, fourcc, track.seconds(), samples.len())
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn from_annex_b(
         stream: Vec<u8>,
         times: Vec<f64>,
@@ -357,11 +281,6 @@ impl H264Track {
         })
     }
 
-    
-    
-    
-    
-    
     fn from_ts(data: Vec<u8>) -> Result<H264Track, OpenError> {
         let demux = mpegts::read(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
         let (index, stream) = demux
@@ -393,13 +312,9 @@ impl H264Track {
     }
 }
 
-
 fn is_avi(d: &[u8]) -> bool {
     d.len() > 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"AVI "
 }
-
-
-
 
 fn append_h264_chunk(out: &mut Vec<u8>, chunk: &[u8]) {
     if chunk.starts_with(&[0, 0, 1]) || chunk.starts_with(&[0, 0, 0, 1]) {

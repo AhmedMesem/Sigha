@@ -1,14 +1,4 @@
-
-
 pub type Res<T> = Result<T, String>;
-
-
-
-
-
-
-
-
 
 pub fn raster_threads() -> usize {
     std::env::var("SIGHA_CPU_THREADS")
@@ -42,16 +32,6 @@ pub fn file_name_of(path: &str) -> String {
         .to_string()
 }
 
-
-
-
-
-
-
-
-
-
-
 pub struct Names(());
 
 impl Names {
@@ -59,29 +39,18 @@ impl Names {
         Names(())
     }
 
-    
     pub fn reserve(&self, want: &str) -> Res<String> {
         free_path_with(want, 1000)
     }
 
-    
-    
     pub fn reserve_among(&self, want: &str, ceiling: u32) -> Res<String> {
         free_path_with(want, ceiling)
     }
 
-    
     pub fn resolve(&self, input: &str, target: &str, ext: &str) -> Res<String> {
         resolve_output(input, target, ext)
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn release(&self, name: &str) {
         
         let mut taken = taken_names().lock().unwrap_or_else(|e| e.into_inner());
@@ -96,67 +65,15 @@ impl Names {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn free_path(want: &str) -> Res<String> {
     free_path_with(want, 1000)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn next_candidate() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>> {
     static NEXT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u32>>> =
         std::sync::OnceLock::new();
     NEXT.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
-
-
 
 fn claimed_origin(
 ) -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (String, u32)>> {
@@ -174,20 +91,12 @@ fn taken_names() -> &'static std::sync::Mutex<std::collections::HashSet<std::pat
 
 std::thread_local! {
     
-    
-    
-    
-    
-    
-    
     static HELD: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
-
 
 pub fn hold_name(name: &str) {
     HELD.with(|h| h.borrow_mut().push(std::path::PathBuf::from(name)));
 }
-
 
 pub fn release_name(name: &str) {
     HELD.with(|h| {
@@ -201,12 +110,6 @@ pub fn release_name(name: &str) {
 fn held_here(p: &std::path::Path) -> bool {
     HELD.with(|h| h.borrow().iter().any(|q| q == p))
 }
-
-
-
-
-
-
 
 fn free_path_with(want: &str, ceiling: u32) -> Res<String> {
     let mut taken = taken_names().lock().unwrap_or_else(|e| e.into_inner());
@@ -226,10 +129,6 @@ fn free_path_with(want: &str, ceiling: u32) -> Res<String> {
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
     let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
     let parent = p.parent().filter(|d| !d.as_os_str().is_empty());
-    
-    
-    
-    
     
     let start = {
         let next = next_candidate().lock().unwrap_or_else(|e| e.into_inner());
@@ -280,13 +179,6 @@ fn free_path_with(want: &str, ceiling: u32) -> Res<String> {
     ))
 }
 
-
-
-
-
-
-
-
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
     use std::io::Write;
     let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
@@ -299,20 +191,11 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
     })
 }
 
-
-
-
-
-
-
 pub fn crash_point_before_rename() {
     if std::env::var("SIGHA_WRITE_STOP_AFTER").is_ok() {
         std::process::exit(70);
     }
 }
-
-
-
 
 pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
     let p = std::path::Path::new(path);
@@ -349,7 +232,6 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
         return match std::fs::rename(&tmp, p) {
             Ok(()) => {
                 
-                
                 if let Ok(d) = std::fs::File::open(&dir) {
                     let _ = d.sync_all();
                 }
@@ -366,8 +248,6 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
 
 thread_local! {
     
-    
-    
     static NUMBERED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -381,21 +261,8 @@ pub fn clear_numbered_fallback() {
 
 thread_local! {
     
-    
     static LAST_CLAIM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn hold_last_claim() -> Option<String> {
     let name = LAST_CLAIM.with(|n| n.borrow_mut().take());
@@ -404,8 +271,6 @@ pub fn hold_last_claim() -> Option<String> {
     }
     name
 }
-
-
 
 pub fn clear_last_claim() {
     LAST_CLAIM.with(|n| *n.borrow_mut() = None);
@@ -457,15 +322,9 @@ pub fn ensure_parent(path: &str) -> Res<()> {
     Ok(())
 }
 
-
-
-
-
-
 pub fn which(bin: &str) -> Option<String> {
     which_traced(bin).found
 }
-
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WhichTrace {
@@ -476,11 +335,6 @@ pub struct WhichTrace {
     
     pub names: Vec<String>,
 }
-
-
-
-
-
 
 pub fn search_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
@@ -494,8 +348,6 @@ pub fn search_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
-
-
 pub fn which_traced(bin: &str) -> WhichTrace {
     let dirs = search_dirs();
     let exts = executable_extensions();
@@ -507,10 +359,6 @@ pub fn which_traced(bin: &str) -> WhichTrace {
         names: exts.iter().map(|e| format!("{bin}{e}")).collect(),
     }
 }
-
-
-
-
 
 fn executable_extensions() -> Vec<String> {
     if !cfg!(windows) {
@@ -531,10 +379,6 @@ fn executable_extensions() -> Vec<String> {
     v
 }
 
-
-
-
-
 pub fn find_in(
     dirs: &[std::path::PathBuf],
     bin: &str,
@@ -554,9 +398,6 @@ pub fn find_in(
     }
     None
 }
-
-
-
 
 pub fn asset_dir(rel: &str) -> Option<String> {
     let mut cands: Vec<std::path::PathBuf> = Vec::new();
@@ -618,24 +459,7 @@ pub fn temp_dir() -> String {
     p.to_string_lossy().to_string()
 }
 
-
-
-
-
-
-
-
-
 pub const MAX_PIXELS: u64 = 80_000_000;
-
-
-
-
-
-
-
-
-
 
 pub fn xml_esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -647,13 +471,6 @@ pub fn xml_esc(s: &str) -> String {
             '"' => o.push_str("&quot;"),
             '\'' => o.push_str("&apos;"),
             c if (c as u32) < 0x20 && c != '\t' && c != '\n' => o.push(' '),
-            
-            
-            
-            
-            
-            
-            
             
             '\u{FFFE}' | '\u{FFFF}' => {}
             c => o.push(c),
@@ -673,10 +490,6 @@ pub fn check_pixels(what: &str, w: u32, h: u32) -> Res<()> {
     }
     Ok(())
 }
-
-
-
-
 
 pub fn output_within(
     cmd: &mut std::process::Command,
@@ -721,11 +534,6 @@ pub fn output_within(
         }
         None => {
             
-            
-            
-            
-            
-            
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 format!("did not finish within {} seconds and was stopped", limit.as_secs()),
@@ -733,11 +541,6 @@ pub fn output_within(
         }
     }
 }
-
-
-
-
-
 
 pub struct Scratch(std::path::PathBuf);
 
@@ -767,54 +570,9 @@ impl Drop for Scratch {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn sweep_stale(dir: &std::path::Path) {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
-        
         
         Err(_) => return,
     };
@@ -827,7 +585,6 @@ fn sweep_stale(dir: &std::path::Path) {
         if pid_alive(pid) {
             continue;
         }
-        
         
         let md = match entry.metadata() {
             Ok(m) => m,
@@ -851,7 +608,6 @@ fn sweep_stale(dir: &std::path::Path) {
         return;
     }
     
-    
     eprintln!(
         "{}: removed {total} left behind by a run that was interrupted (temporary files sigha made there, not your files)",
         dir.display()
@@ -862,20 +618,11 @@ fn sweep_stale(dir: &std::path::Path) {
     );
 }
 
-
-
-
-
 static SWEPT: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
-
-
-
-
 
 fn sweep_once(dir: &std::path::Path) {
     let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     {
-        
         
         let mut seen = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
         if seen.iter().any(|p| p == &key) {
@@ -886,15 +633,10 @@ fn sweep_once(dir: &std::path::Path) {
     sweep_stale(dir);
 }
 
-
-
-
-
 fn debris_owner(name: &str) -> Option<(u32, bool)> {
     if let Some(rest) = name.strip_prefix(".sigha-scratch-") {
         return pid_and_n(rest).map(|pid| (pid, true));
     }
-    
     
     let (head, rest) = name.rsplit_once(".sigha-tmp-")?;
     if !head.starts_with('.') {
@@ -902,8 +644,6 @@ fn debris_owner(name: &str) -> Option<(u32, bool)> {
     }
     pid_and_n(rest).map(|pid| (pid, false))
 }
-
-
 
 fn pid_and_n(rest: &str) -> Option<u32> {
     let (pid, n) = rest.split_once('-')?;
@@ -921,13 +661,8 @@ fn pid_and_n(rest: &str) -> Option<u32> {
     Some(pid)
 }
 
-
-
 #[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
-    
-    
-    
     
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
@@ -941,10 +676,8 @@ fn pid_alive(pid: u32) -> bool {
         return true;
     }
     
-    
     std::io::Error::last_os_error().raw_os_error() == Some(1)
 }
-
 
 #[cfg(windows)]
 fn pid_alive(pid: u32) -> bool {
@@ -958,11 +691,9 @@ fn pid_alive(pid: u32) -> bool {
     const STILL_ACTIVE: u32 = 259;
     const ERROR_ACCESS_DENIED: i32 = 5;
     
-    
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
-            
             
             return std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED);
         }
@@ -972,8 +703,6 @@ fn pid_alive(pid: u32) -> bool {
         ok != 0 && code == STILL_ACTIVE
     }
 }
-
-
 
 #[cfg(not(any(unix, windows)))]
 fn pid_alive(_pid: u32) -> bool {

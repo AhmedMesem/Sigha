@@ -1,21 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![allow(clippy::indexing_slicing)]
 
 const K256: [u32; 64] = [
@@ -51,8 +33,6 @@ const K512: [u64; 80] = [
     0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
     0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
 ];
-
-
 
 fn pad_message(data: &[u8], block: usize, length_bytes: usize) -> Vec<u8> {
     let mut message = data.to_vec();
@@ -170,7 +150,6 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
     out
 }
 
-
 pub fn sha384(data: &[u8]) -> [u8; 48] {
     let mut state: [u64; 8] = [
         0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17, 0x152fecd8f70e5939,
@@ -222,4 +201,3 @@ pub fn sha384(data: &[u8]) -> [u8; 48] {
     }
     out
 }
-

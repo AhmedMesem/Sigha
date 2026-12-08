@@ -1,20 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
 pub type TexId = u32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
-    
     
     Rect {
         x: f32,
@@ -23,8 +10,6 @@ pub enum Cmd {
         h: f32,
         color: [f32; 4],
     },
-    
-    
     
     Image {
         tex: TexId,
@@ -36,11 +21,6 @@ pub enum Cmd {
         color: [f32; 4],
     },
     
-    
-    
-    
-    
-    
     Arc {
         x: f32,
         y: f32,
@@ -50,9 +30,6 @@ pub enum Cmd {
         sweep: f32,
         color: [f32; 4],
     },
-    
-    
-    
     
     RoundRect {
         x: f32,
@@ -68,7 +45,6 @@ pub enum Cmd {
         color: [f32; 4],
     },
     
-    
     Gradient {
         x: f32,
         y: f32,
@@ -77,8 +53,6 @@ pub enum Cmd {
         top: [f32; 4],
         bottom: [f32; 4],
     },
-    
-    
     
     Clip(Option<(f32, f32, f32, f32)>),
 }
@@ -89,7 +63,6 @@ impl Cmd {
         match self {
             Cmd::Rect { x, y, w, h, .. } => (*x, *y, *w, *h),
             Cmd::Image { x, y, w, h, .. } => (*x, *y, *w, *h),
-            
             
             Cmd::Arc { x, y, r_outer, .. } => {
                 (x - r_outer, y - r_outer, 2.0 * r_outer, 2.0 * r_outer)
@@ -103,7 +76,6 @@ impl Cmd {
                 let y1 = p[0].1.max(p[1].1).max(p[2].1);
                 (x0, y0, x1 - x0, y1 - y0)
             }
-            
             
             Cmd::Clip(_) => (0.0, 0.0, 0.0, 0.0),
         }
@@ -136,7 +108,6 @@ impl Cmd {
     }
 }
 
-
 pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> [f32; 4] {
     [
         r as f32 / 255.0,
@@ -145,12 +116,6 @@ pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> [f32; 4] {
         a as f32 / 255.0,
     ]
 }
-
-
-
-
-
-
 
 pub fn round_rect_outline(
     x: f32,
@@ -183,10 +148,7 @@ pub fn round_rect_outline(
     pts
 }
 
-
-
 pub fn point_in_polygon(p: (f32, f32), poly: &[(f32, f32)]) -> bool {
-    
     
     if poly.len() < 3 {
         return false;
@@ -206,4 +168,3 @@ pub fn point_in_polygon(p: (f32, f32), poly: &[(f32, f32)]) -> bool {
     }
     inside
 }
-

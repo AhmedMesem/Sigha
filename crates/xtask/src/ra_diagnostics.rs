@@ -1,33 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::BTreeSet;
-
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Summary {
@@ -54,10 +25,7 @@ impl Summary {
     }
 }
 
-
 const WRAPPERS: [&str; 4] = ["RaLint", "Ra", "Clippy", "RustcHardError"];
-
-
 
 fn head(s: &str) -> Option<(&str, &str, &str)> {
     let sev_end = s
@@ -77,8 +45,6 @@ fn head(s: &str) -> Option<(&str, &str, &str)> {
     Some((severity, wrapper, &rest[..code_end]))
 }
 
-
-
 fn line_of(s: &str) -> Option<&str> {
     let at = s.find("from LineCol { line: ")? + "from LineCol { line: ".len();
     let rest = &s[at..];
@@ -91,8 +57,6 @@ fn line_of(s: &str) -> Option<&str> {
         Some(&rest[..end])
     }
 }
-
-
 
 pub fn parse(root: &str, text: &str) -> (Vec<String>, Summary) {
     let root = format!("{}/", root.trim_end_matches('/'));
@@ -128,9 +92,6 @@ pub fn parse(root: &str, text: &str) -> (Vec<String>, Summary) {
             continue;
         }
         
-        
-        
-        
         let message = match after.rsplit_once("}: ") {
             Some((_, m)) => m.trim(),
             None => after.trim(),
@@ -151,11 +112,6 @@ pub fn parse(root: &str, text: &str) -> (Vec<String>, Summary) {
     (out, sum)
 }
 
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ErrorRow {
     pub crate_name: String,
@@ -164,7 +120,6 @@ pub struct ErrorRow {
     pub code: String,
     pub message: String,
 }
-
 
 pub fn errors(text: &str) -> BTreeSet<ErrorRow> {
     let mut out = BTreeSet::new();
@@ -205,7 +160,6 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     
-    
     let text = String::from_utf8_lossy(&bytes);
     let (rows, sum) = parse(&args[0], &text);
     for row in &rows {
@@ -214,4 +168,3 @@ pub fn run(args: &[String]) -> i32 {
     eprintln!("{}", sum.line());
     0
 }
-

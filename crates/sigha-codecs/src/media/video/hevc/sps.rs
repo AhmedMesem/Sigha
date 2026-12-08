@@ -1,20 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
 use super::nal::{kind, Bits};
 use crate::media::util::{err, Result};
-
-
-
-
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProfileTierLevel {
@@ -31,7 +16,6 @@ impl ProfileTierLevel {
             out.profile_space = b.u(2)? as u8;
             out.tier_flag = b.flag()?;
             out.profile_idc = b.u(5)? as u8;
-            
             
             b.u(32)?;
             b.u(4)?;
@@ -63,9 +47,6 @@ impl ProfileTierLevel {
     }
 }
 
-
-
-
 #[derive(Clone, Debug, Default)]
 pub struct ShortTermRps {
     pub num_negative: usize,
@@ -84,12 +65,6 @@ impl ShortTermRps {
         self.num_negative + self.num_positive
     }
 }
-
-
-
-
-
-
 
 pub fn parse_st_ref_pic_set(
     b: &mut Bits,
@@ -140,7 +115,6 @@ pub fn parse_st_ref_pic_set(
             }
         }
         
-        
         let mut out = ShortTermRps::default();
         let mut neg: Vec<(u32, bool)> = Vec::new();
         let mut pos: Vec<(u32, bool)> = Vec::new();
@@ -152,7 +126,6 @@ pub fn parse_st_ref_pic_set(
                 pos.push((d as u32, used[j]));
             }
         }
-        
         
         neg.sort_by(|a, b| b.0.cmp(&a.0));
         pos.sort_by(|a, b| a.0.cmp(&b.0));
@@ -186,8 +159,6 @@ pub fn parse_st_ref_pic_set(
     }
 }
 
-
-
 pub fn parse_scaling_list_data(b: &mut Bits) -> Result<()> {
     for size_id in 0..4u32 {
         let matrix_count = if size_id == 3 { 2 } else { 6 };
@@ -208,9 +179,6 @@ pub fn parse_scaling_list_data(b: &mut Bits) -> Result<()> {
     }
     Ok(())
 }
-
-
-
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Vui {
@@ -290,7 +258,6 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
     Ok(v)
 }
 
-
 #[derive(Clone, Debug, Default)]
 pub struct Sps {
     pub id: u32,
@@ -339,8 +306,6 @@ impl Sps {
         1 << self.log2_ctb_size
     }
 
-    
-    
     pub fn display_width(&self) -> u32 {
         let sub = self.chroma_sub_width();
         self.width - sub * (self.conf_win_left + self.conf_win_right)
@@ -367,7 +332,6 @@ impl Sps {
         }
     }
 
-    
     pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         let mut b = Bits::new(rbsp);
         let mut s = Sps::default();
@@ -452,13 +416,9 @@ impl Sps {
             s.vui = Some(parse_vui(&mut b)?);
         }
         
-        
         Ok(s)
     }
 
-    
-    
-    
     pub fn check_supported(&self) -> Result<()> {
         if self.chroma_format_idc != 1 {
             return err(format!(
@@ -485,8 +445,6 @@ impl Sps {
     }
 }
 
-
-
 pub fn first_sps(data: &[u8]) -> Result<Sps> {
     for nal in super::nal::split_annex_b(data) {
         if nal.kind == kind::SPS {
@@ -495,4 +453,3 @@ pub fn first_sps(data: &[u8]) -> Result<Sps> {
     }
     err("hevc: no sequence parameter set in the stream")
 }
-

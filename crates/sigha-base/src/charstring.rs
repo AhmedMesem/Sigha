@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::cff::Index;
 use crate::font::{Bbox, OutlineSink};
 
@@ -37,17 +24,13 @@ struct Run<'a> {
     stems: usize,
     width_seen: bool,
     
-    
     stated_width: Option<f32>,
     open: bool,
     done: bool,
     bbox: Option<Bbox>,
     
-    
     seac: Option<Seac>,
 }
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seac {
@@ -139,8 +122,6 @@ impl Run<'_> {
         self.push_seg(Seg::Curve(x1, y1, x2, y2, x3, y3))
     }
 
-    
-    
     fn take_width(&mut self, expected: Option<usize>) {
         if self.width_seen {
             return;
@@ -350,9 +331,6 @@ impl Run<'_> {
                 11 => return Some(()),
                 14 => {
                     
-                    
-                    
-                    
                     let n = self.endchar_args();
                     self.take_width(Some(n));
                     if self.stack.len() == 4 {
@@ -384,9 +362,6 @@ impl Run<'_> {
         Some(())
     }
 
-    
-    
-    
     fn endchar_args(&self) -> usize {
         if self.stack.len() >= 4 { 4 } else { 0 }
     }
@@ -428,20 +403,11 @@ impl Run<'_> {
                 self.curve_by([g(6)?, g(7)?, g(8)?, g(9)?, dx6, dy6])
             }
             
-            
-            
-            
-            
-            
             0 => Some(()),
             _ => None,
         }
     }
 }
-
-
-
-
 
 pub(crate) fn outline(
     code: &[u8],
@@ -452,10 +418,6 @@ pub(crate) fn outline(
 ) -> Option<Bbox> {
     outline_seac(code, data, gsubrs, lsubrs, sink).and_then(|(b, s)| if s.is_some() { None } else { b })
 }
-
-
-
-
 
 pub(crate) fn advance(
     code: &[u8],
@@ -487,8 +449,6 @@ pub(crate) fn advance(
         None => default_width_x,
     }
 }
-
-
 
 pub(crate) fn outline_seac(
     code: &[u8],

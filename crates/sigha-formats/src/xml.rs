@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +71,6 @@ pub struct El {
     pub children: Vec<Node>,
 }
 
-
 pub fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
@@ -88,13 +80,10 @@ impl El {
         local(&self.name)
     }
 
-    
-    
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).or_else(|| self.attrs.iter().find(|(k, _)| local(k) == name)).map(|(_, v)| v.as_str())
     }
 
-    
     pub fn attr_prefixed(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k.contains(':') && local(k) == name).map(|(_, v)| v.as_str())
     }
@@ -107,7 +96,6 @@ impl El {
         self.elements().find(|e| e.local() == name)
     }
 
-    
     pub fn text(&self) -> String {
         let mut s = String::new();
         fn go(e: &El, s: &mut String) {
@@ -122,7 +110,6 @@ impl El {
         s
     }
 }
-
 
 pub fn unescape(s: &str, at: usize) -> Result<Cow<'_, str>, Error> {
     if !s.contains('&') {
@@ -233,11 +220,6 @@ pub fn parse_with(bytes: &[u8], limits: &Limits) -> Result<El, Error> {
         } else if tag.starts_with("<!") {
             
             return Err(Error::Doctype);
-        
-        
-        
-        
-        
         
         } else if let Some(close) = tag.strip_prefix("</") {
             let end = close.find('>').ok_or(syntax(pos, "end tag is not closed"))?;
@@ -353,7 +335,6 @@ pub fn parse_with(bytes: &[u8], limits: &Limits) -> Result<El, Error> {
     }
     root.ok_or(Error::NoRoot)
 }
-
 
 fn break_after_root(src: &str, mut pos: usize) -> Result<(), Error> {
     loop {

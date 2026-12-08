@@ -1,27 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::refusal::{Refusal, RefusalKind};
 use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
 use crate::codecs::enc::mp4_write::{AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
 use crate::codecs::media::video::color;
 use crate::codecs::media::video::source::{OpenError, Source};
-
-
-
-
-
 
 pub fn cannot_decode(in_ext: &str, out_ext: &str, why: &str) -> Refusal {
     Refusal::new(
@@ -43,20 +25,10 @@ fn ffmpeg() -> Res<String> {
     })
 }
 
-
-
-
-
-
-
-
 pub fn duration(input: &str) -> Option<f64> {
     let data = std::fs::read(input).ok()?;
     crate::codecs::media::container::duration::seconds(&data)
 }
-
-
-
 
 fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) -> Res<()> {
     let r = run(cmd, limit);
@@ -65,15 +37,6 @@ fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) ->
     }
     r
 }
-
-
-
-
-
-
-
-
-
 
 const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
@@ -88,11 +51,6 @@ fn run(mut cmd: std::process::Command, limit: std::time::Duration) -> Res<()> {
     }
     Ok(())
 }
-
-
-
-
-
 
 pub fn frame_times(count: u32, start: f64, total: f64) -> Vec<f64> {
     let n = count.max(1);
@@ -109,20 +67,6 @@ pub fn frame_times(count: u32, start: f64, total: f64) -> Vec<f64> {
         })
         .collect()
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cut {
@@ -141,7 +85,6 @@ pub fn cut_window(times: &[f64], fps: u32, start: f64, dur: Option<f64>) -> Resu
     }
     let fps = fps.max(1);
     let step = 1.0 / fps as f64;
-    
     
     let end = *times.last().unwrap_or(&0.0) + step;
     let first = times
@@ -164,26 +107,7 @@ pub fn cut_window(times: &[f64], fps: u32, start: f64, dur: Option<f64>) -> Resu
     Ok(Cut { first, count, short_by })
 }
 
-
-
 const GIF_MAX_FRAME_BYTES: usize = 512 << 20;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn to_gif(
     input: &str,
@@ -210,7 +134,6 @@ pub fn to_gif(
     };
     let span = (end_t - start_t).max(0.0);
     
-    
     let asked: Vec<f64> = if span > 1e-9 {
         let n = ((span * fps as f64).round() as usize).max(1);
         (0..n).map(|k| start_t + k as f64 / fps as f64).collect()
@@ -232,7 +155,6 @@ pub fn to_gif(
         ),
         _ => (sw, sh),
     };
-    
     
     let pixels = asked.len().saturating_mul(dw).saturating_mul(dh).saturating_mul(3);
     if pixels > GIF_MAX_FRAME_BYTES {
@@ -321,7 +243,6 @@ pub fn to_gif(
     }
     let frames: Vec<crate::pix::Pix> = frames.into_iter().map(|f| f.expect("checked above")).collect();
     
-    
     let delay_cs = ((100.0 / fps as f64).round() as u16).max(1);
     let bytes = crate::gif_write::encode_frames_dithered(&frames, delay_cs)
         .map_err(|e| Refusal::write_failed(format!("{out}: {e}")))?;
@@ -339,19 +260,9 @@ pub fn to_gif(
     Ok(line)
 }
 
-
-
-
-
-
-
 const TRANSCODE_QP: i32 = 26;
 
-
-
-
 enum Ours {
-    
     
     NotOurs(String),
     
@@ -360,22 +271,14 @@ enum Ours {
     Failed(String),
 }
 
-
 struct Carried {
     frames: Vec<(Vec<u8>, u32)>,
     spec: AudioSpec,
 }
 
-
-
-
-
-
 fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
     let bytes = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
     if !crate::codecs::media::container::mp4::is_mp4(&bytes) {
-        
-        
         
         return Err(Ours::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
@@ -408,11 +311,6 @@ fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
     }))
 }
 
-
-
-
-
-
 fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
     let out_ext = ext_of(out);
     if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov") {
@@ -433,8 +331,6 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         30
     };
     
-    
-    
     let start_t = start.unwrap_or(0.0).max(0.0);
     let cutting = start.is_some() || dur.is_some();
     let cut = if cutting {
@@ -443,9 +339,6 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         Cut { first: 0, count: times.len(), short_by: 0.0 }
     };
     if cutting && audio.is_some() {
-        
-        
-        
         
         return Err(Ours::NotOurs(
             "cutting a clip that has sound needs an audio trimmer, and this build carries the \
@@ -492,8 +385,6 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         let (t, f) = match src.next_frame() {
             Ok(Some(v)) => v,
             Ok(None) => break,
-            
-            
             
             Err(e) if kept == 0 && cutting => {
                 return Err(Ours::NotOurs(format!(
@@ -547,10 +438,6 @@ pub fn transcode(
         Ok(()) => return Ok(()),
         Err(Ours::Failed(m)) => return Err(m),
         Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => {
-            
-            
-            
-            
             
             if std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
                 eprintln!("sigha: own transcode declined this file: {why}");

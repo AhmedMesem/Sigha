@@ -1,20 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::script::{self, DigitMode};
 use crate::util::{which, Res};
 use crate::pix::{L8, Pix};
-
-
-
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OcrEngine {
@@ -35,19 +21,10 @@ pub struct OcrOpts {
     pub tessdata: Option<String>,
     pub verbose: bool,
     
-    
-    
-    
     pub scratch: Option<String>,
-    
-    
-    
     
     pub tool_timeout: Option<std::time::Duration>,
 }
-
-
-
 
 fn tool_limit(o: &OcrOpts) -> std::time::Duration {
     o.tool_timeout
@@ -83,13 +60,10 @@ pub struct OcrOut {
     pub reread: Reread,
 }
 
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flag {
     
     pub low_confidence: bool,
-    
-    
     
     pub missing_characters: bool,
 }
@@ -99,7 +73,6 @@ impl Flag {
         self.low_confidence || self.missing_characters
     }
 
-    
     pub fn label(&self) -> &'static str {
         match (self.low_confidence, self.missing_characters) {
             (true, true) => "low confidence, missing characters",
@@ -109,8 +82,6 @@ impl Flag {
         }
     }
 }
-
-
 
 #[derive(Clone, Debug)]
 pub struct FlaggedWord {
@@ -122,9 +93,6 @@ pub struct FlaggedWord {
     pub conf: f32,
     pub flag: Flag,
 }
-
-
-
 
 pub const CONF_FLOOR: f32 = 60.0;
 
@@ -141,21 +109,13 @@ struct Word {
     line: i32,
 }
 
-
-
 pub fn tesseract_bin() -> Option<String> {
     which("tesseract")
 }
 
-
-
 pub fn tesseract_search() -> crate::util::WhichTrace {
     crate::util::which_traced("tesseract")
 }
-
-
-
-
 
 pub fn missing_engine_message(t: &crate::util::WhichTrace, verbose: bool) -> String {
     let mut s = String::from(
@@ -182,9 +142,6 @@ pub fn missing_engine_message(t: &crate::util::WhichTrace, verbose: bool) -> Str
     s.push_str(&format!("\n[looked for: {}]", t.names.join(", ")));
     s
 }
-
-
-
 
 pub fn language_data_message(missing: &[String]) -> String {
     let mut msg = format!("language data missing: {}", missing.join(", "));
@@ -221,21 +178,11 @@ pub fn language_data_message(missing: &[String]) -> String {
     msg
 }
 
-
-
-
-
-
-
-
 const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-
 
 pub fn engine_version() -> Option<(u32, u32)> {
     static V: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
     *V.get_or_init(|| {
-        
         
         let mut c = std::process::Command::new("tesseract");
         c.arg("--version");
@@ -245,10 +192,6 @@ pub fn engine_version() -> Option<(u32, u32)> {
         parse_version(&s)
     })
 }
-
-
-
-
 
 pub fn parse_version(s: &str) -> Option<(u32, u32)> {
     let line = s
@@ -271,20 +214,7 @@ fn leading_number(s: &str) -> Option<u32> {
     }
 }
 
-
-
-
 pub const DIGITS_FIRST_GOOD: (u32, u32) = (5, 0);
-
-
-
-
-
-
-
-
-
-
 
 pub fn numeric_token(s: &str) -> bool {
     let s = s.trim();
@@ -309,12 +239,6 @@ pub fn numeric_token(s: &str) -> bool {
     after_digit
 }
 
-
-
-
-
-
-
 pub fn number_core(s: &str) -> (usize, usize) {
     let keep = |c: char| c.is_numeric() || matches!(c, '%' | '+' | '-');
     let start = s.char_indices().find(|(_, c)| keep(*c)).map(|(i, _)| i).unwrap_or(s.len());
@@ -327,18 +251,9 @@ pub fn number_core(s: &str) -> (usize, usize) {
     (start, end.max(start))
 }
 
-
 fn percent_token(s: &str) -> bool {
     s.strip_suffix('%').is_some_and(numeric_token)
 }
-
-
-
-
-
-
-
-
 
 pub fn percent_at_the_end(s: &str) -> String {
     match s.strip_prefix('%') {
@@ -346,13 +261,6 @@ pub fn percent_at_the_end(s: &str) -> String {
         _ => s.to_string(),
     }
 }
-
-
-
-
-
-
-
 
 fn percents_at_the_end(words: &mut [Word]) {
     for w in words.iter_mut() {
@@ -363,22 +271,11 @@ fn percents_at_the_end(words: &mut [Word]) {
     }
 }
 
-
-
-
-
-
-
-
-
-
 pub fn accept_reread(word: &str, again: &str) -> bool {
     if !word.chars().any(char::is_numeric) || word.chars().any(char::is_alphabetic) {
         return false;
     }
     let ordered = percent_at_the_end(again);
-    
-    
     
     let seen = digits_of(word);
     let again_digits = digits_of(&ordered);
@@ -392,17 +289,6 @@ pub fn accept_reread(word: &str, again: &str) -> bool {
         return true;
     }
     
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     !word.contains('%')
         && percent_token(&ordered)
         && word.chars().all(|c| c.is_numeric())
@@ -413,20 +299,7 @@ fn digits_of(s: &str) -> String {
     s.chars().filter(|c| c.is_numeric()).collect()
 }
 
-
-
-
-
-
-
 pub const REREAD_CAP: usize = 40;
-
-
-
-
-
-
-
 
 pub const REREAD_BUDGET_MS: u128 = 800;
 
@@ -449,8 +322,6 @@ impl Reread {
         self.tried > 0 || self.capped || self.timed_out
     }
 
-    
-    
     pub fn note(&self) -> String {
         if !self.any() {
             return String::new();
@@ -472,19 +343,9 @@ impl Reread {
     }
 }
 
-
-
-
-
-
-
-
-
 pub fn wants_reread(word: &str) -> bool {
     
-    
     let (a, b) = number_core(word);
-    
     
     if word[..a].chars().chain(word[b..].chars()).any(char::is_alphabetic) {
         return false;
@@ -503,13 +364,8 @@ pub fn wants_reread(word: &str) -> bool {
         return true;
     }
     
-    
-    
-    
     word.chars().all(|c| c.is_numeric()) && word.chars().filter(|c| c.is_numeric()).count() >= 2
 }
-
-
 
 fn run_tesseract_line(img_path: &str, o: &OcrOpts, tessdata: &Option<String>, psm: u32) -> Res<String> {
     let mut cmd = std::process::Command::new("tesseract");
@@ -537,20 +393,6 @@ fn run_tesseract_line(img_path: &str, o: &OcrOpts, tessdata: &Option<String>, ps
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn crop_box(w: &Word, page: &L8, orig: &L8, map: PrepMap) -> L8 {
     let x0 = (w.left - 6).max(0);
     let y0 = (w.top - 6).max(0);
@@ -576,18 +418,6 @@ fn crop_box(w: &Word, page: &L8, orig: &L8, map: PrepMap) -> L8 {
         c
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn reread_strip(boxes: &[L8], o: &OcrOpts, tmp: &str, tessdata: &Option<String>) -> Option<Vec<String>> {
     const GAP: u32 = 30;
@@ -619,8 +449,6 @@ fn reread_strip(boxes: &[L8], o: &OcrOpts, tmp: &str, tessdata: &Option<String>)
     }
 }
 
-
-
 fn apply_reread(word: &mut String, again: &str) -> bool {
     let (a, b) = number_core(word);
     let (c, d) = number_core(again);
@@ -630,10 +458,6 @@ fn apply_reread(word: &mut String, again: &str) -> bool {
     if !accept_reread(&word[a..b], &again[c..d]) {
         return false;
     }
-    
-    
-    
-    
     
     let core = &again[c..d];
     if !core
@@ -659,8 +483,6 @@ fn reread_digits(
 ) -> Reread {
     let mut r = Reread::default();
     
-    
-    
     let mut rtl: std::collections::HashSet<(i32, i32, i32)> = std::collections::HashSet::new();
     for w in words.iter() {
         if script::is_rtl_text(&w.text) {
@@ -684,8 +506,6 @@ fn reread_digits(
         todo.truncate(REREAD_CAP);
     }
 
-    
-    
     if map.exact {
         let boxes: Vec<L8> = todo.iter().map(|&i| crop_box(&words[i], page, orig, map)).collect();
         if let Some(lines) = reread_strip(&boxes, o, tmp, tessdata) {
@@ -700,8 +520,6 @@ fn reread_digits(
         }
     }
 
-    
-    
     let started = std::time::Instant::now();
     for (n, &i) in todo.iter().enumerate() {
         if r.tried == REREAD_CAP {
@@ -731,12 +549,6 @@ fn reread_digits(
     r
 }
 
-
-
-
-
-
-
 pub fn digits_warning(
     engine: OcrEngine,
     version: Option<(u32, u32)>,
@@ -754,12 +566,6 @@ pub fn digits_warning(
 pub fn system_langs() -> Vec<String> {
     system_langs_probed().unwrap_or_default()
 }
-
-
-
-
-
-
 
 pub fn system_langs_probed() -> Res<Vec<String>> {
     let mut c = std::process::Command::new("tesseract");
@@ -782,9 +588,6 @@ pub fn system_langs_probed() -> Res<Vec<String>> {
     langs.dedup();
     Ok(langs)
 }
-
-
-
 
 pub fn language_list_message(why: &str) -> String {
     format!(
@@ -831,9 +634,6 @@ fn system_tessdata_dir() -> Option<String> {
     None
 }
 
-
-
-
 const TESSDATA_CANDIDATES: [&str; 5] = [
     "/usr/share/tesseract-ocr/5/tessdata",
     "/usr/share/tesseract-ocr/4.00/tessdata",
@@ -855,7 +655,6 @@ fn models_in(dir: &std::path::Path) -> Vec<String> {
     v.sort();
     v
 }
-
 
 fn tessdata_folders() -> Vec<(String, Vec<String>)> {
     let mut v: Vec<(String, Vec<String>)> = Vec::new();
@@ -879,20 +678,6 @@ fn tessdata_folders() -> Vec<(String, Vec<String>)> {
     }
     v
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn tessdata_dir(langs: &[String], override_dir: Option<&str>, tmp: &str) -> Res<Option<String>> {
     if let Some(d) = override_dir {
@@ -919,7 +704,6 @@ fn tessdata_dir(langs: &[String], override_dir: Option<&str>, tmp: &str) -> Res<
         return Err(language_data_message(&names));
     }
     
-    
     let merged = std::path::Path::new(tmp).join("tessdata");
     std::fs::create_dir_all(&merged).map_err(|e| format!("{}: {}", merged.display(), e))?;
     let mut wanted: Vec<&String> = langs.iter().collect();
@@ -936,7 +720,6 @@ fn tessdata_dir(langs: &[String], override_dir: Option<&str>, tmp: &str) -> Res<
         }
     }
     
-    
     for l in langs {
         let name = format!("{l}.traineddata");
         if !merged.join(&name).is_file() {
@@ -951,15 +734,7 @@ fn tessdata_dir(langs: &[String], override_dir: Option<&str>, tmp: &str) -> Res<
     Ok(Some(merged.to_string_lossy().to_string()))
 }
 
-
-
-
-
-
-
-
 fn copy_model(src: &std::path::Path, dst: &std::path::Path) -> Res<()> {
-    
     
     if dst.exists() || !src.is_file() {
         return Ok(());
@@ -976,8 +751,6 @@ fn copy_model(src: &std::path::Path, dst: &std::path::Path) -> Res<()> {
         )
     })
 }
-
-
 
 fn to_gray(img: &Pix) -> L8 {
     img.to_luma8()
@@ -1018,8 +791,6 @@ fn otsu(gray: &L8) -> u8 {
     }
     best
 }
-
-
 
 fn is_photo_like(gray: &L8) -> bool {
     let mut hist = [0u32; 256];
@@ -1098,8 +869,6 @@ fn estimate_skew(gray: &L8) -> f32 {
     best_angle
 }
 
-
-
 fn pad(img: &L8, px: u32) -> L8 {
     let (w, h) = (img.width() + 2 * px, img.height() + 2 * px);
     let mut out = L8::from_pixel(w, h, [255u8]);
@@ -1111,7 +880,6 @@ fn pad(img: &L8, px: u32) -> L8 {
     out
 }
 
-
 fn scale_l8(img: &L8, w: u32, h: u32, k: crate::resample::Kernel) -> L8 {
     let out = crate::resample::pix(&Pix::L8(img.clone()), w as usize, h as usize, k);
     match out {
@@ -1119,13 +887,6 @@ fn scale_l8(img: &L8, w: u32, h: u32, k: crate::resample::Kernel) -> L8 {
         other => other.to_luma8(),
     }
 }
-
-
-
-
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PrepMap {
@@ -1183,8 +944,6 @@ fn preprocess(g: &L8, verbose: bool) -> (L8, PrepMap) {
     (pad(&g, 24), PrepMap { scale, pad: 24, exact })
 }
 
-
-
 fn run_tesseract(img_path: &str, o: &OcrOpts, tessdata: &Option<String>) -> Res<Vec<Word>> {
     let mut cmd = std::process::Command::new("tesseract");
     cmd.arg(img_path)
@@ -1197,7 +956,6 @@ fn run_tesseract(img_path: &str, o: &OcrOpts, tessdata: &Option<String>) -> Res<
         .arg(o.psm.to_string())
         .arg("-c")
         .arg("preserve_interword_spaces=1")
-        
         
         .arg("-c")
         .arg("tessedit_create_tsv=1");
@@ -1258,8 +1016,6 @@ fn parse_tsv(s: &str) -> Vec<Word> {
     words
 }
 
-
-
 fn clean_line(s: &str, o: &OcrOpts) -> String {
     let mut t = script::presentation_to_base(s);
     if t.chars().any(script::is_arabic_letter) {
@@ -1269,17 +1025,11 @@ fn clean_line(s: &str, o: &OcrOpts) -> String {
     script::tidy_spaces(&t)
 }
 
-
-
 fn visible_chars(s: &str) -> usize {
     s.chars()
         .filter(|c| !matches!(*c as u32, 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069))
         .count()
 }
-
-
-
-
 
 fn ink_runs(g: &crate::pix::L8, w: &Word) -> usize {
     let (gw, gh) = (g.width() as i32, g.height() as i32);
@@ -1302,12 +1052,10 @@ fn ink_runs(g: &crate::pix::L8, w: &Word) -> usize {
     runs
 }
 
-
 fn word_flag(w: &Word, runs: usize) -> Flag {
     let chars = visible_chars(&w.text);
     Flag {
         low_confidence: w.conf < CONF_FLOOR,
-        
         
         missing_characters: chars > 0 && runs > chars,
     }
@@ -1400,7 +1148,6 @@ fn assemble(words: &[Word], o: &OcrOpts, ink: &dyn Fn(&Word) -> usize) -> (Strin
     };
     (out.trim_end().to_string(), mean, flagged)
 }
-
 
 fn detect_table(words: &[Word]) -> Option<Vec<Vec<String>>> {
     if words.len() < 9 {
@@ -1500,10 +1247,6 @@ fn detect_table(words: &[Word]) -> Option<Vec<Vec<String>>> {
     Some(grid)
 }
 
-
-
-
-
 pub(crate) fn scratch_for(o: &OcrOpts) -> Res<(String, Option<crate::util::Scratch>)> {
     match &o.scratch {
         Some(p) => {
@@ -1529,7 +1272,6 @@ pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
     let (tmp, _own) = scratch_for(o)?;
     let img = crate::imgconv::read_picture(path)?;
     crate::progress::set(0.2, crate::progress::Stage::Cleaning);
-    
     
     let gray = to_gray(&img);
     let (g, mut map) = if o.prep {
@@ -1690,6 +1432,3 @@ pub fn table_to_markdown(t: &[Vec<String>]) -> String {
     }
     s
 }
-
-
-

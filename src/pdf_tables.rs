@@ -1,62 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::cmp::Ordering;
 
 use crate::model::Block;
 use crate::pdf_text::{self, Page, Rule, Run};
 use crate::script;
 use sigha_formats::xlsx::{Cell, CellKind, Direction, Merge, Sheet};
-
-
-
-
-
 
 #[derive(Debug)]
 pub struct Table {
@@ -66,12 +13,6 @@ pub struct Table {
     pub block: Block,
     geom: Option<Geom>,
 }
-
-
-
-
-
-
 
 #[derive(Debug, Clone)]
 pub struct Geom {
@@ -123,14 +64,10 @@ impl Table {
         }
     }
 
-    
-    
-    
     pub fn geometry(&self) -> Option<&Geom> {
         self.geom.as_ref()
     }
 
-    
     pub fn rows(&self) -> &[Vec<crate::model::Cell>] {
         match &self.block {
             Block::Table { rows, .. } => rows,
@@ -138,8 +75,6 @@ impl Table {
         }
     }
 
-    
-    
     pub fn sheet(&self) -> SheetView<'_> {
         let mut merges = Vec::new();
         for row in self.rows() {
@@ -163,16 +98,12 @@ impl Table {
     }
 }
 
-
-
 pub struct SheetView<'a> {
     pub name: &'a str,
     pub rows: &'a [Vec<crate::model::Cell>],
     pub merges: Vec<Merge>,
     pub direction: Direction,
 }
-
-
 
 fn cell_kind(k: CellKind) -> crate::model::CellKind {
     use crate::model::CellKind as M;
@@ -185,14 +116,11 @@ fn cell_kind(k: CellKind) -> crate::model::CellKind {
     }
 }
 
-
-
 #[derive(Debug)]
 pub struct Tables {
     pub tables: Vec<Table>,
     pub warnings: Vec<String>,
 }
-
 
 pub fn read(path: &str) -> Result<Tables, String> {
     let pages = pdf_text::pages(path)?;
@@ -213,8 +141,6 @@ pub fn read(path: &str) -> Result<Tables, String> {
         }
         pages_with_text += 1;
         if page.rules.is_empty() {
-            
-            
             
             let median = median_size(&page.runs);
             for block in text_blocks(page, median) {
@@ -245,10 +171,6 @@ pub fn read(path: &str) -> Result<Tables, String> {
     }
     Ok(Tables { tables: sheets, warnings })
 }
-
-
-
-
 
 fn join_pages(found: Vec<(u32, Sheet, Option<Geom>)>, warnings: &mut Vec<String>) -> Vec<Table> {
     let mut out: Vec<(u32, Sheet, Option<Geom>)> = Vec::new();
@@ -282,11 +204,6 @@ fn join_pages(found: Vec<(u32, Sheet, Option<Geom>)>, warnings: &mut Vec<String>
         .collect()
 }
 
-
-
-
-
-
 fn cluster(mut values: Vec<f32>, tol: f32) -> Vec<f32> {
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let mut out: Vec<f32> = Vec::new();
@@ -310,8 +227,6 @@ fn mean(v: &[f32]) -> f32 {
     v.iter().sum::<f32>() / v.len() as f32
 }
 
-
-
 fn covered(rules: &[Rule], horizontal: bool, at: f32, from: f32, to: f32, tol: f32) -> bool {
     let mut segs: Vec<(f32, f32)> = rules
         .iter()
@@ -333,7 +248,6 @@ fn covered(rules: &[Rule], horizontal: bool, at: f32, from: f32, to: f32, tol: f
     }
     reach >= to - tol
 }
-
 
 struct Union {
     parent: Vec<usize>,
@@ -366,8 +280,6 @@ impl Union {
     }
 }
 
-
-
 fn median_size(runs: &[Run]) -> f32 {
     let mut sizes: Vec<f32> = runs.iter().map(|r| r.size).filter(|s| *s > 0.0).collect();
     if sizes.is_empty() {
@@ -377,17 +289,6 @@ fn median_size(runs: &[Run]) -> f32 {
     sizes[sizes.len() / 2]
 }
 
-
-
-
-
-
-
-
-
-
-
-
 fn regions(rules: &[Rule], tol: f32, band_max: f32) -> Vec<(f32, f32, f32, f32)> {
     let mut hs: Vec<Rule> = rules.iter().copied().filter(|r| r.horizontal).collect();
     hs.sort_by(|a, b| {
@@ -395,8 +296,6 @@ fn regions(rules: &[Rule], tol: f32, band_max: f32) -> Vec<(f32, f32, f32, f32)>
             .unwrap_or(Ordering::Equal)
             .then(a.from.partial_cmp(&b.from).unwrap_or(Ordering::Equal))
     });
-    
-    
     
     let mut lines: Vec<(f32, f32, f32)> = Vec::new(); 
     for r in hs {
@@ -462,20 +361,6 @@ fn regions(rules: &[Rule], tol: f32, band_max: f32) -> Vec<(f32, f32, f32, f32)>
     out
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn column_gutters(
     bands: &[(f32, f32)],
     runs: &[Run],
@@ -508,8 +393,6 @@ fn column_gutters(
         strips.push(v);
     }
     
-    
-    
     let need = strips.iter().filter(|s| !s.is_empty()).count();
     if need < 3 {
         return Vec::new();
@@ -533,12 +416,6 @@ fn column_gutters(
     out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     out
 }
-
-
-
-
-
-
 
 fn best_gutter(strips: &[Vec<(f32, f32)>], lo: f32, hi: f32, need: usize, min_width: f32) -> Option<(f32, f32)> {
     let mut ev: Vec<(f32, i32)> = Vec::new();
@@ -571,16 +448,6 @@ fn best_gutter(strips: &[Vec<(f32, f32)>], lo: f32, hi: f32, need: usize, min_wi
     }
     best.map(|(_, _, a, b)| (a, b))
 }
-
-
-
-
-
-
-
-
-
-
 
 fn drop_boxes(rules: &[Rule], tol: f32, box_max: f32) -> Vec<Rule> {
     let mut drop = vec![false; rules.len()];
@@ -623,14 +490,6 @@ fn drop_boxes(rules: &[Rule], tol: f32, box_max: f32) -> Vec<Rule> {
     }
     rules.iter().zip(drop).filter(|(_, d)| !d).map(|(r, _)| *r).collect()
 }
-
-
-
-
-
-
-
-
 
 fn join_fragments(
     found: &mut Vec<(f32, f32, Sheet, Geom)>,
@@ -699,7 +558,6 @@ fn tables_on_page(page: &Page, warnings: &mut Vec<String>) -> Result<Vec<(Sheet,
     let tol = (median * 0.25).clamp(1.0, 3.0);
     let band_max = (median * 8.0).max(60.0);
     
-    
     let rules: Vec<Rule> = page
         .rules
         .iter()
@@ -740,7 +598,6 @@ fn tables_on_page(page: &Page, warnings: &mut Vec<String>) -> Result<Vec<(Sheet,
 
 type Region = (f32, f32, f32, f32);
 
-
 fn build_sheet(
     rules: &[Rule],
     region: Region,
@@ -752,8 +609,6 @@ fn build_sheet(
 ) -> Result<Option<(Sheet, Geom)>, String> {
     let (top, bottom, left, right) = region;
 
-    
-    
     let mut ys: Vec<f32> = cluster(
         rules.iter().filter(|r| r.horizontal).map(|r| r.at).collect(),
         tol,
@@ -778,8 +633,6 @@ fn build_sheet(
         return Ok(None);
     }
     
-    
-    
     let mut from_text: Vec<bool> = vec![false; xs.len()];
     if xs.len() == 2 {
         let bands: Vec<(f32, f32)> = ys.windows(2).map(|w| (w[0], w[1])).collect();
@@ -802,8 +655,6 @@ fn build_sheet(
     let ncols = xs.len() - 1;
     let nrows = ys.len() - 1;
     
-    
-    
     let (l, r) = (xs[0], xs[xs.len() - 1]);
     let (b, t) = (ys[0], ys[ys.len() - 1]);
     let outline = covered(rules, true, t, l, r, tol)
@@ -816,8 +667,6 @@ fn build_sheet(
         ));
         return Ok(None);
     }
-    
-    
     
     if nrows * ncols < 2 {
         return Ok(None);
@@ -837,11 +686,9 @@ fn build_sheet(
         for c in 0..ncols.saturating_sub(1) {
             let x = xs[c + 1];
             
-            
             if from_text[c + 1] {
                 continue;
             }
-            
             
             if !covered(rules, false, x, row_bottom(r), row_top(r), tol) {
                 uf.join(idx(r, c), idx(r, c + 1));
@@ -857,7 +704,6 @@ fn build_sheet(
         }
     }
 
-    
     let mut boxes: Vec<(usize, usize, usize, usize)> = Vec::new(); 
     let mut owner: Vec<usize> = vec![usize::MAX; nrows * ncols];
     for r in 0..nrows {
@@ -884,12 +730,6 @@ fn build_sheet(
         }
     }
 
-    
-    
-    
-    
-    
-    
     let mut open: Vec<String> = Vec::new();
     for (r0, c0, r1, c1) in &boxes {
         let (x0, x1) = (xs[*c0], xs[*c1 + 1]);
@@ -920,10 +760,6 @@ fn build_sheet(
         warnings.push(format!("page {page}: an outline border is missing and was kept as drawn: {}", open.join("; ")));
     }
 
-    
-    
-    
-    
     let mut cell_runs: Vec<Vec<&Run>> = vec![Vec::new(); boxes.len()];
     for run in runs {
         let cy = run.y + run.size * 0.3;
@@ -935,8 +771,6 @@ fn build_sheet(
             }
             let (x0, x1) = (xs[*c0], xs[*c1 + 1]);
             let overlap = run.end_x.min(x1) - run.x.max(x0);
-            
-            
             
             if overlap <= 0.0 {
                 continue;
@@ -994,11 +828,6 @@ fn build_sheet(
     )))
 }
 
-
-
-
-
-
 fn text_blocks(page: &Page, median: f32) -> Vec<Region> {
     let _ = median;
     let mut box_: Option<Region> = None;
@@ -1015,16 +844,6 @@ fn text_blocks(page: &Page, median: f32) -> Vec<Region> {
     }
     box_.into_iter().collect()
 }
-
-
-
-
-
-
-
-
-
-
 
 fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
     let (top, bottom, left, right) = region;
@@ -1055,10 +874,6 @@ fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
         return None;
     }
     
-    
-    
-    
-    
     let width = right - left;
     let full = lines
         .iter()
@@ -1073,10 +888,6 @@ fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
     let mut starts: Vec<f32> = runs.iter().map(|r| r.x).collect();
     starts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let mut cols: Vec<f32> = Vec::new();
-    
-    
-    
-    
     
     for x in starts {
         match cols.last().copied() {
@@ -1093,8 +904,6 @@ fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
     if multi * 10 < lines.len() * 7 {
         return None;
     }
-    
-    
     
     let mut cell_runs: Vec<Vec<&Run>> = vec![Vec::new(); cols.len() * lines.len()];
     for (ri, line) in lines.iter().enumerate() {
@@ -1120,7 +929,6 @@ fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
         })
         .collect();
     
-    
     let total = grid.len() * cols.len();
     let filled = grid.iter().flatten().filter(|c| !c.is_empty()).count();
     if total == 0 || filled * 4 < total {
@@ -1143,9 +951,6 @@ fn infer_block(page: &Page, region: Region, median: f32) -> Option<Sheet> {
 fn empty_cell() -> Cell {
     Cell { text: String::new(), kind: CellKind::Empty, inferred: false }
 }
-
-
-
 
 fn cell_text(runs: &mut Vec<&Run>) -> (String, usize) {
     if runs.is_empty() {
@@ -1190,10 +995,6 @@ fn cell_text(runs: &mut Vec<&Run>) -> (String, usize) {
     }
     (script::tidy_spaces(out.trim()), n_lines)
 }
-
-
-
-
 
 fn classify(text: &str) -> (CellKind, bool) {
     let t = text.trim();
@@ -1265,7 +1066,6 @@ fn is_date(t: &str) -> bool {
     let Some(nums) = parts.iter().map(|p| p.parse::<u32>().ok()).collect::<Option<Vec<u32>>>() else {
         return false;
     };
-    
     
     let year = parts.iter().position(|p| p.len() == 4).or_else(|| nums.iter().position(|n| *n > 31));
     let Some(y) = year else { return false };

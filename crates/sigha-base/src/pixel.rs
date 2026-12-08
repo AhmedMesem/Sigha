@@ -1,12 +1,4 @@
-
-
-
-
-
-
-
 use crate::refusal::{Refusal, Res};
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rgb8 {
@@ -20,7 +12,6 @@ impl Rgb8 {
         Rgb8 { r, g, b }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rgba8 {
@@ -36,7 +27,6 @@ impl Rgba8 {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gray8 {
     pub v: u8,
@@ -47,7 +37,6 @@ impl Gray8 {
         Gray8 { v }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RgbF32 {
@@ -62,7 +51,6 @@ impl RgbF32 {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RgbaF32 {
     pub r: f32,
@@ -76,7 +64,6 @@ impl RgbaF32 {
         RgbaF32 { r, g, b, a }
     }
 }
-
 
 #[derive(Debug, Clone)]
 pub struct Image<P> {
@@ -98,7 +85,6 @@ impl<P: Copy> Image<P> {
         })
     }
 
-    
     pub fn from_vec(width: u32, height: u32, data: Vec<P>) -> Res<Self> {
         let len = (width as usize)
             .checked_mul(height as usize)
@@ -131,12 +117,10 @@ impl<P: Copy> Image<P> {
             .and_then(|row| row.checked_add(x as usize))
     }
 
-    
     pub fn get(&self, x: u32, y: u32) -> Option<&P> {
         self.index(x, y).and_then(|i| self.data.get(i))
     }
 
-    
     pub fn set(&mut self, x: u32, y: u32, value: P) -> bool {
         match self.index(x, y) {
             Some(i) => {
@@ -149,7 +133,6 @@ impl<P: Copy> Image<P> {
         }
     }
 
-    
     pub fn row(&self, y: u32) -> Option<&[P]> {
         let start = (y < self.height)
             .then_some(y as usize)
@@ -157,12 +140,10 @@ impl<P: Copy> Image<P> {
         self.data.get(start..start + self.width as usize)
     }
 
-    
     pub fn as_slice(&self) -> &[P] {
         &self.data
     }
 
-    
     pub fn view(&self) -> View<'_, P> {
         View {
             data: &self.data,
@@ -172,7 +153,6 @@ impl<P: Copy> Image<P> {
         }
     }
 }
-
 
 #[derive(Debug, Clone)]
 pub struct View<'a, P> {
@@ -191,7 +171,6 @@ impl<'a, P: Copy> View<'a, P> {
         self.height
     }
 
-    
     pub fn get(&self, x: u32, y: u32) -> Option<&P> {
         if x >= self.width || y >= self.height {
             return None;
@@ -202,8 +181,6 @@ impl<'a, P: Copy> View<'a, P> {
         self.data.get(i)
     }
 
-    
-    
     pub fn sub(&self, x: u32, y: u32, width: u32, height: u32) -> Option<View<'a, P>> {
         let right = x.checked_add(width)?;
         let bottom = y.checked_add(height)?;
@@ -222,4 +199,3 @@ impl<'a, P: Copy> View<'a, P> {
         })
     }
 }
-

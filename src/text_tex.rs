@@ -1,35 +1,18 @@
-
-
-
-
-
-
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
-
-
 
 const SUPER: f32 = 2.0;
 
 const SS: u32 = 4;
 
-
-
 pub fn visual(s: &str) -> String {
     visual_dir(s, crate::base::bidi::Dir::Auto)
 }
 
-
-
 pub fn visual_ltr(s: &str) -> String {
     visual_dir(s, crate::base::bidi::Dir::Ltr)
 }
-
-
-
-
 
 pub fn visual_dir(s: &str, dir: crate::base::bidi::Dir) -> String {
     let mut out = String::new();
@@ -46,14 +29,9 @@ pub fn visual_dir(s: &str, dir: crate::base::bidi::Dir) -> String {
         }
     }
     
-    
-    
-    
-    
     out.retain(|c| !is_bidi_control(c));
     out
 }
-
 
 fn is_bidi_control(c: char) -> bool {
     matches!(
@@ -63,7 +41,6 @@ fn is_bidi_control(c: char) -> bool {
             | '\u{2066}'..='\u{2069}'
     )
 }
-
 
 #[derive(Default)]
 struct Polygons {
@@ -116,11 +93,6 @@ impl crate::base::font::OutlineSink for Polygons {
     }
 }
 
-
-
-
-
-
 pub const FONT_CFF_UNSUPPORTED: &str = "font_cff_unsupported";
 pub const FONT_COLLECTION_UNSUPPORTED: &str = "font_collection_unsupported";
 pub const FONT_UNREADABLE: &str = "font_unreadable";
@@ -136,24 +108,15 @@ fn refusal_key(r: crate::base::font::FontRefusal) -> &'static str {
 
 thread_local! {
     
-    
     static REFUSED: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
 }
-
-
 
 pub fn refused_fonts() -> Vec<(&'static str, &'static str)> {
     REFUSED.with(|r| r.borrow().clone())
 }
 
-
-
-
-
-
 pub(crate) struct Face {
     font: crate::font_parse::Font,
-    
     
     layout: crate::font_layout::FontLayout,
 }
@@ -200,17 +163,6 @@ impl Face {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 fn always_faces() -> Result<Vec<(&'static str, &'static [u8])>, String> {
     static FACES: OnceLock<Result<Vec<(&'static str, &'static [u8])>, String>> = OnceLock::new();
     FACES
@@ -227,25 +179,12 @@ fn always_faces() -> Result<Vec<(&'static str, &'static [u8])>, String> {
         .clone()
 }
 
-
-
-
 const FONTS_OPTIONAL: &[&str] = &["fonts/NotoSansCJK-Regular.otf"];
 
 thread_local! {
     
-    
     static FONT_DATA: RefCell<HashMap<&'static str, Option<&'static [u8]>>> = RefCell::new(HashMap::new());
 }
-
-
-
-
-
-
-
-
-
 
 pub fn can_draw(s: &str) -> bool {
     let Some(faces) = faces_for(s) else { return false };
@@ -266,8 +205,6 @@ pub(crate) fn font_bytes(rel: &'static str) -> Option<&'static [u8]> {
             .to_owned()
     })
 }
-
-
 
 fn faces_for(shown: &str) -> Option<Vec<Face>> {
     let mut faces: Vec<Face> = always_faces()
@@ -290,7 +227,6 @@ fn faces_for(shown: &str) -> Option<Vec<Face>> {
     }
     Some(faces)
 }
-
 
 fn faces_and_bytes(
     shown: &str,
@@ -320,7 +256,6 @@ fn faces_and_bytes(
     Some((blobs, faces))
 }
 
-
 pub struct Glyph {
     pub font: usize,
     pub gid: u16,
@@ -329,24 +264,13 @@ pub struct Glyph {
     
     pub offset: f32,
     
-    
     pub y_off: f32,
 }
-
 
 pub struct GlyphRun {
     pub rtl: bool,
     pub glyphs: Vec<Glyph>,
 }
-
-
-
-
-
-
-
-
-
 
 pub fn shaped_runs(
     text: &str,
@@ -359,8 +283,6 @@ pub fn shaped_runs(
         let mut glyphs: Vec<Glyph> = Vec::new();
         let segments = face_segments(&shown, faces);
         
-        
-        
         let order: Vec<usize> = if rtl {
             (0..segments.len()).rev().collect()
         } else {
@@ -369,9 +291,6 @@ pub fn shaped_runs(
         for si in order {
             let (face, seg) = &segments[si];
             let Some(fi) = *face else {
-                
-                
-                
                 
                 let Some(gid) = faces[0].0.glyph_index(' ' as u32) else { continue };
                 for _ in seg.chars() {
@@ -403,17 +322,6 @@ pub fn shaped_runs(
     runs
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub fn glyph_runs(
     text: &str,
     px: f32,
@@ -433,9 +341,6 @@ pub fn glyph_runs(
         .collect();
     Some((runs, blobs))
 }
-
-
-
 
 pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
@@ -459,9 +364,6 @@ pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)
     out
 }
 
-
-
-
 pub fn shape_segment(
     font: &crate::font_parse::Font,
     layout: Option<&crate::font_layout::FontLayout>,
@@ -480,12 +382,6 @@ pub fn shape_segment(
             .collect(),
     )
 }
-
-
-
-
-
-
 
 pub fn face_segments(
     shown: &str,
@@ -515,18 +411,15 @@ pub fn face_segments(
     out
 }
 
-
 pub struct Rendered {
     pub image: crate::pix::Rgba8,
     
     pub size: (f32, f32),
 }
 
-
 pub fn render(text: &str, px: f32, rgb: [u8; 3]) -> Option<Rendered> {
     render_dir(text, px, rgb, crate::base::bidi::Dir::Auto)
 }
-
 
 pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir) -> Option<Rendered> {
     let (runs, blobs) = glyph_runs(text, px, dir)?;
@@ -550,9 +443,6 @@ pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir
         .map(|(f, s)| -(f.descender() as f32) * s)
         .fold(0.0f32, f32::max);
 
-    
-    
-    
     let mut cursor = 0.0f32;
     let mut edges: Vec<(f32, f32, f32, f32)> = Vec::new();
     for run in &runs {
@@ -588,7 +478,6 @@ pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir
     let h = (base_y + bottom).ceil().max(1.0) as u32 + 1;
     let mut cov = vec![0u16; (w * h) as usize];
 
-    
     let mut xs: Vec<f32> = Vec::new();
     for py in 0..h {
         for sy in 0..SS {
@@ -626,7 +515,6 @@ pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir
     })
 }
 
-
 fn span_scalar(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32, b: f32) {
     let base_i = (row * w) as usize;
     for p in first..last {
@@ -645,4 +533,3 @@ fn span_scalar(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32,
 fn fill_span(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32, b: f32) {
     span_scalar(cov, w, row, first, last, a, b);
 }
-

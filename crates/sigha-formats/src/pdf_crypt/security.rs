@@ -1,36 +1,17 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aes::{cbc_decrypt_padded, cbc_encrypt_nopad};
 use super::md5::md5;
 use super::rc4::rc4;
 use super::sha2::{sha256, sha384, sha512};
 use crate::Error;
 
-
 type ObjectId = (u32, u16);
 
 type Result<T> = core::result::Result<T, Error>;
-
 
 const PADDING: [u8; 32] = [
     0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08,
     0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
 ];
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Method {
@@ -43,8 +24,6 @@ pub enum Method {
     
     Aes256,
 }
-
-
 
 #[derive(Clone, Debug)]
 pub struct EncryptionParams {
@@ -87,10 +66,6 @@ fn key_len(params: &EncryptionParams) -> usize {
     (params.key_bits / 8).clamp(5, 16)
 }
 
-
-
-
-
 fn iterate_md5(digest: [u8; 16], iterations: usize, len: usize) -> Vec<u8> {
     let mut digest = digest;
     for _ in 0..iterations {
@@ -98,7 +73,6 @@ fn iterate_md5(digest: [u8; 16], iterations: usize, len: usize) -> Vec<u8> {
     }
     digest[..len].to_vec()
 }
-
 
 fn file_key_r2_r4(params: &EncryptionParams, password: &[u8]) -> Vec<u8> {
     let mut input = Vec::with_capacity(32 + 32 + 4 + params.id0.len() + 4);
@@ -112,7 +86,6 @@ fn file_key_r2_r4(params: &EncryptionParams, password: &[u8]) -> Vec<u8> {
     let iterations = if params.revision >= 3 { 50 } else { 0 };
     iterate_md5(md5(&input), iterations, key_len(params))
 }
-
 
 fn compute_u_r2_r4(params: &EncryptionParams, key: &[u8]) -> Vec<u8> {
     if params.revision == 2 {
@@ -132,10 +105,7 @@ fn compute_u_r2_r4(params: &EncryptionParams, key: &[u8]) -> Vec<u8> {
     value
 }
 
-
-
 fn user_password_from_owner_r2_r4(params: &EncryptionParams, owner: &[u8]) -> Vec<u8> {
-    
     
     let iterations = if params.revision >= 3 { 50 } else { 0 };
     let key = iterate_md5(md5(&pad_password(owner)), iterations, key_len(params));
@@ -151,15 +121,10 @@ fn user_password_from_owner_r2_r4(params: &EncryptionParams, owner: &[u8]) -> Ve
     value
 }
 
-
-
-
-
 fn hash_2b(password: &[u8], salt: &[u8], udata: &[u8]) -> Vec<u8> {
     let mut k = sha256(&[password, salt, udata].concat()).to_vec();
     let mut rounds = 0usize;
     loop {
-        
         
         let mut k1 = Vec::with_capacity((password.len() + k.len() + udata.len()) * 64);
         for _ in 0..64 {
@@ -178,7 +143,6 @@ fn hash_2b(password: &[u8], salt: &[u8], udata: &[u8]) -> Vec<u8> {
         };
         rounds += 1;
         
-        
         if rounds >= 64 && (e[e.len() - 1] as usize) <= rounds - 32 {
             break;
         }
@@ -186,11 +150,9 @@ fn hash_2b(password: &[u8], salt: &[u8], udata: &[u8]) -> Vec<u8> {
     k[..32].to_vec()
 }
 
-
 fn hash_2a(password: &[u8], salt: &[u8], udata: &[u8]) -> Vec<u8> {
     sha256(&[password, salt, udata].concat()).to_vec()
 }
-
 
 fn unwrap_file_key(wrapped: &[u8], intermediate: &[u8]) -> Option<Vec<u8>> {
     if wrapped.len() != 32 || intermediate.len() < 32 {
@@ -202,8 +164,6 @@ fn unwrap_file_key(wrapped: &[u8], intermediate: &[u8]) -> Option<Vec<u8>> {
     let mut second = [0u8; 16];
     second.copy_from_slice(&wrapped[16..32]);
     
-    
-    
     let head = aes.decrypt_block(&first);
     let tail = aes.decrypt_block(&second);
     let mut key = Vec::with_capacity(32);
@@ -213,7 +173,6 @@ fn unwrap_file_key(wrapped: &[u8], intermediate: &[u8]) -> Option<Vec<u8>> {
     }
     Some(key)
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Decryptor {
@@ -225,7 +184,6 @@ pub struct Decryptor {
 }
 
 impl EncryptionParams {
-    
     
     pub fn decryptor(&self, password: &[u8]) -> Option<Decryptor> {
         if self.revision >= 5 {
@@ -263,8 +221,6 @@ impl EncryptionParams {
 }
 
 impl EncryptionParams {
-    
-    
     
     fn decryptor_r5_r6(&self, password: &[u8]) -> Option<Decryptor> {
         let password = &password[..password.len().min(127)];
@@ -304,12 +260,10 @@ impl Decryptor {
         self.stream_method
     }
 
-    
     pub fn encrypt_metadata(&self) -> bool {
         self.encrypt_metadata
     }
 
-    
     fn object_key(&self, id: ObjectId, aes: bool) -> Vec<u8> {
         if self.revision >= 5 {
             return self.key.clone();
@@ -327,7 +281,6 @@ impl Decryptor {
         digest[..len].to_vec()
     }
 
-    
     pub fn decrypt(&self, id: ObjectId, data: &[u8], method: Method) -> Result<Vec<u8>> {
         match method {
             Method::None => Ok(data.to_vec()),
@@ -362,4 +315,3 @@ impl Decryptor {
         self.decrypt(id, data, self.stream_method)
     }
 }
-

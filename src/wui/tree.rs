@@ -1,31 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::draw::Cmd;
 use super::text::{GlyphRaster, TextEngine};
 use super::theme;
 
-
-
 fn tok(c: theme::Rgba) -> [u8; 3] {
     [c[0], c[1], c[2]]
 }
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct Constraints {
@@ -39,10 +18,7 @@ pub struct Size {
     pub h: f32,
 }
 
-
-
 pub trait TextSink {
-    
     
     fn upload_glyph(
         &mut self,
@@ -50,9 +26,6 @@ pub trait TextSink {
         raster: &GlyphRaster,
     ) -> (super::draw::TexId, [f32; 4], bool);
 
-    
-    
-    
     fn upload_picture(
         &mut self,
         _key: u64,
@@ -63,9 +36,6 @@ pub trait TextSink {
         None
     }
 }
-
-
-
 
 pub struct Pic {
     pub key: u64,
@@ -88,12 +58,6 @@ impl Widget for Pic {
 
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
         
-        
-        
-        
-        
-        
-        
         if ctx.clipped_out((origin.0, origin.1, node.size.w, node.size.h)) {
             return;
         }
@@ -113,7 +77,6 @@ impl Widget for Pic {
     }
 }
 
-
 pub struct Ctx<'a> {
     pub engine: &'a mut TextEngine,
     pub sink: &'a mut dyn TextSink,
@@ -121,21 +84,12 @@ pub struct Ctx<'a> {
     
     pub uploads: u32,
     
-    
     pub hits: Vec<(u64, (f32, f32, f32, f32))>,
-    
-    
-    
-    
-    
     
     pub clip: Option<(f32, f32, f32, f32)>,
 }
 
 impl Ctx<'_> {
-    
-    
-    
     
     pub fn clip_to(&mut self, r: (f32, f32, f32, f32)) -> Option<(f32, f32, f32, f32)> {
         let prev = self.clip;
@@ -146,19 +100,6 @@ impl Ctx<'_> {
         prev
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn hit(&mut self, id: u64, r: (f32, f32, f32, f32)) {
         let r = match self.clip {
             Some(c) => intersect(c, r),
@@ -169,9 +110,6 @@ impl Ctx<'_> {
         }
     }
 
-    
-    
-    
     pub fn clipped_out(&self, r: (f32, f32, f32, f32)) -> bool {
         match self.clip {
             Some(c) => {
@@ -182,7 +120,6 @@ impl Ctx<'_> {
     }
 }
 
-
 fn intersect(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
     let x0 = a.0.max(b.0);
     let y0 = a.1.max(b.1);
@@ -190,7 +127,6 @@ fn intersect(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> (f32, f32, f32
     let y1 = (a.1 + a.3).min(b.1 + b.3);
     (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
-
 
 pub struct Node<'w> {
     pub widget: &'w dyn Widget,
@@ -202,23 +138,16 @@ pub trait Widget {
     
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w>;
     
-    
-    
-    
-    
-    
     fn drawn_text(&self) -> Option<&str> {
         None
     }
     
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>);
     
-    
     fn paints_own_children(&self) -> bool {
         false
     }
 }
-
 
 pub fn render(widget: &dyn Widget, ctx: &mut Ctx, c: Constraints, out: &mut Vec<Cmd>) {
     let node = widget.layout(ctx, c);
@@ -247,23 +176,11 @@ fn paint_node(
     }
 }
 
-
-
-
-
-
-
-
 pub const ARABIC_MIN_PX: f32 = 14.0;
-
-
-
-
 
 pub fn has_arabic_script(s: &str) -> bool {
     s.chars().any(|c| {
         let u = c as u32;
-        
         
         if matches!(u, 0x0660..=0x0669 | 0x06f0..=0x06f9) {
             return false;
@@ -274,9 +191,6 @@ pub fn has_arabic_script(s: &str) -> bool {
     })
 }
 
-
-
-
 pub fn text_px(text: &str, px: f32) -> f32 {
     if px < ARABIC_MIN_PX && has_arabic_script(text) {
         ARABIC_MIN_PX
@@ -285,26 +199,16 @@ pub fn text_px(text: &str, px: f32) -> f32 {
     }
 }
 
-
 pub struct Text {
     pub text: String,
     pub px: f32,
     pub rgb: [u8; 3],
     
-    
     pub dir: crate::base::bidi::Dir,
-    
-    
-    
-    
     
     pub max_w: Option<f32>,
     
-    
-    
     pub ellipsis: EllipsisSide,
-    
-    
     
     pub no_floor: bool,
 }
@@ -322,9 +226,6 @@ impl Text {
         }
     }
 
-    
-    
-    
     fn px_eff(&self) -> f32 {
         if self.no_floor {
             self.px
@@ -333,19 +234,15 @@ impl Text {
         }
     }
 
-    
     pub fn without_floor(mut self) -> Text {
         self.no_floor = true;
         self
     }
 
-    
-    
     pub fn fitted(&self, ctx: &mut Ctx, max_w: f32) -> String {
         fit_text_side(ctx, &self.text, self.px_eff(), self.dir, max_w, self.ellipsis)
     }
 
-    
     pub fn ltr(text: &str, px: f32, rgb: [u8; 3]) -> Text {
         Text {
             text: text.to_string(),
@@ -368,12 +265,7 @@ impl Widget for Text {
         
         let (w, h) = ctx.engine.measure(&self.text, self.dir, self.px_eff(), ctx.scale);
         
-        
-        
-        
         let cap = self.max_w.unwrap_or(f32::INFINITY).min(c.max_w);
-        
-        
         
         let w = if w > cap {
             let fitted = self.fitted(ctx, cap);
@@ -392,7 +284,6 @@ impl Widget for Text {
     }
 
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
-        
         
         let text = self.fitted(ctx, node.size.w);
         let px = self.px_eff();
@@ -420,7 +311,6 @@ impl Widget for Text {
                 src: uv,
                 x: origin.0 + (g.x + r.x_off) * inv,
                 
-                
                 y: origin.1 + ascent + (r.y_off + g.y) * inv,
                 w: r.w as f32 * inv,
                 h: r.h as f32 * inv,
@@ -430,22 +320,15 @@ impl Widget for Text {
     }
 }
 
-
 pub struct Container {
     pub color: [f32; 4],
     pub padding: f32,
     
-    
     pub fill_h: bool,
-    
     
     pub radius: f32,
     
-    
-    
     pub ring_alpha: f32,
-    
-    
     
     pub ring: Option<[u8; 3]>,
     pub child: Box<dyn Widget>,
@@ -458,7 +341,6 @@ impl Widget for Container {
             max_h: (c.max_h - 2.0 * self.padding).max(0.0),
         };
         let child = self.child.layout(ctx, inner);
-        
         
         let size = Size {
             w: c.max_w,
@@ -529,16 +411,12 @@ impl Widget for Container {
     }
 }
 
-
 pub struct Column {
     pub spacing: f32,
-    
     
     pub fill_w: bool,
     pub children: Vec<Box<dyn Widget>>,
 }
-
-
 
 pub struct Ring {
     
@@ -589,31 +467,16 @@ impl Widget for Ring {
     }
 }
 
-
 pub struct Row {
     pub spacing: f32,
     
-    
-    
-    
-    
     pub rtl: bool,
     
-    
     pub fill_w: bool,
-    
     
     pub center: bool,
     pub children: Vec<Box<dyn Widget>>,
 }
-
-
-
-
-
-
-
-
 
 fn water_fill(widths: &[f32], budget: f32) -> Vec<f32> {
     let n = widths.len();
@@ -649,11 +512,6 @@ impl Widget for Row {
             nodes.push(node);
         }
         
-        
-        
-        
-        
-        
         if total > c.max_w + 0.01 && n > 0 {
             let budget = (c.max_w - self.spacing * (n - 1) as f32).max(0.0);
             let widths: Vec<f32> = nodes.iter().map(|nd| nd.size.w).collect();
@@ -675,16 +533,6 @@ impl Widget for Row {
         let w = if self.fill_w { c.max_w } else { total.min(c.max_w) };
         let mut laid = Vec::with_capacity(n);
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
         let (lo, hi) = if self.center && self.fill_w {
             let pad = (w - total) / 2.0;
             (pad, w - pad)
@@ -694,7 +542,6 @@ impl Widget for Row {
             (0.0, total)
         };
         if self.rtl {
-            
             
             let mut x = hi;
             for node in nodes {
@@ -752,14 +599,6 @@ impl Widget for Column {
     fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
 }
 
-
-
-
-
-
-
-
-
 fn col(rgb: [u8; 3], a: f32) -> [f32; 4] {
     [
         rgb[0] as f32 / 255.0,
@@ -769,7 +608,6 @@ fn col(rgb: [u8; 3], a: f32) -> [f32; 4] {
     ]
 }
 
-
 pub struct Fill {
     pub w: f32,
     pub h: f32,
@@ -778,17 +616,6 @@ pub struct Fill {
     pub radius: f32,
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub const MARK_ARCS: [(f32, f32, f32, f32, f32, f32); 2] = [
     
     (0.5, 0.5, 0.36, 0.19, 250.0, 220.0),
@@ -796,15 +623,9 @@ pub const MARK_ARCS: [(f32, f32, f32, f32, f32, f32); 2] = [
     (0.5, 0.59, 0.36, 0.19, 155.0, 50.0),
 ];
 
-
-
-
-
 pub struct Mark {
     pub size: f32,
     pub rgb: [u8; 3],
-    
-    
     
     pub alpha: f32,
 }
@@ -848,10 +669,6 @@ impl Widget for Mark {
     }
 }
 
-
-
-
-
 pub struct SplitIcon {
     pub rgb: [u8; 3],
 }
@@ -879,30 +696,15 @@ impl Widget for SplitIcon {
     }
 }
 
-
-
-
-
-
-
-
 pub struct FileIcon {
     pub fam: super::fileicon::Fam,
     pub rgb: [u8; 3],
     
     pub size: f32,
     
-    
-    
-    
-    
     pub polys: Option<&'static [&'static [(f32, f32)]]>,
     
     pub id: u32,
-    
-    
-    
-    
     
     pub nudge: f32,
 }
@@ -928,8 +730,6 @@ impl Widget for FileIcon {
         let y0 = origin.1 + (node.size.h - s) * 0.5 + self.nudge;
         let color = col(self.rgb, 1.0);
         if let Some(polys) = self.polys {
-            
-            
             
             let dev = (s * ctx.scale).round().max(1.0) as u32;
             let key = 0x8000_0000_0000_0000u64 | ((self.id as u64) << 24) | dev as u64;
@@ -978,19 +778,6 @@ impl Widget for FileIcon {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub struct Shadow {
     
     pub r: f32,
@@ -998,9 +785,6 @@ pub struct Shadow {
     pub alpha: f32,
     pub child: Box<dyn Widget>,
 }
-
-
-
 
 const SHADOW_SPREAD: f32 = 6.0;
 const SHADOW_DOWN: f32 = 2.0;
@@ -1028,7 +812,6 @@ impl Widget for Shadow {
         const RINGS: u32 = 4;
         let step = SHADOW_SPREAD / RINGS as f32;
         for i in 0..RINGS {
-            
             
             let grow = (RINGS - i) as f32 * step;
             let a = self.alpha * 0.22 * ((i + 1) as f32 / RINGS as f32);
@@ -1078,9 +861,6 @@ impl Widget for Fill {
     }
 }
 
-
-
-
 pub struct Button {
     pub id: u64,
     pub label: String,
@@ -1093,21 +873,12 @@ pub struct Button {
     pub hot: bool,
     pub down: bool,
     
-    
     pub enabled: bool,
-    
-    
-    
     
     pub full_w: bool,
     
-    
     pub focus: bool,
     pub ring: [u8; 3],
-    
-    
-    
-    
     
     pub lead: bool,
 }
@@ -1144,10 +915,6 @@ impl Widget for Button {
                     c.max_w
                 } else {
                     
-                    
-                    
-                    
-                    
                     tw + 2.0 * self.pad_x
                 },
                 h: (th + 2.0 * self.pad_y).min(c.max_h),
@@ -1172,8 +939,6 @@ impl Widget for Button {
         } else {
             tok(theme::TEXT_DISABLED)
         };
-        
-        
         
         if self.hot && self.enabled {
             rgb = tok(theme::BG_HOVER_RAISED);
@@ -1217,11 +982,6 @@ impl Widget for Button {
             no_floor: false,
         };
         
-        
-        
-        
-        
-        
         let sub = label.layout(
             ctx,
             Constraints {
@@ -1242,23 +1002,11 @@ impl Widget for Button {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
 pub struct OptionRow {
     pub id: u64,
     pub label: String,
     pub dir: crate::base::bidi::Dir,
     pub enabled: bool,
-    
-    
     
     pub reason: Option<String>,
 }
@@ -1274,9 +1022,6 @@ impl OptionRow {
         }
     }
 
-    
-    
-    
     pub fn rtl(mut self) -> OptionRow {
         self.dir = crate::base::bidi::Dir::Rtl;
         self
@@ -1289,32 +1034,16 @@ impl OptionRow {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub struct Dropdown {
     pub id: u64,
     pub rows: Vec<OptionRow>,
     pub selected: usize,
     pub open: bool,
     
-    
     pub highlight: usize,
     pub scroll: f32,
     
-    
-    
     pub row_h: f32,
-    
-    
     
     pub max_rows: usize,
     pub px: f32,
@@ -1325,9 +1054,7 @@ pub struct Dropdown {
     pub dim: [u8; 3],
     pub popup_bg: [u8; 3],
     
-    
     pub border: [u8; 3],
-    
     
     pub selected_bg: [u8; 3],
     pub hot_bg: [u8; 3],
@@ -1336,30 +1063,12 @@ pub struct Dropdown {
     pub ring: [u8; 3],
     pub enabled: bool,
     
-    
-    
-    
-    
     pub reason: Option<String>,
-    
     
     pub rtl: bool,
     
-    
-    
-    
     reason_w: std::cell::Cell<f32>,
 }
-
-
-
-
-
-
-
-
-
-
 
 pub fn wrap_text(
     ctx: &mut Ctx,
@@ -1390,35 +1099,11 @@ pub fn wrap_text(
     lines
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EllipsisSide {
     End,
     Start,
 }
-
-
-
 
 fn split_extension(text: &str) -> Option<(&str, &str)> {
     let dot = text.rfind('.')?;
@@ -1427,11 +1112,6 @@ fn split_extension(text: &str) -> Option<(&str, &str)> {
     let ok = (2..=5).contains(&n) && !ext.chars().any(char::is_whitespace) && dot > 0;
     ok.then(|| (&text[..dot], ext))
 }
-
-
-
-
-
 
 fn tie_dir(chars: impl Iterator<Item = char>, paragraph_rtl: bool) -> &'static str {
     for c in chars {
@@ -1470,20 +1150,10 @@ pub fn fit_text_side(
         return text.to_string();
     }
     
-    
     const ELLIPSIS: &str = "\u{2026}";
     if ctx.engine.measure(ELLIPSIS, dir, px, ctx.scale).0 > max_w {
         return String::new();
     }
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     let paragraph_rtl = match dir {
         crate::base::bidi::Dir::Rtl => true,
@@ -1491,16 +1161,8 @@ pub fn fit_text_side(
         crate::base::bidi::Dir::Auto => crate::script::is_rtl_text(text),
     };
     
-    
-    
-    
     let (body, tail) = match side {
         EllipsisSide::End => match split_extension(text) {
-            
-            
-            
-            
-            
             
             Some((stem, ext)) => (stem, ext.to_string()),
             None => (text, String::new()),
@@ -1519,20 +1181,11 @@ pub fn fit_text_side(
     }
     cuts.push(body.len());
     
-    
-    
-    
     for &cut in match side {
         EllipsisSide::End => cuts.iter().rev().collect::<Vec<_>>(),
         EllipsisSide::Start => cuts.iter().collect::<Vec<_>>(),
     } {
         let mut cand = String::with_capacity(text.len() + 8);
-        
-        
-        
-        
-        
-        
         
         match side {
             EllipsisSide::End => {
@@ -1554,39 +1207,18 @@ pub fn fit_text_side(
     ELLIPSIS.to_string()
 }
 
-
-
 const POPUP_INSET: f32 = 1.0;
-
-
-
-
-
-
 
 pub const MIN_ROW_GAP: f32 = 12.0;
 
-
-
-
 pub const POPUP_ROW_PAD: f32 = 10.0;
-
-
-
-
 
 pub const POPUP_BAR_W: f32 = 4.0;
 pub const POPUP_BAR_INSET: f32 = 2.0;
 
-
-
 pub fn popup_row_w(panel_w: f32) -> f32 {
     (panel_w - (POPUP_BAR_W + 2.0 * POPUP_BAR_INSET)).max(0.0)
 }
-
-
-
-
 
 pub fn popup_row_content_w(panel_w: f32) -> f32 {
     (popup_row_w(panel_w) - 2.0 * POPUP_ROW_PAD).max(0.0)
@@ -1628,8 +1260,6 @@ impl Dropdown {
         self.rows.get(self.selected)
     }
 
-    
-    
     pub fn current_label(&self) -> &str {
         self.current().map(|r| r.label.as_str()).unwrap_or("")
     }
@@ -1643,14 +1273,10 @@ impl Dropdown {
         self.scroll_to_highlight();
     }
 
-    
-    
     pub fn cancel(&mut self) {
         self.open = false;
     }
 
-    
-    
     pub fn move_highlight(&mut self, delta: i32) {
         if !self.open || self.rows.is_empty() {
             return;
@@ -1669,10 +1295,6 @@ impl Dropdown {
         }
     }
 
-    
-    
-    
-    
     pub fn highlight_end(&mut self, last: bool) {
         if !self.open || self.rows.is_empty() {
             return;
@@ -1688,9 +1310,6 @@ impl Dropdown {
         }
     }
 
-    
-    
-    
     pub fn choose_highlight(&mut self) -> Option<u64> {
         if !self.open {
             return None;
@@ -1705,8 +1324,6 @@ impl Dropdown {
         Some(id)
     }
 
-    
-    
     pub fn dismiss_outside(
         &mut self,
         point: (f32, f32),
@@ -1738,8 +1355,6 @@ impl Dropdown {
         self.rows_visible() as f32 * self.row_h
     }
 
-    
-    
     fn scroll_fitted(&self, viewport_h: f32) -> f32 {
         let top = self.highlight as f32 * self.row_h;
         let bottom = top + self.row_h;
@@ -1765,12 +1380,6 @@ impl Dropdown {
         self.scroll = self.scroll.clamp(0.0, max);
     }
 
-    
-    
-    
-    
-    
-    
     pub fn popup_width(&self, ctx: &mut Ctx) -> f32 {
         let mut w: f32 = 0.0;
         for r in &self.rows {
@@ -1787,13 +1396,6 @@ impl Dropdown {
         w + 2.0 * self.pad_x + 12.0
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn popup_rect(
         &self,
         control: (f32, f32, f32, f32),
@@ -1802,12 +1404,7 @@ impl Dropdown {
     ) -> (f32, f32, f32, f32) {
         let w = width.max(control.2).min(bounds.2.max(control.2));
         
-        
-        
         let mut h = self.viewport_h() + 2.0 * POPUP_INSET;
-        
-        
-        
         
         let x = if self.rtl {
             control.0 + control.2 - w
@@ -1823,9 +1420,6 @@ impl Dropdown {
         } else if h <= room_above {
             control.1 - h
         } else {
-            
-            
-            
             
             let (room, above) = if room_below >= room_above {
                 (room_below, false)
@@ -1846,23 +1440,12 @@ impl Dropdown {
         (x, y, w, h)
     }
 
-    
-    
     pub fn popup(&self, ctx: &mut Ctx, w: f32) -> Box<dyn Widget> {
         self.popup_fitted(ctx, w, self.viewport_h())
     }
 
-    
-    
-    
-    
     fn popup_fitted(&self, ctx: &mut Ctx, w: f32, viewport_h: f32) -> Box<dyn Widget> {
         let scroll = self.scroll_fitted(viewport_h);
-        
-        
-        
-        
-        
         
         let bar_w = POPUP_BAR_W;
         let bar_inset = POPUP_BAR_INSET;
@@ -1878,15 +1461,6 @@ impl Dropdown {
                 self.popup_bg
             };
             
-            
-            
-            
-            
-            
-            
-            
-            
-            
             let avail = (popup_row_content_w(w) - MIN_ROW_GAP).max(0.0);
             let label_nat = ctx.engine.measure(&r.label, r.dir, self.px, ctx.scale).0;
             let label_max = if r.reason.is_some() {
@@ -1896,10 +1470,6 @@ impl Dropdown {
             };
             let label = fit_text(ctx, &r.label, self.px, r.dir, label_max);
             let label_w = ctx.engine.measure(&label, r.dir, self.px, ctx.scale).0;
-            
-            
-            
-            
             
             let ell_w = ctx
                 .engine
@@ -1932,19 +1502,10 @@ impl Dropdown {
                 color: col(bg, 1.0),
                 padding: 0.0,
                 
-                
-                
-                
                 fill_h: true,
                 radius: 0.0,
                 ring_alpha: 1.0,
                 ring: None,
-                
-                
-                
-                
-                
-                
                 
                 child: Box::new(Inset {
                     left: POPUP_ROW_PAD,
@@ -1990,21 +1551,12 @@ impl Dropdown {
         })
     }
 
-    
-    
-    
-    
-    
     pub fn paint_popup(&self, ctx: &mut Ctx, rect: (f32, f32, f32, f32), out: &mut Vec<Cmd>) {
         if !self.open || self.rows.is_empty() {
             return;
         }
         let prev = ctx.clip;
         ctx.clip = Some(rect);
-        
-        
-        
-        
         
         out.push(Cmd::Rect {
             x: rect.0,
@@ -2027,8 +1579,6 @@ impl Dropdown {
             color: col(self.popup_bg, 1.0),
         });
         
-        
-        
         let vh = ((inner.3 / self.row_h).floor() * self.row_h).max(self.row_h);
         let w = self.popup_fitted(ctx, inner.2, vh.min(inner.3));
         let node = w.layout(
@@ -2038,8 +1588,6 @@ impl Dropdown {
                 max_h: vh.min(inner.3),
             },
         );
-        
-        
         
         ctx.clip = Some(inner);
         paint_node(w.as_ref(), &node, ctx, (inner.0, inner.1), out);
@@ -2054,12 +1602,6 @@ impl Widget for Dropdown {
             .engine
             .measure(self.current_label(), dir, self.px, ctx.scale);
         let mut h = (th + 2.0 * self.pad_y).min(c.max_h);
-        
-        
-        
-        
-        
-        
         
         if let Some(r) = self.reason.as_ref().filter(|_| !self.enabled) {
             let lines = wrap_text(ctx, r, REASON_PX, crate::base::bidi::Dir::Auto, c.max_w);
@@ -2080,7 +1622,6 @@ impl Widget for Dropdown {
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
         let (x, y) = origin;
         let (w, mut h) = (node.size.w, node.size.h);
-        
         
         let reason = self.reason.as_ref().filter(|_| !self.enabled);
         let wrap_w = if self.reason_w.get() > 0.0 {
@@ -2145,8 +1686,6 @@ impl Widget for Dropdown {
             no_floor: false,
         };
         
-        
-        
         let sub = label.layout(
             ctx,
             Constraints {
@@ -2161,8 +1700,6 @@ impl Widget for Dropdown {
             x + self.pad_x
         };
         label.paint(ctx, &sub, (tx, y + (h - th) / 2.0), out);
-        
-        
         
         let dim = col(self.dim, 1.0);
         let (cx, cy) = if self.rtl {
@@ -2187,8 +1724,6 @@ impl Widget for Dropdown {
         });
         if reason.is_some() {
             
-            
-            
             let mut ty = y + h + REASON_GAP;
             for line in &lines {
                 let t = Text::new(line, REASON_PX, self.dim);
@@ -2208,17 +1743,9 @@ impl Widget for Dropdown {
     }
 }
 
-
-
-
-
 pub const PANEL_GAP: f32 = 8.0;
 
-
 const CHEVRON_W: f32 = 18.0;
-
-
-
 
 const REASON_PX: f32 = 12.0;
 const REASON_GAP: f32 = 2.0;
@@ -2230,24 +1757,16 @@ pub struct ScrollColumn {
     pub viewport_h: f32,
     pub width: f32,
     
-    
     pub content_h: f32,
     
-    
-    
     pub fade_rgb: Option<[u8; 3]>,
-    
-    
     
     pub bar_w: f32,
     pub bar_inset: f32,
     pub bar_rgb: [u8; 3],
     pub bar_alpha: f32,
     
-    
     pub bar_rtl: bool,
-    
-    
     
     pub lane: f32,
     pub children: Vec<Box<dyn Widget>>,
@@ -2301,7 +1820,6 @@ impl Widget for ScrollColumn {
         ctx.hit(self.id, (x, y, node.size.w, node.size.h));
         out.push(Cmd::Clip(Some((x, y, node.size.w, node.size.h))));
         
-        
         let prev_clip = ctx.clip_to((x, y, node.size.w, node.size.h));
         for (offset, child) in &node.children {
             paint_node(
@@ -2313,13 +1831,11 @@ impl Widget for ScrollColumn {
             );
         }
         
-        
         if self.content_h > node.size.h + 0.5 {
             let frac = node.size.h / self.content_h;
             let th = (node.size.h * frac).max(24.0);
             let max_off = (self.content_h - node.size.h).max(1.0);
             let ty = y + (node.size.h - th) * (self.offset / max_off).clamp(0.0, 1.0);
-            
             
             let bx = if self.bar_rtl {
                 x + self.bar_inset
@@ -2340,7 +1856,6 @@ impl Widget for ScrollColumn {
             });
         }
         
-        
         let more_below = self.offset + self.viewport_h < self.content_h - 0.5;
         if let (Some(rgb), true) = (self.fade_rgb, more_below) {
             out.push(Cmd::Gradient {
@@ -2360,9 +1875,6 @@ impl Widget for ScrollColumn {
         true
     }
 }
-
-
-
 
 pub struct Corner {
     pub child: Box<dyn Widget>,
@@ -2428,7 +1940,6 @@ impl Widget for Corner {
             color: ring,
         });
         
-        
         out.push(Cmd::RoundRect {
             x: x + 1.0,
             y: y + 1.0,
@@ -2457,9 +1968,6 @@ impl Widget for Corner {
         true
     }
 }
-
-
-
 
 pub struct PasteField {
     pub id: u64,
@@ -2544,7 +2052,6 @@ impl Widget for PasteField {
         label.paint(ctx, &sub, (x + 8.0, y + (h - th) / 2.0), out);
         if self.focused {
             
-            
             let cx = (x + 8.0 + tw + 2.0).min(x + w - 8.0);
             out.push(Cmd::Rect {
                 x: cx,
@@ -2557,17 +2064,10 @@ impl Widget for PasteField {
     }
 }
 
-
-
-
-
-
 pub struct DropZone {
     pub w: f32,
     pub h: f32,
     pub label: String,
-    
-    
     
     pub hint: Option<String>,
     pub px: f32,
@@ -2661,10 +2161,6 @@ impl Widget for DropZone {
             None => label.paint(ctx, &sub, (x + (w - tw) / 2.0, y + (h - th) / 2.0), out),
             Some(text) => {
                 
-                
-                
-                
-                
                 let hint = Text::new(text, self.hint_px, self.hint_rgb);
                 let sub2 = hint.layout(
                     ctx,
@@ -2683,8 +2179,6 @@ impl Widget for DropZone {
     }
 }
 
-
-
 pub struct Gap(pub f32);
 
 impl Widget for Gap {
@@ -2701,9 +2195,6 @@ impl Widget for Gap {
 
     fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
 }
-
-
-
 
 pub struct Badge {
     pub label: String,
@@ -2749,9 +2240,6 @@ impl Widget for Badge {
     }
 }
 
-
-
-
 pub struct Sized {
     pub w: f32,
     pub h: f32,
@@ -2780,13 +2268,6 @@ impl Widget for Sized {
     fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
 }
 
-
-
-
-
-
-
-
 pub struct MinBox {
     pub w: f32,
     pub h: f32,
@@ -2795,9 +2276,6 @@ pub struct MinBox {
 
 impl Widget for MinBox {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
-        
-        
-        
         
         let room_w = c.max_w.max(self.w);
         let room_h = c.max_h.max(self.h);
@@ -2821,10 +2299,6 @@ impl Widget for MinBox {
     fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
 }
 
-
-
-
-
 pub struct Inset {
     pub left: f32,
     pub top: f32,
@@ -2834,7 +2308,6 @@ pub struct Inset {
 }
 
 impl Inset {
-    
     
     pub fn all(gap: f32, child: Box<dyn Widget>) -> Inset {
         Inset {
@@ -2868,8 +2341,6 @@ impl Widget for Inset {
 
     fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
 }
-
-
 
 pub struct Bordered {
     pub fill: [u8; 3],
@@ -2907,8 +2378,6 @@ impl Widget for Bordered {
         let (x, y) = origin;
         let (w, h) = (node.size.w, node.size.h);
         if self.radius > 0.0 {
-            
-            
             
             out.push(Cmd::RoundRect {
                 x,
@@ -2953,10 +2422,6 @@ impl Widget for Bordered {
     }
 }
 
-
-
-
-
 pub struct Hit {
     pub id: u64,
     pub child: Box<dyn Widget>,
@@ -2978,11 +2443,6 @@ impl Widget for Hit {
     }
 }
 
-
-
-
-
-
 pub struct TextField {
     pub id: u64,
     pub value: String,
@@ -2999,22 +2459,14 @@ pub struct TextField {
     pub dim: [u8; 3],
     pub ring: [u8; 3],
     
-    
-    
     pub dir: crate::base::bidi::Dir,
-    
-    
     
     pub magnifier: bool,
 }
 
 impl TextField {
     
-    
-    
     pub fn shown(&self, ctx: &mut Ctx, inner_w: f32) -> String {
-        
-        
         
         let (text, side) = if self.value.is_empty() {
             (&self.placeholder, EllipsisSide::End)
@@ -3045,22 +2497,13 @@ impl TextField {
     }
 }
 
-
-
-
 const TEXT_FIELD_PAD: f32 = 12.0;
 
-
 const MAGNIFIER_SLOT: f32 = 20.0;
-
-
-
-
 
 fn magnifier(x: f32, y: f32, size: f32, rgb: [u8; 3], out: &mut Vec<Cmd>) {
     let color = col(rgb, 1.0);
     let s = size;
-    
     
     let cx = x + s * 0.40;
     let cy = y + s * 0.40;
@@ -3074,7 +2517,6 @@ fn magnifier(x: f32, y: f32, size: f32, rgb: [u8; 3], out: &mut Vec<Cmd>) {
         sweep: std::f32::consts::TAU,
         color,
     });
-    
     
     let d = std::f32::consts::FRAC_1_SQRT_2;
     let (ax, ay) = (cx + r * d, cy + r * d);
@@ -3093,13 +2535,10 @@ fn magnifier(x: f32, y: f32, size: f32, rgb: [u8; 3], out: &mut Vec<Cmd>) {
 
 impl TextField {
     
-    
-    
     pub fn inset(&self) -> f32 {
         TEXT_FIELD_PAD + if self.magnifier { MAGNIFIER_SLOT } else { 0.0 }
     }
 }
-
 
 impl Widget for TextField {
     fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
@@ -3117,9 +2556,6 @@ impl Widget for TextField {
         let (x, y) = origin;
         let (w, h) = (node.size.w, node.size.h);
         ctx.hit(self.id, (x, y, w, h));
-        
-        
-        
         
         let fill = if self.focused {
             tok(theme::BG_RAISED)
@@ -3163,7 +2599,6 @@ impl Widget for TextField {
         let (tw, th) = (sub.size.w, sub.size.h);
         if self.magnifier {
             
-            
             let gx = if self.dir == crate::base::bidi::Dir::Rtl {
                 x + w - TEXT_FIELD_PAD - MAGNIFIER_SLOT + 2.0
             } else {
@@ -3185,11 +2620,6 @@ impl Widget for TextField {
                 .engine
                 .measure(&upto, self.dir, self.px, ctx.scale);
             
-            
-            
-            
-            
-            
             let lo = x + pad;
             let hi = (x + w - pad).max(lo);
             let caret_x = if self.dir == crate::base::bidi::Dir::Rtl {
@@ -3207,4 +2637,3 @@ impl Widget for TextField {
         }
     }
 }
-

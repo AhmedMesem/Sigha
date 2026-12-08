@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 
 #[derive(Debug, Clone)]
@@ -24,7 +11,6 @@ pub struct Avcc {
     pub pps: Vec<Vec<u8>>,
 }
 
-
 fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     let mut i = 0usize;
     while i + 8 <= data.len() {
@@ -36,8 +22,6 @@ fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     }
     None
 }
-
-
 
 pub fn find_avcc(mp4: &[u8]) -> Option<&[u8]> {
     let moov = child(mp4, b"moov")?;
@@ -83,8 +67,6 @@ fn trak_avcc(trak: &[u8]) -> Option<&[u8]> {
     }
     None
 }
-
-
 
 pub fn parse(blob: &[u8]) -> Result<Avcc> {
     if blob.len() < 7 { return err("h264: the avcC record is shorter than its fixed fields"); }

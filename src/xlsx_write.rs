@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::model::*;
 use crate::util::Res;
 
@@ -69,8 +54,6 @@ enum Kind {
     Date,
 }
 
-
-
 struct Part {
     name: String,
     rows: Vec<Vec<(String, Kind)>>,
@@ -78,17 +61,6 @@ struct Part {
     rtl: bool,
     hidden: bool,
 }
-
-
-
-
-
-
-
-
-
-
-
 
 fn kind_of(c: &Cell) -> Kind {
     if c.inferred {
@@ -101,15 +73,6 @@ fn kind_of(c: &Cell) -> Kind {
         CellKind::Text | CellKind::Number => table_kind(&c.text),
     }
 }
-
-
-
-
-
-
-
-
-
 
 fn date_serial(text: &str, date1904: bool) -> Option<(f64, bool)> {
     let text = text.trim();
@@ -145,8 +108,6 @@ fn date_serial(text: &str, date1904: bool) -> Option<(f64, bool)> {
     }
     Some((serial as f64 + secs / 86_400.0, time.is_some()))
 }
-
-
 
 fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
@@ -193,7 +154,6 @@ fn sheet_xml(part: &Part, date1904: bool) -> String {
                     esc(text.trim())
                 )),
                 
-                
                 Kind::Date => match date_serial(text, date1904) {
                     Some((serial, has_time)) => {
                         let style = if has_time { 2 } else { 1 };
@@ -229,11 +189,6 @@ fn sheet_xml(part: &Part, date1904: bool) -> String {
     x.push_str("</worksheet>");
     x
 }
-
-
-
-
-
 
 pub const MAX_ROWS: usize = 1_048_576;
 pub const MAX_COLS: usize = 16_384;
@@ -294,7 +249,6 @@ fn pack(parts: &[Part], date1904: bool) -> Res<Vec<u8>> {
          xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">",
     );
     
-    
     if date1904 {
         wb.push_str("<workbookPr date1904=\"1\"/>");
     }
@@ -326,7 +280,6 @@ fn pack(parts: &[Part], date1904: bool) -> Res<Vec<u8>> {
     rels.push_str("</Relationships>");
     files.push(("xl/_rels/workbook.xml.rels".to_string(), rels.into_bytes()));
     
-    
     files.push((
         "xl/styles.xml".to_string(),
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
@@ -355,15 +308,12 @@ fn pack(parts: &[Part], date1904: bool) -> Res<Vec<u8>> {
     sigha_formats::zip_write::zip(&refs).map_err(|e| format!("xlsx: {}", e))
 }
 
-
-
 pub fn write(doc: &Doc) -> Res<Vec<u8>> {
     let mut parts: Vec<Part> = Vec::new();
     for b in &doc.blocks {
         if let Block::Table { header, rows, rtl, name, hidden } = b {
             let mut out: Vec<Vec<(String, Kind)>> = Vec::new();
             let mut merges: Vec<(u32, u32, u32, u32)> = Vec::new();
-            
             
             let mut shift = 0u32;
             if let Some(h) = header {
@@ -411,16 +361,10 @@ pub fn write(doc: &Doc) -> Res<Vec<u8>> {
     pack(&parts, doc.date1904)
 }
 
-
-
-
-
-
 pub fn write_sheet(sheet: &sigha_formats::xlsx::Sheet) -> Res<Vec<u8>> {
     
     pack(&[part_from_sheet(sheet, 1)], false)
 }
-
 
 pub fn write_book(book: &sigha_formats::xlsx::Workbook) -> Res<Vec<u8>> {
     if book.sheets.is_empty() {
@@ -428,7 +372,6 @@ pub fn write_book(book: &sigha_formats::xlsx::Workbook) -> Res<Vec<u8>> {
     }
     let parts: Vec<Part> =
         book.sheets.iter().enumerate().map(|(i, s)| part_from_sheet(s, i + 1)).collect();
-    
     
     pack(&parts, book.date1904)
 }
@@ -463,4 +406,3 @@ fn part_from_sheet(sheet: &sigha_formats::xlsx::Sheet, index: usize) -> Part {
         hidden: sheet.hidden,
     }
 }
-

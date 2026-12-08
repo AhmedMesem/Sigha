@@ -1,6 +1,3 @@
-
-
-
 use super::mp3_tables::*;
 use super::AudioBuffer;
 use crate::media::util::{err, Result};
@@ -42,9 +39,6 @@ impl<'a> Br<'a> {
 struct Gc { part23: usize, big_values: usize, gg: i32, sc_compress: u32, ws: bool, bt: u8, mixed: bool,
             tsel: [u8; 3], sbg: [i32; 3], r0: usize, r1: usize, preflag: bool, sfscale: bool, c1sel: bool }
 
-
-
-
 const SFB_L_22: [u32; 23] = [0,6,12,18,24,30,36,44,54,66,80,96,116,140,168,200,238,284,336,396,464,522,576];
 const SFB_L_24: [u32; 23] = [0,6,12,18,24,30,36,44,54,66,80,96,114,136,162,194,232,278,332,394,464,540,576];
 const SFB_L_8: [u32; 23] = [0,12,24,36,48,60,72,88,108,132,160,192,232,280,336,400,476,566,568,570,572,574,576];
@@ -62,7 +56,6 @@ fn sfb_tables(ver_group: usize, sr_idx: usize) -> ([u32; 23], [u32; 14]) {
 }
 
 const PRETAB: [usize; 22] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0];
-
 
 #[inline(always)]
 fn ld64(d: &[u8], byte: usize) -> u64 {
@@ -102,7 +95,6 @@ fn huff(br: &mut Br, t: &HuffmanTable, fast: &[u16]) -> (i32, i32, i32, i32) {
     }
     huff_tail(br, t, x, y)
 }
-
 
 fn huff_tail(br: &mut Br, t: &HuffmanTable, x: i32, y: i32) -> (i32, i32, i32, i32) {
     let (mut x, mut y) = (x, y);
@@ -145,8 +137,6 @@ impl Dec {
         }
         let mut win12 = [0f32; 12];
         for i in 0..12 { win12[i] = (pi / 12.0 * (i as f64 + 0.5)).sin() as f32; }
-        
-        
         
         let mut nmat = vec![0f32; 32 * 32];
         for m in 0..32 { for k in 0..32 { nmat[m * 32 + k] = ((m * (2 * k + 1)) as f64 * pi / 64.0).cos() as f32; } }
@@ -210,7 +200,6 @@ impl Dec {
                 
                 let mut is = [0i32; 576];
                 
-                
                 let short_r0 = if h.sample_rate == 8000 { 72 } else { 36 };
                 let (r1s, r2s) = if gc.ws { (if gc.bt == 2 { short_r0 } else { sfb.0[8] as usize }, 576) } else {
                     (sfb.0[(gc.r0 + 1).min(22)] as usize, sfb.0[(gc.r0 + gc.r1 + 2).min(22)] as usize) };
@@ -267,14 +256,12 @@ impl Dec {
                 let mut xt = [0f32; 32];
                 for t in 0..18 {
                     
-                    
                     rot = (rot + 15) & 15;
                     let wbase = rot * 64;
                     for k in 0..32 { xt[k] = sbs[k][t]; }
                     let mut cm = [0f32; 32];
                     for m in 0..32 {
                         let row = &self.nmat[m * 32..m * 32 + 32];
-                        
                         
                         let mut s = [0f32; 8];
                         for k in (0..32).step_by(8) {
@@ -375,9 +362,6 @@ impl Dec {
     }
 }
 
-
-
-
 const POW2_FRAC: [f32; 4] = [1.0, 1.189_207_1, 1.414_213_6, 1.681_792_9];
 #[inline(always)]
 fn pow2_q4(k: i32) -> f32 {
@@ -386,8 +370,6 @@ fn pow2_q4(k: i32) -> f32 {
     let base = if n >= -126 && n <= 127 { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };
     base * POW2_FRAC[f]
 }
-
-
 
 fn build_pmap() -> [(u8, f32); 64] {
     let mut p = [(0u8, 1.0f32); 64];
@@ -399,8 +381,6 @@ fn build_pmap() -> [(u8, f32); 64] {
     }
     p
 }
-
-
 
 fn build_hfast() -> Vec<Vec<u16>> {
     let mut out = Vec::with_capacity(HUFFMAN_TABLES.len());

@@ -1,28 +1,8 @@
-
-
-
-
-
-
-
-
-
 use super::tree::MARK_ARCS;
-
-
-
 
 pub const MARK_INK: [u8; 3] = [0xA5, 0x99, 0xE9];
 
-
-
-
-
-
 const MARK_SHIFT: f32 = 0.045;
-
-
-
 
 pub fn mark_rgba(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     let s = size as f32;
@@ -49,8 +29,6 @@ pub fn mark_rgba(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-
-
 fn inside(x: f32, y: f32) -> bool {
     for (cx, cy, r_outer, thickness, start, sweep) in MARK_ARCS {
         let dx = x - cx;
@@ -67,4 +45,3 @@ fn inside(x: f32, y: f32) -> bool {
     }
     false
 }
-

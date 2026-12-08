@@ -1,12 +1,7 @@
-
-
 use super::AudioBuffer;
 use crate::media::util::{crc16_8, crc8, err, BitWriter, Md5, MediaError, Result};
 
-
-
 const EOD: &str = "flac: need more data";
-
 
 #[inline(always)]
 fn ld64(d: &[u8], byte: usize) -> u64 {
@@ -69,14 +64,9 @@ pub struct Decoded { pub audio: AudioBuffer, pub info: StreamInfo, pub md5_ok: O
 
 pub fn decode(d: &[u8]) -> Result<AudioBuffer> { Ok(decode_full(d)?.audio) }
 
-
-
-
 pub fn decode_fast(d: &[u8]) -> Result<AudioBuffer> { Ok(decode_impl2(d, false, false)?.audio) }
 
-
 pub fn decode_no_md5(d: &[u8]) -> Result<AudioBuffer> { Ok(decode_impl2(d, false, true)?.audio) }
-
 
 pub fn stream_info(d: &[u8]) -> Result<StreamInfo> {
     if d.len() < 8 || &d[0..4] != b"fLaC" { return err("not a FLAC file"); }
@@ -149,10 +139,6 @@ fn decode_impl2(d: &[u8], verify_md5: bool, verify_crc: bool) -> Result<Decoded>
     let audio = super::int_block(si.sample_rate, si.channels, si.bits, out)?;
     Ok(Decoded { audio, info: si, md5_ok, frames: nframes })
 }
-
-
-
-
 
 fn decode_frame(d: &[u8], start: usize, si: &StreamInfo, nch: usize,
                 chans: &mut [Vec<i64>], out: &mut Vec<i32>, verify_crc: bool) -> Result<usize> {
@@ -253,9 +239,6 @@ fn subframe(r: &mut Br, out: &mut [i64], bps: u32) -> Result<()> {
     Ok(())
 }
 
-
-
-
 fn lpc_restore(out: &mut [i64], co: &[i64], ord: usize, shift: u32, n: usize) {
     macro_rules! k { ($kk:expr) => {{
         let mut h = [0i64; $kk];
@@ -337,13 +320,11 @@ fn residual(r: &mut Br, out: &mut [i64], ord: usize) -> Result<()> {
     Ok(())
 }
 
-
 const BLOCK: usize = 4096;
 
 enum Sub { Constant(i64), Verbatim, Fixed(usize), Lpc { order: usize, coefs: Vec<i64>, shift: u32, prec: u32 } }
 
 struct Cand { sub: Sub, resid: Vec<i64>, est_bits: u64 }
-
 
 fn est_rice(res: &[i64], n: usize, ord: usize) -> (u64, u32) {
     
@@ -566,22 +547,17 @@ fn utf8_num(w: &mut BitWriter, v: u64) {
     for i in (0..nbytes - 1).rev() { w.put(0x80 | ((v >> (6 * i)) & 0x3F), 8); }
 }
 
-
-
 pub fn encode(a: &AudioBuffer) -> Result<Vec<u8>> {
     let mut cur = std::io::Cursor::new(Vec::new());
     encode_stream(&mut crate::media::audio::BufferSource::new(a)?, &mut cur)?;
     Ok(cur.into_inner())
 }
 
-
-
 struct BlockEnc { chans: Vec<Vec<i64>>, w: BitWriter }
 
 impl BlockEnc {
     fn new(nch: usize) -> Self { BlockEnc { chans: vec![Vec::new(); nch], w: BitWriter::new() } }
 
-    
     fn frame(&mut self, samples: &[i32], bs: usize, bps: u32, nch: usize, fno: u64, sr_code: u32, ss_code: u32) {
         let Self { chans, w } = self;
         for c in 0..nch {
@@ -625,11 +601,6 @@ impl BlockEnc {
 
 fn wr(e: std::io::Error) -> MediaError { MediaError(format!("flac: write failed: {e}")) }
 fn sk(e: std::io::Error) -> MediaError { MediaError(format!("flac: seek failed: {e}")) }
-
-
-
-
-
 
 pub fn encode_stream<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std::io::Seek>(src: &mut S, sink: &mut W) -> Result<()> {
     let f = src.format();
@@ -678,15 +649,6 @@ pub fn encode_stream<S: crate::media::audio::Source + ?Sized, W: std::io::Write 
     sink.seek(std::io::SeekFrom::Start(end)).map_err(sk)?;
     Ok(())
 }
-
-
-
-
-
-
-
-
-
 
 fn fill_exact<R: std::io::Read>(r: &mut R, buf: &mut Vec<u8>, n: usize) -> Result<()> {
     let mut chunk = [0u8; 65536];
@@ -766,8 +728,6 @@ impl<R: std::io::Read> FlacReader<R> {
         })
     }
 
-    
-    
     pub fn with_md5(mut self, on: bool) -> Self { self.md5 = if on { Some(Md5::new()) } else { None }; self }
     pub fn with_crc(mut self, on: bool) -> Self { self.verify_crc = on; self }
     pub fn stream_info(&self) -> &StreamInfo { &self.info }
@@ -795,7 +755,6 @@ impl<R: std::io::Read> FlacReader<R> {
         }
     }
 
-    
     fn next_frame(&mut self) -> Result<bool> {
         loop {
             if self.pos >= 1 << 20 { self.buf.drain(..self.pos); self.pos = 0; }

@@ -1,30 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aac_bits::BitWriter;
 use super::aac_enc::{adts_frame, Codebook};
 use super::aac_search::{band_tuples, search_frame_checked, Bands, FramePlan};
@@ -32,23 +5,7 @@ use super::aac_tables::HCOD_SF;
 use super::mdct;
 use crate::media::util::{err, Result};
 
-
-
-
-
-
-
-
-
-
-
 pub const SPECTRAL_FULL_SCALE: f32 = 65536.0;
-
-
-
-
-
-
 
 pub fn encode_adts_frame(
     pcm: &[f32; 2048],
@@ -69,14 +26,7 @@ pub fn encode_adts_frame(
     adts_frame(&payload, 2, rate, channels).map_err(|e| e.to_string())
 }
 
-
-
 pub const MAX_SF_DELTA: i32 = 60;
-
-
-
-
-
 
 pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<()> {
     if plan.bands.len() != bands.len() {
@@ -86,7 +36,6 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
             bands.len()
         ));
     }
-    
     
     let max_sfb = plan.bands.iter().rposition(|b| b.book != 0).map(|i| i + 1).unwrap_or(0);
     if max_sfb == 0 {
@@ -103,7 +52,6 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
     w.put(max_sfb as u32, 6);
     w.put(0, 1); 
 
-    
     for b in 0..max_sfb {
         let book = plan.bands[b].book;
         if book > 11 {
@@ -113,7 +61,6 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
         w.put(1, 5); 
     }
 
-    
     let mut last = global_gain as i32;
     for (b, band) in plan.bands.iter().enumerate().take(max_sfb) {
         if band.book == 0 {
@@ -136,18 +83,12 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
     w.put(0, 1); 
     w.put(0, 1); 
 
-    
-    
     let books: Vec<Codebook> = (1..=11).map(Codebook::new).collect();
     for (b, band) in plan.bands.iter().enumerate().take(max_sfb) {
         if band.book == 0 {
             continue;
         }
         let book = &books[band.book - 1];
-        
-        
-        
-        
         
         let mut pos = 0usize;
         for t in band_tuples(&band.q, book) {
@@ -165,9 +106,6 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
                 }
                 if band.book == 11 {
                     
-                    
-                    
-                    
                     for &v in &t {
                         if v.unsigned_abs() == 16 {
                             w.put(0, 1);
@@ -183,5 +121,3 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
     w.put(7, 3); 
     Ok(())
 }
-
-

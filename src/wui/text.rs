@@ -1,39 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::util::Res;
 
-
-
 const SS: u32 = super::raster::SS;
-
-
-
-
-
-
-
 
 pub struct Font {
     font: crate::font_parse::Font,
@@ -41,7 +11,6 @@ pub struct Font {
 }
 
 impl Font {
-    
     
     pub fn from_bytes(data: Vec<u8>) -> Res<Font> {
         let font = crate::font_parse::Font::parse_owned(std::sync::Arc::from(data))
@@ -51,15 +20,10 @@ impl Font {
         Ok(Font { font, layout })
     }
 
-    
-    
-    
     pub fn has_glyph(&self, c: char) -> bool {
         self.font.glyph_index(c as u32).is_some()
     }
 
-    
-    
     fn ink_box(&self, gid: u16) -> Option<InkBox> {
         struct Null;
         impl crate::base::font::OutlineSink for Null {
@@ -79,7 +43,6 @@ impl Font {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct InkBox {
     x_min: i16,
@@ -88,25 +51,11 @@ struct InkBox {
     y_max: i16,
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub fn fonts_cover_all(samples: &[&str]) -> Vec<bool> {
     let read = |slot| crate::font_source::face(slot).map(|f| Font::from_bytes(f.bytes));
     let latin = read(crate::font_source::Slot::Latin);
     let arabic = read(crate::font_source::Slot::Arabic);
     let (Ok(Ok(latin)), Ok(Ok(arabic))) = (latin, arabic) else {
-        
-        
-        
         
         return vec![false; samples.len()];
     };
@@ -125,12 +74,7 @@ pub struct Fonts {
     pub latin: Font,
 }
 
-
-
-
-
 const ENGINE_FACE_OF_SHAPER: [u8; 2] = [1 , 0 ];
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct ShapedGlyph {
@@ -139,11 +83,8 @@ pub struct ShapedGlyph {
     
     pub x: f32,
     
-    
-    
     pub y: f32,
 }
-
 
 pub struct ShapedRun {
     pub glyphs: Vec<ShapedGlyph>,
@@ -151,14 +92,11 @@ pub struct ShapedRun {
     pub advance: f32,
 }
 
-
-
 pub struct GlyphRaster {
     
     pub w: u32,
     pub h: u32,
     pub cov: Vec<u8>,
-    
     
     pub x_off: f32,
     pub y_off: f32,
@@ -187,8 +125,6 @@ pub struct EngineStats {
     pub edge_misses: u32,
     pub raster_misses: u32,
     
-    
-    
     pub shape_ms: f32,
     pub raster_ms: f32,
 }
@@ -211,17 +147,14 @@ impl TextEngine {
         }
     }
 
-    
     pub fn glyph_key(font: u8, gid: u16, px: f32, scale: f32) -> u64 {
         (font as u64) << 48 | (gid as u64) << 32 | size_q(px, scale) as u64
     }
 }
 
-
 fn size_q(px: f32, scale: f32) -> u32 {
     (px * scale * SS as f32 * 2.0).round().max(1.0) as u32
 }
-
 
 fn dir_q(d: crate::base::bidi::Dir) -> u32 {
     match d {
@@ -231,10 +164,7 @@ fn dir_q(d: crate::base::bidi::Dir) -> u32 {
     }
 }
 
-
-
 impl TextEngine {
-    
     
     pub fn line_height(&self, px: f32) -> f32 {
         let f = self.face(0);
@@ -242,21 +172,16 @@ impl TextEngine {
         (f.font.ascender() - f.font.descender() + f.font.line_gap()) as f32 * px / upm
     }
 
-    
     pub fn ascent(&self, px: f32) -> f32 {
         let f = self.face(0);
         f.font.ascender() as f32 * px / f.font.units_per_em() as f32
     }
 
-    
-    
     pub fn measure(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
         let run = self.shape_run(text, dir, px, scale);
         (run.advance, self.line_height(px))
     }
 
-    
-    
     pub fn shape_run(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
         let t0 = std::time::Instant::now();
         let out = self.shape_run_inner(text, dir, px, scale);
@@ -264,8 +189,6 @@ impl TextEngine {
         out
     }
 
-    
-    
     pub fn take_frame_timings(&mut self) -> (f32, f32) {
         let t = (self.stats.shape_ms, self.stats.raster_ms);
         self.stats.shape_ms = 0.0;
@@ -291,9 +214,6 @@ impl TextEngine {
 
     fn shape_uncached(&self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
         
-        
-        
-        
         let size_dev = px * scale;
         let faces = [
             (&self.fonts.latin.font, &self.fonts.latin.layout),
@@ -318,8 +238,6 @@ impl TextEngine {
         }
     }
 }
-
-
 
 impl TextEngine {
     
@@ -387,9 +305,6 @@ impl TextEngine {
         }
     }
 
-    
-    
-    
     fn glyph_edges(&mut self, font: u8, gid: u16, px: f32, scale: f32) -> Rc<Vec<Edge>> {
         let key = GlyphKey(font, gid, size_q(px, scale));
         if let Some(hit) = self.edges.get(&key) {
@@ -411,10 +326,6 @@ impl TextEngine {
         out
     }
 }
-
-
-
-
 
 struct Flatten {
     s: f32,
@@ -500,4 +411,3 @@ impl crate::base::font::OutlineSink for Flatten {
         self.seg(self.start);
     }
 }
-

@@ -1,26 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Span {
@@ -41,16 +20,13 @@ impl Span {
         self.end <= self.start
     }
 
-    
     pub fn of<'a>(&self, bytes: &'a [u8]) -> Option<&'a [u8]> {
         bytes.get(self.start..self.end)
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartId(pub usize);
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(pub usize);
@@ -67,7 +43,6 @@ pub enum PartKind {
     Binary,
 }
 
-
 pub struct Part {
     pub name: String,
     pub kind: PartKind,
@@ -80,13 +55,9 @@ impl Part {
     }
 }
 
-
-
 #[derive(Default)]
 pub struct Source {
     parts: Vec<Part>,
-    
-    
     
     container: Option<Arc<Vec<u8>>>,
 }
@@ -96,12 +67,10 @@ impl Source {
         Source { parts, container: None }
     }
 
-    
     pub fn with_container(parts: Vec<Part>, container: Vec<u8>) -> Source {
         Source { parts, container: Some(Arc::new(container)) }
     }
 
-    
     pub fn container(&self) -> Option<&[u8]> {
         self.container.as_ref().map(|b| b.as_slice())
     }
@@ -131,7 +100,6 @@ impl Source {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Address {
     
@@ -145,10 +113,8 @@ pub enum Address {
     Blob { part: PartId },
 }
 
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Retained {
-    
     
     pub at_child: usize,
     pub part: PartId,
@@ -156,7 +122,6 @@ pub struct Retained {
     
     pub note: &'static str,
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
@@ -169,14 +134,10 @@ pub enum NodeKind {
     
     Shape,
     
-    
     Group,
     
     Opaque,
 }
-
-
-
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Props {
@@ -250,7 +211,6 @@ pub struct RasterProps {
     pub mask: bool,
 }
 
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunStyle {
     pub bold: bool,
@@ -264,7 +224,6 @@ pub struct RunStyle {
     pub link: Option<String>,
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub text: String,
@@ -277,7 +236,6 @@ impl Run {
         Run { text: text.into(), style: RunStyle::default(), addr }
     }
 }
-
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Media {
@@ -304,7 +262,6 @@ impl Node {
         Node { kind, children: Vec::new(), addr, retained: Vec::new(), props: Props::None, runs: Vec::new(), media: None }
     }
 
-    
     pub fn text(&self) -> String {
         let mut out = String::new();
         for r in &self.runs {
@@ -313,9 +270,6 @@ impl Node {
         out
     }
 
-    
-    
-    
     pub fn set_text(&mut self, text: &str) -> Result<(), String> {
         let first = self.runs.first_mut().ok_or_else(|| {
             "the paragraph has no run to hold text, so nothing was changed (refused: edit_readonly_no_run)".to_string()
@@ -327,7 +281,6 @@ impl Node {
         Ok(())
     }
 }
-
 
 #[derive(Default)]
 pub struct Tree {
@@ -376,7 +329,6 @@ impl Tree {
         (0..self.nodes.len()).map(NodeId)
     }
 
-    
     pub fn walk(&self) -> Vec<NodeId> {
         let mut out = Vec::with_capacity(self.nodes.len());
         let mut stack: Vec<NodeId> = self.roots.iter().rev().copied().collect();
@@ -390,7 +342,6 @@ impl Tree {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_parts: u64,
@@ -400,7 +351,6 @@ pub struct Limits {
 
 impl Limits {
     
-    
     pub const DOCUMENT: Limits = Limits { max_parts: 20_000, max_part: 64 << 20, max_total: 192 << 20 };
 }
 
@@ -409,7 +359,6 @@ impl Default for Limits {
         Limits::DOCUMENT
     }
 }
-
 
 pub struct EditDoc {
     pub source: Source,
@@ -424,7 +373,6 @@ impl EditDoc {
         EditDoc { source, tree, limits, overlay: BTreeMap::new(), edited: BTreeSet::new() }
     }
 
-    
     pub fn bytes_of(&self, id: PartId) -> Option<&[u8]> {
         match self.overlay.get(&id) {
             Some(bytes) => Some(bytes.as_slice()),
@@ -448,7 +396,6 @@ impl EditDoc {
         self.edited.clear();
     }
 
-    
     pub fn edited(&self) -> Vec<NodeId> {
         self.edited.iter().copied().collect()
     }
@@ -457,4 +404,3 @@ impl EditDoc {
         self.edited.contains(&id)
     }
 }
-

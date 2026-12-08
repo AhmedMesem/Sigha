@@ -1,9 +1,4 @@
-
-
 use std::sync::{Mutex, OnceLock};
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {

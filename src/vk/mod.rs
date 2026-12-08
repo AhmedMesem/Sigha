@@ -1,13 +1,3 @@
-
-
-
-
-
-
-
-
-
-
 pub mod ffi;
 pub mod frame;
 pub mod mem;
@@ -21,9 +11,6 @@ use crate::raw_handle::{RawDisplayHandle, RawWindowHandle};
 
 const TRIANGLE_SPV: &[u8] = include_bytes!("triangle.spv");
 pub const FRAMES_IN_FLIGHT: usize = 2;
-
-
-
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct FrameStats {
@@ -80,7 +67,6 @@ struct Frame {
 struct SwapImage {
     image: Handle,
     
-    
     initialized: bool,
     view: Handle,
     framebuffer: Handle,
@@ -105,14 +91,11 @@ pub struct Vk {
     extent: Extent2D,
     images: Vec<SwapImage>,
     
-    
     front: Handle,
     front_ready: bool,
     
-    
     pending_scroll: Option<((u32, u32, u32, u32), i32)>,
     render_pass: Handle,
-    
     
     render_pass_load: Handle,
     pool: Handle,
@@ -155,10 +138,6 @@ fn choose_present(have: &[u32], wayland: bool) -> u32 {
     }
 }
 
-
-
-
-
 pub fn probe() -> Result<AdapterInfo, String> {
     unsafe {
         let gipa = open_loader()?;
@@ -192,11 +171,6 @@ pub fn probe() -> Result<AdapterInfo, String> {
             }
         };
 
-        
-        
-        
-        
-        
         let enumerate: unsafe extern "system" fn(Ptr, *mut u32, *mut Ptr) -> VkResult = {
             let p = gipa(instance, c"vkEnumeratePhysicalDevices".as_ptr());
             if p.is_null() {
@@ -214,10 +188,6 @@ pub fn probe() -> Result<AdapterInfo, String> {
             std::mem::transmute(p)
         };
 
-        
-        
-        
-        
         let mut n = 0u32;
         if let Err(e) = check(enumerate(instance, &mut n, null_mut()), "enumerate devices") {
             destroy(instance);
@@ -233,7 +203,6 @@ pub fn probe() -> Result<AdapterInfo, String> {
             return Err(e);
         }
 
-        
         let mut best: Option<(u32, AdapterInfo)> = None;
         for &d in &devs {
             let mut props2 = PhysicalDeviceProperties2 {
@@ -287,7 +256,6 @@ impl Vk {
         let gipa = open_loader()?;
         let g = Global::load(gipa)?;
 
-        
         let mut n = 0u32;
         check((g.vkEnumerateInstanceExtensionProperties)(null(), &mut n, null_mut()), "instance extensions")?;
         let mut exts: Vec<ExtensionProperties> = Vec::with_capacity(n as usize);
@@ -333,7 +301,6 @@ impl Vk {
         check((g.vkCreateInstance)(&ici, null(), &mut instance), "vkCreateInstance")?;
         let f = Fns::load(gipa, instance)?;
 
-        
         let mut surface: Handle = 0;
         match (display, window) {
             (RawDisplayHandle::Xlib(d), RawWindowHandle::Xlib(wh)) => {
@@ -396,7 +363,6 @@ impl Vk {
         }
         let wayland = matches!(window, RawWindowHandle::Wayland(_));
 
-        
         let mut n = 0u32;
         check((f.vkEnumeratePhysicalDevices)(instance, &mut n, null_mut()), "enumerate devices")?;
         if n == 0 {
@@ -428,7 +394,6 @@ impl Vk {
         }
         let (phys, queue_family, _) = pick.ok_or("no device with a graphics+present queue")?;
 
-        
         let mut props2 = PhysicalDeviceProperties2 {
             sType: 1000059001,
             pNext: null_mut(),
@@ -462,7 +427,6 @@ impl Vk {
             driver_info: cstr_field(&drv.driverInfo),
         };
 
-        
         let prio = 1.0f32;
         let qci = DeviceQueueCreateInfo {
             sType: 2,
@@ -490,13 +454,10 @@ impl Vk {
         let mut queue: Ptr = null_mut();
         (f.vkGetDeviceQueue)(device, queue_family, 0, &mut queue);
 
-        
         let mut n = 0u32;
         (f.vkGetPhysicalDeviceSurfaceFormatsKHR)(phys, surface, &mut n, null_mut());
         let mut fmts = vec![SurfaceFormat::default(); n as usize];
         (f.vkGetPhysicalDeviceSurfaceFormatsKHR)(phys, surface, &mut n, fmts.as_mut_ptr());
-        
-        
         
         let prefer: [u32; 2] = if std::env::var_os("SIGHA_VK_FMT_RGBA").is_some() { [37, 44] } else { [44, 37] };
         let format = fmts
@@ -561,7 +522,6 @@ impl Vk {
         Ok(vk)
     }
 
-    
     unsafe fn build_static(&mut self) -> Result<(), String> {
         let f = &*(&self.f as *const Fns); 
         let d = self.device;
@@ -612,11 +572,6 @@ impl Vk {
         };
         check((f.vkCreateRenderPass)(d, &rpci, null(), &mut self.render_pass), "render pass")?;
 
-        
-        
-        
-        
-        
         let att_load = AttachmentDescription {
             flags: 0,
             format: self.format,
@@ -641,7 +596,6 @@ impl Vk {
         };
         check((f.vkCreateRenderPass)(d, &rpci_load, null(), &mut self.render_pass_load), "render pass load")?;
 
-        
         self.create_pipeline(&PipelineSpec {
             spv: TRIANGLE_SPV,
             vs: c"vs",
@@ -651,7 +605,6 @@ impl Vk {
             set_layouts: &[],
         })?;
 
-        
         let cpci = CommandPoolCreateInfo { sType: 39, pNext: null(), flags: 2, queueFamilyIndex: self.queue_family };
         check((f.vkCreateCommandPool)(d, &cpci, null(), &mut self.pool), "command pool")?;
         for _ in 0..FRAMES_IN_FLIGHT {
@@ -769,9 +722,6 @@ impl Vk {
             self.images.push(SwapImage { image: img, initialized: false, view, framebuffer: fb, render_done: done });
         }
         
-        
-        
-        
         self.pending_scroll = None;
         if std::env::var_os("SIGHA_VK_FRONTCOPY").is_some() && self.front == 0 {
             let fici = ImageCreateInfo {
@@ -798,18 +748,10 @@ impl Vk {
         self.dirty = true;
     }
 
-    
-    
-    
-    
     pub fn keeps_frame(&self) -> bool {
         self.front != 0 && self.front_ready
     }
 
-    
-    
-    
-    
     pub fn scroll_blit(&mut self, rect: (u32, u32, u32, u32), dy: i32) -> bool {
         if !self.keeps_frame() {
             return false;

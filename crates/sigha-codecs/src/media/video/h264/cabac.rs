@@ -1,35 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::nal::Rbsp;
 use crate::media::util::{err, Result};
-
-
 
 pub static RANGE_TAB_LPS: [[u8; 4]; 64] = [
     [128, 176, 208, 240],
@@ -98,26 +68,17 @@ pub static RANGE_TAB_LPS: [[u8; 4]; 64] = [
     [2, 2, 2, 2],
 ];
 
-
 pub static TRANS_IDX_LPS: [u8; 64] = [
     0, 0, 1, 2, 2, 4, 4, 5, 6, 7, 8, 9, 9, 11, 11, 12, 13, 13, 15, 15, 16, 16, 18, 18, 19, 19, 21,
     21, 22, 22, 23, 24, 24, 25, 26, 26, 27, 27, 28, 29, 29, 30, 30, 30, 31, 32, 32, 33, 33, 33, 34,
     34, 35, 35, 35, 36, 36, 36, 37, 37, 37, 38, 38, 63,
 ];
 
-
 pub static TRANS_IDX_MPS: [u8; 64] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
     27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
     51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 62, 63,
 ];
-
-
-
-
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ctx {
@@ -134,7 +95,6 @@ impl Ctx {
     }
 }
 
-
 pub struct Cabac<'a> {
     rbsp: Rbsp<'a>,
     
@@ -145,31 +105,23 @@ pub struct Cabac<'a> {
 
 impl<'a> Cabac<'a> {
     
-    
-    
-    
     pub fn new(mut rbsp: Rbsp<'a>) -> Result<Cabac<'a>> {
         let offset = rbsp.u(9)?;
         Ok(Cabac { rbsp, range: 510, offset })
     }
 
-    
-    
     pub fn tell(&self) -> usize {
         self.rbsp.tell()
     }
 
-    
     pub fn range(&self) -> u32 {
         self.range
     }
 
-    
     pub fn offset(&self) -> u32 {
         self.offset
     }
 
-    
     pub fn decision(&mut self, ctx: &mut Ctx) -> Result<u32> {
         if ctx.state >= 64 || ctx.mps > 1 {
             return err("h264 cabac: context state out of range");
@@ -179,8 +131,6 @@ impl<'a> Cabac<'a> {
         self.range -= lps_range;
         let bin;
         if self.offset >= self.range {
-            
-            
             
             bin = 1 - ctx.mps as u32;
             self.offset -= self.range;
@@ -197,7 +147,6 @@ impl<'a> Cabac<'a> {
         Ok(bin)
     }
 
-    
     pub fn bypass(&mut self) -> Result<u32> {
         self.offset <<= 1;
         self.offset |= self.bit()?;
@@ -211,9 +160,6 @@ impl<'a> Cabac<'a> {
         Ok(bin)
     }
 
-    
-    
-    
     pub fn bypass_bits(&mut self, n: u32) -> Result<u32> {
         if n > 32 {
             return err("h264 cabac: bypass read longer than 32 bits");
@@ -225,8 +171,6 @@ impl<'a> Cabac<'a> {
         Ok(v)
     }
 
-    
-    
     pub fn terminate(&mut self) -> Result<bool> {
         self.range -= 2;
         if self.offset >= self.range {
@@ -241,7 +185,6 @@ impl<'a> Cabac<'a> {
         Ok(self.rbsp.u(1)?)
     }
 
-    
     fn renormalise(&mut self) -> Result<()> {
         while self.range < 256 {
             self.range <<= 1;
@@ -249,10 +192,8 @@ impl<'a> Cabac<'a> {
         }
         if self.offset >= self.range {
             
-            
             return err("h264 cabac: offset ran past the range");
         }
         Ok(())
     }
 }
-

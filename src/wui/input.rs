@@ -1,9 +1,3 @@
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MouseButton {
     Left,
@@ -11,9 +5,6 @@ pub enum MouseButton {
     Middle,
     Other(u16),
 }
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CursorKind {
@@ -39,12 +30,8 @@ pub enum Key {
     Home,
     End,
     
-    
     Other,
 }
-
-
-
 
 pub fn named_key(code: u16) -> Option<Key> {
     Some(match code {
@@ -71,18 +58,9 @@ pub enum Event {
     Scroll { dx: f32, dy: f32 },
     Key { key: Key, pressed: bool },
     
-    
-    
-    
-    
-    
-    
-    
     KeyCode { code: u16, pressed: bool },
     
     Text(char),
-    
-    
     
     PasteRequested,
     
@@ -90,15 +68,9 @@ pub enum Event {
     
     FileHover { path: Option<std::path::PathBuf>, x: f32, y: f32 },
     
-    
-    
     Modifiers { ctrl: bool, shift: bool, alt: bool, logo: bool },
     
     Resize { w: f32, h: f32 },
-    
-    
-    
-    
     
     Expose,
     

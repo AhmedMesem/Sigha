@@ -1,16 +1,4 @@
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::BitWriter;
-
-
 
 pub struct Rbsp {
     w: BitWriter,
@@ -29,7 +17,6 @@ impl Rbsp {
         self.w.put(value as u64, 1);
     }
 
-    
     pub fn ue(&mut self, value: u32) {
         let v = value as u64 + 1;
         let bits = 64 - v.leading_zeros();
@@ -38,7 +25,6 @@ impl Rbsp {
         self.w.put(v, bits);
     }
 
-    
     pub fn se(&mut self, value: i32) {
         let v = if value <= 0 { (-value as u64) * 2 } else { (value as u64) * 2 - 1 };
         self.ue(v as u32);
@@ -48,7 +34,6 @@ impl Rbsp {
         self.w.bit_len()
     }
 
-    
     pub fn finish(mut self) -> Vec<u8> {
         self.w.put(1, 1); 
         self.w.align();
@@ -62,23 +47,12 @@ impl Default for Rbsp {
     }
 }
 
-
-
-
-
-
 pub fn nal(nal_ref_idc: u8, nal_unit_type: u8, rbsp: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rbsp.len() + 8);
     out.push((nal_ref_idc << 5) | (nal_unit_type & 0x1f));
     out.extend_from_slice(&escape(rbsp));
     out
 }
-
-
-
-
-
-
 
 pub fn escape(rbsp: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rbsp.len() + rbsp.len() / 64 + 4);
@@ -98,8 +72,6 @@ pub fn escape(rbsp: &[u8]) -> Vec<u8> {
     out
 }
 
-
-
 pub fn annex_b(nals: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     for n in nals {
@@ -109,8 +81,6 @@ pub fn annex_b(nals: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-
-
 pub fn avcc(nals: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     for n in nals {
@@ -119,4 +89,3 @@ pub fn avcc(nals: &[Vec<u8>]) -> Vec<u8> {
     }
     out
 }
-

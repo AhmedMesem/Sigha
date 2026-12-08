@@ -1,5 +1,3 @@
-
-
 use crate::model::*;
 
 fn title_is_duplicate(doc: &Doc) -> bool {
@@ -8,13 +6,6 @@ fn title_is_duplicate(doc: &Doc) -> bool {
         _ => false,
     }
 }
-
-
-
-
-
-
-
 
 fn names_as_headings(doc: &Doc) -> bool {
     doc.blocks.iter().filter(|b| matches!(b, Block::Table { name: Some(_), .. })).count() > 1
@@ -26,8 +17,6 @@ pub fn to_txt(doc: &Doc) -> String {
         out.push_str(t);
         out.push_str("\n\n");
     }
-    
-    
     
     let mut ordered_run: u64 = 0;
     for b in &doc.blocks {
@@ -45,7 +34,6 @@ pub fn to_txt(doc: &Doc) -> String {
             }
             Block::List { ordered, items } => {
                 for (level, i) in items {
-                    
                     
                     out.push_str(&"  ".repeat(*level as usize));
                     if *ordered {
@@ -106,9 +94,6 @@ pub fn to_md(doc: &Doc) -> String {
         out.push_str(&format!("# {}\n\n", t));
     }
     
-    
-    
-    
     let mut ordered_run: u64 = 0;
     for b in &doc.blocks {
         if !matches!(b, Block::List { .. }) {
@@ -160,8 +145,6 @@ pub fn to_md(doc: &Doc) -> String {
                     .map(|h| h.len())
                     .unwrap_or_else(|| rows.iter().map(|r| r.len()).max().unwrap_or(1))
                     .max(1);
-                
-                
                 
                 out.push_str("| ");
                 for c in 0..cols {
@@ -239,8 +222,6 @@ pub fn to_html(doc: &Doc) -> String {
     if let Some(t) = doc.title.as_ref().filter(|_| !title_is_duplicate(doc)) {
         out.push_str(&format!("<h1>{}</h1>\n", crate::util::xml_esc(t)));
     }
-    
-    
     
     let mut lists: Vec<OpenList> = Vec::new();
     for b in &doc.blocks {
@@ -323,11 +304,8 @@ pub fn to_html(doc: &Doc) -> String {
     out
 }
 
-
-
 struct OpenList {
     tag: &'static str,
-    
     
     li_open: Option<LiOpen>,
 }
@@ -337,8 +315,6 @@ enum LiOpen {
     AfterText,
     AfterList,
 }
-
-
 
 fn close_item(lists: &mut Vec<OpenList>, out: &mut String) {
     let Some(l) = lists.last_mut() else { return };

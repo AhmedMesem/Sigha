@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
 
 const ID_EBML_HEADER: u64 = 0x1A45DFA3;
@@ -29,8 +23,6 @@ const ID_CLUSTER_TIMECODE: u64 = 0xE7;
 const ID_SIMPLE_BLOCK: u64 = 0xA3;
 const ID_BLOCK_GROUP: u64 = 0xA0;
 const ID_BLOCK: u64 = 0xA1;
-
-
 
 fn vint(d: &[u8], p: usize, keep_marker: bool) -> Result<(u64, usize)> {
     if p >= d.len() { return err("mkv: read past end"); }
@@ -91,13 +83,9 @@ pub struct Track {
     
     pub codec_delay_ns: u64,
     
-    
     pub block_times_ns: Vec<i64>,
     
-    
-    
     pub block_key: Vec<Option<bool>>,
-    
     
     pub block_laced: Vec<bool>,
 }
@@ -105,8 +93,6 @@ pub struct Track {
 impl Track {
     pub fn is_audio(&self) -> bool { self.track_type == 2 }
 
-    
-    
     pub fn key_mark(&self, i: usize) -> &'static str {
         match self.block_key.get(i) {
             Some(Some(true)) => "1",
@@ -115,11 +101,6 @@ impl Track {
         }
     }
 
-    
-    
-    
-    
-    
     pub fn frame_times(&self) -> Result<Vec<(i64, Option<bool>)>> {
         if let Some(i) = self.block_laced.iter().position(|l| *l) {
             return err(format!(
@@ -130,8 +111,6 @@ impl Track {
         Ok(self.block_times_ns.iter().copied().zip(self.block_key.iter().copied()).collect())
     }
 }
-
-
 
 fn laced(d: &[u8], p: usize, end: usize, flags: u8) -> Result<Vec<(usize, usize)>> {
     let lacing = (flags >> 1) & 0x03;
@@ -212,11 +191,8 @@ fn parse_track_entry(d: &[u8], e: &El) -> Result<Track> {
     Ok(Track { number, track_type, codec_id, sample_rate: sr, channels: ch, bits, default_duration_ns: ddur, codec_private: cp, packets: Vec::new(), codec_delay_ns: delay, block_times_ns: Vec::new(), block_key: Vec::new(), block_laced: Vec::new() })
 }
 
-
 pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
     let top = elements(d, 0, d.len())?;
-    
-    
     
     if let Some(h) = top.iter().find(|e| e.id == ID_EBML_HEADER) {
         let doctype = elements(d, h.body, h.end)?
@@ -249,10 +225,6 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
         }
     }
     
-    
-    
-    
-    
     let mut queue: std::collections::VecDeque<El> =
         kids.iter().filter(|e| e.id == ID_CLUSTER).copied().collect();
     while let Some(cl) = queue.pop_front() {
@@ -260,7 +232,6 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
         let stop = all.iter().position(|c| c.id == ID_CLUSTER).unwrap_or(all.len());
         if let Some(next) = all.get(stop).copied() { queue.push_front(next); }
         let kids2 = &all[..stop];
-        
         
         let mut cluster_tc: i64 = 0;
         for c in kids2 {
@@ -282,8 +253,6 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
             let (tn, tl) = vint(d, blk.body, false)?;
             let p = blk.body + tl;
             
-            
-            
             if p + 3 > blk.end {
                 return err(format!(
                     "mkv: the block at {} is {} byte(s) long, too short for a track number, a \
@@ -296,7 +265,6 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
             let time_ns = (cluster_tc + rel as i64) * scale as i64;
             let frames = laced(d, p + 3, blk.end, flags)?;
             let laced_block = frames.len() > 1;
-            
             
             let Some(t) = out.iter_mut().find(|t| t.number == tn) else {
                 return err(format!(
@@ -322,7 +290,6 @@ pub fn audio_tracks(d: &[u8]) -> Result<Vec<Track>> {
     Ok(ts.into_iter().filter(|t| t.is_audio()).collect())
 }
 
-
 pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(t.packets.iter().map(|p| p.1 as usize).sum());
     for &(off, sz) in &t.packets {
@@ -337,4 +304,3 @@ pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
 pub fn is_mkv(d: &[u8]) -> bool {
     d.len() >= 4 && d[0] == 0x1A && d[1] == 0x45 && d[2] == 0xDF && d[3] == 0xA3
 }
-

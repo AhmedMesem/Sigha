@@ -1,23 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Inline {
     pub text: String,
@@ -47,8 +27,6 @@ impl Inline {
     }
 }
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CellKind {
     #[default]
@@ -59,7 +37,6 @@ pub enum CellKind {
     Empty,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Merge {
     pub first_row: u32,
@@ -68,18 +45,11 @@ pub struct Merge {
     pub last_col: u32,
 }
 
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cell {
     
-    
     pub text: String,
     pub kind: CellKind,
-    
     
     pub inferred: bool,
     
@@ -135,12 +105,9 @@ pub enum Block {
         header: Option<Vec<Cell>>,
         rows: Vec<Vec<Cell>>,
         
-        
         rtl: bool,
         
-        
         name: Option<String>,
-        
         
         hidden: bool,
     },
@@ -154,9 +121,6 @@ pub enum Block {
     },
 }
 
-
-
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageData {
     
@@ -169,12 +133,10 @@ pub struct ImageData {
 
 impl Block {
     
-    
     pub fn table(header: Option<Vec<String>>, rows: Vec<Vec<String>>) -> Block {
         Block::table_in(header, rows, false)
     }
 
-    
     pub fn table_in(
         header: Option<Vec<String>>,
         rows: Vec<Vec<String>>,
@@ -187,15 +149,10 @@ impl Block {
         )
     }
 
-    
-    
-    
-    
     pub fn table_of(header: Option<Vec<Cell>>, rows: Vec<Vec<Cell>>, rtl: bool) -> Block {
         Block::Table { header, rows, rtl, name: None, hidden: false }
     }
 
-    
     pub fn table_rtl(&self) -> bool {
         match self {
             Block::Table { rtl, .. } => *rtl,
@@ -203,7 +160,6 @@ impl Block {
         }
     }
 
-    
     pub fn table_text(
         header: &Option<Vec<Cell>>,
         rows: &[Vec<Cell>],
@@ -222,13 +178,8 @@ pub struct Doc {
     pub title: Option<String>,
     pub blocks: Vec<Block>,
     
-    
-    
-    
-    
     pub date1904: bool,
 }
-
 
 pub type TableBuf = (Option<Vec<String>>, Vec<Vec<String>>);
 
@@ -253,7 +204,6 @@ impl Doc {
         }
     }
     
-    
     pub fn dedupe_headings(&mut self) {
         let mut last: Option<String> = None;
         let mut keep: Vec<bool> = Vec::with_capacity(self.blocks.len());
@@ -268,7 +218,6 @@ impl Doc {
                     }
                 }
                 _ => {
-                    
                     
                     last = None;
                     keep.push(true);
@@ -315,4 +264,3 @@ impl Doc {
         n
     }
 }
-

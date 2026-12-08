@@ -1,19 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::{L16, L8, Pix, Rgb16, Rgb8, Rgba8};
 
 const TAG_WIDTH: u16 = 256;
@@ -93,17 +77,12 @@ impl Ifd {
             .map(|e| (e.1, e.2, e.3))
     }
 
-    
-    
     fn ints(&self, d: &[u8], tag: u16) -> Option<Vec<u64>> {
         let (typ, count, val) = self.entry(tag)?;
         let size = type_size(typ)?;
         let count = count as usize;
         let bytes = count.checked_mul(size)?;
         let at = if bytes <= 4 { None } else { Some(val as usize) };
-        
-        
-        
         
         let count = match at {
             None => count,
@@ -171,7 +150,6 @@ fn inline_value(d: &[u8], le: bool, val: u32, typ: u16, i: usize) -> Option<u64>
     }
 }
 
-
 pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     let (le, ifd_off) = header(data)?;
     let ifd = Ifd::parse(data, le, ifd_off)?;
@@ -182,8 +160,6 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     }
     Some((w, h))
 }
-
-
 
 pub fn page_count(data: &[u8]) -> usize {
     let Some((le, mut off)) = header(data) else { return 0 };
@@ -211,8 +187,6 @@ fn header(data: &[u8]) -> Option<(bool, u32)> {
         _ => None,
     }
 }
-
-
 
 pub fn sniff(data: &[u8]) -> bool {
     matches!(data.get(0..4), Some(b"II\x2a\x00") | Some(b"MM\x00\x2a"))
@@ -245,8 +219,6 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
         return Err("tiff: empty image".into());
     }
     let bits_v = ifd.ints(d, TAG_BITS).unwrap_or_else(|| vec![1]);
-    
-    
     
     let Some(first_bit) = bits_v.first().copied() else {
         return Err("tiff: BitsPerSample has no values".into());
@@ -328,12 +300,6 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
     })
 }
 
-
-
-
-
-
-
 fn unpack_bits(row: &[u8], count: usize, bits: u32, lsb_first: bool) -> Result<Vec<u16>, String> {
     let mut out = Vec::with_capacity(count);
     match bits {
@@ -371,7 +337,6 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
         1 => Ok(chunk.to_vec()),
         5 => {
             
-            
             let mut out = crate::base::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))
                 .map_err(|e| format!("tiff: LZW: {e:?}"))?;
             out.truncate(expected);
@@ -389,19 +354,12 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
                 2 => (0, false),
                 3 => {
                     
-                    
                     (0, false)
                 }
                 _ => (-1, false),
             };
             let columns = l.width as usize;
             let rows = expected / columns.div_ceil(8).max(1);
-            
-            
-            
-            
-            
-            
             
             let black_is_1 = l.photometric == 1;
             let mut data = chunk.to_vec();
@@ -472,7 +430,6 @@ fn undo_predictor(rows: &mut [u8], row_len: usize, l: &Layout) {
     }
 }
 
-
 pub fn decode(data: &[u8]) -> Result<Pix, String> {
     let (le, ifd_off) = header(data).ok_or("tiff: not a TIFF (bad header or BigTIFF)")?;
     let ifd = Ifd::parse(data, le, ifd_off).ok_or("tiff: damaged IFD")?;
@@ -504,7 +461,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
     let row_samples = l.width as usize * l.samples as usize;
     let row_bytes = (row_samples * l.bits as usize).div_ceil(8);
 
-    
     let planes = if l.planar == 2 { l.samples as usize } else { 1 };
     let mut plane_rows: Vec<Vec<u8>> = Vec::with_capacity(planes);
 
@@ -737,9 +693,6 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
                     let row = &raw[y * row_bytes..];
                     for x in 0..w {
                         
-                        
-                        
-                        
                         let start = (x * 4).min(row.len());
                         let p = &row[start..(x * 4 + 4).min(row.len())];
                         buf.extend_from_slice(&[
@@ -794,9 +747,6 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             ))
         }
         5 => {
-            
-            
-            
             
             if l.bits == 16 {
                 let mut buf: Vec<u16> = Vec::with_capacity(w * h * 3);
@@ -862,7 +812,6 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
         }
     } else {
         
-        
         let luma_row = row_bytes;
         for y in 0..h {
             for x in 0..w {
@@ -896,4 +845,3 @@ fn ycbcr_px(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
     let b = (y + 1.772 * cb).round().clamp(0.0, 255.0) as u8;
     (r, g, b)
 }
-

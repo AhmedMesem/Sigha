@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aac_bits::BitWriter;
 use super::aac_cpe::{max_sfb_of, write_cpe, write_sce, Menus};
 use super::aac_enc::adts_frame;
@@ -35,7 +22,6 @@ pub struct Config {
 pub struct Stats {
     pub frames: usize,
     
-    
     pub overruns: usize,
     
     pub refusals: usize,
@@ -44,15 +30,12 @@ pub struct Stats {
     pub ms_bands: u64,
     pub band_slots: u64,
     
-    
-    
     pub over_guard: usize,
     
     pub worst_rel_err: f64,
 }
 
 impl Stats {
-    
     
     pub fn overhead_bits(&self) -> u64 {
         self.total_bits.saturating_sub(self.spectral_bits)
@@ -65,9 +48,6 @@ impl Stats {
         self.overhead_bits() as f64 / self.frames as f64
     }
 
-    
-    
-    
     pub fn report(&self) -> String {
         format!(
             "{} frames, {:.0} bits each: {:.0} spectral, {:.0} overhead ({:.1}%); \
@@ -134,13 +114,11 @@ impl Encoder {
         self.cfg
     }
 
-    
     fn frame_budget(&self) -> usize {
         let frames_per_sec = self.cfg.sample_rate as f64 / 1024.0;
         (self.cfg.bitrate as f64 / frames_per_sec).round() as usize
     }
 
-    
     pub fn push(&mut self, pcm: &[f32], out: &mut Vec<u8>) -> Result<()> {
         let ch = self.cfg.channels;
         for s in pcm.chunks_exact(ch) {
@@ -157,8 +135,6 @@ impl Encoder {
         Ok(())
     }
 
-    
-    
     pub fn flush(&mut self, out: &mut Vec<u8>) -> Result<()> {
         if self.fill == 0 && self.stats.frames == 0 {
             return Ok(());
@@ -207,8 +183,6 @@ impl Encoder {
             specs[0] = self.spectra();
         }
 
-        
-        
         let mut ms = vec![false; self.bands.len()];
         if ch == 2 {
             let (l, r) = (specs[0], specs[1]);
@@ -295,7 +269,6 @@ impl Encoder {
             rel = rel.max(relative_error(specs_ref[c], plan));
         }
         
-        
         if !rel.is_finite() || rel > CATASTROPHIC_ERROR {
             return err(format!(
                 "aac: frame {} leaves {:.1}% of the signal's energy as error, which cannot be a                  real frame at any bitrate (the search's guard is {:.0}%, the broken-frame bound is {:.0}%)",
@@ -328,7 +301,6 @@ impl Encoder {
         adts_frame(&payload, 2, self.cfg.sample_rate, ch as u8)
     }
 
-    
     fn silent_frame(&self) -> Result<Vec<u8>> {
         let zero = [0f32; 1024];
         let menus = Menus::new(&zero, None, &self.bands)
@@ -344,14 +316,12 @@ impl Encoder {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Encoded {
     pub adts: Vec<u8>,
     pub stats: Stats,
     pub sample_rate: u32,
     pub channels: usize,
-    
     
     pub pcm_frames: usize,
 }
@@ -362,19 +332,10 @@ impl Encoded {
         self.pcm_frames as f64 / self.sample_rate.max(1) as f64
     }
 
-    
-    
     pub fn kbps(&self) -> f64 {
         self.adts.len() as f64 * 8.0 / self.seconds().max(1e-9) / 1000.0
     }
 }
-
-
-
-
-
-
-
 
 pub fn encode_buffer(a: &AudioBuffer, bitrate: u32) -> Result<Encoded> {
     let sample_rate = a.stream.sample_rate;
@@ -386,9 +347,6 @@ pub fn encode_buffer(a: &AudioBuffer, bitrate: u32) -> Result<Encoded> {
     enc.flush(&mut adts)?;
     Ok(Encoded { adts, stats: enc.stats.clone(), sample_rate, channels, pcm_frames: pcm.len() / channels })
 }
-
-
-
 
 pub fn encode_source(src: &mut dyn Source, bitrate: u32, w: &mut dyn Write) -> Result<Stats> {
     let f = src.format();
@@ -414,7 +372,6 @@ pub fn encode_source(src: &mut dyn Source, bitrate: u32, w: &mut dyn Write) -> R
     Ok(enc.stats.clone())
 }
 
-
 fn block_pcm(a: &AudioBuffer) -> Result<Vec<f32>> {
     match &a.samples {
         BlockSamples::Float(v) => Ok(v.clone()),
@@ -426,13 +383,9 @@ fn block_pcm(a: &AudioBuffer) -> Result<Vec<f32>> {
     }
 }
 
-
-
 fn scale_into(ints: &[i32], bits: u8, out: &mut Vec<f32>) {
     let shift = bits.saturating_sub(1).min(31) as u32;
     let scale = 1.0f32 / (1u32 << shift) as f32;
     out.clear();
     out.extend(ints.iter().map(|&v| v as f32 * scale));
 }
-
-

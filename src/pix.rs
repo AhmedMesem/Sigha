@@ -1,22 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Color {
     
@@ -48,7 +29,6 @@ impl Color {
         }
     }
 
-    
     pub fn depth(self) -> usize {
         match self {
             Color::L16 | Color::La16 | Color::Rgb16 | Color::Rgba16 => 16,
@@ -56,7 +36,6 @@ impl Color {
         }
     }
 
-    
     pub fn row_bytes(self, width: u32) -> usize {
         width as usize * self.channels() * self.depth() / 8
     }
@@ -76,13 +55,10 @@ macro_rules! buffer8 {
             
             pub const COLOR: Color = Color::$color;
 
-            
             pub fn new(width: u32, height: u32) -> $name {
                 $name { width, height, data: vec![0u8; Color::$color.row_bytes(width) * height as usize] }
             }
 
-            
-            
             pub fn from_raw(width: u32, height: u32, data: Vec<u8>) -> Option<$name> {
                 if data.len() != Color::$color.row_bytes(width) * height as usize {
                     return None;
@@ -90,7 +66,6 @@ macro_rules! buffer8 {
                 Some($name { width, height, data })
             }
 
-            
             pub fn from_pixel(width: u32, height: u32, value: $px) -> $name {
                 let mut b = $name::new(width, height);
                 for p in b.data.chunks_exact_mut($ch) {
@@ -99,7 +74,6 @@ macro_rules! buffer8 {
                 b
             }
 
-            
             pub fn from_fn(width: u32, height: u32, mut f: impl FnMut(u32, u32) -> $px) -> $name {
                 let mut b = $name::new(width, height);
                 for y in 0..height {
@@ -123,17 +97,14 @@ macro_rules! buffer8 {
                 (self.width, self.height)
             }
 
-            
             pub fn as_raw(&self) -> &[u8] {
                 &self.data
             }
 
-            
             pub fn into_raw(self) -> Vec<u8> {
                 self.data
             }
 
-            
             pub fn pixels(&self) -> impl Iterator<Item = &$px> {
                 self.data.chunks_exact($ch).map(|c| {
                     let p: &$px = c.try_into().expect("chunks_exact yields one pixel");
@@ -141,26 +112,22 @@ macro_rules! buffer8 {
                 })
             }
 
-            
             pub fn get_pixel(&self, x: u32, y: u32) -> $px {
                 let i = (y as usize * self.width as usize + x as usize) * $ch;
                 let p: $px = self.data[i..i + $ch].try_into().expect("one pixel");
                 p
             }
 
-            
             pub fn put_pixel(&mut self, x: u32, y: u32, v: $px) {
                 let i = (y as usize * self.width as usize + x as usize) * $ch;
                 self.data[i..i + $ch].copy_from_slice(&v);
             }
 
-            
             pub fn rows(&self) -> impl Iterator<Item = &[u8]> {
                 let rb = self.width as usize * $ch;
                 self.data.chunks_exact(rb.max(1))
             }
 
-            
             pub fn pixels_mut(&mut self) -> impl Iterator<Item = &mut $px> {
                 self.data.chunks_exact_mut($ch).map(|c| {
                     let p: &mut $px = c.try_into().expect("chunks_exact yields one pixel");
@@ -168,7 +135,6 @@ macro_rules! buffer8 {
                 })
             }
 
-            
             pub fn enumerate_pixels_mut(&mut self) -> impl Iterator<Item = (u32, u32, &mut $px)> {
                 let w = self.width as usize;
                 self.data.chunks_exact_mut($ch).enumerate().map(move |(i, c)| {
@@ -194,14 +160,11 @@ macro_rules! buffer16 {
             
             pub const COLOR: Color = Color::$color;
 
-            
             pub fn new(width: u32, height: u32) -> $name {
                 let n = width as usize * height as usize * $ch;
                 $name { width, height, data: vec![0u16; n] }
             }
 
-            
-            
             pub fn from_raw(width: u32, height: u32, data: Vec<u16>) -> Option<$name> {
                 if data.len() != width as usize * height as usize * $ch {
                     return None;
@@ -221,17 +184,14 @@ macro_rules! buffer16 {
                 (self.width, self.height)
             }
 
-            
             pub fn as_raw(&self) -> &[u16] {
                 &self.data
             }
 
-            
             pub fn into_raw(self) -> Vec<u16> {
                 self.data
             }
 
-            
             pub fn get_pixel(&self, x: u32, y: u32) -> [u16; $ch] {
                 let i = (y as usize * self.width as usize + x as usize) * $ch;
                 let mut out = [0u16; $ch];
@@ -250,7 +210,6 @@ buffer16!(L16, L16, 1, u16);
 buffer16!(La16, La16, 2, u16);
 buffer16!(Rgb16, Rgb16, 3, u16);
 buffer16!(Rgba16, Rgba16, 4, u16);
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pix {
@@ -308,14 +267,6 @@ impl Pix {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn orient(&self, o: u8) -> Pix {
         macro_rules! go8 {
             ($b:expr, $v:ident, $bpp:expr) => {{
@@ -349,10 +300,6 @@ impl Pix {
         }
     }
 
-    
-    
-    
-    
     pub fn flatten_on_white(&self) -> Pix {
         let (w, h) = self.dimensions();
         let over = |c: u8, a: u8| -> u8 {
@@ -386,8 +333,6 @@ impl Pix {
         }
     }
 
-    
-    
     pub fn to_rgb8(&self) -> Rgb8 {
         let (w, h) = self.dimensions();
         match self {
@@ -434,9 +379,6 @@ impl Pix {
         }
     }
 
-    
-    
-    
     pub fn to_luma8(&self) -> L8 {
         let (w, h) = self.dimensions();
         match self {
@@ -477,10 +419,6 @@ impl Pix {
         }
     }
 
-    
-    
-    
-    
     pub fn to_rgba8(&self) -> Rgba8 {
         let (w, h) = self.dimensions();
         match self {
@@ -519,13 +457,9 @@ fn high_byte(v: u16) -> u8 {
     (v >> 8) as u8
 }
 
-
 fn luma(r: u8, g: u8, b: u8) -> u8 {
     ((77 * r as u32 + 150 * g as u32 + 29 * b as u32) >> 8) as u8
 }
-
-
-
 
 fn orient_bytes(raw: &[u8], w: u32, h: u32, bpp: usize, o: u8) -> (Vec<u8>, u32, u32) {
     if !(2..=8).contains(&o) {
@@ -551,5 +485,3 @@ fn orient_bytes(raw: &[u8], w: u32, h: u32, bpp: usize, o: u8) -> (Vec<u8>, u32,
     }
     (out, nw, nh)
 }
-
-

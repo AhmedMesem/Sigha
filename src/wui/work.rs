@@ -1,34 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use crate::Args;
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Progress {
@@ -47,7 +22,6 @@ impl Progress {
     }
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Waiting,
@@ -65,8 +39,6 @@ impl State {
         matches!(self, State::Done(_) | State::Failed(_) | State::Cancelled)
     }
 
-    
-    
     pub fn label(&self) -> String {
         match self {
             State::Waiting => "waiting".to_string(),
@@ -78,12 +50,10 @@ impl State {
     }
 }
 
-
 pub struct Job {
     pub id: u64,
     pub input: PathBuf,
     pub target: PathBuf,
-    
     
     pub args: Args,
     pub state: State,
@@ -99,8 +69,6 @@ impl Job {
     }
 }
 
-
-
 #[derive(Clone, Debug)]
 pub struct Row {
     pub id: u64,
@@ -109,7 +77,6 @@ pub struct Row {
     pub label: String,
     pub fraction: Option<f32>,
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Aggregate {
@@ -131,35 +98,21 @@ impl Aggregate {
     }
 }
 
-
-
-
-
-
 #[derive(Clone, Debug)]
 pub enum Event {
     Started(u64),
     Finished(u64, State),
 }
 
-
-
 pub struct Queue {
     jobs: Mutex<Vec<Job>>,
     next_id: AtomicU64,
     
-    
-    
     repairs: Mutex<std::collections::HashMap<u64, crate::RepairNote>>,
-    
     
     warnings: Mutex<std::collections::HashMap<u64, Vec<sigha_formats::warn::Warning>>>,
     
-    
-    
     reserved: Mutex<std::collections::HashSet<PathBuf>>,
-    
-    
     
     wake: Mutex<Option<std::sync::Arc<crate::wui::wake::Waker>>>,
 }
@@ -182,12 +135,10 @@ impl Queue {
         Arc::new(Queue::default())
     }
 
-    
     pub fn add(&self, input: impl Into<PathBuf>, target: impl Into<PathBuf>) -> Option<u64> {
         self.add_with(input, target, Args::default())
     }
 
-    
     pub fn add_with(&self, input: impl Into<PathBuf>, target: impl Into<PathBuf>, mut args: Args) -> Option<u64> {
         let input = input.into();
         let target = self.reserve(&target.into())?;
@@ -205,17 +156,7 @@ impl Queue {
         Some(id)
     }
 
-    
-    
-    
-    
-    
-    
     pub fn reserve(&self, want: &std::path::Path) -> Option<PathBuf> {
-        
-        
-        
-        
         
         let got = crate::util::Names::process()
             .reserve_among(&want.to_string_lossy(), 10_001)
@@ -225,7 +166,6 @@ impl Queue {
         Some(cand)
     }
 
-    
     pub fn rows(&self) -> Vec<Row> {
         let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         jobs.iter()
@@ -248,12 +188,10 @@ impl Queue {
         jobs.iter().find(|j| j.id == id).map(|j| j.state.clone())
     }
 
-    
     pub fn warnings(&self, id: u64) -> Vec<sigha_formats::warn::Warning> {
         self.warnings.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned().unwrap_or_default()
     }
 
-    
     pub fn repair(&self, id: u64) -> Option<crate::RepairNote> {
         self.repairs.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
     }
@@ -266,7 +204,6 @@ impl Queue {
         self.len() == 0
     }
 
-    
     pub fn aggregate(&self) -> Aggregate {
         let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let total = jobs.len();
@@ -300,9 +237,6 @@ impl Queue {
         }
     }
 
-    
-    
-    
     pub fn cancel(&self, id: u64) -> bool {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         match jobs.iter_mut().find(|j| j.id == id) {
@@ -314,7 +248,6 @@ impl Queue {
         }
     }
 
-    
     pub fn cancel_all(&self) -> usize {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let mut n = 0;
@@ -327,8 +260,6 @@ impl Queue {
         n
     }
 
-    
-    
     fn take_next(&self) -> Option<(u64, Args)> {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let job = jobs.iter_mut().find(|j| j.state == State::Waiting)?;
@@ -339,15 +270,7 @@ impl Queue {
     fn finish(&self, id: u64, state: State) {
         let released = match &state {
             
-            
-            
-            
             State::Failed(_) | State::Cancelled => true,
-            
-            
-            
-            
-            
             
             State::Done(_) => true,
             _ => false,
@@ -360,24 +283,15 @@ impl Queue {
                     taken.remove(&j.target);
                 }
                 
-                
                 crate::util::Names::process().release(&j.target.to_string_lossy());
             }
         }
     }
 
-    
-    
-    
-    
-    
-    
     pub fn run(self: &Arc<Self>, workers: usize, on_event: impl Fn(Event) + Send + Sync + 'static) {
         self.run_using(workers, crate::convert_detailed, on_event)
     }
 
-    
-    
     fn run_using(
         self: &Arc<Self>,
         workers: usize,
@@ -393,10 +307,6 @@ impl Queue {
             handles.push(std::thread::spawn(move || loop {
                 let Some((id, args)) = q.take_next() else { break };
                 report(Event::Started(id));
-                
-                
-                
-                
                 
                 crate::util::hold_name(&args.target);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert(&args)))
@@ -428,14 +338,10 @@ impl Queue {
         }
     }
 
-    
-    
     pub fn spawn(self: &Arc<Self>, workers: usize) -> Receiver<Event> {
         let (tx, rx) = channel::<Event>();
         let tx = Mutex::new(tx);
         let q = Arc::clone(self);
-        
-        
         
         let woken = Arc::clone(self);
         std::thread::spawn(move || {
@@ -453,14 +359,12 @@ impl Queue {
         rx
     }
 
-    
     pub fn set_waker(&self, w: std::sync::Arc<crate::wui::wake::Waker>) {
         if let Ok(mut slot) = self.wake.lock() {
             *slot = Some(w);
         }
     }
 }
-
 
 pub fn convert_one(input: impl Into<PathBuf>, target: impl Into<PathBuf>, mut args: Args) -> State {
     let input = input.into();
@@ -472,4 +376,3 @@ pub fn convert_one(input: impl Into<PathBuf>, target: impl Into<PathBuf>, mut ar
         Err(why) => State::Failed(crate::Refusal::from(why)),
     }
 }
-

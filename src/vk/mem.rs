@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -16,7 +10,6 @@ const DEVICE_LOCAL: u32 = 1;
 const HOST_VISIBLE: u32 = 2;
 const HOST_COHERENT: u32 = 4;
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     
@@ -26,7 +19,6 @@ pub enum Kind {
     
     Staging,
 }
-
 
 #[derive(Debug)]
 pub struct FreeList {
@@ -94,7 +86,6 @@ struct Block {
     live: bool,
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Alloc {
     pub memory: Handle,
@@ -114,8 +105,6 @@ impl Allocator {
         Allocator { props, blocks: Vec::new() }
     }
 
-    
-    
     pub fn pick_type(&self, kind: Kind, bits: u32) -> Option<u32> {
         let (need, avoid) = match kind {
             Kind::DeviceLocal => (DEVICE_LOCAL, HOST_VISIBLE),
@@ -146,12 +135,6 @@ impl Allocator {
         best.map(|b| b.0)
     }
 
-    
-    
-    
-    
-    
-    
     pub unsafe fn alloc(
         &mut self,
         f: &Fns,
@@ -219,14 +202,6 @@ impl Allocator {
         })
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub unsafe fn free(&mut self, f: &Fns, device: Ptr, a: Alloc) {
         let b = &mut self.blocks[a.block];
         b.free.free(a.offset, a.size);
@@ -236,7 +211,6 @@ impl Allocator {
         }
     }
 
-    
     pub fn stats(&self) -> (usize, u64, u64) {
         let live: Vec<&Block> = self.blocks.iter().filter(|b| b.live).collect();
         let total: u64 = live.iter().map(|b| b.free.size).sum();
@@ -244,10 +218,6 @@ impl Allocator {
         (live.len(), total, total - free)
     }
 
-    
-    
-    
-    
     pub unsafe fn destroy(&mut self, f: &Fns, device: Ptr) {
         for b in self.blocks.drain(..) {
             if b.live {
@@ -256,4 +226,3 @@ impl Allocator {
         }
     }
 }
-

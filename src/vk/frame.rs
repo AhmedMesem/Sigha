@@ -1,7 +1,3 @@
-
-
-
-
 use std::ffi::{c_void, CStr};
 use std::ptr::{null, null_mut};
 use std::time::Instant;
@@ -72,21 +68,16 @@ struct Upload {
     offset: u64,
 }
 
-
 #[derive(Default)]
 pub struct Deferred {
     uploads: Vec<Upload>,
     arena: Vec<u8>,
-    
     
     slot_staging: [Vec<Buffer>; 2],
     
     graveyard: Vec<(usize, Texture, Vec<Handle>)>,
     set_pool: std::collections::HashMap<Handle, Handle>,
 }
-
-
-
 
 pub struct Ring {
     chunks: Vec<Buffer>,
@@ -99,9 +90,6 @@ impl Ring {
         Ok(Ring { chunks: vec![b], off: 0 })
     }
 }
-
-
-
 
 pub struct Geo {
     vb: Handle,
@@ -162,8 +150,6 @@ impl Pass<'_> {
         Ok((cur.handle, off))
     }
 
-    
-    
     pub fn draw_indexed(&mut self, vertices: &[u8], indices: &[u16]) -> Result<(), String> {
         if indices.is_empty() {
             return Ok(());
@@ -173,9 +159,6 @@ impl Pass<'_> {
         Ok(())
     }
 
-    
-    
-    
     pub fn upload(&mut self, vertices: &[u8], indices: &[u16]) -> Result<Geo, String> {
         let idx_bytes = unsafe { std::slice::from_raw_parts(indices.as_ptr() as *const u8, indices.len() * 2) };
         let (vb, voff) = self.ring_bytes(vertices, 16)?;
@@ -183,10 +166,6 @@ impl Pass<'_> {
         Ok(Geo { vb, voff, ib, ioff })
     }
 
-    
-    
-    
-    
     pub fn draw_geo(&mut self, g: &Geo, first_index: u32, index_count: u32, vertex_offset: u32) {
         if index_count == 0 {
             return;
@@ -248,7 +227,6 @@ impl Vk {
         unsafe { make_buffer(&self.f, self.device, &mut self.alloc, size, USAGE_VERTEX_INDEX_UNIFORM, Kind::HostVisible) }
     }
 
-    
     pub fn create_host_buffer(&mut self, size: u64) -> Result<Buffer, String> {
         let b = self.create_host_buffer_raw(size)?;
         self.buffers.push(b);
@@ -327,9 +305,6 @@ impl Vk {
                 minSampleShading: 0.0, pSampleMask: null(), alphaToCoverageEnable: 0, alphaToOneEnable: 0,
             };
             
-            
-            
-            
             let blend_on = if std::env::var_os("SIGHA_VK_NOBLEND").is_some() { 0 } else { 1 };
             let cba = PipelineColorBlendAttachmentState {
                 blendEnable: blend_on, srcColorBlendFactor: 1, dstColorBlendFactor: 7, colorBlendOp: 0,
@@ -359,7 +334,6 @@ impl Vk {
         }
     }
 
-    
     pub fn create_set_layout(&mut self, bindings: &[(u32, u32, u32)]) -> Result<Handle, String> {
         unsafe {
             let b: Vec<DescriptorSetLayoutBinding> = bindings
@@ -376,8 +350,6 @@ impl Vk {
         }
     }
 
-    
-    
     pub fn create_set(&mut self, layout: Handle) -> Result<Handle, String> {
         unsafe {
             for attempt in 0..2 {
@@ -408,8 +380,6 @@ impl Vk {
 
     pub fn create_sampler_linear(&mut self) -> Result<Handle, String> {
         unsafe {
-            
-            
             
             let filt = if std::env::var_os("SIGHA_VK_NEAREST").is_some() { 0 } else { 1 };
             let ci = SamplerCreateInfo {
@@ -458,9 +428,6 @@ impl Vk {
         }
     }
 
-    
-    
-    
     pub fn create_texture(&mut self, w: u32, h: u32, format: u32, bpp: u32, data: &[u8]) -> Result<Texture, String> {
         unsafe {
             if data.len() as u64 != w as u64 * h as u64 * bpp as u64 {
@@ -490,7 +457,6 @@ impl Vk {
             let mut view: Handle = 0;
             check((f.vkCreateImageView)(d, &ivci, null(), &mut view), "texture view")?;
 
-            
             let cai = CommandBufferAllocateInfo { sType: 40, pNext: null(), commandPool: self.pool, level: 0, commandBufferCount: 1 };
             let mut cmd: Ptr = null_mut();
             check((f.vkAllocateCommandBuffers)(d, &cai, &mut cmd), "upload cmd")?;
@@ -529,10 +495,6 @@ impl Vk {
         }
     }
 
-    
-    
-    
-    
     pub fn queue_texture_update(&mut self, tex: &Texture, x: u32, y: u32, w: u32, h: u32, bpp: u32, data: &[u8]) -> Result<(), String> {
         if data.len() as u64 != w as u64 * h as u64 * bpp as u64 {
             return Err(format!("update data is {} bytes, expected {}", data.len(), w * h * bpp));
@@ -548,8 +510,6 @@ impl Vk {
         Ok(())
     }
 
-    
-    
     pub fn retire_texture(&mut self, tex: Texture, sets: &[Handle]) {
         if let Some(i) = self.textures.iter().position(|t| t.image == tex.image) {
             self.textures.swap_remove(i);
@@ -579,7 +539,6 @@ impl Vk {
         self.def.graveyard = keep;
     }
 
-    
     unsafe fn record_uploads(&mut self, cmd: Ptr, slot: usize) -> Result<(), String> {
         if self.def.uploads.is_empty() {
             return Ok(());
@@ -652,13 +611,6 @@ impl Vk {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn render_shot<F>(&mut self, clear: [f32; 4], record: F) -> Result<Vec<u8>, String>
     where
         F: FnOnce(&mut Pass) -> Result<(), String>,
@@ -730,7 +682,6 @@ impl Vk {
                 return Err(e);
             }
             
-            
             let range = ImageSubresourceRange { aspectMask: 1, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0, layerCount: 1 };
             let to_src = ImageMemoryBarrier {
                 sType: 45, pNext: null(), srcAccessMask: 0x100, dstAccessMask: 0x800, 
@@ -751,8 +702,6 @@ impl Vk {
             check((f.vkQueueSubmit)(self.queue, 1, &si, 0), "shot submit")?;
             check((f.vkQueueWaitIdle)(self.queue), "shot wait")?;
 
-            
-            
             let src = std::slice::from_raw_parts(buf.ptr(), bytes as usize);
             let bgra = matches!(self.format, 44 | 50); 
             let mut out = vec![0u8; bytes as usize];
@@ -777,7 +726,6 @@ impl Vk {
         }
     }
 
-    
     pub fn render_triangle(&mut self, clear: [f32; 4]) -> Result<FrameStats, VkError> {
         self.frame(clear, |p| {
             p.bind_pipeline(0);
@@ -786,9 +734,6 @@ impl Vk {
         })
     }
 
-    
-    
-    
     pub fn frame<F>(&mut self, clear: [f32; 4], record: F) -> Result<FrameStats, VkError>
     where
         F: FnOnce(&mut Pass) -> Result<(), String>,
@@ -818,8 +763,6 @@ impl Vk {
         check((self.f.vkWaitForFences)(self.device, 1, &fence, 1, u64::MAX), "wait fence").map_err(fail)?;
         st.fence_ms = t.elapsed().as_secs_f32() * 1000.0;
 
-        
-        
         {
             let f = &*(&self.f as *const Fns);
             let ring = &mut self.rings[slot];
@@ -839,7 +782,6 @@ impl Vk {
         }
         self.reap_graveyard();
 
-        
         let t = Instant::now();
         let mut idx = 0u32;
         let r = (self.f.vkAcquireNextImageKHR)(self.device, self.swapchain, u64::MAX, acquire_sem, 0, &mut idx);
@@ -854,7 +796,6 @@ impl Vk {
         }
         check((self.f.vkResetFences)(self.device, 1, &fence), "reset fence").map_err(fail)?;
 
-        
         let t = Instant::now();
         let f = &*(&self.f as *const Fns); 
         check((f.vkResetCommandBuffer)(cmd, 0), "reset cmd").map_err(fail)?;
@@ -873,10 +814,6 @@ impl Vk {
         }
         let f = &self.f;
         
-        
-        
-        
-        
         let scroll = self.pending_scroll.take();
         let front_ok = self.front != 0 && self.front_ready;
         let iidx = idx as usize;
@@ -884,8 +821,6 @@ impl Vk {
         let img = &self.images[iidx];
         let mut load = false;
         if front_ok {
-            
-            
             
             let layers = ImageSubresourceLayers { aspectMask: 1, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 };
             let region = match scroll {
@@ -941,8 +876,6 @@ impl Vk {
         };
         (f.vkCmdEndRenderPass)(cmd);
         
-        
-        
         if self.front != 0 {
             let range = ImageSubresourceRange { aspectMask: 1, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0, layerCount: 1 };
             let to_src = ImageMemoryBarrier {
@@ -973,7 +906,6 @@ impl Vk {
         st.encode_ms = t.elapsed().as_secs_f32() * 1000.0;
         if let Err(e) = rec {
             
-            
             let si = SubmitInfo {
                 sType: 4, pNext: null(), waitSemaphoreCount: 0, pWaitSemaphores: null(), pWaitDstStageMask: null(),
                 commandBufferCount: 0, pCommandBuffers: null(), signalSemaphoreCount: 0, pSignalSemaphores: null(),
@@ -982,7 +914,6 @@ impl Vk {
             return Err(VkError::Fail(e));
         }
 
-        
         let t = Instant::now();
         let wait_stage = 0x400u32;
         let si = SubmitInfo {
@@ -992,7 +923,6 @@ impl Vk {
         check((f.vkQueueSubmit)(self.queue, 1, &si, fence), "submit").map_err(fail)?;
         st.submit_ms = t.elapsed().as_secs_f32() * 1000.0;
 
-        
         let t = Instant::now();
         let pi = PresentInfo {
             sType: 1000001001, pNext: null(), waitSemaphoreCount: 1, pWaitSemaphores: &img.render_done,
@@ -1006,7 +936,6 @@ impl Vk {
             SUBOPTIMAL | ERROR_OUT_OF_DATE => self.dirty = true,
             other => return Err(fail(format!("present: VkResult {other}"))),
         }
-        
         
         self.images[iidx].initialized = true;
         Ok(st)

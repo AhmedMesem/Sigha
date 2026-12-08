@@ -1,16 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::shaping_data::{CCC_RANGES, COMPOSE, DECOMP};
-
 
 pub fn ccc(c: char) -> u8 {
     let c = c as u32;
@@ -27,7 +15,6 @@ pub fn ccc(c: char) -> u8 {
         .map(|i| CCC_RANGES[i].2)
         .unwrap_or(0)
 }
-
 
 const S_BASE: u32 = 0xAC00;
 const L_BASE: u32 = 0x1100;
@@ -62,8 +49,6 @@ fn decompose_char(c: char, out: &mut Vec<char>) {
     out.push(c);
 }
 
-
-
 fn canonical_order(v: &mut [(char, u8)]) {
     for i in 1..v.len() {
         let mut j = i;
@@ -73,7 +58,6 @@ fn canonical_order(v: &mut [(char, u8)]) {
         }
     }
 }
-
 
 pub fn nfd(s: &str) -> String {
     let mut raw: Vec<char> = Vec::with_capacity(s.len());
@@ -103,7 +87,6 @@ fn compose_pair(starter: char, c: char) -> Option<char> {
         .map(|i| char::from_u32(COMPOSE[i].2).unwrap())
 }
 
-
 pub fn nfc(s: &str) -> String {
     let d = nfd(s);
     let mut out: Vec<char> = Vec::with_capacity(d.len());
@@ -112,7 +95,6 @@ pub fn nfc(s: &str) -> String {
     for c in d.chars() {
         let cc = ccc(c);
         if let Some(s) = starter {
-            
             
             if (last_ccc == 0 || last_ccc < cc) && compose_pair(out[s], c).is_some() {
                 out[s] = compose_pair(out[s], c).unwrap();
@@ -127,4 +109,3 @@ pub fn nfc(s: &str) -> String {
     }
     out.iter().collect()
 }
-

@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::font_layout::{
     Gdef, Layout, Lookup, ReverseChain1, alternate_subst, chain_context1, chain_context2, chain_context3,
     extension, ligature_subst, multiple_subst, reverse_chain1, single_subst,
@@ -28,10 +11,6 @@ const FLAG_IGNORE_LIGATURE: u16 = 0x0004;
 const FLAG_IGNORE_MARK: u16 = 0x0008;
 const FLAG_USE_MARK_FILTERING_SET: u16 = 0x0010;
 const FLAG_MARK_ATTACHMENT_TYPE: u16 = 0xFF00;
-
-
-
-
 
 const STAGE_PLAN: &[(&[u8; 4], u32)] = &[
     (b"rvrn", MASK_GLOBAL),
@@ -53,9 +32,6 @@ const STAGE_PLAN: &[(&[u8; 4], u32)] = &[
     (b"clig", MASK_GLOBAL),
     (b"mset", MASK_GLOBAL),
 ];
-
-
-
 
 fn enabled_features(layout: &Layout, want: &[u8; 4]) -> Vec<u16> {
     let script = layout
@@ -79,23 +55,17 @@ fn enabled_features(layout: &Layout, want: &[u8; 4]) -> Vec<u16> {
     out
 }
 
-
-
-
 fn skipped(flag: u16, mark_set: Option<&[u16]>, gdef: Option<&Gdef>, info: &GlyphInfo) -> bool {
     if is_default_ignorable(info.cp) {
         return true;
     }
     let class = gdef.map_or(0, |g| g.glyph_class(info.gid));
     
-    
-    
     let mark = class == 3 && mark_set.map(|set| set.contains(&info.gid)).unwrap_or(true);
     (class == 1 && flag & FLAG_IGNORE_BASE != 0)
         || (class == 2 && flag & FLAG_IGNORE_LIGATURE != 0)
         || (mark && flag & FLAG_IGNORE_MARK != 0)
 }
-
 
 fn mark_set<'a>(lookup: &Lookup, gdef: Option<&'a Gdef>) -> Option<&'a [u16]> {
     if lookup.flag & FLAG_USE_MARK_FILTERING_SET == 0 {
@@ -114,7 +84,6 @@ fn check_flags(lookup: &Lookup, gdef: Option<&Gdef>) -> Result<(), String> {
     }
     if lookup.flag & FLAG_USE_MARK_FILTERING_SET != 0 {
         
-        
         let i = lookup
             .mark_filtering_set
             .ok_or("lookup flags: the mark filtering flag is set but the lookup names no set")?
@@ -130,20 +99,6 @@ fn check_flags(lookup: &Lookup, gdef: Option<&Gdef>) -> Result<(), String> {
     Ok(())
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 struct Engine<'a> {
     data: &'a [u8],
     layout: &'a Layout,
@@ -158,7 +113,6 @@ impl<'a> Engine<'a> {
             .ok_or_else(|| format!("gsub: lookup index {index} out of range"))
     }
 
-    
     fn reverse_chaining(&self, lookup: &Lookup) -> Result<bool, String> {
         let mut kind = lookup.kind;
         if kind == 7 {
@@ -168,7 +122,6 @@ impl<'a> Engine<'a> {
         Ok(kind == 8)
     }
 
-    
     fn next_match(&self, buf: &[GlyphInfo], lookup: &Lookup, mut i: usize) -> Option<usize> {
         let set = mark_set(lookup, self.gdef);
         while i < buf.len() {
@@ -193,14 +146,9 @@ impl<'a> Engine<'a> {
         None
     }
 
-    
-    
-    
     fn apply(&self, index: u16, mask: u32, buf: &mut Vec<GlyphInfo>) -> Result<(), String> {
         let lookup = self.lookup(index)?;
         check_flags(lookup, self.gdef)?;
-        
-        
         
         if self.reverse_chaining(lookup)? {
             for i in (0..buf.len()).rev() {
@@ -223,8 +171,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    
-    
     fn apply_at(
         &self,
         lookup: &Lookup,
@@ -239,7 +185,6 @@ impl<'a> Engine<'a> {
                 .ok_or("gsub: subtable offset missing")?;
             let mut kind = lookup.kind;
             if kind == 7 {
-                
                 
                 let (real, at) = extension(self.data, off)?;
                 kind = real;
@@ -289,8 +234,6 @@ impl<'a> Engine<'a> {
                 }
                 6 => {
                     
-                    
-                    
                     let format = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
                     if format == 2 {
                         let chain = chain_context2(self.data, off)?;
@@ -318,7 +261,6 @@ impl<'a> Engine<'a> {
                         }
                         Err(e) if e.starts_with("chain context: format") => {
                             
-                            
                             if i == 0 {
                                 let f = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
                                 let slot = usize::from(f).min(3);
@@ -333,8 +275,6 @@ impl<'a> Engine<'a> {
                     }
                 }
                 8 => {
-                    
-                    
                     
                     let rev = reverse_chain1(self.data, off)?;
                     if let Some(at) = rev.covered.iter().position(|g| *g == buf[i].gid) {
@@ -387,12 +327,6 @@ impl<'a> Engine<'a> {
             if !matched {
                 continue;
             }
-            
-            
-            
-            
-            
-            
             
             let mut cluster = buf[i].cluster;
             for p in &positions {
@@ -478,9 +412,6 @@ impl<'a> Engine<'a> {
     }
 }
 
-
-
-
 fn try_chain2_impl(
     engine: &Engine<'_>,
     lookup: &Lookup,
@@ -558,7 +489,6 @@ fn try_chain2_impl(
     Ok(None)
 }
 
-
 fn reverse_neighbours(
     engine: &Engine<'_>,
     lookup: &Lookup,
@@ -589,22 +519,9 @@ fn reverse_neighbours(
     Ok(true)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 thread_local! {
     static SKIPPED_CHAIN_SUBTABLES: std::cell::Cell<[usize; 4]> = const { std::cell::Cell::new([0; 4]) };
 }
-
 
 pub fn skipped_chain_subtables() -> [usize; 4] {
     SKIPPED_CHAIN_SUBTABLES.with(|c| c.get())
@@ -613,7 +530,6 @@ pub fn skipped_chain_subtables() -> [usize; 4] {
 pub fn reset_skipped_chain_subtables() {
     SKIPPED_CHAIN_SUBTABLES.with(|c| c.set([0; 4]));
 }
-
 
 pub fn apply_gsub(
     data: &[u8],
@@ -639,10 +555,3 @@ pub fn apply_gsub(
     }
     Ok(())
 }
-
-
-
-
-
-
-

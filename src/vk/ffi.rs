@@ -1,6 +1,3 @@
-
-
-
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
 use std::ffi::{c_char, c_void, CStr};
@@ -175,7 +172,6 @@ pub struct XcbSurfaceCreateInfo {
     pub connection: *mut c_void,
     pub window: u32,
 }
-
 
 #[repr(C)]
 pub struct Win32SurfaceCreateInfo {
@@ -722,12 +718,6 @@ pub struct VertexInputAttributeDescription {
     pub offset: u32,
 }
 
-
-
-
-
-
-
 #[cfg(not(windows))]
 #[link(name = "dl")]
 unsafe extern "C" {
@@ -745,12 +735,6 @@ extern "system" {
 }
 
 pub type GetInstanceProcAddr = unsafe extern "system" fn(Ptr, *const c_char) -> *mut c_void;
-
-
-
-
-
-
 
 pub fn open_loader() -> Result<GetInstanceProcAddr, String> {
     #[cfg(windows)]
@@ -790,7 +774,6 @@ macro_rules! fns {
         
         pub struct Fns { $(pub $name: unsafe extern "system" fn($($a),*) $(-> $r)?,)* }
         impl Fns {
-            
             
             pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Result<Fns, String> {
                 Ok(Fns { $($name: {
@@ -887,7 +870,6 @@ fns! {
     vkDeviceWaitIdle(Ptr) -> VkResult;
 }
 
-
 pub struct Global {
     pub vkCreateInstance: unsafe extern "system" fn(*const InstanceCreateInfo, *const c_void, *mut Ptr) -> VkResult,
     pub vkEnumerateInstanceExtensionProperties:
@@ -906,4 +888,3 @@ impl Global {
         })
     }
 }
-

@@ -1,27 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::c_void;
-
-
-
-
-
 
 #[cfg(unix)]
 pub type Fd = std::os::fd::RawFd;
@@ -39,7 +16,6 @@ struct PollFd {
 #[cfg(unix)]
 const POLLIN: i16 = 0x001;
 
-
 #[cfg(unix)]
 const EFD_NONBLOCK: i32 = 0x0000_0800;
 #[cfg(unix)]
@@ -54,7 +30,6 @@ unsafe extern "C" {
     fn close(fd: i32) -> i32;
 }
 
-
 #[cfg(unix)]
 pub struct Waker {
     fd: Fd,
@@ -63,7 +38,6 @@ pub struct Waker {
 #[cfg(unix)]
 impl Waker {
     pub fn new() -> Result<Waker, String> {
-        
         
         let fd = unsafe { eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC) };
         if fd < 0 {
@@ -79,9 +53,6 @@ impl Waker {
         self.fd
     }
 
-    
-    
-    
     pub fn wake(&self) {
         let one: u64 = 1;
         unsafe {
@@ -89,9 +60,6 @@ impl Waker {
         }
     }
 
-    
-    
-    
     pub fn drain(&self) {
         loop {
             let mut buf: u64 = 0;
@@ -111,9 +79,6 @@ impl Drop for Waker {
         }
     }
 }
-
-
-
 
 #[cfg(unix)]
 pub fn wait(fds: &[Fd], timeout: Option<std::time::Duration>) -> Result<Vec<Fd>, String> {
@@ -145,13 +110,6 @@ pub fn wait(fds: &[Fd], timeout: Option<std::time::Duration>) -> Result<Vec<Fd>,
         .collect())
 }
 
-
-
-
-
-
-
-
 #[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
@@ -173,7 +131,6 @@ extern "system" {
     ) -> u32;
 }
 
-
 #[cfg(windows)]
 const QS_ALLINPUT: u32 = 0x04FF;
 #[cfg(windows)]
@@ -183,7 +140,6 @@ const WAIT_TIMEOUT: u32 = 258;
 #[cfg(windows)]
 const INFINITE: u32 = 0xFFFF_FFFF;
 
-
 #[cfg(windows)]
 pub struct Waker {
     handle: Fd,
@@ -192,8 +148,6 @@ pub struct Waker {
 #[cfg(windows)]
 impl Waker {
     pub fn new() -> Result<Waker, String> {
-        
-        
         
         let handle = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
         if handle.is_null() {
@@ -219,8 +173,6 @@ impl Waker {
     }
 }
 
-
-
 #[cfg(windows)]
 unsafe impl Send for Waker {}
 #[cfg(windows)]
@@ -234,13 +186,6 @@ impl Drop for Waker {
         }
     }
 }
-
-
-
-
-
-
-
 
 #[cfg(windows)]
 pub fn wait(fds: &[Fd], timeout: Option<std::time::Duration>) -> Result<Vec<Fd>, String> {

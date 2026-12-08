@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -131,10 +118,7 @@ extern "system" {
     fn SetCapture(hwnd: Hwnd) -> Hwnd;
     fn ReleaseCapture() -> i32;
     
-    
-    
     fn SetProcessDPIAware() -> i32;
-    
     
     fn AdjustWindowRectEx(rect: *mut Rect, style: u32, menu: i32, ex_style: u32) -> i32;
     fn SetWindowPos(
@@ -153,26 +137,21 @@ extern "system" {
     
     fn DragAcceptFiles(hwnd: Hwnd, accept: i32);
     
-    
     fn DragQueryFileW(hdrop: *mut c_void, index: u32, buf: *mut u16, cch: u32) -> u32;
     fn DragQueryPoint(hdrop: *mut c_void, pt: *mut Point) -> i32;
     fn DragFinish(hdrop: *mut c_void);
 }
-
 
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 const SW_SHOW: i32 = 5;
 const PM_REMOVE: u32 = 0x0001;
 
-
 const WM_DPICHANGED: u32 = 0x02E0;
 const WM_SETCURSOR: u32 = 0x0020;
 const WM_DROPFILES: u32 = 0x0233;
 
-
 const HTCLIENT: isize = 1;
-
 
 const IDC_ARROW: usize = 32512;
 const IDC_IBEAM: usize = 32513;
@@ -182,7 +161,6 @@ const IDC_HAND: usize = 32649;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOACTIVATE: u32 = 0x0010;
-
 
 const WM_DESTROY: u32 = 0x0002;
 const WM_SIZE: u32 = 0x0005;
@@ -202,24 +180,18 @@ const WM_MOUSEWHEEL: u32 = 0x020A;
 
 const GWLP_USERDATA: i32 = -21;
 
-
 struct Shared {
     events: Vec<InputEvent>,
     size: (u32, u32),
     
-    
-    
-    
     redraw: Arc<AtomicBool>,
     closed: bool,
-    
     
     high_surrogate: Option<u16>,
     pos: (f32, f32),
     
     cursor: CursorKind,
 }
-
 
 pub struct Win32Win {
     hwnd: Hwnd,
@@ -229,7 +201,6 @@ pub struct Win32Win {
 }
 
 impl Win32Win {
-    
     
     pub fn open(title: &str, w: u32, h: u32, min: (u32, u32)) -> Result<Win32Win, String> {
         
@@ -264,10 +235,7 @@ impl Win32Win {
                 class_name: class.as_ptr(),
             };
             
-            
             RegisterClassW(&class);
-            
-            
             
             let (want_w, want_h) = (w.max(min.0), h.max(min.1));
             let (win_w, win_h) = window_size_for_client(want_w, want_h)
@@ -301,7 +269,6 @@ impl Win32Win {
         }
     }
 
-    
     pub fn raw_handles(
         &self,
     ) -> Option<(crate::raw_handle::RawDisplayHandle, crate::raw_handle::RawWindowHandle)> {
@@ -325,15 +292,10 @@ impl Win32Win {
         self.size
     }
 
-    
-    
     pub fn scale(&self) -> Option<f64> {
         unsafe { window_dpi(self.hwnd).map(|dpi| dpi as f64 / 96.0) }
     }
 
-    
-    
-    
     pub fn set_cursor(&mut self, kind: CursorKind) {
         self.shared.borrow_mut().cursor = kind;
     }
@@ -357,8 +319,6 @@ impl Win32Win {
         self.redraw.clone()
     }
 
-    
-    
     pub fn resize(&mut self, w: u32, h: u32) {
         let Some((win_w, win_h)) = window_size_for_client(w, h) else {
             self.request_redraw();
@@ -377,10 +337,6 @@ impl Win32Win {
         }
     }
 
-    
-    
-    
-    
     pub fn pump(&mut self) -> Pump {
         let mut msg = Msg {
             hwnd: std::ptr::null_mut(),
@@ -391,11 +347,6 @@ impl Win32Win {
             x: 0,
             y: 0,
         };
-        
-        
-        
-        
-        
         
         let mut drained = 0;
         loop {
@@ -438,8 +389,6 @@ fn cursor_id(kind: CursorKind) -> usize {
     }
 }
 
-
-
 unsafe fn dropped_paths(hdrop: *mut c_void) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     let n = DragQueryFileW(hdrop, 0xFFFF_FFFF, std::ptr::null_mut(), 0);
@@ -456,13 +405,10 @@ unsafe fn dropped_paths(hdrop: *mut c_void) -> Vec<std::path::PathBuf> {
     out
 }
 
-
 pub struct Pump {
     pub events: Vec<InputEvent>,
     pub destroyed: bool,
 }
-
-
 
 fn window_size_for_client(w: u32, h: u32) -> Option<(i32, i32)> {
     let mut r = Rect {
@@ -478,16 +424,9 @@ fn window_size_for_client(w: u32, h: u32) -> Option<(i32, i32)> {
     Some((r.right - r.left, r.bottom - r.top))
 }
 
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
-
-
-
-
-
-
 
 unsafe fn proc_of(dll: &str, name: &[u8]) -> Option<*mut c_void> {
     let lib = LoadLibraryW(wide(dll).as_ptr());
@@ -501,15 +440,6 @@ unsafe fn proc_of(dll: &str, name: &[u8]) -> Option<*mut c_void> {
         Some(f)
     }
 }
-
-
-
-
-
-
-
-
-
 
 pub fn declare_dpi_awareness() {
     unsafe {
@@ -540,8 +470,6 @@ pub fn declare_dpi_awareness() {
         eprintln!("wui: no dpi awareness: Windows will bitmap-scale this window above 100%");
     }
 }
-
-
 
 unsafe fn window_dpi(hwnd: Hwnd) -> Option<u32> {
     if let Some(p) = proc_of("user32.dll", b"GetDpiForWindow\0") {
@@ -588,10 +516,6 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
         }
         WM_PAINT => {
             
-            
-            
-            
-            
             let mut ps = PaintStruct {
                 hdc: std::ptr::null_mut(),
                 f_erase: 0,
@@ -608,7 +532,6 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
             return 0;
         }
         WM_SETCURSOR => {
-            
             
             if (lparam & 0xffff) == HTCLIENT {
                 let kind = shared.borrow().cursor;
@@ -629,9 +552,6 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
         }
         WM_DPICHANGED => {
             let dpi = (wparam & 0xffff) as u32;
-            
-            
-            
             
             let rect = lparam as *const Rect;
             if !rect.is_null() {
@@ -657,7 +577,6 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
             return 0;
         }
         WM_KEYDOWN | WM_KEYUP => {
-            
             
             let code = ((lparam >> 16) & 0xff) as u16;
             let pressed = msg == WM_KEYDOWN;

@@ -1,32 +1,12 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
 use sigha_base::model::{Block, Doc, Inline, plain};
 
-
 pub const MAX_LEVEL: u8 = 8;
 
-
 type ListBuf = (bool, Vec<(u8, Vec<Inline>)>);
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Slide {
@@ -40,7 +20,6 @@ pub struct Slide {
     
     pub notes: Vec<String>,
 }
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Deck {
@@ -97,18 +76,10 @@ pub fn read(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLimits
     Ok(Deck { slides, warnings })
 }
 
-
 fn file_slide_number(name: &str) -> u32 {
     let file = name.rsplit('/').next().unwrap_or("");
     file.trim_start_matches("slide").trim_end_matches(".xml").parse().unwrap_or(0)
 }
-
-
-
-
-
-
-
 
 #[derive(Clone, Copy, Debug, Default)]
 struct ListStyle {
@@ -149,8 +120,6 @@ fn list_style(pkg: &mut Package, rels: &Rels) -> Result<ListStyle, Error> {
     }
     Ok(style)
 }
-
-
 
 fn shapes(
     tree: &El,
@@ -241,7 +210,6 @@ fn flush(list: &mut Option<ListBuf>, out: &mut Vec<Block>) {
     }
 }
 
-
 fn placeholder(shape: &El) -> Option<String> {
     shape
         .child("nvSpPr")
@@ -250,8 +218,6 @@ fn placeholder(shape: &El) -> Option<String> {
         .and_then(|ph| ph.attr("type"))
         .map(|t| t.to_string())
 }
-
-
 
 fn paragraph_shape(p: &El, style: &ListStyle, inherit: bool) -> (Option<bool>, u8) {
     let pr = p.child("pPr");
@@ -283,7 +249,6 @@ fn paragraph_shape(p: &El, style: &ListStyle, inherit: bool) -> (Option<bool>, u
     (bullet, level)
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Bullet {
     
@@ -293,7 +258,6 @@ enum Bullet {
     Char,
     Ordered,
 }
-
 
 fn runs(p: &El, rels: &Rels) -> Vec<Inline> {
     let mut out: Vec<Inline> = Vec::new();
@@ -329,7 +293,6 @@ fn runs(p: &El, rels: &Rels) -> Vec<Inline> {
     out
 }
 
-
 fn table_rows(tbl: &El, rels: &Rels) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     for tr in tbl.elements().filter(|e| e.local() == "tr") {
@@ -353,8 +316,6 @@ fn table_rows(tbl: &El, rels: &Rels) -> Vec<Vec<String>> {
     }
     rows
 }
-
-
 
 fn picture(shape: &El, pkg: &mut Package, rels: &Rels, budget: &mut ImageBudget, warnings: &mut Vec<String>) -> Result<Option<Block>, Error> {
     let alt = shape.child("nvPicPr").and_then(|n| n.child("cNvPr")).and_then(|c| c.attr("descr")).unwrap_or("").to_string();
@@ -382,8 +343,6 @@ fn picture(shape: &El, pkg: &mut Package, rels: &Rels, budget: &mut ImageBudget,
     budget.charge(bytes.len() as u64)?;
     Ok(Some(Block::Image { alt, src: part, data: images::image_data(bytes, width, height) }))
 }
-
-
 
 fn notes(pkg: &mut Package, rels: &Rels, warnings: &mut Vec<String>) -> Result<Vec<String>, Error> {
     let Some(part) = rels.first("notesSlide").map(|r| r.target.clone()) else {
@@ -414,9 +373,6 @@ fn notes(pkg: &mut Package, rels: &Rels, warnings: &mut Vec<String>) -> Result<V
     }
     Ok(out)
 }
-
-
-
 
 pub fn read_doc(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLimits) -> Result<Parsed, Error> {
     let deck = read(bytes, limits, image_limits)?;

@@ -1,21 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const A: f64 = 3.0;
 
 fn kernel(x: f64) -> f64 {
@@ -30,22 +12,14 @@ fn kernel(x: f64) -> f64 {
     (px.sin() / px) * ((px / A).sin() / (px / A))
 }
 
-
-
-
-
 pub fn lanczos3_rgb(src: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> {
     resample_8(src, w, h, nw, nh, 3, Kernel::Lanczos3)
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kernel {
     
-    
     Lanczos3,
-    
-    
     
     Triangle,
 }
@@ -65,16 +39,6 @@ impl Kernel {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
 
 fn taps_k(src_len: usize, dst_len: usize, k: Kernel) -> Vec<Vec<(usize, f32)>> {
     let mut out = Vec::with_capacity(dst_len);
@@ -104,13 +68,10 @@ fn taps_k(src_len: usize, dst_len: usize, k: Kernel) -> Vec<Vec<(usize, f32)>> {
             }
         }
         
-        
-        
         out.push(row.into_iter().map(|(i, w)| (i, w as f32)).collect());
     }
     out
 }
-
 
 fn resample_8(
     src: &[u8],
@@ -162,9 +123,6 @@ fn resample_8(
     out
 }
 
-
-
-
 fn resample_16(
     src: &[u16],
     w: usize,
@@ -215,12 +173,6 @@ fn resample_16(
     out
 }
 
-
-
-
-
-
-
 pub fn pix(img: &crate::pix::Pix, nw: usize, nh: usize, k: Kernel) -> crate::pix::Pix {
     use crate::pix::Pix;
     let (w, h) = (img.width() as usize, img.height() as usize);
@@ -247,4 +199,3 @@ pub fn pix(img: &crate::pix::Pix, nw: usize, nh: usize, k: Kernel) -> crate::pix
         Pix::Rgba16(b) => go16!(b, Rgba16, 4),
     }
 }
-

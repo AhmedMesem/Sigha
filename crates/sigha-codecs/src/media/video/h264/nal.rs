@@ -1,19 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct Nal<'a> {
@@ -31,14 +16,8 @@ impl<'a> Nal<'a> {
         Ok(Nal { nal_ref_idc: (b[0] >> 5) & 3, kind: b[0] & 0x1f, payload: &b[1..] })
     }
 
-    
     pub fn rbsp(&self) -> Vec<u8> { unescape(self.payload) }
 }
-
-
-
-
-
 
 pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
     let mut starts = Vec::new();
@@ -65,8 +44,6 @@ pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
     out
 }
 
-
-
 pub fn split_avcc(data: &[u8], length_size: usize) -> Result<Vec<Nal<'_>>> {
     if !(1..=4).contains(&length_size) {
         return err(format!("h264: avcC length size {length_size} is not 1, 2 or 4"));
@@ -90,8 +67,6 @@ pub fn split_avcc(data: &[u8], length_size: usize) -> Result<Vec<Nal<'_>>> {
     Ok(out)
 }
 
-
-
 pub fn unescape(ebsp: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(ebsp.len());
     let mut zeros = 0usize;
@@ -106,7 +81,6 @@ pub fn unescape(ebsp: &[u8]) -> Vec<u8> {
     out
 }
 
-
 pub struct Rbsp<'a> {
     d: &'a [u8],
     bit: usize,
@@ -115,7 +89,6 @@ pub struct Rbsp<'a> {
 impl<'a> Rbsp<'a> {
     pub fn new(d: &'a [u8]) -> Self { Rbsp { d, bit: 0 } }
     pub fn tell(&self) -> usize { self.bit }
-    
     
     pub fn len_bits(&self) -> usize { self.d.len() * 8 }
     pub fn is_empty(&self) -> bool { self.bit >= self.d.len() * 8 }
@@ -134,7 +107,6 @@ impl<'a> Rbsp<'a> {
 
     pub fn flag(&mut self) -> Result<bool> { Ok(self.u(1)? == 1) }
 
-    
     pub fn ue(&mut self) -> Result<u32> {
         let mut zeros = 0u32;
         while self.u(1)? == 0 {
@@ -145,22 +117,11 @@ impl<'a> Rbsp<'a> {
         Ok(((1u64 << zeros) - 1 + rest as u64) as u32)
     }
 
-    
     pub fn se(&mut self) -> Result<i32> {
         let k = self.ue()? as i64;
         Ok(if k % 2 == 1 { ((k + 1) / 2) as i32 } else { (-(k / 2)) as i32 })
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn te(&mut self, range: u32) -> Result<u32> {
         if range == 0 {
             return Ok(0);
@@ -177,15 +138,9 @@ impl<'a> Rbsp<'a> {
         Ok(v)
     }
 
-    
-    
     pub fn more_rbsp_data(&self) -> bool {
         let total = self.d.len() * 8;
         if self.bit >= total { return false; }
-        
-        
-        
-        
         
         let mut last = None;
         let mut k = self.bit;
@@ -201,4 +156,3 @@ impl<'a> Rbsp<'a> {
 
     fn bit_at(&self, k: usize) -> u32 { ((self.d[k / 8] >> (7 - (k % 8))) & 1) as u32 }
 }
-

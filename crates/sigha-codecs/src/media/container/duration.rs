@@ -1,18 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::container::{mkv, mp4};
-
 
 pub fn seconds(data: &[u8]) -> Option<f64> {
     if data.len() >= 8 && &data[4..8] == b"ftyp" {
@@ -27,15 +13,11 @@ pub fn seconds(data: &[u8]) -> Option<f64> {
 fn mp4_seconds(data: &[u8]) -> Option<f64> {
     let tracks = mp4::tracks(data).ok()?;
     
-    
     let t = tracks.iter().find(|t| &t.handler == b"vide").or_else(|| tracks.first())?;
     let scale = if t.timescale == 0 { return None } else { t.timescale as f64 };
     
-    
-    
     let samples: u64 = t.stts.iter().map(|&(count, delta)| count as u64 * delta as u64).sum();
     let mut secs = if samples > 0 { samples as f64 / scale } else { t.duration as f64 / scale };
-    
     
     if t.edit_start > 0 {
         let skip = t.edit_start as f64 / scale;
@@ -47,7 +29,6 @@ fn mp4_seconds(data: &[u8]) -> Option<f64> {
 fn mkv_seconds(data: &[u8]) -> Option<f64> {
     let (tracks, segment_seconds) = mkv::tracks(data).ok()?;
     if segment_seconds > 0.0 { return Some(segment_seconds); }
-    
     
     let mut best: f64 = 0.0;
     for t in &tracks {

@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Form {
     pub iso: char,
@@ -28,8 +15,6 @@ const fn f(iso: char, fin: char, ini: char, med: char) -> Form {
         med,
     }
 }
-
-
 
 fn form_of(c: char) -> Option<Form> {
     Some(match c {
@@ -80,8 +65,6 @@ fn form_of(c: char) -> Option<Form> {
     })
 }
 
-
-
 pub fn is_mark(c: char) -> bool {
     matches!(c,
         '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{06D6}'..='\u{06ED}' | '\u{08D3}'..='\u{08FF}')
@@ -89,22 +72,17 @@ pub fn is_mark(c: char) -> bool {
 
 pub use crate::mark_anchors::MarkAnchors;
 
-
 fn is_tatweel(c: char) -> bool {
     c == '\u{0640}'
 }
-
 
 fn joins_forward(c: char) -> bool {
     is_tatweel(c) || form_of(c).map(|f| f.ini != '\0').unwrap_or(false)
 }
 
-
-
 fn joins_backward(c: char) -> bool {
     c != '\u{0621}' && (is_tatweel(c) || form_of(c).is_some())
 }
-
 
 pub(crate) fn lam_alef(alef: char) -> Option<(char, char)> {
     Some(match alef {
@@ -115,7 +93,6 @@ pub(crate) fn lam_alef(alef: char) -> Option<(char, char)> {
         _ => return None,
     })
 }
-
 
 pub fn shape_run(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
@@ -150,7 +127,6 @@ pub fn shape_run(s: &str) -> String {
         }
         let next = chars.get(j).copied();
 
-        
         if c == '\u{0644}' {
             if let Some(alef) = next {
                 if let Some((iso, fin)) = lam_alef(alef) {
@@ -183,9 +159,6 @@ pub fn shape_run(s: &str) -> String {
     out
 }
 
-
-
-
 pub(crate) fn rev_clusters(s: &str) -> String {
     let mut clusters: Vec<String> = Vec::new();
     for c in s.chars() {
@@ -197,4 +170,3 @@ pub(crate) fn rev_clusters(s: &str) -> String {
     clusters.reverse();
     clusters.concat()
 }
-

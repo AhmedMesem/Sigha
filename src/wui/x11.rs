@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 
@@ -45,31 +31,21 @@ const EV_PROPERTY_NOTIFY: u8 = 28;
 const EV_SELECTION_REQUEST: u8 = 30;
 const EV_SELECTION_NOTIFY: u8 = 31;
 
-
 const EV_GENERIC: u8 = 35;
 
 const OP_QUERY_EXTENSION: u8 = 98;
 
-
-
-
 const XI_QUERY_VERSION: u8 = 47;
 const XI_SELECT_EVENTS: u8 = 46;
 
-
 const XI_ALL_DEVICES: u16 = 0;
-
-
-
 
 const XI_TOUCH_BEGIN: u16 = 18;
 const XI_TOUCH_UPDATE: u16 = 19;
 const XI_TOUCH_END: u16 = 20;
 
-
 const XI_MAJOR: u16 = 2;
 const XI_MINOR: u16 = 2;
-
 
 const CW_EVENT_MASK: u32 = 0x0000_0800;
 
@@ -86,13 +62,7 @@ const MASK_EXPOSURE: u32 = 0x0000_8000;
 const MASK_STRUCTURE: u32 = 0x0002_0000;
 const MASK_FOCUS: u32 = 0x0020_0000;
 
-
 const MASK_PROPERTY_CHANGE: u32 = 0x0040_0000;
-
-
-
-
-
 
 pub const WINDOW_EVENT_MASK: u32 = MASK_KEY_PRESS
     | MASK_KEY_RELEASE
@@ -105,23 +75,11 @@ pub const WINDOW_EVENT_MASK: u32 = MASK_KEY_PRESS
     | MASK_STRUCTURE
     | MASK_FOCUS;
 
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     
-    
-    
-    
-    
-    
     Expose,
     Configure { width: u16, height: u16 },
-    
     
     Scale(f32),
     Key { code: u8, state: u16, press: bool },
@@ -131,17 +89,11 @@ pub enum Event {
     Leave,
     Focus(bool),
     
-    
-    
-    
     Touch { id: u32, x: i16, y: i16, phase: TouchPhase },
-    
     
     Close,
     Destroyed,
 }
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchPhase {
@@ -149,7 +101,6 @@ pub enum TouchPhase {
     Update,
     End,
 }
-
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Atoms {
@@ -159,8 +110,6 @@ pub struct Atoms {
     pub property: u32,
     pub atom: u32,
     pub integer: u32,
-    
-    
     
     pub string: u32,
     pub cardinal: u32,
@@ -203,9 +152,6 @@ impl From<std::io::Error> for X11Error {
 pub struct X11 {
     sock: UnixStream,
     
-    
-    
-    
     rx: Vec<u8>,
     pub root: u32,
     id_base: u32,
@@ -214,17 +160,13 @@ pub struct X11 {
     seq: u16,
     pub atoms: Atoms,
     
-    
     resource_manager: u32,
-    
     
     scale: Option<f32>,
     
     screen_px: (u16, u16),
     
-    
     xi_opcode: Option<u8>,
-    
     
     xi_minor: u16,
 }
@@ -232,9 +174,6 @@ pub struct X11 {
 fn pad(n: usize) -> usize {
     (4 - (n % 4)) % 4
 }
-
-
-
 
 fn cookie_for(display: u16) -> Option<(Vec<u8>, Vec<u8>)> {
     let path = std::env::var("XAUTHORITY").ok()?;
@@ -277,23 +216,11 @@ fn cookie_for(display: u16) -> Option<(Vec<u8>, Vec<u8>)> {
 
 impl X11 {
     
-    
     pub fn connect() -> Result<X11, X11Error> {
         Self::connect_display(std::env::var("DISPLAY").ok().as_deref())
     }
 
-    
-    
-    
     pub fn connect_display(display: Option<&str>) -> Result<X11, X11Error> {
-        
-        
-        
-        
-        
-        
-        
-        
         
         let mut last = X11Error::NoDisplay;
         for attempt in 0..3u64 {
@@ -331,7 +258,6 @@ impl X11 {
                 
                 let home = std::env::var("HOME").unwrap_or_default();
                 if !home.is_empty() {
-                    
                     
                     unsafe { std::env::set_var("XAUTHORITY", format!("{home}/.Xauthority")); }
                     let c = cookie_for(num).unwrap_or_default();
@@ -407,23 +333,14 @@ impl X11 {
         x.atoms.wm_client_machine = x.intern("WM_CLIENT_MACHINE")?;
         x.atoms.net_wm_pid = x.intern("_NET_WM_PID")?;
         
-        
-        
-        
         x.resource_manager = x.intern("RESOURCE_MANAGER")?;
         x.select_input(root, MASK_PROPERTY_CHANGE)?;
         x.scale = x.read_xft_scale()?;
-        
-        
-        
         
         x.xi_opcode = x.query_xinput();
         Ok(x)
     }
 
-    
-    
-    
     fn query_xinput(&mut self) -> Option<u8> {
         let opcode = self.query_extension("XInputExtension").ok()??;
         let mut req = vec![opcode, XI_QUERY_VERSION, 2, 0];
@@ -431,7 +348,6 @@ impl X11 {
         req.extend_from_slice(&XI_MINOR.to_le_bytes());
         self.send(&req).ok()?;
         let reply = self.read_reply().ok()?;
-        
         
         let minor = u16::from_le_bytes([reply[10], reply[11]]);
         if minor < 2 {
@@ -441,9 +357,6 @@ impl X11 {
         Some(opcode)
     }
 
-    
-    
-    
     fn query_extension(&mut self, name: &str) -> Result<Option<u8>, X11Error> {
         let mut req = vec![OP_QUERY_EXTENSION, 0];
         req.extend_from_slice(&((2 + (name.len() + pad(name.len())) / 4) as u16).to_le_bytes());
@@ -456,9 +369,6 @@ impl X11 {
         Ok(if reply[8] == 0 { None } else { Some(reply[9]) })
     }
 
-    
-    
-    
     pub fn select_touch(&mut self, win: u32) -> Result<(), X11Error> {
         let Some(op) = self.xi_opcode else {
             return Ok(());
@@ -467,13 +377,6 @@ impl X11 {
         self.send(&req)?;
         Ok(())
     }
-
-    
-    
-
-
-    
-    
 
     fn next_id(&mut self) -> u32 {
         let id = self.id_base | (self.next_id << self.id_mask.trailing_zeros());
@@ -487,14 +390,6 @@ impl X11 {
         Ok(self.seq)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn create_input_output_window(&mut self, w: u16, h: u16) -> Result<u32, X11Error> {
         let wid = self.next_id();
         let mut req = vec![OP_CREATE_WINDOW, 0]; 
@@ -513,9 +408,6 @@ impl X11 {
         Ok(wid)
     }
 
-    
-    
-    
     pub fn map_window(&mut self, win: u32) -> Result<(), X11Error> {
         let mut req = vec![OP_MAP_WINDOW, 0];
         req.extend_from_slice(&2u16.to_le_bytes());
@@ -524,10 +416,6 @@ impl X11 {
         Ok(())
     }
 
-    
-    
-    
-    
     pub fn select_input(&mut self, win: u32, mask: u32) -> Result<(), X11Error> {
         let mut req = vec![OP_CHANGE_WINDOW_ATTRIBUTES, 0];
         req.extend_from_slice(&4u16.to_le_bytes()); 
@@ -538,9 +426,6 @@ impl X11 {
         Ok(())
     }
 
-    
-    
-    
     pub fn resize_window(&mut self, win: u32, w: u16, h: u16) -> Result<(), X11Error> {
         let mut req = vec![OP_CONFIGURE_WINDOW, 0];
         req.extend_from_slice(&5u16.to_le_bytes()); 
@@ -552,10 +437,6 @@ impl X11 {
         Ok(())
     }
 
-    
-    
-    
-    
     pub fn send_client_message(
         &mut self,
         win: u32,
@@ -577,25 +458,11 @@ impl X11 {
         Ok(())
     }
 
-    
-    
-    
-
-    
-    
-    
     pub fn fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
         self.sock.as_raw_fd()
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn set_window_properties(
         &mut self,
         win: u32,
@@ -613,9 +480,6 @@ impl X11 {
             8,
         )?;
         
-        
-        
-        
         let mut hints = [0u32; 18];
         hints[0] = 16 | 256;
         hints[5] = min.0;
@@ -629,8 +493,6 @@ impl X11 {
         self.change_property(win, self.atoms.wm_normal_hints, self.atoms.wm_size_hints, &bytes, 32)?;
         let del = self.atoms.wm_delete_window.to_le_bytes();
         self.change_property(win, self.atoms.wm_protocols, self.atoms.atom, &del, 32)?;
-        
-        
         
         let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
         let host = host.trim_end_matches('\n');
@@ -660,7 +522,6 @@ impl X11 {
         Ok(u32::from_le_bytes([reply[8], reply[9], reply[10], reply[11]]))
     }
 
-    
     fn read_reply(&mut self) -> Result<[u8; 32], X11Error> {
         loop {
             let p = self.next_packet()?;
@@ -673,18 +534,10 @@ impl X11 {
         }
     }
 
-    
     fn read_event(&mut self) -> Result<[u8; 32], X11Error> {
         self.next_packet()
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn fill(&mut self, blocking: bool) -> Result<usize, X11Error> {
         let mut tmp = [0u8; 4096];
         let mut total = 0usize;
@@ -705,13 +558,10 @@ impl X11 {
             }
         };
         
-        
         self.sock.set_nonblocking(false)?;
         result
     }
 
-    
-    
     fn next_packet(&mut self) -> Result<[u8; 32], X11Error> {
         while self.rx.len() < 32 {
             if self.fill(true)? == 0 {
@@ -724,8 +574,6 @@ impl X11 {
         Ok(p)
     }
 
-    
-    
     fn read_exact_buffered(&mut self, out: &mut [u8]) -> Result<(), X11Error> {
         while self.rx.len() < out.len() {
             if self.fill(true)? == 0 {
@@ -737,23 +585,12 @@ impl X11 {
         Ok(())
     }
 
-    
-    
-    
-    
-    
-    
     pub fn pump(&mut self) -> Vec<Event> {
         let mut out = Vec::new();
         if self.fill(false).is_err() {
             return out;
         }
         while self.rx.len() >= 32 {
-            
-            
-            
-            
-            
             
             let extra = if self.rx[0] & 0x7f == EV_GENERIC && Some(self.rx[1]) == self.xi_opcode {
                 4 * u32::from_le_bytes([self.rx[4], self.rx[5], self.rx[6], self.rx[7]]) as usize
@@ -769,7 +606,6 @@ impl X11 {
             let mut p = [0u8; 32];
             p.copy_from_slice(&whole[..32]);
             
-            
             if p[0] == 0 || p[0] == 1 {
                 continue;
             }
@@ -780,7 +616,6 @@ impl X11 {
                 continue;
             }
             if p[0] & 0x7f == EV_PROPERTY_NOTIFY {
-                
                 
                 let window = u32::from_le_bytes([p[4], p[5], p[6], p[7]]);
                 let atom = u32::from_le_bytes([p[8], p[9], p[10], p[11]]);
@@ -807,9 +642,6 @@ impl X11 {
         self.scale.map(|s| s as f64)
     }
 
-    
-    
-    
     pub fn screen_px(&self) -> Option<(u32, u32)> {
         let (w, h) = self.screen_px;
         if w == 0 || h == 0 {
@@ -819,14 +651,6 @@ impl X11 {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn read_xft_scale(&mut self) -> Result<Option<f32>, X11Error> {
         let (_, bytes) = self.get_property(self.root, self.resource_manager)?;
         if bytes.is_empty() {
@@ -876,7 +700,6 @@ impl X11 {
         Ok((ty, data))
     }
 
-    
     fn convert(&mut self, window: u32, target: u32) -> Result<(u32, Vec<u8>), X11Error> {
         let mut req = vec![OP_CONVERT_SELECTION, 0];
         req.extend_from_slice(&6u16.to_le_bytes());
@@ -890,14 +713,11 @@ impl X11 {
         loop {
             let ev = self.read_event()?;
             
-            
-            
             if ev[0] & 0x7f == EV_SELECTION_NOTIFY {
                 let answer = u16::from_le_bytes([ev[2], ev[3]]);
                 if answer != seq {
                     continue;
                 }
-                
                 
                 let prop = u32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                 if prop == 0 {
@@ -908,8 +728,6 @@ impl X11 {
         }
     }
 
-    
-    
     pub fn read_text(&mut self) -> Option<String> {
         let win = self.create_window().ok()?;
         let (ty, targets) = self.convert(win, self.atoms.targets).ok()?;
@@ -929,10 +747,6 @@ impl X11 {
         String::from_utf8(data).ok()
     }
 
-    
-
-    
-    
     pub fn own_text(&mut self, text: &str) -> Result<u32, X11Error> {
         let win = self.create_window()?;
         let mut req = vec![OP_SET_SELECTION_OWNER, 0];
@@ -945,12 +759,6 @@ impl X11 {
         Ok(win)
     }
 
-    
-    
-    
-    
-    
-    
     pub fn set_window_icon(&mut self, win: u32, rgba: &[u8], size: u32) -> Result<(), X11Error> {
         let property = self.intern("_NET_WM_ICON")?;
         let ty = self.intern("CARDINAL")?;
@@ -974,8 +782,6 @@ impl X11 {
         req.push(format);
         req.extend_from_slice(&[0, 0, 0]);
         
-        
-        
         let elements = if format == 32 {
             (data.len() / 4) as u32
         } else {
@@ -988,10 +794,7 @@ impl X11 {
         Ok(())
     }
 
-    
     fn serve_one(&mut self, win: u32, text: &str) -> Result<(), X11Error> {
-        
-        
         
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
@@ -1005,7 +808,6 @@ impl X11 {
             if ev[0] & 0x7f != EV_SELECTION_REQUEST {
                 continue;
             }
-            
             
             let requestor = u32::from_le_bytes([ev[12], ev[13], ev[14], ev[15]]);
             let target = u32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
@@ -1045,21 +847,7 @@ impl X11 {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn xi_select_touch_request(op: u8, win: u32) -> Vec<u8> {
-    
     
     let mut mask = [0u8; 4];
     for t in [XI_TOUCH_BEGIN, XI_TOUCH_UPDATE, XI_TOUCH_END] {
@@ -1073,25 +861,15 @@ fn xi_select_touch_request(op: u8, win: u32) -> Vec<u8> {
     req.extend_from_slice(&(mask.len() as u16 / 4).to_le_bytes());
     req.extend_from_slice(&mask);
     
-    
     let len = (req.len() / 4) as u16;
     req[2..4].copy_from_slice(&len.to_le_bytes());
     req
 }
 
-
-
 fn fp1616(b: &[u8]) -> i16 {
     let v = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
     (v as f64 / 65536.0).round() as i16
 }
-
-
-
-
-
-
-
 
 fn decode_generic(p: &[u8], xi_opcode: Option<u8>) -> Option<Event> {
     let op = xi_opcode?;
@@ -1109,13 +887,6 @@ fn decode_generic(p: &[u8], xi_opcode: Option<u8>) -> Option<Event> {
     let id = u32::from_le_bytes([p[16], p[17], p[18], p[19]]);
     Some(Event::Touch { id, x: fp1616(&p[40..44]), y: fp1616(&p[44..48]), phase })
 }
-
-
-
-
-
-
-
 
 fn decode(p: &[u8; 32], wm_protocols: u32, wm_delete: u32) -> Option<Event> {
     let u16_at = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
@@ -1146,11 +917,7 @@ fn decode(p: &[u8; 32], wm_protocols: u32, wm_delete: u32) -> Option<Event> {
         EV_EXPOSE => Event::Expose,
         EV_DESTROY => Event::Destroyed,
         
-        
-        
         EV_CONFIGURE => Event::Configure { width: u16_at(20), height: u16_at(22) },
-        
-        
         
         EV_CLIENT_MESSAGE => {
             if u32_at(8) == wm_protocols && u32_at(16) == wm_delete {
@@ -1163,22 +930,12 @@ fn decode(p: &[u8; 32], wm_protocols: u32, wm_delete: u32) -> Option<Event> {
     })
 }
 
-
-
 struct Setup {
     root: u32,
     id_base: u32,
     id_mask: u32,
     screen_px: (u16, u16),
 }
-
-
-
-
-
-
-
-
 
 fn parse_setup(body: &[u8]) -> Result<Setup, X11Error> {
     if body.len() < 32 {
@@ -1194,7 +951,6 @@ fn parse_setup(body: &[u8]) -> Result<Setup, X11Error> {
     }
     let root = u32::from_le_bytes([body[off], body[off + 1], body[off + 2], body[off + 3]]);
     
-    
     let screen_px = if off + 24 <= body.len() {
         (
             u16::from_le_bytes([body[off + 20], body[off + 21]]),
@@ -1205,10 +961,6 @@ fn parse_setup(body: &[u8]) -> Result<Setup, X11Error> {
     };
     Ok(Setup { root, id_base, id_mask, screen_px })
 }
-
-
-
-
 
 fn dpi_from_resources(text: &str) -> Option<f64> {
     for line in text.lines() {
@@ -1224,4 +976,3 @@ fn dpi_from_resources(text: &str) -> Option<f64> {
     }
     None
 }
-

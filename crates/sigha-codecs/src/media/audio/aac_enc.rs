@@ -1,22 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aac;
 use super::aac_tables::{book, DIM, LAV, UNSIGNED};
 use crate::media::util::{err, MediaError, Result};
-
 
 #[derive(Clone, Debug)]
 pub struct Codebook {
@@ -25,18 +9,13 @@ pub struct Codebook {
     
     pub lav: i16,
     
-    
     pub unsigned: bool,
-    
-    
     
     codes: Vec<(Vec<i16>, u8, u16)>,
     index: std::collections::HashMap<Vec<i16>, usize>,
 }
 
 impl Codebook {
-    
-    
     
     pub fn new(n: usize) -> Codebook {
         let table = book(n);
@@ -48,30 +27,20 @@ impl Codebook {
         for (i, &(len, code)) in table.iter().enumerate() {
             let t = tuple(i, dim, lav, unsigned);
             
-            
-            
-            
             index.insert(t.clone(), i);
             codes.push((t, len, code));
         }
         Codebook { dim, lav, unsigned, codes, index }
     }
 
-    
-    
-    
-    
     pub fn code(&self, t: &[i16]) -> Option<(u8, u16)> {
         self.index.get(t).map(|&i| (self.codes[i].1, self.codes[i].2))
     }
 
-    
-    
     pub fn symbols(&self) -> impl Iterator<Item = &(Vec<i16>, u8, u16)> {
         self.codes.iter()
     }
 
-    
     pub fn fits(&self, t: &[i16]) -> bool {
         t.len() == self.dim
             && t.iter().all(|&v| {
@@ -83,8 +52,6 @@ impl Codebook {
             })
     }
 }
-
-
 
 fn tuple(i: usize, dim: usize, lav: i16, unsigned: bool) -> Vec<i16> {
     let base = if unsigned { lav as usize + 1 } else { 2 * lav as usize + 1 };
@@ -98,13 +65,6 @@ fn tuple(i: usize, dim: usize, lav: i16, unsigned: bool) -> Vec<i16> {
     v.reverse();
     v
 }
-
-
-
-
-
-
-
 
 pub fn adts_header(frame_len: usize, object_type: u8, sample_rate: u32, channels: u8) -> Result<[u8; 7]> {
     let freq_index = aac::SAMPLE_RATES
@@ -137,7 +97,6 @@ pub fn adts_header(frame_len: usize, object_type: u8, sample_rate: u32, channels
     ])
 }
 
-
 pub fn adts_frame(payload: &[u8], object_type: u8, sample_rate: u32, channels: u8) -> Result<Vec<u8>> {
     let h = adts_header(payload.len(), object_type, sample_rate, channels)?;
     let mut out = Vec::with_capacity(payload.len() + 7);
@@ -145,4 +104,3 @@ pub fn adts_frame(payload: &[u8], object_type: u8, sample_rate: u32, channels: u
     out.extend_from_slice(payload);
     Ok(out)
 }
-

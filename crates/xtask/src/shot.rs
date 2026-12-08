@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -101,7 +90,6 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 }
-
 
 fn newer_source(root: &Path, bin: &Path) -> Option<PathBuf> {
     let built = std::fs::metadata(bin).ok()?.modified().ok()?;

@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::process::Command;
 
 pub fn run(args: &[String]) -> i32 {

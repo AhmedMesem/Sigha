@@ -1,23 +1,12 @@
-
-
-
-
-
-
-
-
 use crate::model::{Block, Doc};
-
 
 pub fn delimiter_for(ext: &str) -> u8 {
     if ext.eq_ignore_ascii_case("tsv") { b'\t' } else { b',' }
 }
 
-
 pub fn read(bytes: &[u8], delimiter: u8) -> Doc {
     read_text(&decode(bytes), delimiter)
 }
-
 
 pub fn read_text(text: &str, delimiter: u8) -> Doc {
     let rows = parse(text, delimiter);
@@ -25,27 +14,17 @@ pub fn read_text(text: &str, delimiter: u8) -> Doc {
         return Doc::default();
     }
     
-    
-    
-    
-    
-    
-    
     Doc { title: None, blocks: vec![Block::table(None, rows)], date1904: false }
 }
-
-
 
 fn decode(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     match std::str::from_utf8(bytes) {
         Ok(t) => t.to_string(),
         
-        
         Err(_) => crate::repair::text_of_bytes(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned()),
     }
 }
-
 
 pub fn parse(text: &str, delimiter: u8) -> Vec<Vec<String>> {
     let bytes = text.as_bytes();
@@ -70,7 +49,6 @@ pub fn parse(text: &str, delimiter: u8) -> Vec<Vec<String>> {
                     i += 1;
                 }
                 _ => {
-                    
                     
                     let rest = text.get(i..).unwrap_or("");
                     let mut chars = rest.chars();
@@ -125,4 +103,3 @@ pub fn parse(text: &str, delimiter: u8) -> Vec<Vec<String>> {
     }
     rows
 }
-

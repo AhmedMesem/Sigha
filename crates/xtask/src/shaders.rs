@@ -1,19 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::PathBuf;
 
 const SOURCES: [&str; 3] = ["triangle", "quad", "wui"];

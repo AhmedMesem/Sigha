@@ -1,31 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::draw::Cmd;
 use super::input::{Event, Key};
 use super::strings::Lang;
 use super::text::TextEngine;
 use super::theme;
 use super::tree::{Button, Column, Constraints, Container, Ctx, Hit, Row, Sized, Text, TextField, TextSink, Widget};
-
 
 pub const ID_INDEX: u64 = 1970;
 pub const ID_TEXT: u64 = 1971;
@@ -49,7 +27,6 @@ fn solid(c: theme::Rgba) -> [f32; 4] {
 fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(w)
 }
-
 
 struct Words {
     title: &'static str,
@@ -90,7 +67,6 @@ fn words(lang: Lang) -> Words {
     }
 }
 
-
 pub fn title(lang: Lang) -> &'static str {
     words(lang).title
 }
@@ -100,7 +76,6 @@ enum Focus {
     Index,
     Text,
 }
-
 
 pub struct Editor {
     path: String,
@@ -124,7 +99,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    
     
     pub fn open(path: &str, lang: Lang, rtl: bool) -> Editor {
         let mut index = TextField::new(ID_INDEX, 72.0, 30.0);
@@ -165,8 +139,6 @@ impl Editor {
         ed
     }
 
-    
-    
     fn refresh_hint(&mut self) {
         let parsed: Option<usize> = self.index.value.trim().parse().ok();
         match parsed {
@@ -196,9 +168,6 @@ impl Editor {
         }
     }
 
-    
-    
-    
     pub fn apply(&mut self) {
         let w = words(self.lang);
         let raw = self.index.value.trim().to_string();
@@ -221,8 +190,6 @@ impl Editor {
         match crate::docx_edit::set_paragraph_text(&self.path, index, &self.text.value, Some(&now)) {
             Ok(_note) => {
                 
-                
-                
                 self.notice = words(self.lang).done.replace("{n}", &index.to_string());
                 self.notice_error = false;
                 self.hint = self.text.value.clone();
@@ -237,7 +204,6 @@ impl Editor {
         }
     }
 
-    
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
     }
@@ -250,13 +216,10 @@ impl Editor {
         self.closed = true;
     }
 
-    
     pub fn path(&self) -> &str {
         &self.path
     }
 
-    
-    
     pub fn handle(&mut self, event: &Event) -> bool {
         match event {
             Event::Text(c) => {
@@ -306,7 +269,6 @@ impl Editor {
 
     fn type_char(&mut self, c: char) {
         
-        
         if self.focus == Focus::Index && !c.is_ascii_digit() {
             return;
         }
@@ -340,7 +302,6 @@ impl Editor {
         field.caret = (field.caret as i32 + by).clamp(0, n) as usize;
     }
 
-    
     pub fn click(&mut self, id: u64) -> bool {
         match id {
             ID_INDEX => {
@@ -363,7 +324,6 @@ impl Editor {
         }
     }
 
-    
     fn window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let words = words(self.lang);
         let inner = (w - 2.0 * PAD).max(80.0);
@@ -498,9 +458,6 @@ impl Editor {
         })
     }
 
-    
-    
-    
     pub fn render(
         &self,
         engine: &mut TextEngine,
@@ -546,4 +503,3 @@ impl Editor {
         (out, hits, ctx.uploads)
     }
 }
-

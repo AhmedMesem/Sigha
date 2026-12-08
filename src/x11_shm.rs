@@ -1,26 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 
@@ -73,8 +50,6 @@ fn pad(n: usize) -> usize {
     (4 - (n % 4)) % 4
 }
 
-
-
 fn cookie_for(path: &str, display: u16) -> Option<(Vec<u8>, Vec<u8>)> {
     let data = std::fs::read(path).ok()?;
     let mut i = 0usize;
@@ -113,7 +88,6 @@ fn cookie_for(path: &str, display: u16) -> Option<(Vec<u8>, Vec<u8>)> {
     best
 }
 
-
 struct Segment {
     shmseg: u32,
     ptr: *mut u8,
@@ -135,8 +109,6 @@ pub struct X11Shm {
 }
 
 impl X11Shm {
-    
-    
     
     pub fn connect(window: u32) -> Result<X11Shm, ShmError> {
         let display = std::env::var("DISPLAY").map_err(|_| ShmError::NoDisplay)?;
@@ -203,7 +175,6 @@ impl X11Shm {
             return Err(ShmError::Protocol("truncated setup".into()));
         }
         
-        
         let root_visual = u32::from_le_bytes([body[off + 32], body[off + 33], body[off + 34], body[off + 35]]);
         let root_depth = body[off + 38];
         let n_depths = body[off + 39] as usize;
@@ -229,7 +200,6 @@ impl X11Shm {
                 if depth == root_depth && vid == root_visual {
                     visual_desc =
                         format!("depth {depth}, class {class}, masks {red:#x}/{green:#x}/{blue:#x}");
-                    
                     
                     visual_ok =
                         depth == 24 && class == 4 && red == 0xff0000 && green == 0xff00 && blue == 0xff;
@@ -260,7 +230,6 @@ impl X11Shm {
         Ok(())
     }
 
-    
     fn read_reply(&mut self) -> Result<[u8; 32], ShmError> {
         loop {
             let mut p = [0u8; 32];
@@ -280,7 +249,6 @@ impl X11Shm {
         }
     }
 
-    
     fn sync(&mut self) -> Result<(), ShmError> {
         let req = [OP_GET_INPUT_FOCUS, 0, 1, 0];
         self.send(&req)?;
@@ -288,8 +256,6 @@ impl X11Shm {
         Ok(())
     }
 
-    
-    
     fn query_shm(&mut self) -> Result<u8, ShmError> {
         let name = b"MIT-SHM";
         let mut req = vec![OP_QUERY_EXTENSION, 0];
@@ -304,7 +270,6 @@ impl X11Shm {
             return Err(ShmError::NoShm);
         }
         let major = reply[9];
-        
         
         let req = [major, 0, 1, 0];
         self.send(&req)?;
@@ -324,10 +289,6 @@ impl X11Shm {
         Ok(gc)
     }
 
-    
-    
-    
-    
     pub fn ensure(&mut self, w: u32, h: u32) -> Result<*mut u8, ShmError> {
         let len = (w as usize) * (h as usize) * 4;
         if let Some(seg) = &self.seg {
@@ -360,7 +321,6 @@ impl X11Shm {
         req.extend_from_slice(&[0, 0, 0, 0]);
         self.send(&req)?;
         
-        
         unsafe { shmctl(shmid, IPC_RMID, std::ptr::null_mut()) };
         self.sync()?; 
         self.seg = Some(Segment { shmseg, ptr, len });
@@ -369,15 +329,11 @@ impl X11Shm {
         Ok(ptr)
     }
 
-    
     pub fn put(&mut self) -> Result<(), ShmError> {
         let Some(seg) = &self.seg else {
             return Err(ShmError::Protocol("put with no segment".into()));
         };
         let (shmseg, w, h) = (seg.shmseg, self.w, self.h);
-        
-        
-        
         
         let mut req = vec![self.shm_major, 3];
         req.extend_from_slice(&10u16.to_le_bytes());
@@ -401,9 +357,6 @@ impl X11Shm {
         self.sync()
     }
 
-    
-    
-    
     pub fn put_band(&mut self, y0: u32, y1: u32) -> Result<(), ShmError> {
         let Some(seg) = &self.seg else {
             return Err(ShmError::Protocol("put with no segment".into()));
@@ -449,7 +402,6 @@ impl X11Shm {
         }
     }
 
-    
     pub fn size(&self) -> (u32, u32) {
         (self.w, self.h)
     }

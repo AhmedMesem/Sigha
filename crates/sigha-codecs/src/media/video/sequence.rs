@@ -1,28 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::mpeg4::{self, Vol, VopType};
 use super::mpeg4_decode::{self, Frame};
 use crate::media::container::{avi, mkv, mp4};
 use crate::media::util::{err, MediaError};
 
-
 #[derive(Debug)]
 pub enum OpenError {
-    
     
     NotOurs(String),
     
@@ -37,7 +19,6 @@ impl std::fmt::Display for OpenError {
     }
 }
 
-
 pub struct VideoSource {
     data: Vec<u8>,
     
@@ -47,7 +28,6 @@ pub struct VideoSource {
     pos: usize,
     
     prev: Option<Frame>,
-    
     
     out: Option<Frame>,
     
@@ -61,15 +41,8 @@ impl VideoSource {
     pub fn height(&self) -> usize { self.vol.height }
     pub fn frame_count(&self) -> usize { self.samples.len() }
 
-    
-    
-    
     pub fn times(&self) -> Vec<f64> { self.samples.iter().map(|s| s.2).collect() }
 
-    
-    
-    
-    
     pub fn open(path: &str) -> Result<VideoSource, OpenError> {
         let data = std::fs::read(path)
             .map_err(|e| OpenError::Broken(format!("{path}: {e}")))?;
@@ -81,8 +54,6 @@ impl VideoSource {
             return Err(OpenError::Broken(format!(
                 "{path}: not an MP4 or MKV container, so there is no video track to read")));
         }?;
-        
-        
         
         src.scan_vop_types()?;
         Ok(src)
@@ -127,7 +98,6 @@ impl VideoSource {
         let t = tracks.iter().find(|t| t.track_type == 1)
             .ok_or_else(|| OpenError::Broken("mkv: no video track in this file".into()))?;
         
-        
         if t.codec_id != "V_MPEG4/ISO/ASP" {
             return Err(OpenError::NotOurs(format!(
                 "this build decodes MPEG-4 Part 2 video; the video track here is {}",
@@ -135,7 +105,6 @@ impl VideoSource {
         }
         let vol = mpeg4::parse_vol(&t.codec_private).map_err(|e| vol_error(&e.to_string()))?;
         check_vol(&vol)?;
-        
         
         let times = t.frame_times().map_err(|e| OpenError::Broken(e.to_string()))?;
         let samples: Vec<(u64, u32, f64)> = t.packets.iter().enumerate()
@@ -156,15 +125,6 @@ impl VideoSource {
         })
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn from_avi(data: Vec<u8>) -> Result<VideoSource, OpenError> {
         let demux = avi::read(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
         let (index, stream) = demux
@@ -185,11 +145,6 @@ impl VideoSource {
         if packets.is_empty() {
             return Err(OpenError::Broken("avi: the video stream carries no frames".into()));
         }
-        
-        
-        
-        
-        
         
         let mut asc = vec![0u8, 0, 1, 0xB0, 0x01];
         asc.extend_from_slice(&packets[0].data);
@@ -253,9 +208,6 @@ impl VideoSource {
         Ok(())
     }
 
-    
-    
-    
     pub fn next_frame(&mut self) -> Result<Option<(f64, &Frame)>, MediaError> {
         if self.pos >= self.samples.len() {
             return Ok(None);
@@ -280,9 +232,6 @@ impl VideoSource {
         self.pos += 1;
         self.prev = Some(f);
         
-        
-        
-        
         let crop = {
             let g = self.prev.as_ref().expect("just stored");
             if g.y.len() == g.width * g.height { None } else { Some(g.visible()) }
@@ -293,8 +242,6 @@ impl VideoSource {
     }
 }
 
-
-
 fn check_vol(vol: &Vol) -> Result<(), OpenError> {
     if vol.interlaced {
         return Err(OpenError::NotOurs(
@@ -304,12 +251,6 @@ fn check_vol(vol: &Vol) -> Result<(), OpenError> {
     Ok(())
 }
 
-
-
-
-
-
-
 fn vol_error(m: &str) -> OpenError {
     if m.contains("not decoded here") || m.contains("not parsed here") {
         OpenError::NotOurs(m.to_string())
@@ -317,8 +258,6 @@ fn vol_error(m: &str) -> OpenError {
         OpenError::Broken(m.to_string())
     }
 }
-
-
 
 fn mp4_codec_name(fourcc: &str) -> String {
     let name = match fourcc {
@@ -336,7 +275,6 @@ fn mp4_codec_name(fourcc: &str) -> String {
     };
     if name.is_empty() { format!("({fourcc})") } else { format!("{name} ({fourcc})") }
 }
-
 
 fn mkv_codec_name(id: &str) -> String {
     let name = match id {
