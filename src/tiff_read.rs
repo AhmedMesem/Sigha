@@ -1,4 +1,5 @@
 use crate::pix::{L16, L8, Pix, Rgb16, Rgb8, Rgba8};
+use sigha_formats::warn::Warning;
 
 const TAG_WIDTH: u16 = 256;
 const TAG_HEIGHT: u16 = 257;
@@ -430,7 +431,20 @@ fn undo_predictor(rows: &mut [u8], row_len: usize, l: &Layout) {
     }
 }
 
+/// Read a TIFF together with the notes it raised on the way: padding and
+/// repairs that change what the picture looks like but do not stop the read.
+pub fn decode_with_notes(data: &[u8]) -> Result<(Pix, Vec<Warning>), String> {
+    let mut notes: Vec<Warning> = Vec::new();
+    let pix = decode_inner(data, &mut notes)?;
+    Ok((pix, notes))
+}
+
+/// Read a TIFF for callers that want pixels only, such as thumbnail icons.
 pub fn decode(data: &[u8]) -> Result<Pix, String> {
+    decode_with_notes(data).map(|(pix, _)| pix)
+}
+
+fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     let (le, ifd_off) = header(data).ok_or("tiff: not a TIFF (bad header or BigTIFF)")?;
     let ifd = Ifd::parse(data, le, ifd_off).ok_or("tiff: damaged IFD")?;
     if let Some((w, h)) = dimensions(data) {
@@ -449,13 +463,13 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
             let two_d = v & 4 != 0;
             let align = v & 2 != 0;
             if two_d || align {
-                return decode_g3(data, &ifd, &l, two_d, align);
+                return decode_g3(data, &ifd, &l, two_d, align, notes);
             }
         }
     }
 
     if let Some((tw, tl)) = l.tile {
-        return stitch_tiles(data, &ifd, &l, tw, tl, le);
+        return stitch_tiles(data, &ifd, &l, tw, tl, le, notes);
     }
 
     let row_samples = l.width as usize * l.samples as usize;
@@ -480,6 +494,9 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
             let this_rows = chunk_rows.min(l.height - y) as usize;
             let expected = row_bytes * this_rows;
             let mut raw = decompress(slice, l.compression, expected, &l)?;
+            if raw.len() < expected {
+                notes.push(Warning::ImageIncomplete);
+            }
             raw.resize(expected, 0);
             undo_predictor(&mut raw, row_bytes, &l);
             let take = row_bytes * this_rows;
@@ -510,12 +527,69 @@ fn chunks_for_plane(l: &Layout) -> usize {
     }
 }
 
+#[cfg(test)]
+mod short_strip_tests {
+    use super::*;
+
+    /// A 4x4 eight-bit grey TIFF whose one strip claims to be half the length
+    /// the picture needs, which is what a file cut short inside its last strip
+    /// looks like when the header still describes the whole picture.
+    fn short_strip_tiff() -> Vec<u8> {
+        let tags: [(u16, u16, u32); 10] = [
+            (256, 4, 4),
+            (257, 4, 4),
+            (258, 3, 8),
+            (259, 3, 1),
+            (262, 3, 1),
+            (273, 4, 134),
+            (277, 3, 1),
+            (278, 4, 4),
+            (279, 4, 8),
+            (284, 3, 1),
+        ];
+        let mut out = Vec::new();
+        out.extend_from_slice(b"II");
+        out.extend_from_slice(&42u16.to_le_bytes());
+        out.extend_from_slice(&8u32.to_le_bytes());
+        out.extend_from_slice(&(tags.len() as u16).to_le_bytes());
+        for (id, ty, val) in tags {
+            out.extend_from_slice(&id.to_le_bytes());
+            out.extend_from_slice(&ty.to_le_bytes());
+            out.extend_from_slice(&1u32.to_le_bytes());
+            if ty == 3 {
+                let mut v = [0u8; 4];
+                v[0..2].copy_from_slice(&(val as u16).to_le_bytes());
+                out.extend_from_slice(&v);
+            } else {
+                out.extend_from_slice(&val.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(out.len(), 134, "strip data must start where the tag says");
+        out.extend_from_slice(&[0x40; 8]);
+        out
+    }
+
+    #[test]
+    fn a_strip_that_runs_out_is_reported_not_padded_in_silence() {
+        let data = short_strip_tiff();
+        let (_pix, notes) = decode_with_notes(&data).expect("the short strip still reads");
+        assert!(
+            notes.contains(&Warning::ImageIncomplete),
+            "a strip that ran out before the picture did must raise a note, got {:?}",
+            notes
+        );
+    }
+}
+
+
 fn decode_g3(
     data: &[u8],
     _ifd: &Ifd,
     l: &Layout,
     two_d: bool,
     align: bool,
+    notes: &mut Vec<Warning>,
 ) -> Result<Pix, String> {
     let columns = l.width as usize;
     let stride = columns.div_ceil(8);
@@ -536,6 +610,9 @@ fn decode_g3(
         }
     }
     let need = stride * l.height as usize;
+    if out.len() < need {
+        notes.push(Warning::ImageIncomplete);
+    }
     out.resize(need, 0xff);
     let gray = bits_to_gray(&out, columns, l.height as usize, 1, l.photometric == 0)?;
     Ok(Pix::L8(
@@ -570,6 +647,7 @@ fn stitch_tiles(
     tw: u32,
     tl: u32,
     _le: bool,
+    notes: &mut Vec<Warning>,
 ) -> Result<Pix, String> {
     let _ = ifd;
     let row_samples = l.width as usize * l.samples as usize;
@@ -584,6 +662,9 @@ fn stitch_tiles(
             .ok_or("tiff: tile runs past end of file")?;
         let expected = tile_row_bytes * tl as usize;
         let mut raw = decompress(slice, l.compression, expected, l)?;
+        if raw.len() < expected {
+            notes.push(Warning::ImageIncomplete);
+        }
         raw.resize(expected, 0);
         undo_predictor(&mut raw, tile_row_bytes, l);
         let tx = (i as u32 % across) * tw;

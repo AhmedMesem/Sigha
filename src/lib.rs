@@ -668,7 +668,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         ("image", "image") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
-            let (dims, cut) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
+            let (dims, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
                 if e.starts_with(&a.input) {
                     Refusal::unreadable("image", e)
                 } else {
@@ -676,10 +676,10 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
             })?;
             
-            if cut {
-                let w = sigha_formats::warn::Warning::ImageIncomplete;
-                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, w.text());
-                doc_warnings.push(w);
+            if !notes.is_empty() {
+                let why = notes.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
+                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, why);
+                doc_warnings.extend(notes);
                 return Ok(line);
             }
             Ok(format!("{} -> {}  [{}]", a.input, out, dims))
@@ -734,17 +734,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         
         ("image", "gif") => {
             let out = names.resolve(&a.input, &a.target, "gif")?;
-            let (dims, cut) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
+            let (dims, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
                 if e.starts_with(&a.input) {
                     Refusal::unreadable("image", e)
                 } else {
                     Refusal::write_failed(e)
                 }
             })?;
-            if cut {
-                let w = sigha_formats::warn::Warning::ImageIncomplete;
-                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, w.text());
-                doc_warnings.push(w);
+            if !notes.is_empty() {
+                let why = notes.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
+                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, why);
+                doc_warnings.extend(notes);
                 return Ok(line);
             }
             Ok(format!("{} -> {}  [{}]", a.input, out, dims))
