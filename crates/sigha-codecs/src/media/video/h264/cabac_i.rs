@@ -90,25 +90,34 @@ impl<'a> CabacI<'a> {
         inc
     }
 
+    // Equation 9-10: ctxIdxInc = condTermFlagA + 2 * condTermFlagB, where the
+    // neighbours are the left and top 8x8 blocks of this bin's own 8x8 block,
+    // and a neighbour counts when it does NOT code that block. A neighbour
+    // inside the current macroblock is a bin decoded earlier in this loop.
     fn cbp_luma_inc(&self, x: usize, y: usize, bin: usize, decoded: u32) -> usize {
-        let (nx, ny, bit) = match bin {
-            0 => (x.wrapping_sub(1), y, 0),
-            1 => (x, y.wrapping_sub(1), 0),
-            2 => (x.wrapping_sub(1), y, 1),
-            _ => (x, y.wrapping_sub(1), 1),
+        let (bx, by) = (bin % 2, bin / 2);
+        let flag = |codes: Option<bool>| usize::from(codes == Some(false));
+        let a = if bx == 1 {
+            Some(decoded & 1 != 0)
+        } else if x > 0 {
+            self.r
+                .mb_at(x - 1, y)
+                .filter(|m| m.kind.is_some())
+                .map(|m| (m.luma_cbp >> (by * 2 + 1)) & 1 != 0)
+        } else {
+            None
         };
-        let mut inc = 0usize;
-        if nx < self.r.width_mbs && ny < self.r.height_mbs {
-            if let Some(m) = self.r.mb_at(nx, ny) {
-                if m.kind.is_some() {
-                    let prior = if bit == 0 { decoded != 0 } else { decoded > 1 };
-                    if (m.luma_cbp >> bit) & 1 != 0 || prior {
-                        inc = 1;
-                    }
-                }
-            }
-        }
-        inc
+        let b = if by == 1 {
+            Some((decoded >> 1) & 1 != 0)
+        } else if y > 0 {
+            self.r
+                .mb_at(x, y - 1)
+                .filter(|m| m.kind.is_some())
+                .map(|m| (m.luma_cbp >> bx) & 1 != 0)
+        } else {
+            None
+        };
+        flag(a) + 2 * flag(b)
     }
 
     fn cbp_chroma_inc(&self, x: usize, y: usize, bin: usize) -> usize {
