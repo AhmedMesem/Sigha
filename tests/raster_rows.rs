@@ -150,17 +150,44 @@ fn slanted_rows_hold_the_width_of_the_stroke() {
     }
 }
 
+/// A shape whose every edge lies on a whole number of device pixels covers
+/// whole pixels: every pixel is wholly inside it or wholly outside it, the
+/// sampler's rows say which, and the pinned value is the width exactly.
 #[test]
-fn axis_aligned_rows_are_whole_pixels() {
-    let a = (16.0f32, 8.0f32);
-    let b = (16.0f32, 28.0f32);
+fn whole_number_edges_are_whole_pixels() {
     for width in [1.0f32, 2.0, 4.0] {
-        let rows = rows(&draw(stroke(a, b, width), 1.0));
+        let q = [
+            (15.0f32, 8.0f32),
+            (15.0, 28.0),
+            (15.0 + width, 28.0),
+            (15.0 + width, 8.0),
+        ];
+        let rows = rows(&draw(q, 1.0));
         let (l0, l1) = range(&rows, |r| r.0 as f32);
         let (m0, m1) = range(&rows, |r| r.1);
         assert_eq!((l0, l1), (width, width), "lit at w{width}");
         assert_eq!((m0, m1), (width, width), "mass at w{width}");
     }
+}
+
+/// A one pixel stroke centred on 16 has its edges at 15.5 and 16.5: half of
+/// each of two columns, and one pixel of coverage in total. That row was pinned
+/// before as a single lit column carrying 1.00, and the pin was wrong. The mass
+/// was right and the edge was not: the sampler lit the column whose centre fell
+/// inside the stroke and called the other one empty, which is the same
+/// staircase, one pixel wide, that the slanted rows had. Two columns at half
+/// brightness is what a line between two pixel centres looks like.
+#[test]
+fn an_edge_between_two_pixels_covers_half_of_each() {
+    let q = stroke((16.0, 8.0), (16.0, 28.0), 1.0);
+    let rows = rows(&draw(q, 1.0));
+    let (l0, l1) = range(&rows, |r| r.0 as f32);
+    let (m0, m1) = range(&rows, |r| r.1);
+    assert_eq!((l0, l1), (2.0, 2.0), "two columns carry the stroke");
+    assert!(
+        m0 >= 1.0 - TOL && m1 <= 1.0 + TOL * 2.0,
+        "mass {m0:.2}..{m1:.2}, one pixel of coverage"
+    );
 }
 
 /// The two paths draw the same shape, so the body of the stroke holds the same

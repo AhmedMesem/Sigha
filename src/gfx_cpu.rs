@@ -850,10 +850,15 @@ impl CpuBackend {
                         && uv[2] == white
                         && col[0] == col[1]
                         && col[1] == col[2];
-                    // A quad is axis-aligned when its corners use two x values
-                    // and two y values; then every edge it has is a whole-pixel
-                    // step and the point sampler is exact. Anything else has an
-                    // edge running across pixels, which is the staircase.
+                    // The point sampler is exact for a shape whose edges all
+                    // lie on whole numbers in device pixels: every pixel is then
+                    // wholly inside the shape or wholly outside it, and the
+                    // sampler's rows say which. An edge anywhere else is not
+                    // exact: at 20.5 the sampler lights a whole row where the
+                    // shape covers half of the next one as well, and below one
+                    // pixel it finds no pixel centre at all, so a 0.5px divider
+                    // drew nothing. A shape with a slant, or with any edge
+                    // between two pixels, is swept for coverage instead.
                     {
                         let base = b.first_index + ((i - b.first_index) / 6) * 6;
                         let mut xs: Vec<f32> = Vec::new();
@@ -873,7 +878,11 @@ impl CpuBackend {
                                 ys.push(vp[1]);
                             }
                         }
-                        if xs.len() > 2 || ys.len() > 2 {
+                        let off_grid = xs
+                            .iter()
+                            .chain(ys.iter())
+                            .any(|v| (v - v.round()).abs() > 1e-4);
+                        if xs.len() > 2 || ys.len() > 2 || off_grid {
                             slanted = true;
                         }
                     }
