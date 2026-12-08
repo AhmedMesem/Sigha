@@ -1,5 +1,5 @@
 use crate::mesh::json::{self, Value};
-use crate::mesh::base64;
+use crate::base64;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
 use std::collections::HashMap;
@@ -400,7 +400,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                 if !meta.ends_with(";base64") {
                     return Err(Error::unsupported("non-base64 data URI", loc));
                 }
-                base64::decode(payload).map_err(|e| mal(&loc, e))?
+                base64::decode(payload).map_err(|e| mal(&loc, e.to_string()))?
             }
             Some(u) => resolver(u)?,
         };
