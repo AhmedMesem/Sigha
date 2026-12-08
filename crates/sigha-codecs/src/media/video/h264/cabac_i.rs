@@ -260,7 +260,7 @@ impl<'a> CabacI<'a> {
         let mut coded_blocks = 0u32;
         let mut dc = [false; 3];
         if kind == MbKind::I16x16 {
-            let inc = self.r.cbf_inc(CAT_LUMA_DC, mbx, mby, 0, 0);
+            let inc = self.r.cbf_inc(CAT_LUMA_DC, mbx, mby, 0, 0, true);
             let (c, coded) = self.r.residual_block(CAT_LUMA_DC, 0, 15, 16, inc)?;
             coeffs += count(&c);
             coded_blocks += coded as u32;
@@ -284,7 +284,7 @@ impl<'a> CabacI<'a> {
             // is levelListIdx 0. Starting at 1 skips the first AC coefficient and
             // shifts every context after it by one.
             let (start, end, max) = if kind == MbKind::I16x16 { (0, 14, 15) } else { (0, 15, 16) };
-            let inc = self.r.cbf_inc(cat, mbx, mby, blk, 0);
+            let inc = self.r.cbf_inc(cat, mbx, mby, blk, 0, true);
             let (c, any) = self.r.residual_block(cat, start, end, max, inc)?;
             coeffs += count(&c);
             coded_blocks += any as u32;
@@ -297,7 +297,7 @@ impl<'a> CabacI<'a> {
             if chroma_cbp == 0 {
                 continue;
             }
-            let inc = self.r.cbf_inc(CAT_CHROMA_DC, mbx, mby, 0, plane);
+            let inc = self.r.cbf_inc(CAT_CHROMA_DC, mbx, mby, 0, plane, true);
             let (c, coded) = self.r.residual_block(CAT_CHROMA_DC, 0, 3, 4, inc)?;
             coeffs += count(&c);
             coded_blocks += coded as u32;
@@ -308,7 +308,7 @@ impl<'a> CabacI<'a> {
         if chroma_cbp == 2 {
             for plane in 0..2 {
                 for blk in 0..4 {
-                    let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane);
+                    let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane, true);
                     let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 0, 15, 15, inc)?;
                     coeffs += count(&c);
                     coded_blocks += any as u32;
