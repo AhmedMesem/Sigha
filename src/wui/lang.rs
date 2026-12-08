@@ -128,21 +128,6 @@ impl Picker {
         self.engine == OcrEngine::Tesseract
     }
 
-    pub fn effective(&self) -> String {
-        
-        if self.engine == OcrEngine::Qari {
-            return "ar".to_string();
-        }
-        match &self.chosen {
-            Some(c) => c.clone(),
-            None => self
-                .guess
-                .as_ref()
-                .map(|g| g.code.clone())
-                .unwrap_or_else(|| DEFAULT_LANG.to_string()),
-        }
-    }
-
     pub fn tessdata(&self) -> String {
         
         if self.engine == OcrEngine::Qari {
