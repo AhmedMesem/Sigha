@@ -216,3 +216,37 @@ fn chrome_digits_follow_the_interface_language_and_a_document_keeps_its_own() {
     assert!(doc.contains("2026"));
 }
 
+
+#[test]
+fn a_repaired_file_says_the_file_was_repaired_and_the_copy_was_saved() {
+    use crate::wui::strings::{refusal_words, ALL, Lang};
+    // The window used to tell people that a repair was tried and that the
+    // repaired copy still failed. The converter no longer throws that copy
+    // away, so the sentence has to say what is true: the file was repaired
+    // and the copy was saved. No path in the sentence: the window shows the
+    // path itself, and a path written here would be a second, shorter one.
+    let kind = crate::RefusalKind::RepairFailed {
+        what: crate::base::refusal::RepairKind::JpegTail,
+        inner: Box::new(crate::RefusalKind::WriteFailed),
+    };
+    let want = [
+        (Lang::En, "The file itself was repaired and the repaired copy was saved."),
+        (Lang::Ar, "أُصلح الملف نفسه، وحُفظت النسخة المُصلَحة. "),
+        (Lang::Fr, "Le fichier a été réparé et la copie réparée a été enregistrée."),
+        (Lang::De, "Die Datei selbst wurde repariert, die reparierte Kopie wurde gespeichert."),
+        (Lang::Es, "El archivo se reparó y la copia reparada quedó guardada."),
+        (Lang::Tr, "Dosyanın kendisi onarıldı ve onarılan kopya kaydedildi."),
+        (Lang::Ru, "Файл исправлен, исправленная копия сохранена."),
+        (Lang::Uk, "Файл виправлено, виправлену копію збережено."),
+        (Lang::Fa, "خود فایل تعمیر شد و نسخه تعمیرشده ذخیره شد."),
+        (Lang::Pt, "O arquivo em si foi reparado e a cópia reparada foi salva."),
+    ];
+    assert_eq!(want.len(), ALL.len(), "a language was added and this sentence was not");
+    for (lang, head) in want {
+        let got = refusal_words(lang, &kind);
+        assert!(
+            got.starts_with(head),
+            "{lang:?} does not say the copy was saved: {got:?}"
+        );
+    }
+}

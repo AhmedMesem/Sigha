@@ -567,7 +567,7 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
             "O resultado não pôde ser escrito. Verifique se a pasta aceita escrita e tem espaço.".into()
         }
         (Lang::Pt, R::RepairFailed { inner, .. }) => format!(
-            "Um reparo foi tentado e a cópia reparada ainda falha. {}",
+            "O arquivo em si foi reparado e a cópia reparada foi salva. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Pt, R::ConverterStopped { path }) => {
@@ -809,39 +809,39 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
             "نتیجه نوشته نشد. بررسی کنید که پوشه قابل نوشتن است و فضا دارد.".into()
         }
         (Lang::En, R::RepairFailed { inner, .. }) => format!(
-            "A repair was tried and the repaired copy still fails. {}",
+            "The file itself was repaired and the repaired copy was saved. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Ar, R::RepairFailed { inner, .. }) => format!(
-            "جُرّب إصلاح الملف، لكن النسخة المُصلَحة ما زالت تفشل. {}",
+            "أُصلح الملف نفسه، وحُفظت النسخة المُصلَحة. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Fr, R::RepairFailed { inner, .. }) => format!(
-            "Une réparation a été tentée et la copie réparée échoue encore. {}",
+            "Le fichier a été réparé et la copie réparée a été enregistrée. {}",
             refusal_words(lang, inner)
         ),
         (Lang::De, R::RepairFailed { inner, .. }) => format!(
-            "Eine Reparatur wurde versucht, und die reparierte Kopie schlägt weiter fehl. {}",
+            "Die Datei selbst wurde repariert, die reparierte Kopie wurde gespeichert. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Es, R::RepairFailed { inner, .. }) => format!(
-            "Se intentó una reparación y la copia reparada sigue fallando. {}",
+            "El archivo se reparó y la copia reparada quedó guardada. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Tr, R::RepairFailed { inner, .. }) => format!(
-            "Onarım denendi ama onarılan kopya hâlâ başarısız. {}",
+            "Dosyanın kendisi onarıldı ve onarılan kopya kaydedildi. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Ru, R::RepairFailed { inner, .. }) => format!(
-            "Была попытка восстановления, но восстановленная копия всё равно не работает. {}",
+            "Файл исправлен, исправленная копия сохранена. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Uk, R::RepairFailed { inner, .. }) => format!(
-            "Була спроба відновлення, але відновлена копія все одно не працює. {}",
+            "Файл виправлено, виправлену копію збережено. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Fa, R::RepairFailed { inner, .. }) => format!(
-            "تعمیر انجام شد، اما نسخه تعمیرشده هنوز شکست می‌خورد. {}",
+            "خود فایل تعمیر شد و نسخه تعمیرشده ذخیره شد. {}",
             refusal_words(lang, inner)
         ),
         (Lang::En, R::ConverterStopped { path }) => {
