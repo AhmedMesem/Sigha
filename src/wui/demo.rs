@@ -4123,6 +4123,18 @@ measured: None,
         }
     }
 
+    /// Tell the child the size the frame just laid out.
+    ///
+    /// `scene` fits the terminal at its top, from the geometry of the last
+    /// frame, which keeps the drawing right. That leaves the geometry this
+    /// frame decided unsent until another frame happens, and a shell waiting
+    /// at its prompt never forces one, so the resize is simply lost. The
+    /// window calls this right after a frame, while the geometry it just
+    /// computed is still the current one.
+    pub fn fit_term_now(&mut self, engine: &mut crate::wui::text::TextEngine) {
+        self.fit_term(engine);
+    }
+
     fn terminal_view(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);

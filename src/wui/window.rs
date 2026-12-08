@@ -886,6 +886,9 @@ impl Shell {
             self.demo
                 .scene(&mut self.engine, &mut state.gfx, size_log, scale, now_secs)
         };
+        // A pane that changed size is the child's news now, not next frame's:
+        // the frame that moved the divider is often the last one for a while.
+        self.demo.fit_term_now(&mut self.engine);
         let build_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let (shape_ms, raster_ms) = self.engine.take_frame_timings();
         self.stats.build_ms.push(build_ms);
