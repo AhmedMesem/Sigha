@@ -505,8 +505,8 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     if l.compression == 3 {
         
         if let Some(v) = ifd.int(data, 292) {
-            let two_d = v & 4 != 0;
-            let align = v & 2 != 0;
+            let two_d = v & 1 != 0;
+            let align = v & 4 != 0;
             if two_d || align {
                 return decode_g3(data, &ifd, &l, two_d, align, notes);
             }
