@@ -9,6 +9,7 @@ use super::wake::{self, Waker};
 use super::win::Win;
 #[cfg(target_os = "linux")]
 use super::win::X11Win;
+use super::term_probe;
 use super::text::{Fonts, GlyphRaster, TextEngine};
 use crate::gfx_backend::{Backend, RenderFail};
 
@@ -23,6 +24,9 @@ pub struct DemoOpts {
     pub size_set: bool,
     
     pub tick: Option<u32>,
+
+    /// The terminal instruments. Idle unless the command line asks for one.
+    pub term: term_probe::ProbeOpts,
 }
 
 impl Default for DemoOpts {
@@ -35,6 +39,7 @@ impl Default for DemoOpts {
             height: 560,
             size_set: false,
             tick: None,
+            term: term_probe::ProbeOpts::default(),
         }
     }
 }
@@ -1274,6 +1279,7 @@ impl Shell {
             "toggle-sidebar" => self.demo.toggle_compact(),
             "select-all" => self.demo.select_all(),
             "toggle-hidden" => self.demo.toggle_hidden(),
+            "toggle-terminal" => self.demo.toggle_terminal(),
             "paste" => {
                 self.demo.handle(&Event::PasteRequested);
                 
@@ -1649,9 +1655,23 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                 fds.push(fd);
             }
         }
+        // The terminal's pty is one more thing that can wake this loop. It is
+        // read here, not on a thread of its own, so the bytes that reach the
+        // grid are the bytes the loop saw and nothing has to be locked.
+        let term_fd = shell.demo.term_fd();
+        if let Some(fd) = term_fd {
+            fds.push(fd);
+        }
         let ready = wake::wait(&fds, timeout)?;
         let woke = ready.contains(&waker.fd());
         waker.drain();
+        let term_ready = match term_fd {
+            Some(fd) => ready.contains(&fd),
+            None => false,
+        };
+        if term_ready {
+            shell.demo.drain_term();
+        }
         
         let pumped = match &mut shell.state {
             Some(s) => s.window.pump(),
@@ -1692,7 +1712,7 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
             Some(s) => s.window.take_redraw(),
             None => false,
         };
-        if redraw || owes_frame(woke, shell.demo.jobs_running()) {
+        if redraw || term_ready || owes_frame(woke, shell.demo.jobs_running()) {
             shell.render_frame(&mut quit);
             shell.frames += 1;
             if quit {
@@ -1753,6 +1773,11 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
 }
 
 pub fn run(opts: DemoOpts, fonts: Fonts) -> Res<()> {
+    // A proof run needs no window and no display: it is a real child on a real
+    // pty, and the grid it writes out is the one the window would paint.
+    if opts.shot.is_none() && term_probe::wanted(&opts.term) {
+        return term_probe::run(&opts.term);
+    }
     let Some(kind) = own_session() else {
         
         if opts.shot.is_some() {
@@ -1786,6 +1811,7 @@ pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
         eprintln!("wui: {why}");
         std::process::exit(2);
     }
+    let term_cmd = opts.term.cmd.clone();
     let mut shell = Shell::new(opts, fonts);
     let scene = std::env::var("SIGHA_SCENE").unwrap_or_default();
     let (cmds, _) = if scene == "text2" {
@@ -1800,6 +1826,15 @@ pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
             Shell::scene_page(&mut *gfx, size_log, scale, offset).0
         };
         (cmds, 0u32)
+    } else if scene == "term" {
+        // The terminal's face and grid, painted by the code the window paints,
+        // so the picture the visual check looks at is the real one.
+        shell.demo.toggle_terminal();
+        let cmd = term_cmd.unwrap_or_else(|| "echo hello from the terminal".to_string());
+        if let Some(t) = shell.demo.term_mut() {
+            term_probe::drive(t, &cmd, 200, 5000);
+        }
+        shell.demo.scene(&mut shell.engine, &mut *gfx, size_log, scale, 0)
     } else {
         shell.demo.scene(&mut shell.engine, &mut *gfx, size_log, scale, 0)
     };
@@ -1844,6 +1879,8 @@ pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
         Some(47) => "paste",
         Some(30) => "select-all",
         Some(35) => "toggle-hidden",
+        // The terminal. Free before this work: nothing else bound it.
+        Some(20) => "toggle-terminal",
         _ => "none",
     }
 }

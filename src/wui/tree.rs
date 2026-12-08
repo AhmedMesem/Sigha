@@ -2768,7 +2768,7 @@ mod fit_tests {
     fn engine() -> TextEngine {
         let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
         let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
-        TextEngine::new(Fonts {
+        TextEngine::new(Fonts { mono: None,
             arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
             latin: Font::from_bytes(la.bytes).expect("latin font"),
         })

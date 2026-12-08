@@ -72,6 +72,10 @@ pub fn fonts_cover_all(samples: &[&str]) -> Vec<bool> {
 pub struct Fonts {
     pub arabic: Font,
     pub latin: Font,
+    /// The fixed-advance face the terminal grid draws with. `None` when this
+    /// machine has no face that can hold a grid, which the terminal says out
+    /// loud instead of drawing a broken one.
+    pub mono: Option<Font>,
 }
 
 const ENGINE_FACE_OF_SHAPER: [u8; 2] = [1 , 0 ];
@@ -143,8 +147,53 @@ impl TextEngine {
     fn face(&self, which: u8) -> &Font {
         match which {
             0 => &self.fonts.arabic,
+            2 => self.fonts.mono.as_ref().unwrap_or(&self.fonts.latin),
             _ => &self.fonts.latin,
         }
+    }
+
+    /// The cell of a grid at this size: one character's advance and one line's
+    /// height, both from the mono face. `None` when the face cannot hold a grid,
+    /// which is the terminal's reason to refuse rather than draw one badly.
+    pub fn mono_cell(&self, px: f32) -> Option<(f32, f32)> {
+        let mono = self.fonts.mono.as_ref()?;
+        let mut want: Option<u16> = None;
+        for c in "iMl1W0m".chars() {
+            let g = mono.font.glyph_index(c as u32)?;
+            let a = mono.font.glyph_hor_advance(g)?;
+            match want {
+                None => want = Some(a),
+                Some(w) if w == a => {}
+                _ => return None,
+            }
+        }
+        let upm = mono.font.units_per_em() as f32;
+        let adv = want? as f32 * px / upm;
+        let line = (mono.font.ascender() - mono.font.descender() + mono.font.line_gap()) as f32
+            * px
+            / upm;
+        if adv <= 0.0 || line <= 0.0 {
+            return None;
+        }
+        Some((adv, line))
+    }
+
+    /// How far above the baseline the top of a line sits, for the mono face.
+    pub fn mono_ascent(&self, px: f32) -> Option<f32> {
+        let mono = self.fonts.mono.as_ref()?;
+        let upm = mono.font.units_per_em() as f32;
+        let a = mono.font.ascender() as f32 * px / upm;
+        if a > 0.0 { Some(a) } else { None }
+    }
+
+    /// The glyph for a character in the mono face.
+    pub fn mono_gid(&self, c: char) -> Option<u16> {
+        self.fonts.mono.as_ref()?.font.glyph_index(c as u32)
+    }
+
+    /// Whether the mono face can draw this character at all.
+    pub fn mono_has(&self, c: char) -> bool {
+        self.fonts.mono.as_ref().map(|f| f.has_glyph(c)).unwrap_or(false)
     }
 
     pub fn glyph_key(font: u8, gid: u16, px: f32, scale: f32) -> u64 {

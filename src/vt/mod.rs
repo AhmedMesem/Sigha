@@ -1,0 +1,622 @@
+// The terminal's state: a grid of cells and the bytes that move a cursor over
+// it. This is the whole emulator's model; the escape sequences are parsed here
+// too, and this first slice understands the control characters and UTF-8 only,
+// which is what a shell needs to print a line.
+//
+// Nothing here knows about drawing. The widget in wui/term_view.rs reads a Grid
+// and paints it, and the dump functions below are what the proof compares.
+
+use std::collections::VecDeque;
+
+/// How many lines stay above the screen. A flood cannot grow past this.
+pub const SCROLLBACK: usize = 10_000;
+
+pub const FLAG_BOLD: u8 = 1 << 0;
+pub const FLAG_DIM: u8 = 1 << 1;
+pub const FLAG_ITALIC: u8 = 1 << 2;
+pub const FLAG_UNDERLINE: u8 = 1 << 3;
+pub const FLAG_BLINK: u8 = 1 << 4;
+pub const FLAG_REVERSE: u8 = 1 << 5;
+pub const FLAG_HIDDEN: u8 = 1 << 6;
+pub const FLAG_STRIKE: u8 = 1 << 7;
+
+/// A second cell of a wide character. The character itself lives in the cell
+/// before it, and this one draws nothing.
+pub const WIDE_TAIL: char = '\u{0}';
+
+/// Colours are indexes into the terminal's palette, with two sentinels: the
+/// default foreground and background, which the widget takes from the theme.
+pub const DEFAULT_FG: u32 = u32::MAX;
+pub const DEFAULT_BG: u32 = u32::MAX - 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attrs {
+    pub fg: u32,
+    pub bg: u32,
+    pub flags: u8,
+}
+
+impl Default for Attrs {
+    fn default() -> Attrs {
+        Attrs { fg: DEFAULT_FG, bg: DEFAULT_BG, flags: 0 }
+    }
+}
+
+impl Attrs {
+    pub fn is_default(&self) -> bool {
+        *self == Attrs::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub ch: char,
+    /// One combining mark drawn over the base character. A cell holds one; a
+    /// second mark on the same cell is counted and dropped, because the model
+    /// has nowhere to put it yet.
+    pub mark: Option<char>,
+    pub attrs: Attrs,
+}
+
+impl Default for Cell {
+    fn default() -> Cell {
+        Cell { ch: ' ', mark: None, attrs: Attrs::default() }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Row {
+    pub cells: Vec<Cell>,
+}
+
+impl Row {
+    fn blank(cols: usize) -> Row {
+        Row { cells: vec![Cell::default(); cols] }
+    }
+}
+
+/// What the parser is holding between feeds: an incomplete UTF-8 sequence, and
+/// (later) an incomplete escape sequence. Keeping it here means a read boundary
+/// in the middle of a character changes nothing.
+#[derive(Default)]
+struct Pending {
+    utf8: Vec<u8>,
+}
+
+pub struct Grid {
+    rows: usize,
+    cols: usize,
+    lines: Vec<Row>,
+    scrollback: VecDeque<Row>,
+    pub cursor_row: usize,
+    pub cursor_col: usize,
+    /// A character was written in the last column, so the next one wraps before
+    /// it is drawn. Deferring the wrap is what makes a line of exactly `cols`
+    /// characters not scroll the screen.
+    wrap_pending: bool,
+    attrs: Attrs,
+    pending: Pending,
+    /// Bytes that arrived and were consumed, for the timing line.
+    pub bytes_in: u64,
+    /// Characters replaced because they were not valid UTF-8.
+    pub bad_utf8: u64,
+    /// Control characters with no meaning in this slice.
+    pub ignored_controls: u64,
+}
+
+impl Grid {
+    pub fn new(rows: usize, cols: usize) -> Grid {
+        let rows = rows.max(1);
+        let cols = cols.max(1);
+        Grid {
+            rows,
+            cols,
+            lines: (0..rows).map(|_| Row::blank(cols)).collect(),
+            scrollback: VecDeque::new(),
+            cursor_row: 0,
+            cursor_col: 0,
+            wrap_pending: false,
+            attrs: Attrs::default(),
+            pending: Pending::default(),
+            bytes_in: 0,
+            bad_utf8: 0,
+            ignored_controls: 0,
+        }
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    pub fn line(&self, row: usize) -> Option<&[Cell]> {
+        self.lines.get(row).map(|r| r.cells.as_slice())
+    }
+
+    pub fn scrollback_lines(&self) -> usize {
+        self.scrollback.len()
+    }
+
+    pub fn attrs(&self) -> Attrs {
+        self.attrs
+    }
+
+    /// Change the size. The cursor keeps its cell when it still fits, and text
+    /// is not reflowed: a line keeps the break it was written with. Reflowing
+    /// soft-wrapped lines is a later item and is named as refused in the map.
+    pub fn resize(&mut self, rows: usize, cols: usize) {
+        let rows = rows.max(1);
+        let cols = cols.max(1);
+        for line in self.lines.iter_mut() {
+            line.cells.resize(cols, Cell::default());
+        }
+        if rows > self.lines.len() {
+            for _ in self.lines.len()..rows {
+                self.lines.push(Row::blank(cols));
+            }
+        } else if rows < self.lines.len() {
+            // Losing rows off the bottom pushes them into scrollback, the way a
+            // terminal shrinking from the bottom would lose them.
+            while self.lines.len() > rows {
+                if let Some(last) = self.lines.pop() {
+                    self.push_scrollback(last);
+                }
+            }
+        }
+        self.rows = rows;
+        self.cols = cols;
+        self.cursor_row = self.cursor_row.min(rows - 1);
+        self.cursor_col = self.cursor_col.min(cols - 1);
+        self.wrap_pending = false;
+    }
+
+    /// Feed bytes from the pty. Anything incomplete is kept for the next call.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.bytes_in += bytes.len() as u64;
+        self.pending.utf8.extend_from_slice(bytes);
+        let mut i = 0;
+        while i < self.pending.utf8.len() {
+            let b = self.pending.utf8[i];
+            if b < 0x80 {
+                i += 1;
+                self.control_or_print(b as char);
+                continue;
+            }
+            let need = match b {
+                0xC2..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                0xF0..=0xF4 => 4,
+                _ => {
+                    // Not a lead byte: replace and move on by one.
+                    i += 1;
+                    self.bad_utf8 += 1;
+                    self.print('\u{FFFD}');
+                    continue;
+                }
+            };
+            if i + need > self.pending.utf8.len() {
+                break; // incomplete, wait for more
+            }
+            match std::str::from_utf8(&self.pending.utf8[i..i + need]) {
+                Ok(s) => {
+                    let c = s.chars().next().unwrap_or('\u{FFFD}');
+                    i += need;
+                    self.print(c);
+                }
+                Err(_) => {
+                    i += 1;
+                    self.bad_utf8 += 1;
+                    self.print('\u{FFFD}');
+                }
+            }
+        }
+        self.pending.utf8.drain(..i);
+        // A pending sequence that can never complete must not grow without end.
+        if self.pending.utf8.len() > 4 {
+            self.pending.utf8.clear();
+            self.bad_utf8 += 1;
+        }
+    }
+
+    fn control_or_print(&mut self, c: char) {
+        match c {
+            '\u{0}' => {}
+            '\u{7}' => {} // BEL: no bell yet, counted as ignored below
+            '\u{8}' => {
+                self.wrap_pending = false;
+                if self.cursor_col > 0 {
+                    self.cursor_col -= 1;
+                }
+            }
+            '\t' => {
+                self.wrap_pending = false;
+                let next = (self.cursor_col / 8 + 1) * 8;
+                self.cursor_col = next.min(self.cols - 1);
+            }
+            '\n' | '\u{b}' | '\u{c}' => {
+                self.wrap_pending = false;
+                self.line_feed();
+            }
+            '\r' => {
+                self.wrap_pending = false;
+                self.cursor_col = 0;
+            }
+            c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
+                self.ignored_controls += 1;
+            }
+            c => self.print(c),
+        }
+    }
+
+    fn print(&mut self, c: char) {
+        if is_combining(c) {
+            // Attach to the cell before the cursor, the way a combining mark is
+            // written over the character it follows.
+            let (r, col) = if self.cursor_col > 0 {
+                (self.cursor_row, self.cursor_col - 1)
+            } else if self.cursor_row > 0 {
+                (self.cursor_row - 1, self.cols - 1)
+            } else {
+                return;
+            };
+            let cell = &mut self.lines[r].cells[col];
+            if cell.ch == WIDE_TAIL {
+                return;
+            }
+            if cell.mark.is_none() {
+                cell.mark = Some(c);
+            } else {
+                self.ignored_controls += 1;
+            }
+            return;
+        }
+        let width = char_width(c);
+        if width == 0 {
+            return;
+        }
+        if self.wrap_pending {
+            self.cursor_col = 0;
+            self.line_feed();
+            self.wrap_pending = false;
+        }
+        if width == 2 && self.cursor_col + 1 >= self.cols {
+            // A wide character that does not fit moves to the next line.
+            self.cursor_col = 0;
+            self.line_feed();
+        }
+        let row = self.cursor_row;
+        let col = self.cursor_col;
+        let attrs = self.attrs;
+        self.lines[row].cells[col] = Cell { ch: c, mark: None, attrs };
+        if width == 2 && col + 1 < self.cols {
+            self.lines[row].cells[col + 1] = Cell { ch: WIDE_TAIL, mark: None, attrs };
+        }
+        let last = self.cols.saturating_sub(1);
+        if col + width > last {
+            self.cursor_col = last;
+            self.wrap_pending = true;
+        } else {
+            self.cursor_col = col + width;
+        }
+    }
+
+    fn line_feed(&mut self) {
+        if self.cursor_row + 1 < self.rows {
+            self.cursor_row += 1;
+            return;
+        }
+        self.scroll_up();
+    }
+
+    fn scroll_up(&mut self) {
+        if self.lines.is_empty() {
+            return;
+        }
+        let top = self.lines.remove(0);
+        self.push_scrollback(top);
+        self.lines.push(Row::blank(self.cols));
+    }
+
+    fn push_scrollback(&mut self, row: Row) {
+        self.scrollback.push_back(row);
+        while self.scrollback.len() > SCROLLBACK {
+            self.scrollback.pop_front();
+        }
+    }
+
+    /// The screen as text, one line per row, trailing blanks trimmed. This is
+    /// the form the proof compares, so it must not carry wrap markers or
+    /// padding.
+    pub fn text_dump(&self) -> String {
+        let mut out = String::new();
+        for (i, line) in self.lines.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            let mut end = line.cells.len();
+            while end > 0 {
+                let c = line.cells[end - 1].ch;
+                if c == ' ' || c == WIDE_TAIL || c == '\u{0}' {
+                    end -= 1;
+                } else {
+                    break;
+                }
+            }
+            for cell in &line.cells[..end] {
+                // The second cell of a wide character is geometry, not text:
+                // printing it as a space would make "日本" read as "日 本".
+                if cell.ch == WIDE_TAIL {
+                    continue;
+                }
+                out.push(cell.ch);
+                if let Some(m) = cell.mark {
+                    out.push(m);
+                }
+            }
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The attributes as runs, so the comparison covers colour and weight and
+    /// not only letters: `row start-end fg bg flags`, one run per line, with
+    /// default runs included so a shifted cell cannot hide.
+    pub fn attrs_dump(&self) -> String {
+        let mut out = String::new();
+        for (i, line) in self.lines.iter().enumerate() {
+            let mut start = 0usize;
+            let mut cur = line.cells.first().map(|c| c.attrs).unwrap_or_default();
+            for col in 1..=line.cells.len() {
+                let next = line.cells.get(col).map(|c| c.attrs);
+                if next != Some(cur) {
+                    out.push_str(&format!(
+                        "row {} {}-{} fg={} bg={} f={}\n",
+                        i, start, col - 1, colr(cur.fg), colr(cur.bg), cur.flags
+                    ));
+                    start = col;
+                    if let Some(n) = next {
+                        cur = n;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Lines that need joining to read correctly, which this slice cannot draw:
+    /// Arabic, Syriac, N'Ko and the other cursive scripts. The dump marks them
+    /// so unjoined text is visible as unjoined rather than looking like garbage.
+    pub fn unjoined_rows(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (i, line) in self.lines.iter().enumerate() {
+            if line.cells.iter().any(|c| needs_joining(c.ch)) {
+                out.push(i);
+            }
+        }
+        out
+    }
+}
+
+fn colr(v: u32) -> String {
+    if v == DEFAULT_FG {
+        "default".to_string()
+    } else if v == DEFAULT_BG {
+        "default".to_string()
+    } else {
+        format!("{v}")
+    }
+}
+
+/// Columns a character takes. Two for the wide scripts, zero for marks, one for
+/// everything else.
+pub fn char_width(c: char) -> usize {
+    let u = c as u32;
+    if is_combining(c) {
+        return 0;
+    }
+    if u < 0x20 || u == 0x7f {
+        return 0;
+    }
+    if crate::linebreak::is_east_asian(c) {
+        return 2;
+    }
+    if (0x1F300..=0x1FAFF).contains(&u) || (0x1F000..=0x1F0FF).contains(&u) {
+        return 2;
+    }
+    if (0xFE00..=0xFE0F).contains(&u) {
+        return 0;
+    }
+    if (0x200B..=0x200F).contains(&u) || (0x2060..=0x2064).contains(&u) {
+        return 0;
+    }
+    1
+}
+
+const COMBINING: &[(u32, u32)] = &[
+    (0x0300, 0x036F),
+    (0x0483, 0x0489),
+    (0x0591, 0x05BD),
+    (0x05BF, 0x05BF),
+    (0x05C1, 0x05C2),
+    (0x05C4, 0x05C5),
+    (0x05C7, 0x05C7),
+    (0x0610, 0x061A),
+    (0x064B, 0x065F),
+    (0x0670, 0x0670),
+    (0x06D6, 0x06DC),
+    (0x06DF, 0x06E4),
+    (0x06E7, 0x06E8),
+    (0x06EA, 0x06ED),
+    (0x0711, 0x0711),
+    (0x0730, 0x074A),
+    (0x07A6, 0x07B0),
+    (0x07EB, 0x07F3),
+    (0x0816, 0x0819),
+    (0x081B, 0x0823),
+    (0x0825, 0x0827),
+    (0x0829, 0x082D),
+    (0x0859, 0x085B),
+    (0x08D3, 0x08E1),
+    (0x08E3, 0x0902),
+    (0x093A, 0x093A),
+    (0x093C, 0x093C),
+    (0x0941, 0x0948),
+    (0x094D, 0x094D),
+    (0x0951, 0x0957),
+    (0x0962, 0x0963),
+    (0x0E31, 0x0E31),
+    (0x0E34, 0x0E3A),
+    (0x0E47, 0x0E4E),
+    (0x1AB0, 0x1AFF),
+    (0x1DC0, 0x1DFF),
+    (0x20D0, 0x20FF),
+    (0xFE20, 0xFE2F),
+    (0xE0100, 0xE01EF),
+];
+
+pub fn is_combining(c: char) -> bool {
+    let u = c as u32;
+    if u < 0x0300 {
+        return false;
+    }
+    let i = COMBINING.partition_point(|(first, _)| *first <= u);
+    i > 0 && u <= COMBINING[i - 1].1
+}
+
+/// Scripts whose letters join, and which therefore need shaping to read. This
+/// slice draws them as they arrive, one glyph per cell, and says so.
+pub fn needs_joining(c: char) -> bool {
+    let u = c as u32;
+    matches!(u,
+        0x0600..=0x06FF   // Arabic
+        | 0x0700..=0x074F // Syriac
+        | 0x0750..=0x077F // Arabic Supplement
+        | 0x07C0..=0x07FF // N'Ko
+        | 0x08A0..=0x08FF // Arabic Extended-A
+        | 0xFB50..=0xFDFF // Arabic Presentation Forms-A
+        | 0xFE70..=0xFEFF // Arabic Presentation Forms-B
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dump(grid: &Grid) -> Vec<String> {
+        grid.text_dump().lines().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_line_of_text_lands_at_the_top_left() {
+        let mut g = Grid::new(3, 10);
+        g.feed(b"hi");
+        assert_eq!(dump(&g), vec!["hi", "", ""]);
+        assert_eq!((g.cursor_row, g.cursor_col), (0, 2));
+    }
+
+    #[test]
+    fn a_newline_moves_down_and_carriage_return_moves_to_the_margin() {
+        let mut g = Grid::new(3, 10);
+        g.feed(b"ab\r\ncd");
+        assert_eq!(dump(&g), vec!["ab", "cd", ""]);
+    }
+
+    #[test]
+    fn a_line_exactly_as_wide_as_the_grid_does_not_scroll() {
+        let mut g = Grid::new(2, 4);
+        g.feed(b"abcd");
+        assert_eq!(dump(&g), vec!["abcd", ""]);
+        assert_eq!((g.cursor_row, g.cursor_col), (0, 3));
+        g.feed(b"e");
+        assert_eq!(dump(&g), vec!["abcd", "e"]);
+    }
+
+    #[test]
+    fn scrolling_keeps_the_line_it_pushed_off() {
+        let mut g = Grid::new(2, 4);
+        g.feed(b"a\r\nb\r\nc");
+        assert_eq!(dump(&g), vec!["b", "c"]);
+        assert_eq!(g.scrollback_lines(), 1);
+    }
+
+    #[test]
+    fn a_tab_moves_to_the_next_stop() {
+        let mut g = Grid::new(2, 20);
+        g.feed(b"a\tb");
+        assert_eq!(dump(&g), vec!["a       b", ""]);
+    }
+
+    #[test]
+    fn a_utf8_sequence_split_across_two_reads_is_one_character() {
+        let mut g = Grid::new(2, 6);
+        let bytes = "\u{644}".as_bytes(); // a two-byte Arabic letter
+        g.feed(&bytes[..1]);
+        assert_eq!(g.text_dump(), "\n\n");
+        g.feed(&bytes[1..]);
+        assert_eq!(dump(&g)[0], "\u{644}");
+    }
+
+    #[test]
+    fn a_wide_character_takes_two_cells() {
+        let mut g = Grid::new(2, 6);
+        g.feed("\u{4E2D}x".as_bytes());
+        assert_eq!(g.line(0).unwrap()[0].ch, '\u{4E2D}');
+        assert_eq!(g.line(0).unwrap()[1].ch, WIDE_TAIL);
+        assert_eq!(g.line(0).unwrap()[2].ch, 'x');
+        assert_eq!(g.cursor_col, 3);
+    }
+
+    #[test]
+    fn a_combining_mark_joins_the_cell_before_it() {
+        let mut g = Grid::new(2, 6);
+        g.feed("e\u{301}".as_bytes());
+        let cell = g.line(0).unwrap()[0];
+        assert_eq!(cell.ch, 'e');
+        assert_eq!(cell.mark, Some('\u{301}'));
+        assert_eq!(g.cursor_col, 1);
+        assert_eq!(g.text_dump(), "e\u{301}\n\n");
+    }
+
+    #[test]
+    fn invalid_utf8_becomes_a_replacement_and_is_counted() {
+        let mut g = Grid::new(2, 6);
+        g.feed(&[0xff, b'a']);
+        assert_eq!(g.line(0).unwrap()[0].ch, '\u{FFFD}');
+        assert_eq!(g.bad_utf8, 1);
+    }
+
+    #[test]
+    fn resize_keeps_the_cursor_inside_the_grid() {
+        let mut g = Grid::new(4, 10);
+        g.feed(b"abcdefghij");
+        g.resize(2, 4);
+        assert_eq!((g.cursor_row, g.cursor_col), (0, 3));
+        assert_eq!(g.rows(), 2);
+        assert_eq!(g.cols(), 4);
+    }
+
+    #[test]
+    fn the_dump_trims_trailing_blanks_and_marks_joining_scripts() {
+        let mut g = Grid::new(2, 8);
+        g.feed("ab   ".as_bytes());
+        assert_eq!(dump(&g)[0], "ab");
+        assert!(g.unjoined_rows().is_empty());
+        g.feed("\r\n\u{645}\u{631}\u{62D}\u{628}\u{627}".as_bytes());
+        assert_eq!(g.unjoined_rows(), vec![1]);
+    }
+
+    #[test]
+    fn attributes_are_dumped_as_runs() {
+        let mut g = Grid::new(1, 4);
+        g.attrs = Attrs { fg: 1, bg: DEFAULT_BG, flags: FLAG_BOLD };
+        g.feed(b"ab");
+        let dump = g.attrs_dump();
+        assert!(dump.contains("row 0 0-1 fg=1 bg=default f=1"), "{dump}");
+        assert!(dump.contains("row 0 2-3 fg=default bg=default f=0"), "{dump}");
+    }
+}

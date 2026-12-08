@@ -22,6 +22,8 @@ pub const SAME_IN_BOTH: &[(&str, Lang, &str)] = &[];
 pub fn surface() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
         ("home_tab", vec![s(Lang::En).home_tab, s(Lang::Ar).home_tab, s(Lang::De).home_tab, s(Lang::Es).home_tab, s(Lang::Fa).home_tab, s(Lang::Fr).home_tab, s(Lang::Pt).home_tab, s(Lang::Ru).home_tab, s(Lang::Tr).home_tab, s(Lang::Uk).home_tab]),
+        ("terminal", vec![s(Lang::En).terminal, s(Lang::Ar).terminal, s(Lang::De).terminal, s(Lang::Es).terminal, s(Lang::Fa).terminal, s(Lang::Fr).terminal, s(Lang::Pt).terminal, s(Lang::Ru).terminal, s(Lang::Tr).terminal, s(Lang::Uk).terminal]),
+        ("terminal_unjoined", vec![s(Lang::En).terminal_unjoined, s(Lang::Ar).terminal_unjoined, s(Lang::De).terminal_unjoined, s(Lang::Es).terminal_unjoined, s(Lang::Fa).terminal_unjoined, s(Lang::Fr).terminal_unjoined, s(Lang::Pt).terminal_unjoined, s(Lang::Ru).terminal_unjoined, s(Lang::Tr).terminal_unjoined, s(Lang::Uk).terminal_unjoined]),
         ("actions", vec![s(Lang::En).actions, s(Lang::Ar).actions, s(Lang::De).actions, s(Lang::Es).actions, s(Lang::Fa).actions, s(Lang::Fr).actions, s(Lang::Pt).actions, s(Lang::Ru).actions, s(Lang::Tr).actions, s(Lang::Uk).actions]),
         ("open_files", vec![s(Lang::En).open_files, s(Lang::Ar).open_files, s(Lang::De).open_files, s(Lang::Es).open_files, s(Lang::Fa).open_files, s(Lang::Fr).open_files, s(Lang::Pt).open_files, s(Lang::Ru).open_files, s(Lang::Tr).open_files, s(Lang::Uk).open_files]),
         ("filter_hint", vec![s(Lang::En).filter_hint, s(Lang::Ar).filter_hint, s(Lang::De).filter_hint, s(Lang::Es).filter_hint, s(Lang::Fa).filter_hint, s(Lang::Fr).filter_hint, s(Lang::Pt).filter_hint, s(Lang::Ru).filter_hint, s(Lang::Tr).filter_hint, s(Lang::Uk).filter_hint]),

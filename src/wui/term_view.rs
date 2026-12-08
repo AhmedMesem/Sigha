@@ -1,0 +1,265 @@
+// The terminal's view: a grid of fixed cells, drawn with the mono face. One
+// glyph quad per cell, which is what the text engine already does per glyph, so
+// nothing new is needed in the renderer.
+//
+// The grid itself lives in crate::vt; this file only reads it. That split is
+// what lets the proof run the same grid through the same painting code with no
+// window at all.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::draw::Cmd;
+use super::text::TextEngine;
+use super::theme;
+use super::tree::{Constraints, Ctx, Node, Size, Widget};
+use crate::vt::{Cell, Grid, DEFAULT_BG, DEFAULT_FG, FLAG_BOLD, FLAG_HIDDEN, FLAG_REVERSE, FLAG_STRIKE, FLAG_UNDERLINE, WIDE_TAIL};
+
+/// The size the grid is measured at. Small enough to fit a lot of columns,
+/// large enough that a descender is not a smudge.
+pub const TERM_PX: f32 = 14.0;
+
+/// The face the grid draws with, as TextEngine indexes it.
+const MONO_FACE: u8 = 2;
+
+pub struct TermView {
+    pub grid: Rc<RefCell<Grid>>,
+    pub id: u64,
+    pub focused: bool,
+    /// Solid while the terminal has focus; the blink is a later item because it
+    /// needs a timer and the loop repaints only when something changes.
+    pub cursor_on: bool,
+}
+
+impl TermView {
+    /// How many columns and rows fit in a rectangle at the current text size.
+    pub fn fit(engine: &TextEngine, w: f32, h: f32) -> Option<(usize, usize)> {
+        let (adv, line) = engine.mono_cell(TERM_PX)?;
+        if adv <= 0.0 || line <= 0.0 {
+            return None;
+        }
+        Some((
+            (w / adv).floor().max(1.0) as usize,
+            (h / line).floor().max(1.0) as usize,
+        ))
+    }
+}
+
+impl Widget for TermView {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size { w: c.max_w, h: c.max_h },
+            children: Vec::new(),
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        ctx.hit(self.id, (origin.0, origin.1, node.size.w, node.size.h));
+        let bg = theme::BG_SUNKEN;
+        out.push(Cmd::Rect {
+            x: origin.0,
+            y: origin.1,
+            w: node.size.w,
+            h: node.size.h,
+            color: rgb4(bg),
+        });
+        let grid = self.grid.borrow();
+        let Some((adv, line)) = ctx.engine.mono_cell(TERM_PX) else {
+            // No face that can hold a grid: the app says so before it opens a
+            // terminal, so an empty surface here is the honest floor.
+            return;
+        };
+        let Some(ascent) = ctx.engine.mono_ascent(TERM_PX) else { return };
+        let fg_default = rgb4(theme::TEXT_PRIMARY);
+        let bg_default = rgb4(bg);
+        let (rows_visible, cols_visible) = (
+            (node.size.h / line).floor().max(0.0) as usize,
+            (node.size.w / adv).floor().max(0.0) as usize,
+        );
+        for row in 0..rows_visible.min(grid.rows()) {
+            let Some(cells) = grid.line(row) else { break };
+            let y = origin.1 + row as f32 * line;
+            for col in 0..cols_visible.min(cells.len()) {
+                let cell = cells[col];
+                if cell.ch == WIDE_TAIL {
+                    continue;
+                }
+                let x = origin.0 + col as f32 * adv;
+                let (fg, cell_bg) = self.colours(cell, fg_default, bg_default);
+                if cell_bg != bg_default {
+                    out.push(Cmd::Rect { x, y, w: adv, h: line, color: cell_bg });
+                }
+                if cell.attrs.flags & FLAG_HIDDEN != 0 {
+                    continue;
+                }
+                let wide = crate::vt::char_width(cell.ch) == 2;
+                let cell_w = if wide { adv * 2.0 } else { adv };
+                if cell.ch != ' ' {
+                    draw_glyph(ctx, out, cell.ch, x, y + ascent, fg, cell.attrs.flags);
+                }
+                if let Some(mark) = cell.mark {
+                    draw_glyph(ctx, out, mark, x, y + ascent, fg, cell.attrs.flags);
+                }
+                if cell.attrs.flags & FLAG_UNDERLINE != 0 {
+                    out.push(Cmd::Rect {
+                        x,
+                        y: y + line - 1.5,
+                        w: cell_w,
+                        h: 1.0,
+                        color: fg,
+                    });
+                }
+                if cell.attrs.flags & FLAG_STRIKE != 0 {
+                    out.push(Cmd::Rect {
+                        x,
+                        y: y + ascent * 0.65,
+                        w: cell_w,
+                        h: 1.0,
+                        color: fg,
+                    });
+                }
+            }
+        }
+        // The cursor is a filled cell with the character redrawn in the
+        // background colour, which is what a block cursor looks like.
+        if self.focused && self.cursor_on {
+            let (r, c) = (grid.cursor_row, grid.cursor_col);
+            if r < rows_visible && c < cols_visible {
+                let x = origin.0 + c as f32 * adv;
+                let y = origin.1 + r as f32 * line;
+                out.push(Cmd::Rect { x, y, w: adv, h: line, color: fg_default });
+                if let Some(cells) = grid.line(r) {
+                    if let Some(cell) = cells.get(c) {
+                        if cell.ch != ' ' && cell.ch != WIDE_TAIL {
+                            draw_glyph(ctx, out, cell.ch, x, y + ascent, bg_default, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl TermView {
+    fn colours(&self, cell: Cell, fg_default: [f32; 4], bg_default: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+        let mut fg = if cell.attrs.fg == DEFAULT_FG {
+            fg_default
+        } else {
+            palette_rgba(cell.attrs.fg)
+        };
+        let mut bg = if cell.attrs.bg == DEFAULT_BG {
+            bg_default
+        } else {
+            palette_rgba(cell.attrs.bg)
+        };
+        if cell.attrs.flags & FLAG_REVERSE != 0 {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        (fg, bg)
+    }
+}
+
+fn draw_glyph(
+    ctx: &mut Ctx,
+    out: &mut Vec<Cmd>,
+    c: char,
+    x: f32,
+    baseline: f32,
+    color: [f32; 4],
+    flags: u8,
+) {
+    let Some(gid) = ctx.engine.mono_gid(c).or_else(|| ctx.engine.mono_gid('\u{FFFD}')) else {
+        return;
+    };
+    let raster = ctx.engine.glyph_raster(MONO_FACE, gid, TERM_PX, ctx.scale);
+    if raster.w == 0 || raster.h == 0 {
+        return;
+    }
+    let key = TextEngine::glyph_key(MONO_FACE, gid, TERM_PX, ctx.scale);
+    let (tex, uv, uploaded) = ctx.sink.upload_glyph(key, &raster);
+    if uploaded {
+        ctx.uploads += 1;
+    }
+    let inv = 1.0 / ctx.scale;
+    let gx = x + raster.x_off * inv;
+    let gy = baseline + raster.y_off * inv;
+    let w = raster.w as f32 * inv;
+    let h = raster.h as f32 * inv;
+    out.push(Cmd::Image { tex, src: uv, x: gx, y: gy, w, h, color });
+    if flags & FLAG_BOLD != 0 {
+        // No bold face is promised on every machine, so bold is the same glyph
+        // drawn once more, a hair to the right. A terminal that refused to show
+        // bold at all would lose the only weight most prompts use.
+        out.push(Cmd::Image { tex, src: uv, x: gx + 0.6, y: gy, w, h, color });
+    }
+}
+
+fn rgb4(c: [u8; 4]) -> [f32; 4] {
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        c[3] as f32 / 255.0,
+    ]
+}
+
+/// The 256-colour palette: sixteen chosen to sit with the theme, the 6x6x6 cube
+/// and the greys generated from the index. Generated rather than written out,
+/// because a table of 240 rows is a table of 240 chances to be wrong.
+pub fn palette(i: u32) -> [u8; 3] {
+    const BASE: [[u8; 3]; 16] = [
+        [0x1B, 0x1B, 0x22],
+        [0xD9, 0x53, 0x4F],
+        [0x8E, 0xC0, 0x5A],
+        [0xD8, 0xB0, 0x4E],
+        [0x5A, 0x9B, 0xD8],
+        [0xB2, 0x7C, 0xD8],
+        [0x4E, 0xB6, 0xC0],
+        [0xC8, 0xC8, 0xD0],
+        [0x6C, 0x70, 0x86],
+        [0xF0, 0x7A, 0x76],
+        [0xAE, 0xE0, 0x7A],
+        [0xF0, 0xCE, 0x6E],
+        [0x7A, 0xBB, 0xF8],
+        [0xD2, 0x9C, 0xF8],
+        [0x6E, 0xD6, 0xE0],
+        [0xF4, 0xF4, 0xF8],
+    ];
+    match i {
+        0..=15 => BASE[i as usize],
+        16..=231 => {
+            let n = i - 16;
+            [cube(n / 36), cube((n % 36) / 6), cube(n % 6)]
+        }
+        232..=255 => {
+            let v = 8 + (i - 232) * 10;
+            [v as u8, v as u8, v as u8]
+        }
+        _ => [0, 0, 0],
+    }
+}
+
+fn cube(v: u32) -> u8 {
+    if v == 0 { 0 } else { (55 + v * 40) as u8 }
+}
+
+fn palette_rgba(i: u32) -> [f32; 4] {
+    let c = palette(i);
+    [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palette;
+
+    #[test]
+    fn the_palette_covers_the_cube_and_the_greys() {
+        assert_eq!(palette(0), [0x1B, 0x1B, 0x22]);
+        assert_eq!(palette(16), [0, 0, 0]);
+        assert_eq!(palette(231), [255, 255, 255]);
+        assert_eq!(palette(232), [8, 8, 8]);
+        assert_eq!(palette(255), [238, 238, 238]);
+        assert_eq!(palette(196), [255, 0, 0]);
+    }
+}

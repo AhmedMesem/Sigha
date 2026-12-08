@@ -15,12 +15,17 @@ pub mod fs_tree;
 pub mod icon;
 pub mod draw;
 pub mod input;
+#[cfg(unix)]
+pub mod pty;
 pub mod work;
 pub mod lang;
 pub mod raster;
 pub mod session;
 pub mod settings;
 pub mod strings;
+pub mod term;
+pub mod term_probe;
+pub mod term_view;
 pub mod text;
 pub mod touch;
 

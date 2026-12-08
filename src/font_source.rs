@@ -7,6 +7,10 @@ use crate::font_parse::Font;
 pub enum Slot {
     Arabic,
     Latin,
+    /// The face a terminal grid draws with: fixed advance, and the line-drawing
+    /// and block characters a shell and a curses program use. It is chosen by
+    /// measurement, not by name alone: see mono_advance below.
+    Mono,
 }
 
 impl Slot {
@@ -15,6 +19,7 @@ impl Slot {
         match self {
             Slot::Arabic => "fonts/NotoNaskhArabic-Regular.ttf",
             Slot::Latin => "fonts/LiberationSans-Regular.ttf",
+            Slot::Mono => "fonts/DejaVuSansMono-Regular.ttf",
         }
     }
 
@@ -22,6 +27,7 @@ impl Slot {
         match self {
             Slot::Arabic => "fonts/NotoNaskhArabic-Bold.ttf",
             Slot::Latin => "fonts/LiberationSans-Bold.ttf",
+            Slot::Mono => "fonts/DejaVuSansMono-Bold.ttf",
         }
     }
 
@@ -29,6 +35,9 @@ impl Slot {
         match self {
             Slot::Arabic => "ابتثجحخدذرزسشصضطظعغفقكلمنهوي٠١٢٣٤٥٦٧٨٩",
             Slot::Latin => "AaBbGgQqWw0123456789",
+            // Letters and digits of different widths in a proportional face, plus
+            // the line-drawing and block characters a terminal cannot do without.
+            Slot::Mono => "iMl1W0┌─│┐█▀▄",
         }
     }
 
@@ -36,6 +45,7 @@ impl Slot {
         match self {
             Slot::Arabic => "Arabic",
             Slot::Latin => "Latin",
+            Slot::Mono => "Mono",
         }
     }
 
@@ -66,6 +76,21 @@ impl Slot {
                 "Carlito",
                 "Open Sans",
             ],
+            // Ordered by what was measured: the first three hold every
+            // line-drawing and block character and one advance for every glyph,
+            // the rest are candidates the probe below can reject.
+            Slot::Mono => &[
+                "DejaVu Sans Mono",
+                "Liberation Mono",
+                "Noto Sans Mono",
+                "Ubuntu Mono",
+                "FreeMono",
+                "Cousine",
+                "Consolas",
+                "Menlo",
+                "Monaco",
+                "Courier New",
+            ],
         }
     }
 }
@@ -89,6 +114,7 @@ struct Candidate {
     italic: bool,
     arabic: bool,
     latin: bool,
+    mono: bool,
 }
 
 pub fn face(slot: Slot) -> Result<Face, String> {
@@ -130,6 +156,7 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     let fits = |c: &Candidate| match slot {
         Slot::Arabic => c.arabic,
         Slot::Latin => c.latin,
+        Slot::Mono => c.mono,
     };
     let mut pool: Vec<&Candidate> = faces.iter().filter(|c| fits(c)).collect();
     if pool.is_empty() {
@@ -271,6 +298,31 @@ fn dirs_from_override(v: &str) -> Vec<PathBuf> {
 }
 
 #[cfg(test)]
+mod mono_tests {
+    use super::*;
+
+    /// The terminal's face is chosen by measurement. On a machine with no such
+    /// face the terminal refuses and says why, so a miss here is not a failure
+    /// of the code, but a face that is found and cannot draw a grid is.
+    #[test]
+    fn the_mono_slot_finds_a_face_that_can_hold_a_grid() {
+        let Ok(f) = face(Slot::Mono) else { return };
+        let font = Font::parse(&f.bytes).expect("the chosen face parses");
+        assert!(
+            font.glyph_index(0x2500).is_some(),
+            "{} has no line drawing, so a grid drawn with it would be half empty",
+            f.origin
+        );
+        assert!(
+            font.glyph_index(0x2588).is_some(),
+            "{} has no block elements",
+            f.origin
+        );
+        assert!(mono_advance(&font), "{} does not have one advance", f.origin);
+    }
+}
+
+#[cfg(test)]
 mod font_dirs_tests {
     use super::dirs_from_override;
     use std::path::PathBuf;
@@ -296,6 +348,7 @@ fn system_faces() -> &'static Vec<Candidate> {
             walk(&dir, 0, &mut out, &mut budget);
             if out.iter().any(|c| c.arabic && c.weight == 400 && !c.italic)
                 && out.iter().any(|c| c.latin && c.weight == 400 && !c.italic)
+                && out.iter().any(|c| c.mono && c.weight == 400 && !c.italic)
             {
                 break;
             }
@@ -359,15 +412,36 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<Candidate>, budget: &mut Budget) {
         let arabic = Slot::Arabic.probe().chars().all(|c| font.glyph_index(c as u32).is_some())
             && gsub_has_arab(&font);
         let latin = Slot::Latin.probe().chars().all(|c| font.glyph_index(c as u32).is_some());
-        if !arabic && !latin {
+        // A monospaced face is not a family name: it is one advance for every
+        // glyph, and the characters a grid is drawn with present.
+        let mono = Slot::Mono.probe().chars().all(|c| font.glyph_index(c as u32).is_some())
+            && mono_advance(&font);
+        if !arabic && !latin && !mono {
             continue;
         }
         let (weight, italic) = style_of(&font);
         let family = family_name(&font).unwrap_or_else(|| {
             path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
         });
-        out.push(Candidate { path, family, weight, italic, arabic, latin });
+        out.push(Candidate { path, family, weight, italic, arabic, latin, mono });
     }
+}
+
+/// One advance for every glyph, checked on letters and digits that differ in
+/// width in a proportional face. This is the measurement that makes a face a
+/// terminal face; a family name alone does not.
+fn mono_advance(font: &Font) -> bool {
+    let mut want: Option<u16> = None;
+    for c in "iMl1W0m".chars() {
+        let Some(g) = font.glyph_index(c as u32) else { return false };
+        let Some(a) = font.glyph_hor_advance(g) else { return false };
+        match want {
+            None => want = Some(a),
+            Some(w) if w == a => {}
+            _ => return false,
+        }
+    }
+    want.is_some()
 }
 
 fn gsub_has_arab(font: &Font) -> bool {
