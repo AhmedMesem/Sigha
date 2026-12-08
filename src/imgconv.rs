@@ -302,15 +302,7 @@ pub fn write_pix_meta(
     let ext = crate::util::ext_of(output);
     ensure_parent(output)?;
     
-    let out_path = std::path::Path::new(output);
-    let tmp_name = format!(
-        ".sigha-part-{}-{}",
-        std::process::id(),
-        out_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-    );
-    let tmp_path = out_path.with_file_name(tmp_name);
-    let tmp = tmp_path.to_string_lossy().into_owned();
-    let written: Res<()> = (|| -> Res<()> {
+    let data: Res<Vec<u8>> = (|| -> Res<Vec<u8>> {
     match ext.as_str() {
         "jpg" | "jpeg" => {
             
@@ -330,7 +322,7 @@ pub fn write_pix_meta(
                 ..Default::default()
             };
             let data = crate::jpeg_write::encode_image(img, &opt).map_err(|e| format!("{}: {}", output, e))?;
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         "webp" => {
             
@@ -343,23 +335,23 @@ pub fn write_pix_meta(
                 meta.exif.as_deref(),
             )
             .map_err(|e| format!("{}: {}", output, e))?;
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         "tif" | "tiff" => {
             let data = crate::tiff_write::encode(img);
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         "png" => {
             let data = crate::png_write::encode_with_icc(img, meta.icc.as_deref());
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         "bmp" => {
             let data = crate::bmp_write::encode(img)?;
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         "gif" => {
             let data = crate::gif_write::encode(img)?;
-            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+            Ok(data)
         }
         other => {
             return Err(format!(
@@ -368,16 +360,95 @@ pub fn write_pix_meta(
             ));
         }
     }
-    Ok(())
     })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+    let data = data?;
+    crate::util::write_atomic(output, &data)
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+    use crate::pix::{Pix, Rgb8};
+
+    fn square() -> Pix {
+        Pix::Rgb8(Rgb8::from_raw(2, 2, vec![255u8; 12]).unwrap())
     }
-    crate::util::crash_point_before_rename();
-    if let Err(e) = std::fs::rename(&tmp, output) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {}", output, e));
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-pix-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
-    Ok(())
+
+    struct Locked(std::path::PathBuf);
+
+    impl Drop for Locked {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    #[test]
+    fn a_picture_is_written_whole_and_reads_back() {
+        let dir = scratch("whole");
+        let out = dir.join("out.png").to_string_lossy().to_string();
+        write_pix(&square(), &out, 90).unwrap();
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[1..4], b"PNG", "the file must be a whole picture, not a fragment");
+        let back = decode_bytes(&out, &bytes).unwrap();
+        assert_eq!((back.width(), back.height()), (2, 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_write_that_cannot_finish_leaves_the_old_file_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("locked");
+        let out = dir.join("out.png").to_string_lossy().to_string();
+        write_pix(&square(), &out, 90).unwrap();
+        let before = std::fs::read(&out).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let guard = Locked(dir.clone());
+        let err = write_pix(&square(), &out, 90).expect_err("no new file can be made in this directory");
+        assert!(err.contains(&out), "the refusal must name the file: {err}");
+        assert_eq!(std::fs::read(&out).unwrap(), before, "the old picture must be untouched");
+        drop(guard);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stopped_picture_write_leaves_the_shared_writes_temporary() {
+        let dir = scratch("crash");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "imgconv::write_tests::a_picture_that_is_stopped_part_way", "--nocapture"])
+            .env("SIGHA_WRITE_STOP_AFTER", "4")
+            .env("SIGHA_PIX_DIR", dir.to_string_lossy().to_string())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(70), "the child must stop the way the hook stops it: {out:?}");
+        assert!(!dir.join("out.png").exists(), "no picture may appear under the name a person is about to open");
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().any(|n| n.contains(".sigha-tmp-")),
+            "the temporary must be the shared write's family, not a name of this writer's own: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.contains(".sigha-part-")),
+            "this writer must not keep a temporary family of its own: {names:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_that_is_stopped_part_way() {
+        let Ok(dir) = std::env::var("SIGHA_PIX_DIR") else { return };
+        let out = std::path::PathBuf::from(dir).join("out.png").to_string_lossy().to_string();
+        let _ = write_pix(&square(), &out, 90);
+    }
 }
