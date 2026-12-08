@@ -1042,4 +1042,28 @@ mod tests {
         assert_eq!(t.pixel(8, 1), [255, 255, 255], "and nothing is drawn between the two subpaths");
     }
 
+    #[test]
+    fn a_stop_without_an_offset_starts_the_ramp() {
+        // The first stop carries no offset, so it sits at zero and the centre
+        // is its colour at full strength. Dropping it started the ramp at the
+        // last stop's zero opacity and the whole disc came out blank.
+        let s = doc("width=\"16\" height=\"16\"><defs><radialGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" cx=\"8.5\" cy=\"8.5\" r=\"8\"><stop stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#ff0000\" stop-opacity=\"0\"/></radialGradient></defs><rect width=\"16\" height=\"16\" fill=\"url(#g)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(8, 8), [255, 0, 0], "the centre is the first stop at full opacity");
+        let edge = t.pixel(1, 8);
+        assert!(edge[1] > 200, "the ramp fades out towards the edge, got {edge:?}");
+    }
+
+    #[test]
+    fn a_stop_without_an_offset_takes_the_one_before_it() {
+        // Two stops at the same place: the second one wins from there on, so
+        // the pixel just inside the middle is the first colour and just
+        // outside it is already blending towards the second.
+        let s = doc("width=\"16\" height=\"16\"><defs><radialGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" cx=\"8.5\" cy=\"8.5\" r=\"8\"><stop offset=\"0\" stop-color=\"#0000ff\"/><stop stop-color=\"#0000ff\"/><stop offset=\"1\" stop-color=\"#ffffff\"/></radialGradient></defs><rect width=\"16\" height=\"16\" fill=\"url(#g)\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(8, 8), [0, 0, 255], "the centre is still the first colour");
+        let mid = t.pixel(11, 8);
+        assert!(mid[0] > 0, "halfway out it has started to blend towards white, got {mid:?}");
+    }
+
 }
