@@ -186,6 +186,15 @@ impl Encoder {
     }
 
     pub fn encode(&mut self, y: &[u8], u: &[u8], v: &[u8]) -> Result<Picture> {
+        if let Some(total) = self.cfg.total_frames {
+            if self.frames as u64 >= total as u64 {
+                return err(format!(
+                    "h264 encoder: frame {} is past the {} frames this encode declared; a size budget cannot be met by encoding more frames than it was given",
+                    self.frames + 1,
+                    total
+                ));
+            }
+        }
         self.rate_control_step();
         let (w, h) = (self.cfg.width, self.cfg.height);
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
