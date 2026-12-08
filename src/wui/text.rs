@@ -5,6 +5,20 @@ use crate::util::Res;
 
 const SS: u32 = crate::base::raster::SS;
 
+/// The device size below which a glyph's coverage is lifted, because below it a
+/// stem is narrower than a pixel and cannot cover one.
+pub const SMALL_TEXT_DEV: f32 = 14.0;
+
+/// Lift a coverage value at small sizes. Empty and full stay where they are;
+/// what moves is the middle, where a stem's coverage lands when the stem is
+/// narrower than the pixel it sits on. The exponent is 0.75: a stem at half
+/// coverage reads at 0.6, which is a dark core, and a stem already at 0.9 is
+/// barely touched.
+pub fn small_text_coverage(c: u8) -> u8 {
+    let f = c as f32 / 255.0;
+    (f.powf(0.75) * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
 pub struct Font {
     font: crate::font_parse::Font,
     layout: crate::font_layout::FontLayout,
@@ -409,7 +423,12 @@ impl TextEngine {
         
         let dx = -min_x * SS as f32;
         let dy = -min_y * SS as f32;
-        let cov = crate::base::raster::fill_edges(&edges, w_img, h_img, dx, dy);
+        let mut cov = crate::base::raster::fill_edges(&edges, w_img, h_img, dx, dy);
+        if size_dev < SMALL_TEXT_DEV {
+            for c in cov.iter_mut() {
+                *c = small_text_coverage(*c);
+            }
+        }
 
         GlyphRaster {
             w: w_img,
@@ -647,5 +666,49 @@ mod run_tests {
             pen += x.advance;
         }
         assert!((r.advance - pen).abs() < 0.05, "line advance {:.2} is not the runs {:.2}", r.advance, pen);
+    }
+
+    /// The curve is applied by device size, and this is the check that fails if
+    /// it is removed: at 12 px the raster carries more coverage than a plain
+    /// fill of the same edges, and at 16 px it carries exactly the plain fill.
+    #[test]
+    fn a_glyph_below_the_threshold_is_lifted_and_one_above_it_is_not() {
+        let mut e = engine();
+        let r = e.shape_run("l", Dir::Ltr, 12.0, 1.0);
+        let g = r.glyphs[0];
+        let sum = |v: &[u8]| v.iter().map(|c| *c as u32).sum::<u32>();
+
+        let small = e.raster_uncached(g.font, g.gid, 12.0, 1.0);
+        let edges = e.glyph_edges(g.font, g.gid, 12.0, 1.0);
+        let raw = crate::base::raster::fill_edges(
+            &edges,
+            small.w,
+            small.h,
+            -small.x_off * SS as f32,
+            -small.y_off * SS as f32,
+        );
+        assert!(
+            sum(&small.cov) > sum(&raw),
+            "at 12 px the raster must carry more coverage than the plain fill: {} against {}",
+            sum(&small.cov),
+            sum(&raw)
+        );
+
+        let big = e.raster_uncached(g.font, g.gid, 16.0, 1.0);
+        let edges16 = e.glyph_edges(g.font, g.gid, 16.0, 1.0);
+        let raw16 = crate::base::raster::fill_edges(
+            &edges16,
+            big.w,
+            big.h,
+            -big.x_off * SS as f32,
+            -big.y_off * SS as f32,
+        );
+        assert_eq!(big.cov, raw16, "at 16 px the raster must be the plain fill");
+
+        // empty and full stay where they are, and the middle moves up
+        assert_eq!(small_text_coverage(0), 0);
+        assert_eq!(small_text_coverage(255), 255);
+        assert!(small_text_coverage(128) > 128);
+        assert_eq!(SMALL_TEXT_DEV, 14.0);
     }
 }
