@@ -35,6 +35,21 @@ pub trait TextSink {
     ) -> Option<super::draw::TexId> {
         None
     }
+
+    /// Pixels for a surface that is drawn again next frame.
+    ///
+    /// A picture is identified by what it is, so the same key and size returns
+    /// the texture that is already there. A surface is identified by where it
+    /// goes: the pixels are replaced every time and the texture id stays.
+    fn upload_surface(
+        &mut self,
+        _key: u64,
+        _w: u32,
+        _h: u32,
+        _rgba: &[u8],
+    ) -> Option<super::draw::TexId> {
+        None
+    }
 }
 
 pub struct Pic {
