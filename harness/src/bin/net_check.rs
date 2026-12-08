@@ -172,6 +172,7 @@ fn local_checks(t: &mut Tally) {
             t.is("plain: bytes", &got.bytes.len().to_string(), &body_len.to_string());
             t.yes("plain: same bytes", got.bytes == body, "the body differs");
             t.is("plain: framing", got.framing, "length");
+            t.is("plain: the resource length", &format!("{:?}", got.total), "Some(1000)");
         }
         Err(e) => t.yes("plain", false, &e.to_string()),
     }
@@ -181,6 +182,7 @@ fn local_checks(t: &mut Tally) {
             t.is("chunked: bytes", &got.bytes.len().to_string(), &body_len.to_string());
             t.yes("chunked: same bytes", got.bytes == body, "the body differs");
             t.is("chunked: chunks", &got.chunks.to_string(), "10");
+            t.is("chunked: no length is claimed", &format!("{:?}", got.total), "None");
         }
         Err(e) => t.yes("chunked", false, &e.to_string()),
     }
@@ -231,6 +233,55 @@ fn local_checks(t: &mut Tally) {
         Err(e) => t.yes("range", false, &e.to_string()),
     }
 
+    // A span asked for from the start, `bytes=0-99`, which is how a downloader
+    // that knows the length cuts a file into pieces. The reply has to be the
+    // hundred bytes asked for, and it has to say how long the whole resource is
+    // or the caller cannot ask for the next piece.
+    let span = Options { until: Some(99), ..Options::default() };
+    match fetch(&format!("{base}/range"), &span) {
+        Ok(got) => {
+            t.is("span: status", &got.status.to_string(), "206");
+            t.is("span: resumed at", &format!("{:?}", got.resumed_at), "Some(0)");
+            t.is("span: bytes", &got.bytes.len().to_string(), "100");
+            t.yes("span: the bytes asked for", got.bytes == body.get(..100).unwrap_or(&[]), "the span differs");
+            t.is("span: the resource length", &format!("{:?}", got.total), "Some(1000)");
+        }
+        Err(e) => t.yes("span", false, &e.to_string()),
+    }
+
+    // A span in the middle, which is what a piece of a file looks like once the
+    // first one has arrived.
+    let middle = Options { resume_from: 500, until: Some(599), ..Options::default() };
+    match fetch(&format!("{base}/range"), &middle) {
+        Ok(got) => {
+            t.is("span in the middle: status", &got.status.to_string(), "206");
+            t.is("span in the middle: resumed at", &format!("{:?}", got.resumed_at), "Some(500)");
+            t.is("span in the middle: bytes", &got.bytes.len().to_string(), "100");
+            t.yes(
+                "span in the middle: the bytes asked for",
+                got.bytes == body.get(500..600).unwrap_or(&[]),
+                "the span differs",
+            );
+            t.is("span in the middle: the resource length", &format!("{:?}", got.total), "Some(1000)");
+        }
+        Err(e) => t.yes("span in the middle", false, &e.to_string()),
+    }
+
+    // The negative the caller has to survive: a server that answers a range
+    // request with 200 and the whole file. The bytes are a complete file and not
+    // a piece, so they are handed back as they came and the result says the
+    // range was ignored, rather than being trimmed to the span that was asked
+    // for and passed off as that piece.
+    match fetch(&format!("{base}/norange"), &span) {
+        Ok(got) => {
+            t.is("a range ignored from byte zero: status", &got.status.to_string(), "200");
+            t.yes("a range ignored from byte zero: said so", got.range_ignored, "range_ignored is false");
+            t.is("a range ignored from byte zero: not trimmed", &got.bytes.len().to_string(), "1000");
+            t.is("a range ignored from byte zero: the resource length", &format!("{:?}", got.total), "Some(1000)");
+        }
+        Err(e) => t.yes("a range ignored from byte zero", false, &e.to_string()),
+    }
+
     match fetch(&format!("{base}/norange"), &resume) {
         Ok(got) => {
             t.is("range ignored: status", &got.status.to_string(), "200");
@@ -245,6 +296,7 @@ fn local_checks(t: &mut Tally) {
         Ok(got) => {
             t.is("range at the end: status", &got.status.to_string(), "416");
             t.is("range at the end: nothing left", &got.bytes.len().to_string(), "0");
+            t.is("range at the end: the resource length", &format!("{:?}", got.total), "Some(1000)");
         }
         Err(e) => t.yes("range at the end", false, &e.to_string()),
     }
@@ -338,6 +390,7 @@ fn real_checks(t: &mut Tally) {
         Ok(got) => {
             t.is("real: status", &got.status.to_string(), "200");
             t.yes("real: bytes", !got.bytes.is_empty(), "the page came back empty");
+            t.yes("real: the server says how long the page is", got.total.is_some(), "the reply gave no length");
             got.bytes
         }
         Err(e) => {
