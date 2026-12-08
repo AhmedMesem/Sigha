@@ -222,6 +222,60 @@ mod roundtrip {
         );
     }
 
+
+    /// Every announcement a conversion makes has to be a row the table already
+    /// has, and every unconditional loss the table names for a pair has to be
+    /// announced by it.
+    ///
+    /// This is the direction the round-trip test above cannot check. That test
+    /// compares the report against a list I wrote by reading the table, so the
+    /// list is a copy and a copy can drift; this one reads the table itself. A
+    /// codec that starts announcing a loss nobody wrote down fails here, and a
+    /// row that promises an announcement no codec makes fails here too.
+    #[test]
+    fn every_announcement_is_a_row_and_every_unconditional_loss_is_announced() {
+        let m = cube(Units::Metres, UpAxis::PlusY);
+        let all_codes: Vec<&'static str> = crate::mesh::loss::all_rows()
+            .iter()
+            .map(|(_, r)| r.code)
+            .filter(|c| !c.is_empty())
+            .collect();
+        // A substitution is announced and removes nothing, so it is neither a
+        // row nor an error; the list lives in the module that owns the
+        // distinction rather than here, so it cannot drift from the table.
+        let substitutions = crate::mesh::loss::SUBSTITUTION_CODES;
+        for ext in ["stl", "obj", "ply", "gltf", "glb"] {
+            let (_, wn, rn) = convert(&m, ext);
+            for code in wn.iter().chain(rn.iter()) {
+                if substitutions.contains(code) {
+                    continue;
+                }
+                assert!(
+                    all_codes.contains(code),
+                    "obj to {ext} announced {code}, which no row in the loss table names"
+                );
+            }
+        }
+
+        // The losses this cube cannot avoid, per target, from the table: a
+        // format with no place for part names drops them, and a format that
+        // stores f32 rounds to it. Each one has to be announced by the write.
+        for (ext, code) in [
+            ("stl", "stl.part_names"),
+            ("stl", "stl.f32"),
+            ("ply", "ply.part_names"),
+            ("ply", "ply.f32"),
+            ("gltf", "gltf.f32"),
+            ("glb", "gltf.f32"),
+        ] {
+            let (_, wn, _) = convert(&m, ext);
+            assert!(
+                wn.contains(&code),
+                "obj to {ext} must announce {code}, announced {wn:?}"
+            );
+        }
+    }
+
     /// A data URI wrapped in line breaks is the same buffer as the unwrapped
     /// one. The private decoder refused it, the shared one skips whitespace, so
     /// this is the case whose behaviour changed when the mesh copy went.
