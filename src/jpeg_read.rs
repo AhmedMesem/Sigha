@@ -467,10 +467,18 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                 comps.clear();
                 for i in 0..n {
                     let at = body + 6 + i * 3;
+                    let h = (data[at + 1] >> 4) as usize;
+                    let v = (data[at + 1] & 15) as usize;
+                    if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
+                        return err(format!(
+                            "jpeg: component {} names a sampling factor of {h} by {v}, and the format allows 1 to 4",
+                            data[at]
+                        ));
+                    }
                     let c = Component {
                         id: data[at],
-                        h: (data[at + 1] >> 4) as usize,
-                        v: (data[at + 1] & 15) as usize,
+                        h,
+                        v,
                         tq: (data[at + 2] & 3) as usize,
                         ..Default::default()
                     };
