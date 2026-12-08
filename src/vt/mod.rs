@@ -132,6 +132,10 @@ pub struct Grid {
     pub insert_mode: bool,
     /// The cursor key mode a full-screen program asks for.
     pub app_cursor: bool,
+    /// Mode 2004: the program asked for pasted text to arrive wrapped in
+    /// ESC[200~ and ESC[201~, so it can tell a paste from typing. A shell uses
+    /// it to stop auto-indent from mangling what was pasted.
+    pub bracketed_paste: bool,
     /// The title the program in the terminal set with OSC 0 or OSC 2.
     pub osc_title: String,
     /// The screen that was up before the alternate one.
@@ -164,6 +168,7 @@ impl Grid {
             wrap_enabled: true,
             insert_mode: false,
             app_cursor: false,
+            bracketed_paste: false,
             osc_title: String::new(),
             alt: None,
         }
