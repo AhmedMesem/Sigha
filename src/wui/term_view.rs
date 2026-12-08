@@ -128,7 +128,7 @@ impl Widget for TermView {
                     // A click that did not move is not a selection: marking one
                     // cell after every click would leave a highlight nobody
                     // asked for, and the next click would look like a change.
-                    if !s.is_empty() && s.has(top + row, col) {
+                    if !s.is_empty() && s.has(top + row, vis) {
                         out.push(Cmd::Rect { x, y, w: cell_w, h: line, color: sel_bg });
                     }
                 }
