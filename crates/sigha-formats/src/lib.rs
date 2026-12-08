@@ -8,6 +8,7 @@ pub use sigha_base::deflate::inflate;
 pub mod axml;
 pub mod compat;
 pub mod docx;
+pub mod elf;
 pub mod edit;
 pub mod docx_model;
 pub mod epub;
