@@ -22,10 +22,19 @@ impl Server {
     /// Start the server with these roots. An empty list is the case the person
     /// started it without a folder, which is a thing to test, not to avoid.
     fn start(roots: &[PathBuf]) -> Server {
+        Server::start_with(roots, &[])
+    }
+
+    /// Start it with other flags too, which is how `--allow-direct-writes` is
+    /// proved to reach the policy rather than being parsed and dropped.
+    fn start_with(roots: &[PathBuf], flags: &[&str]) -> Server {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sigha"));
         command.arg("--mcp");
         for root in roots {
             command.arg("--root").arg(root);
+        }
+        for flag in flags {
+            command.arg(flag);
         }
         let mut child = command
             .stdin(Stdio::piped())
@@ -133,12 +142,55 @@ fn the_table_is_listed_over_the_pipe() {
     let answer = server.read();
     assert_eq!(answer.get("id").and_then(Value::f64), Some(2.0), "the notification took no id");
     let tools = result(&answer).get("tools").and_then(Value::arr).expect("a list of tools");
-    assert_eq!(tools.len(), 1, "this build has one tool");
-    assert_eq!(tools[0].get("name").and_then(Value::str), Some("convert"));
+    let names: Vec<&str> = tools.iter().filter_map(|tool| tool.get("name").and_then(Value::str)).collect();
+    assert_eq!(names, vec!["convert", "review"], "this build has two tools, in this order");
     assert_eq!(
         tools[0].get("inputSchema").and_then(|s| s.get("type")).and_then(Value::str),
         Some("object")
     );
+    assert_eq!(server.finish().0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn review_over_the_pipe_says_nothing_is_waiting() {
+    let root = scratch("review");
+    let mut server = Server::start(&[root.clone()]);
+    initialize(&mut server);
+    server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"review","arguments":{}}}"#);
+    let answer = server.read();
+    let result = result(&answer);
+    assert_eq!(result.get("isError"), Some(&Value::Bool(false)));
+    let changes = result
+        .get("structuredContent")
+        .and_then(|facts| facts.get("changes"))
+        .and_then(Value::arr)
+        .expect("a list of changes");
+    assert!(changes.is_empty(), "a fresh server has staged nothing");
+    assert_eq!(text_of(result), "nothing is waiting for you");
+    assert_eq!(server.finish().0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `--allow-direct-writes` is a decision about the tool server. Without `--mcp`
+/// it decides nothing, and a flag that silently means nothing is worse than one
+/// that says so.
+#[test]
+fn the_flag_that_lifts_the_review_belongs_to_the_tool_server() {
+    let output = Command::new(env!("CARGO_BIN_EXE_sigha"))
+        .arg("--allow-direct-writes")
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(2), "it refuses to pretend the flag meant something");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("--mcp"), "it says what the flag belongs to: {said}");
+
+    let root = scratch("direct");
+    let mut server = Server::start_with(&[root.clone()], &["--allow-direct-writes"]);
+    initialize(&mut server);
+    server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+    let answer = server.read();
+    assert_eq!(answer.get("id").and_then(Value::f64), Some(2.0), "the server serves with the flag on");
     assert_eq!(server.finish().0, 0);
     let _ = std::fs::remove_dir_all(&root);
 }

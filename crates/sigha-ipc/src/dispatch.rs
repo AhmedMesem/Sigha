@@ -23,7 +23,27 @@
 //! A tool's refusal is a `result` with `isError`, not an `error`: the agent asked
 //! a fair question and the answer is no, which is information. Only a line that
 //! is not a message, a method that does not exist, or a broken envelope is an
-//! `error`.
+//! `error`. Every refusal is also written as one line to the refusal wire, in
+//! this one place, so a person can see what an agent tried to touch.
+//!
+//! # Reading while a tool runs
+//!
+//! A conversion takes time, and a pipe that stops being read while it runs cannot
+//! hear a cancel. So the pipe is read on its own thread and the tool runs on the
+//! serving thread:
+//!
+//! - the reader thread turns every line into a message and records a
+//!   `notifications/cancelled` for a call id the moment it sees one, which is the
+//!   only way that notification can arrive while a call is still running;
+//! - the serving thread answers the fast methods inline and runs a tool call to
+//!   completion, then checks whether a cancel arrived for it in the meantime;
+//! - a call that was cancelled before it started is not run at all, and one that
+//!   was cancelled while it ran answers `cancel_too_late` with whatever it
+//!   produced, because this program cannot stop a conversion in the middle and a
+//!   refusal that pretends otherwise is a lie;
+//! - when a call asks for progress (`params._meta.progressToken`), a ticker
+//!   thread reports what the application's progress cell says while the call
+//!   runs. Progress nobody asked for is not sent.
 //!
 //! # The version this build speaks
 //!
@@ -43,13 +63,18 @@
 //! newer revision will not connect until this is written, and that is a decision
 //! for the person, not a thing to guess at.
 
-use std::io::{BufRead, Write};
+use std::io::BufRead;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use sigha_base::json::Value;
 
 use crate::framing::{self, Fault};
 use crate::gate::Gate;
+use crate::json;
+use crate::stage::Shelf;
 use crate::tool::{self, Answer, Tool};
+use crate::wire::Wire;
 
 /// The line could not be read as JSON at all.
 pub const PARSE_ERROR: i64 = -32700;
@@ -70,72 +95,221 @@ const INSTRUCTIONS: &str = "This server reads and writes files on the machine it
      absolute, or relative to the directory the server was started in. A tool that writes returns the \
      path it wrote.";
 
-/// Whether a served line leaves the connection open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flow {
-    /// The next line can be read as usual.
-    Served,
-    /// The pipe closed cleanly before a line began.
-    Closed,
-}
+/// How often a running call reports progress, when the client asked for it.
+const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 
-/// Serve lines until the pipe closes or a fault ends the connection.
+/// Where progress comes from while a call runs.
 ///
-/// `refusals` is where the one line for each refusal goes. It is a parameter
-/// rather than a print so that the same code writes to a terminal, to a file, or
-/// to a test's buffer, and so that every tool call goes through the one place
-/// that writes it.
-pub fn serve<R: BufRead, W: Write>(
-    table: &[Tool],
-    gate: &Gate,
-    refusals: &mut dyn Write,
-    r: &mut R,
-    w: &mut W,
-) -> Result<(), Fault> {
-    loop {
-        match serve_one(table, gate, refusals, r, w)? {
-            Flow::Served => {}
-            Flow::Closed => return Ok(()),
-        }
+/// It is a function and not a value because the number moves while the call is
+/// running: this reads the application's own progress cell, which is the one the
+/// window draws its bar from, so the wire and the window cannot disagree.
+#[derive(Clone)]
+pub struct Progress(Option<Arc<dyn Fn() -> Option<(f32, String)> + Send + Sync>>);
+
+impl Progress {
+    /// A server with no progress to report, which is what a test wants.
+    pub fn none() -> Progress {
+        Progress(None)
     }
-}
 
-/// Serve one line: read a message, answer it if it asks for an answer, write the
-/// answer as one line, and flush.
-///
-/// `Err` means the connection ends here, and the fault says why. A transport
-/// fault that keeps the connection is answered and returns `Ok(Flow::Served)`.
-pub fn serve_one<R: BufRead, W: Write>(
-    table: &[Tool],
-    gate: &Gate,
-    refusals: &mut dyn Write,
-    r: &mut R,
-    w: &mut W,
-) -> Result<Flow, Fault> {
-    let request = match framing::read_message(r) {
-        Ok(None) => return Ok(Flow::Closed),
-        Ok(Some(request)) => request,
-        Err(fault) => {
-            if !fault.keeps_the_connection() {
-                // Tell the other side before going, unless the pipe itself is
-                // what failed: then there is nobody left to tell.
-                if !matches!(fault, Fault::Io(_)) {
-                    framing::write_message(w, &error(Value::Null, PARSE_ERROR, &fault.sentence()))?;
-                }
-                return Err(fault);
+    /// Report what this function says while a call runs.
+    pub fn watching(source: impl Fn() -> Option<(f32, String)> + Send + Sync + 'static) -> Progress {
+        Progress(Some(Arc::new(source)))
+    }
+
+    fn start(&self, wire: &Wire, token: &Value) -> Ticker {
+        let Some(source) = self.0.clone() else {
+            return Ticker { stop: None, thread: None };
+        };
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let wire = wire.clone();
+        let token = token.clone();
+        let thread = std::thread::spawn(move || loop {
+            match stopped.recv_timeout(PROGRESS_EVERY) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
-            framing::write_message(w, &error(Value::Null, PARSE_ERROR, &fault.sentence()))?;
-            return Ok(Flow::Served);
-        }
-    };
-    if let Some(response) = answer(table, gate, refusals, &request) {
-        framing::write_message(w, &response)?;
+            let Some((fraction, message)) = source() else { continue };
+            let note = Value::Obj(vec![
+                ("jsonrpc".to_string(), Value::Str("2.0".to_string())),
+                ("method".to_string(), Value::Str("notifications/progress".to_string())),
+                (
+                    "params".to_string(),
+                    Value::Obj(vec![
+                        ("progressToken".to_string(), token.clone()),
+                        ("progress".to_string(), Value::Num(f64::from(fraction))),
+                        ("total".to_string(), Value::Num(1.0)),
+                        ("message".to_string(), Value::Str(message)),
+                    ]),
+                ),
+            ]);
+            let _ = wire.message(&note);
+        });
+        Ticker { stop: Some(stop), thread: Some(thread) }
     }
-    Ok(Flow::Served)
+}
+
+/// Stops the progress ticker the moment a call is answered.
+struct Ticker {
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Ticker {
+    fn stop(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// What the reader thread sends to the serving thread.
+enum Heard {
+    Request(Value),
+    Fault(Fault),
+    End,
+}
+
+/// Serve the pipe until it closes or a fault ends the connection.
+pub fn serve<R: BufRead + Send + 'static>(
+    table: &[Tool],
+    gate: &Gate,
+    shelf: &Shelf,
+    wire: &Wire,
+    refusals: &Wire,
+    progress: &Progress,
+    reader: R,
+) -> Result<(), Fault> {
+    let cancelled: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let (heard, hearing) = std::sync::mpsc::channel::<Heard>();
+    let reader_cancelled = Arc::clone(&cancelled);
+    std::thread::spawn(move || {
+        let mut reader = reader;
+        loop {
+            match framing::read_message(&mut reader) {
+                Ok(None) => {
+                    let _ = heard.send(Heard::End);
+                    return;
+                }
+                Ok(Some(request)) => {
+                    // A cancel is recorded here, by the thread that is reading,
+                    // because the serving thread may be busy with the very call
+                    // it is meant to cancel.
+                    if request.get("method").and_then(Value::str) == Some("notifications/cancelled") {
+                        if let Some(id) = request.get("params").and_then(|p| p.get("requestId")) {
+                            let key = json::to_string(id);
+                            if let Ok(mut list) = reader_cancelled.lock() {
+                                list.push(key);
+                            }
+                        }
+                    }
+                    if heard.send(Heard::Request(request)).is_err() {
+                        return;
+                    }
+                }
+                Err(fault) => {
+                    let keeps = fault.keeps_the_connection();
+                    if heard.send(Heard::Fault(fault)).is_err() {
+                        return;
+                    }
+                    if !keeps {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+
+    while let Ok(message) = hearing.recv() {
+        match message {
+            Heard::End => return Ok(()),
+            Heard::Fault(fault) => {
+                if !matches!(fault, Fault::Io(_)) {
+                    wire.message(&error(Value::Null, PARSE_ERROR, &fault.sentence()))?;
+                }
+                if !fault.keeps_the_connection() {
+                    return Err(fault);
+                }
+            }
+            Heard::Request(request) => {
+                let is_call = request.get("method").and_then(Value::str) == Some("tools/call");
+                let id = request.get("id").cloned().filter(|_| is_call);
+                let Some(id) = id else {
+                    if let Some(response) = answer(table, gate, shelf, refusals, &request) {
+                        wire.message(&response)?;
+                    }
+                    continue;
+                };
+                let key = json::to_string(&id);
+                if take_cancel(&cancelled, &key) {
+                    let sentence = "the call was cancelled before it started, so nothing was run".to_string();
+                    wire.message(&result(id, tool_result(true, sentence, refusal_facts("cancelled"))))?;
+                    continue;
+                }
+                let ticker = progress_token(&request).map(|token| progress.start(wire, &token));
+                let response = answer(table, gate, shelf, refusals, &request);
+                if let Some(ticker) = ticker {
+                    ticker.stop();
+                }
+                let response = match response {
+                    Some(response) if take_cancel(&cancelled, &key) => Some(cancel_too_late(id, response)),
+                    other => other,
+                };
+                if let Some(response) = response {
+                    wire.message(&response)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The progress token the client asked for, if it asked.
+fn progress_token(request: &Value) -> Option<Value> {
+    request
+        .get("params")
+        .and_then(|params| params.get("_meta"))
+        .and_then(|meta| meta.get("progressToken"))
+        .cloned()
+}
+
+fn take_cancel(cancelled: &Arc<Mutex<Vec<String>>>, key: &str) -> bool {
+    match cancelled.lock() {
+        Ok(mut list) => match list.iter().position(|k| k == key) {
+            Some(at) => {
+                list.remove(at);
+                true
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+/// A call that finished after it was cancelled: the work is done, and saying
+/// otherwise would be a lie about a file that is on disk.
+fn cancel_too_late(id: Value, previous: Value) -> Value {
+    let facts = previous
+        .get("result")
+        .and_then(|r| r.get("structuredContent"))
+        .cloned()
+        .unwrap_or_else(|| Value::Obj(Vec::new()));
+    let mut fields = match facts {
+        Value::Obj(fields) => fields,
+        other => vec![("result".to_string(), other)],
+    };
+    fields.push(("refusal".to_string(), Value::Str("cancel_too_late".to_string())));
+    let sentence = "the call was cancelled while it was running, and this program cannot stop a \
+                    conversion in the middle: it ran to the end, and what it produced is in the facts"
+        .to_string();
+    result(id, tool_result(true, sentence, Value::Obj(fields)))
 }
 
 /// What to answer a message with, or `None` when it asks for nothing back.
-pub fn answer(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &Value) -> Option<Value> {
+pub fn answer(table: &[Tool], gate: &Gate, shelf: &Shelf, refusals: &Wire, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     match request.get("jsonrpc").and_then(Value::str) {
         Some("2.0") => {}
@@ -168,7 +342,7 @@ pub fn answer(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &V
         "initialize" => result(id, initialize(request)),
         "ping" => result(id, Value::Obj(Vec::new())),
         "tools/list" => result(id, list(table)),
-        "tools/call" => result(id, call(table, gate, refusals, request)),
+        "tools/call" => result(id, call(table, gate, shelf, refusals, request)),
         other => error(
             id,
             METHOD_NOT_FOUND,
@@ -213,7 +387,7 @@ fn list(table: &[Tool]) -> Value {
 
 /// The answer to `tools/call`: run the named tool, or say why there is nothing to
 /// run.
-fn call(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &Value) -> Value {
+fn call(table: &[Tool], gate: &Gate, shelf: &Shelf, refusals: &Wire, request: &Value) -> Value {
     let params = request.get("params");
     let name = params.and_then(|p| p.get("name")).and_then(Value::str).unwrap_or("");
     let arguments = params
@@ -224,23 +398,23 @@ fn call(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &Value) 
         return tool_result(
             true,
             format!("no tool is named \"{name}\"; this build has {}", tool::names(table)),
-            Value::Obj(vec![("refusal".to_string(), Value::Str("no_such_tool".to_string()))]),
+            refusal_facts("no_such_tool"),
         );
     };
-    match (tool.run)(&arguments, gate) {
+    match (tool.run)(&arguments, gate, shelf) {
         Answer::Done { text, facts } => tool_result(false, text, facts),
         Answer::Refused(refusal) => {
             // Every refusal is written, in one place, before the answer goes out.
-            // A refusal log that failed to write is not worth failing the call
+            // A refusal line that failed to write is not worth failing the call
             // over: the agent still gets its answer, and the sentence is in it.
-            let _ = writeln!(refusals, "{}", refusal.line(tool.name));
-            tool_result(
-                true,
-                refusal.sentence,
-                Value::Obj(vec![("refusal".to_string(), Value::Str(refusal.kind.to_string()))]),
-            )
+            let _ = refusals.line(&refusal.line(tool.name));
+            tool_result(true, refusal.sentence, refusal_facts(refusal.kind))
         }
     }
+}
+
+fn refusal_facts(kind: &str) -> Value {
+    Value::Obj(vec![("refusal".to_string(), Value::Str(kind.to_string()))])
 }
 
 /// One tool result in the shape a client reads: a sentence for a person, and the
@@ -287,8 +461,10 @@ pub fn error(id: Value, code: i64, message: &str) -> Value {
 mod tests {
     use super::*;
     use crate::gate::Wanted;
+    use crate::stage::Policy;
     use crate::tool::Refusal;
     use std::io::Cursor;
+    use std::sync::Mutex;
 
     const ECHO_SCHEMA: &str = r#"{"type":"object","properties":{"say":{"type":"string"}}}"#;
 
@@ -296,24 +472,18 @@ mod tests {
         Value::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
 
-    fn echo(arguments: &Value, _gate: &Gate) -> Answer {
+    fn echo(arguments: &Value, _gate: &Gate, _shelf: &Shelf) -> Answer {
         let said = arguments.get("say").and_then(Value::str).unwrap_or("nothing").to_string();
-        Answer::Done {
-            text: format!("said {said}"),
-            facts: obj(vec![("said", Value::Str(said))]),
-        }
+        Answer::Done { text: format!("said {said}"), facts: obj(vec![("said", Value::Str(said))]) }
     }
 
-    fn refuse(_arguments: &Value, _gate: &Gate) -> Answer {
-        Answer::Refused(Refusal::new(
-            "no_thanks",
-            "the file is not there. Nothing was written.".to_string(),
-        ))
+    fn refuse(_arguments: &Value, _gate: &Gate, _shelf: &Shelf) -> Answer {
+        Answer::Refused(Refusal::new("no_thanks", "the file is not there. Nothing was written.".to_string()))
     }
 
     /// A tool that can only do its work by asking the gate for a path, which is
     /// the shape every real tool has.
-    fn peek(arguments: &Value, gate: &Gate) -> Answer {
+    fn peek(arguments: &Value, gate: &Gate, _shelf: &Shelf) -> Answer {
         let asked = arguments.get("path").and_then(Value::str).unwrap_or("");
         match gate.read_file(&Wanted::new(asked)) {
             Ok(allowed) => Answer::Done {
@@ -324,14 +494,56 @@ mod tests {
         }
     }
 
+    /// A tool that takes its time, so a cancel and a progress report have
+    /// something to arrive during.
+    fn slow(_arguments: &Value, _gate: &Gate, _shelf: &Shelf) -> Answer {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Answer::Done { text: "it took a while".to_string(), facts: obj(vec![("did", Value::Str("the work".to_string()))]) }
+    }
+
     static TABLE: &[Tool] = &[
         Tool { name: "echo", description: "say it back", schema: ECHO_SCHEMA, run: echo },
         Tool { name: "refuse", description: "always says no", schema: ECHO_SCHEMA, run: refuse },
         Tool { name: "peek", description: "admits a path and says it back", schema: ECHO_SCHEMA, run: peek },
+        Tool { name: "slow", description: "takes its time", schema: ECHO_SCHEMA, run: slow },
     ];
+
+    static SLOW: &[Tool] = &[Tool { name: "slow", description: "takes its time", schema: ECHO_SCHEMA, run: slow }];
+
+    /// A writer two threads can share that a test can read afterwards.
+    #[derive(Clone, Default)]
+    struct Shared(std::sync::Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().map_err(|_| std::io::Error::other("poisoned"))?.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Shared {
+        fn text(&self) -> String {
+            match self.0.lock() {
+                Ok(bytes) => String::from_utf8(bytes.clone()).unwrap_or_default(),
+                Err(_) => String::new(),
+            }
+        }
+    }
 
     fn gate() -> Gate {
         Gate::try_new(vec![std::env::temp_dir()]).expect("the temp directory as a root")
+    }
+
+    fn shelf() -> Shelf {
+        Shelf::new(
+            Policy::headless(),
+            std::sync::Arc::new(|path: &std::path::Path, bytes: &[u8]| {
+                std::fs::write(path, bytes).map_err(|e| e.to_string())
+            }),
+        )
     }
 
     fn line_of(request: Value) -> String {
@@ -365,6 +577,85 @@ mod tests {
         )
     }
 
+    fn call_request(id: i64, tool: &str, meta: Option<Value>) -> String {
+        let mut params = vec![("name", Value::Str(tool.to_string())), ("arguments", obj(vec![]))];
+        if let Some(meta) = meta {
+            params.push(("_meta", meta));
+        }
+        request(Some(id), "tools/call", Some(obj(params)))
+    }
+
+    fn cancel_notification(id: i64) -> String {
+        request(
+            None,
+            "notifications/cancelled",
+            Some(obj(vec![("requestId", Value::Num(id as f64))])),
+        )
+    }
+
+    /// A reader that hands over one line at a time with a pause between them,
+    /// so a test can put a cancel in the middle of a call instead of before it.
+    struct Staged {
+        lines: Vec<Vec<u8>>,
+        next: usize,
+        pause: std::time::Duration,
+    }
+
+    impl std::io::Read for Staged {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.next >= self.lines.len() {
+                return Ok(0);
+            }
+            if self.next > 0 {
+                std::thread::sleep(self.pause);
+            }
+            let line = self.lines[self.next].clone();
+            self.next += 1;
+            buf[..line.len()].copy_from_slice(&line);
+            Ok(line.len())
+        }
+    }
+
+    struct Run {
+        wire: String,
+        log: String,
+        result: Result<(), Fault>,
+    }
+
+    fn run_with(table: &[Tool], input: &str) -> Run {
+        run_with_progress(table, input, Progress::none())
+    }
+
+    fn run_with_progress(table: &[Tool], input: &str, progress: Progress) -> Run {
+        let out = Shared::default();
+        let log = Shared::default();
+        let result = serve(
+            table,
+            &gate(),
+            &shelf(),
+            &Wire::new(out.clone()),
+            &Wire::new(log.clone()),
+            &progress,
+            Cursor::new(input.as_bytes().to_vec()),
+        );
+        Run { wire: out.text(), log: log.text(), result }
+    }
+
+    fn run(input: &str) -> Run {
+        run_with(TABLE, input)
+    }
+
+    fn parse_line(line: &str) -> Value {
+        sigha_base::json::parse(line).unwrap_or_else(|e| panic!("not JSON: {e}: {line}"))
+    }
+
+    fn one_answer(input: &str) -> Value {
+        let run = run(input);
+        assert!(run.result.is_ok());
+        assert_eq!(run.wire.matches('\n').count(), 1, "one response, one line: {:?}", run.wire);
+        parse_line(run.wire.trim_end())
+    }
+
     fn code_of(response: &Value) -> Option<i64> {
         response.get("error").and_then(|e| e.get("code")).and_then(Value::f64).map(|c| c as i64)
     }
@@ -389,27 +680,6 @@ mod tests {
             .to_string()
     }
 
-    /// One line in, one line out, and whatever was written for a refusal.
-    fn served(input: &str) -> (Vec<u8>, String, Result<Flow, Fault>) {
-        let mut r = Cursor::new(input.as_bytes().to_vec());
-        let mut w: Vec<u8> = Vec::new();
-        let mut log: Vec<u8> = Vec::new();
-        let flow = serve_one(TABLE, &gate(), &mut log, &mut r, &mut w);
-        (w, String::from_utf8(log).unwrap(), flow)
-    }
-
-    fn parse_line(bytes: &[u8]) -> Value {
-        let written = String::from_utf8(bytes.to_vec()).unwrap();
-        assert_eq!(written.matches('\n').count(), 1, "one response, one line: {written:?}");
-        sigha_base::json::parse(written.trim_end()).unwrap()
-    }
-
-    fn one_answer(input: &str) -> Value {
-        let (w, _, flow) = served(input);
-        assert_eq!(flow, Ok(Flow::Served));
-        parse_line(&w)
-    }
-
     fn outside_the_root() -> std::path::PathBuf {
         let temp = std::env::temp_dir();
         temp.parent()
@@ -430,9 +700,8 @@ mod tests {
 
     #[test]
     fn a_numbered_id_comes_back_as_the_same_number() {
-        let (w, _, _) = served(&request(Some(7), "ping", None));
-        let written = String::from_utf8(w).unwrap();
-        assert!(written.contains("\"id\":7,"), "an id of 7 must not come back as 7.0: {written}");
+        let run = run(&request(Some(7), "ping", None));
+        assert!(run.wire.contains("\"id\":7,"), "an id of 7 must not come back as 7.0: {}", run.wire);
     }
 
     #[test]
@@ -458,8 +727,7 @@ mod tests {
         assert_eq!(tools.len(), TABLE.len());
         assert_eq!(tools[0].get("name").and_then(Value::str), Some("echo"));
         assert_eq!(tools[0].get("description").and_then(Value::str), Some("say it back"));
-        let schema = tools[0].get("inputSchema").unwrap();
-        assert_eq!(schema.get("type").and_then(Value::str), Some("object"));
+        assert_eq!(tools[0].get("inputSchema").and_then(|s| s.get("type")).and_then(Value::str), Some("object"));
     }
 
     #[test]
@@ -480,13 +748,13 @@ mod tests {
     #[test]
     fn a_tool_refusal_is_a_result_with_is_error_and_no_error_object() {
         let asked = obj(vec![("name", Value::Str("refuse".to_string()))]);
-        let (w, log, _) = served(&request(Some(3), "tools/call", Some(asked)));
-        let response = parse_line(&w);
+        let run = run(&request(Some(3), "tools/call", Some(asked)));
+        let response = parse_line(run.wire.trim_end());
         assert!(response.get("error").is_none());
         let result = response.get("result").unwrap();
         assert_eq!(result.get("isError"), Some(&Value::Bool(true)));
         assert_eq!(refusal_kind(&response).as_deref(), Some("no_thanks"));
-        assert!(log.contains("refused refuse: no_thanks"), "the refusal is written: {log}");
+        assert!(run.log.contains("refused refuse: no_thanks"), "the refusal is written: {}", run.log);
     }
 
     /// The gate's refusal reaches the answer and the log with the path and the
@@ -494,22 +762,13 @@ mod tests {
     #[test]
     fn a_gate_refusal_is_written_with_the_path_and_the_root() {
         let outside = outside_the_root();
-        let (w, log, _) = served(&peek_request(4, &outside.to_string_lossy()));
-        let response = parse_line(&w);
+        let run = run(&peek_request(4, &outside.to_string_lossy()));
+        let response = parse_line(run.wire.trim_end());
         assert_eq!(refusal_kind(&response).as_deref(), Some("outside_root"));
-        assert!(
-            log.starts_with("refused peek: outside_root path="),
-            "the log line starts with the kind: {log}"
-        );
-        assert!(log.contains("root="), "the log line names the root: {log}");
-        assert!(
-            log.contains(&*outside.to_string_lossy()),
-            "the log line names the path that was asked for: {log}"
-        );
-        assert!(
-            log.contains("outside the folder this server may use"),
-            "the sentence says why: {log}"
-        );
+        assert!(run.log.starts_with("refused peek: outside_root path="), "the log line starts with the kind: {}", run.log);
+        assert!(run.log.contains("root="), "the log line names the root: {}", run.log);
+        assert!(run.log.contains(&*outside.to_string_lossy()), "the log line names the path: {}", run.log);
+        assert!(run.log.contains("outside the folder this server may use"), "the sentence says why: {}", run.log);
     }
 
     #[test]
@@ -530,7 +789,6 @@ mod tests {
         let asked = obj(vec![("path", Value::Str("/".to_string()))]);
         let response = one_answer(&request(Some(6), "roots/add", Some(asked)));
         assert_eq!(code_of(&response), Some(METHOD_NOT_FOUND));
-
         let response = one_answer(&peek_request(7, &outside_the_root().to_string_lossy()));
         assert_eq!(refusal_kind(&response).as_deref(), Some("outside_root"), "the roots did not move");
     }
@@ -556,9 +814,9 @@ mod tests {
 
     #[test]
     fn a_notification_gets_no_answer() {
-        let (w, _, flow) = served(&request(None, "notifications/initialized", None));
-        assert_eq!(flow, Ok(Flow::Served));
-        assert!(w.is_empty(), "a message with no id asked for nothing: {w:?}");
+        let run = run(&request(None, "notifications/initialized", None));
+        assert!(run.result.is_ok());
+        assert!(run.wire.is_empty(), "a message with no id asked for nothing: {:?}", run.wire);
     }
 
     #[test]
@@ -589,16 +847,20 @@ mod tests {
     fn a_line_over_the_limit_is_answered_and_then_the_connection_ends() {
         let mut input = vec![b'{'; framing::MAX_LINE + 1];
         input.push(b'\n');
-        let mut r = Cursor::new(input);
-        let mut w: Vec<u8> = Vec::new();
-        let mut log: Vec<u8> = Vec::new();
-        let flow = serve_one(TABLE, &gate(), &mut log, &mut r, &mut w);
-        assert!(matches!(flow, Err(Fault::TooLong { .. })));
-
-        let response = parse_line(&w);
+        let out = Shared::default();
+        let result = serve(
+            TABLE,
+            &gate(),
+            &shelf(),
+            &Wire::new(out.clone()),
+            &Wire::new(Shared::default()),
+            &Progress::none(),
+            Cursor::new(input),
+        );
+        assert!(matches!(result, Err(Fault::TooLong { .. })));
+        let response = parse_line(out.text().trim_end());
         assert_eq!(code_of(&response), Some(PARSE_ERROR));
-        let written = String::from_utf8(w).unwrap();
-        assert!(written.contains(&framing::MAX_LINE.to_string()), "the limit is named: {written}");
+        assert!(out.text().contains(&framing::MAX_LINE.to_string()), "the limit is named");
     }
 
     /// A line that is not JSON is answered, and the connection carries on: the
@@ -607,27 +869,19 @@ mod tests {
     fn a_bad_line_is_answered_and_the_next_request_is_still_served() {
         let mut input = String::from("{oops\n");
         input.push_str(&request(Some(9), "ping", None));
-        let mut r = Cursor::new(input.into_bytes());
-        let mut w: Vec<u8> = Vec::new();
-        let mut log: Vec<u8> = Vec::new();
-        let gate = gate();
-
-        assert_eq!(serve_one(TABLE, &gate, &mut log, &mut r, &mut w), Ok(Flow::Served));
-        assert_eq!(serve_one(TABLE, &gate, &mut log, &mut r, &mut w), Ok(Flow::Served));
-
-        let written = String::from_utf8(w).unwrap();
-        assert_eq!(written.matches('\n').count(), 2, "one answer each: {written:?}");
-        let lines: Vec<&str> = written.lines().collect();
-        assert_eq!(code_of(&sigha_base::json::parse(lines[0]).unwrap()), Some(PARSE_ERROR));
-        let second = sigha_base::json::parse(lines[1]).unwrap();
-        assert_eq!(second.get("id").and_then(Value::f64), Some(9.0));
+        let run = run(&input);
+        assert!(run.result.is_ok());
+        assert_eq!(run.wire.matches('\n').count(), 2, "one answer each: {:?}", run.wire);
+        let lines: Vec<&str> = run.wire.lines().collect();
+        assert_eq!(code_of(&parse_line(lines[0])), Some(PARSE_ERROR));
+        assert_eq!(parse_line(lines[1]).get("id").and_then(Value::f64), Some(9.0));
     }
 
     #[test]
     fn a_closed_pipe_is_the_end_and_not_a_fault() {
-        let (w, _, flow) = served("");
-        assert_eq!(flow, Ok(Flow::Closed));
-        assert!(w.is_empty());
+        let run = run("");
+        assert!(run.result.is_ok());
+        assert!(run.wire.is_empty());
     }
 
     /// The loop a real connection takes: every request answered in the order it
@@ -639,19 +893,89 @@ mod tests {
         input.push_str(&request(None, "notifications/initialized", None));
         input.push_str(&request(Some(2), "tools/list", None));
         input.push_str(&request(Some(3), "ping", None));
-        let mut r = Cursor::new(input.into_bytes());
-        let mut w: Vec<u8> = Vec::new();
-        let mut log: Vec<u8> = Vec::new();
-        assert_eq!(serve(TABLE, &gate(), &mut log, &mut r, &mut w), Ok(()));
-
-        let written = String::from_utf8(w).unwrap();
-        let ids: Vec<i64> = written
+        let run = run(&input);
+        assert!(run.result.is_ok());
+        let ids: Vec<i64> = run
+            .wire
             .lines()
-            .map(|line| {
-                let value = sigha_base::json::parse(line).unwrap();
-                value.get("id").and_then(Value::f64).map(|n| n as i64).unwrap()
-            })
+            .map(|line| parse_line(line).get("id").and_then(Value::f64).map(|n| n as i64).unwrap())
             .collect();
         assert_eq!(ids, vec![1, 2, 3]);
+    }
+
+    /// A call that asked for progress is reported on while it runs, from the same
+    /// cell the window reads.
+    #[test]
+    fn a_call_that_asked_for_progress_reports_it_while_it_runs() {
+        let meta = obj(vec![("progressToken", Value::Str("tok-1".to_string()))]);
+        let input = call_request(11, "slow", Some(meta));
+        let run = run_with_progress(SLOW, &input, Progress::watching(|| Some((0.5, "reading".to_string()))));
+        assert!(run.result.is_ok());
+        let notes: Vec<&str> = run.wire.lines().filter(|line| line.contains("notifications/progress")).collect();
+        assert!(!notes.is_empty(), "progress was reported while the call ran: {}", run.wire);
+        let note = parse_line(notes[0]);
+        assert_eq!(
+            note.get("params").and_then(|p| p.get("progressToken")).and_then(Value::str),
+            Some("tok-1")
+        );
+        assert_eq!(note.get("params").and_then(|p| p.get("message")).and_then(Value::str), Some("reading"));
+        let answer = run.wire.lines().filter(|line| line.contains("\"id\":11")).next().expect("the answer");
+        assert_eq!(parse_line(answer).get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(false)));
+    }
+
+    /// Progress nobody asked for is not sent: a client that did not offer a token
+    /// did not offer a place to put it.
+    #[test]
+    fn a_call_that_did_not_ask_for_progress_gets_none() {
+        let run = run_with_progress(SLOW, &call_request(12, "slow", None), Progress::watching(|| Some((0.5, "reading".to_string()))));
+        assert!(run.result.is_ok());
+        assert!(!run.wire.contains("notifications/progress"), "no unsolicited progress: {}", run.wire);
+    }
+
+    /// A cancel that arrives while a call runs cannot stop it, so the answer says
+    /// so and keeps the facts: the file is on disk either way.
+    #[test]
+    fn a_cancel_that_arrives_while_a_call_runs_is_answered_too_late_with_what_it_did() {
+        let mut input = call_request(13, "slow", None);
+        input.push_str(&cancel_notification(13));
+        let out = Shared::default();
+        let result = serve(
+            SLOW,
+            &gate(),
+            &shelf(),
+            &Wire::new(out.clone()),
+            &Wire::new(Shared::default()),
+            &Progress::none(),
+            std::io::BufReader::new(Staged {
+                lines: input.into_bytes().split_inclusive(|b| *b == b'\n').map(|l| l.to_vec()).collect(),
+                next: 0,
+                pause: std::time::Duration::from_millis(150),
+            }),
+        );
+        let run = Run { wire: out.text(), log: String::new(), result };
+        assert!(run.result.is_ok());
+        let answer = run.wire.lines().filter(|line| line.contains("\"id\":13")).next().expect("the answer");
+        let response = parse_line(answer);
+        assert_eq!(refusal_kind(&response).as_deref(), Some("cancel_too_late"));
+        assert_eq!(response.get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(true)));
+        assert_eq!(
+            response.get("result").and_then(|r| r.get("structuredContent")).and_then(|f| f.get("did")).and_then(Value::str),
+            Some("the work"),
+            "what it did is still in the answer"
+        );
+    }
+
+    /// A cancel for something this server never ran is ignored: it is not an
+    /// error, and it does not disturb the next call.
+    #[test]
+    fn a_cancel_for_an_unknown_call_is_ignored_and_the_next_call_is_served() {
+        let mut input = cancel_notification(99);
+        input.push_str(&call_request(14, "echo", None));
+        let run = run(&input);
+        assert!(run.result.is_ok());
+        assert_eq!(run.wire.matches('\n').count(), 1, "one answer, for the call: {:?}", run.wire);
+        let response = parse_line(run.wire.trim_end());
+        assert_eq!(response.get("id").and_then(Value::f64), Some(14.0));
+        assert_eq!(response.get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(false)));
     }
 }

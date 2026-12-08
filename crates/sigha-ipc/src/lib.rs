@@ -25,11 +25,17 @@
 //! admits, and a tool body takes `Allowed`. A session's roots are fixed at
 //! startup (`sigha --mcp --root DIR`), no root admits nothing, and every refusal
 //! is written as one line naming the path and the root it was compared against.
-//! Ring C of the design, the person's accept, is not here: it needs a window to
-//! put a card in.
+//! `stage` is ring C: a change to a file that already exists goes on a shelf and
+//! waits for the person's accept, and `Policy` is the one function that decides
+//! between writing it, staging it, and refusing it with `no_reviewer` because
+//! nobody is there to accept it. `wire` is the one writer the serving thread and
+//! the progress ticker share, so an answer and a progress note cannot tear each
+//! other's line. `dispatch` runs the pipe on two threads: one reads, so a cancel
+//! can be recorded while a call is still running, and one serves.
 //!
 //! The binary is `sigha --mcp` in `crates/sigha-cli`, and the table it serves is
-//! `src/mcp.rs` in the application. One tool so far: `convert`.
+//! `src/mcp.rs` in the application. Two tools so far: `convert`, and `review`,
+//! which lists, shows and discards what is on the shelf. Accept is not a tool.
 //!
 //! The tests take one connection through one request to one response, take a
 //! line one byte over the limit to a refusal that names the limit and ends the
@@ -84,7 +90,7 @@
 //! Every write path already rebuilds the whole output and checks it before
 //! anything touches disk: `docx_edit::check_before_writing` re-opens the
 //! candidate archive and compares every part the edit does not touch byte for
-//! byte, and `docx_edit::write_atomically` writes a temp file, syncs it, and
+//! byte, and `util::write_atomic` writes a temp file, syncs it, and
 //! renames it over the target with the original's permissions. So the file that
 //! lands is always exactly the file the app built. None of that says it is the
 //! file the person meant. A perfectly intact document with paragraph 3
@@ -95,7 +101,7 @@
 //! `FormatAdapter::write_edit` returns the finished bytes, the parts it rewrote
 //! and a note, without touching the disk, and `FormatAdapter::losses` computes
 //! the loss ledger from the in-memory document. A stage is that value held in
-//! memory; accept is `write_atomically` on those bytes. There is no second write
+//! memory; accept is `util::write_atomic` on those bytes. There is no second write
 //! path to build and no second set of bugs to keep in step.
 //!
 //! The person's file is the only thing in this app that cannot be regenerated.
@@ -163,7 +169,7 @@
 //!    outside the gate for a second tool to use.
 //! 2. The commit is not on the protocol surface. `sigha_review` lists, shows and
 //!    discards. Accept is a button in the Chat tab and the only caller of
-//!    `write_atomically` for an existing file. An agent cannot accept its own
+//!    `util::write_atomic` for an existing file. An agent cannot accept its own
 //!    stage, because accept is not a method it can call.
 //! 3. The loss check lives inside the writer. A stage whose ledger blocks the
 //!    save, or has losses nobody acknowledged, cannot be written until each
@@ -324,4 +330,6 @@ pub mod dispatch;
 pub mod framing;
 pub mod gate;
 pub mod json;
+pub mod stage;
 pub mod tool;
+pub mod wire;

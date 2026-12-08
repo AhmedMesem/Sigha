@@ -16,6 +16,7 @@
 use sigha_base::json::{self, Value};
 
 use crate::gate::Gate;
+use crate::stage::Shelf;
 
 /// One thing an agent can ask the application to do.
 pub struct Tool {
@@ -29,8 +30,10 @@ pub struct Tool {
     ///
     /// It is handed the gate, and the paths it uses are `Allowed` values that
     /// only the gate can make, so a body has no way to touch a path the session
-    /// did not admit.
-    pub run: fn(&Value, &Gate) -> Answer,
+    /// did not admit. It is handed the shelf too: that is where a change to a
+    /// file that already exists waits for the person, and the shelf is the only
+    /// thing that decides whether such a change may be written at all.
+    pub run: fn(&Value, &Gate, &Shelf) -> Answer,
 }
 
 /// What a tool did, or why it would not.
