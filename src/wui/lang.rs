@@ -67,7 +67,8 @@ pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
             | crate::wui::strings::Lang::Tr
             | crate::wui::strings::Lang::Ru
             | crate::wui::strings::Lang::Uk
-            | crate::wui::strings::Lang::Fa => crate::lang::evidence_en(top, second),
+            | crate::wui::strings::Lang::Fa
+            | crate::wui::strings::Lang::Pt => crate::lang::evidence_en(top, second),
         },
         
         unsure: crate::lang::is_uncertain(top, second),

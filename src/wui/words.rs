@@ -275,7 +275,26 @@ static UK: WarningWords = WarningWords {
 // how many languages this table holds. A row added to the settings list
 // without a table here, or a table dropped without its row, is a test failure
 // rather than a language that silently shows nothing.
-pub const TABLE_LANGS: usize = 9;
+pub const TABLE_LANGS: usize = 10;
+
+static PT: WarningWords = WarningWords {
+    note_missing: "O documento refere uma nota que ele não tem.",
+    picture_linked: "Uma imagem ligada de fora do documento foi deixada de fora.",
+    drawing_empty: "Um desenho sem imagem dentro foi deixado de fora.",
+    picture_missing: "Uma imagem que o documento nomeia não está nele.",
+    not_a_picture: "Um arquivo nomeado como imagem não é uma, e foi deixado de fora.",
+    size_mismatch: "Uma parte do arquivo não correspondeu ao tamanho registrado, e foi lida assim mesmo.",
+    checksum_mismatch: "Uma parte do arquivo falhou na verificação, e foi lida assim mesmo. Pode estar danificada.",
+    image_incomplete: "O arquivo de imagem termina antes, então parte da imagem está faltando.",
+    picture_dropped: "Uma imagem na página {page} não pôde ser desenhada.",
+    comment_dropped: "Comentários neste documento não foram transportados, então o arquivo convertido não tem nenhum deles.",
+    picture_replaced: "Imagens neste documento não puderam ser lidas, então linhas de texto ocupam o lugar delas.",
+    ocr_engine_digits: "O mecanismo de OCR nesta máquina é a versão {major}.{minor}; ele lê errado os dígitos árabes, então números e porcentagens aqui podem estar errados.",
+    container_trailing: "O arquivo que contém este vídeo termina {count} bytes antes de um pacote inteiro, então os últimos pacotes estão faltando.",
+    container_skipped_one: "Uma entrada na lista de fluxos deste arquivo não foi lida, então um fluxo pode estar faltando.",
+    container_skipped_many: "{count} entradas na lista de fluxos deste arquivo não foram lidas, então um fluxo pode estar faltando.",
+    text_guessed: "Parte do texto deste arquivo foi adivinhada: {guessed} de {total} caracteres não são os caracteres que a fonte define.",
+};
 
 pub fn words(lang: Lang) -> &'static WarningWords {
     match lang {
@@ -288,6 +307,7 @@ pub fn words(lang: Lang) -> &'static WarningWords {
         Lang::Ru => &RU,
         Lang::Tr => &TR,
         Lang::Uk => &UK,
+        Lang::Pt => &PT,
     }
 }
 

@@ -9,6 +9,7 @@ pub enum Lang {
     Ru,
     Uk,
     Fa,
+    Pt,
 }
 
 pub struct LangInfo {
@@ -25,6 +26,7 @@ pub const ALL: &[LangInfo] = &[
     LangInfo { lang: Lang::Es, code: "es", native: "Español", rtl: false },
     LangInfo { lang: Lang::Fa, code: "fa", native: "فارسی", rtl: true },
     LangInfo { lang: Lang::Fr, code: "fr", native: "Français", rtl: false },
+    LangInfo { lang: Lang::Pt, code: "pt", native: "Português", rtl: false },
     LangInfo { lang: Lang::Ru, code: "ru", native: "Русский", rtl: false },
     LangInfo { lang: Lang::Tr, code: "tr", native: "Türkçe", rtl: false },
     LangInfo { lang: Lang::Uk, code: "uk", native: "Українська", rtl: false },
@@ -58,7 +60,7 @@ pub const SETTINGS: &[SettingRow] = &[
     SettingRow { code: "fr", label: "French", native: "Français", rtl: false, lang: Some(Lang::Fr), sample: "Langue de l'interface" },
     SettingRow { code: "ar", label: "Arabic", native: "العربية", rtl: true, lang: Some(Lang::Ar), sample: "لغة الواجهة" },
     SettingRow { code: "bn", label: "Bengali", native: "বাংলা", rtl: false, lang: None, sample: "ইন্টারফেস ভাষা" },
-    SettingRow { code: "pt", label: "Portuguese", native: "Português", rtl: false, lang: None, sample: "Idioma da interface" },
+    SettingRow { code: "pt", label: "Portuguese", native: "Português", rtl: false, lang: Some(Lang::Pt), sample: "Idioma da interface" },
     SettingRow { code: "ru", label: "Russian", native: "Русский", rtl: false, lang: Some(Lang::Ru), sample: "Язык интерфейса" },
     SettingRow { code: "ur", label: "Urdu", native: "اردو", rtl: true, lang: None, sample: "زبانِ رابطہ" },
     SettingRow { code: "de", label: "German", native: "Deutsch", rtl: false, lang: Some(Lang::De), sample: "Sprache der Oberfläche" },
@@ -156,6 +158,20 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 3..=10 => format!("{} {}", crate::wui::strings::ar_digits(n), f[2]),
                 _ => format!("{} {}", crate::wui::strings::ar_digits(n), f[3]),
             }
+        }
+        Lang::Pt => {
+            let (one, many) = match noun {
+                Noun::Object => ("objeto", "objetos"),
+                Noun::Entry => ("entrada", "entradas"),
+                Noun::ReplacementChar => ("caractere ilegível", "caracteres ilegíveis"),
+                Noun::Chunk => ("trecho", "trechos"),
+                Noun::BadChunk => ("trecho ilegível", "trechos ilegíveis"),
+                Noun::File => ("arquivo", "arquivos"),
+                Noun::Format => ("formato", "formatos"),
+                Noun::Block => ("bloco", "blocos"),
+                Noun::Path => ("caminho", "caminhos"),
+            };
+            format!("{} {}", n, if n == 1 { one } else { many })
         }
         Lang::Fr => {
             let (one, many) = match noun {
@@ -269,6 +285,7 @@ pub fn skipped_line(lang: Lang, n: usize) -> String {
             _ => format!("تم تخطي {}", counted(lang, Noun::Path, n)),
         },
         
+        Lang::Pt => two_forms(n, "caminho ignorado", "caminhos ignorados"),
         Lang::Fr => two_forms(n, "chemin ignoré", "chemins ignorés"),
         Lang::De => two_forms(n, "Pfad übersprungen", "Pfade übersprungen"),
         Lang::Es => two_forms(n, "ruta omitida", "rutas omitidas"),
@@ -288,6 +305,7 @@ pub fn hidden_line(lang: Lang, n: usize) -> String {
             3..=10 => format!("{} ملفات مخفية", crate::wui::strings::ar_digits(n)),
             _ => format!("{} ملفًا مخفيًا", crate::wui::strings::ar_digits(n)),
         },
+        Lang::Pt => two_forms(n, "arquivo oculto", "arquivos ocultos"),
         Lang::Fr => two_forms(n, "fichier masqué", "fichiers masqués"),
         Lang::De => two_forms(n, "Datei versteckt", "Dateien versteckt"),
         Lang::Es => two_forms(n, "archivo oculto", "archivos ocultos"),
@@ -324,6 +342,14 @@ fn stage_words(lang: Lang) -> StageWords {
             assembling: "تجميع النص",
             page: "صفحة",
             of: "من",
+        },
+        Lang::Pt => StageWords {
+            reading: "lendo a entrada",
+            cleaning: "limpando a imagem",
+            recognizing: "reconhecendo o texto",
+            assembling: "montando o texto",
+            page: "página",
+            of: "de",
         },
         Lang::Fr => StageWords {
             reading: "lecture du fichier",
@@ -396,7 +422,7 @@ pub fn stage_line(lang: Lang, st: crate::progress::Stage) -> Option<String> {
         
         Stage::Page { n, of } => match lang {
             Lang::Ar => format!("{} {} {} {}", w.page, ar_digits(n), w.of, ar_digits(of)),
-            Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa => {
+            Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa | Lang::Pt => {
                 format!("{} {} {} {}", w.page, n, w.of, of)
             }
         },
@@ -421,6 +447,7 @@ fn size_words(lang: Lang) -> SizeWords {
         Lang::Ru => SizeWords { b: "Б", kb: "КБ", mb: "МБ", sep: ',' },
         Lang::Uk => SizeWords { b: "Б", kb: "КБ", mb: "МБ", sep: ',' },
         Lang::Fa => SizeWords { b: "ب", kb: "ک.ب", mb: "م.ب", sep: '٫' },
+        Lang::Pt => SizeWords { b: "B", kb: "KB", mb: "MB", sep: ',' },
     }
 }
 
@@ -437,7 +464,7 @@ pub fn size_text(lang: Lang, bytes: u64) -> String {
     
     let n = match lang {
         Lang::Ar => ar_digits_in(&n),
-        Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa => n,
+        Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa | Lang::Pt => n,
     };
     format!("{n} {unit}")
 }
@@ -505,6 +532,40 @@ fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {
 pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
     use crate::RefusalKind as R;
     match (lang, kind) {
+        (Lang::Pt, R::InputNotFound) => "O arquivo não está lá. Nada foi escrito.".into(),
+        (Lang::Pt, R::Unidentified { name_ext }) => format!(
+            "O conteúdo não é um formato que esta versão conhece, e o nome (.{name_ext}) também não. Nada foi escrito."
+        ),
+        (Lang::Pt, R::NotImplemented { from_ext, from_kind, to_ext }) => format!(
+            "Converter {} para {} ainda não está disponível. Nada foi escrito.",
+            format_name(lang, source_name(from_ext, from_kind)),
+            format_name(lang, to_ext)
+        ),
+        (Lang::Pt, R::EmptyDocument) => "O arquivo não tem nada para converter.".into(),
+        (Lang::Pt, R::NoTextFound) => {
+            "Nenhum texto foi encontrado no arquivo. Se for uma digitalização, ele precisa de reconhecimento de texto (OCR).".into()
+        }
+        (Lang::Pt, R::ToolMissing { tool }) => format!(
+            "Esta conversão precisa de {tool}, e ele não está instalado nesta máquina. Nada foi escrito."
+        ),
+        (Lang::Pt, R::LanguageDataMissing { lang }) => format!(
+            "Os dados de idioma do OCR para {lang} não estão instalados, então nada foi lido."
+        ),
+        (Lang::Pt, R::Unreadable { kind }) => format!(
+            "O arquivo não pôde ser lido como {}. Ele pode estar danificado, ou não ser o que o nome diz.",
+            format_name(lang, kind)
+        ),
+        (Lang::Pt, R::WriteFailed) => {
+            "O resultado não pôde ser escrito. Verifique se a pasta aceita escrita e tem espaço.".into()
+        }
+        (Lang::Pt, R::RepairFailed { inner, .. }) => format!(
+            "Um reparo foi tentado e a cópia reparada ainda falha. {}",
+            refusal_words(lang, inner)
+        ),
+        (Lang::Pt, R::ConverterStopped { path }) => {
+            format!("O conversor parou enquanto trabalhava em {path}. Nada foi escrito.")
+        }
+        (Lang::Pt, R::Failed) => "A conversão parou antes de terminar.".into(),
         (Lang::En, R::InputNotFound) => "The file is not there. Nothing was written.".into(),
         (Lang::Ar, R::InputNotFound) => "الملف غير موجود. لم يُكتب شيء.".into(),
         (Lang::Fr, R::InputNotFound) => "Le fichier n'est pas là. Rien n'a été écrit.".into(),
@@ -1857,6 +1918,96 @@ pub static FA: S = S {
     done: "انجام شد",
 };
 
+static PT: S = S {
+    home_tab: "Início",
+    actions: "Ações",
+    open_files: "Abrir arquivos",
+    filter_hint: "Filtrar arquivos",
+    open_files_header: "Arquivos abertos",
+    add_selected: "Adicionar selecionados",
+    up: "Acima",
+    menu: ["Converter seleção", "Adicionar arquivos", "Selecionar tudo", "Limpar seleção", "Remover selecionados", "Limpar lista", "Início", "Fechar aba"],
+    start_title: "Comece a converter",
+    drop_here: "Solte os arquivos aqui",
+    paste_hint: "ou cole com Ctrl+V",
+    paste_action: "Colar",
+    paste_no_path: "não há caminho de arquivo na área de transferência",
+    paste_empty: "a área de transferência está vazia",
+    or_pick: "ou escolha um arquivo na lista da barra lateral",
+    size_ready: "Tamanho: {size}",
+    page_of: "{} de {}",
+    convert_word: "Converter",
+    edit_word: "Editar",
+    view_word: "Ver",
+    info_word: "Info",
+    details_word: "Mostrar detalhes",
+    save_word: "Salvar",
+    new_folder_word: "Nova pasta",
+    rename_word: "Renomear",
+    rep_xref: "xref reconstruído, {} recuperados",
+    rep_zip: "diretório central reconstruído, {} recuperados",
+    rep_jpeg: "cauda truncada fechada com um marcador de fim de imagem",
+    rep_utf8: "Não foi possível ler alguns caracteres do arquivo (quantidade: {}); um símbolo provisório foi colocado no lugar deles.",
+    rep_cp1256: "O arquivo não está em UTF-8. Foi lido como árabe Windows-1256, um palpite ({} caracteres decodificados).",
+    rep_utf16: "O arquivo é texto UTF-16, lido como tal ({} caracteres).",
+    rep_png: "CRC recalculado em {}",
+    rep_png_dropped: ", {} descartados",
+    not_available: "Ainda não disponível",
+    lang_arabic: "Árabe",
+    no_preview: "Sem prévia para este arquivo",
+    preview_loading: "Preparando a prévia",
+    unreadable: "Não foi possível ler este arquivo",
+    not_found: "Este arquivo não foi encontrado",
+    unread_page_one: "Não foi possível ler uma página",
+    unread_pages_two: "Não foi possível ler duas páginas",
+    unread_pages_many: "Não foi possível ler {} páginas",
+    needs_password: "Este arquivo precisa de uma senha",
+    content_is_not: "O conteúdo é {}, o nome diz .{}",
+    repaired: "reparado",
+    failed: "falhou",
+    ocr: "OCR",
+    ocr_off: "desativado",
+    ocr_on: "ativado",
+    converting: "convertendo",
+    ready: "pronto",
+    back: "Voltar",
+    folder: "pasta",
+    ready_add: "pronto",
+    unsupported: "não suportado",
+    picker_header: "Idioma do OCR",
+    picker_auto: "Automático (detectado)",
+    picker_manual: "escolha manual",
+    picker_not_detected: "ainda não detectado — eng+ara serão usados",
+    picker_none_yet: "nada detectado ainda",
+    picker_uncertain: "Incerto",
+    picker_model_missing: "modelo não instalado",
+    picker_detected: "Detectado",
+    engine_header: "Mecanismo de OCR",
+    engine_tesseract_sub: "rápido, todos os idiomas instalados",
+    engine_qari_sub: "alta precisão, apenas árabe",
+    picker_qari_no_models: "arquivos de modelo não encontrados",
+    picker_qari_no_avx2: "esta CPU não tem AVX2",
+    picker_qari_not_x86: "precisa de uma CPU x86-64",
+    picker_qari_arabic_only: "Qari lê apenas árabe, a escolha de idioma está desativada",
+    new_tab: "Início",
+    settings: "Configurações",
+    explorer: "Explorador",
+    interface_language: "Idioma da interface",
+    ui_lang_no_strings: "Ainda não traduzido",
+    ui_lang_no_glyphs: "A janela ainda não consegue desenhar este alfabeto",
+    files_mode: "Arquivos",
+    folders_mode: "Pastas",
+    open_folder: "Abrir pasta",
+    empty_folder: "Esta pasta está vazia",
+    hidden_shown: "Mostrando ocultos",
+    add_word: "Adicionar",
+    cancel_word: "Cancelar",
+    no_folder: "Nenhuma pasta aberta",
+    tabs: "Abas",
+    waiting: "Aguardando",
+    done: "Concluído",
+};
+
 pub fn s(lang: Lang) -> &'static S {
     match lang {
         Lang::En => &EN,
@@ -1867,6 +2018,7 @@ pub fn s(lang: Lang) -> &'static S {
         Lang::Tr => &TR,
         Lang::Ru => &RU,
         Lang::Uk => &UK,
+        Lang::Pt => &PT,
         Lang::Fa => &FA,
     }
 }
