@@ -56,7 +56,7 @@ pub fn run(args: &[String]) -> i32 {
             Ok(child) => {
                 xvfb = Some(child);
                 std::thread::sleep(std::time::Duration::from_secs(2));
-                std::env::set_var("DISPLAY", ":99");
+                unsafe { std::env::set_var("DISPLAY", ":99") };
             }
             Err(e) => {
                 eprintln!("shot: no display and Xvfb will not start: {e}");
