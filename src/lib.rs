@@ -360,12 +360,18 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
             "decoded and written in-tree; targets are wav and flac, other audio targets need an encoder this build does not have",
         )],
         
-        ("video", "mp4") => vec![r("transcode", "through the external ffmpeg")],
+        ("video", "mp4") => vec![r(
+            "transcode",
+            "our own encoder first, and the external ffmpeg only when ours declines this file; that program may not be installed",
+        )],
         ("video", "gif") => vec![r(
             "animation",
             "palette gif decoded, scaled, quantised and written in-tree; 3.7x slower than ffmpeg on this path",
         )],
-        ("video", "video") => vec![r("transcode", "through the external ffmpeg")],
+        ("video", "video") => vec![r(
+            "transcode",
+            "our own encoder first, and the external ffmpeg only when ours declines this file; that program may not be installed",
+        )],
         ("video", "png") | ("video", "jpg") | ("video", "tiff") => {
             vec![r(
                 "one frame",
