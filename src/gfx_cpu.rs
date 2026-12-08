@@ -535,7 +535,12 @@ impl CpuBackend {
         if hi_class {
             prof.px_tests_hi += (bw * bh) as u64;
         }
+        // One shape paints a pixel once. Two triangles that share an edge both
+        // report the pixel that edge runs through, and blending it twice leaves
+        // 0.99 of the colour where the shape covers 0.9.
+        let mut painted = vec![false; bw as usize];
         for ly in 0..bh {
+            painted.iter_mut().for_each(|p| *p = false);
             let py = (by0 + ly as i32) as f32 + 0.5;
             
             for &(ti, slo, shi) in walk.row(tris, py, bx0, bx1 - 1, hi_class, prof) {
@@ -547,6 +552,11 @@ impl CpuBackend {
                     if cv == 0 {
                         continue;
                     }
+                    let kx = (lx - bx0).clamp(0, bw as i32 - 1) as usize;
+                    if painted[kx] {
+                        continue;
+                    }
+                    painted[kx] = true;
                     let px = lx as f32 + 0.5;
                     let (mut l0, mut l1, mut l2) = t.weights(px, py);
                     if slanted {

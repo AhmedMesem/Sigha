@@ -45,7 +45,7 @@ use fileconv::base::raster as cov;
 const CLEAR: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
-/// The stroke as the UI builds it: a quad, so two triangles.
+/// The stroke as the UI builds it: a quad, one shape.
 fn stroke(p0: (f32, f32), p1: (f32, f32), w: f32) -> [(f32, f32); 4] {
     let (dx, dy) = (p1.0 - p0.0, p1.1 - p0.1);
     let len = (dx * dx + dy * dy).sqrt().max(1e-6);
@@ -59,10 +59,7 @@ fn stroke(p0: (f32, f32), p1: (f32, f32), w: f32) -> [(f32, f32); 4] {
 }
 
 fn quad_cmds(q: [(f32, f32); 4]) -> Vec<Cmd> {
-    vec![
-        Cmd::Tri { p: [q[0], q[1], q[2]], color: WHITE },
-        Cmd::Tri { p: [q[0], q[2], q[3]], color: WHITE },
-    ]
+    vec![Cmd::Quad { p: q, color: WHITE }]
 }
 
 #[derive(Clone, Copy, Default)]
@@ -316,9 +313,14 @@ fn rows_of_rgb(px: &[u8], w: u32, h: u32) -> Vec<Row> {
 /// left what the geometry path drew, on the right what the sweep says the
 /// coverage is. The eye settles in a second what a table of rows takes a page to
 /// say.
-fn dump(path: &str, zoom: f32, width: f32, half: bool) {
+fn dump(path: &str, zoom: f32, width: f32, half: bool, frac: bool) {
     let (w, h) = (64u32, 64u32);
-    let q = stroke((8.0, 8.0), (28.0, 28.0), width);
+    let (a, b) = if frac {
+        ((8.3, 7.7), (28.4, 28.2))
+    } else {
+        ((8.0, 8.0), (28.0, 28.0))
+    };
+    let q = stroke(a, b, width);
     let px = if half {
         let mut b = CpuBackend::headless(w, h);
         b.render_offscreen(
@@ -357,6 +359,35 @@ fn dump(path: &str, zoom: f32, width: f32, half: bool) {
             out.extend_from_slice(&[v, v, v]);
         }
     }
+    let t1 = [q[0], q[1], q[2]];
+    let t2 = [q[0], q[2], q[3]];
+    let one = |t: &[(f32, f32); 3]| {
+        let pts = t.to_vec();
+        let e = cov::poly_edges(&[&pts[..]], zoom, 0.0, 0.0);
+        cov::fill_edges(&e, w, h, 0.0, 0.0)
+    };
+    let (m1, m2) = (one(&t1), one(&t2));
+    for y in 15..21 {
+        for x in 15..21 {
+            let i = (y * w + x) as usize;
+            if cov[i] > 0 {
+                println!(
+                    "  ({x}, {y}) tri1 {} tri2 {} union {} render {}",
+                    m1[i], m2[i], cov[i], px[i * 4]
+                );
+            }
+        }
+    }
+    let tot = |t: &[u8], step: usize| -> f32 {
+        t.chunks(step).map(|c| c[0] as f32 / 255.0).sum()
+    };
+    println!(
+        "totals: quad path {:.2}  tri1 {:.2}  tri2 {:.2}  render {:.2}",
+        tot(&cov, 1),
+        tot(&m1, 1),
+        tot(&m2, 1),
+        tot(&px, 4)
+    );
     let (worst, off) = gap(&px, &cov);
     println!("worst pixel {worst} levels, {off} pixels off by more than 8");
     let mut idx: Vec<usize> = (0..cov.len()).filter(|i| cov[*i] > 0).collect();
@@ -381,6 +412,7 @@ fn main() {
             args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0f32),
             args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0f32),
             args.iter().any(|a| a == "half"),
+            args.iter().any(|a| a == "frac"),
         ),
         Some("shapes") => shapes(args.iter().any(|a| a == "--rows")),
         Some("digest") => digest(),
