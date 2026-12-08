@@ -57,6 +57,15 @@ pub fn read(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLimits
         warnings.push("the deck lists no slides; read them in file order".to_string());
         parts = names;
     }
+    let mut unlisted: Vec<String> = pkg
+        .names()
+        .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml") && !parts.iter().any(|p| p == n))
+        .map(|n| n.to_string())
+        .collect();
+    unlisted.sort();
+    for part in unlisted {
+        warnings.push(format!("{part} is in the file but the deck's slide list does not name it; left out"));
+    }
 
     let mut slides: Vec<Slide> = Vec::new();
     for (i, part) in parts.iter().enumerate() {

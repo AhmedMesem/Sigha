@@ -49,7 +49,6 @@ pub mod pdf_write;
 pub mod pix;
 pub mod png_read;
 pub mod png_write;
-pub mod pptx_read;
 pub mod prof;
 pub mod progress;
 pub mod render_text;
@@ -1409,10 +1408,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
                 "xlsx" => xlsx_read::read(&a.input).map_err(|e| Refusal::unreadable("xlsx", e))?,
                 "pptx" => {
-                    let (doc, notes) =
-                        pptx_read::read_noted(&a.input).map_err(|e| Refusal::unreadable("pptx", e))?;
-                    warnings = notes;
-                    doc
+                    let bytes = std::fs::read(&a.input)
+                        .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
+                    let parsed = sigha_formats::read_doc(&bytes)
+                        .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
+                    doc_warnings = parsed
+                        .warnings
+                        .iter()
+                        .filter_map(|w| sigha_formats::warn::Warning::parse(w))
+                        .collect();
+                    warnings = parsed.warnings;
+                    parsed.doc
                 }
                 "md" => md_read::parse(&read_text_input(a, "md", &mut text_note)?),
                 "html" => {
