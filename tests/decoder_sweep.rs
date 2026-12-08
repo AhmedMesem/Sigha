@@ -12,6 +12,13 @@
 //! are printed by the test itself, because the count is the coverage: a reader
 //! who cannot see it cannot see a sweep that has been narrowed.
 //!
+//! Two limits, stated where they bite. The generated files are 17 by 9, so a
+//! decoder path that only runs on a picture with many rows or many strips is
+//! not swept here; the 600 by 600 tiff is the one exception and it is swept at
+//! a stride rather than at every length. Mutation changes one byte at a time,
+//! so a header field that needs two bytes changed together to become a lie is
+//! not reached by the mutations, only by the truncations.
+//!
 //! Mutation is drawn from a fixed seed at fixed positions, so the same bytes
 //! are tried on every machine and every run. A panic hook records the file and
 //! line of every panic, so a failure names the site rather than the input.
@@ -37,6 +44,14 @@ fn corpus() -> Vec<Fixture> {
         [(x * 15) as u8, (y * 29) as u8, 128, if x % 3 == 0 { 255 } else { 40 }]
     });
     let pix = Pix::Rgba8(rgba);
+    // A second, larger tiff, because the small one is a single strip and the
+    // strip table is where a damaged directory does its damage. Its length
+    // decides the stride so the sweep stays around five thousand reads.
+    let wide = Pix::Rgba8(Rgba8::from_fn(600, 600, |x, y| {
+        [(x % 251) as u8, (y % 241) as u8, ((x * y) % 253) as u8, 255]
+    }));
+    let wide_tiff = fileconv::tiff_write::encode(&wide);
+    let wide_stride = (wide_tiff.len() / 5000).max(1);
     vec![
         Fixture {
             name: "png",
@@ -59,6 +74,28 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+        },
+        Fixture {
+            name: "tiff",
+            bytes: fileconv::tiff_write::encode(&pix),
+            size: (17, 9),
+            stride: 1,
+            mutations: MUTATIONS,
+        },
+        Fixture {
+            name: "webp",
+            bytes: fileconv::webp::encode_lossless(17, 9, pix.to_rgba8().as_raw())
+                .expect("a webp is written"),
+            size: (17, 9),
+            stride: 1,
+            mutations: MUTATIONS,
+        },
+        Fixture {
+            name: "tiff",
+            bytes: wide_tiff,
+            size: (600, 600),
+            stride: wide_stride,
+            mutations: 64,
         },
         Fixture {
             name: "icon",
