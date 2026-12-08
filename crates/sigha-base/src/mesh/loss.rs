@@ -1,14 +1,15 @@
 //! What every mesh conversion throws away, as data.
 //!
-//! One row per thing that does not survive a path, in three groups: what the
-//! reader could not carry, what the mesh model has no field for, and what the
-//! writer cannot express in the target format. A row names the note code that
-//! announces the drop, or carries an empty code when the drop is silent.
+//! Three groups, because a loss has three possible causes and they need
+//! different fixes: what the reader could not carry, what the mesh model has
+//! no field for, and what the writer cannot express in the target format.
 //!
-//! Rows cite the function that emits the note rather than a line number. The
-//! line moves with every commit from every lane; the note code does not, it is
-//! a literal inside that function, and `every_announced_row_names_a_note`
-//! checks each one against the sources at test time.
+//! A row names the note code that announces the drop, or carries an empty
+//! code when nothing announces it, and names the function that emits that
+//! note. Rows cite functions rather than line numbers: the line moves with
+//! every commit from every lane, the note code does not, it is a literal
+//! inside that function, and the tests below check each one against the
+//! sources.
 //!
 //! Substitutions are not rows. A file with no normals gets normals computed
 //! from its winding, strips and fans become triangle lists with the winding
@@ -39,10 +40,120 @@ impl Side {
     }
 }
 
+/// The kinds of thing a mesh conversion can lose.
+///
+/// One name per kind, here and nowhere else: the table below points at these,
+/// the report records them, and the picker reads them. A kind says what kind
+/// of information went missing, never which format took it, because the same
+/// loss arrives from several directions: texture coordinates are dropped by
+/// the OBJ reader, by the glTF reader, and by the model itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    TextureCoordinates,
+    Materials,
+    SmoothingGroups,
+    TextureMapDeclarations,
+    PolygonsTriangulated,
+    VertexAttributes,
+    Motion,
+    NonTrianglePrimitives,
+    ExtensionData,
+    NodeHierarchy,
+    ObjectGroupDistinction,
+    CornerNormalsPartlyGiven,
+    FacetAttributeBytes,
+    PartNames,
+    PartNameCharacters,
+    PerCornerNormalsAveraged,
+    Precision,
+    UnreferencedVertices,
+    UnitsAndUpAxis,
+    LineAndPointElements,
+}
+
+impl Kind {
+    /// The stable name of this kind. It is what a picker, a report or a
+    /// translated string keys on, so it does not change once shipped.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::TextureCoordinates => "texture coordinates",
+            Kind::Materials => "materials",
+            Kind::SmoothingGroups => "smoothing groups",
+            Kind::TextureMapDeclarations => "texture map declarations",
+            Kind::PolygonsTriangulated => "polygons triangulated",
+            Kind::VertexAttributes => "vertex attributes",
+            Kind::Motion => "motion",
+            Kind::NonTrianglePrimitives => "non-triangle primitives",
+            Kind::ExtensionData => "extension data",
+            Kind::NodeHierarchy => "node hierarchy",
+            Kind::ObjectGroupDistinction => "object and group names",
+            Kind::CornerNormalsPartlyGiven => "corner normals partly given",
+            Kind::FacetAttributeBytes => "facet attribute bytes",
+            Kind::PartNames => "part names",
+            Kind::PartNameCharacters => "part name characters",
+            Kind::PerCornerNormalsAveraged => "per-corner normals averaged",
+            Kind::Precision => "precision",
+            Kind::UnreferencedVertices => "unreferenced vertices",
+            Kind::UnitsAndUpAxis => "units and up axis",
+            Kind::LineAndPointElements => "line and point elements",
+        }
+    }
+
+    /// Whether "how many" means anything for this kind. A picker must not
+    /// print a count for a kind that has none: there is no number of units
+    /// and up axis, and one precision is not a sentence.
+    pub fn countable(self) -> bool {
+        !matches!(
+            self,
+            Kind::Precision
+                | Kind::UnitsAndUpAxis
+                | Kind::PartNameCharacters
+                | Kind::ObjectGroupDistinction
+        )
+    }
+
+    /// Every kind, in declaration order, for the tests that walk them.
+    pub const ALL: &'static [Kind] = &[
+        Kind::TextureCoordinates,
+        Kind::Materials,
+        Kind::SmoothingGroups,
+        Kind::TextureMapDeclarations,
+        Kind::PolygonsTriangulated,
+        Kind::VertexAttributes,
+        Kind::Motion,
+        Kind::NonTrianglePrimitives,
+        Kind::ExtensionData,
+        Kind::NodeHierarchy,
+        Kind::ObjectGroupDistinction,
+        Kind::CornerNormalsPartlyGiven,
+        Kind::FacetAttributeBytes,
+        Kind::PartNames,
+        Kind::PartNameCharacters,
+        Kind::PerCornerNormalsAveraged,
+        Kind::Precision,
+        Kind::UnreferencedVertices,
+        Kind::UnitsAndUpAxis,
+        Kind::LineAndPointElements,
+    ];
+}
+
+/// The kinds no reader and no writer announces today, with the reason each
+/// one is quiet. The test below pins this list, so a kind cannot join it by
+/// accident: a silent loss has to be a decision someone wrote down.
+pub const SILENT_KINDS: &[(Kind, &str)] = &[
+    (Kind::NodeHierarchy, "the glTF reader bakes node transforms into the vertices and says nothing"),
+    (Kind::ObjectGroupDistinction, "an OBJ object line and a group line both become parts, with no note"),
+    (Kind::CornerNormalsPartlyGiven, "a face whose corners only partly carry normals loses them all, with no note"),
+    (Kind::PartNameCharacters, "the OBJ writer replaces those characters without saying which"),
+    (Kind::UnreferencedVertices, "both writers walk triangles, so a stray vertex is never written and never mentioned"),
+];
+
 /// One thing a conversion loses.
 pub struct Row {
     /// The note code that announces this drop; empty when nothing announces it.
     pub code: &'static str,
+    /// What kind of information this is, in the vocabulary the picker reads.
+    pub kind: Kind,
     /// What does not survive, in the user's terms.
     pub what: &'static str,
     /// Why this format, or this model, cannot carry it.
@@ -67,10 +178,11 @@ pub const EXTS: &[&str] = &["stl", "obj", "gltf", "glb"];
 
 const READ_STL_BINARY: &[Row] = &[Row {
     code: "stl.attribute_bytes",
+    kind: Kind::FacetAttributeBytes,
     what: "the two attribute bytes on every facet, which some writers use for colour",
     why: "this reader reads them only to notice they are not zero",
     emitted_by: "stl.rs read",
-        short: "facet attribute bytes",
+    short: "facet attribute bytes",
 }];
 
 /// An ASCII solid name becomes a part name and nothing else in the file is
@@ -80,6 +192,7 @@ const READ_STL_ASCII: &[Row] = &[];
 const READ_OBJ: &[Row] = &[
     Row {
         code: "obj.polygons",
+        kind: Kind::PolygonsTriangulated,
         what: "faces with more than three corners, as faces",
         why: "the model is triangles; n-gons are fan-triangulated assuming they are convex",
         emitted_by: "obj.rs read",
@@ -87,6 +200,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.elements_skipped",
+        kind: Kind::LineAndPointElements,
         what: "line, point and free-form elements",
         why: "the model is triangles; the faces in the same file are still converted",
         emitted_by: "obj.rs read",
@@ -94,6 +208,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.vt",
+        kind: Kind::TextureCoordinates,
         what: "texture coordinates",
         why: "the mesh model has no field for them",
         emitted_by: "obj.rs read",
@@ -101,6 +216,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.mtllib",
+        kind: Kind::Materials,
         what: "the material library the file names",
         why: "materials are not modelled",
         emitted_by: "obj.rs read",
@@ -108,6 +224,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.usemtl",
+        kind: Kind::Materials,
         what: "which material each face uses",
         why: "materials are not modelled",
         emitted_by: "obj.rs read",
@@ -115,6 +232,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.smoothing",
+        kind: Kind::SmoothingGroups,
         what: "smoothing groups",
         why: "smoothing is a shading hint the model does not carry",
         emitted_by: "obj.rs read",
@@ -122,6 +240,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "obj.maps",
+        kind: Kind::TextureMapDeclarations,
         what: "texture map declarations (usemap, maplib)",
         why: "textures are not modelled",
         emitted_by: "obj.rs read",
@@ -129,6 +248,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::ObjectGroupDistinction,
         what: "whether a name came from an object line or a group line",
         why: "both become parts, so the distinction between an object and a group inside it is gone",
         emitted_by: "obj.rs read, silent",
@@ -136,6 +256,7 @@ const READ_OBJ: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::CornerNormalsPartlyGiven,
         what: "the normals of a face whose corners only some of which carry one",
         why: "a triangle keeps all three corner normals or none",
         emitted_by: "obj.rs read, silent",
@@ -146,6 +267,7 @@ const READ_OBJ: &[Row] = &[
 const READ_GLTF: &[Row] = &[
     Row {
         code: "gltf.attributes",
+        kind: Kind::VertexAttributes,
         what: "texture coordinates, vertex colours and every other vertex attribute",
         why: "only POSITION and NORMAL are read",
         emitted_by: "gltf.rs read",
@@ -153,6 +275,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.primitives_skipped",
+        kind: Kind::NonTrianglePrimitives,
         what: "points, lines, line loops and line strips",
         why: "the model is triangles",
         emitted_by: "gltf.rs read",
@@ -160,6 +283,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.skins",
+        kind: Kind::Motion,
         what: "skinning: joints, weights and the shape a pose would give",
         why: "skins are ignored and the bind pose is kept",
         emitted_by: "gltf.rs read",
@@ -167,6 +291,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.animations",
+        kind: Kind::Motion,
         what: "animation",
         why: "nothing in the model moves",
         emitted_by: "gltf.rs read",
@@ -174,6 +299,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.extension_ignored",
+        kind: Kind::ExtensionData,
         what: "whatever a non-required extension adds",
         why: "an extension that is not required is ignored rather than guessed at",
         emitted_by: "gltf.rs read",
@@ -181,6 +307,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.materials",
+        kind: Kind::Materials,
         what: "materials, textures and images",
         why: "the reader takes the geometry and leaves the surfaces behind, so a textured model arrives plain",
         emitted_by: "gltf.rs read",
@@ -188,6 +315,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::NodeHierarchy,
         what: "the node hierarchy and each node's transform",
         why: "transforms are baked into the vertices and the tree is flattened, so which part was a child of which is gone",
         emitted_by: "gltf.rs read, silent",
@@ -200,6 +328,7 @@ const READ_GLTF: &[Row] = &[
 const MODEL_ROWS: &[Row] = &[
     Row {
         code: "",
+        kind: Kind::TextureCoordinates,
         what: "texture coordinates",
         why: "a mesh is positions, triangles, corner normals and parts; there is no uv field to put them in",
         emitted_by: "model.rs Mesh, silent",
@@ -207,6 +336,7 @@ const MODEL_ROWS: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::Materials,
         what: "materials, textures and the images behind them",
         why: "nothing in the model describes a surface",
         emitted_by: "model.rs Mesh, silent",
@@ -214,6 +344,7 @@ const MODEL_ROWS: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::VertexAttributes,
         what: "vertex colours",
         why: "colour is not a field, so a coloured mesh arrives grey",
         emitted_by: "model.rs Mesh, silent",
@@ -221,6 +352,7 @@ const MODEL_ROWS: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::Motion,
         what: "skinning, animation and morph targets",
         why: "the model is one static set of triangles",
         emitted_by: "model.rs Mesh, silent",
@@ -228,6 +360,7 @@ const MODEL_ROWS: &[Row] = &[
     },
     Row {
         code: "convention",
+        kind: Kind::UnitsAndUpAxis,
         what: "the meaning of the numbers when the two files disagree about units or up axis",
         why: "units and up axis are recorded and reported, never applied: the numbers are written unchanged",
         emitted_by: "model.rs finish",
@@ -240,6 +373,7 @@ const MODEL_ROWS: &[Row] = &[
 const WRITE_STL_BINARY: &[Row] = &[
     Row {
         code: "stl.part_names",
+        kind: Kind::PartNames,
         what: "part names, and where one part ended and the next began",
         why: "binary STL is one flat triangle list behind an 80-byte header with no name field",
         emitted_by: "stl.rs write_binary",
@@ -247,6 +381,7 @@ const WRITE_STL_BINARY: &[Row] = &[
     },
     Row {
         code: "stl.vertex_normals_averaged",
+        kind: Kind::PerCornerNormalsAveraged,
         what: "the difference between the three corner normals of a triangle",
         why: "STL holds one normal per facet",
         emitted_by: "stl.rs write_binary",
@@ -254,6 +389,7 @@ const WRITE_STL_BINARY: &[Row] = &[
     },
     Row {
         code: "stl.f32",
+        kind: Kind::Precision,
         what: "coordinate precision beyond what f32 holds",
         why: "binary STL stores f32",
         emitted_by: "stl.rs write_binary",
@@ -261,6 +397,7 @@ const WRITE_STL_BINARY: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::UnreferencedVertices,
         what: "vertices that no triangle uses",
         why: "the writer walks triangles, so an unreferenced vertex is never written",
         emitted_by: "stl.rs write_binary, silent",
@@ -274,20 +411,15 @@ const WRITE_STL_BINARY: &[Row] = &[
 const WRITE_STL_ASCII: &[Row] = &[
     Row {
         code: "stl.vertex_normals_averaged",
+        kind: Kind::PerCornerNormalsAveraged,
         what: "the difference between the three corner normals of a triangle",
         why: "STL holds one normal per facet",
         emitted_by: "stl.rs write_ascii",
         short: "per-corner normals",
     },
     Row {
-        code: "stl.f32",
-        what: "coordinate precision beyond what f32 holds",
-        why: "STL stores f32",
-        emitted_by: "stl.rs write_ascii",
-        short: "precision",
-    },
-    Row {
         code: "",
+        kind: Kind::UnreferencedVertices,
         what: "vertices that no triangle uses",
         why: "the writer walks triangles, so an unreferenced vertex is never written",
         emitted_by: "stl.rs write_ascii, silent",
@@ -297,6 +429,7 @@ const WRITE_STL_ASCII: &[Row] = &[
 
 const WRITE_OBJ: &[Row] = &[Row {
     code: "",
+    kind: Kind::PartNameCharacters,
     what: "the characters in a part name that are whitespace or control characters",
     why: "an OBJ name is one token, so those characters become '_'",
     emitted_by: "obj.rs write, silent",
@@ -306,6 +439,7 @@ const WRITE_OBJ: &[Row] = &[Row {
 const WRITE_GLTF: &[Row] = &[
     Row {
         code: "gltf.f32",
+        kind: Kind::Precision,
         what: "coordinate precision beyond what f32 holds",
         why: "glTF stores f32",
         emitted_by: "gltf.rs build",
@@ -313,6 +447,7 @@ const WRITE_GLTF: &[Row] = &[
     },
     Row {
         code: "",
+        kind: Kind::UnreferencedVertices,
         what: "vertices that no triangle uses",
         why: "only referenced corners are written",
         emitted_by: "gltf.rs build, silent",
@@ -396,7 +531,7 @@ pub fn pairs() -> Vec<(&'static str, &'static str)> {
     out
 }
 
-/// Every row of every pair, for a check that all the citations are real.
+/// Every row of every pair, for the checks that walk the whole table.
 pub fn all_rows() -> Vec<(Side, &'static Row)> {
     let mut out = Vec::new();
     for (from, to) in pairs() {
@@ -427,6 +562,10 @@ mod tests {
         include_str!("gltf.rs"),
     ];
 
+    fn announced_somewhere(kind: Kind) -> bool {
+        all_rows().iter().any(|(_, r)| r.kind == kind && !r.is_silent())
+    }
+
     #[test]
     fn every_announced_row_names_a_note_the_readers_or_writers_emit() {
         for (side, row) in all_rows() {
@@ -440,6 +579,42 @@ mod tests {
                 side.name(),
                 row.code
             );
+        }
+    }
+
+    #[test]
+    fn every_kind_has_a_row_and_a_unique_name() {
+        for k in Kind::ALL {
+            assert!(
+                all_rows().iter().any(|(_, r)| r.kind == *k),
+                "kind '{}' has no row in the table",
+                k.id()
+            );
+            assert_eq!(
+                Kind::ALL.iter().filter(|o| o.id() == k.id()).count(),
+                1,
+                "kind id '{}' is used twice",
+                k.id()
+            );
+        }
+    }
+
+    #[test]
+    fn the_kinds_nothing_announces_are_the_ones_written_down() {
+        for k in Kind::ALL {
+            let quiet = !announced_somewhere(*k);
+            let listed = SILENT_KINDS.iter().any(|(s, _)| s == k);
+            assert_eq!(
+                quiet,
+                listed,
+                "kind '{}' is {} announced but {} in SILENT_KINDS",
+                k.id(),
+                if quiet { "not" } else { "" },
+                if listed { "listed" } else { "not listed" }
+            );
+        }
+        for (k, why) in SILENT_KINDS {
+            assert!(!why.is_empty(), "kind '{}' is silent with no reason given", k.id());
         }
     }
 

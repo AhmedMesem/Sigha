@@ -96,6 +96,16 @@ pub struct Note {
     pub text: String,
 }
 
+/// One loss, recorded as structure rather than as a sentence: the kind, and how
+/// many of it when the kind has a count at all. The conversion line reads the
+/// sentence, a picker reads the kind, and both come from the same call, so they
+/// cannot say different things.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loss {
+    pub kind: super::loss::Kind,
+    pub count: Option<usize>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NormalCheck {
     
@@ -107,13 +117,16 @@ pub struct NormalCheck {
 #[derive(Clone, Debug)]
 pub struct Report {
     pub notes: Vec<Note>,
+    /// One row per kind, with the count summed across every place that kind
+    /// was lost in this file.
+    pub losses: Vec<Loss>,
     pub normal_check: Option<NormalCheck>,
     pub convention: Convention,
 }
 
 impl Report {
     pub fn new(convention: Convention) -> Report {
-        Report { notes: vec![], normal_check: None, convention }
+        Report { notes: vec![], losses: vec![], normal_check: None, convention }
     }
     pub fn note(&mut self, code: &'static str, text: String) {
         let level = if WARNING_CODES.contains(&code) { Level::Warning } else { Level::Info };
@@ -121,6 +134,25 @@ impl Report {
         if !self.notes.contains(&n) {
             self.notes.push(n);
         }
+    }
+    /// Record a loss and announce it in one call. The count given here is the
+    /// only count taken: the structured row and the sentence both come from
+    /// this call, so there is nothing for a second count to drift away from.
+    pub fn loss(&mut self, code: &'static str, kind: super::loss::Kind, count: usize, text: String) {
+        let counted = if kind.countable() { Some(count) } else { None };
+        match self.losses.iter_mut().find(|l| l.kind == kind) {
+            Some(l) => {
+                if let Some(c) = l.count.as_mut() {
+                    *c += count;
+                }
+            }
+            None => self.losses.push(Loss { kind, count: counted }),
+        }
+        self.note(code, text);
+    }
+    /// How many of this kind were lost, when the kind has a count.
+    pub fn lost(&self, kind: super::loss::Kind) -> Option<usize> {
+        self.losses.iter().find(|l| l.kind == kind).and_then(|l| l.count)
     }
     pub fn warnings(&self) -> Vec<&Note> {
         self.notes.iter().filter(|n| n.level == Level::Warning).collect()
@@ -332,7 +364,12 @@ pub(crate) fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Re
             }
         }
     }
-    report.note("convention", format!("{}. Values are not rescaled or reoriented", report.convention.statement()));
+    report.loss(
+        "convention",
+        super::loss::Kind::UnitsAndUpAxis,
+        1,
+        format!("{}. Values are not rescaled or reoriented", report.convention.statement()),
+    );
     Ok((mesh, report))
 }
 
@@ -343,7 +380,7 @@ pub(crate) fn writer_convention_note(report: &mut Report, from: Convention, to: 
         t.push_str(&format!("; the input was {} so the output label differs from the input, the numbers do not", from.statement()));
     }
     report.convention = target;
-    report.note("convention", t);
+    report.loss("convention", super::loss::Kind::UnitsAndUpAxis, 1, t);
 }
 
 #[derive(Debug)]
@@ -396,4 +433,36 @@ pub fn compare(a: &Mesh, b: &Mesh) -> Result<Comparison, String> {
         }
     }
     Ok(Comparison { max_position_error: maxp, position_tolerance: tol, max_normal_angle: maxn, triangles: a.triangles.len(), welded_vertices: wa })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::loss::Kind;
+
+    #[test]
+    fn one_loss_row_per_kind_carries_the_sum_of_its_counts() {
+        let mut r = Report::new(Convention::of(Format::Obj));
+        r.loss("obj.vt", Kind::TextureCoordinates, 4, "texture coordinates".into());
+        r.loss("obj.vt", Kind::TextureCoordinates, 6, "texture coordinates".into());
+        assert_eq!(r.lost(Kind::TextureCoordinates), Some(10), "the row sums what the calls counted");
+        assert_eq!(r.losses.len(), 1, "one row per kind, not one per call");
+        assert_eq!(r.notes.len(), 1, "the sentence is still written once");
+    }
+
+    #[test]
+    fn a_kind_with_no_count_stays_uncounted_however_often_it_is_recorded() {
+        let mut r = Report::new(Convention::of(Format::Obj));
+        r.loss("convention", Kind::UnitsAndUpAxis, 1, "units and up axis".into());
+        r.loss("convention", Kind::UnitsAndUpAxis, 1, "units and up axis".into());
+        assert_eq!(r.lost(Kind::UnitsAndUpAxis), None, "there is no number of units and up axis");
+        assert_eq!(r.losses.len(), 1);
+    }
+
+    #[test]
+    fn a_countable_kind_says_how_many_even_when_the_number_is_zero() {
+        let mut r = Report::new(Convention::of(Format::Obj));
+        r.loss("obj.elements_skipped", Kind::LineAndPointElements, 0, "no line or point elements".into());
+        assert_eq!(r.lost(Kind::LineAndPointElements), Some(0), "zero is a count, not an absence");
+    }
 }

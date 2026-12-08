@@ -1,3 +1,4 @@
+use crate::mesh::loss::Kind;
 use crate::mesh::*;
 use std::collections::HashMap;
 
@@ -78,7 +79,7 @@ fn f32_at(b: &[u8], o: usize) -> Option<f64> {
 fn read_binary(bytes: &[u8], count: usize) -> Result<(Mesh, Report), Error> {
     let mut b = Builder::new(Format::StlBinary);
     let mut report = Report::new(b.mesh.convention);
-    let mut attr = false;
+    let mut attr_facets = 0usize;
     for i in 0..count {
         let o = 84 + i * 50;
         let mut v = [0f64; 12];
@@ -94,11 +95,18 @@ fn read_binary(bytes: &[u8], count: usize) -> Result<(Mesh, Report), Error> {
         let attrs = bytes.get(o + 48..o + 50).ok_or_else(|| {
             Error::malformed("STL binary", format!("byte {}", o + 48), "facet record is shorter than 50 bytes")
         })?;
-        attr |= attrs.iter().any(|&x| x != 0);
+        if attrs.iter().any(|&x| x != 0) {
+            attr_facets += 1;
+        }
         b.facet([v[0], v[1], v[2]], [[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
     }
-    if attr {
-        report.note("stl.attribute_bytes", "per-facet attribute bytes are non-zero (often vendor colour) and were ignored".into());
+    if attr_facets > 0 {
+        report.loss(
+            "stl.attribute_bytes",
+            Kind::FacetAttributeBytes,
+            attr_facets,
+            "per-facet attribute bytes are non-zero (often vendor colour) and were ignored".into(),
+        );
     }
     if count > 0 {
         
@@ -203,13 +211,13 @@ fn read_ascii(text: &str) -> Result<(Mesh, Report), Error> {
 #[allow(clippy::indexing_slicing)]
 fn facet_normals(mesh: &Mesh, report: &mut Report) -> Vec<Vec3> {
     let mut computed = 0usize;
-    let mut averaged = false;
+    let mut averaged = 0usize;
     let out = (0..mesh.triangles.len())
         .map(|t| match &mesh.corner_normals {
             Some(n) => {
                 let c = n[t];
                 if len(cross(c[0], c[1])) > 1e-9 || len(cross(c[0], c[2])) > 1e-9 {
-                    averaged = true;
+                    averaged += 1;
                 }
                 normalize([c[0][0] + c[1][0] + c[2][0], c[0][1] + c[1][1] + c[2][1], c[0][2] + c[1][2] + c[2][2]]).unwrap_or([0.0; 3])
             }
@@ -222,8 +230,13 @@ fn facet_normals(mesh: &Mesh, report: &mut Report) -> Vec<Vec3> {
     if computed > 0 {
         report.note("stl.normals_computed", format!("input had no normals; {} facet normals computed from counter-clockwise winding", computed));
     }
-    if averaged {
-        report.note("stl.vertex_normals_averaged", "STL holds one normal per facet; differing per-vertex normals were averaged into facet normals".into());
+    if averaged > 0 {
+        report.loss(
+            "stl.vertex_normals_averaged",
+            Kind::PerCornerNormalsAveraged,
+            averaged,
+            "STL holds one normal per facet; differing per-vertex normals were averaged into facet normals".into(),
+        );
     }
     out
 }
@@ -239,8 +252,10 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
     let mut report = Report::new(Convention::of(Format::StlBinary));
     writer_convention_note(&mut report, mesh.convention, Format::StlBinary);
     if !mesh.parts.is_empty() {
-        report.note(
+        report.loss(
             "stl.part_names",
+            Kind::PartNames,
+            mesh.parts.len(),
             format!(
                 "binary STL has no name field, so the {} part name(s) were dropped and the triangles are written as one flat list",
                 mesh.parts.len()
@@ -264,7 +279,12 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
         }
         out.extend_from_slice(&[0, 0]);
     }
-    report.note("stl.f32", "binary STL stores f32; coordinates were rounded to f32 (relative error about 6e-8)".into());
+    report.loss(
+        "stl.f32",
+        Kind::Precision,
+        mesh.triangles.len() * 9,
+        "binary STL stores f32; coordinates were rounded to f32 (relative error about 6e-8)".into(),
+    );
     Ok(Written { bytes: out, report })
 }
 

@@ -1,5 +1,6 @@
 use crate::mesh::json::{self, Value};
 use crate::mesh::base64;
+use crate::mesh::loss::Kind;
 use crate::mesh::*;
 use std::collections::HashMap;
 use std::path::Path;
@@ -337,20 +338,37 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     }
     for e in list(&j, "extensionsUsed") {
         if let Some(n) = e.str() {
-            report.note("gltf.extension_ignored", format!("extension used but not required, ignored: {}", n));
+            report.loss(
+                "gltf.extension_ignored",
+                Kind::ExtensionData,
+                1,
+                format!("extension used but not required, ignored: {}", n),
+            );
         }
     }
     if !list(&j, "skins").is_empty() {
-        report.note("gltf.skins", "skins ignored; geometry is the bind pose".into());
+        report.loss(
+            "gltf.skins",
+            Kind::Motion,
+            list(&j, "skins").len(),
+            "skins ignored; geometry is the bind pose".into(),
+        );
     }
     if !list(&j, "animations").is_empty() {
-        report.note("gltf.animations", "animations ignored".into());
+        report.loss(
+            "gltf.animations",
+            Kind::Motion,
+            list(&j, "animations").len(),
+            "animations ignored".into(),
+        );
     }
     let mats = list(&j, "materials").len();
     let imgs = list(&j, "images").len();
     if mats > 0 || imgs > 0 {
-        report.note(
+        report.loss(
             "gltf.materials",
+            Kind::Materials,
+            mats + imgs,
             format!("{} material(s) and {} image(s) are not read, so every surface comes out as plain geometry", mats, imgs),
         );
     }
@@ -426,6 +444,9 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
         if let Some(m) = n.get("mesh") {
             instances.push((idx_of(Some(m), "node.mesh")?, Some(ni), world));
             if n.get("skin").is_some() {
+                // The count-bearing skins loss above says these same words, so this
+                // adds nothing when the file defines its skins; it only speaks for a
+                // node naming a skin the file never defines, which is not a loss.
                 report.note("gltf.skins", "skins ignored; geometry is the bind pose".into());
             }
         }
@@ -550,10 +571,20 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                 format!("only non-triangle primitives found: {}; points, lines, strips and fans are not converted", list),
             ));
         }
-        report.note("gltf.primitives_skipped", format!("{} non-triangle primitives skipped and not present in the output: {}", total, list));
+        report.loss(
+            "gltf.primitives_skipped",
+            Kind::NonTrianglePrimitives,
+            total,
+            format!("{} non-triangle primitives skipped and not present in the output: {}", total, list),
+        );
     }
     if !ignored.is_empty() {
-        report.note("gltf.attributes", format!("vertex attributes ignored: {}", ignored.join(", ")));
+        report.loss(
+            "gltf.attributes",
+            Kind::VertexAttributes,
+            ignored.len(),
+            format!("vertex attributes ignored: {}", ignored.join(", ")),
+        );
     }
     if tri_has_normals.iter().any(|h| *h) {
         let missing = tri_has_normals.iter().filter(|h| !**h).count();
@@ -601,6 +632,7 @@ fn build(mesh: &Mesh, report: &mut Report, uri: Option<String>) -> Result<Built,
         return Err(mal("mesh", "mesh has no triangles; glTF buffers cannot be empty"));
     }
     let mut bin: Vec<u8> = vec![];
+    let mut written_floats = 0usize;
     let (mut views, mut accs, mut meshes, mut nodes) = (vec![], vec![], vec![], vec![]);
     let mut split = 0usize;
     for part in mesh.effective_parts() {
@@ -631,6 +663,7 @@ fn build(mesh: &Mesh, report: &mut Report, uri: Option<String>) -> Result<Built,
         if mesh.corner_normals.is_some() && pos.len() > mesh.positions.len() {
             split += 1;
         }
+        written_floats += (pos.len() + nrm.len()) * 3;
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for p in &pos {
             for k in 0..3 {
@@ -665,6 +698,12 @@ fn build(mesh: &Mesh, report: &mut Report, uri: Option<String>) -> Result<Built,
         let name = if part.name.is_empty() { String::new() } else { format!(",\"name\":{}", esc(&part.name)) };
         nodes.push(format!("{{\"mesh\":{}{}}}", mi, name));
     }
+    report.loss(
+        "gltf.f32",
+        Kind::Precision,
+        written_floats,
+        "glTF stores f32; coordinates were rounded to f32 (relative error about 6e-8)".into(),
+    );
     if split > 0 {
         report.note("gltf.vertices_split", format!("{} parts needed extra vertices because glTF stores one normal per vertex and corners disagreed", split));
     }
@@ -688,7 +727,6 @@ fn build(mesh: &Mesh, report: &mut Report, uri: Option<String>) -> Result<Built,
 fn new_report(mesh: &Mesh, to: Format) -> Report {
     let mut r = Report::new(Convention::of(to));
     writer_convention_note(&mut r, mesh.convention, to);
-    r.note("gltf.f32", "glTF stores f32; coordinates were rounded to f32 (relative error about 6e-8)".into());
     r
 }
 

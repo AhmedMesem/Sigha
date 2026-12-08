@@ -1,3 +1,4 @@
+use crate::mesh::loss::Kind;
 use crate::mesh::*;
 
 fn bad(ln: usize, m: impl Into<String>) -> Error {
@@ -37,6 +38,7 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     let mut corner: Vec<Option<[Vec3; 3]>> = vec![];
     let mut part: Option<(String, usize)> = None;
     let mut dropped_vt = 0usize;
+    let mut ngons = 0usize;
     let mut skipped_lines = 0usize;
     let mut skipped_points = 0usize;
     let mut skipped_freeform = 0usize;
@@ -97,7 +99,7 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
                     });
                 }
                 if vs.len() > 3 {
-                    report.note("obj.polygons", "faces with more than 3 vertices were fan-triangulated assuming they are convex".into());
+                    ngons += 1;
                 }
             }
             "o" | "g" => {
@@ -112,12 +114,12 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
             }
             "mtllib" => {
                 for f in args {
-                    report.note("obj.mtllib", format!("material library not resolved: {}", f));
+                    report.loss("obj.mtllib", Kind::Materials, 1, format!("material library not resolved: {}", f));
                 }
             }
-            "usemtl" => report.note("obj.usemtl", format!("material assignment ignored: {}", args.join(" "))),
-            "s" => report.note("obj.smoothing", "smoothing groups ignored".into()),
-            "usemap" | "maplib" => report.note("obj.maps", format!("{} ignored", toks[0])),
+            "usemtl" => report.loss("obj.usemtl", Kind::Materials, 1, format!("material assignment ignored: {}", args.join(" "))),
+            "s" => report.loss("obj.smoothing", Kind::SmoothingGroups, 1, "smoothing groups ignored".into()),
+            "usemap" | "maplib" => report.loss("obj.maps", Kind::TextureMapDeclarations, 1, format!("{} ignored", toks[0])),
             "l" => skipped_lines += 1,
             "p" => skipped_points += 1,
             "curv" | "curv2" | "surf" | "cstype" | "deg" | "bmat" | "step" | "parm" | "trim" | "hole" | "scrv" | "sp" | "con" | "end" | "vp" => {
@@ -125,6 +127,15 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
             }
             d => return Err(Error::unsupported(format!("OBJ directive '{}'", d), format!("line {}", ln))),
         }
+    }
+
+    if ngons > 0 {
+        report.loss(
+            "obj.polygons",
+            Kind::PolygonsTriangulated,
+            ngons,
+            "faces with more than 3 vertices were fan-triangulated assuming they are convex".into(),
+        );
     }
 
     let skipped = skipped_lines + skipped_points + skipped_freeform;
@@ -148,8 +159,10 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         if skipped_freeform > 0 {
             said.push(format!("{} free-form element(s)", skipped_freeform));
         }
-        report.note(
+        report.loss(
             "obj.elements_skipped",
+            Kind::LineAndPointElements,
+            skipped,
             format!("skipped, because they are not triangles: {}; every face in the file was kept", said.join(", ")),
         );
     }
@@ -166,7 +179,12 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         }
     }
     if dropped_vt > 0 {
-        report.note("obj.vt", format!("{} texture coordinates parsed and dropped", dropped_vt));
+        report.loss(
+            "obj.vt",
+            Kind::TextureCoordinates,
+            dropped_vt,
+            format!("{} texture coordinates parsed and dropped", dropped_vt),
+        );
     }
     if corner.iter().any(|c| c.is_some()) {
         let missing = corner.iter().filter(|c| c.is_none()).count();
