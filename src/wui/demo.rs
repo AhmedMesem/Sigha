@@ -780,17 +780,18 @@ fn wrap_words(s: &str, max: usize) -> Vec<String> {
 }
 
 // what the preview draws for one line: the marker, if the line has one, the
-// side it stands on, and the line without it. Both come from the one place
-// that decides them, so the window and the page cannot disagree.
-fn preview_line_plan(line: &str, rtl: bool) -> (Option<String>, bool, String) {
-    match crate::base::list::split(line, rtl) {
-        Some((m, side, rest)) => (
-            Some(m.text),
-            side == crate::base::list::Side::Right,
-            rest.to_string(),
-        ),
-        None => (None, rtl, line.to_string()),
-    }
+// side it stands on, the line without it, and the direction the line's words
+// resolve to. The marker comes off the line before the direction is decided,
+// so the marker's own characters cannot answer a question about the words, and
+// the side is the answer to that one question and nothing else.
+fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
+    let (marker, body) = match crate::base::list::at_start(line) {
+        Some((m, rest)) => (Some(m.text), rest.to_string()),
+        None => (None, line.to_string()),
+    };
+    let rtl = crate::script::is_rtl_text(&body);
+    let right = crate::base::list::side(rtl) == crate::base::list::Side::Right;
+    (marker, right, body, rtl)
 }
 
 fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
@@ -5893,8 +5894,7 @@ measured: None,
         // gets its marker on the right even in a left to right window, because
         // the marker belongs to the line and not to the window around it
         let shown = line.replace('\u{FFFD}', "?");
-        let line_rtl = crate::script::is_rtl_text(&shown);
-        let (marker, marker_right, body) = preview_line_plan(&shown, line_rtl);
+        let (marker, marker_right, body, line_rtl) = preview_line_plan(&shown);
         let dir = if line_rtl {
             crate::base::bidi::Dir::Rtl
         } else {
@@ -7822,32 +7822,46 @@ mod marker_tests {
 
     #[test]
     fn a_bullet_is_taken_out_of_the_line_and_drawn_as_its_own_marker() {
-        let (marker, _, body) = preview_line_plan("- first item", false);
+        let (marker, _, body, _) = preview_line_plan("- first item");
         assert_eq!(marker.as_deref(), Some("\u{2022}"));
         assert_eq!(body, "first item");
     }
 
     #[test]
     fn a_numbered_item_in_arabic_keeps_its_own_digits_as_the_marker() {
-        let (marker, _, body) =
-            preview_line_plan("\u{661}. \u{627}\u{644}\u{628}\u{646}\u{62F}", true);
+        let (marker, _, body, _) =
+            preview_line_plan("\u{661}. \u{627}\u{644}\u{628}\u{646}\u{062F}");
         assert_eq!(marker.as_deref(), Some("\u{661}."));
-        assert_eq!(body, "\u{627}\u{644}\u{628}\u{646}\u{62F}");
+        assert_eq!(body, "\u{627}\u{644}\u{628}\u{646}\u{062F}");
     }
 
     #[test]
-    fn the_marker_stands_on_the_side_the_line_starts_from() {
-        let (_, right, _) = preview_line_plan("- item", true);
+    fn the_marker_stands_on_the_side_the_words_start_from() {
+        let (_, right, _, rtl) = preview_line_plan("- item");
+        assert!(!right, "a latin line starts from the left");
+        assert!(!rtl);
+        let (_, right, _, rtl) = preview_line_plan("- \u{627}\u{644}\u{0628}\u{646}\u{062F}");
+        assert!(right, "an arabic line starts from the right");
+        assert!(rtl);
+    }
+
+    // The marker is taken off the line before the direction is decided, so the
+    // characters in front of the words cannot answer for them: a numbered
+    // arabic item is a right to left line whatever its digits look like.
+    #[test]
+    fn the_marker_is_not_part_of_the_question_the_direction_answers() {
+        let (marker, right, body, rtl) =
+            preview_line_plan("\u{661}. \u{627}\u{644}\u{0628}\u{646}\u{062F}");
+        assert_eq!(marker.as_deref(), Some("\u{661}."));
         assert!(right);
-        let (_, right, _) = preview_line_plan("- item", false);
-        assert!(!right);
+        assert!(rtl);
+        assert_eq!(body, "\u{627}\u{644}\u{0628}\u{646}\u{062F}");
     }
 
     #[test]
     fn a_right_to_left_line_puts_its_marker_on_the_right() {
-        // the window may be left to right while the document line is not, and
-        // the marker follows the line
-        let (marker, right, body) = preview_line_plan("\u{661}. \u{627}\u{644}\u{62D}\u{644}\u{64A}\u{628}", true);
+        let (marker, right, body, _) =
+            preview_line_plan("\u{661}. \u{627}\u{644}\u{062d}\u{0644}\u{064a}\u{0628}");
         assert_eq!(marker.as_deref(), Some("\u{661}."));
         assert!(right);
         assert!(!body.is_empty());
@@ -7855,14 +7869,14 @@ mod marker_tests {
 
     #[test]
     fn a_decimal_number_is_not_a_marker() {
-        let (marker, _, body) = preview_line_plan("3.14 is pi", false);
+        let (marker, _, body, _) = preview_line_plan("3.14 is pi");
         assert_eq!(marker, None);
         assert_eq!(body, "3.14 is pi");
     }
 
     #[test]
     fn a_dash_with_nothing_after_it_is_not_a_marker() {
-        let (marker, _, body) = preview_line_plan("-", false);
+        let (marker, _, body, _) = preview_line_plan("-");
         assert_eq!(marker, None);
         assert_eq!(body, "-");
     }
