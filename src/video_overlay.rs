@@ -120,6 +120,41 @@ pub fn texture_from_frame(frame: &Decoded, matrix: Matrix, range: Range, sampler
     Texture::new(w, h, texels, sampler)
 }
 
+
+/// The picture of a real video at a time: the last frame at or before `at` as the
+/// surface, with `overlay` in front of it.
+///
+/// Returns the picture, the time of the frame that was actually drawn, and the
+/// note the colour choice made. The note is the interesting third value: a file
+/// that names its matrix and range gets none, and a file that does not gets the
+/// sentence saying what was assumed, which is the same distinction the mesh side
+/// makes between what a file said and what was adopted.
+///
+/// Decoding is forward from the first frame, because there is no seek in the
+/// source: a time costs the frames before it. That is honest for a preview and
+/// wrong for playback, and the caller is a preview.
+pub fn render_video_at(
+    path: &str,
+    at: f64,
+    width: u32,
+    height: u32,
+    overlay: Option<Object>,
+) -> Result<(Frame, f64, Option<String>), String> {
+    let mut source = crate::codecs::media::video::source::Source::open(path).map_err(|e| format!("{path}: {e:?}"))?;
+    let choice = source.color_choice();
+    let mut last: Option<(f64, Texture)> = None;
+    while let Some((time, frame)) = source.next_frame().map_err(|e| format!("{path}: {e:?}"))? {
+        let texture = texture_from_frame(frame, choice.matrix, choice.range, Sampler::Bilinear)
+            .ok_or_else(|| format!("{path}: a frame at {time} has no pixels"))?;
+        last = Some((time, texture));
+        if time >= at {
+            break;
+        }
+    }
+    let (time, texture) = last.ok_or_else(|| format!("{path}: no frames decoded"))?;
+    Ok((render(width, height, texture, overlay, time), time, choice.note))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,4 +268,16 @@ mod tests {
         assert_eq!(top, tex.texel(3, 0), "the row is uniform across");
     }
 
+
+
+    /// The function reads a file, so the case that has to be pinned in the tree
+    /// is the one where the file is not there: an error that names the path
+    /// rather than a panic or an empty picture. The decoded case is measured by
+    /// the probe in the report, because a fixture video is not something to add
+    /// to this tree.
+    #[test]
+    fn a_path_that_is_not_a_video_is_an_error_that_names_it() {
+        let err = render_video_at("/tmp/sigha-no-such-clip.mp4", 0.0, 64, 48, None).unwrap_err();
+        assert!(err.contains("sigha-no-such-clip.mp4"), "the error names the file: {err}");
+    }
 }
