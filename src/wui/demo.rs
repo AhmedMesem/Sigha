@@ -5389,36 +5389,57 @@ lane: 0.0,
     fn preview_line(&self, line: &str, lh: f32) -> Box<dyn Widget> {
         const PX: f32 = 14.0;
         const MARKER_W: f32 = 22.0;
-        // one decision for the whole line: a marker belongs to the list, so it
-        // is drawn in the flow the window draws in, and its side and its own
-        // direction are the same answer rather than two that can disagree
+        // one decision for the whole line: a marker belongs to the line, so it
+        // is drawn on the side the line starts from and in the line's own
+        // direction, rather than in the window's flow around it.
+        // a line of a document stands on its own side: a right to left line
+        // gets its marker on the right even in a left to right window, because
+        // the marker belongs to the line and not to the window around it
+        let shown = line.replace('\u{FFFD}', "?");
+        let line_rtl = crate::script::is_rtl_text(&shown);
         let flow = self.flow();
-        let (marker, rtl, body) = preview_line_plan(&line.replace('\u{FFFD}', "?"), flow);
-        let dir = if rtl {
+        let (marker, marker_right, body) = preview_line_plan(&shown, line_rtl);
+        let dir = if line_rtl {
             crate::base::bidi::Dir::Rtl
         } else {
             crate::base::bidi::Dir::Ltr
         };
+        // the row is laid out in the window's flow, so a marker that belongs on
+        // the visual right goes last in a left to right row and first in a
+        // right to left one
+        let marker_last = if flow { !marker_right } else { marker_right };
         let mut cells: Vec<Box<dyn Widget>> = Vec::with_capacity(2);
+        let mut marker_cell: Option<Box<dyn Widget>> = None;
         if let Some(m) = marker {
             let mut t = Text::new(&m, PX, rgb_of(theme::TEXT_SECONDARY));
             t.dir = dir;
-            cells.push(boxed(Sized {
+            marker_cell = Some(boxed(Sized {
                 w: MARKER_W,
                 h: text_h(lh, &m, PX),
                 child: boxed(Row {
                     spacing: 0.0,
-                    rtl,
+                    rtl: !marker_right,
                     fill_w: true,
                     center: false,
                     children: vec![boxed(t)],
                 }),
             }));
         }
-        cells.push(boxed(Text::new(&body, PX, rgb_of(theme::TEXT_PRIMARY))));
+        let body_cell: Box<dyn Widget> = boxed(Text::new(&body, PX, rgb_of(theme::TEXT_PRIMARY)));
+        if marker_last {
+            cells.push(body_cell);
+            if let Some(m) = marker_cell {
+                cells.push(m);
+            }
+        } else {
+            if let Some(m) = marker_cell {
+                cells.push(m);
+            }
+            cells.push(body_cell);
+        }
         boxed(Row {
             spacing: 8.0,
-            rtl,
+            rtl: flow,
             fill_w: true,
             center: false,
             children: cells,
@@ -7096,11 +7117,21 @@ mod marker_tests {
     }
 
     #[test]
-    fn the_marker_stands_on_the_side_the_flow_starts_from() {
+    fn the_marker_stands_on_the_side_the_line_starts_from() {
         let (_, right, _) = preview_line_plan("- item", true);
         assert!(right);
         let (_, right, _) = preview_line_plan("- item", false);
         assert!(!right);
+    }
+
+    #[test]
+    fn a_right_to_left_line_puts_its_marker_on_the_right() {
+        // the window may be left to right while the document line is not, and
+        // the marker follows the line
+        let (marker, right, body) = preview_line_plan("\u{661}. \u{627}\u{644}\u{62D}\u{644}\u{64A}\u{628}", true);
+        assert_eq!(marker.as_deref(), Some("\u{661}."));
+        assert!(right);
+        assert!(!body.is_empty());
     }
 
     #[test]
