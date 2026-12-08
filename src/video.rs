@@ -781,7 +781,13 @@ impl TsMux {
     }
 }
 
-fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
+fn transcode_ours(
+    input: &str,
+    out: &str,
+    start: Option<f64>,
+    dur: Option<f64>,
+    report: &mut dyn FnMut(f32),
+) -> Result<(), Ours> {
     let out_ext = ext_of(out);
     if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts" | "avi") {
         return Err(Ours::NotWritable(format!(
@@ -933,6 +939,10 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
             .map_err(|e| Ours::Failed(format!("mp4 sample {i}: {e}")))?;
         prev_t = t;
         kept += 1;
+        
+        if cut.count > 0 {
+            report((kept as f32 / cut.count as f32).clamp(0.0, 1.0));
+        }
     }
     let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
     write_atomic(out, &file).map_err(Ours::Failed)
@@ -986,9 +996,15 @@ pub fn transcode(
     start: Option<f64>,
     dur: Option<f64>,
     limit: Option<std::time::Duration>,
+    mut report: Option<Box<dyn FnMut(f32)>>,
 ) -> Res<()> {
     ensure_parent(out)?;
-    match transcode_ours(input, out, start, dur) {
+    let mut relay = |p: f32| {
+        if let Some(r) = report.as_mut() {
+            (*r)(p);
+        }
+    };
+    match transcode_ours(input, out, start, dur, &mut relay) {
         Ok(()) => return Ok(()),
         Err(Ours::Failed(m)) => return Err(m),
         Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => {
@@ -1129,5 +1145,100 @@ mod avi_sink_tests {
         assert_eq!(AviMux::bare(&frame), vec![0xaau8; 20]);
         let bare = vec![0xbbu8; 12];
         assert_eq!(AviMux::bare(&bare), bare);
+    }
+}
+
+#[cfg(test)]
+mod transcode_progress_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    /// A file this tree's own encoder wrote.
+    ///
+    /// It is generated here on purpose: there is no video in the tree to test
+    /// against, and a binary blob would be a fixture nobody can read that does
+    /// not move when the encoder does. The cost is that this test is tied to
+    /// the encoder, which is why the first assertion below names the fixture
+    /// rather than the report: if the encoder starts writing something else,
+    /// the failure says the fixture is not what the test built.
+    fn fixture(frames: usize) -> String {
+        let (w, h) = (64usize, 48usize);
+        let mut cfg = Config::new(w, h, TRANSCODE_QP);
+        cfg.inter = false;
+        cfg.deblock = true;
+        cfg.fps = 10;
+        let mut enc = Encoder::new(cfg).expect("an encoder");
+        let mut sink = Mp4Writer::new();
+        sink.set_video(VideoSpec {
+            width: w as u32,
+            height: h as u32,
+            timescale: 90000,
+            sps: enc.sps().to_vec(),
+            pps: enc.pps().to_vec(),
+        })
+        .expect("a video track");
+        let chroma = ((w / 2) * (h / 2)) as usize;
+        for i in 0..frames {
+            let y = vec![(i * 7) as u8; (w * h) as usize];
+            let u = vec![128u8; chroma];
+            let v = vec![128u8; chroma];
+            let pic = enc.encode(&y, &u, &v).expect("encodes");
+            sink.push(Sample { bytes: pic.avcc(), duration: 9000, cts: 0, sync: pic.key })
+                .expect("muxes");
+        }
+        let bytes = sink.finish().expect("finishes");
+        let path = std::env::temp_dir()
+            .join(format!("sigha-video-fixture-{}-{frames}.mp4", std::process::id()));
+        std::fs::write(&path, bytes).expect("writes the fixture");
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_transcode_reports_a_series_that_rises_and_ends_at_its_target() {
+        let frames = 12usize;
+        let input = fixture(frames);
+
+        // The fixture first, by name, before anything is measured about the
+        // report. A test that measures the report on a fixture that is not what
+        // it thinks it is measures something else under a name that lies.
+        {
+            let src = Source::open(&input).expect("the fixture opens");
+            assert_eq!(
+                src.times().len(),
+                frames,
+                "the fixture holds {frames} frames, as this test built it"
+            );
+            let want = frames as f64 / 10.0;
+            assert!(
+                (src.seconds() - want).abs() < 0.2,
+                "the fixture runs {want:.2}s at 10 fps, got {:.3}s",
+                src.seconds()
+            );
+        }
+
+        let out = std::env::temp_dir().join(format!("sigha-video-progress-{}.ts", std::process::id()));
+        let out_s = out.to_string_lossy().into_owned();
+        let mut seen: Vec<f32> = Vec::new();
+        let done = transcode_ours(&input, &out_s, None, None, &mut |p| seen.push(p));
+        assert!(done.is_ok(), "our own writer takes a file it wrote itself");
+        let _ = std::fs::remove_file(&input);
+        let _ = std::fs::remove_file(&out);
+
+        assert_eq!(
+            seen.len(),
+            frames,
+            "one report per frame handed to the muxer, and the denominator is the \
+             frame count the cut says it will write: {seen:?}"
+        );
+        assert!(
+            seen.windows(2).all(|w| w[1] >= w[0]),
+            "never backwards: {seen:?}"
+        );
+        assert!(
+            seen.windows(2).all(|w| w[1] > w[0]),
+            "every frame is one more of them: {seen:?}"
+        );
+        let last = *seen.last().expect("a report");
+        assert!((last - 1.0).abs() < 1e-6, "ends at its target: {seen:?}");
     }
 }
