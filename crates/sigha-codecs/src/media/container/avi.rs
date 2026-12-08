@@ -73,6 +73,11 @@ pub struct Stream {
     pub height: u32,
     
     pub avg_bytes_per_sec: u32,
+    
+    
+    pub format_tag: u16,
+    
+    pub channels: u16,
 }
 
 impl Stream {
@@ -447,6 +452,8 @@ impl Ctx {
         let mut width = 0u32;
         let mut height = 0u32;
         let mut label = "unknown";
+        let mut format_tag = 0u16;
+        let mut channels = 0u16;
         for ch in &chs {
             match &ch.id {
                 b"strh" => {
@@ -473,6 +480,8 @@ impl Ctx {
                     }
                     _ => {
                         let tag = le16(ch.body, 0).unwrap_or(0);
+                        format_tag = tag;
+                        channels = le16(ch.body, 2).unwrap_or(0);
                         sample_rate = le32(ch.body, 4).unwrap_or(0);
                         avg = le32(ch.body, 8).unwrap_or(0);
                         block_align = le16(ch.body, 12).unwrap_or(block_align);
@@ -504,6 +513,8 @@ impl Ctx {
             width,
             height,
             avg_bytes_per_sec: avg,
+            format_tag,
+            channels,
         });
         Ok(())
     }
