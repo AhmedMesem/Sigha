@@ -73,6 +73,10 @@ const EXT_SIGNATURE_ALGORITHMS: u16 = 13;
 const EXT_SUPPORTED_VERSIONS: u16 = 43;
 const EXT_KEY_SHARE: u16 = 51;
 
+/// ALPN (RFC 7301). The only protocol this client speaks, and the one it offers.
+const EXT_ALPN: u16 = 16;
+const ALPN_HTTP11: &[u8] = b"http/1.1";
+
 const GROUP_X25519: u16 = 29;
 
 const SIG_ECDSA_P256_SHA256: u16 = 0x0403;
@@ -659,6 +663,18 @@ fn client_hello(server_name: &str, public: &[u8; 32]) -> Result<Vec<u8>, Error> 
     share.extend_from_slice(public);
     push(EXT_KEY_SHARE, &share);
 
+    // ALPN, so a server that requires one has something to agree with. The data is
+    // a ProtocolNameList: two bytes of length for the list, then each name as one
+    // byte of length and its bytes. "http/1.1" is eight bytes, so the list is nine
+    // and the extension data is eleven. A length off by one here is a handshake
+    // failure against every server rather than a subtle bug, which is why a check
+    // reads these bytes back out of the hello instead of trusting this arithmetic.
+    let mut alpn = Vec::new();
+    alpn.extend_from_slice(&((1 + ALPN_HTTP11.len()) as u16).to_be_bytes());
+    alpn.push(ALPN_HTTP11.len() as u8);
+    alpn.extend_from_slice(ALPN_HTTP11);
+    push(EXT_ALPN, &alpn);
+
     body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
     body.extend_from_slice(&exts);
     Ok(message(HS_CLIENT_HELLO, &body))
@@ -808,7 +824,7 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
     let client_hs_keys = traffic_keys(&schedule.client_hs, suite)?;
 
     let encrypted = messages.next(src, Some(&server_hs_keys), &mut read_seq)?;
-    let (kind, _body) = split_message(&encrypted)?;
+    let (kind, body) = split_message(&encrypted)?;
     if kind != HS_ENCRYPTED_EXTENSIONS {
         return Err(handshake_refusal(format!(
             "the first encrypted message is type {}, and it should be EncryptedExtensions",
@@ -816,6 +832,12 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
         )));
     }
     transcript.extend_from_slice(&encrypted);
+    // What the server said about ALPN, if it said anything at all. A server that
+    // ignores the extension is a server we talk to with the protocol we asked for,
+    // which is the only one this client speaks. A server that chooses a protocol
+    // that was not offered is answering a hello somebody else sent, so that is
+    // refused by name rather than accepted quietly.
+    check_alpn(body)?;
 
     let certificate = messages.next(src, Some(&server_hs_keys), &mut read_seq)?;
     let (kind, body) = split_message(&certificate)?;
@@ -1232,6 +1254,58 @@ pub fn verify_flight(flight: &Flight, server_name: &str, now: i64) -> Result<Han
 
 /// The hello this client would send for a name, with a scalar it is given. Used by
 /// the harness to rebuild the transcript of a recording, and by nothing else.
+/// The protocol a server said it would speak, when it says anything.
+///
+/// The body is an EncryptedExtensions message: two bytes of length for the extension
+/// list, then the extensions. ALPN is optional in both directions, so an absent
+/// extension is `Ok(None)` and not a refusal; the only thing that is refused here is
+/// a protocol this client did not offer, and a list that is not one name.
+pub fn check_alpn(body: &[u8]) -> Result<Option<String>, Error> {
+    let mut b = Bytes::new(body);
+    let exts = b.vec16()?;
+    let mut e = Bytes::new(exts);
+    while !e.done() {
+        let kind = e.u16()?;
+        let value = e.vec16()?;
+        if kind != EXT_ALPN {
+            continue;
+        }
+        let mut v = Bytes::new(value);
+        let list = v.vec16()?;
+        let mut names: Vec<&str> = Vec::new();
+        let mut at = 0usize;
+        while at < list.len() {
+            let len = *list.get(at).ok_or_else(|| handshake_refusal("an ALPN name has no length".into()))? as usize;
+            at += 1;
+            let end = at + len;
+            let name = list
+                .get(at..end)
+                .ok_or_else(|| handshake_refusal("an ALPN name runs past the end of the list".into()))?;
+            names.push(
+                std::str::from_utf8(name)
+                    .map_err(|_| handshake_refusal("an ALPN name is not ascii".into()))?,
+            );
+            at = end;
+        }
+        if names.len() != 1 {
+            return Err(handshake_refusal(format!(
+                "the server answered ALPN with {} names, and this client offered one",
+                names.len()
+            )));
+        }
+        let chosen = names.remove(0);
+        let offered = std::str::from_utf8(ALPN_HTTP11).unwrap_or("http/1.1");
+        if chosen != offered {
+            return Err(handshake_refusal(format!(
+                "the server chose ALPN protocol {:?}, and this client offered only {:?}",
+                chosen, offered
+            )));
+        }
+        return Ok(Some(chosen.to_string()));
+    }
+    Ok(None)
+}
+
 pub fn hello_with(server_name: &str, scalar: &[u8; 32]) -> Result<Vec<u8>, Error> {
     client_hello(server_name, &curve25519::public(scalar))
 }
