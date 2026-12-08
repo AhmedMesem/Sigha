@@ -4176,14 +4176,21 @@ measured: None,
             self.close_tab(i);
             return;
         }
+        let t_open = std::time::Instant::now();
         match crate::wui::term::Term::open(24, 80) {
             Ok(t) => {
+                let open_ms = t_open.elapsed().as_secs_f64() * 1000.0;
+                let t_rest = std::time::Instant::now();
                 self.term = Some(t);
                 self.tabs.push(TERM_TAB.to_string());
                 self.active = Some(TERM_TAB.to_string());
                 self.view = VIEW_TREE;
                 self.close_ctx();
                 self.save_session();
+                println!(
+                    "term: ctrl+t spent {open_ms:.2} ms opening the child, {:.2} ms on the tab and session",
+                    t_rest.elapsed().as_secs_f64() * 1000.0
+                );
             }
             Err(why) => {
                 // No pty, or no shell: say so where the app already says things,
@@ -4191,6 +4198,16 @@ measured: None,
                 eprintln!("wui: terminal: {why}");
                 self.notice = Some(std::borrow::Cow::Owned(why));
             }
+        }
+    }
+
+    /// What the child has cost so far: bytes read, passes over them, and the
+    /// parse time. The window records a delta per frame, which is how a flood
+    /// gets attributed to reading instead of guessing.
+    pub fn term_cost(&self) -> (u64, u64, f64, f64) {
+        match self.term.as_ref() {
+            Some(t) => (t.bytes, t.passes, t.parse_ms, t.max_pass_ms),
+            None => (0, 0, 0.0, 0.0),
         }
     }
 
