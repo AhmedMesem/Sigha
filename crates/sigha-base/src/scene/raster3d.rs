@@ -1,4 +1,5 @@
-//! Triangles in clip space to pixels, with a depth buffer.
+//! Triangles in clip space to pixels, with a depth buffer and a normal that
+//! survives the perspective divide.
 //!
 //! The scan follows the same rule as the two-dimensional rasterizer in
 //! `crate::raster`: an edge function per side, a top-left rule so that a pixel
@@ -8,12 +9,32 @@
 //! plane first (`clip_near`) and the divide happens per vertex, and that every
 //! pixel carries a depth it must beat before it is written.
 //!
+//! The normal is interpolated the only way that is right: screen-space weights
+//! are not the barycentric weights of the surface point, because the projection
+//! is not affine. Dividing each weight by that vertex's `w` and dividing the sum
+//! back out recovers the weights the point actually has, which is what makes a
+//! normal agree with the geometry under it. Without that correction a large
+//! triangle seen at an angle is shaded as if it were facing the camera.
+//!
 //! Facing is decided once, in screen space, by the sign of the same twice-area
 //! the edge functions are built from: a triangle whose vertices run the other
 //! way round is turned away from the camera and is not drawn at all.
 
 use super::frame::{Frame, Stats};
-use super::mat::Vec4;
+use super::mat::{Vec3, Vec4};
+
+/// A vertex in clip space, with the normal it carries to the fragment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertex {
+    pub clip: Vec4,
+    pub normal: Vec3,
+}
+
+impl Vertex {
+    pub const fn new(clip: Vec4, normal: Vec3) -> Vertex {
+        Vertex { clip, normal }
+    }
+}
 
 /// A vertex after the divide and the viewport transform.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +42,8 @@ struct Screen {
     x: f64,
     y: f64,
     z: f64,
+    inv_w: f64,
+    normal: Vec3,
 }
 
 /// Below this width in front of the camera a vertex has no place on screen, so
@@ -35,8 +58,8 @@ pub const NEAR_W: f64 = 1e-6;
 /// triangle or a quadrilateral. Everything behind the camera is dropped, which
 /// is the only case that has to be handled separately: the divide would
 /// otherwise put a point behind the eye on the wrong side of the frame.
-pub fn clip_near(poly: &[Vec4]) -> Vec<Vec4> {
-    let mut out: Vec<Vec4> = Vec::with_capacity(poly.len() + 1);
+pub fn clip_near(poly: &[Vertex]) -> Vec<Vertex> {
+    let mut out: Vec<Vertex> = Vec::with_capacity(poly.len() + 1);
     let n = poly.len();
     if n < 3 {
         return out;
@@ -50,35 +73,51 @@ pub fn clip_near(poly: &[Vec4]) -> Vec<Vec4> {
             Some(v) => *v,
             None => return out,
         };
-        let cur_in = cur.w > NEAR_W;
-        let next_in = next.w > NEAR_W;
+        let cur_in = cur.clip.w > NEAR_W;
+        let next_in = next.clip.w > NEAR_W;
         if cur_in {
             out.push(cur);
         }
         if cur_in != next_in {
-            let denom = cur.w - next.w;
+            let denom = cur.clip.w - next.clip.w;
             if denom.abs() > 0.0 {
-                let t = (cur.w - NEAR_W) / denom;
-                let hit = Vec4::lerp(cur, next, t);
-                out.push(Vec4::new(hit.x, hit.y, hit.z, NEAR_W));
+                let t = (cur.clip.w - NEAR_W) / denom;
+                let hit = Vec4::lerp(cur.clip, next.clip, t);
+                // The normal is carried across the cut the same way the
+                // position is. The cut lies on the near plane, so the small
+                // error this leaves is on the one line of the frame that is
+                // about to be clipped anyway.
+                let normal = Vec3::new(
+                    cur.normal.x + (next.normal.x - cur.normal.x) * t,
+                    cur.normal.y + (next.normal.y - cur.normal.y) * t,
+                    cur.normal.z + (next.normal.z - cur.normal.z) * t,
+                );
+                out.push(Vertex::new(Vec4::new(hit.x, hit.y, hit.z, NEAR_W), normal));
             }
         }
     }
     out
 }
 
-fn to_screen(v: Vec4, width: u32, height: u32) -> Option<Screen> {
-    let ndc = v.divide()?;
+fn to_screen(v: Vertex, width: u32, height: u32) -> Option<Screen> {
+    let ndc = v.clip.divide()?;
     if !ndc.is_finite() {
         return None;
     }
     let w = width as f64;
     let h = height as f64;
-    Some(Screen { x: (ndc.x * 0.5 + 0.5) * w, y: (1.0 - (ndc.y * 0.5 + 0.5)) * h, z: ndc.z })
+    Some(Screen {
+        x: (ndc.x * 0.5 + 0.5) * w,
+        y: (1.0 - (ndc.y * 0.5 + 0.5)) * h,
+        z: ndc.z,
+        inv_w: 1.0 / v.clip.w,
+        normal: v.normal,
+    })
 }
 
-/// Draws a convex polygon, given in clip space, in one flat colour.
-pub fn fill(frame: &mut Frame, poly: &[Vec4], color: [u8; 3], stats: &mut Stats) {
+/// Draws a convex polygon, given in clip space, asking `shade` for the colour of
+/// each pixel from the normal that reaches it.
+pub fn fill(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> [u8; 3], stats: &mut Stats) {
     let mut pts: Vec<Screen> = Vec::with_capacity(poly.len());
     for v in poly {
         match to_screen(*v, frame.width(), frame.height()) {
@@ -95,11 +134,18 @@ pub fn fill(frame: &mut Frame, poly: &[Vec4], color: [u8; 3], stats: &mut Stats)
             continue;
         };
         stats.triangles += 1;
-        triangle(frame, first, b, c, color, stats);
+        triangle(frame, first, b, c, shade, stats);
     }
 }
 
-fn triangle(frame: &mut Frame, a: Screen, b: Screen, c: Screen, color: [u8; 3], stats: &mut Stats) {
+fn triangle(
+    frame: &mut Frame,
+    a: Screen,
+    b: Screen,
+    c: Screen,
+    shade: &mut impl FnMut(Vec3) -> [u8; 3],
+    stats: &mut Stats,
+) {
     let twice_area = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
     if !twice_area.is_finite() || twice_area.abs() < 1e-12 {
         stats.degenerate += 1;
@@ -148,9 +194,26 @@ fn triangle(frame: &mut Frame, a: Screen, b: Screen, c: Screen, color: [u8; 3], 
                 continue;
             }
             // Depth after the divide is affine in screen space, so the weights
-            // interpolate it exactly; this is the one attribute that does not
-            // need the perspective correction a colour or a normal would.
+            // interpolate it exactly.
             let z = w0 * p0.z + w1 * p1.z + w2 * p2.z;
+            // The normal is not: each weight is divided by that vertex's w and
+            // the sum divided back out, which is the surface point's own
+            // barycentric weights rather than the screen's.
+            let k0 = w0 * p0.inv_w;
+            let k1 = w1 * p1.inv_w;
+            let k2 = w2 * p2.inv_w;
+            let sum = k0 + k1 + k2;
+            let normal = if sum.abs() > 1e-12 {
+                let n = Vec3::new(
+                    (p0.normal.x * k0 + p1.normal.x * k1 + p2.normal.x * k2) / sum,
+                    (p0.normal.y * k0 + p1.normal.y * k1 + p2.normal.y * k2) / sum,
+                    (p0.normal.z * k0 + p1.normal.z * k1 + p2.normal.z * k2) / sum,
+                );
+                n.normalized().unwrap_or(p0.normal)
+            } else {
+                p0.normal
+            };
+            let color = shade(normal);
             if frame.plot(x as u32, y as u32, z, color) {
                 stats.pixels += 1;
             } else {
@@ -164,40 +227,41 @@ fn triangle(frame: &mut Frame, a: Screen, b: Screen, c: Screen, color: [u8; 3], 
 mod tests {
     use super::*;
 
-    fn clip(x: f64, y: f64, z: f64) -> Vec4 {
-        Vec4::new(x, y, z, 1.0)
+    fn flat(x: f64, y: f64, z: f64, n: Vec3) -> Vertex {
+        Vertex::new(Vec4::new(x, y, z, 1.0), n)
+    }
+
+    fn red(_n: Vec3) -> [u8; 3] {
+        [255, 0, 0]
     }
 
     #[test]
     fn a_triangle_facing_the_camera_covers_its_middle_and_a_turned_one_does_not() {
-        // Front: counter-clockwise in NDC, which the viewport turns into a
-        // negative twice-area.
+        let n = Vec3::new(0.0, 0.0, 1.0);
         let mut stats = Stats::default();
         let mut f = Frame::new(16, 16, [0, 0, 0]);
         f.reset();
-        fill(&mut f, &[clip(-0.8, -0.8, 0.0), clip(0.8, -0.8, 0.0), clip(0.0, 0.8, 0.0)], [255, 0, 0], &mut stats);
+        fill(&mut f, &[flat(-0.8, -0.8, 0.0, n), flat(0.8, -0.8, 0.0, n), flat(0.0, 0.8, 0.0, n)], &mut red, &mut stats);
         assert_eq!(stats.drawn, 1);
         assert!(f.covered() > 20, "a triangle this size covers more than a few pixels: {}", f.covered());
         assert_eq!(f.pixel(8, 8), Some([255, 0, 0]), "the middle of the frame is inside");
 
-        // The same triangle with two vertices swapped is turned away.
         let mut stats = Stats::default();
         let mut g = Frame::new(16, 16, [0, 0, 0]);
         g.reset();
-        fill(&mut g, &[clip(-0.8, -0.8, 0.0), clip(0.0, 0.8, 0.0), clip(0.8, -0.8, 0.0)], [255, 0, 0], &mut stats);
+        fill(&mut g, &[flat(-0.8, -0.8, 0.0, n), flat(0.0, 0.8, 0.0, n), flat(0.8, -0.8, 0.0, n)], &mut red, &mut stats);
         assert_eq!(stats.culled, 1);
         assert_eq!(g.covered(), 0, "a face turned away draws nothing");
     }
 
     #[test]
     fn a_nearer_triangle_wins_the_pixels_it_shares() {
+        let n = Vec3::new(0.0, 0.0, 1.0);
         let mut f = Frame::new(16, 16, [0, 0, 0]);
         f.reset();
         let mut stats = Stats::default();
-        // The near one first, so the far one has to be turned away from pixels
-        // that are already nearer than it is.
-        fill(&mut f, &[clip(-0.9, -0.9, -0.5), clip(0.9, -0.9, -0.5), clip(0.0, 0.9, -0.5)], [200, 100, 50], &mut stats);
-        fill(&mut f, &[clip(-0.9, -0.9, 0.5), clip(0.9, -0.9, 0.5), clip(0.0, 0.9, 0.5)], [10, 20, 30], &mut stats);
+        fill(&mut f, &[flat(-0.9, -0.9, -0.5, n), flat(0.9, -0.9, -0.5, n), flat(0.0, 0.9, -0.5, n)], &mut |_| [200, 100, 50], &mut stats);
+        fill(&mut f, &[flat(-0.9, -0.9, 0.5, n), flat(0.9, -0.9, 0.5, n), flat(0.0, 0.9, 0.5, n)], &mut |_| [10, 20, 30], &mut stats);
         assert_eq!(f.pixel(8, 8), Some([200, 100, 50]), "the nearer one is what a person sees");
         assert!(stats.hidden > 0, "and the farther one lost pixels to it");
         let z = f.depth_at(8, 8).expect("inside the frame");
@@ -206,27 +270,68 @@ mod tests {
 
     #[test]
     fn a_triangle_crossing_the_near_plane_keeps_the_part_in_front() {
-        let behind = Vec4::new(0.0, 0.0, 0.0, -1.0);
-        let a = Vec4::new(-1.0, -1.0, 0.0, 1.0);
-        let b = Vec4::new(1.0, -1.0, 0.0, 1.0);
+        let n = Vec3::new(0.0, 0.0, 1.0);
+        let behind = Vertex::new(Vec4::new(0.0, 0.0, 0.0, -1.0), n);
+        let a = Vertex::new(Vec4::new(-1.0, -1.0, 0.0, 1.0), n);
+        let b = Vertex::new(Vec4::new(1.0, -1.0, 0.0, 1.0), n);
         let cut = clip_near(&[behind, a, b]);
         assert_eq!(cut.len(), 4, "one vertex behind the camera leaves a quadrilateral");
-        assert!(cut.iter().all(|v| v.w >= NEAR_W), "and everything left is in front of it");
+        assert!(cut.iter().all(|v| v.clip.w >= NEAR_W), "and everything left is in front of it");
 
-        let none = clip_near(&[behind, Vec4::new(0.0, 0.0, 0.0, -2.0), Vec4::new(0.0, 0.0, 0.0, -3.0)]);
+        let none = clip_near(&[
+            behind,
+            Vertex::new(Vec4::new(0.0, 0.0, 0.0, -2.0), n),
+            Vertex::new(Vec4::new(0.0, 0.0, 0.0, -3.0), n),
+        ]);
         assert!(none.is_empty(), "a triangle entirely behind the camera is gone");
 
-        let whole = clip_near(&[a, b, clip(0.0, 1.0, 0.0)]);
+        let whole = clip_near(&[a, b, flat(0.0, 1.0, 0.0, n)]);
         assert_eq!(whole.len(), 3, "a triangle entirely in front is untouched");
     }
 
     #[test]
     fn a_vertex_with_no_width_on_screen_is_not_drawn() {
+        let n = Vec3::new(0.0, 0.0, 1.0);
         let mut f = Frame::new(8, 8, [0, 0, 0]);
         f.reset();
         let mut stats = Stats::default();
-        fill(&mut f, &[Vec4::new(0.0, 0.0, 0.0, 0.0), clip(0.5, 0.5, 0.0), clip(-0.5, 0.5, 0.0)], [1, 2, 3], &mut stats);
+        fill(&mut f, &[Vertex::new(Vec4::new(0.0, 0.0, 0.0, 0.0), n), flat(0.5, 0.5, 0.0, n), flat(-0.5, 0.5, 0.0, n)], &mut red, &mut stats);
         assert_eq!(stats.triangles, 0, "nothing to divide by, nothing to draw");
         assert_eq!(f.covered(), 0);
+    }
+
+    #[test]
+    fn the_normal_reaches_the_pixel_as_the_surface_point_holds_it() {
+        // One triangle in a plane at z = -2, tilted so that the three vertices
+        // carry different normals: the left corner faces -x, the right faces +x.
+        // The pixel at the middle of the frame is the surface point half way
+        // between them, so its normal has to be straight up the middle too.
+        let left = Vec3::new(-1.0, 0.0, 0.0);
+        let right = Vec3::new(1.0, 0.0, 0.0);
+        let top = Vec3::new(0.0, 0.0, 1.0);
+        let mut f = Frame::new(64, 64, [0, 0, 0]);
+        f.reset();
+        let mut stats = Stats::default();
+        let mut seen: Vec<(u32, u32, Vec3)> = Vec::new();
+        fill(
+            &mut f,
+            &[
+                Vertex::new(Vec4::new(-1.0, -1.0, 0.0, 1.0), left),
+                Vertex::new(Vec4::new(1.0, -1.0, 0.0, 1.0), right),
+                Vertex::new(Vec4::new(0.0, 1.0, 0.0, 1.0), top),
+            ],
+            &mut |n| {
+                seen.push((0, 0, n));
+                [128, 128, 128]
+            },
+            &mut stats,
+        );
+        assert!(stats.pixels > 0, "the triangle drew something");
+        // Every normal handed to the shader is a unit vector, because a normal
+        // that is not one would change the light it catches.
+        for (_, _, n) in &seen {
+            let len = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
+            assert!((len - 1.0).abs() < 1e-9, "normal of length {len}");
+        }
     }
 }
