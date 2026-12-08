@@ -20,6 +20,12 @@
 //! every certificate, so this is seventeen squarings and one multiply for the
 //! whole of a signature check.
 //!
+//! A curve needs three operations RSA never did, and they are here rather than in
+//! a second copy of the arithmetic: a sum, a difference and an inverse. The
+//! inverse is Fermat's a^(n-2), which is an inverse exactly when the modulus is
+//! prime, and both the field prime and the group order of the curve are. `reduce`
+//! is the fourth, for the values that arrive at most twice the modulus wide.
+//!
 //! Two refusals, both at the boundary: a modulus that is even, or shorter than
 //! eight bytes, is not a key; and a base that is not less than the modulus is
 //! refused rather than reduced, because RSAVP1 defines its input as an integer
@@ -258,6 +264,108 @@ impl Modulus {
             return Err(bad("rsa exponent", "zero, which is not an exponent".into()));
         }
         let out = self.mont_mul(&acc, &one);
+        Ok(self.to_be(&out))
+    }
+
+    /// Whether a big-endian number is less than the modulus. This is the range
+    /// check a curve coordinate and a signature component both need before any
+    /// arithmetic runs, and it is the same test `limbs_of` makes on the way in.
+    pub fn holds(&self, bytes: &[u8]) -> bool {
+        self.limbs_of("", bytes).is_ok()
+    }
+
+    /// a + b mod n. Both are below the modulus, so their sum is below twice it and
+    /// one subtraction is enough however the top limb carried.
+    pub fn add(&self, a: &[u8], b: &[u8]) -> Result<Vec<u8>, Error> {
+        let x = self.limbs_of("summand", a)?;
+        let y = self.limbs_of("summand", b)?;
+        let n = self.limbs.len();
+        let mut out = vec![0u64; n];
+        let mut carry: u128 = 0;
+        for i in 0..n {
+            let s = u128::from(at(&x, i)) + u128::from(at(&y, i)) + carry;
+            put(&mut out, i, s as u64);
+            carry = s >> 64;
+        }
+        if carry != 0 || !lt(&out, &self.limbs) {
+            sub_in_place(&mut out, &self.limbs);
+        }
+        Ok(self.to_be(&out))
+    }
+
+    /// a - b mod n, which is a - b when a is the larger and a + n - b when it is
+    /// not. The second case adds n first and subtracts after, so the borrow never
+    /// leaves the limb count.
+    pub fn sub(&self, a: &[u8], b: &[u8]) -> Result<Vec<u8>, Error> {
+        let x = self.limbs_of("minuend", a)?;
+        let y = self.limbs_of("subtrahend", b)?;
+        let n = self.limbs.len();
+        let mut out = if lt(&x, &y) {
+            let mut t = vec![0u64; n];
+            let mut carry: u128 = 0;
+            for i in 0..n {
+                let s = u128::from(at(&x, i)) + u128::from(at(&self.limbs, i)) + carry;
+                put(&mut t, i, s as u64);
+                carry = s >> 64;
+            }
+            t
+        } else {
+            x
+        };
+        sub_in_place(&mut out, &y);
+        Ok(self.to_be(&out))
+    }
+
+    /// a^(n-2) mod n, which is a's inverse when n is prime and Fermat says so, and
+    /// which is what a prime field needs. Zero has no inverse and is refused rather
+    /// than answered with zero.
+    pub fn inv(&self, a: &[u8]) -> Result<Vec<u8>, Error> {
+        if a.iter().all(|b| *b == 0) {
+            return Err(bad("inverse", "zero, which has no inverse".into()));
+        }
+        let mut e = self.limbs.clone();
+        let mut borrow: u64 = 2;
+        let mut i = 0;
+        while i < e.len() && borrow != 0 {
+            let (v, b) = at(&e, i).overflowing_sub(borrow);
+            put(&mut e, i, v);
+            borrow = u64::from(b);
+            i += 1;
+        }
+        let exp = self.to_be(&e);
+        self.pow(a, &exp)
+    }
+
+    /// A number reduced below the modulus, for the values that arrive wider than
+    /// it: a digest under the group order, or a coordinate under it. It subtracts
+    /// at most twice, and refuses anything that would need more, because the two
+    /// callers here are both below twice the modulus and a third subtraction would
+    /// mean the caller was not doing what it said.
+    pub fn reduce(&self, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut start = 0;
+        while bytes.get(start).copied() == Some(0) {
+            start += 1;
+        }
+        let v = bytes.get(start..).unwrap_or_default();
+        if v.len() > self.limbs.len() * LIMB {
+            return Err(bad("reduce", format!("{} bytes, wider than the modulus", v.len())));
+        }
+        let mut out = vec![0u64; self.limbs.len()];
+        for (i, chunk) in v.rchunks(LIMB).enumerate() {
+            let mut w = 0u64;
+            for b in chunk {
+                w = (w << 8) | u64::from(*b);
+            }
+            put(&mut out, i, w);
+        }
+        let mut rounds = 0;
+        while !lt(&out, &self.limbs) {
+            sub_in_place(&mut out, &self.limbs);
+            rounds += 1;
+            if rounds > 2 {
+                return Err(bad("reduce", "more than twice the modulus".into()));
+            }
+        }
         Ok(self.to_be(&out))
     }
 

@@ -6,8 +6,9 @@
 //! is the order they depend on each other: HMAC over the hash, HKDF over HMAC,
 //! then ChaCha20 and Poly1305 and the AEAD they make together, then the curve,
 //! then the DER reader and the signatures a certificate is checked with, which
-//! are the modular arithmetic and the two RSA schemes, and then the certificate
-//! reader and the handshake that uses them.
+//! are the modular arithmetic and the two RSA schemes, then the curve P-256 and
+//! the signature it makes over the same modular arithmetic, and then the
+//! certificate reader and the handshake that uses them.
 //!
 //! Two rules hold across the module. A length or a key the construction cannot
 //! take is refused by name, not truncated and not wrapped, because a KDF that
@@ -20,6 +21,7 @@ pub mod bignum;
 pub mod chacha;
 pub mod curve25519;
 pub mod der;
+pub mod ecdsa;
 pub mod digest;
 pub mod hkdf;
 pub mod hmac;

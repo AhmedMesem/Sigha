@@ -367,9 +367,9 @@ fn main() {
         "leafD's empty basicConstraints reads as a certificate that is not a CA",
         leaf_d.basic_constraints.as_ref().map(|b| (b.ca, b.path_len)) == Some((false, None)),
     );
-    let root_a_key = root_a.spki.rsa().expect("rootA has an RSA key");
+    let root_a_key = root_a.spki.key().expect("rootA has an RSA key");
     r.accepts("leafD's signature verifies under rootA's key", leaf_d.verify_signed_by(&root_a_key));
-    let int_key = int.spki.rsa().expect("the intermediate has an RSA key");
+    let int_key = int.spki.key().expect("the intermediate has an RSA key");
     r.accepts("the leaf's signature verifies under the intermediate's key", leaf.verify_signed_by(&int_key));
     r.accepts("the intermediate's signature verifies under rootA's key", int.verify_signed_by(&root_a_key));
     r.accepts("the PSS leaf's signature verifies under the intermediate's key", leaf_pss.verify_signed_by(&int_key));
@@ -475,7 +475,7 @@ fn main() {
     );
     r.accepts(
         "leafC's signature does verify under the leaf's key",
-        leaf_c.verify_signed_by(&leaf.spki.rsa().expect("the leaf has an RSA key")),
+        leaf_c.verify_signed_by(&leaf.spki.key().expect("the leaf has an RSA key")),
     );
     r.refuses(
         "and leafC is still refused as a chain, because its issuer is not a CA",
