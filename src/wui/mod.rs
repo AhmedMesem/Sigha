@@ -1,5 +1,8 @@
 pub mod browser;
 pub mod words;
+
+#[cfg(test)]
+mod i18n_tests;
 pub mod recents;
 pub mod demo;
 pub mod docx_para;
