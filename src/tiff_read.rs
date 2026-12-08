@@ -20,7 +20,7 @@ const TAG_TILE_OFFSETS: u16 = 324;
 const TAG_TILE_COUNTS: u16 = 325;
 const TAG_EXTRA_SAMPLES: u16 = 338;
 const TAG_SAMPLE_FORMAT: u16 = 339;
-const TAG_REF_BW: u16 = 318;
+const TAG_REF_BW: u16 = 532;
 const TAG_YCBCR_COEFF: u16 = 529;
 const TAG_YCBCR_SUBSAMPLING: u16 = 530;
 
@@ -1409,7 +1409,7 @@ mod subsampled_ycbcr_tests {
                 as_code(128.0 + cr * 112.0 / 127.0),
             ]);
         }
-        let file = tiff_with(2, 2, 6, Some((1, 1)), &[(318, &range)], &data);
+        let file = tiff_with(2, 2, 6, Some((1, 1)), &[(532, &range)], &data);
         let got = rgb_pixels(&file);
         for (i, want) in COLOURS.iter().enumerate() {
             assert!(
@@ -1463,7 +1463,7 @@ mod subsampled_ycbcr_tests {
                 data.push(as_code(16.0 + c as f32 * 219.0 / 255.0));
             }
         }
-        let file = tiff_with(2, 2, 2, None, &[(318, &range)], &data);
+        let file = tiff_with(2, 2, 2, None, &[(532, &range)], &data);
         let got = rgb_pixels(&file);
         for (i, want) in COLOURS.iter().enumerate() {
             assert!(
@@ -1494,7 +1494,7 @@ mod subsampled_ycbcr_tests {
             2,
             6,
             Some((1, 1)),
-            &[(318, &range), (529, &coeff)],
+            &[(532, &range), (529, &coeff)],
             &data,
         ));
         assert_eq!(bare, declared, "a declared default must change nothing");
@@ -1509,7 +1509,7 @@ mod subsampled_ycbcr_tests {
             2,
             2,
             None,
-            &[(318, &rgb_defaults)],
+            &[(532, &rgb_defaults)],
             &plain,
         ));
         assert_eq!(
