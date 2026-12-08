@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "harness"
+version = "0.1.0"
+dependencies = [
+ "sigha-codecs",
+]
+
+[[package]]
 name = "sigha"
 version = "0.1.0"
 dependencies = [

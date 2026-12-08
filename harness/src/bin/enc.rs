@@ -1,3 +1,21 @@
+//! Development harness: encode a raw yuv420p stream with the tree's own H.264 encoder.
+//!
+//! The encode table's recipe, so a row can be reproduced rather than trusted:
+//!
+//!   clip CIF:   https://media.xiph.org/video/derf/y4m/foreman_cif.y4m
+//!               352x288, yuv420p, 29.97 fps, real footage; 300 frames
+//!   extract:    ffmpeg -i foreman_cif.y4m -f rawvideo -pix_fmt yuv420p foreman.yuv
+//!   encode:     cargo run --release -p harness --bin enc -- foreman.yuv 352 288 <qp> 30 out.h264 300 1 1 recon_last.yuv
+//!   clip 720p:  https://media.xiph.org/video/derf/y4m/720p50_parkrun_ter.y4m
+//!               1280x720, yuv420p, 50 fps; 30 frames, same command with 1280 720 50
+//!   x264 rows:  ffmpeg -r 30000/1001 -s 352x288 -pix_fmt yuv420p -i foreman.yuv -c:v libx264 -crf <n> -x264-params keyint=300:scenecut=0 out.h264
+//!   quality:    ffmpeg -i out.h264 -f rawvideo -pix_fmt yuv420p out.yuv, then
+//!               cargo run --release -p harness --bin psnr -- foreman.yuv out.yuv 352 288 300
+//!   rate:       append <target_bytes> <total_frames> after recon_last.yuv
+//!   drift:      md5 of recon_last.yuv against the last width*height*3/2 bytes of the decoded yuv
+//!
+//! A different clip or frame count gives different dB. The x264 GOP is forced to
+//! match this encoder's single IDR.
 use std::io::{Read, Write};
 use std::time::Instant;
 

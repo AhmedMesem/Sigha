@@ -1,3 +1,11 @@
+//! Dev harness: Y-PSNR between two raw yuv420p streams, frame by frame.
+//!
+//! The encode table's quality column comes from this program, so a row can be
+//! re-checked by anyone holding the tree. The external tool's own psnr filter is
+//! not used for it: given two raw inputs whose frame rates are not forced it
+//! pairs the wrong frames and the answer depends on how it was invoked.
+//!
+//! usage: cargo run --release -p harness --bin psnr -- <a.yuv> <b.yuv> <width> <height> [frames]
 use std::io::Read;
 
 fn main() {
