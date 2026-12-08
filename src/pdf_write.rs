@@ -1381,6 +1381,33 @@ pub fn render_allowing_missing(doc: &Doc, out: &str) -> Res<Report> {
     render_with(doc, out, true)
 }
 
+/// Lays the blocks out and says how much of the document is done as it goes.
+///
+/// A conversion of a long document is a bar and nothing else: a person watching
+/// it has no other sign that the work is still moving, and a bar that sits at
+/// the value it started at says the opposite. The report is a closure rather
+/// than a call into the progress cell so the sequence can be checked without a
+/// second thread watching a global.
+fn layout(ctx: &mut Ctx, blocks: &[Block], from: f32, to: f32, report: &mut dyn FnMut(f32)) {
+    let total = blocks.len().max(1);
+    for (i, b) in blocks.iter().enumerate() {
+        ctx.block(b);
+        report(layout_fraction(from, to, i + 1, total));
+    }
+}
+
+/// The share of the span a number of finished blocks is worth: it starts at
+/// `from`, ends at `to`, and never goes backwards.
+fn layout_fraction(from: f32, to: f32, done: usize, total: usize) -> f32 {
+    let span = (to - from).max(0.0);
+    let share = if total == 0 {
+        1.0
+    } else {
+        (done as f32 / total as f32).clamp(0.0, 1.0)
+    };
+    from + span * share
+}
+
 fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     
     let prof = crate::prof::on();
@@ -1406,9 +1433,18 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
         ordered_run: 0,
         replaced: Vec::new(),
     };
-    for b in &doc.blocks {
-        ctx.block(b);
-    }
+    // A document with a title and no first-level heading is laid out twice: once
+    // as it came, then again with the title as a heading. The bar covers both,
+    // so it does not reach the end of the first pass and then sit there.
+    let second_pass = doc
+        .title
+        .as_ref()
+        .map(|_| !doc.blocks.iter().any(|b| matches!(b, Block::Heading(1, _))))
+        .unwrap_or(false);
+    let (first_to, second_to) = if second_pass { (0.45, 0.80) } else { (0.80, 0.80) };
+    layout(&mut ctx, &doc.blocks, 0.10, first_to, &mut |p| {
+        crate::progress::set(p, crate::progress::Stage::Assembling)
+    });
     if let Some(t) = &doc.title {
         
         let has_h1 = doc
@@ -1424,9 +1460,9 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
                 ordered_run: 0,
                 replaced: Vec::new(),
             };
-            for b in &blocks {
-                ctx2.block(b);
-            }
+            layout(&mut ctx2, &blocks, 0.45, second_to, &mut |p| {
+                crate::progress::set(p, crate::progress::Stage::Assembling)
+            });
             ctx = ctx2;
         }
     }
@@ -1444,9 +1480,13 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     if let Some(why) = refused.borrow_mut().take() {
         return Err(why);
     }
+    crate::progress::set(0.85, crate::progress::Stage::Assembling);
     let _w = crate::prof::guard(crate::prof::WRITE);
     let r = write_pdf(out, &ctx.pdf.pages, &mut fonts, &ctx.pdf.images);
     drop(_w);
+    if r.is_ok() {
+        crate::progress::set(1.0, crate::progress::Stage::Assembling);
+    }
     let report = Report { pictures_replaced: std::mem::take(&mut ctx.replaced) };
     if let Some(t0) = t0 {
         let t_all = t0.elapsed().as_secs_f64() * 1000.0;
@@ -1736,5 +1776,38 @@ mod tests {
                 "pitch {pitch:.3} is under the {need:.3} box of the face the line is drawn in"
             );
         }
+    }
+
+    #[test]
+    fn layout_reports_a_rising_series_that_ends_at_its_target() {
+        let fonts = Fonts::load().expect("a face for each slot");
+        let mut ctx = Ctx {
+            pdf: Pdf::new(),
+            fonts,
+            ordered_run: 0,
+            replaced: Vec::new(),
+        };
+        let blocks: Vec<Block> = (0..8).map(|i| Block::Para(plain(&format!("line {i}")))).collect();
+        let mut seen: Vec<f32> = Vec::new();
+        layout(&mut ctx, &blocks, 0.10, 0.80, &mut |p| seen.push(p));
+        assert_eq!(seen.len(), 8, "one report per block");
+        assert!(seen.windows(2).all(|w| w[1] > w[0]), "never still, never back: {seen:?}");
+        assert!(seen[0] > 0.10 && seen[0] < 0.30, "first step is small: {seen:?}");
+        assert!((seen[7] - 0.80).abs() < 1e-5, "ends at its target: {seen:?}");
+    }
+
+    #[test]
+    fn a_whole_render_ends_the_bar_at_one() {
+        let doc = Doc {
+            title: Some("t".into()),
+            date1904: false,
+            blocks: (0..5).map(|i| Block::Para(plain(&format!("para {i}")))).collect(),
+        };
+        let out = std::env::temp_dir().join(format!("sigha-prog-{}.pdf", std::process::id()));
+        crate::progress::reset();
+        render(&doc, out.to_str().unwrap()).expect("renders");
+        let _ = std::fs::remove_file(&out);
+        let (p, _) = crate::progress::get();
+        assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
     }
 }
