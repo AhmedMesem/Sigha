@@ -1,17 +1,38 @@
+use crate::base::scale::{Scale, Step};
 use crate::wui::theme::Rgba;
 
-pub const GRID: f32 = 16.0;
+/// The icon design grid, in points: the box every icon's geometry is drawn in.
+pub const GRID: f32 = Step::Medium.points();
 pub const STROKE: f32 = 1.5;
 
 pub const STROKE_12: f32 = 1.25;
 pub const STROKE_16: f32 = 1.5;
 pub const STROKE_24: f32 = 2.0;
 
+/// The raster size in device pixels for an icon asked for as a step.
+///
+/// The one place an icon size becomes pixels, so a window that moves to another
+/// display asks again and gets a different raster instead of the old one
+/// stretched across it.
+pub fn dev_px(step: Step, scale: Scale) -> u32 {
+    let dev = step.whole(scale);
+    if dev < 1 { 1 } else { dev as u32 }
+}
+
+/// The stroke width for an icon drawn at `dev` device pixels.
+///
+/// The thresholds are the ladder's own steps rather than numbers: the stroke
+/// thins at the smallest rasters because a 1.5 pixel line at 12 pixels eats the
+/// shape it outlines. This reads the drawn size after the scale, so a 16 point
+/// icon at a scale of 1.5 is 24 pixels and takes the 24 pixel stroke.
 pub fn stroke_for(dev: u32) -> f32 {
-    match dev {
-        0..=12 => STROKE_12,
-        13..=16 => STROKE_16,
-        _ => STROKE_24,
+    let dev = dev as f32;
+    if dev <= Step::Base.points() {
+        STROKE_12
+    } else if dev <= Step::Medium.points() {
+        STROKE_16
+    } else {
+        STROKE_24
     }
 }
 
@@ -759,4 +780,28 @@ mod rail_mask_tests {
         let bars_ink: u32 = mask_of(0, dev).cov.iter().map(|c| *c as u32).sum();
         assert!(ring_ink < bars_ink, "ring {ring_ink} bars {bars_ink}");
     }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::{dev_px, stroke_for, GRID, STROKE_12, STROKE_16, STROKE_24};
+    use crate::base::scale::{Scale, Step};
+
+    #[test]
+    fn an_icon_size_is_a_step_and_the_stroke_follows_the_drawn_size() {
+        let one = Scale::new(1.0).unwrap_or(Scale::ONE);
+        let half = Scale::new(1.5).unwrap_or(Scale::ONE);
+        assert_eq!(dev_px(Step::Base, one), 12);
+        assert_eq!(dev_px(Step::Medium, one), 16);
+        assert_eq!(dev_px(Step::Medium, half), 24);
+        assert_eq!(dev_px(Step::XXLarge, one), 48);
+        // The stroke is picked from the raster the scale produced, not from the
+        // step: the same Medium icon takes the 16 pixel stroke at 1.0 and the 24
+        // pixel one at 1.5.
+        assert_eq!(stroke_for(dev_px(Step::Base, one)), STROKE_12);
+        assert_eq!(stroke_for(dev_px(Step::Medium, one)), STROKE_16);
+        assert_eq!(stroke_for(dev_px(Step::Medium, half)), STROKE_24);
+        assert_eq!(GRID, 16.0);
+    }
+
 }
