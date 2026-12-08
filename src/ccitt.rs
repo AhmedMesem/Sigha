@@ -257,14 +257,17 @@ fn paint(out: &mut Vec<u8>, changes: &[usize], columns: usize, black_is_1: bool)
     }
 }
 
-pub fn decode(
+/// Decode a strip, and say how many rows it actually held. The rows come back
+/// packed and unpadded, so a strip that ends early is visibly short rather than
+/// filled out to the row count the caller asked for.
+pub fn decode_counted(
     data: &[u8],
     k: i32,
     columns: usize,
     rows: usize,
     black_is_1: bool,
     byte_align: bool,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, usize)> {
     if columns == 0 {
         return None;
     }
@@ -276,12 +279,18 @@ pub fn decode(
         if b.at_end() {
             break;
         }
-        if byte_align {
-            b.align();
-        }
         let mut two_d = k < 0;
         if k >= 0 {
-            let had_eol = eat_eol(&mut b);
+            // The end-of-line code is found by its own run of zeros, so fill
+            // bits need no separate step: they are zeros too, and they merge
+            // into that run. Aligning first moves the position into the middle
+            // of the run when the fill was written before the code, the code is
+            // then missed, and the line starts inside it.
+            let mut had_eol = eat_eol(&mut b);
+            if !had_eol && byte_align {
+                b.align();
+                had_eol = eat_eol(&mut b);
+            }
             if b.at_end() {
                 break;
             }
@@ -296,8 +305,13 @@ pub fn decode(
             if had_eol && b.peek(12) == 1 {
                 break;
             }
-        } else if b.peek(12) == 1 {
-            break; 
+        } else {
+            if byte_align {
+                b.align();
+            }
+            if b.peek(12) == 1 {
+                break;
+            }
         }
         let changes = if two_d { row_2d(&mut b, &reference, columns) } else { row_1d(&mut b, columns) };
         let Some(changes) = changes else { break };
@@ -308,6 +322,21 @@ pub fn decode(
     if n == 0 {
         return None;
     }
+    Some((out, n))
+}
+
+/// The same decode for callers that cannot use the row count. The output is
+/// padded to the row count that was asked for, so a strip that ends early comes
+/// back looking whole; use [`decode_counted`] where that difference matters.
+pub fn decode(
+    data: &[u8],
+    k: i32,
+    columns: usize,
+    rows: usize,
+    black_is_1: bool,
+    byte_align: bool,
+) -> Option<Vec<u8>> {
+    let (mut out, _) = decode_counted(data, k, columns, rows, black_is_1, byte_align)?;
     if rows > 0 {
         let stride = columns.div_ceil(8);
         let fill = if black_is_1 { 0x00 } else { 0xFF };

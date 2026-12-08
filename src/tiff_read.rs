@@ -682,8 +682,13 @@ fn decode_g3(
             .ok_or("tiff: strip runs past end of file")?;
         let rows = l.rows_per_strip.min(l.height) as usize;
         let black_is_1 = l.photometric == 1;
-        match crate::ccitt::decode(slice, k, columns, rows, black_is_1, align) {
-            Some(v) => out.extend_from_slice(&v),
+        match crate::ccitt::decode_counted(slice, k, columns, rows, black_is_1, align) {
+            Some((v, got)) => {
+                if got < rows {
+                    notes.push(Warning::ImageIncomplete);
+                }
+                out.extend_from_slice(&v);
+            }
             None => return Err("tiff: damaged CCITT G3 data".into()),
         }
     }
