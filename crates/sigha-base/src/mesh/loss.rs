@@ -120,7 +120,7 @@ impl Class {
 pub const CLASS_COUNTS: &[(Class, usize)] = &[
     (Class::NothingLost, 1),
     (Class::AppearanceLost, 5),
-    (Class::ShadingChanged, 3),
+    (Class::ShadingChanged, 4),
     (Class::StructureAndNamesLost, 4),
     (Class::MotionLost, 2),
     (Class::NumbersChanged, 2),
@@ -158,6 +158,7 @@ pub enum Kind {
     UnreferencedVertices,
     UnitsAndUpAxis,
     LineAndPointElements,
+    NormalsNotStored,
 }
 
 impl Kind {
@@ -186,6 +187,7 @@ impl Kind {
             Kind::UnreferencedVertices => "unreferenced vertices",
             Kind::UnitsAndUpAxis => "units and up axis",
             Kind::LineAndPointElements => "line and point elements",
+            Kind::NormalsNotStored => "normals not stored",
         }
     }
 
@@ -199,6 +201,7 @@ impl Kind {
                 | Kind::UnitsAndUpAxis
                 | Kind::PartNameCharacters
                 | Kind::ObjectGroupDistinction
+                | Kind::NormalsNotStored
         )
     }
 
@@ -215,7 +218,8 @@ impl Kind {
             | Kind::FacetAttributeBytes => Class::AppearanceLost,
             Kind::SmoothingGroups
             | Kind::CornerNormalsPartlyGiven
-            | Kind::PerCornerNormalsAveraged => Class::ShadingChanged,
+            | Kind::PerCornerNormalsAveraged
+            | Kind::NormalsNotStored => Class::ShadingChanged,
             Kind::NodeHierarchy
             | Kind::ObjectGroupDistinction
             | Kind::PartNames
@@ -252,6 +256,7 @@ impl Kind {
         Kind::UnreferencedVertices,
         Kind::UnitsAndUpAxis,
         Kind::LineAndPointElements,
+        Kind::NormalsNotStored,
     ];
 }
 
@@ -294,7 +299,7 @@ impl Row {
 }
 
 /// The four mesh extensions the program offers, in the order the table prints.
-pub const EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "ply"];
+pub const EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "ply", "3mf"];
 
 // ---------------------------------------------------------------- read side
 
@@ -488,6 +493,57 @@ const READ_PLY: &[Row] = &[
     },
 ];
 
+const READ_3MF: &[Row] = &[
+    Row {
+        code: "threemf.materials",
+        kind: Kind::Materials,
+        what: "materials, colour groups and textures",
+        why: "the reader takes the geometry and leaves the surfaces behind, so a coloured model arrives plain",
+        emitted_by: "threemf.rs read",
+        short: "material statements",
+    },
+    Row {
+        code: "threemf.units",
+        kind: Kind::UnitsAndUpAxis,
+        what: "the unit the model declares and its z-up space",
+        why: "the mesh model records metres or nothing, and only +Y up, so the numbers are carried unchanged and the output says what little it knows",
+        emitted_by: "threemf.rs read",
+        short: "units and up axis",
+    },
+    Row {
+        code: "threemf.parts_ignored",
+        kind: Kind::ExtensionData,
+        what: "the package parts that are not the model",
+        why: "thumbnails, print settings and the rest are not geometry, and the reader opens only the model part",
+        emitted_by: "threemf.rs read",
+        short: "package parts",
+    },
+    Row {
+        code: "threemf.extensions",
+        kind: Kind::ExtensionData,
+        what: "recommended extensions",
+        why: "this build implements none of them",
+        emitted_by: "threemf.rs read",
+        short: "extension data",
+    },
+    Row {
+        code: "threemf.resources",
+        kind: Kind::ExtensionData,
+        what: "resources that are not objects: beams, slices and the like",
+        why: "the model is triangles",
+        emitted_by: "threemf.rs read",
+        short: "extra resources",
+    },
+    Row {
+        code: "",
+        kind: Kind::NodeHierarchy,
+        what: "the build items, components and their transforms",
+        why: "transforms are baked into the vertices and every build item becomes a part, so which object was inside which is gone",
+        emitted_by: "threemf.rs read, silent",
+        short: "the node hierarchy",
+    },
+];
+
 // --------------------------------------------------------------- model side
 
 const MODEL_ROWS: &[Row] = &[
@@ -655,6 +711,33 @@ const WRITE_PLY: &[Row] = &[
     },
 ];
 
+const WRITE_3MF: &[Row] = &[
+    Row {
+        code: "threemf.normals",
+        kind: Kind::NormalsNotStored,
+        what: "the corner normals",
+        why: "3MF stores geometry and no normals, so a reader recomputes them from the winding",
+        emitted_by: "threemf.rs write",
+        short: "normals not stored",
+    },
+    Row {
+        code: "threemf.unit_declared",
+        kind: Kind::UnitsAndUpAxis,
+        what: "the unit the output has to declare when the mesh states none",
+        why: "3MF requires a unit and defaults to millimetres, so the writer has to name one",
+        emitted_by: "threemf.rs write",
+        short: "units and up axis",
+    },
+    Row {
+        code: "",
+        kind: Kind::UnreferencedVertices,
+        what: "vertices that no triangle uses",
+        why: "the writer walks triangles, so an unreferenced vertex is never written",
+        emitted_by: "threemf.rs write, silent",
+        short: "unreferenced vertices",
+    },
+];
+
 // ------------------------------------------------------------------ queries
 
 /// The formats a file with this extension can arrive as. STL is two: the
@@ -666,6 +749,7 @@ pub fn read_formats(ext: &str) -> &'static [Format] {
         "gltf" => &[Format::Gltf],
         "glb" => &[Format::Glb],
         "ply" => &[Format::Ply],
+        "3mf" => &[Format::ThreeMf],
         _ => &[],
     }
 }
@@ -678,6 +762,7 @@ pub fn write_format(ext: &str) -> Option<Format> {
         "gltf" => Some(Format::Gltf),
         "glb" => Some(Format::Glb),
         "ply" => Some(Format::Ply),
+        "3mf" => Some(Format::ThreeMf),
         _ => None,
     }
 }
@@ -689,6 +774,7 @@ fn read_rows(f: Format) -> &'static [Row] {
         Format::Obj => READ_OBJ,
         Format::Gltf | Format::Glb => READ_GLTF,
         Format::Ply => READ_PLY,
+        Format::ThreeMf => READ_3MF,
     }
 }
 
@@ -699,6 +785,7 @@ fn write_rows(f: Format) -> &'static [Row] {
         Format::Obj => WRITE_OBJ,
         Format::Gltf | Format::Glb => WRITE_GLTF,
         Format::Ply => WRITE_PLY,
+        Format::ThreeMf => WRITE_3MF,
     }
 }
 
@@ -759,12 +846,18 @@ pub fn lines(from_ext: &str, to_ext: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const SOURCES: &[&str] = &[
-        include_str!("model.rs"),
-        include_str!("obj.rs"),
-        include_str!("stl.rs"),
-        include_str!("gltf.rs"),
-        include_str!("ply.rs"),
+    /// Every file a loss row can point at, one entry per codec: the file name a
+    /// row writes in `emitted_by`, and its text. This is where a new codec
+    /// registers, and adding one without adding its path here fails the table
+    /// rather than passing it, because a row whose code the test cannot read is
+    /// a row nobody checked.
+    const CODEC_SOURCES: &[(&str, &str)] = &[
+        ("model.rs", include_str!("model.rs")),
+        ("obj.rs", include_str!("obj.rs")),
+        ("stl.rs", include_str!("stl.rs")),
+        ("gltf.rs", include_str!("gltf.rs")),
+        ("ply.rs", include_str!("ply.rs")),
+        ("threemf.rs", include_str!("../../../sigha-formats/src/threemf.rs")),
     ];
 
     fn announced_somewhere(kind: Kind) -> bool {
@@ -779,7 +872,7 @@ mod tests {
             }
             let quoted = format!("\"{}\"", row.code);
             assert!(
-                SOURCES.iter().any(|s| s.contains(&quoted)),
+                CODEC_SOURCES.iter().any(|(_, s)| s.contains(&quoted)),
                 "{} row '{}' names a note code no reader or writer emits",
                 side.name(),
                 row.code
@@ -846,8 +939,6 @@ mod tests {
         );
     }
 
-    const SOURCE_FILES: &[&str] = &["model.rs", "obj.rs", "stl.rs", "gltf.rs", "ply.rs"];
-
     #[test]
     fn the_class_table_matches_what_the_kinds_name() {
         let mut seen: Vec<(Class, usize)> = Vec::new();
@@ -897,7 +988,7 @@ mod tests {
         for (side, row) in all_rows() {
             let file = row.emitted_by.split(' ').next().unwrap_or("");
             assert!(
-                SOURCE_FILES.contains(&file),
+                CODEC_SOURCES.iter().any(|(name, _)| *name == file),
                 "{} row '{}' says it is emitted by '{}', which is not one of the mesh sources",
                 side.name(),
                 row.code,

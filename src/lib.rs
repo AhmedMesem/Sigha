@@ -850,22 +850,36 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         
         ("mesh", "mesh") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
-            let (mesh, report) = crate::base::mesh::read_path(std::path::Path::new(&a.input))
-                .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
-            let written = match out_ext.as_str() {
-                "stl" => crate::base::mesh::stl::write_binary(&mesh),
-                "obj" => crate::base::mesh::obj::write(&mesh),
-                "ply" => crate::base::mesh::ply::write_binary(&mesh),
-                "glb" => crate::base::mesh::gltf::write_glb(&mesh),
-                "gltf" => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
-                other => {
-                    return Err(Refusal::write_failed(format!(
-                        "{}: this build writes stl, obj, ply, gltf and glb, and nothing for .{}",
-                        out, other
-                    )))
+            // 3MF is a package of OPC parts, so its codec lives with the other
+            // container formats and not in the mesh module.
+            let (mesh, report) = if in_ext == "3mf" {
+                let bytes = std::fs::read(&a.input)
+                    .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
+                sigha_formats::threemf::read(&bytes)
+                    .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?
+            } else {
+                crate::base::mesh::read_path(std::path::Path::new(&a.input))
+                    .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?
+            };
+            let written: crate::base::mesh::Written = if out_ext == "3mf" {
+                sigha_formats::threemf::write(&mesh)
+                    .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?
+            } else {
+                match out_ext.as_str() {
+                    "stl" => crate::base::mesh::stl::write_binary(&mesh),
+                    "obj" => crate::base::mesh::obj::write(&mesh),
+                    "ply" => crate::base::mesh::ply::write_binary(&mesh),
+                    "glb" => crate::base::mesh::gltf::write_glb(&mesh),
+                    "gltf" => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
+                    other => {
+                        return Err(Refusal::write_failed(format!(
+                            "{}: this build writes stl, obj, ply, gltf, glb and 3mf, and nothing for .{}",
+                            out, other
+                        )))
+                    }
                 }
-            }
-            .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?;
+                .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?
+            };
             util::write_atomic(&out, &written.bytes).map_err(Refusal::write_failed)?;
             let mut line = format!("{} -> {}", a.input, out);
             for n in report.warnings() {
