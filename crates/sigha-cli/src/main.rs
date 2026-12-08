@@ -29,6 +29,7 @@ fn main() {
             },
             "--fetch" => std::process::exit(fileconv::fetch::cli::run(args.collect())),
             "--pe" => std::process::exit(pe_report(args.next())),
+            "--elf" => std::process::exit(elf_report(args.next())),
             "--matrix" => {
                 print!("{}", fileconv::matrix::report());
                 std::process::exit(0);
@@ -55,7 +56,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe>");
+                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
                 eprintln!("       sigha --mcp [--root DIR]... [--allow-direct-writes]");
@@ -135,6 +136,33 @@ fn pe_report(path: Option<String>) -> i32 {
     match fileconv::formats::pe::read(&bytes) {
         Ok(pe) => {
             print!("{}", pe.report(&path, bytes.len()));
+            0
+        }
+        Err(e) => {
+            eprintln!("sigha: {path}: {e}");
+            1
+        }
+    }
+}
+
+/// Read a Unix executable, shared object or object file and print what its
+/// header, segments, sections, dynamic entries and symbols say. The report goes
+/// to stdout; a file that cannot be read says why on stderr and exits 1.
+fn elf_report(path: Option<String>) -> i32 {
+    let Some(path) = path else {
+        eprintln!("--elf needs a file to read");
+        return 2;
+    };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("sigha: {path}: {e}");
+            return 1;
+        }
+    };
+    match fileconv::formats::elf::read(&bytes) {
+        Ok(elf) => {
+            print!("{}", elf.report(&path, bytes.len()));
             0
         }
         Err(e) => {
