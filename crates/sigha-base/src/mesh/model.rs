@@ -371,12 +371,22 @@ pub fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Result<(M
             }
         }
     }
-    report.loss(
-        "convention",
-        super::loss::Kind::UnitsAndUpAxis,
-        1,
-        format!("{}. Values are not rescaled or reoriented", report.convention.statement()),
-    );
+    // No loss here, and the reason is the type: Mesh has a convention field, so the
+    // convention the file stated is carried, not dropped. A row that fires on every
+    // file read cannot distinguish the files that lost something from the ones that
+    // did not, and a row that is always present carries no information. What the
+    // file stated is a statement, and it is recorded as one below.
+    //
+    // the two are different facts: the loss says one convention was not carried
+    // over, the note says what the file declared, so a reader can see whether the
+    // numbers they are looking at were labelled by the file or by us.
+    let declared = report.convention;
+    if declared.units != Units::Unspecified || declared.up_axis != UpAxis::Unspecified {
+        report.note(
+            "convention.stated",
+            format!("the file says {}. Values are not rescaled or reoriented", declared.statement()),
+        );
+    }
     Ok((mesh, report))
 }
 
@@ -389,7 +399,39 @@ pub fn writer_convention_note(report: &mut Report, from: Convention, to: Format)
         t.push_str(&format!("; the input was {} so the output label differs from the input, the numbers do not", from.statement()));
     }
     report.convention = target;
-    report.loss("convention", super::loss::Kind::UnitsAndUpAxis, 1, t);
+    // The loss is conditional for the same reason as on the read side: it says a
+    // label changed hands, and when the input's label is the output's label nothing
+    // changed. An obj to obj conversion is the case that proves it, and a row that
+    // fires there is a row that fires on every file.
+    // A loss only when the input stated a convention and the output's differs: the
+    // label changed hands and the numbers did not follow it. When the input said
+    // nothing, the target adopted one, which is the assumption recorded below and
+    // not a loss of anything the file had.
+    let relabelled = (from.units != Units::Unspecified && from.units != target.units)
+        || (from.up_axis != UpAxis::Unspecified && from.up_axis != target.up_axis);
+    if relabelled {
+        report.loss("convention", super::loss::Kind::UnitsAndUpAxis, 1, t);
+    }
+    // Beside the loss, and not instead of it: when the input said nothing and the
+    // output states a convention, a value was adopted. That is an assumption about
+    // the numbers, and it is a different fact from the label having changed.
+    let mut assumed: Vec<&str> = Vec::new();
+    if from.units == Units::Unspecified && target.units != Units::Unspecified {
+        assumed.push("units");
+    }
+    if from.up_axis == UpAxis::Unspecified && target.up_axis != UpAxis::Unspecified {
+        assumed.push("up axis");
+    }
+    if !assumed.is_empty() {
+        report.note(
+            "convention.assumed",
+            format!(
+                "read as {}; the file did not say its {}, so that is an assumption about the numbers, and the numbers are unchanged",
+                target.statement(),
+                assumed.join(" and ")
+            ),
+        );
+    }
 }
 
 #[derive(Debug)]

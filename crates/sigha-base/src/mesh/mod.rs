@@ -129,8 +129,8 @@ mod roundtrip {
             ("stl", 8, 1, true, &["convention", "stl.part_names", "stl.f32"], &["obj.elements_skipped", "ply.part_names"]),
             ("obj", 8, 2, true, &["convention"], &["stl.part_names", "stl.f32", "gltf.f32", "gltf.vertices_split"]),
             ("ply", 36, 0, true, &["convention", "ply.part_names", "ply.f32"], &["stl.part_names", "gltf.vertices_split"]),
-            ("gltf", 26, 2, true, &["convention", "gltf.f32", "gltf.vertices_split"], &["stl.part_names", "ply.part_names"]),
-            ("glb", 26, 2, true, &["convention", "gltf.f32", "gltf.vertices_split"], &["stl.part_names", "ply.part_names"]),
+            ("gltf", 26, 2, true, &["gltf.f32", "gltf.vertices_split"], &["stl.part_names", "ply.part_names", "convention", "convention.assumed"]),
+            ("glb", 26, 2, true, &["gltf.f32", "gltf.vertices_split"], &["stl.part_names", "ply.part_names", "convention", "convention.assumed"]),
         ];
         for (ext, pos, parts, normals, must, must_not) in cases {
             let (back, wn, rn) = convert(&m, ext);
@@ -147,17 +147,18 @@ mod roundtrip {
             }
             // The read side is silence for all five: a reader of a file this
             // writer produced has nothing to report but the label it found.
-            assert_eq!(rn, vec!["convention"], "{ext}: the reader announced {rn:?}");
+            let expected_rn: Vec<&str> = if *ext == "gltf" || *ext == "glb" {
+                vec!["convention.stated"]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(rn, expected_rn, "{ext}: the reader announced {rn:?}");
         }
     }
 
     /// A conversion that loses nothing announces nothing. The mesh carries no
-    /// convention and one part, so OBJ has nothing to drop in either direction.
-    ///
-    /// The convention note is the one that is always there, because the output
-    /// file always carries a label whether or not the input had one; it is
-    /// recorded uncounted and states what the output says. Everything else is
-    /// silence, and the loss channel has to be empty.
+    /// convention and one part, and OBJ carries no convention either, so there
+    /// is nothing to drop, nothing to assume and nothing to say.
     #[test]
     fn a_conversion_that_loses_nothing_announces_nothing() {
         let mut m = cube(Units::Unspecified, UpAxis::Unspecified);
@@ -170,18 +171,55 @@ mod roundtrip {
         let wn: Vec<&'static str> = w.notes.iter().map(|n| n.code).collect();
         let rn: Vec<&'static str> = r.notes.iter().map(|n| n.code).collect();
         assert_eq!(back.triangles.len(), 12, "the cube came back whole");
-        assert_eq!(wn, vec!["convention"], "OBJ dropped nothing but announced {wn:?}");
-        assert_eq!(rn, vec!["convention"], "the reader dropped nothing but announced {rn:?}");
-        // The writer records the units and up axis line for every output,
-        // because every output carries a label. Nothing else may be counted
-        // here: no part names, no precision, no splitting.
-        for loss in w.losses.iter().chain(r.losses.iter()) {
-            assert_eq!(
-                loss.kind,
-                crate::mesh::loss::Kind::UnitsAndUpAxis,
-                "OBJ lost nothing of this kind: {loss:?}"
-            );
-        }
+        assert!(wn.is_empty(), "OBJ dropped nothing but announced {wn:?}");
+        assert!(rn.is_empty(), "the reader dropped nothing but announced {rn:?}");
+        assert!(w.losses.is_empty(), "OBJ lost nothing but counted {:?}", w.losses);
+        assert!(r.losses.is_empty(), "the reader lost nothing but counted {:?}", r.losses);
+    }
+
+    /// An assumption is not a loss. A mesh that does not say what its numbers
+    /// mean, written to a format that states a convention, adopts one: the
+    /// note has to say it was adopted, and the loss channel has to stay empty.
+    /// The other direction is a loss, because the file said something the
+    /// output cannot repeat.
+    #[test]
+    fn a_convention_the_file_did_not_say_is_an_assumption_and_not_a_loss() {
+        let quiet = cube(Units::Unspecified, UpAxis::Unspecified);
+        let (_, wn, _) = convert(&quiet, "gltf");
+        let dir = std::env::temp_dir().join("sigha-roundtrip");
+        std::fs::create_dir_all(&dir).unwrap();
+        let w = write_path(&quiet, &dir.join("assumed.gltf")).expect("write gltf");
+        assert!(
+            wn.contains(&"convention.assumed"),
+            "glTF states a convention, so the write has to say it adopted one: {wn:?}"
+        );
+        assert!(
+            !wn.contains(&"convention"),
+            "nothing was lost, so the loss line must not appear: {wn:?}"
+        );
+        assert!(
+            !w.losses.iter().any(|l| l.kind == crate::mesh::loss::Kind::UnitsAndUpAxis),
+            "an adopted convention is not a loss, counted {:?}",
+            w.losses
+        );
+
+        let stated = cube(Units::Metres, UpAxis::PlusY);
+        let dir2 = std::env::temp_dir().join("sigha-roundtrip");
+        let w2 = write_path(&stated, &dir2.join("dropped.obj")).expect("write obj");
+        let wn2: Vec<&str> = w2.notes.iter().map(|n| n.code).collect();
+        assert!(
+            wn2.contains(&"convention"),
+            "OBJ cannot say metres, so the write has to report the loss: {wn2:?}"
+        );
+        assert!(
+            !wn2.contains(&"convention.assumed"),
+            "the file did say, so nothing was assumed: {wn2:?}"
+        );
+        assert!(
+            w2.losses.iter().any(|l| l.kind == crate::mesh::loss::Kind::UnitsAndUpAxis),
+            "the loss channel has to carry it: {:?}",
+            w2.losses
+        );
     }
 
     /// A data URI wrapped in line breaks is the same buffer as the unwrapped

@@ -590,9 +590,9 @@ const MODEL_ROWS: &[Row] = &[
     Row {
         code: "convention",
         kind: Kind::UnitsAndUpAxis,
-        what: "the meaning of the numbers when the two files disagree about units or up axis",
-        why: "units and up axis are recorded and reported, never applied: the numbers are written unchanged",
-        emitted_by: "model.rs finish",
+        what: "the meaning of the numbers when the input states units or an up axis and the target cannot",
+        why: "units and up axis are recorded and reported, never applied: the numbers are written unchanged. A convention the input did not state is an assumption the target forces, announced as convention.assumed and counted nowhere: nothing was lost, a value was adopted",
+        emitted_by: "model.rs writer_convention_note",
         short: "units and up axis",
     },
 ];
