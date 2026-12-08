@@ -26,6 +26,7 @@ pub mod settings;
 pub mod strings;
 pub mod term;
 pub mod term_probe;
+pub mod term_sel;
 pub mod term_view;
 pub mod text;
 pub mod touch;

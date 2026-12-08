@@ -927,6 +927,15 @@ pub struct Demo {
     /// Where the terminal pane was drawn and how big a cell is, written by the
     /// view's paint and read by the pointer path.
     term_rect: std::rc::Rc<std::cell::Cell<(f32, f32, f32, f32, f32, f32)>>,
+    /// The terminal's selection, shared with the view the way the rectangle is:
+    /// the pointer path fills it in and the paint marks the cells it covers.
+    term_sel: std::rc::Rc<std::cell::RefCell<Option<crate::wui::term_sel::Sel>>>,
+    /// A drag that is making a selection, rather than one the program asked for.
+    term_drag: bool,
+    /// How many rows the terminal had kept when the selection was made. A line
+    /// kept moves every row behind it, so a change in the count means the cells
+    /// the selection names are not the cells under it any more.
+    term_sel_kept: usize,
     /// The button a drag belongs to, or None when no button is held: a motion
     /// with nothing held is not a drag and must not be reported as one.
     term_held: Option<u8>,
@@ -1542,6 +1551,9 @@ impl Demo {
             term_px: std::cell::Cell::new((0.0, 0.0)),
             term_rect: std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))),
             term_held: None,
+            term_sel: std::rc::Rc::new(std::cell::RefCell::new(None)),
+            term_drag: false,
+            term_sel_kept: 0,
             term_scroll: std::cell::Cell::new(0),
             shift: false,
             browser: crate::wui::browser::Browser::new(),
@@ -3027,7 +3039,9 @@ impl Demo {
         }
         // A program that asked for the mouse gets the pointer before the window
         // uses it: the pane still takes focus below, but the click is the
-        // program's to act on.
+        // program's to act on. A selection comes first only when the drag is
+        // the window's, which term_select decides.
+        self.term_select(event);
         self.term_mouse(event);
         match event {
             Event::PointerMove { x, y } => {
@@ -4413,19 +4427,98 @@ measured: None,
         self.fit_term(engine);
     }
 
+    /// A selection in the terminal pane, dragged with shift held.
+    ///
+    /// Shift because a program that asked for the mouse owns the plain drag, and
+    /// because every terminal that has both uses shift to say "this drag is the
+    /// window's". When the program asked for no mouse at all there is nothing to
+    /// take the plain drag away from, so a plain drag selects.
+    ///
+    /// The column the pointer is over is a screen column and the grid holds
+    /// logical ones, so it goes through the same map the paint draws with. The
+    /// selection itself is stored as grid cells from there on, which is what
+    /// makes a right-to-left line copy in the order it was written.
+    fn term_select(&mut self, ev: &Event) {
+        if let Event::PointerUp { .. } = ev {
+            self.term_drag = false;
+            return;
+        }
+        let down = matches!(ev, Event::PointerDown { .. });
+        if !down && !self.term_drag {
+            return;
+        }
+        let (ox, oy, w, h, adv, line) = self.term_rect.get();
+        if adv <= 0.0 || line <= 0.0 {
+            return;
+        }
+        let (x, y) = match ev {
+            Event::PointerDown { x, y, .. } => (*x, *y),
+            // The event's own position, not the one the demo latched last frame:
+            // this runs before that is updated, and reading the old one puts the
+            // end of a drag one motion behind the pointer.
+            Event::PointerMove { x, y } => (*x, *y),
+            _ => return,
+        };
+        if x < ox || y < oy || x >= ox + w || y >= oy + h {
+            return;
+        }
+        if self.term_scroll.get() != 0 {
+            return;
+        }
+        // What the grid says about the cell under the pointer. Read in a block
+        // of its own so the borrow ends before the selection is written.
+        let at = {
+            let Some(t) = self.term.as_ref() else { return };
+            let g = t.grid.borrow();
+            if down && g.mouse_mode != crate::vt::MouseMode::Off && !self.shift {
+                return;
+            }
+            let screen_row = (((y - oy) / line).floor().max(0.0)) as usize;
+            let Some(cells) = g.line(screen_row) else { return };
+            if cells.is_empty() {
+                return;
+            }
+            let text: String = cells.iter().map(|c| c.ch).collect();
+            let vis_col = (((x - ox) / adv).floor().max(0.0)) as usize;
+            let col = crate::wui::term_sel::logical_col(&text, vis_col.min(cells.len() - 1));
+            let visible = (h / line).floor().max(0.0) as usize;
+            let kept = g.kept_rows();
+            let row = crate::wui::term_sel::kept_row(kept, visible, 0, screen_row);
+            (row, col, kept)
+        };
+        let (row, col, kept) = at;
+        if down {
+            self.term_drag = true;
+            self.term_sel_kept = kept;
+            *self.term_sel.borrow_mut() =
+                Some(crate::wui::term_sel::Sel::new((row, col), (row, col)));
+        } else if let Some(s) = self.term_sel.borrow_mut().as_mut() {
+            s.head = (row, col);
+        }
+    }
+
     /// A pointer event over the terminal pane, turned into the bytes the program
     /// asked for with DECSET 1000, 1002 or 1003. Nothing is sent when the program
     /// asked for no mouse, when the view is scrolled back (the rows on screen are
     /// then not the live grid and a click has no cell to name yet), or when the
     /// pointer is outside the pane.
     fn term_mouse(&mut self, ev: &Event) {
+        // Shift says the drag is the window's, the way it does in every terminal
+        // that has both: the program keeps the plain drag it asked for, and a
+        // selection is still one modifier away.
+        if self.shift {
+            return;
+        }
         let (ox, oy, w, h, adv, line) = self.term_rect.get();
         if adv <= 0.0 || line <= 0.0 {
             return;
         }
         let (x, y) = match ev {
             Event::PointerDown { x, y, .. } | Event::PointerUp { x, y, .. } => (*x, *y),
-            Event::PointerMove { .. } | Event::Scroll { .. } => self.pointer,
+            // The event's own position: the pointer field is one motion behind
+            // here, which would report the drag at the cell before this one.
+            Event::PointerMove { x, y } => (*x, *y),
+            Event::Scroll { .. } => self.pointer,
             _ => return,
         };
         if x < ox || y < oy || x >= ox + w || y >= oy + h {
@@ -4481,6 +4574,12 @@ measured: None,
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);
         };
+        // A line kept moves every row behind it, and the selection names rows.
+        // Dropping it is the honest thing: a highlight over text it no longer
+        // matches is worse than no highlight.
+        if t.grid.borrow().kept_rows() != self.term_sel_kept {
+            *self.term_sel.borrow_mut() = None;
+        }
         self.term_px.set((w, h));
         boxed(Sized {
             w,
@@ -4492,6 +4591,7 @@ measured: None,
                 focused: self.active.as_deref() == Some(TERM_TAB),
                 cursor_on: t.exit.is_none(),
                 rect: std::rc::Rc::clone(&self.term_rect),
+                sel: std::rc::Rc::clone(&self.term_sel),
             }),
         })
     }
