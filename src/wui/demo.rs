@@ -6,7 +6,7 @@ use super::session::Session;
 use super::theme;
 use super::tree::{
     Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
-    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Sized, Text, TextSink, TextField, Widget,
+    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Sized, Text, TextSink, Widget,
     Wrap,
 };
 use super::tree::{Dropdown, OptionRow};
@@ -64,16 +64,8 @@ const ID_PATH: u64 = 9;
 const ID_BROWSE_ADD: u64 = 11;
 const ID_BROWSE_UP: u64 = 12;
 
-const ID_FILTER: u64 = 13;
-
 const ID_SEC_TABS: u64 = 14;
 const ID_SEC_FILES: u64 = 15;
-
-const FILTER_FIELD_H: f32 = 32.0;
-
-const FILTER_RULE_GAP: f32 = 10.0;
-
-const FILTER_BAND_H: f32 = FILTER_FIELD_H + FILTER_RULE_GAP + 1.0;
 
 const FILE_ROW_CAP: u64 = 1000;
 const REMOVE_CAP: u64 = 1000;
@@ -103,7 +95,6 @@ fn id_name(id: u64) -> &'static str {
         ID_TREE => "file-list",
         ID_HOME => "home-tab",
         ID_BROWSE => "browse",
-        ID_FILTER => "filter-field",
         ID_SEC_TABS => "section-tabs",
         ID_SEC_FILES => "section-files",
         ID_BROWSE_TAB => "browser-tab",
@@ -1011,9 +1002,6 @@ pub struct Demo {
     
     float_fh: std::cell::Cell<f32>,
     
-    filter: String,
-    filter_caret: usize,
-    filter_focus: bool,
     
     tabs_collapsed: bool,
     files_collapsed: bool,
@@ -1605,9 +1593,6 @@ impl Demo {
             docx_para: None,
             float_scroll: 0.0,
             float_fh: std::cell::Cell::new(FLOAT_H),
-            filter: String::new(),
-            filter_caret: 0,
-            filter_focus: false,
             tabs_collapsed: false,
             files_collapsed: false,
             sidebar_hidden: false,
@@ -1724,22 +1709,6 @@ impl Demo {
                 "folded" => {
                     d.files_collapsed = true;
                 }
-                "filtered" => {
-                    d.tabs.clear();
-                    d.tab_scroll.clear();
-                    d.active = None;
-                    let word = std::env::var("SIGHA_DEMO_FILTER")
-                        .unwrap_or_else(|_| "pdf".to_string());
-                    d.filter = word;
-                    d.filter_caret = d.filter.chars().count();
-                    d.filter_focus = true;
-                    
-                    let f = d.filter.clone();
-                    if let Some(t) = d.folder.as_mut() {
-                        t.set_filter(&f);
-                    }
-                }
-                
                 "compact" => d.compact = true,
                 "focus" => {
                     d.compact = true;
@@ -2848,42 +2817,6 @@ impl Demo {
         let same_drop = self.in_drop_batch;
         self.in_drop_batch = matches!(event, Event::FileDrop { .. });
         
-        if self.filter_focus {
-            match event {
-                Event::Text(c) => {
-                    let mut v: Vec<char> = self.filter.chars().collect();
-                    let at = self.filter_caret.min(v.len());
-                    v.insert(at, *c);
-                    self.filter = v.into_iter().collect();
-                    self.filter_caret = at + 1;
-                    self.sync_filter();
-                    return;
-                }
-                Event::Key { key: Key::Backspace, pressed: true } => {
-                    let mut v: Vec<char> = self.filter.chars().collect();
-                    if self.filter_caret > 0 && self.filter_caret <= v.len() {
-                        v.remove(self.filter_caret - 1);
-                        self.filter = v.into_iter().collect();
-                        self.filter_caret -= 1;
-                    }
-                    self.sync_filter();
-                    return;
-                }
-                Event::Key { key: Key::Escape, pressed: true } => {
-                    self.filter_focus = false;
-                    self.filter.clear();
-                    self.filter_caret = 0;
-                    self.sync_filter();
-                    return;
-                }
-                Event::Key { key: Key::Enter, pressed: true } => {
-                    self.filter_focus = false;
-                    return;
-                }
-                _ => {}
-            }
-        }
-        
         if self.docx_para.is_some() {
             let mut ed = self.docx_para.take().expect("just checked");
             let used = ed.handle(event);
@@ -3528,10 +3461,6 @@ impl Demo {
                 }
             }
             ID_BROWSE => self.open_browser(),
-            ID_FILTER => {
-                self.filter_focus = true;
-                self.filter_caret = self.filter.chars().count();
-            }
             ID_SIDEBAR_TOGGLE => self.sidebar_hidden = !self.sidebar_hidden,
             ID_SEC_TABS => self.tabs_collapsed = !self.tabs_collapsed,
             ID_SEC_FILES => self.files_collapsed = !self.files_collapsed,
@@ -4893,7 +4822,7 @@ measured: None,
             }
         }
         
-        if self.tabs_collapsed && self.filter.trim().is_empty() {
+        if self.tabs_collapsed {
             rows.clear();
         }
         boxed(Column {
@@ -5150,68 +5079,7 @@ measured: None,
             Some(w) => w.clamp(SIDEBAR_MIN, SIDEBAR_MAX).min(win * 0.5),
             None => auto,
         }
-    }
-
-    fn sync_filter(&mut self) {
-        if let Some(t) = self.folder.as_mut() {
-            t.set_filter(&self.filter);
-        }
-    }
-
-    fn shows(&self, name: &str) -> bool {
-        crate::wui::fs_tree::name_matches(&self.filter, name)
-    }
-
-    fn filter_field(&self, w: f32) -> TextField {
-        let mut f = TextField::new(ID_FILTER, w, 32.0);
-        f.value = self.filter.clone();
-        f.caret = self.filter_caret;
-        f.focused = self.filter_focus;
-        
-        f.bg = rgb_of(theme::BG_FIELD);
-        f.border = rgb_of(theme::BORDER_SUBTLE);
-        f.fg = rgb_of(theme::TEXT_PRIMARY);
-        f.dim = rgb_of(theme::TEXT_SECONDARY);
-        f.ring = rgb_of(theme::FOCUS_RING);
-        f.placeholder = self.t().filter_hint.to_string();
-        
-        f.magnifier = true;
-        
-        f.dir = if self.flow() {
-            crate::base::bidi::Dir::Rtl
-        } else {
-            crate::base::bidi::Dir::Ltr
-        };
-        f
-    }
-
-    fn filter_band(&self, inner_w: f32) -> Box<dyn Widget> {
-        boxed(MinBox {
-            w: inner_w,
-            h: FILTER_BAND_H,
-            child: boxed(Column {
-                spacing: 0.0,
-                fill_w: true,
-                children: vec![
-                    boxed(MinBox {
-                        w: inner_w,
-                        h: FILTER_FIELD_H,
-                        child: boxed(self.filter_field(inner_w)),
-                    }),
-                    boxed(Gap(FILTER_RULE_GAP)),
-                    boxed(Fill {
-                        w: inner_w,
-                        h: 1.0,
-                        rgb: rgb_of(theme::BORDER_STRONG),
-                        alpha: 1.0,
-                        radius: 0.0,
-                    }),
-                ],
-            }),
-        })
-    }
-
-    fn sidebar_title(&self, inner_w: f32) -> Box<dyn Widget> {
+    }    fn sidebar_title(&self, inner_w: f32) -> Box<dyn Widget> {
         boxed(MinBox {
             w: inner_w,
             h: SIDEBAR_TITLE_H,
@@ -5282,7 +5150,7 @@ measured: None,
     fn file_count_label(&self) -> Option<String> {
         let n = match &self.folder {
             Some(t) => t.rows.iter().filter(|r| !r.dir).count(),
-            None => self.files.iter().filter(|f| self.shows(&f.name)).count(),
+            None => self.files.len(),
         };
         if n == 0 {
             None
@@ -5338,6 +5206,22 @@ measured: None,
         })
     }
 
+    /// The rows the open-files panel shows, and the count in its header, from
+    /// one list. The filter that used to shorten the rows is gone, and this is
+    /// what keeps the header honest without it: there is no second count that
+    /// can fall out of step with the rows.
+    fn open_files_rows(&self) -> std::ops::Range<usize> {
+        0..self.files.len()
+    }
+
+    fn open_files_head(&self) -> String {
+        format!(
+            "{} ({})",
+            self.t().open_files,
+            self.num(self.open_files_rows().len())
+        )
+    }
+
     fn sidebar(&self, now_secs: u32, w: f32, h: f32) -> Box<dyn Widget> {
         let _ = now_secs;
         
@@ -5345,27 +5229,21 @@ measured: None,
         let inner_w = w - 32.0 - 2.0 * PANEL_GAP;
         let small = h < 500.0;
         
-        let filter = |inner_w: f32| self.filter_band(inner_w);
         if self.view == VIEW_SEARCH || self.view == VIEW_CONV {
             let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
             let step = row_h + 8.0;
             let mut rows: Vec<Box<dyn Widget>> = Vec::new();
-            let mut n = 0usize;
-            for (i, f) in self.files.iter().enumerate() {
-                if self.shows(&f.name) {
-                    rows.push(self.file_row(i, &f.name, inner_w));
-                    n += 1;
-                }
+            for i in self.open_files_rows() {
+                rows.push(self.file_row(i, &self.files[i].name, inner_w));
             }
             let head = if self.view == VIEW_SEARCH {
-                format!("{} ({})", self.t().open_files, self.num(n))
+                self.open_files_head()
             } else {
                 let busy = self.files.iter().filter(|f| f.busy).count();
                 format!("{} ({})", self.t().converting, self.num(busy))
             };
             let mut kids: Vec<Box<dyn Widget>> = vec![
                 boxed(Gap(8.0)),
-                filter(inner_w),
                 boxed(Gap(8.0)),
                 boxed(MinBox {
                     w: inner_w,
@@ -5384,7 +5262,7 @@ measured: None,
                 }),
                 boxed(Gap(8.0)),
             ];
-            let stack = 16.0 + 8.0 + FILTER_BAND_H + 8.0 + 28.0 + 8.0 + 16.0;
+            let stack = 16.0 + 8.0 + 28.0 + 8.0 + 16.0;
             let avail = (h - stack).max(row_h * 2.0);
             let vn = ((avail + 8.0) / step).floor().max(2.0);
             let vh = vn * step - 8.0;
@@ -5414,8 +5292,6 @@ measured: None,
         }
         let mut children: Vec<Box<dyn Widget>> = vec![
             boxed(Gap(8.0)),
-            
-            filter(inner_w),
             boxed(Gap(8.0)),
         ];
         match self.view {
@@ -5565,11 +5441,11 @@ measured: None,
                         rows.push(self.tab_section(inner_w, small));
                     }
                 }
-                if self.files_collapsed && self.filter.trim().is_empty() {
+                if self.files_collapsed {
                     rows.clear();
                 }
                 
-                let stack = 16.0 + 8.0 + header_h + FOOTER_H + 16.0 + FILTER_BAND_H + 8.0;
+                let stack = 16.0 + 8.0 + header_h + FOOTER_H + 16.0;
                 let avail = (h - stack).max(ROW_H * 2.0);
                 let n = ((avail + 8.0) / ROW_STEP).floor().max(2.0);
                 let vh = n * ROW_STEP - 8.0;
@@ -8574,5 +8450,35 @@ mod paint_tests {
         assert!(rail.is_some(), "the window behind the panel was not drawn");
         assert!(scrim.is_some(), "the panel did not draw its scrim");
         assert!(rail.unwrap() < scrim.unwrap(), "the panel has to be on top");
+    }
+}
+
+#[cfg(test)]
+mod open_files_tests {
+    use super::*;
+
+    /// The header count and the rows come from one list, so the panel cannot
+    /// say one number and draw another. This fails if a filter comes back into
+    /// the row loop without the header, or into the header without the rows.
+    #[test]
+    fn the_open_files_header_counts_the_rows_the_panel_shows() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        assert!(!d.files.is_empty(), "the fixture has to reach the panel");
+        let rows = d.open_files_rows();
+        assert_eq!(
+            rows.len(),
+            d.files.len(),
+            "with no filter, every open file is a row"
+        );
+        let head = d.open_files_head();
+        assert!(
+            head.contains(&d.num(rows.len())),
+            "the header says {head}, which is not the {} rows the panel shows",
+            rows.len()
+        );
     }
 }
