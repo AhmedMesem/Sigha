@@ -798,6 +798,10 @@ pub struct Demo {
     /// Where the terminal pane was laid out last frame, in logical pixels, so
     /// the next frame can tell the child how many rows and columns that is.
     term_px: std::cell::Cell<(f32, f32)>,
+    /// Latched the first time a line that needs joining reaches the grid, and
+    /// cleared when the tab closes. A strip that came and went with the text
+    /// would resize a full-screen program every time Arabic scrolled past.
+    term_notice: std::cell::Cell<bool>,
 
     browser: crate::wui::browser::Browser,
     browser_open: bool,
@@ -1319,6 +1323,7 @@ impl Demo {
             focus: None,
             term: None,
             term_px: std::cell::Cell::new((0.0, 0.0)),
+            term_notice: std::cell::Cell::new(false),
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
             browser_active: false,
@@ -2473,6 +2478,9 @@ impl Demo {
             if let Some(mut t) = self.term.take() {
                 t.hang_up();
             }
+            // The strip is per tab: a new terminal says it again the first time
+            // it meets a line that needs joining.
+            self.term_notice.set(false);
         }
         self.tab_scroll.retain(|(p, _)| p != &path);
         if self.active.as_deref() == Some(path.as_str()) {
@@ -4055,7 +4063,10 @@ lane: 0.0,
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);
         };
-        let unjoined = !t.grid.borrow().unjoined_rows().is_empty();
+        if !t.grid.borrow().unjoined_rows().is_empty() {
+            self.term_notice.set(true);
+        }
+        let unjoined = self.term_notice.get();
         let strip = if unjoined { JOINING_STRIP_H } else { 0.0 };
         let pane_h = (h - strip).max(1.0);
         self.term_px.set((w, pane_h));

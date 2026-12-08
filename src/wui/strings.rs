@@ -888,9 +888,10 @@ pub struct S {
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) home_tab: &'static str,
     pub(crate) terminal: &'static str,
-    /// Said in the tab while a line that needs joining is on the grid. The grid
-    /// draws those unjoined, and the window has to say so where the text is,
-    /// not only in a dump nobody reading the window will open.
+    /// Said in the tab from the first line that needs joining until the tab is
+    /// closed. The grid draws those lines unjoined and in the order they
+    /// arrived, which is left to right, and the window has to say both things
+    /// where the text is: unjoined alone would understate it.
     pub(crate) terminal_unjoined: &'static str,
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) actions: &'static str,
@@ -1053,7 +1054,7 @@ pub struct S {
 pub static EN: S = S {
     home_tab: "Home",
     terminal: "Terminal",
-    terminal_unjoined: "Arabic is drawn unjoined in this version: shaping is not in yet",
+    terminal_unjoined: "Arabic here is unjoined and laid left to right: shaping and right-to-left order come later",
     actions: "Actions",
     open_files: "Open files",
     filter_hint: "Filter files",
@@ -1164,7 +1165,7 @@ pub static EN: S = S {
 pub static AR: S = S {
     home_tab: "الرئيسية",
     terminal: "الطرفية",
-    terminal_unjoined: "العربية تُعرض غير موصولة في هذا الإصدار: التشكيل لم يُضف بعد",
+    terminal_unjoined: "العربية هنا غير موصولة وتُرسم من اليسار لليمين: التشكيل والترتيب من اليمين لاحقاً",
     actions: "الإجراءات",
     open_files: "افتح ملفات",
     filter_hint: "تصفية الملفات",
@@ -1275,7 +1276,7 @@ pub static AR: S = S {
 pub static FR: S = S {
     home_tab: "Accueil",
     terminal: "Terminal",
-    terminal_unjoined: "L'arabe s'affiche non lié dans cette version : la liaison n'est pas encore là",
+    terminal_unjoined: "Ici l'arabe est non lié et posé de gauche à droite : liaison et sens droite-gauche plus tard",
     actions: "Actions",
     open_files: "Ouvrir des fichiers",
     filter_hint: "Filtrer les fichiers",
@@ -1386,7 +1387,7 @@ pub static FR: S = S {
 pub static DE: S = S {
     home_tab: "Start",
     terminal: "Terminal",
-    terminal_unjoined: "Arabisch erscheint in dieser Fassung unverbunden: Formung fehlt noch",
+    terminal_unjoined: "Arabisch hier unverbunden und von links nach rechts: Formung und Rechts-nach-links folgen",
     actions: "Aktionen",
     open_files: "Dateien öffnen",
     filter_hint: "Dateien filtern",
@@ -1497,7 +1498,7 @@ pub static DE: S = S {
 pub static ES: S = S {
     home_tab: "Inicio",
     terminal: "Terminal",
-    terminal_unjoined: "El árabe se dibuja sin unir en esta versión: la unión aún no está",
+    terminal_unjoined: "Aquí el árabe va sin unir y de izquierda a derecha: unión y orden derecha-izquierda después",
     actions: "Acciones",
     open_files: "Abrir archivos",
     filter_hint: "Filtrar archivos",
@@ -1608,7 +1609,7 @@ pub static ES: S = S {
 pub static TR: S = S {
     home_tab: "Giriş",
     terminal: "Uçbirim",
-    terminal_unjoined: "Arapça bu sürümde bitişik olmadan çizilir: şekillendirme henüz yok",
+    terminal_unjoined: "Burada Arapça bitişik değil ve soldan sağa dizilir: şekillendirme ve sağdan sola sonra",
     actions: "Eylemler",
     open_files: "Dosya aç",
     filter_hint: "Dosyaları süz",
@@ -1719,7 +1720,7 @@ pub static TR: S = S {
 pub static RU: S = S {
     home_tab: "Главная",
     terminal: "Терминал",
-    terminal_unjoined: "Арабский текст в этой версии не соединяется: формирование ещё не сделано",
+    terminal_unjoined: "Здесь арабский не соединён и идёт слева направо: формирование и порядок справа налево позже",
     actions: "Действия",
     open_files: "Открыть файлы",
     filter_hint: "Фильтр файлов",
@@ -1830,7 +1831,7 @@ pub static RU: S = S {
 pub static UK: S = S {
     home_tab: "Головна",
     terminal: "Термінал",
-    terminal_unjoined: "Арабський текст у цій версії не з'єднується: формування ще не додано",
+    terminal_unjoined: "Тут арабська не з'єднана і йде зліва направо: формування й порядок справа наліво пізніше",
     actions: "Дії",
     open_files: "Відкрити файли",
     filter_hint: "Фільтр файлів",
@@ -1941,7 +1942,7 @@ pub static UK: S = S {
 pub static FA: S = S {
     home_tab: "خانه",
     terminal: "پایانه",
-    terminal_unjoined: "متن عربی در این نسخه بدون اتصال کشیده می‌شود: شکل‌دهی هنوز نیامده",
+    terminal_unjoined: "عربی اینجا بدون اتصال و از چپ به راست چیده می‌شود: شکل‌دهی و ترتیب راست‌به‌چپ بعداً",
     actions: "کنش‌ها",
     open_files: "باز کردن پرونده‌ها",
     filter_hint: "پالایش پرونده‌ها",
@@ -2052,7 +2053,7 @@ pub static FA: S = S {
 static PT: S = S {
     home_tab: "Início",
     terminal: "Terminal",
-    terminal_unjoined: "O árabe é desenhado sem ligação nesta versão: a ligadura ainda não existe",
+    terminal_unjoined: "Aqui o árabe fica sem ligação e da esquerda para a direita: ligadura e ordem direita-esquerda depois",
     actions: "Ações",
     open_files: "Abrir arquivos",
     filter_hint: "Filtrar arquivos",
