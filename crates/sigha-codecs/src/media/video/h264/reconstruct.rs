@@ -140,18 +140,6 @@ impl Modes {
     }
 }
 
-fn trace_at(mb_x: usize, mb_y: usize) -> bool {
-    match std::env::var("MEDIASTACK_H264_TRACE") {
-        Ok(v) => {
-            let mut it = v.split(',');
-            let x: Option<usize> = it.next().and_then(|s| s.trim().parse().ok());
-            let y: Option<usize> = it.next().and_then(|s| s.trim().parse().ok());
-            x == Some(mb_x) && y == Some(mb_y)
-        }
-        Err(_) => false,
-    }
-}
-
 fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     match (left, top) {
         (Some(a), Some(b)) => ((a + b + 1) >> 1) as i32,
@@ -324,7 +312,6 @@ pub fn reconstruct_intra(
                     }
                     block[0] = dc_levels[by * 4 + bx];
                     transform::dequantise_ac(&mut block, qp, &scaling_intra);
-                    let dequantised = block;
                     transform::inverse_transform(&mut block);
                     for y in 0..4 {
                         for x in 0..4 {
@@ -332,16 +319,6 @@ pub fn reconstruct_intra(
                             let v = pred[(by * 4 + y) * 16 + bx * 4 + x] + block[i];
                             frame.set_sample(0, px + bx * 4 + x, py + by * 4 + y, v.clamp(0, 255) as u8);
                         }
-                    }
-                    if trace_at(mb_x, mb_y) {
-                        let p: Vec<i32> = (0..16).map(|i| pred[(by * 4 + i / 4) * 16 + bx * 4 + i % 4]).collect();
-                        let f: Vec<i32> = (0..16)
-                            .map(|i| p[i] + block[i])
-                            .collect();
-                        eprintln!(
-                            "trace I_16x16 mb({},{}) mode {} qp {} blk {} at ({},{})\n  pred     {:?}\n  dequant  {:?}\n  residual {:?}\n  final    {:?}",
-                            mb_x, mb_y, pred_mode, qp, blk, bx * 4, by * 4, p, dequantised, block, f
-                        );
                     }
                 }
             }
@@ -385,20 +362,12 @@ pub fn reconstruct_intra(
                     };
 
                     transform::dequantise(&mut block, qp, &scaling_intra);
-                    let dequantised = block;
                     transform::inverse_transform(&mut block);
                     for yy in 0..4 {
                         for xx in 0..4 {
                             let v = pred[yy * 4 + xx] + block[yy * 4 + xx];
                             frame.set_sample(0, x + xx, y + yy, v.clamp(0, 255) as u8);
                         }
-                    }
-                    if trace_at(mb_x, mb_y) {
-                        let f: Vec<i32> = (0..16).map(|i| pred[i] + block[i]).collect();
-                        eprintln!(
-                            "trace I_NxN mb({},{}) blk {} mode {} qp {} at ({},{})\n  pred     {:?}\n  dequant  {:?}\n  residual {:?}\n  final    {:?}",
-                            mb_x, mb_y, blk, mode, qp, x, y, pred, dequantised, block, f
-                        );
                     }
                 }
             }
