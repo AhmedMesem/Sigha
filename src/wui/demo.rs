@@ -224,7 +224,7 @@ const FLOAT_H: f32 = 320.0;
 const FLOAT_TITLE_H: f32 = 28.0;
 const FLOAT_PAD: f32 = 16.0;
 
-const FLOAT_HEAD: f32 = FLOAT_PAD + FLOAT_TITLE_H;
+
 
 const VIEW_TREE: u8 = 0;
 const VIEW_SETTINGS: u8 = 1;
@@ -3104,7 +3104,7 @@ impl Demo {
                 
                 if self.float_open.is_some() {
                     let rows = self.float_targets().len() as f32;
-                    let view = self.float_viewport(self.float_fh.get());
+                    let view = self.float_viewport(self.float_fh.get(), FLOAT_PANEL_PAD);
                     let max = (rows * FLOAT_ROW_STEP - view).max(0.0);
                     let before = self.float_scroll;
                     
@@ -3132,7 +3132,7 @@ impl Demo {
                 pressed: true,
             } if self.float_open.is_some() => {
                 let rows = self.float_targets().len() as f32;
-                let view = self.float_viewport(self.float_fh.get());
+                let view = self.float_viewport(self.float_fh.get(), FLOAT_PANEL_PAD);
                 let max = (rows * FLOAT_ROW_STEP - view).max(0.0);
                 let before = self.float_scroll;
                 self.float_scroll = match k {
@@ -6651,8 +6651,8 @@ measured: None,
         }
     }
 
-    fn float_viewport(&self, fh: f32) -> f32 {
-        let avail = (fh - FLOAT_HEAD - FLOAT_PAD).max(FLOAT_ROW_H);
+    fn float_viewport(&self, fh: f32, pad: f32) -> f32 {
+        let avail = (fh - (pad + FLOAT_TITLE_H) - pad).max(FLOAT_ROW_H);
         let gap = FLOAT_ROW_STEP - FLOAT_ROW_H;
         let n = ((avail + gap) / FLOAT_ROW_STEP).floor().max(1.0);
         n * FLOAT_ROW_STEP - gap
@@ -6663,78 +6663,68 @@ measured: None,
             Some(0) => self.t().convert_word.to_string(),
             _ => self.t().info_word.to_string(),
         };
-        let rows = self.float_rows(w);
-        boxed(Sized {
-            w: FLOAT_W.min(w),
-            h: FLOAT_H.min(h),
-            child: boxed(Hit {
-                id: ID_FLOAT,
-                child: boxed(Container {
-                    
-                    ring: Some(rgb_of(theme::BORDER_STRONG)),
-                    ring_alpha: 1.0,
-                    color: solid(theme::BG_RAISED),
-                    padding: 16.0,
-                    fill_h: true,
-                    radius: 12.0,
-                    child: boxed(Column {
+        // The box includes the panel's shadow, so the content is what is left,
+        // and the body gets what the inset and the title row do not take.
+        let cw = FLOAT_W.min(w - crate::wui::tree::SHADOW_MARGIN_X).max(200.0);
+        let ch = FLOAT_H.min(h - crate::wui::tree::SHADOW_MARGIN_Y).max(160.0);
+        let rows = self.float_rows(cw);
+        let title_row = boxed(Row {
+            spacing: 8.0,
+            rtl: self.flow(),
+            fill_w: true,
+            center: false,
+            children: vec![
+                boxed(Sized {
+                    w: (cw - 64.0).max(40.0),
+                    h: FLOAT_TITLE_H,
+                    child: boxed(Row {
                         spacing: 0.0,
+                        rtl: self.flow(),
                         fill_w: true,
-                        children: vec![
-                            boxed(Row {
-                                spacing: 8.0,
-                                rtl: self.flow(),
-                                fill_w: true,
-                                center: false,
-                                children: vec![
-                                    boxed(Sized {
-                                        w: (w - 64.0).max(40.0),
-                                        h: FLOAT_TITLE_H,
-                                        child: boxed(Row {
-                                            spacing: 0.0,
-                                            rtl: self.flow(),
-                                            fill_w: true,
-                                            center: false,
-                                            children: vec![boxed(Text::new(
-                                                &title,
-                                                16.0,
-                                                rgb_of(theme::TEXT_PRIMARY),
-                                            ))],
-                                        }),
-                                    }),
-                                    boxed(Hit {
-                                        id: ID_FLOAT_CLOSE,
-                                        child: boxed(Text::ltr(
-                                            "\u{d7}",
-                                            16.0,
-                                            rgb_of(theme::TEXT_SECONDARY),
-                                        )),
-                                    }),
-                                ],
-                            }),
-                            
-                            boxed(ScrollColumn {
-                                id: ID_FLOAT_ROW0,
-                                spacing: FLOAT_ROW_STEP - FLOAT_ROW_H,
-                                offset: self.float_scroll,
-                                viewport_h: self.float_viewport(FLOAT_H.min(h)),
-                                width: (w - 2.0 * FLOAT_PAD).max(80.0),
-                                content_h: rows.len() as f32 * FLOAT_ROW_STEP,
-                                fade_rgb: Some(rgb_of(theme::BG_RAISED)),
-                                bar_w: 4.0,
-                                bar_inset: 0.0,
-                                bar_rgb: [62, 67, 80],
-                                bar_alpha: 0.4,
-                                bar_rtl: self.flow(),
-                                lane: 0.0,
-                                measured: None,
-                                children: rows,
-                            }),
-                        ],
+                        center: false,
+                        children: vec![boxed(Text::new(
+                            &title,
+                            16.0,
+                            rgb_of(theme::TEXT_PRIMARY),
+                        ))],
                     }),
                 }),
-            }),
-        })
+                boxed(Hit {
+                    id: ID_FLOAT_CLOSE,
+                    child: boxed(Text::ltr(
+                        "\u{d7}",
+                        16.0,
+                        rgb_of(theme::TEXT_SECONDARY),
+                    )),
+                }),
+            ],
+        });
+        let body = boxed(ScrollColumn {
+            id: ID_FLOAT_ROW0,
+            spacing: FLOAT_ROW_STEP - FLOAT_ROW_H,
+            offset: self.float_scroll,
+            viewport_h: self.float_viewport(ch, FLOAT_PANEL_PAD),
+            width: (cw - 2.0 * FLOAT_PANEL_PAD).max(80.0),
+            content_h: rows.len() as f32 * FLOAT_ROW_STEP,
+            fade_rgb: Some(rgb_of(theme::BG_RAISED)),
+            bar_w: 4.0,
+            bar_inset: 0.0,
+            bar_rgb: [62, 67, 80],
+            bar_alpha: 0.4,
+            bar_rtl: self.flow(),
+            lane: 0.0,
+            measured: None,
+            children: rows,
+        });
+        Self::float_panel(
+            ID_FLOAT,
+            cw + crate::wui::tree::SHADOW_MARGIN_X,
+            ch + crate::wui::tree::SHADOW_MARGIN_Y,
+            Some(title_row),
+            None,
+            body,
+            None,
+        )
     }
 
     fn no_target_reason(&self) -> Option<String> {
@@ -7993,9 +7983,9 @@ let mut h = self.base_hits_last.clone();
                 h: size.1,
                 color: [0.0, 0.0, 0.0, 0.65],
             });
-            let fw = FLOAT_W.min(size.0 - 32.0);
-            let fh = FLOAT_H.min(size.1 - 32.0);
-            self.float_fh.set(fh);
+            let fw = (FLOAT_W + crate::wui::tree::SHADOW_MARGIN_X).min(size.0 - 32.0);
+            let fh = (FLOAT_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
+            self.float_fh.set(fh - crate::wui::tree::SHADOW_MARGIN_Y);
             let win = self.float_window(fw, fh);
             let mut h = base_hits;
             let mut ctx = Ctx {
