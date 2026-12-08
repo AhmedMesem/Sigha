@@ -2,7 +2,7 @@
 
 - No third-party library or program names in code, logs, UI, messages or commits.
 - All Rust. No Python.
-- No new markdown files in the tree beyond this one.
+- Markdown files are allowed in the tree.
 - No hand-editing the application's `src/main.rs`. The CLI crate's own `src/main.rs` declares its subcommands and flags.
 - No environment-variable-guarded traces in shipped code.
 - Every patch carries `base-commit:` and `tree:` in its header. A patch without them is rejected unapplied.
