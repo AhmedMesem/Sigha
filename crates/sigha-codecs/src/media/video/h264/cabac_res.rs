@@ -1,0 +1,437 @@
+use super::cabac::{Cabac, Ctx};
+use super::cabac_init::init_contexts;
+use super::nal::Rbsp;
+use super::pps::Pps;
+use super::slice::SliceHeader;
+use super::sps::Sps;
+use crate::media::util::{err, Result};
+
+const CBF_OFF: usize = 85;
+const SIG_OFF: usize = 105;
+const LAST_OFF: usize = 166;
+const ABS_OFF: usize = 227;
+
+const CBF_CAT: [usize; 5] = [0, 4, 8, 12, 16];
+const SIG_CAT: [usize; 5] = [0, 15, 29, 44, 47];
+const LAST_CAT: [usize; 5] = [0, 15, 29, 44, 47];
+const ABS_CAT: [usize; 5] = [0, 10, 20, 30, 39];
+
+// Development instrumentation for comparing this reader against the reference
+// decoder's slice trace. Nothing here is read from the environment: the harness
+// constructs it and passes it in, and the default is silent, so a released
+// binary carries no switch that can change what it decodes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tuning {
+    pub trace: bool,
+    pub mb_bits: bool,
+    pub mb: bool,
+    pub dc: bool,
+    pub j: u32,
+    pub inc0: bool,
+    pub force_b0: Option<u32>,
+    pub force_b2: Option<u32>,
+    pub extra: u32,
+    pub nochroma: bool,
+    pub skip: u32,
+    pub postj: u32,
+    pub cbfd: i32,
+    pub ignore_last: bool,
+}
+
+pub const CAT_LUMA_DC: usize = 0;
+pub const CAT_LUMA_AC: usize = 1;
+pub const CAT_LUMA_4X4: usize = 2;
+pub const CAT_CHROMA_DC: usize = 3;
+pub const CAT_CHROMA_AC: usize = 4;
+
+pub const KIND_INTRA_16X16: u8 = 0;
+pub const KIND_INTRA_NXN: u8 = 1;
+pub const KIND_INTER: u8 = 2;
+pub const KIND_SKIP: u8 = 3;
+
+#[derive(Clone, Copy)]
+pub struct MbState {
+    pub kind: Option<u8>,
+    pub luma_cbp: u32,
+    pub chroma_cbp: u32,
+    pub chroma_pred: u32,
+    pub qp_delta: i32,
+    pub dc: [bool; 3],
+    pub mvdx: [u32; 16],
+    pub mvdy: [u32; 16],
+}
+
+pub fn zero_mb() -> MbState {
+    MbState {
+        kind: None,
+        luma_cbp: 0,
+        chroma_cbp: 0,
+        chroma_pred: 0,
+        qp_delta: 0,
+        dc: [false; 3],
+        mvdx: [0; 16],
+        mvdy: [0; 16],
+    }
+}
+
+pub struct Reader<'a> {
+    eng: Cabac<'a>,
+    pub tuning: Tuning,
+    ctx: [Ctx; 1024],
+    pub width_mbs: usize,
+    pub height_mbs: usize,
+    pub mbs: Vec<MbState>,
+    luma_cbf: Vec<Option<bool>>,
+    cb_cbf: Vec<Option<bool>>,
+    cr_cbf: Vec<Option<bool>>,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(rbsp: Rbsp<'a>, sps: &Sps, pps: &Pps, header: &SliceHeader) -> Result<Reader<'a>> {
+        let qp = pps.pic_init_qp + header.slice_qp_delta;
+        let ctx = init_contexts(qp, header.cabac_init_idc, header.slice_type.is_intra())?;
+        let width_mbs = sps.pic_width_in_mbs as usize;
+        let height_mbs = sps.pic_height_in_map_units as usize;
+        if width_mbs == 0 || height_mbs == 0 {
+            return err("h264 cabac: this picture has no macroblocks");
+        }
+        let eng = Cabac::new(rbsp)?;
+        Ok(Reader {
+            eng,
+            tuning: Tuning::default(),
+            ctx,
+            width_mbs,
+            height_mbs,
+            mbs: vec![zero_mb(); width_mbs * height_mbs],
+            luma_cbf: vec![None; width_mbs * 4 * height_mbs * 4],
+            cb_cbf: vec![None; width_mbs * 2 * height_mbs * 2],
+            cr_cbf: vec![None; width_mbs * 2 * height_mbs * 2],
+        })
+    }
+
+    pub fn decision(&mut self, ctx_idx: usize) -> Result<u32> {
+        let mut c = self.ctx[ctx_idx];
+        let before = (c.state, c.mps);
+        let bin = self.eng.decision(&mut c)?;
+        self.ctx[ctx_idx] = c;
+        if self.tuning.trace {
+            eprintln!("  ctx {ctx_idx} state {:?} -> bin {bin} (bit {})", before, self.eng.tell());
+        }
+        Ok(bin)
+    }
+
+    pub fn bypass(&mut self) -> Result<u32> {
+        self.eng.bypass()
+    }
+
+    pub fn terminate(&mut self) -> Result<bool> {
+        self.eng.terminate()
+    }
+
+    pub fn tell(&self) -> usize {
+        self.eng.tell()
+    }
+
+    pub fn mb_at(&self, x: usize, y: usize) -> Option<&MbState> {
+        self.mbs.get(y * self.width_mbs + x)
+    }
+
+    pub fn set_luma_cbf(&mut self, mbx: usize, mby: usize, blk: usize, v: bool) {
+        let (bx, by) = (blk % 4, blk / 4);
+        self.luma_cbf[(mby * 4 + by) * self.width_mbs * 4 + mbx * 4 + bx] = Some(v);
+    }
+
+    pub fn set_chroma_cbf(&mut self, plane: usize, mbx: usize, mby: usize, blk: usize, v: bool) {
+        let (bx, by) = (blk % 2, blk / 2);
+        let idx = (mby * 2 + by) * self.width_mbs * 2 + mbx * 2 + bx;
+        if plane == 0 {
+            self.cb_cbf[idx] = Some(v);
+        } else {
+            self.cr_cbf[idx] = Some(v);
+        }
+    }
+
+    fn luma_block_cbf(&self, gx: usize, gy: usize) -> usize {
+        match self.luma_cbf[gy * self.width_mbs * 4 + gx] {
+            Some(true) => 1,
+            _ => 0,
+        }
+    }
+
+    fn chroma_block_cbf(&self, plane: usize, gx: usize, gy: usize) -> usize {
+        let grid = if plane == 0 { &self.cb_cbf } else { &self.cr_cbf };
+        match grid[gy * self.width_mbs * 2 + gx] {
+            Some(true) => 1,
+            _ => 0,
+        }
+    }
+
+    pub fn cbp_luma_inc(&self, x: usize, y: usize, bin: usize, decoded: u32) -> usize {
+        let (nx, ny, bit) = match bin {
+            0 => (x.wrapping_sub(1), y, 0),
+            1 => (x, y.wrapping_sub(1), 0),
+            2 => (x.wrapping_sub(1), y, 1),
+            _ => (x, y.wrapping_sub(1), 1),
+        };
+        let mut inc = 0usize;
+        if nx < self.width_mbs && ny < self.height_mbs {
+            if let Some(m) = self.mb_at(nx, ny) {
+                if m.kind.is_some() {
+                    let prior = if bit == 0 { decoded != 0 } else { decoded > 1 };
+                    if (m.luma_cbp >> bit) & 1 != 0 || prior {
+                        inc = 1;
+                    }
+                }
+            }
+        }
+        inc
+    }
+
+    pub fn cbp_chroma_inc(&self, x: usize, y: usize, bin: usize) -> usize {
+        let mut inc = 0usize;
+        for m in [
+            if x > 0 { self.mb_at(x - 1, y) } else { None },
+            if y > 0 { self.mb_at(x, y - 1) } else { None },
+        ] {
+            if let Some(m) = m {
+                if m.kind.is_some() {
+                    let hit = if bin == 0 { m.chroma_cbp != 0 } else { m.chroma_cbp == 2 };
+                    if hit {
+                        inc += 1;
+                    }
+                }
+            }
+        }
+        inc
+    }
+
+    pub fn qp_delta_inc(&self, addr: usize) -> usize {
+        if addr == 0 {
+            return 0;
+        }
+        match self.mbs[addr - 1].kind {
+            Some(_) if self.mbs[addr - 1].qp_delta != 0 => 1,
+            _ => 0,
+        }
+    }
+
+    pub fn skip_inc(&self, x: usize, y: usize, skip_kind: u8) -> usize {
+        let mut inc = 0usize;
+        for m in [
+            if x > 0 { self.mb_at(x - 1, y) } else { None },
+            if y > 0 { self.mb_at(x, y - 1) } else { None },
+        ] {
+            match m {
+                Some(m) if m.kind == Some(skip_kind) => {}
+                Some(_) => inc += 1,
+                None => {}
+            }
+        }
+        inc
+    }
+
+    pub fn mvd_inc(&self, x: usize, y: usize, part: usize, comp: usize) -> usize {
+        let pick = |m: &MbState| -> u32 {
+            if m.kind == Some(KIND_SKIP) || m.kind.is_none() {
+                return 0;
+            }
+            let v = if comp == 0 { m.mvdx[part.min(15)] } else { m.mvdy[part.min(15)] };
+            v
+        };
+        let a = if x > 0 { self.mb_at(x - 1, y).map(pick).unwrap_or(0) } else { 0 };
+        let b = if y > 0 { self.mb_at(x, y - 1).map(pick).unwrap_or(0) } else { 0 };
+        let sum = a + b;
+        if sum < 3 {
+            0
+        } else if sum > 32 {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn cbf_inc(&self, cat: usize, mbx: usize, mby: usize, blk: usize, plane: usize) -> usize {
+        let a;
+        let b;
+        match cat {
+            CAT_LUMA_DC => {
+                let f = |m: &MbState| -> usize {
+                    if m.kind == Some(KIND_INTRA_16X16) && m.dc[0] { 1 } else { 0 }
+                };
+                a = if mbx == 0 { 1 } else { self.mb_at(mbx - 1, mby).map(f).unwrap_or(1) };
+                b = if mby == 0 { 1 } else { self.mb_at(mbx, mby - 1).map(f).unwrap_or(1) };
+            }
+            CAT_CHROMA_DC => {
+                let f = |m: &MbState| -> usize {
+                    if m.chroma_cbp != 0 && m.dc[1 + plane] { 1 } else { 0 }
+                };
+                a = if mbx == 0 { 1 } else { self.mb_at(mbx - 1, mby).map(f).unwrap_or(1) };
+                b = if mby == 0 { 1 } else { self.mb_at(mbx, mby - 1).map(f).unwrap_or(1) };
+            }
+            CAT_LUMA_AC | CAT_LUMA_4X4 => {
+                let (bx, by) = (blk % 4, blk / 4);
+                let (gx, gy) = (mbx * 4 + bx, mby * 4 + by);
+                a = if gx == 0 { 1 } else { self.luma_block_cbf(gx - 1, gy) };
+                b = if gy == 0 { 1 } else { self.luma_block_cbf(gx, gy - 1) };
+            }
+            _ => {
+                let (bx, by) = (blk % 2, blk / 2);
+                let (gx, gy) = (mbx * 2 + bx, mby * 2 + by);
+                a = if gx == 0 { 1 } else { self.chroma_block_cbf(plane, gx - 1, gy) };
+                b = if gy == 0 { 1 } else { self.chroma_block_cbf(plane, gx, gy - 1) };
+            }
+        }
+        a + 2 * b
+    }
+
+    pub fn residual_block(
+        &mut self,
+        cat: usize,
+        start: usize,
+        end: usize,
+        max: usize,
+        cbf_inc: usize,
+    ) -> Result<(Vec<i32>, bool)> {
+        let mut coeff = vec![0i32; max.max(end + 1)];
+        let skip: u32 = self.tuning.skip;
+        let coded = if max != 64 {
+            if skip & 2 != 0 {
+                true
+            } else {
+                let d: i32 = self.tuning.cbfd;
+                let idx = (CBF_OFF + CBF_CAT[cat] + cbf_inc) as i32 + if cat == CAT_LUMA_AC { d } else { 0 };
+                let idx = idx as usize;
+                let v = self.decision(idx)?;
+                if self.tuning.dc {
+                    eprintln!("  cbf cat {cat} ctx {idx} -> {v}");
+                }
+                v == 1
+            }
+        } else {
+            true
+        };
+        if !coded {
+            return Ok((coeff, false));
+        }
+        let mut sig = vec![false; coeff.len()];
+        let mut num_coeff = end + 1;
+        let mut i = start;
+        loop {
+            let ctx = if cat == CAT_CHROMA_DC {
+                SIG_OFF + SIG_CAT[cat] + core::cmp::min(i, 2)
+            } else {
+                SIG_OFF + SIG_CAT[cat] + i
+            };
+            let s = self.decision(ctx)? == 1;
+            sig[i] = s;
+            if s {
+                let lctx = if cat == CAT_CHROMA_DC {
+                    LAST_OFF + LAST_CAT[cat] + core::cmp::min(i, 2)
+                } else {
+                    LAST_OFF + LAST_CAT[cat] + i
+                };
+                let last_bin = self.decision(lctx)?;
+                if last_bin == 1 && !self.tuning.ignore_last {
+                    num_coeff = i + 1;
+                }
+            }
+            i += 1;
+            if i >= num_coeff.wrapping_sub(1) {
+                break;
+            }
+            if i >= sig.len() {
+                return err("h264 cabac: a residual block ran past its last coefficient");
+            }
+        }
+        if self.tuning.dc {
+            eprintln!("  cat {cat} block: num_coeff {num_coeff}, sig {:?}", &sig[..num_coeff.min(sig.len())]);
+        }
+        let mut gt1 = 0u32;
+        let mut eq1 = 0u32;
+        let last = num_coeff - 1;
+        if last < sig.len() {
+            let level = self.coeff_level(cat, gt1, eq1)?;
+            if level != 0 {
+                gt1 += 1;
+            } else {
+                eq1 += 1;
+            }
+            let sign = self.bypass()?;
+            coeff[last] = (level as i32 + 1) * (1 - 2 * sign as i32);
+        }
+        let mut i = num_coeff as i64 - 2;
+        while i >= 0 {
+            let iu = i as usize;
+            if sig.get(iu).copied().unwrap_or(false) {
+                let level = self.coeff_level(cat, gt1, eq1)?;
+                if level != 0 {
+                    gt1 += 1;
+                } else {
+                    eq1 += 1;
+                }
+                let sign = self.bypass()?;
+                coeff[iu] = (level as i32 + 1) * (1 - 2 * sign as i32);
+            }
+            i -= 1;
+        }
+        if self.tuning.dc && cat == CAT_LUMA_DC {
+            eprintln!("  DC block coefficients {:?}", coeff);
+        }
+        Ok((coeff, true))
+    }
+
+    fn coeff_level(&mut self, cat: usize, gt1: u32, eq1: u32) -> Result<u32> {
+        let off = ABS_OFF + ABS_CAT[cat];
+        let mut value = 0u32;
+        let mut i = 0usize;
+        let mut bin = 1u32;
+        while i < 14 && bin == 1 {
+            let inc = if i == 0 {
+                if gt1 != 0 {
+                    0
+                } else {
+                    core::cmp::min(4, 1 + eq1)
+                }
+            } else {
+                let cap = if cat == CAT_CHROMA_DC { 3 } else { 4 };
+                5 + core::cmp::min(cap, gt1)
+            };
+            bin = self.decision(off + inc as usize)?;
+            if bin == 1 {
+                value += 1;
+            }
+            i += 1;
+        }
+        if bin == 0 {
+            return Ok(value);
+        }
+
+        if self.tuning.j > 0 {
+            let j: u32 = self.tuning.j;
+            for _ in 0..j {
+                self.bypass()?;
+            }
+            return Ok(value);
+        }
+        let mut suf_s = 0u32;
+        let mut k = 0u32;
+        loop {
+            if self.bypass()? == 1 {
+                suf_s = suf_s.wrapping_add(1 << k);
+                k += 1;
+                if k > 15 {
+                    return err("h264 cabac: a coefficient level escaped past 15 suffix bits");
+                }
+            } else {
+                let mut v = 0u32;
+                for _ in 0..k {
+                    v = (v << 1) | self.bypass()?;
+                }
+                suf_s = suf_s.wrapping_add(v);
+                break;
+            }
+        }
+        value = value.wrapping_add(suf_s);
+        Ok(value)
+    }
+}
