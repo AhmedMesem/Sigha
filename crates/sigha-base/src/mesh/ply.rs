@@ -230,6 +230,7 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     let mut normal_vertices = 0usize;
     let mut uv_vertices = 0usize;
     let mut colour_vertices = 0usize;
+    let mut unknown: Vec<String> = vec![];
     let mut ngons = 0usize;
     let mut skipped: Vec<(String, usize)> = vec![];
     for el in &els {
@@ -264,7 +265,11 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
                                     "s" | "t" | "u" | "v" | "texture_u" | "texture_v" => have_uv = true,
                                     "red" | "green" | "blue" | "alpha" => have_colour = true,
                                     "diffuse_red" | "diffuse_green" | "diffuse_blue" | "diffuse_alpha" => have_colour = true,
-                                    _ => {}
+                                    _ => {
+                                        if !unknown.contains(name) {
+                                            unknown.push(name.clone());
+                                        }
+                                    }
                                 }
                             }
                             Prop::List { count, item, .. } => {
@@ -367,12 +372,20 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
             format!("{} vertex texture coordinate pairs parsed and dropped", uv_vertices),
         );
     }
-    if colour_vertices > 0 {
+    let attributes = unknown.len() + usize::from(colour_vertices > 0);
+    if attributes > 0 {
+        let mut named: Vec<&str> = vec![];
+        if colour_vertices > 0 {
+            named.push("colour");
+        }
+        for u in &unknown {
+            named.push(u.as_str());
+        }
         report.loss(
-            "ply.colors",
+            "ply.attributes",
             Kind::VertexAttributes,
-            colour_vertices,
-            format!("{} vertex colours parsed and dropped", colour_vertices),
+            attributes,
+            format!("vertex attributes ignored: {}", named.join(", ")),
         );
     }
     for (name, count) in &skipped {
@@ -383,14 +396,20 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
                 *count,
                 format!("{} edge elements skipped, because they are not triangles", count),
             );
-        } else {
-            report.loss(
-                "ply.elements_skipped",
-                Kind::ExtensionData,
-                *count,
-                format!("element '{}' with {} instance(s) skipped: the model holds positions, triangles, corner normals and parts, and nothing else", name, count),
-            );
         }
+    }
+    let extra: Vec<String> = skipped
+        .iter()
+        .filter(|(n, _)| n != "edge" && n != "edges")
+        .map(|(n, c)| format!("{} x{}", n, c))
+        .collect();
+    if !extra.is_empty() {
+        report.loss(
+            "ply.elements_skipped",
+            Kind::ExtensionData,
+            extra.len(),
+            format!("elements the model has no field for, skipped: {}", extra.join(", ")),
+        );
     }
 
     if mesh.triangles.is_empty() {
@@ -575,7 +594,7 @@ mod tests {
         let text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty float s\nproperty float t\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0 0.5 0.5\n1 0 0 0 255 0 0.5 0.5\n0 1 0 0 0 255 0.5 0.5\n3 0 1 2\n";
         let (mesh, report) = read(text.as_bytes()).expect("a coloured triangle must read");
         assert_eq!(mesh.positions.len(), 3);
-        assert_eq!(report.lost(Kind::VertexAttributes), Some(3), "three vertices carried colour");
+        assert_eq!(report.lost(Kind::VertexAttributes), Some(1), "one vertex attribute was not carried: colour");
         assert_eq!(report.lost(Kind::TextureCoordinates), Some(3), "and three carried texture coordinates");
     }
 

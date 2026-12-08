@@ -104,7 +104,7 @@ fn read_binary(bytes: &[u8], count: usize) -> Result<(Mesh, Report), Error> {
         report.loss(
             "stl.attribute_bytes",
             Kind::FacetAttributeBytes,
-            attr_facets,
+            attr_facets * 2,
             "per-facet attribute bytes are non-zero (often vendor colour) and were ignored".into(),
         );
     }
