@@ -741,6 +741,16 @@ fn wrap_words(s: &str, max: usize) -> Vec<String> {
     lines
 }
 
+// what the preview draws for one line: the marker, if the line has one, and
+// the line without it. The marker is a separate thing on screen so that its
+// side and its direction can only be decided once, by the list.
+fn preview_line_plan(line: &str) -> (Option<String>, String) {
+    match crate::wui::tree::list_marker(line) {
+        Some((m, rest)) => (Some(m.text), rest.to_string()),
+        None => (None, line.to_string()),
+    }
+}
+
 fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
     debug_assert!(lh_factor > 0.0, "scene sets lh_factor before build");
     lh_factor * crate::wui::tree::text_px(text, px)
@@ -5372,6 +5382,45 @@ lane: 0.0,
         })
     }
 
+    fn preview_line(&self, line: &str, lh: f32) -> Box<dyn Widget> {
+        const PX: f32 = 14.0;
+        const MARKER_W: f32 = 22.0;
+        // one decision for the whole line: a marker belongs to the list, so it
+        // is drawn in the flow the window draws in, and its side and its own
+        // direction are the same answer rather than two that can disagree
+        let rtl = self.flow();
+        let dir = if rtl {
+            crate::base::bidi::Dir::Rtl
+        } else {
+            crate::base::bidi::Dir::Ltr
+        };
+        let (marker, body) = preview_line_plan(&line.replace('\u{FFFD}', "?"));
+        let mut cells: Vec<Box<dyn Widget>> = Vec::with_capacity(2);
+        if let Some(m) = marker {
+            let mut t = Text::new(&m, PX, rgb_of(theme::TEXT_SECONDARY));
+            t.dir = dir;
+            cells.push(boxed(Sized {
+                w: MARKER_W,
+                h: text_h(lh, &m, PX),
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl,
+                    fill_w: true,
+                    center: false,
+                    children: vec![boxed(t)],
+                }),
+            }));
+        }
+        cells.push(boxed(Text::new(&body, PX, rgb_of(theme::TEXT_PRIMARY))));
+        boxed(Row {
+            spacing: 8.0,
+            rtl,
+            fill_w: true,
+            center: false,
+            children: cells,
+        })
+    }
+
     fn preview_area(
         &self,
         path: &str,
@@ -5413,19 +5462,9 @@ lane: 0.0,
                 }
             }
             Preview::Text(lines) => {
+                let lh = self.lh_factor.get();
                 for line in lines {
-                    kids.push(boxed(Row {
-                        spacing: 0.0,
-                        rtl: self.flow(),
-                        fill_w: true,
-                        center: false,
-                        children: vec![boxed(Text::new(
-                            
-                            &line.replace('\u{FFFD}', "?"),
-                            14.0,
-                            rgb_of(theme::TEXT_PRIMARY),
-                        ))],
-                    }));
+                    kids.push(self.preview_line(line, lh));
                     kids.push(boxed(Gap(12.0)));
                 }
             }
@@ -7031,4 +7070,37 @@ fn drain_receivers(
         }
     });
     done
+}
+
+#[cfg(test)]
+mod marker_tests {
+    use super::*;
+
+    #[test]
+    fn a_bullet_is_taken_out_of_the_line_and_drawn_as_its_own_marker() {
+        let (marker, body) = preview_line_plan("- first item");
+        assert_eq!(marker.as_deref(), Some("\u{2022}"));
+        assert_eq!(body, "first item");
+    }
+
+    #[test]
+    fn a_numbered_item_in_arabic_keeps_its_own_digits_as_the_marker() {
+        let (marker, body) = preview_line_plan("\u{661}. \u{627}\u{644}\u{628}\u{646}\u{62F}");
+        assert_eq!(marker.as_deref(), Some("\u{661}."));
+        assert_eq!(body, "\u{627}\u{644}\u{628}\u{646}\u{62F}");
+    }
+
+    #[test]
+    fn a_decimal_number_is_not_a_marker() {
+        let (marker, body) = preview_line_plan("3.14 is pi");
+        assert_eq!(marker, None);
+        assert_eq!(body, "3.14 is pi");
+    }
+
+    #[test]
+    fn a_dash_with_nothing_after_it_is_not_a_marker() {
+        let (marker, body) = preview_line_plan("-");
+        assert_eq!(marker, None);
+        assert_eq!(body, "-");
+    }
 }
