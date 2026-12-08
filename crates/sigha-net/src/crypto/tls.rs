@@ -49,6 +49,14 @@ const HS_ENCRYPTED_EXTENSIONS: u8 = 8;
 const HS_CERTIFICATE: u8 = 11;
 const HS_CERTIFICATE_VERIFY: u8 = 15;
 const HS_FINISHED: u8 = 20;
+const HS_NEW_SESSION_TICKET: u8 = 4;
+const HS_KEY_UPDATE: u8 = 24;
+
+/// The largest handshake message this client will buffer after the handshake. A
+/// session ticket is a few hundred bytes and a key update is five; anything that
+/// does not fit in this is not one of the two messages that belong here, and
+/// buffering it would be buffering on a stranger's word.
+const MAX_AFTER_HANDSHAKE: usize = 65_536;
 
 const EXT_SERVER_NAME: u16 = 0;
 const EXT_SUPPORTED_GROUPS: u16 = 10;
@@ -96,6 +104,11 @@ pub struct Session {
     pub read: TrafficKeys,
     /// The keys this client writes application data with.
     pub write: TrafficKeys,
+    /// The two application traffic secrets those keys came from. A key update is
+    /// a new generation of the secret and not a new key (RFC 8446 §4.6.3), so the
+    /// secret has to be kept: what was derived from it cannot be walked forward.
+    pub read_secret: [u8; 32],
+    pub write_secret: [u8; 32],
 }
 
 /// A handshake that has been verified but not yet answered.
@@ -234,6 +247,18 @@ pub fn traffic_keys(secret: &[u8]) -> Result<TrafficKeys, Error> {
     expand_label(secret, "key", &[], &mut key)?;
     expand_label(secret, "iv", &[], &mut iv)?;
     Ok(TrafficKeys { key, iv })
+}
+
+/// The next generation of an application traffic secret (RFC 8446 §4.6.3):
+/// HKDF-Expand-Label with the label `traffic upd`, an empty context, and the
+/// hash's own length. Public because it is the one step in the record layer that
+/// cannot be seen in the bytes: a key update looks like any other record, and a
+/// test that builds the record after one has to make the same step the connection
+/// makes, or it is testing its own arithmetic.
+pub fn next_secret(secret: &[u8; 32]) -> Result<[u8; 32], Error> {
+    let mut out = [0u8; 32];
+    expand_label(secret, "traffic upd", &[], &mut out)?;
+    Ok(out)
 }
 
 pub fn finished_key(secret: &[u8]) -> Result<[u8; 32], Error> {
@@ -793,6 +818,8 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
             chain_links: links,
             read: traffic_keys(&read_secret)?,
             write: traffic_keys(&write_secret)?,
+            read_secret,
+            write_secret,
         },
         client_finished: sealed,
     })
@@ -813,28 +840,59 @@ pub enum Read {
     Closed,
 }
 
-/// An established connection: the two application keys, the sequence numbers that
-/// go with them, and the one bit that says whether the server said goodbye.
+/// An established connection: the two application keys, the secrets they came
+/// from, the sequence numbers that go with them, and the one bit that says
+/// whether the server said goodbye.
 ///
-/// Not implemented, and refused by name rather than ignored: a key update (RFC
-/// 8446 §4.6.3), which would need a new record key and a new sequence, and any
-/// other handshake message after the handshake. A client that ignored one would
-/// keep reading with a key the server had already retired, and the failure would
-/// surface as a bad tag somewhere else entirely.
+/// A handshake message after the handshake is not a protocol error: ordinary
+/// servers send two of them. A session ticket (RFC 8446 §4.6.1) is a server
+/// offering to resume this connection later; this client does not resume, so the
+/// ticket is read and dropped. Refusing it, which is what this did until a real
+/// site sent one, is a client that cannot fetch github.com: the server answers the
+/// request and sends a ticket before the body, and the ticket was the last thing
+/// the client ever saw. A key update (§4.6.3) is the server retiring a record key:
+/// the read secret moves to its next generation, the read sequence goes back to
+/// zero, and if the server asked for one in return, the acknowledgement goes out
+/// before this side sends anything else. Any other handshake message is refused by
+/// name, because there is nothing here it could mean.
 pub struct Application {
+    read_secret: [u8; 32],
+    write_secret: [u8; 32],
     read: TrafficKeys,
     write: TrafficKeys,
     read_seq: u64,
     write_seq: u64,
     closed: bool,
+    /// The part of a handshake message that has arrived so far. §5.1 lets one
+    /// message cross a record boundary, and a ticket split in two is still one
+    /// ticket.
+    pending: Vec<u8>,
+    /// The request_update byte the server asked for and this side owes it. A read
+    /// is handed a source and nothing to write to, so the acknowledgement waits for
+    /// the first call that has a sink.
+    owed_update: Option<u8>,
 }
 
 impl Application {
     pub fn new(session: &Session) -> Application {
-        Application { read: session.read, write: session.write, read_seq: 0, write_seq: 0, closed: false }
+        Application {
+            read_secret: session.read_secret,
+            write_secret: session.write_secret,
+            read: session.read,
+            write: session.write,
+            read_seq: 0,
+            write_seq: 0,
+            closed: false,
+            pending: Vec::new(),
+            owed_update: None,
+        }
     }
 
     pub fn write(&mut self, sink: &mut dyn Sink, bytes: &[u8]) -> Result<(), Error> {
+        // Before anything else goes out: a server that asked for a key update and
+        // then read a record sealed with the key it retired would drop the
+        // connection, and the write would look like the thing that failed.
+        self.send_owed_update(sink)?;
         if bytes.len() > MAX_APPLICATION {
             return Err(handshake_refusal(format!(
                 "{} bytes in one write, and one record carries at most {}",
@@ -867,13 +925,96 @@ impl Application {
                     return Err(alert(&payload));
                 }
                 CONTENT_HANDSHAKE => {
-                    return Err(handshake_refusal(
-                        "the server sent a handshake message on an established connection, and this client implements none of them after the handshake: a key update would need a new record key, and reading on with the old one would fail somewhere else".into(),
-                    ));
+                    self.after_handshake(&payload)?;
+                    continue;
                 }
                 other => {
                     return Err(handshake_refusal(format!(
                         "a record of type {} arrived on an established connection",
+                        other
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Sends the key update the server asked for, if it asked for one. This is the
+    /// half of §4.6.3 that a read cannot do on its own: a read is given a source
+    /// and nothing to write to, so the answer is owed until a call arrives that has
+    /// somewhere to put it.
+    pub fn send_owed_update(&mut self, sink: &mut dyn Sink) -> Result<(), Error> {
+        let request = match self.owed_update.take() {
+            Some(request) => request,
+            None => return Ok(()),
+        };
+        // The acknowledgement goes out under the keys this side is still using, and
+        // the write secret moves only after it: the record carrying it is the last
+        // one sealed with the old key.
+        write_record(sink, Some(&self.write), &mut self.write_seq, CONTENT_HANDSHAKE, &message(HS_KEY_UPDATE, &[request]))?;
+        self.write_secret = next_secret(&self.write_secret)?;
+        self.write = traffic_keys(&self.write_secret)?;
+        self.write_seq = 0;
+        Ok(())
+    }
+
+    /// A record's worth of handshake messages: one, several, or part of one. A
+    /// session ticket is dropped, a key update is applied, and anything else is
+    /// refused with the type it carried.
+    fn after_handshake(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.pending.extend_from_slice(bytes);
+        if self.pending.len() > MAX_AFTER_HANDSHAKE {
+            return Err(handshake_refusal(format!(
+                "{} bytes of a handshake message after the handshake, and the two this client has a use for are far smaller than {}",
+                self.pending.len(),
+                MAX_AFTER_HANDSHAKE
+            )));
+        }
+        loop {
+            let (kind, body) = {
+                let mut r = Bytes::new(&self.pending);
+                if self.pending.len() < 4 {
+                    return Ok(());
+                }
+                let kind = r.u8()?;
+                let len = r.u24()?;
+                if self.pending.len() < 4 + len {
+                    return Ok(());
+                }
+                (kind, r.take(len)?.to_vec())
+            };
+            self.pending.drain(..4 + body.len());
+            match kind {
+                HS_NEW_SESSION_TICKET => {
+                    // Nothing is kept. A ticket is a secret this client would hold
+                    // and never spend, and a client that does not resume has no use
+                    // for one. Dropping it is what makes a server that sends a
+                    // ticket before the body readable at all.
+                }
+                HS_KEY_UPDATE => {
+                    let request = match body.as_slice() {
+                        [0] => 0u8,
+                        [1] => 1u8,
+                        other => {
+                            return Err(handshake_refusal(format!(
+                                "a key update carries one byte, 0 or 1, and this one carries {:?}",
+                                other
+                            )));
+                        }
+                    };
+                    self.read_secret = next_secret(&self.read_secret)?;
+                    self.read = traffic_keys(&self.read_secret)?;
+                    self.read_seq = 0;
+                    if request == 1 {
+                        // update_not_requested, and not the byte that arrived: a
+                        // client that echoed update_requested would be asking the
+                        // server to update again, and the two sides would update at
+                        // each other forever.
+                        self.owed_update = Some(0);
+                    }
+                }
+                other => {
+                    return Err(handshake_refusal(format!(
+                        "the server sent handshake message type {} after the handshake, and the only two this client has a use for are a session ticket, which it drops, and a key update, which it honours",
                         other
                     )));
                 }
@@ -887,6 +1028,7 @@ impl Application {
         if self.closed {
             return Ok(());
         }
+        self.send_owed_update(sink)?;
         self.closed = true;
         write_record(sink, Some(&self.write), &mut self.write_seq, CONTENT_ALERT, &[1, 0])
     }
@@ -921,12 +1063,19 @@ impl crate::tcp::Stream for Secure<'_> {
             if self.closed {
                 return Ok(0);
             }
-            match self.app.read(self.conn)? {
+            let read = self.app.read(self.conn);
+            // A key update the server asked for is answered before this side reads
+            // on or writes anything else, and the read may have been the thing that
+            // brought the request in.
+            let acked = self.app.send_owed_update(self.conn);
+            match read? {
                 Read::Closed => {
+                    acked?;
                     self.closed = true;
                     return Ok(0);
                 }
                 Read::Data(bytes) => {
+                    acked?;
                     self.pending = bytes;
                     self.at = 0;
                 }
