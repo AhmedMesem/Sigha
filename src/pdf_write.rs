@@ -1296,6 +1296,77 @@ fn coverage_refusal(gaps: &[(char, usize)]) -> String {
     )
 }
 
+/// One stroke on a page: two points and the colour it is drawn in.
+pub struct PageLine {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub rgb: [u8; 3],
+}
+
+/// Write one page of strokes.
+///
+/// This is not the document writer with a flag: a laid-out document and a drawing
+/// are different things. A document arrives as blocks to be laid out in a column
+/// with fonts; a drawing arrives already placed, in its own coordinates, and what
+/// it needs is a page whose lines are lines. No font is embedded, so no text is
+/// written here: the caller's loss table says what the drawing's text was.
+///
+/// The coordinates are the caller's, in PDF points with y up.
+pub fn render_page(lines: &[PageLine], page: (f32, f32), out: &str) -> Res<()> {
+    let (w, h) = (page.0.max(1.0), page.1.max(1.0));
+    let mut content = String::with_capacity(24 * lines.len() + 32);
+    content.push_str("0.35 w 1 J\n");
+    let mut current: Option<[u8; 3]> = None;
+    for l in lines {
+        if current != Some(l.rgb) {
+            content.push_str(&format!(
+                "{:.4} {:.4} {:.4} RG\n",
+                l.rgb[0] as f32 / 255.0,
+                l.rgb[1] as f32 / 255.0,
+                l.rgb[2] as f32 / 255.0
+            ));
+            current = Some(l.rgb);
+        }
+        content.push_str(&format!(
+            "{:.3} {:.3} m {:.3} {:.3} l S\n",
+            l.x0, l.y0, l.x1, l.y1
+        ));
+    }
+
+    let mut buf = String::from("%PDF-1.4\n");
+    let mut offsets: Vec<usize> = Vec::new();
+    let mut obj = |buf: &mut String, offsets: &mut Vec<usize>, body: &str| {
+        offsets.push(buf.len());
+        buf.push_str(&format!("{} 0 obj\n{body}\nendobj\n", offsets.len()));
+    };
+    obj(&mut buf, &mut offsets, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(&mut buf, &mut offsets, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    obj(
+        &mut buf,
+        &mut offsets,
+        &format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.2} {h:.2}] /Contents 4 0 R /Resources << >> >>"),
+    );
+    obj(
+        &mut buf,
+        &mut offsets,
+        &format!("<< /Length {} >>\nstream\n{content}endstream", content.len()),
+    );
+    let xref = buf.len();
+    buf.push_str(&format!("xref\n0 {}\n", offsets.len() + 1));
+    buf.push_str("0000000000 65535 f \n");
+    for o in &offsets {
+        buf.push_str(&format!("{o:010} 00000 n \n"));
+    }
+    buf.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        offsets.len() + 1
+    ));
+    std::fs::write(out, buf).map_err(|e| format!("{out}: {e}"))?;
+    Ok(())
+}
+
 pub fn render(doc: &Doc, out: &str) -> Res<Report> {
     render_with(doc, out, false)
 }
