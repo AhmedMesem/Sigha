@@ -5,7 +5,7 @@
 //! every literal in the window sources: a right-to-left line in a test is text
 //! no window shows, and it belongs beside the other test modules.
 
-use crate::wui::x11::selection_reply;
+use crate::wui::x11::{notify_property, selection_reply};
 
 #[test]
 fn a_request_for_the_types_offers_the_text_and_nothing_else() {
@@ -31,4 +31,14 @@ fn a_request_for_a_type_this_does_not_serve_is_answered_with_nothing() {
     let (ty, data) = selection_reply(100, 101, 102, 999, "hi");
     assert_eq!(ty, 0);
     assert!(data.is_empty());
+}
+
+#[test]
+fn a_notify_names_the_property_the_answer_was_written_to() {
+    assert_eq!(notify_property(true, 249), 249);
+}
+
+#[test]
+fn a_notify_names_no_property_when_the_write_failed() {
+    assert_eq!(notify_property(false, 249), 0);
 }
