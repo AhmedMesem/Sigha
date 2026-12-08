@@ -289,7 +289,7 @@ enum Fail {
 struct PreviewStore {
     tx: std::sync::mpsc::Sender<(PreviewKey, String, String)>,
     rx: std::sync::mpsc::Receiver<(PreviewKey, Preview)>,
-    cache: std::collections::HashMap<PreviewKey, (Preview, u64)>,
+    cache: std::collections::HashMap<PreviewKey, (Preview, u64, Stamp)>,
     pending: std::collections::HashMap<PreviewKey, std::time::Instant>,
     tick: u64,
     // how many previews have come back from the worker, ever. The loop
@@ -303,6 +303,25 @@ struct PreviewStore {
 
 type PreviewKey = (String, String);
 
+// What the file looked like when its preview was made: its length and the
+// time it was last written. A preview is an answer about one file at one
+// moment, and the file can be written again under the window: a conversion
+// that finished, an editor saving, a download completing. The stamp is what
+// lets the store notice that the answer it holds is about a file that is no
+// longer there.
+type Stamp = Option<(u64, Option<std::time::SystemTime>)>;
+
+fn stamp_of(path: &str) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()))
+}
+
+// What the stamp does not catch, so that nobody has to guess: a file written
+// again inside the same timestamp tick with the same length. The pair is what
+// a metadata call can tell us once per frame without opening the file, and the
+// hole is a file rewritten within that tick, which a person saving by hand
+// cannot do and a download finishing can. A preview that is one tick stale is
+// the cost of not hashing the file on every frame.
 const PREVIEW_CACHE_CAP: usize = 4;
 
 impl PreviewStore {
@@ -348,7 +367,7 @@ impl PreviewStore {
             self.pending.remove(&key);
             self.tick += 1;
             self.arrived += 1;
-            self.cache.insert(key, (p, self.tick));
+            self.cache.insert(key.clone(), (p, self.tick, stamp_of(&key.0)));
             self.trim();
         }
     }
@@ -358,7 +377,7 @@ impl PreviewStore {
             let Some(old) = self
                 .cache
                 .iter()
-                .min_by_key(|(_, (_, seen))| *seen)
+                .min_by_key(|(_, (_, seen, _))| *seen)
                 .map(|(k, _)| k.clone())
             else {
                 break;
@@ -376,7 +395,19 @@ impl PreviewStore {
         self.drain();
         self.tick += 1;
         let key: PreviewKey = (path.clone(), kind.clone());
-        if let Some((p, seen)) = self.cache.get_mut(&key) {
+        // an answer about the file as it was when the preview was made is not
+        // an answer about the file as it is now: a file written again since
+        // then is asked for again, and the old answer is dropped rather than
+        // handed back
+        let stale = match self.cache.get(&key) {
+            Some((_, _, stamp)) => *stamp != stamp_of(&path),
+            None => false,
+        };
+        if stale {
+            self.cache.remove(&key);
+            self.pending.remove(&key);
+        }
+        if let Some((p, seen, _)) = self.cache.get_mut(&key) {
             *seen = self.tick;
             return p.clone();
         }
@@ -389,7 +420,7 @@ impl PreviewStore {
 
     fn fail_for(&mut self, path: &str) -> Option<Fail> {
         self.drain();
-        self.cache.iter().find_map(|((p, _), (v, _))| match v {
+        self.cache.iter().find_map(|((p, _), (v, _, _))| match v {
             Preview::Error(f, _) if p == path => Some(*f),
             _ => None,
         })
@@ -2544,6 +2575,7 @@ impl Demo {
         };
         let mut store = self.previews.borrow_mut();
         store.pending.remove(&(read.clone(), kind.clone()));
+        let stamp = stamp_of(&read);
         store.cache.insert(
             (read, kind),
             (
@@ -2553,6 +2585,7 @@ impl Demo {
                     total: 1,
                 },
                 1,
+                stamp,
             ),
         );
     }
@@ -7993,6 +8026,85 @@ mod marker_tests {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    fn wait_for_the_worker(store: &mut PreviewStore, drawn: u64) {
+        let mut waited = 0;
+        while store.arrived == drawn && waited < 300 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            store.drain();
+            waited += 1;
+        }
+        assert!(store.arrived != drawn, "the preview never came back");
+    }
+
+    // A preview is an answer about one file at one moment. A file written
+    // again under the window is a different file, and the answer made about
+    // the old one must not be handed back for it.
+    #[test]
+    fn a_file_written_again_is_asked_for_again() {
+        let dir = std::env::temp_dir().join(format!("sigha-hang-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+        let file = dir.join("one.txt");
+        std::fs::write(&file, "first\n").expect("a file to preview");
+        let path = file.to_string_lossy().into_owned();
+
+        let mut store = PreviewStore::new();
+        let drawn = store.arrived;
+        assert!(matches!(
+            store.get(path.clone(), "txt".to_string()),
+            Preview::Loading
+        ));
+        wait_for_the_worker(&mut store, drawn);
+        let first = store.get(path.clone(), "txt".to_string());
+        assert!(
+            matches!(&first, Preview::Text(l) if l.len() == 1),
+            "the first answer is the file as it was"
+        );
+
+        std::fs::write(&file, "first\nsecond\n").expect("the file is written again");
+        let again = store.get(path.clone(), "txt".to_string());
+        assert!(
+            matches!(again, Preview::Loading),
+            "the answer about the old file is not handed back for the new one"
+        );
+
+        let drawn = store.arrived;
+        wait_for_the_worker(&mut store, drawn);
+        let after = store.get(path, "txt".to_string());
+        assert!(
+            matches!(&after, Preview::Text(l) if l.len() == 2),
+            "the second answer is the file as it is now"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The other direction, and the one that keeps the cache a cache: a file
+    // nobody wrote to is asked about once, however many frames draw it.
+    #[test]
+    fn a_file_that_was_not_written_again_is_not_asked_for_twice() {
+        let dir = std::env::temp_dir().join(format!("sigha-quiet-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+        let file = dir.join("still.txt");
+        std::fs::write(&file, "one line\n").expect("a file to preview");
+        let path = file.to_string_lossy().into_owned();
+
+        let mut store = PreviewStore::new();
+        let drawn = store.arrived;
+        let _ = store.get(path.clone(), "txt".to_string());
+        wait_for_the_worker(&mut store, drawn);
+        let _ = store.get(path.clone(), "txt".to_string());
+        let asked = store.requests;
+        for _ in 0..5 {
+            let _ = store.get(path.clone(), "txt".to_string());
+        }
+        assert_eq!(
+            store.requests, asked,
+            "a file nobody wrote to is not asked for again, however many frames draw it"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     // A failed preview shows the sentence the table has for that kind of
     // failure, and under it the reason the loader gave: the file it is about
