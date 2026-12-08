@@ -36,6 +36,13 @@ pub struct Stream {
     pub format_tag: u16,
 
     pub channels: u16,
+
+    /// The bytes a decoder needs that the fixed fields above cannot hold: the
+    /// audio config that follows the eighteen fixed bytes of the format chunk,
+    /// or the video config that follows the forty-byte header. Empty when the
+    /// file carries none, and empty is worth reporting: a track whose codec
+    /// needs a config and has none is a track a player cannot start on.
+    pub config: Vec<u8>,
 }
 
 impl Stream {
@@ -385,6 +392,7 @@ impl Ctx {
         let mut compression = [0u8; 4];
         let mut format_tag = 0u16;
         let mut channels = 0u16;
+        let mut config: Vec<u8> = Vec::new();
         for ch in &chs {
             match &ch.id {
                 b"strh" => {
@@ -409,6 +417,7 @@ impl Ctx {
                         width = le32(ch.body, 4).unwrap_or(0);
                         height = le32(ch.body, 8).unwrap_or(0);
                         label = video_label(fourcc);
+                        config = ch.body.get(40..).map(|b| b.to_vec()).unwrap_or_default();
                     }
                     _ => {
                         let tag = le16(ch.body, 0).unwrap_or(0);
@@ -419,6 +428,8 @@ impl Ctx {
                         block_align = le16(ch.body, 12).unwrap_or(block_align);
                         bits = le16(ch.body, 14).unwrap_or(0);
                         label = audio_label(tag, bits);
+                        let extra = le16(ch.body, 16).unwrap_or(0) as usize;
+                        config = ch.body.get(18..18 + extra).map(|b| b.to_vec()).unwrap_or_default();
                     }
                 },
                 _ => {}
@@ -458,6 +469,7 @@ impl Ctx {
             compression,
             format_tag,
             channels,
+            config,
         });
         Ok(())
     }
