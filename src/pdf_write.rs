@@ -80,14 +80,20 @@ impl Fonts {
         Ok(Fonts { f, refused: Default::default() })
     }
 
-    fn line_box(&self) -> f32 {
-        // the tallest box of the faces a line can be drawn in: ascender minus
-        // descender plus the face's own line gap, as a multiple of the size.
-        // A pitch below this puts the next line's ascenders inside this one's
-        // descenders, which is what a page preview shows as lines colliding.
+    fn line_box_for(&self, text: &str) -> f32 {
+        // the tallest box among the faces this paragraph is drawn with, as a
+        // multiple of the size: ascender minus descender plus the face's own
+        // line gap. The faces it is drawn with, not the faces this document
+        // loaded: an English paragraph does not pay for the Arabic face just
+        // because some other paragraph in the document needs it, and a pitch
+        // below the box of a face the paragraph does use puts the next line's
+        // ascenders inside this one's descenders.
+        let arabic = text.chars().any(crate::script::is_rtl);
         self.f
             .iter()
-            .map(|f| {
+            .enumerate()
+            .filter(|(i, _)| arabic || (*i != ARABIC && *i != ARABIC_BOLD))
+            .map(|(_, f)| {
                 let upm = f.parsed.units_per_em() as f32;
                 let upm = if upm > 0.0 { upm } else { 1000.0 };
                 (f.parsed.ascender() - f.parsed.descender() + f.parsed.line_gap()) as f32 / upm
@@ -593,8 +599,12 @@ impl Ctx {
         out
     }
 
-    fn pitch(&self, size: f32) -> f32 {
-        size * self.fonts.line_box()
+    /// The distance from one line of this paragraph to the next. The paragraph
+    /// is the unit and not the line: the lines of a paragraph share one pitch,
+    /// so a paragraph that mixes the two faces takes the taller one for all of
+    /// its lines rather than setting them at two different distances.
+    fn pitch(&self, text: &str, size: f32) -> f32 {
+        size * self.fonts.line_box_for(text)
     }
 
     fn para(
@@ -664,7 +674,7 @@ impl Ctx {
         if self.pdf.y < PAGE_H - MARGIN - 1.0 {
             self.pdf.y -= before;
         }
-        let leading = self.pitch(size);
+        let leading = self.pitch(&text_of(inlines), size);
         self.pdf.ensure(leading + after + 4.0);
         self.para(inlines, size, leading, true, 0.0, None);
         self.pdf.y -= after;
@@ -672,8 +682,8 @@ impl Ctx {
 
     fn list(&mut self, ordered: bool, items: &[(u8, Vec<Inline>)]) {
         let size = 11.0;
-        let leading = self.pitch(size);
         for (level, inl) in items {
+            let leading = self.pitch(&text_of(inl), size);
             if ordered {
                 self.ordered_run += 1;
             }
@@ -692,7 +702,7 @@ impl Ctx {
 
     fn code(&mut self, code: &str) {
         let size = 9.0;
-        let leading = self.pitch(size);
+        let leading = self.pitch(code, size);
         for line in code.lines() {
             self.pdf.ensure(leading + 4.0);
             let y = self.pdf.y;
@@ -720,7 +730,7 @@ impl Ctx {
     fn quote(&mut self, inlines: &[Inline]) {
         let start_y = self.pdf.y;
         
-        let leading = self.pitch(11.0);
+        let leading = self.pitch(&text_of(inlines), 11.0);
         let rtl = self.para(inlines, 11.0, leading, false, 14.0, None);
         let end_y = self.pdf.y + 4.0;
         let x = if rtl {
@@ -740,7 +750,14 @@ impl Ctx {
 
     fn table(&mut self, header: &Option<Vec<String>>, rows: &[Vec<String>]) {
         let size = 9.5;
-        let leading = self.pitch(size);
+        let mut table_text = String::new();
+        for row in header.iter().chain(rows.iter()) {
+            for cell in row {
+                table_text.push_str(cell);
+                table_text.push(' ');
+            }
+        }
+        let leading = self.pitch(&table_text, size);
         
         const CELL_INSET: f32 = 6.0;
         let cols = header
@@ -855,7 +872,7 @@ impl Ctx {
         match b {
             Block::Heading(l, i) => self.heading(*l, i),
             Block::Para(i) => {
-                let leading = self.pitch(11.0);
+                let leading = self.pitch(&text_of(i), 11.0);
                 self.pdf.ensure(leading);
                 self.para(i, 11.0, leading, false, 0.0, None);
                 self.pdf.y -= 6.0;
@@ -915,8 +932,9 @@ impl Ctx {
                     }
                 }
                 
-                let leading = self.pitch(10.0);
-                self.para(&plain(&format!("[image: {}] {}", alt, src)), 10.0, leading, false, 0.0, None);
+                let caption = plain(&format!("[image: {}] {}", alt, src));
+                let leading = self.pitch(&text_of(&caption), 10.0);
+                self.para(&caption, 10.0, leading, false, 0.0, None);
                 self.pdf.y -= 4.0;
             }
         }
@@ -1926,6 +1944,124 @@ mod tests {
         );
     }
 
+    // The box a face asks for, read out of the face itself: ascender minus
+    // descender plus the line gap, as a multiple of the size. Read rather than
+    // written down, so the day a face changes the test follows it instead of
+    // becoming the thing that is wrong.
+    fn face_box(slot: crate::font_source::Slot) -> f32 {
+        let f = crate::font_source::face(slot).expect("a face");
+        let p = crate::font_parse::Font::parse_owned(std::sync::Arc::from(f.bytes))
+            .expect("a parsed face");
+        let upm = p.units_per_em() as f32;
+        (p.ascender() - p.descender() + p.line_gap()) as f32 / upm
+    }
+
+    // Where the drawn baselines of a document are, and the size they were drawn
+    // at, taken from the ops rather than from the layout that produced them.
+    fn drawn_baselines(doc: &Doc, only: Option<usize>) -> (Vec<f32>, f32) {
+        let fonts = Fonts::load().expect("a face for each slot");
+        let mut ctx = Ctx {
+            pdf: Pdf::new(),
+            fonts,
+            ordered_run: 0,
+            replaced: Vec::new(),
+        };
+        for b in &doc.blocks {
+            ctx.block(b);
+        }
+        ctx.pdf.finish();
+        let mut ys: Vec<f32> = Vec::new();
+        let mut size = 0.0f32;
+        for page in &ctx.pdf.pages {
+            for op in page {
+                if let Op::Text { font, size: s, glyphs, .. } = op {
+                    if only.map(|want| want == *font).unwrap_or(true) {
+                        for g in glyphs {
+                            if !ys.iter().any(|y| (y - g.2).abs() <= 0.5) {
+                                ys.push(g.2);
+                            }
+                            size = *s;
+                        }
+                    }
+                }
+            }
+        }
+        ys.sort_by(|a, b| b.partial_cmp(a).unwrap());
+        (ys, size)
+    }
+
+    fn doc_of(blocks: Vec<Block>) -> Doc {
+        Doc {
+            title: None,
+            date1904: false,
+            blocks,
+        }
+    }
+
+    const ENGLISH: &str = "The committee read the draft twice and asked for two changes before the \
+        numbers could be agreed, which pushed the report past the end of the quarter and into the \
+        next one, where the same questions were asked again and answered in the same order.";
+
+    // A paragraph with no Arabic in it is set at the Latin face's box, and it is
+    // the same distance whether or not the document also carries an Arabic
+    // paragraph. The second half is the one that catches a fix that takes the
+    // tallest face in the document instead of the tallest face in the paragraph.
+    #[test]
+    fn an_english_paragraph_is_set_at_the_english_face_box() {
+        let arabic = Block::Para(plain(
+            "\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639} \
+             \u{627}\u{644}\u{641}\u{627}\u{62a}\u{648}\u{631}\u{629} \
+             \u{648}\u{627}\u{644}\u{628}\u{646}\u{62f} \u{627}\u{644}\u{62b}\u{627}\u{646}\u{64a} \
+             \u{648}\u{627}\u{644}\u{634}\u{631}\u{637} \u{627}\u{644}\u{623}\u{648}\u{644} \
+             \u{648}\u{627}\u{644}\u{62b}\u{627}\u{644}\u{62b}",
+        ));
+        let alone = doc_of(vec![Block::Para(plain(ENGLISH))]);
+        let beside = doc_of(vec![arabic, Block::Para(plain(ENGLISH))]);
+
+        for (name, doc) in [("alone", &alone), ("beside an Arabic paragraph", &beside)] {
+            let (ys, size) = drawn_baselines(doc, Some(LATIN));
+            assert!(
+                ys.len() >= 3,
+                "{name}: the English paragraph drew {} lines, and the case needs three",
+                ys.len()
+            );
+            let want = face_box(crate::font_source::Slot::Latin) * size;
+            for pair in ys.windows(2) {
+                let d = (pair[0] - pair[1]).abs();
+                assert!(
+                    (d - want).abs() < 0.05,
+                    "{name}: two English lines are {d} apart where the Latin face asks for {want} at {size} pt"
+                );
+            }
+        }
+    }
+
+    // A paragraph that mixes the two faces takes the taller face for all of its
+    // lines. The paragraph is the unit: a rule that took the faces of each line
+    // would set the Arabic line and the English line at two different distances
+    // and the block would come apart.
+    #[test]
+    fn a_paragraph_that_mixes_the_two_faces_takes_the_taller_one_for_every_line() {
+        let mixed = format!(
+            "\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639} {ENGLISH}"
+        );
+        let doc = doc_of(vec![Block::Para(plain(&mixed))]);
+        let (ys, size) = drawn_baselines(&doc, None);
+        assert!(
+            ys.len() >= 2,
+            "the mixed paragraph drew {} lines, and the case needs two",
+            ys.len()
+        );
+        let want = face_box(crate::font_source::Slot::Arabic) * size;
+        for pair in ys.windows(2) {
+            let d = (pair[0] - pair[1]).abs();
+            assert!(
+                (d - want).abs() < 0.05,
+                "two lines of a mixed paragraph are {d} apart where the Arabic face asks for {want} at {size} pt"
+            );
+        }
+    }
+
     fn three_lines() -> Doc {
         Doc {
             title: None,
@@ -1944,12 +2080,16 @@ mod tests {
     #[test]
     fn two_list_lines_stand_at_least_one_line_box_apart() {
         let fonts = Fonts::load().expect("a face for each slot");
-        let need = 11.0 * fonts.line_box();
+        // the box of the face the line is drawn with, not the box of the tallest
+        // face the document loaded: an item with no Arabic in it stands at the
+        // Latin face's box and does not pay for the Arabic one
+        let latin_box = fonts.line_box_for("alpha");
+        let arabic_box = fonts.line_box_for("\u{628}\u{646}\u{62f}");
+        let need = 11.0 * latin_box;
         assert!(
-            fonts.line_box() > 1.5,
-            "the arabic face's own box is {:.3} of the size, which is what makes a \
-             narrower pitch collide",
-            fonts.line_box()
+            arabic_box > latin_box,
+            "the Arabic face's box is {arabic_box:.3} of the size against the Latin face's \
+             {latin_box:.3}, and the taller of the two is what a paragraph that uses it must clear"
         );
         let ys = baselines(&three_lines());
         assert!(ys.len() >= 3, "three list lines, got {ys:?}");
