@@ -11,6 +11,14 @@ pub struct Repaired {
     pub sentence: String,
 }
 
+/// Repair a damaged file into `dest`, when this build knows a way to.
+///
+/// A repair that rebuilds a table appends it: the copy still carries the table
+/// the damaged file had, and that table describes bytes that are no longer where
+/// it says they are. The rebuilt table is the last one in the file, so anything
+/// reading a repaired file has to take the last table and the last /Size. The
+/// first table is the stale one, and reading it gives a confident wrong answer
+/// rather than an error.
 pub fn attempt(kind: &str, path: &Path, dest: &Path) -> Option<Repaired> {
     match kind {
         "pdf" => repair_pdf(path, dest),
@@ -172,17 +180,32 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
     }
     let xref_at = out.len();
     out.extend_from_slice(b"xref\n");
-    out.extend_from_slice(format!("0 {}\n", offsets.len() + 1).as_bytes());
+    // One entry per object number below /Size, in number order, because that is
+    // how a reader indexes the table: the entry at n describes object n. A
+    // number the file does not carry is written free rather than skipped, which
+    // would move every entry after it onto the wrong object. The padding is
+    // bounded because a stray run of digits in a damaged file can name an object
+    // near the top of the range, and padding up to there is gigabytes of table
+    // for a document that holds a handful of objects: a file shaped like that is
+    // refused rather than half-repaired.
+    const MAX_FREE_ENTRIES: u64 = 1 << 16;
+    let highest = u64::from(offsets.keys().next_back().copied().unwrap_or(0));
+    let size = highest + 1;
+    if size - offsets.len() as u64 > MAX_FREE_ENTRIES {
+        return None;
+    }
+    out.extend_from_slice(format!("0 {}\n", size).as_bytes());
     out.extend_from_slice(b"0000000000 65535 f \n");
     let mut recovered = 0usize;
-    for (num, off) in &offsets {
-        if *num == 0 {
-            continue;
+    for num in 1..size {
+        match offsets.get(&(num as u32)) {
+            Some(off) => {
+                out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+                recovered += 1;
+            }
+            None => out.extend_from_slice(b"0000000000 00001 f \n"),
         }
-        out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
-        recovered += 1;
     }
-    let size = offsets.keys().next_back().copied().unwrap_or(0) + 1;
     out.extend_from_slice(
         format!(
             "trailer\n<< /Size {} /Root {} 0 R >>\nstartxref\n{}\n%%EOF\n",
@@ -580,6 +603,176 @@ mod tests {
     fn plain_ascii_is_never_guessed() {
         assert!(decode_text(b"plain ascii text with no high bytes").is_none());
     }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-repair-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The route a person takes: the file is named by the same sniffer the
+    /// conversion uses, and the name it returns is what the repair is asked for.
+    /// Nothing here calls a repair function by name.
+    fn repaired(kind: &str, src: &std::path::Path, dest: &std::path::Path) -> Option<Repaired> {
+        let path = src.to_string_lossy().into_owned();
+        let id = crate::sniff::identify(&path).expect("the file is identified");
+        let named = id.kind("pdf").expect("the file is named");
+        assert_eq!(named, kind, "the sniffer names the file what the repair is asked for");
+        attempt(named, src, dest)
+    }
+
+    /// Walk the table a repair appended. The entry a reader finds at object
+    /// number n has to describe object n, a number the file does not carry has to
+    /// be marked free, and the table has to hold one entry for every number below
+    /// /Size.
+    fn walk_the_rebuilt_table(out: &[u8], free: &[usize]) {
+        let text = String::from_utf8_lossy(out).into_owned();
+        let at = text.rfind("\nxref\n").expect("the repair appends a table") + 1;
+        let mut lines = text[at..].lines();
+        assert_eq!(lines.next(), Some("xref"));
+        let head: Vec<&str> = lines.next().expect("the subsection header").split(' ').collect();
+        let first: usize = head[0].parse().expect("a first object number");
+        let count: usize = head[1].parse().expect("a count of entries");
+        assert_eq!(first, 0, "the table starts at object 0");
+        let entries: Vec<&str> = lines.take(count).collect();
+        assert_eq!(entries.len(), count, "the table must hold the count it declares");
+
+        let after = &text[text.rfind("/Size").expect("the trailer") + 5..];
+        let size: usize = after
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .expect("a size");
+        assert_eq!(count, size, "there is one entry per object number below /Size");
+
+        for (n, line) in entries.iter().enumerate() {
+            let field: Vec<&str> = line.split(' ').collect();
+            let off: usize = field[0].parse().expect("an offset");
+            let in_use = field[2] == "n";
+            if free.contains(&n) {
+                assert!(!in_use, "object {n} is not in the file, so its entry is free");
+                continue;
+            }
+            assert!(in_use, "object {n} is in the file and must be in use");
+            let want = format!("{n} 0 obj");
+            assert!(
+                text[off..].starts_with(&want),
+                "the entry at {n} points at {:?}, not at {want}",
+                &text[off..(off + 12).min(text.len())]
+            );
+        }
+    }
+
+    /// The objects a file carries: the number, and the offset of its digits,
+    /// which is where the table's entry for it has to point.
+    fn objects(bytes: &[u8]) -> Vec<(u32, usize)> {
+        let mut found = Vec::new();
+        let mut i = 0usize;
+        while let Some(p) = find(&bytes[i..], b" 0 obj") {
+            let at = i + p;
+            let mut start = at;
+            while start > 0 && bytes[start - 1].is_ascii_digit() {
+                start -= 1;
+            }
+            if start < at {
+                if let Ok(n) = std::str::from_utf8(&bytes[start..at]).unwrap_or("").parse::<u32>() {
+                    found.push((n, start));
+                }
+            }
+            i = at + 6;
+        }
+        found
+    }
+
+    #[test]
+    fn a_gap_in_the_object_numbers_does_not_shift_the_table() {
+        let dir = scratch("gap");
+        let src = dir.join("gap.pdf");
+        // Object numbers 3 and 4 are not in the file, the way a file that lost a
+        // chunk of itself reads.
+        std::fs::write(
+            &src,
+            "%PDF-1.4\n\
+             1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n\
+             5 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
+        )
+        .unwrap();
+
+        let made = repaired("pdf", &src, &dir).expect("a file with object headers is repaired");
+        let out = std::fs::read(&made.path).unwrap();
+        walk_the_rebuilt_table(&out, &[0, 3, 4]);
+    }
+
+    /// A real page, written by this build's own writer and opened by its own
+    /// reader, then one whole object cut out of the middle of it the way a file
+    /// that lost a chunk of itself reads.
+    #[test]
+    fn a_real_pdf_with_an_object_cut_out_is_repaired_onto_the_right_objects() {
+        let dir = scratch("real");
+        let whole = dir.join("whole.pdf");
+        let lines = [
+            crate::pdf_write::PageLine { x0: 40.0, y0: 40.0, x1: 555.0, y1: 802.0, w: 1.0, rgb: [0, 0, 0] },
+            crate::pdf_write::PageLine { x0: 40.0, y0: 802.0, x1: 555.0, y1: 40.0, w: 1.0, rgb: [200, 30, 30] },
+        ];
+        crate::pdf_write::render_page(&lines, (595.0, 842.0), &whole.to_string_lossy())
+            .expect("a page of strokes");
+        let whole_s = whole.to_string_lossy().into_owned();
+        assert_eq!(
+            crate::pdf_read::page_count(&whole_s).expect("this build's reader opens its own page"),
+            1,
+            "the file the writer made is a PDF this build can read"
+        );
+
+        let bytes = std::fs::read(&whole).unwrap();
+        let carried = objects(&bytes);
+        assert!(carried.len() >= 4, "the writer makes a handful of objects: {carried:?}");
+        // Cut an object that is neither the catalog nor the page tree, so what is
+        // left is still a file a repair can name a root for.
+        let (cut, start) = carried
+            .iter()
+            .copied()
+            .skip(1)
+            .find(|(_, at)| {
+                let body = String::from_utf8_lossy(&bytes[*at..bytes.len().min(at + 400)]);
+                !body.contains("/Type /Catalog") && !body.contains("/Type /Pages")
+            })
+            .expect("an object that is not the catalog or the page tree");
+        let end = find(&bytes[start..], b"endobj").expect("the object's end") + start + 6;
+        let mut damaged = bytes[..start].to_vec();
+        damaged.extend_from_slice(&bytes[end..]);
+        let broken = dir.join("broken.pdf");
+        std::fs::write(&broken, &damaged).unwrap();
+
+        let made = repaired("pdf", &broken, &dir).expect("a file with objects left in it is repaired");
+        let out = std::fs::read(&made.path).unwrap();
+        walk_the_rebuilt_table(&out, &[0, cut as usize]);
+    }
+
+    /// A number far above the count is not a file this repair can serve: the
+    /// table has to hold one entry per number below /Size, so padding a gap that
+    /// wide is gigabytes of writing for a table nobody can use. It is refused
+    /// rather than half-repaired, and the highest number there is does not
+    /// overflow the count on the way.
+    #[test]
+    fn a_number_at_the_top_of_the_range_is_refused_not_written_out() {
+        let dir = scratch("stray");
+        let src = dir.join("stray.pdf");
+        std::fs::write(
+            &src,
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n\
+             4294967295 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
+        )
+        .unwrap();
+        assert!(
+            repaired("pdf", &src, &dir).is_none(),
+            "a table that would be four billion free entries is not a repair"
+        );
+    }
+
 }
 
 #[cfg(test)]
