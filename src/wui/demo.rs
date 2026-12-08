@@ -4570,6 +4570,19 @@ measured: None,
         }
     }
 
+    /// Whether shift is held, as the last modifier event said. The window's
+    /// keys are chosen by it: in the terminal the shifted form is the window's
+    /// and the plain one is the child's.
+    pub fn shift_held(&self) -> bool {
+        self.shift
+    }
+
+    /// Whether the terminal is the tab on screen. The keys the window takes are
+    /// decided by this: in the terminal a ctrl and a letter is the child's.
+    pub fn terminal_has_focus(&self) -> bool {
+        self.active.as_deref() == Some(TERM_TAB)
+    }
+
     fn terminal_view(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);

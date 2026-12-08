@@ -1417,7 +1417,12 @@ impl Shell {
         }
         
         if let Event::KeyCode { code, pressed: true } = &ev {
-            let action = shortcut_action(self.ctrl, Some(*code));
+            let action = shortcut_action(
+                self.ctrl,
+                self.demo.shift_held(),
+                self.demo.terminal_has_focus(),
+                Some(*code),
+            );
             if self.trace && self.ctrl {
                 println!("wui: trace key={code} ctrl={} action={action}", self.ctrl);
             }
@@ -2054,9 +2059,28 @@ fn blit_is_worth_it(
     }
 }
 
-pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
+pub(crate) fn shortcut_action(
+    ctrl: bool,
+    shift: bool,
+    in_terminal: bool,
+    code: Option<u16>,
+) -> &'static str {
     if !ctrl {
         return "none";
+    }
+    // In the terminal a ctrl and a letter belongs to the program running there:
+    // that is how a shell moves along the line it is editing (ctrl+a to its
+    // start, ctrl+e to its end, ctrl+k to cut the rest) and how an editor takes
+    // a block (ctrl+v). Taking those for the window leaves a person editing a
+    // command line with a key that does nothing, and no way to tell that from
+    // the shell ignoring them. The window takes the shifted forms instead, which
+    // is what a terminal does for its own keys.
+    if in_terminal {
+        return match (shift, code) {
+            (true, Some(47)) => "paste",
+            (true, Some(20)) => "toggle-terminal",
+            _ => "none",
+        };
     }
     match code {
         
@@ -2068,6 +2092,33 @@ pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
         // The terminal. Free before this work: nothing else bound it.
         Some(20) => "toggle-terminal",
         _ => "none",
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::shortcut_action;
+
+    // The physical keys the window reports: 30 is a, 35 is h, 47 is v, 20 is t.
+    #[test]
+    fn in_the_terminal_a_ctrl_letter_is_the_childs() {
+        for code in [30, 35, 47, 48, 24] {
+            assert_eq!(shortcut_action(true, false, true, Some(code)), "none");
+        }
+    }
+
+    #[test]
+    fn in_the_terminal_the_window_takes_the_shifted_forms() {
+        assert_eq!(shortcut_action(true, true, true, Some(47)), "paste");
+        assert_eq!(shortcut_action(true, true, true, Some(20)), "toggle-terminal");
+    }
+
+    #[test]
+    fn outside_the_terminal_the_window_keeps_its_shortcuts() {
+        assert_eq!(shortcut_action(true, false, false, Some(30)), "select-all");
+        assert_eq!(shortcut_action(true, false, false, Some(47)), "paste");
+        assert_eq!(shortcut_action(true, false, false, Some(20)), "toggle-terminal");
+        assert_eq!(shortcut_action(false, true, false, Some(30)), "none");
     }
 }
 
