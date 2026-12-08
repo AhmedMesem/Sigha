@@ -495,6 +495,55 @@ fn main() {
         Some("a name is not a link"),
     );
 
+    // The refusals a person acts on, each of which has to be its own sentence.
+    //
+    // explain_no_anchor runs only under the bundled set: it is the refusal a
+    // certificate meets in the field, where the set is the one this build carries
+    // and not one the caller chose. rootA and rootB are both self signed under the
+    // same name and neither is bundled, which is what makes these sentences
+    // different from each other: one is a leaf that issued itself, the other is a
+    // chain that ends at a root this build does not carry. They read the same
+    // before this check existed, and a client that says "untrusted" to both tells
+    // a person nothing about which of the two happened.
+    let self_issued = reason(x509::verify_chain_bundled(&root_a, &[], NOW));
+    r.ok(
+        &format!("a leaf that issued itself says so ({self_issued})"),
+        self_issued.contains("is its own issuer"),
+    );
+    r.ok(
+        &format!("and it does not offer a newer set, because none would carry it ({self_issued})"),
+        !self_issued.contains("newer set"),
+    );
+
+    let untrusted = reason(x509::verify_chain_bundled(&leaf, &[int.clone()], NOW));
+    r.ok(
+        &format!("a chain that ends at a root this build does not carry names the issuer ({untrusted})"),
+        untrusted.contains("no certificate for the issuer") && untrusted.contains("CN=Sigha Test Root"),
+    );
+    r.ok(
+        &format!("and it says whether a newer set could help ({untrusted})"),
+        untrusted.contains("newer set may carry it") || untrusted.contains("newer set would not change the answer"),
+    );
+    r.ok(
+        &format!("the two refusals are not one sentence ({untrusted})"),
+        self_issued != untrusted && !untrusted.contains("its own issuer"),
+    );
+
+    let expired = reason(x509::verify_chain_bundled(&leaf, &[int.clone()], LATER));
+    r.ok(
+        &format!("an expired chain says it is outside its window ({expired})"),
+        expired.contains("outside its validity window"),
+    );
+    r.ok(
+        &format!("and it is not reported as a missing anchor ({expired})"),
+        !expired.contains("no certificate for the issuer"),
+    );
+
+    r.ok(
+        "a name the certificate was not issued for does not match",
+        !leaf.matches_name("other.example"),
+    );
+
     finish(&r);
 }
 
@@ -505,6 +554,16 @@ fn finish(r: &Report) -> ! {
 
 /// A certificate, or the run stops here: nothing below means anything if the
 /// fixtures do not parse.
+/// The sentence a refusal carried. A chain that was accepted where a refusal was
+/// expected is a failure of the check and not a reason to compare two empty
+/// strings, so the placeholder says so and no assertion below can pass on it.
+fn reason<T>(got: Result<T, sigha_net::Error>) -> String {
+    match got {
+        Ok(_) => String::from("<accepted>"),
+        Err(e) => e.to_string(),
+    }
+}
+
 fn parse_or_exit(bytes: &[u8], what: &str, r: &mut Report) -> Certificate {
     match x509::parse(bytes) {
         Ok(c) => c,

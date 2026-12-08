@@ -715,6 +715,22 @@ impl Certificate {
         self.names.iter().any(|pattern| dns_name_matches(pattern, &host))
     }
 
+    /// Whether this certificate is its own issuer: the name it carries as issuer is
+    /// the name it carries as subject, and the signature on it verifies under the key
+    /// it carries. Both halves are needed. A name is a claim; the signature is what
+    /// makes the claim true. A certificate that says it issued itself while its own
+    /// key did not sign it is broken in a way that belongs to the chain as a
+    /// signature that did not verify, not as an anchor nobody carries.
+    pub fn self_signed(&self) -> bool {
+        if !self.subject.equal(&self.issuer) {
+            return false;
+        }
+        match self.spki.key() {
+            Ok(key) => self.verify_signed_by(&key).is_ok(),
+            Err(_) => false,
+        }
+    }
+
     pub fn valid_at(&self, now: i64) -> bool {
         self.not_before <= now && now <= self.not_after
     }
@@ -846,25 +862,51 @@ pub fn verify_chain_bundled(leaf: &Certificate, intermediates: &[Certificate], n
 }
 
 /// The refusal with the set's age in it, when the age could be the reason.
+///
+/// The sentence that arrives from the walk names the issuer it ended at, and that
+/// name is the only thing in the refusal a person can act on: it says which
+/// certificate is missing. So it is kept and the age is appended to it. This
+/// function used to replace it with a sentence about the set, which read the same
+/// for every chain that ends this way and made a leaf that issued itself
+/// indistinguishable from a root this build does not carry. Both said the set does
+/// not contain the issuer, and only one of them was asking for a newer set.
+///
+/// A leaf that is its own issuer gets neither the date nor the suggestion, because
+/// no set, now or later, would make it a chain.
 fn explain_no_anchor(e: Error, leaf: &Certificate, intermediates: &[Certificate]) -> Error {
     if !e.to_string().contains(NO_ISSUER) {
         return e;
     }
+    if leaf.self_signed() {
+        return bad(
+            "chain",
+            format!(
+                "{} is its own issuer: the chain ends at the leaf itself, and no set of anchors this build carries would make it a chain",
+                leaf.subject.text()
+            ),
+        );
+    }
+    // The walk's sentence is reused verbatim, so the wrapper it already carries is
+    // dropped and this refusal is built once. Two prefixes on one sentence is what
+    // happens when a string is nested instead of composed, and it reads like a
+    // machine talking to itself.
+    let said = e.to_string();
+    let said = said.strip_prefix("refused in chain: ").unwrap_or(&said);
     let taken = super::roots::TAKEN;
     if issued_after_set(leaf, intermediates) {
         return bad(
             "chain",
             format!(
-                "the chain ends at an issuer the set this build carries does not contain, and the newest certificate in the chain was issued after the set was taken on {}, so a newer set may carry it",
-                taken
+                "{}, and the set this build carries, taken on {}, does not contain it; the newest certificate in the chain was issued after that date, so a newer set may carry it",
+                said, taken
             ),
         );
     }
     bad(
         "chain",
         format!(
-            "the chain ends at an issuer this build does not know, and the set it carries, taken on {}, does not contain it; every certificate in the chain was issued before that date, so a newer set would not change the answer",
-            taken
+            "{}, and the set this build carries, taken on {}, does not contain it; every certificate in the chain was issued before that date, so a newer set would not change the answer",
+            said, taken
         ),
     )
 }
