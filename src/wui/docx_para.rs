@@ -28,47 +28,8 @@ fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(w)
 }
 
-struct Words {
-    title: &'static str,
-    paragraph: &'static str,
-    new_text: &'static str,
-    apply: &'static str,
-    cancel: &'static str,
-    now_says: &'static str,
-    count: &'static str,
-    bad_index: &'static str,
-    done: &'static str,
-}
-
-fn words(lang: Lang) -> Words {
-    match lang {
-        Lang::Ar => Words {
-            title: "تعديل فقرة",
-            paragraph: "رقم الفقرة",
-            new_text: "النص الجديد",
-            apply: "طبّق",
-            cancel: "إلغاء",
-            now_says: "الفقرة {n} تقول الآن: {text}",
-            count: "الملف فيه {n} فقرة",
-            bad_index: "رقم الفقرة لا بد أن يكون رقما، من 0 إلى آخر فقرة في الملف",
-            done: "تم تعديل الفقرة {n}",
-        },
-        _ => Words {
-            title: "Edit paragraph",
-            paragraph: "Paragraph",
-            new_text: "New text",
-            apply: "Apply",
-            cancel: "Cancel",
-            now_says: "paragraph {n} now says: {text}",
-            count: "the file has {n} paragraphs",
-            bad_index: "the paragraph number has to be a number, from 0 to the last paragraph in the file",
-            done: "paragraph {n} rewritten",
-        },
-    }
-}
-
 pub fn title(lang: Lang) -> &'static str {
-    words(lang).title
+    crate::wui::strings::s(lang).para_title
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -169,12 +130,12 @@ impl Editor {
     }
 
     pub fn apply(&mut self) {
-        let w = words(self.lang);
+        let w = crate::wui::strings::s(self.lang);
         let raw = self.index.value.trim().to_string();
         let index: usize = match raw.parse() {
             Ok(n) => n,
             Err(_) => {
-                self.notice = w.bad_index.to_string();
+                self.notice = w.para_bad_index.to_string();
                 self.notice_error = true;
                 return;
             }
@@ -190,7 +151,7 @@ impl Editor {
         match crate::docx_edit::set_paragraph_text(&self.path, index, &self.text.value, Some(&now)) {
             Ok(_note) => {
                 
-                self.notice = words(self.lang).done.replace("{n}", &index.to_string());
+                self.notice = w.para_done.replace("{n}", &index.to_string());
                 self.notice_error = false;
                 self.hint = self.text.value.clone();
                 self.hint_index = Some(index);
@@ -325,7 +286,7 @@ impl Editor {
     }
 
     fn window(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        let words = words(self.lang);
+        let s = crate::wui::strings::s(self.lang);
         let inner = (w - 2.0 * PAD).max(80.0);
         let field_w = (inner - LABEL_W - 8.0).max(60.0);
         let mut index = TextField::new(ID_INDEX, 72.0, 30.0);
@@ -352,11 +313,11 @@ impl Editor {
         let hint = if self.hint.is_empty() {
             String::new()
         } else {
-            words.now_says.replace("{n}", &self.index.value).replace("{text}", &self.hint)
+            s.para_now_says.replace("{n}", &self.index.value).replace("{text}", &self.hint)
         };
         let count = self
             .count
-            .map(|n| words.count.replace("{n}", &n.to_string()))
+            .map(|n| s.para_count.replace("{n}", &n.to_string()))
             .unwrap_or_default();
 
         let label = |s: &str| {
@@ -373,11 +334,11 @@ impl Editor {
             })
         };
 
-        let mut apply = Button::new(ID_APPLY, words.apply);
+        let mut apply = Button::new(ID_APPLY, s.para_apply);
         apply.bg = rgb(theme::ACCENT_PRIMARY);
         apply.fg = [255, 255, 255];
         apply.dir = if self.rtl { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
-        let mut cancel = Button::new(ID_CANCEL, words.cancel);
+        let mut cancel = Button::new(ID_CANCEL, s.cancel_word);
         cancel.bg = rgb(theme::BG_SUNKEN);
         cancel.fg = rgb(theme::TEXT_PRIMARY);
         cancel.dir = apply.dir;
@@ -418,7 +379,7 @@ impl Editor {
                                             rtl: self.rtl,
                                             fill_w: true,
                                             center: false,
-                                            children: vec![boxed(Text::new(words.title, 16.0, rgb(theme::TEXT_PRIMARY)))],
+                                            children: vec![boxed(Text::new(s.para_title, 16.0, rgb(theme::TEXT_PRIMARY)))],
                                         }),
                                     }),
                                     boxed(Hit {
@@ -433,14 +394,14 @@ impl Editor {
                                 rtl: self.rtl,
                                 fill_w: true,
                                 center: true,
-                                children: vec![label(words.paragraph), boxed(index)],
+                                children: vec![label(s.para_number), boxed(index)],
                             }),
                             boxed(Row {
                                 spacing: 8.0,
                                 rtl: self.rtl,
                                 fill_w: true,
                                 center: true,
-                                children: vec![label(words.new_text), boxed(text)],
+                                children: vec![label(s.para_new_text), boxed(text)],
                             }),
                             boxed(Text::new(&hint, 12.0, rgb(theme::TEXT_SECONDARY))),
                             boxed(Text::new(&self.notice, 12.0, notice_rgb)),

@@ -46,7 +46,6 @@ pub const FAILURES: &[(&str, &str)] = &[
 /// with a reason, and the check fails when one stops holding any, so a fixed
 /// file cannot stay on this list.
 pub const HOLES: &[(&str, &str)] = &[
-    ("docx_para.rs", "the paragraph dialog keeps its own pair of tables, arabic and everything else in english"),
     ("work.rs", "the queue's state words and its stopped-converter refusal are english at the call site"),
 ];
 
