@@ -43,11 +43,15 @@ pub struct Stats {
 
 impl Stats {
     
+    /// How much of the text the reader actually read, as a fraction. A
+    /// character it guessed from the fallback table counts against it: a guess
+    /// can be wrong, so it is not a character that was read.
     pub fn readable(&self) -> f64 {
         if self.codes == 0 {
             0.0
         } else {
-            (self.codes - self.unmapped) as f64 / self.codes as f64
+            let guessed = self.unmapped.saturating_add(self.fallback);
+            self.codes.saturating_sub(guessed) as f64 / self.codes as f64
         }
     }
 }
@@ -2031,6 +2035,46 @@ mod text_operator_tests {
     }
 }
 
+
+#[cfg(test)]
+mod guessed_character_tests {
+    use super::*;
+
+    fn pdf(content: &str) -> Vec<u8> {
+        let mut out = String::new();
+        out.push_str("%PDF-1.4\n");
+        out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
+        out.push_str("2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n");
+        out.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n");
+        out.push_str("4 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n");
+        out.push_str(&format!(
+            "5 0 obj\n<</Length {}>>\nstream\n{}\nendstream\nendobj\n",
+            content.len(),
+            content
+        ));
+        out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
+        out.into_bytes()
+    }
+
+    #[test]
+    fn a_character_the_font_does_not_define_is_not_counted_as_readable() {
+        // These bytes have no glyph in the standard table, so the reader
+        // guesses. A guess is not a character it read.
+        let data = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm <818283> Tj ET");
+        let (_text, stats) = extract_with_stats(&data).expect("the page reads");
+        assert!(
+            stats.fallback > 0,
+            "these bytes are guesses: fallback {} unmapped {}",
+            stats.fallback,
+            stats.unmapped
+        );
+        assert_eq!(
+            stats.readable(),
+            0.0,
+            "every character here was guessed, so none of it was read"
+        );
+    }
+}
 
 pub fn space_between(prev_end: f32, prev_blank: bool, c: &crate::pdf_runs::Run) -> bool {
     space_gap(f64::from(prev_end), prev_blank, c.blank_before, f64::from(c.x), f64::from(c.size))
