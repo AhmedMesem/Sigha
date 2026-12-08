@@ -136,7 +136,9 @@ fn format_12(font: &[u8], off: usize, glyphs: u32, out: &mut HashMap<u32, u32>) 
         }
         // Every code in a group takes the next glyph id, counting up from the
         // group's start, so a group asking for more glyphs than the font
-        // declares runs past the end of the font's own glyph table.
+        // declares runs past the end of the font's own glyph table. A font with
+        // no maxp table passes the whole code space here, so this check is not
+        // in play for it and the pass below is the only bound that holds.
         let span = u64::from(end) - u64::from(start) + 1;
         if u64::from(first).saturating_add(span) > u64::from(glyphs) {
             return None;
