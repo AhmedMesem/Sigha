@@ -84,6 +84,28 @@ pub const VIDEO_DECODES: &[&str] = &[
     "mp4", "m4v", "mov", "ts", "m2ts", "avi", "mkv", "3gp", "3g2",
 ];
 
+/// Mesh formats whose content this build reads.
+///
+/// crates/sigha-base/src/mesh/mod.rs dispatches on the extension and knows
+/// .stl, .obj, .gltf and .glb, so those four are the only mesh sources that
+/// reach a reader. A name that is a mesh in the world and not in this list is
+/// a source the matrix refuses rather than hides: the window shows the row and
+/// the command line says there is no reader for it.
+///
+/// A cell here is one format name and one target, not one encoding. PLY
+/// arrives as ascii, binary little endian or binary big endian, and those are
+/// three encodings of one source row, not three cells. 3MF is a package whose
+/// content types declare the model, and a fallback names a part inside it; the
+/// signature is that declaration, not the bytes every package shares.
+pub const MESH_READS: &[&str] = &["stl", "obj", "gltf", "glb"];
+
+/// Mesh formats this build writes.
+///
+/// The writer list is separate from the reader list because a target may only
+/// be a target where something writes it: a name in TARGET_EXTS with no writer
+/// would be an offer that cannot be kept.
+pub const MESH_WRITES: &[&str] = &["stl", "obj", "gltf", "glb"];
+
 /// Video formats whose audio track the audio route can open.
 ///
 /// crates/sigha-codecs/src/media/audio/track.rs finds a track in MP4 and
@@ -142,6 +164,8 @@ pub const INPUT_EXTS: &[(&str, &str)] = &[
     ("obj", "mesh"),
     ("gltf", "mesh"),
     ("glb", "mesh"),
+    ("ply", "mesh"),
+    ("3mf", "mesh"),
     ("csv", "csv"),
     ("tsv", "tsv"),
     ("html", "html"),
@@ -209,6 +233,9 @@ pub const INPUT_EXTS: &[(&str, &str)] = &[
 pub fn targets(ik: &str, src_ext: &str) -> Vec<&'static str> {
     let src = crate::canon_ext(src_ext);
     if ik == "image" && !imgconv::reads_ext(src_ext) {
+        return Vec::new();
+    }
+    if ik == "mesh" && !MESH_READS.contains(&src_ext) {
         return Vec::new();
     }
     TARGET_EXTS
@@ -300,7 +327,15 @@ fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
             }
         }
         "mesh" => {
-            if offered {
+            if !MESH_READS.contains(&ext) {
+                // Nothing reads this source, so nothing can be written from
+                // it: the refusal names the reader, not the target.
+                if MESH_WRITES.contains(&target) {
+                    State::Refused(Why::NoReader)
+                } else {
+                    State::Absent
+                }
+            } else if offered {
                 State::Direct
             } else {
                 State::Absent
@@ -539,12 +574,39 @@ mod tests {
     #[test]
     fn the_headline_numbers() {
         let c = counts();
-        assert_eq!(c.inputs, 98);
+        assert_eq!(c.inputs, 100);
         assert_eq!(c.outputs, 22);
         assert_eq!(c.routed, 433);
         assert_eq!(c.direct, 183);
         assert_eq!(c.refused_listed, 154);
-        assert_eq!(c.refused_unlisted, 99);
+        assert_eq!(c.refused_unlisted, 107);
+        assert_eq!(c.refused_no_reader, 151);
+    }
+
+    #[test]
+    fn a_mesh_source_with_no_reader_is_refused_and_not_offered() {
+        // the row exists so the format is named, and the refusal says which
+        // half is missing: the reader, not the target
+        assert_eq!(kind_of("ply"), "mesh");
+        assert_eq!(kind_of("3mf"), "mesh");
+        assert!(targets("mesh", "ply").is_empty());
+        assert_eq!(cell("ply", "stl").state, State::Refused(Why::NoReader));
+        assert_eq!(cell("3mf", "glb").state, State::Refused(Why::NoReader));
+        assert!(!cell("ply", "stl").offered);
+        // a source that can be read still converts
+        assert_eq!(cell("stl", "glb").state, State::Direct);
+    }
+
+    #[test]
+    fn a_mesh_target_is_only_a_target_where_a_writer_exists() {
+        for t in TARGET_EXTS {
+            if kind_of(t) == "mesh" {
+                assert!(
+                    MESH_WRITES.contains(&t),
+                    "{t} is a mesh target with no writer"
+                );
+            }
+        }
     }
 
     #[test]
