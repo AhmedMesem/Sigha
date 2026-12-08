@@ -1,0 +1,4 @@
+# A fixture pinned by sha256 is read back as bytes, so git must not rewrite it in
+# transit: this DXF is ASCII, and git am strips the CR from CRLF lines and the
+# trailing space from value lines unless it is told the file is binary.
+harness/fixtures/draw/floorplan.dxf binary

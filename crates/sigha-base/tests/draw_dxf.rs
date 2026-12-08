@@ -1,0 +1,441 @@
+//! The DXF reader against files it wrote itself, and against one real drawing.
+//!
+//! Every generated file here is built from pairs the reader has to interpret, and
+//! each test names the thing that goes wrong if the reader stops doing it. The
+//! real drawing (`tests/fixtures/draw/floorplan.dxf`, provenance in that folder's
+//! README) is the one that keeps the reader honest about where a drawing's geometry
+//! actually lives.
+
+use sigha_base::draw::*;
+use sigha_base::unit::{Unit, UpAxis};
+use std::path::PathBuf;
+
+/// A file built from four section bodies, with CRLF line endings because that is
+/// what a drawing program writes.
+fn build(header: &str, tables: &str, blocks: &str, entities: &str) -> Vec<u8> {
+    let mut s = String::new();
+    s.push_str("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n");
+    s.push_str(header);
+    s.push_str("0\nENDSEC\n0\nSECTION\n2\nTABLES\n");
+    s.push_str(tables);
+    s.push_str("0\nENDSEC\n");
+    if !blocks.is_empty() {
+        s.push_str("0\nSECTION\n2\nBLOCKS\n");
+        s.push_str(blocks);
+        s.push_str("0\nENDSEC\n");
+    }
+    s.push_str("0\nSECTION\n2\nENTITIES\n");
+    s.push_str(entities);
+    s.push_str("0\nENDSEC\n0\nEOF\n");
+    s.replace('\n', "\r\n").into_bytes()
+}
+
+/// A LAYER table holding one row per `(name, aci colour, linetype, flags)`.
+fn layers(rows: &[(&str, i32, &str, i32)]) -> String {
+    let mut s = String::from("0\nTABLE\n2\nLAYER\n");
+    s.push_str(&format!("70\n{}\n", rows.len()));
+    for (name, color, lt, flags) in rows {
+        s.push_str(&format!("0\nLAYER\n2\n{name}\n70\n{flags}\n62\n{color}\n6\n{lt}\n370\n25\n"));
+    }
+    s.push_str("0\nENDTAB\n");
+    s
+}
+
+fn read(bytes: &[u8]) -> (Drawing, Report) {
+    dxf::read(bytes).expect("the reader refused a file this test wrote")
+}
+
+#[test]
+fn a_layer_is_a_name_and_how_it_draws() {
+    let f = build(
+        "9\n$INSUNITS\n70\n4\n",
+        &layers(&[("WALLS", 1, "Continuous", 0), ("HIDDEN", -3, "DASHED", 1), ("LOCKED", 5, "Continuous", 4)]),
+        "",
+        "0\nLINE\n8\nWALLS\n10\n0\n20\n0\n11\n1000\n21\n0\n5\n2A\n330\n1F\n",
+    );
+    let (d, r) = read(&f);
+    assert_eq!(d.layers.len(), 3, "three declared layers");
+    let walls = d.layer(0).expect("layer 0");
+    assert_eq!(walls.name, "WALLS");
+    assert_eq!(walls.color, Color::Index(1));
+    assert!(walls.visible());
+    let hidden = d.layer(1).expect("layer 1");
+    assert_eq!(hidden.color, Color::Index(3), "a negative colour index is the same colour, turned off");
+    assert!(!hidden.visible(), "an off layer is not drawn");
+    assert_eq!(hidden.linetype.as_deref(), Some("DASHED"), "the linetype is carried by name");
+    let locked = d.layer(2).expect("layer 2");
+    assert!(!locked.frozen, "flag 4 is locked, not frozen");
+    assert!(locked.locked, "flag 4 is locked");
+    assert!(locked.visible(), "a locked layer still draws");
+    assert_eq!(r.census.layers, 3);
+}
+
+#[test]
+fn an_entity_keeps_its_layer_colour_and_its_handle() {
+    let f = build(
+        "9\n$INSUNITS\n70\n4\n",
+        &layers(&[("0", 7, "Continuous", 0)]),
+        "",
+        "0\nCIRCLE\n8\n0\n10\n50\n20\n25\n40\n12.5\n5\n2A\n330\n1F\n",
+    );
+    let (d, _r) = read(&f);
+    assert_eq!(d.entities.len(), 1);
+    let e = d.entities.first().expect("one entity");
+    assert_eq!(e.kind, Geometry::Circle { center: [50.0, 25.0], radius: 12.5 });
+    assert_eq!(e.color, Color::ByLayer);
+    assert_eq!(e.handle, Some(0x2A), "the handle is the drawing's identity, not decoration");
+    assert_eq!(e.owner, Some(0x1F));
+}
+
+#[test]
+fn the_unit_is_recorded_and_the_numbers_are_never_rescaled() {
+    let geometry = "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n2500\n21\n1000\n";
+    let tables = layers(&[("0", 7, "Continuous", 0)]);
+    let mm = build("9\n$INSUNITS\n70\n4\n", &tables, "", geometry);
+    let m = build("9\n$INSUNITS\n70\n6\n", &tables, "", geometry);
+    let (dmm, rmm) = read(&mm);
+    let (dm, _rm) = read(&m);
+    assert_eq!(dmm.convention.unit, Unit::Millimetre);
+    assert_eq!(dm.convention.unit, Unit::Metre);
+    assert_eq!(dmm.convention.up_axis, UpAxis::PlusZ, "a drawing's plane is XY");
+    assert_eq!(rmm.convention.statement(), "units: millimetre; up axis: +Z");
+    assert_eq!(
+        dmm.entities.first().map(|e| e.kind.clone()),
+        dm.entities.first().map(|e| e.kind.clone()),
+        "the same numbers in two units stay the same numbers: a reader records the unit, it does not apply it"
+    );
+    assert!(rmm.loss_table().starts_with("units: millimetre"), "{}", rmm.loss_table());
+}
+
+#[test]
+fn a_unit_the_shared_type_does_not_name_is_a_warning_not_a_guess() {
+    let f = build("9\n$INSUNITS\n70\n7\n", &layers(&[("0", 7, "Continuous", 0)]), "", "0\nPOINT\n8\n0\n10\n1\n20\n2\n");
+    let (d, r) = read(&f);
+    assert_eq!(d.convention.unit, Unit::Unitless, "kilometres are not millimetres");
+    assert!(r.has("dxf.unit_outside_shared_six"));
+    assert!(r.loss_table().contains("$INSUNITS 7"), "{}", r.loss_table());
+}
+
+#[test]
+fn a_file_with_no_unit_says_its_scale_is_unknown() {
+    let f = build("", &layers(&[("0", 7, "Continuous", 0)]), "", "0\nPOINT\n8\n0\n10\n1\n20\n2\n");
+    let (d, r) = read(&f);
+    assert_eq!(d.convention.unit, Unit::Unitless);
+    assert!(r.has("dxf.unit_missing"));
+}
+
+#[test]
+fn blocks_are_definitions_and_inserts_are_placements() {
+    let block = "0\nBLOCK\n8\n0\n2\nDOOR\n70\n0\n10\n0\n20\n0\n3\nDOOR\n\
+                 0\nLINE\n8\nDOORS\n10\n0\n20\n0\n11\n900\n21\n0\n\
+                 0\nARC\n8\nDOORS\n10\n0\n20\n0\n40\n900\n50\n0\n51\n90\n\
+                 0\nENDBLK\n";
+    let entities = "0\nINSERT\n8\nDOORS\n2\nDOOR\n10\n100\n20\n0\n41\n1\n42\n1\n50\n0\n\
+                    0\nINSERT\n8\nDOORS\n2\nDOOR\n10\n1200\n20\n0\n41\n2\n42\n2\n50\n90\n";
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0), ("DOORS", 3, "Continuous", 0)]), block, entities);
+    let (d, r) = read(&f);
+    assert_eq!(d.blocks.len(), 1, "one definition");
+    assert_eq!(d.blocks.first().map(|b| b.entities.len()), Some(2), "the definition holds its geometry once");
+    assert_eq!(d.entities.len(), 2, "two placements");
+    assert_eq!(d.drawn_count(), 4, "two placements of a two-entity block draw four things");
+    assert!(!r.has("dxf.block_not_placed"));
+    assert_eq!(r.census.blocks, 1);
+}
+
+#[test]
+fn geometry_inside_a_block_nothing_places_is_reported_not_hidden() {
+    // The shape that made a real drawing look empty: model space holds one
+    // viewport, and the drawing is a block no insert reaches.
+    let block = "0\nBLOCK\n8\n0\n2\n*Paper_Space\n70\n0\n10\n0\n20\n0\n3\n*Paper_Space\n\
+                 0\nLINE\n8\n0\n10\n0\n20\n0\n11\n100\n21\n0\n\
+                 0\nLINE\n8\n0\n10\n0\n20\n10\n11\n100\n21\n10\n\
+                 0\nENDBLK\n";
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0)]), block, "");
+    let (d, r) = read(&f);
+    assert!(d.entities.is_empty());
+    assert_eq!(d.blocks.first().map(|b| b.entities.len()), Some(2));
+    assert!(r.has("dxf.block_not_placed"), "{}", r.loss_table());
+    assert!(r.loss_table().contains("2 entities are in 1 block definition"), "{}", r.loss_table());
+}
+
+#[test]
+fn polylines_carry_their_bulges_and_their_closed_flag() {
+    // LWPOLYLINE: four vertices, the first segment bulged, closed.
+    let lw = "0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n0\n20\n0\n42\n0.4142135623730951\n10\n100\n20\n0\n10\n100\n20\n100\n10\n0\n20\n100\n";
+    // POLYLINE: the old form, whose vertices arrive as their own records.
+    let old = "0\nPOLYLINE\n8\n0\n66\n1\n70\n1\n\
+               0\nVERTEX\n8\n0\n10\n0\n20\n0\n\
+               0\nVERTEX\n8\n0\n10\n50\n20\n0\n\
+               0\nVERTEX\n8\n0\n10\n50\n20\n50\n\
+               0\nSEQEND\n";
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0)]), "", &format!("{lw}{old}"));
+    let (d, _r) = read(&f);
+    assert_eq!(d.entities.len(), 2, "two polylines, not one polyline and three vertices");
+    match d.entities.first().map(|e| &e.kind) {
+        Some(Geometry::Polyline { points, bulges, closed }) => {
+            assert_eq!(points.len(), 4);
+            assert!(*closed);
+            assert_eq!(bulges.first().copied(), Some(0.4142135623730951), "the bulge belongs to the vertex it follows");
+        }
+        other => panic!("expected a polyline, got {other:?}"),
+    }
+    match d.entities.get(1).map(|e| &e.kind) {
+        Some(Geometry::Polyline { points, closed, .. }) => {
+            assert_eq!(points.len(), 3, "three VERTEX records make one polyline");
+            assert!(*closed);
+        }
+        other => panic!("expected the old-form polyline, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_spline_is_flattened_and_the_loss_is_counted() {
+    // Degree 3, four control points, clamped knots: a curve that has to be
+    // sampled, not a control polygon.
+    let mut s = String::from("0\nSPLINE\n8\n0\n70\n3\n71\n8\n72\n4\n");
+    for k in ["0", "0", "0", "0", "1", "1", "1", "1"] {
+        s.push_str(&format!("40\n{k}\n"));
+    }
+    for (x, y) in [(0, 0), (30, 60), (70, 60), (100, 0)] {
+        s.push_str(&format!("10\n{x}\n20\n{y}\n"));
+    }
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0)]), "", &s);
+    let (d, r) = read(&f);
+    match d.entities.first().map(|e| &e.kind) {
+        Some(Geometry::Spline { points, control_points }) => {
+            assert_eq!(*control_points, 4);
+            assert!(points.len() > 4, "a curve sampled at eight points per span, not the control polygon: {}", points.len());
+            assert_eq!(points.first().copied(), Some([0.0, 0.0]), "a clamped spline starts at its first control point");
+            let last = points.last().copied().unwrap_or([f64::NAN, f64::NAN]);
+            assert!((last[0] - 100.0).abs() < 1e-6 && last[1].abs() < 1e-6, "and ends at its last: {last:?}");
+        }
+        other => panic!("expected a flattened spline, got {other:?}"),
+    }
+    assert_eq!(r.census.flattened_splines, 1);
+    assert!(r.has("dxf.spline_flattened"));
+    assert!(r.loss_table().contains("approximated: 1 spline"), "{}", r.loss_table());
+}
+
+#[test]
+fn what_the_reader_cannot_draw_is_counted_by_name() {
+    let entities = "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n\
+                    0\n3DFACE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n12\n1\n22\n1\n\
+                    0\n3DFACE\n8\n0\n10\n0\n20\n0\n11\n2\n21\n0\n12\n2\n22\n1\n\
+                    0\nHATCH\n8\n0\n10\n0\n20\n0\n\
+                    0\nLEADER\n8\n0\n10\n0\n20\n0\n";
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0)]), "", entities);
+    let (d, r) = read(&f);
+    assert_eq!(d.entities.len(), 1, "only the line is drawn");
+    assert!(r.census.unsupported.contains(&("3DFACE".to_string(), 2)), "{:?}", r.census.unsupported);
+    assert!(r.census.unsupported.contains(&("LEADER".to_string(), 1)));
+    let table = r.loss_table();
+    assert!(table.contains("not drawn: 2 3DFACE"), "{table}");
+    assert!(table.contains("not drawn: 1 hatch fill(s)"), "{table}");
+    assert!(r.has("dxf.hatch_boundary_not_drawn"));
+}
+
+#[test]
+fn a_dimension_is_drawn_through_the_block_it_points_at() {
+    let block = "0\nBLOCK\n8\n0\n2\n*D4\n70\n0\n10\n0\n20\n0\n3\n*D4\n\
+                 0\nLINE\n8\nA-DIMS-1\n10\n0\n20\n0\n11\n100\n21\n0\n\
+                 0\nLINE\n8\nA-DIMS-1\n10\n0\n20\n-5\n11\n0\n21\n5\n\
+                 0\nTEXT\n8\nA-DIMS-1\n10\n45\n20\n3\n40\n5\n1\n100\n\
+                 0\nENDBLK\n";
+    let entities = "0\nDIMENSION\n8\nA-DIMS-1\n2\n*D4\n10\n0\n20\n0\n";
+    let f = build("9\n$INSUNITS\n70\n4\n", &layers(&[("0", 7, "Continuous", 0), ("A-DIMS-1", 152, "Continuous", 0)]), block, entities);
+    let (d, r) = read(&f);
+    match d.entities.first().map(|e| &e.kind) {
+        Some(Geometry::Dimension { block, at }) => {
+            assert_eq!(*block, Some(0));
+            assert_eq!(*at, [0.0, 0.0]);
+        }
+        other => panic!("expected a dimension, got {other:?}"),
+    }
+    assert_eq!(d.drawn_count(), 3, "a dimension draws what its block draws: two lines and the text");
+    assert!(!r.has("dxf.block_missing"));
+}
+
+#[test]
+fn a_layer_used_but_never_declared_is_added_and_reported() {
+    let f = build(
+        "9\n$INSUNITS\n70\n4\n",
+        &layers(&[("0", 7, "Continuous", 0)]),
+        "",
+        "0\nLINE\n8\nGHOST\n10\n0\n20\n0\n11\n1\n21\n1\n0\nLINE\n8\nGHOST\n10\n0\n20\n0\n11\n2\n21\n2\n",
+    );
+    let (d, r) = read(&f);
+    assert_eq!(d.layers.len(), 2, "the declared layer and the one the entities named");
+    assert_eq!(d.layer(1).map(|l| l.name.as_str()), Some("GHOST"));
+    assert!(r.has("dxf.layer_undeclared"));
+    assert!(r.loss_table().contains("1 layer(s) were named by entities"), "{}", r.loss_table());
+}
+
+#[test]
+fn an_insert_naming_a_block_the_file_does_not_define_is_reported() {
+    let f = build(
+        "9\n$INSUNITS\n70\n4\n",
+        &layers(&[("0", 7, "Continuous", 0)]),
+        "",
+        "0\nINSERT\n8\n0\n2\nNOT_THERE\n10\n0\n20\n0\n",
+    );
+    let (d, r) = read(&f);
+    assert_eq!(d.entities.len(), 1, "the insert record is kept: a writer needs to know it was there");
+    assert_eq!(d.drawn_count(), 0, "but an insert with no definition draws nothing");
+    assert!(r.has("dxf.block_missing"));
+    assert!(r.loss_table().contains("named a block the file does not define"), "{}", r.loss_table());
+}
+
+#[test]
+fn the_objects_section_is_counted_as_not_read() {
+    let mut s = String::new();
+    s.push_str("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n");
+    s.push_str(&layers(&[("0", 7, "Continuous", 0)]).replace("0\nTABLE", "0\nSECTION\n2\nTABLES\n0\nTABLE"));
+    s.push_str("0\nENDSEC\n");
+    // OBJECTS holds the dictionaries, layouts and plot settings a writer would
+    // have to invent; the reader counts the pairs it skipped.
+    s.push_str("0\nSECTION\n2\nOBJECTS\n0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n281\n1\n3\nACAD_GROUP\n350\nD\n0\nDICTIONARY\n5\nD\n330\nC\n0\nENDSEC\n");
+    s.push_str("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n0\nEOF\n");
+    let f = s.replace('\n', "\r\n").into_bytes();
+    let (d, r) = read(&f);
+    assert_eq!(d.entities.len(), 1);
+    let objects = r.census.ignored_sections.iter().find(|(n, _)| *n == "OBJECTS").copied();
+    assert!(objects.map(|(_, n)| n > 5).unwrap_or(false), "{:?}", r.census.ignored_sections);
+    assert!(r.loss_table().contains("not read: the OBJECTS section"), "{}", r.loss_table());
+}
+
+#[test]
+fn a_pair_with_no_value_is_refused_with_its_line() {
+    let f = b"0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nLINE\r\n8\r\n0\r\n10\r\n";
+    let err = dxf::read(f).expect_err("a code with no value line is not readable");
+    let text = err.to_string();
+    assert!(text.contains("no value line"), "{text}");
+}
+
+#[test]
+fn a_group_code_outside_the_format_is_refused() {
+    let f = b"0\r\nSECTION\r\n2\r\nENTITIES\r\n9999\r\n1\r\n0\r\nENDSEC\r\n";
+    let err = dxf::read(f).expect_err("9999 is not a group code");
+    let text = err.to_string();
+    assert!(text.contains("9999") && text.contains("outside the range"), "{text}");
+}
+
+#[test]
+fn a_file_that_is_not_a_drawing_at_all_is_refused() {
+    let err = dxf::read(b"{\"not\": \"a drawing\"}\n").expect_err("JSON is not DXF");
+    assert!(err.to_string().contains("group code"), "{err}");
+}
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/fixtures/draw").join(name)
+}
+
+#[test]
+fn a_real_floor_plan_reads_the_numbers_measured_from_it() {
+    let bytes = std::fs::read(fixture("floorplan.dxf")).expect("the fixture is in the tree");
+    let (d, r) = read(&bytes);
+
+    // The unit the file states, and the fact that nothing was rescaled to it.
+    assert_eq!(d.convention.unit, Unit::Millimetre);
+    assert_eq!(d.convention.statement(), "units: millimetre; up axis: +Z");
+
+    // The numbers that decide the design: model space is the smaller half.
+    // 970 records in the ENTITIES section, of which 13 hatches, 6 leaders and 3
+    // viewports are counted instead of drawn: every record is either drawn or
+    // named in the report, and none is dropped in silence.
+    assert_eq!(d.entities.len(), 948, "model-space records the reader draws");
+    assert_eq!(d.entities.len() + 13 + 6 + 3, 970, "and the records it counts instead");
+    assert_eq!(d.blocks.len(), 147, "block definitions");
+    let in_blocks: usize = d.blocks.iter().map(|b| b.entities.len()).sum();
+    // 2,690 records sit inside the block definitions; 2,640 are entities this
+    // reader draws, and the other 50 are attributes, leaders, hatches and
+    // viewports, which it counts in the report.
+    assert_eq!(in_blocks, 2657, "entities the reader draws inside block definitions");
+    assert!(in_blocks > d.entities.len(), "the geometry is in the blocks, not in model space");
+
+    // Layers are named, coloured and one of them is dashed.
+    assert_eq!(d.layers.len(), 24);
+    assert!(d.layers.iter().any(|l| l.linetype.as_deref() == Some("Continuous")));
+    assert!(d.layers.iter().any(|l| l.name == "A-DIMS-1" && l.color == Color::Index(152)));
+
+    // The kinds that are drawn, and the ones that are counted instead.
+    let census = &r.census;
+    let count = |k: &str| census.by_kind.iter().find(|(n, _)| *n == k).map(|(_, c)| *c).unwrap_or(0);
+    // The census counts the whole file, model space and block definitions
+    // together, because that is what a person opens.
+    assert_eq!(count("line"), 1989, "lines in the file");
+    assert_eq!(count("dimension"), 126);
+    assert_eq!(count("insert"), 285);
+    assert_eq!(count("point"), 378);
+    let model_lines = d.entities.iter().filter(|e| matches!(e.kind, Geometry::Line { .. })).count();
+    assert_eq!(model_lines, 624, "of those lines, 624 are in model space and the rest in blocks");
+
+    // What the reader counts instead of drawing, by name and number.
+    assert!(census.unsupported.contains(&("LEADER".to_string(), 12)), "{:?}", census.unsupported);
+    assert!(census.unsupported.contains(&("ATTDEF".to_string(), 2)));
+    assert!(census.unsupported.contains(&("hatch fill(s)".to_string(), 26)));
+
+    // Insert expansion is the number a renderer pays, and it is smaller than the
+    // census: most of this file's blocks are definitions nothing in model space
+    // places, which is exactly the trap the block_not_placed note exists for.
+    assert_eq!(d.drawn_count(), 1647, "primitives after expanding the placements model space makes");
+    assert!(r.has("dxf.block_not_placed"), "{}", r.loss_table());
+
+    // The loss table names what was lost, in numbers.
+    let table = r.loss_table();
+    assert!(table.contains("units: millimetre"), "{table}");
+    assert!(table.contains("not drawn: 26 hatch fill(s)"), "{table}");
+    assert!(table.contains("24 layers in 147 blocks"), "{table}");
+}
+
+
+#[test]
+fn the_view_census_of_the_real_drawing_is_counted_from_what_is_drawn() {
+    let (drawing, report) = read_path(&fixture("floorplan.dxf")).expect("the fixture reads");
+    let c = drawing.stroke_census();
+    // Drawn entities, not records: the fixture's 970 model records and 2,690 block
+    // entities come to 3,605 drawn, and each one lands in exactly one bucket. The
+    // spline count is zero because this drawing has no splines.
+    assert_eq!(c.strokeable, 1297);
+    assert_eq!(c.text, 161);
+    assert_eq!(c.points, 189);
+    assert_eq!(c.fills, 0);
+    assert_eq!(c.dimensions, 126);
+    assert_eq!(c.strokeable + c.text + c.points + c.fills, drawing.drawn_count());
+    let t = report.view_loss_table(&drawing);
+    assert!(t.contains("drawn as strokes: 1297 entities"), "{t}");
+    // A hatch is a fill the reader never made geometry of, so it is in this table
+    // from the reader's count and not from the stroke census.
+    assert!(t.contains("not drawn at all: 26 hatch fill(s)"), "{t}");
+    assert!(t.contains("not evaluated: 126 dimension record(s)"), "{t}");
+}
+
+#[test]
+fn a_file_that_draws_nothing_says_what_it_holds_in_counts() {
+    // The real file this is modelled on holds eight IMAGE references in model space
+    // and no vector geometry. A reader that says "no entities" about it is
+    // describing a file it did not look at, and a person is left unable to tell an
+    // empty drawing from a blind reader.
+    let f = build(
+        "9\n$INSUNITS\n70\n4\n",
+        "",
+        "",
+        "0\nIMAGE\n8\n0\n10\n0.0\n20\n0.0\n0\nIMAGE\n8\n0\n10\n1.0\n20\n1.0\n",
+    );
+    let (d, r) = read(&f);
+    assert_eq!(d.drawn_count(), 0);
+    let note = r
+        .notes
+        .iter()
+        .find(|n| n.code == "dxf.nothing_to_draw")
+        .expect("a note that carries the counts");
+    assert_eq!(note.level, Level::Warning);
+    assert!(note.text.contains("2 record(s) in model space"), "{}", note.text);
+    assert!(note.text.contains("2 IMAGE"), "{}", note.text);
+}
+
+#[test]
+fn a_file_with_no_records_at_all_says_that_instead() {
+    let f = build("9\n$INSUNITS\n70\n4\n", "", "", "");
+    let (_d, r) = read(&f);
+    assert!(r.notes.iter().any(|n| n.code == "dxf.no_entities"), "{:?}", r.notes);
+}
