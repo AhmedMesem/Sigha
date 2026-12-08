@@ -26,7 +26,7 @@ path = "src/bin/wui.rs"
 # The OCR tool the codecs module used to ship from its own package.
 [[bin]]
 name = "sigha-ocr"
-path = "src/codecs/ocr/bin/ocr.rs"
+path = "src/bin/ocr.rs"
 
 [dependencies]
 # No third-party crates: the merged modules brought none with them.
