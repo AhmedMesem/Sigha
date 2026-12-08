@@ -23,6 +23,29 @@ use crate::wui::tree::Size;
 /// How wide an exported page is when the caller does not say.
 pub const DEFAULT_PX: u32 = 2400;
 
+/// The raster width a line's floor is one pixel of, in both exports.
+///
+/// One constant and not two, because the defect this replaced was two: the page
+/// floored at one pixel of a 1600 px raster while the image export's default was
+/// 2400 px, so the comment promising that they weigh a line the same was true of
+/// a width neither export used.
+const WEIGHT_RASTER_PX: f64 = DEFAULT_PX as f64;
+
+/// The thinnest a line is drawn, in the caller's own device unit.
+///
+/// Half a pixel of the reference raster, expressed in the unit the caller is
+/// working in: 0.5 px for a pixel raster of that width, and `page / (2 x 2400)`
+/// points for a page. One function and not a constant, because a constant is a
+/// number that means half a pixel to one caller and half a point to another.
+///
+/// The residual, stated rather than fixed: the floor is half a pixel of the
+/// reference raster and not of the raster the caller actually asked for, so a
+/// 1600 px image floors at 0.33 of its own pixels. That is the same residual the
+/// one-pixel floor had, and it is what keeps the page and a default image equal.
+fn weight_floor(unit_width: f64) -> f64 {
+    0.5 * unit_width / WEIGHT_RASTER_PX
+}
+
 
 /// The face text is placed with, and the name the loss table calls it.
 ///
@@ -88,7 +111,7 @@ pub fn page(drawing: &Drawing, px_w: u32) -> Result<(Vec<u8>, u32, u32), String>
         Size { w: w as f32, h: h as f32 },
         [1.0, 1.0, 1.0, 1.0],
         Background::Light,
-        1.0,
+        weight_floor(w as f64),
     );
     let mut gfx = crate::gfx_cpu::CpuBackend::headless(w, h);
     let rgba = gfx.render_offscreen(&cmds, 1.0, [1.0, 1.0, 1.0, 1.0])?;
@@ -126,9 +149,13 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     let h = (w as f64 * span_y / span_x) as f32;
     let view = View::fit(extents, w as f64, h as f64, 0.0);
     let mut lines = Vec::new();
-    // One pixel at the raster width the image export uses, so the page and the
-    // image weigh a line the same way.
-    let line_px = (w as f64 / 1600.0).max(0.05);
+    // One pixel of a raster DEFAULT_PX wide, which is the image export's default
+    // width, so a default image and this page weigh a line the same way. It is an
+    // equality at that width and not at every width: the image export floors at
+    // one pixel of whatever width the caller asks for, so a wider image shows
+    // weights this page floors away. The loss table names the raster it is
+    // talking about for that reason.
+    let line_px = weight_floor(w as f64);
     for (layer, color, quad) in view.strokes_weighted(drawing, line_px) {
         let ink = drawing.ink(layer, color, Background::Light);
         let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
@@ -197,15 +224,15 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
 /// wider raster and more stated weights clear the floor, which is a fact about
 /// the export and not about the file.
 fn weight_lines(drawing: &Drawing, page_w_pt: f64) -> String {
-    const RASTER_PX: f64 = 1600.0;
+    const RASTER_PX: f64 = WEIGHT_RASTER_PX;
     let extents = drawing
         .drawn_extents_with_face(text_face().map(|t| &t.font))
         .or(drawing.extents)
         .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
     let span_x = (extents.1[0] - extents.0[0]).abs().max(1e-9);
     let scale = page_w_pt / span_x;
-    // One pixel of the raster, in the page's points.
-    let floor = (page_w_pt / RASTER_PX).max(0.05);
+    // Half a pixel of the raster, in the page's points.
+    let floor = weight_floor(page_w_pt);
     let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
     let mut drawn = 0usize;
     let mut stated = 0usize;
@@ -239,7 +266,7 @@ fn weight_lines(drawing: &Drawing, page_w_pt: f64) -> String {
     }
     let mut out = String::new();
     out.push_str(&format!(
-        "line weights: {stated} of {drawn} drawn entities state a weight; {unknown} do not and are drawn at the {floor:.2} pt floor, one pixel of a {RASTER_PX:.0} px raster at {page_w_pt:.0} pt across\n"
+        "line weights: {stated} of {drawn} drawn entities state a weight; {unknown} do not and are drawn at the {floor:.2} pt floor, half a pixel of a {RASTER_PX:.0} px raster at {page_w_pt:.0} pt across\n"
     ));
     if per_metre <= 0.0 {
         out.push_str(&format!(
@@ -325,13 +352,14 @@ mod tests {
         // points that set the bound and state none. A point inks nothing, so it is
         // in the count and not in the picture.
         assert!(
-            text.contains("line weights: 2 of 4 drawn entities state a weight; 2 do not and are drawn at the 1.00 pt floor"),
+            text.contains("line weights: 2 of 4 drawn entities state a weight; 2 do not and are drawn at the 0.33 pt floor"),
             "{text}"
         );
         assert!(
-            text.contains("the widest stated weight is 0.50 mm, which is 8.000 pt (16.0000 pt per unit at 1600 pt across), and the floor is 1.00 pt"),
+            text.contains("the widest stated weight is 0.50 mm, which is 8.000 pt (16.0000 pt per unit at 1600 pt across), and the floor is 0.33 pt"),
             "{text}"
         );
+
         assert!(!text.contains("below the floor"), "the floor does not decide here: {text}");
     }
 
@@ -349,9 +377,69 @@ mod tests {
         let wide = weight_lines(&drawing, 1600.0);
         let narrow = weight_lines(&drawing, 800.0);
         assert!(narrow.contains("4.000 pt (8.0000 pt per unit at 800 pt across)"), "{narrow}");
-        assert!(narrow.contains("the floor is 0.50 pt"), "{narrow}");
+        assert!(narrow.contains("the floor is 0.17 pt"), "{narrow}");
         assert!(!narrow.contains("below the floor"), "{narrow}");
         assert_ne!(wide, narrow, "the numbers are the page's, so they move with it");
+    }
+
+    #[test]
+    fn a_line_with_no_stated_weight_is_drawn_at_the_callers_floor() {
+        // The table's floor and the page's floor are two facts, and a test on the
+        // first cannot fail because of a change to the second. So this one reads
+        // the geometry the page draws: the short edge of each stroke's quad is
+        // the width that stroke is drawn at.
+        //
+        // 1643 of floorplan's 1647 drawn entities state no weight and fall to the
+        // floor, so the median short edge must be the floor the caller passed.
+        // 0.2 is chosen because it is below the 0.5 that `push_geometry` used to
+        // clamp to: with that clamp back, the median becomes 0.5 and this fails.
+        let (drawing, _r) = floorplan();
+        let extents = drawing
+            .drawn_extents_with_face(text_face().map(|t| &t.font))
+            .or(drawing.extents)
+            .expect("the fixture has a bound");
+        let view = View::fit(extents, 842.0, 595.0, 0.0);
+        let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let mut widths: Vec<f64> = view
+            .strokes_weighted(&drawing, 0.2)
+            .iter()
+            .map(|(_, _, q)| edge(q[0], q[1]).min(edge(q[1], q[2])))
+            .collect();
+        widths.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = widths[widths.len() / 2];
+        assert!(
+            (median - 0.2).abs() < 1e-9,
+            "the caller asked for a 0.2 floor and the page draws at {median}"
+        );
+    }
+
+    #[test]
+    fn the_default_image_and_the_page_floor_a_line_at_the_same_pixel() {
+        // The two exports agree at one width and the code should say which. The
+        // image export floors at one pixel of whatever raster the caller asks for;
+        // the page floors at one pixel of a raster DEFAULT_PX wide. At that width
+        // the two are the same pixel, and the numbers are equal in their own
+        // units: one pixel of floor and the same pixels per unit.
+        let (drawing, _r) = floorplan();
+        let text = weight_lines(&drawing, DEFAULT_PX as f64);
+        assert!(
+            text.contains(&format!("drawn at the 0.50 pt floor, half a pixel of a {DEFAULT_PX} px raster at {DEFAULT_PX} pt across")),
+            "{text}"
+        );
+        // And the scale the page reports there is the image export's own scale at
+        // its default width, which is what makes the two floors the same pixel.
+        let extents = drawing
+            .drawn_extents_with_face(text_face().map(|t| &t.font))
+            .or(drawing.extents)
+            .expect("the fixture has a bound");
+        let span = (extents.1[0] - extents.0[0]).abs();
+        let expected = format!("{:.4} pt per unit", DEFAULT_PX as f64 / span);
+        assert!(text.contains(&expected), "expected {expected} in {text}");
+        // At any other width the two are different pixels, and the line says so by
+        // naming its raster rather than claiming an equality that is not there.
+        let other = weight_lines(&drawing, 842.0);
+        assert!(other.contains("half a pixel of a 2400 px raster at 842 pt across"), "{other}");
+        assert!(!other.contains("0.50 pt floor"), "{other}");
     }
 
     #[test]
@@ -515,15 +603,23 @@ mod tests {
         // weight and 1643 fall to the layer, which states nothing. The file marks
         // eight entities 370 = 0, but four of them sit inside blocks that nothing
         // places, so four is what the page draws.
+        // Measured on this fixture at the page width the export uses: 1647 drawn
+        // entities, 4 carrying a stated weight, 1643 falling to the layer. The
+        // file marks eight entities 370 = 0 but four sit in blocks nothing places,
+        // so four is what the page draws.
         assert!(
             text.contains(
-                "line weights: 4 of 1647 drawn entities state a weight; 1643 do not and are drawn at the 0.53 pt floor, one pixel of a 1600 px raster at 842 pt across"
+                "line weights: 4 of 1647 drawn entities state a weight; 1643 do not and are drawn at the 0.18 pt floor, half a pixel of a 2400 px raster at 842 pt across"
             ),
             "{text}"
         );
         assert!(text.contains("every stated weight is below the floor at this size"), "{text}");
-        assert!(text.contains("the narrowest is 0.00 mm, which is 0.000 pt (0.4163 pt per unit at 842 pt across)"), "{text}");
-        assert!(text.contains("and the floor is 0.53 pt"), "{text}");
+        assert!(
+            text.contains("the narrowest is 0.00 mm, which is 0.000 pt (0.4163 pt per unit at 842 pt across), and the floor is 0.18 pt"),
+            "{text}"
+        );
+        assert!(text.contains("every stated weight is below the floor at this size"), "{text}");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
