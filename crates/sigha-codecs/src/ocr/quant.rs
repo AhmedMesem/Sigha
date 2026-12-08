@@ -122,7 +122,7 @@ unsafe fn hsum_i32(v: __m256i) -> i32 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 {
+unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
     let ones16 = _mm256_set1_epi16(1);
     let xp = xq.qs.as_ptr();
@@ -149,7 +149,7 @@ unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f
         }
     }
     acc
-}
+}}
 
 use crate::ocr::gemm::KC;
 
@@ -893,7 +893,7 @@ pub fn q8_dequant_blocks_into(blocks: &[Q8Block], out: &mut [f32]) {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) {
+unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) { unsafe {
     for (bi, blk) in blocks.iter().enumerate() {
         let q = _mm256_loadu_si256(blk.qs.as_ptr() as *const __m256i); 
         let s = _mm256_cvtph_ps(_mm_set1_epi16(blk.scale as i16));
@@ -905,7 +905,7 @@ unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) {
         _mm256_storeu_ps(o.add(16), _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(hi)), s));
         _mm256_storeu_ps(o.add(24), _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(hi, 8))), s));
     }
-}
+}}
 
 pub fn q8_dot_xq8(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
     assert_eq!(xq.scales.len(), blocks.len(), "q8_dot_xq8: block count mismatch");
@@ -926,7 +926,7 @@ pub fn q8_dot_xq8(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
+unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 { unsafe {
     let mut acc = 0.0f32;
     for (bi, blk) in blocks.iter().enumerate() {
         let w = _mm256_loadu_si256(blk.qs.as_ptr() as *const __m256i); 
@@ -947,7 +947,7 @@ unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
         acc += crate::ocr::f16::hw(blk.scale) * xq.scales[bi] * _mm_cvtsi128_si32(v) as f32;
     }
     acc
-}
+}}
 
 pub fn q8_dot4_rows(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) {
     if crate::ocr::gemm::avx2_available() {
@@ -963,7 +963,7 @@ pub fn q8_dot4_rows(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn q8_dot4_avx2(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) {
+unsafe fn q8_dot4_avx2(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) { unsafe {
     let ones16 = _mm256_set1_epi16(1);
     let bp = blocks.as_ptr();
     let xp = xq.qs.as_ptr();
@@ -1001,18 +1001,18 @@ unsafe fn q8_dot4_avx2(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq:
         out[base + 2] = hsum_ps(a2);
         out[base + 3] = hsum_ps(a3);
     }
-}
+}}
 
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn hsum_ps(v: __m256) -> f32 {
+unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
     let mut t = [0.0f32; 8];
     _mm256_storeu_ps(t.as_mut_ptr(), v);
     t.iter().sum()
-}
+}}
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 {
+unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     
     assert_eq!(a.len(), b.len(), "dot_f32_avx2: lengths differ, {} against {}", a.len(), b.len());
     let n = a.len();
@@ -1034,10 +1034,10 @@ unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 {
         i += 1;
     }
     s
-}
+}}
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn q8_dot_avx2(blocks: &[Q8Block], x: &[f32]) -> f32 {
+unsafe fn q8_dot_avx2(blocks: &[Q8Block], x: &[f32]) -> f32 { unsafe {
     let mut acc0 = _mm256_setzero_ps();
     let mut acc1 = _mm256_setzero_ps();
     let mut acc2 = _mm256_setzero_ps();
@@ -1058,7 +1058,7 @@ unsafe fn q8_dot_avx2(blocks: &[Q8Block], x: &[f32]) -> f32 {
         acc3 = _mm256_fmadd_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(q3), d), _mm256_loadu_ps(xp.add(24)), acc3);
     }
     hsum_ps(_mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3)))
-}
+}}
 
 pub fn q6k_dequant_block(b: &[u8], out: &mut [f32; 256]) {
     assert_eq!(b.len(), 210, "q6k_dequant_block: a Q6_K super-block is 210 bytes");
