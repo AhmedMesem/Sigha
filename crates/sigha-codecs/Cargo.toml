@@ -10,5 +10,3 @@ autobins = false
 [dependencies]
 sigha-base = { path = "../sigha-base" }
 
-[lints.rust]
-unsafe_op_in_unsafe_fn = "allow"
