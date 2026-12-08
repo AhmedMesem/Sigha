@@ -449,14 +449,17 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
     mesh.validate("PLY")?;
     let mut report = Report::new(Convention::of(Format::Ply));
     writer_convention_note(&mut report, mesh.convention, Format::Ply);
-    if !mesh.parts.is_empty() {
+    // Parts without a name have no name to lose; the model decides which those
+    // are, so both writers read one predicate rather than keeping a copy each.
+    let named_parts = mesh.named_parts();
+    if named_parts > 0 {
         report.loss(
             "ply.part_names",
             Kind::PartNames,
-            mesh.parts.len(),
+            named_parts,
             format!(
                 "PLY has no field for a part name, so the {} part name(s) were dropped and the triangles are written as one list",
-                mesh.parts.len()
+                named_parts
             ),
         );
     }
