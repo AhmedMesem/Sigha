@@ -1,12 +1,13 @@
 //! The whole connection, over a real pipe, to the real binary.
 //!
 //! A tool that arrives gets a test here rather than a test that calls the tool's
-//! function. The framing, the envelope, the version, the table and the work are
-//! only proved together when a request goes out of this process and an answer
-//! comes back from another one.
+//! function. The framing, the envelope, the version, the table, the gate and the
+//! work are only proved together when a request goes out of this process and an
+//! answer comes back from another one.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use sigha_base::json::{self, Value};
 
@@ -14,20 +15,28 @@ struct Server {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: BufReader<ChildStdout>,
+    errors: BufReader<ChildStderr>,
 }
 
 impl Server {
-    fn start() -> Server {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_sigha"))
-            .arg("--mcp")
+    /// Start the server with these roots. An empty list is the case the person
+    /// started it without a folder, which is a thing to test, not to avoid.
+    fn start(roots: &[PathBuf]) -> Server {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sigha"));
+        command.arg("--mcp");
+        for root in roots {
+            command.arg("--root").arg(root);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("the sigha binary should start");
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("a pipe to read answers from");
-        Server { child, stdin, lines: BufReader::new(stdout) }
+        let stderr = child.stderr.take().expect("a pipe to read refusals from");
+        Server { child, stdin, lines: BufReader::new(stdout), errors: BufReader::new(stderr) }
     }
 
     fn send(&mut self, request: &str) {
@@ -45,10 +54,22 @@ impl Server {
         json::parse(line.trim_end()).unwrap_or_else(|e| panic!("the answer is not JSON: {e}: {line}"))
     }
 
-    fn close(mut self) -> i32 {
+    /// Close the input, let the server finish, and report its exit code and
+    /// whatever it wrote for a person.
+    fn finish(mut self) -> (i32, String) {
         drop(self.stdin.take());
-        self.child.wait().expect("the server should exit when its input closes").code().unwrap_or(-1)
+        let status = self.child.wait().expect("the server should exit when its input closes");
+        let mut written = String::new();
+        let _ = self.errors.read_to_string(&mut written);
+        (status.code().unwrap_or(-1), written)
     }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sigha-mcp-pipe-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    std::fs::canonicalize(&dir).expect("a real path")
 }
 
 fn initialize(server: &mut Server) -> Value {
@@ -62,9 +83,30 @@ fn result<'a>(answer: &'a Value) -> &'a Value {
     answer.get("result").unwrap_or_else(|| panic!("expected a result, got {answer:?}"))
 }
 
+fn text_of(result: &Value) -> String {
+    result
+        .get("content")
+        .and_then(Value::arr)
+        .and_then(|c| c.first())
+        .and_then(|c| c.get("text"))
+        .and_then(Value::str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn refusal_kind(answer: &Value) -> Option<String> {
+    answer
+        .get("result")
+        .and_then(|r| r.get("structuredContent"))
+        .and_then(|s| s.get("refusal"))
+        .and_then(Value::str)
+        .map(|s| s.to_string())
+}
+
 #[test]
 fn one_request_gets_one_answer_over_a_pipe() {
-    let mut server = Server::start();
+    let root = scratch("hello");
+    let mut server = Server::start(&[root.clone()]);
     let answer = initialize(&mut server);
     assert_eq!(answer.get("id").and_then(Value::f64), Some(1.0));
     assert_eq!(
@@ -76,12 +118,15 @@ fn one_request_gets_one_answer_over_a_pipe() {
         result(&answer).get("serverInfo").and_then(|s| s.get("name")).and_then(Value::str),
         Some("sigha")
     );
-    assert_eq!(server.close(), 0, "a closed pipe is a clean exit, not a fault");
+    let (code, _) = server.finish();
+    assert_eq!(code, 0, "a closed pipe is a clean exit, not a fault");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn the_table_is_listed_over_the_pipe() {
-    let mut server = Server::start();
+    let root = scratch("list");
+    let mut server = Server::start(&[root.clone()]);
     initialize(&mut server);
     server.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
@@ -94,18 +139,17 @@ fn the_table_is_listed_over_the_pipe() {
         tools[0].get("inputSchema").and_then(|s| s.get("type")).and_then(Value::str),
         Some("object")
     );
-    assert_eq!(server.close(), 0);
+    assert_eq!(server.finish().0, 0);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_conversion_runs_over_the_pipe_and_answers_with_the_file_it_wrote() {
-    let dir = std::env::temp_dir().join(format!("sigha-mcp-pipe-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    let input = dir.join("note.txt");
+    let root = scratch("convert");
+    let input = root.join("note.txt");
     std::fs::write(&input, "one line\nand another\n").expect("the input file");
 
-    let mut server = Server::start();
+    let mut server = Server::start(&[root.clone()]);
     initialize(&mut server);
     let path = input.to_string_lossy().replace('\\', "\\\\");
     server.send(&format!(
@@ -124,14 +168,66 @@ fn a_conversion_runs_over_the_pipe_and_answers_with_the_file_it_wrote() {
         Some(on_disk.len() as f64),
         "the size in the answer is the size on disk"
     );
-    let text = result
-        .get("content")
-        .and_then(Value::arr)
-        .and_then(|c| c.first())
-        .and_then(|c| c.get("text"))
-        .and_then(Value::str);
-    assert!(text.is_some_and(|t| !t.is_empty()), "there is a sentence for a person");
-    assert_eq!(server.close(), 0);
+    assert!(!text_of(result).is_empty(), "there is a sentence for a person");
+    assert_eq!(server.finish().0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The gate over a real pipe: a path outside the root is refused, nothing is
+/// written, and the refusal line names the path and the root for the person.
+#[test]
+fn a_path_outside_the_root_is_refused_over_the_pipe_and_written_for_the_person() {
+    let root = scratch("gate-root");
+    let elsewhere = scratch("gate-elsewhere");
+    let input = elsewhere.join("note.txt");
+    std::fs::write(&input, "text\n").expect("a file outside the root");
+
+    let mut server = Server::start(&[root.clone()]);
+    initialize(&mut server);
+    let path = input.to_string_lossy().replace('\\', "\\\\");
+    server.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"convert","arguments":{{"input":"{path}","format":"md"}}}}}}"#
+    ));
+    let answer = server.read();
+    assert_eq!(refusal_kind(&answer).as_deref(), Some("outside_root"));
+    assert_eq!(result(&answer).get("isError"), Some(&Value::Bool(true)));
+    assert!(!text_of(result(&answer)).is_empty(), "the answer carries a sentence a person can read");
+
+    let (code, written) = server.finish();
+    assert_eq!(code, 0, "a refusal is an answer, not a fault");
+    assert!(
+        written.contains("refused convert: outside_root"),
+        "the refusal is written for the person: {written}"
+    );
+    assert!(written.contains("root="), "the line names the root: {written}");
+    assert!(written.contains(&*root.to_string_lossy()), "the root it names is the one given: {written}");
+    assert!(
+        !elsewhere.join("note.md").exists() && !root.join("note.md").exists(),
+        "nothing was written anywhere"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
+
+#[test]
+fn with_no_root_the_server_touches_nothing_and_says_how_to_fix_it() {
+    let dir = scratch("noroot");
+    let input = dir.join("note.txt");
+    std::fs::write(&input, "text\n").expect("the input file");
+
+    let mut server = Server::start(&[]);
+    initialize(&mut server);
+    let path = input.to_string_lossy().replace('\\', "\\\\");
+    server.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"convert","arguments":{{"input":"{path}","format":"md"}}}}}}"#
+    ));
+    let answer = server.read();
+    assert_eq!(refusal_kind(&answer).as_deref(), Some("no_root"));
+    assert!(text_of(result(&answer)).contains("--root"), "the sentence says how to fix it");
+
+    let (_, written) = server.finish();
+    assert!(written.contains("no_root"), "the refusal is written: {written}");
+    assert!(!dir.join("note.md").exists(), "nothing was written");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -139,7 +235,8 @@ fn a_conversion_runs_over_the_pipe_and_answers_with_the_file_it_wrote() {
 /// carries on: the next request on the same pipe is served.
 #[test]
 fn an_unknown_method_is_answered_and_the_pipe_stays_open() {
-    let mut server = Server::start();
+    let root = scratch("unknown");
+    let mut server = Server::start(&[root.clone()]);
     server.send(r#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#);
     let first = server.read();
     let code = first.get("error").and_then(|e| e.get("code")).and_then(Value::f64);
@@ -151,5 +248,20 @@ fn an_unknown_method_is_answered_and_the_pipe_stays_open() {
     let second = server.read();
     assert_eq!(second.get("id").and_then(Value::f64), Some(2.0), "the same pipe still works");
     assert!(second.get("result").is_some());
-    assert_eq!(server.close(), 0);
+    assert_eq!(server.finish().0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A root that is not there is an error at startup, not a root that silently
+/// never matches.
+#[test]
+fn a_root_that_is_not_there_stops_the_server_before_it_serves_anything() {
+    let missing = std::env::temp_dir().join("sigha-mcp-pipe-not-a-real-folder");
+    let server = Server::start(&[missing.clone()]);
+    let (code, written) = server.finish();
+    assert_eq!(code, 2, "it refuses to start");
+    assert!(
+        written.contains(&*missing.to_string_lossy()),
+        "the error names the folder: {written}"
+    );
 }

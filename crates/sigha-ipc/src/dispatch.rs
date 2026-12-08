@@ -48,6 +48,7 @@ use std::io::{BufRead, Write};
 use sigha_base::json::Value;
 
 use crate::framing::{self, Fault};
+use crate::gate::Gate;
 use crate::tool::{self, Answer, Tool};
 
 /// The line could not be read as JSON at all.
@@ -79,9 +80,20 @@ pub enum Flow {
 }
 
 /// Serve lines until the pipe closes or a fault ends the connection.
-pub fn serve<R: BufRead, W: Write>(table: &[Tool], r: &mut R, w: &mut W) -> Result<(), Fault> {
+///
+/// `refusals` is where the one line for each refusal goes. It is a parameter
+/// rather than a print so that the same code writes to a terminal, to a file, or
+/// to a test's buffer, and so that every tool call goes through the one place
+/// that writes it.
+pub fn serve<R: BufRead, W: Write>(
+    table: &[Tool],
+    gate: &Gate,
+    refusals: &mut dyn Write,
+    r: &mut R,
+    w: &mut W,
+) -> Result<(), Fault> {
     loop {
-        match serve_one(table, r, w)? {
+        match serve_one(table, gate, refusals, r, w)? {
             Flow::Served => {}
             Flow::Closed => return Ok(()),
         }
@@ -93,7 +105,13 @@ pub fn serve<R: BufRead, W: Write>(table: &[Tool], r: &mut R, w: &mut W) -> Resu
 ///
 /// `Err` means the connection ends here, and the fault says why. A transport
 /// fault that keeps the connection is answered and returns `Ok(Flow::Served)`.
-pub fn serve_one<R: BufRead, W: Write>(table: &[Tool], r: &mut R, w: &mut W) -> Result<Flow, Fault> {
+pub fn serve_one<R: BufRead, W: Write>(
+    table: &[Tool],
+    gate: &Gate,
+    refusals: &mut dyn Write,
+    r: &mut R,
+    w: &mut W,
+) -> Result<Flow, Fault> {
     let request = match framing::read_message(r) {
         Ok(None) => return Ok(Flow::Closed),
         Ok(Some(request)) => request,
@@ -110,14 +128,14 @@ pub fn serve_one<R: BufRead, W: Write>(table: &[Tool], r: &mut R, w: &mut W) -> 
             return Ok(Flow::Served);
         }
     };
-    if let Some(response) = answer(table, &request) {
+    if let Some(response) = answer(table, gate, refusals, &request) {
         framing::write_message(w, &response)?;
     }
     Ok(Flow::Served)
 }
 
 /// What to answer a message with, or `None` when it asks for nothing back.
-pub fn answer(table: &[Tool], request: &Value) -> Option<Value> {
+pub fn answer(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     match request.get("jsonrpc").and_then(Value::str) {
         Some("2.0") => {}
@@ -150,7 +168,7 @@ pub fn answer(table: &[Tool], request: &Value) -> Option<Value> {
         "initialize" => result(id, initialize(request)),
         "ping" => result(id, Value::Obj(Vec::new())),
         "tools/list" => result(id, list(table)),
-        "tools/call" => result(id, call(table, request)),
+        "tools/call" => result(id, call(table, gate, refusals, request)),
         other => error(
             id,
             METHOD_NOT_FOUND,
@@ -195,7 +213,7 @@ fn list(table: &[Tool]) -> Value {
 
 /// The answer to `tools/call`: run the named tool, or say why there is nothing to
 /// run.
-fn call(table: &[Tool], request: &Value) -> Value {
+fn call(table: &[Tool], gate: &Gate, refusals: &mut dyn Write, request: &Value) -> Value {
     let params = request.get("params");
     let name = params.and_then(|p| p.get("name")).and_then(Value::str).unwrap_or("");
     let arguments = params
@@ -209,13 +227,19 @@ fn call(table: &[Tool], request: &Value) -> Value {
             Value::Obj(vec![("refusal".to_string(), Value::Str("no_such_tool".to_string()))]),
         );
     };
-    match (tool.run)(&arguments) {
+    match (tool.run)(&arguments, gate) {
         Answer::Done { text, facts } => tool_result(false, text, facts),
-        Answer::Refused { kind, sentence } => tool_result(
-            true,
-            sentence,
-            Value::Obj(vec![("refusal".to_string(), Value::Str(kind.to_string()))]),
-        ),
+        Answer::Refused(refusal) => {
+            // Every refusal is written, in one place, before the answer goes out.
+            // A refusal log that failed to write is not worth failing the call
+            // over: the agent still gets its answer, and the sentence is in it.
+            let _ = writeln!(refusals, "{}", refusal.line(tool.name));
+            tool_result(
+                true,
+                refusal.sentence,
+                Value::Obj(vec![("refusal".to_string(), Value::Str(refusal.kind.to_string()))]),
+            )
+        }
     }
 }
 
@@ -262,93 +286,174 @@ pub fn error(id: Value, code: i64, message: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gate::Wanted;
+    use crate::tool::Refusal;
     use std::io::Cursor;
 
     const ECHO_SCHEMA: &str = r#"{"type":"object","properties":{"say":{"type":"string"}}}"#;
 
-    fn echo(arguments: &Value) -> Answer {
+    fn obj(fields: Vec<(&str, Value)>) -> Value {
+        Value::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    }
+
+    fn echo(arguments: &Value, _gate: &Gate) -> Answer {
         let said = arguments.get("say").and_then(Value::str).unwrap_or("nothing").to_string();
         Answer::Done {
             text: format!("said {said}"),
-            facts: Value::Obj(vec![("said".to_string(), Value::Str(said))]),
+            facts: obj(vec![("said", Value::Str(said))]),
         }
     }
 
-    fn refuse(_arguments: &Value) -> Answer {
-        Answer::Refused {
-            kind: "no_thanks",
-            sentence: "the file is not there. Nothing was written.".to_string(),
+    fn refuse(_arguments: &Value, _gate: &Gate) -> Answer {
+        Answer::Refused(Refusal::new(
+            "no_thanks",
+            "the file is not there. Nothing was written.".to_string(),
+        ))
+    }
+
+    /// A tool that can only do its work by asking the gate for a path, which is
+    /// the shape every real tool has.
+    fn peek(arguments: &Value, gate: &Gate) -> Answer {
+        let asked = arguments.get("path").and_then(Value::str).unwrap_or("");
+        match gate.read_file(&Wanted::new(asked)) {
+            Ok(allowed) => Answer::Done {
+                text: allowed.display(),
+                facts: obj(vec![("path", Value::Str(allowed.display()))]),
+            },
+            Err(refusal) => Answer::Refused(refusal),
         }
     }
 
     static TABLE: &[Tool] = &[
         Tool { name: "echo", description: "say it back", schema: ECHO_SCHEMA, run: echo },
         Tool { name: "refuse", description: "always says no", schema: ECHO_SCHEMA, run: refuse },
+        Tool { name: "peek", description: "admits a path and says it back", schema: ECHO_SCHEMA, run: peek },
     ];
 
-    fn request_line(id: &str, method: &str) -> String {
-        format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{method}\"}}\n")
+    fn gate() -> Gate {
+        Gate::try_new(vec![std::env::temp_dir()]).expect("the temp directory as a root")
+    }
+
+    fn line_of(request: Value) -> String {
+        let mut text = crate::json::to_string(&request);
+        text.push('\n');
+        text
+    }
+
+    fn request(id: Option<i64>, method: &str, params: Option<Value>) -> String {
+        let mut fields = vec![
+            ("jsonrpc", Value::Str("2.0".to_string())),
+            ("method", Value::Str(method.to_string())),
+        ];
+        if let Some(id) = id {
+            fields.push(("id", Value::Num(id as f64)));
+        }
+        if let Some(params) = params {
+            fields.push(("params", params));
+        }
+        line_of(obj(fields))
+    }
+
+    fn peek_request(id: i64, path: &str) -> String {
+        request(
+            Some(id),
+            "tools/call",
+            Some(obj(vec![
+                ("name", Value::Str("peek".to_string())),
+                ("arguments", obj(vec![("path", Value::Str(path.to_string()))])),
+            ])),
+        )
     }
 
     fn code_of(response: &Value) -> Option<i64> {
         response.get("error").and_then(|e| e.get("code")).and_then(Value::f64).map(|c| c as i64)
     }
 
-    fn served(input: &[u8]) -> (Vec<u8>, Result<Flow, Fault>) {
-        let mut r = Cursor::new(input.to_vec());
-        let mut w: Vec<u8> = Vec::new();
-        let flow = serve_one(TABLE, &mut r, &mut w);
-        (w, flow)
+    fn refusal_kind(response: &Value) -> Option<String> {
+        response
+            .get("result")
+            .and_then(|r| r.get("structuredContent"))
+            .and_then(|s| s.get("refusal"))
+            .and_then(Value::str)
+            .map(|s| s.to_string())
     }
 
-    fn one_answer(input: &[u8]) -> Value {
-        let (w, flow) = served(input);
-        assert_eq!(flow, Ok(Flow::Served));
-        let written = String::from_utf8(w).unwrap();
+    fn text_of(result: &Value) -> String {
+        result
+            .get("content")
+            .and_then(Value::arr)
+            .and_then(|c| c.first())
+            .and_then(|c| c.get("text"))
+            .and_then(Value::str)
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// One line in, one line out, and whatever was written for a refusal.
+    fn served(input: &str) -> (Vec<u8>, String, Result<Flow, Fault>) {
+        let mut r = Cursor::new(input.as_bytes().to_vec());
+        let mut w: Vec<u8> = Vec::new();
+        let mut log: Vec<u8> = Vec::new();
+        let flow = serve_one(TABLE, &gate(), &mut log, &mut r, &mut w);
+        (w, String::from_utf8(log).unwrap(), flow)
+    }
+
+    fn parse_line(bytes: &[u8]) -> Value {
+        let written = String::from_utf8(bytes.to_vec()).unwrap();
         assert_eq!(written.matches('\n').count(), 1, "one response, one line: {written:?}");
         sigha_base::json::parse(written.trim_end()).unwrap()
+    }
+
+    fn one_answer(input: &str) -> Value {
+        let (w, _, flow) = served(input);
+        assert_eq!(flow, Ok(Flow::Served));
+        parse_line(&w)
+    }
+
+    fn outside_the_root() -> std::path::PathBuf {
+        let temp = std::env::temp_dir();
+        temp.parent()
+            .map(|parent| parent.join("sigha-not-in-any-root.txt"))
+            .unwrap_or_else(|| std::path::PathBuf::from("/sigha-not-in-any-root.txt"))
     }
 
     /// The whole point of this step: one connection, one request, one response.
     #[test]
     fn one_request_gets_one_answer_and_it_is_the_answer_to_that_request() {
-        let response = one_answer(request_line("\"ag-1\"", "initialize").as_bytes());
+        let response = one_answer(&request(Some(1), "initialize", None));
         assert_eq!(response.get("jsonrpc").and_then(Value::str), Some("2.0"));
-        assert_eq!(response.get("id").and_then(Value::str), Some("ag-1"));
-        let version = response
-            .get("result")
-            .and_then(|r| r.get("protocolVersion"))
-            .and_then(Value::str);
+        assert_eq!(response.get("id").and_then(Value::f64), Some(1.0));
+        let version = response.get("result").and_then(|r| r.get("protocolVersion")).and_then(Value::str);
         assert_eq!(version, Some(LATEST));
         assert!(response.get("error").is_none());
     }
 
     #[test]
     fn a_numbered_id_comes_back_as_the_same_number() {
-        let (w, _) = served(request_line("7", "ping").as_bytes());
+        let (w, _, _) = served(&request(Some(7), "ping", None));
         let written = String::from_utf8(w).unwrap();
         assert!(written.contains("\"id\":7,"), "an id of 7 must not come back as 7.0: {written}");
     }
 
     #[test]
     fn the_version_the_client_asks_for_is_echoed_when_it_is_one_we_speak() {
-        let request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n";
-        let response = one_answer(request.as_bytes());
+        let asked = obj(vec![("protocolVersion", Value::Str("2024-11-05".to_string()))]);
+        let response = one_answer(&request(Some(1), "initialize", Some(asked)));
         let version = response.get("result").and_then(|r| r.get("protocolVersion")).and_then(Value::str);
         assert_eq!(version, Some("2024-11-05"));
     }
 
     #[test]
     fn a_version_we_do_not_speak_is_answered_with_one_we_do() {
-        let request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"1999-01-01\"}}\n";
-        let response = one_answer(request.as_bytes());
+        let asked = obj(vec![("protocolVersion", Value::Str("1999-01-01".to_string()))]);
+        let response = one_answer(&request(Some(1), "initialize", Some(asked)));
         let version = response.get("result").and_then(|r| r.get("protocolVersion")).and_then(Value::str);
         assert_eq!(version, Some(LATEST), "the client decides whether it can go on");
     }
 
     #[test]
     fn the_tool_table_is_listed_as_it_is_written() {
-        let response = one_answer(request_line("1", "tools/list").as_bytes());
+        let response = one_answer(&request(Some(1), "tools/list", None));
         let tools = response.get("result").and_then(|r| r.get("tools")).and_then(Value::arr).unwrap();
         assert_eq!(tools.len(), TABLE.len());
         assert_eq!(tools[0].get("name").and_then(Value::str), Some("echo"));
@@ -359,57 +464,91 @@ mod tests {
 
     #[test]
     fn a_tool_call_runs_the_tool_and_returns_its_facts() {
-        let request = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"say\":\"hello\"}}}\n";
-        let response = one_answer(request.as_bytes());
+        let asked = obj(vec![
+            ("name", Value::Str("echo".to_string())),
+            ("arguments", obj(vec![("say", Value::Str("hello".to_string()))])),
+        ]);
+        let response = one_answer(&request(Some(2), "tools/call", Some(asked)));
         let result = response.get("result").unwrap();
         assert_eq!(result.get("isError"), Some(&Value::Bool(false)));
-        let facts = result.get("structuredContent").unwrap();
-        assert_eq!(facts.get("said").and_then(Value::str), Some("hello"));
-        let text = result
-            .get("content")
-            .and_then(Value::arr)
-            .and_then(|c| c.first())
-            .and_then(|c| c.get("text"))
-            .and_then(Value::str);
-        assert_eq!(text, Some("said hello"));
+        assert_eq!(result.get("structuredContent").and_then(|f| f.get("said")).and_then(Value::str), Some("hello"));
+        assert_eq!(text_of(result), "said hello");
     }
 
     /// A tool saying no is an answer, not a protocol fault: no `error` object, and
     /// the sentence a person would read is in the result.
     #[test]
     fn a_tool_refusal_is_a_result_with_is_error_and_no_error_object() {
-        let request = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"refuse\",\"arguments\":{}}}\n";
-        let response = one_answer(request.as_bytes());
+        let asked = obj(vec![("name", Value::Str("refuse".to_string()))]);
+        let (w, log, _) = served(&request(Some(3), "tools/call", Some(asked)));
+        let response = parse_line(&w);
         assert!(response.get("error").is_none());
         let result = response.get("result").unwrap();
         assert_eq!(result.get("isError"), Some(&Value::Bool(true)));
-        let kind = result
-            .get("structuredContent")
-            .and_then(|s| s.get("refusal"))
-            .and_then(Value::str);
-        assert_eq!(kind, Some("no_thanks"));
+        assert_eq!(refusal_kind(&response).as_deref(), Some("no_thanks"));
+        assert!(log.contains("refused refuse: no_thanks"), "the refusal is written: {log}");
+    }
+
+    /// The gate's refusal reaches the answer and the log with the path and the
+    /// root beside each other, which is what lets a person see what was tried.
+    #[test]
+    fn a_gate_refusal_is_written_with_the_path_and_the_root() {
+        let outside = outside_the_root();
+        let (w, log, _) = served(&peek_request(4, &outside.to_string_lossy()));
+        let response = parse_line(&w);
+        assert_eq!(refusal_kind(&response).as_deref(), Some("outside_root"));
+        assert!(
+            log.starts_with("refused peek: outside_root path="),
+            "the log line starts with the kind: {log}"
+        );
+        assert!(log.contains("root="), "the log line names the root: {log}");
+        assert!(
+            log.contains(&*outside.to_string_lossy()),
+            "the log line names the path that was asked for: {log}"
+        );
+        assert!(
+            log.contains("outside the folder this server may use"),
+            "the sentence says why: {log}"
+        );
+    }
+
+    #[test]
+    fn a_file_inside_the_root_is_admitted_through_the_same_door() {
+        let inside = std::env::temp_dir().join(format!("sigha-dispatch-peek-{}.txt", std::process::id()));
+        std::fs::write(&inside, "text").expect("a file inside the root");
+        let response = one_answer(&peek_request(5, &inside.to_string_lossy()));
+        let result = response.get("result").unwrap();
+        assert_eq!(result.get("isError"), Some(&Value::Bool(false)));
+        assert!(text_of(result).ends_with(".txt"));
+        let _ = std::fs::remove_file(&inside);
+    }
+
+    /// The roots are set at startup. There is no method that reaches them, and a
+    /// request that asks to change them changes nothing.
+    #[test]
+    fn a_request_to_change_the_roots_is_refused_and_the_roots_stay() {
+        let asked = obj(vec![("path", Value::Str("/".to_string()))]);
+        let response = one_answer(&request(Some(6), "roots/add", Some(asked)));
+        assert_eq!(code_of(&response), Some(METHOD_NOT_FOUND));
+
+        let response = one_answer(&peek_request(7, &outside_the_root().to_string_lossy()));
+        assert_eq!(refusal_kind(&response).as_deref(), Some("outside_root"), "the roots did not move");
     }
 
     #[test]
     fn an_unknown_tool_is_a_result_that_names_the_ones_that_exist() {
-        let request = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\",\"arguments\":{}}}\n";
-        let response = one_answer(request.as_bytes());
+        let asked = obj(vec![("name", Value::Str("nope".to_string()))]);
+        let response = one_answer(&request(Some(4), "tools/call", Some(asked)));
         assert!(response.get("error").is_none());
         let result = response.get("result").unwrap();
         assert_eq!(result.get("isError"), Some(&Value::Bool(true)));
-        let text = result
-            .get("content")
-            .and_then(Value::arr)
-            .and_then(|c| c.first())
-            .and_then(|c| c.get("text"))
-            .and_then(Value::str)
-            .unwrap();
+        let text = text_of(result);
         assert!(text.contains("echo") && text.contains("refuse"), "the answer lists the table: {text}");
     }
 
     #[test]
     fn an_unknown_method_is_an_error_that_names_the_methods_that_exist() {
-        let response = one_answer(request_line("5", "resources/list").as_bytes());
+        let response = one_answer(&request(Some(5), "resources/list", None));
         assert_eq!(code_of(&response), Some(METHOD_NOT_FOUND));
         let message = response.get("error").and_then(|e| e.get("message")).and_then(Value::str).unwrap();
         assert!(message.contains("tools/list"), "the answer lists the methods: {message}");
@@ -417,22 +556,31 @@ mod tests {
 
     #[test]
     fn a_notification_gets_no_answer() {
-        let (w, flow) = served(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+        let (w, _, flow) = served(&request(None, "notifications/initialized", None));
         assert_eq!(flow, Ok(Flow::Served));
         assert!(w.is_empty(), "a message with no id asked for nothing: {w:?}");
     }
 
     #[test]
     fn a_response_where_a_request_was_expected_is_refused() {
-        let response = one_answer(b"{\"jsonrpc\":\"2.0\",\"id\":\"ag-1\",\"result\":{}}\n");
+        let sent = line_of(obj(vec![
+            ("jsonrpc", Value::Str("2.0".to_string())),
+            ("id", Value::Str("ag-1".to_string())),
+            ("result", obj(vec![])),
+        ]));
+        let response = one_answer(&sent);
         assert_eq!(code_of(&response), Some(INVALID_REQUEST));
         assert_eq!(response.get("id").and_then(Value::str), Some("ag-1"));
     }
 
     #[test]
     fn a_message_that_does_not_say_2_0_is_refused() {
-        let response = one_answer(b"{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}\n");
-        assert_eq!(code_of(&response), Some(INVALID_REQUEST));
+        let sent = line_of(obj(vec![
+            ("jsonrpc", Value::Str("1.0".to_string())),
+            ("id", Value::Num(1.0)),
+            ("method", Value::Str("ping".to_string())),
+        ]));
+        assert_eq!(code_of(&one_answer(&sent)), Some(INVALID_REQUEST));
     }
 
     /// A line over the limit is answered with a sentence naming the limit, and
@@ -441,13 +589,15 @@ mod tests {
     fn a_line_over_the_limit_is_answered_and_then_the_connection_ends() {
         let mut input = vec![b'{'; framing::MAX_LINE + 1];
         input.push(b'\n');
-        let (w, flow) = served(&input);
+        let mut r = Cursor::new(input);
+        let mut w: Vec<u8> = Vec::new();
+        let mut log: Vec<u8> = Vec::new();
+        let flow = serve_one(TABLE, &gate(), &mut log, &mut r, &mut w);
         assert!(matches!(flow, Err(Fault::TooLong { .. })));
 
-        let written = String::from_utf8(w).unwrap();
-        assert_eq!(written.matches('\n').count(), 1);
-        let response = sigha_base::json::parse(written.trim_end()).unwrap();
+        let response = parse_line(&w);
         assert_eq!(code_of(&response), Some(PARSE_ERROR));
+        let written = String::from_utf8(w).unwrap();
         assert!(written.contains(&framing::MAX_LINE.to_string()), "the limit is named: {written}");
     }
 
@@ -455,26 +605,27 @@ mod tests {
     /// line boundary is intact, so the next line is a message as usual.
     #[test]
     fn a_bad_line_is_answered_and_the_next_request_is_still_served() {
-        let mut input = Vec::new();
-        input.extend_from_slice(b"{oops\n");
-        input.extend_from_slice(request_line("\"ag-2\"", "ping").as_bytes());
-        let mut r = Cursor::new(input);
+        let mut input = String::from("{oops\n");
+        input.push_str(&request(Some(9), "ping", None));
+        let mut r = Cursor::new(input.into_bytes());
         let mut w: Vec<u8> = Vec::new();
+        let mut log: Vec<u8> = Vec::new();
+        let gate = gate();
 
-        assert_eq!(serve_one(TABLE, &mut r, &mut w), Ok(Flow::Served));
-        assert_eq!(serve_one(TABLE, &mut r, &mut w), Ok(Flow::Served));
+        assert_eq!(serve_one(TABLE, &gate, &mut log, &mut r, &mut w), Ok(Flow::Served));
+        assert_eq!(serve_one(TABLE, &gate, &mut log, &mut r, &mut w), Ok(Flow::Served));
 
         let written = String::from_utf8(w).unwrap();
         assert_eq!(written.matches('\n').count(), 2, "one answer each: {written:?}");
         let lines: Vec<&str> = written.lines().collect();
         assert_eq!(code_of(&sigha_base::json::parse(lines[0]).unwrap()), Some(PARSE_ERROR));
         let second = sigha_base::json::parse(lines[1]).unwrap();
-        assert_eq!(second.get("id").and_then(Value::str), Some("ag-2"));
+        assert_eq!(second.get("id").and_then(Value::f64), Some(9.0));
     }
 
     #[test]
     fn a_closed_pipe_is_the_end_and_not_a_fault() {
-        let (w, flow) = served(b"");
+        let (w, _, flow) = served("");
         assert_eq!(flow, Ok(Flow::Closed));
         assert!(w.is_empty());
     }
@@ -483,26 +634,24 @@ mod tests {
     /// arrived, and the end of the pipe ends the loop without a fault.
     #[test]
     fn serve_answers_every_request_in_order_until_the_pipe_closes() {
-        let mut input = Vec::new();
-        input.extend_from_slice(request_line("1", "initialize").as_bytes());
-        input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
-        input.extend_from_slice(request_line("2", "tools/list").as_bytes());
-        input.extend_from_slice(request_line("3", "ping").as_bytes());
-        let mut r = Cursor::new(input);
+        let mut input = String::new();
+        input.push_str(&request(Some(1), "initialize", None));
+        input.push_str(&request(None, "notifications/initialized", None));
+        input.push_str(&request(Some(2), "tools/list", None));
+        input.push_str(&request(Some(3), "ping", None));
+        let mut r = Cursor::new(input.into_bytes());
         let mut w: Vec<u8> = Vec::new();
-        assert_eq!(serve(TABLE, &mut r, &mut w), Ok(()));
+        let mut log: Vec<u8> = Vec::new();
+        assert_eq!(serve(TABLE, &gate(), &mut log, &mut r, &mut w), Ok(()));
 
         let written = String::from_utf8(w).unwrap();
-        let ids: Vec<String> = written
+        let ids: Vec<i64> = written
             .lines()
             .map(|line| {
                 let value = sigha_base::json::parse(line).unwrap();
-                match value.get("id").unwrap() {
-                    Value::Num(n) => (*n as i64).to_string(),
-                    other => format!("{other:?}"),
-                }
+                value.get("id").and_then(Value::f64).map(|n| n as i64).unwrap()
             })
             .collect();
-        assert_eq!(ids, vec!["1".to_string(), "2".to_string(), "3".to_string()]);
+        assert_eq!(ids, vec![1, 2, 3]);
     }
 }

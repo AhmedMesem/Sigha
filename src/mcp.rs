@@ -6,6 +6,18 @@
 //! keeps the two lanes from drifting: the server's behaviour lives in
 //! `sigha-ipc`, and the work lives here, next to the code that already does it.
 //!
+//! # Every path comes through the gate
+//!
+//! A body receives the gate and can only touch paths it admits. The input is
+//! admitted for reading, the directory the output goes into is admitted for
+//! writing, and the name the conversion claimed is confirmed inside that
+//! directory afterwards. A body cannot build a path of its own: `Allowed` has no
+//! constructor outside the gate module, so this is enforced by the compiler
+//! rather than by remembering.
+//!
+//! The roots are the person's, given when the server starts. With none, every
+//! path is refused with `no_root`, and the sentence says how to fix it.
+//!
 //! # The one tool
 //!
 //! `convert` takes a path and a target format and runs the conversion this
@@ -23,15 +35,17 @@
 //!
 //! # What a refusal looks like
 //!
-//! A file that is not there, a format this program cannot write, a conversion
-//! that needs a tool the machine does not have: each comes back as a refusal with
-//! a stable word to branch on and the sentence the window would show. The window
-//! renders that kind in the reader's language from `src/wui/strings.rs`; an agent
-//! reads the word.
+//! A path outside the roots, a file that is not there, a format this program
+//! cannot write, a conversion that needs a tool the machine does not have: each
+//! comes back as a refusal with a stable word to branch on, the sentence the
+//! window would show, and the path and roots it was about. Every refusal is also
+//! written as one line by the dispatcher, so the person can see what an agent
+//! tried to touch.
 
 use sigha_base::json::Value;
 use sigha_base::refusal::RefusalKind;
-use sigha_ipc::tool::{Answer, Tool};
+use sigha_ipc::gate::{Gate, Wanted};
+use sigha_ipc::tool::{Answer, Refusal, Tool};
 
 /// The tools this build offers, in the order an agent reads them.
 pub static TOOLS: &[Tool] = &[Tool {
@@ -68,16 +82,29 @@ const CONVERT_SCHEMA: &str = r#"{
 
 /// Run the tool server on stdin and stdout until the pipe closes.
 ///
+/// `roots` are the folders this session may use, from `--root`. The gate is built
+/// once, here, and never changes: a permission that can change itself is not a
+/// permission, so there is no method, no argument and no path that reaches it.
+///
 /// The return value is the exit code: zero for a clean close, one for a
-/// connection that ended on a fault. The fault has already been written to the
-/// pipe as a parse error; the sentence also goes to stderr for whoever started
-/// the server by hand and is watching a terminal.
-pub fn serve_stdio() -> i32 {
+/// connection that ended on a fault, two for a root that could not be used. The
+/// fault has already been written to the pipe as a parse error; the sentence also
+/// goes to stderr for whoever started the server by hand and is watching a
+/// terminal. Refusals are written to stderr for the same reason.
+pub fn serve_stdio(roots: Vec<String>) -> i32 {
+    let gate = match Gate::try_new(roots.into_iter().map(std::path::PathBuf::from).collect()) {
+        Ok(gate) => gate,
+        Err(error) => {
+            eprintln!("mcp: {error}");
+            return 2;
+        }
+    };
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut reader = stdin.lock();
     let mut writer = stdout.lock();
-    match sigha_ipc::dispatch::serve(TOOLS, &mut reader, &mut writer) {
+    let mut refusals = std::io::stderr();
+    match sigha_ipc::dispatch::serve(TOOLS, &gate, &mut refusals, &mut reader, &mut writer) {
         Ok(()) => 0,
         Err(fault) => {
             eprintln!("mcp: {}", fault.sentence());
@@ -87,7 +114,7 @@ pub fn serve_stdio() -> i32 {
 }
 
 /// The body of `convert`.
-fn convert(arguments: &Value) -> Answer {
+fn convert(arguments: &Value, gate: &Gate) -> Answer {
     let Some(input) = text_argument(arguments, "input") else {
         return missing("input", "the path of the file to read");
     };
@@ -97,57 +124,78 @@ fn convert(arguments: &Value) -> Answer {
     let format = crate::canon_ext(&format.trim_start_matches('.').to_ascii_lowercase()).to_string();
     if !crate::TARGET_EXTS.contains(&format.as_str()) {
         let writes: Vec<String> = crate::TARGET_EXTS.iter().map(|e| format!(".{e}")).collect();
-        return Answer::Refused {
-            kind: "unknown_format",
-            sentence: format!("this program cannot write .{format}; it writes {}", writes.join(", ")),
-        };
+        return Answer::Refused(Refusal::new(
+            "unknown_format",
+            format!("this program cannot write .{format}; it writes {}", writes.join(", ")),
+        ));
     }
-    let target = target_for(&input, &format, arguments.get("out_dir").and_then(Value::str).unwrap_or(""));
-    let args = crate::Args { input: input.clone(), target: target.clone(), ..crate::Args::default() };
+
+    let admitted_input = match gate.read_file(&Wanted::new(&input)) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Answer::Refused(refusal),
+    };
+
+    let out_dir = arguments.get("out_dir").and_then(Value::str).unwrap_or("").trim().to_string();
+    let dir_wanted = if out_dir.is_empty() {
+        admitted_input
+            .path()
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".".to_string())
+    } else {
+        out_dir
+    };
+    let dir = match gate.write_dir(&Wanted::new(&dir_wanted)) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Answer::Refused(refusal),
+    };
+
+    let stem = admitted_input.path().file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+    let target = match gate.confirm_write(&dir, &format!("{stem}.{format}")) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Answer::Refused(refusal),
+    };
+
+    let args = crate::Args {
+        input: admitted_input.display(),
+        target: target.display(),
+        ..crate::Args::default()
+    };
     let outcome = match crate::convert_detailed(&args) {
         Ok(outcome) => outcome,
         Err(refusal) => {
-            return Answer::Refused { kind: refusal_word(&refusal.kind), sentence: refusal.text };
+            return Answer::Refused(Refusal {
+                kind: refusal_word(&refusal.kind),
+                sentence: refusal.text,
+                path: Some(input),
+                root: None,
+            });
         }
     };
-    let output = outcome
+    let claimed = outcome
         .typed
         .as_ref()
         .map(|done| done.output.clone())
         .or_else(crate::util::hold_last_claim)
-        .unwrap_or_else(|| target.clone());
-    let Ok(meta) = std::fs::metadata(&output) else {
-        return Answer::Refused {
-            kind: "output_missing",
-            sentence: format!("the conversion said it wrote {output}, and that file is not there"),
-        };
+        .unwrap_or_else(|| target.display());
+    let output = match gate.confirm_write(&dir, &claimed) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Answer::Refused(refusal),
+    };
+    let Ok(meta) = std::fs::metadata(output.path()) else {
+        return Answer::Refused(Refusal::new(
+            "output_missing",
+            format!("the conversion said it wrote {}, and that file is not there", output.display()),
+        ));
     };
     Answer::Done {
         text: outcome.sentence(),
         facts: Value::Obj(vec![
             ("input".to_string(), Value::Str(input)),
-            ("output".to_string(), Value::Str(output)),
+            ("output".to_string(), Value::Str(output.display())),
             ("bytes".to_string(), Value::Num(meta.len() as f64)),
         ]),
     }
-}
-
-/// Where a conversion of `input` to `format` would write, before the converter
-/// frees the name if it is taken.
-fn target_for(input: &str, format: &str, out_dir: &str) -> String {
-    let path = std::path::Path::new(input);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
-    let name = format!("{stem}.{format}");
-    let dir = out_dir.trim();
-    if dir.is_empty() {
-        return path
-            .parent()
-            .map(|parent| parent.join(&name))
-            .unwrap_or_else(|| std::path::PathBuf::from(&name))
-            .to_string_lossy()
-            .into_owned();
-    }
-    std::path::Path::new(dir).join(&name).to_string_lossy().into_owned()
 }
 
 /// A string argument, trimmed, or `None` when it is absent or empty.
@@ -160,10 +208,10 @@ fn text_argument(arguments: &Value, name: &str) -> Option<String> {
 }
 
 fn missing(name: &str, what: &str) -> Answer {
-    Answer::Refused {
-        kind: "bad_arguments",
-        sentence: format!("convert needs \"{name}\": {what}"),
-    }
+    Answer::Refused(Refusal::new(
+        "bad_arguments",
+        format!("convert needs \"{name}\": {what}"),
+    ))
 }
 
 /// The stable word for a refusal kind.
@@ -192,29 +240,33 @@ fn refusal_word(kind: &RefusalKind) -> &'static str {
 mod tests {
     use super::*;
 
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-mcp-tool-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        std::fs::canonicalize(&dir).expect("a real path")
+    }
+
+    fn gate(dir: &std::path::Path) -> Gate {
+        Gate::try_new(vec![dir.to_path_buf()]).expect("a gate over the scratch directory")
+    }
+
+    fn arguments(fields: Vec<(&str, &str)>) -> Value {
+        Value::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), Value::Str(v.to_string()))).collect())
+    }
+
     fn facts(answer: &Answer) -> &Value {
         match answer {
             Answer::Done { facts, .. } => facts,
-            Answer::Refused { sentence, .. } => panic!("expected a done answer, got {sentence}"),
+            Answer::Refused(refusal) => panic!("expected a done answer, got {}", refusal.sentence),
         }
     }
 
     fn refusal(answer: &Answer) -> (&'static str, &str) {
         match answer {
-            Answer::Refused { kind, sentence } => (kind, sentence.as_str()),
+            Answer::Refused(refusal) => (refusal.kind, refusal.sentence.as_str()),
             Answer::Done { text, .. } => panic!("expected a refusal, got {text}"),
         }
-    }
-
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("sigha-mcp-tool-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
-        dir
-    }
-
-    fn arguments(fields: Vec<(&str, &str)>) -> Value {
-        Value::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), Value::Str(v.to_string()))).collect())
     }
 
     /// Every schema in the table is JSON, and is an object schema, because an
@@ -243,10 +295,10 @@ mod tests {
         let dir = scratch("convert");
         let input = dir.join("note.txt");
         std::fs::write(&input, "one line\nand another\n").expect("the input file");
-        let answer = convert(&arguments(vec![
-            ("input", input.to_str().unwrap()),
-            ("format", "md"),
-        ]));
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
+            &gate(&dir),
+        );
         let facts = facts(&answer);
         let output = facts.get("output").and_then(Value::str).expect("an output path");
         assert!(output.ends_with(".md"), "the path it wrote is the format asked for: {output}");
@@ -269,10 +321,10 @@ mod tests {
         std::fs::write(&input, "text\n").expect("the input file");
         let taken = dir.join("note.md");
         std::fs::write(&taken, "a file the person already had\n").expect("the file that is in the way");
-        let answer = convert(&arguments(vec![
-            ("input", input.to_str().unwrap()),
-            ("format", "md"),
-        ]));
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
+            &gate(&dir),
+        );
         let facts = facts(&answer);
         let output = facts.get("output").and_then(Value::str).expect("an output path");
         assert_ne!(output, taken.to_str().unwrap(), "the answer must not name the file it did not write");
@@ -285,15 +337,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The gate, not the tool body, decides what is reachable, and it says which
+    /// folder it compared against.
+    #[test]
+    fn a_file_outside_the_roots_is_refused_by_the_gate_and_the_sentence_names_the_root() {
+        let dir = scratch("outside");
+        let elsewhere = scratch("elsewhere");
+        let input = elsewhere.join("note.txt");
+        std::fs::write(&input, "text\n").expect("a file outside the root");
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
+            &gate(&dir),
+        );
+        let (kind, sentence) = refusal(&answer);
+        assert_eq!(kind, "outside_root");
+        assert!(sentence.contains(dir.to_str().unwrap()), "the sentence names the root: {sentence}");
+        assert!(
+            !dir.join("note.md").exists(),
+            "nothing was written anywhere, least of all inside the root"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&elsewhere);
+    }
+
+    #[test]
+    fn with_no_root_every_path_is_refused_and_the_sentence_says_how_to_fix_it() {
+        let dir = scratch("noroot");
+        let input = dir.join("note.txt");
+        std::fs::write(&input, "text\n").expect("the input file");
+        let no_roots = Gate::try_new(vec![]).expect("a gate with no roots");
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
+            &no_roots,
+        );
+        let (kind, sentence) = refusal(&answer);
+        assert_eq!(kind, "no_root");
+        assert!(sentence.contains("--root"), "it says how to fix it: {sentence}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_out_dir_outside_the_roots_is_refused_even_though_the_input_is_inside() {
+        let dir = scratch("outdir-outside");
+        let elsewhere = scratch("outdir-elsewhere");
+        let input = dir.join("note.txt");
+        std::fs::write(&input, "text\n").expect("the input file");
+        let answer = convert(
+            &arguments(vec![
+                ("input", input.to_str().unwrap()),
+                ("format", "md"),
+                ("out_dir", elsewhere.to_str().unwrap()),
+            ]),
+            &gate(&dir),
+        );
+        let (kind, _) = refusal(&answer);
+        assert_eq!(kind, "outside_root");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&elsewhere);
+    }
+
     #[test]
     fn a_format_this_program_cannot_write_is_refused_by_name() {
         let dir = scratch("format");
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
-        let answer = convert(&arguments(vec![
-            ("input", input.to_str().unwrap()),
-            ("format", "psd"),
-        ]));
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "psd")]),
+            &gate(&dir),
+        );
         let (kind, sentence) = refusal(&answer);
         assert_eq!(kind, "unknown_format");
         assert!(sentence.contains(".psd") && sentence.contains(".pdf"), "it says what it writes: {sentence}");
@@ -304,10 +415,10 @@ mod tests {
     fn a_file_that_is_not_there_is_refused_with_the_kind_the_window_uses() {
         let dir = scratch("missing");
         let input = dir.join("not-there.txt");
-        let answer = convert(&arguments(vec![
-            ("input", input.to_str().unwrap()),
-            ("format", "md"),
-        ]));
+        let answer = convert(
+            &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
+            &gate(&dir),
+        );
         let (kind, _) = refusal(&answer);
         assert_eq!(kind, "input_not_found");
         let _ = std::fs::remove_dir_all(&dir);
@@ -315,14 +426,16 @@ mod tests {
 
     #[test]
     fn arguments_that_are_missing_or_empty_are_refused_by_name() {
-        let answer = convert(&arguments(vec![("format", "md")]));
+        let dir = scratch("arguments");
+        let answer = convert(&arguments(vec![("format", "md")]), &gate(&dir));
         let (kind, sentence) = refusal(&answer);
         assert_eq!(kind, "bad_arguments");
         assert!(sentence.contains("\"input\""), "the refusal names the argument: {sentence}");
-        let answer = convert(&arguments(vec![("input", "  "), ("format", "md")]));
+        let answer = convert(&arguments(vec![("input", "  "), ("format", "md")]), &gate(&dir));
         let (kind, sentence) = refusal(&answer);
         assert_eq!(kind, "bad_arguments");
         assert!(sentence.contains("\"input\""));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -331,11 +444,14 @@ mod tests {
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
         let out = dir.join("somewhere-else");
-        let answer = convert(&arguments(vec![
-            ("input", input.to_str().unwrap()),
-            ("format", "md"),
-            ("out_dir", out.to_str().unwrap()),
-        ]));
+        let answer = convert(
+            &arguments(vec![
+                ("input", input.to_str().unwrap()),
+                ("format", "md"),
+                ("out_dir", out.to_str().unwrap()),
+            ]),
+            &gate(&dir),
+        );
         let facts = facts(&answer);
         let output = facts.get("output").and_then(Value::str).expect("an output path");
         assert!(

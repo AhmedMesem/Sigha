@@ -15,6 +15,8 @@
 
 use sigha_base::json::{self, Value};
 
+use crate::gate::Gate;
+
 /// One thing an agent can ask the application to do.
 pub struct Tool {
     /// The name the agent calls it by. This is the only name it has.
@@ -24,7 +26,11 @@ pub struct Tool {
     /// The JSON text of the tool's `inputSchema`.
     pub schema: &'static str,
     /// The body. A plain function: no state, no registration, no trait object.
-    pub run: fn(&Value) -> Answer,
+    ///
+    /// It is handed the gate, and the paths it uses are `Allowed` values that
+    /// only the gate can make, so a body has no way to touch a path the session
+    /// did not admit.
+    pub run: fn(&Value, &Gate) -> Answer,
 }
 
 /// What a tool did, or why it would not.
@@ -40,9 +46,50 @@ pub enum Answer {
     /// the numbers still separate, so an agent does not have to read prose to
     /// learn a path or a size.
     Done { text: String, facts: Value },
-    /// It would not. `kind` is a stable word to branch on; the sentence is what
-    /// a person reads, and the window draws its own from the same kind.
-    Refused { kind: &'static str, sentence: String },
+    /// It would not, and says why in a form that can be logged and read.
+    Refused(Refusal),
+}
+
+/// Why a tool would not do something, in the four parts a person or an agent
+/// needs: a stable word, a sentence, the path that was asked for, and the roots
+/// it was compared against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    /// A stable word to branch on. The window draws its own sentence from this
+    /// kind in the reader's language; an agent reads the word.
+    pub kind: &'static str,
+    /// What a person reads, with the path and the roots spelled out.
+    pub sentence: String,
+    /// The path that was refused, when the refusal is about a path.
+    pub path: Option<String>,
+    /// The folders this session may use, when the refusal compared against them.
+    pub root: Option<String>,
+}
+
+impl Refusal {
+    /// A refusal about something other than a path, such as a missing argument.
+    pub fn new(kind: &'static str, sentence: String) -> Refusal {
+        Refusal { kind, sentence, path: None, root: None }
+    }
+
+    /// The one line written for every refusal: what was asked for, which root it
+    /// was compared against, and why.
+    ///
+    /// This is not a log for its own sake. A gate that refuses in silence is a
+    /// wall: the person is owed a record of what an agent tried to touch, in a
+    /// form they can read and grep.
+    pub fn line(&self, tool: &str) -> String {
+        let mut line = format!("refused {tool}: {}", self.kind);
+        if let Some(path) = &self.path {
+            line.push_str(&format!(" path={path}"));
+        }
+        if let Some(root) = &self.root {
+            line.push_str(&format!(" root={root}"));
+        }
+        line.push_str(" | ");
+        line.push_str(&self.sentence);
+        line
+    }
 }
 
 impl Tool {
