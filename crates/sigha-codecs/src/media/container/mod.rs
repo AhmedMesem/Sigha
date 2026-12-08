@@ -1,4 +1,5 @@
 pub mod avi;
+pub mod avi_mux;
 pub mod duration;
 pub mod mkv;
 pub mod mp4;
