@@ -13,10 +13,9 @@
 //! usable, which is what this test pins.
 //!
 //! The picture itself is white across its first twelve rows and black across
-//! its last twelve. This test asserts the first row only: the rest of the
-//! picture is wrong for a second reason, in the one-dimensional row decoder,
-//! and pinning it here would make this test fail for something the option bits
-//! do not touch.
+//! its last twelve, and every one of the 960 pixels is asserted, so a decoder
+//! that gets the first row right and then loses its place in the strip cannot
+//! pass this.
 
 const FILE: &[u8] = &[
     0x49, 0x49, 0x2a, 0x00, 0x5c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x35, 0x06, 0xc0, 0x01, 0x35, 0x06,
@@ -86,9 +85,60 @@ fn a_one_dimensional_fax_that_sets_fill_bits_is_not_read_as_two_dimensional() {
         first.iter().all(|&v| v == 255),
         "the first row is white paper across its whole width, and reading a one-dimensional          file as two-dimensional paints it solid black instead: {first:?}"
     );
-    let values: std::collections::BTreeSet<u8> = bytes.iter().step_by(4).copied().collect();
+    let mut wrong = 0usize;
+    for y in 0..24u32 {
+        let want = if y < 12 { 255u8 } else { 0u8 };
+        for x in 0..40u32 {
+            if bytes[((y * 40 + x) * 4) as usize] != want {
+                wrong += 1;
+            }
+        }
+    }
+    assert_eq!(
+        wrong, 0,
+        "{wrong} of 960 pixels are not the paper and ink this file holds"
+    );
+}
+
+/// The same file with its one strip cut short. The strip holds eighty-four
+/// bytes for twenty-four rows; forty bytes cannot reach the end of the picture.
+fn with_strip_of(file: &[u8], keep: usize) -> Vec<u8> {
+    const STRIP_AT: usize = 8;
+    const STRIP_LEN: usize = 84;
+    let shift = STRIP_LEN - keep;
+    let mut out = Vec::new();
+    out.extend_from_slice(&file[..STRIP_AT + keep]);
+    out.extend_from_slice(&file[STRIP_AT + STRIP_LEN..]);
+    let ifd = u32::from_le_bytes([file[4], file[5], file[6], file[7]]) as usize;
+    out[4..8].copy_from_slice(&((ifd - shift) as u32).to_le_bytes());
+    let count = u16::from_le_bytes([out[ifd - shift], out[ifd - shift + 1]]) as usize;
+    let mut saw_count = false;
+    for i in 0..count {
+        let at = ifd - shift + 2 + i * 12;
+        let id = u16::from_le_bytes([out[at], out[at + 1]]);
+        if id == 279 {
+            out[at + 8..at + 12].copy_from_slice(&(keep as u32).to_le_bytes());
+            saw_count = true;
+        }
+    }
+    assert!(saw_count, "the fixture has a strip byte count to shorten");
+    out
+}
+
+/// A strip that ends in the middle of the picture is a picture with rows
+/// missing. The decoder must say so, because the alternative is a page that
+/// looks decoded and is not, and the person reading it has no way to tell.
+#[test]
+fn a_fax_strip_that_ends_early_says_that_rows_are_missing() {
+    use fileconv::formats::warn::Warning;
+
+    let cut = with_strip_of(FILE, 40);
+    assert_eq!(tag(&cut, 279), 40, "the shortened strip says how long it is");
+    assert_eq!(tag(&cut, 257), 24, "the file still asks for twenty-four rows");
+    let (_pix, notes) =
+        fileconv::tiff_read::decode_with_notes(&cut).expect("a short strip still decodes");
     assert!(
-        values.len() > 1,
-        "the picture holds both paper and ink; a single value means nothing was decoded: {values:?}"
+        notes.contains(&Warning::ImageIncomplete),
+        "the picture is short of rows and nothing said so: {notes:?}"
     );
 }
