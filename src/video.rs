@@ -202,12 +202,15 @@ pub fn to_gif(
         if slot_of[i].is_empty() {
             continue;
         }
+        let (stride_y, stride_c) = frame.strides();
         color::yuv420p_to_rgb24(
             &frame.y,
             &frame.u,
             &frame.v,
             sw,
             sh,
+            stride_y,
+            stride_c,
             choice.matrix,
             choice.range,
             &mut rgb,
