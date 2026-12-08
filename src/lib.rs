@@ -877,13 +877,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ));
             }
             let mut dropped: Vec<&str> = Vec::new();
-            for (code, what) in [
-                ("obj.mtllib", "materials"),
-                ("obj.usemtl", "materials"),
-                ("obj.vt", "texture coordinates"),
-                ("gltf.attributes", "vertex attributes"),
+            for (kind, what) in [
+                (crate::base::mesh::loss::Kind::Materials, "materials"),
+                (crate::base::mesh::loss::Kind::TextureCoordinates, "texture coordinates"),
+                (crate::base::mesh::loss::Kind::VertexAttributes, "vertex attributes"),
             ] {
-                if report.has(code) && !dropped.contains(&what) {
+                if report.losses.iter().any(|l| l.kind == kind) && !dropped.contains(&what) {
                     dropped.push(what);
                 }
             }
