@@ -1051,8 +1051,12 @@ impl Widget for Button {
                 w: if self.full_w {
                     c.max_w
                 } else {
-                    
-                    tw + 2.0 * self.pad_x
+                    // the button is no wider than the room it was given: a
+                    // label that does not fit is cut by the label's own fit
+                    // below, on a cluster boundary and with its extension kept,
+                    // rather than drawn at its natural width and sliced by
+                    // whatever clip the window puts around the button
+                    (tw + 2.0 * self.pad_x).min(c.max_w)
                 },
                 h: (th + 2.0 * self.pad_y).min(c.max_h),
             },
@@ -1119,10 +1123,12 @@ impl Widget for Button {
             no_floor: false,
         };
         
+        // the room the label has inside the button, which is what lets it fit
+        // instead of running past the box and being cut mid-glyph by a clip
         let sub = label.layout(
             ctx,
             Constraints {
-                max_w: f32::INFINITY,
+                max_w: (w - 2.0 * self.pad_x).max(0.0),
                 max_h: h,
             },
         );
@@ -3099,6 +3105,115 @@ mod fit_tests {
             assert!(out.contains('\u{2026}'), "{out:?} has no ellipsis");
             assert!(out.ends_with(".docx"), "{out:?} lost the dot or the extension");
         }
+    }
+
+    // A sink that remembers which glyphs were asked for, so a test can say what
+    // was drawn and not only where it landed.
+    struct Recorded(std::rc::Rc<std::cell::RefCell<Vec<u64>>>);
+
+    impl TextSink for Recorded {
+        fn upload_glyph(
+            &mut self,
+            key: u64,
+            _r: &GlyphRaster,
+        ) -> (super::super::draw::TexId, [f32; 4], bool) {
+            self.0.borrow_mut().push(key);
+            (0, [0.0; 4], false)
+        }
+    }
+
+    // Lays a button out in a given room, paints it, and reports what the paint
+    // actually put on the page: the button's width, where the drawn run starts
+    // and ends, and the glyphs it was made of.
+    fn drawn_button(label: &str, room: f32) -> (f32, f32, f32, Vec<u16>) {
+        let mut e = engine();
+        let keys = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut sink = Recorded(keys.clone());
+        let b = Button::new(1, label);
+        let mut cmds = Vec::new();
+        let mut width = 0.0f32;
+        {
+            let mut ctx = Ctx {
+                engine: &mut e,
+                sink: &mut sink,
+                scale: 1.0,
+                uploads: 0,
+                hits: Vec::new(),
+                clip: None,
+            };
+            let node = b.layout(&mut ctx, Constraints { max_w: room, max_h: 60.0 });
+            width = node.size.w;
+            b.paint(&mut ctx, &node, (0.0, 0.0), &mut cmds);
+        }
+        let (mut left, mut right) = (f32::MAX, f32::MIN);
+        for c in &cmds {
+            if let Cmd::Image { x, w, .. } = c {
+                left = left.min(*x);
+                right = right.max(*x + *w);
+            }
+        }
+        let gids: Vec<u16> = keys
+            .borrow()
+            .iter()
+            .map(|k| ((k >> 32) & 0xFFFF) as u16)
+            .collect();
+        (width, left, right, gids)
+    }
+
+    fn ellipsis_gid() -> u16 {
+        let f = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        let p = crate::font_parse::Font::parse_owned(std::sync::Arc::from(f.bytes))
+            .expect("parsed face");
+        p.glyph_index('\u{2026}' as u32).expect("an ellipsis glyph")
+    }
+
+    // A button narrower than its own label keeps the label inside its box, and
+    // the label is cut by the fit that knows about clusters and extensions
+    // rather than by a clip that knows about neither.
+    #[test]
+    fn a_button_narrower_than_its_label_keeps_the_label_inside_its_box() {
+        let name = "quarterly-report-2026-final-version.docx";
+        let room = 120.0;
+        let (w, _left, right, gids) = drawn_button(name, room);
+        assert!(w <= room + 0.01, "the button is {w} wide in {room} of room");
+        assert!(
+            right <= w + 0.01,
+            "the label is drawn out to {right} in a button {w} wide, so a clip does the cutting"
+        );
+        assert!(
+            gids.contains(&ellipsis_gid()),
+            "the label was cut without an ellipsis: {:?}",
+            gids
+        );
+    }
+
+    // A label that fits is placed where it was placed before: the cap must not
+    // turn a centred button into a left-aligned one.
+    #[test]
+    fn a_short_label_in_a_wide_button_is_still_centred() {
+        let (w, left, right, _) = drawn_button("OK", 400.0);
+        let run = right - left;
+        let want = (w - run) / 2.0;
+        assert!(
+            (left - want).abs() < 2.0,
+            "the label starts at {left} where centred it starts at {want}, in a button {w} wide"
+        );
+        assert!(w < 400.0, "the button took the whole room: {w}");
+    }
+
+    // A button narrower than twice its own padding is reachable at a small
+    // window size and gives the label no room at all. It has to draw and not
+    // panic, whatever it draws.
+    #[test]
+    fn a_button_narrower_than_its_own_padding_draws_without_panicking() {
+        let pad = Button::new(1, "x").pad_x;
+        let room = 2.0 * pad - 1.0;
+        let (w, _left, right, _gids) = drawn_button("a name that cannot fit", room);
+        assert!(w <= room + 0.01, "the button is {w} wide in {room} of room");
+        assert!(
+            right <= w + 0.01,
+            "something was drawn out to {right} in a button {w} wide"
+        );
     }
 
     #[test]
