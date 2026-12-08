@@ -49,6 +49,7 @@ pub const HOLES: &[(&str, &str)] = &[];
 
 pub const PDF_BYTES: &str = "pdf syntax: bytes of a file the demo scene builds, not words the window shows";
 pub const SAMPLE: &str = "sample content: the document the demo previews, not the window's own words";
+pub const TEST_SAMPLE: &str = "a document sentence a test wraps or measures: test input, never drawn by the window";
 pub const SPECIMEN: &str = "a specimen sheet in the demo build: it labels the sample being measured, not the interface";
 pub const TRACE: &str = "a trace line, printed on the error stream when tracing is asked for";
 pub const CONSOLE: &str = "a line written to a stream or a dump file for whoever runs the program";
@@ -94,8 +95,8 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("الفاتورة 2026.pdf", SAMPLE),
     ("- first item", SAMPLE),
     ("first item", SAMPLE),
-    ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", SAMPLE),
-    ("اتصل على +201000000000 اليوم.", SAMPLE),
+    ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", TEST_SAMPLE),
+    ("اتصل على +201000000000 اليوم.", TEST_SAMPLE),
     ("a function pointer is the size of a data pointer on every target we build for", ASSERT),
     ("unknown error", FALLBACK),
     ("echo hi", SHELL_INPUT),
