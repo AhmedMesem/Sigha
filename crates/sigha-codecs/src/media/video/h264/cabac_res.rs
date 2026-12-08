@@ -134,6 +134,15 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The macroblock at these coordinates if it has been decoded. The grid is
+    /// allocated for the whole picture, so a neighbour that belongs to another
+    /// slice or has not been reached yet is present and empty, and reading it
+    /// as decoded is how an unavailable neighbour came to be treated as an
+    /// uncoded one.
+    fn decoded(&self, x: usize, y: usize) -> Option<&MbState> {
+        self.mb_at(x, y).filter(|m| m.kind.is_some())
+    }
+
     pub fn bins(&self) -> &[Bin] {
         &self.bins
     }
@@ -415,15 +424,15 @@ impl<'a> Reader<'a> {
                 let f = |m: &MbState| -> usize {
                     if m.kind == Some(KIND_INTRA_16X16) && m.dc[0] { 1 } else { 0 }
                 };
-                a = if mbx == 0 { usize::from(intra) } else { self.mb_at(mbx - 1, mby).map(f).unwrap_or(usize::from(intra)) };
-                b = if mby == 0 { usize::from(intra) } else { self.mb_at(mbx, mby - 1).map(f).unwrap_or(usize::from(intra)) };
+                a = if mbx == 0 { usize::from(intra) } else { self.decoded(mbx - 1, mby).map(f).unwrap_or(usize::from(intra)) };
+                b = if mby == 0 { usize::from(intra) } else { self.decoded(mbx, mby - 1).map(f).unwrap_or(usize::from(intra)) };
             }
             CAT_CHROMA_DC => {
                 let f = |m: &MbState| -> usize {
                     if m.chroma_cbp != 0 && m.dc[1 + plane] { 1 } else { 0 }
                 };
-                a = if mbx == 0 { usize::from(intra) } else { self.mb_at(mbx - 1, mby).map(f).unwrap_or(usize::from(intra)) };
-                b = if mby == 0 { usize::from(intra) } else { self.mb_at(mbx, mby - 1).map(f).unwrap_or(usize::from(intra)) };
+                a = if mbx == 0 { usize::from(intra) } else { self.decoded(mbx - 1, mby).map(f).unwrap_or(usize::from(intra)) };
+                b = if mby == 0 { usize::from(intra) } else { self.decoded(mbx, mby - 1).map(f).unwrap_or(usize::from(intra)) };
             }
             CAT_LUMA_AC | CAT_LUMA_4X4 => {
                 let (bx, by) = Self::luma_blk_xy(blk);
