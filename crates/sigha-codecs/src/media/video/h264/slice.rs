@@ -307,6 +307,19 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         }
     }
 
+    
+    
+    
+    if pps.cabac {
+        while r.tell() % 8 != 0 {
+            if r.u(1)? != 1 {
+                return err(format!(
+                    "h264: the cabac_alignment_one_bit before the slice data is 0 at bit {}",
+                    r.tell() - 1
+                ));
+            }
+        }
+    }
     Ok(SliceHeader {
         nal_unit_type: nal_type,
         nal_ref_idc,
