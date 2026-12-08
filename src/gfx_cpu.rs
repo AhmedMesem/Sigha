@@ -1315,6 +1315,55 @@ impl Backend for CpuBackend {
 
 #[cfg(test)]
 mod tests {
+    /// The uv a vertex carries must belong to the corner its weight is built
+    /// from. It used to belong to the point one pixel further out, which the
+    /// dilation draws at, so the sampler was handed the uv of a point outside
+    /// the pixel it was drawing: a one-texel shift and a stretch of the padded
+    /// size over the real one. A checkerboard is the instrument because every
+    /// pixel in it is an edge, so neither error can hide anywhere in the image,
+    /// and a draw into part of the window puts the rim under the same test.
+    #[test]
+    fn a_surface_lands_on_its_own_texels_anywhere_in_the_window() {
+        let checker = |n: usize| {
+            let mut src = vec![0u8; n * n * 4];
+            for y in 0..n {
+                for x in 0..n {
+                    let v = if (x + y) % 2 == 0 { 255u8 } else { 0 };
+                    let i = (y * n + x) * 4;
+                    src[i] = v;
+                    src[i + 1] = v;
+                    src[i + 2] = v;
+                    src[i + 3] = 255;
+                }
+            }
+            src
+        };
+        let (w, h) = (8u32, 8u32);
+        for (key, ax, ay, size) in [(9u64, 2.0f32, 1.0f32, 4.0f32), (10, 0.0, 0.0, 8.0)] {
+            let n = size as usize;
+            let src = checker(n);
+            let mut b = CpuBackend::headless(w, h);
+            let tex = b.upload_surface(key, size as u32, size as u32, &src).expect("surface");
+            let cmd = Cmd::Image { tex, src: [0.0, 0.0, 1.0, 1.0], x: ax, y: ay, w: size, h: size, color: [1.0, 1.0, 1.0, 1.0] };
+            let _ = b.render(&[cmd], 1.0, [0.0, 0.0, 0.0, 1.0], None);
+            for y in 0..h as usize {
+                for x in 0..w as usize {
+                    let sx = x as f32 - ax;
+                    let sy = y as f32 - ay;
+                    let want = if sx >= 0.0 && sy >= 0.0 && sx < size && sy < size {
+                        let v = if ((sx as usize) + (sy as usize)) % 2 == 0 { 255u8 } else { 0 };
+                        [v, v, v, 255]
+                    } else {
+                        [0, 0, 0, 255]
+                    };
+                    let d = (y * w as usize + x) * 4;
+                    assert_eq!(&b.fb[d..d + 4], &want[..], "pixel {x},{y} of a {size} square at {ax},{ay}");
+                }
+            }
+        }
+    }
+
+
     use super::*;
 
     /// A 2x2 tile of one colour, opaque, so a drawn pixel is exactly that colour.
