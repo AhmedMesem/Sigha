@@ -156,8 +156,8 @@ impl Source {
 
     pub fn color_choice(&self) -> color::Choice {
         match self {
-            Source::Mpeg4(_) => color::choose(None, false, self.height()),
-            Source::H264(s) => color::choose(s.matrix, s.full_range, s.height),
+            Source::Mpeg4(_) => color::choose(None, None, self.height()),
+            Source::H264(s) => color::choose(s.matrix, s.declared_range, s.height),
         }
     }
 }
@@ -189,7 +189,7 @@ pub struct H264Track {
     pub codec: String,
     pub seconds: f64,
     matrix: Option<color::Matrix>,
-    full_range: bool,
+    declared_range: Option<color::Range>,
     pub notes: Vec<TrackNote>,
 }
 
@@ -299,7 +299,11 @@ impl H264Track {
             codec,
             seconds,
             matrix,
-            full_range: header.has_vui_colour && header.full_range,
+            declared_range: if header.has_video_signal_type {
+                Some(if header.full_range { color::Range::Full } else { color::Range::Limited })
+            } else {
+                None
+            },
             notes,
         })
     }

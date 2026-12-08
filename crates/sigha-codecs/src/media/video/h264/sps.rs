@@ -24,6 +24,10 @@ pub struct Sps {
     pub matrix_coefficients: Option<u8>,
     
     pub full_range: bool,
+    /// Whether the stream says its range at all. The range flag and the colour
+    /// description are separate fields: a stream can give one and not the other,
+    /// and a note about an assumption has to know which of them was missing.
+    pub has_video_signal_type: bool,
     pub has_vui_colour: bool,
 }
 
@@ -140,6 +144,7 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     }
     let mut matrix_coefficients = None;
     let mut full_range = false;
+    let mut has_video_signal_type = false;
     let mut has_vui_colour = false;
     if r.flag()? {
         
@@ -153,6 +158,7 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         if r.flag()? { let _overscan_appropriate = r.flag()?; }
         if r.flag()? {
             let _video_format = r.u(3)?;
+            has_video_signal_type = true;
             full_range = r.flag()?;
             if r.flag()? {
                 let _colour_primaries = r.u(8)?;
@@ -167,6 +173,7 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         log2_max_pic_order_cnt_lsb, delta_pic_order_always_zero, offset_for_non_ref_pic,
         offset_for_top_to_bottom_field, offsets_for_ref_frame, max_num_ref_frames,
         gaps_in_frame_num_allowed, pic_width_in_mbs, pic_height_in_map_units,
-        direct_8x8_inference, crop, matrix_coefficients, full_range, has_vui_colour,
+        direct_8x8_inference, crop, matrix_coefficients, full_range, has_video_signal_type,
+        has_vui_colour,
     })
 }
