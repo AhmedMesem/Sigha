@@ -23,6 +23,7 @@ const ABS_CAT: [usize; 5] = [0, 10, 20, 30, 39];
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tuning {
     pub trace: bool,
+    pub record: bool,
     pub mb_bits: bool,
     pub mb: bool,
     pub dc: bool,
@@ -36,6 +37,19 @@ pub struct Tuning {
     pub postj: u32,
     pub cbfd: i32,
     pub ignore_last: bool,
+}
+
+/// One bin as this decoder read it: the context state it was read against and
+/// the arithmetic state after renormalisation. Recording them is what lets a
+/// check compare a decode against a trace taken from another decoder, where
+/// printing them and diffing text is the only alternative.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bin {
+    pub bypass: bool,
+    pub state: u8,
+    pub mps: u8,
+    pub range: u16,
+    pub offset: u16,
 }
 
 pub const CAT_LUMA_DC: usize = 0;
@@ -89,6 +103,7 @@ pub struct Reader<'a> {
     luma_cbf: Vec<Option<bool>>,
     cb_cbf: Vec<Option<bool>>,
     cr_cbf: Vec<Option<bool>>,
+    bins: Vec<Bin>,
 }
 
 impl<'a> Reader<'a> {
@@ -115,7 +130,12 @@ impl<'a> Reader<'a> {
             luma_cbf: vec![None; width_mbs * 4 * height_mbs * 4],
             cb_cbf: vec![None; width_mbs * 2 * height_mbs * 2],
             cr_cbf: vec![None; width_mbs * 2 * height_mbs * 2],
+            bins: Vec::new(),
         })
+    }
+
+    pub fn bins(&self) -> &[Bin] {
+        &self.bins
     }
 
     pub fn decision(&mut self, ctx_idx: usize) -> Result<u32> {
@@ -130,6 +150,16 @@ impl<'a> Reader<'a> {
                 before, range, offset
             );
         }
+        if self.tuning.record {
+            let (offset, range) = self.eng.state();
+            self.bins.push(Bin {
+                bypass: false,
+                state: before.0,
+                mps: before.1,
+                range: range as u16,
+                offset: offset as u16,
+            });
+        }
         Ok(bin)
     }
 
@@ -140,6 +170,10 @@ impl<'a> Reader<'a> {
         if self.tuning.trace {
             let (o1, r1) = self.eng.state();
             eprintln!("  BYP bit {bit} range {range} offset {offset} -> {r1}/{o1} bin {bin}");
+        }
+        if self.tuning.record {
+            let (o1, r1) = self.eng.state();
+            self.bins.push(Bin { bypass: true, state: 0, mps: 0, range: r1 as u16, offset: o1 as u16 });
         }
         Ok(bin)
     }

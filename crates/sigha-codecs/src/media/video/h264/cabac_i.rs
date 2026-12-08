@@ -384,6 +384,10 @@ impl<'a> CabacI<'a> {
         Ok(out)
     }
 
+    pub fn bins(&self) -> &[super::cabac_res::Bin] {
+        self.r.bins()
+    }
+
     pub fn tell(&self) -> usize {
         self.r.tell()
     }
