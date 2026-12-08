@@ -148,6 +148,26 @@ fn run(dir: &Path, w: u32, h: u32) -> Result<(), String> {
     println!("  partial pixels  {an} {pa:>7}  in {} levels, {}..{}", la.len(), la.first().copied().unwrap_or(0), la.last().copied().unwrap_or(0));
     println!("  partial pixels  {bn} {pb:>7}  in {} levels, {}..{}", lb.len(), lb.first().copied().unwrap_or(0), lb.last().copied().unwrap_or(0));
 
+    // An optional fourth argument, `x0,y0,x1,y1`, counts the pixels inside that
+    // box where the two frames differ at all and says where their mean sits.
+    if let Some(r) = std::env::args().nth(3) {
+        let v: Vec<u32> = r.split(',').filter_map(|s| s.parse().ok()).collect();
+        if let [x0, y0, x1, y1] = v[..] {
+            let (mut n, mut sx, mut sy) = (0u32, 0u64, 0u64);
+            for y in y0..y1.min(fh) {
+                for x in x0..x1.min(fw) {
+                    let (p, q) = (a.get_pixel(x, y), b.get_pixel(x, y));
+                    if (0..3).any(|i| p[i] != q[i]) {
+                        n += 1;
+                        sx += x as u64;
+                        sy += y as u64;
+                    }
+                }
+            }
+            let m = n.max(1) as f64;
+            println!("  box {r}: {n} differing, mean at ({:.1}, {:.1})", sx as f64 / m, sy as f64 / m);
+        }
+    }
     let (mut diff, mut gt8, mut gt32, mut gt128, mut worst) = (0usize, 0usize, 0usize, 0usize, 0i32);
     let mut rows: Vec<(u32, usize, u32)> = (0..fh).map(|y| (y, 0usize, 0u32)).collect();
     for y in 0..fh {
