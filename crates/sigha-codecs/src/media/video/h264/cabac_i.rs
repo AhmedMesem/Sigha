@@ -113,7 +113,7 @@ impl<'a> CabacI<'a> {
             self.r
                 .mb_at(x, y - 1)
                 .filter(|m| m.kind.is_some())
-                .map(|m| (m.luma_cbp >> bx) & 1 != 0)
+                .map(|m| (m.luma_cbp >> (2 + bx)) & 1 != 0)
         } else {
             None
         };
