@@ -32,7 +32,11 @@ pub enum RefusalKind {
     
     WriteFailed,
     
-    RepairFailed { what: RepairKind, inner: Box<RefusalKind> },
+    /// The repair worked and the conversion after it did not. Carries where the
+    /// repaired copy was saved, because that copy stays on the disk: a person
+    /// told their file was repaired needs to know which file, and a window that
+    /// reads the kind has no other way to name it.
+    RepairFailed { what: RepairKind, inner: Box<RefusalKind>, copy: String },
     
     Failed,
 

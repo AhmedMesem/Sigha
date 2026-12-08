@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fileconv::{convert_detailed, Args};
+use fileconv::{convert_detailed, Args, RefusalKind};
 
 /// A 1x1 rgba png, 70 bytes, checksums intact.
 const PNG_1X1: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489\
@@ -95,10 +95,11 @@ fn a_pdf_whose_cross_reference_is_gone_is_repaired_and_the_copy_stays() {
     let target = dir.join("out.txt");
     let original = std::fs::metadata(&input).expect("the broken file").len();
 
-    let text = match convert_detailed(&args(&input, &target)) {
+    let refused = match convert_detailed(&args(&input, &target)) {
         Ok(o) => panic!("a blank page cannot become text: {}", o.sentence()),
-        Err(r) => r.text,
+        Err(r) => r,
     };
+    let text = refused.text.clone();
 
     // The repair worked, so the copy it built is on the disk and is a pdf.
     let copy = dir.join("broken.repaired.pdf");
@@ -109,6 +110,17 @@ fn a_pdf_whose_cross_reference_is_gone_is_repaired_and_the_copy_stays() {
         "the copy is {} bytes and the broken file was {original}, so nothing was added",
         bytes.len()
     );
+
+    // The kind carries where the copy was saved, so a window can name the file
+    // without reading the sentence it was given.
+    match &refused.kind {
+        RefusalKind::RepairFailed { copy: saved, .. } => assert_eq!(
+            saved,
+            &copy.display().to_string(),
+            "the refusal has to carry the saved copy, not only a sentence about it"
+        ),
+        other => panic!("the kind has to be RepairFailed: {other:?}"),
+    }
 
     // The reason the conversion stopped leads the message, and it is not the
     // cross-reference: that one was fixed.

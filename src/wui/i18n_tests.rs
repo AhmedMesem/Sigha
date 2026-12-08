@@ -228,6 +228,9 @@ fn a_repaired_file_says_the_file_was_repaired_and_the_copy_was_saved() {
     let kind = crate::RefusalKind::RepairFailed {
         what: crate::base::refusal::RepairKind::JpegTail,
         inner: Box::new(crate::RefusalKind::WriteFailed),
+        // A path here on purpose: the sentence has to say the copy was saved
+        // without repeating it, because the window shows the path itself.
+        copy: "/tmp/book.repaired.jpg".to_string(),
     };
     let want = [
         (Lang::En, "The file itself was repaired and the repaired copy was saved."),
