@@ -26,6 +26,21 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("xtask regen-shaders: not inside the repository");
         return 2;
     };
+    // A blob is only reproducible if the tool that made it says which version
+    // it is: the tree carries no name of its own, the tool introduces itself.
+    match std::process::Command::new(&translator).arg("--version").output() {
+        Ok(o) => {
+            let out = String::from_utf8_lossy(&o.stdout);
+            let err = String::from_utf8_lossy(&o.stderr);
+            let line = if out.trim().is_empty() { err.trim() } else { out.trim() };
+            if line.is_empty() {
+                eprintln!("xtask regen-shaders: {translator} did not report a version");
+            } else {
+                println!("translator: {line}");
+            }
+        }
+        Err(e) => eprintln!("xtask regen-shaders: cannot run {translator} --version: {e}"),
+    }
     let shaders = root.join("shaders");
     let out = root.join("src/vk");
     let mut failed = 0;
