@@ -261,6 +261,9 @@ fn exchange<S: crate::tcp::Stream>(conn: &mut Buf<S>, url: &Url, opts: &Options)
             if total.is_none() {
                 total = http::content_length(&head)?;
             }
+            // Before the body, and only here: this is where bytes would be kept. A
+            // redirect's body is discarded, so a compressed one there costs nothing.
+            http::check_encoding(&head)?;
             let mut bytes = Vec::new();
             let body = http::read_body(conn, &head, opts.max_bytes, &mut bytes)?;
             Ok(Attempt::Body {

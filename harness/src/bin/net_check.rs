@@ -384,6 +384,19 @@ fn local_checks(t: &mut Tally) {
 
     let got = fetch("example.com/x", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
     t.has("no scheme", &got, "no scheme");
+
+    // The reply side of what the request asked for. `send` writes
+    // `Accept-Encoding: identity`, so a reply encoded as anything else is a server
+    // ignoring an explicit request, and the bytes it sends are a compressed file that
+    // looks like a page: right status, right length, wrong contents.
+    let got = fetch(&format!("{base}/gzip"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("a reply encoded as gzip is refused", &got, "gzip");
+    t.has("and the refusal names the coding the request asked for", &got, "identity");
+
+    match fetch(&format!("{base}/identity"), &Options::default()) {
+        Ok(got) => t.is("a reply that names identity is read", &got.bytes.len().to_string(), "1000"),
+        Err(e) => t.yes("a reply that names identity is read", false, &e.to_string()),
+    }
 }
 
 fn real_checks(t: &mut Tally) {

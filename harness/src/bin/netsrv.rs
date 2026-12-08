@@ -116,6 +116,18 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
         out.extend_from_slice(path.as_bytes());
         head(&mut s, "200 OK", &[], Some(out.len()))?;
         s.write_all(&out)?;
+    } else if path.starts_with("/gzip") {
+        // A server that compresses although the request asked for identity. The bytes
+        // are not gzip: the client must refuse on the header before reading them, so
+        // what they are does not matter, and making them not-gzip keeps anyone from
+        // mistaking this route for a decoder fixture.
+        head(&mut s, "200 OK", &[("Content-Encoding", "gzip")], Some(b.len()))?;
+        s.write_all(&b)?;
+    } else if path.starts_with("/identity") {
+        // The same header, naming the one coding the client can undo: this one is
+        // read, and it is here so the refusal above cannot pass by refusing everything.
+        head(&mut s, "200 OK", &[("Content-Encoding", "identity")], Some(b.len()))?;
+        s.write_all(&b)?;
     } else if path.starts_with("/chunked") {
         // Ten chunks of 100 bytes, a trailer, and a close: chunked framing with
         // a trailer that must not end up in the body.
