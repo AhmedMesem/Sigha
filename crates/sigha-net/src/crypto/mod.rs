@@ -5,7 +5,9 @@
 //! published vector that says what its answer must be. The order they land in
 //! is the order they depend on each other: HMAC over the hash, HKDF over HMAC,
 //! then ChaCha20 and Poly1305 and the AEAD they make together, then the curve,
-//! the DER and certificate reader, and the handshake that uses them.
+//! then the DER reader and the signatures a certificate is checked with, which
+//! are the modular arithmetic and the two RSA schemes, and then the certificate
+//! reader and the handshake that uses them.
 //!
 //! Two rules hold across the module. A length or a key the construction cannot
 //! take is refused by name, not truncated and not wrapped, because a KDF that
@@ -14,9 +16,12 @@
 //! an attacker how much of a forged tag was right.
 
 pub mod aead;
+pub mod bignum;
 pub mod chacha;
 pub mod curve25519;
 pub mod der;
+pub mod digest;
 pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;
+pub mod rsa;
