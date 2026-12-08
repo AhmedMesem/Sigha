@@ -572,6 +572,14 @@ mod bidi_tests {
         assert_eq!(drawn("أ [hello] ج"), "ج [hello] أ");
     }
 
+    // The whole line as it reaches the screen, left to right, character by
+    // character. Pango and this crate's own resolver agree on this string;
+    // the plus was drawn at the number's other end.
+    #[test]
+    fn a_phone_number_keeps_its_plus_where_the_reader_looks_for_it() {
+        assert_eq!(drawn("اتصل على +201000000000 اليوم."), ".مويلا 201000000000+ ىلع لصتا");
+    }
+
     #[test]
     fn the_bidi_step_hands_the_shaper_the_logical_text() {
         let runs = shown_runs("أ (ب) ج", crate::base::bidi::Dir::Auto);
