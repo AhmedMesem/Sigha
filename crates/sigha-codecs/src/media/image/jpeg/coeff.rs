@@ -42,14 +42,11 @@ pub mod refusal {
     pub const DNL: &str = "jpeg_coeff_dnl";
     /// Four-component CMYK: refused until it is proved, not because it is hard.
     pub const CMYK: &str = "jpeg_coeff_cmyk";
-    /// Writing a progressive scan: successive approximation and end-of-band
-    /// runs are not implemented yet.
-    pub const PROGRESSIVE_WRITE: &str = "jpeg_coeff_progressive_write";
 }
 
 /// A refusal with its name in front, so the name survives the string error type
 /// this crate uses and a caller can match on it without reading prose.
-fn refuse(name: &str, what: &str) -> MediaError {
+pub fn refuse(name: &str, what: &str) -> MediaError {
     MediaError(format!("{name}: {what}"))
 }
 
@@ -211,13 +208,6 @@ pub fn write(j: &Jpeg, out: &mut Vec<u8>) -> Result<()> {
     if j.marker_order.last() != Some(&0xD9) {
         return err("jpeg: marker order does not end with EOI");
     }
-    if j.frame == Frame::Progressive {
-        // The header half of a progressive file writes like any other; the
-        // entropy half needs successive approximation and end-of-band runs, and
-        // a writer that silently produced a different progressive stream would
-        // break the one contract this module has.
-        return Err(refuse(refusal::PROGRESSIVE_WRITE, "a progressive scan needs successive approximation, which this writer does not do yet"));
-    }
 
     let mut app = 0usize;
     let mut com = 0usize;
@@ -304,7 +294,7 @@ pub fn write(j: &Jpeg, out: &mut Vec<u8>) -> Result<()> {
                 body.push(s.se);
                 body.push((s.ah << 4) | s.al);
                 segment(out, 0xDA, &body);
-                scan_data(j, s, out)?;
+                scan_data(j, s, ht, out)?;
             }
             0xE0..=0xEF => {
                 let payload = j.app.get(app).ok_or_else(|| {
@@ -336,7 +326,14 @@ fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
 }
 
 /// The entropy-coded bytes of one scan.
-fn scan_data(j: &Jpeg, s: &Scan, out: &mut Vec<u8>) -> Result<()> {
+///
+/// Five kinds of scan share this loop because they share the geometry and the
+/// restart markers, and differ only in what one block costs: sequential, DC
+/// first, DC refinement, AC first, AC refinement. The refinement scans carry
+/// state across blocks, an end-of-block run counter and two sets of correction
+/// bits (the run's, and the block being coded), and that state is flushed at
+/// exactly the points the file recorded, never at points this writer invents.
+fn scan_data(j: &Jpeg, s: &Scan, defined: usize, out: &mut Vec<u8>) -> Result<()> {
     let hmax = j.components.iter().map(|c| c.h).max().unwrap_or(1);
     let vmax = j.components.iter().map(|c| c.v).max().unwrap_or(1);
     let interleaved = s.components.len() > 1;
@@ -353,18 +350,33 @@ fn scan_data(j: &Jpeg, s: &Scan, out: &mut Vec<u8>) -> Result<()> {
         (c.blocks_x as usize, c.blocks_y as usize)
     };
 
+    let sequential = s.ss == 0 && s.se == 63;
+    let dc_first = s.ss == 0 && s.se == 0 && s.ah == 0;
+    let dc_refine = s.ss == 0 && s.se == 0 && s.ah > 0;
+    let ac_first = s.ss > 0 && s.ah == 0;
+    let ac_refine = s.ss > 0 && s.ah > 0;
+
+    // A scan carries a table selector for both classes, but only uses the ones
+    // its kind codes with: a DC scan names an AC table it never reads, and a
+    // file is free to leave that table undefined.
+    let needs_dc = sequential || dc_first || dc_refine;
+    let needs_ac = sequential || ac_first || ac_refine;
     let mut tables: Vec<(u8, EncTable, EncTable)> = Vec::new();
     for sc in &s.components {
-        let dc = huff(j, Class::Dc, sc.dc)?;
-        let ac = huff(j, Class::Ac, sc.ac)?;
-        tables.push((sc.id, EncTable::new(dc), EncTable::new(ac)));
+        let dc = if needs_dc { EncTable::new(huff(j, Class::Dc, sc.dc, defined)?) } else { EncTable::absent() };
+        let ac = if needs_ac { EncTable::new(huff(j, Class::Ac, sc.ac, defined)?) } else { EncTable::absent() };
+        tables.push((sc.id, dc, ac));
     }
 
     let mut bw = BitWriter { out, acc: 0, n: 0 };
     let mut pred = vec![0i32; j.components.len()];
+    let mut eobrun: u32 = 0;
+    let mut run_bits: Vec<u8> = Vec::new();
+    let mut block_bits: Vec<u8> = Vec::new();
     let mut block_index: u32 = 0;
     let mut rst = 0usize;
     let mut next_rst_at = s.reset_points.first().copied();
+    let mut last_ac = &tables[0].2;
 
     for my in 0..mcus_y {
         for mx in 0..mcus_x {
@@ -373,10 +385,15 @@ fn scan_data(j: &Jpeg, s: &Scan, out: &mut Vec<u8>) -> Result<()> {
                     .ok_or_else(|| MediaError("jpeg: scan names a component the frame does not have".into()))?;
                 let comp = &j.components[comp_pos];
                 let (nx, ny) = if interleaved { (comp.h as usize, comp.v as usize) } else { (1, 1) };
+                let (_, dc, ac) = &tables[ci];
+                last_ac = ac;
                 for by in 0..ny {
                     for bx in 0..nx {
                         if let Some(at) = next_rst_at {
                             if block_index == at {
+                                if ac_first || ac_refine {
+                                    flush_eobrun(&mut bw, &mut eobrun, &mut run_bits, ac);
+                                }
                                 bw.flush(0xFF);
                                 bw.out.push(0xFF);
                                 bw.out.push(0xD0 + (rst % 8) as u8);
@@ -394,22 +411,208 @@ fn scan_data(j: &Jpeg, s: &Scan, out: &mut Vec<u8>) -> Result<()> {
                         let block = plane.values.get(at..at + 64).ok_or_else(|| {
                             MediaError("jpeg: the coefficient plane is smaller than the frame it describes".into())
                         })?;
-                        let extra = s
-                            .extra_zero_runs
-                            .iter()
-                            .find(|e| e.block == block_index)
-                            .map(|e| e.runs)
-                            .unwrap_or(0);
-                        let (_, dc, ac) = &tables[ci];
-                        block_codes(&mut bw, dc, ac, block, &mut pred[comp_pos], extra);
+                        if sequential {
+                            let extra = s
+                                .extra_zero_runs
+                                .iter()
+                                .find(|e| e.block == block_index)
+                                .map(|e| e.runs)
+                                .unwrap_or(0);
+                            block_codes(&mut bw, dc, ac, block, &mut pred[comp_pos], extra);
+                        } else if dc_first {
+                            // A DC coefficient takes the point transform by
+                            // arithmetic shift, which floors a negative value;
+                            // AC coefficients round toward zero instead. Both
+                            // rules are in T.81 G.1.2, and using one for the
+                            // other produces a file that decodes to a different
+                            // picture with no error anywhere.
+                            let shifted = (block[0] as i32) >> s.al;
+                            let diff = shifted - pred[comp_pos];
+                            pred[comp_pos] = shifted;
+                            emit_dc(&mut bw, dc, diff);
+                        } else if dc_refine {
+                            bw.put((((block[0] as i32) >> s.al) & 1) as u32, 1);
+                        } else if ac_first {
+                            ac_first_block(&mut bw, ac, block, s, &mut eobrun, &mut run_bits, &mut block_bits);
+                        } else {
+                            ac_refine_block(&mut bw, ac, block, s, &mut eobrun, &mut run_bits, &mut block_bits);
+                        }
                         block_index += 1;
                     }
                 }
             }
         }
     }
+    if ac_first || ac_refine {
+        flush_eobrun(&mut bw, &mut eobrun, &mut run_bits, last_ac);
+    }
     bw.flush(s.pad_bits.unwrap_or(0xFF));
     Ok(())
+}
+
+/// One DC symbol and its bits.
+fn emit_dc(bw: &mut BitWriter, dc: &EncTable, diff: i32) {
+    let (size, bits) = amplitude(diff);
+    bw.put(dc.code(size), dc.len(size));
+    if size > 0 {
+        bw.put(bits, size);
+    }
+}
+
+/// The point transform of an AC coefficient: divide by `2^al` rounding toward
+/// zero. A DC coefficient takes the same transform by arithmetic shift, which
+/// floors instead, and the two rules are not interchangeable.
+fn shift_toward_zero(v: i32, al: u8) -> i32 {
+    if v < 0 {
+        -((-v) >> al)
+    } else {
+        v >> al
+    }
+}
+
+/// How many bits it takes to write a value, zero included.
+fn nbits(v: u32) -> u8 {
+    (32 - v.leading_zeros()) as u8
+}
+
+/// End an end-of-block run: the run's symbol, the run's own bits, and then the
+/// correction bits that the run was holding. Correction bits that belong to the
+/// block being coded are not this function's business; they go out after the
+/// next symbol, which is where the file put them.
+fn flush_eobrun(bw: &mut BitWriter, eobrun: &mut u32, run_bits: &mut Vec<u8>, ac: &EncTable) {
+    if *eobrun > 0 {
+        // The symbol names a band of run lengths, and the bits below it carry
+        // the run's offset inside that band: a run of one block is symbol 0x00
+        // with no bits at all.
+        let n = nbits(*eobrun) - 1;
+        let sym = n << 4;
+        bw.put(ac.code(sym), ac.len(sym));
+        if n > 0 {
+            bw.put(*eobrun - (1u32 << n), n);
+        }
+        *eobrun = 0;
+    }
+    for b in run_bits.drain(..) {
+        bw.put(b as u32, 1);
+    }
+}
+
+/// Close a block that ended in zeros or in correction bits: it becomes part of
+/// an end-of-block run, and its correction bits join the run's.
+fn end_run(bw: &mut BitWriter, ac: &EncTable, eobrun: &mut u32, run_bits: &mut Vec<u8>, block_bits: &mut Vec<u8>) {
+    *eobrun += 1;
+    run_bits.append(block_bits);
+    // The run counter and the correction-bit buffer both have a ceiling, and
+    // past either one the run has to be written out early.
+    if *eobrun == 0x7FFF || run_bits.len() > 937 {
+        flush_eobrun(bw, eobrun, run_bits, ac);
+    }
+}
+
+/// One block of a first AC scan: the run-length symbols for coefficients that
+/// become nonzero in this pass, and an end-of-block run for the tail.
+fn ac_first_block(
+    bw: &mut BitWriter,
+    ac: &EncTable,
+    block: &[i16],
+    s: &Scan,
+    eobrun: &mut u32,
+    run_bits: &mut Vec<u8>,
+    block_bits: &mut Vec<u8>,
+) {
+    let mut r = 0u8;
+    for k in s.ss as usize..=s.se as usize {
+        let v = block[ZIGZAG[k]] as i32;
+        // A coefficient smaller than this pass's quantum is a zero here: it
+        // becomes nonzero in a later refinement pass, not in this one.
+        let t = shift_toward_zero(v, s.al);
+        if t == 0 {
+            r += 1;
+            continue;
+        }
+        // A block with a coefficient in the band cannot join the run that was
+        // open: the run has to go out before this block's first symbol.
+        if *eobrun > 0 {
+            flush_eobrun(bw, eobrun, run_bits, ac);
+        }
+        while r > 15 {
+            bw.put(ac.code(0xF0), ac.len(0xF0));
+            r -= 16;
+        }
+        let (size, bits) = amplitude(t);
+        let sym = (r << 4) | size;
+        bw.put(ac.code(sym), ac.len(sym));
+        bw.put(bits, size);
+        r = 0;
+    }
+    if r > 0 {
+        end_run(bw, ac, eobrun, run_bits, block_bits);
+    }
+}
+
+/// One block of an AC refinement scan: one bit for every coefficient that was
+/// already nonzero, a symbol for the ones that become nonzero in this pass, and
+/// the correction bits buffered until the next symbol can carry them.
+fn ac_refine_block(
+    bw: &mut BitWriter,
+    ac: &EncTable,
+    block: &[i16],
+    s: &Scan,
+    eobrun: &mut u32,
+    run_bits: &mut Vec<u8>,
+    block_bits: &mut Vec<u8>,
+) {
+    let ss = s.ss as usize;
+    let se = s.se as usize;
+    let al = s.al;
+
+    // Pre-pass: the absolute values after the point transform, and the last
+    // coefficient that becomes nonzero in this pass. Everything after that one
+    // is either a correction bit or a zero, and neither ends the block early.
+    let mut abs = [0i32; 64];
+    let mut eob = ss;
+    for k in ss..=se {
+        let v = block[ZIGZAG[k]] as i32;
+        let a = v.abs() >> al;
+        abs[k] = a;
+        if a == 1 {
+            eob = k;
+        }
+    }
+
+    let mut r = 0u8;
+    for k in ss..=se {
+        let a = abs[k];
+        if a == 0 {
+            r += 1;
+            continue;
+        }
+        while r > 15 && k <= eob {
+            flush_eobrun(bw, eobrun, run_bits, ac);
+            bw.put(ac.code(0xF0), ac.len(0xF0));
+            for b in block_bits.drain(..) {
+                bw.put(b as u32, 1);
+            }
+            r -= 16;
+        }
+        if a > 1 {
+            // Already nonzero: only its next bit goes out, buffered until the
+            // next symbol can carry it.
+            block_bits.push((a & 1) as u8);
+            continue;
+        }
+        flush_eobrun(bw, eobrun, run_bits, ac);
+        let sym = (r << 4) | 1;
+        bw.put(ac.code(sym), ac.len(sym));
+        bw.put(if block[ZIGZAG[k]] > 0 { 1 } else { 0 }, 1);
+        for b in block_bits.drain(..) {
+            bw.put(b as u32, 1);
+        }
+        r = 0;
+    }
+    if r > 0 || !block_bits.is_empty() {
+        end_run(bw, ac, eobrun, run_bits, block_bits);
+    }
 }
 
 fn component(j: &Jpeg, id: u8) -> Result<&Component> {
@@ -419,11 +622,15 @@ fn component(j: &Jpeg, id: u8) -> Result<&Component> {
         .ok_or_else(|| MediaError("jpeg: scan names a component the frame does not have".into()))
 }
 
-fn huff(j: &Jpeg, class: Class, slot: u8) -> Result<&HuffTable> {
-    j.huffman
+/// The table a scan uses: the last definition of that slot that the marker
+/// order has already written, because a file may redefine a table between scans
+/// and an entropy decoder reads the definition in effect when the scan starts.
+fn huff(j: &Jpeg, class: Class, slot: u8, defined: usize) -> Result<&HuffTable> {
+    j.huffman[..defined.min(j.huffman.len())]
         .iter()
+        .rev()
         .find(|t| t.class == class && t.slot == slot)
-        .ok_or_else(|| MediaError("jpeg: scan names a Huffman table the file does not carry".into()))
+        .ok_or_else(|| MediaError(format!("jpeg: scan names a Huffman table the file does not carry ({class:?} {slot})")))
 }
 
 /// One block: the DC difference, then the AC run-length symbols, then whatever
@@ -485,6 +692,11 @@ struct EncTable {
 }
 
 impl EncTable {
+    /// The stand-in for a class of table this scan does not code with.
+    fn absent() -> EncTable {
+        EncTable { codes: [0u32; 256], lens: [0u8; 256] }
+    }
+
     fn new(t: &HuffTable) -> EncTable {
         let mut codes = [0u32; 256];
         let mut lens = [0u8; 256];
