@@ -34,7 +34,7 @@ fn channel(v: u32, mask: u32) -> u8 {
     let shift = mask.trailing_zeros();
     let max = mask >> shift;
     let raw = (v & mask) >> shift;
-    ((raw * 255 + max / 2) / max) as u8
+    ((raw as u64 * 255 + max as u64 / 2) / max as u64) as u8
 }
 
 pub fn decode(data: &[u8]) -> Result<Pix, String> {
