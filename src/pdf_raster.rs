@@ -2126,30 +2126,84 @@ pub fn render_page_with_threads(
     dpi: u32,
     threads: Option<usize>,
 ) -> Res<(Raster, Stats)> {
-    let threads = threads.unwrap_or_else(crate::util::raster_threads).max(1);
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
-    let (doc, pages) = {
-        let _g = rprof::guard(rprof::PARSE);
-        let doc = Pdf::open(&bytes).map_err(|e| acc::open_error(path, e))?;
-        let pages = doc.pages().map_err(|e| format!("{}: {}", path, e))?;
-        (doc, pages)
-    };
-    if let Some(why) = acc::unreachable_pages(&doc, &pages) {
-        return Err(format!("{}: {}", path, why));
+    let doc = Doc::open(path, &bytes)?;
+    doc.render(page, dpi, threads)
+}
+
+/// One document, opened once, drawn a page at a time.
+///
+/// Opening used to happen inside the call that drew a page: the file was read,
+/// the catalogue parsed and the faces loaded, all of it again for the next
+/// page. Converting a document of n pages read the file n + 1 times and parsed
+/// it n + 1 times, and on a scanned document of a few hundred pages the parse
+/// is the larger half of that work.
+///
+/// The bytes belong to the caller. A document borrows the buffer it was opened
+/// over and cannot own it without borrowing from itself, so whoever opens a Doc
+/// keeps the buffer alive for as long as the Doc lives.
+pub struct Doc<'a> {
+    
+    path: String,
+    
+    pdf: Pdf<'a>,
+    
+    pages: Vec<RawPage>,
+    
+    faces: FaceSet,
+}
+
+impl<'a> Doc<'a> {
+    
+    /// Read `bytes` as a document named `path`. `path` is only used to say
+    /// which file an error is about.
+    pub fn open(path: &str, bytes: &'a [u8]) -> Res<Doc<'a>> {
+        let (pdf, pages) = {
+            let _g = rprof::guard(rprof::PARSE);
+            let pdf = Pdf::open(bytes).map_err(|e| acc::open_error(path, e))?;
+            let pages = pdf.pages().map_err(|e| format!("{}: {}", path, e))?;
+            (pdf, pages)
+        };
+        if let Some(why) = acc::unreachable_pages(&pdf, &pages) {
+            return Err(format!("{}: {}", path, why));
+        }
+        Ok(Doc { path: path.to_string(), pdf, pages, faces: FaceSet::load() })
     }
+
+    /// How many pages the document holds, without opening it again.
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// Draw page `page`, numbered from one as the file numbers them.
+    pub fn render(&self, page: usize, dpi: u32, threads: Option<usize>) -> Res<(Raster, Stats)> {
+        render_with(&self.path, &self.pdf, &self.pages, &self.faces, page, dpi, threads)
+    }
+}
+
+fn render_with<'a, 'd>(
+    path: &str,
+    doc: &'d Pdf<'a>,
+    pages: &'d [RawPage],
+    faces: &'d FaceSet,
+    page: usize,
+    dpi: u32,
+    threads: Option<usize>,
+) -> Res<(Raster, Stats)> {
+    let threads = threads.unwrap_or_else(crate::util::raster_threads).max(1);
     let raw = page
         .checked_sub(1)
         .and_then(|i| pages.get(i))
         .ok_or_else(|| format!("{}: no page {}", path, page))?;
     
-    let (mb, defaulted_media_box) = match media_box(&doc, raw) {
+    let (mb, defaulted_media_box) = match media_box(doc, raw) {
         Some(mb) => (mb, false),
         None => (DEFAULT_MEDIABOX, true),
     };
     let scale = dpi as f32 / 72.0;
     
     let (box_w, box_h) = (mb[2] - mb[0], mb[3] - mb[1]);
-    let rot = page_rotate(&doc, raw);
+    let rot = page_rotate(doc, raw);
     let (pw_pt, ph_pt) = if rot == 90 || rot == 270 { (box_h, box_w) } else { (box_w, box_h) };
     
     let pw = (pw_pt * scale).ceil().max(1.0) as u32;
@@ -2180,7 +2234,7 @@ pub fn render_page_with_threads(
     };
 
     let mut it = Interp {
-        doc: &doc,
+        doc,
         r,
         threads,
         stats,
@@ -2193,7 +2247,7 @@ pub fn render_page_with_threads(
         cur: None,
         ops: Vec::new(),
         pending_clip: None,
-        faces: FaceSet::load(),
+        faces,
         caches: TextCaches::default(),
         type3_traced: std::collections::HashSet::new(),
         ts: TextState::default(),
@@ -2214,8 +2268,8 @@ pub fn render_page_with_threads(
     Ok((it.r, it.stats))
 }
 
-struct Interp<'a> {
-    doc: &'a Pdf<'a>,
+struct Interp<'a, 'd> {
+    doc: &'d Pdf<'a>,
     r: Raster,
     
     threads: usize,
@@ -2229,7 +2283,7 @@ struct Interp<'a> {
     cur: Option<(f32, f32)>,
     ops: Vec<Tok>,
     pending_clip: Option<Rule>,
-    faces: FaceSet,
+    faces: &'d FaceSet,
     caches: TextCaches,
     type3_traced: std::collections::HashSet<(Oid, String)>,
     ts: TextState,
@@ -2244,7 +2298,7 @@ struct Interp<'a> {
     seen: std::collections::HashSet<Oid>,
 }
 
-impl<'a> Interp<'a> {
+impl<'a, 'd> Interp<'a, 'd> {
     
     fn run(&mut self, content: &[u8], res: &Resources, ctm: [f32; 6]) -> Res<()> {
         self.gs.ctm = ctm;
@@ -2326,7 +2380,7 @@ impl<'a> Interp<'a> {
                     "Tj" => {
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
-                                self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
+                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
                                 self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
@@ -2336,7 +2390,7 @@ impl<'a> Interp<'a> {
                         self.tm = self.tlm;
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
-                                self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
+                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
                                 self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
@@ -2358,7 +2412,7 @@ impl<'a> Interp<'a> {
                         self.tm = self.tlm;
                         if let Some(b) = strs.last() {
                             show_text(
-                                self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
+                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
                                 self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
@@ -2368,7 +2422,7 @@ impl<'a> Interp<'a> {
                             for item in arr.clone() {
                                 match item {
                                     Tok::Str(b) => show_text(
-                                        self.doc, &b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm,
+                                        self.doc, &b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm,
                                         self.gs.fill, self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                                     ),
                                     Tok::Num(v) => tj_shift(v, &self.ts, &mut self.tm),
