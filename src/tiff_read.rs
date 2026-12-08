@@ -279,7 +279,11 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
         (2, 2)
     };
 
-    let mut black_white = [(0.0f32, 255.0f32), (128.0, 255.0), (128.0, 255.0)];
+    let mut black_white = if photometric == 6 {
+        [(0.0f32, 255.0f32), (128.0, 255.0), (128.0, 255.0)]
+    } else {
+        [(0.0f32, 255.0f32), (0.0, 255.0), (0.0, 255.0)]
+    };
     if let Some(v) = ifd.rationals(d, TAG_REF_BW) {
         for (i, pair) in v.chunks(2).take(3).enumerate() {
             if pair.len() == 2 && pair[1] > pair[0] {
@@ -834,9 +838,9 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
                         let start = (x * 4).min(row.len());
                         let p = &row[start..(x * 4 + 4).min(row.len())];
                         buf.extend_from_slice(&[
-                            p.first().copied().unwrap_or(0),
-                            p.get(1).copied().unwrap_or(0),
-                            p.get(2).copied().unwrap_or(0),
+                            expand(p.first().copied().unwrap_or(0), l.black_white[0]),
+                            expand(p.get(1).copied().unwrap_or(0), l.black_white[1]),
+                            expand(p.get(2).copied().unwrap_or(0), l.black_white[2]),
                             p.get(3).copied().unwrap_or(255),
                         ]);
                     }
@@ -853,9 +857,9 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
                     let start = (x * 3).min(row.len());
                     let p = &row[start..(x * 3 + 3).min(row.len())];
                     buf.extend_from_slice(&[
-                        p.first().copied().unwrap_or(0),
-                        p.get(1).copied().unwrap_or(0),
-                        p.get(2).copied().unwrap_or(0),
+                        expand(p.first().copied().unwrap_or(0), l.black_white[0]),
+                        expand(p.get(1).copied().unwrap_or(0), l.black_white[1]),
+                        expand(p.get(2).copied().unwrap_or(0), l.black_white[2]),
                     ]);
                 }
             }
@@ -1033,6 +1037,17 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
     Ok(Pix::Rgb8(
         Rgb8::from_raw(l.width, l.height, buf).ok_or("tiff: buffer size")?,
     ))
+}
+
+/// Expand one component's coding range onto the full eight-bit range: the
+/// declared black point becomes zero and the declared white point becomes the
+/// top. With the defaults this changes nothing.
+fn expand(code: u8, (black, white): (f32, f32)) -> u8 {
+    if white <= black {
+        return code;
+    }
+    let v = (code as f32 - black) * 255.0 / (white - black);
+    v.round().clamp(0.0, 255.0) as u8
 }
 
 /// The declared black and white points expand each component's coding range
@@ -1385,6 +1400,32 @@ mod subsampled_ycbcr_tests {
         }
     }
 
+    /// The same tag applies to a plain colour picture: this one declares 16 and
+    /// 235 for each of its three components, so every colour is coded into the
+    /// narrower range and the reader has to expand it back.
+    #[test]
+    fn a_plain_colour_picture_that_declares_its_own_range_comes_back_as_its_colours() {
+        let range = [(16u32, 1u32), (235, 1), (16, 1), (235, 1), (16, 1), (235, 1)];
+        let mut data = Vec::new();
+        for rgb in COLOURS {
+            for c in [rgb.0, rgb.1, rgb.2] {
+                data.push(as_code(16.0 + c as f32 * 219.0 / 255.0));
+            }
+        }
+        let file = tiff_with(2, 2, 2, None, &[(318, &range)], &data);
+        let got = rgb_pixels(&file);
+        for (i, want) in COLOURS.iter().enumerate() {
+            assert!(
+                close(got[i], *want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                got[i],
+                got
+            );
+        }
+    }
+
     /// A file that states the defaults must read exactly as one that states
     /// nothing, so that honouring the tags cannot move an ordinary picture.
     #[test]
@@ -1406,6 +1447,25 @@ mod subsampled_ycbcr_tests {
             &data,
         ));
         assert_eq!(bare, declared, "a declared default must change nothing");
+        let rgb_defaults = [(0u32, 1u32), (255, 1), (0, 1), (255, 1), (0, 1), (255, 1)];
+        let mut plain = Vec::new();
+        for rgb in COLOURS {
+            plain.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
+        }
+        let plain_bare = rgb_pixels(&tiff(2, 2, 2, None, &plain));
+        let plain_declared = rgb_pixels(&tiff_with(
+            2,
+            2,
+            2,
+            None,
+            &[(318, &rgb_defaults)],
+            &plain,
+        ));
+        assert_eq!(
+            plain_bare, plain_declared,
+            "a declared default must change nothing on the plain path either"
+        );
+        assert_eq!(plain_bare, COLOURS.to_vec(), "and the plain picture is untouched");
         for (i, want) in COLOURS.iter().enumerate() {
             assert!(
                 close(bare[i], *want),
