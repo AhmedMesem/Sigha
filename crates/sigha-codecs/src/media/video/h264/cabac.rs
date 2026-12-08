@@ -156,7 +156,9 @@ impl<'a> Cabac<'a> {
         } else {
             0
         };
-        self.renormalise()?;
+        // 9.3.3.2.3: a bypass bin doubles the offset and subtracts the range.
+        // It does not renormalise, and the range it leaves behind is the range
+        // the next decision starts from.
         Ok(bin)
     }
 
