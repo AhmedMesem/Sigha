@@ -23,7 +23,7 @@
 //! Not part of the app. It exists so an encode can be measured frame for frame
 //! against another encoder on the same clip, without going through a decoder.
 //!
-//! usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv]
+//! usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv] [target_bytes] [total_frames]
 
 use std::io::{Read, Write};
 use std::time::Instant;
@@ -33,7 +33,7 @@ use sigha_codecs::enc::h264::{Config, Encoder};
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 6 {
-        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv]");
+        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv] [target_bytes] [total_frames]");
         std::process::exit(2);
     }
     let inp = &a[0];
@@ -45,11 +45,17 @@ fn main() {
     let frames: usize = a.get(6).and_then(|s| s.parse().ok()).unwrap_or(usize::MAX);
     let inter = a.get(7).map(|s| s != "0").unwrap_or(true);
     let deblock = a.get(8).map(|s| s != "0").unwrap_or(true);
+    // optional size budget: target bytes for the whole encode, and how many
+    // pictures are coming, so the quantiser can be steered into the budget
+    let target_bytes: Option<u64> = a.get(10).and_then(|s| s.parse().ok());
+    let total_frames: Option<u32> = a.get(11).and_then(|s| s.parse().ok());
 
     let mut cfg = Config::new(w, h, qp);
     cfg.fps = fps;
     cfg.inter = inter;
     cfg.deblock = deblock;
+    cfg.target_bits = target_bytes.map(|b| b * 8);
+    cfg.total_frames = total_frames;
     let mut enc = Encoder::new(cfg).expect("encoder");
 
     let mut data = Vec::new();

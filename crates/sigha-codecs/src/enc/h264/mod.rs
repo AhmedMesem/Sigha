@@ -86,11 +86,27 @@ pub struct Config {
     
     
     pub fps: u32,
+    /// A size budget for the whole encode, in bits. When set, the encoder moves
+    /// its quantiser frame by frame to land inside it; when unset it holds the
+    /// fixed QP, which stays the caller's lever for constant quality.
+    pub target_bits: Option<u64>,
+    /// How many pictures the caller is going to feed. A budget without a picture
+    /// count has no per-frame allowance, so the controller waits for both.
+    pub total_frames: Option<u32>,
 }
 
 impl Config {
     pub fn new(width: usize, height: usize, qp: i32) -> Config {
-        Config { width, height, qp, deblock: true, fps: 30, inter: false }
+        Config {
+            width,
+            height,
+            qp,
+            deblock: true,
+            fps: 30,
+            inter: false,
+            target_bits: None,
+            total_frames: None,
+        }
     }
 }
 
@@ -164,6 +180,9 @@ pub struct Encoder {
     
     
     reference: Option<Frame>,
+    /// Bits written so far, and by the last picture, for the size-budget control.
+    spent_bits: u64,
+    last_bits: u64,
 }
 
 impl Encoder {
@@ -207,6 +226,8 @@ impl Encoder {
             frames: 0,
             out: (Vec::new(), Vec::new(), Vec::new()),
             reference: None,
+            spent_bits: 0,
+            last_bits: 0,
             mv_grid: vec![Neighbour::UNAVAILABLE; width_mbs * height_mbs],
         })
     }
@@ -233,6 +254,7 @@ impl Encoder {
 
     
     pub fn encode(&mut self, y: &[u8], u: &[u8], v: &[u8]) -> Result<Picture> {
+        self.rate_control_step();
         let (w, h) = (self.cfg.width, self.cfg.height);
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
         if y.len() < w * h || u.len() < cw * ch || v.len() < cw * ch {
@@ -310,10 +332,34 @@ impl Encoder {
         self.out = filtered.planes();
         self.reference = Some(source_frame(w, h, &self.out.0, &self.out.1, &self.out.2));
         self.frames += 1;
+        self.last_bits = (slice.len() + self.sps.len() + self.pps.len()) as u64 * 8;
+        self.spent_bits += self.last_bits;
         Ok(Picture { nals: vec![self.sps.clone(), self.pps.clone(), slice], key: true })
     }
 
     
+    // One step of the size-budget controller. The budget is spent frame by
+    // frame, so the allowance for the next picture is what is left over the
+    // pictures still to come, and the quantiser moves towards it by a step
+    // proportional to how far the last picture was from its share: 3 QP per
+    // doubling, clamped. A caller that wants constant quality leaves target_bits
+    // unset and keeps the fixed QP.
+    fn rate_control_step(&mut self) {
+        let (Some(target), Some(total)) = (self.cfg.target_bits, self.cfg.total_frames) else {
+            return;
+        };
+        let total = total.max(1) as u64;
+        if self.frames as u64 >= total || self.last_bits == 0 {
+            return;
+        }
+        let remaining = target.saturating_sub(self.spent_bits).max(1);
+        let remaining_frames = (total - self.frames as u64).max(1);
+        let per_frame = (remaining / remaining_frames).max(1);
+        let ratio = self.last_bits as f64 / per_frame as f64;
+        let step = (3.0 * ratio.log2()).round() as i32;
+        self.cfg.qp = (self.cfg.qp + step.clamp(-3, 3)).clamp(1, 51);
+    }
+
     fn encode_mb(&mut self, w: &mut bits::Rbsp, mb_x: usize, mb_y: usize, src: &Frame, mb_type_base: u32) {
         
         
