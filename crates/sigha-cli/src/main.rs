@@ -12,6 +12,10 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
+            "--matrix" => {
+                print!("{}", fileconv::matrix::report());
+                std::process::exit(0);
+            }
             "--shot" => opts.shot = args.next(),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
@@ -28,7 +32,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor");
+                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
                 eprintln!("SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2");
                 std::process::exit(2);
             }
