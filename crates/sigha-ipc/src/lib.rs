@@ -1,9 +1,25 @@
+#![forbid(unsafe_code)]
+
 //! The interface between Sigha and an agent.
 //!
-//! This crate is the design as well as the place the design will live. There is
-//! no code in it yet, on purpose: the shape below is what the two lanes after
-//! this one build against, and a shape written next to the bodies it describes
-//! is the only kind that does not drift from them.
+//! Base: 56b00d9 (tree 68ba3c78). The framing and the envelope are here; every
+//! tool below is still the shape it will be built to, and the design stays in
+//! this header because a shape written next to the bodies it describes is the
+//! only kind that does not drift from them.
+//!
+//! # What is here now
+//!
+//! `framing` is the pipe: one message per line, a limit of one mebibyte per line
+//! that refuses rather than guesses, and a fault that says whether the
+//! connection can carry on after it. `dispatch` is the envelope: it checks a
+//! request, answers a notification with nothing, refuses a response that arrives
+//! where a request was expected, and answers every method with "no tool is named
+//! that", because no tool is built yet. `json` is the writer the tree did not
+//! have; the reader is the tree's own, reachable now as `sigha_base::json`.
+//!
+//! The tests in those modules take one connection through one request to one
+//! response, and take a line one byte over the limit to a refusal that names the
+//! limit and ends the connection.
 //!
 //! # What this is
 //!
@@ -28,13 +44,11 @@
 //! request to answer, `result` or `error` present means a response to match.
 //!
 //! Framing is one JSON object per line, UTF-8, newline terminated, one mebibyte
-//! per line, longer refused. No length headers: both ends are ours and a line
-//! reader is `read_line` on a `BufReader`. The JSON reader is already in the
-//! tree at `crates/sigha-base/src/mesh/json.rs` and already compiled into the
-//! app, though it is private to the mesh module today, so the first small change
-//! is to make it reachable. The writer is not there at all, and is about a
-//! hundred lines beside that reader, modelled on the build-time one in `xtask`,
-//! which cannot be linked here.
+//! per line, longer refused. No length headers: both ends are ours, and a line
+//! reader is `fill_buf` on a `BufRead`. The JSON reader is the tree's own, at
+//! `crates/sigha-base/src/mesh/json.rs`, reachable now as `sigha_base::json`.
+//! The writer it never had is `crate::json`: not the build-time one in `xtask`,
+//! which cannot be linked here, and not a second JSON in the tree.
 //!
 //! `MCP_VERSION` is one constant. A client that asks for a version this build
 //! does not speak is refused, naming both versions, rather than answered with a
@@ -282,3 +296,10 @@
 //! escapes a root and a symlink that lands outside one. A stage test refuses an
 //! accept after the file changed on disk. A loss test refuses an accept that
 //! drops a chart without the acknowledgement. They run in the existing gate.
+
+// The framing and the envelope, and the writer the reader never had. The tools
+// this header describes are built on these three, in that order.
+
+pub mod dispatch;
+pub mod framing;
+pub mod json;
