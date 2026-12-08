@@ -143,6 +143,22 @@ pub struct TouchListener {
     pub orientation: Option<TouchOrientation>,
 }
 
+pub type SurfaceEnter = unsafe extern "C" fn(*mut c_void, *mut Proxy, *mut Proxy);
+pub type SurfaceLeave = unsafe extern "C" fn(*mut c_void, *mut Proxy, *mut Proxy);
+pub type SurfacePreferredScale = unsafe extern "C" fn(*mut c_void, *mut Proxy, i32);
+pub type SurfacePreferredTransform = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
+
+/// wl_surface's listener. The last two slots belong to the interface's sixth
+/// version and are filled with no-ops: the dispatcher reads a slot whether or
+/// not this client acts on the event.
+#[repr(C)]
+pub struct SurfaceListener {
+    pub enter: Option<SurfaceEnter>,
+    pub leave: Option<SurfaceLeave>,
+    pub preferred_buffer_scale: Option<SurfacePreferredScale>,
+    pub preferred_buffer_transform: Option<SurfacePreferredTransform>,
+}
+
 pub type WmBasePing = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
 
 #[repr(C)]
