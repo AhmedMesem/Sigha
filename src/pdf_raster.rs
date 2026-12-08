@@ -2116,21 +2116,6 @@ fn show_type3(
     }
 }
 
-pub fn render_page(path: &str, page: usize, dpi: u32) -> Res<(Raster, Stats)> {
-    render_page_with_threads(path, page, dpi, None)
-}
-
-pub fn render_page_with_threads(
-    path: &str,
-    page: usize,
-    dpi: u32,
-    threads: Option<usize>,
-) -> Res<(Raster, Stats)> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
-    let doc = Doc::open(path, &bytes)?;
-    doc.render(page, dpi, threads)
-}
-
 /// One document, opened once, drawn a page at a time.
 ///
 /// Opening used to happen inside the call that drew a page: the file was read,
@@ -2168,6 +2153,11 @@ impl<'a> Doc<'a> {
             return Err(format!("{}: {}", path, why));
         }
         Ok(Doc { path: path.to_string(), pdf, pages, faces: FaceSet::load() })
+    }
+
+    /// The path this document was opened from, for a message about it.
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
     /// How many pages the document holds, without opening it again.

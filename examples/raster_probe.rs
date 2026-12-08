@@ -475,7 +475,13 @@ fn main() {
                 }
             };
             let dpi: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(96);
-            match fileconv::pdf_raster::render_page(path, 1, dpi) {
+            let drawn = std::fs::read(path)
+                .map_err(|e| format!("{}: {}", path, e))
+                .and_then(|bytes| {
+                    let doc = fileconv::pdf_raster::Doc::open(path, &bytes)?;
+                    doc.render(1, dpi, None)
+                });
+            match drawn {
                 Ok((r, _st)) => {
                     let rows = rows_of_rgb(&r.rgb, r.w, r.h);
                     let (lo, hi) = swing(&rows, |r| r.lit as f32);

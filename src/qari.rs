@@ -133,7 +133,9 @@ pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
 
 pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<usize>) -> Res<OcrOut> {
     let models = status().map_err(|u| u.text())?;
-    let total = crate::pdf_read::page_count(path)?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    let doc = crate::pdf_raster::Doc::open(path, &bytes)?;
+    let total = doc.page_count();
     let from = first.unwrap_or(1).max(1);
     let to = last.unwrap_or(total).min(total);
     let (tmp, _own) = crate::ocr::scratch_for(o)?;
@@ -144,7 +146,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
             0.05 + 0.9 * (p - from) as f32 / (to - from + 1).max(1) as f32,
             crate::progress::Stage::Page { n: p, of: to },
         );
-        let img = crate::pdf_read::page_to_image(path, p, o.dpi, &tmp)?;
+        let img = crate::pdf_read::page_to_image(&doc, p, o.dpi, &tmp)?;
         
         let text = recognise(&img, &models, o, &tmp).map_err(|e| page_error(path, p, to, &e))?;
         out.push_str(text.trim_end());

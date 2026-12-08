@@ -1322,7 +1322,9 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
     if tesseract_bin().is_none() {
         return Err(missing_engine_message(&tesseract_search(), o.verbose));
     }
-    let total = crate::pdf_read::page_count(path)?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    let doc = crate::pdf_raster::Doc::open(path, &bytes)?;
+    let total = doc.page_count();
     let from = first.unwrap_or(1).max(1);
     let to = last.unwrap_or(total).min(total);
     let (tmp, _own) = scratch_for(o)?;
@@ -1338,7 +1340,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         if o.verbose {
             eprintln!("  ocr page {}/{}", p, to);
         }
-        let img = crate::pdf_read::page_to_image(path, p, o.dpi, &tmp)?;
+        let img = crate::pdf_read::page_to_image(&doc, p, o.dpi, &tmp)?;
         let di = crate::imgconv::read_picture(&img)?;
         let gray = to_gray(&di);
         let (g, mut map) = if o.prep {

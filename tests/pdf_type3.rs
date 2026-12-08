@@ -4,7 +4,7 @@
 //! square, drawn at 72 dpi so a page unit is a pixel. The numbers asserted are
 //! pixel values and counts of refused colour operators, read off the render.
 
-use fileconv::pdf_raster::{render_page, Stats};
+use fileconv::pdf_raster::{Doc, Stats};
 
 /// A page that shows the glyph `a` of font 5 at size 1, so the glyph's own
 /// 100 unit square is a 100 pixel square. `font_extra` is spliced into the
@@ -65,7 +65,9 @@ fn document_showing(
 fn render(name: &str, pdf: &[u8]) -> ([u8; 3], Stats) {
     let path = std::env::temp_dir().join(format!("sigha-type3-{}-{name}.pdf", std::process::id()));
     std::fs::write(&path, pdf).expect("write the fixture");
-    let (r, stats) = render_page(path.to_str().expect("utf-8 path"), 1, 72).expect("render");
+    let bytes = std::fs::read(&path).expect("read the fixture");
+    let doc = Doc::open(path.to_str().expect("utf-8 path"), &bytes).expect("open");
+    let (r, stats) = doc.render(1, 72, None).expect("render");
     let _ = std::fs::remove_file(&path);
     let i = ((50 * r.w + 50) * 3) as usize;
     ([r.rgb[i], r.rgb[i + 1], r.rgb[i + 2]], stats)
