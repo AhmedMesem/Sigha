@@ -49,6 +49,8 @@ pub struct Row {
     pub why: &'static str,
     /// Where the announcement is emitted, as "file.rs function".
     pub emitted_by: &'static str,
+    /// A label for the same loss short enough to sit in a line of output.
+    pub short: &'static str,
 }
 
 impl Row {
@@ -68,6 +70,7 @@ const READ_STL_BINARY: &[Row] = &[Row {
     what: "the two attribute bytes on every facet, which some writers use for colour",
     why: "this reader reads them only to notice they are not zero",
     emitted_by: "stl.rs read",
+        short: "facet attribute bytes",
 }];
 
 /// An ASCII solid name becomes a part name and nothing else in the file is
@@ -80,48 +83,56 @@ const READ_OBJ: &[Row] = &[
         what: "faces with more than three corners, as faces",
         why: "the model is triangles; n-gons are fan-triangulated assuming they are convex",
         emitted_by: "obj.rs read",
+        short: "polygons triangulated",
     },
     Row {
         code: "obj.vt",
         what: "texture coordinates",
         why: "the mesh model has no field for them",
         emitted_by: "obj.rs read",
+        short: "texture coordinates",
     },
     Row {
         code: "obj.mtllib",
         what: "the material library the file names",
         why: "materials are not modelled",
         emitted_by: "obj.rs read",
+        short: "materials",
     },
     Row {
         code: "obj.usemtl",
         what: "which material each face uses",
         why: "materials are not modelled",
         emitted_by: "obj.rs read",
+        short: "materials",
     },
     Row {
         code: "obj.smoothing",
         what: "smoothing groups",
         why: "smoothing is a shading hint the model does not carry",
         emitted_by: "obj.rs read",
+        short: "smoothing groups",
     },
     Row {
         code: "obj.maps",
         what: "texture map declarations (usemap, maplib)",
         why: "textures are not modelled",
         emitted_by: "obj.rs read",
+        short: "texture map declarations",
     },
     Row {
         code: "",
         what: "whether a name came from an object line or a group line",
         why: "both become parts, so the distinction between an object and a group inside it is gone",
         emitted_by: "obj.rs read, silent",
+        short: "the object/group distinction",
     },
     Row {
         code: "",
         what: "the normals of a face whose corners only some of which carry one",
         why: "a triangle keeps all three corner normals or none",
         emitted_by: "obj.rs read, silent",
+        short: "normals of a face only partly given",
     },
 ];
 
@@ -131,42 +142,49 @@ const READ_GLTF: &[Row] = &[
         what: "texture coordinates, vertex colours and every other vertex attribute",
         why: "only POSITION and NORMAL are read",
         emitted_by: "gltf.rs read",
+        short: "vertex attributes",
     },
     Row {
         code: "gltf.primitives_skipped",
         what: "points, lines, line loops and line strips",
         why: "the model is triangles",
         emitted_by: "gltf.rs read",
+        short: "non-triangle primitives",
     },
     Row {
         code: "gltf.skins",
         what: "skinning: joints, weights and the shape a pose would give",
         why: "skins are ignored and the bind pose is kept",
         emitted_by: "gltf.rs read",
+        short: "skinning",
     },
     Row {
         code: "gltf.animations",
         what: "animation",
         why: "nothing in the model moves",
         emitted_by: "gltf.rs read",
+        short: "animation",
     },
     Row {
         code: "gltf.extension_ignored",
         what: "whatever a non-required extension adds",
         why: "an extension that is not required is ignored rather than guessed at",
         emitted_by: "gltf.rs read",
+        short: "extension data",
     },
     Row {
-        code: "",
+        code: "gltf.materials",
         what: "materials, textures and images",
-        why: "the reader never looks at them, so no note fires for a file full of them",
-        emitted_by: "gltf.rs read, silent",
+        why: "the reader takes the geometry and leaves the surfaces behind, so a textured model arrives plain",
+        emitted_by: "gltf.rs read",
+        short: "materials",
     },
     Row {
         code: "",
         what: "the node hierarchy and each node's transform",
         why: "transforms are baked into the vertices and the tree is flattened, so which part was a child of which is gone",
         emitted_by: "gltf.rs read, silent",
+        short: "the node hierarchy",
     },
 ];
 
@@ -178,30 +196,35 @@ const MODEL_ROWS: &[Row] = &[
         what: "texture coordinates",
         why: "a mesh is positions, triangles, corner normals and parts; there is no uv field to put them in",
         emitted_by: "model.rs Mesh, silent",
+        short: "texture coordinates",
     },
     Row {
         code: "",
         what: "materials, textures and the images behind them",
         why: "nothing in the model describes a surface",
         emitted_by: "model.rs Mesh, silent",
+        short: "materials",
     },
     Row {
         code: "",
         what: "vertex colours",
         why: "colour is not a field, so a coloured mesh arrives grey",
         emitted_by: "model.rs Mesh, silent",
+        short: "vertex colours",
     },
     Row {
         code: "",
         what: "skinning, animation and morph targets",
         why: "the model is one static set of triangles",
         emitted_by: "model.rs Mesh, silent",
+        short: "motion",
     },
     Row {
         code: "convention",
         what: "the meaning of the numbers when the two files disagree about units or up axis",
         why: "units and up axis are recorded and reported, never applied: the numbers are written unchanged",
         emitted_by: "model.rs finish",
+        short: "units and up axis",
     },
 ];
 
@@ -209,28 +232,32 @@ const MODEL_ROWS: &[Row] = &[
 
 const WRITE_STL_BINARY: &[Row] = &[
     Row {
-        code: "",
+        code: "stl.part_names",
         what: "part names, and where one part ended and the next began",
         why: "binary STL is one flat triangle list behind an 80-byte header with no name field",
-        emitted_by: "stl.rs write_binary, silent",
+        emitted_by: "stl.rs write_binary",
+        short: "part names",
     },
     Row {
         code: "stl.vertex_normals_averaged",
         what: "the difference between the three corner normals of a triangle",
         why: "STL holds one normal per facet",
         emitted_by: "stl.rs write_binary",
+        short: "per-corner normals",
     },
     Row {
         code: "stl.f32",
         what: "coordinate precision beyond what f32 holds",
         why: "binary STL stores f32",
         emitted_by: "stl.rs write_binary",
+        short: "precision",
     },
     Row {
         code: "",
         what: "vertices that no triangle uses",
         why: "the writer walks triangles, so an unreferenced vertex is never written",
         emitted_by: "stl.rs write_binary, silent",
+        short: "unreferenced vertices",
     },
 ];
 
@@ -243,18 +270,21 @@ const WRITE_STL_ASCII: &[Row] = &[
         what: "the difference between the three corner normals of a triangle",
         why: "STL holds one normal per facet",
         emitted_by: "stl.rs write_ascii",
+        short: "per-corner normals",
     },
     Row {
         code: "stl.f32",
         what: "coordinate precision beyond what f32 holds",
         why: "STL stores f32",
         emitted_by: "stl.rs write_ascii",
+        short: "precision",
     },
     Row {
         code: "",
         what: "vertices that no triangle uses",
         why: "the writer walks triangles, so an unreferenced vertex is never written",
         emitted_by: "stl.rs write_ascii, silent",
+        short: "unreferenced vertices",
     },
 ];
 
@@ -263,6 +293,7 @@ const WRITE_OBJ: &[Row] = &[Row {
     what: "the characters in a part name that are whitespace or control characters",
     why: "an OBJ name is one token, so those characters become '_'",
     emitted_by: "obj.rs write, silent",
+    short: "part name characters",
 }];
 
 const WRITE_GLTF: &[Row] = &[
@@ -271,12 +302,14 @@ const WRITE_GLTF: &[Row] = &[
         what: "coordinate precision beyond what f32 holds",
         why: "glTF stores f32",
         emitted_by: "gltf.rs build",
+        short: "precision",
     },
     Row {
         code: "",
         what: "vertices that no triangle uses",
         why: "only referenced corners are written",
         emitted_by: "gltf.rs build, silent",
+        short: "unreferenced vertices",
     },
 ];
 

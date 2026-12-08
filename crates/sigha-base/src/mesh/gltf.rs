@@ -346,6 +346,14 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     if !list(&j, "animations").is_empty() {
         report.note("gltf.animations", "animations ignored".into());
     }
+    let mats = list(&j, "materials").len();
+    let imgs = list(&j, "images").len();
+    if mats > 0 || imgs > 0 {
+        report.note(
+            "gltf.materials",
+            format!("{} material(s) and {} image(s) are not read, so every surface comes out as plain geometry", mats, imgs),
+        );
+    }
     let mut buffers = vec![];
     for (i, b) in list(&j, "buffers").iter().enumerate() {
         let loc = format!("buffers[{}]", i);
