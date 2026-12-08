@@ -107,7 +107,15 @@ pub const FALLBACK: &str = "the word used when a library hands back no error tex
 pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
 
 /// Sentences that are not interface text, each with the reason it is not.
+/// A test's ignore reason: read by a developer, never shown to anyone using the
+/// window or the command line.
+pub const IGNORE_REASON: &str = "a test's ignore reason, read only by a developer";
 pub const NOT_TEXT: &[(&str, &str)] = &[
+    // A test's ignore reason: a developer reads it in `cargo test -- --ignored`
+    // and nothing in the window or the command line ever shows it.
+    ("writes the search icon sheet; run with --ignored when you want one", IGNORE_REASON),
+    ("writes the four icon sheet; run with --ignored when you want one", IGNORE_REASON),
+    ("writes the bar icon sheet; run with --ignored when you want one", IGNORE_REASON),
     ("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{zeros}> /U <{zeros}> >>", PDF_BYTES),
     ("trailer\n<< /Size {} /Root 1 0 R", PDF_BYTES),
     (" /Encrypt {encrypt_object} 0 R", PDF_BYTES),
