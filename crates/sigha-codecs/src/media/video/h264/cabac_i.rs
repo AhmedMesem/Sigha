@@ -309,7 +309,7 @@ impl<'a> CabacI<'a> {
             for plane in 0..2 {
                 for blk in 0..4 {
                     let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane, true);
-                    let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 0, 15, 15, inc)?;
+                    let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 0, 14, 15, inc)?;
                     coeffs += count(&c);
                     coded_blocks += any as u32;
                     self.r.set_chroma_cbf(plane, mbx, mby, blk, any);
