@@ -104,12 +104,23 @@ pub const COLUMNS: &str = "columns of a file this build writes, with no words of
 pub const JOINED: &str = "table values joined by a separator, with no words of its own";
 pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
 pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
+pub const TEST_SUBJECT: &str = "what a test is waiting for, read only in its timeout panic";
+pub const BACKEND_DETAIL: &str = "the detail of a backend that did not start, printed by whoever could not go on";
 
 /// Sentences that are not interface text, each with the reason it is not.
 /// A test's ignore reason: read by a developer, never shown to anyone using the
 /// window or the command line.
 pub const IGNORE_REASON: &str = "a test's ignore reason, read only by a developer";
 pub const NOT_TEXT: &[(&str, &str)] = &[
+    ("- first item", TEST_SAMPLE),
+    ("a name that cannot fit", TEST_SAMPLE),
+    ("\u{627}\u{62a}\u{635}\u{644} \u{639}\u{644}\u{649} +201000000000 \u{627}\u{644}\u{64a}\u{648}\u{645}.", TEST_SAMPLE),
+    ("PDF 2026 \u{2014} \u{627}\u{644}\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62e}\u{62a}\u{644}\u{637}", SAMPLE),
+    ("the prompt", TEST_SUBJECT),
+    ("the answer", TEST_SUBJECT),
+    ("the reported size", TEST_SUBJECT),
+    ("no raw display/window handle", BACKEND_DETAIL),
+    ("no SIGHA_BACKEND set and no display, so the CPU raster path draws", BACKEND_DETAIL),
     // A test's ignore reason: a developer reads it in `cargo test -- --ignored`
     // and nothing in the window or the command line ever shows it.
     ("writes the search icon sheet; run with --ignored when you want one", IGNORE_REASON),
@@ -512,11 +523,35 @@ fn registered() -> BTreeSet<&'static str> {
     out
 }
 
-fn near(text: &str, line: usize, span: usize) -> String {
+/// The statement a line sits in, so an exemption is the code that carries the
+/// literal rather than whatever happens to be near it. A window of lines either
+/// side makes the audit's answer depend on the distance between lines: an
+/// `assert_eq!` four lines away excuses a literal it has nothing to do with,
+/// and inserting a blank line between them changes the verdict.
+fn enclosing(lines: &[&str], idx: usize) -> String {
+    let mut from = idx;
+    while from > 0 {
+        let above = lines[from - 1].trim_end();
+        // A blank line does not end a statement, and treating it as if it did
+        // would make the verdict depend on formatting again.
+        if above.ends_with(';') || above.ends_with('{') || above.ends_with('}') {
+            break;
+        }
+        from -= 1;
+    }
+    lines[from..=idx].join("\n")
+}
+
+/// Whether the literal on this 1-based line is carried by a sink or a failure
+/// in its own statement.
+fn excused(text: &str, line: usize) -> bool {
     let lines: Vec<&str> = text.lines().collect();
-    let from = line.saturating_sub(1 + span);
-    let to = (line + 2).min(lines.len());
-    lines[from..to].join("\n")
+    if lines.is_empty() {
+        return false;
+    }
+    let idx = line.saturating_sub(1).min(lines.len() - 1);
+    let span = enclosing(&lines, idx);
+    excused_by(SINKS, &span) || excused_by(FAILURES, &span)
 }
 
 fn excused_by(list: &[(&str, &str)], near: &str) -> bool {
@@ -545,14 +580,37 @@ fn offenders_without(skip: Option<&str>) -> Vec<String> {
             if named {
                 continue;
             }
-            let near = near(&text, line, 4);
-            if excused_by(SINKS, &near) || excused_by(FAILURES, &near) {
+            if excused(&text, line) {
                 continue;
             }
             bad.push(format!("{name}:{line}  {lit:?}"));
         }
     }
     bad
+}
+
+#[test]
+fn an_exemption_is_the_statement_that_carries_the_literal() {
+    // A literal on its own line, with an unrelated assertion above it, then the
+    // same assertion moved further away: the answer does not change with the
+    // distance, which is the whole point of pinning it to a statement.
+    let close = "fn f() {\n    assert_eq!(a, 1);\n    let s = \"text\";\n}\n";
+    let far = "fn f() {\n    assert_eq!(a, 1);\n    let b = 2;\n    let c = 3;\n    let d = 4;\n    let s = \"text\";\n}\n";
+    assert!(!excused(close, 3));
+    assert!(!excused(far, 6));
+
+    // A sink carries the literal through the statement it opens, however many
+    // lines it takes to reach it.
+    let sink = "fn f() {\n    println!(\n        \"text\",\n    );\n}\n";
+    assert!(excused(sink, 3));
+
+    // A failure value is written the same way.
+    let failure = "fn f() {\n    return Err(anyhow!(\n        \"text\"\n    ));\n}\n";
+    assert!(excused(failure, 3));
+
+    // And a blank line above does not break the statement it belongs to.
+    let spaced = "fn f() {\n    eprintln!(\n\n        \"text\",\n    );\n}\n";
+    assert!(excused(spaced, 4));
 }
 
 #[test]
