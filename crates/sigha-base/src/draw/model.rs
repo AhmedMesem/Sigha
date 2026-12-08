@@ -407,6 +407,10 @@ pub struct Entity {
     /// The linetype the entity names, when it names one. `None` means it takes the
     /// layer's, which is what DXF's ByLayer means and what most entities do.
     pub linetype: Option<String>,
+    /// The entity's own linetype scale: code 48, which multiplies the dash lengths
+    /// this entity draws with and no other's. `$LTSCALE` multiplies every entity's;
+    /// a file that states neither draws at 1.0.
+    pub linetype_scale: f64,
     /// The entity's own line weight, as the file stated it.
     ///
     /// DXF writes 370 as hundredths of a millimetre, and uses its negative values
@@ -651,7 +655,12 @@ impl Drawing {
             }
             None => {
                 let w = self.weight_of(e, depth, inherited);
-                let dash = self.dash_pattern(e, inherited_lt).map(|p| p.to_vec());
+                let dash = self.dash_pattern(e, inherited_lt).map(|p| {
+                    // Code 48 scales this entity's dashes and nothing else's, so it
+                    // is applied here, where the entity is still in hand, and the
+                    // shared pattern in the table is left as the file wrote it.
+                    p.iter().map(|v| v * e.linetype_scale).collect::<Vec<f64>>()
+                });
                 out.push((e.layer, e.color, e.kind.placed(&m), w, dash));
             }
         }
@@ -1109,7 +1118,7 @@ mod tests {
     use super::*;
 
     fn ent(kind: Geometry) -> Entity {
-        Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, lineweight: LineWeight::Default }
+        Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, linetype_scale: 1.0, lineweight: LineWeight::Default }
     }
 
     fn seg(a: Point2, b: Point2) -> Geometry {

@@ -161,6 +161,7 @@ struct Pending {
     layer: u16,
     color: Color,
     linetype: Option<String>,
+    linetype_scale: f64,
     closed: bool,
     points: Vec<Point2>,
     bulges: Vec<f64>,
@@ -682,6 +683,8 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
             layer,
             color: color_of(rec),
             linetype,
+            // Code 48 on the POLYLINE header, which its vertices draw with.
+            linetype_scale: f_of(rec, 48).filter(|v| *v > 0.0).unwrap_or(1.0),
             closed: i_of(rec, 70).map(|f| f & 1 != 0).unwrap_or(false),
             points: Vec::new(),
             bulges: Vec::new(),
@@ -821,6 +824,10 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
         layer,
         color,
         linetype: s_of(rec, 6).map(|b| text_of(trim(b), &mut r.non_utf8)),
+        // Code 48 multiplies this entity's dash lengths. Zero or negative is not a
+        // scale, so it reads as the file's default of 1.0 rather than erasing the
+        // pattern.
+        linetype_scale: f_of(rec, 48).filter(|v| *v > 0.0).unwrap_or(1.0),
         kind: geom,
         handle: None,
         owner: None,
@@ -888,6 +895,7 @@ impl Reader<'_> {
             layer: p.layer,
             color: p.color,
             linetype: p.linetype,
+            linetype_scale: p.linetype_scale,
             kind: geom,
             handle: None,
             owner: None,

@@ -692,3 +692,24 @@ fn a_block_s_byblock_entity_draws_with_the_linetype_of_the_insert_that_placed_it
     assert_eq!(all.iter().filter(|p| p.1 == 800.0).count(), 1, "the solid placement is one piece");
     assert_eq!(all.iter().filter(|p| (p.1 - 40.0).abs() < 1e-9).count(), 13, "thirteen whole dashes");
 }
+
+#[test]
+fn a_linetype_scale_on_the_entity_multiplies_only_that_entity_s_dashes() {
+    // The same dashed layer, two lines: one states code 48 of 2.0 and one states
+    // nothing. At eighty device units to the unit the plain line's pattern is 40
+    // of ink and 20 of white, and the scaled line's is 80 and 40.
+    let entities = concat!(
+        "0\nLINE\n8\nA-DASH\n48\n2.0\n10\n0\n20\n0\n11\n10\n21\n0\n",
+        "0\nLINE\n8\nA-DASH\n10\n0\n20\n5\n11\n10\n21\n5\n",
+    );
+    let (d, _r) = read(&dashed_file("", "", entities));
+    let quads = dash_view().strokes_weighted(&d, 1.0);
+    let all = pieces(&quads, None);
+    // 800 units at a 120 unit period is 6 whole periods and one dash cut at 80;
+    // the plain line is 13 whole dashes and one cut at 20. Without code 48 both
+    // would be 26 dashes of 40 and two of 20.
+    assert_eq!(all.len(), 21, "seven pieces and fourteen: {all:?}");
+    assert_eq!(all.iter().filter(|p| (p.1 - 80.0).abs() < 1e-9).count(), 7, "the scaled line's dashes");
+    assert_eq!(all.iter().filter(|p| (p.1 - 40.0).abs() < 1e-9).count(), 13, "the plain line's dashes");
+    assert_eq!(all.iter().filter(|p| (p.1 - 20.0).abs() < 1e-9).count(), 1, "the plain line's last dash, cut");
+}

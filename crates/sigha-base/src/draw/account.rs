@@ -574,7 +574,7 @@ mod tests {
     }
 
     fn ent(kind: Geometry) -> Entity {
-        Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, lineweight: crate::draw::LineWeight::Default }
+        Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, linetype_scale: 1.0, lineweight: crate::draw::LineWeight::Default }
     }
 
     fn drawing() -> (Drawing, Report) {
