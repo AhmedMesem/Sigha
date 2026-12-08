@@ -205,7 +205,7 @@ const PICK_ROW_H: f32 = 36.0;
 const PICK_PAD: f32 = 12.0;
 
 const PICK_ADD_W: f32 = 68.0;
-const PICK_HINT_W: f32 = 186.0;
+const PICK_HINT_W: f32 = 96.0;
 /// The frame every floating panel shares: one shadow, one radius, one padding.
 const FLOAT_RADIUS: f32 = 12.0;
 const FLOAT_SHADOW_ALPHA: f32 = 0.6;
@@ -4239,7 +4239,7 @@ measured: None,
         // two words come from the table, so no translation is owed for this.
         let key_cap = |label: &'static str| -> Box<dyn Widget> {
             boxed(Sized {
-                w: 36.0,
+                w: 42.0,
                 h: 16.0,
                 child: boxed(Container {
                     ring: Some(rgb_of(theme::BORDER_SUBTLE)),
@@ -4312,20 +4312,7 @@ measured: None,
                                 rtl: self.flow(),
                                 fill_w: true,
                                 center: false,
-                                children: vec![
-                                    key_cap("Enter"),
-                                    boxed(Text::new(
-                                        t.add_word,
-                                        crate::wui::tree::TEXT_MIN_PX,
-                                        rgb_of(theme::TEXT_SECONDARY),
-                                    )),
-                                    key_cap("Esc"),
-                                    boxed(Text::new(
-                                        t.cancel_word,
-                                        crate::wui::tree::TEXT_MIN_PX,
-                                        rgb_of(theme::TEXT_SECONDARY),
-                                    )),
-                                ],
+                                children: vec![key_cap("Enter"), key_cap("Esc")],
                             }),
                         }),
                     ],
