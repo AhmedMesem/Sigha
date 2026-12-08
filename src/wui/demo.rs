@@ -86,7 +86,6 @@ const ROW_WORD_W: f32 = 76.0;
 
 const ID_ACTION: u64 = 1;
 const ID_OCR: u64 = 2;
-const ID_QUALITY: u64 = 3;
 const ID_TREE: u64 = 5;
 const ID_HOME: u64 = 6;
 const ID_BROWSE: u64 = 7;
@@ -146,7 +145,6 @@ fn id_name(id: u64) -> &'static str {
     match id {
         ID_ACTION => "actions",
         ID_OCR => "ocr-chip",
-        ID_QUALITY => "quality-chip",
         ID_TREE => "file-list",
         ID_HOME => "home-tab",
         ID_BROWSE => "browse",
@@ -908,7 +906,6 @@ const MENU_ITEMS: [&str; 8] = [
     "إغلاق التبويب",
 ];
 const OCR: [&str; 2] = ["بدون", "مع"];
-const QUALITY: [&str; 3] = ["عالية", "متوسطة", "منخفضة"];
 
 fn ar(n: usize) -> String {
     let mut s = String::new();
@@ -1061,7 +1058,6 @@ pub struct Demo {
     
     last_target: Option<String>,
     ocr_idx: usize,
-    quality_idx: usize,
     
     
     focus: Option<u64>,
@@ -1801,7 +1797,6 @@ impl Demo {
             tab_scroll: Vec::new(),
             last_target: None,
             ocr_idx: 0,
-            quality_idx: 0,
             focus: None,
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
@@ -4040,7 +4035,6 @@ impl Demo {
                     }
                 }
             }
-            ID_QUALITY => self.quality_idx = (self.quality_idx + 1) % QUALITY.len(),
             id if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => {
                 
                 
