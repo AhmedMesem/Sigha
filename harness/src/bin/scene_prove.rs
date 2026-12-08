@@ -1,7 +1,7 @@
 //! A scene drawn at 0.5 s and checked against arithmetic that shares no line
 //! with the renderer.
 //!
-//! Three cases run, and all have to pass:
+//! These cases run, and all have to pass:
 //!
 //! * **cube** — twelve triangles built here, flat shaded, so the arithmetic can
 //!   be checked against something simple first.
@@ -22,6 +22,22 @@
 //!   no order of drawing them is right everywhere. Every one of the six orders
 //!   is drawn with the depth test off and counted, which is what says the depth
 //!   buffer is doing work rather than agreeing with a convenient arrangement.
+//! * **texture-nearest**, **texture-bilinear**, **texture-placed** — a board on a
+//!   quad that runs from a metre in front of the eye to thirty, seen at a grazing
+//!   angle. The two samplers are drawn against each other and the pixels they
+//!   disagree about are counted, because two samplers that agree are not sampling
+//!   anything. Then the same board is drawn with its texture coordinate carried
+//!   affinely, which is what a renderer that forgot the divide produces, and the
+//!   pixels that gets wrong are counted against arithmetic that shares no line
+//!   with the renderer.
+//! * **polygon** — faces read from a file by the tree's own reader, drawn, and
+//!   held to the polygon itself: a point is on the face or it is not, and no
+//!   triangle takes part in that answer. The pinned n-gon fixtures are drawn, and
+//!   so is a solid whose faces are polygons, once with its faces left for the
+//!   reader to fan and once with them cut up already. The reader fans an n-gon
+//!   "assuming it is convex", which is a sentence in a loss report; these cases
+//!   are what that assumption costs in pixels, counted against the area of ground
+//!   the fan covers outside the polygon.
 //!
 //! The check walks a grid of pixels. For each one it casts a ray from the eye
 //! through the centre of that pixel, finds the nearest triangle of the whole
@@ -1489,6 +1505,770 @@ fn run_texture_cases(report: &mut String) -> Vec<String> {
     failures
 }
 
+// ---------------------------------------------------------------------------
+// A face that is a polygon, and a picture held to it.
+//
+// Everything drawn so far was a shape this program chose and cut into triangles
+// itself. These cases hand a shape to the tree's own reader and draw whatever
+// triangles come back, then hold the frame to the polygon: a point on the face or
+// off it, with no triangle anywhere in the arithmetic.
+// ---------------------------------------------------------------------------
+
+/// One planar face, as its corners in order.
+///
+/// A face is the truth here, not a triangle. Whether a point lies on a surface
+/// does not depend on how somebody chose to cut the surface up, and the cutting is
+/// the thing on trial.
+struct Face {
+    label: &'static str,
+    corners: Vec<V3>,
+}
+
+impl Face {
+    /// Newell's method, so a face with more than three corners gets the normal of
+    /// its plane and not the normal of whichever three corners came first.
+    fn normal(&self) -> Option<V3> {
+        let mut n = [0.0f64; 3];
+        let m = self.corners.len();
+        for i in 0..m {
+            let a = self.corners[i];
+            let b = self.corners[(i + 1) % m];
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        unit(n)
+    }
+
+    /// The two axes to read the face in: the ones its normal is least aligned
+    /// with, so the face never collapses to a line.
+    fn axes(n: V3) -> (usize, usize) {
+        let (ax, ay, az) = (n[0].abs(), n[1].abs(), n[2].abs());
+        if az >= ax && az >= ay {
+            (0, 1)
+        } else if ax >= ay {
+            (1, 2)
+        } else {
+            (2, 0)
+        }
+    }
+
+    /// The face's area, from the sum of cross products, so it needs no projection
+    /// and no choice of two axes.
+    fn area(&self) -> f64 {
+        let mut s = [0.0f64; 3];
+        let m = self.corners.len();
+        for i in 0..m {
+            let a = self.corners[i];
+            let b = self.corners[(i + 1) % m];
+            s[0] += a[1] * b[2] - a[2] * b[1];
+            s[1] += a[2] * b[0] - a[0] * b[2];
+            s[2] += a[0] * b[1] - a[1] * b[0];
+        }
+        0.5 * dot(s, s).sqrt()
+    }
+
+    /// Inside the polygon, by counting crossings in the plane's own two
+    /// dimensions. No triangles take part.
+    fn contains(&self, p: V3) -> bool {
+        let Some(n) = self.normal() else { return false };
+        let (i, j) = Face::axes(n);
+        let m = self.corners.len();
+        let mut inside = false;
+        let mut k = m - 1;
+        for c in 0..m {
+            let a = self.corners[c];
+            let b = self.corners[k];
+            if (a[j] > p[j]) != (b[j] > p[j]) {
+                let x = a[i] + (p[j] - a[j]) / (b[j] - a[j]) * (b[i] - a[i]);
+                if p[i] < x {
+                    inside = !inside;
+                }
+            }
+            k = c;
+        }
+        inside
+    }
+
+    /// Where a ray meets the face, if it does.
+    fn hit(&self, o: V3, d: V3) -> Option<f64> {
+        let n = self.normal()?;
+        let denom = dot(n, d);
+        if denom.abs() < 1e-12 {
+            return None;
+        }
+        let t = dot(n, sub(self.corners[0], o)) / denom;
+        if t <= 1e-9 {
+            return None;
+        }
+        let p = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+        if self.contains(p) {
+            Some(t)
+        } else {
+            None
+        }
+    }
+}
+
+fn nearest_face(faces: &[Face], o: V3, d: V3) -> Option<(f64, usize)> {
+    let mut best: Option<(f64, usize)> = None;
+    for (k, f) in faces.iter().enumerate() {
+        if let Some(t) = f.hit(o, d) {
+            if best.map_or(true, |(bt, _)| t < bt) {
+                best = Some((t, k));
+            }
+        }
+    }
+    best
+}
+
+fn signed_area_2d(c: &[V3; 3], i: usize, j: usize) -> f64 {
+    0.5 * ((c[1][i] - c[0][i]) * (c[2][j] - c[0][j]) - (c[2][i] - c[0][i]) * (c[1][j] - c[0][j]))
+}
+
+fn point_in_triangle_2d(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> bool {
+    let d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]);
+    let d2 = (p[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (p[1] - c[1]);
+    let d3 = (p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1]);
+    let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+    let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+    !(neg && pos)
+}
+
+/// What a frame does against the faces.
+#[derive(Default, Clone)]
+struct PolyOutcome {
+    /// Pixels a face is under.
+    covered: usize,
+    /// Pixels the frame fills where no face is: ground the drawing invented.
+    invented: usize,
+    /// Pixels the frame leaves empty where a face is.
+    missing: usize,
+    /// Pixels a face is under, in a colour that face does not have.
+    shaded: usize,
+    /// Of those, the ones carrying the colour a caller names as the suspect: the
+    /// surface a drawing that covers too much ground would be painting with.
+    shaded_suspect: usize,
+    /// The first few disagreements, with the face under the pixel and the colour
+    /// each side wanted, so a count can be traced to a place in the picture.
+    samples: Vec<String>,
+}
+
+fn check_faces(s: &Setup, faces: &[Face], frame: &Frame, suspect: Option<[u8; 3]>) -> PolyOutcome {
+    let Some(b) = basis(s) else { return PolyOutcome::default() };
+    let albedo = s.objects.first().map(|o| o.albedo).unwrap_or([1.0, 1.0, 1.0]);
+    let mut out = PolyOutcome::default();
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let dir = ray_through(&b, x, y);
+            let hit = nearest_face(faces, s.eye, dir);
+            let got = frame.pixel(x, y);
+            let filled = matches!(got, Some(px) if px != CLEAR);
+            match hit {
+                Some((_, k)) => {
+                    out.covered += 1;
+                    if !filled {
+                        out.missing += 1;
+                        if out.samples.len() < 6 {
+                            out.samples.push(format!(
+                                "({x},{y}) empty where {} is, and the face wants {:?}",
+                                faces[k].label,
+                                faces[k].normal().map(|n| shade(s, albedo, n))
+                            ));
+                        }
+                        continue;
+                    }
+                    if let Some(n) = faces[k].normal() {
+                        let want = shade(s, albedo, n);
+                        if got != Some(want) {
+                            out.shaded += 1;
+                            if got == suspect {
+                                out.shaded_suspect += 1;
+                            }
+                            if out.samples.len() < 6 {
+                                out.samples.push(format!(
+                                    "({x},{y}) under {} which wants {want:?}, and the frame holds {got:?}",
+                                    faces[k].label
+                                ));
+                            }
+                        }
+                    }
+                }
+                None => {
+                    if filled {
+                        out.invented += 1;
+                        if out.samples.len() < 6 {
+                            out.samples.push(format!("({x},{y}) filled {got:?} where no face is", ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What the reader's triangles paint in a face's own plane, measured by sampling
+/// the plane.
+///
+/// A sum of triangle areas is not a painted area. Two fan triangles that overlap
+/// both count the ground they share, so a sum can report an excess larger than
+/// anything a renderer could draw; a triangle turned away from the camera is
+/// culled and paints nothing at all. Sampling the plane answers the question the
+/// picture is asked, and the same grid measures the boundary of the invented
+/// region, which is what turns "the counts agree" into a claim with a tolerance
+/// that came from geometry rather than from hope.
+struct Painted {
+    /// Area the polygon encloses.
+    polygon: f64,
+    /// Area of the union of the triangles the camera can see.
+    drawn: f64,
+    /// Area drawn outside the polygon.
+    invented: f64,
+    /// The same ground counted in pixels, each area converted at the depth of the
+    /// triangle that paints it. A notch in a solid is painted from a face further
+    /// from the eye than the one facing it, and its pixels are smaller for it, so
+    /// one conversion for the whole face would be wrong by exactly that ratio.
+    invented_pixels: f64,
+    /// Length of the boundary between the invented region and everything else.
+    invented_boundary: f64,
+    /// Area the polygon encloses that nothing draws.
+    missing: f64,
+}
+
+fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, samples: u32) -> Painted {
+    let empty = Painted {
+        polygon: 0.0,
+        drawn: 0.0,
+        invented: 0.0,
+        invented_pixels: 0.0,
+        invented_boundary: 0.0,
+        missing: 0.0,
+    };
+    let Some(n) = face.normal() else { return empty };
+    let (i, j) = Face::axes(n);
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for c in &face.corners {
+        lo[0] = lo[0].min(c[i]);
+        lo[1] = lo[1].min(c[j]);
+        hi[0] = hi[0].max(c[i]);
+        hi[1] = hi[1].max(c[j]);
+    }
+    let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+    if !(w > 0.0 && h > 0.0) {
+        return empty;
+    }
+    let cell = w.max(h) / samples as f64;
+    let nx = (w / cell).ceil() as usize + 1;
+    let ny = (h / cell).ceil() as usize + 1;
+    let cell_area = cell * cell;
+
+    // A triangle is drawn when it faces the way the polygon does. The rasterizer
+    // decides facing from the sign of the screen area, and for a face pointing at
+    // the camera that sign is this one.
+    let poly_sign = {
+        let a = [face.corners[0], face.corners[1], face.corners[2]];
+        signed_area_2d(&a, i, j).signum()
+    };
+    // Each surviving triangle keeps the distance from the eye to its own plane, so
+    // an area can be turned into pixels at the depth it is drawn at. The camera
+    // looks along -z in every one of these cases, so the distance to a triangle's
+    // plane is the eye's z less the triangle's.
+    let mut tris: Vec<([[f64; 2]; 3], f64)> = Vec::new();
+    for t in triangles {
+        let (Some(a), Some(b), Some(c)) =
+            (positions.get(t[0] as usize), positions.get(t[1] as usize), positions.get(t[2] as usize))
+        else {
+            continue;
+        };
+        if signed_area_2d(&[*a, *b, *c], i, j).signum() != poly_sign {
+            continue;
+        }
+        let dist = eye[2] - (a[2] + b[2] + c[2]) / 3.0;
+        tris.push(([[a[i], a[j]], [b[i], b[j]], [c[i], c[j]]], dist));
+    }
+
+    let mut poly = vec![false; nx * ny];
+    let mut draw = vec![false; nx * ny];
+    let (mut polygon_cells, mut drawn_cells, mut invented_cells, mut missing_cells) = (0usize, 0usize, 0usize, 0usize);
+    let mut invented_pixels = 0.0f64;
+    for gy in 0..ny {
+        for gx in 0..nx {
+            let p = [lo[0] + (gx as f64 + 0.5) * cell, lo[1] + (gy as f64 + 0.5) * cell];
+            let mut q = [0.0f64; 3];
+            q[i] = p[0];
+            q[j] = p[1];
+            let inside = face.contains(q);
+            // The nearest triangle that covers this point is the one that would be
+            // seen here, so its depth is the depth this ground is painted at.
+            let mut nearest: Option<(f64, bool)> = None;
+            for (t, dist) in &tris {
+                if point_in_triangle_2d(p, t[0], t[1], t[2]) && nearest.map_or(true, |(nd, _)| *dist < nd) {
+                    nearest = Some((*dist, true));
+                }
+            }
+            let drawn = nearest.is_some();
+            let at = gy * nx + gx;
+            poly[at] = inside;
+            draw[at] = drawn;
+            if inside {
+                polygon_cells += 1;
+            }
+            if drawn {
+                drawn_cells += 1;
+            }
+            if let (true, Some((dist, _))) = (!inside, nearest) {
+                invented_cells += 1;
+                invented_pixels += cell_area / pixel_area_at(dist);
+            }
+            if inside && !drawn {
+                missing_cells += 1;
+            }
+        }
+    }
+
+    let mut boundary = 0usize;
+    for gy in 0..ny {
+        for gx in 0..nx {
+            let at = gy * nx + gx;
+            if !(draw[at] && !poly[at]) {
+                continue;
+            }
+            let edge = gx == 0
+                || gy == 0
+                || gx + 1 == nx
+                || gy + 1 == ny
+                || !(draw[at - 1] && !poly[at - 1])
+                || !(draw[at + 1] && !poly[at + 1])
+                || !(draw[at - nx] && !poly[at - nx])
+                || !(draw[at + nx] && !poly[at + nx]);
+            if edge {
+                boundary += 1;
+            }
+        }
+    }
+
+    Painted {
+        polygon: polygon_cells as f64 * cell_area,
+        drawn: drawn_cells as f64 * cell_area,
+        invented: invented_cells as f64 * cell_area,
+        invented_pixels,
+        invented_boundary: boundary as f64 * cell,
+        missing: missing_cells as f64 * cell_area,
+    }
+}
+
+/// The notched pentagon the pinned fixture carries, written here as constants.
+/// The truth must not be read out of the file it is judging.
+fn notched_pentagon() -> Vec<V3> {
+    vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [1.0, 0.4, 0.0], [0.0, 1.0, 0.0]]
+}
+
+/// The convex hexagon beside it, from the same formula the fixture's generator
+/// uses.
+fn convex_hexagon() -> Vec<V3> {
+    (0..6)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / 6.0;
+            [a.cos(), a.sin(), 0.0]
+        })
+        .collect()
+}
+
+/// An L-shaped prism: the notched pentagon as a front face and a back face, with a
+/// side for every edge.
+///
+/// `fan` writes each face as one polygon, which is what the reader fans; `exact`
+/// writes the same faces as the triangles a person would choose for them. The two
+/// files hold the same solid with the same corners, so the only difference between
+/// the two pictures is how the faces were cut up.
+fn prism_obj(fan: bool) -> String {
+    let front = notched_pentagon();
+    let depth = 0.6;
+    let mut s = String::new();
+    let _ = writeln!(s, "# written by harness/src/bin/scene_prove.rs");
+    let _ = writeln!(s, "o prism-{}", if fan { "fan" } else { "exact" });
+    for p in &front {
+        let _ = writeln!(s, "v {:.6} {:.6} {:.6}", p[0], p[1], 0.0);
+    }
+    for p in &front {
+        let _ = writeln!(s, "v {:.6} {:.6} {:.6}", p[0], p[1], -depth);
+    }
+    let n = front.len();
+    if fan {
+        let face: Vec<String> = (1..=n).map(|i| i.to_string()).collect();
+        let _ = writeln!(s, "f {}", face.join(" "));
+        let back: Vec<String> = (1..=n).rev().map(|i| (i + n).to_string()).collect();
+        let _ = writeln!(s, "f {}", back.join(" "));
+        for i in 1..=n {
+            let j = if i == n { 1 } else { i + 1 };
+            let _ = writeln!(s, "f {} {} {} {}", i + n, j + n, j, i);
+        }
+    } else {
+        // The cutting a person would choose for this outline: (1,2,4) (2,3,4)
+        // (1,4,5). The reflex corner is 4, and every triangle avoids the notch.
+        for t in [[1usize, 2, 4], [2, 3, 4], [1, 4, 5]] {
+            let _ = writeln!(s, "f {} {} {}", t[0], t[1], t[2]);
+        }
+        for t in [[1usize, 2, 4], [2, 3, 4], [1, 4, 5]] {
+            let _ = writeln!(s, "f {} {} {}", t[0] + n, t[2] + n, t[1] + n);
+        }
+        for i in 1..=n {
+            let j = if i == n { 1 } else { i + 1 };
+            let _ = writeln!(s, "f {} {} {}", i + n, j + n, i);
+            let _ = writeln!(s, "f {} {} {}", j + n, j, i);
+        }
+    }
+    s
+}
+
+/// The prism's seven faces, in the order the file lists them: the front pentagon,
+/// the back pentagon, then a side for each edge.
+fn prism_faces() -> Vec<Face> {
+    let front = notched_pentagon();
+    let depth = 0.6;
+    let mut faces = Vec::new();
+    faces.push(Face { label: "front", corners: front.clone() });
+    let mut back: Vec<V3> = front.iter().map(|p| [p[0], p[1], -depth]).collect();
+    back.reverse();
+    faces.push(Face { label: "back", corners: back });
+    let n = front.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        faces.push(Face {
+            label: "side",
+            corners: vec![
+                [front[i][0], front[i][1], -depth],
+                [front[j][0], front[j][1], -depth],
+                front[j],
+                front[i],
+            ],
+        });
+    }
+    faces
+}
+
+/// Read a mesh file with the tree's own reader and say what came back.
+fn read_mesh(path: &Path) -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[V3; 3]>, String), String> {
+    let (m, report) = mesh::read_path(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let mut note = String::new();
+    let _ = writeln!(
+        note,
+        "{} read by the tree's own reader: {} positions, {} triangles, {} loss kinds",
+        path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string()),
+        m.positions.len(),
+        m.triangles.len(),
+        report.losses.len()
+    );
+    for l in &report.losses {
+        let _ = writeln!(note, "  reader lost {:?} x{:?}", l.kind, l.count);
+    }
+    if let Some(c) = &report.normal_check {
+        let _ = writeln!(note, "  corner normals checked {}, {} against their triangle's winding", c.checked, c.reversed);
+    }
+    let corners = match &m.corner_normals {
+        Some(c) => c.iter().map(|t| [t[0], t[1], t[2]]).collect(),
+        None => Vec::new(),
+    };
+    Ok((m.positions, m.triangles, corners, note))
+}
+
+/// A camera square on to a face, at a named distance from it.
+fn facing_setup(
+    label: &'static str,
+    positions: Vec<V3>,
+    triangles: Vec<[u32; 3]>,
+    corner_normals: Vec<[V3; 3]>,
+    centre: V3,
+    distance: f64,
+    albedo: V3,
+) -> Setup {
+    Setup {
+        label,
+        objects: vec![Obj {
+            label,
+            positions,
+            triangles,
+            corner_normals,
+            corner_uvs: Vec::new(),
+            texture: None,
+            albedo,
+            period: 0.0,
+            lift: 0.0,
+        }],
+        eye: [centre[0], centre[1], centre[2] + distance],
+        target: centre,
+        up: [0.0, 1.0, 0.0],
+        light_travel: [0.45, -0.35, -1.0],
+        light_color: [1.0, 1.0, 1.0],
+        intensity: 1.0,
+        ambient: 0.25,
+        pixel_stride: 1,
+    }
+}
+
+/// The pixel area a face square on to the camera has, at a given distance.
+fn pixel_area_at(distance: f64) -> f64 {
+    let visible_height = 2.0 * distance * (FOVY_DEG.to_radians() * 0.5).tan();
+    (visible_height / HEIGHT as f64).powi(2)
+}
+
+/// Sum of the reader's triangle areas, projected in the face's own plane.
+fn triangle_sum_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]]) -> f64 {
+    let Some(n) = face.normal() else { return 0.0 };
+    let (i, j) = Face::axes(n);
+    let mut sum = 0.0;
+    for t in triangles {
+        let (Some(a), Some(b), Some(c)) =
+            (positions.get(t[0] as usize), positions.get(t[1] as usize), positions.get(t[2] as usize))
+        else {
+            continue;
+        };
+        sum += signed_area_2d(&[*a, *b, *c], i, j).abs();
+    }
+    sum
+}
+
+fn run_polygon_cases(report: &mut String) -> Vec<String> {
+    let mut failures: Vec<String> = Vec::new();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/mesh");
+
+    // The two pinned n-gon fixtures, drawn. The convex one is the control that the
+    // check can come out clean through the same reader and the same camera.
+    for (name, corners, distance) in [
+        ("ngon-convex", convex_hexagon(), 2.9),
+        ("ngon-concave", notched_pentagon(), 2.6),
+    ] {
+        let path = fixtures.join(format!("{name}.obj"));
+        let (positions, triangles, corner_normals, note) = match read_mesh(&path) {
+            Ok(v) => v,
+            Err(e) => {
+                failures.push(format!("polygon {name}: {e}"));
+                continue;
+            }
+        };
+        let _ = writeln!(report, "\n== polygon {name} ==============================================");
+        let _ = write!(report, "{note}");
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &corners {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+        let face = Face { label: name, corners: corners.clone() };
+        let s = facing_setup(name, positions.clone(), triangles.clone(), corner_normals, centre, distance, [0.88, 0.62, 0.30]);
+        let mut frame = Frame::new(WIDTH, HEIGHT, CLEAR);
+        let stats = scene_of(&s).render(TIME, &mut frame);
+        let _ = writeln!(
+            report,
+            "  triangles {} drawn {} culled {} degenerate {}, {} pixels written",
+            stats.triangles, stats.drawn, stats.culled, stats.degenerate, stats.pixels
+        );
+        let ppm = format!("/tmp/scene-{name}-0.500.ppm");
+        if let Err(e) = write_ppm(&frame, &ppm) {
+            failures.push(format!("polygon {name}: could not write {ppm}: {e}"));
+        }
+        let out = check_faces(&s, std::slice::from_ref(&face), &frame, None);
+        let painted = painted_area(&face, &positions, &triangles, s.eye, 4000);
+        let sum = triangle_sum_area(&face, &positions, &triangles);
+        let pixel_area = pixel_area_at(distance);
+        let predicted_invented = painted.invented_pixels;
+        let counted = out.invented as f64;
+        let sampling = 0.5 * (painted.invented_boundary / pixel_area.sqrt()) + 2.0;
+        let gap = sum - face.area();
+        if gap > 1e-4 {
+            let _ = writeln!(
+                report,
+                "  polygon area {:.6} by its own corners; the fan's triangle areas sum to {sum:.6}, which is {gap:.6} more than the polygon",
+                face.area()
+            );
+        } else {
+            let _ = writeln!(
+                report,
+                "  polygon area {:.6} by its own corners; the fan's triangle areas sum to {sum:.6}, the same to {gap:e}, which is the file's six decimals and not a difference in shape",
+                face.area()
+            );
+        }
+        let over = sum - painted.drawn;
+        if over > 1e-4 {
+            let _ = writeln!(
+                report,
+                "  the area the visible triangles paint is {:.6}: the sum overstates it by {over:.6}, because a fan triangle that lies inside another counts the same ground twice",
+                painted.drawn
+            );
+        } else {
+            let _ = writeln!(
+                report,
+                "  the area the visible triangles paint is {:.6}, and the sum agrees with it to {over:e}",
+                painted.drawn
+            );
+        }
+        let _ = writeln!(
+            report,
+            "  {covered} pixels have a face under them, {inv} are filled where no face is, {missing} are empty where a face is, {shaded} carry the wrong colour",
+            covered = out.covered,
+            inv = out.invented,
+            missing = out.missing,
+            shaded = out.shaded
+        );
+        let _ = writeln!(
+            report,
+            "  the plane arithmetic predicts {predicted_invented:.1} invented pixels of {:.1} covered, from {:.6} units of ground outside the polygon and {:.6} inside, at {pixel_area:.9} units per pixel",
+            painted.polygon / pixel_area,
+            painted.invented,
+            painted.polygon
+        );
+        let _ = writeln!(
+            report,
+            "  counted against predicted: {counted:.0} against {predicted_invented:.1}, a gap of {:.1} pixels; the invented region's boundary is {:.0} pixels long, so sampling alone can move the count by {sampling:.1}",
+            (counted - predicted_invented).abs(),
+            painted.invented_boundary / pixel_area.sqrt()
+        );
+        if out.invented > 0 {
+            let _ = writeln!(
+                report,
+                "  invented share: one pixel in {:.1} of the surface, against the plane's one in {:.1}",
+                out.covered as f64 / counted.max(1.0),
+                painted.polygon / painted.invented.max(1e-12)
+            );
+        } else {
+            let _ = writeln!(
+                report,
+                "  nothing was invented, and nothing could be: every triangle of this fan is inside the polygon"
+            );
+        }
+        for line in &out.samples {
+            let _ = writeln!(report, "  {line}");
+        }
+        if counted - predicted_invented > sampling {
+            failures.push(format!(
+                "polygon {name}: {counted:.0} invented pixels against a prediction of {predicted_invented:.1}, a gap larger than the {sampling:.1} pixels the boundary can explain"
+            ));
+        }
+        if out.missing > 0 {
+            failures.push(format!("polygon {name}: {} pixels are empty where the polygon is", out.missing));
+        }
+        if out.shaded > 0 {
+            failures.push(format!("polygon {name}: {} pixels carry a colour the face does not have", out.shaded));
+        }
+        if name == "ngon-convex" && out.invented != 0 {
+            failures.push(format!("polygon {name}: the convex face invented {} pixels, and it cannot", out.invented));
+        }
+        if name == "ngon-concave" && out.invented == 0 {
+            failures.push("polygon ngon-concave: nothing was invented, so this case is not looking at the fan's excess at all".into());
+        }
+        let _ = writeln!(report, "  frame written to {ppm}");
+    }
+
+    // The same outline as a solid, twice: once with its faces written as polygons
+    // for the reader to cut up, once with them cut up already.
+    for (label, fan, distance) in [("prism-fan", true, 3.6), ("prism-exact", false, 3.6)] {
+        let path = format!("/tmp/{label}.obj");
+        if let Err(e) = std::fs::write(&path, prism_obj(fan)) {
+            failures.push(format!("polygon {label}: could not write {path}: {e}"));
+            continue;
+        }
+        let (positions, triangles, corner_normals, note) = match read_mesh(Path::new(&path)) {
+            Ok(v) => v,
+            Err(e) => {
+                failures.push(format!("polygon {label}: {e}"));
+                continue;
+            }
+        };
+        let _ = writeln!(report, "\n== polygon {label} ==============================================");
+        let _ = write!(report, "{note}");
+        let front = notched_pentagon();
+        let centre = [1.0, 0.5, -0.3];
+        let s = facing_setup(label, positions.clone(), triangles.clone(), corner_normals, centre, distance, [0.30, 0.70, 0.55]);
+        let mut frame = Frame::new(WIDTH, HEIGHT, CLEAR);
+        let stats = scene_of(&s).render(TIME, &mut frame);
+        let _ = writeln!(
+            report,
+            "  triangles {} drawn {} culled {} degenerate {}, {} pixels written",
+            stats.triangles, stats.drawn, stats.culled, stats.degenerate, stats.pixels
+        );
+        let ppm = format!("/tmp/scene-{label}-0.500.ppm");
+        if let Err(e) = write_ppm(&frame, &ppm) {
+            failures.push(format!("polygon {label}: could not write {ppm}: {e}"));
+        }
+        let faces = prism_faces();
+        // What the excess would be painted with if the fan's extra ground were what
+        // is showing: the front face's own shade.
+        let front_shade = faces
+            .first()
+            .and_then(|f| f.normal())
+            .map(|n| shade(&s, s.objects[0].albedo, n));
+        let out = check_faces(&s, &faces, &frame, front_shade);
+        let front_face = Face { label: "front", corners: front.clone() };
+        let painted = painted_area(&front_face, &positions, &triangles, s.eye, 4000);
+        let pixel_area = pixel_area_at(distance);
+        let predicted_invented = painted.invented_pixels;
+        // The excess is not only ground where nothing is: where the fan reaches
+        // across the notch it can cover the notch's own wall, and that shows as a
+        // pixel whose face is right and whose colour is not. Both kinds are the
+        // same excess, so both are counted against the same area.
+        let counted = (out.invented + out.shaded) as f64;
+        let sampling = 0.5 * (painted.invented_boundary / pixel_area.sqrt()) + 2.0;
+        let _ = writeln!(
+            report,
+            "  {covered} pixels have a face under them, {inv} are filled where no face is, {missing} are empty where a face is, {shaded} carry the wrong colour",
+            covered = out.covered,
+            inv = out.invented,
+            missing = out.missing,
+            shaded = out.shaded
+        );
+        let _ = writeln!(
+            report,
+            "  the front face's plane predicts {predicted_invented:.1} pixels of excess from {:.6} units of ground outside it, each counted at the depth of the triangle that paints it",
+            painted.invented
+        );
+        let _ = writeln!(
+            report,
+            "  counted against predicted: {counted:.0} against {predicted_invented:.1}, a gap of {:.1} pixels, with {sampling:.1} of that explainable by the boundary",
+            (counted - predicted_invented).abs()
+        );
+        let _ = writeln!(
+            report,
+            "  of the {shaded} wrong-colour pixels, {suspect} carry the front face's own shade, which is what the excess would paint over the notch's inner wall with",
+            shaded = out.shaded,
+            suspect = out.shaded_suspect
+        );
+        for line in &out.samples {
+            let _ = writeln!(report, "  {line}");
+        }
+        if counted - predicted_invented > sampling {
+            failures.push(format!(
+                "polygon {label}: {counted:.0} invented pixels against a prediction of {predicted_invented:.1}, a gap larger than the {sampling:.1} the boundary can explain"
+            ));
+        }
+        if out.missing > 0 {
+            failures.push(format!("polygon {label}: {} pixels are empty where a face is", out.missing));
+        }
+        if !fan && out.invented != 0 {
+            failures.push(format!("polygon {label}: the hand-cut faces invented {} pixels, and they cannot", out.invented));
+        }
+        if fan && out.shaded != out.shaded_suspect {
+            failures.push(format!(
+                "polygon {label}: {} pixels carry a colour that is neither their face's nor the excess's, which is a second defect",
+                out.shaded - out.shaded_suspect
+            ));
+        }
+        if !fan && out.shaded != 0 {
+            failures.push(format!("polygon {label}: {} pixels carry the wrong colour", out.shaded));
+        }
+        if fan && out.invented == 0 {
+            failures.push("polygon prism-fan: nothing was invented, so this case is not looking at the fan's excess at all".into());
+        }
+        let _ = writeln!(report, "  frame written to {ppm}");
+    }
+
+    failures
+}
+
 fn main() -> ExitCode {
     let mut report = String::new();
     let mut failures: Vec<String> = Vec::new();
@@ -1497,6 +2277,7 @@ fn main() -> ExitCode {
     failures.extend(run_case(&plane_setup(), "/tmp/scene-plane-0.500.ppm", &mut report));
     failures.extend(run_case(&crossing_setup(), "/tmp/scene-crossing-0.500.ppm", &mut report));
     failures.extend(run_texture_cases(&mut report));
+    failures.extend(run_polygon_cases(&mut report));
 
     let model_path = std::env::args().nth(1).unwrap_or_else(|| "/tmp/scene-model.obj".to_string());
     match model_setup(&model_path) {
