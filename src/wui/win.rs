@@ -415,11 +415,10 @@ impl X11Win {
                 X11Event::Key { code, state, press } => {
                     self.modifiers(state, &mut out.events);
                     let evdev = evdev_code(code);
-                    if let Some(key) = input::named_key(evdev) {
-                        out.events.push(InputEvent::Key { key, pressed: press });
+                    match input::named_key(evdev) {
+                        Some(key) => out.events.push(InputEvent::Key { key, pressed: press }),
+                        None => out.events.push(InputEvent::KeyCode { code: evdev, pressed: press }),
                     }
-                    
-                    out.events.push(InputEvent::KeyCode { code: evdev, pressed: press });
                     
                     if press {
                         if let Some(c) = self.text(evdev, state) {

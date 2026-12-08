@@ -581,10 +581,10 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
             let code = ((lparam >> 16) & 0xff) as u16;
             let pressed = msg == WM_KEYDOWN;
             let mut s = shared.borrow_mut();
-            if let Some(named) = input::named_key(code) {
-                s.events.push(InputEvent::Key { key: named, pressed });
+            match input::named_key(code) {
+                Some(named) => s.events.push(InputEvent::Key { key: named, pressed }),
+                None => s.events.push(InputEvent::KeyCode { code, pressed }),
             }
-            s.events.push(InputEvent::KeyCode { code, pressed });
             return 0;
         }
         WM_CHAR => {
