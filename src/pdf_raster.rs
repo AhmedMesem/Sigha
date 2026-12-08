@@ -1,6 +1,6 @@
 use crate::pdf_text::{build_decoder, try_tokenize, Decoder, Tok};
 use crate::util::Res;
-use crate::base::raster::{fill_edges, fill_edges_bbox, poly_edges};
+use crate::base::raster::{fill_edges_bbox_rule, fill_edges_rule, poly_edges, Rule};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
@@ -1355,7 +1355,7 @@ fn show_text(
             };
             
             if !sink.subpaths.is_empty() {
-                paint(r, &sink.subpaths, solid(colour), clip, threads);
+                paint(r, &sink.subpaths, solid(colour), clip, threads, Rule::NonZero);
                 stats.glyphs += 1;
             }
             
@@ -1512,7 +1512,7 @@ fn show_text(
                     }
                     gsplit::add(&gsplit::OUTLINE_NS, t_outline);
                     if !sink.subpaths.is_empty() {
-                        paint(r, &sink.subpaths, solid(colour), clip, threads);
+                        paint(r, &sink.subpaths, solid(colour), clip, threads, Rule::NonZero);
                         stats.glyphs += 1;
                         gsplit::GLYPHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1572,7 +1572,7 @@ fn show_shaped(
             let mut sink = OutlineSink { m, upem: face.units_per_em() as f32, subpaths: Vec::new() };
             face.outline(g.gid, &mut sink);
             if !sink.subpaths.is_empty() {
-                paint(r, &sink.subpaths, solid(colour), clip, threads);
+                paint(r, &sink.subpaths, solid(colour), clip, threads, Rule::NonZero);
                 drawn += 1;
             }
             pen += g.advance * k;
@@ -1774,7 +1774,7 @@ fn run_type3_glyph(
     let mut painted = false;
     
     let mut local: Option<std::rc::Rc<ClipMask>> = None;
-    let mut pending_clip = false;
+    let mut pending_clip: Option<Rule> = None;
     
     let mut declared: Option<f32> = None;
     
@@ -1786,7 +1786,7 @@ fn run_type3_glyph(
         ColourSpace,
         f32,
         Option<std::rc::Rc<ClipMask>>,
-        bool,
+        Option<Rule>,
     )> = Vec::new();
     let flush = |cur: &mut Vec<(f32, f32)>, subpaths: &mut Vec<Vec<(f32, f32)>>| {
         if cur.len() > 1 {
@@ -1802,7 +1802,7 @@ fn run_type3_glyph(
             Tok::Op(op) => {
                 let n = |i: usize| nums.get(i).copied().unwrap_or(0.0);
                 
-                if pending_clip
+                if pending_clip.is_some()
                     && matches!(
                         op.as_str(),
                         "f" | "F" | "f*" | "S" | "s" | "B" | "B*" | "b" | "b*" | "n"
@@ -1812,8 +1812,15 @@ fn run_type3_glyph(
                         
                         local = clip.map(|m| std::rc::Rc::new(m.clone()));
                     }
-                    set_clip(&mut local, &subpaths, r.w, r.h, stats);
-                    pending_clip = false;
+                    set_clip(
+                        &mut local,
+                        &subpaths,
+                        r.w,
+                        r.h,
+                        stats,
+                        pending_clip.unwrap_or(Rule::NonZero),
+                    );
+                    pending_clip = None;
                 }
                 match op.as_str() {
                     "m" => {
@@ -1873,7 +1880,14 @@ fn run_type3_glyph(
                     }
                     "f" | "F" | "f*" => {
                         flush(&mut cur, &mut subpaths);
-                        paint(r, &subpaths, solid(fill), local.as_deref().or(clip), threads);
+                        paint(
+                            r,
+                            &subpaths,
+                            solid(fill),
+                            local.as_deref().or(clip),
+                            threads,
+                            rule_of(op.as_str()),
+                        );
                         subpaths.clear();
                         painted = true;
                     }
@@ -1894,7 +1908,14 @@ fn run_type3_glyph(
                             cur.push(start);
                         }
                         flush(&mut cur, &mut subpaths);
-                        paint(r, &subpaths, solid(fill), local.as_deref().or(clip), threads);
+                        paint(
+                            r,
+                            &subpaths,
+                            solid(fill),
+                            local.as_deref().or(clip),
+                            threads,
+                            rule_of(op.as_str()),
+                        );
                         gs.lw = lw;
                         gs.stroke = stroke;
                         let closed = all_closed && cur.is_empty();
@@ -1953,7 +1974,7 @@ fn run_type3_glyph(
                     }
                     
                     "W" | "W*" => {
-                        pending_clip = true;
+                        pending_clip = Some(rule_of(op.as_str()));
                         stats.clips += 1;
                     }
                     "J" => gs.cap = n(0) as u8,
@@ -2140,7 +2161,7 @@ pub fn render_page_with_threads(
         subpaths: Vec::new(),
         cur: None,
         ops: Vec::new(),
-        pending_clip: false,
+        pending_clip: None,
         faces: FaceSet::load(),
         caches: TextCaches::default(),
         type3_traced: std::collections::HashSet::new(),
@@ -2176,7 +2197,7 @@ struct Interp<'a> {
     subpaths: Vec<Vec<(f32, f32)>>,
     cur: Option<(f32, f32)>,
     ops: Vec<Tok>,
-    pending_clip: bool,
+    pending_clip: Option<Rule>,
     faces: FaceSet,
     caches: TextCaches,
     type3_traced: std::collections::HashSet<(Oid, String)>,
@@ -2529,7 +2550,7 @@ impl<'a> Interp<'a> {
                         close_last(&mut self.subpaths);
                     }
                     "W" | "W*" => {
-                        self.pending_clip = true;
+                        self.pending_clip = Some(rule_of(op.as_str()));
                         self.stats.clips += 1;
                     }
                     "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" => {
@@ -2539,12 +2560,26 @@ impl<'a> Interp<'a> {
                         }
                         let do_fill = op.starts_with('f') || op.starts_with('B');
                         let do_stroke = op.starts_with('S') || op.starts_with('s') || op.starts_with('B') || closing;
-                        if self.pending_clip {
-                            set_clip(&mut self.clip, &self.subpaths, self.r.w, self.r.h, &mut self.stats);
-                            self.pending_clip = false;
+                        if let Some(rule) = self.pending_clip {
+                            set_clip(
+                                &mut self.clip,
+                                &self.subpaths,
+                                self.r.w,
+                                self.r.h,
+                                &mut self.stats,
+                                rule,
+                            );
+                            self.pending_clip = None;
                         } else {
                             if do_fill {
-                                paint(&mut self.r, &self.subpaths, solid(self.gs.fill), self.clip.as_deref(), self.threads);
+                                paint(
+                                    &mut self.r,
+                                    &self.subpaths,
+                                    solid(self.gs.fill),
+                                    self.clip.as_deref(),
+                                    self.threads,
+                                    rule_of(op.as_str()),
+                                );
                                 self.stats.fills += 1;
                             }
                             if do_stroke {
@@ -2560,9 +2595,16 @@ impl<'a> Interp<'a> {
                         if closing {
                             close_all(&mut self.subpaths);
                         }
-                        if self.pending_clip {
-                            set_clip(&mut self.clip, &self.subpaths, self.r.w, self.r.h, &mut self.stats);
-                            self.pending_clip = false;
+                        if let Some(rule) = self.pending_clip {
+                            set_clip(
+                                &mut self.clip,
+                                &self.subpaths,
+                                self.r.w,
+                                self.r.h,
+                                &mut self.stats,
+                                rule,
+                            );
+                            self.pending_clip = None;
                         } else {
                             stroke_paint(&mut self.r, &self.subpaths, closing, &self.gs, self.sc, self.clip.as_deref(), self.threads);
                             self.stats.strokes += 1;
@@ -2571,9 +2613,16 @@ impl<'a> Interp<'a> {
                         self.cur = None;
                     }
                     "n" => {
-                        if self.pending_clip {
-                            set_clip(&mut self.clip, &self.subpaths, self.r.w, self.r.h, &mut self.stats);
-                            self.pending_clip = false;
+                        if let Some(rule) = self.pending_clip {
+                            set_clip(
+                                &mut self.clip,
+                                &self.subpaths,
+                                self.r.w,
+                                self.r.h,
+                                &mut self.stats,
+                                rule,
+                            );
+                            self.pending_clip = None;
                         }
                         self.subpaths.clear();
                         self.cur = None;
@@ -2661,7 +2710,7 @@ impl<'a> Interp<'a> {
                     .collect();
                 
                 let mut scratch = Stats::default();
-                set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch);
+                set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch, Rule::NonZero);
             }
         }
         self.depth += 1;
@@ -2688,7 +2737,7 @@ impl<'a> Interp<'a> {
             .collect();
         
         let mut scratch = Stats::default();
-        set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch);
+        set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch, Rule::NonZero);
     }
 
     fn draw_annotations(&mut self, page: &RawPage, base: [f32; 6]) {
@@ -2767,7 +2816,7 @@ impl<'a> Interp<'a> {
                 Some((dx, dy, w, h)) => {
                     let mut scratch = Stats::default();
                     let pts = vec![(dx, dy), (dx + w, dy), (dx + w, dy + h), (dx, dy + h)];
-                    set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch);
+                    set_clip(&mut self.clip, &[pts], self.r.w, self.r.h, &mut scratch, Rule::NonZero);
                 }
                 None => self.clip_to_box(&d, "Rect", base),
             }
@@ -2831,7 +2880,7 @@ fn stroke_paint(
         d.as_ref(),
         &mut outline,
     );
-    paint(r, &outline, solid(gs.stroke), clip, threads);
+    paint(r, &outline, solid(gs.stroke), clip, threads, Rule::NonZero);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2869,12 +2918,20 @@ impl ClipMask {
     }
 }
 
+fn rule_of(op: &str) -> Rule {
+    match op {
+        "f*" | "B*" | "b*" | "W*" => Rule::EvenOdd,
+        _ => Rule::NonZero,
+    }
+}
+
 fn paint(
     r: &mut Raster,
     subpaths: &[Vec<(f32, f32)>],
     colour: impl Fn(u32, u32) -> [u8; 3] + Sync,
     clip: Option<&ClipMask>,
     threads: usize,
+    rule: Rule,
 ) {
     let _g = rprof::guard(rprof::FILL);
     if subpaths.is_empty() {
@@ -2885,7 +2942,7 @@ fn paint(
     let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
     gsplit::add(&gsplit::EDGES_NS, t_edges);
     let t_cover = std::time::Instant::now();
-    let cov = fill_edges_bbox(&edges, r.w, r.h, 0.0, 0.0);
+    let cov = fill_edges_bbox_rule(&edges, r.w, r.h, 0.0, 0.0, rule);
     gsplit::add(&gsplit::COVER_NS, t_cover);
     let t_blend = std::time::Instant::now();
     let w = r.w;
@@ -2997,6 +3054,7 @@ fn set_clip(
     w: u32,
     h: u32,
     stats: &mut Stats,
+    rule: Rule,
 ) {
     let _g = rprof::guard(rprof::CLIP);
     if subpaths.is_empty() {
@@ -3052,7 +3110,7 @@ fn set_clip(
         let refs: Vec<&[(f32, f32)]> = subpaths.iter().map(|s| s.as_slice()).collect();
         
         let edges = poly_edges(&refs, 1.0, -(rx0 as f32), -(ry0 as f32));
-        fill_edges(&edges, bw, bh, 0.0, 0.0)
+        fill_edges_rule(&edges, bw, bh, 0.0, 0.0, rule)
     };
     if let Some(m) = clip.as_deref() {
         
