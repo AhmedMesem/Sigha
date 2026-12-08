@@ -25,7 +25,6 @@ use super::color;
 use super::h264::avcc;
 use super::h264::nal;
 use super::h264::p_slice::{decode_stream, LoopFilter};
-use super::h264::pps;
 use super::h264::sps;
 use super::mpeg4_decode::Frame;
 use super::sequence::VideoSource;
@@ -227,29 +226,6 @@ pub struct H264Track {
 
 
 
-
-fn picture_parameter_sets(cfg: &avcc::Avcc) -> Result<Vec<pps::Pps>, OpenError> {
-    let mut out = Vec::with_capacity(cfg.pps.len());
-    for (i, set) in cfg.pps.iter().enumerate() {
-        if set.is_empty() {
-            return Err(OpenError::Broken(format!(
-                "mp4: picture parameter set {i} in the avcC record is empty"
-            )));
-        }
-        let rbsp = nal::unescape(&set[1..]);
-        let parsed = pps::parse(&rbsp).map_err(|e| OpenError::NotOurs(e.to_string()))?;
-        
-        pps::check_supported(&parsed)
-            .map_err(|e| OpenError::NotOurs(format!("{e} (picture parameter set {i})")))?;
-        out.push(parsed);
-    }
-    if out.is_empty() {
-        return Err(OpenError::Broken(
-            "mp4: the avcC record carries no picture parameter set".to_string(),
-        ));
-    }
-    Ok(out)
-}
 
 impl H264Track {
     fn from_mp4(data: Vec<u8>, fourcc: String) -> Result<H264Track, OpenError> {
