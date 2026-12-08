@@ -619,7 +619,11 @@ mod tests {
         mesh.triangles = vec![[0, 1, 2]];
         mesh.corner_normals = Some(vec![[[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]]);
         let written = write_binary(&mesh).expect("a triangle must write");
-        assert_eq!(written.report.lost(Kind::Precision), Some(18), "three corners of six floats each");
+        // The writer announces the rounding by note code and records no count:
+        // precision is one of the kinds where "how many" is not a sentence, so
+        // the report says precision was lost and not how many coordinates.
+        assert!(written.report.has("ply.f32"), "the writer says the coordinates were rounded");
+        assert_eq!(written.report.lost(Kind::Precision), None, "precision carries no count");
         let (back, _) = read(&written.bytes).expect("what we write must read");
         assert_eq!(back.triangles.len(), 1);
         assert_eq!(back.positions[1], [1.0, 0.0, 0.0]);
