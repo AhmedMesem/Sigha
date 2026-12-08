@@ -1,3 +1,4 @@
+use crate::codecs::media::container::mpegts::PacketSize;
 use std::io::Read;
 
 const HEAD: usize = 4096;
@@ -132,6 +133,27 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.len() >= 12 && &b[4..8] == b"ftyp" {
         return s("video", "MP4", "mp4");
     }
+    
+    if let Some(layout) = crate::codecs::media::container::mpegts::detect(b) {
+        return Some(match layout {
+            PacketSize::Ts188 => Sniff { kind: "video", format: "MPEG transport stream", ext: "ts" },
+            PacketSize::Ts204 => {
+                Sniff { kind: "video", format: "MPEG transport stream (204-byte packets)", ext: "ts" }
+            }
+            PacketSize::M2ts192 => {
+                Sniff { kind: "video", format: "MPEG transport stream (192-byte packets)", ext: "m2ts" }
+            }
+        });
+    }
+    
+    if let Some((b0, b1)) = annex_b_unit(b) {
+        if is_hevc_unit(b0, b1) {
+            return s("video", "HEVC elementary stream", "hevc");
+        }
+        if is_h264_unit(b0, b1) {
+            return s("video", "H.264 elementary stream", "h264");
+        }
+    }
     if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
         return s("zip", "zip", "zip");
     }
@@ -153,6 +175,44 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
         return s("txt", "text", "txt");
     }
     None
+}
+
+/// The first two bytes of the first unit in an Annex B elementary stream.
+///
+/// Only a start code at offset 0 counts: a file that begins with junk and a
+/// start code later is not a stream we can name from its first bytes, and the
+/// caller has the whole file, not a window into it.
+fn annex_b_unit(b: &[u8]) -> Option<(u8, u8)> {
+    let body = if b.starts_with(&[0, 0, 0, 1]) {
+        &b[4..]
+    } else if b.starts_with(&[0, 0, 1]) {
+        &b[3..]
+    } else {
+        return None;
+    };
+    let first = *body.first()?;
+    let second = body.get(1).copied().unwrap_or(0);
+    Some((first, second))
+}
+
+/// An H.264 unit header: forbidden_zero_bit clear, a type in 1..=23.
+///
+/// An HEVC unit header is two bytes, and read as H.264 the layer-0 parameter
+/// sets land on 0x40, 0x42 and 0x44 with a second byte of 0x01, which is inside
+/// the H.264 range, so those three are refused here. An HEVC slice unit still
+/// passes this test; naming a stream from one unit is a hint, not a proof, and
+/// the decoder refuses what it cannot read.
+fn is_h264_unit(b0: u8, b1: u8) -> bool {
+    if is_hevc_unit(b0, b1) {
+        return false;
+    }
+    b0 & 0x80 == 0 && matches!(b0 & 0x1f, 1..=23)
+}
+
+/// An HEVC parameter set read as an H.264 header: VPS 0x40, SPS 0x42, PPS 0x44,
+/// each followed by a temporal id of one.
+fn is_hevc_unit(b0: u8, b1: u8) -> bool {
+    matches!(b0, 0x40 | 0x42 | 0x44) && b1 & 0x07 == 1
 }
 
 fn looks_like_text(b: &[u8]) -> bool {
@@ -247,6 +307,9 @@ fn same_family(a: &str, b: &str) -> bool {
             "htm" | "html" => "html",
             "text" | "txt" => "text",
             "md" | "markdown" => "markdown",
+            "h264" | "264" | "avc" => "h264",
+            "hevc" | "265" | "h265" => "hevc",
+            "ts" | "m2ts" | "mts" => "transport stream",
             other => other,
         }
     }
@@ -326,5 +389,49 @@ mod tests {
         let s = sniff_bytes(&b).expect("the first bytes should name a format");
         assert_eq!(s.ext, "ac3", "extension is {}", s.ext);
         assert!(s.format.contains("AC-3"), "the format name is {}", s.format);
+    }
+
+    #[test]
+    fn a_transport_stream_is_named_by_its_sync_bytes() {
+        let mut b = Vec::new();
+        for _ in 0..6 {
+            b.push(0x47);
+            b.extend_from_slice(&[0x40u8; 187]);
+        }
+        let s = sniff_bytes(&b).expect("a transport stream should be named");
+        assert_eq!(s.kind, "video", "kind is {}", s.kind);
+        assert_eq!(s.ext, "ts", "extension is {}", s.ext);
+    }
+
+    #[test]
+    fn a_192_byte_transport_stream_is_named_as_m2ts() {
+        let mut b = Vec::new();
+        for _ in 0..6 {
+            b.extend_from_slice(&[0, 0, 0, 0]);
+            b.push(0x47);
+            b.extend_from_slice(&[0x40u8; 187]);
+        }
+        let s = sniff_bytes(&b).expect("a 192-byte transport stream should be named");
+        assert_eq!(s.ext, "m2ts", "extension is {}", s.ext);
+    }
+
+    #[test]
+    fn an_h264_elementary_stream_is_named() {
+        let b = [0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e];
+        let s = sniff_bytes(&b).expect("an elementary stream should be named");
+        assert_eq!(s.ext, "h264", "extension is {}", s.ext);
+    }
+
+    #[test]
+    fn an_hevc_parameter_set_is_named_hevc_and_not_h264() {
+        let b = [0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01];
+        let s = sniff_bytes(&b).expect("an elementary stream should be named");
+        assert_eq!(s.ext, "hevc", "extension is {}", s.ext);
+    }
+
+    #[test]
+    fn text_is_still_text() {
+        let s = sniff_bytes(b"hello there, this is a plain text file\n").expect("text should be named");
+        assert_eq!(s.kind, "txt", "kind is {}", s.kind);
     }
 }
