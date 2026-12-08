@@ -74,8 +74,64 @@ fn not_a_picture(name: &str, data: &[u8]) -> String {
     }
 }
 
+/// What an image conversion wrote, with its facts still separate.
+///
+/// The sentence a conversion used to print is still available through `line`,
+/// while the typed outcome series lands; the window renders the facts instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Written {
+    pub w: u32,
+    pub h: u32,
+    /// The extension that was written, which decides what could be kept.
+    pub out_ext: String,
+    /// Pages the file had that the target format cannot hold.
+    pub pages_dropped: Option<usize>,
+    /// Metadata the target format has nowhere to put.
+    pub dropped: Vec<Dropped>,
+}
+
+/// One thing the target format could not keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dropped {
+    Icc,
+    Exif,
+    ExifTooLarge,
+}
+
+impl Dropped {
+    /// The clause this fact used to appear as, in English.
+    pub fn text(self, out_ext: &str) -> String {
+        match self {
+            Dropped::Icc => {
+                format!("the ICC profile was dropped: .{out_ext} has nowhere to put one")
+            }
+            Dropped::Exif => {
+                format!("the EXIF block was dropped: .{out_ext} has nowhere to put one")
+            }
+            Dropped::ExifTooLarge => {
+                "the EXIF block was dropped: it is too large for one JPEG segment".to_string()
+            }
+        }
+    }
+}
+
+impl Written {
+    /// The sentence this conversion used to print.
+    pub fn line(&self) -> String {
+        let mut s = format!("{}x{}", self.w, self.h);
+        if let Some(n) = self.pages_dropped {
+            s.push_str(&format!("; first page only, the other {n} not converted"));
+        }
+        for d in &self.dropped {
+            s.push_str("; ");
+            s.push_str(&d.text(&self.out_ext));
+        }
+        s
+    }
+}
+
 pub fn convert(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<String> {
-    convert_read(input, output, quality, max_dim).map(|(d, _)| d)
+    convert_read(input, output, quality, max_dim).map(|(d, _)| d.line())
 }
 
 pub fn convert_read(
@@ -83,14 +139,14 @@ pub fn convert_read(
     output: &str,
     quality: u8,
     max_dim: Option<u32>,
-) -> Res<(String, Vec<Warning>)> {
+) -> Res<(Written, Vec<Warning>)> {
     let data = std::fs::read(input).map_err(|e| format!("{}: {}", input, e))?;
     let mut notes: Vec<Warning> = Vec::new();
     if crate::jpeg_read::sniff(&data) && !crate::jpeg_read::is_complete(&data) {
         notes.push(Warning::ImageIncomplete);
     }
-    let dims = convert_data(input, &data, output, quality, max_dim, &mut notes)?;
-    Ok((dims, notes))
+    let written = convert_data(input, &data, output, quality, max_dim, &mut notes)?;
+    Ok((written, notes))
 }
 
 fn convert_data(
@@ -100,7 +156,7 @@ fn convert_data(
     quality: u8,
     max_dim: Option<u32>,
     notes: &mut Vec<Warning>,
-) -> Res<String> {
+) -> Res<Written> {
     let data = data;
     let img = decode_bytes_notes(input, data, notes)?;
     let ext = crate::util::ext_of(output);
@@ -127,29 +183,25 @@ fn convert_data(
     }
 
     write_pix_meta(&img, output, quality, &meta)?;
-    let mut dropped = String::new();
+    let mut dropped = Vec::new();
     if meta.icc.is_some() && !CARRIES_ICC.contains(&ext.as_str()) {
-        dropped.push_str(&format!("; the ICC profile was dropped: .{ext} has nowhere to put one"));
+        dropped.push(Dropped::Icc);
     }
     if let Some(block) = &meta.exif {
         if !CARRIES_EXIF.contains(&ext.as_str()) {
-            dropped.push_str(&format!("; the EXIF block was dropped: .{ext} has nowhere to put one"));
+            dropped.push(Dropped::Exif);
         } else if block.len() > crate::meta::EXIF_MAX && matches!(ext.as_str(), "jpg" | "jpeg") {
-            dropped.push_str("; the EXIF block was dropped: it is too large for one JPEG segment");
+            dropped.push(Dropped::ExifTooLarge);
         }
     }
     let pages = if crate::tiff_read::sniff(data) { crate::tiff_read::page_count(data) } else { 1 };
-    if pages > 1 {
-        
-        return Ok(format!(
-            "{}x{}; first page only, the other {} not converted{}",
-            img.width(),
-            img.height(),
-            pages - 1,
-            dropped
-        ));
-    }
-    Ok(format!("{}x{}{}", img.width(), img.height(), dropped))
+    Ok(Written {
+        w: img.width(),
+        h: img.height(),
+        out_ext: ext,
+        pages_dropped: if pages > 1 { Some(pages - 1) } else { None },
+        dropped,
+    })
 }
 
 pub fn dims(path: &str) -> Option<(u32, u32)> {

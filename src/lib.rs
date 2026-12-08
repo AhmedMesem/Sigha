@@ -552,6 +552,14 @@ pub enum Detail {
     TextLayer { pages: usize },
     /// The shape that was written, counted.
     Mesh { vertices: usize, triangles: usize },
+    /// The target format had no room for the ICC profile.
+    IccDropped,
+    /// The target format had no room for the EXIF block.
+    ExifDropped,
+    /// The EXIF block was too large for the one place a JPEG could put it.
+    ExifTooLarge,
+    /// The file had more pages than the target format can hold.
+    FirstPageOnly { dropped: usize },
 }
 
 impl Done {
@@ -565,7 +573,8 @@ impl Done {
     pub fn line(&self) -> String {
         let mut s = format!("{} -> {}", self.input, self.output);
         if !self.details.is_empty() {
-            let parts: Vec<String> = self.details.iter().map(Detail::text).collect();
+            let out_ext = crate::util::ext_of(&self.output);
+            let parts: Vec<String> = self.details.iter().map(|d| d.text(&out_ext)).collect();
             s.push_str(&format!("  [{}]", parts.join("; ")));
         }
         s
@@ -573,7 +582,7 @@ impl Done {
 }
 
 impl Detail {
-    fn text(&self) -> String {
+    fn text(&self, out_ext: &str) -> String {
         match self {
             Detail::Pixels { w, h } => format!("{w}x{h}"),
             Detail::Pages { n } => format!("{n} page(s)"),
@@ -592,8 +601,30 @@ impl Detail {
             Detail::Mesh { vertices, triangles } => {
                 format!("{vertices} vertices, {triangles} triangles")
             }
+            Detail::IccDropped => imgconv::Dropped::Icc.text(out_ext),
+            Detail::ExifDropped => imgconv::Dropped::Exif.text(out_ext),
+            Detail::ExifTooLarge => imgconv::Dropped::ExifTooLarge.text(out_ext),
+            Detail::FirstPageOnly { dropped } => {
+                format!("first page only, the other {dropped} not converted")
+            }
         }
     }
+}
+
+/// The typed outcome of an image conversion.
+fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
+    let mut details = vec![Detail::Pixels { w: written.w, h: written.h }];
+    if let Some(dropped) = written.pages_dropped {
+        details.push(Detail::FirstPageOnly { dropped });
+    }
+    for d in &written.dropped {
+        details.push(match d {
+            imgconv::Dropped::Icc => Detail::IccDropped,
+            imgconv::Dropped::Exif => Detail::ExifDropped,
+            imgconv::Dropped::ExifTooLarge => Detail::ExifTooLarge,
+        });
+    }
+    Done { input: input.to_string(), output: output.to_string(), details }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -624,11 +655,21 @@ impl Outcome {
 }
 
 pub fn convert(a: &Args) -> Res<String> {
-    convert_detailed(a).map_err(|r| r.text).map(|o| match &o.repaired {
-        
-        Some(r) if r.copy == a.input => format!("{}  [{}]", o.sentence(), r.sentence),
-        Some(r) => format!("{}  [{}; repaired copy is {}]", o.sentence(), r.sentence, r.copy),
-        None => o.sentence(),
+    convert_detailed(a).map_err(|r| r.text).map(|o| {
+        let mut s = match &o.repaired {
+            
+            Some(r) if r.copy == a.input => format!("{}  [{}]", o.sentence(), r.sentence),
+            Some(r) => format!("{}  [{}; repaired copy is {}]", o.sentence(), r.sentence, r.copy),
+            None => o.sentence(),
+        };
+        // The window draws each warning as its own row in the reader's
+        // language. The command line has no rows, so what the sentence no
+        // longer repeats is printed here instead of being lost.
+        if !o.warnings.is_empty() {
+            let why = o.warnings.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
+            s.push_str(&format!("  [{why}]"));
+        }
+        s
     })
 }
 
@@ -768,6 +809,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
     };
 
     let mut doc_warnings: Vec<sigha_formats::warn::Warning> = Vec::new();
+    let mut typed_out: Option<Done> = None;
     let mut text_note: Option<RepairNote> = None;
     let result = (|| -> Result<String, Refusal> {
         match (ik, ok) {
@@ -775,7 +817,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         ("image", "image") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
-            let (dims, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
+            let (written, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
                 if e.starts_with(&a.input) {
                     Refusal::unreadable("image", e)
                 } else {
@@ -783,13 +825,10 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
             })?;
             
-            if !notes.is_empty() {
-                let why = notes.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
-                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, why);
-                doc_warnings.extend(notes);
-                return Ok(line);
-            }
-            Ok(format!("{} -> {}  [{}]", a.input, out, dims))
+            doc_warnings.extend(notes);
+            let done = done_image(&a.input, &out, &written);
+            typed_out = Some(done.clone());
+            Ok(done.line())
         }
         ("image", "txt") | ("image", "md") | ("image", "html") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
@@ -841,20 +880,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         
         ("image", "gif") => {
             let out = names.resolve(&a.input, &a.target, "gif")?;
-            let (dims, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
+            let (written, notes) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
                 if e.starts_with(&a.input) {
                     Refusal::unreadable("image", e)
                 } else {
                     Refusal::write_failed(e)
                 }
             })?;
-            if !notes.is_empty() {
-                let why = notes.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
-                let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, why);
-                doc_warnings.extend(notes);
-                return Ok(line);
-            }
-            Ok(format!("{} -> {}  [{}]", a.input, out, dims))
+            doc_warnings.extend(notes);
+            let done = done_image(&a.input, &out, &written);
+            typed_out = Some(done.clone());
+            Ok(done.line())
         }
         
         ("video", "gif") => {
@@ -1543,7 +1579,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         }
     }
     crate::prof::report();
-    result.map(|line| Outcome { line, typed: None, repaired: text_note, warnings: doc_warnings })
+    result.map(|line| Outcome { line, typed: typed_out, repaired: text_note, warnings: doc_warnings })
 }
 
 fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusal> {
@@ -1565,3 +1601,6 @@ pub fn build_stamp() -> String {
 
 #[cfg(test)]
 mod route_tests;
+
+#[cfg(test)]
+mod typed_tests;
