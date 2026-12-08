@@ -581,7 +581,7 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
             "O resultado não pôde ser escrito. Verifique se a pasta aceita escrita e tem espaço.".into()
         }
         (Lang::Pt, R::RepairFailed { inner, .. }) => format!(
-            "O arquivo em si foi reparado e a cópia reparada foi salva. {}",
+            "Nada foi convertido. O arquivo em si foi reparado e é legível; a cópia reparada foi salva. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Pt, R::ConverterStopped { path }) => {
@@ -822,40 +822,46 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
         (Lang::Fa, R::WriteFailed) => {
             "نتیجه نوشته نشد. بررسی کنید که پوشه قابل نوشتن است و فضا دارد.".into()
         }
+        // The order is the person's question, in the order they ask it: the
+        // conversion produced nothing, the file itself is repaired and readable,
+        // the copy is saved, and only then why the conversion stopped. The copy
+        // path is not in this sentence: the window keeps the repaired copy in
+        // its own record and shows the path from there, and a path written here
+        // would be a second one.
         (Lang::En, R::RepairFailed { inner, .. }) => format!(
-            "The file itself was repaired and the repaired copy was saved. {}",
+            "Nothing was converted. The file itself was repaired, so it is readable, and the repaired copy was saved. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Ar, R::RepairFailed { inner, .. }) => format!(
-            "أُصلح الملف نفسه، وحُفظت النسخة المُصلَحة. {}",
+            "لم يُحوَّل شيء. أُصلح الملف نفسه فصار مقروءًا، وحُفظت النسخة المُصلَحة. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Fr, R::RepairFailed { inner, .. }) => format!(
-            "Le fichier a été réparé et la copie réparée a été enregistrée. {}",
+            "Rien n'a été converti. Le fichier lui-même a été réparé et il est lisible ; la copie réparée a été enregistrée. {}",
             refusal_words(lang, inner)
         ),
         (Lang::De, R::RepairFailed { inner, .. }) => format!(
-            "Die Datei selbst wurde repariert, die reparierte Kopie wurde gespeichert. {}",
+            "Es wurde nichts umgewandelt. Die Datei selbst wurde repariert und ist lesbar; die reparierte Kopie wurde gespeichert. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Es, R::RepairFailed { inner, .. }) => format!(
-            "El archivo se reparó y la copia reparada quedó guardada. {}",
+            "No se convirtió nada. El archivo en sí se reparó y es legible; la copia reparada quedó guardada. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Tr, R::RepairFailed { inner, .. }) => format!(
-            "Dosyanın kendisi onarıldı ve onarılan kopya kaydedildi. {}",
+            "Hiçbir şey dönüştürülmedi. Dosyanın kendisi onarıldı ve okunabilir; onarılan kopya kaydedildi. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Ru, R::RepairFailed { inner, .. }) => format!(
-            "Файл исправлен, исправленная копия сохранена. {}",
+            "Ничего не преобразовано. Сам файл исправлен и читается; исправленная копия сохранена. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Uk, R::RepairFailed { inner, .. }) => format!(
-            "Файл виправлено, виправлену копію збережено. {}",
+            "Нічого не перетворено. Сам файл виправлено, він читається; виправлену копію збережено. {}",
             refusal_words(lang, inner)
         ),
         (Lang::Fa, R::RepairFailed { inner, .. }) => format!(
-            "خود فایل تعمیر شد و نسخه تعمیرشده ذخیره شد. {}",
+            "هیچ چیز تبدیل نشد. خود فایل تعمیر شد و خوانا است؛ نسخه تعمیرشده ذخیره شد. {}",
             refusal_words(lang, inner)
         ),
         // The order is the person's question, in the order they ask it: what
