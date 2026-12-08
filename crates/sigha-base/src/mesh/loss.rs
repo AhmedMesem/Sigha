@@ -294,7 +294,7 @@ impl Row {
 }
 
 /// The four mesh extensions the program offers, in the order the table prints.
-pub const EXTS: &[&str] = &["stl", "obj", "gltf", "glb"];
+pub const EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "ply"];
 
 // ---------------------------------------------------------------- read side
 
@@ -445,6 +445,49 @@ const READ_GLTF: &[Row] = &[
     },
 ];
 
+const READ_PLY: &[Row] = &[
+    Row {
+        code: "ply.texcoords",
+        kind: Kind::TextureCoordinates,
+        what: "the vertex texture coordinates",
+        why: "the mesh model has no field for them",
+        emitted_by: "ply.rs read",
+        short: "texture coordinates",
+    },
+    Row {
+        code: "ply.colors",
+        kind: Kind::VertexAttributes,
+        what: "vertex colours",
+        why: "colour is not a field, so a coloured mesh arrives grey",
+        emitted_by: "ply.rs read",
+        short: "vertex colours",
+    },
+    Row {
+        code: "ply.polygons",
+        kind: Kind::PolygonsTriangulated,
+        what: "faces with more than three corners, as faces",
+        why: "the model is triangles; n-gons are fan-triangulated assuming they are convex",
+        emitted_by: "ply.rs read",
+        short: "polygons triangulated",
+    },
+    Row {
+        code: "ply.edges",
+        kind: Kind::LineAndPointElements,
+        what: "edge elements",
+        why: "the model is triangles; the faces in the same file are still converted",
+        emitted_by: "ply.rs read",
+        short: "line and point elements",
+    },
+    Row {
+        code: "ply.elements_skipped",
+        kind: Kind::ExtensionData,
+        what: "every element that is not vertex or face",
+        why: "the model holds positions, triangles, corner normals and parts, and nothing else",
+        emitted_by: "ply.rs read",
+        short: "extra elements",
+    },
+];
+
 // --------------------------------------------------------------- model side
 
 const MODEL_ROWS: &[Row] = &[
@@ -585,6 +628,33 @@ const WRITE_GLTF: &[Row] = &[
     },
 ];
 
+const WRITE_PLY: &[Row] = &[
+    Row {
+        code: "ply.part_names",
+        kind: Kind::PartNames,
+        what: "part names, and where one part ended and the next began",
+        why: "PLY has no field for a name",
+        emitted_by: "ply.rs write_binary",
+        short: "part names",
+    },
+    Row {
+        code: "ply.f32",
+        kind: Kind::Precision,
+        what: "coordinate precision beyond what f32 holds",
+        why: "binary PLY stores f32",
+        emitted_by: "ply.rs write_binary",
+        short: "precision",
+    },
+    Row {
+        code: "",
+        kind: Kind::UnreferencedVertices,
+        what: "vertices that no triangle uses",
+        why: "the writer walks triangles, so an unreferenced vertex is never written",
+        emitted_by: "ply.rs write_binary, silent",
+        short: "unreferenced vertices",
+    },
+];
+
 // ------------------------------------------------------------------ queries
 
 /// The formats a file with this extension can arrive as. STL is two: the
@@ -595,6 +665,7 @@ pub fn read_formats(ext: &str) -> &'static [Format] {
         "obj" => &[Format::Obj],
         "gltf" => &[Format::Gltf],
         "glb" => &[Format::Glb],
+        "ply" => &[Format::Ply],
         _ => &[],
     }
 }
@@ -606,6 +677,7 @@ pub fn write_format(ext: &str) -> Option<Format> {
         "obj" => Some(Format::Obj),
         "gltf" => Some(Format::Gltf),
         "glb" => Some(Format::Glb),
+        "ply" => Some(Format::Ply),
         _ => None,
     }
 }
@@ -616,6 +688,7 @@ fn read_rows(f: Format) -> &'static [Row] {
         Format::StlAscii => READ_STL_ASCII,
         Format::Obj => READ_OBJ,
         Format::Gltf | Format::Glb => READ_GLTF,
+        Format::Ply => READ_PLY,
     }
 }
 
@@ -625,6 +698,7 @@ fn write_rows(f: Format) -> &'static [Row] {
         Format::StlAscii => WRITE_STL_ASCII,
         Format::Obj => WRITE_OBJ,
         Format::Gltf | Format::Glb => WRITE_GLTF,
+        Format::Ply => WRITE_PLY,
     }
 }
 
@@ -690,6 +764,7 @@ mod tests {
         include_str!("obj.rs"),
         include_str!("stl.rs"),
         include_str!("gltf.rs"),
+        include_str!("ply.rs"),
     ];
 
     fn announced_somewhere(kind: Kind) -> bool {
@@ -771,7 +846,7 @@ mod tests {
         );
     }
 
-    const SOURCE_FILES: &[&str] = &["model.rs", "obj.rs", "stl.rs", "gltf.rs"];
+    const SOURCE_FILES: &[&str] = &["model.rs", "obj.rs", "stl.rs", "gltf.rs", "ply.rs"];
 
     #[test]
     fn the_class_table_matches_what_the_kinds_name() {
