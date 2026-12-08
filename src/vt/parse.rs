@@ -11,6 +11,7 @@
 // has an answer gets one, because a program that asks and is never answered
 // waits, and the wait looks like the terminal is broken.
 
+use super::MouseMode;
 use super::{
     Attrs, Grid, Row, DEFAULT_BG, DEFAULT_FG, FLAG_BLINK, FLAG_BOLD, FLAG_DIM, FLAG_HIDDEN,
     FLAG_ITALIC, FLAG_REVERSE, FLAG_STRIKE, FLAG_UNDERLINE, RGB_TAG,
@@ -636,6 +637,21 @@ impl Grid {
         match mode {
             1 => self.app_cursor = on,
             2004 => self.bracketed_paste = on,
+            // 1000, 1002 and 1003 ask for different amounts of pointer traffic.
+            // A terminal keeps one mode, so the last one a program sets wins and
+            // turning any of them off returns the pointer to the terminal.
+            1000 => {
+                self.mouse_mode = if on { MouseMode::Normal } else { MouseMode::Off };
+            }
+            1002 => {
+                self.mouse_mode = if on { MouseMode::ButtonEvent } else { MouseMode::Off };
+            }
+            1003 => {
+                self.mouse_mode = if on { MouseMode::AnyEvent } else { MouseMode::Off };
+            }
+            // 1006 only changes how the numbers are written, never which events
+            // arrive, so it is recorded on its own.
+            1006 => self.mouse_sgr = on,
             7 => self.wrap_enabled = on,
             25 => self.cursor_visible = on,
             47 | 1047 => self.alt_screen(on),
