@@ -734,6 +734,64 @@ extern "system" {
     fn GetLastError() -> u32;
 }
 
+
+// VK_EXT_debug_utils. The callback is the instrument: without it the driver
+// answers a broken pipeline with a number, and a number is not something a
+// person can act on. These two entry points are loaded on their own rather than
+// with the rest, because a driver without the extension must still start.
+pub const DEBUG_UTILS_EXTENSION: &std::ffi::CStr = c"VK_EXT_debug_utils";
+
+#[repr(C)]
+pub struct DebugUtilsMessengerCallbackDataEXT {
+    pub sType: u32,
+    pub pNext: *const c_void,
+    pub flags: u32,
+    pub pMessageIdName: *const c_char,
+    pub messageIdNumber: i32,
+    pub pMessage: *const c_char,
+    pub queueLabelCount: u32,
+    pub pQueueLabels: *const c_void,
+    pub cmdBufLabelCount: u32,
+    pub pCmdBufLabels: *const c_void,
+    pub objectCount: u32,
+    pub pObjects: *const c_void,
+}
+
+pub type DebugCallback = unsafe extern "system" fn(u32, u32, *const DebugUtilsMessengerCallbackDataEXT, *mut c_void) -> u32;
+
+#[repr(C)]
+pub struct DebugUtilsMessengerCreateInfoEXT {
+    pub sType: u32,
+    pub pNext: *const c_void,
+    pub flags: u32,
+    pub messageSeverity: u32,
+    pub messageType: u32,
+    pub pfnUserCallback: Option<DebugCallback>,
+    pub pUserData: *mut c_void,
+}
+
+pub struct DebugFns {
+    pub vkCreateDebugUtilsMessengerEXT:
+        unsafe extern "system" fn(Ptr, *const DebugUtilsMessengerCreateInfoEXT, *const c_void, *mut Handle) -> VkResult,
+    pub vkDestroyDebugUtilsMessengerEXT: unsafe extern "system" fn(Ptr, Handle, *const c_void),
+}
+
+impl DebugFns {
+    /// None when the driver does not offer the extension, which is not an
+    /// error: the messenger is an instrument and the product runs without it.
+    pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Option<DebugFns> {
+        let create = gipa(inst, c"vkCreateDebugUtilsMessengerEXT".as_ptr());
+        let destroy = gipa(inst, c"vkDestroyDebugUtilsMessengerEXT".as_ptr());
+        if create.is_null() || destroy.is_null() {
+            return None;
+        }
+        Some(DebugFns {
+            vkCreateDebugUtilsMessengerEXT: std::mem::transmute(create),
+            vkDestroyDebugUtilsMessengerEXT: std::mem::transmute(destroy),
+        })
+    }
+}
+
 pub type GetInstanceProcAddr = unsafe extern "system" fn(Ptr, *const c_char) -> *mut c_void;
 
 pub fn open_loader() -> Result<GetInstanceProcAddr, String> {
