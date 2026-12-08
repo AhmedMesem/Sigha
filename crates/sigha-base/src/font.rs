@@ -319,7 +319,11 @@ impl Font {
         if code > 0xff {
             return None;
         }
-        be16(&self.data, self.cmap.0 + 6 + code as usize * 2)
+        // Format 0 is a 256-entry array of single bytes: one glyph id per code,
+        // not a pair of bytes per code. Read as pairs, every code past the
+        // first lands on an entry that belongs to another code, which is how a
+        // subset font's glyphs came out as .notdef boxes.
+        self.data.get(self.cmap.0 + 6 + code as usize).map(|g| u16::from(*g))
     }
 
     fn map_format6(&self, code: u32) -> Option<u16> {
