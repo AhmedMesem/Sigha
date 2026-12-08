@@ -38,7 +38,8 @@
 
 use super::der::{self, Class, Tag, universal};
 use super::digest::Digest;
-use super::rsa::PublicKey;
+use super::ecdsa;
+use super::rsa;
 use crate::Error;
 
 /// How deep a chain may go. The walk is a loop over certificates somebody else
@@ -61,6 +62,9 @@ const OID_SHA1_RSA: [u64; 7] = [1, 2, 840, 113549, 1, 1, 5];
 const OID_RSASSA_PSS: [u64; 7] = [1, 2, 840, 113549, 1, 1, 10];
 const OID_MGF1: [u64; 7] = [1, 2, 840, 113549, 1, 1, 8];
 const OID_ECDSA_SHA256: [u64; 7] = [1, 2, 840, 10045, 4, 3, 2];
+const OID_ECDSA_SHA384: [u64; 7] = [1, 2, 840, 10045, 4, 3, 3];
+const OID_EC_PUBLIC_KEY: [u64; 6] = [1, 2, 840, 10045, 2, 1];
+const OID_PRIME256V1: [u64; 7] = [1, 2, 840, 10045, 3, 1, 7];
 const OID_BASIC_CONSTRAINTS: [u64; 4] = [2, 5, 29, 19];
 
 /// An AlgorithmIdentifier: an object identifier and the parameters exactly as
@@ -81,6 +85,9 @@ impl Algorithm {
             o if o == OID_SHA1_RSA => "sha1WithRSAEncryption",
             o if o == OID_RSASSA_PSS => "rsassaPss",
             o if o == OID_ECDSA_SHA256 => "ecdsa-with-SHA256",
+            o if o == OID_ECDSA_SHA384 => "ecdsa-with-SHA384",
+            o if o == OID_EC_PUBLIC_KEY => "id-ecPublicKey",
+            o if o == OID_PRIME256V1 => "prime256v1",
             _ => "",
         };
         if named.is_empty() {
@@ -99,6 +106,31 @@ impl Algorithm {
             _ => None,
         }
     }
+
+    /// The digest, for the ECDSA signature algorithms that name one. The curve is
+    /// not named by the signature algorithm: it comes from the key, which is why
+    /// the key below refuses a curve it does not know rather than guessing one.
+    fn ecdsa_digest(&self) -> Option<Digest> {
+        match self.oid.as_slice() {
+            o if o == OID_ECDSA_SHA256 => Some(Digest::Sha256),
+            o if o == OID_ECDSA_SHA384 => Some(Digest::Sha384),
+            _ => None,
+        }
+    }
+}
+
+/// A public key a certificate can be checked with: the two algorithms this tree
+/// verifies, and no others.
+///
+/// The type exists so that a key and the signature algorithm are checked against
+/// each other at the point of use. An RSA key cannot verify an ECDSA signature
+/// whatever the bytes say, and a certificate that names one algorithm and carries
+/// a key of the other is refused with that as the reason instead of a signature
+/// failure that blames the wrong thing.
+#[derive(Clone, Debug)]
+pub enum Key {
+    Rsa(rsa::PublicKey),
+    P256(ecdsa::PublicKey),
 }
 
 /// One attribute of one relative distinguished name. `normalized` is what two
@@ -171,7 +203,7 @@ pub struct Spki {
 impl Spki {
     /// The key as an RSA public key, refusing anything else by name. The bits are
     /// a DER `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`.
-    pub fn rsa(&self) -> Result<PublicKey, Error> {
+    pub fn rsa(&self) -> Result<rsa::PublicKey, Error> {
         if self.algorithm.oid != OID_RSA_ENCRYPTION {
             return Err(bad(
                 "certificate",
@@ -186,7 +218,48 @@ impl Spki {
         r.finish().map_err(der_bad)?;
         let n = der::integer(&n).map_err(der_bad)?;
         let e = der::integer(&e).map_err(der_bad)?;
-        PublicKey::new(n, e)
+        rsa::PublicKey::new(n, e)
+    }
+
+    /// The key as whichever of the two algorithms this tree verifies, refusing
+    /// anything else by name.
+    ///
+    /// For the curve the parameters must be the object identifier of the curve
+    /// itself. A key whose parameters are absent, or are the explicit parameters a
+    /// certificate may carry instead, is refused rather than read as the curve its
+    /// length suggests: P-256 and any other 256-bit curve have keys of the same
+    /// size, and reading the size as the curve is how a key from one curve gets
+    /// checked against another.
+    pub fn key(&self) -> Result<Key, Error> {
+        if self.algorithm.oid == OID_RSA_ENCRYPTION {
+            return Ok(Key::Rsa(self.rsa()?));
+        }
+        if self.algorithm.oid == OID_EC_PUBLIC_KEY {
+            let params = self.algorithm.params.as_deref().unwrap_or_default();
+            let named = der::single(params)
+                .map_err(der_bad)
+                .and_then(|tlv| der::object_id(&tlv).map_err(der_bad));
+            let named = match named {
+                Ok(oid) => oid,
+                Err(_) => {
+                    return Err(bad(
+                        "certificate",
+                        "an elliptic curve key whose parameters are not the identifier of a curve".into(),
+                    ));
+                }
+            };
+            if named != OID_PRIME256V1 {
+                return Err(bad(
+                    "certificate",
+                    format!("a key on the curve {}, and the only curve this tree verifies is prime256v1", der::object_id_text(&named)),
+                ));
+            }
+            return Ok(Key::P256(ecdsa::PublicKey::from_sec1(&self.key)?));
+        }
+        Err(bad(
+            "certificate",
+            format!("a {} key where a key this tree verifies was needed", self.algorithm.name()),
+        ))
     }
 }
 
@@ -493,9 +566,24 @@ impl PssParams {
 impl Certificate {
     /// Whether this certificate's own signature verifies under `key`. The bytes
     /// verified are `self.tbs`, the slice that arrived.
-    pub fn verify_signed_by(&self, key: &PublicKey) -> Result<(), Error> {
+    pub fn verify_signed_by(&self, key: &Key) -> Result<(), Error> {
         if let Some(d) = self.tbs_algorithm.rsa_digest() {
-            return key.verify_pkcs1_v1_5(d, &self.tbs, &self.signature);
+            return match key {
+                Key::Rsa(k) => k.verify_pkcs1_v1_5(d, &self.tbs, &self.signature),
+                Key::P256(_) => Err(bad(
+                    "certificate",
+                    format!("a {} signature over an elliptic curve key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
+                )),
+            };
+        }
+        if let Some(d) = self.tbs_algorithm.ecdsa_digest() {
+            return match key {
+                Key::P256(k) => k.verify(&d.hash(&self.tbs), &self.signature),
+                Key::Rsa(_) => Err(bad(
+                    "certificate",
+                    format!("a {} signature over an RSA key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
+                )),
+            };
         }
         if self.tbs_algorithm.oid == OID_RSASSA_PSS {
             let p = PssParams::parse(self.tbs_algorithm.params.as_deref())?;
@@ -509,7 +597,13 @@ impl Certificate {
                     ),
                 ));
             }
-            return key.verify_pss(p.digest, &self.tbs, &self.signature, p.salt_len);
+            return match key {
+                Key::Rsa(k) => k.verify_pss(p.digest, &self.tbs, &self.signature, p.salt_len),
+                Key::P256(_) => Err(bad(
+                    "certificate",
+                    format!("a {} signature over an elliptic curve key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
+                )),
+            };
         }
         if self.tbs_algorithm.oid == OID_SHA1_RSA {
             return Err(bad("certificate", "sha1WithRSAEncryption, and this tree has no SHA-1".into()));
@@ -558,14 +652,24 @@ pub fn verify_chain(leaf: &Certificate, intermediates: &[Certificate], roots: &[
         }
         let mut matched_by_name = 0;
         let mut next: Option<&Certificate> = None;
+        let mut key_refused: Option<String> = None;
         for candidate in intermediates.iter().chain(roots.iter()) {
             if !candidate.subject.equal(&current.issuer) {
                 continue;
             }
             matched_by_name += 1;
-            let key = match candidate.spki.rsa() {
+            let key = match candidate.spki.key() {
                 Ok(k) => k,
-                Err(_) => continue,
+                Err(e) => {
+                    // A key this tree cannot read is not a link either, but the
+                    // reason is kept: a chain that fails because the issuer's key
+                    // is of an algorithm nobody here verifies should say so rather
+                    // than report a signature that did not verify.
+                    if key_refused.is_none() {
+                        key_refused = Some(e.to_string());
+                    }
+                    continue;
+                }
             };
             if current.verify_signed_by(&key).is_ok() {
                 next = Some(candidate);
@@ -598,9 +702,13 @@ pub fn verify_chain(leaf: &Certificate, intermediates: &[Certificate], roots: &[
                 return Err(bad(
                     "chain",
                     format!(
-                        "the issuer name {} matches a certificate whose key did not sign {}, and a name is not a link",
+                        "the issuer name {} matches a certificate whose key did not sign {}, and a name is not a link{}",
                         current.issuer.text(),
-                        current.subject.text()
+                        current.subject.text(),
+                        match key_refused {
+                            Some(e) => format!(" (and its key was refused: {e})"),
+                            None => String::new(),
+                        }
                     ),
                 ));
             }
