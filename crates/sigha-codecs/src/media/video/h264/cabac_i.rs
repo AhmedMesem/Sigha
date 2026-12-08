@@ -293,7 +293,11 @@ impl<'a> CabacI<'a> {
             coeffs += count(&c);
             coded_blocks += coded as u32;
             dc[1 + plane] = coded;
-            if chroma_cbp == 2 {
+        }
+        // 7.3.5.3.1: both chroma DC blocks come before any chroma AC block. Reading
+        // one component's AC straight after its DC moves every chroma bin that follows.
+        if chroma_cbp == 2 {
+            for plane in 0..2 {
                 for blk in 0..4 {
                     let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane);
                     let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 1, 15, 15, inc)?;
