@@ -32,6 +32,10 @@ impl Source {
         if is_avi(&data) {
             return Self::from_avi(data);
         }
+        if is_annex_b(&data) {
+            return H264Track::from_annex_b(data, Vec::new(), "h264".to_string(), 0.0, 0, Vec::new())
+                .map(Source::H264);
+        }
         
         Ok(Source::Mpeg4(VideoSource::open(path)?))
     }
@@ -273,6 +277,7 @@ impl H264Track {
                 mib(MAX_DECODED_BYTES)
             )));
         }
+        let times = if times.is_empty() { vec![0.0; decoded.len()] } else { times };
         let frames: Vec<Frame> = decoded
             .into_iter()
             .map(|f| {
@@ -339,6 +344,36 @@ impl H264Track {
 
 fn is_avi(d: &[u8]) -> bool {
     d.len() > 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"AVI "
+}
+
+fn is_annex_b(data: &[u8]) -> bool {
+    let body = if data.starts_with(&[0, 0, 0, 1]) {
+        &data[4..]
+    } else if data.starts_with(&[0, 0, 1]) {
+        &data[3..]
+    } else {
+        return false;
+    };
+    let (b0, b1) = match body.split_first() {
+        Some((&a, rest)) => (a, rest.first().copied().unwrap_or(0)),
+        None => return false,
+    };
+    if !matches!(b0 & 0x1f, 1..=9) {
+        return false;
+    }
+    // An HEVC unit header is two bytes: (type << 1) | layer_hi, then
+    // (layer_lo << 5) | temporal_id_plus1. Read as an H.264 header the layer-0
+    // parameter sets land on 0x40, 0x42 and 0x44 with a second byte of 0x01,
+    // which is inside the H.264 range above, so they are refused here. This
+    // only catches those three prefixes: an HEVC slice unit still passes, which
+    // is why the raw HEVC reader belongs above this check in Source::open. The
+    // dispatch order is the answer; this guard is the backstop. 0x46 is left
+    // alone because it is H.264 SEI with a nonzero nal_ref_idc, and a stream cut
+    // at an SEI boundary starts exactly 0x46 0x01.
+    if matches!(b0, 0x40 | 0x42 | 0x44) && b1 & 0x07 == 1 {
+        return false;
+    }
+    true
 }
 
 fn append_h264_chunk(out: &mut Vec<u8>, chunk: &[u8]) {
