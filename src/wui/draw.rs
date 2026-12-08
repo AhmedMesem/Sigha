@@ -451,7 +451,6 @@ mod tests {
 
     #[test]
     fn a_stroke_covers_the_width_it_is_given_at_each_zoom() {
-        let mut report = Vec::new();
         for &k in &[1.0f32, 2.0, 3.0] {
             for &w in &[1.0f32, 2.0] {
                 let view = View::new(k, 4.0, 4.0);
@@ -461,9 +460,6 @@ mod tests {
                 let f = frame(&cmds, 96, 96);
                 let y = (4.0 + 13.0 * k) as u32;
                 let (cov, n) = run(&f, y);
-                report.push(format!(
-                    "zoom {k} width {w}: coverage {cov:.2} px, run {n} px, row {y}"
-                ));
                 assert!(
                     (cov - w * k).abs() < 0.1,
                     "zoom {k} width {w}: covered {cov:.2} px, wanted {:.2}",
@@ -472,14 +468,10 @@ mod tests {
                 assert_eq!(n, (w * k).round() as u32, "zoom {k} width {w}: run {n} px");
             }
         }
-        for line in &report {
-            eprintln!("{line}");
-        }
     }
 
     #[test]
     fn a_diagonal_stroke_is_one_continuous_band() {
-        let mut report = Vec::new();
         for &k in &[1.0f32, 2.0] {
             for &w in &[1.0f32, 2.0, 4.0] {
                 let view = View::new(k, 3.0, 3.0);
@@ -506,16 +498,7 @@ mod tests {
                     last - first + 1,
                     "zoom {k} width {w}: a row between {first} and {last} has no stroke in it"
                 );
-                let min = rows.iter().map(|r| r.1).min().unwrap_or(0);
-                let max = rows.iter().map(|r| r.1).max().unwrap_or(0);
-                report.push(format!(
-                    "zoom {k} width {w}: {} rows from {first} to {last}, lit per row {min} to {max}",
-                    rows.len()
-                ));
             }
-        }
-        for line in &report {
-            eprintln!("{line}");
         }
     }
 
