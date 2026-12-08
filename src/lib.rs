@@ -1101,7 +1101,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let files = move_to_free_names(&paths, &a.target)?;
             
             
-            let mut line = format!("{} -> {}/page-*.png  [{} page(s)]", a.input, a.target, files.len());
+            let mut line = format!("{} -> {}/{}-page-*.png  [{} page(s)]", a.input, a.target, prefix, files.len());
             for o in made.iter().filter(|o| o.note.is_some()) {
                 line.push_str(&format!("  [page {}: {}]", o.page, o.note.as_deref().unwrap_or("")));
             }

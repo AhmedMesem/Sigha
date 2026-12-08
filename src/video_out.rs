@@ -60,8 +60,12 @@ pub fn frames(
     std::fs::create_dir_all(out_dir).map_err(|e| Refusal::write_failed(format!("{}: {}", out_dir, e)))?;
 
     let times = src.times();
-    let total = dur.unwrap_or(src.seconds());
-    let asked = video::frame_times(count.max(1), start.unwrap_or(0.0), total);
+    let start_t = start.unwrap_or(0.0).max(0.0);
+    let total = match dur {
+        Some(d) => start_t + d.max(0.0),
+        None => src.seconds(),
+    };
+    let asked = video::frame_times(count.max(1), start_t, total);
     let mut notes: Vec<String> = Vec::new();
     if let (Some(s), false) = (start, times.is_empty()) {
         let last = *times.last().unwrap_or(&0.0);

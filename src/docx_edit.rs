@@ -256,11 +256,36 @@ fn paragraph_spans(xml: &str) -> Vec<(usize, usize)> {
             at = gt;
             continue;
         }
-        match xml[gt..].find("</w:p>") {
-            Some(rel) => {
-                let end = gt + rel + "</w:p>".len();
-                spans.push((found, end));
-                at = end;
+        let mut depth = 1usize;
+        let mut cursor = gt;
+        let mut end = None;
+        while depth > 0 {
+            let close = match xml[cursor..].find("</w:p>") {
+                Some(rel) => cursor + rel,
+                None => break,
+            };
+            let open = find_tag(xml, "<w:p", cursor).filter(|&o| o < close);
+            match open {
+                Some(o) => {
+                    let Some(ogt) = xml[o..].find('>').map(|i| o + i + 1) else { break };
+                    if !xml[..ogt].ends_with("/>") {
+                        depth += 1;
+                    }
+                    cursor = ogt;
+                }
+                None => {
+                    depth -= 1;
+                    cursor = close + "</w:p>".len();
+                    if depth == 0 {
+                        end = Some(cursor);
+                    }
+                }
+            }
+        }
+        match end {
+            Some(e) => {
+                spans.push((found, e));
+                at = e;
             }
             None => break,
         }
