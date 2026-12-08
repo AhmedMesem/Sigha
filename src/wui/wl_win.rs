@@ -50,6 +50,7 @@ struct Types<const N: usize>([*const Interface; N]);
 unsafe impl<const N: usize> Sync for Types<N> {}
 
 static XDG_GET_SURFACE_TYPES: Types<2> = Types([&XDG_SURFACE, std::ptr::null()]);
+static XDG_GET_TOPLEVEL_TYPES: Types<2> = Types([&XDG_TOPLEVEL, std::ptr::null()]);
 
 static XDG_WM_BASE_REQUESTS: [Message; 4] = [
     msg(c"destroy", c""),
@@ -60,7 +61,7 @@ static XDG_WM_BASE_REQUESTS: [Message; 4] = [
 static XDG_WM_BASE_EVENTS: [Message; 1] = [msg(c"ping", c"u")];
 static XDG_SURFACE_REQUESTS: [Message; 5] = [
     msg(c"destroy", c""),
-    msg(c"get_toplevel", c"n"),
+    msg_t(c"get_toplevel", c"n", XDG_GET_TOPLEVEL_TYPES.0.as_ptr()),
     msg(c"get_popup", c"n?oo"),
     msg(c"set_window_geometry", c"iiii"),
     msg(c"ack_configure", c"u"),
@@ -1154,4 +1155,76 @@ unsafe extern "C" fn pointer_button(
 }}
 
 impl Shared {
+}
+
+#[cfg(test)]
+mod message_tables {
+    use super::*;
+
+    /// Every message that creates an object has to say which interface it
+    /// creates, and the list has to end at a null. The library reads that list
+    /// to build the proxy, so a null one is not a cosmetic defect: it is the
+    /// crash this file exists to stay away from, and it would only show up on a
+    /// machine with a compositor on it.
+    ///
+    /// Two messages are exceptions, named here rather than skipped quietly:
+    /// `create_positioner` and `get_popup`. This file defines neither the
+    /// positioner nor the popup interface, the window creates neither, and a
+    /// message that is never sent cannot be got wrong at run time. Anything
+    /// else that turns up unwired fails this.
+    #[test]
+    fn every_object_creating_message_names_the_interface_it_creates() {
+        let tables: [(&str, &[Message]); 3] = [
+            ("xdg_wm_base", &XDG_WM_BASE_REQUESTS),
+            ("xdg_surface", &XDG_SURFACE_REQUESTS),
+            ("xdg_toplevel", &XDG_TOPLEVEL_REQUESTS),
+        ];
+        let mut wired = 0usize;
+        let mut unwired: Vec<String> = Vec::new();
+        for (iface, msgs) in tables {
+            for m in msgs {
+                let sig = unsafe { std::ffi::CStr::from_ptr(m.signature) }
+                    .to_str()
+                    .expect("a signature");
+                let made = sig.chars().filter(|c| *c == 'n').count();
+                if made == 0 {
+                    assert!(
+                        m.types.is_null(),
+                        "{iface}: {sig} creates nothing, so it carries no type list"
+                    );
+                    continue;
+                }
+                if m.types.is_null() {
+                    unwired.push(format!("{iface}:{sig}"));
+                    continue;
+                }
+                let mut named = 0usize;
+                loop {
+                    let t = unsafe { *m.types.add(named) };
+                    if t.is_null() {
+                        break;
+                    }
+                    named += 1;
+                    assert!(
+                        named <= made,
+                        "{iface}: {sig} names more interfaces than objects it creates"
+                    );
+                }
+                assert_eq!(
+                    named, made,
+                    "{iface}: {sig} names {named} of the {made} objects it creates"
+                );
+                wired += 1;
+            }
+        }
+        assert_eq!(
+            wired, 2,
+            "the walk has to reach get_xdg_surface and get_toplevel; it reached {wired}"
+        );
+        assert_eq!(
+            unwired,
+            vec!["xdg_wm_base:n".to_string(), "xdg_surface:n?oo".to_string()],
+            "the positioner and the popup are the only object-creating messages this file leaves unwired"
+        );
+    }
 }
