@@ -15,6 +15,7 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
+            "--fetch" => std::process::exit(fileconv::fetch::cli::run(args.collect())),
             "--matrix" => {
                 print!("{}", fileconv::matrix::report());
                 std::process::exit(0);
@@ -42,6 +43,8 @@ fn main() {
                 eprintln!("unknown arg: {other}");
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
+                eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
+                eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
                 eprintln!("SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2");
                 std::process::exit(2);
             }

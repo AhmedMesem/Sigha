@@ -520,3 +520,206 @@ mod short_box_tests {
         assert!(r.is_err(), "a count of 100 million in a 304-byte file must be refused");
     }
 }
+
+
+// ---------------------------------------------------------------------------
+// Fragments.
+//
+// A fragmented file keeps its sample table in the file itself: each `moof`
+// carries a `traf` per track with a header and a run of sample entries. The
+// whole-file reader above cannot see those samples, so it reports a track with
+// no packets, and this reader is what turns a fragment into the same `Sample`
+// list the whole-file path already produces.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+struct Tfhd {
+    track_id: u32,
+    base: Option<u64>,
+    def_dur: Option<u32>,
+    def_size: Option<u32>,
+    def_flags: Option<u32>,
+}
+
+fn parse_tfhd(d: &[u8], b: &Bx) -> Result<Tfhd> {
+    let flags = u32be(d, b.body)? & 0x00ff_ffff;
+    let mut p = b.body + 4;
+    let mut t = Tfhd { track_id: u32be(d, p)?, ..Tfhd::default() };
+    p += 4;
+    if flags & 0x1 != 0 {
+        t.base = Some(u64be(d, p)?);
+        p += 8;
+    }
+    if flags & 0x2 != 0 {
+        p += 4;
+    }
+    if flags & 0x8 != 0 {
+        t.def_dur = Some(u32be(d, p)?);
+        p += 4;
+    }
+    if flags & 0x10 != 0 {
+        t.def_size = Some(u32be(d, p)?);
+        p += 4;
+    }
+    if flags & 0x20 != 0 {
+        t.def_flags = Some(u32be(d, p)?);
+    }
+    Ok(t)
+}
+
+/// One run of samples, with the offsets still to be filled in.
+fn parse_trun(d: &[u8], b: &Bx, t: &Tfhd) -> Result<(Option<i32>, Vec<Sample>, bool)> {
+    let flags = u32be(d, b.body)? & 0x00ff_ffff;
+    let count = u32be(d, b.body + 4)? as usize;
+    if count > 5_000_000 {
+        return err(format!("mp4: a fragment declares {count} samples"));
+    }
+    let mut p = b.body + 8;
+    let data_offset = if flags & 0x1 != 0 {
+        let v = u32be(d, p)? as i32;
+        p += 4;
+        Some(v)
+    } else {
+        None
+    };
+    let first_flags = if flags & 0x4 != 0 {
+        let v = u32be(d, p)?;
+        p += 4;
+        Some(v)
+    } else {
+        None
+    };
+    let mut any_flags = first_flags.is_some() || t.def_flags.is_some() || flags & 0x400 != 0;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let dur = if flags & 0x100 != 0 {
+            let v = u32be(d, p)?;
+            p += 4;
+            v
+        } else {
+            t.def_dur.unwrap_or(0)
+        };
+        let size = if flags & 0x200 != 0 {
+            let v = u32be(d, p)?;
+            p += 4;
+            v
+        } else {
+            t.def_size.unwrap_or(0)
+        };
+        let fl = if flags & 0x400 != 0 {
+            let v = u32be(d, p)?;
+            p += 4;
+            v
+        } else if i == 0 {
+            first_flags.or(t.def_flags).unwrap_or(0)
+        } else {
+            t.def_flags.unwrap_or(0)
+        };
+        let cts = if flags & 0x800 != 0 {
+            let v = u32be(d, p)? as i32;
+            p += 4;
+            v
+        } else {
+            0
+        };
+        if size == 0 {
+            return err(format!("mp4: sample {i} of a fragment declares no size"));
+        }
+        // Bit 16 is `sample_is_non_sync_sample`: the flag says what is NOT a
+        // keyframe, which is why the test is inverted here.
+        let key = fl & 0x0001_0000 == 0;
+        out.push(Sample { dts: 0, pts: cts as i64, duration: dur, size, offset: 0, key });
+        any_flags |= flags & 0x400 != 0;
+    }
+    Ok((data_offset, out, any_flags))
+}
+
+/// The tracks of a fragmented file, with the samples the fragments declare.
+///
+/// Sample offsets are absolute file offsets, so a track from here can be read
+/// with `extract` exactly like a track from a whole-file layout.
+pub fn fragmented(d: &[u8]) -> Result<Vec<Track>> {
+    let mut tracks = tracks(d)?;
+    let top = boxes(d, 0, d.len())?;
+    let mut next: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
+    let mut durs: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    let mut saw_flags: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+    let mut moofs = 0usize;
+
+    for b in &top {
+        if &b.ty != b"moof" {
+            continue;
+        }
+        moofs += 1;
+        for traf in boxes(d, b.body, b.end)? {
+            if &traf.ty != b"traf" {
+                continue;
+            }
+            let kids = boxes(d, traf.body, traf.end)?;
+            let Some(tfhd) = kids.iter().find(|x| &x.ty == b"tfhd") else { continue };
+            let t = parse_tfhd(d, tfhd)?;
+            let Some(trun) = kids.iter().find(|x| &x.ty == b"trun") else { continue };
+            let (data_offset, samples, any_flags) = parse_trun(d, trun, &t)?;
+            if samples.is_empty() {
+                continue;
+            }
+            let base = t.base.unwrap_or(b.start as u64) as i64;
+            let mut at = match data_offset {
+                Some(o) => base + o as i64,
+                None => *next.get(&t.track_id).unwrap_or(&base),
+            };
+            saw_flags.entry(t.track_id).or_insert(false);
+            if any_flags {
+                saw_flags.insert(t.track_id, true);
+            }
+            let Some(track) = tracks.iter_mut().find(|x| x.id == t.track_id) else {
+                // A fragment for a track the header does not describe: skip it
+                // rather than attach samples to the wrong track.
+                continue;
+            };
+            for (i, s) in samples.into_iter().enumerate() {
+                if at < 0 {
+                    return err("mp4: a fragment places a sample before the start of the file");
+                }
+                track.packets.push((at as u64, s.size));
+                // A run whose flags say nothing at all would mark every sample
+                // a keyframe. The format requires a fragment to open on a
+                // keyframe, so the first sample of a run is the honest guess
+                // when there is no flag to read.
+                let key = if any_flags || i == 0 { s.key } else { false };
+                if key {
+                    track.sync.push(track.packets.len() as u32);
+                }
+                durs.entry(t.track_id).or_default().push(s.duration);
+                at += s.size as i64;
+            }
+            next.insert(t.track_id, at);
+        }
+    }
+    if moofs == 0 {
+        return err("mp4: this file carries no fragments");
+    }
+    for t in tracks.iter_mut() {
+        // Run-length encode the durations the fragments declared, so the same
+        // `samples()` the whole-file path uses gives the same answers.
+        let Some(list) = durs.remove(&t.id) else { continue };
+        let mut stts: Vec<(u32, u32)> = Vec::new();
+        for d in list {
+            match stts.last_mut() {
+                Some((n, v)) if *v == d => *n += 1,
+                _ => stts.push((1, d)),
+            }
+        }
+        t.stts = stts;
+    }
+    Ok(tracks)
+}
+
+/// Seconds covered by a track's sample durations, when the header declares none.
+pub fn samples_seconds(t: &Track) -> f64 {
+    if t.timescale == 0 {
+        return 0.0;
+    }
+    let total: u64 = t.stts.iter().map(|(n, d)| *n as u64 * *d as u64).sum();
+    total as f64 / t.timescale as f64
+}
