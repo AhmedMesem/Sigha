@@ -1549,18 +1549,28 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         Ok(o)
                     }
                     Err(second) => {
-                        
-                        let _ = std::fs::remove_file(&rep.path);
+                        // The repair worked, so the copy it built stays on the
+                        // disk: it is the only thing this run produced, and it
+                        // is the file the person handed over, readable. What
+                        // they need first is why the conversion stopped, which
+                        // is not why the file was repaired; the repair comes
+                        // after that, as its own sentence, naming the copy.
+                        let cause = second
+                            .text
+                            .replace(&rep.path.display().to_string(), &a.input);
                         Err(Refusal::new(
-                        RefusalKind::RepairFailed {
-                            what: rep.what,
-                            inner: Box::new(second.kind.clone()),
-                        },
-                        format!(
-                            "{}\nrepair was tried ({}), and the repaired copy still fails: {}",
-                            first.text, rep.sentence, second.text
-                        ),
-                    ))
+                            RefusalKind::RepairFailed {
+                                what: rep.what,
+                                inner: Box::new(second.kind.clone()),
+                            },
+                            format!(
+                                "{}\nthe file itself was repaired ({}), and the repaired copy is saved at {}. Nothing was written to {}.",
+                                cause,
+                                rep.sentence,
+                                rep.path.display(),
+                                a.target
+                            ),
+                        ))
                     }
                 };
             }
