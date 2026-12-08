@@ -5,6 +5,7 @@
 //! usage: raster_probe shapes [--rows]
 //!        raster_probe digest
 //!        raster_probe pdf FILE.pdf [dpi]
+//!        raster_probe dump OUT.ppm [zoom] [width] [half]
 //!
 //! `shapes` draws a stroke through the CPU geometry path at three zooms and
 //! four widths, and prints for each row how many pixels are lit and how much
@@ -20,6 +21,11 @@
 //! icons and PDF paths, and the two are compared per pixel. That is the local
 //! oracle for what the edge of a shape should look like, and it does not need a
 //! graphics device to be present.
+//!
+//! `dump` writes one quad twice, side by side at eight times life size: on the
+//! left what the geometry path drew, on the right what the coverage path says
+//! the mask is. A row count cannot show a staircase. A picture can, and it also
+//! shows where a level is wrong and by how much, which no count of rows does.
 //!
 //! `digest` renders a fixed set of scenes and prints one hash per scene. It is
 //! how a change to this machinery is shown to have left the pixels alone: the
@@ -306,9 +312,76 @@ fn rows_of_rgb(px: &[u8], w: u32, h: u32) -> Vec<Row> {
     out
 }
 
+/// Two pictures of the same shape side by side, eight times life size: on the
+/// left what the geometry path drew, on the right what the sweep says the
+/// coverage is. The eye settles in a second what a table of rows takes a page to
+/// say.
+fn dump(path: &str, zoom: f32, width: f32, half: bool) {
+    let (w, h) = (64u32, 64u32);
+    let q = stroke((8.0, 8.0), (28.0, 28.0), width);
+    let px = if half {
+        let mut b = CpuBackend::headless(w, h);
+        b.render_offscreen(
+            &[Cmd::Tri { p: [q[0], q[1], q[2]], color: WHITE }],
+            zoom,
+            CLEAR,
+        )
+        .expect("cpu render")
+    } else {
+        draw(q, zoom, w, h)
+    };
+    let cov = mask_cov(q, zoom, w, h);
+    let (s, seam) = (8u32, 8u32);
+    let (ow, oh) = (w * s * 2 + seam, h * s);
+    let mut out = format!("P6\n{ow} {oh}\n255\n").into_bytes();
+    for y in 0..oh {
+        for x in 0..ow {
+            let v: u8 = if x < w * s {
+                let i = (((y / s) * w + x / s) as usize) * 4;
+                if px.len() > i + 2 {
+                    ((px[i] as u32 * 299 + px[i + 1] as u32 * 587 + px[i + 2] as u32 * 114)
+                        / 1000) as u8
+                } else {
+                    0
+                }
+            } else if x >= w * s + seam {
+                let i = (((y / s) * w) + (x - w * s - seam) / s) as usize;
+                if cov.len() > i {
+                    cov[i]
+                } else {
+                    0
+                }
+            } else {
+                40
+            };
+            out.extend_from_slice(&[v, v, v]);
+        }
+    }
+    let (worst, off) = gap(&px, &cov);
+    println!("worst pixel {worst} levels, {off} pixels off by more than 8");
+    let mut idx: Vec<usize> = (0..cov.len()).filter(|i| cov[*i] > 0).collect();
+    idx.sort_by_key(|i| std::cmp::Reverse(cov[*i]));
+    for i in idx.iter().take(6) {
+        let (x, y) = (*i % w as usize, *i / w as usize);
+        println!(
+            "  ({x}, {y}) tile {} render {:?}",
+            cov[*i],
+            &px[*i * 4..*i * 4 + 4]
+        );
+    }
+    std::fs::write(path, out).expect("write the picture");
+    println!("wrote {path}");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
+        Some("dump") => dump(
+            args.get(1).map(|s| s.as_str()).unwrap_or("/tmp/shape.ppm"),
+            args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0f32),
+            args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0f32),
+            args.iter().any(|a| a == "half"),
+        ),
         Some("shapes") => shapes(args.iter().any(|a| a == "--rows")),
         Some("digest") => digest(),
         Some("pdf") => {
