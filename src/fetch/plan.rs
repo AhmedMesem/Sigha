@@ -255,14 +255,28 @@ pub fn describe(f: &Format) -> String {
             a.channels.map(|c| format!(" {c} ch")).unwrap_or_default()
         )
     });
-    match (video, audio) {
+    let declares_numbers = f
+        .video
+        .as_ref()
+        .map(|v| v.bitrate.is_some() || v.fps.is_some())
+        .unwrap_or(false)
+        || f.audio.as_ref().map(|a| a.bitrate.is_some()).unwrap_or(false);
+    let mut out = match (video, audio) {
         (Some(v), Some(a)) => format!("{v} with {a}"),
         (Some(v), None) => format!("{v} with no audio track"),
         (None, Some(a)) => format!("{a} (audio only)"),
         (None, None) => "a stream with neither video nor audio".to_string(),
+    };
+
+    if declares_numbers {
+        out.push_str(" (as the playlist declares them)");
     }
+    out
 }
 
+/// A rate the playlist states, not one this program measured. The sentence that
+/// carries it says whose figure it is, because a declared rate can be wrong and a
+/// measured one cannot be wrong in the same way.
 fn rate(b: u64) -> String {
     if b >= 1_000_000 {
         format!("{:.1} Mb/s", b as f64 / 1_000_000.0)
@@ -351,7 +365,7 @@ mod tests {
         assert_eq!(c.format.id, "ok-high");
         assert_eq!(
             c.reason,
-            "chose 1920x1080 h264 4.2 Mb/s 30.000 fps with aac 128 kb/s 2 ch from 14 representations: \
+            "chose 1920x1080 h264 4.2 Mb/s 30.000 fps with aac 128 kb/s 2 ch (as the playlist declares them) from 14 representations: \
 1 dropped (encrypted: SAMPLE-AES), 6 dropped (no decoder for vp9 or av1), 5 dropped (above the 1080p cap), \
 1 dropped (lower than the choice at the same size or a lower size)"
         );
@@ -394,5 +408,61 @@ mod tests {
         assert_eq!(codec_name("vp09.00.10.08"), "vp9");
         assert_eq!(codec_name("av01.0.05M.08"), "av1");
         assert_eq!(codec_name("ec-3"), "eac3");
+    }
+}
+
+#[cfg(test)]
+mod declared_tests {
+    use super::*;
+
+    fn with_numbers() -> Format {
+        Format {
+            id: "one".to_string(),
+            protocol: Protocol::Manifest,
+            container: "mp4".to_string(),
+            video: Some(Video {
+                codec: "h264".to_string(),
+                width: 1920,
+                height: 1080,
+                fps: Some(30.0),
+                bitrate: Some(5_000_000),
+            }),
+            audio: Some(Audio {
+                codec: "aac".to_string(),
+                channels: Some(2),
+                sample_rate: Some(48000),
+                bitrate: Some(128_000),
+                lang: None,
+            }),
+            bytes: None,
+            segments: 10,
+            encrypted: None,
+        }
+    }
+
+    #[test]
+    fn the_stream_numbers_are_named_as_the_playlists_declaration() {
+        let d = describe(&with_numbers());
+        assert!(d.contains("5.0 Mb/s"), "the number itself must still be there: {d}");
+        assert!(
+            d.contains("as the playlist declares"),
+            "the numbers must be named as the playlist's declaration, not as a measurement: {d}"
+        );
+    }
+
+    #[test]
+    fn a_stream_with_no_numbers_claims_nothing() {
+        let silent = Format {
+            id: "silent".to_string(),
+            protocol: Protocol::Manifest,
+            container: "mp4".to_string(),
+            video: None,
+            audio: None,
+            bytes: None,
+            segments: 0,
+            encrypted: None,
+        };
+        let d = describe(&silent);
+        assert!(!d.contains("declares"), "with no numbers there is nothing to attribute: {d}");
     }
 }
