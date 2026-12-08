@@ -988,23 +988,26 @@ impl Encoder {
 
     fn sad_luma(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64) -> i64 {
         let Some(reference) = self.reference.as_ref() else { return i64::MAX };
-        let (rx, ry) = ((px as i32 + mv.x / 4) as usize, (py as i32 + mv.y / 4) as usize);
-        let (w, h) = (src.width, src.height);
-        
-        
-        
-        
-        if px + 16 <= w && py + 16 <= h && rx + 16 <= w && ry + 16 <= h {
+        let rxi = px as i32 + mv.x / 4;
+        let ryi = py as i32 + mv.y / 4;
+        let (w, h) = (src.width as i32, src.height as i32);
+        if px as i32 + 16 <= w
+            && py as i32 + 16 <= h
+            && rxi >= 0
+            && ryi >= 0
+            && rxi + 16 <= w
+            && ryi + 16 <= h
+        {
             let (ss, rs) = (src.stride_y, reference.stride_y);
-            
-            
+            let (rx, ry) = (rxi as usize, ryi as usize);
             return crate::simd::sad::sad_16x16(&src.y, py * ss + px, ss, &reference.y, ry * rs + rx, rs, cap);
         }
+        let (rx, ry) = (rxi.clamp(0, w - 1), ryi.clamp(0, h - 1));
         let mut sad = 0i64;
         for y in 0..16 {
             for x in 0..16 {
                 let a = src.sample(0, px + x, py + y) as i32;
-                let b = reference.sample(0, rx + x, ry + y) as i32;
+                let b = reference.sample(0, (rx + x as i32) as usize, (ry + y as i32) as usize) as i32;
                 sad += (a - b).abs() as i64;
                 if sad > cap {
                     return sad;
