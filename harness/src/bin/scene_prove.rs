@@ -16,6 +16,12 @@
 //!   the case that makes perspective-correct interpolation matter: across a
 //!   surface that foreshortens this hard, the depth-uncorrected answer is wrong
 //!   by degrees and not by rounding.
+//! * **crossing** — two slabs that pass through each other, and a plate behind
+//!   both, so the background is a surface rather than the clear colour. The
+//!   slabs' front faces cross along a line through the middle of the picture, so
+//!   no order of drawing them is right everywhere. Every one of the six orders
+//!   is drawn with the depth test off and counted, which is what says the depth
+//!   buffer is doing work rather than agreeing with a convenient arrangement.
 //!
 //! The check walks a grid of pixels. For each one it casts a ray from the eye
 //! through the centre of that pixel, finds the nearest triangle of the whole
@@ -39,7 +45,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use sigha_base::mesh::{self, Convention, Format, Mesh};
-use sigha_base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Scene, Spin, Vec3};
+use sigha_base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Scene, Spin, Vec3};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
@@ -52,25 +58,33 @@ const FAR: f64 = 100.0;
 type V3 = [f64; 3];
 type M4 = [[f64; 4]; 4];
 
-/// Everything both sides of the check need: the geometry as data, and the
-/// numbers that place the camera, the light and the clock.
-struct Setup {
+/// One thing in the scene, as data: what it is made of, and how it moves.
+struct Obj {
+    /// What this object is called in the report, so a number can be traced back
+    /// to the thing that produced it.
     label: &'static str,
     positions: Vec<V3>,
     triangles: Vec<[u32; 3]>,
     /// One entry per triangle, three normals each, in the same order as
     /// `triangles`. Empty means every face is shaded by its own normal.
     corner_normals: Vec<[V3; 3]>,
+    albedo: V3,
+    period: f64,
+    lift: f64,
+}
+
+/// Everything both sides of the check need: the objects as data, and the numbers
+/// that place the camera, the light and the clock.
+struct Setup {
+    label: &'static str,
+    objects: Vec<Obj>,
     eye: V3,
     target: V3,
     up: V3,
     light_travel: V3,
     light_color: V3,
     intensity: f64,
-    albedo: V3,
     ambient: f64,
-    period: f64,
-    lift: f64,
     /// One pixel in this many is checked, in both directions.
     pixel_stride: u32,
 }
@@ -104,14 +118,24 @@ fn turn_y(p: V3, a: f64) -> V3 {
     [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c]
 }
 
-fn place(s: &Setup, p: V3, t: f64) -> V3 {
-    let angle = if s.period > 0.0 { std::f64::consts::TAU * t / s.period } else { 0.0 };
-    let turned = turn_y(p, angle);
-    [turned[0], turned[1] + s.lift * angle.sin(), turned[2]]
+/// How far round an object has turned at `t`, in radians. Zero for a thing that
+/// stands still, which is a real answer and not a missing one.
+fn angle_of(o: &Obj, t: f64) -> f64 {
+    if o.period > 0.0 {
+        std::f64::consts::TAU * t / o.period
+    } else {
+        0.0
+    }
 }
 
-fn world_positions(s: &Setup, t: f64) -> Vec<V3> {
-    s.positions.iter().map(|p| place(s, *p, t)).collect()
+fn place(o: &Obj, p: V3, t: f64) -> V3 {
+    let angle = angle_of(o, t);
+    let turned = turn_y(p, angle);
+    [turned[0], turned[1] + o.lift * angle.sin(), turned[2]]
+}
+
+fn world_positions(o: &Obj, t: f64) -> Vec<V3> {
+    o.positions.iter().map(|p| place(o, *p, t)).collect()
 }
 
 struct Basis {
@@ -222,7 +246,46 @@ fn nearest(world: &[V3], triangles: &[[u32; 3]], o: V3, d: V3) -> Option<(f64, f
     best
 }
 
-fn shade(s: &Setup, normal: V3) -> [u8; 3] {
+/// The nearest surface of the whole scene along a ray: how far, the barycentric
+/// weights of the point, and which object and triangle it belongs to.
+///
+/// This is the question a depth buffer answers one pixel at a time, and it is
+/// asked here over every object rather than one at a time, because "nearest of
+/// the union" is the only answer that does not depend on an order.
+/// How far along a ray the nearest surface of each object is, nearest first.
+/// A disagreement between the frame and this arithmetic is a tie in the geometry
+/// when the first two are within rounding of each other, and a real difference
+/// of opinion when they are not, so the report says which.
+fn object_distances(s: &Setup, worlds: &[Vec<V3>], o: V3, d: V3) -> Vec<(f64, &'static str)> {
+    let mut out: Vec<(f64, &'static str)> = Vec::new();
+    for (oi, obj) in s.objects.iter().enumerate() {
+        let Some(world) = worlds.get(oi) else {
+            continue;
+        };
+        if let Some((t, _, _, _)) = nearest(world, &obj.triangles, o, d) {
+            out.push((t, obj.label));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+fn nearest_object(s: &Setup, worlds: &[Vec<V3>], o: V3, d: V3) -> Option<(f64, f64, f64, usize, usize)> {
+    let mut best: Option<(f64, f64, f64, usize, usize)> = None;
+    for (oi, obj) in s.objects.iter().enumerate() {
+        let Some(world) = worlds.get(oi) else {
+            continue;
+        };
+        if let Some((t, u, v, ti)) = nearest(world, &obj.triangles, o, d) {
+            if best.is_none_or(|(bt, _, _, _, _)| t < bt) {
+                best = Some((t, u, v, oi, ti));
+            }
+        }
+    }
+    best
+}
+
+fn shade(s: &Setup, albedo: V3, normal: V3) -> [u8; 3] {
     let Some(l) = unit([-s.light_travel[0], -s.light_travel[1], -s.light_travel[2]]) else {
         return [0, 0, 0];
     };
@@ -230,7 +293,7 @@ fn shade(s: &Setup, normal: V3) -> [u8; 3] {
     let k = s.ambient + (1.0 - s.ambient) * facing * s.intensity;
     let mut out = [0u8; 3];
     for i in 0..3 {
-        let v = (s.albedo[i] * s.light_color[i] * k).clamp(0.0, 1.0) * 255.0;
+        let v = (albedo[i] * s.light_color[i] * k).clamp(0.0, 1.0) * 255.0;
         out[i] = (v + 0.5).floor() as u8;
     }
     out
@@ -296,17 +359,19 @@ struct Outcome {
     affine_would_differ: usize,
     /// The largest angle, in degrees, between the two normals.
     affine_worst_deg: f64,
+    /// How many of the compared pixels each object won. An object that wins
+    /// none is an object the frame never showed, whatever the totals say.
+    wins: Vec<usize>,
 }
 
 fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outcome {
-    let mut out = Outcome::default();
+    let mut out = Outcome { wins: vec![0; s.objects.len()], ..Outcome::default() };
     let Some(b) = basis(s) else {
         out.bad.push(Mismatch { at: "camera".into(), detail: "the eye, the target and up give no basis".into() });
         return out;
     };
     let m = perspective_matrix(WIDTH as f64 / HEIGHT as f64, transposed);
-    let world = world_positions(s, t);
-    let angle = if s.period > 0.0 { std::f64::consts::TAU * t / s.period } else { 0.0 };
+    let worlds: Vec<Vec<V3>> = s.objects.iter().map(|o| world_positions(o, t)).collect();
     let stride = s.pixel_stride.max(1);
 
     let mut y = stride / 2;
@@ -315,33 +380,43 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
         while x < WIDTH {
             let dir = ray_through(&b, x, y);
             let got_rgb = frame.pixel(x, y).unwrap_or(CLEAR);
-            match nearest(&world, &s.triangles, s.eye, dir) {
+            let hit = nearest_object(s, &worlds, s.eye, dir);
+            match hit {
                 None => {
                     out.empty += 1;
                     if got_rgb != CLEAR {
                         out.bad.push(Mismatch {
                             at: format!("pixel {x},{y}"),
-                            detail: format!("{got_rgb:?} was drawn where the model does not reach"),
+                            detail: format!("{got_rgb:?} was drawn where nothing in the scene reaches"),
                         });
                     }
                 }
-                Some((dist, u, v, i)) => {
-                    let Some(tri) = s.triangles.get(i) else {
+                Some((dist, u, v, oi, ti)) => {
+                    let (Some(obj), Some(world)) = (s.objects.get(oi), worlds.get(oi)) else {
                         x += stride;
                         continue;
                     };
-                    let want = match (flat, s.corner_normals.get(i)) {
-                        (false, Some(cn)) => shade(s, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
-                        _ => match face_normal(&world, tri) {
-                            Some(n) => shade(s, n),
+                    let Some(tri) = obj.triangles.get(ti) else {
+                        x += stride;
+                        continue;
+                    };
+                    if let Some(slot) = out.wins.get_mut(oi) {
+                        *slot += 1;
+                    }
+                    let angle = angle_of(obj, t);
+                    let want = match (flat, obj.corner_normals.get(ti)) {
+                        (false, Some(cn)) => shade(s, obj.albedo, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
+                        _ => match face_normal(world, tri) {
+                            Some(n) => shade(s, obj.albedo, n),
                             None => {
                                 x += stride;
                                 continue;
                             }
                         },
                     };
-                    let hit = [s.eye[0] + dir[0] * dist, s.eye[1] + dir[1] * dist, s.eye[2] + dir[2] * dist];
-                    let Some((_, _, hit_z)) = project(s, &b, &m, hit) else {
+                    let hit_point =
+                        [s.eye[0] + dir[0] * dist, s.eye[1] + dir[1] * dist, s.eye[2] + dir[2] * dist];
+                    let Some((_, _, hit_z)) = project(s, &b, &m, hit_point) else {
                         out.bad.push(Mismatch { at: format!("pixel {x},{y}"), detail: "the hit does not project".into() });
                         x += stride;
                         continue;
@@ -349,7 +424,7 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
                     if got_rgb == CLEAR {
                         out.missing += 1;
                     }
-                    if let (false, Some(cn)) = (flat, s.corner_normals.get(i)) {
+                    if let (false, Some(cn)) = (flat, obj.corner_normals.get(ti)) {
                         let (Some(sa), Some(sb), Some(sc)) = (
                             project(s, &b, &m, world[tri[0] as usize]),
                             project(s, &b, &m, world[tri[1] as usize]),
@@ -360,7 +435,7 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
                         };
                         let (l0, l1, l2) =
                             screen_weights((sa.0, sa.1), (sb.0, sb.1), (sc.0, sc.1), x as f64 + 0.5, y as f64 + 0.5);
-                        let affine = shade(s, turn_y(blend_normals(cn, l0, l1, l2), angle));
+                        let affine = shade(s, obj.albedo, turn_y(blend_normals(cn, l0, l1, l2), angle));
                         if affine != want {
                             out.affine_would_differ += 1;
                             let p = blend_normals(cn, l0, l1, l2);
@@ -372,15 +447,28 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
                     let got_z = frame.depth_at(x, y).unwrap_or(f64::NAN);
                     out.samples.push(Sample { pixel: (x, y), expect_rgb: want, got_rgb, expect_z: hit_z, got_z });
                     if got_rgb != want {
+                        let near = object_distances(s, &worlds, s.eye, dir);
+                        let gap = match (near.first(), near.get(1)) {
+                            (Some(a), Some(b)) => format!(
+                                "; the two nearest surfaces are {} at {:.12} and {} at {:.12}, a gap of {:e}",
+                                a.1,
+                                a.0,
+                                b.1,
+                                b.0,
+                                (b.0 - a.0).abs()
+                            ),
+                            (Some(a), None) => format!("; only {} reaches this pixel, at {:.12}", a.1, a.0),
+                            _ => String::new(),
+                        };
                         out.bad.push(Mismatch {
                             at: format!("pixel {x},{y}"),
-                            detail: format!("colour {got_rgb:?}, the surface there is {want:?}"),
+                            detail: format!("colour {got_rgb:?}, the nearest surface there is {want:?} ({}){gap}", obj.label),
                         });
                     }
                     if (got_z - hit_z).abs() > 1e-9 {
                         out.bad.push(Mismatch {
                             at: format!("pixel {x},{y}"),
-                            detail: format!("depth {got_z:.12}, the ray meets the surface at {hit_z:.12}"),
+                            detail: format!("depth {got_z:.12}, the ray meets the nearest surface at {hit_z:.12}"),
                         });
                     }
                 }
@@ -391,33 +479,37 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
     }
 
     // Where the picture is, against where the projection says it is. Every
-    // vertex projects to a point, the drawn pixels have to lie inside the box
-    // those points make, and the box has to be inside the frame. A projection
-    // that is wrong in a way that still looks like a picture, a transposed
-    // matrix being exactly that, moves the box and fails here.
+    // vertex of every object projects to a point, the box those points make has
+    // to be a box, and every drawn pixel has to lie inside it. The box itself is
+    // allowed to run past the edge of the frame: an object can be bigger than
+    // the picture, and the crossing case's back plate is.
     let mut lo = (f64::INFINITY, f64::INFINITY);
     let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut projected = 0;
-    for p in &world {
-        if let Some((sx, sy, _)) = project(s, &b, &m, *p) {
-            projected += 1;
-            lo = (lo.0.min(sx), lo.1.min(sy));
-            hi = (hi.0.max(sx), hi.1.max(sy));
+    for world in &worlds {
+        for p in world {
+            if let Some((sx, sy, _)) = project(s, &b, &m, *p) {
+                projected += 1;
+                lo = (lo.0.min(sx), lo.1.min(sy));
+                hi = (hi.0.max(sx), hi.1.max(sy));
+            }
         }
     }
     if projected == 0 {
-        out.bad.push(Mismatch { at: "projection".into(), detail: "no vertex of the mesh projects".into() });
+        out.bad.push(Mismatch { at: "projection".into(), detail: "no vertex of the scene projects".into() });
     }
-    if lo.0 < -1.0 || lo.1 < -1.0 || hi.0 > WIDTH as f64 + 1.0 || hi.1 > HEIGHT as f64 + 1.0 {
+    if !(hi.0 - lo.0 > 1.0 && hi.1 - lo.1 > 1.0) {
         out.bad.push(Mismatch {
             at: "projection".into(),
-            detail: format!("the projected box {lo:?} to {hi:?} is not inside the {WIDTH}x{HEIGHT} frame"),
+            detail: format!("the scene projects to a box {lo:?} to {hi:?}, which is not a picture of anything"),
         });
     }
     let mut outside = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let Some(px) = frame.pixel(x, y) else { continue };
+            let Some(px) = frame.pixel(x, y) else {
+                continue;
+            };
             if px == CLEAR {
                 continue;
             }
@@ -434,7 +526,10 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
         }
     }
     if outside > 3 {
-        out.bad.push(Mismatch { at: "projection".into(), detail: format!("{outside} drawn pixels lie outside the projected box") });
+        out.bad.push(Mismatch {
+            at: "projection".into(),
+            detail: format!("{outside} drawn pixels lie outside the projected box"),
+        });
     }
     out
 }
@@ -471,23 +566,186 @@ fn cube() -> (Vec<V3>, Vec<[u32; 3]>) {
     (p, t)
 }
 
+/// An axis-aligned box, from the cube's own faces: the winding has already been
+/// checked once, and a second opinion about which way is out is a second way to
+/// be wrong.
+fn box_at(lo: V3, hi: V3) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (unit, triangles) = cube();
+    let positions = unit
+        .iter()
+        .map(|p| {
+            [
+                lo[0] + (p[0] + 0.5) * (hi[0] - lo[0]),
+                lo[1] + (p[1] + 0.5) * (hi[1] - lo[1]),
+                lo[2] + (p[2] + 0.5) * (hi[2] - lo[2]),
+            ]
+        })
+        .collect();
+    (positions, triangles)
+}
+
+/// A flat slab sheared so that its depth rises with `along` (0 for x, 1 for y).
+///
+/// Shearing rather than rotating keeps the arithmetic checkable by hand: the
+/// front face of the slab is the plane `z = tilt * along + half`, and two slabs
+/// sheared in different directions cross along the line where those two planes
+/// are equal.
+fn slab(along: usize, tilt: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (mut positions, triangles) = box_at([-1.05, -1.05, -0.06], [1.05, 1.05, 0.06]);
+    for q in positions.iter_mut() {
+        q[2] += tilt * q[along];
+    }
+    (positions, triangles)
+}
+
+/// Two slabs that pass through each other, and a plate behind both.
+///
+/// The slabs are the arrangement painter's order cannot draw. Their front faces
+/// are two planes that cross along a line through the middle of the picture, so
+/// on one side of that line the first slab is nearer and on the other side the
+/// second is: drawing one of them first and painting the other over it is wrong
+/// somewhere, whichever way round the two go. The plate is there so that the
+/// background is a surface and not the clear colour, which is what makes every
+/// pixel in the frame a claim about depth rather than about nothing.
+///
+/// The first version of this case used two bars of the same thickness crossing
+/// at right angles, and the check found 1497 pixels where the frame and the
+/// arithmetic disagreed with a gap of zero between the two nearest surfaces: the
+/// bars' front faces were coplanar across the whole crossing, so there was no
+/// nearest surface there to be right about. A tie is not a depth test.
+fn crossing_setup() -> Setup {
+    let (ax, at) = slab(0, 0.35);
+    let (bx, bt) = slab(1, -0.35);
+    Setup {
+        label: "crossing",
+        objects: vec![
+            Obj {
+                label: "slab-x",
+                positions: ax,
+                triangles: at,
+                corner_normals: Vec::new(),
+                albedo: [0.85, 0.50, 0.20],
+                period: 0.0,
+                lift: 0.0,
+            },
+            Obj {
+                label: "slab-y",
+                positions: bx,
+                triangles: bt,
+                corner_normals: Vec::new(),
+                albedo: [0.20, 0.60, 0.65],
+                period: 0.0,
+                lift: 0.0,
+            },
+            Obj {
+                label: "back-plate",
+                positions: vec![[-14.0, -12.0, -4.0], [14.0, -12.0, -4.0], [14.0, 12.0, -4.0], [-14.0, 12.0, -4.0]],
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                corner_normals: Vec::new(),
+                albedo: [0.45, 0.45, 0.50],
+                period: 0.0,
+                lift: 0.0,
+            },
+        ],
+        eye: [0.9, 0.7, 3.6],
+        target: [0.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        light_travel: [0.45, -1.0, -0.55],
+        light_color: [1.0, 1.0, 1.0],
+        intensity: 1.0,
+        ambient: 0.12,
+        pixel_stride: 1,
+    }
+}
+
+/// Every order a list of objects can be drawn in.
+fn permutations(n: usize) -> Vec<Vec<usize>> {
+    fn go(k: usize, idx: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if k == idx.len() {
+            out.push(idx.clone());
+            return;
+        }
+        for i in k..idx.len() {
+            idx.swap(k, i);
+            go(k + 1, idx, out);
+            idx.swap(k, i);
+        }
+    }
+    let mut out = Vec::new();
+    let mut idx: Vec<usize> = (0..n).collect();
+    go(0, &mut idx, &mut out);
+    out
+}
+
+/// How many compared pixels carry a colour the nearest surface would not give
+/// them. Only colours: a frame drawn without a depth test has no depths to
+/// compare, and asking it about depth would count every pixel and say nothing.
+fn colour_mismatches(s: &Setup, frame: &Frame, t: f64) -> usize {
+    let Some(b) = basis(s) else {
+        return usize::MAX;
+    };
+    let worlds: Vec<Vec<V3>> = s.objects.iter().map(|o| world_positions(o, t)).collect();
+    let mut wrong = 0;
+    let mut y = 0;
+    while y < HEIGHT {
+        let mut x = 0;
+        while x < WIDTH {
+            let dir = ray_through(&b, x, y);
+            let got = frame.pixel(x, y).unwrap_or(CLEAR);
+            let want = match nearest_object(s, &worlds, s.eye, dir) {
+                None => CLEAR,
+                Some((_, u, v, oi, ti)) => {
+                    let (Some(obj), Some(world)) = (s.objects.get(oi), worlds.get(oi)) else {
+                        x += 1;
+                        continue;
+                    };
+                    let Some(tri) = obj.triangles.get(ti) else {
+                        x += 1;
+                        continue;
+                    };
+                    let angle = angle_of(obj, t);
+                    match obj.corner_normals.get(ti) {
+                        Some(cn) => shade(s, obj.albedo, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
+                        None => match face_normal(world, tri) {
+                            Some(n) => shade(s, obj.albedo, n),
+                            None => {
+                                x += 1;
+                                continue;
+                            }
+                        },
+                    }
+                }
+            };
+            if got != want {
+                wrong += 1;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    wrong
+}
+
 fn cube_setup() -> Setup {
     let (positions, triangles) = cube();
     Setup {
         label: "cube",
-        positions,
-        triangles,
-        corner_normals: Vec::new(),
+        objects: vec![Obj {
+            label: "cube",
+            positions,
+            triangles,
+            corner_normals: Vec::new(),
+            albedo: [0.85, 0.55, 0.25],
+            period: 4.0,
+            lift: 0.25,
+        }],
         eye: [0.0, 1.6, 4.0],
         target: [0.0, 0.0, 0.0],
         up: [0.0, 1.0, 0.0],
         light_travel: [0.6, -1.0, -0.8],
         light_color: [1.0, 1.0, 1.0],
         intensity: 1.0,
-        albedo: [0.85, 0.55, 0.25],
         ambient: 0.15,
-        period: 4.0,
-        lift: 0.25,
         pixel_stride: 2,
     }
 }
@@ -508,19 +766,22 @@ fn plane_setup() -> Setup {
     let corner_normals = vec![[a, a, b], [a, b, b]];
     Setup {
         label: "plane",
-        positions,
-        triangles,
-        corner_normals,
+        objects: vec![Obj {
+            label: "plane",
+            positions,
+            triangles,
+            corner_normals,
+            albedo: [0.6, 0.75, 0.85],
+            period: 0.0,
+            lift: 0.0,
+        }],
         eye: [0.0, 0.0, 0.0],
         target: [0.0, 0.0, -1.0],
         up: [0.0, 1.0, 0.0],
         light_travel: [0.35, -1.0, -0.4],
         light_color: [1.0, 1.0, 1.0],
         intensity: 1.0,
-        albedo: [0.6, 0.75, 0.85],
         ambient: 0.10,
-        period: 0.0,
-        lift: 0.0,
         pixel_stride: 1,
     }
 }
@@ -671,19 +932,22 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
     Ok((
         Setup {
             label: "model",
-            positions,
-            triangles,
-            corner_normals: corners,
+            objects: vec![Obj {
+                label: "model",
+                positions,
+                triangles,
+                corner_normals: corners,
+                albedo: [0.85, 0.55, 0.25],
+                period: 4.0,
+                lift: 0.15 * radius,
+            }],
             eye,
             target: centre,
             up: [0.0, 1.0, 0.0],
             light_travel: [0.6, -1.0, -0.8],
             light_color: [1.0, 1.0, 1.0],
             intensity: 1.0,
-            albedo: [0.85, 0.55, 0.25],
             ambient: 0.15,
-            period: 4.0,
-            lift: 0.15 * radius,
             pixel_stride: 4,
         },
         note,
@@ -705,27 +969,33 @@ fn scene_of(s: &Setup) -> Scene {
             color: s.light_color,
             intensity: s.intensity,
         },
-        material: Material { albedo: s.albedo, ambient: s.ambient },
-        geometry: Geometry {
-            positions: s.positions.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect(),
-            triangles: s.triangles.clone(),
-            corner_normals: s
-                .corner_normals
-                .iter()
-                .map(|t| {
-                    [
-                        Vec3::new(t[0][0], t[0][1], t[0][2]),
-                        Vec3::new(t[1][0], t[1][1], t[1][2]),
-                        Vec3::new(t[2][0], t[2][1], t[2][2]),
-                    ]
-                })
-                .collect(),
-        },
-        spin: Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: s.period, lift: s.lift },
+        objects: s
+            .objects
+            .iter()
+            .map(|o| {
+                Object::new(
+                    Geometry {
+                        positions: o.positions.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect(),
+                        triangles: o.triangles.clone(),
+                        corner_normals: o
+                            .corner_normals
+                            .iter()
+                            .map(|t| {
+                                [
+                                    Vec3::new(t[0][0], t[0][1], t[0][2]),
+                                    Vec3::new(t[1][0], t[1][1], t[1][2]),
+                                    Vec3::new(t[2][0], t[2][1], t[2][2]),
+                                ]
+                            })
+                            .collect(),
+                    },
+                    Material { albedo: o.albedo, ambient: s.ambient },
+                    Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: o.period, lift: o.lift },
+                )
+            })
+            .collect(),
     }
 }
-
-// ---------------------------------------------------------------------------
 
 fn shifted(src: &Frame) -> Frame {
     let mut out = Frame::new(src.width(), src.height(), src.clear_color());
@@ -777,9 +1047,6 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
     if covered == 0 {
         failures.push(format!("{}: the frame is blank, nothing was drawn", s.label));
     }
-    if covered >= total {
-        failures.push(format!("{}: the frame is one flat fill", s.label));
-    }
     if distinct.len() < 3 {
         failures.push(format!("{}: only {} shades in the frame", s.label, distinct.len()));
     }
@@ -796,6 +1063,13 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
         out.missing,
         out.bad.len()
     );
+    for (i, obj) in s.objects.iter().enumerate() {
+        let won = out.wins.get(i).copied().unwrap_or(0);
+        let _ = writeln!(report, "  object {} won {won} of the compared pixels", obj.label);
+        if won == 0 {
+            failures.push(format!("{}: object {} won no pixel, so the frame never showed it", s.label, obj.label));
+        }
+    }
     for sample in out.samples.iter().take(5) {
         let _ = writeln!(
             report,
@@ -803,7 +1077,8 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
             sample.pixel.0, sample.pixel.1, sample.expect_rgb, sample.got_rgb, sample.expect_z, sample.got_z
         );
     }
-    if !s.corner_normals.is_empty() {
+    let any_corner_normals = s.objects.iter().any(|o| !o.corner_normals.is_empty());
+    if any_corner_normals {
         let _ = writeln!(
             report,
             "an affine interpolation would have shaded {} of those pixels differently, by up to {:.3} degrees",
@@ -818,7 +1093,8 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
     }
 
     // Controls: the same comparison, against frames that are wrong on purpose.
-    if s.period > 0.0 || s.lift != 0.0 {
+    let moves = s.objects.iter().any(|o| o.period > 0.0 || o.lift != 0.0);
+    if moves {
         let mut late = Frame::new(WIDTH, HEIGHT, CLEAR);
         scene.render(TIME + 0.05, &mut late);
         let late_bad = check(s, &late, TIME, false, false).bad.len();
@@ -845,7 +1121,56 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
         failures.push(format!("{}: control failed, a transposed projection passed", s.label));
     }
 
-    if s.corner_normals.is_empty() {
+    if s.objects.len() > 1 {
+        // Painter's order: the same scene, the same rasterizer, the depth test
+        // turned off. Every order is tried, because an arrangement that happens
+        // to be right in one order says nothing about the next, and a depth
+        // buffer that agrees with painter's order has not been shown to exist.
+        let mut least = usize::MAX;
+        let mut least_order = Vec::new();
+        let mut every_order_wrong = true;
+        for order in permutations(s.objects.len()) {
+            let mut permuted = scene.clone();
+            permuted.objects = order.iter().filter_map(|i| scene.objects.get(*i).cloned()).collect();
+            let mut painted = Frame::new(WIDTH, HEIGHT, CLEAR);
+            permuted.render_paint_over(TIME, &mut painted);
+            let wrong = colour_mismatches(s, &painted, TIME);
+            let names: Vec<&str> = order.iter().filter_map(|i| s.objects.get(*i).map(|o| o.label)).collect();
+            let _ = writeln!(
+                report,
+                "control: painter's order ({}), the depth test off, is wrong at {wrong} of {} pixels",
+                names.join(" then "),
+                WIDTH * HEIGHT
+            );
+            if wrong == 0 {
+                every_order_wrong = false;
+            }
+            if wrong < least {
+                least = wrong;
+                least_order = order.clone();
+            }
+        }
+        let names: Vec<&str> = least_order.iter().filter_map(|i| s.objects.get(*i).map(|o| o.label)).collect();
+        let _ = writeln!(
+            report,
+            "the best order there is ({}) is still wrong at {least} pixels: that is the crossing, and no order of these objects gets it right",
+            names.join(" then ")
+        );
+        if !every_order_wrong {
+            failures.push(format!(
+                "{}: control failed, some painter's order got every pixel right, so this arrangement cannot show the depth test doing anything",
+                s.label
+            ));
+        }
+        if out.empty > 0 {
+            failures.push(format!(
+                "{}: {} compared pixels are left to the clear colour, and this arrangement is meant to leave none",
+                s.label, out.empty
+            ));
+        }
+    }
+
+    if !any_corner_normals {
         let _ = writeln!(report, "control: flat shading is this case's own shading, nothing to compare it against");
     } else {
         let flat_bad = check(s, &frame, TIME, false, true).bad.len();
@@ -880,6 +1205,7 @@ fn main() -> ExitCode {
 
     failures.extend(run_case(&cube_setup(), "/tmp/scene-cube-0.500.ppm", &mut report));
     failures.extend(run_case(&plane_setup(), "/tmp/scene-plane-0.500.ppm", &mut report));
+    failures.extend(run_case(&crossing_setup(), "/tmp/scene-crossing-0.500.ppm", &mut report));
 
     let model_path = std::env::args().nth(1).unwrap_or_else(|| "/tmp/scene-model.obj".to_string());
     match model_setup(&model_path) {

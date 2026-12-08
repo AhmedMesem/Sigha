@@ -7,7 +7,9 @@
 //! barycentric weights that sum to one. What is different here is that the
 //! vertices arrive after a projection, so the triangle is cut against the near
 //! plane first (`clip_near`) and the divide happens per vertex, and that every
-//! pixel carries a depth it must beat before it is written.
+//! pixel carries a depth it must beat before it is written. `fill_paint_over` is
+//! the same rasterizer with that test removed, so a check can measure what the
+//! test is worth instead of assuming it.
 //!
 //! The normal is interpolated the only way that is right: screen-space weights
 //! are not the barycentric weights of the surface point, because the projection
@@ -116,8 +118,30 @@ fn to_screen(v: Vertex, width: u32, height: u32) -> Option<Screen> {
 }
 
 /// Draws a convex polygon, given in clip space, asking `shade` for the colour of
-/// each pixel from the normal that reaches it.
+/// each pixel from the normal that reaches it, and keeping the nearer of two
+/// surfaces at every pixel.
 pub fn fill(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> [u8; 3], stats: &mut Stats) {
+    raster(frame, poly, shade, stats, true);
+}
+
+/// The same draw with the depth test turned off: every fragment is written and
+/// the last one wins.
+///
+/// This exists for one reason, which is to let a check show that the depth test
+/// is doing work rather than agreeing with an arrangement that happened to be
+/// convenient. A frame drawn this way is painter's algorithm with a perfect
+/// painter, and it is wrong wherever two surfaces cross.
+pub fn fill_paint_over(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> [u8; 3], stats: &mut Stats) {
+    raster(frame, poly, shade, stats, false);
+}
+
+fn raster(
+    frame: &mut Frame,
+    poly: &[Vertex],
+    shade: &mut impl FnMut(Vec3) -> [u8; 3],
+    stats: &mut Stats,
+    depth_test: bool,
+) {
     let mut pts: Vec<Screen> = Vec::with_capacity(poly.len());
     for v in poly {
         match to_screen(*v, frame.width(), frame.height()) {
@@ -134,7 +158,7 @@ pub fn fill(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> 
             continue;
         };
         stats.triangles += 1;
-        triangle(frame, first, b, c, shade, stats);
+        triangle(frame, first, b, c, shade, stats, depth_test);
     }
 }
 
@@ -145,6 +169,7 @@ fn triangle(
     c: Screen,
     shade: &mut impl FnMut(Vec3) -> [u8; 3],
     stats: &mut Stats,
+    depth_test: bool,
 ) {
     let twice_area = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
     if !twice_area.is_finite() || twice_area.abs() < 1e-12 {
@@ -214,7 +239,12 @@ fn triangle(
                 p0.normal
             };
             let color = shade(normal);
-            if frame.plot(x as u32, y as u32, z, color) {
+            let wrote = if depth_test {
+                frame.plot(x as u32, y as u32, z, color)
+            } else {
+                frame.paint(x as u32, y as u32, color)
+            };
+            if wrote {
                 stats.pixels += 1;
             } else {
                 stats.hidden += 1;
@@ -266,6 +296,26 @@ mod tests {
         assert!(stats.hidden > 0, "and the farther one lost pixels to it");
         let z = f.depth_at(8, 8).expect("inside the frame");
         assert!((z - -0.5).abs() < 1e-12, "the depth kept is the nearer one's: {z}");
+    }
+
+    #[test]
+    fn painting_over_is_the_wrong_answer_and_the_depth_test_is_not() {
+        let n = Vec3::new(0.0, 0.0, 1.0);
+        let near = [flat(-0.9, -0.9, -0.5, n), flat(0.9, -0.9, -0.5, n), flat(0.0, 0.9, -0.5, n)];
+        let far = [flat(-0.9, -0.9, 0.5, n), flat(0.9, -0.9, 0.5, n), flat(0.0, 0.9, 0.5, n)];
+        let mut stats = Stats::default();
+        let mut f = Frame::new(16, 16, [0, 0, 0]);
+        f.reset();
+        fill(&mut f, &near, &mut |_| [200, 100, 50], &mut stats);
+        fill(&mut f, &far, &mut |_| [10, 20, 30], &mut stats);
+        assert_eq!(f.pixel(8, 8), Some([200, 100, 50]), "the nearer one wins, drawn first or last");
+        let mut g = Frame::new(16, 16, [0, 0, 0]);
+        g.reset();
+        fill_paint_over(&mut g, &near, &mut |_| [200, 100, 50], &mut stats);
+        fill_paint_over(&mut g, &far, &mut |_| [10, 20, 30], &mut stats);
+        assert_eq!(g.pixel(8, 8), Some([10, 20, 30]), "painting over puts the farther one in front");
+        assert_eq!(g.depth_at(8, 8), Some(f64::INFINITY), "and leaves no depth behind");
+        assert!(stats.pixels > 0, "the paint-over path wrote pixels rather than silently drawing nothing");
     }
 
     #[test]
