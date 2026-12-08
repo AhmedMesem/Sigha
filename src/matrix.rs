@@ -1,0 +1,615 @@
+//! The support matrix, as data.
+//!
+//! One cell per input format and target format. The window, the command line
+//! and every report about this build read the same cells, so "does this
+//! conversion exist" has one answer rather than three that drift.
+//!
+//! A cell carries a state and whether the window offers it. A state is a fact,
+//! never a sentence: the window words a refusal by its kind
+//! (src/wui/strings.rs), and the command line prints the refusal's own text.
+
+use crate::imgconv;
+use crate::{kind_of, output_kind, routes, TARGET_EXTS};
+
+/// What a conversion cell can be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// In-tree: decoded, converted and written by this build, with nothing
+    /// installed on the machine.
+    Direct,
+    /// In-tree, but only for the codecs this build decodes inside that
+    /// format. Other codecs in the same format are refused by name.
+    ByCodec,
+    /// In-tree for the codecs this build decodes, and through a program
+    /// outside the build for everything else.
+    ByCodecProgram,
+    /// Only through a program outside the build.
+    NeedsProgram,
+    /// Always refused, for the reason carried.
+    Refused(Why),
+    /// No route at all. The window does not offer it, and the command line
+    /// refuses it as a pair nobody wrote.
+    Absent,
+}
+
+/// Why a cell is always refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// This build cannot read the input format: no reader, no decoder.
+    NoReader,
+    /// The format is readable, but the codec inside it is not decoded.
+    NoDecoder,
+}
+
+impl State {
+    /// The one character this state prints as in the table.
+    pub fn mark(self) -> char {
+        match self {
+            State::Direct => '=',
+            State::ByCodec => '~',
+            State::ByCodecProgram => '*',
+            State::NeedsProgram => '?',
+            State::Refused(_) => 'x',
+            State::Absent => '.',
+        }
+    }
+}
+
+/// One cell: what the window offers, and what asking for it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    /// Whether the window lists this target for this input format.
+    pub offered: bool,
+    pub state: State,
+}
+
+/// Audio formats whose content reaches a decoder in this build.
+///
+/// The audio route sniffs the file and then hands it to
+/// crates/sigha-codecs/src/media/audio, which decodes PCM and FLAC streams,
+/// MP3, AAC-LC, Ogg Vorbis and Ogg Opus, and copies PCM and FLAC tracks out of
+/// MP4 and Matroska. A format missing from this list is refused before a
+/// decoder is tried.
+pub const AUDIO_DECODES: &[&str] = &[
+    "wav", "flac", "mp3", "aac", "m4a", "m4b", "ogg", "opus", "mka",
+];
+
+/// Video formats whose content reaches a video decoder in this build.
+///
+/// crates/sigha-codecs/src/media/video/source.rs opens MP4 (H.264 or MPEG-4
+/// Part 2), MPEG transport streams (H.264), AVI (H.264 or MPEG-4 Part 2), and
+/// falls back to the MPEG-4 Part 2 reader for MP4 and Matroska. Matroska with
+/// H.264 is not decoded, and no other container is read at all.
+pub const VIDEO_DECODES: &[&str] = &[
+    "mp4", "m4v", "mov", "ts", "m2ts", "avi", "mkv", "3gp", "3g2",
+];
+
+/// Video formats whose audio track the audio route can open.
+///
+/// crates/sigha-codecs/src/media/audio/track.rs finds a track in MP4 and
+/// Matroska only, so a transport stream or an AVI refuses before the track is
+/// looked for.
+pub const VIDEO_AUDIO: &[&str] = &["mp4", "m4v", "mov", "mkv", "3gp", "3g2"];
+
+/// The targets an image input can become. Anything outside this set has no
+/// route from an image.
+const IMAGE_TARGETS: &[&str] = &["png", "jpg", "bmp", "tiff", "webp", "gif", "md", "html", "txt"];
+
+/// The targets an image input writes through OCR, which needs a program
+/// outside the build unless the in-tree engine is chosen.
+const IMAGE_OCR_TARGETS: &[&str] = &["md", "html", "txt"];
+
+/// Which input formats this build has a name for, and the kind each one is.
+///
+/// This is the input side of the matrix: `kind_of` reads it and the matrix
+/// walks it, so a name cannot be in one and missing from the other.
+pub const INPUT_EXTS: &[(&str, &str)] = &[
+    ("png", "image"),
+    ("jpg", "image"),
+    ("jpeg", "image"),
+    ("webp", "image"),
+    ("bmp", "image"),
+    ("tif", "image"),
+    ("tiff", "image"),
+    ("gif", "image"),
+    ("heic", "image"),
+    ("heif", "image"),
+    ("avif", "image"),
+    ("svg", "image"),
+    ("ico", "image"),
+    ("tga", "image"),
+    ("ppm", "image"),
+    ("pgm", "image"),
+    ("dds", "image"),
+    ("qoi", "image"),
+    ("docx", "docx"),
+    ("odt", "odt"),
+    ("epub", "epub"),
+    ("xlsx", "xlsx"),
+    ("pptx", "pptx"),
+    ("pdf", "pdf"),
+    ("md", "md"),
+    ("markdown", "md"),
+    ("mdown", "md"),
+    ("mkd", "md"),
+    ("rtf", "rtf"),
+    ("ods", "office"),
+    ("odp", "office"),
+    ("doc", "office"),
+    ("xls", "office"),
+    ("ppt", "office"),
+    ("stl", "mesh"),
+    ("obj", "mesh"),
+    ("gltf", "mesh"),
+    ("glb", "mesh"),
+    ("csv", "csv"),
+    ("tsv", "tsv"),
+    ("html", "html"),
+    ("htm", "html"),
+    ("txt", "txt"),
+    ("text", "txt"),
+    ("mp4", "video"),
+    ("mkv", "video"),
+    ("mov", "video"),
+    ("webm", "video"),
+    ("avi", "video"),
+    ("m4v", "video"),
+    ("mpg", "video"),
+    ("mpeg", "video"),
+    ("wmv", "video"),
+    ("flv", "video"),
+    ("ts", "video"),
+    ("m2ts", "video"),
+    ("3gp", "video"),
+    ("3g2", "video"),
+    ("ogv", "video"),
+    ("vob", "video"),
+    ("mxf", "video"),
+    ("dv", "video"),
+    ("rm", "video"),
+    ("swf", "video"),
+    ("wtv", "video"),
+    ("usm", "video"),
+    ("h264", "video"),
+    ("264", "video"),
+    ("avc", "video"),
+    ("hevc", "video"),
+    ("265", "video"),
+    ("h265", "video"),
+    ("mp3", "audio"),
+    ("wav", "audio"),
+    ("flac", "audio"),
+    ("ogg", "audio"),
+    ("m4a", "audio"),
+    ("aac", "audio"),
+    ("opus", "audio"),
+    ("wma", "audio"),
+    ("aiff", "audio"),
+    ("aif", "audio"),
+    ("ac3", "audio"),
+    ("eac3", "audio"),
+    ("amr", "audio"),
+    ("au", "audio"),
+    ("caf", "audio"),
+    ("mka", "audio"),
+    ("mp2", "audio"),
+    ("voc", "audio"),
+    ("wv", "audio"),
+    ("tta", "audio"),
+    ("ape", "audio"),
+    ("dsf", "audio"),
+    ("dff", "audio"),
+    ("dts", "audio"),
+    ("spx", "audio"),
+    ("m4b", "audio"),
+];
+
+/// The targets a file offers, which is what the window lists and the command
+/// line accepts. This is the only place the offer is decided.
+pub fn targets(ik: &str, src_ext: &str) -> Vec<&'static str> {
+    let src = crate::canon_ext(src_ext);
+    if ik == "image" && !imgconv::reads_ext(src_ext) {
+        return Vec::new();
+    }
+    TARGET_EXTS
+        .iter()
+        .copied()
+        .filter(|t| *t != src)
+        .filter(|t| !routes(ik, t).is_empty() || !routes(ik, output_kind(t)).is_empty())
+        .collect()
+}
+
+/// One cell of the matrix.
+pub fn cell(src_ext: &str, target: &str) -> Cell {
+    cells_for(src_ext)
+        .into_iter()
+        .find(|(t, _)| *t == target)
+        .map(|(_, c)| c)
+        .unwrap_or(Cell { offered: false, state: State::Absent })
+}
+
+/// Every cell for one input format, in target order.
+fn cells_for(src_ext: &str) -> Vec<(&'static str, Cell)> {
+    let kind = kind_of(src_ext);
+    let listed = targets(kind, src_ext);
+    TARGET_EXTS
+        .iter()
+        .map(|t| {
+            let offered = listed.iter().any(|x| x == t);
+            (*t, Cell { offered, state: state_of(kind, src_ext, t, offered) })
+        })
+        .collect()
+}
+
+fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
+    match kind {
+        "image" => {
+            if !imgconv::reads_ext(ext) {
+                return if IMAGE_TARGETS.contains(&target) {
+                    State::Refused(Why::NoReader)
+                } else {
+                    State::Absent
+                };
+            }
+            if IMAGE_OCR_TARGETS.contains(&target) {
+                State::NeedsProgram
+            } else if offered {
+                State::Direct
+            } else {
+                State::Absent
+            }
+        }
+        "audio" => {
+            if !offered {
+                State::Absent
+            } else if AUDIO_DECODES.contains(&ext) {
+                State::Direct
+            } else {
+                State::Refused(Why::NoDecoder)
+            }
+        }
+        "video" => {
+            if !offered {
+                return State::Absent;
+            }
+            match target {
+                // The one target with a way out for codecs we do not decode:
+                // the transcode route falls back to a program outside the
+                // build, and refuses only when that program is not installed.
+                "mp4" => {
+                    if VIDEO_DECODES.contains(&ext) {
+                        State::ByCodecProgram
+                    } else {
+                        State::NeedsProgram
+                    }
+                }
+                "wav" | "flac" => {
+                    if VIDEO_AUDIO.contains(&ext) {
+                        State::ByCodec
+                    } else {
+                        State::Refused(Why::NoReader)
+                    }
+                }
+                _ => {
+                    if VIDEO_DECODES.contains(&ext) {
+                        State::ByCodec
+                    } else {
+                        State::Refused(Why::NoDecoder)
+                    }
+                }
+            }
+        }
+        "mesh" => {
+            if offered {
+                State::Direct
+            } else {
+                State::Absent
+            }
+        }
+        // The legacy office names are known and nothing reads them.
+        "office" => State::Absent,
+        _ => {
+            // Documents: the writers are all in-tree, and the reader decides
+            // per file whether it can read what it was given.
+            if offered {
+                State::Direct
+            } else {
+                State::Absent
+            }
+        }
+    }
+}
+
+/// What the matrix adds up to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub inputs: usize,
+    pub outputs: usize,
+    /// Cells the window offers.
+    pub routed: usize,
+    /// Cells that need nothing outside this build.
+    pub direct: usize,
+    /// In-tree for the codecs this build decodes, refused for the rest.
+    pub by_codec: usize,
+    /// In-tree for those codecs, through a program outside the build for the
+    /// rest.
+    pub by_codec_program: usize,
+    /// Only through a program outside the build.
+    pub needs_program: usize,
+    /// Refused cells the window still lists, so a person sees the refusal.
+    pub refused_listed: usize,
+    /// Refused cells the window never lists: the command line is the only
+    /// place the refusal is said.
+    pub refused_unlisted: usize,
+    /// Every refused cell, listed or not, by reason.
+    pub refused_no_reader: usize,
+    pub refused_no_decoder: usize,
+}
+
+impl Counts {
+    /// Every cell in the table, offered or not.
+    pub fn cells(&self) -> usize {
+        self.inputs * self.outputs
+    }
+}
+
+/// Walk every cell once and add it up.
+pub fn counts() -> Counts {
+    let mut c = Counts { inputs: INPUT_EXTS.len(), outputs: TARGET_EXTS.len(), ..Counts::default() };
+    for (ext, _) in INPUT_EXTS {
+        for (_, cell) in cells_for(ext) {
+            if cell.offered {
+                c.routed += 1;
+            }
+            match cell.state {
+                State::Direct => c.direct += 1,
+                State::ByCodec => c.by_codec += 1,
+                State::ByCodecProgram => c.by_codec_program += 1,
+                State::NeedsProgram => c.needs_program += 1,
+                State::Refused(why) => {
+                    match why {
+                        Why::NoReader => c.refused_no_reader += 1,
+                        Why::NoDecoder => c.refused_no_decoder += 1,
+                    }
+                    if cell.offered {
+                        c.refused_listed += 1;
+                    } else {
+                        c.refused_unlisted += 1;
+                    }
+                }
+                State::Absent => {}
+            }
+        }
+    }
+    c
+}
+
+/// The table `sigha --matrix` prints.
+pub fn report() -> String {
+    let mut s = String::new();
+    s.push_str(&format!("{:<10}{:<8}", "input", "kind"));
+    for t in TARGET_EXTS {
+        s.push_str(&format!("{t:>5}"));
+    }
+    s.push('\n');
+    for (ext, kind) in INPUT_EXTS {
+        s.push_str(&format!("{ext:<10}{kind:<8}"));
+        for (_, cell) in cells_for(ext) {
+            s.push_str(&format!("{:>5}", cell.state.mark()));
+        }
+        s.push('\n');
+    }
+    let c = counts();
+    s.push('\n');
+    s.push_str(&format!(
+        "{} input formats, {} output formats, {} routed pairs, {} of them in-tree\n",
+        c.inputs, c.outputs, c.routed, c.direct
+    ));
+    s.push_str(&format!(
+        "  of the routed pairs: {} in-tree, {} in-tree for the codecs this build decodes, \
+{} in-tree for those and through a program for the rest, {} only through a program, \
+{} always refused\n",
+        c.direct, c.by_codec, c.by_codec_program, c.needs_program, c.refused_listed
+    ));
+    s.push_str(&format!(
+        "  {} pairs are refused and never listed, {} have no route, {} cells in all\n",
+        c.refused_unlisted,
+        c.cells() - c.routed - c.refused_unlisted,
+        c.cells()
+    ));
+    s.push_str(&format!(
+        "  refusals: {} with no reader for the input format, {} with no decoder for it\n",
+        c.refused_no_reader, c.refused_no_decoder
+    ));
+    s.push_str("  =  in-tree, nothing outside the build\n");
+    s.push_str("  ~  in-tree for the codecs this build decodes, refused for the rest\n");
+    s.push_str("  *  in-tree for those codecs, through a program outside the build for the rest\n");
+    s.push_str("  ?  only through a program outside the build\n");
+    s.push_str("  x  always refused\n");
+    s.push_str("  .  no route at all\n");
+    s.push_str(
+        "a .pptx output is not a cell: it is refused before the matrix is consulted, and says why\n",
+    );
+    s.push_str("every routed pair still needs a file its reader can read\n");
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_named_extension_has_a_kind() {
+        for (ext, kind) in INPUT_EXTS {
+            assert_eq!(kind_of(ext), *kind, "kind_of({ext}) disagrees with the table");
+            assert_ne!(*kind, "unknown", "{ext} is in the table with no kind");
+        }
+    }
+
+    #[test]
+    fn the_table_has_no_duplicate_names() {
+        let mut seen: Vec<&str> = Vec::new();
+        for (ext, _) in INPUT_EXTS {
+            assert!(!seen.contains(ext), "{ext} appears twice");
+            seen.push(ext);
+        }
+    }
+
+    #[test]
+    fn an_offered_cell_is_a_cell_the_window_lists() {
+        for (ext, kind) in INPUT_EXTS {
+            let listed = targets(kind, ext);
+            for target in TARGET_EXTS {
+                let cell = cell(ext, target);
+                assert_eq!(
+                    cell.offered,
+                    listed.iter().any(|t| t == target),
+                    "{ext} to {target}: offered says {} and the list says {}",
+                    cell.offered,
+                    listed.iter().any(|t| t == target)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cell_that_is_absent_is_not_offered() {
+        for (ext, _) in INPUT_EXTS {
+            for target in TARGET_EXTS {
+                let cell = cell(ext, target);
+                if cell.state == State::Absent {
+                    assert!(!cell.offered, "{ext} to {target} is absent, so it cannot be offered");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_cell_can_still_be_offered() {
+        // the two facts are separate: the window offers .ac3 to .wav and the
+        // conversion refuses it, while .heic is neither offered nor readable
+        assert!(cell("ac3", "wav").offered);
+        assert!(!cell("heic", "png").offered);
+    }
+
+    #[test]
+    fn the_counts_match_the_cells() {
+        let c = counts();
+        assert_eq!(c.inputs, INPUT_EXTS.len());
+        assert_eq!(c.outputs, TARGET_EXTS.len());
+        let mut offered = 0;
+        let mut direct = 0;
+        let mut absent = 0;
+        for (ext, _) in INPUT_EXTS {
+            for target in TARGET_EXTS {
+                let cell = cell(ext, target);
+                if cell.offered {
+                    offered += 1;
+                }
+                if cell.state == State::Direct {
+                    direct += 1;
+                }
+                if cell.state == State::Absent {
+                    absent += 1;
+                }
+            }
+        }
+        assert_eq!(c.routed, offered, "routed count disagrees with the cells");
+        assert_eq!(c.direct, direct, "in-tree count disagrees with the cells");
+        assert_eq!(
+            c.routed,
+            c.direct + c.by_codec + c.by_codec_program + c.needs_program + c.refused_listed,
+            "the routed cells do not add up"
+        );
+        assert_eq!(
+            c.cells(),
+            c.routed + c.refused_unlisted + absent,
+            "the cells do not add up"
+        );
+        assert_eq!(
+            c.refused_no_reader + c.refused_no_decoder,
+            c.refused_listed + c.refused_unlisted,
+            "the refusals do not add up"
+        );
+    }
+
+    /// The numbers the table prints, pinned so a change to the table has to
+    /// say so here as well. Every one of them is a count of cells, not an
+    /// estimate: change the table deliberately or not at all.
+    #[test]
+    fn the_headline_numbers() {
+        let c = counts();
+        assert_eq!(c.inputs, 98);
+        assert_eq!(c.outputs, 22);
+        assert_eq!(c.routed, 433);
+        assert_eq!(c.direct, 183);
+        assert_eq!(c.refused_listed, 154);
+        assert_eq!(c.refused_unlisted, 99);
+    }
+
+    #[test]
+    fn a_document_to_an_image_has_no_route() {
+        assert_eq!(cell("docx", "png").state, State::Absent);
+        assert!(!cell("docx", "png").offered);
+    }
+
+    #[test]
+    fn an_image_this_build_cannot_read_is_refused_and_not_offered() {
+        let c = cell("heic", "png");
+        assert_eq!(c.state, State::Refused(Why::NoReader));
+        assert!(!c.offered);
+        assert!(targets("image", "heic").is_empty());
+    }
+
+    #[test]
+    fn an_audio_format_with_no_decoder_is_offered_and_refused() {
+        let c = cell("ac3", "wav");
+        assert!(c.offered, "the window offers wav for a .ac3 file");
+        assert_eq!(c.state, State::Refused(Why::NoDecoder));
+    }
+
+    #[test]
+    fn a_video_frame_from_a_codec_we_decode_is_conditional() {
+        assert_eq!(cell("mp4", "png").state, State::ByCodec);
+        assert!(!cell("mp4", "mp4").offered, "mp4 to mp4 is the file itself");
+        assert_eq!(cell("mkv", "mp4").state, State::ByCodecProgram);
+        assert_eq!(cell("wmv", "mp4").state, State::NeedsProgram);
+        assert_eq!(cell("wmv", "png").state, State::Refused(Why::NoDecoder));
+    }
+
+    #[test]
+    fn a_transport_stream_offers_no_audio_target_route() {
+        assert_eq!(cell("ts", "wav").state, State::Refused(Why::NoReader));
+        assert!(cell("ts", "wav").offered, "the window still offers wav for a .ts file");
+    }
+
+    #[test]
+    fn pptx_is_not_an_output_at_all() {
+        // the refusal for a .pptx output happens before the matrix is
+        // consulted, so there is no column for it
+        assert!(!TARGET_EXTS.contains(&"pptx"));
+        assert_eq!(cell("docx", "pptx").state, State::Absent);
+    }
+
+    #[test]
+    fn a_mesh_round_trip_is_in_tree() {
+        assert_eq!(cell("stl", "obj").state, State::Direct);
+        assert!(!cell("stl", "stl").offered);
+    }
+
+    #[test]
+    fn every_printed_row_has_one_column_per_target() {
+        let text = report();
+        let mut lines = text.lines();
+        let header = lines.next().expect("a header line");
+        let cols = header.split_whitespace().count();
+        assert_eq!(
+            cols,
+            TARGET_EXTS.len() + 2,
+            "the header should be the input name, the kind, and one column per target"
+        );
+        for line in text.lines().skip(1).take(INPUT_EXTS.len()) {
+            assert_eq!(line.split_whitespace().count(), cols, "row: {line}");
+        }
+    }
+}

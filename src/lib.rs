@@ -26,6 +26,7 @@ pub mod jpeg_write;
 pub mod jbig2;
 pub mod csv_read;
 pub mod md_read;
+pub mod matrix;
 pub mod meta;
 pub mod model;
 pub mod ocr;
@@ -150,30 +151,12 @@ impl Default for Args {
 }
 
 pub fn kind_of(ext: &str) -> &'static str {
-    match ext {
-        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "tif" | "tiff" | "gif" | "heic" | "heif"
-        | "avif" | "svg" | "ico" | "tga" | "ppm" | "pgm" | "dds" | "qoi" => "image",
-        "docx" => "docx",
-        "odt" => "odt",
-        "epub" => "epub",
-        "xlsx" => "xlsx",
-        "pptx" => "pptx",
-        "pdf" => "pdf",
-        "md" | "markdown" | "mdown" | "mkd" => "md",
-        "rtf" => "rtf",
-        "ods" | "odp" | "doc" | "xls" | "ppt" => "office",
-        "stl" | "obj" | "gltf" | "glb" => "mesh",
-        "csv" => "csv",
-        "tsv" => "tsv",
-        "html" | "htm" => "html",
-        "txt" | "text" => "txt",
-        "mp4" | "mkv" | "mov" | "webm" | "avi" | "m4v" | "mpg" | "mpeg" | "wmv" | "flv" | "ts"
-        | "m2ts" | "3gp" | "3g2" | "ogv" | "vob" | "mxf" | "dv" | "rm" | "swf" | "wtv" | "usm" => "video",
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma" | "aiff" | "aif" | "ac3"
-        | "eac3" | "amr" | "au" | "caf" | "mka" | "mp2" | "voc" | "wv" | "tta" | "ape" | "dsf"
-        | "dff" | "dts" | "spx" | "m4b" => "audio",
-        _ => "unknown",
+    for (name, kind) in matrix::INPUT_EXTS {
+        if *name == ext {
+            return kind;
+        }
     }
+    "unknown"
 }
 
 pub fn output_kind(out_ext: &str) -> &'static str {
@@ -193,7 +176,7 @@ pub const TARGET_EXTS: &[&str] = &[
     "wav", "flac", "mp4",
 ];
 
-fn canon_ext(e: &str) -> &str {
+pub(crate) fn canon_ext(e: &str) -> &str {
     match e {
         "jpeg" => "jpg",
         "tif" => "tiff",
@@ -205,17 +188,7 @@ fn canon_ext(e: &str) -> &str {
 }
 
 pub fn targets_for(ik: &str, src_ext: &str) -> Vec<&'static str> {
-    let src = canon_ext(src_ext);
-    
-    if ik == "image" && !imgconv::reads_ext(src_ext) {
-        return Vec::new();
-    }
-    TARGET_EXTS
-        .iter()
-        .copied()
-        .filter(|t| *t != src)
-        .filter(|t| !routes(ik, t).is_empty() || !routes(ik, output_kind(t)).is_empty())
-        .collect()
+    matrix::targets(ik, src_ext)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
