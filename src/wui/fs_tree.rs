@@ -21,13 +21,6 @@ pub struct Tree {
     pub root: PathBuf,
     expanded: Vec<PathBuf>,
     pub rows: Vec<Row>,
-    
-    pub filter: String,
-}
-
-pub fn name_matches(filter: &str, name: &str) -> bool {
-    let needle = filter.trim().to_lowercase();
-    needle.is_empty() || name.to_lowercase().contains(&needle)
 }
 
 pub(crate) fn accepted(name: &str) -> bool {
@@ -45,7 +38,6 @@ impl Tree {
             expanded: vec![root.clone()],
             root,
             rows: Vec::new(),
-            filter: String::new(),
         };
         t.rebuild();
         t
@@ -57,9 +49,6 @@ impl Tree {
 
     pub fn toggle(&mut self, p: &Path) {
         
-        if !self.filter.trim().is_empty() {
-            return;
-        }
         if let Some(i) = self.expanded.iter().position(|q| q.as_path() == p) {
             self.expanded.remove(i);
         } else {
@@ -68,102 +57,12 @@ impl Tree {
         self.rebuild();
     }
 
-    pub fn set_filter(&mut self, f: &str) {
-        if self.filter == f {
-            return;
-        }
-        self.filter = f.to_string();
-        self.rebuild();
-    }
-
     pub fn rebuild(&mut self) {
         let mut out = Vec::new();
         let root = self.root.clone();
-        if self.filter.trim().is_empty() {
-            self.walk(&root, 0, &mut out);
-        } else {
-            let filter = self.filter.clone();
-            self.walk_matching(&root, 0, &filter, &mut out);
-        }
+        self.walk(&root, 0, &mut out);
         self.rows = out;
-    }
-
-    fn walk_matching(
-        &self,
-        dir: &Path,
-        depth: u16,
-        filter: &str,
-        out: &mut Vec<Row>,
-    ) -> bool {
-        if out.len() >= MAX_ROWS || depth >= MAX_DEPTH {
-            return false;
-        }
-        let rd = match std::fs::read_dir(dir) {
-            Ok(r) => r,
-            Err(_) => return false,
-        };
-        let mut dirs: Vec<(String, PathBuf)> = Vec::new();
-        let mut files: Vec<(String, PathBuf)> = Vec::new();
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            if is_dir {
-                dirs.push((name, e.path()));
-            } else {
-                files.push((name, e.path()));
-            }
-        }
-        let by_name = |a: &(String, PathBuf), b: &(String, PathBuf)| {
-            a.0.to_lowercase().cmp(&b.0.to_lowercase())
-        };
-        dirs.sort_by(by_name);
-        files.sort_by(by_name);
-        let mut any = false;
-        for (name, path) in dirs {
-            if out.len() >= MAX_ROWS {
-                return any;
-            }
-            let at = out.len();
-            out.push(Row {
-                path: path.clone(),
-                name,
-                dir: true,
-                depth,
-                open: true,
-                accepted: true,
-            });
-            let mut kids = Vec::new();
-            if self.walk_matching(&path, depth + 1, filter, &mut kids) {
-                out.extend(kids);
-                any = true;
-            } else {
-                out.truncate(at);
-            }
-        }
-        for (name, path) in files {
-            if out.len() >= MAX_ROWS {
-                return any;
-            }
-            if name_matches(filter, &name) {
-                let accepted = accepted(&name);
-                out.push(Row {
-                    path,
-                    name,
-                    dir: false,
-                    depth,
-                    open: false,
-                    accepted,
-                });
-                any = true;
-            }
-        }
-        any
-    }
-
-    fn walk(&self, dir: &Path, depth: u16, out: &mut Vec<Row>) {
+    }    fn walk(&self, dir: &Path, depth: u16, out: &mut Vec<Row>) {
         if out.len() >= MAX_ROWS {
             return;
         }
