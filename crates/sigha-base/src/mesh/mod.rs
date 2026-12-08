@@ -416,6 +416,55 @@ mod roundtrip {
         }
     }
 
+
+    /// A glTF file that carries a material and a skin, through the entry points.
+    ///
+    /// The model can hold neither, so both are announced on the read and neither
+    /// may be announced again by a writer. The file is one this program writes
+    /// with the two top-level arrays inserted into the JSON, because a fixture
+    /// built by hand would also have to build the buffer, the accessors and the
+    /// node graph, and that is more machinery than the claim needs.
+    #[test]
+    fn a_gltf_with_a_material_and_a_skin_announces_each_loss_once() {
+        let m = cube(Units::Metres, UpAxis::PlusY);
+        let dir = std::env::temp_dir().join("gltf-extra");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let plain = dir.join("plain.gltf");
+        write_path(&m, &plain).expect("the cube writes as gltf");
+        let text = std::fs::read_to_string(&plain).expect("gltf is text");
+        let extra = "\"materials\":[{\"name\":\"red\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,0.0,0.0,1.0]}}],\"skins\":[{\"name\":\"rig\",\"joints\":[0]}],";
+        let with_extra = format!("{}{}{}", &text[..1], extra, &text[1..]);
+        assert!(with_extra.len() > text.len(), "the insertion has to change the file");
+        // The file without the two arrays must announce neither, so the
+        // assertion below is about the arrays and not about the format.
+        let (_, plain_report) = read_path(&plain).expect("the file this program wrote reads");
+        assert!(!plain_report.has("gltf.materials"), "no material in the file, nothing to announce");
+        assert!(!plain_report.has("gltf.skins"), "no skin in the file, nothing to announce");
+        let path = dir.join("extra.gltf");
+        std::fs::write(&path, with_extra).expect("the fixture file");
+        let (mesh, report) = read_path(&path).expect("a gltf with a material and a skin reads");
+        assert_eq!(mesh.triangles.len(), 12, "the cube is still a cube");
+        // The code is not enough: a person reading "materials were dropped" asks
+        // how many, and a count beside the code is the same move as the named
+        // part count. One material statement and one skin are in the file, so
+        // one of each is what the report has to say.
+        assert_eq!(
+            report.lost(crate::mesh::loss::Kind::Materials),
+            Some(1),
+            "one material statement, announced with its count"
+        );
+        assert_eq!(
+            report.lost(crate::mesh::loss::Kind::Skinning),
+            Some(1),
+            "one skin, announced with its count"
+        );
+        for to in ["stl", "obj", "ply", "gltf", "glb"] {
+            let (_, wn, _) = convert(&mesh, to);
+            let again: Vec<&&str> = wn.iter().filter(|c| c.contains("material") || c.contains("skin")).collect();
+            assert!(again.is_empty(), "{to} announces a loss the read already announced: {again:?}");
+        }
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.
