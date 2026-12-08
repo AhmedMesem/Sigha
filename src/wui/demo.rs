@@ -542,8 +542,11 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
         },
         "txt" | "md" | "html" => match std::fs::read(path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| crate::repair::text_of_bytes(&b).ok_or_else(|| "not readable as text".to_string()))
+            .map_err(|e| format!("{path}: {e}"))
+            .and_then(|b| {
+                crate::repair::text_of_bytes(&b)
+                    .ok_or_else(|| format!("{path}: not readable as text"))
+            })
         {
             Ok(text) => {
                 let lines: Vec<String> = text
@@ -797,6 +800,26 @@ fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
 fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
     debug_assert!(lh_factor > 0.0, "scene sets lh_factor before build");
     lh_factor * crate::wui::tree::text_px(text, px)
+}
+
+// The sentence says what kind of failure it was; the reason names the file and
+// what went wrong with it, which is what a reader can act on. It is shown under
+// the sentence rather than dropped.
+fn fail_reason_note(preview: &Preview) -> Option<String> {
+    match preview {
+        Preview::Error(_, why) => Some(why.clone()),
+        _ => None,
+    }
+}
+
+fn fail_note(preview: &Preview) -> Vec<(String, [u8; 3], EllipsisSide)> {
+    let mut out = Vec::new();
+    if let Some(line) = fail_reason_note(preview) {
+        for l in note_lines(&line) {
+            out.push((l, rgb_of(theme::TEXT_SECONDARY), EllipsisSide::End));
+        }
+    }
+    out
 }
 
 fn note_lines(s: &str) -> Vec<String> {
@@ -5762,6 +5785,8 @@ measured: None,
         }
         
         let preview = self.preview_of(path);
+
+        notes.extend(fail_note(&preview));
         
         if let Preview::Pages { unread, .. } = &preview {
             if *unread > 0 {
@@ -7885,6 +7910,40 @@ mod marker_tests {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    // A failed preview shows the sentence the table has for that kind of
+    // failure, and under it the reason the loader gave: the file it is about
+    // and what went wrong with it.
+    #[test]
+    fn a_failed_preview_names_the_file_and_keeps_the_reason() {
+        let dir = std::env::temp_dir().join(format!("sigha-fail-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+
+        let missing = dir.join("gone.pdf");
+        let path = missing.to_string_lossy().into_owned();
+        let p = load_preview_inner(&path, "pdf");
+        assert!(matches!(p, Preview::Error(Fail::Missing, _)));
+        let note = fail_note(&p);
+        assert!(!note.is_empty(), "a reason is shown under the sentence");
+        let shown: String = note.iter().map(|(l, _, _)| l.as_str()).collect::<Vec<_>>().join("");
+        assert!(shown.contains(&path), "the note names the file: {shown}");
+
+        let fake = dir.join("not-a-picture.png");
+        std::fs::write(&fake, b"this is text, not a picture").expect("a file");
+        let fpath = fake.to_string_lossy().into_owned();
+        let p = load_preview_inner(&fpath, "image");
+        let note = fail_note(&p);
+        assert!(!note.is_empty(), "a reason is shown under the sentence");
+        let shown: String = note.iter().map(|(l, _, _)| l.as_str()).collect::<Vec<_>>().join("");
+        // the reader names the file itself, so the note must not name it twice
+        assert_eq!(
+            shown.matches(&fpath).count(),
+            1,
+            "the file is named once: {shown}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn blank_page() -> Page {
         Page { rgba: std::sync::Arc::new(vec![0u8; 4]), w: 1, h: 1 }
