@@ -109,6 +109,17 @@ pub struct Account {
     pub unreached_by_kind: Vec<(&'static str, usize)>,
     /// Every kind in the file, with its four buckets and its census count.
     pub kinds: Vec<KindRow>,
+    /// How many of the unreachable blocks are external references, and the records
+    /// they hold between them.
+    ///
+    /// Two numbers and not one: a person reads both, "two referenced drawings" and
+    /// "1,110 records from them never arrived", and a total cannot be assembled from
+    /// a first count plus a phrase about the others.
+    pub xref_blocks: usize,
+    pub xref_records: usize,
+    /// The font names the file asks for that the face is standing in for, sorted and
+    /// deduplicated. Empty when no face was substituted, because then nothing was.
+    pub substituted_fonts: Vec<String>,
 }
 
 impl Account {
@@ -261,19 +272,22 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
     // The bucket names what was asked for as well as what was used. "Substituted"
     // on its own tells a person the label is not the one the file wanted; naming
     // both tells them which font to install.
+    // The names the file asks for, once: the reason string and the value a
+    // click-through lists are the same list, and two computations of it are one edit
+    // from disagreeing about which fonts were replaced.
+    let mut asked_names: Vec<String> = drawing
+        .styles
+        .iter()
+        .map(|s| s.font.clone())
+        .filter(|f| !f.is_empty())
+        .collect();
+    asked_names.sort_unstable();
+    asked_names.dedup();
     let text_reason: Option<&'static str> = face.map(|label| {
-        let mut asked: Vec<&str> = drawing
-            .styles
-            .iter()
-            .map(|s| s.font.as_str())
-            .filter(|f| !f.is_empty())
-            .collect();
-        asked.sort_unstable();
-        asked.dedup();
-        let asked = if asked.is_empty() {
+        let asked = if asked_names.is_empty() {
             "the font the style names".to_string()
         } else {
-            asked.join(", ")
+            asked_names.join(", ")
         };
         let why = format!("placed with {label} substituted for {asked}, which the file does not carry");
         &*Box::leak(why.into_boxed_str())
@@ -548,6 +562,12 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
     }
     kinds.sort_by(|a, b| b.census.cmp(&a.census).then(a.kind.cmp(b.kind)));
 
+    let xref_blocks = unreached.iter().filter(|(n, _)| n.to_ascii_lowercase().starts_with("xref")).count();
+    let xref_records: usize = unreached
+        .iter()
+        .filter(|(n, _)| n.to_ascii_lowercase().starts_with("xref"))
+        .map(|(_, c)| *c)
+        .sum();
     Account {
         model_records,
         block_records,
@@ -556,6 +576,9 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
         buckets,
         unreached_blocks: unreached,
         unreached_by_kind,
+        xref_blocks,
+        xref_records,
+        substituted_fonts: if face.is_some() { asked_names } else { Vec::new() },
         kinds,
     }
 }
@@ -585,6 +608,27 @@ mod tests {
     }
 
     #[test]
+    fn the_xref_and_the_substituted_fonts_are_values_and_not_sentences() {
+        // The floorplan references two drawings, not one: 885 records in
+        // xref-Bishop-Overland-08 and 2 in the other, which the prose line at the top
+        // of the account could only count as "1 other xref block(s) like it". A
+        // headline that prints the total cannot be assembled from that sentence.
+        let (d, r) = floorplan();
+        let a = account_with_face(&d, &r, Some("LiberationSans-Regular"));
+        assert_eq!(a.xref_blocks, 2);
+        assert_eq!(a.xref_records, 887);
+        assert_eq!(
+            a.substituted_fonts,
+            vec!["AMGDT", "arial.ttf", "genltshp.shx", "isocp.shx", "ltypeshp.shx"],
+            "the five names the file asks for, sorted and deduplicated"
+        );
+        // With no face there is no substitution, so there are no names to list: an
+        // empty list here means nothing was replaced, not that the names were lost.
+        let b = account(&d, &r);
+        assert!(b.substituted_fonts.is_empty());
+    }
+
+    #[test]
     fn a_real_plan_closes_and_names_the_block_nothing_reaches() {
         let (d, r) = floorplan();
         let a = account(&d, &r);
@@ -610,6 +654,9 @@ mod tests {
             buckets: vec![Bucket { family: Family::Drawn, name: "line", count: 1, reason: "" }],
             unreached_blocks: vec![],
             unreached_by_kind: vec![],
+            xref_blocks: 0,
+            xref_records: 0,
+            substituted_fonts: vec![],
             kinds: vec![KindRow {
                 kind: "line",
                 drawn: 1,
