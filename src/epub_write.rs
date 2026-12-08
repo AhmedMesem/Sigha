@@ -234,7 +234,7 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 
 pub fn write_modified(doc: &Doc, out: &str, modified: Option<std::time::SystemTime>) -> Res<()> {
     ensure_parent(out)?;
-    crate::util::write_atomic_with(out, |f| write_zip(doc, f, modified))
+    crate::util::write_new_with(out, |f| write_zip(doc, f, modified))
 }
 
 fn write_zip(doc: &Doc, f: &mut std::fs::File, modified: Option<std::time::SystemTime>) -> Res<()> {

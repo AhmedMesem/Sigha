@@ -366,7 +366,7 @@ pub fn write_pix_meta(
     }
     })();
     let data = data?;
-    crate::util::write_atomic(output, &data)
+    crate::util::write_new(output, &data)
 }
 
 #[cfg(test)]

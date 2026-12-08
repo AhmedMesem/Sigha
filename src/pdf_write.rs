@@ -1761,7 +1761,7 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
     );
 
     crate::util::ensure_parent(out)?;
-    crate::util::write_atomic(out, &buf)?;
+    crate::util::write_new(out, &buf)?;
     Ok(())
 }
 

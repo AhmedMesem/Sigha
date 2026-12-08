@@ -1,5 +1,5 @@
 use crate::refusal::{Refusal, RefusalKind};
-use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
+use crate::util::{ensure_parent, ext_of, human_size, which, write_new, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
 use crate::codecs::enc::mkv_write::{self, MkvWriter};
 use crate::codecs::media::container::{avi, avi_mux, mpegts, mpegts_mux};
@@ -288,7 +288,7 @@ pub fn to_gif(
     
     let bytes = crate::gif_write::encode_frames_dithered(&frames, delay_cs)
         .map_err(|e| Refusal::write_failed(format!("{out}: {e}")))?;
-    write_atomic(out, &bytes).map_err(Refusal::write_failed)?;
+    write_new(out, &bytes).map_err(Refusal::write_failed)?;
     let mut line = format!(
         "{} frame(s) at {} fps ({} cs per frame), {}x{}",
         frames.len(),
@@ -960,7 +960,7 @@ fn transcode_ours(
         }
     }
     let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
-    write_atomic(out, &file).map_err(Ours::Failed)
+    write_new(out, &file).map_err(Ours::Failed)
 }
 
 /// Whether a container can hold this audio codec as it stands. Only the

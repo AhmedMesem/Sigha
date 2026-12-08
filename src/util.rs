@@ -201,15 +201,39 @@ fn marked_read_only(p: &std::fs::Permissions) -> bool {
 }
 
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
+    write_atomic_with(path, |f| body_of(path, bytes, f))
+}
+
+/// Write a new file at `path`, and never over one that is already there.
+///
+/// The write is the same as `write_atomic`: a temporary file beside the
+/// destination, synced, then landed. The landing is what differs. A rename
+/// replaces whatever is at the name, which is right for a save and wrong for
+/// an output: two conversions choosing the same name at the same moment, in
+/// two processes that cannot see each other's choices, would each land on it,
+/// and the second would take the first one's file with nothing reported.
+///
+/// A hard link fails when something is already at the name, so a name taken in
+/// the moment between choosing it and having the bytes ready is not written
+/// over: the next free name beside it is taken and the file lands there. If no
+/// name is free the write fails and says so; it never falls back to the name it
+/// was given.
+///
+/// The temporary file is made in the destination's own directory, which is what
+/// keeps the link inside one filesystem. Moving the temporary file to a shared
+/// directory later would make every write fail at the link.
+pub fn write_new(path: &str, bytes: &[u8]) -> Res<()> {
+    write_new_with(path, |f| body_of(path, bytes, f))
+}
+
+fn body_of(path: &str, bytes: &[u8], f: &mut std::fs::File) -> Res<()> {
     use std::io::Write;
     let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
-    write_atomic_with(path, |f| {
-        let body = match stop {
-            Some(k) if k < bytes.len() => &bytes[..k],
-            _ => bytes,
-        };
-        f.write_all(body).map_err(|e| format!("{}: {}", path, e))
-    })
+    let body = match stop {
+        Some(k) if k < bytes.len() => &bytes[..k],
+        _ => bytes,
+    };
+    f.write_all(body).map_err(|e| format!("{}: {}", path, e))
 }
 
 pub fn crash_point_before_rename() {
@@ -219,9 +243,39 @@ pub fn crash_point_before_rename() {
 }
 
 pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
-    let p = std::path::Path::new(path);
+    write_landing(path, body, Landing::Replace)
+}
 
-    let kept_mode = match std::fs::metadata(p) {
+/// The same write as `write_atomic_with`, landing without replacing anything.
+pub fn write_new_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
+    write_landing(path, body, Landing::Fresh)
+}
+
+/// What a write does when something is already at the name it was given.
+///
+/// This is a separate entry point and not a flag on one writer, because a
+/// writer that was not asked to replace should not be able to: with a flag,
+/// every existing caller would carry the capability, and one wrong argument
+/// would be a file lost with nothing reported.
+enum Landing {
+    /// A save: the file at the name is the one being replaced, on purpose.
+    Replace,
+    /// An output: a file at the name is somebody else's, and stays.
+    Fresh,
+}
+
+/// The permissions a new copy inherits from the file it replaces. A fresh
+/// landing replaces nothing, so it inherits nothing and is not refused over a
+/// file it is not going to touch.
+fn kept_mode_for(
+    p: &std::path::Path,
+    path: &str,
+    landing: &Landing,
+) -> Res<Option<std::fs::Permissions>> {
+    if matches!(landing, Landing::Fresh) {
+        return Ok(None);
+    }
+    match std::fs::metadata(p) {
         Ok(m) => {
             let mode = m.permissions();
             if marked_read_only(&mode) {
@@ -230,15 +284,23 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
                     mode_bits(&mode)
                 ));
             }
-            Some(mode)
+            Ok(Some(mode))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            return Err(format!(
-                "{path}: nothing was written, the file's permissions could not be read, so the new copy could be readable by more people than the old one ({e})"
-            ))
-        }
-    };
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "{path}: nothing was written, the file's permissions could not be read, so the new copy could be readable by more people than the old one ({e})"
+        )),
+    }
+}
+
+fn write_landing(
+    path: &str,
+    body: impl FnOnce(&mut std::fs::File) -> Res<()>,
+    landing: Landing,
+) -> Res<()> {
+    let p = std::path::Path::new(path);
+
+    let kept_mode = kept_mode_for(p, path, &landing)?;
     let dir = match p.parent().filter(|d| !d.as_os_str().is_empty()) {
         Some(d) => d.to_path_buf(),
         None => std::path::PathBuf::from("."),
@@ -278,19 +340,59 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
         
         drop(f);
         crash_point_before_rename();
-        return match std::fs::rename(&tmp, p) {
-            Ok(()) => {
-                
-                if let Ok(d) = std::fs::File::open(&dir) {
-                    let _ = d.sync_all();
+        if matches!(landing, Landing::Replace) {
+            return match std::fs::rename(&tmp, p) {
+                Ok(()) => {
+                    if let Ok(d) = std::fs::File::open(&dir) {
+                        let _ = d.sync_all();
+                    }
+                    Ok(())
                 }
-                Ok(())
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    Err(format!("{path}: nothing was written, the original is untouched ({e})"))
+                }
+            };
+        }
+        let mut target = p.to_path_buf();
+        loop {
+            match std::fs::hard_link(&tmp, &target) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    if let Ok(d) = std::fs::File::open(&dir) {
+                        let _ = d.sync_all();
+                    }
+                    if target != p {
+                        // The name was taken between choosing it and having the
+                        // bytes ready. The report has to say which name was
+                        // used, or the person is pointed at a file they do not
+                        // have.
+                        let asked = p
+                            .file_name()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.to_string());
+                        NUMBERED.with(|n| *n.borrow_mut() = Some(asked));
+                        let used = target.to_string_lossy().into_owned();
+                        LAST_CLAIM.with(|n| *n.borrow_mut() = Some(used));
+                    }
+                    return Ok(());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let want = target.to_string_lossy().into_owned();
+                    match free_path(&want) {
+                        Ok(next) => target = std::path::PathBuf::from(next),
+                        Err(why) => {
+                            let _ = std::fs::remove_file(&tmp);
+                            return Err(why);
+                        }
+                    }
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(format!("{path}: nothing was written ({e})"));
+                }
             }
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                Err(format!("{path}: nothing was written, the original is untouched ({e})"))
-            }
-        };
+        }
     }
     Err(format!("{path}: nothing was written, the original is untouched, because no temporary file could be made beside it"))
 }
@@ -840,6 +942,65 @@ mod tests {
         names.release(&first);
         let again = names.reserve(&want).expect("the released name is free again");
         assert_eq!(again, want, "a released name comes back, or a folder fills up over one run");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_file_lands_beside_a_name_that_is_taken() {
+        let dir = scratch("fresh-landing");
+        let path = dir.join("report.pdf");
+        let p = path.to_string_lossy().into_owned();
+        clear_numbered_fallback();
+        write_new(&p, b"first").expect("the name is free");
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        write_new(&p, b"second").expect("a taken name is another name, not an error");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"first",
+            "a new file must never be written over one that is already there"
+        );
+        let beside = dir.join("report-2.pdf");
+        assert_eq!(
+            std::fs::read(&beside).unwrap(),
+            b"second",
+            "the second write lands beside the first"
+        );
+        assert_eq!(
+            numbered_fallback().as_deref(),
+            Some("report.pdf"),
+            "the report has to say which name was taken, or the person is pointed at a file they did not get"
+        );
+        clear_numbered_fallback();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_file_leaves_no_temporary_behind() {
+        let dir = scratch("fresh-temp");
+        let path = dir.join("out.png").to_string_lossy().into_owned();
+        write_new(&path, b"bytes").expect("the name is free");
+        assert_eq!(std::fs::read(&path).unwrap(), b"bytes");
+        let left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("sigha-tmp"))
+            .collect();
+        assert!(left.is_empty(), "a landed file leaves no temporary beside it: {left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_still_replaces_the_file_it_was_given() {
+        let dir = scratch("save-replaces");
+        let path = dir.join("notes.txt").to_string_lossy().into_owned();
+        std::fs::write(&path, b"first").unwrap();
+        write_atomic(&path, b"second").expect("a save replaces the file it names");
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        assert!(
+            !dir.join("notes-2.txt").exists(),
+            "a save must not leave the old file behind under a second name"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -154,5 +154,5 @@ fn samples_of(img: &Pix) -> (u32, u32, u16, u16, u16, Vec<u8>, u16) {
 
 pub fn save(img: &Pix, path: &str) -> Result<(), String> {
     let data = encode(img);
-    crate::util::write_atomic(path, &data)
+    crate::util::write_new(path, &data)
 }

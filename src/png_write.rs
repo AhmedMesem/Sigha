@@ -78,7 +78,7 @@ fn encode_full(img: &Pix, filter: Option<u8>, icc: Option<&[u8]>, effort: Effort
 
 pub fn save(img: &Pix, path: &str) -> Result<(), String> {
     let data = encode(img);
-    crate::util::write_atomic(path, &data)
+    crate::util::write_new(path, &data)
 }
 
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {

@@ -211,7 +211,7 @@ const DOC_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 pub fn write(doc: &Doc, out: &str) -> Res<()> {
     ensure_parent(out)?;
     
-    crate::util::write_atomic_with(out, |f| write_zip(doc, f))
+    crate::util::write_new_with(out, |f| write_zip(doc, f))
 }
 
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
