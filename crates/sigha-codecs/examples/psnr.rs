@@ -5,6 +5,17 @@
 //! not used for it: given two raw inputs whose frame rates are not forced it
 //! pairs the wrong frames and the answer depends on how it was invoked.
 //!
+//!
+//! The encode table's quality column, with the recipe it belongs to:
+//!
+//!   clip:    https://media.xiph.org/video/derf/y4m/foreman_cif.y4m, 352x288
+//!            yuv420p 29.97 fps, 300 frames (720p rows: 720p50_parkrun_ter.y4m,
+//!            1280x720 50 fps, 30 frames)
+//!   usage:   psnr source.yuv decoded.yuv 352 288 300
+//!   decoded: ffmpeg -i out.h264 -f rawvideo -pix_fmt yuv420p decoded.yuv
+//!
+//! It prints one line per frame and a final line with the aggregate.
+//!
 //! usage: psnr <a.yuv> <b.yuv> <width> <height> [frames]
 
 use std::io::Read;
