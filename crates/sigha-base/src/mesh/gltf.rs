@@ -369,7 +369,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
             "gltf.materials",
             Kind::Materials,
             mats + imgs,
-            format!("{} material(s) and {} image(s) are not read, so every surface comes out as plain geometry", mats, imgs),
+            format!("{} material statements are not read, so every surface comes out as plain geometry", mats + imgs),
         );
     }
     let mut buffers = vec![];

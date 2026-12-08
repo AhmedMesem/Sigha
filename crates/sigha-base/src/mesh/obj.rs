@@ -39,6 +39,7 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     let mut part: Option<(String, usize)> = None;
     let mut dropped_vt = 0usize;
     let mut ngons = 0usize;
+    let mut smoothing: Vec<String> = vec![];
     let mut skipped_lines = 0usize;
     let mut skipped_points = 0usize;
     let mut skipped_freeform = 0usize;
@@ -118,7 +119,12 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
                 }
             }
             "usemtl" => report.loss("obj.usemtl", Kind::Materials, 1, format!("material assignment ignored: {}", args.join(" "))),
-            "s" => report.loss("obj.smoothing", Kind::SmoothingGroups, 1, "smoothing groups ignored".into()),
+            "s" => {
+                let group = args.join(" ");
+                if !smoothing.contains(&group) {
+                    smoothing.push(group);
+                }
+            }
             "usemap" | "maplib" => report.loss("obj.maps", Kind::TextureMapDeclarations, 1, format!("{} ignored", toks[0])),
             "l" => skipped_lines += 1,
             "p" => skipped_points += 1,
@@ -129,6 +135,14 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         }
     }
 
+    if !smoothing.is_empty() {
+        report.loss(
+            "obj.smoothing",
+            Kind::SmoothingGroups,
+            smoothing.len(),
+            "smoothing groups ignored".into(),
+        );
+    }
     if ngons > 0 {
         report.loss(
             "obj.polygons",

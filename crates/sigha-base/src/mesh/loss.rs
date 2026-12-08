@@ -166,7 +166,7 @@ impl Kind {
     pub fn id(self) -> &'static str {
         match self {
             Kind::TextureCoordinates => "texture coordinates",
-            Kind::Materials => "materials",
+            Kind::Materials => "material statements",
             Kind::SmoothingGroups => "smoothing groups",
             Kind::TextureMapDeclarations => "texture map declarations",
             Kind::PolygonsTriangulated => "polygons triangulated",
@@ -455,12 +455,12 @@ const READ_PLY: &[Row] = &[
         short: "texture coordinates",
     },
     Row {
-        code: "ply.colors",
+        code: "ply.attributes",
         kind: Kind::VertexAttributes,
-        what: "vertex colours",
-        why: "colour is not a field, so a coloured mesh arrives grey",
+        what: "vertex attributes other than position and normal: colour, and any property this reader does not know",
+        why: "colour is not a field, so a coloured mesh arrives grey, and an unknown property has nowhere to go",
         emitted_by: "ply.rs read",
-        short: "vertex colours",
+        short: "vertex attributes",
     },
     Row {
         code: "ply.polygons",
