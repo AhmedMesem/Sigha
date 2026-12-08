@@ -177,11 +177,94 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     Ok((w, h))
 }
 
+/// What the drawing says about line weight, as the lines the loss table carries.
+///
+/// Two numbers are printed wherever the floor decides: the width the file states,
+/// converted, and the floor it was raised to. A table that printed only the
+/// result would say "drawn at 1 px" and leave a reader unable to tell whether the
+/// file asked for that or whether we did.
+///
+/// The scale is stated at a reference page width rather than the page's own,
+/// because every weight's ratio to the floor is the same at any width: a page
+/// twice as wide draws a line twice as thick and its floor is twice as thick too.
+/// Naming the reference is what keeps the two numbers concrete.
+fn weight_lines(drawing: &Drawing) -> String {
+    const REF_W: f64 = 1600.0;
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let span_x = (extents.1[0] - extents.0[0]).abs().max(1e-9);
+    let scale = REF_W / span_x;
+    let floor = 1.0f64;
+    let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
+    let mut drawn = 0usize;
+    let mut stated = 0usize;
+    let mut unknown = 0usize;
+    let mut below = 0usize;
+    let mut narrowest: Option<(f64, f64)> = None;
+    let mut widest: Option<(f64, f64)> = None;
+    for (_layer, _color, _g, mm) in drawing.drawn_entities_weighted() {
+        drawn += 1;
+        let mm = match mm {
+            Some(mm) if per_metre > 0.0 => mm as f64,
+            _ => {
+                unknown += 1;
+                continue;
+            }
+        };
+        stated += 1;
+        let px = mm / 1000.0 * per_metre * scale;
+        if px < floor {
+            below += 1;
+        }
+        if narrowest.map_or(true, |(_, p)| px < p) {
+            narrowest = Some((mm, px));
+        }
+        if widest.map_or(true, |(_, p)| px > p) {
+            widest = Some((mm, px));
+        }
+    }
+    if drawn == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    out.push_str(&format!(
+        "line weights: {stated} of {drawn} drawn entities state a weight; {unknown} do not and are drawn at the {floor} px floor\n"
+    ));
+    if per_metre <= 0.0 {
+        out.push_str(&format!(
+            "line weights: the drawing does not state its unit, so a stated weight cannot be turned into pixels - every line is drawn at the {floor} px floor\n"
+        ));
+        return out;
+    }
+    if let Some((mm, px)) = narrowest {
+        let scale_txt = format!("{scale:.2} px per unit at {REF_W:.0} px across");
+        if below == stated {
+            out.push_str(&format!(
+                "line weights: every stated weight is below the floor at this size - the narrowest is {mm:.2} mm, which is {px:.2} px ({scale_txt}), and the floor is {floor} px, so this page draws every line at the floor and the file's weights are not visible in it\n"
+            ));
+        } else if below > 0 {
+            out.push_str(&format!(
+                "line weights: {below} of {stated} stated weights are below the floor at this size - the narrowest is {mm:.2} mm, which is {px:.2} px ({scale_txt}), against a floor of {floor} px, so the floor decides those\n"
+            ));
+        } else if let Some((wmm, wpx)) = widest {
+            out.push_str(&format!(
+                "line weights: the widest stated weight is {wmm:.2} mm, which is {wpx:.2} px ({scale_txt}), and the floor is {floor} px\n"
+            ));
+        }
+    }
+    out
+}
+
 /// The losses the reader recorded, as the table that travels with the export.
 pub fn loss_table(report: &Report, drawing: &Drawing) -> String {
     // The partition, not the exception list: every record in one bucket, the total
     // at the top, and the sum printed so a person can check the arithmetic.
-    crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text()
+    let mut text =
+        crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text();
+    text.push_str(&weight_lines(drawing));
+    text
 }
 
 /// Write the loss table beside the page.
@@ -200,6 +283,40 @@ mod tests {
         dxf::read(&bytes).expect("the fixture reads")
     }
 
+    /// Two lines a hundred units long, one stating 0.50 mm and one 0.13 mm, in a
+    /// file that declares millimetres, with the bound set to 0..100 by two points
+    /// so neither measured line sits on the page edge.
+    fn synthetic_weighted_dxf() -> String {
+        let mut s = String::new();
+        s.push_str("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n");
+        s.push_str("0\nSECTION\n2\nENTITIES\n");
+        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n30\n11\n100\n21\n30\n370\n50\n");
+        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n70\n11\n100\n21\n70\n370\n13\n");
+        s.push_str("0\nPOINT\n8\n0\n10\n0\n20\n0\n");
+        s.push_str("0\nPOINT\n8\n0\n10\n100\n20\n100\n");
+        s.push_str("0\nENDSEC\n0\nEOF\n");
+        s
+    }
+
+    #[test]
+    fn the_weight_lines_print_the_width_when_the_floor_does_not_decide() {
+        // The other side of the sentence: a file whose stated weights are above
+        // the floor must print the width it is drawn at, not the floor it escaped.
+        // Same fixture as the measurement test, so the two agree on the scale.
+        let s = synthetic_weighted_dxf();
+        let (drawing, _r) = dxf::read(&s.replace('\n', "\r\n").into_bytes()).expect("the reader takes it");
+        let text = weight_lines(&drawing);
+        // Four drawn entities: the two lines, which state a weight, and the two
+        // points that set the bound and state none. A point inks nothing, so it is
+        // in the count and not in the picture.
+        assert!(
+            text.contains("line weights: 2 of 4 drawn entities state a weight; 2 do not"),
+            "{text}"
+        );
+        assert!(text.contains("the widest stated weight is 0.50 mm, which is 8.00 px"), "{text}");
+        assert!(!text.contains("below the floor"), "the floor does not decide here: {text}");
+    }
+
     #[test]
     fn a_stated_weight_draws_at_its_own_width_and_the_unit_is_what_decides_it() {
         // A hundred units across at 1600 px is 16 px per unit, and the file states
@@ -213,14 +330,7 @@ mod tests {
         // neither measured line sits on the page edge, where half of every stroke
         // is outside the frame and clipping would be measured instead of width. A
         // point inks nothing, so the bands are the two lines and only those.
-        let mut s = String::new();
-        s.push_str("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n");
-        s.push_str("0\nSECTION\n2\nENTITIES\n");
-        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n30\n11\n100\n21\n30\n370\n50\n");
-        s.push_str("0\nLINE\n8\n0\n10\n0\n20\n70\n11\n100\n21\n70\n370\n13\n");
-        s.push_str("0\nPOINT\n8\n0\n10\n0\n20\n0\n");
-        s.push_str("0\nPOINT\n8\n0\n10\n100\n20\n100\n");
-        s.push_str("0\nENDSEC\n0\nEOF\n");
+        let s = synthetic_weighted_dxf();
         let (drawing, _r) = dxf::read(&s.replace('\n', "\r\n").into_bytes()).expect("the reader takes it");
         let (rgba, w, h) = page(&drawing, 1600).expect("a page");
         // Each line is a horizontal band, so the ink in a row divided by the page
@@ -359,6 +469,21 @@ mod tests {
         assert!(text.contains("reached, not drawn"), "{text}");
         assert!(text.contains("hatch"), "{text}");
         assert!(text.contains("not reached from model space"), "{text}");
+        // The weights, and the floor saying which of the two numbers decided:
+        // this fixture states 0.00 mm on eight entities and nothing else, so every
+        // stated weight is below the floor and the table has to say so with both
+        // numbers rather than printing "1 px" and letting a reader guess.
+        // Measured on this fixture: 1647 drawn entities, of which 4 carry a
+        // stated weight and the other 1643 fall to the layer, which states
+        // nothing. The eight entities the file marks 370 = 0 include four inside
+        // blocks that nothing places, so four is the drawn count, not eight.
+        assert!(
+            text.contains("line weights: 4 of 1647 drawn entities state a weight; 1643 do not and are drawn at the 1 px floor"),
+            "{text}"
+        );
+        assert!(text.contains("every stated weight is below the floor at this size"), "{text}");
+        assert!(text.contains("0.00 mm, which is 0.00 px"), "{text}");
+        assert!(text.contains("the floor is 1 px"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
