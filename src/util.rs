@@ -669,7 +669,7 @@ fn sweep_stale(dir: &std::path::Path) {
 
 static SWEPT: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
-fn sweep_once(dir: &std::path::Path) {
+pub(crate) fn sweep_once(dir: &std::path::Path) {
     let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     {
         
