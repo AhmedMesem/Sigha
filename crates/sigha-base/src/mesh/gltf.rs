@@ -349,7 +349,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     if !list(&j, "skins").is_empty() {
         report.loss(
             "gltf.skins",
-            Kind::Motion,
+            Kind::Skinning,
             list(&j, "skins").len(),
             "skins ignored; geometry is the bind pose".into(),
         );
@@ -357,7 +357,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     if !list(&j, "animations").is_empty() {
         report.loss(
             "gltf.animations",
-            Kind::Motion,
+            Kind::Animation,
             list(&j, "animations").len(),
             "animations ignored".into(),
         );

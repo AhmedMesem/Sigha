@@ -40,6 +40,94 @@ impl Side {
     }
 }
 
+/// The cost classes a picker offers. Sixteen across the whole program, one
+/// per way a conversion can change what a person gets; a mesh conversion can
+/// reach eight of them and no more.
+///
+/// A class is coarser than a Kind on purpose: the picker shows a handful of
+/// lines before the conversion, and the result line shows the kinds and their
+/// counts after it. A kind that fits no class would be a class we have not
+/// found yet, so `Kind::class` is a total function and the test below pins how
+/// many kinds land in each class.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Class {
+    NothingLost,
+    AppearanceLost,
+    ShadingChanged,
+    StructureAndNamesLost,
+    MotionLost,
+    NumbersChanged,
+    FileFeaturesDropped,
+    ContentApproximated,
+    TextOnly,
+    ReEncoded,
+    PaletteLimited,
+    FixedResolution,
+    CharactersReadFromPixels,
+    StructureRebuilt,
+    OneFrameOnly,
+    SoundOnly,
+}
+
+impl Class {
+    /// The stable name of this class, the one a picker or a translated string
+    /// keys on.
+    pub fn id(self) -> &'static str {
+        match self {
+            Class::NothingLost => "nothing lost",
+            Class::AppearanceLost => "appearance lost",
+            Class::ShadingChanged => "shading changed",
+            Class::StructureAndNamesLost => "structure and names lost",
+            Class::MotionLost => "motion lost",
+            Class::NumbersChanged => "numbers changed",
+            Class::FileFeaturesDropped => "file features dropped",
+            Class::ContentApproximated => "content approximated",
+            Class::TextOnly => "text only",
+            Class::ReEncoded => "re-encoded",
+            Class::PaletteLimited => "palette limited",
+            Class::FixedResolution => "fixed resolution",
+            Class::CharactersReadFromPixels => "characters read from pixels",
+            Class::StructureRebuilt => "structure rebuilt",
+            Class::OneFrameOnly => "one frame only",
+            Class::SoundOnly => "sound only",
+        }
+    }
+
+    /// Every class, for the tests that walk them.
+    pub const ALL: &'static [Class] = &[
+        Class::NothingLost,
+        Class::AppearanceLost,
+        Class::ShadingChanged,
+        Class::StructureAndNamesLost,
+        Class::MotionLost,
+        Class::NumbersChanged,
+        Class::FileFeaturesDropped,
+        Class::ContentApproximated,
+        Class::TextOnly,
+        Class::ReEncoded,
+        Class::PaletteLimited,
+        Class::FixedResolution,
+        Class::CharactersReadFromPixels,
+        Class::StructureRebuilt,
+        Class::OneFrameOnly,
+        Class::SoundOnly,
+    ];
+}
+
+/// How many of the kinds land in each class. The test below computes the same
+/// counts from `Kind::class` and fails when they disagree, so a reclassified
+/// kind cannot leave this list behind.
+pub const CLASS_COUNTS: &[(Class, usize)] = &[
+    (Class::NothingLost, 1),
+    (Class::AppearanceLost, 5),
+    (Class::ShadingChanged, 3),
+    (Class::StructureAndNamesLost, 4),
+    (Class::MotionLost, 2),
+    (Class::NumbersChanged, 2),
+    (Class::FileFeaturesDropped, 3),
+    (Class::ContentApproximated, 1),
+];
+
 /// The kinds of thing a mesh conversion can lose.
 ///
 /// One name per kind, here and nowhere else: the table below points at these,
@@ -55,7 +143,8 @@ pub enum Kind {
     TextureMapDeclarations,
     PolygonsTriangulated,
     VertexAttributes,
-    Motion,
+    Skinning,
+    Animation,
     NonTrianglePrimitives,
     ExtensionData,
     NodeHierarchy,
@@ -82,7 +171,8 @@ impl Kind {
             Kind::TextureMapDeclarations => "texture map declarations",
             Kind::PolygonsTriangulated => "polygons triangulated",
             Kind::VertexAttributes => "vertex attributes",
-            Kind::Motion => "motion",
+            Kind::Skinning => "skinning",
+            Kind::Animation => "animation",
             Kind::NonTrianglePrimitives => "non-triangle primitives",
             Kind::ExtensionData => "extension data",
             Kind::NodeHierarchy => "node hierarchy",
@@ -112,6 +202,33 @@ impl Kind {
         )
     }
 
+    /// The picker class this kind belongs to. Total on purpose: a kind that
+    /// fits no class would mean the class vocabulary is missing one, and that
+    /// has to be a decision, not an omission.
+    pub fn class(self) -> Class {
+        match self {
+            Kind::UnreferencedVertices => Class::NothingLost,
+            Kind::TextureCoordinates
+            | Kind::Materials
+            | Kind::TextureMapDeclarations
+            | Kind::VertexAttributes
+            | Kind::FacetAttributeBytes => Class::AppearanceLost,
+            Kind::SmoothingGroups
+            | Kind::CornerNormalsPartlyGiven
+            | Kind::PerCornerNormalsAveraged => Class::ShadingChanged,
+            Kind::NodeHierarchy
+            | Kind::ObjectGroupDistinction
+            | Kind::PartNames
+            | Kind::PartNameCharacters => Class::StructureAndNamesLost,
+            Kind::Skinning | Kind::Animation => Class::MotionLost,
+            Kind::Precision | Kind::UnitsAndUpAxis => Class::NumbersChanged,
+            Kind::NonTrianglePrimitives
+            | Kind::ExtensionData
+            | Kind::LineAndPointElements => Class::FileFeaturesDropped,
+            Kind::PolygonsTriangulated => Class::ContentApproximated,
+        }
+    }
+
     /// Every kind, in declaration order, for the tests that walk them.
     pub const ALL: &'static [Kind] = &[
         Kind::TextureCoordinates,
@@ -120,7 +237,8 @@ impl Kind {
         Kind::TextureMapDeclarations,
         Kind::PolygonsTriangulated,
         Kind::VertexAttributes,
-        Kind::Motion,
+        Kind::Skinning,
+        Kind::Animation,
         Kind::NonTrianglePrimitives,
         Kind::ExtensionData,
         Kind::NodeHierarchy,
@@ -153,6 +271,10 @@ pub struct Row {
     /// The note code that announces this drop; empty when nothing announces it.
     pub code: &'static str,
     /// What kind of information this is, in the vocabulary the picker reads.
+    /// The count recorded beside it counts what the sentence counts, and a
+    /// sentence that prints the number says what it counts: the OBJ material
+    /// count is statements the file made, so no sentence may print it beside
+    /// the word materials.
     pub kind: Kind,
     /// What does not survive, in the user's terms.
     pub what: &'static str,
@@ -283,7 +405,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.skins",
-        kind: Kind::Motion,
+        kind: Kind::Skinning,
         what: "skinning: joints, weights and the shape a pose would give",
         why: "skins are ignored and the bind pose is kept",
         emitted_by: "gltf.rs read",
@@ -291,7 +413,7 @@ const READ_GLTF: &[Row] = &[
     },
     Row {
         code: "gltf.animations",
-        kind: Kind::Motion,
+        kind: Kind::Animation,
         what: "animation",
         why: "nothing in the model moves",
         emitted_by: "gltf.rs read",
@@ -352,11 +474,19 @@ const MODEL_ROWS: &[Row] = &[
     },
     Row {
         code: "",
-        kind: Kind::Motion,
-        what: "skinning, animation and morph targets",
+        kind: Kind::Skinning,
+        what: "skinning: joints, weights and the shape a pose would give",
         why: "the model is one static set of triangles",
         emitted_by: "model.rs Mesh, silent",
-        short: "motion",
+        short: "skinning",
+    },
+    Row {
+        code: "",
+        kind: Kind::Animation,
+        what: "animation and morph targets",
+        why: "nothing in the model moves",
+        emitted_by: "model.rs Mesh, silent",
+        short: "animation",
     },
     Row {
         code: "convention",
@@ -639,5 +769,65 @@ mod tests {
             writing.iter().any(|r| r.what.contains("part names")),
             "the dispatcher writes binary STL, so names do not survive"
         );
+    }
+
+    const SOURCE_FILES: &[&str] = &["model.rs", "obj.rs", "stl.rs", "gltf.rs"];
+
+    #[test]
+    fn the_class_table_matches_what_the_kinds_name() {
+        let mut seen: Vec<(Class, usize)> = Vec::new();
+        for k in Kind::ALL {
+            let c = k.class();
+            assert!(
+                Class::ALL.contains(&c),
+                "kind '{}' names a class that is not in Class::ALL",
+                k.id()
+            );
+            match seen.iter_mut().find(|(s, _)| *s == c) {
+                Some((_, n)) => *n += 1,
+                None => seen.push((c, 1)),
+            }
+        }
+        assert_eq!(
+            seen.len(),
+            CLASS_COUNTS.len(),
+            "the kinds reach a different number of classes than the table lists"
+        );
+        for (c, n) in CLASS_COUNTS {
+            let got = seen.iter().find(|(s, _)| s == c).map(|(_, n)| *n).unwrap_or(0);
+            assert_eq!(
+                got, *n,
+                "class '{}' has {} kinds in the table and {} in the kinds",
+                c.id(),
+                n,
+                got
+            );
+        }
+    }
+
+    #[test]
+    fn every_class_has_a_unique_name() {
+        for c in Class::ALL {
+            assert_eq!(
+                Class::ALL.iter().filter(|o| o.id() == c.id()).count(),
+                1,
+                "class id '{}' is used twice",
+                c.id()
+            );
+        }
+    }
+
+    #[test]
+    fn every_row_says_which_file_emits_it() {
+        for (side, row) in all_rows() {
+            let file = row.emitted_by.split(' ').next().unwrap_or("");
+            assert!(
+                SOURCE_FILES.contains(&file),
+                "{} row '{}' says it is emitted by '{}', which is not one of the mesh sources",
+                side.name(),
+                row.code,
+                row.emitted_by
+            );
+        }
     }
 }
