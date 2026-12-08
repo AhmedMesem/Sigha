@@ -60,7 +60,7 @@ was not written, not a stack trace.
 
 ## What works today
 
-Every line here was run on this tree (commit `8d3d0c0`, tree `33007005`).
+Every line here was run on commit `8d3d0c0`, tree `33007005`; the matrix figures were re-run on the commit this file lands with.
 
 - **Pictures.** png, jpg, webp, bmp and tiff read; png, jpg, webp, bmp, tiff and
   gif write. `sigha photo.png photo.jpg` works, and a png to bmp conversion comes
@@ -75,7 +75,7 @@ Every line here was run on this tree (commit `8d3d0c0`, tree `33007005`).
 - **Arabic.** Bidirectional text, letter shaping, right-to-left layout, and error
   sentences in Arabic as well as English.
 
-From `sigha --matrix` on this tree: 102 input formats, 22 output formats, 454
+From `sigha --matrix` on this build: 102 input formats, 22 output formats, 454
 routed pairs, and 203 of those handled inside the build with nothing external.
 
 ## What is not done yet
@@ -130,7 +130,7 @@ document and the program cannot drift apart without one of them being wrong.
 
 | for | what |
 | --- | --- |
-| building | Rust 1.85 or newer |
+| building | Rust 1.100 or newer |
 | the window | a Vulkan driver, or `SIGHA_BACKEND=cpu` to pin the software renderer |
 | PDF output | Liberation Sans and Noto Naskh Arabic, from the system fonts, `assets/fonts`, or the folder named by `FILECONV_ASSETS` |
 | OCR | the OCR program and the language data for the languages you read |
@@ -161,7 +161,7 @@ person would see if it is missing.
 cargo test --workspace
 ```
 
-Twenty-five integration test files under `tests/`, plus unit tests inside each
+Twenty-eight integration test files under `tests/`, plus unit tests inside each
 crate. The rule in `AGENTS.md` is that a suite count comes from one workspace run,
 never from a sum of per-package runs, and that passed, failed and skipped are
 reported as three numbers.
