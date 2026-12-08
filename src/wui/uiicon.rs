@@ -1,3 +1,5 @@
+use crate::wui::theme::Rgba;
+
 pub const GRID: f32 = 16.0;
 pub const STROKE: f32 = 1.5;
 
@@ -70,6 +72,139 @@ mod tests {
         let k = dev as f32 / GRID;
         let edges = poly_edges(&refs, k, 0.0, 0.0);
         fill_edges(&edges, dev, dev, 0.0, 0.0)
+    }
+
+    fn mark_cover(dev: u32) -> Vec<u8> {
+        let polys = mark_dev(dev);
+        let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
+        let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
+        fill_edges(&edges, dev, dev, 0.0, 0.0)
+    }
+
+    #[test]
+    fn the_mark_keeps_its_own_purple_on_every_dark_surface() {
+        use crate::wui::theme::{BG_BASE, BG_CANVAS, BG_RAISED, BG_SIDEBAR, BG_SUNKEN};
+        for bg in [BG_SUNKEN, BG_BASE, BG_SIDEBAR, BG_CANVAS, BG_RAISED] {
+            assert_eq!(mark_fill(bg), MARK_FILL, "the agreed purple on {:?}", bg);
+            assert!(
+                contrast(MARK_FILL, bg) >= MARK_MIN_CONTRAST,
+                "{:?} is {:.2}:1",
+                bg,
+                contrast(MARK_FILL, bg)
+            );
+        }
+    }
+
+    #[test]
+    fn a_light_ground_darkens_the_mark_to_the_floor_and_no_further() {
+        let bar: Rgba = [0xF4, 0xF1, 0xF8, 0xFF];
+        assert!(contrast(MARK_FILL, bar) < MARK_MIN_CONTRAST, "the purple alone is {:.2}:1 on the light bar", contrast(MARK_FILL, bar));
+        let fill = mark_fill(bar);
+        assert_eq!(fill, [141, 131, 201, 0xFF]);
+        assert!(contrast(fill, bar) >= MARK_MIN_CONTRAST, "{:.3}:1", contrast(fill, bar));
+        assert!(
+            contrast(fill, bar) < MARK_MIN_CONTRAST + 0.1,
+            "no darker than the floor: {:.3}:1",
+            contrast(fill, bar)
+        );
+    }
+
+    #[test]
+    fn the_mark_clears_three_to_one_on_any_ground() {
+        let steps = [0u8, 32, 64, 85, 96, 128, 192, 240, 255];
+        let mut worst = f32::MAX;
+        let mut worst_ground = [0u8; 4];
+        for r in steps {
+            for g in steps {
+                for b in steps {
+                    let ground = [r, g, b, 0xFF];
+                    let c = contrast(mark_fill(ground), ground);
+                    assert!(c >= MARK_MIN_CONTRAST, "{:?} falls to {:.3}:1", ground, c);
+                    if c < worst {
+                        worst = c;
+                        worst_ground = ground;
+                    }
+                }
+            }
+        }
+        assert!(
+            worst < MARK_MIN_CONTRAST + 0.1,
+            "the rule never overshoots the floor: worst {:?} at {:.3}:1",
+            worst_ground,
+            worst
+        );
+    }
+
+    /// The mark at the four sizes the bar and the sheets are judged at, each on
+    /// the dark and the light ground, at 1x and 8x, so the gap and the stem can
+    /// be counted in pixels rather than argued about.
+    #[test]
+    #[ignore = "writes the bar icon sheet; run with --ignored when you want one"]
+    fn write_the_mark_sheet() {
+        let sizes = [16u32, 20, 24, 32];
+        let zoom = 8u32;
+        let gap = 8u32;
+        let pad = 8u32;
+        let cell_w: u32 = sizes.iter().map(|d| d + gap + d * zoom + gap).sum();
+        let row_h = sizes.iter().map(|d| d * zoom).max().unwrap() + 2 * gap;
+        let w = cell_w + 2 * pad;
+        let h = 2 * row_h + 2 * pad;
+        let mut buf = vec![0u8; (w * h * 3) as usize];
+        let grounds = [(20u8, 20u8, 20u8), (240u8, 240u8, 240u8)];
+        for (row, ground) in grounds.iter().enumerate() {
+            let fill = mark_fill([ground.0, ground.1, ground.2, 0xFF]);
+            for y in 0..row_h {
+                for x in 0..cell_w {
+                    let px = pad + x;
+                    let py = pad + row as u32 * row_h + y;
+                    let i = ((py * w + px) * 3) as usize;
+                    buf[i] = ground.0;
+                    buf[i + 1] = ground.1;
+                    buf[i + 2] = ground.2;
+                }
+            }
+            let mut ox = pad;
+            for &dev in &sizes {
+                let cov = mark_cover(dev);
+                let oy = pad + row as u32 * row_h + gap;
+                for y in 0..dev {
+                    for x in 0..dev {
+                        let a = cov[(y * dev + x) as usize] as u32;
+                        let i = (((oy + y) * w + ox + x) * 3) as usize;
+                        for c in 0..3 {
+                            let g = match c {
+                                0 => ground.0 as u32,
+                                1 => ground.1 as u32,
+                                _ => ground.2 as u32,
+                            };
+                            let m = fill[c] as u32;
+                            buf[i + c] = ((g * (255 - a) + m * a) / 255) as u8;
+                        }
+                    }
+                }
+                let zx = ox + dev + gap;
+                for y in 0..dev * zoom {
+                    for x in 0..dev * zoom {
+                        let a = cov[((y / zoom) * dev + x / zoom) as usize] as u32;
+                        let i = (((oy + y) * w + zx + x) * 3) as usize;
+                        for c in 0..3 {
+                            let g = match c {
+                                0 => ground.0 as u32,
+                                1 => ground.1 as u32,
+                                _ => ground.2 as u32,
+                            };
+                            let m = fill[c] as u32;
+                            buf[i + c] = ((g * (255 - a) + m * a) / 255) as u8;
+                        }
+                    }
+                }
+                ox += dev + gap + dev * zoom + gap;
+            }
+        }
+        let img = crate::pix::Rgb8::from_raw(w, h, buf).expect("sheet");
+        let _ = std::fs::remove_file("/downloads/shots/logo-sheet.png");
+        crate::png_write::save(&crate::pix::Pix::Rgb8(img), "/downloads/shots/logo-sheet.png")
+            .expect("save");
     }
 
     #[test]
@@ -195,6 +330,183 @@ pub fn close_dev(dev: u32, w: f32) -> Vec<Poly> {
     let mut out = stroke(&[(x0, x0), (x1, x1)], w);
     out.extend(stroke(&[(x1, x0), (x0, x1)], w));
     out
+}
+
+/// The mark's own purple, agreed with the owner. It is the answer on every
+/// ground where it already clears the 3:1 a graphical object needs, and it is
+/// never mixed with the accent: the mark does not take its colour from the
+/// accent, which is what leaves the accent the owner's to choose.
+pub const MARK_FILL: Rgba = [0xA5, 0x99, 0xE9, 0xFF];
+
+/// The contrast a graphical object needs against the surface it sits on.
+pub const MARK_MIN_CONTRAST: f32 = 3.0;
+
+fn srgb_linear(c: u8) -> f32 {
+    let v = c as f32 / 255.0;
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_srgb(v: f32) -> u8 {
+    let v = v.clamp(0.0, 1.0);
+    let s = if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).floor().clamp(0.0, 255.0) as u8
+}
+
+/// The same conversion rounded the other way, for a fill that has to land above
+/// a luminance rather than below one. Flooring a fill that must be lighter
+/// would put it back under the floor it was computed to clear.
+fn linear_srgb_up(v: f32) -> u8 {
+    let v = v.clamp(0.0, 1.0);
+    let s = if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).ceil().clamp(0.0, 255.0) as u8
+}
+
+/// Relative luminance: the quantity contrast is defined on.
+pub fn luminance(c: Rgba) -> f32 {
+    0.2126 * srgb_linear(c[0]) + 0.7152 * srgb_linear(c[1]) + 0.0722 * srgb_linear(c[2])
+}
+
+pub fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// The fill the mark is drawn with on this ground.
+///
+/// The agreed purple is the default and it is used unchanged wherever it
+/// already clears 3:1, which is every dark surface the window has. A light
+/// ground cannot carry it: against a near-white bar it falls to 2.25:1, under
+/// the floor. There the fill is the same purple moved to the nearest luminance
+/// the floor allows, which is the highest one below the ground:
+/// (ground luminance + 0.05) / 3 - 0.05. Scaling the linear channels lands on
+/// that luminance exactly and leaves the hue alone, and rounding down can only
+/// make it darker, so the result never slips back under the floor.
+///
+/// A mid ground is the one case that cannot be met from below: at a ground
+/// luminance just under a tenth, nothing darker than the ground reaches 3:1,
+/// and the fill goes over it instead, by mixing the same purple toward white
+/// in linear light. That band is narrow, but it is the band a background image
+/// behind the bar would land in.
+///
+/// It is one rule rather than a second constant so that a ground neither of us
+/// has thought of yet, a light theme, a print ground, a picture behind the bar,
+/// is handled by the same code instead of by somebody remembering to switch.
+pub fn mark_fill(ground: Rgba) -> Rgba {
+    if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {
+        return MARK_FILL;
+    }
+    let lp = luminance(MARK_FILL);
+    let lg = luminance(ground);
+    let darker = (lg + 0.05) / MARK_MIN_CONTRAST - 0.05;
+    if darker >= 0.0 {
+        let k = darker / lp;
+        return [
+            linear_srgb(srgb_linear(MARK_FILL[0]) * k),
+            linear_srgb(srgb_linear(MARK_FILL[1]) * k),
+            linear_srgb(srgb_linear(MARK_FILL[2]) * k),
+            MARK_FILL[3],
+        ];
+    }
+    let lighter = MARK_MIN_CONTRAST * (lg + 0.05) - 0.05;
+    let t = ((lighter - lp) / (1.0 - lp)).clamp(0.0, 1.0);
+    let to_white = |c: u8| linear_srgb_up(srgb_linear(c) + (1.0 - srgb_linear(c)) * t);
+    [
+        to_white(MARK_FILL[0]),
+        to_white(MARK_FILL[1]),
+        to_white(MARK_FILL[2]),
+        MARK_FILL[3],
+    ]
+}
+
+/// The program's own mark: an arch over a stem, drawn for the size it is shown
+/// at rather than scaled from a bitmap. The 256 canvas it was drawn on gives
+/// the proportions: the arch is an annulus of outer radius 91.7 and inner 44.0
+/// centred at (127.5, 115.7) with its legs cut by a chamfer, and the stem runs
+/// from y=179 to y=231, widest 75 at y=223 with a curved bottom.
+///
+/// Below 24 device pixels the mark is not the same shape made smaller. The gap
+/// between the arch and the stem is 31 of 256, which is under two pixels at 16,
+/// and antialiasing closes it from both sides until the two parts read as one
+/// blob. So the small form widens the gap to three pixels and grows the stem,
+/// which is what every icon family does and what a straight scale cannot do.
+pub fn mark_dev(dev: u32) -> Vec<Poly> {
+    let s = dev as f32;
+    let q = |v: f32| (v * 2.0).round() / 2.0;
+    let small = dev < 24;
+    let k = s / 256.0;
+
+    // The arch. Its legs stop above the stem, and the gap between them is the
+    // number that decides whether the mark survives the size.
+    let cx = q(s * 0.5 - 0.5);
+    let cy = if small { q(s * 0.34) } else { q(115.7 * k) };
+    let ro = if small { q(s * 0.36) } else { q(91.7 * k) };
+    let ri = if small {
+        q((ro - (s * 0.14).round().max(2.0)).max(ro * 0.45))
+    } else {
+        q(44.0 * k)
+    };
+    let gap = if small { 3.0 } else { (31.0 * k).max(1.0) };
+
+    // The stem, measured up from the bottom margin so its curve keeps its room.
+    let bot = q(s - s * 0.09);
+    let stem_h = if small {
+        (s * 0.36).round().max(5.0)
+    } else {
+        (52.0 * k).round().max(3.0)
+    };
+    let top = q(bot - stem_h);
+    let wt = q(if small { s * 0.22 } else { 44.0 * k });
+    let wb = q(if small { s * 0.34 } else { 75.0 * k });
+
+    // The arch's feet sit one gap above the stem's top.
+    let foot = q(top - gap);
+    let chamfer = q((foot - s * 0.06).max(cy + 1.0));
+
+    let n = 48;
+    let mut arch: Poly = Vec::new();
+    for i in 0..=n {
+        let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / n as f32;
+        let (x, y) = (cx + a.cos() * ro, cy + a.sin() * ro);
+        if y <= foot {
+            arch.push((q(x), q(y)));
+        }
+    }
+    arch.push((q(cx + ro), foot));
+    arch.push((q(cx + ri), chamfer));
+    for i in (0..=n).rev() {
+        let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / n as f32;
+        let (x, y) = (cx + a.cos() * ri, cy + a.sin() * ri);
+        if y <= chamfer {
+            arch.push((q(x), q(y)));
+        }
+    }
+    arch.push((q(cx - ri), chamfer));
+    arch.push((q(cx - ro), foot));
+
+    // The stem: straight sides, a bottom that curves under rather than a box.
+    let r = q((wb * 0.22).max(1.0));
+    let mut stem: Poly = vec![(q(cx - wt * 0.5), top), (q(cx + wt * 0.5), top)];
+    stem.push((q(cx + wb * 0.5), q(bot - r)));
+    for i in 0..=12 {
+        let a = std::f32::consts::PI * i as f32 / 12.0;
+        stem.push((q(cx + a.cos() * wb * 0.5), q(bot - r + a.sin() * r)));
+    }
+    stem.push((q(cx - wb * 0.5), q(bot - r)));
+
+    vec![arch, stem]
 }
 
 /// Three bars, the widest pair on top and a shorter one under them: the shape
