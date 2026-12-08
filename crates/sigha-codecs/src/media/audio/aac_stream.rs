@@ -139,6 +139,19 @@ impl Encoder {
         if self.fill == 0 && self.stats.frames == 0 {
             return Ok(());
         }
+        let ch = self.cfg.channels;
+        
+        if self.fill > 0 {
+            for c in 0..ch {
+                for i in self.fill..1024 {
+                    self.cur[c * 1024 + i] = 0.0;
+                }
+            }
+            self.fill = 1024;
+            self.encode_block(out)?;
+            self.prev.copy_from_slice(&self.cur);
+        }
+        
         for v in self.cur.iter_mut() {
             *v = 0.0;
         }
@@ -388,4 +401,34 @@ fn scale_into(ints: &[i32], bits: u8, out: &mut Vec<f32>) {
     let scale = 1.0f32 / (1u32 << shift) as f32;
     out.clear();
     out.extend(ints.iter().map(|&v| v as f32 * scale));
+}
+
+#[cfg(test)]
+mod flush_tests {
+    use super::*;
+
+    /// The stream carries one block of encoder delay, so the encoder has to
+    /// write one block past the end of the input for the last input samples to
+    /// be readable. Without that block the tail is silently dropped: the file
+    /// plays, ends early, and nothing reports it.
+    #[test]
+    fn the_last_input_samples_survive_the_flush() {
+        let n = 2_500usize;
+        let mut pcm: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.001).sin() * 0.3).collect();
+        for s in pcm[n - 100..].iter_mut() {
+            *s = 0.9;
+        }
+        let cfg = Config { sample_rate: 44100, channels: 1, bitrate: 128_000 };
+        let mut enc = Encoder::new(cfg).expect("encoder");
+        let mut out = Vec::new();
+        enc.push(&pcm, &mut out).expect("push");
+        enc.flush(&mut out).expect("flush");
+        let decoded = crate::media::audio::aac_dec::decode_to_pcm16(&out).expect("decode our own stream");
+        let got: Vec<f32> = decoded.samples.iter().map(|&s| s as f32 / 32768.0).collect();
+        let delay = crate::media::audio::ENCODER_PRIMING as usize;
+        assert!(got.len() >= delay + n, "decoded {} samples, need at least {}", got.len(), delay + n);
+        let tail = &got[delay + n - 100..delay + n];
+        let quietest = tail.iter().cloned().fold(f32::INFINITY, f32::min);
+        assert!(quietest > 0.5, "the last 100 input samples did not come back: quietest {quietest}");
+    }
 }
