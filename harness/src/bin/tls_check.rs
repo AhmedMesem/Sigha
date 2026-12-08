@@ -1004,6 +1004,81 @@ fn record(server_name: &str) {
 /// chose would leave the other suite untested from the day it stopped being
 /// chosen. These records are built with each AEAD directly and read back through
 /// the record layer, so neither suite depends on a server's preference.
+/// Whether `needle` appears in `haystack`. A hello is a byte string, and the
+/// assertion that matters is that these bytes are in it.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.len() <= haystack.len() && haystack.windows(needle.len()).any(|window| window == needle)
+}
+
+/// An EncryptedExtensions body carrying one ALPN name, built here rather than taken
+/// from a recording, because the shape is the thing under test.
+fn encrypted_extensions_with_alpn(names: &[&[u8]]) -> Vec<u8> {
+    let mut list = Vec::new();
+    for name in names {
+        list.push(name.len() as u8);
+        list.extend_from_slice(name);
+    }
+    let mut value = Vec::new();
+    value.extend_from_slice(&(list.len() as u16).to_be_bytes());
+    value.extend_from_slice(&list);
+    let mut ext = Vec::new();
+    ext.extend_from_slice(&16u16.to_be_bytes());
+    ext.extend_from_slice(&(value.len() as u16).to_be_bytes());
+    ext.extend_from_slice(&value);
+    let mut body = Vec::new();
+    body.extend_from_slice(&(ext.len() as u16).to_be_bytes());
+    body.extend_from_slice(&ext);
+    body
+}
+
+fn alpn_checks(r: &mut Report) {
+    // The extension in the hello, asserted as bytes: type 16, length 11, a list of
+    // nine, one name of eight bytes, "http/1.1". No server in this harness parses a
+    // hello, so a wrong length there is caught here or nowhere.
+    let hello = tls::hello_with("example.com", &[7u8; 32]).expect("a hello is built");
+    let want = hex("0010000b000908687474702f312e31");
+    r.yes(
+        "the hello offers http/1.1 in an ALPN extension",
+        contains(&hello, &want),
+        &format!("the hello does not contain {}", sigha_net::crypto::der::hex(&want)),
+    );
+
+    // A server that answers with the protocol it was offered.
+    let offered = encrypted_extensions_with_alpn(&[b"http/1.1"]);
+    r.yes(
+        "a server that answers with the protocol that was offered is accepted",
+        matches!(tls::check_alpn(&offered), Ok(Some(name)) if name == "http/1.1"),
+        &format!("{:?}", tls::check_alpn(&offered).map_err(|e| e.to_string())),
+    );
+
+    // A server that chooses something else is answering a hello somebody else sent.
+    let other = encrypted_extensions_with_alpn(&[b"h2"]);
+    match tls::check_alpn(&other) {
+        Ok(_) => r.yes("a server that chooses a protocol that was not offered is refused", false, "it was accepted"),
+        Err(e) => r.yes(
+            "a server that chooses a protocol that was not offered is refused",
+            e.to_string().contains("h2") && e.to_string().contains("http/1.1"),
+            &e.to_string(),
+        ),
+    }
+
+    // Two names, which no client can act on.
+    let two = encrypted_extensions_with_alpn(&[b"http/1.1", b"h2"]);
+    r.yes(
+        "an answer with two protocols is refused",
+        tls::check_alpn(&two).is_err(),
+        "two names were accepted",
+    );
+
+    // A server that says nothing at all. ALPN is optional, and http/1.1 is the
+    // protocol either way.
+    r.yes(
+        "a server that answers no ALPN is accepted",
+        matches!(tls::check_alpn(&[0x00u8, 0x00]), Ok(None)),
+        &format!("{:?}", tls::check_alpn(&[0x00u8, 0x00]).map_err(|e| e.to_string())),
+    );
+}
+
 fn suite_checks(r: &mut Report) {
     use sigha_net::crypto::{aead, gcm};
     for (suite, name) in [
@@ -1083,6 +1158,7 @@ fn main() {
     name_checks(&mut r);
     schedule_checks(&mut r);
     suite_checks(&mut r);
+    alpn_checks(&mut r);
     flight_checks(&mut r);
     application_checks(&mut r);
     if std::env::args().any(|a| a == "--record") {
@@ -1107,6 +1183,7 @@ mod tests {
         let mut r = Report::new();
         name_checks(&mut r);
         schedule_checks(&mut r);
+        alpn_checks(&mut r);
         flight_checks(&mut r);
         application_checks(&mut r);
         assert_eq!(r.failed, 0, "{} of {} checks failed", r.failed, r.checks);
