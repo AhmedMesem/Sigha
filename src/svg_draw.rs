@@ -343,10 +343,15 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 }
             });
             let outline = stroke_loops(&polys, closed, width, stroke.cap, stroke.join, stroke.miter);
-            // Each piece of the outline is filled on its own. Filling them as one
-            // union is faster but depends on every piece sharing a winding
+            // The pieces of one stroke are unioned by taking the highest
+            // coverage any piece gives a pixel, then painted once. Filling them
+            // as one polygon set would need every piece to share a winding
             // direction, and a piece that ran the other way cancels the overlap
-            // to a hole; painting them in turn has no such coupling.
+            // to a hole; painting them one after another double-paints the
+            // overlap, which a stroke under 255 alpha shows as a darker spot.
+            let mut mask = vec![0u8; (w * h) as usize];
+            let mut lo = (u32::MAX, u32::MAX);
+            let mut hi = (0u32, 0u32);
             for piece in &outline {
                 let one: [&[(f32, f32)]; 1] = [piece.as_slice()];
                 let edges = poly_edges(&one, 1.0, 0.0, 0.0);
@@ -354,6 +359,41 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                     continue;
                 }
                 let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, Rule::NonZero);
+                for row in 0..cov.h {
+                    let y = cov.y + row;
+                    for col in 0..cov.w {
+                        let c = match cov.data.get((row * cov.w + col) as usize) {
+                            Some(v) => *v,
+                            None => continue,
+                        };
+                        if c == 0 {
+                            continue;
+                        }
+                        let x = cov.x + col;
+                        let i = (y * w + x) as usize;
+                        if let Some(slot) = mask.get_mut(i) {
+                            if *slot < c {
+                                *slot = c;
+                            }
+                        }
+                        lo = (lo.0.min(x), lo.1.min(y));
+                        hi = (hi.0.max(x), hi.1.max(y));
+                    }
+                }
+            }
+            if hi.0 > lo.0 || hi.1 > lo.1 {
+                let bw = hi.0 - lo.0 + 1;
+                let bh = hi.1 - lo.1 + 1;
+                let mut data_buf = vec![0u8; (bw * bh) as usize];
+                for row in 0..bh {
+                    for col in 0..bw {
+                        let i = ((lo.1 + row) * w + lo.0 + col) as usize;
+                        if let Some(v) = mask.get(i) {
+                            data_buf[(row * bw + col) as usize] = *v;
+                        }
+                    }
+                }
+                let cov = Coverage { x: lo.0, y: lo.1, w: bw, h: bh, data: data_buf };
                 paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity);
             }
         }
@@ -761,4 +801,18 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn a_translucent_stroke_does_not_darken_where_its_pieces_overlap() {
+        // Width 10, opacity 0.5 over white: the band reads 128. The round cap
+        // at the start covers the same pixels as the band there, so painting
+        // the pieces one after another would read 64. One union, one paint.
+        let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><line x1=\"10\" y1=\"50\" x2=\"90\" y2=\"50\" fill=\"none\" stroke=\"#000000\" stroke-width=\"10\" opacity=\"0.5\" stroke-linecap=\"round\"/></svg>";
+        let scene = crate::svg::parse(doc.as_bytes()).expect("the document parses");
+        let t = render(&scene, 1.0);
+        let band = t.pixel(50, 50);
+        assert_eq!(band, [128, 128, 128], "half black over white");
+        let overlap = t.pixel(12, 50);
+        assert_eq!(overlap, band, "the cap overlaps the band and must not darken it");
+    }
 }
