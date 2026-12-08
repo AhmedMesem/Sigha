@@ -318,6 +318,7 @@ pub fn to_gif(
 
 const TRANSCODE_QP: i32 = 26;
 
+#[derive(Debug)]
 enum Ours {
     
     NotOurs(String),
@@ -398,6 +399,75 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                     priming,
                 },
             }));
+        }
+        // An AVI carries its sound as raw AAC frames with the config in the
+        // format chunk, the same shape the Matroska branch above handles and the
+        // same shape this build writes. A file with no audio stream needs
+        // nothing carried and answers None rather than refusing: the refusal
+        // that stood here sent every .avi conversion to the external tool over
+        // an audio track that did not exist, including the .avi files this
+        // build had just written itself.
+        if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"AVI " {
+            let demux = crate::codecs::media::container::avi::read(&bytes)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let Some(index) = demux
+                .streams
+                .iter()
+                .position(|s| s.kind == crate::codecs::media::container::avi::Kind::Audio)
+            else {
+                return Ok(Sound::None);
+            };
+            let a = &demux.streams[index];
+            if a.format_tag != 0x00ff {
+                return Err(Ours::NotOurs(format!(
+                    "the sound in {input} is format 0x{:04x} and this build carries AAC only",
+                    a.format_tag
+                )));
+            }
+            if a.config.is_empty() {
+                return Err(Ours::Failed(format!(
+                    "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
+                )));
+            }
+            let frames: Vec<(Vec<u8>, u32)> = demux
+                .packets
+                .iter()
+                .filter(|p| p.stream == index)
+                .map(|p| (p.data.clone(), 1024u32))
+                .collect();
+            if frames.is_empty() {
+                return Err(Ours::Failed(format!("{input}: the AAC track carries no frames")));
+            }
+            return Ok(Sound::Carry(Carried {
+                frames,
+                spec: AudioSpec {
+                    sample_rate: a.sample_rate,
+                    channels: a.channels as u8,
+                    asc: a.config.clone(),
+                    priming: 0,
+                },
+            }));
+        }
+        // A transport stream this build wrote has to be readable by this build,
+        // and a file with no audio stream needs nothing carried. The refusal
+        // below said "not an MP4" for every other container, so a .ts with no
+        // sound at all went to the external tool over a track that did not
+        // exist. What this build cannot do yet is carry ADTS frames, and that is
+        // said by name instead.
+        if crate::codecs::media::container::mpegts::detect(&bytes).is_some() {
+            let demux = crate::codecs::media::container::mpegts::read(&bytes)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let Some(a) = demux
+                .streams
+                .iter()
+                .find(|s| s.kind == crate::codecs::media::container::mpegts::Kind::Audio)
+            else {
+                return Ok(Sound::None);
+            };
+            return Err(Ours::NotOurs(format!(
+                "the sound in {input} is {} inside a transport stream, and this build does not carry ADTS frames into the new file yet",
+                crate::codecs::media::container::mpegts::codec_label(a.stream_type)
+            )));
         }
         return Err(Ours::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
@@ -1160,6 +1230,78 @@ mod avi_sink_tests {
         assert_eq!(AviMux::bare(&frame), vec![0xaau8; 20]);
         let bare = vec![0xbbu8; 12];
         assert_eq!(AviMux::bare(&bare), bare);
+    }
+}
+
+#[cfg(test)]
+mod carried_sound_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    fn written(name: &str, bytes: &[u8]) -> String {
+        let p = std::env::temp_dir().join(format!("sigha-carry-{}-{name}", std::process::id()));
+        std::fs::write(&p, bytes).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    fn picture(nal: &[u8], duration: u32) -> Sample {
+        let mut bytes = (nal.len() as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(nal);
+        Sample { bytes, duration, cts: 0, sync: true }
+    }
+
+    /// A file this build wrote, with sound in it, read back by the same build:
+    /// the sound carried into the next container is the sound in the file, and
+    /// the config carried is the config the file states.
+    ///
+    /// The defect this pins: every .avi input was refused with "not an MP4", so
+    /// a conversion out of an .avi went to the external tool even when this
+    /// build had written the file itself and the file was perfect.
+    #[test]
+    fn the_sound_in_an_avi_this_build_wrote_is_carried_into_the_next_file() {
+        let asc = vec![0x12u8, 0x08, 0x56, 0xe5, 0x00];
+        let spec = AudioSpec { sample_rate: 44100, channels: 1, asc: asc.clone(), priming: 0 };
+        let frames = vec![(vec![0x11u8; 40], 1024u32), (vec![0x22u8; 42], 1024u32)];
+        let mut mux = AviMux::new(320, 240, 25, vec![0u8, 0u8, 1, 0x42, 0xc0, 0x0d]);
+        mux.set_audio(&spec, &frames);
+        mux.push(picture(&[0x65, 0x11, 0x22], 3600)).unwrap();
+        let path = written("sound.avi", &mux.file().unwrap());
+        match carried_audio(&path).expect("an avi this build wrote is readable") {
+            Sound::Carry(c) => {
+                assert_eq!(c.spec.asc, asc, "the config carried is the one the file states");
+                assert_eq!(c.spec.sample_rate, 44100);
+                assert_eq!(c.spec.channels, 1);
+                assert_eq!(c.frames.len(), 2, "one frame in, one frame out");
+                assert_eq!(c.frames[0].0, vec![0x11u8; 40], "the bytes carried are the bytes in the file");
+                assert_eq!(c.frames[1].0, vec![0x22u8; 42]);
+            }
+            _ => panic!("a file with an AAC track must have its sound carried"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A file with no sound needs nothing carried. Both containers used to
+    /// answer with a refusal instead, which sent a video-only conversion to the
+    /// external tool over an audio track that did not exist.
+    #[test]
+    fn a_file_with_no_sound_carries_nothing_rather_than_refusing() {
+        let mut mux = AviMux::new(320, 240, 25, vec![0u8, 0u8, 1, 0x42, 0xc0, 0x0d]);
+        mux.push(picture(&[0x65, 0x11, 0x22], 3600)).unwrap();
+        let avi_path = written("silent.avi", &mux.file().unwrap());
+        assert!(
+            matches!(carried_audio(&avi_path).expect("an avi with no sound is readable"), Sound::None),
+            "an .avi with no sound track must carry nothing"
+        );
+        let _ = std::fs::remove_file(&avi_path);
+
+        let mut ts = TsMux::new();
+        ts.push(picture(&[0x65, 0x11, 0x22], 3600)).unwrap();
+        let ts_path = written("silent.ts", &ts.transport_stream().unwrap());
+        assert!(
+            matches!(carried_audio(&ts_path).expect("a transport stream with no sound is readable"), Sound::None),
+            "a .ts with no sound track must carry nothing"
+        );
+        let _ = std::fs::remove_file(&ts_path);
     }
 }
 
