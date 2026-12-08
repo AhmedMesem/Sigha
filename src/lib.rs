@@ -1040,14 +1040,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 line.push_str(&format!("  [{}]", n.text));
             }
             
-            let (from, to) = (report.convention, written.report.convention);
-            if from.units != to.units || from.up_axis != to.up_axis {
-                line.push_str(&format!(
-                    "  [nothing rescaled or reoriented: {} -> {}]",
-                    from.statement(),
-                    to.statement()
-                ));
-            }
             let mut dropped: Vec<&str> = Vec::new();
             for (kind, what) in [
                 (crate::base::mesh::loss::Kind::Materials, "materials"),
@@ -1060,6 +1052,16 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
             if !dropped.is_empty() {
                 line.push_str(&format!("  [geometry only, {} not carried over]", dropped.join(", ")));
+            }
+            // A convention the file did not state is an assumption the target
+            // forced, and it is printed every time rather than only when it is
+            // unusual: for a 3D file, units and up axis are the difference
+            // between a model that is the right size and one that is not. It
+            // comes from the preview's panel, not from a second copy of the
+            // sentence, and it never shares a line with a loss.
+            let panel = crate::mesh_report::panel(&mesh, &report, Some(&written.report), &in_ext, &out_ext);
+            for a in panel.assumptions.iter().chain(panel.losses.iter()) {
+                line.push_str(&format!("  [{}]", a));
             }
             
             let all = crate::base::mesh::loss::rows(&in_ext, &out_ext);
