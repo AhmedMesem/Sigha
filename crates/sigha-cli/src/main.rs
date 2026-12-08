@@ -42,6 +42,7 @@ fn main() {
             "--shot" => opts.shot = args.next(),
             "--term-cmd" => opts.term.cmd = args.next(),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
+            "--frames" => opts.frames = true,
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
             "--tick" => opts.tick = args.next().and_then(|s| s.parse().ok()),
             "--size" => {
@@ -56,7 +57,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
+                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
                 eprintln!("       sigha --mcp [--root DIR]... [--allow-direct-writes]");

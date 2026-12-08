@@ -16,6 +16,10 @@ use crate::gfx_backend::{Backend, RenderFail};
 pub struct DemoOpts {
     pub shot: Option<String>,
     pub bench: Option<u32>,
+    /// Print the per-frame line on every rendered frame. A flag, not an
+    /// environment variable: what a shipped binary prints is part of its
+    /// surface, and a hidden switch that changes it is not.
+    pub frames: bool,
     
     pub idle: Option<u32>,
     pub width: u32,
@@ -34,6 +38,7 @@ impl Default for DemoOpts {
         DemoOpts {
             shot: None,
             bench: None,
+            frames: false,
             idle: None,
             width: 900,
             height: 560,
@@ -64,6 +69,18 @@ struct Stats {
     draws: u32,
     quads: u32,
     dirty_area_pct: Vec<f32>,
+    
+    input_ms: Vec<f32>,
+    
+    bytes_frame: Vec<f32>,
+    parse_frame: Vec<f32>,
+    /// Time spent inside drain_term per frame, and the running totals used to
+    /// turn the reader's cumulative counters into a per-frame delta. The drain
+    /// runs from the event loop when the pty reports readable, which is before
+    /// render_frame, so the delta has to be taken at the top of the frame.
+    drain_ms: Vec<f32>,
+    last_bytes: u64,
+    last_parse: f64,
 }
 
 struct State {
@@ -830,6 +847,20 @@ impl Shell {
     }
 
     fn render_frame(&mut self, quit: &mut bool) {
+        // What the child cost us since the previous frame. The drain itself
+        // happens from the event loop on the pty's readable report, so this is
+        // the only place the delta covers it.
+        {
+            let c = self.demo.term_cost();
+            self.stats
+                .bytes_frame
+                .push(c.0.saturating_sub(self.stats.last_bytes) as f32);
+            self.stats
+                .parse_frame
+                .push((c.2 - self.stats.last_parse) as f32);
+            self.stats.last_bytes = c.0;
+            self.stats.last_parse = c.2;
+        }
         self.redraw_at = Some(Instant::now());
         let Some(state) = &mut self.state else { return };
         let (size_log, scale) = (state.size_log, state.scale);
@@ -1016,9 +1047,17 @@ impl Shell {
         }
         
         let render_ms = t1.elapsed().as_secs_f32() * 1000.0;
-        if let Some((t, events, rounds)) = self.input_flight.finish() {
-            
+        if let Some((first, last, events, rounds)) = self.input_flight.finish() {
+            let t = first.0;
+            // The group's span, and the last event's own latency. Only the
+            // second is a latency for one event; the first is an upper bound
+            // for every event in the group, because the flight starts at the
+            // first of them.
             let total = t.elapsed().as_secs_f64() * 1000.0;
+            let last_total = last.0.elapsed().as_secs_f64() * 1000.0;
+            let server_span = last.1.wrapping_sub(first.1) as f64;
+            let loop_span = last.0.duration_since(first.0).as_secs_f64() * 1000.0;
+            self.stats.input_ms.push(total as f32);
             let queue = self
                 .redraw_at
                 .map(|r| r.saturating_duration_since(t).as_secs_f64() * 1000.0)
@@ -1038,6 +1077,11 @@ impl Shell {
                 events,
                 rounds,
             );
+            if events > 1 {
+                println!(
+                    "wui: input flight {events} events / {rounds} rounds: server span {server_span:.2} ms, loop span {loop_span:.2} ms, last event {last_total:.2} ms to present (the {total:.2} ms above is an upper bound for the group)"
+                );
+            }
         }
         if self.frames < 8 {
             let (sw, sh) = state.gfx.physical_size();
@@ -1097,7 +1141,7 @@ impl Shell {
         state.last_present = Instant::now();
         state.prev_cmds = cmds;
 
-        if self.opts.bench.is_some() {
+        if self.opts.bench.is_some() || self.opts.frames {
             let n = self.stats.rendered + self.stats.skipped;
             let up_ms = frame_stats.upload_ms;
             let (scroll, scroll_max, content, viewport) = self.demo.bench_scroll_state();
@@ -1235,7 +1279,61 @@ impl Shell {
             es.raster_misses,
         );
         let _ = avg(&s.intervals_ms);
+        let max_of = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max);
+        println!(
+            "term: input to present p95 {:.2} ms (max {:.2}, {} samples) | frame interval p95 {:.2} ms (max {:.2}, {} frames) | peak rss {} MB",
+            pct(&s.input_ms, 0.95),
+            max_of(&s.input_ms),
+            s.input_ms.len(),
+            pct(&s.intervals_ms, 0.95),
+            max_of(&s.intervals_ms),
+            s.intervals_ms.len(),
+            peak_rss_mb(),
+        );
+        if let Some((i, v)) = s
+            .intervals_ms
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+        {
+            println!("term: longest gap {v:.2} ms at frame {i} of {}", s.intervals_ms.len());
+        }
+        if !s.bytes_frame.is_empty() {
+            let total: f32 = s.bytes_frame.iter().sum();
+            let over = s.bytes_frame.iter().filter(|b| **b > 0.0).count();
+            println!(
+                "term: bytes read {total:.0} over {} frames ({} carried bytes), bytes/frame p95 {:.0} max {:.0} | parse ms/frame p95 {:.2} max {:.2} | drain ms/frame p95 {:.2} max {:.2} ({} drains)",
+                s.bytes_frame.len(),
+                over,
+                pct(&s.bytes_frame, 0.95),
+                max_of(&s.bytes_frame),
+                pct(&s.parse_frame, 0.95),
+                max_of(&s.parse_frame),
+                pct(&s.drain_ms, 0.95),
+                max_of(&s.drain_ms),
+                s.drain_ms.len(),
+            );
+        }
     }
+}
+
+/// The high-water mark of this process's resident memory, in megabytes.
+///
+/// Peak, not current: a flood that allocates and frees has a low current
+/// figure and still took the machine's memory while it ran. Read from the
+/// kernel's own accounting rather than estimated from what we asked for.
+fn peak_rss_mb() -> u64 {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return 0;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            if let Some(kb) = rest.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
+                return kb / 1024;
+            }
+        }
+    }
+    0
 }
 
 fn damage_log() -> bool {
@@ -1263,26 +1361,34 @@ fn shot_press() -> Option<(f32, f32, MouseButton)> {
 
 #[derive(Default)]
 struct InputFlight {
-    input_at: Option<Instant>,
+    /// The first event of the flight and the last, each with the loop's
+    /// arrival time and the server's own timestamp for that event. A flight
+    /// can cover several events, so one span for the group says nothing about
+    /// any single one of them; both ends are kept so the group's span and the
+    /// last event's own latency can be told apart.
+    first: Option<(Instant, u32)>,
+    last: Option<(Instant, u32)>,
     events: u32,
     rounds: u32,
 }
 
 impl InputFlight {
-    fn event(&mut self, now: Instant) {
-        self.input_at.get_or_insert(now);
+    fn event(&mut self, now: Instant, server_ms: u32) {
+        self.first.get_or_insert((now, server_ms));
+        self.last = Some((now, server_ms));
         self.events += 1;
     }
 
     fn round(&mut self) {
-        if self.input_at.is_some() {
+        if self.first.is_some() {
             self.rounds += 1;
         }
     }
 
-    fn finish(&mut self) -> Option<(Instant, u32, u32)> {
-        let started = self.input_at.take()?;
-        let result = (started, self.events, self.rounds);
+    fn finish(&mut self) -> Option<((Instant, u32), (Instant, u32), u32, u32)> {
+        let first = self.first.take()?;
+        let last = self.last.take().unwrap_or(first);
+        let result = (first, last, self.events, self.rounds);
         self.events = 0;
         self.rounds = 0;
         Some(result)
@@ -1301,7 +1407,7 @@ impl Shell {
             self.leaving("close requested by the window manager");
             return true;
         }
-        self.input_flight.event(Instant::now());
+        self.input_flight.event(Instant::now(), crate::wui::x11::last_server_ms());
         
         if let Event::Modifiers { ctrl, .. } = &ev {
             self.ctrl = *ctrl;
@@ -1741,7 +1847,12 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
             None => false,
         };
         if term_ready {
+            let t_drain = Instant::now();
             shell.demo.drain_term();
+            shell
+                .stats
+                .drain_ms
+                .push(t_drain.elapsed().as_secs_f32() * 1000.0);
         }
         
         let pumped = match &mut shell.state {
@@ -1834,6 +1945,9 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                 }
             }
         }
+    }
+    if shell.opts.bench.is_some() || shell.opts.idle.is_some() {
+        shell.print_summary();
     }
     if shell.exit_reason.is_none() {
         eprintln!(

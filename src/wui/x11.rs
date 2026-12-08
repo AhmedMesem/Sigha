@@ -888,9 +888,23 @@ fn decode_generic(p: &[u8], xi_opcode: Option<u8>) -> Option<Event> {
     Some(Event::Touch { id, x: fp1616(&p[40..44]), y: fp1616(&p[44..48]), phase })
 }
 
+/// The server's timestamp for the most recently decoded event, in the server's
+/// own milliseconds. Zero until the first event arrives.
+static LAST_SERVER_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The server's timestamp for the most recently decoded event.
+pub fn last_server_ms() -> u32 {
+    LAST_SERVER_MS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn decode(p: &[u8; 32], wm_protocols: u32, wm_delete: u32) -> Option<Event> {
     let u16_at = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+    // The server stamps every input event with its own clock. Keeping it
+    // beside the loop's arrival time is what separates "the event was late"
+    // from "we were slow to look at it": without it a coalesced group reports
+    // one span for several events and the number cannot be read.
+    LAST_SERVER_MS.store(u32_at(4), std::sync::atomic::Ordering::Relaxed);
     let i16_at = |i: usize| i16::from_le_bytes([p[i], p[i + 1]]);
     Some(match p[0] & 0x7f {
         EV_KEY_PRESS => Event::Key { code: p[1], state: u16_at(28), press: true },
