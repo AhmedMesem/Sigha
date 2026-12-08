@@ -259,6 +259,10 @@ enum Preview {
         pages: Vec<Page>,
         
         unread: usize,
+        // the document says how many pages it has before any of them is
+        // drawn, and the drawn pages stop at a limit: the count and the
+        // drawn pages are two different numbers and both are kept
+        total: usize,
     },
     Text(Vec<String>),
     /// A drawing, kept as a drawing: the pane draws its geometry, not a picture
@@ -511,7 +515,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                 Preview::Error(Fail::Unreadable, format!("{path}: no page could be drawn"))
             } else {
                 
-                Preview::Pages { pages, unread: facts.unread + partial.len() }
+                Preview::Pages { pages, unread: facts.unread + partial.len(), total: n }
             }
         }
         "image" => match open_picture(path) {
@@ -524,6 +528,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                         rgba: std::sync::Arc::new(rgba.into_raw()),
                     }],
                     unread: 0,
+                    total: 1,
                 }
             }
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
@@ -1042,6 +1047,40 @@ fn size_word(bytes: u64) -> String {
 
 fn page_indicator_text(lang: crate::wui::strings::Lang, cur: String, total: String) -> String {
     fill2(crate::wui::strings::s(lang).page_of, &cur, &total)
+}
+
+// The drawn pages stop at a limit, but the document knows how many pages it
+// has. The indicator counts the document, so a reader is never told the
+// preview is the whole of a longer file.
+fn page_indicator_for(
+    lang: crate::wui::strings::Lang,
+    preview: &Preview,
+    top: usize,
+    num: impl Fn(usize) -> String,
+) -> Option<String> {
+    match preview {
+        Preview::Pages { total, .. } if *total > 1 => {
+            Some(page_indicator_text(lang, num(top), num(*total)))
+        }
+        _ => None,
+    }
+}
+
+// When the preview holds fewer pages than the document has, it says how many
+// it is showing and out of how many.
+fn pages_shown_note(
+    lang: crate::wui::strings::Lang,
+    preview: &Preview,
+    num: impl Fn(usize) -> String,
+) -> Option<String> {
+    match preview {
+        Preview::Pages { pages, total, .. } if pages.len() < *total => Some(fill2(
+            crate::wui::strings::s(lang).pages_shown_of,
+            &num(pages.len()),
+            &num(*total),
+        )),
+        _ => None,
+    }
 }
 
 fn word_says_something(t: &crate::wui::strings::S, word: &str) -> bool {
@@ -2471,6 +2510,7 @@ impl Demo {
                 Preview::Pages {
                     pages: vec![page],
                     unread: 0,
+                    total: 1,
                 },
                 1,
             ),
@@ -5722,15 +5762,18 @@ measured: None,
                 }
             }
         }
+        if let Some(line) = pages_shown_note(self.ui_lang, &preview, |n| self.num(n)) {
+            for l in note_lines(&line) {
+                notes.push((l, rgb_of(theme::TEXT_SECONDARY), EllipsisSide::End));
+            }
+        }
         
-        let indicator: Option<String> = match &preview {
-            Preview::Pages { pages, .. } if pages.len() > 1 => Some(page_indicator_text(
-                self.ui_lang,
-                self.num(self.top_page(&preview, inner_w, pane)),
-                self.num(pages.len()),
-            )),
-            _ => None,
-        };
+        let indicator: Option<String> = page_indicator_for(
+            self.ui_lang,
+            &preview,
+            self.top_page(&preview, inner_w, pane),
+            |n| self.num(n),
+        );
         let lh = self.lh_factor.get();
         let facts_h = text_h(lh, indicator.as_deref().unwrap_or(""), 12.0)
             + notes
@@ -7820,6 +7863,83 @@ mod marker_tests {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    fn blank_page() -> Page {
+        Page { rgba: std::sync::Arc::new(vec![0u8; 4]), w: 1, h: 1 }
+    }
+
+    // a document of twenty pages whose preview drew only the first twelve
+    fn twelve_drawn_of_twenty() -> Preview {
+        Preview::Pages {
+            pages: (0..12).map(|_| blank_page()).collect(),
+            unread: 0,
+            total: 20,
+        }
+    }
+
+    #[test]
+    fn the_indicator_counts_the_document_not_the_pages_that_were_drawn() {
+        let shown = page_indicator_for(
+            crate::wui::strings::Lang::En,
+            &twelve_drawn_of_twenty(),
+            1,
+            |n| n.to_string(),
+        );
+        assert_eq!(
+            shown.as_deref(),
+            Some("1 of 20"),
+            "the document has twenty pages even though twelve were drawn"
+        );
+    }
+
+    #[test]
+    fn a_preview_that_stops_short_says_how_many_pages_it_shows() {
+        let note = pages_shown_note(
+            crate::wui::strings::Lang::En,
+            &twelve_drawn_of_twenty(),
+            |n| n.to_string(),
+        );
+        assert_eq!(note.as_deref(), Some("12 of 20 pages shown"));
+    }
+
+    #[test]
+    fn the_note_speaks_the_window_language_and_shapes_its_own_digits() {
+        let note = pages_shown_note(
+            crate::wui::strings::Lang::Ar,
+            &twelve_drawn_of_twenty(),
+            |n| crate::wui::strings::num(crate::wui::strings::Lang::Ar, n),
+        )
+        .expect("twelve of twenty pages is worth saying");
+        assert!(
+            note.contains("\u{645}\u{639}\u{631}\u{648}\u{636}"),
+            "the sentence is the arabic one: {note}"
+        );
+        assert!(
+            !note.chars().any(|c| c.is_ascii_digit()),
+            "the numbers are shaped in the window's digits: {note}"
+        );
+    }
+
+    #[test]
+    fn a_document_that_fits_shows_no_note_and_one_page_shows_no_indicator() {
+        let whole = Preview::Pages {
+            pages: (0..12).map(|_| blank_page()).collect(),
+            unread: 0,
+            total: 12,
+        };
+        assert_eq!(
+            pages_shown_note(crate::wui::strings::Lang::En, &whole, |n| n.to_string()),
+            None,
+            "nothing is left out, so there is nothing to say"
+        );
+        let one = Preview::Pages { pages: vec![blank_page()], unread: 0, total: 1 };
+        assert_eq!(
+            page_indicator_for(crate::wui::strings::Lang::En, &one, 1, |n| n.to_string()),
+            None,
+            "a single page needs no indicator"
+        );
+    }
+
 
     // The loop asks the store whether it owes a frame before it goes to
     // sleep. A preview that came back after the last frame has to be one of
