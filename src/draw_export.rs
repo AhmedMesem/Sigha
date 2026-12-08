@@ -100,7 +100,9 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
 
 /// The losses the reader recorded, as the table that travels with the export.
 pub fn loss_table(report: &Report, drawing: &Drawing) -> String {
-    report.view_loss_table(drawing)
+    // The partition, not the exception list: every record in one bucket, the total
+    // at the top, and the sum printed so a person can check the arithmetic.
+    crate::base::draw::account::account(drawing, report).text()
 }
 
 /// Write the loss table beside the page.
@@ -187,8 +189,12 @@ mod tests {
         let path = dir.join("floorplan.loss.txt");
         write_loss_table(&report, &drawing, &path).expect("written");
         let text = std::fs::read_to_string(&path).expect("read back");
-        assert!(text.contains("not stroked"), "{text}");
-        assert!(text.contains("hatch") || text.contains("fill"), "{text}");
+        // The table is a partition: it prints the total, and it refuses to print
+        // unless its own buckets add up to that total.
+        assert!(text.contains("closed: "), "{text}");
+        assert!(text.contains("reached, not drawn"), "{text}");
+        assert!(text.contains("hatch"), "{text}");
+        assert!(text.contains("not reached from model space"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

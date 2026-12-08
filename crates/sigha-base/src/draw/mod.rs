@@ -25,6 +25,7 @@
 //! guessed at; that refusal lives with the format sniffing in the app, where a
 //! person meets it.
 
+pub mod account;
 pub mod aci;
 pub mod dxf;
 pub mod dwg;
