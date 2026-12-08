@@ -345,14 +345,36 @@ impl Source for AacSource {
     }
 }
 
-pub struct TrimSource { inner: Box<dyn Source>, skip: u64, left: Option<u64> }
+pub struct TrimSource {
+    inner: Box<dyn Source>,
+    skip: u64,
+    left: Option<u64>,
+    
+    expected: Option<u64>,
+    done: u64,
+    report: Option<Box<dyn FnMut(f32)>>,
+}
 
 impl TrimSource {
     pub fn new(inner: Box<dyn Source>, start: Option<f64>, dur: Option<f64>) -> TrimSource {
         let sr = inner.format().sample_rate.max(1) as f64;
         let skip = start.map(|s| (s.max(0.0) * sr).round() as u64).unwrap_or(0);
         let left = dur.map(|d| (d.max(0.0) * sr).round() as u64);
-        TrimSource { inner, skip, left }
+        
+        let expected = inner.format().total_frames.map(|t| {
+            let after_skip = t.saturating_sub(skip);
+            match left {
+                Some(l) => l.min(after_skip),
+                None => after_skip,
+            }
+        });
+        TrimSource { inner, skip, left, expected, done: 0, report: None }
+    }
+
+    
+    pub fn reporting(mut self, report: Box<dyn FnMut(f32)>) -> TrimSource {
+        self.report = Some(report);
+        self
     }
 }
 
@@ -384,16 +406,31 @@ impl Source for TrimSource {
                 }
                 self.left = Some(l - frames as u64);
             }
+            self.done += frames as u64;
+            if let (Some(t), Some(r)) = (self.expected, self.report.as_mut()) {
+                if t > 0 {
+                    (*r)((self.done as f32 / t as f32).clamp(0.0, 1.0));
+                }
+            }
             return Ok(frames);
         }
     }
 }
 
-pub fn convert_file_range(inp: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<()> {
+pub fn convert_file_range(
+    inp: &str,
+    out: &str,
+    start: Option<f64>,
+    dur: Option<f64>,
+    report: Option<Box<dyn FnMut(f32)>>,
+) -> Result<()> {
     use std::io::{BufWriter, Write};
     let fmt = Format::from_extension(out).ok_or_else(|| super::util::MediaError("output must be .wav, .flac or .aac".into()))?;
     let src = open_source(inp)?;
     let mut src = TrimSource::new(src, start, dur);
+    if let Some(r) = report {
+        src = src.reporting(r);
+    }
     let f = std::fs::File::create(out).map_err(|e| super::util::MediaError(format!("{out}: {e}")))?;
     let mut w = BufWriter::with_capacity(1 << 20, f);
     match fmt {
@@ -412,4 +449,4 @@ pub fn convert_file_range(inp: &str, out: &str, start: Option<f64>, dur: Option<
     Ok(())
 }
 
-pub fn convert_file(inp: &str, out: &str) -> Result<()> { convert_file_range(inp, out, None, None) }
+pub fn convert_file(inp: &str, out: &str) -> Result<()> { convert_file_range(inp, out, None, None, None) }

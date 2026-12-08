@@ -130,6 +130,10 @@ impl Written {
     }
 }
 
+/// One image in, one image out, so there is nothing between the two ends to
+/// report: the bar moves to where a conversion starts and then to one when it
+/// finishes. A series here would be invented, and a bar that pretends to creep
+/// is worse than a bar that jumps once.
 pub fn convert(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<String> {
     convert_read(input, output, quality, max_dim).map(|(d, _)| d.line())
 }

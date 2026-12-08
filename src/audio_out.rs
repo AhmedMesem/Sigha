@@ -53,8 +53,19 @@ pub fn convert(
             ),
         ));
     }
-    match crate::codecs::media::audio::convert_file_range(input, out, start, dur) {
-        Ok(()) => Ok(format!("{input} -> {out}")),
+    match crate::codecs::media::audio::convert_file_range(
+        input,
+        out,
+        start,
+        dur,
+        Some(Box::new(|p: f32| {
+            crate::progress::set(0.05 + 0.95 * p, crate::progress::Stage::Reading);
+        })),
+    ) {
+        Ok(()) => {
+            crate::progress::set(1.0, crate::progress::Stage::Reading);
+            Ok(format!("{input} -> {out}"))
+        }
         Err(e) => Err(missing_decoder(&e.to_string(), input, in_ext, out_ext, from_kind)),
     }
 }
