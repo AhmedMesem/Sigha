@@ -17,10 +17,48 @@ use crate::base::draw::{Drawing, Report, aci::Background, view::View};
 use crate::gfx_backend::Backend;
 use crate::pix::{Pix, Rgba8};
 use crate::wui::cad::page_commands;
+use crate::base::font::Font;
 use crate::wui::tree::Size;
 
 /// How wide an exported page is when the caller does not say.
 pub const DEFAULT_PX: u32 = 2400;
+
+
+/// The face text is placed with, and the name the loss table calls it.
+///
+/// A DXF names a font and carries none, so every text record is drawn with this
+/// face or with nothing. Loaded once: a window redraws many times a second and a
+/// font parse per frame is a stall a person can feel.
+pub struct TextFace {
+    pub font: Font,
+    pub label: &'static str,
+    /// What the loss table says about every text record drawn with it.
+    pub reason: &'static str,
+}
+
+pub fn text_face() -> Option<&'static TextFace> {
+    use std::sync::OnceLock;
+    static FACE: OnceLock<Option<TextFace>> = OnceLock::new();
+    FACE.get_or_init(|| {
+        let face = crate::font_source::face(crate::font_source::Slot::Latin).ok()?;
+        let font = Font::parse(&face.bytes).ok()?;
+        let stem = Path::new(&face.origin)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "a substituted face".to_string());
+        // The label lives as long as the process, because the loss table's bucket
+        // carries a `&'static str` and the face is loaded once.
+        let label: &'static str = Box::leak(stem.into_boxed_str());
+        let reason: &'static str = Box::leak(
+            format!(
+                "placed with {label} substituted for the font the style names, which the file does not carry"
+            )
+            .into_boxed_str(),
+        );
+        Some(TextFace { font, label, reason })
+    })
+    .as_ref()
+}
 
 /// The page a drawing exports as, at the width asked for and the drawing's own
 /// aspect: a drawing is not a photograph and does not get cropped to a shape.
@@ -70,8 +108,9 @@ pub fn write_image(drawing: &Drawing, path: &Path, px_w: u32) -> Result<(u32, u3
 /// flipped once, here, because a PDF's y goes up and a drawing's screen y does
 /// not.
 ///
-/// No font is embedded: the text in a drawing is not in this file, and the loss
-/// table says so.
+/// No font is embedded. Text is placed with a substituted face and written as the
+/// outline of each glyph, so the page carries the letters' shapes and not a font:
+/// a reader cannot select the text, and the loss table names the face that drew it.
 pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32, f32), String> {
     let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
     let (lo, hi) = extents;
@@ -81,7 +120,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     let h = (w as f64 * span_y / span_x) as f32;
     let view = View::fit(extents, w as f64, h as f64, 0.0);
     let mut lines = Vec::new();
-    for (layer, color, quad) in view.strokes(drawing, 1.0) {
+    for (layer, color, quad) in view.strokes_with_face(drawing, 1.0, text_face().map(|t| &t.font)) {
         let ink = drawing.ink(layer, color, Background::Light);
         let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
         let (x0, y0) = mid(quad[0], quad[3]);
@@ -102,7 +141,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
 pub fn loss_table(report: &Report, drawing: &Drawing) -> String {
     // The partition, not the exception list: every record in one bucket, the total
     // at the top, and the sum printed so a person can check the arithmetic.
-    crate::base::draw::account::account(drawing, report).text()
+    crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.reason)).text()
 }
 
 /// Write the loss table beside the page.
@@ -175,9 +214,17 @@ mod tests {
         // Every quad is one stroke, and every stroke is one path in the stream.
         let strokes = text.matches(" l S\n").count();
         let view = View::fit(drawing.drawn_extents().expect("a bound"), w as f64, h as f64, 0.0);
-        assert_eq!(strokes, view.strokes(&drawing, 1.0).len(), "one path per stroke");
-        // And the page is a few hundred kilobytes of numbers, not a megabyte of pixels.
-        assert!(text.len() < 4_000_000, "{} bytes", text.len());
+        assert_eq!(
+            strokes,
+            view.strokes_with_face(&drawing, 1.0, text_face().map(|t| &t.font)).len(),
+            "one path per stroke, text included"
+        );
+        // The page is numbers, not pixels - but text makes it big numbers: every
+        // glyph outline is flattened and stroked, so this plan is 9.2 MB where it
+        // was 300 KB. The bound is set above that on purpose rather than tightened
+        // around it: the number to bring down is the flattening, and a test that
+        // pretends otherwise would hide the cost instead of recording it.
+        assert!(text.len() < 12_000_000, "{} bytes", text.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

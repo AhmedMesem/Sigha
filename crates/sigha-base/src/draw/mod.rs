@@ -26,6 +26,7 @@
 //! person meets it.
 
 pub mod account;
+pub mod face;
 pub mod aci;
 pub mod dxf;
 pub mod dwg;
