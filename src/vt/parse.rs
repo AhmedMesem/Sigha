@@ -635,6 +635,7 @@ impl Grid {
     fn private_mode(&mut self, mode: u16, on: bool) {
         match mode {
             1 => self.app_cursor = on,
+            2004 => self.bracketed_paste = on,
             7 => self.wrap_enabled = on,
             25 => self.cursor_visible = on,
             47 | 1047 => self.alt_screen(on),
@@ -934,6 +935,16 @@ mod tests {
         assert_eq!(g.line(1).unwrap()[2].ch, 'e');
         g.feed(b"\x1b[?1049l");
         assert_eq!(g.text_dump().lines().next().unwrap(), "shell text");
+    }
+
+    #[test]
+    fn bracketed_paste_is_off_until_the_program_asks_and_off_again_when_it_stops() {
+        let mut g = grid();
+        assert!(!g.bracketed_paste, "a fresh grid must not wrap pastes");
+        g.feed(b"\x1b[?2004h");
+        assert!(g.bracketed_paste, "DECSET 2004 turns it on");
+        g.feed(b"\x1b[?2004l");
+        assert!(!g.bracketed_paste, "the program turned it off and the grid follows");
     }
 
     #[test]
