@@ -25,6 +25,14 @@ pub enum Warning {
     /// Part of the text had to be guessed, because the font gives no glyph for
     /// the character found. Carries how many of how many, never a sentence.
     TextGuessed { guessed: usize, total: usize },
+
+    /// Content streams that asked for more bytes than this reader will decode.
+    /// The text on those pages may well be there if the limit were raised.
+    StreamsOverLimit { count: usize },
+
+    /// Content streams that are damaged and could not be decoded. Nothing
+    /// recovers them.
+    StreamsDamaged { count: usize },
     
     CommentDropped { count: u32 },
     
@@ -110,6 +118,14 @@ impl Warning {
             ),
             Warning::TextGuessed { guessed, total } => format!(
                 "in this document's text: {guessed} of {total} characters were guessed, because the font does not define them"
+            ),
+            Warning::StreamsOverLimit { count: 1 } => "in this document's text: one content stream asks for more bytes than this reader will decode, so the text on that page may be missing".into(),
+            Warning::StreamsDamaged { count: 1 } => "in this document's text: one content stream is damaged and could not be decoded, so the text on that page is lost".into(),
+            Warning::StreamsOverLimit { count } => format!(
+                "in this document's text: {count} content streams ask for more bytes than this reader will decode, so the text on those pages may be missing"
+            ),
+            Warning::StreamsDamaged { count } => format!(
+                "in this document's text: {count} content streams are damaged and could not be decoded, so the text on those pages is lost"
             ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
             Warning::CommentDropped { count: 1 } => {
