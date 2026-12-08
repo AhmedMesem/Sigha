@@ -51,7 +51,11 @@ fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
 /// Where the filesystem has no links, the final name is created and written in
 /// place instead. There the copy does appear at its final name while it is being
 /// written, so an interruption can leave it truncated, and the walk over
-/// `.repaired`, `.repaired-2` and so on is not race-free. Every filesystem this
+/// `.repaired`, `.repaired-2` and so on is not race-free.
+///
+/// A name already holding these exact bytes is this repair's own earlier copy,
+/// so it is replaced: repairing the same file twice leaves one copy. A name
+/// holding anything else is somebody's file, and the next name is used. Every filesystem this
 /// build has met so far has links; the fallback exists so that a rescue on one
 /// that does not still happens instead of failing with nothing to show.
 fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<PathBuf> {
@@ -60,8 +64,14 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
     for n in 1..1000u32 {
         let suf = if n == 1 { suffix.to_string() } else { format!("{suffix}-{n}") };
         let target = target_in(dest, path, &suf);
-        if target.exists() {
-            continue;
+        // A copy that holds these exact bytes is this repair's own earlier copy,
+        // so repairing the same file again replaces it instead of leaving a
+        // numbered one behind. A copy that holds anything else is not ours, and
+        // is never written over: the next name is taken instead.
+        if let Ok(existing) = std::fs::read(&target) {
+            if existing != bytes {
+                continue;
+            }
         }
         let name = target.file_name().map(|s| s.to_string_lossy().into_owned())?;
         let mut opened = None;
@@ -96,6 +106,13 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
                 return Some(target);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // The name holds a copy this repair wrote before, byte for byte,
+                // so it is replaced in one step instead of being numbered.
+                let same = std::fs::read(&target).map(|old| old == body).unwrap_or(false);
+                if same && std::fs::rename(&tmp, &target).is_ok() {
+                    sync_dir(dest);
+                    return Some(target);
+                }
                 let _ = std::fs::remove_file(&tmp);
                 continue;
             }
@@ -577,15 +594,29 @@ mod write_tests {
     }
 
     #[test]
-    fn a_repaired_copy_is_written_whole_and_never_replaces_an_earlier_one() {
+    fn a_repaired_copy_replaces_an_identical_one_and_never_a_different_one() {
         let dir = scratch("whole");
         let src = dir.join("book.pdf");
         let bytes = b"repaired bytes";
+
         let first = write_into(&dir, &src, ".repaired", bytes).expect("the copy must be made");
         assert_eq!(std::fs::read(&first).unwrap(), bytes, "the copy must hold what was written");
-        let second = write_into(&dir, &src, ".repaired", bytes).expect("a second copy must be made");
-        assert_ne!(first, second, "an earlier repaired copy must not be replaced");
-        assert!(second.to_string_lossy().contains(".repaired-2"), "{second:?}");
+
+        // The same repair again: the same bytes, so the copy replaces itself and
+        // the directory does not fill with numbered copies of one file.
+        let again = write_into(&dir, &src, ".repaired", bytes).expect("a second copy must be made");
+        assert_eq!(again, first, "an identical copy is the one that is replaced");
+        assert_eq!(std::fs::read(&again).unwrap(), bytes);
+
+        // Different bytes are not this repair's copy, so they are left alone.
+        let other = write_into(&dir, &src, ".repaired", b"something else").expect("a third copy");
+        assert_ne!(other, first, "a different copy must not be written over");
+        assert!(other.to_string_lossy().contains(".repaired-2"), "{other:?}");
+        assert_eq!(
+            std::fs::read(&first).unwrap(),
+            bytes,
+            "the copy that was there still holds what it held"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
