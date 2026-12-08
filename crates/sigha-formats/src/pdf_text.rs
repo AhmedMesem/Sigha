@@ -1645,6 +1645,15 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         tlm = mul([1.0, 0.0, 0.0, 1.0, 0.0, -leading], tlm);
                         tm = tlm;
                     }
+                    if op == "\"" {
+
+                        if let (Some(Tok::Num(aw)), Some(Tok::Num(ac))) =
+                            (operands.first(), operands.get(1))
+                        {
+                            self.gs.word_space = *aw;
+                            self.gs.char_space = *ac;
+                        }
+                    }
                     if let Some(bytes) = last_string(&operands) {
                         self.show(bytes, &mut tm);
                     }
@@ -1665,7 +1674,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                                     glyphs.extend(g);
                                 }
                                 Tok::Num(adj) => {
-                                    adv_total -= adj * self.size / 1000.0;
+                                    adv_total -= adj * self.size * self.gs.h_scale / 1000.0;
                                     if *adj < -150.0 && glyphs.last().map(|g| g.as_str()) != Some(" ") {
                                         glyphs.push(" ".to_string());
                                     }
@@ -1955,6 +1964,73 @@ enum LineBase {
 fn space_gap(prev_end: f64, prev_blank: bool, blank_before: bool, x: f64, size: f64) -> bool {
     prev_blank || blank_before || x - prev_end > size * 0.18
 }
+
+#[cfg(test)]
+mod text_operator_tests {
+    use super::*;
+
+    fn pdf(content: &str) -> Vec<u8> {
+        let mut out = String::new();
+        out.push_str("%PDF-1.4\n");
+        out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
+        out.push_str("2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n");
+        out.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n");
+        out.push_str("4 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n");
+        out.push_str(&format!(
+            "5 0 obj\n<</Length {}>>\nstream\n{}\nendstream\nendobj\n",
+            content.len(),
+            content
+        ));
+        out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
+        out.into_bytes()
+    }
+
+    fn run_starting_with(data: &[u8], ch: &str) -> f32 {
+        let (pages, _) = pages(data).expect("the page reads");
+        for p in &pages {
+            for r in &p.runs {
+                if r.text.starts_with(ch) {
+                    return r.x;
+                }
+            }
+        }
+        panic!("no run starting with {ch}");
+    }
+
+    fn first_run_advance(data: &[u8]) -> f32 {
+        let (pages, _) = pages(data).expect("the page reads");
+        let run = pages
+            .first()
+            .and_then(|p| p.runs.first())
+            .expect("the page has a run");
+        run.end_x - run.x
+    }
+
+    #[test]
+    fn a_tj_adjustment_is_scaled_like_the_glyphs_beside_it() {
+        // At 50% width a -1000 adjustment is 1000/1000 * 12 * 0.5 = 6 points,
+        // not 12. Compare the same line with and without the adjustment.
+        let moved = pdf("BT /F1 12 Tf 50 Tz 1 0 0 1 72 700 Tm [(A) -1000] TJ ET");
+        let still = pdf("BT /F1 12 Tf 50 Tz 1 0 0 1 72 700 Tm [(A)] TJ ET");
+        let extra = first_run_advance(&moved) - first_run_advance(&still);
+        assert!(
+            (extra - 6.0).abs() < 0.02,
+            "at 50% width a -1000 adjustment adds 6 points of advance, it added {extra}"
+        );
+    }
+
+    #[test]
+    fn the_two_numbers_before_a_quoted_string_are_used() {
+        let with = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm 0 10 (A) \" (B) Tj ET");
+        let without = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm 0 0 (A) \" (B) Tj ET");
+        let moved = run_starting_with(&with, "B") - run_starting_with(&without, "B");
+        assert!(
+            (moved - 10.0).abs() < 0.02,
+            "a character spacing of 10 in the operator moves the next run 10 points, it moved {moved}"
+        );
+    }
+}
+
 
 pub fn space_between(prev_end: f32, prev_blank: bool, c: &crate::pdf_runs::Run) -> bool {
     space_gap(f64::from(prev_end), prev_blank, c.blank_before, f64::from(c.x), f64::from(c.size))
