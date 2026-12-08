@@ -338,4 +338,51 @@ mod tests {
             "the error is bounded by one sub-scanline"
         );
     }
+
+    /// The seam test: one slanted stroke as the geometry path builds it, a quad
+    /// of two triangles, swept as a union against swept triangle by triangle and
+    /// composited the way the renderer does it. If the union holds the stroke's
+    /// width and the composited pair does not, the loss is the internal diagonal
+    /// being blended twice rather than the sweep.
+    #[test]
+    fn a_quad_blended_per_triangle_loses_its_diagonal() {
+        let (x0, y0) = (8.0f32, 8.0f32);
+        let (x1, y1) = (28.0f32, 28.0f32);
+        let (nx, ny) = (-0.70711f32, 0.70711f32);
+        let a = (x0 + nx * 0.5, y0 + ny * 0.5);
+        let b = (x0 - nx * 0.5, y0 - ny * 0.5);
+        let c = (x1 - nx * 0.5, y1 - ny * 0.5);
+        let d = (x1 + nx * 0.5, y1 + ny * 0.5);
+        let mk = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+            crate::raster::Triangle::new(
+                crate::raster::Pt::new(p.0, p.1),
+                crate::raster::Pt::new(q.0, q.1),
+                crate::raster::Pt::new(r.0, r.1),
+            )
+            .expect("a triangle")
+            .0
+        };
+        let t1 = mk(a, b, c);
+        let t2 = mk(a, c, d);
+        let both = fill_edges_bbox(&tri_edges(&[t1, t2]), 64, 64, 0.0, 0.0);
+        let one = fill_edges_bbox(&tri_edges(&[t1]), 64, 64, 0.0, 0.0);
+        let two = fill_edges_bbox(&tri_edges(&[t2]), 64, 64, 0.0, 0.0);
+        let val = |c: &Coverage, x: u32, y: u32| -> f32 {
+            if x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h {
+                0.0
+            } else {
+                c.data[((y - c.y) * c.w + (x - c.x)) as usize] as f32 / 255.0
+            }
+        };
+        for y in [12u32, 20, 24] {
+            let union: f32 = (0..64).map(|x| val(&both, x, y)).sum();
+            let mut apart = 0.0f32;
+            for x in 0..64 {
+                let (p, q) = (val(&one, x, y), val(&two, x, y));
+                apart += p + q * (1.0 - p);
+            }
+            println!("row {y}: union {union:.3}  blended per triangle {apart:.3}");
+            assert!(union >= apart, "the union cannot be narrower than its parts");
+        }
+    }
 }
