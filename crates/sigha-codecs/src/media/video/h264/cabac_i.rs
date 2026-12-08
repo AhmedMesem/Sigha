@@ -180,10 +180,31 @@ impl<'a> CabacI<'a> {
             let _ = self.decision(7)?;
         }
         if kind == MbKind::NxN {
-            for _ in 0..16 {
-                if self.decision(68)? == 0 {
-                    let _rem = (self.decision(69)? << 2) | (self.decision(69)? << 1) | self.decision(69)?;
-                }
+            // prev_intra4x4_pred_mode_flag takes its context from whether the
+            // neighbouring blocks' modes are DC, so the modes have to be kept
+            // as they are read. Reading every flag at one fixed context is
+            // right only for the first macroblock, where no neighbour exists.
+            for blk in 0..16 {
+                let inc = self.r.intra4x4_pred_inc(mbx, mby, blk);
+                let (left, top) = self.r.intra4x4_neighbours(mbx, mby, blk);
+                let pred = match (left, top) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) => a,
+                    (None, Some(b)) => b,
+                    (None, None) => 2,
+                };
+                let flag = self.decision(68)?;
+                let mode = if flag == 1 {
+                    pred
+                } else {
+                    let rem = (self.decision(69)? << 2) | (self.decision(69)? << 1) | self.decision(69)?;
+                    // Equation 8-41: the three bits carry the mode with the
+                    // predicted value removed from the range, so a value at or
+                    // above the prediction is one higher than the bits say.
+                    let rem = rem as u8;
+                    if rem < pred { rem } else { rem + 1 }
+                };
+                self.r.set_pred4x4(mbx, mby, blk, mode);
             }
         }
         let cinc = self.chroma_pred_inc(mbx, mby);

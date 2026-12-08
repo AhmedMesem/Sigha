@@ -52,6 +52,10 @@ pub const KIND_SKIP: u8 = 3;
 #[derive(Clone, Copy)]
 pub struct MbState {
     pub kind: Option<u8>,
+    // The intra 4x4 prediction mode of each of the sixteen luma blocks, which
+    // is what the context of the next block's prev_intra4x4_pred_mode_flag is
+    // derived from. 255 means the block has not been read.
+    pub pred4x4: [u8; 16],
     pub luma_cbp: u32,
     pub chroma_cbp: u32,
     pub chroma_pred: u32,
@@ -64,6 +68,7 @@ pub struct MbState {
 pub fn zero_mb() -> MbState {
     MbState {
         kind: None,
+        pred4x4: [255; 16],
         luma_cbp: 0,
         chroma_cbp: 0,
         chroma_pred: 0,
@@ -155,6 +160,68 @@ impl<'a> Reader<'a> {
 
     pub fn mb_at(&self, x: usize, y: usize) -> Option<&MbState> {
         self.mbs.get(y * self.width_mbs + x)
+    }
+
+    // The neighbour rules for intra 4x4 prediction modes: the block to the left
+    // in the same row, or the last block of the row in the macroblock to the
+    // left; the block above in the same column, or the last row of the
+    // macroblock above. An unavailable neighbour contributes nothing, which is
+    // why the first macroblock reads every flag at ctxIdxInc 0 and a macroblock
+    // with one neighbour does not.
+    pub fn intra4x4_pred_inc(&self, x: usize, y: usize, blk: usize) -> usize {
+        let (bx, by) = (blk % 4, blk / 4);
+        let left = if bx > 0 {
+            self.mb_at(x, y).map(|m| m.pred4x4[blk - 1])
+        } else if x > 0 {
+            self.mb_at(x - 1, y).map(|m| m.pred4x4[by * 4 + 3])
+        } else {
+            None
+        };
+        let top = if by > 0 {
+            self.mb_at(x, y).map(|m| m.pred4x4[blk - 4])
+        } else if y > 0 {
+            self.mb_at(x, y - 1).map(|m| m.pred4x4[12 + bx])
+        } else {
+            None
+        };
+        let mut inc = 0usize;
+        if let Some(v) = left {
+            if v != 255 && v != 2 {
+                inc += 1;
+            }
+        }
+        if let Some(v) = top {
+            if v != 255 && v != 2 {
+                inc += 1;
+            }
+        }
+        inc
+    }
+
+    pub fn intra4x4_neighbours(&self, x: usize, y: usize, blk: usize) -> (Option<u8>, Option<u8>) {
+        let (bx, by) = (blk % 4, blk / 4);
+        let left = if bx > 0 {
+            self.mb_at(x, y).map(|m| m.pred4x4[blk - 1])
+        } else if x > 0 {
+            self.mb_at(x - 1, y).map(|m| m.pred4x4[by * 4 + 3])
+        } else {
+            None
+        };
+        let top = if by > 0 {
+            self.mb_at(x, y).map(|m| m.pred4x4[blk - 4])
+        } else if y > 0 {
+            self.mb_at(x, y - 1).map(|m| m.pred4x4[12 + bx])
+        } else {
+            None
+        };
+        let clean = |v: Option<u8>| v.filter(|q| *q != 255);
+        (clean(left), clean(top))
+    }
+
+    pub fn set_pred4x4(&mut self, x: usize, y: usize, blk: usize, v: u8) {
+        if let Some(m) = self.mbs.get_mut(y * self.width_mbs + x) {
+            m.pred4x4[blk] = v;
+        }
     }
 
     // 6.4.3 / 7.3.5.3.3: the luma 4x4 blocks are numbered by 8x8 group, then by
