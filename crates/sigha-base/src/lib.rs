@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod base64;
 pub mod bidi;
+pub mod brotli;
 pub mod buf;
 pub mod cff;
 mod charstring;
