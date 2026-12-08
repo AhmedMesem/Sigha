@@ -315,10 +315,12 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Option<(String, RepairKind, String)> 
             .count();
         if high.len() >= 4 && letters * 10 >= high.len() * 9 {
             let t: String = bytes.iter().map(|&b| if b < 0x80 { b as char } else { CP1256[(b - 0x80) as usize] }).collect();
+
+            let n = t.chars().count();
             return Some((
                 t,
-                RepairKind::Cp1256 { chars: high.len() },
-                format!("read as Windows-1256 Arabic, assumed ({} decoded)", count(high.len(), "character", "characters")),
+                RepairKind::Cp1256 { chars: n },
+                format!("read as Windows-1256 Arabic, assumed ({} decoded)", count(n, "character", "characters")),
             ));
         }
     }
@@ -469,4 +471,32 @@ fn repair_zip(path: &Path, dest: &Path) -> Option<Repaired> {
         path: target,
         sentence: format!("rebuilt central directory, {} recovered", count(entries.len(), "entry", "entries")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guessed_text_is_counted_by_its_own_characters() {
+        let arabic = (0x80u8..=0xFF)
+            .find(|b| ('\u{0621}'..='\u{064A}').contains(&CP1256[(b - 0x80) as usize]))
+            .expect("the table must map some byte to an Arabic letter");
+        let mut bytes = vec![b'a'; 960];
+        bytes.extend(std::iter::repeat(arabic).take(40));
+        let (text, what, sentence) =
+            decode_text(&bytes).expect("a mostly Arabic tail is read as that guess");
+        assert_eq!(text.chars().count(), 1000, "one byte decodes to one character here");
+        assert_eq!(
+            what,
+            RepairKind::Cp1256 { chars: 1000 },
+            "the count must be the text's characters, not only the bytes that needed guessing"
+        );
+        assert!(sentence.contains("1000"), "the sentence must carry the same number: {sentence}");
+    }
+
+    #[test]
+    fn plain_ascii_is_never_guessed() {
+        assert!(decode_text(b"plain ascii text with no high bytes").is_none());
+    }
 }
