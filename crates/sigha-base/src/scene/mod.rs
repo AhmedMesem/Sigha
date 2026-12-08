@@ -21,14 +21,23 @@
 //! surface point actually has; where it had none, the triangle's own face normal
 //! is used, which is flat shading. Both paths take the normal in world space,
 //! after the transform: a light does not turn with the object it lights.
+//!
+//! A triangle can also carry a texture coordinate at each corner, and an object
+//! can carry a texture. The coordinate reaches the pixel through the same
+//! divide-by-`w` the normal does, because a coordinate interpolated with the
+//! screen's own weights is a coordinate that swims across any surface seen at an
+//! angle. `render_affine_uv` is that swim, drawn on purpose, so a check can count
+//! what it costs.
 
 pub mod frame;
 pub mod mat;
 pub mod raster3d;
+pub mod texture;
 
 pub use frame::{Frame, Stats};
 pub use mat::{Mat4, Vec3, Vec4};
-pub use raster3d::Vertex;
+pub use raster3d::{Interp, Vertex};
+pub use texture::{modulate, Sampler, Texture};
 
 /// A perspective camera: where it is, what it looks at, and how wide it sees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,6 +135,11 @@ pub struct Geometry {
     /// One entry per triangle, three normals each, in the same order as
     /// `triangles`. Empty when the source had none.
     pub corner_normals: Vec<[Vec3; 3]>,
+    /// One entry per triangle, three texture coordinates each, in the same order
+    /// as `triangles`. Empty when the source had none, which is every file this
+    /// tree reads today: the readers record texture coordinates as a loss and do
+    /// not carry them.
+    pub corner_uvs: Vec<[[f64; 2]; 3]>,
 }
 
 fn from_array(a: &[f64; 3]) -> Vec3 {
@@ -149,12 +163,18 @@ impl Geometry {
                 .collect(),
             None => Vec::new(),
         };
-        Geometry { positions, triangles, corner_normals }
+        Geometry { positions, triangles, corner_normals, corner_uvs: Vec::new() }
     }
 
     /// Geometry with no normals: every triangle is shaded by its own face.
     pub fn flat(positions: Vec<Vec3>, triangles: Vec<[u32; 3]>) -> Geometry {
-        Geometry { positions, triangles, corner_normals: Vec::new() }
+        Geometry { positions, triangles, corner_normals: Vec::new(), corner_uvs: Vec::new() }
+    }
+
+    /// Geometry with texture coordinates at every corner: what a textured
+    /// surface needs, and nothing else.
+    pub fn textured(positions: Vec<Vec3>, triangles: Vec<[u32; 3]>, corner_uvs: Vec<[[f64; 2]; 3]>) -> Geometry {
+        Geometry { positions, triangles, corner_normals: Vec::new(), corner_uvs }
     }
 }
 
@@ -202,17 +222,41 @@ pub struct Object {
     pub geometry: Geometry,
     pub material: Material,
     pub spin: Spin,
+    /// What is written across the surface, if anything. The texture multiplies
+    /// the shaded colour, so a surface with no light on it is dark whatever is
+    /// written on it.
+    pub texture: Option<Texture>,
 }
 
 impl Object {
     pub fn new(geometry: Geometry, material: Material, spin: Spin) -> Object {
-        Object { geometry, material, spin }
+        Object { geometry, material, spin, texture: None }
     }
 
     /// An object that stands still.
     pub fn still(geometry: Geometry, material: Material) -> Object {
-        Object { geometry, material, spin: Spin::STILL }
+        Object { geometry, material, spin: Spin::STILL, texture: None }
     }
+
+    /// An object with something written on it.
+    pub fn textured(geometry: Geometry, material: Material, spin: Spin, texture: Texture) -> Object {
+        Object { geometry, material, spin, texture: Some(texture) }
+    }
+
+    /// The same object with a texture, or without one when the argument is none.
+    pub fn with_texture(mut self, texture: Option<Texture>) -> Object {
+        self.texture = texture;
+        self
+    }
+}
+
+/// Which of the three draws this is: the right one, or one of the two wrong ones
+/// that exist to be counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Depth,
+    PaintOver,
+    AffineUv,
 }
 
 /// Everything needed to draw one picture, and nothing that changes.
@@ -232,7 +276,7 @@ impl Scene {
     /// Returns what the draw did, so a caller can tell a frame that drew
     /// something from a frame that quietly drew nothing.
     pub fn render(&self, t: f64, frame: &mut Frame) -> Stats {
-        self.draw(t, frame, true)
+        self.draw(t, frame, Mode::Depth)
     }
 
     /// The same draw with the depth test turned off: every fragment is written
@@ -244,10 +288,22 @@ impl Scene {
     /// renderer that agrees with painter's order has not been shown to have a
     /// depth buffer at all.
     pub fn render_paint_over(&self, t: f64, frame: &mut Frame) -> Stats {
-        self.draw(t, frame, false)
+        self.draw(t, frame, Mode::PaintOver)
     }
 
-    fn draw(&self, t: f64, frame: &mut Frame, depth_test: bool) -> Stats {
+    /// The same draw with every texture coordinate interpolated affinely instead
+    /// of through the perspective divide.
+    ///
+    /// This exists for the same reason `render_paint_over` does. A check that a
+    /// texture is placed correctly has to be able to show what placing it
+    /// incorrectly looks like, and the way to show that is to draw the affine
+    /// answer and count the pixels it costs. A texture that is merely present is
+    /// not a texture that is placed.
+    pub fn render_affine_uv(&self, t: f64, frame: &mut Frame) -> Stats {
+        self.draw(t, frame, Mode::AffineUv)
+    }
+
+    fn draw(&self, t: f64, frame: &mut Frame, mode: Mode) -> Stats {
         frame.reset();
         let mut stats = Stats::default();
         let Some(view) = self.camera.view() else {
@@ -261,7 +317,6 @@ impl Scene {
             let model = object.spin.model(t);
             let mvp = view_projection.mul(&model);
             let material = object.material;
-            let mut shade = |n: Vec3| material.shade_bytes(n, &light);
             for (i, tri) in object.geometry.triangles.iter().enumerate() {
                 let (Some(i0), Some(i1), Some(i2)) = (tri.first().copied(), tri.get(1).copied(), tri.get(2).copied()) else {
                     continue;
@@ -289,19 +344,36 @@ impl Scene {
                         None => continue,
                     },
                 };
+                let uv = object.geometry.corner_uvs.get(i).copied().unwrap_or([[0.0, 0.0]; 3]);
                 poly.clear();
-                poly.push(Vertex::new(mvp.mul_homogeneous(p0), n0));
-                poly.push(Vertex::new(mvp.mul_homogeneous(p1), n1));
-                poly.push(Vertex::new(mvp.mul_homogeneous(p2), n2));
+                poly.push(Vertex::new_uv(mvp.mul_homogeneous(p0), n0, uv[0]));
+                poly.push(Vertex::new_uv(mvp.mul_homogeneous(p1), n1, uv[1]));
+                poly.push(Vertex::new_uv(mvp.mul_homogeneous(p2), n2, uv[2]));
                 let cut = raster3d::clip_near(&poly);
                 if cut.len() < 3 {
                     stats.clipped += 1;
                     continue;
                 }
-                if depth_test {
-                    raster3d::fill(frame, &cut, &mut shade, &mut stats);
-                } else {
-                    raster3d::fill_paint_over(frame, &cut, &mut shade, &mut stats);
+                let textured = object.texture.is_some() && object.geometry.corner_uvs.get(i).is_some();
+                match (mode, object.texture.as_ref()) {
+                    (Mode::Depth, Some(texture)) if textured => {
+                        let mut written =
+                            |n: Vec3, uv: [f64; 2]| modulate(material.shade_bytes(n, &light), texture.sample(uv));
+                        raster3d::fill_textured(frame, &cut, &mut written, &mut stats, Interp::Perspective, true);
+                    }
+                    (Mode::AffineUv, Some(texture)) if textured => {
+                        let mut written =
+                            |n: Vec3, uv: [f64; 2]| modulate(material.shade_bytes(n, &light), texture.sample(uv));
+                        raster3d::fill_textured(frame, &cut, &mut written, &mut stats, Interp::Affine, true);
+                    }
+                    (Mode::PaintOver, _) => {
+                        let mut flat = |n: Vec3| material.shade_bytes(n, &light);
+                        raster3d::fill_paint_over(frame, &cut, &mut flat, &mut stats);
+                    }
+                    _ => {
+                        let mut flat = |n: Vec3| material.shade_bytes(n, &light);
+                        raster3d::fill(frame, &cut, &mut flat, &mut stats);
+                    }
                 }
             }
         }
@@ -445,6 +517,74 @@ mod tests {
         scene.render(0.0, &mut tested);
         assert_eq!(tested.pixel(16, 16), Some([255, 0, 0]), "the depth test keeps the nearer one");
         assert_ne!(painted.rgb(), tested.rgb(), "so the two draws are not the same picture");
+    }
+
+    /// A board on a quad tilted away from the camera.
+    fn board_scene(sampler: Sampler) -> Scene {
+        // Two colours that are neither the clear colour nor each other, so a
+        // shade count can tell a board that reached the frame from a frame that
+        // was never drawn into.
+        let board = Texture::checkerboard(4, [255, 255, 255], [40, 60, 200], sampler);
+        let quad = Geometry::textured(
+            vec![
+                Vec3::new(-1.0, -1.0, -1.0),
+                Vec3::new(1.0, -1.0, -1.0),
+                Vec3::new(1.0, 1.0, -6.0),
+                Vec3::new(-1.0, 1.0, -6.0),
+            ],
+            vec![[0, 1, 2], [0, 2, 3]],
+            vec![[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], [[0.0, 0.0], [1.0, 1.0], [0.0, 1.0]]],
+        );
+        Scene {
+            camera: camera(),
+            light: light(),
+            objects: vec![Object::textured(quad, white(), Spin::STILL, board)],
+        }
+    }
+
+    fn differing(a: &Frame, b: &Frame) -> usize {
+        let mut n = 0;
+        for y in 0..a.height() {
+            for x in 0..a.width() {
+                if a.pixel(x, y) != b.pixel(x, y) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn a_textured_surface_shows_its_texture_and_the_sampler_changes_the_picture() {
+        let mut nearest = Frame::new(64, 64, [0, 0, 0]);
+        board_scene(Sampler::Nearest).render(0.0, &mut nearest);
+        let mut bilinear = Frame::new(64, 64, [0, 0, 0]);
+        board_scene(Sampler::Bilinear).render(0.0, &mut bilinear);
+        assert!(nearest.covered() > 100, "the board was drawn: {}", nearest.covered());
+        let mut shades: Vec<[u8; 3]> = Vec::new();
+        for y in 0..64 {
+            for x in 0..64 {
+                if let Some(px) = nearest.pixel(x, y) {
+                    if px != [0, 0, 0] && !shades.contains(&px) {
+                        shades.push(px);
+                    }
+                }
+            }
+        }
+        assert!(shades.len() > 1, "a board of two colours reaches the frame: {}", shades.len());
+        let d = differing(&nearest, &bilinear);
+        assert!(d > 50, "the two samplers have to disagree on a board: {d} pixels");
+    }
+
+    #[test]
+    fn the_affine_draw_of_a_textured_surface_is_a_different_picture() {
+        let scene = board_scene(Sampler::Nearest);
+        let mut correct = Frame::new(64, 64, [0, 0, 0]);
+        scene.render(0.0, &mut correct);
+        let mut affine = Frame::new(64, 64, [0, 0, 0]);
+        scene.render_affine_uv(0.0, &mut affine);
+        let d = differing(&correct, &affine);
+        assert!(d > 50, "a board on a surface running away from the camera is not mapped the same affinely: {d} pixels");
     }
 
     #[test]
