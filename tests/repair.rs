@@ -1,0 +1,191 @@
+//! The repair path, checked on the disk.
+//!
+//! A repair exists to produce a file. So these tests look at the directory
+//! after the run, not only at the value that came back: what was written, in
+//! which directory, and whether what was written opens and reads. The three
+//! questions are separate, and a run can answer them differently.
+
+use std::path::{Path, PathBuf};
+
+use fileconv::{convert_detailed, Args};
+
+/// A 1x1 rgba png, 70 bytes, checksums intact.
+const PNG_1X1: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489\
+0000000d4944415478da63fccfc0500f000485018084a98c210000000049454e44ae426082";
+
+/// A pdf with three objects and no cross-reference table at all: the startxref
+/// points at a byte that is not an xref. The page is blank, so the repair can
+/// succeed while the conversion to text still has nothing to read.
+const PDF_NO_XREF: &str = "%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+endobj
+trailer
+<< /Root 1 0 R /Size 4 >>
+startxref
+999999
+%%EOF
+";
+
+fn unhex(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let clean: Vec<u8> = text.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    let mut i = 0;
+    while i + 1 < clean.len() {
+        let pair = std::str::from_utf8(&clean[i..i + 2]).unwrap_or("");
+        match u8::from_str_radix(pair, 16) {
+            Ok(b) => out.push(b),
+            Err(_) => return out,
+        }
+        i += 2;
+    }
+    out
+}
+
+/// The same picture with the four checksum bytes of its header chunk zeroed, so
+/// the chunk no longer checks out while the picture itself is intact.
+fn broken_png() -> Vec<u8> {
+    let mut png = unhex(PNG_1X1);
+    for b in png.iter_mut().skip(29).take(4) {
+        *b = 0;
+    }
+    png
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fileconv-repair-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    dir
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.file_name().to_str().map(|n| n.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn args(input: &Path, target: &Path) -> Args {
+    Args {
+        input: input.display().to_string(),
+        target: target.display().to_string(),
+        lang: "eng".to_string(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_pdf_whose_cross_reference_is_gone_is_repaired_and_the_copy_stays() {
+    let dir = scratch("pdf-xref");
+    let input = dir.join("broken.pdf");
+    std::fs::write(&input, PDF_NO_XREF).expect("the broken file");
+    let target = dir.join("out.txt");
+    let original = std::fs::metadata(&input).expect("the broken file").len();
+
+    let text = match convert_detailed(&args(&input, &target)) {
+        Ok(o) => panic!("a blank page cannot become text: {}", o.sentence()),
+        Err(r) => r.text,
+    };
+
+    // The repair worked, so the copy it built is on the disk and is a pdf.
+    let copy = dir.join("broken.repaired.pdf");
+    let bytes = std::fs::read(&copy).expect("the repaired copy has to stay on the disk");
+    assert!(bytes.starts_with(b"%PDF-1.4"), "the copy is not a pdf");
+    assert!(
+        bytes.len() as u64 > original,
+        "the copy is {} bytes and the broken file was {original}, so nothing was added",
+        bytes.len()
+    );
+
+    // The reason the conversion stopped leads the message, and it is not the
+    // cross-reference: that one was fixed.
+    let first = text.lines().next().unwrap_or("");
+    assert!(
+        first.starts_with(&input.display().to_string()),
+        "the first line has to name the file a person handed over: {first}"
+    );
+    assert!(
+        !first.contains("cross-reference"),
+        "the cross-reference was rebuilt, so it is not why this stopped: {first}"
+    );
+    assert!(
+        !first.contains("repaired"),
+        "the first line is the reason, not the repair: {first}"
+    );
+
+    // And the repair is reported after it, naming where the copy was saved.
+    assert!(text.contains("rebuilt xref"), "{text}");
+    assert!(text.contains(&copy.display().to_string()), "{text}");
+
+    // The conversion wrote nothing to the target, and says so.
+    assert!(!target.exists(), "a failed conversion must not leave a target");
+    assert!(text.contains("Nothing was written"), "{text}");
+}
+
+#[test]
+fn a_png_with_a_broken_checksum_is_repaired_and_the_picture_reads_back() {
+    let dir = scratch("png-crc");
+    let input = dir.join("broken.png");
+    std::fs::write(&input, broken_png()).expect("the broken file");
+    let target = dir.join("out.png");
+
+    let ok = match convert_detailed(&args(&input, &target)) {
+        Ok(o) => o,
+        Err(r) => panic!("{}", r.text),
+    };
+    assert!(ok.repaired.is_some(), "a repair has to be reported, not done quietly");
+    assert_eq!(std::fs::metadata(&target).expect("the target").len(), 70);
+
+    // What was written opens and reads as the picture it claims to be.
+    let back = dir.join("back.bmp");
+    match convert_detailed(&args(&target, &back)) {
+        Ok(o) => assert!(o.sentence().contains("1x1"), "{}", o.sentence()),
+        Err(r) => panic!("the written picture does not read back: {}", r.text),
+    }
+    assert!(back.exists());
+}
+
+#[test]
+fn the_repaired_copy_goes_into_the_output_directory_and_never_the_input_one() {
+    let base = scratch("two-dirs");
+    let in_dir = base.join("in");
+    let out_dir = base.join("out");
+    std::fs::create_dir_all(&in_dir).expect("the input directory");
+    std::fs::create_dir_all(&out_dir).expect("the output directory");
+    let input = in_dir.join("broken.png");
+    std::fs::write(&input, broken_png()).expect("the broken file");
+    let target = out_dir.join("out.png");
+
+    match convert_detailed(&args(&input, &target)) {
+        Ok(o) => assert!(o.repaired.is_some(), "{}", o.sentence()),
+        Err(r) => panic!("{}", r.text),
+    }
+
+    assert_eq!(
+        files(&in_dir),
+        vec!["broken.png".to_string()],
+        "nothing may be written beside the file a person handed over"
+    );
+    let written = files(&out_dir);
+    assert!(
+        written.contains(&"broken.repaired.png".to_string()),
+        "the repaired copy belongs in the output directory: {written:?}"
+    );
+    assert!(
+        written.contains(&"out.png".to_string()),
+        "the output belongs in the output directory: {written:?}"
+    );
+}
