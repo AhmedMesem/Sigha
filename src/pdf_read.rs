@@ -37,7 +37,9 @@ pub struct PageOutcome {
 
 pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32) -> Res<Vec<PageOutcome>> {
     std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {}", out_dir, e))?;
-    let total = page_count(path)?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    let doc = crate::pdf_raster::Doc::open(path, &bytes)?;
+    let total = doc.page_count();
     let ext = match fmt {
         "jpg" | "jpeg" => "jpg",
         "tif" | "tiff" => "tiff",
@@ -49,7 +51,7 @@ pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32
             .join(format!("{}-page-{}.{}", prefix, page, ext))
             .to_string_lossy()
             .to_string();
-        match crate::pdf_raster::render_page(path, page, dpi) {
+        match doc.render(page, dpi, None) {
             Ok((raster, stats)) => {
                 
                 save_page(&raster, &file)?;
