@@ -260,6 +260,12 @@ enum Preview {
         unread: usize,
     },
     Text(Vec<String>),
+    /// A drawing, kept as a drawing: the pane draws its geometry, not a picture
+    /// of it. `report` is what the reader could not carry, in counts.
+    Cad {
+        drawing: std::sync::Arc<crate::base::draw::Drawing>,
+        report: String,
+    },
     
     Error(Fail, String),
     Empty,
@@ -304,6 +310,7 @@ impl PreviewStore {
                         let what = match &p {
                             Preview::Pages { pages: pg, .. } => format!("pages={}", pg.len()),
                             Preview::Text(l) => format!("lines={}", l.len()),
+                            Preview::Cad { drawing, .. } => format!("drawing={}", drawing.drawn_count()),
                             Preview::Error(f, _) => format!("error={f:?}"),
                             Preview::Empty => "empty".to_string(),
                             Preview::Loading => "loading".to_string(),
@@ -528,6 +535,15 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
         },
         
+        "drawing" => match crate::base::draw::read_path(std::path::Path::new(path)) {
+            Ok((drawing, report)) => Preview::Cad {
+                drawing: std::sync::Arc::new(drawing),
+                report: report.loss_table(),
+            },
+            // A DWG arrives here too, and what comes back is the refusal that
+            // names its version rather than an attempt to read it.
+            Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
+        },
         _ => Preview::Empty,
     }
 }
@@ -5891,6 +5907,22 @@ lane: 0.0,
                     ))],
                 }));
             }
+            Preview::Cad { drawing, .. } => {
+                // A sheet of paper: a drawing is drawn on white, and the palette
+                // resolves index 7 against that.
+                let pane_h = (h - 24.0).max(160.0);
+                kids.push(boxed(Sized {
+                    w,
+                    h: pane_h,
+                    child: boxed(crate::wui::cad::CadPane::new(
+                        drawing.clone(),
+                        w as f64,
+                        pane_h as f64,
+                        [1.0, 1.0, 1.0, 1.0],
+                        crate::base::draw::aci::Background::Light,
+                    )),
+                }));
+            }
             Preview::Empty => {
                 
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
@@ -5977,6 +6009,8 @@ lane: 0.0,
                 y
             }
             Preview::Text(lines) => lines.len() as f32 * (20.0 + 12.0),
+            // Four by three, the shape a plan is usually drawn on.
+            Preview::Cad { .. } => w * 0.75,
             Preview::Empty | Preview::Error(..) | Preview::Loading => 80.0,
         }
     }
