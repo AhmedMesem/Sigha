@@ -106,7 +106,8 @@ impl FormatAdapter for Docx {
         for part in doc.source.parts() {
             let name = part.name.to_ascii_lowercase();
             if name.ends_with("vbaproject.bin") {
-                ledger.push(Feature::Macros, Fidelity::Refused, 1);
+                
+                ledger.push(Feature::Macros, Fidelity::Kept, 1);
             }
             if name.starts_with("_xmlsignatures/") || name.contains("/_xmlsignatures/") {
                 ledger.push(Feature::DigitalSignatures, Fidelity::Refused, 1);
@@ -268,7 +269,7 @@ fn is_modelled_part(lower: &str) -> bool {
         || lower.starts_with("docprops/")
         || lower == "word/document.xml"
         || lower == "word/styles.xml"
-        || lower == "word/styleswith effects.xml"
+        || lower == "word/styleswitheffects.xml"
         || lower == "word/numbering.xml"
         || lower == "word/settings.xml"
         || lower == "word/fonttable.xml"
@@ -600,4 +601,54 @@ fn attr_value(bytes: &[u8], elem: Elem, name: &str) -> Option<String> {
     let rest = tag.get(at..)?;
     let end = rest.find('"')?;
     Some(rest.get(..end)?.to_string())
+}
+
+#[cfg(test)]
+mod modelled_part_tests {
+    use super::*;
+    use crate::edit::ledger::Feature;
+
+    const CT: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/stylesWithEffects.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#;
+    const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+    const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>"#;
+    const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"#;
+
+    #[test]
+    fn the_styles_part_that_carries_effects_is_not_counted_as_unmodelled() {
+        let bytes = crate::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", DOC.as_bytes()),
+            ("word/stylesWithEffects.xml", STYLES.as_bytes()),
+        ])
+        .unwrap();
+        let source = source_from_bytes(&bytes).unwrap();
+        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).unwrap();
+        let ledger = Docx.losses(&doc);
+        assert!(
+            ledger.get(Feature::UnknownParts).is_none(),
+            "the styles part is modelled, so nothing may be reported as unmodelled"
+        );
+    }
+
+    #[test]
+    fn a_macro_part_is_kept_not_refused() {
+        let macro_part = b"\x01\x02\x03macro-bytes\x04".as_slice();
+        let bytes = crate::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", DOC.as_bytes()),
+            ("word/vbaProject.bin", macro_part),
+        ])
+        .unwrap();
+        let source = source_from_bytes(&bytes).unwrap();
+        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).unwrap();
+        let ledger = Docx.losses(&doc);
+        assert_eq!(
+            ledger.fidelity(Feature::Macros),
+            Some(Fidelity::Kept),
+            "the save only rewrites the main part, so the macro comes back as it was"
+        );
+        assert!(ledger.unacknowledged(&[]).is_empty(), "nothing about this document blocks a save");
+    }
 }

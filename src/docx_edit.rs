@@ -61,25 +61,25 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
             }
         }
     }
-    
-    if let Some(part) = macro_part {
-        return Err(format!(
-            "{path}: this document carries a macro (in {part}), and saving it here would keep that macro inside it, so nothing was changed. Open it in Word, or save a copy without the macro, and edit the copy (refused: edit_readonly_macro)"
-        ));
-    }
-
     let edited = rewrite_paragraph(&xml, index, text, must_contain).map_err(|e| format!("{path}: {e}"))?;
     let entry = entries.iter().position(|e| e.name == main).ok_or_else(|| format!("{path}: {main} is not a part of the archive"))?;
 
     let new_bytes = replace_part(&bytes, &entries, entry, edited.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
+    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let inside = paragraph_spans(&xml).get(index).copied().unwrap_or((0, xml.len()));
+    check_before_writing(&bytes, &names, &main, &xml, &edited, inside, &new_bytes).map_err(|e| format!("{path}: {e}"))?;
     write_atomically(path, &new_bytes)?;
     let links = if external_links == 0 {
         String::new()
     } else {
         format!(", {external_links} external link(s) kept as they were and never fetched")
     };
+    let macros = match &macro_part {
+        Some(part) => format!(", the macro in {part} kept as it was and not run"),
+        None => String::new(),
+    };
     Ok(format!(
-        "{path}  [paragraph {index} rewritten, {} bytes of {main} replaced, {} other parts copied unchanged{links}]",
+        "{path}  [paragraph {index} rewritten, {} bytes of {main} replaced, {} other parts copied unchanged{links}{macros}]",
         edited.len(),
         entries.len() - 1
     ))
@@ -148,11 +148,11 @@ fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&
             "paragraph {index} holds a hyperlink, and rewriting its text would empty the link and leave it pointing at nothing (refused: edit_readonly_hyperlink)"
         ));
     }
-    if let Some(needle) = must_contain {
+    if let Some(shown) = must_contain {
         let plain = plain_text(body);
-        if !plain.contains(needle) {
+        if plain != shown {
             return Err(format!(
-                "paragraph {index} does not contain {needle:?}; it holds {plain:?}. That text no longer says what the editor was showing, so nothing was changed. Reopen the document and edit it again (refused: edit_refusal_text_mismatch)"
+                "paragraph {index} now says {plain:?} and the editor was showing {shown:?}, so something else changed it after the editor read it, and nothing was changed. Reopen the document and edit it again (refused: edit_refusal_text_mismatch)"
             ));
         }
     }
@@ -169,18 +169,21 @@ fn rewrite_paragraph(xml: &str, index: usize, text: &str, must_contain: Option<&
     for (i, (rs, re)) in runs.iter().enumerate() {
         new_body.push_str(&body[cursor..*rs]);
         let run = &body[*rs..*re];
-        if i == 0 {
-            new_body.push_str(&set_run_text(run, text).ok_or_else(|| {
-                format!(
-                    "paragraph {index}: its first run has no text element to put text in, so the new text would have nowhere to keep its formatting (refused: edit_readonly_no_text_element)"
-                )
-            })?);
-        } else {
-            new_body.push_str(&clear_run_text(run));
-        }
+        let rewritten = rewrite_run_text(run, if i == 0 { Some(text) } else { None }).ok_or_else(|| {
+            format!(
+                "paragraph {index}: its first run has no text element to put text in, so the new text would have nowhere to keep its formatting (refused: edit_readonly_no_text_element)"
+            )
+        })?;
+        new_body.push_str(&rewritten);
         cursor = *re;
     }
     new_body.push_str(&body[cursor..]);
+    let kept = plain_text(&new_body);
+    if kept != text {
+        return Err(format!(
+            "paragraph {index} would end up holding {kept:?} instead of {text:?}, because some of its text sits where this editor cannot put the new text, so nothing was changed (refused: edit_readonly_kept_text)"
+        ));
+    }
 
     let mut out = String::with_capacity(xml.len() + new_body.len());
     out.push_str(&xml[..start]);
@@ -238,24 +241,51 @@ fn paragraph_spans(xml: &str) -> Vec<(usize, usize)> {
 }
 
 fn run_spans(body: &str) -> Vec<(usize, usize)> {
-    let mut spans = Vec::new();
+    scan_runs(body, false)
+}
+
+/// A run's span runs to its own closing tag, not to the first one that comes
+/// along: a run can hold a text box, and the paragraphs and runs inside that
+/// box are not this run's text.
+fn scan_runs(body: &str, keep_empty: bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
     let mut at = 0;
     while let Some(found) = find_tag(body, "<w:r", at) {
         let Some(gt) = body[found..].find('>').map(|i| found + i + 1) else { break };
-        if body[..gt].ends_with("/>") {
+        if body[found..gt].ends_with("/>") {
+            if keep_empty {
+                out.push((found, gt));
+            }
             at = gt;
             continue;
         }
-        match body[gt..].find("</w:r>") {
-            Some(rel) => {
-                let end = gt + rel + "</w:r>".len();
-                spans.push((found, end));
-                at = end;
+        let mut depth = 1usize;
+        let mut cursor = gt;
+        let mut end = None;
+        while depth > 0 {
+            let Some(close) = body[cursor..].find("</w:r>").map(|i| cursor + i) else { break };
+            match find_tag(body, "<w:r", cursor).filter(|&o| o < close) {
+                Some(o) => {
+                    let Some(ogt) = body[o..].find('>').map(|i| o + i + 1) else { break };
+                    if !body[o..ogt].ends_with("/>") {
+                        depth += 1;
+                    }
+                    cursor = ogt;
+                }
+                None => {
+                    depth -= 1;
+                    cursor = close + "</w:r>".len();
+                    if depth == 0 {
+                        end = Some(cursor);
+                    }
+                }
             }
-            None => break,
         }
+        let Some(e) = end else { break };
+        out.push((found, e));
+        at = e;
     }
-    spans
+    out
 }
 
 fn find_tag(hay: &str, needle: &str, from: usize) -> Option<usize> {
@@ -271,47 +301,83 @@ fn find_tag(hay: &str, needle: &str, from: usize) -> Option<usize> {
     None
 }
 
-fn set_run_text(run: &str, text: &str) -> Option<String> {
-    let (open, close) = text_element(run)?;
-    let mut out = String::with_capacity(run.len() + text.len());
-    out.push_str(&run[..open]);
-    out.push_str("<w:t xml:space=\"preserve\">");
-    out.push_str(&escape(text));
-    out.push_str("</w:t>");
-    out.push_str(&run[close..]);
+/// The text a run holds, in the text elements that belong to this run: the
+/// ones inside a text box belong to the box, which is its own story, and are
+/// neither shown as this paragraph's text nor rewritten with it.
+fn rewrite_run_text(run: &str, text: Option<&str>) -> Option<String> {
+    let spans = text_element_spans(run);
+    let mut out = String::with_capacity(run.len() + text.map_or(0, |t| t.len()));
+    let mut at = 0;
+    let mut first = true;
+    for (start, end, in_box) in spans {
+        out.push_str(&run[at..start]);
+        if in_box {
+            out.push_str(&run[start..end]);
+        } else if first {
+            first = false;
+            out.push_str("<w:t xml:space=\"preserve\">");
+            if let Some(t) = text {
+                out.push_str(&escape(t));
+            }
+            out.push_str("</w:t>");
+        } else {
+            out.push_str("<w:t xml:space=\"preserve\"></w:t>");
+        }
+        at = end;
+    }
+    if first && text.is_some() {
+        return None;
+    }
+    out.push_str(&run[at..]);
     Some(out)
 }
 
-fn clear_run_text(run: &str) -> String {
-    let mut out = String::with_capacity(run.len());
+/// Where each text element in an element sits, and whether it is inside a text
+/// box. Self-closing text elements are left alone, as they carry no text.
+fn text_element_spans(element: &str) -> Vec<(usize, usize, bool)> {
+    let boxes = text_box_regions(element);
+    let mut out = Vec::new();
     let mut at = 0;
-    while let Some(found) = find_tag(run, "<w:t", at) {
-        let Some(gt) = run[found..].find('>').map(|i| found + i + 1) else { break };
-        let Some(rel) = run[gt..].find("</w:t>") else { break };
-        let close = gt + rel + "</w:t>".len();
-        out.push_str(&run[at..found]);
-        out.push_str("<w:t xml:space=\"preserve\"></w:t>");
-        at = close;
+    while let Some(found) = find_tag(element, "<w:t", at) {
+        let Some(gt) = element[found..].find('>').map(|i| found + i + 1) else { break };
+        if element[found..gt].ends_with("/>") {
+            at = gt;
+            continue;
+        }
+        let Some(rel) = element[gt..].find("</w:t>") else { break };
+        let end = gt + rel + "</w:t>".len();
+        let in_box = boxes.iter().any(|(bs, be)| found >= *bs && end <= *be);
+        out.push((found, end, in_box));
+        at = end;
     }
-    out.push_str(&run[at..]);
     out
 }
 
-fn text_element(run: &str) -> Option<(usize, usize)> {
-    let found = find_tag(run, "<w:t", 0)?;
-    let gt = found + run[found..].find('>')? + 1;
-    let rel = run[gt..].find("</w:t>")?;
-    Some((found, gt + rel + "</w:t>".len()))
+fn text_box_regions(element: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(found) = find_tag(element, "<w:txbxContent", at) {
+        let Some(gt) = element[found..].find('>').map(|i| found + i + 1) else { break };
+        if element[found..gt].ends_with("/>") {
+            at = gt;
+            continue;
+        }
+        let Some(rel) = element[gt..].find("</w:txbxContent>") else { break };
+        let end = gt + rel + "</w:txbxContent>".len();
+        out.push((found, end));
+        at = end;
+    }
+    out
 }
 
 fn plain_text(body: &str) -> String {
     let mut out = String::new();
-    let mut at = 0;
-    while let Some(found) = find_tag(body, "<w:t", at) {
-        let Some(gt) = body[found..].find('>').map(|i| found + i + 1) else { break };
-        let Some(rel) = body[gt..].find("</w:t>") else { break };
-        out.push_str(&unescape(&body[gt..gt + rel]));
-        at = gt + rel + "</w:t>".len();
+    for (start, end, in_box) in text_element_spans(body) {
+        if in_box {
+            continue;
+        }
+        let Some(gt) = body[start..end].find('>').map(|i| start + i + 1) else { continue };
+        out.push_str(&unescape(&body[gt..end - "</w:t>".len()]));
     }
     out
 }
@@ -335,12 +401,81 @@ fn unescape(s: &str) -> String {
 
 pub(crate) use sigha_formats::zip::{read_directory, replace_part};
 
+
+/// What a save checks about the bytes it is about to write, before it replaces
+/// the file: they must open as an archive, list the same parts in the same
+/// order, carry every part the edit did not rewrite byte for byte, differ from
+/// the original in one place only, and have that place sit inside the
+/// paragraph the edit touched, with the same number of paragraphs as before.
+///
+/// This is the check that makes the promise real, since the promise is that a
+/// save writes what the edit touched and nothing else. It reads the whole
+/// archive back, so it costs one more unpacking of the file on every save.
+fn check_before_writing(
+    original: &[u8],
+    original_names: &[String],
+    main: &str,
+    old_xml: &str,
+    new_xml: &str,
+    inside: (usize, usize),
+    new_bytes: &[u8],
+) -> Res<()> {
+    let after = read_directory(new_bytes).map_err(|e| {
+        format!("nothing was written: the file that would have been saved does not open as an archive ({e})")
+    })?;
+    let after_names: Vec<String> = after.iter().map(|e| e.name.clone()).collect();
+    if after_names != original_names {
+        return Err("nothing was written: the file that would have been saved lists different parts than the one it came from".to_string());
+    }
+    let mut before_pkg = Package::open(original, Limits::DOCUMENT)
+        .map_err(|e| format!("nothing was written: the original could not be read back ({e})"))?;
+    let mut after_pkg = Package::open(new_bytes, Limits::DOCUMENT)
+        .map_err(|e| format!("nothing was written: the file that would have been saved could not be read back ({e})"))?;
+    for name in original_names {
+        let before = before_pkg.get(name).map_err(|e| format!("{name}: {e}"))?;
+        let after_bytes = after_pkg.get(name).map_err(|e| format!("{name}: {e}"))?;
+        if name == main {
+            if after_bytes.as_deref() != Some(new_xml.as_bytes()) {
+                return Err(format!("nothing was written: {name} in the file that would have been saved is not the part this edit built"));
+            }
+            continue;
+        }
+        if before != after_bytes {
+            return Err(format!("nothing was written: {name} would come out different from the file it came from, and this edit does not touch it"));
+        }
+    }
+    let (old, new) = (old_xml.as_bytes(), new_xml.as_bytes());
+    let mut head = 0;
+    while head < old.len() && head < new.len() && old[head] == new[head] {
+        head += 1;
+    }
+    let mut tail = 0;
+    while tail < old.len().saturating_sub(head)
+        && tail < new.len().saturating_sub(head)
+        && old[old.len() - 1 - tail] == new[new.len() - 1 - tail]
+    {
+        tail += 1;
+    }
+    if head < inside.0 || old.len() - tail > inside.1 {
+        return Err("nothing was written: the edit would change text outside the paragraph it was asked to change".to_string());
+    }
+    if paragraph_spans(new_xml).len() != paragraph_spans(old_xml).len() {
+        return Err("nothing was written: the file that would have been saved has a different number of paragraphs than the one it came from".to_string());
+    }
+    Ok(())
+}
+
 fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
     let target = std::path::Path::new(path);
+    let mode = std::fs::metadata(target).map(|m| m.permissions()).map_err(|e| {
+        format!("{path}: nothing was written, the file's permissions could not be read, so the new copy could be readable by more people than the old one ({e})")
+    })?;
     let dir = target.parent().unwrap_or_else(|| std::path::Path::new("."));
     let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "document.docx".to_string());
     let temp = dir.join(format!(".{name}.sigha-{}.tmp", std::process::id()));
-    let write = std::fs::write(&temp, bytes).and_then(|_| {
+    let write = std::fs::write(&temp, bytes)
+        .and_then(|_| std::fs::set_permissions(&temp, mode))
+        .and_then(|_| {
         
         std::fs::File::open(&temp)?.sync_all()
     });
@@ -758,6 +893,13 @@ pub fn save(model: &DocModel) -> Res<String> {
         format!("{}: {main} is not a part of the archive", model.path)
     })?;
     let new_bytes = replace_part(&bytes, &entries, entry, model.xml.as_bytes()).map_err(|e| format!("{}: {e}", model.path))?;
+    let old = pkg
+        .get(&main)
+        .map_err(|e| format!("{}: {e}", model.path))?
+        .ok_or_else(|| format!("{}: {main} has no bytes", model.path))?;
+    let old = String::from_utf8(old).map_err(|_| format!("{}: {main} is not UTF-8 text", model.path))?;
+    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+    check_before_writing(&bytes, &names, &main, &old, &model.xml, (0, old.len()), &new_bytes).map_err(|e| format!("{}: {e}", model.path))?;
     write_atomically(&model.path, &new_bytes)?;
     Ok(format!(
         "{}  [saved, {} bytes of {main} written, {} other parts copied unchanged]",
@@ -824,20 +966,7 @@ fn run_span_in(model: &DocModel, para_index: usize, run_index: usize) -> Res<(us
 }
 
 fn run_element_spans(body: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some(found) = find_tag(body, "<w:r", at) {
-        let Some(gt) = body[found..].find('>').map(|i| found + i + 1) else { break };
-        if body[found..gt].ends_with("/>") {
-            out.push((found, gt));
-            at = gt;
-            continue;
-        }
-        let Some(close) = body[gt..].find("</w:r>").map(|i| gt + i) else { break };
-        out.push((found, close + "</w:r>".len()));
-        at = close + "</w:r>".len();
-    }
-    out
+    scan_runs(body, true)
 }
 
 fn run_style(element: &str) -> Style {
@@ -954,4 +1083,178 @@ fn splice_text(element: &str, from: usize, to: usize, insert: &str) -> Option<St
     }
     out.push_str(&element[at..]);
     Some(out)
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::*;
+
+    const CT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+    const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+
+    fn folder() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-para-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn docx(name: &str, body: &str) -> String {
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+        );
+        let bytes = sigha_formats::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+        ])
+        .unwrap();
+        let path = folder().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn text_that_no_run_covers_is_refused_by_the_guard() {
+        let path = docx("orphan.docx", "<w:p><w:r><w:t>alpha</w:t></w:r><w:t>orphan</w:t></w:p>");
+        let err = set_paragraph_text(&path, 0, "gamma", None).expect_err("the orphan text would be left behind");
+        assert!(err.contains("refused: edit_readonly_kept_text"), "{err}");
+    }
+
+    #[test]
+    fn a_plain_paragraph_is_still_replaced() {
+        let path = docx("plain.docx", "<w:p><w:r><w:t>one</w:t></w:r><w:r><w:t>two</w:t></w:r></w:p>");
+        set_paragraph_text(&path, 0, "delta", None).unwrap();
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "delta");
+    }
+
+    fn part_bytes(path: &str, name: &str) -> Vec<u8> {
+        let bytes = std::fs::read(path).unwrap();
+        let mut pkg = sigha_formats::opc::Package::open(&bytes, sigha_formats::opc::Limits::DOCUMENT).unwrap();
+        pkg.get(name).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_document_with_a_macro_saves_and_keeps_the_macro() {
+        let path = docx_with_macro("macro.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        let before = part_bytes(&path, "word/vbaProject.bin");
+        let said = set_paragraph_text(&path, 0, "gamma", None).unwrap();
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "gamma");
+        assert_eq!(part_bytes(&path, "word/vbaProject.bin"), before, "the macro must come back byte for byte");
+        assert!(said.contains("vbaProject.bin"), "{said}");
+    }
+
+    fn docx_with_macro(name: &str, body: &str) -> String {
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+        );
+        let bytes = sigha_formats::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+            ("word/vbaProject.bin", b"\x01\x02\x03macro-bytes\x04".as_slice()),
+        ])
+        .unwrap();
+        let path = folder().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    fn document_part(path: &str) -> String {
+        let bytes = std::fs::read(path).unwrap();
+        let mut pkg = sigha_formats::opc::Package::open(&bytes, sigha_formats::opc::Limits::DOCUMENT).unwrap();
+        String::from_utf8(pkg.get("word/document.xml").unwrap().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_paragraph_with_a_tab_is_replaced_and_keeps_its_tab() {
+        let path = docx("tab-editable.docx", "<w:p><w:r><w:t>alpha</w:t><w:tab/><w:t>beta</w:t></w:r></w:p>");
+        set_paragraph_text(&path, 0, "gamma", None).unwrap();
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "gamma");
+        assert!(document_part(&path).contains("<w:tab/>"), "the tab must survive the edit");
+    }
+
+    #[test]
+    fn a_paragraph_holding_a_text_box_is_replaced_and_keeps_the_box() {
+        let body = "<w:p><w:r><w:t>lead</w:t></w:r><w:r><w:t>two</w:t><w:drawing><w:txbxContent><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p>";
+        let path = docx("box-editable.docx", body);
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "leadtwo", "the box's text is not part of the paragraph");
+        set_paragraph_text(&path, 0, "delta", None).unwrap();
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "delta");
+        assert!(document_part(&path).contains("Inner"), "the text box must survive the edit");
+    }
+
+    #[test]
+    fn a_save_keeps_the_mode_the_file_had() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = docx("mode.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        set_paragraph_text(&path, 0, "gamma", None).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the file must stay readable by its owner only");
+    }
+
+    #[test]
+    fn the_check_refuses_an_archive_whose_other_parts_changed() {
+        let path = docx("check-parts.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        let bytes = std::fs::read(&path).unwrap();
+        let entries = read_directory(&bytes).unwrap();
+        let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        let xml = document_part(&path);
+        let rels = part_bytes(&path, "_rels/.rels");
+        let tampered = sigha_formats::zip_write::zip(&[
+            ("[Content_Types].xml", b"<Types/>".as_slice()),
+            ("_rels/.rels", rels.as_slice()),
+            ("word/document.xml", xml.as_bytes()),
+        ])
+        .unwrap();
+        let err = check_before_writing(&bytes, &names, "word/document.xml", &xml, &xml, (0, xml.len()), &tampered)
+            .expect_err("a part the edit did not touch changed, so this must be refused");
+        assert!(err.contains("[Content_Types].xml"), "{err}");
+    }
+
+    #[test]
+    fn the_check_refuses_a_change_outside_the_paragraph() {
+        let path = docx("check-outside.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p>");
+        let bytes = std::fs::read(&path).unwrap();
+        let entries = read_directory(&bytes).unwrap();
+        let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        let xml = document_part(&path);
+        let (start, end) = paragraph_spans(&xml)[0];
+        let mut new_xml = xml.clone();
+        let at = new_xml.rfind("beta").unwrap();
+        new_xml.replace_range(at..at + 4, "BETA");
+        let main = entries.iter().position(|e| e.name == "word/document.xml").unwrap();
+        let new_bytes = replace_part(&bytes, &entries, main, new_xml.as_bytes()).unwrap();
+        let err = check_before_writing(&bytes, &names, "word/document.xml", &xml, &new_xml, (start, end), &new_bytes)
+            .expect_err("the change is in another paragraph, so this must be refused");
+        assert!(err.contains("outside the paragraph"), "{err}");
+    }
+
+    #[test]
+    fn a_paragraph_that_gained_text_since_the_read_is_refused() {
+        let path = docx("stale.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        let shown = paragraph_text(&path, 0).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let entries = read_directory(&bytes).unwrap();
+        let xml = document_part(&path);
+        let wider = xml.replace("alpha", "alpha and a sentence someone else added");
+        let main = entries.iter().position(|e| e.name == "word/document.xml").unwrap();
+        let new_bytes = replace_part(&bytes, &entries, main, wider.as_bytes()).unwrap();
+        std::fs::write(&path, &new_bytes).unwrap();
+        let err = set_paragraph_text(&path, 0, "gamma", Some(&shown)).expect_err("the paragraph changed since the read");
+        assert!(err.contains("edit_refusal_text_mismatch"), "{err}");
+        assert_eq!(
+            paragraph_text(&path, 0).unwrap(),
+            "alpha and a sentence someone else added",
+            "the other change must survive"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_that_still_says_what_was_shown_is_replaced() {
+        let path = docx("fresh.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        let shown = paragraph_text(&path, 0).unwrap();
+        set_paragraph_text(&path, 0, "gamma", Some(&shown)).unwrap();
+        assert_eq!(paragraph_text(&path, 0).unwrap(), "gamma");
+    }
 }
