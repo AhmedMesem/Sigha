@@ -12,6 +12,22 @@ pub use super::sequence::OpenError;
 
 pub const MAX_DECODED_BYTES: usize = 512 << 20;
 
+// The ceiling as arithmetic on a count and two dimensions, so it can be asked
+// before anything is decoded: the picture count comes from the sample table and
+// the dimensions from the sequence parameter set.
+pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
+    let needed = pictures.saturating_mul(width).saturating_mul(height).saturating_mul(3) / 2;
+    if needed > MAX_DECODED_BYTES {
+        return Err(format!(
+            "h264: this build holds a whole decoded stream in memory, and {pictures} pictures of \
+             {width}x{height} need {}; the limit is {}",
+            mib(needed),
+            mib(MAX_DECODED_BYTES)
+        ));
+    }
+    Ok(())
+}
+
 pub enum Source {
     Mpeg4(VideoSource),
     H264(H264Track),
@@ -258,6 +274,15 @@ impl H264Track {
         })?;
         let header = sps::parse(&sps_nal.rbsp()).map_err(|e| OpenError::NotOurs(e.to_string()))?;
         let (width, height) = (header.width(), header.height());
+        // The ceiling is checked before a picture is decoded whenever the sample
+        // table gives a count, because the dimensions are already known from the
+        // sequence parameter set. Checking it after the decode, which is where
+        // this started, cannot protect the allocation it exists to protect: on a
+        // file that is too big the track is allocated in full and only then
+        // refused, and a machine that cannot hold it dies inside the decode.
+        if expected > 0 {
+            decoded_size_guard(expected, width, height).map_err(OpenError::NotOurs)?;
+        }
         let decoded = decode_stream(&stream, LoopFilter::On)
             .map_err(|e| OpenError::NotOurs(e.to_string()))?;
         if expected > 0 && decoded.len() != expected {
@@ -268,18 +293,10 @@ impl H264Track {
                 expected
             )));
         }
-        let needed = decoded.len().saturating_mul(width).saturating_mul(height).saturating_mul(3) / 2;
-        if needed > MAX_DECODED_BYTES {
-            return Err(OpenError::NotOurs(format!(
-                "h264: this build holds a whole decoded stream in memory, and {} pictures of \
-                 {}x{} need {}; the limit is {}",
-                decoded.len(),
-                width,
-                height,
-                mib(needed),
-                mib(MAX_DECODED_BYTES)
-            )));
-        }
+        // A raw stream carries no sample table, so there was no count to check
+        // before the decode and this is the only path that still measures after
+        // it. Everything opened from a container took the check above.
+        decoded_size_guard(decoded.len(), width, height).map_err(OpenError::NotOurs)?;
         let times = if times.is_empty() { vec![0.0; decoded.len()] } else { times };
         let frames: Vec<Frame> = decoded
             .into_iter()
