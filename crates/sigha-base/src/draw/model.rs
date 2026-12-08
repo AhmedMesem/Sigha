@@ -498,15 +498,38 @@ impl Drawing {
 
     /// The dash pattern an entity draws with, in drawing units, when it has one.
     ///
-    /// The entity's own name wins over its layer's, which is DXF's rule. ByLayer,
-    /// ByBlock, Continuous and a name the file never defined all draw solid: a
-    /// name that resolves to nothing is not a pattern, and inventing one would be
-    /// the same mistake as inventing a weight.
-    pub fn dash_pattern(&self, entity: &Entity) -> Option<&[f64]> {
-        let name = match entity.linetype.as_deref() {
-            Some(n) if !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock") => n,
-            _ => self.layers.get(entity.layer as usize).and_then(|l| l.linetype.as_deref())?,
-        };
+    /// The entity's own name wins over its layer's, which is DXF's rule. ByBlock
+    /// resolves to `inherited`, the linetype of the placement the entity is drawn
+    /// through: a block's ByBlock entity draws with the linetype of the insert
+    /// that placed it, and an insert with no linetype of its own hands down its
+    /// layer's. Outside a block there is nothing to inherit, so ByBlock draws
+    /// solid. Continuous, ByLayer with no layer linetype, and a name the file never
+    /// defined all draw solid too: a name that resolves to nothing is not a
+    /// pattern, and inventing one would be the same mistake as inventing a weight.
+    pub fn dash_pattern(&self, entity: &Entity, inherited: Option<&str>) -> Option<&[f64]> {
+        let name = self.linetype_name(entity, inherited)?;
+        self.pattern_named(name)
+    }
+
+    /// The linetype an entity draws with, by name, resolved through ByBlock and
+    /// then through its layer.
+    ///
+    /// This is what a placement hands down to what it places, which is why it
+    /// returns a name and not a pattern: the block's entities are resolved one at
+    /// a time, and each may say ByLayer or a name of its own.
+    pub fn linetype_name<'a>(&'a self, entity: &'a Entity, inherited: Option<&'a str>) -> Option<&'a str> {
+        match entity.linetype.as_deref() {
+            Some(n) if n.eq_ignore_ascii_case("ByBlock") => inherited,
+            Some(n) if !n.eq_ignore_ascii_case("ByLayer") => Some(n),
+            _ => self.linetype_of_layer(entity.layer),
+        }
+    }
+
+    fn linetype_of_layer(&self, layer: u16) -> Option<&str> {
+        self.layers.get(layer as usize).and_then(|l| l.linetype.as_deref())
+    }
+
+    fn pattern_named(&self, name: &str) -> Option<&[f64]> {
         if name.eq_ignore_ascii_case("Continuous") || name.eq_ignore_ascii_case("ByBlock") || name.eq_ignore_ascii_case("ByLayer") {
             return None;
         }
@@ -590,17 +613,18 @@ impl Drawing {
     pub fn drawn_entities_weighted(&self) -> Vec<(u16, Color, Geometry, Option<f32>, Option<Vec<f64>>)> {
         let mut out = Vec::new();
         for e in &self.entities {
-            self.collect_weighted(e, 0, Place::IDENTITY, None, &mut out);
+            self.collect_weighted(e, 0, Place::IDENTITY, None, None, &mut out);
         }
         out
     }
 
-    fn collect_weighted(
-        &self,
-        e: &Entity,
+    fn collect_weighted<'a>(
+        &'a self,
+        e: &'a Entity,
         depth: u16,
         m: Place,
         inherited: Option<f32>,
+        inherited_lt: Option<&'a str>,
         out: &mut Vec<(u16, Color, Geometry, Option<f32>, Option<Vec<f64>>)>,
     ) {
         const MAX_DEPTH: u16 = 32;
@@ -616,16 +640,18 @@ impl Drawing {
             Some(i) => {
                 if let Some(b) = self.block(i) {
                     let here = Place::insert(at, b.base, scale, rotation_deg).then(&m);
-                    // What this placement hands down to what it places.
+                    // What this placement hands down to what it places: its own
+                    // weight, and the linetype a ByBlock inside it draws with.
                     let inner = self.lineweight_mm(e);
+                    let inner_lt = self.linetype_name(e, inherited_lt);
                     for inner_e in &b.entities {
-                        self.collect_weighted(inner_e, depth + 1, here, inner, out);
+                        self.collect_weighted(inner_e, depth + 1, here, inner, inner_lt, out);
                     }
                 }
             }
             None => {
                 let w = self.weight_of(e, depth, inherited);
-                let dash = self.dash_pattern(e).map(|p| p.to_vec());
+                let dash = self.dash_pattern(e, inherited_lt).map(|p| p.to_vec());
                 out.push((e.layer, e.color, e.kind.placed(&m), w, dash));
             }
         }

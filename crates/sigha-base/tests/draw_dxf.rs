@@ -548,7 +548,7 @@ fn the_reader_keeps_the_dash_patterns_and_resolves_them_through_the_layer() {
         if !names_one || e.linetype.is_some() {
             continue;
         }
-        let pattern = d.dash_pattern(e).expect("a layer linetype resolves to a pattern");
+        let pattern = d.dash_pattern(e, None).expect("a layer linetype resolves to a pattern");
         assert!(pattern.iter().any(|v| *v > 0.0), "a pattern has a dash: {pattern:?}");
         resolved += 1;
     }
@@ -556,7 +556,7 @@ fn the_reader_keeps_the_dash_patterns_and_resolves_them_through_the_layer() {
 }
 
 /// A file with a DASHED linetype, a layer that names it, and a solid layer.
-fn dashed_file(header: &str, entities: &str) -> Vec<u8> {
+fn dashed_file(header: &str, blocks: &str, entities: &str) -> Vec<u8> {
     let tables = concat!(
         "0\nTABLE\n2\nLTYPE\n70\n2\n",
         "0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n",
@@ -567,17 +567,17 @@ fn dashed_file(header: &str, entities: &str) -> Vec<u8> {
         "0\nLAYER\n2\nA-SOLID\n70\n0\n62\n7\n6\nCONTINUOUS\n370\n25\n",
         "0\nENDTAB\n",
     );
-    build(header, tables, "", entities)
+    build(header, tables, blocks, entities)
 }
 
 /// The quads on one layer as `(where the piece starts in device x, how long it is)`.
 ///
 /// The length of a piece is the distance between the midpoints of its two short
 /// edges, which is the segment it was cut from and not its diagonal.
-fn pieces(quads: &[(u16, Color, [Point2; 4])], layer: u16) -> Vec<(f64, f64)> {
+fn pieces(quads: &[(u16, Color, [Point2; 4])], layer: Option<u16>) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = quads
         .iter()
-        .filter(|(l, _, _)| *l == layer)
+        .filter(|(l, _, _)| layer.map_or(true, |want| *l == want))
         .map(|(_, _, q)| {
             let mid = |a: Point2, b: Point2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
             let (p, r) = (mid(q[0], q[3]), mid(q[1], q[2]));
@@ -606,10 +606,10 @@ fn a_dashed_line_is_drawn_as_the_dashes_the_file_states() {
         "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n",
         "0\nLINE\n8\nA-SOLID\n10\n0\n20\n5\n11\n10\n21\n5\n",
     );
-    let (d, _r) = read(&dashed_file("", entities));
+    let (d, _r) = read(&dashed_file("", "", entities));
     let quads = dash_view().strokes_weighted(&d, 1.0);
 
-    let dashed = pieces(&quads, layer_index(&d, "A-DASH"));
+    let dashed = pieces(&quads, Some(layer_index(&d, "A-DASH")));
     // 0.5 units of dash is 40 device units and 0.25 units of gap is 20, so a
     // period is 60 and an 800-unit line holds 13 whole periods and one dash cut
     // at 800: 14 pieces, the last of them 20 long.
@@ -625,7 +625,7 @@ fn a_dashed_line_is_drawn_as_the_dashes_the_file_states() {
         "the last dash is cut by the end of the line, not moved to fit it"
     );
 
-    let solid = pieces(&quads, layer_index(&d, "A-SOLID"));
+    let solid = pieces(&quads, Some(layer_index(&d, "A-SOLID")));
     assert_eq!(solid, vec![(0.0, 800.0)], "a Continuous line is one piece, not a dash of the whole length");
 }
 
@@ -638,9 +638,9 @@ fn a_dash_crosses_a_vertex_and_keeps_its_length() {
                     0\nVERTEX\n8\nA-DASH\n10\n2.5\n20\n0\n\
                     0\nVERTEX\n8\nA-DASH\n10\n10\n20\n0\n\
                     0\nSEQEND\n";
-    let (d, _r) = read(&dashed_file("", entities));
+    let (d, _r) = read(&dashed_file("", "", entities));
     let quads = dash_view().strokes_weighted(&d, 1.0);
-    let dashed = pieces(&quads, layer_index(&d, "A-DASH"));
+    let dashed = pieces(&quads, Some(layer_index(&d, "A-DASH")));
     let across: Vec<(f64, f64)> = dashed.iter().copied().filter(|p| p.0 >= 180.0 && p.0 < 220.0).collect();
     assert_eq!(
         across,
@@ -654,7 +654,7 @@ fn the_linetype_scale_multiplies_the_dashes_and_absent_means_one() {
     let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
     // Absent: the format's default is 1.0, so the dashes are the lengths the file
     // writes, and the reader says so.
-    let (d, r) = read(&dashed_file("", entities));
+    let (d, r) = read(&dashed_file("", "", entities));
     assert_eq!(d.linetype_scale, 1.0);
     assert!(
         r.notes.iter().any(|n| n.code == "dxf.ltscale_missing"),
@@ -662,11 +662,33 @@ fn the_linetype_scale_multiplies_the_dashes_and_absent_means_one() {
     );
     // Stated: 2.0 doubles both the dash and the gap, so a period is 120 and an
     // 800-unit line holds 7 dashes of 80 with no piece cut at the end.
-    let (d2, _r2) = read(&dashed_file("9\n$LTSCALE\n40\n2.0\n", entities));
+    let (d2, _r2) = read(&dashed_file("9\n$LTSCALE\n40\n2.0\n", "", entities));
     assert_eq!(d2.linetype_scale, 2.0);
     let quads = dash_view().strokes_weighted(&d2, 1.0);
-    let dashed = pieces(&quads, layer_index(&d2, "A-DASH"));
+    let dashed = pieces(&quads, Some(layer_index(&d2, "A-DASH")));
     assert_eq!(dashed.len(), 7, "800 at a 120 unit period: {dashed:?}");
     assert_eq!(dashed.first().map(|p| p.1), Some(80.0), "$LTSCALE 2 doubles a 40 unit dash to 80");
     assert_eq!(dashed.get(1).map(|p| p.0), Some(120.0), "and doubles the 20 unit gap to 40");
+}
+
+#[test]
+fn a_block_s_byblock_entity_draws_with_the_linetype_of_the_insert_that_placed_it() {
+    // One definition whose line says ByBlock, placed twice: once through an
+    // insert on the dashed layer, which hands DASHED down, and once through an
+    // insert on the solid layer, which hands nothing down.
+    let blocks = "0\nBLOCK\n2\nDASHED-IN-BLOCK\n70\n0\n10\n0\n20\n0\n\
+                  0\nLINE\n8\n0\n6\nByBlock\n10\n0\n20\n0\n11\n10\n21\n0\n\
+                  0\nENDBLK\n";
+    let entities = concat!(
+        "0\nINSERT\n2\nDASHED-IN-BLOCK\n8\nA-DASH\n10\n0\n20\n0\n",
+        "0\nINSERT\n2\nDASHED-IN-BLOCK\n8\nA-SOLID\n10\n0\n20\n5\n",
+    );
+    let (d, _r) = read(&dashed_file("", blocks, entities));
+    let quads = dash_view().strokes_weighted(&d, 1.0);
+    let all = pieces(&quads, None);
+    // The dashed placement is 14 pieces, the last cut at 20; the solid one is a
+    // single piece of 800. Two solids would be 2 pieces and two dashes 28.
+    assert_eq!(all.len(), 15, "one dashed placement and one solid: {all:?}");
+    assert_eq!(all.iter().filter(|p| p.1 == 800.0).count(), 1, "the solid placement is one piece");
+    assert_eq!(all.iter().filter(|p| (p.1 - 40.0).abs() < 1e-9).count(), 13, "thirteen whole dashes");
 }
