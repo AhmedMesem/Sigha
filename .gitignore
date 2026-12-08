@@ -1,1 +1,4 @@
 target/
+
+# run output, never a source file
+*.log
