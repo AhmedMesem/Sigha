@@ -32,9 +32,13 @@
 #             path was being fixed was at bin 14946, so a regression anywhere in
 #             that work shows up inside this window. The full slice is 223871
 #             bins and would be a megabyte of fixture for no extra reach.
-#   slice 1   69 bins, the point where the two decoders part today. It is kept
-#             short on purpose: the trace stops where the agreement stops rather
-#             than implying the rest matches.
+#   slice 1   18000 bins, the same window as slice 0. Its divergences were at bin
+#             69, where a neighbour in the previous slice was read as decoded
+#             when it had not been decoded, and at bin 2058, where a chroma AC
+#             block read one significance bin past its last coefficient. A
+#             regression in either shows up inside this window. The whole slice
+#             agrees today, all 137695 bins, so the window is a size choice and
+#             not the point where agreement stops.
 #
 # Regenerating: decode vss.264 with the reference decoder's per-bin tracing on,
 # keep the lines for each slice's decoding environment, and pack the four
