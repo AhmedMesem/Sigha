@@ -536,6 +536,15 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     let row_samples = l.width as usize * l.samples as usize;
     let row_bytes = (row_samples * l.bits as usize).div_ceil(8);
 
+    if l.planar == 2 && l.bits < 8 && l.samples > 1 {
+        // Each plane would hold packed samples, and the interleave below moves
+        // whole bytes: at one, two or four bits a sample is not a byte, so the
+        // copy would spread a byte across the planes instead of a sample.
+        return Err(format!(
+            "tiff: separate planes at {} bits per sample is not supported",
+            l.bits
+        ));
+    }
     let planes = if l.planar == 2 { l.samples as usize } else { 1 };
     let mut plane_rows: Vec<Vec<u8>> = Vec::with_capacity(planes);
 
@@ -682,13 +691,18 @@ fn decode_g3(
 }
 
 fn interleave(planes: &[Vec<u8>], width: usize, height: usize, bits: u32, samples: usize) -> Vec<u8> {
-    let row_bytes = (width * bits as usize).div_ceil(8);
+    // A plane holds one sample per pixel and the picture holds all of them, so
+    // the two rows are not the same length: reading a plane at the picture's
+    // stride, or writing the picture at a plane's, lands every row after the
+    // first one in the wrong place.
+    let plane_row = (width * bits as usize).div_ceil(8);
+    let row_bytes = (width * samples * bits as usize).div_ceil(8);
     let mut out = vec![0u8; row_bytes * height];
     for (p, plane) in planes.iter().enumerate() {
         let step = (bits as usize).div_ceil(8);
         for y in 0..height {
             for x in 0..width {
-                let src = y * row_bytes + x * step;
+                let src = y * plane_row + x * step;
                 let dst = y * row_bytes + (x * samples + p) * step;
                 for b in 0..step {
                     if let (Some(s), Some(d)) = (plane.get(src + b), out.get_mut(dst + b)) {
