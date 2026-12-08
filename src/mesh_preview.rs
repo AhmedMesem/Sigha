@@ -18,7 +18,7 @@
 //! are culled, and which order they arrive in.
 
 use crate::base::mesh::{Mesh, Vec3};
-use crate::wui::draw::Cmd;
+use crate::wui::draw::{Cmd, MeshVert};
 
 /// Where the camera stands and what the picture looks like.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,6 +88,9 @@ pub fn paint_counted(mesh: &Mesh, view: &View) -> (Vec<Cmd>, Stats) {
 
     struct Piece {
         depth: f32,
+        /// The depth at each corner, which is what the list carries and what
+        /// tells the renderer which face is in front where two of them meet.
+        d: [f32; 3],
         p: [(f32, f32); 3],
         shade: f32,
     }
@@ -114,18 +117,31 @@ pub fn paint_counted(mesh: &Mesh, view: &View) -> (Vec<Cmd>, Stats) {
         let lambert = rn[0] * light[0] + rn[1] * light[1] + rn[2] * light[2];
         pieces.push(Piece {
             depth: (pa.2 + pb.2 + pc.2) / 3.0,
+            d: [pa.2, pb.2, pc.2],
             p: [(pa.0, pa.1), (pb.0, pb.1), (pc.0, pc.1)],
             shade: 0.25 + 0.75 * lambert.max(0.0),
         });
     }
     pieces.sort_by(|l, r| r.depth.partial_cmp(&l.depth).unwrap_or(std::cmp::Ordering::Equal));
+    // The whole surface is one command. Sent one command per face, every pixel
+    // a shared edge runs through is covered twice and blended twice, and the
+    // surface carries a dim line along every edge it is built from; as one
+    // list the renderer sweeps it in one tile and the pixel carries the surface
+    // once.
+    let mut verts: Vec<MeshVert> = Vec::with_capacity(pieces.len() * 3);
+    let mut tris: Vec<[u32; 3]> = Vec::with_capacity(pieces.len());
     for piece in pieces {
         let s = piece.shade;
-        out.push(Cmd::Tri {
-            p: piece.p,
-            color: [view.colour[0] * s, view.colour[1] * s, view.colour[2] * s, view.colour[3]],
-        });
+        let color = [view.colour[0] * s, view.colour[1] * s, view.colour[2] * s, view.colour[3]];
+        let base = verts.len() as u32;
+        for (k, q) in piece.p.iter().enumerate() {
+            verts.push(MeshVert { x: q.0, y: q.1, z: piece.d[k], u: 0.0, v: 0.0, color });
+        }
+        tris.push([base, base + 1, base + 2]);
         stats.drawn += 1;
+    }
+    if !tris.is_empty() {
+        out.push(Cmd::Mesh { verts, tris, texture: None });
     }
     (out, stats)
 }
@@ -220,10 +236,19 @@ mod tests {
         m
     }
 
-    fn points(cmd: &Cmd) -> [(f32, f32); 3] {
+    /// The faces one command carries, each as its three corners.
+    fn faces(cmd: &Cmd) -> Vec<[(f32, f32); 3]> {
         match cmd {
-            Cmd::Tri { p, .. } => *p,
-            _ => [(0.0, 0.0); 3],
+            Cmd::Mesh { verts, tris, .. } => tris
+                .iter()
+                .map(|t| {
+                    [0usize, 1, 2].map(|k| {
+                        let v = &verts[t[k] as usize];
+                        (v.x, v.y)
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -235,7 +260,9 @@ mod tests {
         assert_eq!(stats.drawn, 1);
         assert_eq!(stats.back_faces, 0);
         assert_eq!(cmds.len(), 1);
-        for (x, y) in points(&cmds[0]) {
+        let f = faces(&cmds[0]);
+        assert_eq!(f.len(), 1, "one face is one face of the list");
+        for (x, y) in f[0] {
             assert!(x >= 0.0 && x <= view.width, "x {} is inside the view", x);
             assert!(y >= 0.0 && y <= view.height, "y {} is inside the view", y);
         }
@@ -257,6 +284,7 @@ mod tests {
         let (cmds, stats) = paint_counted(&mesh, &view);
         assert_eq!(stats.drawn, 1);
         assert_eq!(cmds.len(), 1);
+        assert_eq!(faces(&cmds[0]).len(), 1);
     }
 
     #[test]
@@ -273,13 +301,14 @@ mod tests {
         mesh.triangles = vec![[0, 1, 2], [3, 4, 5]];
         let (cmds, stats) = paint_counted(&mesh, &View::default());
         assert_eq!(stats.drawn, 2);
-        let area = |c: &Cmd| {
-            let p = points(c);
+        let f = faces(&cmds[0]);
+        assert_eq!(f.len(), 2, "two faces are two faces of the list");
+        let area = |p: [(f32, f32); 3]| {
             ((p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1)).abs()
         };
         // The one at z = 0.5 is nearer the camera, so it is drawn later and larger.
         assert!(
-            area(&cmds[1]) > area(&cmds[0]),
+            area(f[1]) > area(f[0]),
             "the nearer triangle is drawn later and covers more"
         );
     }
