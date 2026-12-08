@@ -2,7 +2,7 @@ use crate::refusal::{Refusal, RefusalKind};
 use crate::util::{ensure_parent, ext_of, human_size, which, write_atomic, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
 use crate::codecs::enc::mkv_write::{self, MkvWriter};
-use crate::codecs::media::container::{mpegts, mpegts_mux};
+use crate::codecs::media::container::{avi, avi_mux, mpegts, mpegts_mux};
 use crate::codecs::enc::mp4_write::{avcc_payload, AudioSample, AudioSpec, Mp4Writer, Sample, VideoSpec};
 use crate::codecs::media::video::color;
 use crate::codecs::media::video::source::{OpenError, Source};
@@ -456,6 +456,7 @@ enum Sink {
     Mp4(Mp4Writer),
     Mkv(MkvWriter),
     Ts(TsMux),
+    Avi(AviMux),
 }
 
 impl Sink {
@@ -464,6 +465,7 @@ impl Sink {
             Sink::Mp4(w) => w.push(s),
             Sink::Mkv(w) => w.push(s),
             Sink::Ts(t) => t.push(s),
+            Sink::Avi(a) => a.push(s),
         }
     }
 
@@ -472,7 +474,155 @@ impl Sink {
             Sink::Mp4(w) => w.finish(),
             Sink::Mkv(w) => w.finish(),
             Sink::Ts(t) => t.transport_stream(),
+            Sink::Avi(a) => a.file(),
         }
+    }
+}
+
+/// An AVI file is a list of chunks in order, so the encoder's pictures and the
+/// sound's frames are held until the file is written, in the shape the reader
+/// would have handed over.
+struct AviMux {
+    video: Vec<(Vec<u8>, u32, bool)>,
+    audio: Vec<(Vec<u8>, u32)>,
+    spec: Option<AudioSpec>,
+    config: Vec<u8>,
+    width: u32,
+    height: u32,
+    fps: u32,
+}
+
+impl AviMux {
+    fn new(width: u32, height: u32, fps: u32, config: Vec<u8>) -> AviMux {
+        AviMux { video: Vec::new(), audio: Vec::new(), spec: None, config, width, height, fps: fps.max(1) }
+    }
+
+    fn set_audio(&mut self, spec: &AudioSpec, frames: &[(Vec<u8>, u32)]) {
+        self.spec = Some(spec.clone());
+        self.audio = frames.to_vec();
+    }
+
+    fn push(&mut self, s: Sample) -> Result<(), crate::codecs::media::util::MediaError> {
+        // AVI keeps a picture with a start code in front of each NAL, which is
+        // what the reference file carries; the encoder hands out the form MP4
+        // stores, with a length in front of each one.
+        let bytes = TsMux::annex_b(&s.bytes)?;
+        self.video.push((bytes, s.duration, s.sync));
+        Ok(())
+    }
+
+    /// A frame that carries a transport stream's header in front of it is the
+    /// same frame without it: AVI keeps the config in the format chunk and the
+    /// frames bare, which is what the reference file carries.
+    fn bare(bytes: &[u8]) -> Vec<u8> {
+        if bytes.len() > 9 && bytes[0] == 0xff && bytes[1] & 0xf0 == 0xf0 {
+            let header = if bytes[1] & 0x01 == 1 { 7 } else { 9 };
+            return bytes[header..].to_vec();
+        }
+        bytes.to_vec()
+    }
+
+    fn file(&self) -> Result<Vec<u8>, crate::codecs::media::util::MediaError> {
+        let with_audio = self.spec.is_some() && !self.audio.is_empty();
+        let rate = self.spec.as_ref().map(|s| s.sample_rate.max(1)).unwrap_or(48_000);
+        let channels = self.spec.as_ref().map(|s| s.channels).unwrap_or(1);
+        let mut streams = vec![avi::Stream {
+            number: 0,
+            kind: avi::Kind::Video,
+            label: "avc1",
+            handler: *b"avc1",
+            time_base: (1, self.fps),
+            start: 0,
+            length: self.video.len() as u32,
+            sample_rate: 0,
+            block_align: 0,
+            bits: 24,
+            width: self.width,
+            height: self.height,
+            avg_bytes_per_sec: 0,
+            compression: *b"avc1",
+            format_tag: 0,
+            channels: 0,
+            config: self.config.clone(),
+        }];
+        if with_audio {
+            // The average is the sound's own rate: what the frames come to over
+            // the time they last. A block is 1024 samples at six bits a sample,
+            // so it depends on the channel count and not on the sample rate.
+            let bytes: usize = self.audio.iter().map(|(b, _)| b.len()).sum();
+            let samples: u64 = self.audio.iter().map(|(_, d)| u64::from(*d)).sum();
+            let seconds = samples as f64 / f64::from(rate);
+            let avg = if seconds > 0.0 { (bytes as f64 / seconds).round() as u32 } else { 0 };
+            streams.push(avi::Stream {
+                number: 1,
+                kind: avi::Kind::Audio,
+                label: "aac",
+                handler: [0xff, 0x00, 0, 0],
+                // One unit is one frame of 1024 samples, which is the rate a
+                // player divides by to turn the chunk count into seconds.
+                time_base: (1024, rate),
+                start: 0,
+                length: self.audio.len() as u32,
+                sample_rate: rate,
+                block_align: (768 * u32::from(channels)) as u16,
+                bits: 16,
+                width: 0,
+                height: 0,
+                avg_bytes_per_sec: avg,
+                compression: [0; 4],
+                format_tag: 0x00ff,
+                channels: u16::from(channels),
+                config: self.spec.as_ref().map(|s| s.asc.clone()).unwrap_or_default(),
+            });
+        }
+        let mut packets = Vec::with_capacity(self.video.len() + self.audio.len());
+        let mut vpts = 0i64;
+        let mut asamples = 0i64;
+        let (mut v, mut a) = (0usize, 0usize);
+        while v < self.video.len() || a < self.audio.len() {
+            let take_video =
+                a >= self.audio.len() || (v < self.video.len() && vpts * i64::from(rate) <= asamples * 90_000);
+            if take_video {
+                if let Some((bytes, dur, key)) = self.video.get(v) {
+                    packets.push(avi::Packet {
+                        stream: 0,
+                        pts: vpts,
+                        dts: vpts,
+                        duration: Some(i64::from(*dur)),
+                        key: *key,
+                        data: bytes.clone(),
+                    });
+                    vpts += i64::from(*dur);
+                }
+                v += 1;
+            } else {
+                if let Some((bytes, dur)) = self.audio.get(a) {
+                    packets.push(avi::Packet {
+                        stream: 1,
+                        pts: asamples,
+                        dts: asamples,
+                        duration: Some(i64::from(*dur)),
+                        key: true,
+                        data: Self::bare(bytes),
+                    });
+                    asamples += i64::from(*dur);
+                }
+                a += 1;
+            }
+        }
+        let d = avi::Demux {
+            streams,
+            packets,
+            skipped: Vec::new(),
+            frame_micros: 1_000_000 / self.fps.max(1),
+            width: self.width,
+            height: self.height,
+            indexed: true,
+            chunks: 0,
+            padding: 0,
+            containers: 0,
+        };
+        avi_mux::write(&d).map(|w| w.bytes)
     }
 }
 
@@ -633,9 +783,9 @@ impl TsMux {
 
 fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
     let out_ext = ext_of(out);
-    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts") {
+    if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts" | "avi") {
         return Err(Ours::NotWritable(format!(
-            ".{out_ext}: our own writer writes MP4, Matroska and a transport stream, so this \
+            ".{out_ext}: our own writer writes MP4, Matroska, a transport stream and AVI, so this \
              conversion has no writer yet"
         )));
     }
@@ -696,6 +846,24 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
         })
         .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
         Sink::Mkv(sink)
+    } else if out_ext == "avi" {
+        let mut mux = AviMux::new(
+            w as u32,
+            h as u32,
+            fps,
+            {
+                // AVI carries the picture's config with two bytes in front of
+                // the record MP4 keeps in its own box, which is what the
+                // reference file has.
+                let mut config = vec![0u8, 0u8];
+                config.extend_from_slice(&avcc_payload(enc.sps(), enc.pps()));
+                config
+            },
+        );
+        if let Some(a) = &audio {
+            mux.set_audio(&a.spec, &a.frames);
+        }
+        Sink::Avi(mux)
     } else if out_ext == "ts" {
         let mut mux = TsMux::new();
         if let Some(a) = &audio {
