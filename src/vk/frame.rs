@@ -669,6 +669,20 @@ impl Vk {
             check((f.vkAllocateCommandBuffers)(d, &cai, &mut cmd), "shot cmd")?;
             let bi = CommandBufferBeginInfo { sType: 42, pNext: null(), flags: 1, pInheritanceInfo: null() };
             check((f.vkBeginCommandBuffer)(cmd, &bi), "shot begin")?;
+            // The glyphs and pictures uploaded since the last frame are queued in
+            // the deferred list, and a shot that does not record them draws the
+            // atlas as it was created: every glyph missing, which reads as a
+            // rasterisation difference rather than the upload it is.
+            if let Err(e) = self.record_uploads(cmd, 0) {
+                (f.vkEndCommandBuffer)(cmd);
+                (f.vkFreeCommandBuffers)(d, self.pool, 1, &cmd);
+                (f.vkDestroyFramebuffer)(d, fb, null());
+                (f.vkDestroyImageView)(d, view, null());
+                (f.vkDestroyImage)(d, image, null());
+                self.alloc.free(f, d, alloc);
+                free_buffer(f, d, &mut self.alloc, buf);
+                return Err(e);
+            }
             let rpbi = RenderPassBeginInfo {
                 sType: 43, pNext: null(), renderPass: self.render_pass, framebuffer: fb,
                 renderArea: Rect2D { x: 0, y: 0, width: w, height: h }, clearValueCount: 1, pClearValues: &clear,
@@ -718,6 +732,10 @@ impl Vk {
             };
             check((f.vkQueueSubmit)(self.queue, 1, &si, 0), "shot submit")?;
             check((f.vkQueueWaitIdle)(self.queue), "shot wait")?;
+            for b in std::mem::take(&mut self.def.slot_staging[0]) {
+                free_buffer(f, d, &mut self.alloc, b);
+            }
+            self.reap_graveyard();
 
             let src = std::slice::from_raw_parts(buf.ptr(), bytes as usize);
             let bgra = matches!(self.format, 44 | 50); 

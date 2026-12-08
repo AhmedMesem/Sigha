@@ -167,7 +167,18 @@ pub struct VkBackend {
 
 impl VkBackend {
     pub fn new(display: RawDisplayHandle, window: RawWindowHandle, w: u32, h: u32) -> Result<VkBackend, String> {
-        let mut vk = Vk::new(display, window, w, h)?;
+        let vk = Vk::new(display, window, w, h)?;
+        Self::from_vk(vk)
+    }
+
+    // The same backend with no window behind it. Everything above the device is
+    // identical, so a pixel produced here is a pixel the window would have shown.
+    pub fn headless(w: u32, h: u32) -> Result<VkBackend, String> {
+        let vk = Vk::new_headless(w, h)?;
+        Self::from_vk(vk)
+    }
+
+    fn from_vk(mut vk: Vk) -> Result<VkBackend, String> {
         let desc = format!("{} ({}, {})", vk.adapter.name, vk.adapter.device_type, vk.adapter.driver_name);
         let l0 = vk.create_set_layout(&[(0, DESC_UNIFORM_BUFFER, STAGE_VERTEX)])?;
         let l1 = vk.create_set_layout(&[(0, DESC_SAMPLED_IMAGE, STAGE_FRAGMENT), (1, DESC_SAMPLER, STAGE_FRAGMENT)])?;
@@ -719,5 +730,31 @@ mod tests {
     #[test]
     fn damage_larger_than_the_clip_does_not_widen_it() {
         assert_eq!(scissor_for(Some((8, 8, 16, 16)), Some((0, 0, 32, 32)), (32, 32)), Some((8, 8, 8, 8)));
+    }
+
+    // The backend's own reading, taken without a window: one opaque shape,
+    // rendered offscreen on both paths and compared pixel for pixel. A pixel is
+    // the smallest thing that can be wrong, and this is the only test that asks
+    // the device for one.
+    #[test]
+    fn a_headless_backend_draws_the_same_pixels_as_the_host() {
+        use super::*;
+        use crate::gfx_cpu::CpuBackend;
+        let cmds = vec![Cmd::Rect { x: 8.0, y: 8.0, w: 16.0, h: 16.0, color: [0.25, 0.5, 0.75, 1.0] }];
+        let mut gpu = match VkBackend::headless(64, 64) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("no Vulkan device here, so there is no device pixel to compare: {e}");
+                return;
+            }
+        };
+        let mut host = CpuBackend::headless(64, 64);
+        let g = gpu.render_offscreen(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0]).expect("gpu offscreen");
+        let c = host.render_offscreen(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0]).expect("host offscreen");
+        assert_eq!(g.len(), c.len(), "the two frames are different sizes");
+        let total = g.len() / 4;
+        let differing = g.chunks_exact(4).zip(c.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        eprintln!("offscreen 64x64, one opaque rect: {differing} of {total} pixels differ from the host");
+        assert_eq!(differing, 0, "the device and the host disagree on {differing} of {total} pixels");
     }
 }
