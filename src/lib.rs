@@ -349,11 +349,6 @@ impl DocWriter {
 }
 
 
-pub const OUTPUT_KINDS: &[&str] = &[
-    "pdf", "docx", "odt", "epub", "rtf", "pptx", "md", "html", "txt", "xlsx", "png", "jpg", "tiff", "gif", "audio", "video",
-    "stl", "obj", "gltf", "glb",
-];
-
 
 
 
@@ -412,10 +407,13 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         ("image", "txt") | ("image", "md") | ("image", "html") => {
             vec![r("OCR", "read the pixels with tesseract")]
         }
-        ("image", "png") | ("image", "jpg") | ("image", "webp") | ("image", "bmp")
-        | ("image", "tiff") => {
+        ("image", "png") | ("image", "jpg") | ("image", "bmp") | ("image", "tiff") => {
             vec![r("re-encode", "decode and encode at the chosen quality")]
         }
+        ("image", "webp") => vec![r(
+            "re-encode",
+            "decode and encode lossless; this build has no lossy webp encoder, so no quality applies",
+        )],
         ("image", "gif") => vec![r("re-encode", "decode and encode, our own palette and LZW")],
         
         
@@ -450,160 +448,11 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
 
 
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Cell {
-    
-    Works,
-    
-    
-    Transitional,
-    
-    
-    
-    NativeThenFfmpeg,
-    
-    NotImplemented,
-    
-    
-    NativeOnly,
-    
-    InputNotReadable,
-}
-
-impl Cell {
-    
-    
-    
-    
-    
-    
-    
-    pub fn label(self) -> &'static str {
-        match self {
-            Cell::Works => "works",
-            Cell::Transitional => "works via ffmpeg (transitional)",
-            Cell::NativeOnly => "works, our own decoder; other codecs refused by name",
-            Cell::NativeThenFfmpeg => {
-                "works, our own decoder; ffmpeg for other codecs (transitional)"
-            }
-            Cell::NotImplemented => "not implemented",
-            Cell::InputNotReadable => "input not readable",
-        }
-    }
-
-    
-    
-    pub fn from_label(word: &str) -> Option<Cell> {
-        let word = word.trim();
-        match word {
-            "works" => Some(Cell::Works),
-            "works via ffmpeg (transitional)" => Some(Cell::Transitional),
-            "works, our own decoder; other codecs refused by name" => Some(Cell::NativeOnly),
-            "works, our own decoder; ffmpeg for other codecs (transitional)" => {
-                Some(Cell::NativeThenFfmpeg)
-            }
-            "not implemented" => Some(Cell::NotImplemented),
-            "input not readable" => Some(Cell::InputNotReadable),
-            _ => None,
-        }
-    }
-}
 
 
 
 
 
-
-pub fn matrix() -> Vec<(&'static str, Vec<(&'static str, Cell)>)> {
-    let works: &[(&str, &[&str])] = &[
-        ("image", &["png", "jpg", "tiff", "gif", "txt", "md", "html"]),
-        ("pdf", &["txt", "md", "html", "docx", "pdf", "png", "jpg", "odt", "epub", "rtf"]),
-        ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("odt", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("epub", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("rtf", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("xlsx", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
-        ("pptx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("md", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("html", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("txt", &["pdf", "docx", "md", "html", "txt", "odt", "epub", "rtf"]),
-        ("csv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
-        ("tsv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
-        
-        
-        ("mesh", &["stl", "obj", "gltf", "glb"]),
-        
-        
-        ("audio", &["audio"]),
-        
-        
-        ("video", &["audio"]),
-    ];
-    
-    
-    let transitional: &[(&str, &[&str])] = &[
-        
-        ("video", &["video"]),
-    ];
-    
-    
-    
-    let native_only: &[(&str, &[&str])] = &[("video", &["png", "jpg", "tiff", "gif"])];
-    
-    
-    
-    
-    let native_then_ffmpeg: &[(&str, &[&str])] = &[];
-    let mut rows = Vec::new();
-    for ik in [
-        "image", "pdf", "docx", "odt", "epub", "rtf", "xlsx", "pptx", "md", "html", "txt",
-        "csv", "tsv", "mesh", "office", "audio", "video",
-    ] {
-        let cells = OUTPUT_KINDS
-            .iter()
-            .map(|ok| {
-                let cell = if ik == "office" {
-                    Cell::InputNotReadable
-                } else if works.iter().any(|(k, outs)| *k == ik && outs.contains(ok)) {
-                    Cell::Works
-                } else if native_only.iter().any(|(k, outs)| *k == ik && outs.contains(ok)) {
-                    Cell::NativeOnly
-                } else if native_then_ffmpeg.iter().any(|(k, outs)| *k == ik && outs.contains(ok)) {
-                    Cell::NativeThenFfmpeg
-                } else if transitional.iter().any(|(k, outs)| *k == ik && outs.contains(ok)) {
-                    Cell::Transitional
-                } else {
-                    Cell::NotImplemented
-                };
-                (*ok, cell)
-            })
-            .collect();
-        rows.push((ik, cells));
-    }
-    rows
-}
-
-
-pub fn matrix_markdown() -> String {
-    let mut out = String::from("| input \\ output |");
-    for ok in OUTPUT_KINDS {
-        out.push_str(&format!(" {ok} |"));
-    }
-    out.push('\n');
-    out.push_str("|---|");
-    for _ in OUTPUT_KINDS {
-        out.push_str("---|");
-    }
-    out.push('\n');
-    for (ik, cells) in matrix() {
-        out.push_str(&format!("| **{ik}** |"));
-        for (_, cell) in cells {
-            out.push_str(&format!(" {} |", cell.label()));
-        }
-        out.push('\n');
-    }
-    out
-}
 
 
 
