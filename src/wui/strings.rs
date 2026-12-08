@@ -137,7 +137,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("block", "blocks"),
                 Noun::Path => ("path", "paths"),
             };
-            format!("{} {}", n, if n == 1 { one } else { many })
+            format!("{} {}", num(lang, n), if n == 1 { one } else { many })
         }
         Lang::Ar => {
             
@@ -155,8 +155,8 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
             match n {
                 1 => f[0].to_string(),
                 2 => f[1].to_string(),
-                3..=10 => format!("{} {}", crate::wui::strings::ar_digits(n), f[2]),
-                _ => format!("{} {}", crate::wui::strings::ar_digits(n), f[3]),
+                3..=10 => format!("{} {}", num(lang, n), f[2]),
+                _ => format!("{} {}", num(lang, n), f[3]),
             }
         }
         Lang::Pt => {
@@ -171,7 +171,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("bloco", "blocos"),
                 Noun::Path => ("caminho", "caminhos"),
             };
-            format!("{} {}", n, if n == 1 { one } else { many })
+            format!("{} {}", num(lang, n), if n == 1 { one } else { many })
         }
         Lang::Fr => {
             let (one, many) = match noun {
@@ -185,7 +185,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("bloc", "blocs"),
                 Noun::Path => ("chemin", "chemins"),
             };
-            two_forms(n, one, many)
+            two_forms(lang, n, one, many)
         }
         Lang::De => {
             let (one, many) = match noun {
@@ -199,7 +199,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("Block", "Blöcke"),
                 Noun::Path => ("Pfad", "Pfade"),
             };
-            two_forms(n, one, many)
+            two_forms(lang, n, one, many)
         }
         Lang::Es => {
             let (one, many) = match noun {
@@ -213,7 +213,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("bloque", "bloques"),
                 Noun::Path => ("ruta", "rutas"),
             };
-            two_forms(n, one, many)
+            two_forms(lang, n, one, many)
         }
         Lang::Tr => {
             
@@ -228,7 +228,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => "blok",
                 Noun::Path => "yol",
             };
-            one_form(n, w)
+            one_form(lang, n, w)
         }
         Lang::Fa => {
             
@@ -243,7 +243,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => "بلوک",
                 Noun::Path => "مسیر",
             };
-            one_form(n, w)
+            one_form(lang, n, w)
         }
         Lang::Ru => {
             let (one, few, many) = match noun {
@@ -257,7 +257,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("блок", "блока", "блоков"),
                 Noun::Path => ("путь", "пути", "путей"),
             };
-            three_forms(n, one, few, many)
+            three_forms(lang, n, one, few, many)
         }
         Lang::Uk => {
             let (one, few, many) = match noun {
@@ -271,7 +271,7 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
                 Noun::Block => ("блок", "блоки", "блоків"),
                 Noun::Path => ("шлях", "шляхи", "шляхів"),
             };
-            three_forms(n, one, few, many)
+            three_forms(lang, n, one, few, many)
         }
     }
 }
@@ -285,14 +285,14 @@ pub fn skipped_line(lang: Lang, n: usize) -> String {
             _ => format!("تم تخطي {}", counted(lang, Noun::Path, n)),
         },
         
-        Lang::Pt => two_forms(n, "caminho ignorado", "caminhos ignorados"),
-        Lang::Fr => two_forms(n, "chemin ignoré", "chemins ignorés"),
-        Lang::De => two_forms(n, "Pfad übersprungen", "Pfade übersprungen"),
-        Lang::Es => two_forms(n, "ruta omitida", "rutas omitidas"),
-        Lang::Tr => one_form(n, "yol atlandı"),
-        Lang::Fa => one_form(n, "مسیر نادیده گرفته شد"),
-        Lang::Ru => three_forms(n, "путь пропущен", "пути пропущено", "путей пропущено"),
-        Lang::Uk => three_forms(n, "шлях пропущено", "шляхи пропущено", "шляхів пропущено"),
+        Lang::Pt => two_forms(lang, n, "caminho ignorado", "caminhos ignorados"),
+        Lang::Fr => two_forms(lang, n, "chemin ignoré", "chemins ignorés"),
+        Lang::De => two_forms(lang, n, "Pfad übersprungen", "Pfade übersprungen"),
+        Lang::Es => two_forms(lang, n, "ruta omitida", "rutas omitidas"),
+        Lang::Tr => one_form(lang, n, "yol atlandı"),
+        Lang::Fa => one_form(lang, n, "مسیر نادیده گرفته شد"),
+        Lang::Ru => three_forms(lang, n, "путь пропущен", "пути пропущено", "путей пропущено"),
+        Lang::Uk => three_forms(lang, n, "шлях пропущено", "шляхи пропущено", "шляхів пропущено"),
     }
 }
 
@@ -302,17 +302,17 @@ pub fn hidden_line(lang: Lang, n: usize) -> String {
         Lang::Ar => match n {
             1 => "ملف واحد مخفي".to_string(),
             2 => "ملفان مخفيان".to_string(),
-            3..=10 => format!("{} ملفات مخفية", crate::wui::strings::ar_digits(n)),
-            _ => format!("{} ملفًا مخفيًا", crate::wui::strings::ar_digits(n)),
+            3..=10 => format!("{} ملفات مخفية", crate::wui::strings::num(lang, n)),
+            _ => format!("{} ملفًا مخفيًا", crate::wui::strings::num(lang, n)),
         },
-        Lang::Pt => two_forms(n, "arquivo oculto", "arquivos ocultos"),
-        Lang::Fr => two_forms(n, "fichier masqué", "fichiers masqués"),
-        Lang::De => two_forms(n, "Datei versteckt", "Dateien versteckt"),
-        Lang::Es => two_forms(n, "archivo oculto", "archivos ocultos"),
-        Lang::Tr => one_form(n, "dosya gizli"),
-        Lang::Fa => one_form(n, "پرونده پنهان"),
-        Lang::Ru => three_forms(n, "файл скрыт", "файла скрыто", "файлов скрыто"),
-        Lang::Uk => three_forms(n, "файл приховано", "файли приховано", "файлів приховано"),
+        Lang::Pt => two_forms(lang, n, "arquivo oculto", "arquivos ocultos"),
+        Lang::Fr => two_forms(lang, n, "fichier masqué", "fichiers masqués"),
+        Lang::De => two_forms(lang, n, "Datei versteckt", "Dateien versteckt"),
+        Lang::Es => two_forms(lang, n, "archivo oculto", "archivos ocultos"),
+        Lang::Tr => one_form(lang, n, "dosya gizli"),
+        Lang::Fa => one_form(lang, n, "پرونده پنهان"),
+        Lang::Ru => three_forms(lang, n, "файл скрыт", "файла скрыто", "файлов скрыто"),
+        Lang::Uk => three_forms(lang, n, "файл приховано", "файли приховано", "файлів приховано"),
     }
 }
 
@@ -421,7 +421,7 @@ pub fn stage_line(lang: Lang, st: crate::progress::Stage) -> Option<String> {
         Stage::Assembling => w.assembling.to_string(),
         
         Stage::Page { n, of } => match lang {
-            Lang::Ar => format!("{} {} {} {}", w.page, ar_digits(n), w.of, ar_digits(of)),
+            Lang::Ar => format!("{} {} {} {}", w.page, num(lang, n), w.of, num(lang, of)),
             Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa | Lang::Pt => {
                 format!("{} {} {} {}", w.page, n, w.of, of)
             }
@@ -462,22 +462,19 @@ pub fn size_text(lang: Lang, bytes: u64) -> String {
         (format!("{}{}{}", tenths / 10, w.sep, tenths % 10), w.mb)
     };
     
-    let n = match lang {
-        Lang::Ar => ar_digits_in(&n),
-        Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa | Lang::Pt => n,
-    };
+    let n = digits_in(lang, &n);
     format!("{n} {unit}")
 }
 
-fn two_forms(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", n, if n == 1 { one } else { many })
+fn two_forms(lang: Lang, n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", num(lang, n), if n == 1 { one } else { many })
 }
 
-fn one_form(n: usize, word: &str) -> String {
-    format!("{} {}", n, word)
+fn one_form(lang: Lang, n: usize, word: &str) -> String {
+    format!("{} {}", num(lang, n), word)
 }
 
-fn three_forms(n: usize, one: &str, few: &str, many: &str) -> String {
+fn three_forms(lang: Lang, n: usize, one: &str, few: &str, many: &str) -> String {
     let (tens, hundreds) = (n % 10, n % 100);
     let word = if tens == 1 && hundreds != 11 {
         one
@@ -486,17 +483,28 @@ fn three_forms(n: usize, one: &str, few: &str, many: &str) -> String {
     } else {
         many
     };
-    format!("{} {}", n, word)
+    format!("{} {}", num(lang, n), word)
 }
 
-pub fn ar_digits(n: usize) -> String {
-    ar_digits_in(&n.to_string())
+/// Digits belong to the language they are written in: interface chrome uses the
+/// numerals of the interface language, and a previewed document keeps whatever
+/// digits the document itself contains, because a preview that rewrites its
+/// digits is a preview that lies about the file.
+fn num(lang: Lang, n: usize) -> String {
+    digits_in(lang, &n.to_string())
 }
 
-fn ar_digits_in(s: &str) -> String {
+fn digits_in(lang: Lang, s: &str) -> String {
+    let base = match lang {
+        Lang::Ar => '\u{660}',
+        Lang::Fa => '\u{6f0}',
+        Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Pt => {
+            return s.to_string()
+        }
+    };
     s.chars()
         .map(|c| match c.to_digit(10) {
-            Some(d) => char::from_u32('٠' as u32 + d).unwrap_or(c),
+            Some(d) => char::from_u32(base as u32 + d).unwrap_or(c),
             None => c,
         })
         .collect()
