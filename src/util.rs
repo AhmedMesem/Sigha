@@ -803,4 +803,43 @@ mod tests {
         assert_eq!(mode, 0o640, "the new copy must keep the mode the old one had");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn two_resolutions_of_one_name_are_two_names() {
+        let dir = scratch("two-names");
+        let input = dir.join("report.txt");
+        std::fs::write(&input, b"x").unwrap();
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let input = input.to_string_lossy().into_owned();
+        let out = out.to_string_lossy().into_owned();
+        let first = resolve_output(&input, &out, "pdf").expect("the first name is free");
+        let second =
+            resolve_output(&input, &out, "pdf").expect("a second name has to be found beside it");
+        assert_ne!(
+            first, second,
+            "two conversions into one folder were handed one name, so the second lands on the first"
+        );
+        assert_eq!(file_name_of(&first), "report.pdf");
+        assert_eq!(file_name_of(&second), "report-2.pdf");
+        let third = resolve_output(&input, &out, "pdf").expect("a third name");
+        assert_ne!(third, first, "a claimed name is not handed out again");
+        assert_ne!(third, second, "a claimed name is not handed out again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_released_name_is_handed_out_again() {
+        let dir = scratch("release-name");
+        let want = dir.join("out.png").to_string_lossy().into_owned();
+        let names = Names::process();
+        let first = names.reserve(&want).expect("a free name");
+        assert_eq!(first, want, "a free name comes back as asked");
+        let second = names.reserve(&want).expect("a name beside it");
+        assert_ne!(second, want, "a name that is claimed is not handed out twice");
+        names.release(&first);
+        let again = names.reserve(&want).expect("the released name is free again");
+        assert_eq!(again, want, "a released name comes back, or a folder fills up over one run");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
