@@ -2094,13 +2094,17 @@ impl ScrollColumn {
     }
 }
 
-impl Widget for ScrollColumn {
-    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+impl ScrollColumn {
+    fn lay_children<'w>(
+        &'w self,
+        ctx: &mut Ctx,
+        w: f32,
+        x0: f32,
+    ) -> (Vec<((f32, f32), Node<'w>)>, f32) {
         let cc = Constraints {
-            max_w: (self.width.min(c.max_w) - self.lane).max(0.0),
+            max_w: w,
             max_h: f32::INFINITY,
         };
-        let x0 = if self.bar_rtl { self.lane } else { 0.0 };
         let mut y = -self.offset;
         let mut laid = Vec::with_capacity(self.children.len());
         let n = self.children.len();
@@ -2112,8 +2116,40 @@ impl Widget for ScrollColumn {
                 y += self.spacing;
             }
         }
+        (laid, y + self.offset)
+    }
+}
+
+impl Widget for ScrollColumn {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let full_w = self.width.min(c.max_w);
+        let vh = self.viewport_h.min(c.max_h);
+        let lane_w = if self.lane > 0.0 {
+            self.lane
+        } else {
+            self.bar_w + 2.0 * self.bar_inset
+        };
+        let width = |narrow: bool| (full_w - if narrow { lane_w } else { 0.0 }).max(0.0);
+        let x0 = |narrow: bool| if narrow && self.bar_rtl { lane_w } else { 0.0 };
+        let mut narrow = self.lane > 0.0;
+        let (mut laid, mut total) = self.lay_children(ctx, width(narrow), x0(narrow));
+        // a caller that keeps the measured height wants the bar decided by the
+        // height itself, so when the first pass disagrees with the bar the
+        // build guessed, the children are laid out once more at the other
+        // width, in this same frame: the same inputs, so nothing moves back and
+        // forth from one frame to the next. Narrower is never shorter, so the
+        // second pass is the last one.
+        if self.measured.is_some() {
+            let want = total > vh + 0.5;
+            if want != narrow {
+                narrow = want;
+                let again = self.lay_children(ctx, width(narrow), x0(narrow));
+                laid = again.0;
+                total = again.1;
+            }
+        }
         if let Some(m) = &self.measured {
-            m.set(y + self.offset);
+            m.set(total);
         }
         Node {
             widget: self,
