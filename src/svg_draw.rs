@@ -745,6 +745,34 @@ impl Layer {
         }
     }
 
+/// One node of a filter chain: it takes a layer and returns a new one, so a
+/// filter graph can wrap it later instead of rewriting it.
+fn color_matrix(input: &Layer, m: &[f32; 20]) -> Layer {
+    let mut out = Layer::new(input.w, input.h);
+    out.lo = input.lo;
+    out.hi = input.hi;
+    for i in (0..input.data.len()).step_by(4) {
+        let a = input.data.get(i + 3).copied().unwrap_or(0.0);
+        if a <= 0.0 {
+            continue;
+        }
+        // feColorMatrix works on non-premultiplied colour, and its fourth row
+        // produces the new alpha.
+        let r = input.data[i] / a;
+        let g = input.data[i + 1] / a;
+        let b = input.data[i + 2] / a;
+        let nr = (m[0] * r + m[1] * g + m[2] * b + m[3] * a + m[4]).clamp(0.0, 1.0);
+        let ng = (m[5] * r + m[6] * g + m[7] * b + m[8] * a + m[9]).clamp(0.0, 1.0);
+        let nb = (m[10] * r + m[11] * g + m[12] * b + m[13] * a + m[14]).clamp(0.0, 1.0);
+        let na = (m[15] * r + m[16] * g + m[17] * b + m[18] * a + m[19]).clamp(0.0, 1.0);
+        out.data[i] = nr * na;
+        out.data[i + 1] = ng * na;
+        out.data[i + 2] = nb * na;
+        out.data[i + 3] = na;
+    }
+    out
+}
+
     /// Place this layer over another layer instead of over the page: the result
     /// of an inner filter becomes the input of the filter that encloses it, so
     /// the enclosing blur sees the child's blurred image and not the child's
@@ -848,6 +876,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
         while stack.len() > common {
             let Some((f, sigma, mut l)) = stack.pop() else { break };
             l.blur(sigma, f.region);
+            let l = match f.matrix {
+                Some(m) => Layer::color_matrix(&l, &m),
+                None => l,
+            };
             match stack.last_mut() {
                 Some(parent) => l.composite_into(&mut parent.2, f.region),
                 None => l.composite(&mut data, f.region),
@@ -984,6 +1016,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     }
     while let Some((f, sigma, mut l)) = stack.pop() {
         l.blur(sigma, f.region);
+        let l = match f.matrix {
+            Some(m) => Layer::color_matrix(&l, &m),
+            None => l,
+        };
         match stack.last_mut() {
             Some(parent) => l.composite_into(&mut parent.2, f.region),
             None => l.composite(&mut data, f.region),
@@ -1680,6 +1716,20 @@ mod tests {
         assert!(past > 220, "six pixels out is nearly white for sigma 4, got {past}");
         let edge = t.pixel(200, 160)[0];
         assert!(edge < 160, "and the edge itself is still covered, got {edge}");
+    }
+
+    #[test]
+    fn a_colour_matrix_is_applied_to_the_filtered_layer() {
+        // saturate(0) is the luminance matrix, so pure red becomes its own
+        // luminance in every channel: 0.213 * 255 = 54. Nothing else moves,
+        // which is what makes this a test of the matrix and not of the blur.
+        let s = doc("width=\"32\" height=\"32\"><defs><filter id=\"f\"><feColorMatrix type=\"saturate\" values=\"0\"/></filter></defs><rect x=\"8\" y=\"8\" width=\"16\" height=\"16\" fill=\"#ff0000\" filter=\"url(#f)\"/></svg>");
+        let t = render(&s, 1.0);
+        let px = t.pixel(16, 16);
+        for (c, v) in px.iter().enumerate() {
+            assert!((*v as i32 - 54).abs() <= 1, "channel {c} is the luminance, expected 54, got {px:?}");
+        }
+        assert_eq!(t.pixel(2, 2), [255, 255, 255], "and outside the shape nothing changed");
     }
 
 }

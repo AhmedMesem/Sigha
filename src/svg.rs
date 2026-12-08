@@ -216,6 +216,9 @@ pub struct Filter {
     pub key: String,
     pub seq: u32,
     pub sigma: f32,
+    /// A colour matrix the filter applies after its blur, as the four rows of a
+    /// five column matrix, the same numbers feColorMatrix takes.
+    pub matrix: Option<[f32; 20]>,
     /// The scale the filtered element's own coordinate system carried when the
     /// filter was attached. A filter's stdDeviation is in the user units of the
     /// element the filter is on, so a sigma inherited from an ancestor has to be
@@ -380,24 +383,43 @@ fn without_doctype(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Every filter definition that is a single Gaussian blur, keyed by id, with
-/// its region as fractions of the element's bounding box.
-fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, [f32; 4])> {
+/// Every filter definition we can draw, keyed by id: its blur sigma (zero when
+/// it has no blur), its colour matrix when it has one, and its region as
+/// fractions of the element's bounding box. A filter holding a primitive we do
+/// not read is left out entirely, so the shape is drawn as if it had none.
+fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, Option<[f32; 20]>, [f32; 4])> {
     let mut out = HashMap::new();
     for (id, el) in defs {
         if el.local() != "filter" {
             continue;
         }
-        let mut sigma = None;
+        let mut sigma = 0.0f32;
+        let mut matrix: Option<[f32; 20]> = None;
+        let mut readable = true;
         for c in el.elements() {
-            if c.local() == "feGaussianBlur" {
-                if let Some(v) = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()) {
-                    sigma = Some(v);
+            match c.local() {
+                "feGaussianBlur" => {
+                    if let Some(v) = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()) {
+                        sigma = v;
+                    }
+                }
+                "feColorMatrix" => match color_matrix_of(c) {
+                    Some(m) => matrix = Some(match matrix {
+                        Some(prev) => compose_matrix(m, prev),
+                        None => m,
+                    }),
+                    None => {
+                        readable = false;
+                        break;
+                    }
+                },
+                _ => {
+                    readable = false;
+                    break;
                 }
             }
         }
-        let Some(sigma) = sigma else { continue };
-        if !(sigma > 0.0) {
+        if !readable || !(sigma > 0.0 || matrix.is_some()) {
             continue;
         }
         let region_of = |name: &str, fallback: f32| -> f32 {
@@ -407,13 +429,66 @@ fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, [f32; 4])> {
             }
         };
         let region = [region_of("x", -0.1), region_of("y", -0.1), region_of("width", 1.2), region_of("height", 1.2)];
-        out.insert(id.clone(), (sigma, region));
+        out.insert(id.clone(), (sigma, matrix, region));
     }
     out
 }
 
-fn collect_defs(el: &El, out: &mut HashMap<String, El>) {
-    if let Some(id) = el.attr("id") {
+/// The matrix a feColorMatrix primitive asks for, as four rows of five on
+/// non-premultiplied colour, which is the form the layer applies it in.
+fn color_matrix_of(el: &El) -> Option<[f32; 20]> {
+    let kind = el.attr("type").unwrap_or("matrix");
+    let v = el.attr("values").map(numbers).unwrap_or_default();
+    match kind {
+        "matrix" => {
+            if v.len() < 20 {
+                return None;
+            }
+            let mut m = [0.0f32; 20];
+            m.copy_from_slice(&v[..20]);
+            Some(m)
+        }
+        "saturate" => {
+            let s = *v.first()?;
+            Some([
+                0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0.0, 0.0,
+                0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0.0, 0.0,
+                0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0.0, 0.0,
+                0.0, 0.0, 0.0, 1.0, 0.0,
+            ])
+        }
+        "hueRotate" => {
+            let deg = *v.first()?;
+            let (sin, cos) = deg.to_radians().sin_cos();
+            Some([
+                0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928, 0.0, 0.0,
+                0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283, 0.0, 0.0,
+                0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072, 0.0, 0.0,
+                0.0, 0.0, 0.0, 1.0, 0.0,
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// Two colour matrices in the order the primitives appear: `next` runs first
+/// and `after` runs on its result, so the composed matrix is `after` times
+/// `next`, with the fifth column carried through as the constant term.
+fn compose_matrix(after: [f32; 20], next: [f32; 20]) -> [f32; 20] {
+    let mut out = [0.0f32; 20];
+    for r in 0..4 {
+        for c in 0..5 {
+            let mut sum = if c == 4 { after[r * 5 + 4] } else { 0.0 };
+            for k in 0..4 {
+                sum += after[r * 5 + k] * next[k * 5 + c];
+            }
+            out[r * 5 + c] = sum;
+        }
+    }
+    out
+}
+
+fn collect_defs(el: &El, out: &mut HashMap<String, El>) {    if let Some(id) = el.attr("id") {
         out.insert(id.to_string(), el.clone());
     }
     for c in el.elements() {
@@ -840,7 +915,7 @@ fn shape_path(el: &El, _w: f32, _h: f32) -> Option<Path> {
     (!path.is_empty()).then_some(path)
 }
 
-fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: &[Filter]) -> Result<(), String> {
+fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, Option<[f32; 20]>, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: &[Filter]) -> Result<(), String> {
     if depth > 64 {
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
@@ -853,11 +928,12 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
     }
     let mut chain: Vec<Filter> = inherited_filter.to_vec();
     if let Some(key) = filter_ref(el) {
-        if let Some((sigma, region)) = filters.get(&key) {
+        if let Some((sigma, matrix, region)) = filters.get(&key) {
             chain.push(Filter {
                 key,
                 seq: scene.items.len() as u32,
                 sigma: *sigma,
+                matrix: *matrix,
                 scale: ctm.scale_factor(),
                 region: *region,
             });
