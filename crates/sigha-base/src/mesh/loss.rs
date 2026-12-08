@@ -19,6 +19,33 @@
 
 use super::model::Format;
 
+/// The note codes that announce a substitution rather than a loss.
+///
+/// The header above says substitutions are not rows: a file with no normals gets
+/// normals computed from its winding, strips and fans become triangles with the
+/// winding kept, glTF corners that disagree force extra vertices, and a
+/// convention the file did not state is adopted by the target. Each of those is
+/// announced by a note and none of them removes anything, so none is a row.
+///
+/// This list exists so the distinction can be checked from both sides: an
+/// announcement a conversion makes has to be either a row or one of these, and
+/// every code here has to be a code some reader or writer actually emits. A
+/// substitution that is announced but not written down here fails the test, and
+/// so does one written down here that nothing emits.
+pub const SUBSTITUTION_CODES: &[&str] = &[
+    "convention.stated",
+    "convention.assumed",
+    "gltf.no_scene",
+    "gltf.normals_computed",
+    "gltf.strips_fans_converted",
+    "gltf.vertices_split",
+    "normals.against_winding",
+    "obj.normals_computed",
+    "stl.mixed_conventions",
+    "stl.normals_computed",
+    "stl.zero_normals",
+];
+
 /// Which side of a conversion a row belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -993,6 +1020,25 @@ mod tests {
                 side.name(),
                 row.code,
                 row.emitted_by
+            );
+        }
+    }
+
+    /// Both directions of the substitution list: every code in it is a literal
+    /// some reader or writer emits, and no code in it is a row. A code that
+    /// moves from one side to the other without the list moving fails here.
+    #[test]
+    fn the_substitution_codes_are_emitted_and_are_not_rows() {
+        let row_codes: Vec<&'static str> = all_rows().iter().map(|(_, r)| r.code).filter(|c| !c.is_empty()).collect();
+        for code in SUBSTITUTION_CODES {
+            let quoted = format!("\"{}\"", code);
+            assert!(
+                CODEC_SOURCES.iter().any(|(_, s)| s.contains(&quoted)),
+                "substitution '{code}' is written down but no reader or writer emits it"
+            );
+            assert!(
+                !row_codes.contains(code),
+                "substitution '{code}' is also a row, so it is one or the other"
             );
         }
     }
