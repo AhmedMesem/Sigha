@@ -207,6 +207,16 @@ pub struct Stroke {
     pub dash_offset: f32,
 }
 
+/// A resolved clip path. Each part is a shape, the transform that carries its
+/// own coordinates into `ctm`, and the rule its fill is taken with. `ctm` is
+/// the transform of the element that referenced the clip, because a clip path
+/// is defined in the user space of the element that uses it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub parts: Vec<(Path, Mat, FillRule)>,
+    pub ctm: Mat,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub path: Path,
@@ -215,7 +225,7 @@ pub struct Item {
     pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
     pub opacity: f32,
-    pub clip: Option<String>,
+    pub clip: Vec<Clip>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -305,7 +315,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     };
 
     let style = Style::default();
-    walk(&root, Mat::ID, &style, &defs, &mut scene, 0)?;
+    walk(&root, Mat::ID, &style, &defs, &mut scene, 0, &[])?;
     Ok(scene)
 }
 
@@ -354,6 +364,138 @@ fn collect_defs(el: &El, out: &mut HashMap<String, El>) {
     }
     for c in el.elements() {
         collect_defs(c, out);
+    }
+}
+
+/// The clip-path a element asks for, from the attribute or from its style
+/// declarations, since Inkscape writes the second form.
+fn clip_ref(el: &El) -> Option<String> {
+    if let Some(v) = el.attr("clip-path") {
+        if v.trim() == "none" {
+            return None;
+        }
+        if let Some(id) = reference(v) {
+            return Some(id);
+        }
+    }
+    for decl in el.attr("style")?.split(';') {
+        let mut it = decl.splitn(2, ':');
+        if let (Some(k), Some(v)) = (it.next(), it.next()) {
+            if k.trim() == "clip-path" {
+                if v.trim() == "none" {
+                    return None;
+                }
+                return reference(v.trim());
+            }
+        }
+    }
+    None
+}
+
+fn clip_of(el: &El, ctm: Mat, defs: &HashMap<String, El>) -> Option<Clip> {
+    let cp = defs.get(&clip_ref(el)?)?;
+    if cp.local() != "clipPath" {
+        return None;
+    }
+    let units = if attr_through_href(defs, cp, "clipPathUnits").as_deref() == Some("objectBoundingBox") {
+        let b = element_bbox(el, defs, 0)?;
+        Mat([b[2] - b[0], 0.0, 0.0, b[3] - b[1], b[0], b[1]])
+    } else {
+        Mat::ID
+    };
+    let rule = match attr_through_href(defs, cp, "clip-rule").as_deref() {
+        Some("evenodd") => FillRule::EvenOdd,
+        _ => FillRule::NonZero,
+    };
+    let mut parts: Vec<(Path, Mat, FillRule)> = Vec::new();
+    clip_parts(cp, units, rule, defs, &mut parts, 0);
+    if parts.is_empty() {
+        return None;
+    }
+    Some(Clip { parts, ctm })
+}
+
+fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, out: &mut Vec<(Path, Mat, FillRule)>, depth: u32) {
+    if depth > 16 {
+        return;
+    }
+    for c in el.elements() {
+        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+        let mut m = m.then(own);
+        let rule = match c.attr("clip-rule") {
+            Some("evenodd") => FillRule::EvenOdd,
+            Some("nonzero") => FillRule::NonZero,
+            _ => inherited,
+        };
+        match c.local() {
+            "g" => clip_parts(c, m, rule, defs, out, depth + 1),
+            "use" => {
+                let href = c.attr("href").or_else(|| c.attr_prefixed("href"));
+                if let Some(id) = href.and_then(reference) {
+                    if let Some(target) = defs.get(&id) {
+                        let x = c.attr("x").and_then(number).unwrap_or(0.0);
+                        let y = c.attr("y").and_then(number).unwrap_or(0.0);
+                        m = m.then(Mat::translate(x, y));
+                        if let Some(p) = shape_path(target, 1.0, PX_PER_IN) {
+                            out.push((p, m, rule));
+                        }
+                    }
+                }
+            }
+            _ => {
+                if let Some(p) = shape_path(c, 1.0, PX_PER_IN) {
+                    out.push((p, m, rule));
+                }
+            }
+        }
+    }
+}
+
+/// The bounding box of an element and its descendants, in the element's own
+/// user space, which is what objectBoundingBox clip units are fractions of.
+fn element_bbox(el: &El, defs: &HashMap<String, El>, depth: u32) -> Option<[f32; 4]> {
+    if depth > 64 {
+        return None;
+    }
+    let mut acc = shape_path(el, 1.0, PX_PER_IN).and_then(|p| p.bbox());
+    for c in el.elements() {
+        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+        let sub = subtree_bbox(c, own, defs, depth + 1);
+        acc = union_box(acc, sub);
+    }
+    acc
+}
+
+fn subtree_bbox(el: &El, m: Mat, defs: &HashMap<String, El>, depth: u32) -> Option<[f32; 4]> {
+    if depth > 64 {
+        return None;
+    }
+    let mut acc = shape_path(el, 1.0, PX_PER_IN).and_then(|p| p.bbox()).map(|b| box_through(b, m));
+    for c in el.elements() {
+        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+        let sub = subtree_bbox(c, m.then(own), defs, depth + 1);
+        acc = union_box(acc, sub);
+    }
+    acc
+}
+
+fn box_through(b: [f32; 4], m: Mat) -> [f32; 4] {
+    let corners = [(b[0], b[1]), (b[2], b[1]), (b[0], b[3]), (b[2], b[3])];
+    let mut lo = (f32::MAX, f32::MAX);
+    let mut hi = (f32::MIN, f32::MIN);
+    for (x, y) in corners {
+        let (x, y) = m.apply(x, y);
+        lo = (lo.0.min(x), lo.1.min(y));
+        hi = (hi.0.max(x), hi.1.max(y));
+    }
+    [lo.0, lo.1, hi.0, hi.1]
+}
+
+fn union_box(a: Option<[f32; 4]>, b: Option<[f32; 4]>) -> Option<[f32; 4]> {
+    match (a, b) {
+        (None, x) => x,
+        (x, None) => x,
+        (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
     }
 }
 
@@ -544,41 +686,8 @@ fn viewport(vb: [f32; 4], w: f32, h: f32, par: Option<&str>) -> Mat {
     Mat([kx, 0.0, 0.0, ky, tx, ty])
 }
 
-fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &mut Scene, depth: u32) -> Result<(), String> {
-    if depth > 64 {
-        return Err("the SVG nests groups more than 64 deep".to_string());
-    }
-    let style = style_of(el, parent);
-    let own = el.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
-    let ctm = ctm.then(own);
-    let clip = el.attr("clip-path").and_then(reference);
+fn shape_path(el: &El, w: f32, h: f32) -> Option<Path> {
     let tag = el.local();
-    match tag {
-        "defs" | "symbol" | "clipPath" | "linearGradient" | "radialGradient" | "style" | "title" | "desc" | "metadata" => {
-            return Ok(());
-        }
-        "g" | "a" | "svg" | "switch" => {
-            for c in el.elements() {
-                walk(c, ctm, &style, defs, scene, depth + 1)?;
-            }
-            return Ok(());
-        }
-        "use" => {
-            if let Some(id) = el.attr("href").or_else(|| el.attr_prefixed("href")).and_then(reference) {
-                if let Some(target) = defs.get(&id) {
-                    let mut moved = target.clone();
-                    if let Some(x) = el.attr("x").and_then(|s| length(s, scene.width, PX_PER_IN)) {
-                        if let Some(y) = el.attr("y").and_then(|s| length(s, scene.height, PX_PER_IN)) {
-                            moved.attrs.push(("transform".to_string(), format!("translate({x},{y})")));
-                        }
-                    }
-                    walk(&moved, ctm, &style, defs, scene, depth + 1)?;
-                }
-            }
-            return Ok(());
-        }
-        _ => {}
-    }
     let path = match tag {
         "path" => el.attr("d").map(parse_path).unwrap_or_default(),
         "rect" => {
@@ -587,7 +696,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
             let w = num(el, "width", 0.0);
             let h = num(el, "height", 0.0);
             if w <= 0.0 || h <= 0.0 {
-                return Ok(());
+                return None;
             }
             let rx = el.attr("rx").and_then(|s| length(s, w, PX_PER_IN)).unwrap_or_else(|| el.attr("ry").and_then(|s| length(s, h, PX_PER_IN)).unwrap_or(0.0));
             let ry = el.attr("ry").and_then(|s| length(s, h, PX_PER_IN)).unwrap_or(rx);
@@ -598,7 +707,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
             let cy = num(el, "cy", 0.0);
             let r = num(el, "r", 0.0);
             if r <= 0.0 {
-                return Ok(());
+                return None;
             }
             ellipse_path(cx, cy, r, r)
         }
@@ -608,7 +717,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
             let rx = num(el, "rx", 0.0);
             let ry = num(el, "ry", 0.0);
             if rx <= 0.0 || ry <= 0.0 {
-                return Ok(());
+                return None;
             }
             ellipse_path(cx, cy, rx, ry)
         }
@@ -632,7 +741,51 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
             }
             p
         }
-        _ => return Ok(()),
+        _ => return None,
+    };
+    (!path.is_empty()).then_some(path)
+}
+
+fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &mut Scene, depth: u32, inherited: &[Clip]) -> Result<(), String> {
+    if depth > 64 {
+        return Err("the SVG nests groups more than 64 deep".to_string());
+    }
+    let style = style_of(el, parent);
+    let own = el.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+    let ctm = ctm.then(own);
+    let mut clips: Vec<Clip> = inherited.to_vec();
+    if let Some(c) = clip_of(el, ctm, defs) {
+        clips.push(c);
+    }
+    let tag = el.local();
+    match tag {
+        "defs" | "symbol" | "clipPath" | "linearGradient" | "radialGradient" | "style" | "title" | "desc" | "metadata" => {
+            return Ok(());
+        }
+        "g" | "a" | "svg" | "switch" => {
+            for c in el.elements() {
+                walk(c, ctm, &style, defs, scene, depth + 1, &clips)?;
+            }
+            return Ok(());
+        }
+        "use" => {
+            if let Some(id) = el.attr("href").or_else(|| el.attr_prefixed("href")).and_then(reference) {
+                if let Some(target) = defs.get(&id) {
+                    let mut moved = target.clone();
+                    if let Some(x) = el.attr("x").and_then(|s| length(s, scene.width, PX_PER_IN)) {
+                        if let Some(y) = el.attr("y").and_then(|s| length(s, scene.height, PX_PER_IN)) {
+                            moved.attrs.push(("transform".to_string(), format!("translate({x},{y})")));
+                        }
+                    }
+                    walk(&moved, ctm, &style, defs, scene, depth + 1, &clips)?;
+                }
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
+    let Some(path) = shape_path(el, scene.width, scene.height) else {
+        return Ok(());
     };
     if path.is_empty() {
         return Ok(());
@@ -646,7 +799,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, scene: &m
         dash: style.dash.clone(),
         dash_offset: style.dash_offset,
     });
-    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip });
+    scene.items.push(Item { path, ctm, fill: style.fill.clone(), fill_rule: style.fill_rule, stroke, opacity: style.opacity, clip: clips });
     Ok(())
 }
 
