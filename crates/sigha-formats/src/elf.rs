@@ -490,10 +490,43 @@ pub fn read(bytes: &[u8]) -> Result<Elf, ElfError> {
             raw_sections.push(raw_section(&r, at)?);
         }
     }
-    let names: &[u8] = match raw_sections.get(usize::from(shstrndx)) {
-        Some(sh) if shstrndx != SHN_UNDEF => r.slice(sh.offset as usize, sh.size as usize).unwrap_or(&[]),
-        _ => &[],
+    // The name table is a section, so a header that points the names at
+    // something that is not one of the file's sections is a header that
+    // contradicts itself. Left alone it would report every section as having
+    // no name, which says something false about the file rather than about
+    // the header.
+    let names: &[u8] = if shstrndx == SHN_UNDEF {
+        &[]
+    } else {
+        let Some(sh) = raw_sections.get(usize::from(shstrndx)) else {
+            return Err(ElfError::Malformed(format!(
+                "the section name table is section {shstrndx}, and the file has {} sections",
+                raw_sections.len()
+            )));
+        };
+        r.slice(sh.offset as usize, sh.size as usize).map_err(|e| match e {
+            ElfError::Truncated { .. } => ElfError::Malformed(format!(
+                "the section name table starts at {} and runs {} bytes, past the {} bytes the file has",
+                sh.offset,
+                sh.size,
+                r.bytes.len()
+            )),
+            other => other,
+        })?
     };
+    // A section that takes bytes from the file has to have them. A section of
+    // type NOBITS is a size and an address with no bytes in the file at all:
+    // its offset is not a place to read and is not held to one.
+    for (i, s) in raw_sections.iter().enumerate() {
+        if s.kind != SHT_NOBITS && s.size > 0 && s.offset.saturating_add(s.size) > r.bytes.len() as u64 {
+            return Err(ElfError::Malformed(format!(
+                "section {i} starts at {} and runs {} bytes, past the {} bytes the file has",
+                s.offset,
+                s.size,
+                r.bytes.len()
+            )));
+        }
+    }
     let sections: Vec<Section> = raw_sections
         .iter()
         .map(|s| Section {
@@ -1233,5 +1266,78 @@ mod tests {
         assert!(elf.needed.is_empty());
         assert_eq!(elf.soname, None);
         assert!(elf.report("x.so", v.len()).contains("dynamic: none"));
+    }
+
+    /// Where section `i`'s own header starts.
+    fn sh_entry(v: &[u8], i: usize) -> usize {
+        let mut word = [0u8; 8];
+        word.copy_from_slice(&v[40..48]);
+        let shoff = u64::from_le_bytes(word) as usize;
+        shoff + i * 64
+    }
+
+    #[test]
+    fn a_section_that_starts_past_the_end_is_refused() {
+        let mut v = sample();
+        let past = v.len() as u64 + 0x100;
+        let at = sh_entry(&v, 1) + 0x18;
+        le64(&mut v, at, past);
+        match read(&v) {
+            Err(ElfError::Malformed(why)) => {
+                assert!(why.contains(&format!("section 1 starts at {past}")), "{why}");
+                assert!(why.contains(&format!("past the {} bytes", v.len())), "{why}");
+            }
+            other => panic!("expected malformed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_section_with_no_bytes_in_the_file_is_not_held_to_its_offset() {
+        let mut v = sample();
+        // the same offset as the refusal above, on a section whose contents
+        // are not in the file: it has an address and a size and no bytes
+        let at = sh_entry(&v, 1);
+        le32(&mut v, at + 4, SHT_NOBITS);
+        let past = v.len() as u64 + 0x100;
+        le64(&mut v, at + 0x18, past);
+        let elf = read(&v).expect("a NOBITS section is not outside the file, it is not in it");
+        assert_eq!(elf.sections.get(1).map(|s| s.kind), Some(SHT_NOBITS));
+    }
+
+    #[test]
+    fn a_name_table_that_is_not_a_section_is_refused() {
+        let mut v = sample();
+        le16(&mut v, 62, 99);
+        match read(&v) {
+            Err(ElfError::Malformed(why)) => {
+                assert!(why.contains("section name table is section 99"), "{why}");
+                assert!(why.contains("the file has 7 sections"), "{why}");
+            }
+            other => panic!("expected malformed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_name_table_outside_the_file_is_refused() {
+        let mut v = sample();
+        let past = v.len() as u64 + 0x40;
+        let at = sh_entry(&v, 6) + 0x18;
+        le64(&mut v, at, past);
+        match read(&v) {
+            Err(ElfError::Malformed(why)) => {
+                assert!(why.contains(&format!("section name table starts at {past}")), "{why}");
+            }
+            other => panic!("expected malformed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_files_section_names_still_resolve() {
+        let v = sample();
+        let elf = read(&v).expect("read");
+        let names: Vec<&str> = elf.sections.iter().map(|s| s.name.as_str()).collect();
+        assert!(names.contains(&".text"), "{names:?}");
+        assert!(names.contains(&".shstrtab"), "{names:?}");
+        assert!(names.contains(&".dynsym"), "{names:?}");
     }
 }
