@@ -52,20 +52,40 @@ const HSUB: u32 = 4;
 /// at most one whole pixel of overlap, each in [`HSUB`] parts.
 const FULL: u32 = SS * SS * HSUB;
 
+/// The most the join tolerance may grow to, in subsamples. At a coordinate of
+/// 2^19 subsamples the float step is already 1/16, so past that the position
+/// itself cannot say where a crossing is to better than the tolerance.
+const MAX_JOIN: f32 = 1.0 / 16.0;
+
 /// The widest gap, in subsamples, between two runs of one sub-scanline that is
-/// still read as no gap.
+/// still read as no gap: four float steps at the largest coordinate the sweep
+/// computes a crossing from, `xmax` in subsamples.
 ///
-/// This is chosen, not derived. What is measured: the cut pairs in scene geom
-/// differ by up to 2.8e-4 subsamples (one float step at a tile position
-/// between 2048 and 4096), so a join of 6e-5 misses some and 1/1024 is about
-/// four such steps at that size. From 6e-5 up to 1/16 of a subsample the digests,
-/// the 98-fixture census and the pinned row masses do not move; at 1/4 the
-/// census edge mean moves from 30.3854 to 30.3851, which is the first sign a
-/// real sliver of background is being closed. Zero fails two pinned rows. The
-/// float step grows with the position, so a tile far from the origin would need
-/// a wider join than this one; raise it with that measurement, not to fix a
-/// different seam, because a gap of a quarter of a subsample is already background.
-const JOIN: f32 = 1.0 / 1024.0;
+/// Why a step and not a constant. A crossing is `x0 + t * (x1 - x0) + dx`, and
+/// the two triangles that share an edge evaluate it from opposite ends, so the
+/// two answers differ by the rounding of that sum, which is a few steps of the
+/// float at the size of its largest term. Measured, with the join turned off,
+/// on a fan and on a quad at tile offsets of 0 to 16000 pixels: the widest gap
+/// between two runs that is not a real gap was one step at the position, 3e-5
+/// at 100 subsamples, 2.4e-4 at 2700, 9.8e-4 at 12000 and 3.9e-3 at 36000 or
+/// more. At the scale the scene fixtures sit at, a step of 2^-12 times four is
+/// 1/1024, the constant this replaced.
+///
+/// Four steps is chosen, not derived, with that measurement as its floor: the
+/// gap seen was one, and the sum has three roundings. From 6e-5 up to 1/16 of a
+/// subsample, at the origin scale, the 18 frame digests, the 98-fixture census
+/// and the pinned row masses did not move, and at 1/4 the census edge mean did,
+/// which is why [`MAX_JOIN`] caps it. No fixture was found that shows a pixel
+/// short of full at a far offset with the join off, so the far end of this is
+/// the measured gap and not a failing render.
+fn join_for(xmax: f32) -> f32 {
+    let a = xmax.abs();
+    if !a.is_finite() {
+        return MAX_JOIN;
+    }
+    let step = f32::from_bits(a.to_bits() + 1) - a;
+    (4.0 * step).min(MAX_JOIN)
+}
 
 pub struct Coverage {
     pub x: u32,
@@ -164,8 +184,10 @@ pub fn fill_edges_bbox_rule(
         return Coverage { x: 0, y: 0, w: 0, h: 0, data: Vec::new() };
     }
     let (mut minx, mut maxx) = (f32::INFINITY, f32::NEG_INFINITY);
+    let mut xmax = 0.0f32;
     let (mut miny, mut maxy) = (f32::INFINITY, f32::NEG_INFINITY);
     for e in edges {
+        xmax = xmax.max(e.x0.abs()).max(e.x1.abs()).max((e.x0 + dx).abs()).max((e.x1 + dx).abs());
         let (x0, x1) = (e.x0 + dx, e.x1 + dx);
         let (y0, y1) = (e.y0 + dy, e.y1 + dy);
         minx = minx.min(x0.min(x1));
@@ -200,6 +222,7 @@ pub fn fill_edges_bbox_rule(
     let mut next = 0usize;
     let mut crossings: Vec<(f32, u32, i32)> = Vec::with_capacity(1024);
     let mut runs: Vec<(f32, f32)> = Vec::with_capacity(64);
+    let join = join_for(xmax);
     for sy in (py0 * SS)..(py1 * SS) {
         let y = sy as f32 + 0.5 - dy;
         crossings.retain(|&(_, i, _)| edges.get(i as usize).is_some_and(|e| e.y0.max(e.y1) > y));
@@ -260,7 +283,7 @@ pub fn fill_edges_bbox_rule(
                 // that enters the count touches zero for no width at all, and
                 // the run is cut in two there. A gap that narrow is not a gap.
                 match runs.last_mut() {
-                    Some(last) if run_start - last.1 <= JOIN => last.1 = x,
+                    Some(last) if run_start - last.1 <= join => last.1 = x,
                     _ => runs.push((run_start, x)),
                 }
             }
@@ -391,6 +414,86 @@ mod tests {
             for x in 4..20 {
                 assert_eq!(at(&cov, x, y), 255, "the quad is solid at {x},{y}");
             }
+        }
+    }
+
+    /// The tolerance is four float steps at the coordinate, which is 1/1024 in
+    /// the octave the scene fixtures sit in, doubles with each octave, and stops
+    /// at a sixteenth.
+    #[test]
+    fn the_join_is_four_float_steps_at_the_position_up_to_a_cap() {
+        assert_eq!(join_for(2048.0), 1.0 / 1024.0);
+        assert_eq!(join_for(4000.0), 1.0 / 1024.0);
+        assert_eq!(join_for(4096.0), 1.0 / 512.0);
+        assert_eq!(join_for(-12000.0), 1.0 / 256.0);
+        assert_eq!(join_for(36000.0), 1.0 / 64.0);
+        assert!(join_for(100.0) < 1.0 / 1024.0);
+        assert_eq!(join_for(1.0e9), 1.0 / 16.0);
+        assert_eq!(join_for(f32::INFINITY), 1.0 / 16.0);
+    }
+
+    /// The seam a shared fan edge leaves is the float rounding of two crossings
+    /// The fan of a round shape: a centre and a ring, one triangle per rim
+    /// segment, all wound the same way.
+    #[test]
+    fn a_fan_has_no_seam_however_far_from_the_origin() {
+        use crate::raster::{Pt, Triangle};
+        for &off in &[0.0f32, 700.0, 3000.0, 9000.0, 16000.0] {
+            let (cx, cy, rad) = (off + 60.37f32, 61.21f32, 50.0f32);
+            let n = 24;
+            let ring: Vec<(f32, f32)> = (0..n)
+                .map(|i| {
+                    let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                    (cx + rad * a.cos(), cy + rad * a.sin())
+                })
+                .collect();
+            let tris: Vec<Triangle> = (0..n)
+                .map(|i| {
+                    let (p, q) = (ring[i], ring[(i + 1) % n]);
+                    Triangle::new(Pt::new(p.0, p.1), Pt::new(cx, cy), Pt::new(q.0, q.1)).expect("a triangle").0
+                })
+                .collect();
+            let cov = fill_edges_bbox(&tri_edges(&tris), 16200, 130, 0.0, 0.0);
+            let mut short = 0;
+            for y in 0..130u32 {
+                for x in (off as u32)..(off as u32 + 125) {
+                    let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+                    if dx * dx + dy * dy < (rad - 1.5) * (rad - 1.5)
+                        && y >= cov.y
+                        && y < cov.y + cov.h
+                        && x >= cov.x
+                        && x < cov.x + cov.w
+                        && at(&cov, x, y) != 255
+                    {
+                        short += 1;
+                    }
+                }
+            }
+            assert_eq!(short, 0, "pixels short of full inside the fan at offset {off}");
+        }
+    }
+
+    /// that are the same place, and that rounding grows with how far the tile's
+    /// own origin is from the position. A quad of two triangles, its diagonal at
+    /// an angle that is no friend of the float, is solid inside at every offset.
+    #[test]
+    fn a_shared_diagonal_has_no_seam_however_far_from_the_origin() {
+        use crate::raster::{Pt, Triangle};
+        for &off in &[0.0f32, 700.0, 3000.0, 9000.0, 16000.0] {
+            let p = |x: f32, y: f32| Pt::new(off + x + 0.37, y + 0.21);
+            let (a, b, c, d) = (p(3.0, 0.0), p(41.3, 1.7), p(40.1, 29.9), p(2.2, 31.1));
+            let tri = |u: Pt, v: Pt, w: Pt| Triangle::new(u, v, w).expect("a triangle").0;
+            let edges = tri_edges(&[tri(a, c, d), tri(a, b, c)]);
+            let cov = fill_edges_bbox(&edges, 16100, 40, 0.0, 0.0);
+            let mut short = 0;
+            for y in 4..26u32 {
+                for x in (off as u32 + 8)..(off as u32 + 36) {
+                    if at(&cov, x, y) != 255 {
+                        short += 1;
+                    }
+                }
+            }
+            assert_eq!(short, 0, "pixels short of full inside the quad at offset {off}");
         }
     }
 
