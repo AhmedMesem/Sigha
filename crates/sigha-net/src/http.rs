@@ -18,7 +18,7 @@
 //! and the caller's byte cap then governs the body.
 
 use super::Error;
-use super::tcp::Buffered;
+use super::tcp::Buf;
 use super::url::Url;
 
 const MAX_HEAD: usize = 64 * 1024;
@@ -46,7 +46,7 @@ pub struct Body {
 /// One GET. `Accept-Encoding: identity` is sent on purpose: this program has
 /// no inflate on the reply path yet, and asking for a coding it cannot undo
 /// would turn a working fetch into a body it cannot read.
-pub fn send(conn: &mut Buffered, url: &Url, extra: &[(&str, String)], user_agent: &str) -> Result<(), Error> {
+pub fn send<S: crate::tcp::Stream>(conn: &mut Buf<S>, url: &Url, extra: &[(&str, String)], user_agent: &str) -> Result<(), Error> {
     let mut req = String::with_capacity(256);
     req.push_str("GET ");
     req.push_str(&url.request_target());
@@ -76,7 +76,7 @@ pub fn send(conn: &mut Buffered, url: &Url, extra: &[(&str, String)], user_agent
 
 /// The head of the reply that matters: a 1xx is interim, and the server will
 /// follow it with the one that counts.
-pub fn read_head(conn: &mut Buffered) -> Result<Head, Error> {
+pub fn read_head<S: crate::tcp::Stream>(conn: &mut Buf<S>) -> Result<Head, Error> {
     loop {
         let head = read_one_head(conn)?;
         if (100..200).contains(&head.status) {
@@ -86,7 +86,7 @@ pub fn read_head(conn: &mut Buffered) -> Result<Head, Error> {
     }
 }
 
-fn read_one_head(conn: &mut Buffered) -> Result<Head, Error> {
+fn read_one_head<S: crate::tcp::Stream>(conn: &mut Buf<S>) -> Result<Head, Error> {
     let raw = conn.read_head(MAX_HEAD)?;
     let text = std::str::from_utf8(&raw)
         .map_err(|_| Error::Protocol { at: "the reply head", detail: "the head is not utf-8".into() })?;
@@ -156,7 +156,7 @@ pub fn content_length(head: &Head) -> Result<Option<u64>, Error> {
     Ok(got)
 }
 
-pub fn read_body(conn: &mut Buffered, head: &Head, cap: u64, out: &mut Vec<u8>) -> Result<Body, Error> {
+pub fn read_body<S: crate::tcp::Stream>(conn: &mut Buf<S>, head: &Head, cap: u64, out: &mut Vec<u8>) -> Result<Body, Error> {
     let chunked = head
         .get("transfer-encoding")
         .map(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("chunked")))
@@ -188,7 +188,7 @@ pub fn read_body(conn: &mut Buffered, head: &Head, cap: u64, out: &mut Vec<u8>) 
 /// chunk is size zero, and trailers follow it until a blank line. The trailers
 /// are counted and dropped: nothing here reads them, and a reply must not be
 /// able to keep the reader in the head forever.
-fn read_chunked(conn: &mut Buffered, cap: u64, out: &mut Vec<u8>) -> Result<Body, Error> {
+fn read_chunked<S: crate::tcp::Stream>(conn: &mut Buf<S>, cap: u64, out: &mut Vec<u8>) -> Result<Body, Error> {
     let mut chunks = 0usize;
     let mut trailers = 0usize;
     loop {

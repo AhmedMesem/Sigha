@@ -616,6 +616,141 @@ fn reseal_with_changed_finished(flight: &tls::Flight) -> Result<Vec<u8>, &'stati
     Ok(out)
 }
 
+/// Bytes replayed as a stream, with an end that is an end: the record layer asks
+/// `at_end` when a read fails, and this is how a truncation is told from a break
+/// with no socket in the way.
+struct Bytes<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl tls::Source for Bytes<'_> {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<bool, sigha_net::Error> {
+        let end = self.at + buf.len();
+        let Some(part) = self.data.get(self.at..end) else {
+            return Ok(false);
+        };
+        buf.copy_from_slice(part);
+        self.at = end;
+        Ok(true)
+    }
+}
+
+/// A record as the server would seal it, built with the client's own read keys:
+/// the key a client reads with is the key the server writes with, so a reply can
+/// be made here without a server and still be the bytes a client would accept.
+fn sealed(keys: &tls::TrafficKeys, seq: u64, inner: u8, plaintext: &[u8]) -> Vec<u8> {
+    use sigha_net::crypto::aead;
+    let mut content = plaintext.to_vec();
+    content.push(inner);
+    // The tag is 16 bytes, and the record header carries the sealed length, so the
+    // length has to be known before sealing: that is the whole reason it is here.
+    let len = content.len() + 16;
+    let header = [23u8, 3, 3, (len >> 8) as u8, (len & 0xff) as u8];
+    let mut nonce = keys.iv;
+    for (slot, byte) in nonce.iter_mut().skip(4).zip(seq.to_be_bytes().iter()) {
+        *slot ^= byte;
+    }
+    let sealed = aead::seal(&keys.key, &nonce, &header, &content).expect("sealing a test record");
+    let mut out = header.to_vec();
+    out.extend_from_slice(&sealed);
+    out
+}
+
+/// The application data layer, over records this file seals itself. No network:
+/// what is being checked is the reading, and the four ways a stream can end.
+fn application_checks(r: &mut Report) {
+    let flight = tls::Flight {
+        scalar: hex(RECORDED_SCALAR).try_into().expect("the scalar is 32 bytes"),
+        hello: hex(RECORDED_HELLO),
+        server: hex(RECORDED_SERVER),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    if now < RECORDING_VALID_FROM || now >= RECORDING_VALID_UNTIL {
+        return; // flight_checks already said the recording expired, and said why
+    }
+    let session = match tls::verify_flight(&flight, "example.com", now) {
+        Ok(handshaken) => handshaken.session,
+        Err(e) => {
+            r.yes("an established connection can be replayed for the data layer", false, &format!("{}", e));
+            return;
+        }
+    };
+
+    // One record in, the same bytes out.
+    let stream = sealed(&session.read, 0, 23, b"the reply body");
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(tls::Read::Data(got)) => r.yes(
+            "application data comes back as it was sealed",
+            got == b"the reply body",
+            &format!("got {:?}", String::from_utf8_lossy(&got)),
+        ),
+        Ok(tls::Read::Closed) => r.yes("application data comes back as it was sealed", false, "the record read as a close"),
+        Err(e) => r.yes("application data comes back as it was sealed", false, &format!("{}", e)),
+    }
+
+    // Data, then close_notify: the end of the stream, and an end.
+    let mut stream = sealed(&session.read, 0, 23, b"body");
+    stream.extend_from_slice(&sealed(&session.read, 1, 21, &[1, 0]));
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    let first = app.read(&mut src).is_ok();
+    let second = matches!(app.read(&mut src), Ok(tls::Read::Closed));
+    r.yes("close_notify is the end of the stream and not an error", first && second, "the close did not read as a close");
+
+    // The one that matters: the same bytes with the close_notify cut off. A reply
+    // that stops is a prefix, and it has to say so rather than read like a short
+    // body. This is the check that catches a truncated download reported as done.
+    let stream = sealed(&session.read, 0, 23, b"body");
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    let _ = app.read(&mut src);
+    match app.read(&mut src) {
+        Ok(tls::Read::Closed) => r.yes(
+            "a stream that stops without close_notify is a truncation",
+            false,
+            "the end of the bytes read as a clean end of the stream",
+        ),
+        Ok(tls::Read::Data(d)) => r.yes(
+            "a stream that stops without close_notify is a truncation",
+            false,
+            &format!("it returned {} more bytes instead of refusing", d.len()),
+        ),
+        Err(e) => {
+            let text = format!("{}", e);
+            r.yes(
+                "a stream that stops without close_notify is a truncation",
+                text.contains("close_notify"),
+                &text,
+            );
+        }
+    }
+
+    // A changed byte in a sealed record is refused by the tag, and is not called a
+    // truncation: the stream did not end, it was interfered with.
+    let mut stream = sealed(&session.read, 0, 23, b"body");
+    let last = stream.len() - 1;
+    stream[last] ^= 0x01;
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(_) => r.yes("a changed byte in a sealed record is refused", false, "it read as data"),
+        Err(e) => {
+            let text = format!("{}", e);
+            r.yes(
+                "a changed byte in a sealed record is refused, and not called a truncation",
+                text.contains("aead") && !text.contains("close_notify"),
+                &text,
+            );
+        }
+    }
+}
+
 /// One handshake against a real server, printed as a fixture. This is how the
 /// recorded flight below was made: run it, and the hex it prints is the bytes a
 /// server really sent, with the scalar this client really used.
@@ -658,6 +793,7 @@ fn main() {
     name_checks(&mut r);
     schedule_checks(&mut r);
     flight_checks(&mut r);
+    application_checks(&mut r);
     if std::env::args().any(|a| a == "--record") {
         let name = std::env::args().nth(2).unwrap_or_else(|| "example.com".to_string());
         record(&name);
@@ -681,7 +817,8 @@ mod tests {
         name_checks(&mut r);
         schedule_checks(&mut r);
         flight_checks(&mut r);
+        application_checks(&mut r);
         assert_eq!(r.failed, 0, "{} of {} checks failed", r.failed, r.checks);
-        assert!(r.checks >= 29, "only {} checks ran", r.checks);
+        assert!(r.checks >= 33, "only {} checks ran", r.checks);
     }
 }

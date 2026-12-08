@@ -33,6 +33,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sigha_net::crypto::digest::Digest;
+use sigha_net::url::{Scheme, Url};
 use sigha_net::{Options, fetch, punycode};
 
 const PORT: u16 = 8931;
@@ -341,11 +342,25 @@ fn local_checks(t: &mut Tally) {
         Err(e) => t.yes("the fragment never crosses the wire", false, &e.to_string()),
     }
 
-    let got = fetch("https://example.com/", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
-    t.has("https: no route yet", &got, "no route: https");
+    // https used to be a route this program did not have. It has one now, and the
+    // check that says so is the parse: scheme, default port, and the host a server
+    // is told to expect. The handshake itself is checked in tls_check.
+    let parsed = Url::parse("https://example.com/");
+    let named = match &parsed {
+        Ok(url) => url.scheme == Scheme::Https && url.port == 443 && url.host_header() == "example.com",
+        Err(_) => false,
+    };
+    t.yes(
+        "https is a route, and its port defaults to 443",
+        named,
+        &format!("{:?}", parsed.as_ref().map(|u| (u.scheme, u.port, u.host_header()))),
+    );
 
+    // A redirect into https now goes to the secure route instead of being refused as
+    // a scheme, and the server at the other end is plain http: what comes back has to
+    // be the handshake refusing it, not a scheme refusal and not a silent retry.
     let got = fetch(&format!("{base}/tls"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
-    t.has("a redirect into https: no route", &got, "no route: https");
+    t.has("a redirect into https goes to the secure route, and a plain server cannot answer a handshake", &got, "the handshake");
 
     let got = fetch(&format!("{base}/loop"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
     t.has("redirect loop: stopped", &got, "more than 10 redirects");
@@ -407,6 +422,26 @@ fn real_checks(t: &mut Tally) {
             t.yes("real: the resume rejoins into one file", joined == whole, "the joined file differs from the whole");
         }
         Err(e) => t.yes("real: resume", false, &e.to_string()),
+    }
+
+    // The secure route against a real server: the handshake, the name check, and the
+    // reply read over the record layer. example.com answers the same page on port 80,
+    // so the two bodies have to be the same bytes, and that is the check that says the
+    // record layer did not lose or invent anything on the way.
+    let plain = fetch("http://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() })
+        .map(|got| got.bytes)
+        .unwrap_or_default();
+    match fetch("https://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+        Ok(got) => {
+            t.is("real https: status", &got.status.to_string(), "200");
+            t.yes("real https: bytes", !got.bytes.is_empty(), "the page came back empty");
+            t.yes(
+                "real https: the page over the record layer is the same bytes as over the socket",
+                !plain.is_empty() && plain == got.bytes,
+                &format!("{} bytes over tls, {} over the socket", got.bytes.len(), plain.len()),
+            );
+        }
+        Err(e) => t.yes("real https", false, &e.to_string()),
     }
 }
 

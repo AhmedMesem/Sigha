@@ -58,6 +58,13 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
             return Ok(());
         }
         buf.extend_from_slice(&piece[..n]);
+        // A first byte that cannot start a method name is not a request. A handshake
+        // arriving on a plain port looks exactly like this, and a fixture that waits
+        // for a blank line it will never get is a fixture that hangs the test.
+        if buf.first().is_some_and(|b| !b.is_ascii_uppercase()) {
+            s.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")?;
+            return Ok(());
+        }
         if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 8192 {
             break;
         }
@@ -230,8 +237,9 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
     } else if path.starts_with("/loop") {
         head(&mut s, "302 Found", &[("Location", "/loop")], Some(0))?;
     } else if path.starts_with("/tls") {
-        // A plaintext answer that points at https: until the secure layer
-        // exists this must stop with a named refusal, not a silent retry.
+        // A plaintext answer that points at https, on the same plain port: the
+        // client has to go to the secure route and then refuse this server for not
+        // speaking a handshake, rather than retrying in plaintext.
         head(
             &mut s,
             "301 Moved Permanently",
