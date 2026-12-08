@@ -830,6 +830,7 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     // is blurred as one image instead of each child being blurred on its own.
     let mut stack: Vec<(Filter, f32, Layer)> = Vec::new();
     let device = Mat::scale(scale, scale);
+    let base_scale = device.then(scene.view).scale_factor();
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
         let m = device.then(scene.view).then(item.ctm);
@@ -852,8 +853,17 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                 None => l.composite(&mut data, f.region),
             }
         }
+        // A filter's stdDeviation is in the user units of the element that
+        // carries the filter. SVG 1.1 gives a filter primitive userSpaceOnUse
+        // by default, meaning the coordinate system in place where the filter is
+        // referenced, and the filtered result is drawn back in that same system,
+        // so the carrying element's own transform scales the blur along with
+        // everything under it. A transform on a child inside the filtered
+        // element lives inside that system: it moves the child's geometry and
+        // leaves sigma alone. So each filter carries the scale of the element it
+        // sits on, not the scale of the item being painted.
         for f in item.filters.iter().skip(common) {
-            let sigma = f.sigma * m.scale_factor();
+            let sigma = f.sigma * f.scale * base_scale;
             stack.push((f.clone(), sigma, Layer::new(w, h)));
         }
         let clip = if item.clip.is_empty() {
@@ -1655,6 +1665,21 @@ mod tests {
         assert_ne!(past, [255, 255, 255], "the parent's blur reaches past the child's edge");
         assert!(past[0] < 240, "and by a visible amount, got {past:?}");
         assert!(past[2] > past[0], "and it is the child's blue, not a grey, got {past:?}");
+    }
+
+    #[test]
+    fn a_group_filter_keeps_its_sigma_in_the_groups_own_units() {
+        // The filter is on the group, so its stdDeviation is in the group's user
+        // units and the child's scale(4) must not stretch it. The square covers
+        // 120 to 200; six pixels past its edge a sigma-4 blur has about 0.067
+        // coverage, which is 238 on white, while a sigma-16 blur left by scaling
+        // it by the child's transform would be at 0.354, which is 165.
+        let s = doc("width=\"240\" height=\"200\"><defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"4\"/></filter></defs><g filter=\"url(#b)\"><rect x=\"20\" y=\"20\" width=\"20\" height=\"20\" transform=\"translate(40,40) scale(4)\" fill=\"#000\"/></g></svg>");
+        let t = render(&s, 1.0);
+        let past = t.pixel(206, 160)[0];
+        assert!(past > 220, "six pixels out is nearly white for sigma 4, got {past}");
+        let edge = t.pixel(200, 160)[0];
+        assert!(edge < 160, "and the edge itself is still covered, got {edge}");
     }
 
 }
