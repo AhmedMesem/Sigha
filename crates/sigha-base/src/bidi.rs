@@ -627,10 +627,6 @@ fn is_num_sep(c: char) -> bool {
     matches!(c, ' ' | '\u{00A0}' | ',' | '.' | ':' | '/' | '-' | '\u{066B}' | '\u{066C}' | '\u{060C}')
 }
 
-fn is_sign(c: char) -> bool {
-    c == '+' || c == '-' || c == '\u{2212}'
-}
-
 #[allow(clippy::indexing_slicing)]
 fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, para: u8) {
     debug_assert!(to <= chars.len() && to <= lv.len(), "merge_numeric_islands: to past an input");
@@ -648,30 +644,30 @@ fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, 
     };
     let mut i = from;
     while i < to {
+        // the island is the digits and the separators between them. A sign in
+        // front of the number is not one of them: it keeps the level the
+        // resolver gave it, which is the paragraph's, so it is drawn on the
+        // side it was written on instead of being carried to the number's
+        // other end with the number's run.
         let start = if is_num(chars[i]) {
-            i
-        } else if is_sign(chars[i]) && i + 1 < to && is_num(chars[i + 1]) {
             i
         } else {
             i += 1;
             continue;
         };
-        let signed = is_sign(chars[start]);
-        let mut j = if signed { start + 1 } else { start };
+        let mut j = start;
         let mut digits = 0;
-        let mut sep = false;
         loop {
             if j < to && is_num(chars[j]) {
                 digits += 1;
                 j += 1;
             } else if j + 1 < to && is_num_sep(chars[j]) && is_num(chars[j + 1]) {
-                sep = true;
                 j += 1;
             } else {
                 break;
             }
         }
-        if (digits >= 2 || signed) && (digits >= 2 || sep || signed) {
+        if digits >= 2 {
             for k in start..j {
                 lv[k] = base;
             }
@@ -714,6 +710,23 @@ mod tests {
             ],
             "the number comes first in a left to right paragraph, and the arabic run keeps its \
              trailing space so the space is drawn between the two"
+        );
+    }
+
+    // The sign in front of a number keeps the level the resolver gave it, so
+    // it stays with the arabic run and is drawn on the side it was written.
+    // Carried into the number's own run it is drawn at the far end of that
+    // run instead, which puts a plus after the digits.
+    #[test]
+    fn a_sign_in_front_of_a_number_stays_out_of_the_number_run() {
+        let got = runs("اتصل على +201000000000 اليوم.", Dir::Auto);
+        assert_eq!(
+            got,
+            vec![
+                (true, " اليوم.".to_string()),
+                (false, "201000000000".to_string()),
+                (true, "اتصل على +".to_string()),
+            ]
         );
     }
 
