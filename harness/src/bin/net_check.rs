@@ -452,6 +452,27 @@ fn real_checks(t: &mut Tally) {
     }
 
     live_certificate_checks(t);
+    live_ticket_checks(t);
+}
+
+/// The two servers that send a handshake message after the handshake before they
+/// send the body: github.com and www.wikipedia.org both answer with a session
+/// ticket, and until the ticket was handled neither could be fetched at all.
+///
+/// They are the live half of the ticket checks in tls_check. A recorded ticket says
+/// the client reads the record it arrives in; these two say a real server stops
+/// refusing the connection, which is the thing a person notices.
+fn live_ticket_checks(t: &mut Tally) {
+    let deadline = || Options { deadline: Duration::from_secs(20), ..Options::default() };
+    for host in ["github.com", "www.wikipedia.org"] {
+        match fetch(&format!("https://{host}/"), &deadline()) {
+            Ok(got) => {
+                t.is(&format!("live {host}: status, a ticket before the body"), &got.status.to_string(), "200");
+                t.yes(&format!("live {host}: bytes, a ticket before the body"), !got.bytes.is_empty(), "the page came back empty");
+            }
+            Err(e) => t.yes(&format!("live {host}: accepted, a ticket before the body"), false, &e.to_string()),
+        }
+    }
 }
 
 /// The two chains example.com does not have: leaves with rsa keys.

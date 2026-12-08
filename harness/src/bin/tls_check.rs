@@ -749,7 +749,202 @@ fn application_checks(r: &mut Report) {
             );
         }
     }
+    // A session ticket is what a real server sends before the body: github.com and
+    // www.wikipedia.org both do, and until this was handled the ticket was the last
+    // thing the client ever read. The ticket is dropped and the body after it is the
+    // body.
+    let mut stream = sealed(&session.read, 0, 22, &new_session_ticket(48));
+    stream.extend_from_slice(&sealed(&session.read, 1, 23, b"body after a ticket"));
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(tls::Read::Data(got)) => r.yes(
+            "a session ticket before the body is dropped and the body read",
+            got == b"body after a ticket",
+            &format!("got {:?}", String::from_utf8_lossy(&got)),
+        ),
+        Ok(tls::Read::Closed) => {
+            r.yes("a session ticket before the body is dropped and the body read", false, "the ticket read as a close")
+        }
+        Err(e) => r.yes("a session ticket before the body is dropped and the body read", false, &format!("{}", e)),
+    }
+
+    // The same ticket in two records: §5.1 lets a message cross a record boundary,
+    // and a client that only handles whole messages would throw away the half it
+    // saw first.
+    let ticket = new_session_ticket(48);
+    let mut stream = sealed(&session.read, 0, 22, &ticket[..2]);
+    stream.extend_from_slice(&sealed(&session.read, 1, 22, &ticket[2..]));
+    stream.extend_from_slice(&sealed(&session.read, 2, 23, b"body after two halves"));
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(tls::Read::Data(got)) => r.yes(
+            "a session ticket split across two records is still one ticket",
+            got == b"body after two halves",
+            &format!("got {:?}", String::from_utf8_lossy(&got)),
+        ),
+        Ok(tls::Read::Closed) => {
+            r.yes("a session ticket split across two records is still one ticket", false, "it read as a close")
+        }
+        Err(e) => r.yes("a session ticket split across two records is still one ticket", false, &format!("{}", e)),
+    }
+
+    // A key update: the record after it is sealed with the next generation of the
+    // read secret, at sequence zero.
+    let next_read = tls::next_secret(&session.read_secret).expect("the next read secret");
+    let next_read_keys = tls::traffic_keys(&next_read).expect("the keys after the update");
+    let mut stream = sealed(&session.read, 0, 22, &key_update(0));
+    stream.extend_from_slice(&sealed(&next_read_keys, 0, 23, b"body after an update"));
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(tls::Read::Data(got)) => r.yes(
+            "a key update moves the read key, and the next record is read with the one after it",
+            got == b"body after an update",
+            &format!("got {:?}", String::from_utf8_lossy(&got)),
+        ),
+        Ok(tls::Read::Closed) => r.yes(
+            "a key update moves the read key, and the next record is read with the one after it",
+            false,
+            "it read as a close",
+        ),
+        Err(e) => r.yes(
+            "a key update moves the read key, and the next record is read with the one after it",
+            false,
+            &format!("{}", e),
+        ),
+    }
+
+    // The other half of the same fact: after the update the retired key no longer
+    // opens a record. A client that had ignored the update would have read this one.
+    let mut stream = sealed(&session.read, 0, 22, &key_update(0));
+    stream.extend_from_slice(&sealed(&session.read, 1, 23, b"sealed with the retired key"));
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(_) => r.yes(
+            "the key a key update retires no longer opens a record",
+            false,
+            "the retired key still opened a record",
+        ),
+        Err(e) => {
+            let text = format!("{}", e);
+            r.yes("the key a key update retires no longer opens a record", text.contains("aead"), &text);
+        }
+    }
+
+    // update_requested: the server asks for one back. The answer goes out under the
+    // key this side was still using, and the write key moves only after it, so the
+    // record carrying the answer is the last one sealed with the old key.
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &sealed(&session.read, 0, 22, &key_update(1)), at: 0 };
+    // The update is the only record here, so the read runs on into the end of the
+    // bytes and says so: that is the truncation refusal, and it is how this check
+    // knows the update itself was accepted.
+    let after = match app.read(&mut src) {
+        Err(e) => format!("{}", e),
+        Ok(_) => String::from("it returned data or a close, and there was neither"),
+    };
+    r.yes(
+        "a key update that asks for one back is accepted, and the stream then ends where the bytes do",
+        after.contains("close_notify"),
+        &after,
+    );
+    let mut out: Vec<u8> = Vec::new();
+    app.send_owed_update(&mut out).expect("the acknowledgement of a key update");
+    let ack = unsealed(&session.write, 0, &out);
+    r.yes(
+        "the acknowledgement is a key update with update_not_requested, sealed with the key still in use",
+        matches!(ack, Some((22, ref body)) if body == &key_update(0)),
+        &format!("{:?}", ack),
+    );
+    let mut again: Vec<u8> = Vec::new();
+    app.send_owed_update(&mut again).expect("a second acknowledgement");
+    r.yes("a key update is acknowledged once", again.is_empty(), &format!("{} more bytes", again.len()));
+
+    let next_write = tls::next_secret(&session.write_secret).expect("the next write secret");
+    let next_write_keys = tls::traffic_keys(&next_write).expect("the write keys after the update");
+    let mut written: Vec<u8> = Vec::new();
+    app.write(&mut written, b"after the acknowledgement").expect("a write after the acknowledgement");
+    let read_back = unsealed(&next_write_keys, 0, &written);
+    r.yes(
+        "after acknowledging a key update the write key has moved to the next generation",
+        matches!(read_back, Some((23, ref body)) if body == b"after the acknowledgement"),
+        &format!("{:?}", read_back),
+    );
+
+    // Anything else after the handshake is refused by name rather than ignored.
+    let mut stream = sealed(&session.read, 0, 22, &[254u8, 0, 0, 1, 0]);
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(_) => r.yes("an unknown handshake message after the handshake is refused by name", false, "it was accepted"),
+        Err(e) => {
+            let text = format!("{}", e);
+            r.yes("an unknown handshake message after the handshake is refused by name", text.contains("254"), &text);
+        }
+    }
+    stream.clear();
+
+    // And a key update whose byte is neither 0 nor 1 is refused, not guessed at.
+    let mut stream = sealed(&session.read, 0, 22, &[24u8, 0, 0, 1, 2]);
+    let mut app = tls::Application::new(&session);
+    let mut src = Bytes { data: &stream, at: 0 };
+    match app.read(&mut src) {
+        Ok(_) => r.yes("a key update that asks for neither 0 nor 1 is refused", false, "it was accepted"),
+        Err(e) => {
+            let text = format!("{}", e);
+            r.yes("a key update that asks for neither 0 nor 1 is refused", text.contains("key update"), &text);
+        }
+    }
+
 }
+
+/// A NewSessionTicket message as RFC 8446 §4.6.1 lays it out: lifetime, age add, a
+/// nonce, the ticket itself and the extension block. This client never reads past
+/// the type, and the shape is here anyway so the message is a real one rather than
+/// four bytes that happen to have the right length.
+fn new_session_ticket(ticket_len: usize) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&7200u32.to_be_bytes());
+    body.extend_from_slice(&0x1234_5678u32.to_be_bytes());
+    body.push(2);
+    body.extend_from_slice(&[0xaa, 0xbb]);
+    body.extend_from_slice(&(ticket_len as u16).to_be_bytes());
+    body.extend((0..ticket_len).map(|i| i as u8));
+    body.extend_from_slice(&0u16.to_be_bytes());
+    let mut out = vec![4u8];
+    let len = body.len();
+    out.extend_from_slice(&[(len >> 16) as u8, (len >> 8) as u8, len as u8]);
+    out.extend_from_slice(&body);
+    out
+}
+
+/// A KeyUpdate message (RFC 8446 §4.6.3): the type, its length, and the one byte
+/// that says whether the sender wants one back.
+fn key_update(request: u8) -> Vec<u8> {
+    vec![24, 0, 0, 1, request]
+}
+
+/// The other direction from `sealed`: a record opened with the keys it was sealed
+/// under, and the inner content type that was appended to the plaintext. This is
+/// how the checks below read what the client wrote, without a server.
+fn unsealed(keys: &tls::TrafficKeys, seq: u64, record: &[u8]) -> Option<(u8, Vec<u8>)> {
+    use sigha_net::crypto::aead;
+    if record.len() < 5 + 16 {
+        return None;
+    }
+    let mut nonce = keys.iv;
+    for (slot, byte) in nonce.iter_mut().skip(4).zip(seq.to_be_bytes().iter()) {
+        *slot ^= byte;
+    }
+    let mut content = aead::open(&keys.key, &nonce, &record[..5], &record[5..]).ok()?;
+    let inner = content.pop()?;
+    Some((inner, content))
+}
+
+
 
 /// One handshake against a real server, printed as a fixture. This is how the
 /// recorded flight below was made: run it, and the hex it prints is the bytes a
