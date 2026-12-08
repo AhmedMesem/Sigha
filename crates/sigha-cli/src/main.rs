@@ -57,7 +57,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
+                eprintln!("usage: sigha <input> <output> | no positional paths opens the window [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
                 eprintln!("       sigha --mcp [--root DIR]... [--allow-direct-writes]");
