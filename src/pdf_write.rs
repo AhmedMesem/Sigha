@@ -621,10 +621,9 @@ impl Ctx {
         let indent = match marker {
             Some(m) => {
                 let marker_w = self.pdf.word_w(&mut self.fonts, m, size, false);
-                let mx = if rtl {
-                    PAGE_W - MARGIN - indent - marker_w
-                } else {
-                    MARGIN + indent
+                let mx = match crate::base::list::side(rtl) {
+                    crate::base::list::Side::Right => PAGE_W - MARGIN - indent - marker_w,
+                    crate::base::list::Side::Left => MARGIN + indent,
                 };
                 self.pdf.ensure(leading);
                 let y = self.pdf.y;
@@ -681,12 +680,12 @@ impl Ctx {
             let n = self.ordered_run;
             let indent = 10.0 + (*level as f32) * 16.0;
             let marker = if ordered {
-                format!("{}.", n)
+                crate::base::list::numbered(n as usize)
             } else {
-                "\u{2022}".to_string()
+                crate::base::list::bullet()
             };
             
-            self.para(inl, size, leading, false, indent, Some(&marker));
+            self.para(inl, size, leading, false, indent, Some(&marker.text));
         }
         self.pdf.y -= 3.0;
     }
