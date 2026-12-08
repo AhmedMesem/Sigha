@@ -24,6 +24,84 @@ use std::fmt;
 /// A point in the drawing's own plane, in the drawing's own unit.
 pub type Point2 = [f64; 2];
 
+/// A placement in the plane: scale, rotate, translate, in that order.
+///
+/// A block is defined once and placed many times, so the placement is the thing
+/// that has to travel with the definition's geometry. Nested placement composes,
+/// which is why this is a matrix and not three fields: a block inside a block
+/// needs the inner placement applied first and the outer one second, and getting
+/// that order wrong is a drawing that looks right until somebody nests one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+}
+
+impl Place {
+    pub const IDENTITY: Place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+
+    /// The placement an insert states: the block's base point lands on `at`.
+    pub fn insert(at: Point2, base: Point2, scale: Point2, rotation_deg: f64) -> Place {
+        let (sin, cos) = rotation_deg.to_radians().sin_cos();
+        let (sx, sy) = (scale[0], scale[1]);
+        let a = cos * sx;
+        let b = sin * sx;
+        let c = -sin * sy;
+        let d = cos * sy;
+        Place {
+            a,
+            b,
+            c,
+            d,
+            e: at[0] - (a * base[0] + c * base[1]),
+            f: at[1] - (b * base[0] + d * base[1]),
+        }
+    }
+
+    pub fn apply(&self, p: Point2) -> Point2 {
+        [self.a * p[0] + self.c * p[1] + self.e, self.b * p[0] + self.d * p[1] + self.f]
+    }
+
+    /// This placement, then `outer`.
+    pub fn then(&self, outer: &Place) -> Place {
+        Place {
+            a: outer.a * self.a + outer.c * self.b,
+            b: outer.b * self.a + outer.d * self.b,
+            c: outer.a * self.c + outer.c * self.d,
+            d: outer.b * self.c + outer.d * self.d,
+            e: outer.a * self.e + outer.c * self.f + outer.e,
+            f: outer.b * self.e + outer.d * self.f + outer.f,
+        }
+    }
+
+    pub fn is_identity(&self) -> bool {
+        *self == Place::IDENTITY
+    }
+
+    /// Whether this placement keeps a circle a circle: a uniform scale and a
+    /// rotation. A block scaled differently on each axis turns circles into
+    /// ellipses, and those are tessellated rather than drawn as circles that lie.
+    pub fn is_similarity(&self) -> bool {
+        let sx = (self.a * self.a + self.b * self.b).sqrt();
+        let sy = (self.c * self.c + self.d * self.d).sqrt();
+        let dot = self.a * self.c + self.b * self.d;
+        (sx - sy).abs() <= 1e-9 * sx.max(sy).max(1.0) && dot.abs() <= 1e-9 * sx.max(sy).max(1.0)
+    }
+
+    /// The rotation this placement adds, in degrees, and its scale on the x axis.
+    pub fn rotation_deg(&self) -> f64 {
+        self.b.atan2(self.a).to_degrees()
+    }
+
+    pub fn scale_x(&self) -> f64 {
+        (self.a * self.a + self.b * self.b).sqrt()
+    }
+}
+
 pub use crate::mesh::Error;
 
 /// How an entity is coloured.
@@ -122,6 +200,98 @@ pub enum Geometry {
 }
 
 impl Geometry {
+    /// This geometry after a placement.
+    ///
+    /// A circle, an arc and an ellipse survive a uniform scale and a rotation
+    /// exactly; under a scale that differs on each axis they stop being circles,
+    /// so they are tessellated into a polyline rather than drawn as a circle that
+    /// is not the one the file holds.
+    pub fn placed(&self, m: &Place) -> Geometry {
+        if m.is_identity() {
+            return self.clone();
+        }
+        let similar = m.is_similarity();
+        let k = m.scale_x();
+        let turn = m.rotation_deg();
+        match self {
+            Geometry::Line { a, b } => Geometry::Line { a: m.apply(*a), b: m.apply(*b) },
+            Geometry::Polyline { points, bulges, closed } => Geometry::Polyline {
+                points: points.iter().map(|p| m.apply(*p)).collect(),
+                bulges: bulges.clone(),
+                closed: *closed,
+            },
+            Geometry::Circle { center, radius } => {
+                if similar {
+                    Geometry::Circle { center: m.apply(*center), radius: radius * k }
+                } else {
+                    let pts = model_arc_points(*center, [*radius, 0.0], 1.0, 0.0, std::f64::consts::TAU, 96);
+                    Geometry::Polyline { points: pts.iter().map(|p| m.apply(*p)).collect(), bulges: vec![], closed: true }
+                }
+            }
+            Geometry::Arc { center, radius, start_deg, end_deg } => {
+                if similar {
+                    Geometry::Arc {
+                        center: m.apply(*center),
+                        radius: radius * k,
+                        start_deg: start_deg + turn,
+                        end_deg: end_deg + turn,
+                    }
+                } else {
+                    let a = start_deg.to_radians();
+                    let mut sweep = (end_deg - start_deg).to_radians();
+                    if sweep <= 0.0 {
+                        sweep += std::f64::consts::TAU;
+                    }
+                    let pts = model_arc_points(*center, [*radius, 0.0], 1.0, a, sweep, 64);
+                    Geometry::Polyline { points: pts.iter().map(|p| m.apply(*p)).collect(), bulges: vec![], closed: false }
+                }
+            }
+            Geometry::Ellipse { center, major_axis, ratio, start_rad, end_rad } => {
+                if similar {
+                    let axis = m.apply(*major_axis);
+                    let moved = m.apply(*center);
+                    let axis = [axis[0] - moved[0], axis[1] - moved[1]];
+                    Geometry::Ellipse {
+                        center: moved,
+                        major_axis: axis,
+                        ratio: *ratio,
+                        start_rad: start_rad + turn.to_radians(),
+                        end_rad: end_rad + turn.to_radians(),
+                    }
+                } else {
+                    let mut sweep = end_rad - start_rad;
+                    if sweep <= 0.0 {
+                        sweep += std::f64::consts::TAU;
+                    }
+                    let pts = model_arc_points(*center, *major_axis, *ratio, *start_rad, sweep, 64);
+                    Geometry::Polyline { points: pts.iter().map(|p| m.apply(*p)).collect(), bulges: vec![], closed: false }
+                }
+            }
+            Geometry::Point { at } => Geometry::Point { at: m.apply(*at) },
+            Geometry::Solid { points } => Geometry::Solid { points: points.iter().map(|p| m.apply(*p)).collect() },
+            Geometry::Text { at, height, rotation_deg, text } => Geometry::Text {
+                at: m.apply(*at),
+                height: height * k,
+                rotation_deg: rotation_deg + turn,
+                text: text.clone(),
+            },
+            Geometry::MText { at, height, rotation_deg, text } => Geometry::MText {
+                at: m.apply(*at),
+                height: height * k,
+                rotation_deg: rotation_deg + turn,
+                text: text.clone(),
+            },
+            // A placement is expanded before it reaches here; one that does is
+            // carried as it stands rather than moved twice.
+            Geometry::Insert { .. } => self.clone(),
+            Geometry::Dimension { block, at } => Geometry::Dimension { block: *block, at: m.apply(*at) },
+            Geometry::Spline { points, control_points } => Geometry::Spline {
+                points: points.iter().map(|p| m.apply(*p)).collect(),
+                control_points: *control_points,
+            },
+        }
+    }
+
     /// The name a report prints for this kind of geometry.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -141,6 +311,34 @@ impl Geometry {
     }
 
     /// The points this geometry places, for an extents calculation.
+    /// The points a bounding box needs, which is not always the point list.
+    ///
+    /// A polyline's bulge is an arc that leaves the straight line between two
+    /// vertices, so a box drawn round the vertices alone can miss the arc by half
+    /// a chord; a page fitted to that box cuts the arc off.
+    pub fn bound_points(&self) -> Vec<Point2> {
+        match self {
+            Geometry::Polyline { points, bulges, .. } if bulges.iter().any(|b| *b != 0.0) => {
+                let mut out = points.clone();
+                for (i, b) in bulges.iter().enumerate() {
+                    if *b == 0.0 {
+                        continue;
+                    }
+                    let Some(a) = points.get(i) else { continue };
+                    let Some(c) = points.get((i + 1) % points.len()) else { continue };
+                    let chord = ((c[0] - a[0]).powi(2) + (c[1] - a[1]).powi(2)).sqrt();
+                    let mid = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0];
+                    // A sagitta is at most half the chord, so a box this wide
+                    // holds the whole arc whichever way it bulges.
+                    out.push([mid[0] - chord / 2.0, mid[1] - chord / 2.0]);
+                    out.push([mid[0] + chord / 2.0, mid[1] + chord / 2.0]);
+                }
+                out
+            }
+            other => other.points(),
+        }
+    }
+
     pub fn points(&self) -> Vec<Point2> {
         match self {
             Geometry::Line { a, b } => vec![*a, *b],
@@ -208,6 +406,29 @@ impl Drawing {
         Drawing { convention, extents: None, layers: vec![], blocks: vec![], entities: vec![] }
     }
 
+    /// The RGB an entity draws in, resolved through the layer it sits on.
+    ///
+    /// An entity that takes its colour from its layer resolves to the layer's
+    /// colour, and a layer that itself says ByLayer resolves to the index 7 ink,
+    /// which is what a file means by "the drawing's default colour". Index 0 is
+    /// ByBlock and carries no colour of its own, so it falls to the same place
+    /// rather than to black.
+    pub fn ink(&self, layer_index: u16, color: Color, background: super::aci::Background) -> [u8; 3] {
+        let own = match color {
+            Color::ByLayer => self.layer(layer_index).map(|l| l.color).unwrap_or(Color::ByLayer),
+            other => other,
+        };
+        let own = match own {
+            Color::ByLayer | Color::ByBlock => Color::Index(7),
+            other => other,
+        };
+        let rgb = match own {
+            Color::Index(i) => super::aci::rgb(i, background),
+            other => other.own_rgb(),
+        };
+        rgb.or_else(|| super::aci::rgb(7, background)).unwrap_or([0, 0, 0])
+    }
+
     pub fn layer(&self, index: u16) -> Option<&Layer> {
         self.layers.get(index as usize)
     }
@@ -228,36 +449,39 @@ impl Drawing {
     /// entities draws far more than 970 things. Expansion is bounded by depth so a
     /// block that places itself cannot loop, and a block index that does not
     /// resolve contributes nothing (the reader reports that case).
-    pub fn drawn_entities(&self) -> Vec<(u16, Color, &Geometry)> {
+    pub fn drawn_entities(&self) -> Vec<(u16, Color, Geometry)> {
         let mut out = Vec::new();
         for e in &self.entities {
-            self.collect(e, 0, &mut out);
+            self.collect(e, 0, Place::IDENTITY, &mut out);
         }
         out
     }
 
-    fn collect<'a>(&'a self, e: &'a Entity, depth: u16, out: &mut Vec<(u16, Color, &'a Geometry)>) {
+    fn collect(&self, e: &Entity, depth: u16, m: Place, out: &mut Vec<(u16, Color, Geometry)>) {
         const MAX_DEPTH: u16 = 32;
         if depth > MAX_DEPTH {
             return;
         }
         // A placement is not something to draw: it is the instruction to draw the
-        // definition's entities here. Counting the insert as well would count the
-        // block once more than it is drawn.
-        let placed = match &e.kind {
-            Geometry::Insert { block, .. } => Some(*block),
-            Geometry::Dimension { block: Some(b), .. } => Some(*b),
-            _ => None,
+        // definition's entities here, which means applying its scale, rotation and
+        // insertion point to every one of them. Counting the insert as well would
+        // count the block once more than it is drawn, and drawing the definition
+        // where it was defined puts every door in the building at the origin.
+        let (placed, at, scale, rotation_deg) = match &e.kind {
+            Geometry::Insert { block, at, scale, rotation_deg } => (Some(*block), *at, *scale, *rotation_deg),
+            Geometry::Dimension { block: Some(b), at } => (Some(*b), *at, [1.0, 1.0], 0.0),
+            _ => (None, [0.0, 0.0], [1.0, 1.0], 0.0),
         };
         match placed {
             Some(i) => {
                 if let Some(b) = self.block(i) {
+                    let here = Place::insert(at, b.base, scale, rotation_deg).then(&m);
                     for inner in &b.entities {
-                        self.collect(inner, depth + 1, out);
+                        self.collect(inner, depth + 1, here, out);
                     }
                 }
             }
-            None => out.push((e.layer, e.color, &e.kind)),
+            None => out.push((e.layer, e.color, e.kind.placed(&m))),
         }
     }
 
@@ -301,6 +525,27 @@ impl Drawing {
         } else {
             None
         }
+    }
+
+    /// The bound of what actually reaches the screen, placements included.
+    ///
+    /// [`Drawing::computed_extents`] walks block definitions where they were
+    /// defined, so it is the wrong bound for fitting a page: a block placed far
+    /// from its definition would be fitted to a rectangle it does not occupy.
+    pub fn drawn_extents(&self) -> Option<(Point2, Point2)> {
+        let mut min = [f64::INFINITY, f64::INFINITY];
+        let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+        let mut any = false;
+        for (_, _, g) in self.drawn_entities() {
+            for p in g.bound_points() {
+                if p[0].is_finite() && p[1].is_finite() {
+                    min = [min[0].min(p[0]), min[1].min(p[1])];
+                    max = [max[0].max(p[0]), max[1].max(p[1])];
+                    any = true;
+                }
+            }
+        }
+        if any && min[0] <= max[0] { Some((min, max)) } else { None }
     }
 
     /// What the reader found, as counts a loss table can be written from.
@@ -553,6 +798,27 @@ impl fmt::Display for Report {
 
 /// The convention a drawing states when it states none: its plane is XY and the
 /// third axis comes out of the page.
+
+/// A parametric arc sampled into points.
+///
+/// Used only where a placement turned a circle into something a circle can no
+/// longer describe: a block scaled differently on each axis. The step count is
+/// fixed and generous rather than tied to a zoom, because this is model geometry
+/// and the view tessellates again at the resolution the screen has.
+fn model_arc_points(center: Point2, major: Point2, ratio: f64, start: f64, sweep: f64, steps: usize) -> Vec<Point2> {
+    let n = steps.max(8);
+    (0..=n)
+        .map(|i| {
+            let t = start + sweep * (i as f64 / n as f64);
+            let (s, c) = t.sin_cos();
+            [
+                center[0] + major[0] * c - major[1] * s * ratio,
+                center[1] + major[1] * c + major[0] * s * ratio,
+            ]
+        })
+        .collect()
+}
+
 pub fn drawing_convention(unit: Unit) -> Convention {
     Convention::new(unit, UpAxis::PlusZ)
 }
@@ -661,5 +927,56 @@ mod tests {
         assert!(t.contains("not stroked: 1 filled area(s)"), "{t}");
         assert!(t.contains("not stroked: 1 text item(s)"), "{t}");
         assert!(t.contains("not stroked: 1 point(s)"), "{t}");
+    }
+
+    fn placed_drawing(at: Point2, scale: Point2, rotation_deg: f64) -> Drawing {
+        let mut d = Drawing::new(drawing_convention(Unit::Millimetre));
+        d.layers.push(Layer::new("0", Color::Index(7)));
+        d.blocks.push(Block {
+            name: "DOOR".into(),
+            base: [0.0, 0.0],
+            entities: vec![ent(Geometry::Line { a: [0.0, 0.0], b: [1.0, 0.0] })],
+        });
+        d.entities.push(ent(Geometry::Insert { block: 0, at, scale, rotation_deg }));
+        d
+    }
+
+    #[test]
+    fn a_placed_block_draws_where_it_is_placed_and_not_where_it_was_defined() {
+        let d = placed_drawing([10.0, 5.0], [1.0, 1.0], 0.0);
+        let drawn = d.drawn_entities();
+        assert_eq!(drawn.len(), 1, "one insert draws one line");
+        assert_eq!(drawn[0].2, Geometry::Line { a: [10.0, 5.0], b: [11.0, 5.0] });
+        // The bound of what is drawn is the bound of the placement, which is what
+        // a page has to fit.
+        assert_eq!(d.drawn_extents(), Some(([10.0, 5.0], [11.0, 5.0])));
+    }
+
+    #[test]
+    fn a_placed_block_turns_and_scales_with_its_insert() {
+        let d = placed_drawing([10.0, 5.0], [2.0, 2.0], 90.0);
+        let drawn = d.drawn_entities();
+        let Geometry::Line { a, b } = drawn[0].2 else { panic!("a line") };
+        assert!((a[0] - 10.0).abs() < 1e-9 && (a[1] - 5.0).abs() < 1e-9, "{a:?}");
+        assert!((b[0] - 10.0).abs() < 1e-9 && (b[1] - 7.0).abs() < 1e-9, "{b:?}");
+    }
+
+    #[test]
+    fn a_block_inside_a_block_composes_both_placements() {
+        let mut d = Drawing::new(drawing_convention(Unit::Millimetre));
+        d.layers.push(Layer::new("0", Color::Index(7)));
+        d.blocks.push(Block {
+            name: "INNER".into(),
+            base: [0.0, 0.0],
+            entities: vec![ent(Geometry::Line { a: [0.0, 0.0], b: [1.0, 0.0] })],
+        });
+        d.blocks.push(Block {
+            name: "OUTER".into(),
+            base: [0.0, 0.0],
+            entities: vec![ent(Geometry::Insert { block: 0, at: [1.0, 0.0], scale: [1.0, 1.0], rotation_deg: 0.0 })],
+        });
+        d.entities.push(ent(Geometry::Insert { block: 1, at: [10.0, 0.0], scale: [1.0, 1.0], rotation_deg: 0.0 }));
+        let drawn = d.drawn_entities();
+        assert_eq!(drawn[0].2, Geometry::Line { a: [11.0, 0.0], b: [12.0, 0.0] });
     }
 }

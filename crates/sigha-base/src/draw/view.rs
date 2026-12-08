@@ -16,7 +16,7 @@
 //! zoom and a circle never looks like a polygon at one scale and a circle at
 //! another.
 
-use super::model::{Drawing, Geometry, Point2};
+use super::model::{Color, Drawing, Geometry, Point2};
 
 /// What part of the drawing is on screen, and how big the screen is.
 ///
@@ -96,20 +96,28 @@ impl View {
     /// the count is the drawing's segments at this zoom and not the file's entity
     /// count: that is the number a window cares about, and the number this reports.
     pub fn quads(&self, drawing: &Drawing, width_px: f64) -> Vec<[Point2; 4]> {
+        self.strokes(drawing, width_px).into_iter().map(|(_, _, q)| q).collect()
+    }
+
+    /// The same quads, each with the layer it sits on and the colour the file gave
+    /// it, so a renderer can resolve a layer's colour without walking the drawing
+    /// a second time and without the two walks disagreeing.
+    pub fn strokes(&self, drawing: &Drawing, width_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
         let mut out = Vec::new();
         let half = (width_px.max(0.5)) / 2.0;
-        for (_, _, g) in drawing.drawn_entities() {
-            match g {
-                Geometry::Line { a, b } => push_run(&mut out, &[*a, *b], self, half, false),
+        for (layer, color, g) in drawing.drawn_entities() {
+            let mut qs: Vec<[Point2; 4]> = Vec::new();
+            match &g {
+                Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false),
                 Geometry::Polyline { points, bulges, closed } => {
                     let runs = polyline_runs(points, bulges, *closed, self);
                     for run in runs {
-                        push_run(&mut out, &run, self, half, false);
+                        push_run(&mut qs, &run, self, half, false);
                     }
                 }
                 Geometry::Circle { center, radius } => {
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, 0.0, std::f64::consts::TAU, self);
-                    push_run(&mut out, &pts, self, half, true);
+                    push_run(&mut qs, &pts, self, half, true);
                 }
                 Geometry::Arc { center, radius, start_deg, end_deg } => {
                     let a = start_deg.to_radians();
@@ -118,7 +126,7 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, a, sweep, self);
-                    push_run(&mut out, &pts, self, half, false);
+                    push_run(&mut qs, &pts, self, half, false);
                 }
                 Geometry::Ellipse { center, major_axis, ratio, start_rad, end_rad } => {
                     let mut sweep = end_rad - start_rad;
@@ -126,9 +134,9 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, *major_axis, *ratio, *start_rad, sweep, self);
-                    push_run(&mut out, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9);
+                    push_run(&mut qs, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9);
                 }
-                Geometry::Spline { points, .. } => push_run(&mut out, points, self, half, false),
+                Geometry::Spline { points, .. } => push_run(&mut qs, points, self, half, false),
                 // A point, a text item, a fill and a dimension are not lines; the
                 // view census counts them so the window can say what it is missing.
                 Geometry::Point { .. }
@@ -138,6 +146,7 @@ impl View {
                 | Geometry::Insert { .. }
                 | Geometry::Dimension { .. } => {}
             }
+            out.extend(qs.into_iter().map(|q| (layer, color, q)));
         }
         out
     }
