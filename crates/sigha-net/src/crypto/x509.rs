@@ -63,6 +63,7 @@ const OID_RSASSA_PSS: [u64; 7] = [1, 2, 840, 113549, 1, 1, 10];
 const OID_MGF1: [u64; 7] = [1, 2, 840, 113549, 1, 1, 8];
 const OID_ECDSA_SHA256: [u64; 7] = [1, 2, 840, 10045, 4, 3, 2];
 const OID_ECDSA_SHA384: [u64; 7] = [1, 2, 840, 10045, 4, 3, 3];
+const OID_SECP384R1: [u64; 5] = [1, 3, 132, 0, 34];
 const OID_EC_PUBLIC_KEY: [u64; 6] = [1, 2, 840, 10045, 2, 1];
 const OID_PRIME256V1: [u64; 7] = [1, 2, 840, 10045, 3, 1, 7];
 const OID_BASIC_CONSTRAINTS: [u64; 4] = [2, 5, 29, 19];
@@ -88,6 +89,7 @@ impl Algorithm {
             o if o == OID_ECDSA_SHA384 => "ecdsa-with-SHA384",
             o if o == OID_EC_PUBLIC_KEY => "id-ecPublicKey",
             o if o == OID_PRIME256V1 => "prime256v1",
+            o if o == OID_SECP384R1 => "secp384r1",
             _ => "",
         };
         if named.is_empty() {
@@ -130,7 +132,7 @@ impl Algorithm {
 #[derive(Clone, Debug)]
 pub enum Key {
     Rsa(rsa::PublicKey),
-    P256(ecdsa::PublicKey),
+    Ecdsa(ecdsa::PublicKey),
 }
 
 /// One attribute of one relative distinguished name. `normalized` is what two
@@ -224,7 +226,7 @@ impl Spki {
     /// The key as whichever of the two algorithms this tree verifies, refusing
     /// anything else by name.
     ///
-    /// For the curve the parameters must be the object identifier of the curve
+    /// For a curve the parameters must be the object identifier of the curve
     /// itself. A key whose parameters are absent, or are the explicit parameters a
     /// certificate may carry instead, is refused rather than read as the curve its
     /// length suggests: P-256 and any other 256-bit curve have keys of the same
@@ -248,13 +250,20 @@ impl Spki {
                     ));
                 }
             };
-            if named != OID_PRIME256V1 {
+            let curve = if named == OID_PRIME256V1 {
+                ecdsa::Curve::P256
+            } else if named == OID_SECP384R1 {
+                ecdsa::Curve::P384
+            } else {
                 return Err(bad(
                     "certificate",
-                    format!("a key on the curve {}, and the only curve this tree verifies is prime256v1", der::object_id_text(&named)),
+                    format!(
+                        "a key on the curve {}, and the curves this tree verifies are prime256v1 and secp384r1",
+                        der::object_id_text(&named)
+                    ),
                 ));
-            }
-            return Ok(Key::P256(ecdsa::PublicKey::from_sec1(&self.key)?));
+            };
+            return Ok(Key::Ecdsa(ecdsa::PublicKey::from_sec1(curve, &self.key)?));
         }
         Err(bad(
             "certificate",
@@ -570,7 +579,7 @@ impl Certificate {
         if let Some(d) = self.tbs_algorithm.rsa_digest() {
             return match key {
                 Key::Rsa(k) => k.verify_pkcs1_v1_5(d, &self.tbs, &self.signature),
-                Key::P256(_) => Err(bad(
+                Key::Ecdsa(_) => Err(bad(
                     "certificate",
                     format!("a {} signature over an elliptic curve key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
                 )),
@@ -578,7 +587,7 @@ impl Certificate {
         }
         if let Some(d) = self.tbs_algorithm.ecdsa_digest() {
             return match key {
-                Key::P256(k) => k.verify(&d.hash(&self.tbs), &self.signature),
+                Key::Ecdsa(k) => k.verify(&d.hash(&self.tbs), &self.signature),
                 Key::Rsa(_) => Err(bad(
                     "certificate",
                     format!("a {} signature over an RSA key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
@@ -599,7 +608,7 @@ impl Certificate {
             }
             return match key {
                 Key::Rsa(k) => k.verify_pss(p.digest, &self.tbs, &self.signature, p.salt_len),
-                Key::P256(_) => Err(bad(
+                Key::Ecdsa(_) => Err(bad(
                     "certificate",
                     format!("a {} signature over an elliptic curve key, and the algorithm and the key are a pair", self.tbs_algorithm.name()),
                 )),
