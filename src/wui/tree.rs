@@ -1198,68 +1198,6 @@ pub fn cluster_starts(s: &str) -> Vec<usize> {
     out
 }
 
-pub struct ListMarker {
-    pub text: String,
-    pub ordered: bool,
-}
-
-// the marker a line starts with, and the line without it. A marker is a bullet
-// or a number followed by one space; "3.14" is not a marker and neither is a
-// dash with nothing after it. The direction of the marker is not decided here:
-// it belongs to the list, so the caller draws it with the flow it draws the
-// list in and this function stays a pure reading of the line.
-pub fn list_marker(line: &str) -> Option<(ListMarker, &str)> {
-    let mut chars = line.char_indices();
-    let (_, first) = chars.next()?;
-    for bullet in ['\u{2022}', '\u{2023}', '\u{25E6}', '-', '*', '+'] {
-        if first == bullet {
-            let rest = &line[first.len_utf8()..];
-            let body = rest.strip_prefix(' ').or_else(|| rest.strip_prefix('\t'))?;
-            if body.trim().is_empty() {
-                return None;
-            }
-            return Some((
-                ListMarker {
-                    text: '\u{2022}'.to_string(),
-                    ordered: false,
-                },
-                body,
-            ));
-        }
-    }
-    let mut end = 0usize;
-    let mut digits = 0usize;
-    for (i, c) in line.char_indices() {
-        let numeric = c.is_ascii_digit() || matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}');
-        if numeric {
-            digits += 1;
-            end = i + c.len_utf8();
-            continue;
-        }
-        break;
-    }
-    if digits == 0 || digits > 3 {
-        return None;
-    }
-    let rest = &line[end..];
-    let (stop, tail) = match rest.chars().next()? {
-        '.' => (1, rest[1..].strip_prefix(' ')?),
-        ')' => (1, rest[1..].strip_prefix(' ')?),
-        _ => return None,
-    };
-    let _ = stop;
-    if tail.trim().is_empty() {
-        return None;
-    }
-    Some((
-        ListMarker {
-            text: format!("{}.", &line[..end]),
-            ordered: true,
-        },
-        tail,
-    ))
-}
-
 fn is_word_break(c: char) -> bool {
     matches!(
         c,
