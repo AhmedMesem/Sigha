@@ -520,7 +520,13 @@ impl CpuBackend {
             match &cov {
                 None => 255,
                 Some(c) => {
-                    let (tx, ty) = (lx.max(0) as u32, ly);
+                    // A pixel left of the band's box has no column in the
+                    // tile. It used to be read as column 0, which painted the
+                    // band's left edge with its neighbour's coverage.
+                    if lx < 0 {
+                        return 0;
+                    }
+                    let (tx, ty) = (lx as u32, ly);
                     if tx < c.x || ty < c.y || tx >= c.x + c.w || ty >= c.y + c.h {
                         0
                     } else {
@@ -546,7 +552,16 @@ impl CpuBackend {
             for &(ti, slo, shi) in walk.row(tris, py, bx0, bx1 - 1, hi_class, prof) {
                 let t = &tris[ti];
                 let sh = &shade[ti];
-                let (lo, hi) = if slanted { (slo - 1, shi + 1) } else { (slo, shi) };
+                // The widened span is clipped to the band's box. A shape that
+                // starts outside the frame reaches column -1 here, and the
+                // framebuffer index for that pixel overflowed: the program
+                // stopped instead of drawing the part of the shape that is on
+                // the page.
+                let (lo, hi) = if slanted {
+                    ((slo - 1).max(bx0), (shi + 1).min(bx1 - 1))
+                } else {
+                    (slo, shi)
+                };
                 for lx in lo..=hi {
                     let cv = cov_at(lx - bx0, ly);
                     if cv == 0 {
