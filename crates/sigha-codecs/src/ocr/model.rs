@@ -318,7 +318,7 @@ fn attn_row(
 }
 
 #[target_feature(enable = "avx2,fma")]
-unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 {
+unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     use std::arch::x86_64::*;
     
     assert_eq!(a.len(), b.len(), "dot4_avx2: lengths differ, {} against {}", a.len(), b.len());
@@ -348,10 +348,10 @@ unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 {
         i += 1;
     }
     r
-}
+}}
 
 #[target_feature(enable = "avx2,fma")]
-unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) {
+unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) { unsafe {
     use std::arch::x86_64::*;
     
     assert_eq!(x.len(), y.len(), "axpy_avx2: lengths differ, {} against {}", x.len(), y.len());
@@ -367,7 +367,7 @@ unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) {
         y[i] += p * x[i];
         i += 1;
     }
-}
+}}
 
 pub fn logsumexp(v: &[f32]) -> f64 {
     let mut m = f32::NEG_INFINITY;

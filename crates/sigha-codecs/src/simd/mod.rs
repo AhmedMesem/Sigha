@@ -48,7 +48,7 @@ pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mu
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
 #[allow(unsafe_code)]
-unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) {
+unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) { unsafe {
     use std::arch::x86_64::*;
     let n = lo_r.len();
     let mut k = 0;
@@ -68,4 +68,4 @@ unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi
         _mm256_storeu_ps(lo_i.as_mut_ptr().add(k), _mm256_add_ps(li, ti));
         k += 8;
     }
-}
+}}

@@ -142,7 +142,7 @@ fn pack_b(b: &[f32], ldb: usize, pc: usize, kc: usize, jc: usize, nc: usize, buf
 
 type Micro = unsafe fn(usize, *const f32, *const f32, *mut f32, usize, usize, usize);
 
-unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) {
+unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) { unsafe {
     
     let mut acc = [0.0f32; MR * NR];
     let mut bv = [0.0f32; NR];
@@ -161,10 +161,10 @@ unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc
             *c.add(i * ldc + j) += acc[i * NR + j];
         }
     }
-}
+}}
 
 #[target_feature(enable = "avx2,fma")]
-unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) {
+unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) { unsafe {
     let mut acc = [[_mm256_setzero_ps(); 2]; MR];
     for p in 0..kc {
         let b0 = _mm256_loadu_ps(b.add(p * NR));
@@ -193,7 +193,7 @@ unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: 
             }
         }
     }
-}
+}}
 
 fn gemm_packed(
     micro: Micro,

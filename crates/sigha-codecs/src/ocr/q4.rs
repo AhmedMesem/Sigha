@@ -91,11 +91,11 @@ pub fn dot_scalar(blocks: &[Q4Block], x: &[f32]) -> f32 {
 
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn hsum_ps(v: __m256) -> f32 {
+unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
     let mut t = [0.0f32; 8];
     _mm256_storeu_ps(t.as_mut_ptr(), v);
     t.iter().sum()
-}
+}}
 
 pub fn dot_avx2(blocks: &[Q4Block], x: &[f32]) -> f32 {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
@@ -104,7 +104,7 @@ pub fn dot_avx2(blocks: &[Q4Block], x: &[f32]) -> f32 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 {
+unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 { unsafe {
     let nib = _mm_set1_epi8(0x0F);
     let eight = _mm_set1_epi8(8);
     let mut acc0 = _mm256_setzero_ps();
@@ -131,7 +131,7 @@ unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 {
         acc3 = _mm256_fmadd_ps(_mm256_mul_ps(q3, s), _mm256_loadu_ps(xp.add(24)), acc3);
     }
     hsum_ps(_mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3)))
-}
+}}
 
 pub fn dot(blocks: &[Q4Block], x: &[f32]) -> f32 {
     if crate::ocr::gemm::avx2_available() {
@@ -163,7 +163,7 @@ pub fn dequant_blocks_into(blocks: &[Q4Block], out: &mut [f32]) {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dequant_blocks_avx2(blocks: &[Q4Block], out: &mut [f32]) {
+unsafe fn dequant_blocks_avx2(blocks: &[Q4Block], out: &mut [f32]) { unsafe {
     let nib = _mm_set1_epi8(0x0F);
     let eight = _mm_set1_epi8(8);
     for (bi, blk) in blocks.iter().enumerate() {
@@ -181,7 +181,7 @@ unsafe fn dequant_blocks_avx2(blocks: &[Q4Block], out: &mut [f32]) {
         _mm256_storeu_ps(o.add(16), f2);
         _mm256_storeu_ps(o.add(24), f3);
     }
-}
+}}
 
 pub struct XQ8 {
     pub qs: Vec<i8>,
@@ -253,7 +253,7 @@ fn quantize_x_scalar(x: &[f32], out: &mut XQ8) {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
+unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) { unsafe {
     let sign = _mm256_set1_ps(-0.0);
     let half = _mm256_set1_ps(0.5);
     let lo_c = _mm256_set1_ps(-127.0);
@@ -327,7 +327,7 @@ unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) {
         out.scales[bi] = d;
         out.corr[bi] = -8.0 * s as f32;
     }
-}
+}}
 
 pub fn dot_q4xq8_scalar(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     assert_eq!(xq.scales.len(), blocks.len(), "dot_q4xq8: block count mismatch");
@@ -356,7 +356,7 @@ pub fn dot_q4xq8_avx2(blocks: &[Q4Block], xq: &XQ8) -> f32 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 {
+unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 { unsafe {
     
     let nib = _mm256_set1_epi8(0x0F);
     let eight = _mm256_set1_epi8(8);
@@ -402,7 +402,7 @@ unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 {
         bi += 1;
     }
     hsum_ps(_mm256_add_ps(acc0, acc1))
-}
+}}
 
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
@@ -410,7 +410,7 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
     bpr: usize,
     xq: &XQ8,
     out: &mut [f32; R],
-) {
+) { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
     let eight = _mm256_set1_epi8(8);
     let ones16 = _mm256_set1_epi16(1);
@@ -437,7 +437,7 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
     for r in 0..R {
         out[r] = hsum_ps(acc[r]);
     }
-}
+}}
 
 pub fn dot_rows_q4xq8(weights: &[Q4Block], bpr: usize, xq: &XQ8, out: &mut [f32], group: usize, prefetch: bool) {
     assert_eq!(weights.len(), out.len() * bpr);
@@ -511,7 +511,7 @@ pub fn repack4(blocks: &[Q4Block], bpr: usize) -> Q4Rep4 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 4]) {
+unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 4]) { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
     let ones8 = _mm256_set1_epi8(1);
     let ones16 = _mm256_set1_epi16(1);
@@ -560,7 +560,7 @@ unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 
     out[2] = _mm_cvtss_f32(_mm_shuffle_ps(lo, lo, 0x55));
     out[1] = _mm_cvtss_f32(hi);
     out[3] = _mm_cvtss_f32(_mm_shuffle_ps(hi, hi, 0x55));
-}
+}}
 
 pub fn dot_rep4(rep: &Q4Rep4, g0: usize, g1: usize, xq: &XQ8, out: &mut [f32]) {
     assert!(g0 <= g1 && g1 <= rep.groups);
@@ -601,7 +601,7 @@ pub fn quantize_acts(a: &[f32], m: usize, k: usize) -> ActQ8 {
 }
 
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j0: usize, i0: usize, i1: usize, out: &mut [[f32; 4]; R]) {
+unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j0: usize, i0: usize, i1: usize, out: &mut [[f32; 4]; R]) { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
     let ones16 = _mm256_set1_epi16(1);
     let idx01 = _mm256_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1);
@@ -649,7 +649,7 @@ unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j
         out[r][1] = _mm_cvtss_f32(hi);
         out[r][3] = _mm_cvtss_f32(_mm_shuffle_ps(hi, hi, 0x55));
     }
-}
+}}
 
 pub fn gemm_rep4_int(rep: &Q4Rep4, act: &ActQ8, c: &mut [f32], r_tile: usize) {
     let n = rep.groups * 4;

@@ -63,7 +63,7 @@ mod x86 {
         b_off: usize,
         b_stride: usize,
         cap: i64,
-    ) -> i64 {
+    ) -> i64 { unsafe {
         let mut sad = 0i64;
         for y in 0..16 {
             let pa = a.as_ptr().add(a_off + y * a_stride);
@@ -80,7 +80,7 @@ mod x86 {
             }
         }
         sad
-    }
+    }}
 }
 
 #[cfg(target_arch = "aarch64")]

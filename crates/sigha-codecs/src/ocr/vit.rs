@@ -504,7 +504,7 @@ unsafe fn exp256(x: std::arch::x86_64::__m256) -> std::arch::x86_64::__m256 {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn softmax_row_avx2(row: &mut [f32], scale: f32) {
+unsafe fn softmax_row_avx2(row: &mut [f32], scale: f32) { unsafe {
     use std::arch::x86_64::*;
     let n = row.len();
     let p = row.as_mut_ptr();
@@ -549,4 +549,4 @@ unsafe fn softmax_row_avx2(row: &mut [f32], scale: f32) {
         *p.add(i) *= 1.0 / sum;
         i += 1;
     }
-}
+}}
