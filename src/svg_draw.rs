@@ -84,8 +84,27 @@ fn sample(g: &Gradient, p: (f32, f32)) -> [f32; 4] {
             ((p.0 - g.x1) * dx + (p.1 - g.y1) * dy) / len2
         }
     } else {
-        let d = ((p.0 - g.cx) * (p.0 - g.cx) + (p.1 - g.cy) * (p.1 - g.cy)).sqrt();
-        if g.r <= 0.0 { 0.0 } else { d / g.r }
+        // The radial gradient is a cone from the focus: t is the fraction of
+        // the way along the ray from the focus to the point where that ray
+        // crosses the circle, so t = 1 / s where focus + s * (p - focus) lies
+        // on the circle. With the focus at the centre this is the plain
+        // distance over the radius, which is the case fx and fy leave alone.
+        let (vx, vy) = (g.fx - g.cx, g.fy - g.cy);
+        let (dx, dy) = (p.0 - g.fx, p.1 - g.fy);
+        let a = dx * dx + dy * dy;
+        if g.r <= 0.0 || a <= 0.0 {
+            0.0
+        } else {
+            let b = 2.0 * (dx * vx + dy * vy);
+            let c = vx * vx + vy * vy - g.r * g.r;
+            let disc = b * b - 4.0 * a * c;
+            if disc < 0.0 {
+                1.0
+            } else {
+                let s = (-b + disc.sqrt()) / (2.0 * a);
+                if s <= 0.0 { 0.0 } else { 1.0 / s }
+            }
+        }
     };
     let t = match g.spread {
         Spread::Pad => t.clamp(0.0, 1.0),
@@ -814,5 +833,21 @@ mod tests {
         assert_eq!(band, [128, 128, 128], "half black over white");
         let overlap = t.pixel(12, 50);
         assert_eq!(overlap, band, "the cap overlaps the band and must not darken it");
+    }
+
+    #[test]
+    fn a_focal_point_moves_the_centre_of_a_radial_gradient() {
+        // Circle centre (50, 50) radius 50, focus pulled to (25, 50). t is 0 at
+        // the focus, 1 where the ray from the focus crosses the circle at
+        // (100, 50), and 0.5 at (62.5, 50) because that point is halfway along
+        // that ray. With the focus at the centre the same 0.5 would sit at
+        // (75, 50), so the two cases are told apart by one pixel.
+        let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><defs><radialGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" cx=\"50\" cy=\"50\" r=\"50\" fx=\"25\" fy=\"50\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#ffffff\"/></radialGradient></defs><rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>";
+        let scene = crate::svg::parse(doc.as_bytes()).expect("the document parses");
+        let t = render(&scene, 1.0);
+        assert!(t.pixel(25, 50)[0] < 8, "the focus itself is the dark end, got {:?}", t.pixel(25, 50));
+        assert!(t.pixel(99, 50)[0] > 240, "the far side of the circle is the light end, got {:?}", t.pixel(99, 50));
+        let half = t.pixel(62, 50)[0] as i32;
+        assert!((half - 128).abs() < 20, "halfway along the ray is mid grey, got {half}");
     }
 }
