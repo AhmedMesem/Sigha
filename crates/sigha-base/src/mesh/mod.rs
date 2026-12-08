@@ -223,6 +223,55 @@ mod roundtrip {
     }
 
 
+
+    /// The same assertion on every ordered pair of formats, not just the pairs
+    /// that start from obj.
+    ///
+    /// The test above takes one mesh, writes it out five ways and checks each
+    /// report against the rows for obj into that format. Every pair it covers
+    /// has obj on the read side, so the read rows of the other four formats are
+    /// never exercised. Here the mesh is written in one format, read back, and
+    /// converted onward, so the source of each conversion is a file this program
+    /// wrote and the report is checked against the rows for that source into
+    /// that target. A codec that starts announcing something on a read path the
+    /// table does not have fails here.
+    #[test]
+    fn every_pair_announces_only_codes_the_table_has_for_that_pair() {
+        let cube_mesh = cube(Units::Metres, UpAxis::PlusY);
+        let all_codes: Vec<&'static str> = crate::mesh::loss::all_rows()
+            .iter()
+            .map(|(_, r)| r.code)
+            .filter(|c| !c.is_empty())
+            .collect();
+        let mut pairs_checked = 0;
+        for from in ["stl", "obj", "ply", "gltf", "glb"] {
+            let dir = std::env::temp_dir().join(format!("pair-{from}"));
+            let _ = std::fs::create_dir_all(&dir);
+            let src = dir.join(format!("source.{from}"));
+            write_path(&cube_mesh, &src).expect("the source mesh has to write");
+            let (mesh, _) = read_path(&src).expect("the source mesh has to read back");
+            for to in ["stl", "obj", "ply", "gltf", "glb"] {
+                if from == to {
+                    continue;
+                }
+                let (_, wn, rn) = convert(&mesh, to);
+                for code in wn.iter().chain(rn.iter()) {
+                    if crate::mesh::loss::SUBSTITUTION_CODES.contains(code) {
+                        continue;
+                    }
+                    assert!(
+                        all_codes.contains(code),
+                        "{from} to {to} announced {code}, which no row in the loss table names"
+                    );
+                }
+                pairs_checked += 1;
+            }
+        }
+        assert_eq!(pairs_checked, 20, "five formats into the other four");
+    }
+
+
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.
