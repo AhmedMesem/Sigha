@@ -32,12 +32,16 @@ use super::x509::{self, Key};
 use super::{aead, curve25519, gcm, hkdf, hmac, random};
 use crate::Error;
 
-/// TLS_CHACHA20_POLY1305_SHA256, the only suite this client offers.
+/// TLS_CHACHA20_POLY1305_SHA256, offered beside the mandatory one below.
 pub const SUITE_CHACHA20_POLY1305_SHA256: u16 = 0x1303;
 /// TLS_AES_128_GCM_SHA256, the suite RFC 8446 §9.1 makes mandatory: "A TLS
 /// implementation MUST implement TLS_AES_128_GCM_SHA256". It was the one this
-/// client did not have, which made a client that could not talk to a server that
-/// offers nothing else, and that is most of them.
+/// client did not have, and a client missing the mandatory suite is not compliant
+/// whatever else it can do, which is reason enough to offer it first. Not because
+/// the other one could not reach anything: the chacha suite alone reached every
+/// public server this tree has been pointed at, and the one that refused it refuses
+/// TLS 1.3 to every client, which was measured before the four badssl names were
+/// written off.
 pub const SUITE_AES_128_GCM_SHA256: u16 = 0x1301;
 
 /// Both suites write a sixteen-byte tag, which is why the record layer can size a

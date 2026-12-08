@@ -43,9 +43,11 @@ pub struct Body {
     pub trailers: usize,
 }
 
-/// One GET. `Accept-Encoding: identity` is sent on purpose: this program has
-/// no inflate on the reply path yet, and asking for a coding it cannot undo
-/// would turn a working fetch into a body it cannot read.
+/// One GET. `Accept-Encoding: identity` is sent on purpose: it says which coding
+/// this client will take, so a reply that arrives in another one did not answer the
+/// request that was sent, and `check_encoding` refuses it by name instead of letting
+/// it be stored as if it were the page. What is missing is the gzip framing on the
+/// reply path, not an inflate: sigha-base carries one, and this crate depends on it.
 pub fn send<S: crate::tcp::Stream>(conn: &mut Buf<S>, url: &Url, extra: &[(&str, String)], user_agent: &str) -> Result<(), Error> {
     let mut req = String::with_capacity(256);
     req.push_str("GET ");

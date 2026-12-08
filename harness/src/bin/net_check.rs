@@ -24,12 +24,17 @@
 //!   cargo run -p harness --bin net_check
 //!   cargo run -p harness --bin net_check -- --real
 //!
-//! `--real` also asks badssl.com, which the Chromium project keeps for exactly
-//! this: real certificates that are real in the wrong way (expired, for another
-//! name, self-signed, chained to a root nobody carries) and real certificates of
-//! shapes example.com is not (two rsa chains, two ecdsa ones). Those are live
-//! third-party endpoints, so they live behind the flag with the other real ones:
-//! the default run must not need a network to be green.
+//! `--real` also asks two servers with certificate shapes example.com is not: an
+//! rsa leaf and an ecdsa one. Those are live third-party endpoints, so they live
+//! behind the flag with the other real ones: the default run must not need a
+//! network to be green.
+//!
+//! The four certificates that are deliberately wrong (expired, for another name,
+//! self-signed, chained to a root nobody carries) are not here and cannot be. They
+//! are at badssl.com, which does not speak TLS 1.3 to any client, so a check against
+//! those names fails in the handshake and never reaches a certificate. The four
+//! sentences are proven against fixtures in x509_check instead, which is where a
+//! person reads them.
 //!
 //! `cargo build -p harness` builds both binaries; the local half needs
 //! `netsrv` next to `net_check`. Exit code is the number of failed checks,
@@ -500,16 +505,13 @@ fn live_ticket_checks(t: &mut Tally) {
 /// question, and a validator that has only ever walked one of the two shapes
 /// has never walked the other.
 ///
-/// Not here yet, and the reason is worth writing down: the four names that are
-/// deliberately wrong (expired, wrong.host, self-signed, untrusted-root) are at
-/// badssl.com, which the Chromium project keeps for exactly this. Every one of
-/// them answers alert 40 to this client's hello, because badssl.com offers no
-/// chacha20-poly1305 suite and this client offers nothing else; measured the
-/// same day with `openssl s_client -tls1_3 -ciphersuites
-/// TLS_CHACHA20_POLY1305_SHA256`, which handshakes with example.com and is
-/// refused with alert 40 by every badssl.com name. So those checks would never
-/// reach a certificate, and a check that fails at the cipher suite is a check
-/// that says nothing about certificates. They land when the suite list grows.
+/// The four names that are deliberately wrong (expired, wrong.host, self-signed,
+/// untrusted-root) are not here, and the reason was measured rather than guessed:
+/// badssl.com does not speak TLS 1.3 to any client. Pinned to 1.3, openssl and curl
+/// both get alert 40; curl's default run falls back to 1.2 and gets 200; the server
+/// answers as nginx/1.10.3. A check against those names fails in the handshake and
+/// never reaches a certificate, which says nothing about certificates. The four
+/// sentences are proven against fixtures in x509_check instead.
 fn live_certificate_checks(t: &mut Tally) {
     let deadline = || Options { deadline: Duration::from_secs(20), ..Options::default() };
 
