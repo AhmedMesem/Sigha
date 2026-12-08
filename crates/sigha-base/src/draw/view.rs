@@ -193,7 +193,11 @@ impl View {
     pub fn strokes_weighted(&self, drawing: &Drawing, floor_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
         let scale = (self.to_screen([1.0, 0.0])[0] - self.to_screen([0.0, 0.0])[0]).abs();
         let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
-        let floor = floor_px.max(0.5);
+        // The floor is the caller's, in the caller's own device unit: pixels for a
+        // window, points for a page. A constant here would mean half a pixel in
+        // one caller and half a point in another, and the two are not the same
+        // size - that is what this replaced.
+        let floor = floor_px;
         let mut out = Vec::new();
         for (layer, color, g, mm) in drawing.drawn_entities_weighted() {
             let width = match mm {
@@ -215,7 +219,7 @@ impl View {
         g: &Geometry,
         width_px: f64,
     ) {
-        let half = (width_px.max(0.5)) / 2.0;
+        let half = width_px / 2.0;
         {
             let mut qs: Vec<[Point2; 4]> = Vec::new();
             match g {
