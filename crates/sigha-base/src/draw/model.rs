@@ -572,6 +572,46 @@ impl Drawing {
         if any && min[0] <= max[0] { Some((min, max)) } else { None }
     }
 
+    /// The same bound, with text measured instead of counted as a point.
+    ///
+    /// `bound_points` gives a text record its insertion point, so a bound built
+    /// from it is short by the width of every label that runs past the last
+    /// stroke - and a title block is exactly that. With a face the glyph box is
+    /// known, so the bound is what the page will ink. Without one it falls back
+    /// to the points, which is the same bound as `drawn_extents`.
+    pub fn drawn_extents_with_face(
+        &self,
+        face: Option<&crate::font::Font>,
+    ) -> Option<(Point2, Point2)> {
+        let Some(face) = face else { return self.drawn_extents() };
+        let mut min = [f64::INFINITY, f64::INFINITY];
+        let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+        let mut any = false;
+        let mut put = |p: Point2, min: &mut [f64; 2], max: &mut [f64; 2], any: &mut bool| {
+            if p[0].is_finite() && p[1].is_finite() {
+                min[0] = min[0].min(p[0]);
+                min[1] = min[1].min(p[1]);
+                max[0] = max[0].max(p[0]);
+                max[1] = max[1].max(p[1]);
+                *any = true;
+            }
+        };
+        for (_, _, g) in self.drawn_entities() {
+            let text = matches!(g, Geometry::Text { .. } | Geometry::MText { .. });
+            if text {
+                if let Some((lo, hi)) = super::face::text_box(face, self, &g) {
+                    put(lo, &mut min, &mut max, &mut any);
+                    put(hi, &mut min, &mut max, &mut any);
+                    continue;
+                }
+            }
+            for p in g.bound_points() {
+                put(p, &mut min, &mut max, &mut any);
+            }
+        }
+        if any && min[0] <= max[0] { Some((min, max)) } else { None }
+    }
+
     /// What the reader found, as counts a loss table can be written from.
     pub fn census(&self) -> Census {
         let mut by_kind: Vec<(&'static str, usize)> = Vec::new();

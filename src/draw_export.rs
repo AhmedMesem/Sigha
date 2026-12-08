@@ -65,7 +65,10 @@ pub fn text_face() -> Option<&'static TextFace> {
 ///
 /// Returns the pixels, and the size they came out at.
 pub fn page(drawing: &Drawing, px_w: u32) -> Result<(Vec<u8>, u32, u32), String> {
-    let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
     let (lo, hi) = extents;
     let span_x = (hi[0] - lo[0]).abs().max(1e-9);
     let span_y = (hi[1] - lo[1]).abs().max(1e-9);
@@ -112,7 +115,10 @@ pub fn write_image(drawing: &Drawing, path: &Path, px_w: u32) -> Result<(u32, u3
 /// outline of each glyph, so the page carries the letters' shapes and not a font:
 /// a reader cannot select the text, and the loss table names the face that drew it.
 pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32, f32), String> {
-    let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
     let (lo, hi) = extents;
     let span_x = (hi[0] - lo[0]).abs().max(1e-9);
     let span_y = (hi[1] - lo[1]).abs().max(1e-9);
@@ -208,7 +214,9 @@ mod tests {
     #[test]
     fn the_page_keeps_the_drawings_aspect_rather_than_a_paper_shape() {
         let (drawing, _) = floorplan();
-        let (lo, hi) = drawing.drawn_extents().expect("a real plan has a bound");
+        let (lo, hi) = drawing
+            .drawn_extents_with_face(text_face().map(|t| &t.font))
+            .expect("a real plan has a bound");
         let want = (hi[1] - lo[1]) / (hi[0] - lo[0]);
         let (_, w, h) = page(&drawing, 800).expect("a page");
         let got = (h as f64) / (w as f64);
@@ -218,7 +226,9 @@ mod tests {
     #[test]
     fn the_page_is_the_drawings_bound_and_the_origin_is_its_corner() {
         let (drawing, _) = floorplan();
-        let (lo, hi) = drawing.drawn_extents().expect("a real plan has a bound");
+        let (lo, hi) = drawing
+            .drawn_extents_with_face(text_face().map(|t| &t.font))
+            .expect("a real plan has a bound");
         let (rgba, w, h) = page(&drawing, 800).expect("a page");
         // No margin, and no tolerance: the height is the bound's aspect at this
         // width and nothing else. A margin taken off the width and added back to
@@ -247,7 +257,12 @@ mod tests {
         assert!(w > 800.0 && h > 100.0, "page {w} by {h}");
         // Every quad is one stroke, and every stroke is one path in the stream.
         let strokes = text.matches(" l S\n").count();
-        let view = View::fit(drawing.drawn_extents().expect("a bound"), w as f64, h as f64, 0.0);
+        let view = View::fit(
+            drawing.drawn_extents_with_face(text_face().map(|t| &t.font)).expect("a bound"),
+            w as f64,
+            h as f64,
+            0.0,
+        );
         assert_eq!(strokes, view.strokes(&drawing, 1.0).len(), "one path per stroke");
         // And the text is on the page as filled shapes rather than as strokes, which
         // is what keeps a letter a letter: one closed path per glyph contour.

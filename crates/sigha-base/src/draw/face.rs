@@ -268,6 +268,34 @@ pub fn fill_quads(face: &Font, drawing: &Drawing, kind: &Geometry, step: f64) ->
 
 /// Every text record's contours, with the layer and colour it draws in, for a
 /// renderer that can fill a polygon instead of rasterising one.
+/// The box a text record actually inks, in drawing units.
+///
+/// `Geometry::Text` carries its insertion point and nothing else, so a drawing
+/// whose extents come from entity points is short by the width of every label
+/// that runs past the right of the last stroke: the title block is the first
+/// thing that goes. The box is the vertical band from `text_bounds` and the
+/// widest row of `spans_at` across it.
+pub fn text_box(face: &Font, drawing: &Drawing, kind: &Geometry) -> Option<(Point2, Point2)> {
+    let (lo, hi) = text_bounds(face, drawing, kind)?;
+    let mut x0 = f64::INFINITY;
+    let mut x1 = f64::NEG_INFINITY;
+    let rows = 12;
+    for i in 0..=rows {
+        let y = lo + (hi - lo) * (i as f64) / (rows as f64);
+        for (a, b) in spans_at(face, drawing, kind, y) {
+            if a.is_finite() && b.is_finite() {
+                x0 = x0.min(a.min(b));
+                x1 = x1.max(a.max(b));
+            }
+        }
+    }
+    if x0.is_finite() && x1.is_finite() && x0 <= x1 {
+        Some(([x0, lo], [x1, hi]))
+    } else {
+        None
+    }
+}
+
 pub fn text_contours(face: &Font, drawing: &Drawing) -> Vec<(u16, Color, Vec<Vec<Point2>>)> {
     drawing
         .drawn_entities()
