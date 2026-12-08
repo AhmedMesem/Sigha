@@ -102,8 +102,12 @@ pub fn parse(src: &str) -> Doc {
         let mut buf = String::new();
         while i < lines.len() {
             let t = lines[i].trim();
+            // Only a line heading() accepts ends the paragraph here. Any other
+            // line starting with '#' is text: "#a" is not a heading, and stopping
+            // at it left no branch to consume it, so the reader spun on that line
+            // forever and the conversion never returned.
             if t.is_empty()
-                || t.starts_with('#')
+                || heading(t).is_some()
                 || t.starts_with("```")
                 || t.starts_with('>')
                 || list_marker(lines[i]).is_some()
