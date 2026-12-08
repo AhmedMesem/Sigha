@@ -80,6 +80,21 @@ impl Fonts {
         Ok(Fonts { f, refused: Default::default() })
     }
 
+    fn line_box(&self) -> f32 {
+        // the tallest box of the faces a line can be drawn in: ascender minus
+        // descender plus the face's own line gap, as a multiple of the size.
+        // A pitch below this puts the next line's ascenders inside this one's
+        // descenders, which is what a page preview shows as lines colliding.
+        self.f
+            .iter()
+            .map(|f| {
+                let upm = f.parsed.units_per_em() as f32;
+                let upm = if upm > 0.0 { upm } else { 1000.0 };
+                (f.parsed.ascender() - f.parsed.descender() + f.parsed.line_gap()) as f32 / upm
+            })
+            .fold(0.0f32, f32::max)
+    }
+
     fn pick(&self, rtl: bool, bold: bool) -> usize {
         match (rtl, bold) {
             (false, false) => LATIN,
@@ -578,6 +593,10 @@ impl Ctx {
         out
     }
 
+    fn pitch(&self, size: f32) -> f32 {
+        size * self.fonts.line_box()
+    }
+
     fn para(
         &mut self,
         inlines: &[Inline],
@@ -646,14 +665,15 @@ impl Ctx {
         if self.pdf.y < PAGE_H - MARGIN - 1.0 {
             self.pdf.y -= before;
         }
-        self.pdf.ensure(size + after + 4.0);
-        self.para(inlines, size, size * 1.35, true, 0.0, None);
+        let leading = self.pitch(size);
+        self.pdf.ensure(leading + after + 4.0);
+        self.para(inlines, size, leading, true, 0.0, None);
         self.pdf.y -= after;
     }
 
     fn list(&mut self, ordered: bool, items: &[(u8, Vec<Inline>)]) {
         let size = 11.0;
-        let leading = 15.5;
+        let leading = self.pitch(size);
         for (level, inl) in items {
             if ordered {
                 self.ordered_run += 1;
@@ -673,7 +693,7 @@ impl Ctx {
 
     fn code(&mut self, code: &str) {
         let size = 9.0;
-        let leading = 12.0;
+        let leading = self.pitch(size);
         for line in code.lines() {
             self.pdf.ensure(leading + 4.0);
             let y = self.pdf.y;
@@ -701,7 +721,8 @@ impl Ctx {
     fn quote(&mut self, inlines: &[Inline]) {
         let start_y = self.pdf.y;
         
-        let rtl = self.para(inlines, 11.0, 15.5, false, 14.0, None);
+        let leading = self.pitch(11.0);
+        let rtl = self.para(inlines, 11.0, leading, false, 14.0, None);
         let end_y = self.pdf.y + 4.0;
         let x = if rtl {
             PAGE_W - MARGIN - 3.0
@@ -720,7 +741,7 @@ impl Ctx {
 
     fn table(&mut self, header: &Option<Vec<String>>, rows: &[Vec<String>]) {
         let size = 9.5;
-        let leading = 12.0;
+        let leading = self.pitch(size);
         
         const CELL_INSET: f32 = 6.0;
         let cols = header
@@ -835,8 +856,9 @@ impl Ctx {
         match b {
             Block::Heading(l, i) => self.heading(*l, i),
             Block::Para(i) => {
-                self.pdf.ensure(14.0);
-                self.para(i, 11.0, 15.5, false, 0.0, None);
+                let leading = self.pitch(11.0);
+                self.pdf.ensure(leading);
+                self.para(i, 11.0, leading, false, 0.0, None);
                 self.pdf.y -= 6.0;
             }
             Block::List { ordered, items } => self.list(*ordered, items),
@@ -894,7 +916,8 @@ impl Ctx {
                     }
                 }
                 
-                self.para(&plain(&format!("[image: {}] {}", alt, src)), 10.0, 13.0, false, 0.0, None);
+                let leading = self.pitch(10.0);
+                self.para(&plain(&format!("[image: {}] {}", alt, src)), 10.0, leading, false, 0.0, None);
                 self.pdf.y -= 4.0;
             }
         }
@@ -1575,4 +1598,73 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
     crate::util::ensure_parent(out)?;
     crate::util::write_atomic(out, &buf)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn baselines(doc: &Doc) -> Vec<f32> {
+        let fonts = Fonts::load().expect("a face for each slot");
+        let mut ctx = Ctx {
+            pdf: Pdf::new(),
+            fonts,
+            ordered_run: 0,
+            replaced: Vec::new(),
+        };
+        for b in &doc.blocks {
+            ctx.block(b);
+        }
+        ctx.pdf.finish();
+        let mut ys: Vec<f32> = Vec::new();
+        for page in &ctx.pdf.pages {
+            for op in page {
+                if let Op::Text { glyphs, .. } = op {
+                    let Some(g) = glyphs.first() else { continue };
+                    let y = g.2;
+                    let seen = ys.last().map(|l| (l - y).abs() <= 0.5).unwrap_or(false);
+                    if !seen {
+                        ys.push(y);
+                    }
+                }
+            }
+        }
+        ys
+    }
+
+    fn three_lines() -> Doc {
+        Doc {
+            title: None,
+            date1904: false,
+            blocks: vec![Block::List {
+                ordered: false,
+                items: vec![
+                    (0, plain("alpha")),
+                    (0, plain("bravo")),
+                    (0, plain("charlie")),
+                ],
+            }],
+        }
+    }
+
+    #[test]
+    fn two_list_lines_stand_at_least_one_line_box_apart() {
+        let fonts = Fonts::load().expect("a face for each slot");
+        let need = 11.0 * fonts.line_box();
+        assert!(
+            fonts.line_box() > 1.5,
+            "the arabic face's own box is {:.3} of the size, which is what makes a \
+             narrower pitch collide",
+            fonts.line_box()
+        );
+        let ys = baselines(&three_lines());
+        assert!(ys.len() >= 3, "three list lines, got {ys:?}");
+        for pair in ys.windows(2) {
+            let pitch = pair[0] - pair[1];
+            assert!(
+                pitch + 0.05 >= need,
+                "pitch {pitch:.3} is under the {need:.3} box of the face the line is drawn in"
+            );
+        }
+    }
 }
