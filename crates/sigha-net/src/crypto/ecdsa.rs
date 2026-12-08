@@ -1,25 +1,31 @@
-//! ECDSA over NIST P-256, which is the signature a certificate with a
-//! `prime256v1` key is checked with.
+//! ECDSA over the two NIST prime curves this tree verifies, P-256 and P-384,
+//! which are the signatures a certificate with a `prime256v1` or a `secp384r1`
+//! key is checked with.
 //!
-//! The curve is written out here as the six numbers that define it: the field
-//! prime, the curve's a and b, the group order, and the two coordinates of the
-//! base point. They are transcribed from the explicit parameter dump
-//! `openssl ecparam -name prime256v1 -param_enc explicit -text -noout`, which is
-//! the same set FIPS 186-4 publishes for P-256. A transcription error in any one
-//! of them cannot survive a signature made by a signer that used the real curve,
-//! which is why the check verifies real signatures rather than recomputing the
-//! parameters from a formula: the formula would be the same arithmetic that is
-//! being tested.
+//! A curve is six numbers: the field prime, the curve's a and b, the group order,
+//! and the two coordinates of the base point. They are transcribed here from the
+//! explicit parameter dumps `openssl ecparam -name <curve> -param_enc explicit
+//! -text -noout` prints, which are the same sets FIPS 186-4 publishes. A
+//! transcription error in any one of them cannot survive a signature made by a
+//! signer that used the real curve, which is why the check verifies real
+//! signatures rather than recomputing the parameters from a formula: the formula
+//! would be the same arithmetic that is being tested.
 //!
-//! Field arithmetic is the `Modulus` from the RSA patch, unchanged: a product and
-//! a power modulo a number of limbs. Two operations are added to it here because
-//! a curve needs them and RSA never did: a sum and a difference modulo the
-//! modulus, and an inverse by Fermat, a^(n-2), which is an inverse only when n is
-//! prime and is exactly what a prime field wants. Coordinates are the 32 bytes the
-//! modulus writes its answer in, so every operation converts to limbs and back
-//! once. That costs a copy per operation and keeps one arithmetic in the tree
-//! instead of two, and it is fast enough that a signature check is a few
-//! milliseconds rather than a few microseconds. Nobody is handshaking with this
+//! The arithmetic is one implementation and not two. A coordinate is however many
+//! bytes its curve's modulus writes, the `Modulus` from the RSA patch counts its
+//! own limbs, and the point formulas below are written over the group rather than
+//! over a width. P-256 is 32-byte coordinates and P-384 is 48, and nothing in the
+//! doubling, the addition or the scalar walk knows which one it is holding. That
+//! is deliberate: a second hand-written path for the second curve is a second set
+//! of carries to get wrong, and the third curve becomes a third.
+//!
+//! Field arithmetic is the `Modulus` from the RSA patch, plus the three
+//! operations a curve needs and RSA never did: a sum, a difference, and an inverse
+//! by Fermat's a^(n-2), which is an inverse exactly when the modulus is prime.
+//! Coordinates are the bytes the modulus writes its answer in, so every operation
+//! converts to limbs and back once. That costs a copy per operation and keeps one
+//! arithmetic in the tree instead of two, and it is fast enough that a signature
+//! check is milliseconds rather than microseconds. Nobody is handshaking with this
 //! yet.
 //!
 //! Points are held in Jacobian coordinates, where the affine point (x, y) is
@@ -69,13 +75,13 @@ const fn nibble(c: u8) -> u8 {
     }
 }
 
-/// 64 hex digits as 32 bytes, at compile time.
-const fn hex32(s: &str) -> [u8; 32] {
+/// A curve's constant as bytes, at compile time, for a width the caller names.
+const fn hexn<const W: usize>(s: &str) -> [u8; W] {
     let b = s.as_bytes();
-    assert!(b.len() == 64, "a field element is 64 hex digits");
-    let mut out = [0u8; 32];
+    assert!(b.len() == W * 2, "a field element is twice its width in hex digits");
+    let mut out = [0u8; W];
     let mut i = 0;
-    while i < 32 {
+    while i < W {
         let hi = nibble(b[i * 2]);
         let lo = nibble(b[i * 2 + 1]);
         assert!(hi != 0xff && lo != 0xff, "a field element is hex");
@@ -85,54 +91,121 @@ const fn hex32(s: &str) -> [u8; 32] {
     out
 }
 
-/// p = 2^256 - 2^224 + 2^192 + 2^96 - 1, the prime the coordinates live in.
-const P: [u8; 32] = hex32("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+// P-256, from `openssl ecparam -name prime256v1 -param_enc explicit -text`.
+// p = 2^256 - 2^224 + 2^192 + 2^96 - 1, and a = p - 3, which is what makes the
+// doubling formula below the short one.
+const P256_P: [u8; 32] = hexn::<32>("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+const P256_A: [u8; 32] = hexn::<32>("ffffffff00000001000000000000000000000000fffffffffffffffffffffffc");
+const P256_B: [u8; 32] = hexn::<32>("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+const P256_N: [u8; 32] = hexn::<32>("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+const P256_GX: [u8; 32] = hexn::<32>("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
+const P256_GY: [u8; 32] = hexn::<32>("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
 
-/// a = p - 3, which is what makes the doubling formula below the short one.
-const A: [u8; 32] = hex32("ffffffff00000001000000000000000000000000fffffffffffffffffffffffc");
+// P-384, from `openssl ecparam -name secp384r1 -param_enc explicit -text`.
+const P384_P: [u8; 48] =
+    hexn::<48>("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff");
+const P384_A: [u8; 48] =
+    hexn::<48>("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffc");
+const P384_B: [u8; 48] =
+    hexn::<48>("b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef");
+const P384_N: [u8; 48] =
+    hexn::<48>("ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973");
+const P384_GX: [u8; 48] =
+    hexn::<48>("aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7");
+const P384_GY: [u8; 48] =
+    hexn::<48>("3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f");
 
-/// b, the constant term of y^2 = x^3 + a*x + b.
-const B: [u8; 32] = hex32("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
-
-/// n, the order of the base point and the modulus the scalar arithmetic runs in.
-const N: [u8; 32] = hex32("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
-
-/// The base point, G.
-const GX: [u8; 32] = hex32("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
-const GY: [u8; 32] = hex32("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
-
-/// A coordinate or a signature component, 32 bytes, as the modulus writes them.
-const WIDTH: usize = 32;
-
-/// One, in the coordinate encoding.
-fn one() -> Vec<u8> {
-    let mut v = vec![0u8; WIDTH];
-    if let Some(last) = v.last_mut() {
-        *last = 1;
-    }
-    v
+/// A curve's six numbers and the width of a coordinate on it.
+struct Params {
+    name: &'static str,
+    width: usize,
+    p: &'static [u8],
+    a: &'static [u8],
+    b: &'static [u8],
+    n: &'static [u8],
+    gx: &'static [u8],
+    gy: &'static [u8],
 }
 
-/// Whether a 32-byte value is zero. Coordinates and scalars are compared this way
-/// rather than by converting to limbs, because the question is only ever "is this
-/// the zero of the field".
-fn is_zero(v: &[u8]) -> bool {
-    v.iter().all(|b| *b == 0)
+const P256: Params = Params {
+    name: "prime256v1",
+    width: 32,
+    p: &P256_P,
+    a: &P256_A,
+    b: &P256_B,
+    n: &P256_N,
+    gx: &P256_GX,
+    gy: &P256_GY,
+};
+
+const P384: Params = Params {
+    name: "secp384r1",
+    width: 48,
+    p: &P384_P,
+    a: &P384_A,
+    b: &P384_B,
+    n: &P384_N,
+    gx: &P384_GX,
+    gy: &P384_GY,
+};
+
+/// The curves this tree verifies. A key on any other curve is refused by name
+/// where it is read, and the name in the refusal is the curve's object identifier,
+/// because that is the only name the certificate itself gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Curve {
+    P256,
+    P384,
+}
+
+impl Curve {
+    fn params(self) -> &'static Params {
+        match self {
+            Curve::P256 => &P256,
+            Curve::P384 => &P384,
+        }
+    }
+
+    /// The curve's name as the parameters name it, which is what a refusal says.
+    pub fn name(self) -> &'static str {
+        self.params().name
+    }
+
+    /// The length of a coordinate, and of a signature component, on this curve.
+    pub fn width(self) -> usize {
+        self.params().width
+    }
+
+    /// The length of the uncompressed SEC1 point encoding: 0x04 then x then y.
+    pub fn point_len(self) -> usize {
+        1 + 2 * self.width()
+    }
 }
 
 /// The field and the group order, as the two moduli the curve computes in.
 struct Group {
+    params: &'static Params,
     p: Modulus,
     n: Modulus,
 }
 
 impl Group {
-    /// Both moduli are compile time constants, so the two refusals
+    /// The two moduli are compile time constants, so the two refusals
     /// `Modulus::from_be` makes cannot fire: they are odd and far longer than eight
     /// bytes. The constructor is still the place that decides, so its error is
     /// passed on rather than unwrapped.
-    fn new() -> Result<Group, Error> {
-        Ok(Group { p: Modulus::from_be(&P)?, n: Modulus::from_be(&N)? })
+    fn new(curve: Curve) -> Result<Group, Error> {
+        let params = curve.params();
+        Ok(Group { params, p: Modulus::from_be(params.p)?, n: Modulus::from_be(params.n)? })
+    }
+
+    fn width(&self) -> usize {
+        self.params.width
+    }
+
+    /// Zero, in a coordinate of this curve's width.
+    fn zero(&self) -> Vec<u8> {
+        vec![0u8; self.width()]
     }
 }
 
@@ -177,13 +250,17 @@ struct Jacobian {
 }
 
 impl Jacobian {
-    fn infinity() -> Jacobian {
-        Jacobian { x: vec![0u8; WIDTH], y: vec![0u8; WIDTH], z: vec![0u8; WIDTH] }
+    fn infinity(g: &Group) -> Jacobian {
+        Jacobian { x: g.zero(), y: g.zero(), z: g.zero() }
     }
 
     /// An affine point as a Jacobian one, with Z = 1.
-    fn affine(x: &[u8], y: &[u8]) -> Jacobian {
-        Jacobian { x: x.to_vec(), y: y.to_vec(), z: one() }
+    fn affine(g: &Group, x: &[u8], y: &[u8]) -> Jacobian {
+        let mut z = g.zero();
+        if let Some(last) = z.last_mut() {
+            *last = 1;
+        }
+        Jacobian { x: x.to_vec(), y: y.to_vec(), z }
     }
 
     fn is_infinity(&self) -> bool {
@@ -191,14 +268,21 @@ impl Jacobian {
     }
 }
 
-/// Double a point, for a curve whose a is -3: "dbl-2001-b" from the explicit
-/// formulas database. The three extra subtractions it needs are cheaper than the
-/// general doubling's extra multiplications.
+/// Whether a value is zero. Coordinates and scalars are compared this way rather
+/// than by converting to limbs, because the question is only ever "is this the
+/// zero of the field".
+fn is_zero(v: &[u8]) -> bool {
+    v.iter().all(|b| *b == 0)
+}
+
+/// Double a point, for a curve whose a is -3, which both of these are:
+/// "dbl-2001-b" from the explicit formulas database. The three extra subtractions
+/// it needs are cheaper than the general doubling's extra multiplications.
 fn jdbl(g: &Group, a: &Jacobian) -> Result<Jacobian, Error> {
     if a.is_infinity() || is_zero(&a.y) {
         // Doubling a point with y = 0 gives the point at infinity, which is also
         // the answer for the point already at infinity.
-        return Ok(Jacobian::infinity());
+        return Ok(Jacobian::infinity(g));
     }
     let delta = fmul(g, &a.z, &a.z)?;
     let gamma = fmul(g, &a.y, &a.y)?;
@@ -236,7 +320,7 @@ fn jadd(g: &Group, a: &Jacobian, b: &Jacobian) -> Result<Jacobian, Error> {
     if is_zero(&h) {
         // The same x: either the same point, which doubles, or its negation,
         // which has no sum in the group.
-        return if s1 == s2 { jdbl(g, a) } else { Ok(Jacobian::infinity()) };
+        return if s1 == s2 { jdbl(g, a) } else { Ok(Jacobian::infinity(g)) };
     }
     let two_h = ftimes(g, &h, 2)?;
     let i = fmul(g, &two_h, &two_h)?;
@@ -255,7 +339,7 @@ fn jadd(g: &Group, a: &Jacobian, b: &Jacobian) -> Result<Jacobian, Error> {
 /// special case: doubling infinity is infinity and adding a point to infinity is
 /// that point.
 fn mul_point(g: &Group, k: &[u8], base: &Jacobian) -> Result<Jacobian, Error> {
-    let mut acc = Jacobian::infinity();
+    let mut acc = Jacobian::infinity(g);
     for byte in k {
         for bit in (0..8).rev() {
             acc = jdbl(g, &acc)?;
@@ -287,69 +371,78 @@ fn on_curve(g: &Group, x: &[u8], y: &[u8]) -> Result<bool, Error> {
     let lhs = fmul(g, y, y)?;
     let x2 = fmul(g, x, x)?;
     let x3 = fmul(g, &x2, x)?;
-    let ax = fmul(g, &A, x)?;
-    let rhs = fadd(g, &fadd(g, &x3, &ax)?, &B)?;
+    let ax = fmul(g, g.params.a, x)?;
+    let rhs = fadd(g, &fadd(g, &x3, &ax)?, g.params.b)?;
     Ok(lhs == rhs)
 }
 
-/// The base point, as a public key. It is on the curve by the same check any key
-/// gets, and it is what a caller computing a public key from a private scalar
-/// multiplies.
-pub fn base_point() -> Result<PublicKey, Error> {
-    PublicKey::from_sec1(&sec1_of(&GX, &GY))
+/// The base point of a curve, as a public key. It is on the curve by the same
+/// check any key gets, and it is what a caller computing a public key from a
+/// private scalar multiplies.
+pub fn base_point(curve: Curve) -> Result<PublicKey, Error> {
+    let params = curve.params();
+    PublicKey::from_sec1(curve, &sec1_of(params.gx, params.gy))
 }
 
 /// An affine point in the uncompressed SEC1 form: 0x04 then x then y.
 fn sec1_of(x: &[u8], y: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(PublicKey::SEC1_LEN);
+    let mut out = Vec::with_capacity(1 + x.len() + y.len());
     out.push(0x04);
     out.extend_from_slice(x);
     out.extend_from_slice(y);
     out
 }
 
-/// A P-256 public key: an affine point that has been checked to be on the curve.
+/// A public key: an affine point on a named curve that has been checked to be on
+/// it. The curve travels with the key because a signature does not name one.
 #[derive(Clone, Debug)]
 pub struct PublicKey {
+    curve: Curve,
     x: Vec<u8>,
     y: Vec<u8>,
 }
 
 impl PublicKey {
-    /// The length of the uncompressed SEC1 form, which is what a certificate's
-    /// subjectPublicKey holds for this curve.
-    pub const SEC1_LEN: usize = 65;
-
-    /// A key from the uncompressed SEC1 form. The compressed form is refused by
-    /// name rather than decompressed: it is a second encoding with its own edge
-    /// cases, and nothing in a certificate this tree reads uses it.
-    pub fn from_sec1(bytes: &[u8]) -> Result<PublicKey, Error> {
-        if bytes.len() != Self::SEC1_LEN {
+    /// A key from the uncompressed SEC1 form on a named curve. The compressed form
+    /// is refused by name rather than decompressed: it is a second encoding with
+    /// its own edge cases, and nothing in a certificate this tree reads uses it.
+    pub fn from_sec1(curve: Curve, bytes: &[u8]) -> Result<PublicKey, Error> {
+        let width = curve.width();
+        if bytes.len() != curve.point_len() {
             return Err(bad(
-                "p-256 key",
-                format!("{} bytes where the uncompressed form is {}", bytes.len(), Self::SEC1_LEN),
+                "elliptic curve key",
+                format!(
+                    "{} bytes where the uncompressed form on {} is {}",
+                    bytes.len(),
+                    curve.name(),
+                    curve.point_len()
+                ),
             ));
         }
         let tag = bytes.first().copied().unwrap_or(0);
         if tag == 0x00 {
-            return Err(bad("p-256 key", "the point at infinity, which is not a key".into()));
+            return Err(bad("elliptic curve key", "the point at infinity, which is not a key".into()));
         }
         if tag != 0x04 {
             return Err(bad(
-                "p-256 key",
+                "elliptic curve key",
                 format!("the point encoding 0x{:02x}, and only the uncompressed 0x04 is read", tag),
             ));
         }
-        let x = bytes.get(1..33).unwrap_or_default().to_vec();
-        let y = bytes.get(33..65).unwrap_or_default().to_vec();
-        let g = Group::new()?;
+        let x = bytes.get(1..1 + width).unwrap_or_default().to_vec();
+        let y = bytes.get(1 + width..1 + 2 * width).unwrap_or_default().to_vec();
+        let g = Group::new(curve)?;
         if !g.p.holds(&x) || !g.p.holds(&y) {
-            return Err(bad("p-256 key", "a coordinate that is not less than the field prime".into()));
+            return Err(bad("elliptic curve key", "a coordinate that is not less than the field prime".into()));
         }
         if !on_curve(&g, &x, &y)? {
-            return Err(bad("p-256 key", "a point that is not on the curve".into()));
+            return Err(bad("elliptic curve key", "a point that is not on the curve".into()));
         }
-        Ok(PublicKey { x, y })
+        Ok(PublicKey { curve, x, y })
+    }
+
+    pub fn curve(&self) -> Curve {
+        self.curve
     }
 
     pub fn x(&self) -> &[u8] {
@@ -362,16 +455,17 @@ impl PublicKey {
 
     /// Check a signature over a message digest.
     ///
-    /// The digest is the hash the signature algorithm names, already computed. A
-    /// digest longer than the order is cut to its leftmost 32 bytes, which is the
-    /// rule FIPS 186-4 gives for a hash wider than the group, and that is what
-    /// makes ecdsa-with-SHA384 over P-256 the same check with a different hash. A
-    /// digest shorter than 32 bytes is refused rather than shifted up: this tree
-    /// computes SHA-256 and longer, so a short digest here would be a hash from
-    /// somewhere else arriving without its rule.
+    /// The digest is the hash the signature algorithm names, already computed. The
+    /// rule FIPS 186-4 gives is that the number checked is the leftmost min(N, out)
+    /// bits of the digest, where N is the bit length of the group order: a digest
+    /// wider than the order is cut to the order's width, which is what makes
+    /// ecdsa-with-SHA384 over P-256 the same check with a different hash, and a
+    /// digest narrower than the order is used whole, which is what makes
+    /// ecdsa-with-SHA512 over P-384 one too.
     pub fn verify(&self, digest: &[u8], signature: &[u8]) -> Result<(), Error> {
-        let (r, s) = parse_signature(signature)?;
-        let g = Group::new()?;
+        let g = Group::new(self.curve)?;
+        let width = g.width();
+        let (r, s) = parse_signature(signature, width)?;
         if is_zero(&r) {
             return Err(bad("ecdsa signature", "r is zero".into()));
         }
@@ -384,22 +478,14 @@ impl PublicKey {
         if !g.n.holds(&s) {
             return Err(bad("ecdsa signature", "s is not less than the order of the group".into()));
         }
-        if digest.len() < WIDTH {
-            return Err(bad(
-                "ecdsa signature",
-                format!(
-                    "a {} byte digest, and this curve is checked with the leftmost 32 bytes of a digest that is at least 32",
-                    digest.len()
-                ),
-            ));
-        }
-        let e = g.n.reduce(digest.get(..WIDTH).unwrap_or_default())?;
+        let head = if digest.len() > width { digest.get(..width).unwrap_or_default() } else { digest };
+        let e = g.n.reduce(head)?;
         let w = g.n.inv(&s)?;
         let u1 = g.n.mul(&e, &w)?;
         let u2 = g.n.mul(&r, &w)?;
 
-        let base = Jacobian::affine(&GX, &GY);
-        let q = Jacobian::affine(&self.x, &self.y);
+        let base = Jacobian::affine(&g, g.params.gx, g.params.gy);
+        let q = Jacobian::affine(&g, &self.x, &self.y);
         let p1 = mul_point(&g, &u1, &base)?;
         let p2 = mul_point(&g, &u2, &q)?;
         let sum = jadd(&g, &p1, &p2)?;
@@ -424,19 +510,19 @@ impl PublicKey {
 /// The reader underneath refuses a non-minimal integer, an integer that does not
 /// fit the length it claims, and anything after the second one, which is most of
 /// what the published negative vectors are.
-fn parse_signature(signature: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
+fn parse_signature(signature: &[u8], width: usize) -> Result<(Vec<u8>, Vec<u8>), Error> {
     let seq = der::single(signature).map_err(der_bad)?;
     seq.expect(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?;
     let mut r = seq.content();
     let rt = r.read_tag(Tag::universal(universal::INTEGER)).map_err(der_bad)?;
     let st = r.read_tag(Tag::universal(universal::INTEGER)).map_err(der_bad)?;
     r.finish().map_err(der_bad)?;
-    Ok((component(&rt, "r")?, component(&st, "s")?))
+    Ok((component(&rt, "r", width)?, component(&st, "s", width)?))
 }
 
 /// One signature component as a number: leading zeros dropped, the sign bit
 /// refused, and anything wider than the order refused rather than truncated.
-fn component(tlv: &der::Tlv<'_>, name: &str) -> Result<Vec<u8>, Error> {
+fn component(tlv: &der::Tlv<'_>, name: &str, width: usize) -> Result<Vec<u8>, Error> {
     let body = der::integer(tlv).map_err(der_bad)?;
     if body.first().copied().unwrap_or(0) & 0x80 != 0 {
         return Err(bad("ecdsa signature", format!("{} is negative", name)));
@@ -446,7 +532,7 @@ fn component(tlv: &der::Tlv<'_>, name: &str) -> Result<Vec<u8>, Error> {
         start += 1;
     }
     let digits = body.get(start..).unwrap_or_default();
-    if digits.len() > WIDTH {
+    if digits.len() > width {
         return Err(bad(
             "ecdsa signature",
             format!("{} is {} bytes, wider than the order", name, digits.len()),
