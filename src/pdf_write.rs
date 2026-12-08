@@ -1305,6 +1305,16 @@ pub struct PageLine {
     pub rgb: [u8; 3],
 }
 
+/// One filled polygon on the page: a closed path filled by the nonzero winding
+/// rule, which is what a glyph's contours are drawn by.
+pub struct PageFill {
+    /// The subpaths of one filled shape. A glyph's outer contour and its counter
+    /// are two subpaths of one path: filled separately, the counter would come out
+    /// as a filled disc, which is what a filled O looked like.
+    pub subpaths: Vec<Vec<(f32, f32)>>,
+    pub rgb: [u8; 3],
+}
+
 /// Write one page of strokes.
 ///
 /// This is not the document writer with a flag: a laid-out document and a drawing
@@ -1315,6 +1325,16 @@ pub struct PageLine {
 ///
 /// The coordinates are the caller's, in PDF points with y up.
 pub fn render_page(lines: &[PageLine], page: (f32, f32), out: &str) -> Res<()> {
+    render_page_filled(lines, &[], page, out)
+}
+
+/// Write one page of strokes and filled shapes.
+///
+/// A letter in a drawing is a shape, not an outline of one: its contours are
+/// filled by the nonzero winding rule, so the counter of an O stays open because
+/// its hole runs the other way round. Filling is also what makes a page of text
+/// small: a glyph is one path of a few dozen points rather than a run of quads.
+pub fn render_page_filled(lines: &[PageLine], fills: &[PageFill], page: (f32, f32), out: &str) -> Res<()> {
     let (w, h) = (page.0.max(1.0), page.1.max(1.0));
     let mut content = String::with_capacity(24 * lines.len() + 32);
     content.push_str("0.35 w 1 J\n");
@@ -1333,6 +1353,32 @@ pub fn render_page(lines: &[PageLine], page: (f32, f32), out: &str) -> Res<()> {
             "{:.3} {:.3} m {:.3} {:.3} l S\n",
             l.x0, l.y0, l.x1, l.y1
         ));
+    }
+
+    let mut fill_rgb: Option<[u8; 3]> = None;
+    for f in fills {
+        if f.subpaths.iter().all(|p| p.len() < 3) {
+            continue;
+        }
+        if fill_rgb != Some(f.rgb) {
+            content.push_str(&format!(
+                "{:.4} {:.4} {:.4} rg\n",
+                f.rgb[0] as f32 / 255.0,
+                f.rgb[1] as f32 / 255.0,
+                f.rgb[2] as f32 / 255.0
+            ));
+            fill_rgb = Some(f.rgb);
+        }
+        for sub in &f.subpaths {
+            if sub.len() < 3 {
+                continue;
+            }
+            for (i, (x, y)) in sub.iter().enumerate() {
+                content.push_str(&format!("{:.3} {:.3} {}\n", x, y, if i == 0 { "m" } else { "l" }));
+            }
+            content.push_str("h\n");
+        }
+        content.push_str("f\n");
     }
 
     let mut buf = String::from("%PDF-1.4\n");

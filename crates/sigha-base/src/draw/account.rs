@@ -248,8 +248,8 @@ impl Account {
 /// with text by a program that has one and without text by a program that does
 /// not. So the account takes the face label it was drawn with, and names it in the
 /// bucket, rather than deciding on its own that text was drawn.
-pub fn account_with_face(drawing: &Drawing, report: &Report, text_reason: Option<&'static str>) -> Account {
-    account_inner(drawing, report, text_reason)
+pub fn account_with_face(drawing: &Drawing, report: &Report, face: Option<&'static str>) -> Account {
+    account_inner(drawing, report, face)
 }
 
 /// Count the file into buckets, as a program with no face would.
@@ -257,7 +257,27 @@ pub fn account(drawing: &Drawing, report: &Report) -> Account {
     account_inner(drawing, report, None)
 }
 
-fn account_inner(drawing: &Drawing, report: &Report, text_reason: Option<&'static str>) -> Account {
+fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>) -> Account {
+    // The bucket names what was asked for as well as what was used. "Substituted"
+    // on its own tells a person the label is not the one the file wanted; naming
+    // both tells them which font to install.
+    let text_reason: Option<&'static str> = face.map(|label| {
+        let mut asked: Vec<&str> = drawing
+            .styles
+            .iter()
+            .map(|s| s.font.as_str())
+            .filter(|f| !f.is_empty())
+            .collect();
+        asked.sort_unstable();
+        asked.dedup();
+        let asked = if asked.is_empty() {
+            "the font the style names".to_string()
+        } else {
+            asked.join(", ")
+        };
+        let why = format!("placed with {label} substituted for {asked}, which the file does not carry");
+        &*Box::leak(why.into_boxed_str())
+    });
     let model_records = drawing.entities.len();
     let block_records: usize = drawing.blocks.iter().map(|b| b.entities.len()).sum();
     let unsupported: Vec<(String, usize)> = report.census.unsupported.clone();
