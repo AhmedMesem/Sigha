@@ -5812,11 +5812,13 @@ measured: None,
         } else {
             crate::base::bidi::Dir::Ltr
         };
-        // the row stands on the line's own side, not the window's: an arabic
-        // line in an english window starts at the right, and its marker stands
-        // there too, so the marker is the first cell of a row laid out in the
-        // line's direction when the two agree on the side it belongs
-        let marker_first = marker_right == line_rtl;
+        // the marker stands on the side the line starts from and against the
+        // first letter of the text: it is part of the line, not an element that
+        // stands on its own side. A numbered item in an arabic line is the
+        // ordinary case, not the odd one, and a marker left at the far end
+        // draws the list broken. So it is the first cell of a row laid out in
+        // the line's own direction, whatever direction the marker's own text
+        // would have asked for.
         let mut cells: Vec<Box<dyn Widget>> = Vec::with_capacity(2);
         let mut marker_cell: Option<Box<dyn Widget>> = None;
         if let Some(m) = marker {
@@ -5837,17 +5839,10 @@ measured: None,
         let mut body_w = Wrap::new(&body, PX, rgb_of(theme::TEXT_PRIMARY));
         body_w.dir = dir;
         let body_cell: Box<dyn Widget> = boxed(body_w);
-        if marker_first {
-            if let Some(m) = marker_cell {
-                cells.push(m);
-            }
-            cells.push(body_cell);
-        } else {
-            cells.push(body_cell);
-            if let Some(m) = marker_cell {
-                cells.push(m);
-            }
+        if let Some(m) = marker_cell {
+            cells.push(m);
         }
+        cells.push(body_cell);
         boxed(Row {
             spacing: 8.0,
             rtl: line_rtl,
