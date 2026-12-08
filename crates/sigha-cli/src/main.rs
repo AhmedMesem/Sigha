@@ -14,10 +14,12 @@ fn main() {
     let mut net = fileconv::net::Options::default();
     let mut roots: Vec<String> = Vec::new();
     let mut mcp = false;
+    let mut allow_direct_writes = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
             "--mcp" => mcp = true,
+            "--allow-direct-writes" => allow_direct_writes = true,
             "--root" => match args.next() {
                 Some(dir) => roots.push(dir),
                 None => {
@@ -56,8 +58,10 @@ fn main() {
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
-                eprintln!("       sigha --mcp [--root DIR]...   (the tool server on stdin and stdout, for an agent;");
-                eprintln!("                                      with no --root it may touch no path at all)");
+                eprintln!("       sigha --mcp [--root DIR]... [--allow-direct-writes]");
+                eprintln!("                                      (the tool server on stdin and stdout, for an agent;");
+                eprintln!("                                       with no --root it may touch no path at all, and without");
+                eprintln!("                                       --allow-direct-writes it will not replace a file that is there)");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
                 eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
                 eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
@@ -68,11 +72,16 @@ fn main() {
     }
 
     if mcp {
-        std::process::exit(fileconv::mcp::serve_stdio(roots));
+        std::process::exit(fileconv::mcp::serve_stdio(roots, allow_direct_writes));
     }
 
     if !roots.is_empty() {
         eprintln!("--root is a folder the tool server may use, and it only means something with --mcp");
+        std::process::exit(2);
+    }
+
+    if allow_direct_writes {
+        eprintln!("--allow-direct-writes is a decision about the tool server, and it only means something with --mcp");
         std::process::exit(2);
     }
 

@@ -18,7 +18,7 @@
 //! The roots are the person's, given when the server starts. With none, every
 //! path is refused with `no_root`, and the sentence says how to fix it.
 //!
-//! # The one tool
+//! # The tools
 //!
 //! `convert` takes a path and a target format and runs the conversion this
 //! program already runs, through `convert_detailed`, so an agent's call and the
@@ -33,6 +33,16 @@
 //! outcome lane starts filling `Done`, this reads `Done.output` first, which is
 //! the same path with the numbers already separated.
 //!
+//! `review` is the other side of the shelf: it lists the changes this session
+//! staged, shows one with the bytes it would write, and throws one away. It
+//! cannot accept. Accept is the person's click in the window, and no method on
+//! this surface reaches it, so an agent cannot approve its own change.
+//!
+//! A tool body is handed the shelf as well as the gate, and `Policy` decides in
+//! one function whether a change to a file that already exists is written,
+//! staged, or refused. `sigha --mcp` is headless, so it refuses with
+//! `no_reviewer` unless the operator started it with `--allow-direct-writes`.
+//!
 //! # What a refusal looks like
 //!
 //! A path outside the roots, a file that is not there, a format this program
@@ -44,16 +54,27 @@
 
 use sigha_base::json::Value;
 use sigha_base::refusal::RefusalKind;
+use sigha_ipc::dispatch::Progress;
 use sigha_ipc::gate::{Gate, Wanted};
+use sigha_ipc::stage::{Policy, Shelf};
 use sigha_ipc::tool::{Answer, Refusal, Tool};
+use sigha_ipc::wire::Wire;
 
 /// The tools this build offers, in the order an agent reads them.
-pub static TOOLS: &[Tool] = &[Tool {
-    name: "convert",
-    description: "Convert one file to another format. Answers with the path that was written and how many bytes it is.",
-    schema: CONVERT_SCHEMA,
-    run: convert,
-}];
+pub static TOOLS: &[Tool] = &[
+    Tool {
+        name: "convert",
+        description: "Convert one file to another format. Answers with the path that was written and how many bytes it is.",
+        schema: CONVERT_SCHEMA,
+        run: convert,
+    },
+    Tool {
+        name: "review",
+        description: "What is waiting for the person: list the changes this session staged, show one, or throw one away. There is no accept here: accepting is the person's click.",
+        schema: REVIEW_SCHEMA,
+        run: review,
+    },
+];
 
 /// The arguments `convert` takes.
 ///
@@ -80,18 +101,45 @@ const CONVERT_SCHEMA: &str = r#"{
   "additionalProperties": false
 }"#;
 
+/// The arguments `review` takes.
+///
+/// `action` defaults to `list`, because the question an agent asks first is
+/// "what is waiting", and `change_id` is only meaningful for `show` and
+/// `discard`. Accept is not an action here: it is the person's click in the
+/// window, and no method on this surface reaches it.
+const REVIEW_SCHEMA: &str = r#"{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["list", "show", "discard"],
+      "description": "what to do: list what is waiting, show one change, or throw one away"
+    },
+    "change_id": {
+      "type": "string",
+      "description": "the change to show or discard, as list names it"
+    }
+  },
+  "additionalProperties": false
+}"#;
+
 /// Run the tool server on stdin and stdout until the pipe closes.
 ///
 /// `roots` are the folders this session may use, from `--root`. The gate is built
 /// once, here, and never changes: a permission that can change itself is not a
 /// permission, so there is no method, no argument and no path that reaches it.
 ///
+/// `allow_direct_writes` is `--allow-direct-writes`: the operator saying they
+/// have decided this server may replace a file that is already there without
+/// asking. Without it there is nobody to accept a staged change, so such a
+/// change is refused with `no_reviewer` rather than written.
+///
 /// The return value is the exit code: zero for a clean close, one for a
 /// connection that ended on a fault, two for a root that could not be used. The
 /// fault has already been written to the pipe as a parse error; the sentence also
 /// goes to stderr for whoever started the server by hand and is watching a
 /// terminal. Refusals are written to stderr for the same reason.
-pub fn serve_stdio(roots: Vec<String>) -> i32 {
+pub fn serve_stdio(roots: Vec<String>, allow_direct_writes: bool) -> i32 {
     let gate = match Gate::try_new(roots.into_iter().map(std::path::PathBuf::from).collect()) {
         Ok(gate) => gate,
         Err(error) => {
@@ -99,12 +147,20 @@ pub fn serve_stdio(roots: Vec<String>) -> i32 {
             return 2;
         }
     };
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let mut reader = stdin.lock();
-    let mut writer = stdout.lock();
-    let mut refusals = std::io::stderr();
-    match sigha_ipc::dispatch::serve(TOOLS, &gate, &mut refusals, &mut reader, &mut writer) {
+    let policy = if allow_direct_writes {
+        Policy::headless().with_direct_writes()
+    } else {
+        Policy::headless()
+    };
+    let shelf = Shelf::new(policy, std::sync::Arc::new(replace_file));
+    let wire = Wire::new(std::io::stdout());
+    let refusals = Wire::new(std::io::stderr());
+    let progress = Progress::watching(|| {
+        let (done, stage) = crate::progress::get();
+        stage_word(stage).map(|word| (done, word))
+    });
+    let reader = std::io::BufReader::new(std::io::stdin());
+    match sigha_ipc::dispatch::serve(TOOLS, &gate, &shelf, &wire, &refusals, &progress, reader) {
         Ok(()) => 0,
         Err(fault) => {
             eprintln!("mcp: {}", fault.sentence());
@@ -113,13 +169,38 @@ pub fn serve_stdio(roots: Vec<String>) -> i32 {
     }
 }
 
+/// Replace a file with new bytes, the way the rest of the application does.
+///
+/// The write itself belongs to `util::write_atomic`, which is the one place a
+/// file is replaced: a temporary beside it, the original's permissions, a sync,
+/// and a rename. Nothing here writes bytes a second way.
+fn replace_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    crate::util::write_atomic(&path.to_string_lossy(), bytes)
+}
+
+/// What the progress cell's stage is called, in the words a client reads.
+///
+/// The window draws the same stage in the person's language; this is the word
+/// that goes on the wire, and the two come from the same cell.
+fn stage_word(stage: crate::progress::Stage) -> Option<String> {
+    use crate::progress::Stage;
+    match stage {
+        Stage::None => None,
+        Stage::Reading => Some("reading".to_string()),
+        Stage::Cleaning => Some("cleaning".to_string()),
+        Stage::Recognizing => Some("recognizing".to_string()),
+        Stage::Assembling => Some("assembling".to_string()),
+        Stage::Page { n, of } => Some(format!("page {n} of {of}")),
+    }
+}
+
 /// The body of `convert`.
-fn convert(arguments: &Value, gate: &Gate) -> Answer {
+fn convert(arguments: &Value, gate: &Gate, _shelf: &Shelf) -> Answer {
     let Some(input) = text_argument(arguments, "input") else {
-        return missing("input", "the path of the file to read");
+        return missing("convert", "input", "the path of the file to read");
     };
     let Some(format) = text_argument(arguments, "format") else {
-        return missing("format", "the extension to write, such as pdf");
+        return missing("convert", "format", "the extension to write, such as pdf");
     };
     let format = crate::canon_ext(&format.trim_start_matches('.').to_ascii_lowercase()).to_string();
     if !crate::TARGET_EXTS.contains(&format.as_str()) {
@@ -198,6 +279,89 @@ fn convert(arguments: &Value, gate: &Gate) -> Answer {
     }
 }
 
+/// The body of `review`.
+///
+/// It can say what is waiting, show one change, and throw one away. It cannot
+/// accept: accept is the person's click in the window, and it is not a method
+/// an agent can call, which is the whole of ring C.
+fn review(arguments: &Value, _gate: &Gate, shelf: &Shelf) -> Answer {
+    let action = text_argument(arguments, "action").unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" => {
+            let changes: Vec<Value> = shelf
+                .list()
+                .iter()
+                .map(|change| Value::Obj(change.summary()))
+                .collect();
+            let count = changes.len();
+            let text = match count {
+                0 => "nothing is waiting for you".to_string(),
+                1 => "1 change is waiting for you".to_string(),
+                n => format!("{n} changes are waiting for you"),
+            };
+            Answer::Done {
+                text,
+                facts: Value::Obj(vec![("changes".to_string(), Value::Arr(changes))]),
+            }
+        }
+        "show" => {
+            let Some(id) = text_argument(arguments, "change_id") else {
+                return missing("review", "change_id", "the id of the change to show");
+            };
+            match shelf.show(&id) {
+                Some(change) => {
+                    let mut facts = change.summary();
+                    facts.push(("preview".to_string(), Value::Str(preview(&change.after))));
+                    Answer::Done { text: change.sentence.clone(), facts: Value::Obj(facts) }
+                }
+                None => Answer::Refused(no_such_change(&id)),
+            }
+        }
+        "discard" => {
+            let Some(id) = text_argument(arguments, "change_id") else {
+                return missing("review", "change_id", "the id of the change to throw away");
+            };
+            if shelf.discard(&id) {
+                Answer::Done {
+                    text: format!("{id} is thrown away, and the file is as it was"),
+                    facts: Value::Obj(vec![
+                        ("change_id".to_string(), Value::Str(id)),
+                        ("discarded".to_string(), Value::Bool(true)),
+                    ]),
+                }
+            } else {
+                Answer::Refused(no_such_change(&id))
+            }
+        }
+        other => Answer::Refused(Refusal::new(
+            "bad_arguments",
+            format!("review takes \"list\", \"show\" or \"discard\", not \"{other}\""),
+        )),
+    }
+}
+
+fn no_such_change(id: &str) -> Refusal {
+    Refusal::new(
+        "no_such_change",
+        format!("there is no change called {id}; action \"list\" says what is waiting"),
+    )
+}
+
+/// The first part of the bytes a change would write, for a person reading a card.
+fn preview(bytes: &[u8]) -> String {
+    const LIMIT: usize = 2000;
+    match std::str::from_utf8(bytes) {
+        Ok(text) => {
+            let mut taken: String = text.chars().take(LIMIT).collect();
+            if text.chars().count() > LIMIT {
+                taken.push_str("...");
+            }
+            taken
+        }
+        Err(_) => format!("{} bytes that are not text", bytes.len()),
+    }
+}
+
 /// A string argument, trimmed, or `None` when it is absent or empty.
 fn text_argument(arguments: &Value, name: &str) -> Option<String> {
     arguments
@@ -207,10 +371,10 @@ fn text_argument(arguments: &Value, name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn missing(name: &str, what: &str) -> Answer {
+fn missing(tool: &str, name: &str, what: &str) -> Answer {
     Answer::Refused(Refusal::new(
         "bad_arguments",
-        format!("convert needs \"{name}\": {what}"),
+        format!("{tool} needs \"{name}\": {what}"),
     ))
 }
 
@@ -251,6 +415,20 @@ mod tests {
         Gate::try_new(vec![dir.to_path_buf()]).expect("a gate over the scratch directory")
     }
 
+    fn shelf() -> Shelf {
+        Shelf::new(
+            Policy::headless(),
+            std::sync::Arc::new(|path: &std::path::Path, bytes: &[u8]| {
+                std::fs::write(path, bytes).map_err(|e| e.to_string())
+            }),
+        )
+    }
+
+    /// `convert` as the dispatcher calls it, which is the only shape that matters.
+    fn convert_in(arguments: &Value, gate: &Gate) -> Answer {
+        convert(arguments, gate, &shelf())
+    }
+
     fn arguments(fields: Vec<(&str, &str)>) -> Value {
         Value::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), Value::Str(v.to_string()))).collect())
     }
@@ -282,12 +460,31 @@ mod tests {
                 "{} must take an object",
                 tool.name
             );
-            assert!(
-                schema.get("properties").and_then(|p| p.get("input")).is_some(),
-                "{} must say what it takes",
-                tool.name
-            );
+            match schema.get("properties") {
+                Some(Value::Obj(fields)) => {
+                    assert!(!fields.is_empty(), "{} must say what it takes", tool.name);
+                    for (name, property) in fields {
+                        assert!(
+                            property.get("type").is_some() || property.get("enum").is_some(),
+                            "{} must say what kind of thing {name} is",
+                            tool.name
+                        );
+                    }
+                }
+                _ => panic!("{} must say what it takes", tool.name),
+            }
         }
+
+        let convert = TOOLS.iter().find(|tool| tool.name == "convert").expect("convert is in the table");
+        let schema = sigha_base::json::parse(convert.schema).expect("its schema is JSON");
+        assert!(
+            schema.get("properties").and_then(|properties| properties.get("input")).is_some(),
+            "convert takes the path of the file to read"
+        );
+        assert!(
+            schema.get("required").is_some(),
+            "convert says which arguments it cannot work without"
+        );
     }
 
     #[test]
@@ -295,7 +492,7 @@ mod tests {
         let dir = scratch("convert");
         let input = dir.join("note.txt");
         std::fs::write(&input, "one line\nand another\n").expect("the input file");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
             &gate(&dir),
         );
@@ -321,7 +518,7 @@ mod tests {
         std::fs::write(&input, "text\n").expect("the input file");
         let taken = dir.join("note.md");
         std::fs::write(&taken, "a file the person already had\n").expect("the file that is in the way");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
             &gate(&dir),
         );
@@ -345,7 +542,7 @@ mod tests {
         let elsewhere = scratch("elsewhere");
         let input = elsewhere.join("note.txt");
         std::fs::write(&input, "text\n").expect("a file outside the root");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
             &gate(&dir),
         );
@@ -366,7 +563,7 @@ mod tests {
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
         let no_roots = Gate::try_new(vec![]).expect("a gate with no roots");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
             &no_roots,
         );
@@ -382,7 +579,7 @@ mod tests {
         let elsewhere = scratch("outdir-elsewhere");
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![
                 ("input", input.to_str().unwrap()),
                 ("format", "md"),
@@ -401,7 +598,7 @@ mod tests {
         let dir = scratch("format");
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "psd")]),
             &gate(&dir),
         );
@@ -415,7 +612,7 @@ mod tests {
     fn a_file_that_is_not_there_is_refused_with_the_kind_the_window_uses() {
         let dir = scratch("missing");
         let input = dir.join("not-there.txt");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![("input", input.to_str().unwrap()), ("format", "md")]),
             &gate(&dir),
         );
@@ -427,14 +624,85 @@ mod tests {
     #[test]
     fn arguments_that_are_missing_or_empty_are_refused_by_name() {
         let dir = scratch("arguments");
-        let answer = convert(&arguments(vec![("format", "md")]), &gate(&dir));
+        let answer = convert_in(&arguments(vec![("format", "md")]), &gate(&dir));
         let (kind, sentence) = refusal(&answer);
         assert_eq!(kind, "bad_arguments");
         assert!(sentence.contains("\"input\""), "the refusal names the argument: {sentence}");
-        let answer = convert(&arguments(vec![("input", "  "), ("format", "md")]), &gate(&dir));
+        let answer = convert_in(&arguments(vec![("input", "  "), ("format", "md")]), &gate(&dir));
         let (kind, sentence) = refusal(&answer);
         assert_eq!(kind, "bad_arguments");
         assert!(sentence.contains("\"input\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_says_nothing_is_waiting_on_a_fresh_server() {
+        let dir = scratch("review-empty");
+        let answer = review(&arguments(Vec::new()), &gate(&dir), &shelf());
+        let facts = facts(&answer);
+        let changes = facts.get("changes").and_then(Value::arr).expect("a list");
+        assert!(changes.is_empty(), "nothing was staged, so nothing is waiting");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Ring C as the surface sees it: a change waits, it can be read, and it can
+    /// be thrown away, and the file is untouched through all of it.
+    #[test]
+    fn a_staged_change_is_listed_shown_and_can_be_thrown_away() {
+        let dir = scratch("review-staged");
+        let file = dir.join("note.txt");
+        std::fs::write(&file, "as it is now\n").expect("the file");
+        let gate = gate(&dir);
+        let shelf = Shelf::new(
+            Policy { reviewer: true, allow_direct_writes: false },
+            std::sync::Arc::new(|path: &std::path::Path, bytes: &[u8]| {
+                std::fs::write(path, bytes).map_err(|e| e.to_string())
+            }),
+        );
+        let allowed = gate.read_file(&Wanted::new(file.to_str().unwrap())).expect("admitted");
+        let id = match shelf.stage(&allowed, b"new\n".to_vec(), "rewrite the note".to_string()) {
+            Ok(id) => id,
+            Err(refusal) => panic!("{}", refusal.sentence),
+        };
+
+        let answer = review(&arguments(vec![("action", "list")]), &gate, &shelf);
+        let listed = facts(&answer);
+        let changes = listed.get("changes").and_then(Value::arr).expect("a list");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].get("change_id").and_then(Value::str), Some(id.as_str()));
+        assert_eq!(changes[0].get("sentence").and_then(Value::str), Some("rewrite the note"));
+
+        let answer = review(&arguments(vec![("action", "show"), ("change_id", id.as_str())]), &gate, &shelf);
+        let shown = facts(&answer);
+        assert_eq!(shown.get("preview").and_then(Value::str), Some("new\n"));
+        assert_eq!(shown.get("bytes_before").and_then(Value::f64), Some(13.0));
+        assert_eq!(shown.get("bytes_after").and_then(Value::f64), Some(4.0));
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("the file"),
+            "as it is now\n",
+            "showing a change does not make it"
+        );
+
+        let answer = review(&arguments(vec![("action", "discard"), ("change_id", id.as_str())]), &gate, &shelf);
+        assert!(matches!(answer, Answer::Done { .. }));
+        assert!(shelf.list().is_empty(), "a discarded change leaves the shelf");
+
+        let answer = review(&arguments(vec![("action", "discard"), ("change_id", id.as_str())]), &gate, &shelf);
+        let (kind, _) = refusal(&answer);
+        assert_eq!(kind, "no_such_change");
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), "as it is now\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Accept is not on this surface, and asking for it is answered with the
+    /// three actions that are.
+    #[test]
+    fn review_refuses_accept_and_names_the_actions_it_has() {
+        let dir = scratch("review-action");
+        let answer = review(&arguments(vec![("action", "accept")]), &gate(&dir), &shelf());
+        let (kind, sentence) = refusal(&answer);
+        assert_eq!(kind, "bad_arguments");
+        assert!(sentence.contains("discard"), "it names what it can do: {sentence}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -444,7 +712,7 @@ mod tests {
         let input = dir.join("note.txt");
         std::fs::write(&input, "text\n").expect("the input file");
         let out = dir.join("somewhere-else");
-        let answer = convert(
+        let answer = convert_in(
             &arguments(vec![
                 ("input", input.to_str().unwrap()),
                 ("format", "md"),
