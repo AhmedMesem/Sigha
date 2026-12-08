@@ -1,4 +1,6 @@
-#![allow(unsafe_code)]
+// The two places below that reach for unsafe carry their own allow, so code
+// written in this module later is not exempt from whatever policy the crate
+// sets for it.
 
 pub mod sad;
 
@@ -18,6 +20,11 @@ pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mu
     {
         if n % 8 == 0 && std::is_x86_feature_detected!("avx") {
             
+            // SAFETY: the three things butterfly_avx requires are the three
+            // things this function just checked: equal lengths above, a length
+            // that is a multiple of eight and the feature itself in the
+            // condition, and six slices that the caller's splits keep apart.
+            #[allow(unsafe_code)]
             unsafe { butterfly_avx(lo_r, lo_i, hi_r, hi_i, wr, wi) };
             return;
         }
@@ -25,8 +32,22 @@ pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mu
     butterfly_scalar(lo_r, lo_i, hi_r, hi_i, wr, wi);
 }
 
+/// # Safety
+///
+/// The caller must pass six slices of the same length `n`, with `n` a multiple
+/// of eight, on a machine that has the 256-bit float feature this function is
+/// annotated for, and the six must be pairwise disjoint.
+///
+/// All of that is established at the only call site, in `butterfly`: the equal
+/// lengths by the assert at the top of it, the multiple of eight and the
+/// feature by the condition that selects this path, and the disjointness by
+/// how the caller splits its two buffers into halves and takes the two tables
+/// from a different struct. From the first two, every access covers
+/// `[k, k + 8)` with `k` stepping by eight while `k < n`, so no access reaches
+/// past the end of any slice.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
+#[allow(unsafe_code)]
 unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) {
     use std::arch::x86_64::*;
     let n = lo_r.len();

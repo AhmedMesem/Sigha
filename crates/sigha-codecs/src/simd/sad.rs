@@ -11,6 +11,7 @@ pub fn sad_16x16(
     {
         if std::arch::is_x86_feature_detected!("sse2") {
             
+            #[allow(unsafe_code)]
             return unsafe { x86::sad_16x16(a, a_off, a_stride, b, b_off, b_stride, cap) };
         }
     }
@@ -18,6 +19,7 @@ pub fn sad_16x16(
     {
         if std::arch::is_aarch64_feature_detected!("neon") {
             
+            #[allow(unsafe_code)]
             return unsafe { neon::sad_16x16(a, a_off, a_stride, b, b_off, b_stride, cap) };
         }
     }
@@ -52,6 +54,7 @@ mod x86 {
     use std::arch::x86_64::*;
 
     #[target_feature(enable = "sse2")]
+    #[allow(unsafe_code)]
     pub unsafe fn sad_16x16(
         a: &[u8],
         a_off: usize,
@@ -85,6 +88,7 @@ mod neon {
     use std::arch::aarch64::*;
 
     #[target_feature(enable = "neon")]
+    #[allow(unsafe_code)]
     pub unsafe fn sad_16x16(
         a: &[u8],
         a_off: usize,
