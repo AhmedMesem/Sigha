@@ -54,7 +54,35 @@ fn bump(map: &mut Vec<(String, usize)>, key: String) {
 }
 
 fn main() {
-    let path = std::env::args().nth(1).expect("a bundle path");
+    // With no argument the instrument measures the set the tree carries, which is
+    // the reading that matters after a refresh: the file, the date compiled in
+    // beside it, and what the reader makes of them, all from the same copy.
+    let arg = std::env::args().nth(1);
+    if arg.is_none() {
+        println!("bundled set:  {}", sigha_net::crypto::roots::TAKEN);
+        println!("header says:  {:?}", sigha_net::crypto::roots::header_date());
+        match sigha_net::crypto::roots::bundled() {
+            Ok(set) => {
+                let mut verifiable = 0;
+                let mut refused: Vec<String> = Vec::new();
+                for cert in set {
+                    match cert.spki.key() {
+                        Ok(_) => verifiable += 1,
+                        Err(e) => refused.push(format!("{}: {}", cert.subject.text(), e)),
+                    }
+                }
+                println!("certificates: {}", set.len());
+                println!("this build can verify the key of: {}", verifiable);
+                println!("it cannot verify: {}", refused.len());
+                for line in &refused {
+                    println!("  {}", line);
+                }
+            }
+            Err(e) => println!("the bundled set does not load: {}", e),
+        }
+        return;
+    }
+    let path = arg.expect("a bundle path");
     let text = std::fs::read_to_string(&path).expect("read the bundle");
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

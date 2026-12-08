@@ -42,6 +42,11 @@ use super::ecdsa;
 use super::rsa;
 use crate::Error;
 
+/// The refusal a chain gets when nothing it was given can be its issuer. It is a
+/// constant because the wrapper below recognises it by name to replace it with a
+/// sentence that says what the bundled set is and how old it is.
+const NO_ISSUER: &str = "no certificate for the issuer";
+
 /// How deep a chain may go. The walk is a loop over certificates somebody else
 /// supplied, so it has a bound that is not the heap's.
 pub const MAX_DEPTH: usize = 8;
@@ -666,6 +671,14 @@ pub fn verify_chain(leaf: &Certificate, intermediates: &[Certificate], roots: &[
             if !candidate.subject.equal(&current.issuer) {
                 continue;
             }
+            // A certificate that is issued by itself is not its own issuer here. Its
+            // signature verifies under its own key, so following it would walk in a
+            // circle until the depth limit and report that as the reason. If it is in
+            // the set, the shortcut above has already returned; if it is not, the
+            // chain ends at it and the next round says which name it ended at.
+            if candidate.tbs == current.tbs && candidate.spki.key == current.spki.key {
+                continue;
+            }
             matched_by_name += 1;
             let key = match candidate.spki.key() {
                 Ok(k) => k,
@@ -722,12 +735,90 @@ pub fn verify_chain(leaf: &Certificate, intermediates: &[Certificate], roots: &[
                 ));
             }
             None => {
-                return Err(bad(
-                    "chain",
-                    format!("no certificate for the issuer {}", current.issuer.text()),
-                ));
+                return Err(bad("chain", format!("{} {}", NO_ISSUER, current.issuer.text())));
             }
         }
     }
     Err(bad("chain", format!("deeper than {} links", MAX_DEPTH)))
+}
+
+/// Walk from a leaf to the root set this build carries, and when the chain ends at an
+/// issuer that is not in it, say what the set is.
+///
+/// The date is not decoration and it is not offered every time. There are two
+/// different facts behind "no anchor" and a person acts differently on each: either
+/// the chain was issued after the set was taken, in which case a newer set could
+/// carry the issuer and updating is the right move, or every certificate in the
+/// chain predates the set, in which case the issuer was never in it and looking for
+/// a newer set is wasted effort. So the date appears in the first sentence and the
+/// second says plainly that a newer set would not change the answer.
+///
+/// A root this build carries and cannot verify never reaches this function: the walk
+/// refuses it earlier, naming the curve, and no date belongs in that sentence
+/// either, because the set is current and the problem is the key.
+pub fn verify_chain_bundled(leaf: &Certificate, intermediates: &[Certificate], now: i64) -> Result<usize, Error> {
+    let roots = super::roots::bundled()?;
+    match verify_chain(leaf, intermediates, roots, now) {
+        Ok(links) => Ok(links),
+        Err(e) => Err(explain_no_anchor(e, leaf, intermediates)),
+    }
+}
+
+/// The refusal with the set's age in it, when the age could be the reason.
+fn explain_no_anchor(e: Error, leaf: &Certificate, intermediates: &[Certificate]) -> Error {
+    if !e.to_string().contains(NO_ISSUER) {
+        return e;
+    }
+    let taken = super::roots::TAKEN;
+    if issued_after_set(leaf, intermediates) {
+        return bad(
+            "chain",
+            format!(
+                "the chain ends at an issuer the set this build carries does not contain, and the newest certificate in the chain was issued after the set was taken on {}, so a newer set may carry it",
+                taken
+            ),
+        );
+    }
+    bad(
+        "chain",
+        format!(
+            "the chain ends at an issuer this build does not know, and the set it carries, taken on {}, does not contain it; every certificate in the chain was issued before that date, so a newer set would not change the answer",
+            taken
+        ),
+    )
+}
+
+/// Whether the newest certificate in a chain was issued after the set was taken,
+/// which is the question that decides whether the date belongs in the refusal.
+fn issued_after_set(leaf: &Certificate, intermediates: &[Certificate]) -> bool {
+    let newest = intermediates.iter().map(|c| c.not_before).chain(std::iter::once(leaf.not_before)).max();
+    match newest {
+        Some(t) => t > set_taken_epoch(),
+        None => false,
+    }
+}
+
+/// The set's date as a unix timestamp, midnight UTC on the day it was taken.
+fn set_taken_epoch() -> i64 {
+    let taken = super::roots::TAKEN;
+    let mut parts = taken.split('-');
+    let y: i64 = match parts.next().and_then(|v| v.parse().ok()) {
+        Some(v) => v,
+        None => return 0,
+    };
+    let m: i64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let d: i64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+    days_from_civil(y, m, d) * 86400
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date, by Howard Hinnant's
+/// days_from_civil. Written out rather than pulled in, like everything else here.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
 }

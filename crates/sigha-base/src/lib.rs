@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod audio;
+pub mod base64;
 pub mod bidi;
 pub mod buf;
 pub mod cff;
