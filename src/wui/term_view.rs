@@ -85,6 +85,12 @@ impl Widget for TermView {
         let top = grid.kept_rows().saturating_sub(rows_visible + self.scroll);
         for row in 0..rows_visible {
             let Some(cells) = grid.kept_line(top + row) else { break };
+            // Shape the row as a run and draw one glyph per cell: the joining
+            // forms are decided by the neighbours, which a cell cannot see on
+            // its own. shape_run_cells keeps one character per cell, so the
+            // column index still names the glyph.
+            let row_text: String = cells.iter().map(|c| c.ch).collect();
+            let shaped: Vec<char> = crate::shape::shape_run_cells(&row_text).chars().collect();
             let y = origin.1 + row as f32 * line;
             for col in 0..cols_visible.min(cells.len()) {
                 let cell = cells[col];
@@ -101,8 +107,9 @@ impl Widget for TermView {
                 }
                 let wide = crate::vt::char_width(cell.ch) == 2;
                 let cell_w = if wide { adv * 2.0 } else { adv };
-                if cell.ch != ' ' {
-                    draw_glyph(ctx, out, cell.ch, x, y + ascent, fg, cell.attrs.flags);
+                let ch = shaped.get(col).copied().unwrap_or(cell.ch);
+                if ch != ' ' {
+                    draw_glyph(ctx, out, ch, x, y + ascent, fg, cell.attrs.flags);
                 }
                 if let Some(mark) = cell.mark {
                     draw_glyph(ctx, out, mark, x, y + ascent, fg, cell.attrs.flags);
