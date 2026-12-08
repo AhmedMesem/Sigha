@@ -43,6 +43,22 @@
 //! changes them. There is no protocol method that reaches them either: the
 //! dispatcher has a fixed set of methods, and none of them takes a root. A
 //! permission that can change itself is not a permission.
+//!
+//! # What this does not promise
+//!
+//! [`Allowed`] carries the path that was admitted, and the tool opens that path
+//! afterwards. So the guarantee is about the moment of admission: the path the
+//! gate accepted was inside a root at the moment it was accepted, and it does not
+//! guarantee that the file opened afterwards is that file. Anything that swaps a
+//! component of the path between the two wins that race, and the gate cannot see
+//! it, because by the time the swap happens the gate has finished.
+//!
+//! Closing it means opening the file here and handing out a handle rather than a
+//! path, and the conversion pipeline reads from paths: it would have to take
+//! handles from end to end, or this file would have to read whole files into
+//! memory before a conversion starts, which is a two gigabyte file in RAM to save
+//! a race. A check that holds on one platform and not on the other two would read
+//! as solved and would not be, so the limit is written down here instead.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -65,6 +81,11 @@ impl Wanted {
 }
 
 /// A path the gate has admitted. Only this module makes one.
+///
+/// What it guarantees is about a moment, not about a file: this path was inside
+/// a root when it was admitted. It does not guarantee that the file at this path
+/// when it is opened afterwards is the same file, which is why the module says so
+/// under "What this does not promise".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Allowed(PathBuf);
 
@@ -143,19 +164,57 @@ impl Gate {
     /// the claimed name is confirmed through here too.
     pub fn confirm_write(&self, dir: &Allowed, path: &str) -> Result<Allowed, Refusal> {
         let claimed = Path::new(path);
-        let resolved = if claimed.is_absolute() {
+        let (candidate, inside_by_construction) = if claimed.is_absolute() {
             if claimed.components().any(|c| matches!(c, Component::ParentDir)) {
                 return Err(self.refused("not_inside", &Wanted::new(path), claimed));
             }
-            claimed.to_path_buf()
+            (claimed.to_path_buf(), false)
         } else {
             if path.is_empty() || path.contains('/') || path.contains('\\') || path == "." || path == ".." {
                 return Err(self.refused_name("bad_leaf", path, dir));
             }
-            dir.0.join(path)
+            (dir.0.join(path), true)
+        };
+        // The path that is checked has to be the path that is opened. A name that
+        // is already there resolves to what it really is, so a link out of the
+        // folder is refused as the path it points at, which is the rule the
+        // reading door already follows. Joining a name and comparing the join
+        // admits a link that lands anywhere: the join is inside the folder and the
+        // file is not.
+        //
+        // A name that is not there yet cannot be a link, and the folder it is in
+        // was admitted by this gate. It is resolved through that folder when the
+        // folder exists, and taken as the admitted folder plus one name when it
+        // does not, because a folder the app is about to create has nothing to
+        // canonicalize yet and refusing it would refuse the ordinary case of an
+        // output directory that the conversion itself creates.
+        let resolved = if candidate.exists() {
+            self.resolve(&candidate)
+                .map_err(|kind| self.refused(kind, &Wanted::new(path), &candidate))?
+        } else if inside_by_construction {
+            let folder = std::fs::canonicalize(&dir.0).unwrap_or_else(|_| dir.0.clone());
+            match candidate.file_name() {
+                Some(leaf) => folder.join(leaf),
+                None => return Err(self.refused_name("bad_leaf", path, dir)),
+            }
+        } else {
+            // A name that is absolute keeps its own identity even when it is not
+            // there: it is resolved through its own parent, so a name outside the
+            // folder is refused as outside instead of being rewritten into the
+            // folder it was compared against.
+            self.resolve(&candidate)
+                .map_err(|kind| self.refused(kind, &Wanted::new(path), &candidate))?
         };
         if !resolved.starts_with(&dir.0) {
-            return Err(self.refused("not_inside", &Wanted::new(path), &resolved));
+            let kind = if std::fs::symlink_metadata(&candidate)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                "symlink_outside"
+            } else {
+                "not_inside"
+            };
+            return Err(self.refused(kind, &Wanted::new(path), &resolved));
         }
         Ok(Allowed(resolved))
     }
@@ -375,6 +434,91 @@ mod tests {
             let refusal = gate(&root).confirm_write(&dir, leaf).unwrap_err();
             assert_eq!(refusal.kind, "bad_leaf", "leaf {leaf:?}");
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A link inside the folder that points out of it is the path it points at,
+    /// and that path is outside. The door that writes refuses it as what it is,
+    /// which is what the door that reads already did: a gate with one door that
+    /// resolves and one that does not is a gate with the weaker door.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_root_is_refused_by_the_door_that_writes_too() {
+        let root = scratch("write-link-root");
+        let outside = scratch("write-link-outside");
+        let secret = outside.join("secret.txt");
+        std::fs::write(&secret, "not yours\n").expect("a file outside the root");
+        let link = root.join("note.txt");
+        std::os::unix::fs::symlink(&secret, &link).expect("a link out of the root");
+
+        let gate = gate(&root);
+        let dir = gate.write_dir(&Wanted::new(root.to_str().unwrap())).expect("the root is a folder");
+        let refusal = gate
+            .confirm_write(&dir, "note.txt")
+            .expect_err("a link out of the folder is not a name this gate will write");
+        assert_eq!(
+            refusal.kind, "symlink_outside",
+            "it is refused as the link it is: {}",
+            refusal.sentence
+        );
+        assert!(
+            refusal.sentence.contains(&*outside.to_string_lossy()),
+            "the sentence says where it really is: {}",
+            refusal.sentence
+        );
+        assert_eq!(
+            std::fs::read_to_string(&secret).expect("the file outside the root"),
+            "not yours\n",
+            "nothing was written through the link"
+        );
+
+        let reading = gate
+            .read_file(&Wanted::new(link.to_str().unwrap()))
+            .expect_err("the same link, read");
+        assert_eq!(
+            reading.kind, "symlink_outside",
+            "the two doors refuse the same path for the same reason"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// The name of a file that does not exist yet is still resolved through its
+    /// parent, so a name inside a folder is admitted and the path handed back is
+    /// the resolved one.
+    #[test]
+    fn a_new_name_inside_the_folder_is_admitted_and_resolved_through_its_parent() {
+        let root = scratch("write-new-name");
+        let gate = gate(&root);
+        let dir = gate.write_dir(&Wanted::new(root.to_str().unwrap())).expect("the root is a folder");
+        let allowed = gate.confirm_write(&dir, "fresh.pdf").expect("a name nobody has taken");
+        assert_eq!(
+            allowed.path(),
+            std::fs::canonicalize(&root).expect("the root").join("fresh.pdf"),
+            "the path handed out is the resolved one, not the join"
+        );
+        assert!(!allowed.path().exists(), "admitting a name does not create it");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A folder the app is about to create has nothing to canonicalize yet. The
+    /// ordinary conversion into a new directory has to keep working, so the name
+    /// is admitted inside the folder the gate already admitted.
+    #[test]
+    fn a_name_in_a_folder_that_does_not_exist_yet_is_admitted() {
+        let root = scratch("write-new-folder");
+        let gate = gate(&root);
+        let wanted = format!("{}/somewhere-else", root.display());
+        let dir = gate
+            .write_dir(&Wanted::new(&wanted))
+            .expect("a folder that is about to be made");
+        let allowed = gate.confirm_write(&dir, "fresh.md").expect("a name inside it");
+        assert!(
+            allowed.path().starts_with(dir.path()),
+            "the name is inside the folder it was given: {}",
+            allowed.display()
+        );
+        assert!(!allowed.path().exists(), "admitting a name does not create it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
