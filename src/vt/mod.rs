@@ -117,6 +117,12 @@ pub struct Grid {
     pub bad_utf8: u64,
     /// Control characters and sequences with no meaning in this slice.
     pub ignored_controls: u64,
+    /// The controls a program sent that this grid does not act on, by name, in
+    /// the order they were first seen. The count says something was refused;
+    /// the names say what to build next, and they are what a measurement run
+    /// prints so that "no program asked for it" can be checked rather than
+    /// argued.
+    pub ignored_seen: Vec<String>,
     /// The escape parser's own state: which sequence is open, and its
     /// parameters so far.
     parser: Parser,
@@ -165,6 +171,7 @@ impl Grid {
             bytes_in: 0,
             bad_utf8: 0,
             ignored_controls: 0,
+            ignored_seen: Vec::new(),
             parser: Parser::default(),
             reply: Vec::new(),
             scroll_top: 0,
@@ -330,9 +337,17 @@ impl Grid {
                 self.cursor_col = 0;
             }
             c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
-                self.ignored_controls += 1;
+                self.ignore(&format!("CTL {:02x}", c as u32));
             }
             c => self.print(c),
+        }
+    }
+
+    /// Count a control this grid does not act on, and remember its name once.
+    pub(super) fn ignore(&mut self, key: &str) {
+        self.ignored_controls += 1;
+        if self.ignored_seen.len() < 32 && !self.ignored_seen.iter().any(|k| k == key) {
+            self.ignored_seen.push(key.to_string());
         }
     }
 
@@ -354,7 +369,7 @@ impl Grid {
             if cell.mark.is_none() {
                 cell.mark = Some(c);
             } else {
-                self.ignored_controls += 1;
+                self.ignore("COMBINING second mark");
             }
             return;
         }

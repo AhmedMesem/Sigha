@@ -4591,6 +4591,14 @@ measured: None,
         Some(out)
     }
 
+    /// What programs in the terminal asked for and this build refused, and how
+    /// many times in all, for the summary a measurement run prints.
+    pub fn term_ignored(&self) -> Option<(u64, Vec<String>)> {
+        let t = self.term.as_ref()?;
+        let g = t.grid.borrow();
+        Some((g.ignored_controls, g.ignored_seen.clone()))
+    }
+
     /// Whether the terminal is the tab on screen. The keys the window takes are
     /// decided by this: in the terminal a ctrl and a letter is the child's.
     pub fn terminal_has_focus(&self) -> bool {
