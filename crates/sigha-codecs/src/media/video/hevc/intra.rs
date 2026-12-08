@@ -276,6 +276,12 @@ impl Neighbours {
         if pred_mode >= 18 {
             
             let mut refv = vec![0i32; 3 * n_tbs + 1];
+            // 3n+1 entries indexed at an offset of n, so the fill covers reference
+            // positions -n through 2n. The widest read is c + i_idx + 2 + n with
+            // i_idx = ((y+1)*angle)>>5, which at n = 4 and angle 26 lands on index 3n,
+            // the last element; a negative angle reads at worst one index above the
+            // lowest cell the extension writes. Every index read here is one the fill
+            // writes, so nothing depends on the zeroed default.
             for x in 0..=n {
                 refv[(x + n) as usize] = self.p_top(x - 1);
             }
@@ -315,6 +321,12 @@ impl Neighbours {
             }
         } else {
             let mut refv = vec![0i32; 3 * n_tbs + 1];
+            // 3n+1 entries indexed at an offset of n, so the fill covers reference
+            // positions -n through 2n. The widest read is c + i_idx + 2 + n with
+            // i_idx = ((y+1)*angle)>>5, which at n = 4 and angle 26 lands on index 3n,
+            // the last element; a negative angle reads at worst one index above the
+            // lowest cell the extension writes. Every index read here is one the fill
+            // writes, so nothing depends on the zeroed default.
             for x in 0..=n {
                 refv[(x + n) as usize] = self.p_left(x - 1);
             }
