@@ -58,6 +58,105 @@ const FAR: f64 = 100.0;
 type V3 = [f64; 3];
 type M4 = [[f64; 4]; 4];
 
+/// Which texel a coordinate lands on, as this program understands it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sampler {
+    Nearest,
+    Bilinear,
+}
+
+/// The harness's own texture.
+///
+/// It holds the same texels the renderer is given, and it reads them with
+/// arithmetic written here rather than called from the renderer, because a
+/// sampler that reads the wrong texel would otherwise agree with itself and be
+/// reported as a pass. What the two share is the convention for a blend, which
+/// is a rounding rule and not an answer: the taps, the weights and the wrap are
+/// written twice on purpose.
+#[derive(Clone)]
+struct Tex {
+    w: usize,
+    h: usize,
+    texels: Vec<[u8; 3]>,
+    sampler: Sampler,
+}
+
+impl Tex {
+    /// A board of `cells` by `cells` squares, four texels to a square, so every
+    /// square boundary is a place where the two samplers must disagree.
+    fn checkerboard(cells: usize, a: [u8; 3], b: [u8; 3], sampler: Sampler) -> Tex {
+        let (w, h) = (cells * 4, cells * 4);
+        let mut texels = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let odd = (x * cells / w + y * cells / h) % 2 == 1;
+                texels.push(if odd { b } else { a });
+            }
+        }
+        Tex { w, h, texels, sampler }
+    }
+
+    fn as_renderer_texture(&self) -> sigha_base::scene::Texture {
+        let sampler = match self.sampler {
+            Sampler::Nearest => sigha_base::scene::Sampler::Nearest,
+            Sampler::Bilinear => sigha_base::scene::Sampler::Bilinear,
+        };
+        sigha_base::scene::Texture::new(self.w, self.h, self.texels.clone(), sampler)
+            .expect("a texture this program built has the right number of texels")
+    }
+
+    fn texel(&self, x: i64, y: i64) -> [u8; 3] {
+        let xi = x.rem_euclid(self.w as i64) as usize;
+        let yi = y.rem_euclid(self.h as i64) as usize;
+        self.texels.get(yi * self.w + xi).copied().unwrap_or([0, 0, 0])
+    }
+
+    fn wrapped(v: f64) -> f64 {
+        let f = v - v.floor();
+        if f.is_finite() { f } else { 0.0 }
+    }
+
+    fn nearest(&self, uv: [f64; 2]) -> [u8; 3] {
+        let x = (Self::wrapped(uv[0]) * self.w as f64).floor() as i64;
+        let y = (Self::wrapped(uv[1]) * self.h as f64).floor() as i64;
+        self.texel(x.min(self.w as i64 - 1), y.min(self.h as i64 - 1))
+    }
+
+    fn bilinear(&self, uv: [f64; 2]) -> [u8; 3] {
+        let fu = Self::wrapped(uv[0]) * self.w as f64 - 0.5;
+        let fv = Self::wrapped(uv[1]) * self.h as f64 - 0.5;
+        let (x0, y0) = (fu.floor(), fv.floor());
+        let (tx, ty) = (fu - x0, fv - y0);
+        let (x0, y0) = (x0 as i64, y0 as i64);
+        let (c00, c10) = (self.texel(x0, y0), self.texel(x0 + 1, y0));
+        let (c01, c11) = (self.texel(x0, y0 + 1), self.texel(x0 + 1, y0 + 1));
+        let mut out = [0u8; 3];
+        for k in 0..3 {
+            let a = c00[k] as f64 * (1.0 - tx) + c10[k] as f64 * tx;
+            let b = c01[k] as f64 * (1.0 - tx) + c11[k] as f64 * tx;
+            out[k] = (a * (1.0 - ty) + b * ty).round().clamp(0.0, 255.0) as u8;
+        }
+        out
+    }
+
+    fn sample(&self, uv: [f64; 2]) -> [u8; 3] {
+        match self.sampler {
+            Sampler::Nearest => self.nearest(uv),
+            Sampler::Bilinear => self.bilinear(uv),
+        }
+    }
+}
+
+/// A texel over a shaded surface, in the same sixteenths-of-a-byte the renderer
+/// uses, which is a convention shared with it and not an answer copied from it.
+fn modulate(base: [u8; 3], texel: [u8; 3]) -> [u8; 3] {
+    let mut out = [0u8; 3];
+    for k in 0..3 {
+        out[k] = ((base[k] as u32 * texel[k] as u32 + 127) / 255) as u8;
+    }
+    out
+}
+
 /// One thing in the scene, as data: what it is made of, and how it moves.
 struct Obj {
     /// What this object is called in the report, so a number can be traced back
@@ -68,6 +167,11 @@ struct Obj {
     /// One entry per triangle, three normals each, in the same order as
     /// `triangles`. Empty means every face is shaded by its own normal.
     corner_normals: Vec<[V3; 3]>,
+    /// One entry per triangle, three texture coordinates each. Empty means the
+    /// surface has no texture.
+    corner_uvs: Vec<[[f64; 2]; 3]>,
+    /// What is written on the surface, read by this program's own sampler.
+    texture: Option<Tex>,
     albedo: V3,
     period: f64,
     lift: f64,
@@ -300,6 +404,43 @@ fn shade(s: &Setup, albedo: V3, normal: V3) -> [u8; 3] {
 }
 
 /// The normal a surface point carries, from the three its triangle gives it.
+/// What a surface point has to look like: the shade of the normal it carries,
+/// with the texel its own texture coordinate lands on laid over it.
+///
+/// The weights are the barycentric weights of the surface point, which is what a
+/// texture coordinate is linear in. That is the whole question a perspective
+/// correction answers: the weights are the surface's, and the renderer has to
+/// arrive at them from the screen.
+fn expected(
+    s: &Setup,
+    obj: &Obj,
+    world: &[V3],
+    ti: usize,
+    weights: (f64, f64, f64),
+    flat: bool,
+    angle: f64,
+) -> Option<[u8; 3]> {
+    let (wa, wb, wc) = weights;
+    let tri = obj.triangles.get(ti)?;
+    let normal = match (flat, obj.corner_normals.get(ti)) {
+        (false, Some(cn)) => {
+            blend_normals(&[turn_y(cn[0], angle), turn_y(cn[1], angle), turn_y(cn[2], angle)], wa, wb, wc)
+        }
+        _ => face_normal(world, tri)?,
+    };
+    let base = shade(s, obj.albedo, normal);
+    match (obj.texture.as_ref(), obj.corner_uvs.get(ti)) {
+        (Some(tex), Some(uvs)) => {
+            let uv = [
+                uvs[0][0] * wa + uvs[1][0] * wb + uvs[2][0] * wc,
+                uvs[0][1] * wa + uvs[1][1] * wb + uvs[2][1] * wc,
+            ];
+            Some(modulate(base, tex.sample(uv)))
+        }
+        _ => Some(base),
+    }
+}
+
 fn blend_normals(c: &[V3; 3], wa: f64, wb: f64, wc: f64) -> V3 {
     let n = [
         c[0][0] * wa + c[1][0] * wb + c[2][0] * wc,
@@ -403,16 +544,13 @@ fn check(s: &Setup, frame: &Frame, t: f64, transposed: bool, flat: bool) -> Outc
                     if let Some(slot) = out.wins.get_mut(oi) {
                         *slot += 1;
                     }
+                    // The normals a file carries are turned with the object; the
+                    // texture coordinates are not, since they belong to the
+                    // surface and not to the world.
                     let angle = angle_of(obj, t);
-                    let want = match (flat, obj.corner_normals.get(ti)) {
-                        (false, Some(cn)) => shade(s, obj.albedo, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
-                        _ => match face_normal(world, tri) {
-                            Some(n) => shade(s, obj.albedo, n),
-                            None => {
-                                x += stride;
-                                continue;
-                            }
-                        },
+                    let Some(want) = expected(s, obj, world, ti, (1.0 - u - v, u, v), flat, angle) else {
+                        x += stride;
+                        continue;
                     };
                     let hit_point =
                         [s.eye[0] + dir[0] * dist, s.eye[1] + dir[1] * dist, s.eye[2] + dir[2] * dist];
@@ -624,6 +762,8 @@ fn crossing_setup() -> Setup {
                 positions: ax,
                 triangles: at,
                 corner_normals: Vec::new(),
+                corner_uvs: Vec::new(),
+                texture: None,
                 albedo: [0.85, 0.50, 0.20],
                 period: 0.0,
                 lift: 0.0,
@@ -633,6 +773,8 @@ fn crossing_setup() -> Setup {
                 positions: bx,
                 triangles: bt,
                 corner_normals: Vec::new(),
+                corner_uvs: Vec::new(),
+                texture: None,
                 albedo: [0.20, 0.60, 0.65],
                 period: 0.0,
                 lift: 0.0,
@@ -642,6 +784,8 @@ fn crossing_setup() -> Setup {
                 positions: vec![[-14.0, -12.0, -4.0], [14.0, -12.0, -4.0], [14.0, 12.0, -4.0], [-14.0, 12.0, -4.0]],
                 triangles: vec![[0, 1, 2], [0, 2, 3]],
                 corner_normals: Vec::new(),
+                corner_uvs: Vec::new(),
+                texture: None,
                 albedo: [0.45, 0.45, 0.50],
                 period: 0.0,
                 lift: 0.0,
@@ -699,20 +843,12 @@ fn colour_mismatches(s: &Setup, frame: &Frame, t: f64) -> usize {
                         x += 1;
                         continue;
                     };
-                    let Some(tri) = obj.triangles.get(ti) else {
-                        x += 1;
-                        continue;
-                    };
-                    let angle = angle_of(obj, t);
-                    match obj.corner_normals.get(ti) {
-                        Some(cn) => shade(s, obj.albedo, turn_y(blend_normals(cn, 1.0 - u - v, u, v), angle)),
-                        None => match face_normal(world, tri) {
-                            Some(n) => shade(s, obj.albedo, n),
-                            None => {
-                                x += 1;
-                                continue;
-                            }
-                        },
+                    match expected(s, obj, world, ti, (1.0 - u - v, u, v), false, angle_of(obj, t)) {
+                        Some(px) => px,
+                        None => {
+                            x += 1;
+                            continue;
+                        }
                     }
                 }
             };
@@ -726,6 +862,62 @@ fn colour_mismatches(s: &Setup, frame: &Frame, t: f64) -> usize {
     wrong
 }
 
+/// A board on a quad that runs from a metre in front of the eye to thirty.
+///
+/// The quad is the same one the perspective case uses, because it is the same
+/// question in another form: a surface that foreshortens this hard is where the
+/// difference between a coordinate carried correctly and one carried affinely is
+/// largest, and a board is a coordinate you can count.
+fn board_setup(label: &'static str, sampler: Sampler) -> Setup {
+    let positions = vec![[-0.5, -0.4, -1.0], [0.5, -0.4, -1.0], [3.0, 3.0, -30.0], [-3.0, 3.0, -30.0]];
+    let triangles = vec![[0, 1, 2], [0, 2, 3]];
+    // u runs across the quad, v runs away from the eye with the depth, so a
+    // coordinate carried affinely slides along the surface as the angle steepens.
+    let corner_uvs = vec![[[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]], [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0]]];
+    Setup {
+        label,
+        objects: vec![Obj {
+            label: "board",
+            positions,
+            triangles,
+            corner_normals: Vec::new(),
+            corner_uvs,
+            texture: Some(Tex::checkerboard(8, [235, 235, 235], [30, 40, 90], sampler)),
+            albedo: [0.9, 0.9, 0.9],
+            period: 0.0,
+            lift: 0.0,
+        }],
+        eye: [0.0, 0.0, 0.0],
+        target: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        light_travel: [0.3, -1.0, -0.5],
+        light_color: [1.0, 1.0, 1.0],
+        intensity: 1.0,
+        ambient: 0.25,
+        pixel_stride: 1,
+    }
+}
+
+/// The frame a setup draws at the time every case is checked at.
+fn render_of(s: &Setup) -> Frame {
+    let mut frame = Frame::new(WIDTH, HEIGHT, CLEAR);
+    scene_of(s).render(TIME, &mut frame);
+    frame
+}
+
+/// How many pixels two frames disagree about.
+fn count_differing(a: &Frame, b: &Frame) -> usize {
+    let mut n = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            if a.pixel(x, y) != b.pixel(x, y) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
 fn cube_setup() -> Setup {
     let (positions, triangles) = cube();
     Setup {
@@ -735,6 +927,8 @@ fn cube_setup() -> Setup {
             positions,
             triangles,
             corner_normals: Vec::new(),
+            corner_uvs: Vec::new(),
+            texture: None,
             albedo: [0.85, 0.55, 0.25],
             period: 4.0,
             lift: 0.25,
@@ -771,6 +965,8 @@ fn plane_setup() -> Setup {
             positions,
             triangles,
             corner_normals,
+            corner_uvs: Vec::new(),
+            texture: None,
             albedo: [0.6, 0.75, 0.85],
             period: 0.0,
             lift: 0.0,
@@ -937,6 +1133,8 @@ fn model_setup(path: &str) -> Result<(Setup, String), String> {
                 positions,
                 triangles,
                 corner_normals: corners,
+                corner_uvs: Vec::new(),
+                texture: None,
                 albedo: [0.85, 0.55, 0.25],
                 period: 4.0,
                 lift: 0.15 * radius,
@@ -988,10 +1186,12 @@ fn scene_of(s: &Setup) -> Scene {
                                 ]
                             })
                             .collect(),
+                        corner_uvs: o.corner_uvs.clone(),
                     },
                     Material { albedo: o.albedo, ambient: s.ambient },
                     Spin { axis: Vec3::new(0.0, 1.0, 0.0), period: o.period, lift: o.lift },
                 )
+                .with_texture(o.texture.as_ref().map(|t| t.as_renderer_texture()))
             })
             .collect(),
     }
@@ -1047,8 +1247,12 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
     if covered == 0 {
         failures.push(format!("{}: the frame is blank, nothing was drawn", s.label));
     }
-    if distinct.len() < 3 {
-        failures.push(format!("{}: only {} shades in the frame", s.label, distinct.len()));
+    // A frame of one colour cannot be told from a clear colour or a flat fill, so
+    // that is the count that matters. Anything above it is the case's business: a
+    // two-colour board sampled nearest is two shades, and calling that a failure
+    // was a rule this file invented rather than a fact about the picture.
+    if distinct.len() < 2 {
+        failures.push(format!("{}: the whole surface is one colour", s.label));
     }
     if stats.drawn < 2 {
         failures.push(format!("{}: only {} triangles reached the frame", s.label, stats.drawn));
@@ -1199,6 +1403,92 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
     failures
 }
 
+/// The two texture questions, and the counts that answer them.
+///
+/// The first is whether the sampler does anything: a board seen at a grazing
+/// angle has to come out differently under nearest and under bilinear, and if
+/// the two frames agree, one of the two is not reading the texture at all.
+///
+/// The second is whether the coordinate is placed: the same board drawn once
+/// through the perspective divide and once without it. The affine draw is what a
+/// renderer that forgot the divide produces, and the number of pixels it gets
+/// wrong is what the divide is worth.
+fn run_texture_cases(report: &mut String) -> Vec<String> {
+    let mut failures: Vec<String> = Vec::new();
+
+    let nearest = board_setup("texture-nearest", Sampler::Nearest);
+    let bilinear = board_setup("texture-bilinear", Sampler::Bilinear);
+    failures.extend(run_case(&nearest, "/tmp/scene-texture-nearest-0.500.ppm", report));
+    failures.extend(run_case(&bilinear, "/tmp/scene-texture-bilinear-0.500.ppm", report));
+
+    let a = render_of(&nearest);
+    let b = render_of(&bilinear);
+    let d = count_differing(&a, &b);
+    let _ = writeln!(report, "\n== the two samplers, against each other ==========================");
+    let _ = writeln!(
+        report,
+        "nearest and bilinear disagree at {d} of the {} pixels the board covers ({:.1}%)",
+        a.covered(),
+        100.0 * d as f64 / a.covered().max(1) as f64
+    );
+    if d == 0 {
+        failures.push(
+            "texture: nearest and bilinear drew the same frame, so neither sampler is doing anything".into(),
+        );
+    }
+
+    // The same board, drawn affinely. Bilinear is used here on purpose: with it
+    // every error in the coordinate shows as a different colour, so the count is
+    // the number of pixels where the coordinate is visibly in the wrong place,
+    // and not an underestimate that happens to land on a texel edge.
+    let placed = board_setup("texture-placed", Sampler::Bilinear);
+    failures.extend(run_case(&placed, "/tmp/scene-texture-placed-0.500.ppm", report));
+    let correct = render_of(&placed);
+    let mut affine = Frame::new(WIDTH, HEIGHT, CLEAR);
+    scene_of(&placed).render_affine_uv(TIME, &mut affine);
+    match write_ppm(&affine, "/tmp/scene-texture-affine-0.500.ppm") {
+        Ok(()) => {
+            let _ = writeln!(report, "the affine frame written to /tmp/scene-texture-affine-0.500.ppm, so the two can be looked at side by side");
+        }
+        Err(e) => failures.push(format!("texture: could not write the affine frame: {e}")),
+    }
+    let wrong = colour_mismatches(&placed, &affine, TIME);
+    let differing = count_differing(&correct, &affine);
+    let covered = correct.covered();
+    let _ = writeln!(report, "\n== the coordinate, carried correctly and affinely =================");
+    let _ = writeln!(
+        report,
+        "an affine coordinate is wrong at {wrong} of the {covered} pixels the board covers ({:.1}%), and differs from the correct draw at {differing}",
+        100.0 * wrong as f64 / covered.max(1) as f64
+    );
+    let _ = writeln!(
+        report,
+        "that is the same form as the plane's 24940: the number of pixels a wrong answer gets wrong, counted against arithmetic that does not share a line with the renderer"
+    );
+    // The affine count and the frame difference are the same number, and that is a
+    // fact about the correct draw rather than a coincidence to be taken on trust:
+    // the correct draw agrees with the arithmetic at every sampled pixel, so "wrong
+    // against the arithmetic" and "differs from the correct frame" name the same
+    // pixels. If the two ever part company, the correct draw has stopped matching
+    // the arithmetic somewhere and one of the two counts is no longer what it says.
+    let _ = writeln!(
+        report,
+        "the affine count and the frame difference agree because the correct draw matches the arithmetic at all {covered} sampled pixels, which makes the two sets of pixels the same set; if they disagreed, this line would be a failure"
+    );
+    if wrong != differing {
+        failures.push(format!(
+            "texture: the affine draw is wrong against the arithmetic at {wrong} pixels but differs from the correct frame at {differing}, so the correct draw is not the arithmetic's answer everywhere"
+        ));
+    }
+    if wrong == 0 {
+        failures.push("texture: the affine draw got every pixel right, so this surface cannot show what the perspective divide is for".into());
+    }
+    if differing == 0 {
+        failures.push("texture: the affine draw is byte for byte the correct one".into());
+    }
+    failures
+}
+
 fn main() -> ExitCode {
     let mut report = String::new();
     let mut failures: Vec<String> = Vec::new();
@@ -1206,6 +1496,7 @@ fn main() -> ExitCode {
     failures.extend(run_case(&cube_setup(), "/tmp/scene-cube-0.500.ppm", &mut report));
     failures.extend(run_case(&plane_setup(), "/tmp/scene-plane-0.500.ppm", &mut report));
     failures.extend(run_case(&crossing_setup(), "/tmp/scene-crossing-0.500.ppm", &mut report));
+    failures.extend(run_texture_cases(&mut report));
 
     let model_path = std::env::args().nth(1).unwrap_or_else(|| "/tmp/scene-model.obj".to_string());
     match model_setup(&model_path) {

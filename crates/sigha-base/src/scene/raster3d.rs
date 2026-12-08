@@ -25,17 +25,36 @@
 use super::frame::{Frame, Stats};
 use super::mat::{Vec3, Vec4};
 
-/// A vertex in clip space, with the normal it carries to the fragment.
+/// A vertex in clip space, with the normal and the texture coordinate it carries
+/// to the fragment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
     pub clip: Vec4,
     pub normal: Vec3,
+    /// Where this vertex sits on the texture. Zero for a surface with no texture.
+    pub uv: [f64; 2],
 }
 
 impl Vertex {
     pub const fn new(clip: Vec4, normal: Vec3) -> Vertex {
-        Vertex { clip, normal }
+        Vertex { clip, normal, uv: [0.0, 0.0] }
     }
+
+    pub const fn new_uv(clip: Vec4, normal: Vec3, uv: [f64; 2]) -> Vertex {
+        Vertex { clip, normal, uv }
+    }
+}
+
+/// How a texture coordinate is carried from the vertices to the pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interp {
+    /// Each screen weight divided by that vertex's `w`, which recovers the
+    /// weights the surface point actually has. This is the right one.
+    Perspective,
+    /// The screen weights themselves. This is what a renderer that forgot the
+    /// divide does, it is wrong on any surface seen at an angle, and it is here
+    /// so a check can count the pixels it gets wrong.
+    Affine,
 }
 
 /// A vertex after the divide and the viewport transform.
@@ -46,6 +65,7 @@ struct Screen {
     z: f64,
     inv_w: f64,
     normal: Vec3,
+    uv: [f64; 2],
 }
 
 /// Below this width in front of the camera a vertex has no place on screen, so
@@ -94,7 +114,8 @@ pub fn clip_near(poly: &[Vertex]) -> Vec<Vertex> {
                     cur.normal.y + (next.normal.y - cur.normal.y) * t,
                     cur.normal.z + (next.normal.z - cur.normal.z) * t,
                 );
-                out.push(Vertex::new(Vec4::new(hit.x, hit.y, hit.z, NEAR_W), normal));
+                let uv = [cur.uv[0] + (next.uv[0] - cur.uv[0]) * t, cur.uv[1] + (next.uv[1] - cur.uv[1]) * t];
+                out.push(Vertex::new_uv(Vec4::new(hit.x, hit.y, hit.z, NEAR_W), normal, uv));
             }
         }
     }
@@ -114,6 +135,7 @@ fn to_screen(v: Vertex, width: u32, height: u32) -> Option<Screen> {
         z: ndc.z,
         inv_w: 1.0 / v.clip.w,
         normal: v.normal,
+        uv: v.uv,
     })
 }
 
@@ -121,7 +143,8 @@ fn to_screen(v: Vertex, width: u32, height: u32) -> Option<Screen> {
 /// each pixel from the normal that reaches it, and keeping the nearer of two
 /// surfaces at every pixel.
 pub fn fill(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> [u8; 3], stats: &mut Stats) {
-    raster(frame, poly, shade, stats, true);
+    let mut flat = |n: Vec3, _uv: [f64; 2]| shade(n);
+    raster(frame, poly, &mut flat, stats, true, Interp::Perspective);
 }
 
 /// The same draw with the depth test turned off: every fragment is written and
@@ -132,15 +155,37 @@ pub fn fill(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> 
 /// convenient. A frame drawn this way is painter's algorithm with a perfect
 /// painter, and it is wrong wherever two surfaces cross.
 pub fn fill_paint_over(frame: &mut Frame, poly: &[Vertex], shade: &mut impl FnMut(Vec3) -> [u8; 3], stats: &mut Stats) {
-    raster(frame, poly, shade, stats, false);
+    let mut flat = |n: Vec3, _uv: [f64; 2]| shade(n);
+    raster(frame, poly, &mut flat, stats, false, Interp::Perspective);
+}
+
+/// Draws a convex polygon whose fragments carry texture coordinates, asking
+/// `shade` for the colour of each pixel from the normal and the coordinate that
+/// reach it.
+///
+/// The coordinate arrives at the pixel the same way the normal does, and for the
+/// same reason: the screen weights of a point are not the barycentric weights of
+/// the surface under it. A texture mapped with the screen's own weights swims
+/// across a surface seen at an angle, and the swim is not a small error: it is
+/// the difference between a board whose squares stay square and one that bends.
+pub fn fill_textured(
+    frame: &mut Frame,
+    poly: &[Vertex],
+    shade: &mut impl FnMut(Vec3, [f64; 2]) -> [u8; 3],
+    stats: &mut Stats,
+    interp: Interp,
+    depth_test: bool,
+) {
+    raster(frame, poly, shade, stats, depth_test, interp);
 }
 
 fn raster(
     frame: &mut Frame,
     poly: &[Vertex],
-    shade: &mut impl FnMut(Vec3) -> [u8; 3],
+    shade: &mut dyn FnMut(Vec3, [f64; 2]) -> [u8; 3],
     stats: &mut Stats,
     depth_test: bool,
+    interp: Interp,
 ) {
     let mut pts: Vec<Screen> = Vec::with_capacity(poly.len());
     for v in poly {
@@ -158,7 +203,7 @@ fn raster(
             continue;
         };
         stats.triangles += 1;
-        triangle(frame, first, b, c, shade, stats, depth_test);
+        triangle(frame, first, b, c, shade, stats, depth_test, interp);
     }
 }
 
@@ -167,9 +212,10 @@ fn triangle(
     a: Screen,
     b: Screen,
     c: Screen,
-    shade: &mut impl FnMut(Vec3) -> [u8; 3],
+    shade: &mut dyn FnMut(Vec3, [f64; 2]) -> [u8; 3],
     stats: &mut Stats,
     depth_test: bool,
+    interp: Interp,
 ) {
     let twice_area = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
     if !twice_area.is_finite() || twice_area.abs() < 1e-12 {
@@ -238,7 +284,27 @@ fn triangle(
             } else {
                 p0.normal
             };
-            let color = shade(normal);
+            // The texture coordinate takes the same weights the normal does
+            // when the answer has to be right, and the screen's own weights when
+            // it is deliberately wrong.
+            let uv = match interp {
+                Interp::Perspective => {
+                    let sum = k0 + k1 + k2;
+                    if sum.abs() > 1e-12 {
+                        [
+                            (p0.uv[0] * k0 + p1.uv[0] * k1 + p2.uv[0] * k2) / sum,
+                            (p0.uv[1] * k0 + p1.uv[1] * k1 + p2.uv[1] * k2) / sum,
+                        ]
+                    } else {
+                        p0.uv
+                    }
+                }
+                Interp::Affine => [
+                    w0 * p0.uv[0] + w1 * p1.uv[0] + w2 * p2.uv[0],
+                    w0 * p0.uv[1] + w1 * p1.uv[1] + w2 * p2.uv[1],
+                ],
+            };
+            let color = shade(normal, uv);
             let wrote = if depth_test {
                 frame.plot(x as u32, y as u32, z, color)
             } else {
