@@ -8482,3 +8482,42 @@ mod open_files_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod open_files_shot {
+    use super::*;
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(crate::wui::text::Fonts {
+            mono: None,
+            arabic: crate::wui::text::Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: crate::wui::text::Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    /// The open files panel as it now opens from the magnifier: the panel with
+    /// the files in it and the count in its header, drawn by the window's own
+    /// paint code into a buffer rather than onto a display.
+    #[test]
+    #[ignore = "writes the open files panel sheet; run with --ignored when you want one"]
+    fn write_the_open_files_panel() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.view = VIEW_SEARCH;
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/rail-panel.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
+    }
+}
