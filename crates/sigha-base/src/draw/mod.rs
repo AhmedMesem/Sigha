@@ -27,6 +27,7 @@
 
 pub mod aci;
 pub mod dxf;
+pub mod dwg;
 pub mod model;
 pub mod view;
 
@@ -34,14 +35,20 @@ pub use model::*;
 
 use std::path::Path;
 
-/// Read a drawing by extension. `.dxf` today; a `.dwg` is refused by the app's
-/// sniffing before it reaches here, and anything else is refused by name.
+/// Read a drawing by extension. `.dxf` today; a `.dwg` is refused here by name and
+/// by the version its header states, and anything else is refused by name.
 pub fn read_path(path: &Path) -> Result<(Drawing, Report), Error> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "dxf" => {
             let bytes = std::fs::read(path).map_err(Error::io)?;
             dxf::read(&bytes)
+        }
+        // A DWG is refused, not attempted: the version is read out of the six
+        // bytes the format states it in, and nothing else is touched.
+        "dwg" => {
+            let head = std::fs::read(path).map_err(Error::io)?;
+            Err(Error::Unsupported { feature: "DWG".into(), detail: dwg::refusal(&head) })
         }
         other => Err(Error::Unsupported { feature: format!("drawing extension .{other}"), detail: "expected .dxf".into() }),
     }
