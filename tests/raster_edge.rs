@@ -289,3 +289,41 @@ fn a_triangle_a_tenth_of_a_pixel_past_the_edge_draws_the_part_inside() {
         );
     }
 }
+
+/// A column left of the band's box reads as nothing, not as the box's first
+/// column.
+///
+/// The band's box starts at the leftmost column the shape's geometry reaches,
+/// and the widened span reaches one column further left than that. Reading that
+/// column as the box's column zero paints it with the coverage of the first
+/// column, which is a wrong pixel at the edge of every shape whose box does not
+/// start at the frame's edge, and a wrong pixel at the edge is the kind of
+/// defect that gets read as an antialiasing artefact and dismissed.
+///
+/// Asserted per row against the coverage path over the same corners: the first
+/// and last painted columns of a row are the first and last columns the
+/// geometry covers in that row.
+#[test]
+fn the_leftmost_painted_column_is_the_one_the_geometry_covers() {
+    for q in [
+        stroke((12.4, 4.0), (24.0, 28.0), 2.0),
+        stroke((9.7, 2.0), (26.0, 20.0), 1.2),
+        [(10.3f32, 6.0f32), (22.0, 6.0), (22.0, 26.0), (10.3, 26.0)],
+    ] {
+        let px = draw(q);
+        let tile = mask(q);
+        for y in 0..H {
+            let row = |v: &dyn Fn(u32) -> bool| -> Option<(u32, u32)> {
+                let first = (0..W).find(|&x| v(x))?;
+                let last = (0..W).rev().find(|&x| v(x))?;
+                Some((first, last))
+            };
+            let painted = row(&|x| px[((y * W + x) * 4) as usize] != 0);
+            let covered = row(&|x| tile[(y * W + x) as usize] != 0);
+            assert_eq!(
+                painted, covered,
+                "row {y}: painted columns {painted:?}, the geometry covers {covered:?}"
+            );
+        }
+    }
+}
