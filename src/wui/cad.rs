@@ -69,7 +69,7 @@ impl CadPane {
     /// How many quads this pane draws at a size: the number a person sees as
     /// segments, and the number to quote when asking whether a frame is fast.
     pub fn quads_at(&self, size: Size) -> usize {
-        self.view_at(size).strokes(&self.drawing, self.line_px).len()
+        self.view_at(size).strokes_weighted(&self.drawing, self.line_px).len()
     }
 
     /// Everything this pane draws, in draw order: the page, then two triangles
