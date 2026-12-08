@@ -31,6 +31,12 @@ pub struct ProbeOpts {
     pub settle_ms: u64,
     /// Give up on a child that will not settle.
     pub timeout_ms: u64,
+    /// A second size to move the child to after the first command, which is
+    /// how a divider drag reaches the child in the window. The dump then holds
+    /// what the child printed before the move and after it.
+    pub resize: Option<(usize, usize)>,
+    /// A second command, typed after the resize.
+    pub then: Option<String>,
 }
 
 impl Default for ProbeOpts {
@@ -46,6 +52,8 @@ impl Default for ProbeOpts {
             // before it stops talking is a dump of a half-drawn screen.
             settle_ms: 120,
             timeout_ms: 20_000,
+            resize: None,
+            then: None,
         }
     }
 }
@@ -100,6 +108,15 @@ pub fn run(opts: &ProbeOpts) -> Res<()> {
         term.set_capture(path)?;
     }
     drive(&mut term, &cmd, opts.settle_ms, opts.timeout_ms);
+    if let Some((rows, cols)) = opts.resize {
+        // The same call the window makes when the divider moves: the grid, then
+        // the child's own idea of the screen through the pty.
+        term.fit(rows, cols)?;
+        println!("term: resized to {rows}x{cols}");
+        if let Some(next) = &opts.then {
+            drive(&mut term, next, opts.settle_ms, opts.timeout_ms);
+        }
+    }
     let dump = {
         let grid = term.grid.borrow();
         dump_text(&grid, opts.rows(), opts.cols())

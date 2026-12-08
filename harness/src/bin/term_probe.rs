@@ -19,6 +19,19 @@ fn main() {
             "--rows" => opts.rows = num(args.next(), "--rows") as usize,
             "--cols" => opts.cols = num(args.next(), "--cols") as usize,
             "--settle-ms" => opts.settle_ms = num(args.next(), "--settle-ms"),
+            "--resize" => {
+                let v = args.next().unwrap_or_default();
+                match v.split_once('x').and_then(|(r, c)| {
+                    Some((r.parse::<usize>().ok()?, c.parse::<usize>().ok()?))
+                }) {
+                    Some(rc) => opts.resize = Some(rc),
+                    None => {
+                        eprintln!("--resize needs rowsxcols, such as 12x50");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            "--then" => opts.then = args.next(),
             "--timeout-ms" => opts.timeout_ms = num(args.next(), "--timeout-ms"),
             "--help" | "-h" => {
                 usage();
@@ -50,6 +63,7 @@ fn num(value: Option<String>, flag: &str) -> u64 {
 fn usage() {
     eprintln!("usage: term_probe --cmd <command> [--dump out.txt] [--capture out.bin] [--rows R] [--cols C]");
     eprintln!("       term_probe --replay out.bin [--dump out.txt] [--rows R] [--cols C]");
+    eprintln!("       term_probe --cmd <command> --resize RxC --then <command>   (the divider moving)");
     eprintln!("Runs a command in a real child on a real pty and writes the grid as text and as");
     eprintln!("per-cell attributes, or rebuilds that grid offline from the child's own bytes.");
 }
