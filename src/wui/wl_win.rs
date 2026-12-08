@@ -50,7 +50,6 @@ struct Types<const N: usize>([*const Interface; N]);
 unsafe impl<const N: usize> Sync for Types<N> {}
 
 static XDG_GET_SURFACE_TYPES: Types<2> = Types([&XDG_SURFACE, std::ptr::null()]);
-static XDG_GET_TOPLEVEL_TYPES: Types<1> = Types([&XDG_TOPLEVEL]);
 
 static XDG_WM_BASE_REQUESTS: [Message; 4] = [
     msg(c"destroy", c""),
