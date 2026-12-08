@@ -959,6 +959,10 @@ impl Widget for FileIcon {
     }
 }
 
+/// The room a shadow needs outside the box of the thing it sits under.
+pub const SHADOW_MARGIN_X: f32 = 2.0 * SHADOW_SPREAD;
+pub const SHADOW_MARGIN_Y: f32 = 2.0 * SHADOW_SPREAD + SHADOW_DOWN;
+
 pub struct Shadow {
     
     pub r: f32,
@@ -967,8 +971,8 @@ pub struct Shadow {
     pub child: Box<dyn Widget>,
 }
 
-const SHADOW_SPREAD: f32 = 6.0;
-const SHADOW_DOWN: f32 = 2.0;
+const SHADOW_SPREAD: f32 = 16.0;
+const SHADOW_DOWN: f32 = 4.0;
 
 impl Widget for Shadow {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
@@ -990,12 +994,12 @@ impl Widget for Shadow {
     }
 
     fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
-        const RINGS: u32 = 4;
+        const RINGS: u32 = 6;
         let step = SHADOW_SPREAD / RINGS as f32;
         for i in 0..RINGS {
             
             let grow = (RINGS - i) as f32 * step;
-            let a = self.alpha * 0.22 * ((i + 1) as f32 / RINGS as f32);
+            let a = self.alpha * 0.34 * ((i + 1) as f32 / RINGS as f32);
             out.push(Cmd::RoundRect {
                 x: origin.0 + SHADOW_SPREAD - grow,
                 y: origin.1 + SHADOW_SPREAD - grow + SHADOW_DOWN,
