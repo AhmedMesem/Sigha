@@ -315,6 +315,63 @@ mod roundtrip {
         );
     }
 
+
+    /// The other direction, on every pair, derived from what the formats can
+    /// store rather than from a list of what they did announce.
+    ///
+    /// Two rules, both consequences of the model and the targets rather than of
+    /// any one codec: a target with no field for a part name announces the names
+    /// it drops whenever the source has a named part, and a target that stores
+    /// f32 announces the rounding while obj, which stores numbers as text,
+    /// announces none. A codec that stops announcing either one fails here, which
+    /// the subset direction in the test above cannot catch.
+    #[test]
+    fn every_loss_the_formats_cannot_avoid_is_announced_on_every_pair() {
+        let cube_mesh = cube(Units::Metres, UpAxis::PlusY);
+        let dir = std::env::temp_dir().join("rules");
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let mut checked = 0;
+        for from in ["stl", "obj", "ply", "gltf", "glb"] {
+            let src = dir.join(format!("r.{from}"));
+            write_path(&cube_mesh, &src).expect("the cube writes");
+            let (mesh, _) = read_path(&src).expect("and reads back");
+            let named = mesh.named_parts();
+            for to in ["stl", "obj", "ply", "gltf", "glb"] {
+                if from == to {
+                    continue;
+                }
+                let (_, wn, _) = convert(&mesh, to);
+                // A format with no name field drops the names the source has.
+                if named > 0 && (to == "stl" || to == "ply") {
+                    let code = if to == "stl" { "stl.part_names" } else { "ply.part_names" };
+                    assert!(
+                        wn.contains(&code),
+                        "{from} to {to} drops {named} name(s) and must announce {code}, announced {wn:?}"
+                    );
+                }
+                // stl, ply and glTF store f32; obj stores text and loses nothing.
+                let f32_code = match to {
+                    "stl" => Some("stl.f32"),
+                    "ply" => Some("ply.f32"),
+                    "gltf" | "glb" => Some("gltf.f32"),
+                    _ => None,
+                };
+                match f32_code {
+                    Some(code) => assert!(
+                        wn.contains(&code),
+                        "{from} to {to} rounds to f32 and must announce {code}, announced {wn:?}"
+                    ),
+                    None => assert!(
+                        !wn.iter().any(|c| c.ends_with(".f32")),
+                        "obj stores numbers as text, so {from} to {to} must announce no rounding, announced {wn:?}"
+                    ),
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 20, "five formats into the other four");
+    }
+
     /// Every announcement a conversion makes has to be a row the table already
     /// has, and every unconditional loss the table names for a pair has to be
     /// announced by it.
