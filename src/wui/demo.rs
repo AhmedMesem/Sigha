@@ -206,6 +206,10 @@ const PICK_PAD: f32 = 12.0;
 
 const PICK_ADD_W: f32 = 68.0;
 const PICK_HINT_W: f32 = 186.0;
+/// The frame every floating panel shares: one shadow, one radius, one padding.
+const FLOAT_RADIUS: f32 = 12.0;
+const FLOAT_SHADOW_ALPHA: f32 = 0.6;
+const FLOAT_PANEL_PAD: f32 = 12.0;
 const PICK_SEG_W: f32 = 52.0;
 
 const ID_PICKER: u64 = 1961;
@@ -3862,6 +3866,56 @@ impl Demo {
         })
     }
     
+    /// One frame for every panel that floats over the window: one shadow, one
+    /// fill, one border, one radius, one padding. The picker was the first to
+    /// get this right and the convert panel is the second caller, so the frame
+    /// lives here rather than in each panel's own body.
+    fn float_panel(
+        id: u64,
+        w: f32,
+        h: f32,
+        title: Option<Box<dyn Widget>>,
+        header: Option<Box<dyn Widget>>,
+        body: Box<dyn Widget>,
+        footer: Option<Box<dyn Widget>>,
+    ) -> Box<dyn Widget> {
+        let mut kids: Vec<Box<dyn Widget>> = Vec::new();
+        if let Some(t) = title {
+            kids.push(t);
+        }
+        if let Some(hd) = header {
+            kids.push(hd);
+        }
+        kids.push(body);
+        if let Some(f) = footer {
+            kids.push(f);
+        }
+        boxed(Shadow {
+            r: FLOAT_RADIUS,
+            alpha: FLOAT_SHADOW_ALPHA,
+            child: boxed(Sized {
+                w,
+                h,
+                child: boxed(Hit {
+                    id,
+                    child: boxed(Container {
+                        ring: Some(rgb_of(theme::BORDER_STRONG)),
+                        ring_alpha: 1.0,
+                        color: solid(theme::BG_RAISED),
+                        padding: FLOAT_PANEL_PAD,
+                        fill_h: true,
+                        radius: FLOAT_RADIUS,
+                        child: boxed(Column {
+                            spacing: 0.0,
+                            fill_w: true,
+                            children: kids,
+                        }),
+                    }),
+                }),
+            }),
+        })
+    }
+
     fn picker_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let t = self.t();
         let ww = PICK_W.min(w);
@@ -4280,30 +4334,7 @@ measured: None,
             }),
         });
 
-        boxed(Shadow {
-            r: 12.0,
-            alpha: 0.6,
-            child: boxed(Sized {
-            w: ww,
-            h: hh,
-            child: boxed(Hit {
-                id: ID_PICKER,
-                child: boxed(Container {
-                    ring: Some(rgb_of(theme::BORDER_STRONG)),
-                    ring_alpha: 1.0,
-                    color: solid(theme::BG_RAISED),
-                    padding: PICK_PAD,
-                    fill_h: true,
-                    radius: 12.0,
-                    child: boxed(Column {
-                        spacing: 0.0,
-                        fill_w: true,
-                        children: vec![header, list, footer],
-                    }),
-                }),
-            }),
-            }),
-        })
+        Self::float_panel(ID_PICKER, ww, hh, None, Some(header), list, Some(footer))
     }
 
     fn choose_view(&mut self, v: u8) {
