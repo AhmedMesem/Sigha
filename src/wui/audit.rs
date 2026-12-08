@@ -117,6 +117,7 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("writes the bar icon sheet; run with --ignored when you want one", IGNORE_REASON),
     ("writes the open files panel sheet; run with --ignored when you want one", IGNORE_REASON),
     ("writes the picker frame; run with --ignored when you want one", IGNORE_REASON),
+    ("writes the convert panel frame; run with --ignored when you want one", IGNORE_REASON),
     ("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{zeros}> /U <{zeros}> >>", PDF_BYTES),
     ("trailer\n<< /Size {} /Root 1 0 R", PDF_BYTES),
     (" /Encrypt {encrypt_object} 0 R", PDF_BYTES),

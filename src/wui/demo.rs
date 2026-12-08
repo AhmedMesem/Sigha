@@ -2213,9 +2213,8 @@ impl Demo {
         }
         self.hover_file = None;
         self.selected = (0..added).collect();
-        
-        self.float_open = Some(0);
-        self.float_scroll = 0.0;
+        // Selecting a file shows the file. Convert is on the context menu, so
+        // nothing opens over the window because a file arrived.
         self.browser_active = false;
     }
 
@@ -2560,8 +2559,6 @@ impl Demo {
         if let Some(i) = self.files.iter().position(|f| f.path.to_string_lossy() == p) {
             self.hover_file = None;
             self.selected = vec![i];
-            self.float_open = Some(0);
-            self.float_scroll = 0.0;
             return;
         }
         self.files
@@ -2572,8 +2569,6 @@ impl Demo {
         let name = self.files[0].name.clone();
         self.open_tab(&name);
         self.selected = vec![0];
-        self.float_open = Some(0);
-        self.float_scroll = 0.0;
     }
 
     fn seed_page(&mut self) {
@@ -7998,8 +7993,8 @@ let mut h = self.base_hits_last.clone();
                 h: size.1,
                 color: [0.0, 0.0, 0.0, 0.65],
             });
-            let fw = 480.0f32.min(size.0 - 32.0);
-            let fh = 320.0f32.min(size.1 - 32.0);
+            let fw = FLOAT_W.min(size.0 - 32.0);
+            let fh = FLOAT_H.min(size.1 - 32.0);
             self.float_fh.set(fh);
             let win = self.float_window(fw, fh);
             let mut h = base_hits;
@@ -8656,6 +8651,32 @@ mod picker_shot {
             arabic: crate::wui::text::Font::from_bytes(ar.bytes).expect("arabic font"),
             latin: crate::wui::text::Font::from_bytes(la.bytes).expect("latin font"),
         })
+    }
+
+    /// The convert panel over the same window, so the panel that used to have
+    /// its own frame can be judged against the picker's frame rather than in
+    /// isolation.
+    #[test]
+    #[ignore = "writes the convert panel frame; run with --ignored when you want one"]
+    fn write_the_convert_frame() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png", "d.mp4"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.selected = vec![0];
+        d.float_open = Some(0);
+        d.float_scroll = 0.0;
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/convert-panel.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
 
     /// The file picker over a window that has files in it, so the elevation can
