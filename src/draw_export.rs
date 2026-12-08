@@ -120,7 +120,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     let h = (w as f64 * span_y / span_x) as f32;
     let view = View::fit(extents, w as f64, h as f64, 0.0);
     let mut lines = Vec::new();
-    for (layer, color, quad) in view.strokes_with_face(drawing, 1.0, text_face().map(|t| &t.font)) {
+    for (layer, color, quad) in view.strokes(drawing, 1.0) {
         let ink = drawing.ink(layer, color, Background::Light);
         let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
         let (x0, y0) = mid(quad[0], quad[3]);
@@ -133,7 +133,33 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
             rgb: ink,
         });
     }
-    crate::pdf_write::render_page(&lines, (w, h), &path.to_string_lossy())?;
+    // Text is filled, not stroked: the contours go in as closed paths so a letter
+    // is a shape with its counters open, and the page stays small because a glyph
+    // is a few dozen points instead of a run of quads.
+    let mut fills = Vec::new();
+    if let Some(face) = text_face() {
+        for (layer, color, contours) in crate::base::draw::face::text_contours(&face.font, drawing) {
+            let ink = drawing.ink(layer, color, Background::Light);
+            // One path per text record, every contour a subpath of it: the winding
+            // rule then cancels a counter against the contour around it.
+            let subpaths: Vec<Vec<(f32, f32)>> = contours
+                .iter()
+                .filter(|c| c.len() > 2)
+                .map(|c| {
+                    c.iter()
+                        .map(|p| {
+                            let s = view.to_screen(*p);
+                            (s[0] as f32, h - s[1] as f32)
+                        })
+                        .collect()
+                })
+                .collect();
+            if !subpaths.is_empty() {
+                fills.push(crate::pdf_write::PageFill { subpaths, rgb: ink });
+            }
+        }
+    }
+    crate::pdf_write::render_page_filled(&lines, &fills, (w, h), &path.to_string_lossy())?;
     Ok((w, h))
 }
 
@@ -141,7 +167,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
 pub fn loss_table(report: &Report, drawing: &Drawing) -> String {
     // The partition, not the exception list: every record in one bucket, the total
     // at the top, and the sum printed so a person can check the arithmetic.
-    crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.reason)).text()
+    crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text()
 }
 
 /// Write the loss table beside the page.
@@ -214,11 +240,14 @@ mod tests {
         // Every quad is one stroke, and every stroke is one path in the stream.
         let strokes = text.matches(" l S\n").count();
         let view = View::fit(drawing.drawn_extents().expect("a bound"), w as f64, h as f64, 0.0);
-        assert_eq!(
-            strokes,
-            view.strokes_with_face(&drawing, 1.0, text_face().map(|t| &t.font)).len(),
-            "one path per stroke, text included"
-        );
+        assert_eq!(strokes, view.strokes(&drawing, 1.0).len(), "one path per stroke");
+        // And the text is on the page as filled shapes rather than as strokes, which
+        // is what keeps a letter a letter: one closed path per glyph contour.
+        let fills = text.matches("\nf\n").count();
+        assert!(fills > 50, "text arrives as filled paths, got {fills}");
+        // One path per text record, its glyph contours as subpaths of it: filled
+        // one contour at a time, a letter's counter comes out as a filled disc.
+        assert!(text.matches("h\n").count() > fills, "contours are subpaths of one path");
         // The page is numbers, not pixels - but text makes it big numbers: every
         // glyph outline is flattened and stroked, so this plan is 9.2 MB where it
         // was 300 KB. The bound is set above that on purpose rather than tightened

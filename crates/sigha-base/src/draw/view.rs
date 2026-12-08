@@ -114,16 +114,28 @@ impl View {
     ) -> Vec<(u16, Color, [Point2; 4])> {
         let mut out = self.strokes(drawing, width_px);
         let Some(face) = face else { return out };
-        let half = (width_px.max(0.5)) / 2.0;
         for (layer, color, g) in drawing.drawn_entities() {
             if !matches!(g, Geometry::Text { .. } | Geometry::MText { .. }) {
                 continue;
             }
-            let mut qs: Vec<[Point2; 4]> = Vec::new();
-            for run in super::face::place_entity(face, drawing, &g) {
-                push_run(&mut qs, &run, self, half, false);
+            // Filled, not stroked: a letter in a drawing is a shape, and an outline
+            // of a letter is a drawing of its edge. The bands are one device pixel
+            // tall and their edges sit on whole pixels, because a band whose edge
+            // falls inside a pixel is antialiased against the page on both sides of
+            // the seam and the letter comes out striped.
+            let Some((lo, hi)) = super::face::text_bounds(face, drawing, &g) else { continue };
+            let (s_lo, s_hi) = (self.to_screen([0.0, lo])[1], self.to_screen([0.0, hi])[1]);
+            let (k0, k1) = (s_lo.min(s_hi).floor(), s_lo.max(s_hi).ceil());
+            let mut k = k0;
+            while k < k1 {
+                let y = self.to_world([0.0, k + 0.5])[1];
+                for (x0, x1) in super::face::spans_at(face, drawing, &g, y) {
+                    let sx0 = self.to_screen([x0, 0.0])[0];
+                    let sx1 = self.to_screen([x1, 0.0])[0];
+                    out.push((layer, color, [[sx0, k], [sx1, k], [sx1, k + 1.0], [sx0, k + 1.0]]));
+                }
+                k += 1.0;
             }
-            out.extend(qs.into_iter().map(|q| (layer, color, q)));
         }
         out
     }
