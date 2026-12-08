@@ -101,6 +101,8 @@ pub struct Stats {
     pub iccbased_alternate: usize,
     
     pub iccbased_components: usize,
+    /// Times a font dictionary was read to see whether it is Type 3.
+    pub type3_loads: usize,
     
     pub image_refusals: Vec<(String, usize)>,
     
@@ -1276,6 +1278,8 @@ struct TextCaches {
     programs: HashMap<Oid, Option<crate::base::font::Font>>,
     
     simple_cff: HashMap<Oid, Option<crate::pdf_text::SimpleCff>>,
+    /// A Type 3 font read once, keyed by its dictionary; `None` for a font that is not Type 3.
+    type3: HashMap<Oid, Option<std::rc::Rc<Type3>>>,
     pre_shaped_seen: std::collections::HashSet<Oid>,
     embedded_trace: std::collections::HashSet<Oid>,
 }
@@ -1301,15 +1305,25 @@ fn show_text(
     stats: &mut Stats,
     type3_traced: &mut std::collections::HashSet<(Oid, String)>,
     threads: usize,
+    res: &Resources,
 ) {
     let _g = rprof::guard(rprof::TEXT);
     let Some(font_id) = ts.font else { return };
     if ts.size == 0.0 {
         return;
     }
-    if let Some(t3) = load_type3(doc, font_id) {
+    // A font dictionary is read once for the page, not once per string shown.
+    let t3 = caches
+        .type3
+        .entry(font_id)
+        .or_insert_with(|| {
+            stats.type3_loads += 1;
+            load_type3(doc, font_id).map(std::rc::Rc::new)
+        })
+        .clone();
+    if let Some(t3) = t3 {
         show_type3(
-            doc, &t3, bytes, ts, tm, ctm, colour, r, clip, stats, type3_traced, font_id, threads,
+            doc, &t3, bytes, ts, tm, ctm, colour, r, clip, stats, type3_traced, font_id, threads, res,
         );
         return;
     }
@@ -1670,6 +1684,8 @@ struct Type3 {
     widths: Vec<f32>,
     procs: std::collections::HashMap<String, Oid>,
     enc: std::collections::HashMap<i64, String>,
+    /// The font dictionary's own `/Resources`, when it has one.
+    resources: Option<Resources>,
 }
 
 fn load_type3(doc: &Pdf, font_id: Oid) -> Option<Type3> {
@@ -1713,7 +1729,8 @@ fn load_type3(doc: &Pdf, font_id: Oid) -> Option<Type3> {
             }
         }
     }
-    Some(Type3 { matrix, first, widths, procs, enc })
+    let resources = d.get("Resources").map(|o| resources_from(doc, Some(o)));
+    Some(Type3 { matrix, first, widths, procs, enc, resources })
 }
 
 const TYPE3_OPS: &[&str] = &[
@@ -1731,11 +1748,16 @@ fn run_type3_glyph(
     clip: Option<&ClipMask>,
     stats: &mut Stats,
     threads: usize,
+    inherited: &Resources,
 ) -> Result<Option<f32>, String> {
     let st = match acc::stream_at(doc, proc_id) {
         Some(s) => s,
         None => return Err("missing CharProcs stream".to_string()),
     };
+    // A procedure that carries its own resources uses them; otherwise it uses
+    // the font's, and failing that the stream that showed the text.
+    let own = st.dict.get("Resources").map(|o| resources_from(doc, Some(o)));
+    let scope = own.as_ref().unwrap_or(inherited);
     let data = acc::data_or_raw(doc, &st);
     
     let toks = try_tokenize(&data).map_err(|e| e.to_string())?;
@@ -1940,7 +1962,7 @@ fn run_type3_glyph(
                     "cs" | "CS" => {
                         if let Some(name) = last_name.clone() {
                             
-                            let cs = space_for(doc, &name, None, stats);
+                            let cs = space_for(doc, &name, Some(scope), stats);
                             if let ColourSpace::Other(other) = &cs {
                                 bump(stats, op);
                                 bump_reason(&mut stats.colour_refused, &format!("{op} {other}"));
@@ -2052,6 +2074,7 @@ fn show_type3(
     traced: &mut std::collections::HashSet<(Oid, String)>,
     font_id: Oid,
     threads: usize,
+    res: &Resources,
 ) {
     let scale = [ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts];
     for &b in bytes {
@@ -2060,7 +2083,7 @@ fn show_type3(
         let m = mul(mul(mul(t3.matrix, scale), *tm), ctm);
         let mut declared = None;
         if let Some(pid) = t3.procs.get(&name) {
-            match run_type3_glyph(doc, *pid, m, colour, r, clip, stats, threads) {
+            match run_type3_glyph(doc, *pid, m, colour, r, clip, stats, threads, t3.resources.as_ref().unwrap_or(res)) {
                 Ok(w) => declared = w,
                 Err(op) => {
                     if traced.insert((font_id, name.clone())) {
@@ -2296,7 +2319,7 @@ impl<'a> Interp<'a> {
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
                                 self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads,
+                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
                     }
@@ -2306,7 +2329,7 @@ impl<'a> Interp<'a> {
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
                                 self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads,
+                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
                     }
@@ -2328,7 +2351,7 @@ impl<'a> Interp<'a> {
                         if let Some(b) = strs.last() {
                             show_text(
                                 self.doc, b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads,
+                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                             );
                         }
                     }
@@ -2338,7 +2361,7 @@ impl<'a> Interp<'a> {
                                 match item {
                                     Tok::Str(b) => show_text(
                                         self.doc, &b, &self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm,
-                                        self.gs.fill, self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads,
+                                        self.gs.fill, self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
                                     ),
                                     Tok::Num(v) => tj_shift(v, &self.ts, &mut self.tm),
                                     _ => {}
