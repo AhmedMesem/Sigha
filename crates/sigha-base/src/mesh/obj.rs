@@ -37,6 +37,9 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     let mut corner: Vec<Option<[Vec3; 3]>> = vec![];
     let mut part: Option<(String, usize)> = None;
     let mut dropped_vt = 0usize;
+    let mut skipped_lines = 0usize;
+    let mut skipped_points = 0usize;
+    let mut skipped_freeform = 0usize;
     let mut joined = String::new();
     for (i, raw) in text.lines().enumerate() {
         let ln = i + 1;
@@ -115,13 +118,40 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
             "usemtl" => report.note("obj.usemtl", format!("material assignment ignored: {}", args.join(" "))),
             "s" => report.note("obj.smoothing", "smoothing groups ignored".into()),
             "usemap" | "maplib" => report.note("obj.maps", format!("{} ignored", toks[0])),
-            "l" => return Err(Error::unsupported("OBJ line elements (l)", format!("line {}", ln))),
-            "p" => return Err(Error::unsupported("OBJ point elements (p)", format!("line {}", ln))),
-            d @ ("curv" | "curv2" | "surf" | "cstype" | "deg" | "bmat" | "step" | "parm" | "trim" | "hole" | "scrv" | "sp" | "con" | "end" | "vp") => {
-                return Err(Error::unsupported(format!("OBJ free-form geometry ({})", d), format!("line {}", ln)))
+            "l" => skipped_lines += 1,
+            "p" => skipped_points += 1,
+            "curv" | "curv2" | "surf" | "cstype" | "deg" | "bmat" | "step" | "parm" | "trim" | "hole" | "scrv" | "sp" | "con" | "end" | "vp" => {
+                skipped_freeform += 1;
             }
             d => return Err(Error::unsupported(format!("OBJ directive '{}'", d), format!("line {}", ln))),
         }
+    }
+
+    let skipped = skipped_lines + skipped_points + skipped_freeform;
+    if mesh.triangles.is_empty() && skipped > 0 {
+        return Err(Error::unsupported(
+            "OBJ with no faces",
+            format!(
+                "this file has no faces, only {} line, {} point and {} free-form element(s), and none of those can be turned into triangles",
+                skipped_lines, skipped_points, skipped_freeform
+            ),
+        ));
+    }
+    if skipped > 0 {
+        let mut said: Vec<String> = Vec::new();
+        if skipped_lines > 0 {
+            said.push(format!("{} line element(s)", skipped_lines));
+        }
+        if skipped_points > 0 {
+            said.push(format!("{} point element(s)", skipped_points));
+        }
+        if skipped_freeform > 0 {
+            said.push(format!("{} free-form element(s)", skipped_freeform));
+        }
+        report.note(
+            "obj.elements_skipped",
+            format!("skipped, because they are not triangles: {}; every face in the file was kept", said.join(", ")),
+        );
     }
     if let Some((n, first)) = part.take() {
         let cnt = mesh.triangles.len() - first;
@@ -156,6 +186,29 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         mesh.corner_normals = Some(normals);
     }
     finish(mesh, report, "OBJ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A_LINE_AND_A_FACE: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2\nf 1 2 3\n";
+
+    #[test]
+    fn a_line_element_is_skipped_and_the_face_survives() {
+        let Ok((mesh, report)) = read(A_LINE_AND_A_FACE.as_bytes()) else {
+            assert!(false, "a file with one line element and one face must still read");
+            return;
+        };
+        assert_eq!(mesh.triangles.len(), 1, "the face is kept");
+        assert!(report.has("obj.elements_skipped"), "and the skipped line is announced");
+    }
+
+    #[test]
+    fn a_file_with_no_faces_and_only_lines_is_refused() {
+        let only_lines = "v 0 0 0\nv 1 0 0\nl 1 2\n";
+        assert!(read(only_lines.as_bytes()).is_err(), "there is nothing in it to convert");
+    }
 }
 
 fn sanitize(s: &str) -> String {

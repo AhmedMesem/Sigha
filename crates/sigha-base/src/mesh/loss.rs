@@ -86,6 +86,13 @@ const READ_OBJ: &[Row] = &[
         short: "polygons triangulated",
     },
     Row {
+        code: "obj.elements_skipped",
+        what: "line, point and free-form elements",
+        why: "the model is triangles; the faces in the same file are still converted",
+        emitted_by: "obj.rs read",
+        short: "line and point elements",
+    },
+    Row {
         code: "obj.vt",
         what: "texture coordinates",
         why: "the mesh model has no field for them",
