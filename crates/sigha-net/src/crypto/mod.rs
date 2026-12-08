@@ -7,8 +7,9 @@
 //! then ChaCha20 and Poly1305 and the AEAD they make together, then the curve,
 //! then the DER reader and the signatures a certificate is checked with, which
 //! are the modular arithmetic and the two RSA schemes, then the curve P-256 and
-//! the signature it makes over the same modular arithmetic, and then the
-//! certificate reader and the handshake that uses them.
+//! the signature it makes over the same modular arithmetic, then the certificate
+//! reader, then the root set it is walked against, and then the handshake that
+//! uses them.
 //!
 //! Two rules hold across the module. A length or a key the construction cannot
 //! take is refused by name, not truncated and not wrapped, because a KDF that
@@ -26,5 +27,7 @@ pub mod digest;
 pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;
+pub mod pem;
+pub mod roots;
 pub mod rsa;
 pub mod x509;

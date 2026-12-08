@@ -1,3 +1,6 @@
+// The shared decoder is `sigha_base::base64`, which is strict where this one is
+// lenient about leftover bits. This copy stays until the lane that owns the mesh
+// reader removes it, rather than two of us editing the same file.
 const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 #[allow(clippy::indexing_slicing)]
