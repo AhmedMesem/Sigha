@@ -879,3 +879,138 @@ fn a_macro_decided_for_one_file_is_not_decided_for_another() {
         "a decision about the macro itself holds in every file"
     );
 }
+
+#[cfg(test)]
+mod size_audit {
+    use super::*;
+
+    /// A text size as it is written at a call site: a number, or the name of
+    /// something that should be a number.
+    enum SizeArg {
+        Lit(f32),
+        Name(String),
+    }
+
+    /// Every `Text::new`, `Text::ltr` and `Text::rtl` call in a source, with its
+    /// line and its size argument. Parentheses are balanced, so a call whose
+    /// arguments run over several lines is read whole: a line regex read those
+    /// as absence and reported a lower bound as a count.
+    fn text_sizes(src: &str) -> Vec<(usize, SizeArg, String)> {
+        let mut out = Vec::new();
+        for needle in ["Text::new(", "Text::ltr(", "Text::rtl("] {
+            let mut from = 0;
+            while let Some(i) = src[from..].find(needle) {
+                let at = from + i;
+                let start = at + needle.len();
+                let bytes = src.as_bytes();
+                let mut depth = 1i32;
+                let mut j = start;
+                while j < src.len() && depth > 0 {
+                    match bytes[j] as char {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                let call = &src[start..j.saturating_sub(1)];
+                let mut args: Vec<&str> = Vec::new();
+                let mut d = 0i32;
+                let mut s0 = 0usize;
+                for (k, ch) in call.char_indices() {
+                    match ch {
+                        '(' | '[' | '{' => d += 1,
+                        ')' | ']' | '}' => d -= 1,
+                        ',' if d == 0 => {
+                            args.push(call[s0..k].trim());
+                            s0 = k + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                args.push(call[s0..].trim());
+                if let Some(a) = args.get(1) {
+                    let line = src[..at].matches('\n').count() + 1;
+                    let arg = a.trim();
+                    let owner = enclosing_fn(src, at);
+                    if let Ok(v) = arg.parse::<f32>() {
+                        out.push((line, SizeArg::Lit(v), owner));
+                    } else {
+                        out.push((line, SizeArg::Name(arg.to_string()), owner));
+                    }
+                }
+                from = j;
+            }
+        }
+        out
+    }
+
+    /// The name of the function a byte offset sits inside: the last `fn name(`
+    /// before it. Good enough for a source written in functions, and it is only
+    /// used to recognise the developer sheets.
+    fn enclosing_fn(src: &str, at: usize) -> String {
+        let mut name = String::new();
+        for l in src[..at].lines() {
+            if let Some(i) = l.find("fn ") {
+                let rest = &l[i + 3..];
+                let n: String =
+                    rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                if !n.is_empty() {
+                    name = n;
+                }
+            }
+        }
+        name
+    }
+
+    /// A name resolves when some source declares it as a `const NAME:`.
+    fn resolves(name: &str, sources: &[(String, String)]) -> bool {
+        let short = name.rsplit("::").next().unwrap_or(name);
+        let want = format!("const {short}:");
+        sources.iter().any(|(_, t)| {
+            t.lines().any(|l| l.trim_start().trim_start_matches("pub ").starts_with(&want))
+        })
+    }
+
+    /// Sizes a call site takes from somewhere this test cannot read, each with
+    /// the reason it is not a number here. A growing list is the silent drift
+    /// this test exists to stop, so a real site gets fixed rather than listed.
+    /// Functions that draw samples at sizes below the floor on purpose.
+    const DEV_SHEETS: &[&str] =
+        &["glyph_screen", "pair_screen", "fams_screen", "icon_sheet_screen"];
+
+    const SIZE_EXCUSED: &[(&str, &str, &str)] = &[
+        ("demo.rs", "px", "the developer glyph sheet draws one sample per size from a loop"),
+        ("tree.rs", "self.px", "a widget's own size, set by whoever built it"),
+        ("tree.rs", "self.hint_px", "a widget's own hint size, set by whoever built it"),
+    ];
+
+    #[test]
+    fn every_text_size_in_the_window_is_at_or_above_the_floor() {
+        let floor = crate::wui::tree::TEXT_MIN_PX;
+        let sources = walked();
+        let mut bad: Vec<String> = Vec::new();
+        for (name, text) in &sources {
+            for (line, arg, owner) in text_sizes(text) {
+                if DEV_SHEETS.contains(&owner.as_str()) {
+                    continue;
+                }
+                match arg {
+                    SizeArg::Lit(v) if v < floor => {
+                        bad.push(format!("{name}:{line}  {v} is below the {floor} floor"));
+                    }
+                    SizeArg::Lit(_) => {}
+                    SizeArg::Name(n) => {
+                        if resolves(&n, &sources) {
+                            continue;
+                        }
+                        if !SIZE_EXCUSED.iter().any(|(f, a, _)| *f == name && *a == n) {
+                            bad.push(format!("{name}:{line}  {n} does not resolve to a size"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} text size(s) below the floor or unreadable:\n{}", bad.len(), bad.join("\n"));
+    }
+}
