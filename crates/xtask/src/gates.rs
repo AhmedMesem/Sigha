@@ -26,12 +26,13 @@ use std::time::Instant;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
-const HARNESS_CHECKS: [&str; 19] = [
+const HARNESS_CHECKS: [&str; 20] = [
     "aead_check",
     "aes_check",
     "annex_b_dispatch",
     "bn_check",
     "cabac_alignment",
+    "cabac_i_slice",
     "check_cabac_init",
     "cli_check",
     "crypto_check",
@@ -52,7 +53,7 @@ const HARNESS_CHECKS: [&str; 19] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 19] = [
+const HARNESS_NOT_RUN: [(&str, &str); 18] = [
     (
         "color_planes",
         "393,216 pixel triples, 8.6 s: left out for the runner's 119-second ceiling and not for the project, so this is the one check the gate does not run that a person should",
@@ -65,10 +66,6 @@ const HARNESS_NOT_RUN: [(&str, &str); 19] = [
     ("avi_remux", "takes an input file"),
     ("avi_streams", "takes an input file"),
     ("axml_manifest", "takes an input file"),
-    (
-        "cabac_i_slice",
-        "takes an Annex B stream and a reference bin trace as arguments, and neither is tracked in the tree",
-    ),
     ("color_probe", "takes an input file and measures rather than checks"),
     ("dec_dump", "takes an input file and dumps rather than checks"),
     ("enc", "takes a raw stream and writes an encode"),

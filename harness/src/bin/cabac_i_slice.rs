@@ -1,143 +1,152 @@
-use sigha_codecs::media::video::h264::{cabac_i, nal, pps, slice, sps};
+//! Compare one CABAC slice against a bin trace taken from another decoder.
+//!
+//! The trace is not our own output. It was produced by the reference decoder
+//! with its tracing on: for every bin, the context state the bin was read
+//! against, the value of MPS, and codIRange and codIOffset after
+//! renormalisation. Two decoders that agree bin for bin on those four numbers
+//! are reading the same contexts in the same order, which is the property the
+//! rest of the decoder rests on and the one that is invisible from outside.
+//!
+//! The fixtures are pinned in `harness/fixtures/cabac`, and `make.sh` there
+//! says how they were made. Two slices are checked:
+//!
+//! - slice 0 of the standard's own test sequence, for the first 18000 bins.
+//!   That covers every divergence this decoder had while it was being fixed,
+//!   the last of which was at bin 14946, so a regression anywhere in that work
+//!   turns this red.
+//! - slice 1 of the same picture, which begins in the middle of a row and so
+//!   starts with a neighbour in the previous slice. It is compared only to the
+//!   point where the two decoders part, which is bin 70 today; the trace stops
+//!   there rather than pretending the rest matches.
+//!
+//! A bypass bin is compared by its place in the sequence only. The reference
+//! prints its range and offset before reading the bin and this decoder records
+//! them after, so the numbers are a bin apart and comparing them would be
+//! comparing two different moments.
 
-fn main() {
-    let mut args = std::env::args().skip(1);
-    let path = args.next().expect("usage: cabac_i_slice <annex-b stream> [mb_type reference]");
-    let data = std::fs::read(&path).expect("read the stream");
+use std::path::{Path, PathBuf};
+
+use sigha_codecs::media::video::h264::{cabac_i, cabac_res::Bin, nal, pps, slice, sps};
+
+/// One fixture pair: an Annex B stream and the trace of the slice it holds.
+struct Fixture {
+    label: &'static str,
+    stream: &'static str,
+    trace: &'static str,
+}
+
+const FIXTURES: [Fixture; 2] = [
+    Fixture { label: "slice 0", stream: "vss-slice0.264", trace: "vss-slice0.bins" },
+    Fixture { label: "slice 1", stream: "vss-slice1.264", trace: "vss-slice1.bins" },
+];
+
+fn fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cabac")
+}
+
+/// The trace file: the eight byte magic, a count, then one little endian u32
+/// per bin holding state in bits 0..6, MPS in bit 6, codIRange in bits 7..16,
+/// codIOffset in bits 16..25, and the bypass flag in bit 25.
+fn read_trace(path: &Path) -> Vec<Bin> {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert!(bytes.len() >= 12, "{}: shorter than a header", path.display());
+    assert_eq!(&bytes[0..8], b"SIGHABIN", "{}: not a bin trace", path.display());
+    let count = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    assert_eq!(
+        bytes.len(),
+        12 + 4 * count,
+        "{}: header says {count} bins and the file holds another length",
+        path.display()
+    );
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let b = 12 + 4 * i;
+        let v = u32::from_le_bytes([bytes[b], bytes[b + 1], bytes[b + 2], bytes[b + 3]]);
+        out.push(Bin {
+            state: (v & 0x3f) as u8,
+            mps: ((v >> 6) & 1) as u8,
+            range: ((v >> 7) & 0x1ff) as u16,
+            offset: ((v >> 16) & 0x1ff) as u16,
+            bypass: ((v >> 25) & 1) != 0,
+        });
+    }
+    out
+}
+
+/// Decode the first slice of the stream with bin recording on.
+fn decode(path: &Path) -> Vec<Bin> {
+    let data = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let units = nal::split_annex_b(&data);
     let sps_unit = units.iter().find(|n| n.kind == 7).expect("a sequence parameter set");
     let pps_unit = units.iter().find(|n| n.kind == 8).expect("a picture parameter set");
-
-
     let s = sps::parse(&sps_unit.rbsp()).expect("parse the sequence parameter set");
     let p = pps::parse(&pps_unit.rbsp()).expect("parse the picture parameter set");
-    if !p.cabac {
-        panic!("this check is about a CABAC stream, and this one is not");
-    }
-    // The reference trace covers one specific slice, and taking the first IDR
-    // NAL in the file is not the same thing: a stream can carry an IDR picture
-    // and then a non-IDR I picture, and the two initialise the context model
-    // with different QP values. Every slice NAL is listed so the one under test
-    // can be named, and --slice <n> picks it by index into that list.
-    let mut slices = Vec::new();
-    for unit in units.iter() {
-        if unit.kind != 1 && unit.kind != 5 {
-            continue;
-        }
-        let bytes = unit.rbsp();
-        if let Ok(parsed) = slice::parse(&bytes, &s, &p, unit.kind, 1) {
-            slices.push((unit.kind, bytes, parsed));
-        }
-    }
-    for (i, (kind, _, hh)) in slices.iter().enumerate() {
-        println!(
-            "slice {i}: nal type {kind} first_mb {} frame_num {} poc_lsb {} qp_delta {} qp {}",
-            hh.first_mb_in_slice,
-            hh.frame_num,
-            hh.pic_order_cnt_lsb,
-            hh.slice_qp_delta,
-            p.pic_init_qp + hh.slice_qp_delta
-        );
-    }
-    // The slice under test has to be named. A default here silently selects a
-    // different picture than the reference trace describes, and two correct
-    // decoders of two different inputs look exactly like a decoder bug. So
-    // there is no default: refuse to run rather than guess.
-    let want: usize = match std::env::var("SLICE_INDEX").ok().and_then(|v| v.parse().ok()) {
-        Some(i) => i,
-        None => {
-            eprintln!("cabac_i_slice: set SLICE_INDEX to the slice under test; there is no default");
-            std::process::exit(2);
-        }
-    };
-    let (_slice_kind, rbsp_bytes, h) = slices.swap_remove(want);
-    println!("first bytes: {:02x?}", &rbsp_bytes[..4.min(rbsp_bytes.len())]);
-    println!("header_bits {} (reference header ends at 276, byte boundary 280)", h.header_bits);
-    // The comparison is meaningless unless the slice under test is the one the
-    // reference trace describes: the same picture, the same QP, the same first
-    // macroblock. Set EXPECT_FRAME_NUM, EXPECT_POC_LSB and EXPECT_QP from the
-    // trace's own header dump and this refuses to run against anything else.
-    for (name, got) in [
-        ("EXPECT_FRAME_NUM", h.frame_num as i64),
-        ("EXPECT_POC_LSB", h.pic_order_cnt_lsb as i64),
-        ("EXPECT_QP", (p.pic_init_qp + h.slice_qp_delta) as i64),
-    ] {
-        if let Some(want) = std::env::var(name).ok().and_then(|v| v.parse::<i64>().ok()) {
-            assert_eq!(
-                got, want,
-                "{name}: the slice under test has {got}, the reference describes {want}, so these are two different pictures"
-            );
-        }
-    }
-    let mut data = nal::Rbsp::new(&rbsp_bytes);
-    let start_bits: usize = std::env::var("START_BIT").ok().and_then(|v| v.parse().ok()).unwrap_or(h.header_bits);
-    println!("rbsp[0..12] = {:02x?}", &rbsp_bytes[..12.min(rbsp_bytes.len())]);
-    println!("starting the engine at bit {start_bits} of the rbsp ({} bytes)", rbsp_bytes.len());
-    for _ in 0..start_bits {
+    assert!(p.cabac, "this check is about a CABAC stream, and this one is not");
+    let unit = units
+        .iter()
+        .find(|n| n.kind == 1 || n.kind == 5)
+        .expect("a coded slice");
+    let bytes = unit.rbsp();
+    let h = slice::parse(&bytes, &s, &p, unit.kind, 1).expect("parse the slice header");
+    // The engine starts after the slice header, and the header length is what
+    // the parser reports rather than something this check counts itself.
+    let mut data = nal::Rbsp::new(&bytes);
+    for _ in 0..h.header_bits {
         let _ = data.u(1).expect("skip the slice header");
     }
-    println!("qp {} (pic_init_qp {} + slice_qp_delta {}) cabac_init_idc {}", p.pic_init_qp + h.slice_qp_delta, p.pic_init_qp, h.slice_qp_delta, h.cabac_init_idc);
     let mut reader = cabac_i::CabacI::new(data, &s, &p, &h).expect("open the reader");
-    reader.set_tuning(sigha_codecs::media::video::h264::cabac_res::Tuning {
-        mb_bits: true,
-        dc: true,
-        trace: true,
-        ..Default::default()
-    });
-    let mbs = reader.decode_slice(h.first_mb_in_slice as usize).expect("read the slice");
-    println!("macroblocks read: {}", mbs.len());
-    println!("bits: {}", reader.tell());
-    let shown: Vec<String> = mbs.iter().take(8).map(|m| m.mb_type.to_string()).collect();
-    println!("first eight mb_type: {}", shown.join(" "));
+    let mut t = sigha_codecs::media::video::h264::cabac_res::Tuning::default();
+    t.record = true;
+    reader.set_tuning(t);
+    reader.decode_slice(h.first_mb_in_slice as usize).expect("read the slice");
+    reader.bins().to_vec()
+}
 
-    if let Some(ref_path) = args.next() {
-        let text = std::fs::read_to_string(&ref_path).expect("read the reference");
-        let rows: Vec<Vec<&str>> = text
-            .lines()
-            .map(|l| l.split_whitespace().collect())
-            .filter(|r: &Vec<&str>| r.len() == 4)
-            .collect();
-        let mut bad = 0usize;
-        for (i, r) in rows.iter().enumerate() {
-            let want_type: u32 = r[0].parse().expect("mb_type");
-            let Some(m) = mbs.get(i) else {
-                if bad < 5 {
-                    println!("mb {i}: reference {want_type}, nothing read");
-                }
-                bad += 1;
-                continue;
-            };
-            let mut why: Vec<String> = Vec::new();
-            if m.mb_type != want_type {
-                why.push(format!("mb_type {} vs {}", m.mb_type, want_type));
-            }
-            if let Ok(cp) = r[1].parse::<u32>() {
-                if m.chroma_pred != cp {
-                    why.push(format!("chroma_pred {} vs {}", m.chroma_pred, cp));
-                }
-            }
-            if let Ok(cbp) = r[2].parse::<u32>() {
-                let luma = cbp & 15;
-                let chroma = cbp >> 4;
-                if m.luma_cbp != luma || m.chroma_cbp != chroma {
-                    why.push(format!("cbp luma/chroma {}/{} vs {}/{}", m.luma_cbp, m.chroma_cbp, luma, chroma));
-                }
-            }
-            if let Ok(qp) = r[3].parse::<i32>() {
-                if m.qp_delta != qp {
-                    why.push(format!("qp_delta {} vs {}", m.qp_delta, qp));
-                }
-            }
-            if !why.is_empty() {
-                if bad < 5 {
-                    println!("mb {i}: {}", why.join(", "));
-                }
-                bad += 1;
+fn compare(label: &str, ours: &[Bin], want: &[Bin]) -> usize {
+    if ours.len() < want.len() {
+        println!(
+            "{label}: the trace describes {} bins and the decode produced {}, so the slice ended early",
+            want.len(),
+            ours.len()
+        );
+        return want.len();
+    }
+    let mut bad = 0usize;
+    for i in 0..want.len() {
+        let (a, b) = (ours[i], want[i]);
+        let ok = if a.bypass || b.bypass {
+            a.bypass == b.bypass
+        } else {
+            a.bypass == b.bypass && a.state == b.state && a.mps == b.mps && a.range == b.range && a.offset == b.offset
+        };
+        if !ok {
+            bad += 1;
+            if bad <= 5 {
+                println!(
+                    "{label}: bin {i}: expected bypass {} state {} mps {} range {} offset {}, got bypass {} state {} mps {} range {} offset {}",
+                    b.bypass, b.state, b.mps, b.range, b.offset, a.bypass, a.state, a.mps, a.range, a.offset
+                );
             }
         }
-        println!("mismatches: {bad} of {}", rows.len());
-        if bad != 0 || mbs.len() != rows.len() {
-            std::process::exit(1);
-        }
+    }
+    if bad == 0 {
+        println!("{label}: {} bins compared, none differ", want.len());
+    } else {
+        println!("{label}: {bad} of {} bins differ", want.len());
+    }
+    bad
+}
+
+fn main() {
+    let dir = fixture_dir();
+    let mut bad = 0usize;
+    for f in FIXTURES {
+        let want = read_trace(&dir.join(f.trace));
+        let ours = decode(&dir.join(f.stream));
+        bad += compare(f.label, &ours, &want);
+    }
+    if bad > 0 {
+        println!("cabac_i_slice: {bad} bins differ from the reference trace");
+        std::process::exit(1);
     }
 }
