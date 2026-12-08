@@ -221,7 +221,12 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
     }
     let mut cov = vec![0u8; acc.len()];
     for (i, a) in acc.iter().enumerate() {
-        cov[i] = ((*a as u32 * 255 + FULL / 2) / FULL) as u8;
+        // Two spans that meet inside a pixel round their halves up on their
+        // own, so a pixel can accumulate a unit or two past full. Clamping is
+        // what keeps that a fraction of a level instead of a byte that wrapped
+        // past 255 and came back near zero.
+        let levels = (*a as u32 * 255 + FULL / 2) / FULL;
+        cov[i] = levels.min(255) as u8;
     }
     Coverage { x: px0, y: py0, w: bw, h: bh, data: cov }
 }
@@ -311,6 +316,35 @@ mod tests {
             for x in 4..20 {
                 assert_eq!(at(&cov, x, y), 255, "the quad is solid at {x},{y}");
             }
+        }
+    }
+
+    /// The same quad with its edges half a pixel off the grid and its shared
+    /// diagonal running down the middle of a pixel column. Each half rounds its
+    /// overlap with that column on its own, so the column's accumulator lands
+    /// one unit past full, and the cast to a byte wrapped that past 255 and back
+    /// to 3: a near-black dot on the diagonal of a solid stroke, every other
+    /// row. Coverage is a fraction of a pixel and nothing can be more than all
+    /// of it.
+    #[test]
+    fn a_shared_diagonal_that_rounds_past_full_is_still_full() {
+        let q = [(0.5f32, 0.0f32), (0.5, 60.0), (3.5, 60.0), (3.5, 0.0)];
+        let mk = |p: (f32, f32), r: (f32, f32), s: (f32, f32)| {
+            crate::raster::Triangle::new(
+                crate::raster::Pt::new(p.0, p.1),
+                crate::raster::Pt::new(r.0, r.1),
+                crate::raster::Pt::new(s.0, s.1),
+            )
+            .expect("a triangle")
+            .0
+        };
+        let edges = tri_edges(&[mk(q[0], q[1], q[2]), mk(q[0], q[2], q[3])]);
+        let cov = fill_edges_bbox(&edges, 8, 64, 0.0, 0.0);
+        // Columns 1 and 2 are a whole pixel inside the stroke whatever the
+        // diagonal does, and a pixel inside a solid stroke is all of it.
+        for y in 0..60u32 {
+            assert_eq!(at(&cov, 1, y), 255, "column 1 of row {y}");
+            assert_eq!(at(&cov, 2, y), 255, "column 2 of row {y}");
         }
     }
 
