@@ -10,7 +10,9 @@
 //! are inside, and each span contributes the length of its overlap with every
 //! pixel it touches, to a sixteenth of a pixel. Winding is non-zero, so a fan of
 //! triangles fills as the union of its triangles: a pixel on the shared diagonal
-//! of a quad is covered once, not twice, and no seam appears along it.
+//! of a quad is covered once, not twice, and no seam appears along it. That is
+//! inside one fill: two fills that share an edge are blended one after the other
+//! rather than unioned, and [`super::blend_over`] records what that costs.
 //!
 //! The overlap is measured rather than snapped. Snapping it to whole pixels
 //! leaves an edge that runs mostly vertically with no horizontal antialiasing at
@@ -448,8 +450,9 @@ mod tests {
     }
 
     /// The seam a shared fan edge leaves is the float rounding of two crossings
-    /// The fan of a round shape: a centre and a ring, one triangle per rim
-    /// segment, all wound the same way.
+    /// that are the same place, and that rounding grows with how far the tile's
+    /// own origin is from the position. The fan of a round shape: a centre and
+    /// a ring, one triangle per rim segment, all wound the same way.
     #[test]
     fn a_fan_has_no_seam_however_far_from_the_origin() {
         use crate::raster::{Pt, Triangle};
@@ -488,9 +491,8 @@ mod tests {
         }
     }
 
-    /// that are the same place, and that rounding grows with how far the tile's
-    /// own origin is from the position. A quad of two triangles, its diagonal at
-    /// an angle that is no friend of the float, is solid inside at every offset.
+    /// A quad of two triangles, its diagonal at an angle that is no friend of
+    /// the float, is solid inside at every offset.
     #[test]
     fn a_shared_diagonal_has_no_seam_however_far_from_the_origin() {
         use crate::raster::{Pt, Triangle};

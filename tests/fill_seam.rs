@@ -83,6 +83,11 @@ fn close(got: f64, want: f64, what: &str) {
 }
 
 /// A two pixel wide vertical stroke, from x 31.5 to 33.5, read at row 32.
+///
+/// What this catches: the middle column is the whole point, exactly 1.000 for
+/// one shape, and the outer two are the antialiasing ramp at each edge of a two
+/// pixel stroke. Two triangles drop that middle column to 0.749 and the row from
+/// 2.004 to 1.753.
 #[test]
 fn a_stroke_two_pixels_wide_as_one_shape_and_as_two_triangles() {
     let one = vec![Cmd::Rect { x: 31.5, y: Y0, w: 2.0, h: Y1 - Y0, color: INK }];
@@ -100,6 +105,10 @@ fn a_stroke_two_pixels_wide_as_one_shape_and_as_two_triangles() {
 }
 
 /// A stroke three quarters of a pixel wide, inside one column, read at row 32.
+///
+/// What this catches: a stroke narrower than a pixel reads its own width, 0.749
+/// as one shape, and two triangles read 0.612 because they are composited rather
+/// than summed.
 #[test]
 fn a_stroke_under_a_pixel_wide_as_one_shape_and_as_two_triangles() {
     let one = vec![Cmd::Rect { x: 32.0, y: Y0, w: 0.75, h: Y1 - Y0, color: INK }];
@@ -109,6 +118,9 @@ fn a_stroke_under_a_pixel_wide_as_one_shape_and_as_two_triangles() {
 }
 
 /// The same stroke on a page, as one path and as two paths sharing a diagonal.
+///
+/// What this catches: the same defect reads as a gain here, 2.255 for two paths
+/// against 2.004 for one, where the window engine reads it as a loss.
 #[test]
 fn a_stroke_two_pixels_wide_as_one_path_and_as_two_paths_on_a_page() {
     let one = page("0 0 0 rg 31.5 8 2 48 re f", "one");
