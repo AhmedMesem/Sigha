@@ -8,7 +8,7 @@ use crate::gfx_backend::{Backend, FrameStats, PresentMode, RenderFail};
 use crate::util::Res;
 use crate::vk::frame::{
     Buffer, PipelineSpec, Texture, DESC_SAMPLED_IMAGE, DESC_SAMPLER, DESC_UNIFORM_BUFFER, FORMAT_R8, FORMAT_RGBA8,
-    FORMAT_RGBA32F, FORMAT_RGB32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
+    FORMAT_RGBA32F, FORMAT_R32F, FORMAT_RGB32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
 };
 use crate::vk::{Vk, VkError, FRAMES_IN_FLIGHT};
 use crate::wui::draw::{Cmd, TexId};
@@ -180,6 +180,7 @@ impl VkBackend {
             (5, FORMAT_RGB32F, 56),
             (6, FORMAT_RGB32F, 68),
             (7, FORMAT_RG32F, 80),
+            (8, FORMAT_R32F, 88),
         ];
         let pipe_glyph = vk.create_pipeline(&PipelineSpec {
             spv: WUI_SPV,
@@ -463,7 +464,6 @@ impl Backend for VkBackend {
                 indices: vec![0, 1, 2, 0, 2, 3],
                 batches: vec![Batch { tex: ATLAS_ID, first_index: 0, index_count: 6, vertex_offset: 0, clip: None }],
                 spans: Vec::new(),
-                depths: vec![0.0; 4],
                 quads: 1,
             };
         }

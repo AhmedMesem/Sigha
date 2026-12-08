@@ -9,6 +9,7 @@ use super::{check, FrameStats, Vk, VkError, FRAMES_IN_FLIGHT};
 pub const FORMAT_R8: u32 = 9;
 pub const FORMAT_RGBA8: u32 = 37;
 pub const FORMAT_RG32F: u32 = 103;
+pub const FORMAT_R32F: u32 = 100;
 pub const FORMAT_RGBA32F: u32 = 109;
 pub const FORMAT_RGB32F: u32 = 106;
 
