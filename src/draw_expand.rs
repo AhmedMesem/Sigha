@@ -1,6 +1,16 @@
 use crate::wui::draw::{round_rect_outline, Cmd, TexId};
 
-pub const VERTEX_BYTES: usize = 32;
+/// A vertex is the position, the texture coordinate, the colour, and the four
+/// edge equations of the shape it belongs to: each `(a, b, c)` with
+/// `a*a + b*b = 1`, positive on the side the shape is on, so `a*x + b*y + c` is
+/// the distance in pixels from a point to the edge's line. A slot of zero is
+/// not an edge and bounds nothing.
+///
+/// Those equations are what lets the device put a slanted edge where the sweep
+/// on the host puts it: the fragment shader measures the part of its pixel that
+/// lies inside them, so both rasterisers are solving the same line instead of
+/// one of them asking which side the pixel's centre fell on.
+pub const VERTEX_BYTES: usize = 88;
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 const MAX_VERTS_PER_CMD: usize = 600;
@@ -66,10 +76,89 @@ fn clamp_quad(
     }
 }
 
-fn push_vertex(buf: &mut Vec<u8>, pos: [f32; 2], uv: [f32; 2], col: [f32; 4]) {
+const NO_EDGE: [f32; 3] = [0.0, 0.0, 0.0];
+
+/// The equation of the edge from `p` to `q`, turned so that `inside` is on the
+/// positive side. `a` and `b` are unit length, so the left-hand side is a
+/// distance in pixels rather than a multiple of one.
+fn edge_eq(p: (f32, f32), q: (f32, f32), inside: (f32, f32)) -> [f32; 3] {
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    if !(len > 1e-6) {
+        return NO_EDGE;
+    }
+    let (mut a, mut b) = (-dy / len, dx / len);
+    if a * (inside.0 - p.0) + b * (inside.1 - p.1) < 0.0 {
+        a = -a;
+        b = -b;
+    }
+    [a, b, -(a * p.0 + b * p.1)]
+}
+
+/// The edges of a convex polygon, taken in the order given, oriented so that
+/// its middle is the inside. A polygon of fewer than four points leaves the
+/// rest of the slots empty.
+fn edges_of(poly: &[(f32, f32)], inside: (f32, f32)) -> [[f32; 3]; 4] {
+    let mut out = [NO_EDGE; 4];
+    for i in 0..poly.len().min(4) {
+        out[i] = edge_eq(poly[i], poly[(i + 1) % poly.len()], inside);
+    }
+    out
+}
+
+fn centroid(poly: &[(f32, f32)]) -> (f32, f32) {
+    let n = poly.len().max(1) as f32;
+    let sx: f32 = poly.iter().map(|q| q.0).sum();
+    let sy: f32 = poly.iter().map(|q| q.1).sum();
+    (sx / n, sy / n)
+}
+
+/// The polygon pushed out by `d` pixels on every edge: each vertex moves to
+/// where the two edges meeting in it cross once both are `d` further out.
+///
+/// The device draws the shape this much wider than itself, and the coverage it
+/// measures is still the true shape's. Without the extra width the rasteriser
+/// never runs a fragment for a pixel whose centre falls outside the geometry,
+/// and a pixel the edge crosses in half would be left as the background: the
+/// sweep on the host gives that pixel half a shape, so the two would disagree
+/// by half a shape exactly where the edge is.
+fn dilate(poly: &[(f32, f32)], e: &[[f32; 3]], d: f32) -> Vec<(f32, f32)> {
+    let n = poly.len();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (p, q) = (e[(i + n - 1) % n], e[i]);
+        let det = p[0] * q[1] - q[0] * p[1];
+        if !(det.abs() > 1e-6) {
+            out.push(poly[i]);
+            continue;
+        }
+        let (r1, r2) = (-(p[2] + d), -(q[2] + d));
+        out.push(((r1 * q[1] - r2 * p[1]) / det, (p[0] * r2 - q[0] * r1) / det));
+    }
+    out
+}
+
+fn push_vertex(buf: &mut Vec<u8>, pos: [f32; 2], uv: [f32; 2], col: [f32; 4], edges: &[[f32; 3]; 4]) {
     for f in [pos[0], pos[1], uv[0], uv[1], col[0], col[1], col[2], col[3]] {
         buf.extend_from_slice(&f.to_le_bytes());
     }
+    for e in edges {
+        for f in e {
+            buf.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    buf.extend_from_slice(&pos[0].to_le_bytes());
+    buf.extend_from_slice(&pos[1].to_le_bytes());
+}
+
+/// Push a vertex the device should draw at `drawn` while the host keeps
+/// `pos`: the host sweeps the true shape, the device needs the wider one.
+fn push_wide(buf: &mut Vec<u8>, pos: [f32; 2], drawn: (f32, f32), uv: [f32; 2], col: [f32; 4], edges: &[[f32; 3]; 4]) {
+    let start = buf.len();
+    push_vertex(buf, pos, uv, col, edges);
+    let b = &mut buf[start + 80..start + 88];
+    b[0..4].copy_from_slice(&drawn.0.to_le_bytes());
+    b[4..8].copy_from_slice(&drawn.1.to_le_bytes());
 }
 
 pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
@@ -114,13 +203,19 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                     Some(q) => q,
                     None => continue,
                 };
-                for (px, py, u, v) in [
+                let poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+                let e = edges_of(&poly, centroid(&poly));
+                let dp = dilate(&poly, &e, 1.0);
+                for (i, (px, py, u, v)) in [
                     (x0, y0, src[0], src[1]),
                     (x1, y0, src[2], src[1]),
                     (x1, y1, src[2], src[3]),
                     (x0, y1, src[0], src[3]),
-                ] {
-                    push_vertex(&mut verts, [px, py], [u, v], *color);
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    push_wide(&mut verts, [px, py], dp[i], [u, v], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -137,13 +232,12 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 
                 let ux = |px: f32| src[0] + (src[2] - src[0]) * (px - x0) / (x1 - x0).max(1e-6);
                 let vy = |py: f32| src[1] + (src[3] - src[1]) * (py - y0) / (y1 - y0).max(1e-6);
-                for (px, py, u, v) in [
-                    (cx0, cy0, ux(cx0), vy(cy0)),
-                    (cx1, cy0, ux(cx1), vy(cy0)),
-                    (cx1, cy1, ux(cx1), vy(cy1)),
-                    (cx0, cy1, ux(cx0), vy(cy1)),
-                ] {
-                    push_vertex(&mut verts, [px, py], [u, v], *color);
+                let poly = [(cx0, cy0), (cx1, cy0), (cx1, cy1), (cx0, cy1)];
+                let e = edges_of(&poly, centroid(&poly));
+                let dp = dilate(&poly, &e, 1.0);
+                for (i, (px, py)) in [(cx0, cy0), (cx1, cy0), (cx1, cy1), (cx0, cy1)].into_iter().enumerate() {
+                    let (dx, dy) = dp[i];
+                    push_wide(&mut verts, [px, py], (dx, dy), [ux(dx), vy(dy)], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -157,12 +251,17 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let solid = *color;
                 let fade = [color[0], color[1], color[2], 0.0];
                 
+                // A ring already fades its own edge: the two stations either
+                // side of the band carry zero alpha, so the coverage of a pixel
+                // on the rim is the alpha the band gave it. An edge equation
+                // here would count that edge a second time.
+                let e = [NO_EDGE; 4];
                 let n = ((sweep.abs() * r_out / 4.0).ceil() as usize).clamp(8, 128);
                 for k in 0..=n {
                     let a = start + sweep * k as f32 / n as f32;
                     let (sin, cos) = (a.sin(), a.cos());
                     for (r, col) in [(r_out + 1.0, fade), (r_out, solid), (r_in, solid), (r_in - 1.0, fade)] {
-                        push_vertex(&mut verts, [cx + sin * r, cy - cos * r], [uv[0], uv[1]], col);
+                        push_vertex(&mut verts, [cx + sin * r, cy - cos * r], [uv[0], uv[1]], col, &e);
                     }
                     if k > 0 {
                         let pp = base + 4 * (k as u16 - 1);
@@ -189,20 +288,41 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let poly = round_rect_outline(x0, y0, x1 - x0, y1 - y0, r * scale, segs);
                 let cx: f32 = poly.iter().map(|q| q.0).sum::<f32>() / poly.len() as f32;
                 let cy: f32 = poly.iter().map(|q| q.1).sum::<f32>() / poly.len() as f32;
-                push_vertex(&mut verts, [cx, cy], [uv[0], uv[1]], *color);
-                for q in &poly {
-                    push_vertex(&mut verts, [q.0, q.1], [uv[0], uv[1]], *color);
+                push_vertex(&mut verts, [cx, cy], [uv[0], uv[1]], *color, &[NO_EDGE; 4]);
+                let rim: Vec<[f32; 3]> = (0..poly.len())
+                    .map(|i| edge_eq(poly[i], poly[(i + 1) % poly.len()], (cx, cy)))
+                    .collect();
+                let dp = dilate(&poly, &rim, 1.0);
+                for i in 0..poly.len() {
+                    // A rim vertex carries the edge that leaves it, which is the
+                    // one boundary edge of the triangle it opens. The centre
+                    // carries none: the two edges a fan triangle runs from the
+                    // centre to the rim are inside the shape, and a pixel is
+                    // covered once however many triangles meet in it.
+                    let mut e = [NO_EDGE; 4];
+                    e[0] = rim[i];
+                    let q = poly[i];
+                    push_wide(&mut verts, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 for i in 0..poly.len() as u16 {
+                    // The rim vertex goes first so a flat attribute reads the
+                    // edge this triangle owns and not the centre's empty slot.
                     let a = base + 1 + i;
                     let b = base + 1 + (i + 1) % poly.len() as u16;
-                    indices.extend_from_slice(&[base, a, b]);
+                    indices.extend_from_slice(&[a, base, b]);
                 }
                 p.white_tex
             }
             Cmd::Tri { p: pts, color } => {
-                for q in pts {
-                    push_vertex(&mut verts, [q.0 * scale, q.1 * scale], [uv[0], uv[1]], *color);
+                let poly = [
+                    (pts[0].0 * scale, pts[0].1 * scale),
+                    (pts[1].0 * scale, pts[1].1 * scale),
+                    (pts[2].0 * scale, pts[2].1 * scale),
+                ];
+                let e = edges_of(&poly, centroid(&poly));
+                let dp = dilate(&poly, &e, 1.0);
+                for (i, q) in poly.into_iter().enumerate() {
+                    push_wide(&mut verts, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 indices.extend_from_slice(&[base, base + 1, base + 2]);
                 p.white_tex
@@ -213,8 +333,16 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
             // middle of a slanted stroke comes out dimmer than its ends. One
             // span keeps both halves in one coverage tile, blended once.
             Cmd::Quad { p: pts, color } => {
-                for q in pts {
-                    push_vertex(&mut verts, [q.0 * scale, q.1 * scale], [uv[0], uv[1]], *color);
+                let poly = [
+                    (pts[0].0 * scale, pts[0].1 * scale),
+                    (pts[1].0 * scale, pts[1].1 * scale),
+                    (pts[2].0 * scale, pts[2].1 * scale),
+                    (pts[3].0 * scale, pts[3].1 * scale),
+                ];
+                let e = edges_of(&poly, centroid(&poly));
+                let dp = dilate(&poly, &e, 1.0);
+                for (i, q) in poly.into_iter().enumerate() {
+                    push_wide(&mut verts, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -225,8 +353,14 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 
                 let (x0, y0) = (x * scale, y * scale);
                 let (x1, y1) = ((x + w) * scale, (y + h) * scale);
-                for (px, py, c) in [(x0, y0, *top), (x1, y0, *top), (x1, y1, *bottom), (x0, y1, *bottom)] {
-                    push_vertex(&mut verts, [px, py], [uv[0], uv[1]], c);
+                let poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+                let e = edges_of(&poly, centroid(&poly));
+                let dp = dilate(&poly, &e, 1.0);
+                for (i, (px, py, c)) in [(x0, y0, *top), (x1, y0, *top), (x1, y1, *bottom), (x0, y1, *bottom)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    push_wide(&mut verts, [px, py], dp[i], [uv[0], uv[1]], c, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);

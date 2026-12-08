@@ -10,6 +10,7 @@ pub const FORMAT_R8: u32 = 9;
 pub const FORMAT_RGBA8: u32 = 37;
 pub const FORMAT_RG32F: u32 = 103;
 pub const FORMAT_RGBA32F: u32 = 109;
+pub const FORMAT_RGB32F: u32 = 106;
 
 pub const DESC_SAMPLER: u32 = 0;
 pub const DESC_SAMPLED_IMAGE: u32 = 2;

@@ -8,7 +8,7 @@ use crate::gfx_backend::{Backend, FrameStats, PresentMode, RenderFail};
 use crate::util::Res;
 use crate::vk::frame::{
     Buffer, PipelineSpec, Texture, DESC_SAMPLED_IMAGE, DESC_SAMPLER, DESC_UNIFORM_BUFFER, FORMAT_R8, FORMAT_RGBA8,
-    FORMAT_RGBA32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
+    FORMAT_RGBA32F, FORMAT_RGB32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
 };
 use crate::vk::{Vk, VkError, FRAMES_IN_FLIGHT};
 use crate::wui::draw::{Cmd, TexId};
@@ -143,12 +143,21 @@ impl VkBackend {
         let desc = format!("{} ({}, {})", vk.adapter.name, vk.adapter.device_type, vk.adapter.driver_name);
         let l0 = vk.create_set_layout(&[(0, DESC_UNIFORM_BUFFER, STAGE_VERTEX)])?;
         let l1 = vk.create_set_layout(&[(0, DESC_SAMPLED_IMAGE, STAGE_FRAGMENT), (1, DESC_SAMPLER, STAGE_FRAGMENT)])?;
-        let attrs = &[(0, FORMAT_RG32F, 0), (1, FORMAT_RG32F, 8), (2, FORMAT_RGBA32F, 16)];
+        let attrs = &[
+            (0, FORMAT_RG32F, 0),
+            (1, FORMAT_RG32F, 8),
+            (2, FORMAT_RGBA32F, 16),
+            (3, FORMAT_RGB32F, 32),
+            (4, FORMAT_RGB32F, 44),
+            (5, FORMAT_RGB32F, 56),
+            (6, FORMAT_RGB32F, 68),
+            (7, FORMAT_RG32F, 80),
+        ];
         let pipe_glyph = vk.create_pipeline(&PipelineSpec {
             spv: WUI_SPV,
             vs: c"vs",
             fs: c"fs",
-            stride: 32,
+            stride: VERTEX_BYTES as u32,
             attrs,
             set_layouts: &[l0, l1],
         })?;
@@ -156,7 +165,7 @@ impl VkBackend {
             spv: WUI_SPV,
             vs: c"vs",
             fs: c"fs_pic",
-            stride: 32,
+            stride: VERTEX_BYTES as u32,
             attrs,
             set_layouts: &[l0, l1],
         })?;
