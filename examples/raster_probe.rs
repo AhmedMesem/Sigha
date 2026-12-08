@@ -5,7 +5,8 @@
 //! usage: raster_probe shapes [--rows]
 //!        raster_probe digest
 //!        raster_probe pdf FILE.pdf [dpi]
-//!        raster_probe dump OUT.ppm [zoom] [width] [half]
+//!        raster_probe dump OUT.ppm [zoom] [width] [half] [frac]
+//!        raster_probe time [frames]
 //!
 //! `shapes` draws a stroke through the CPU geometry path at three zooms and
 //! four widths, and prints for each row how many pixels are lit and how much
@@ -404,6 +405,54 @@ fn dump(path: &str, zoom: f32, width: f32, half: bool, frac: bool) {
     println!("wrote {path}");
 }
 
+/// What a full frame costs. A 1920x1080 rectangle drawn once, through whichever
+/// path the shape lands on: one whose edges are on whole numbers, which the
+/// sampler answers exactly, and one whose edges are between pixels, which is
+/// swept. Both draw the same pixels; the difference is the work per pixel.
+fn time(frames: usize) {
+    let (w, h) = (1920u32, 1080u32);
+    let cases = [
+        (
+            "whole number edges",
+            [(100.0f32, 100.0f32), (1801.0, 100.0), (1801.0, 1001.0), (100.0, 1001.0)],
+        ),
+        (
+            "fractional edges",
+            [(100.3f32, 100.3f32), (1800.7, 100.3), (1800.7, 1000.7), (100.3, 1000.7)],
+        ),
+    ];
+    for (name, q) in cases {
+        let mut b = CpuBackend::headless(w, h);
+        let cmds = vec![Cmd::Quad { p: q, color: WHITE }];
+        b.render_offscreen(&cmds, 1.0, CLEAR).expect("cpu render");
+        let t0 = std::time::Instant::now();
+        for _ in 0..frames {
+            b.render_offscreen(&cmds, 1.0, CLEAR).expect("cpu render");
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+        println!("{name:<20} {ms:>8.2} ms a frame at {w}x{h}");
+    }
+    // The frame on its own, with nothing drawn: the clear and the buffer.
+    let mut b = CpuBackend::headless(w, h);
+    let t0 = std::time::Instant::now();
+    for _ in 0..frames {
+        b.render_offscreen(&[], 1.0, CLEAR).expect("cpu render");
+    }
+    let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    println!("{:<20} {ms:>8.2} ms a frame at {w}x{h}", "nothing drawn");
+    // The coverage of the fractional rectangle on its own, which is the sweep
+    // without the blend.
+    let pts = [(100.3f32, 100.3f32), (1800.7, 100.3), (1800.7, 1000.7), (100.3, 1000.7)];
+    let edges = cov::poly_edges(&[&pts[..]], 1.0, 0.0, 0.0);
+    let t0 = std::time::Instant::now();
+    for _ in 0..frames {
+        let c = cov::fill_edges_bbox(&edges, w, h, 0.0, 0.0);
+        std::hint::black_box(c.data.len());
+    }
+    let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    println!("{:<20} {ms:>8.2} ms a tile at {w}x{h}", "coverage only");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
@@ -416,6 +465,7 @@ fn main() {
         ),
         Some("shapes") => shapes(args.iter().any(|a| a == "--rows")),
         Some("digest") => digest(),
+        Some("time") => time(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(60)),
         Some("pdf") => {
             let path = match args.get(1) {
                 Some(p) => p,

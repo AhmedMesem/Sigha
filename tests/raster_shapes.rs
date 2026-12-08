@@ -257,6 +257,31 @@ fn a_shape_with_no_area_draws_nothing() {
     }
 }
 
+/// The other way round from the four above: a shape whose edges are between
+/// pixels. The sampler cannot be exact for it, and the sweep has to hold the
+/// same coverage the tile holds, at every zoom.
+#[test]
+fn an_edge_between_pixels_carries_the_tiles_coverage() {
+    for (name, q) in [
+        ("a 0.4px band", [(8.0f32, 20.0f32), (40.0, 20.0), (40.0, 20.4), (8.0, 20.4)]),
+        ("a 0.5px band", [(8.0, 20.0), (40.0, 20.0), (40.0, 20.5), (8.0, 20.5)]),
+        ("a 1.5px band", [(8.0, 20.0), (40.0, 20.0), (40.0, 21.5), (8.0, 21.5)]),
+        ("a rect on nothing in particular", [(8.3, 20.3), (40.7, 20.3), (40.7, 44.7), (8.3, 44.7)]),
+    ] {
+        let p = draw(&[quad(q, WHITE)]);
+        let t = tile(&[&q[..]]);
+        let (got, want) = (mass(&p), tile_mass(&t));
+        assert!(want > 1.0, "{name}: the tile is empty");
+        assert!(
+            (got - want).abs() < want * 0.01,
+            "{name}: the render carries {got:.2}, the tile {want:.2}"
+        );
+    }
+    // and a shape that is on whole numbers is exact, not merely close
+    let q = [(8.0f32, 20.0f32), (40.0, 20.0), (40.0, 44.0), (8.0, 44.0)];
+    assert_eq!(mass(&draw(&[quad(q, WHITE)])), 768.0, "a whole pixel rect is exact");
+}
+
 /// A solid stroke is solid everywhere inside it. The two triangles of a quad
 /// meet along a diagonal, and where that diagonal runs down the middle of a
 /// pixel column the two halves each round their share of the column up: the
