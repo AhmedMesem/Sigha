@@ -24,6 +24,15 @@ fn main() {
     }
     let sps = sps_opt.expect("no sequence parameter set");
     let pps = pps_opt.expect("no picture parameter set");
+    // A CAVLC slice has no cabac_alignment_one_bit, so the byte-alignment and codIOffset
+    // checks below do not apply to it. Saying so and stopping is the honest answer; the
+    // alternative is a failure that reports a defect in the stream that is not there.
+    if !pps.cabac {
+        println!(
+            "entropy_coding_mode_flag 0: this slice is CAVLC, so there is no cabac_alignment_one_bit and no codIOffset to read"
+        );
+        return;
+    }
     let first = nals.iter().find(|n| n.kind == 5).expect("no IDR slice");
     let rbsp = first.rbsp();
     let header = slice::parse(&rbsp, &sps, &pps, first.kind, first.nal_ref_idc).expect("slice header");
