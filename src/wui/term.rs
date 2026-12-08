@@ -222,6 +222,28 @@ impl Term {
         }
     }
 
+    /// What a paste turns into on the wire. Wrapped only when the program asked
+    /// for mode 2004: sending the escapes to a program that did not ask puts
+    /// them in its input as literal characters.
+    pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+        if !bracketed {
+            return text.as_bytes().to_vec();
+        }
+        let mut bytes = Vec::with_capacity(text.len() + 12);
+        bytes.extend_from_slice(b"\x1b[200~");
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.extend_from_slice(b"\x1b[201~");
+        bytes
+    }
+
+    /// Paste into the child, asking the grid whether the program wants it
+    /// wrapped. This is the only place a paste becomes bytes.
+    pub fn paste(&mut self, text: &str) {
+        let bracketed = self.grid.borrow().bracketed_paste;
+        let bytes = Term::paste_bytes(text, bracketed);
+        self.write(&bytes);
+    }
+
     /// Type a line at the child and press Return. The instruments drive a
     /// shell the way a person does; the window goes through key() instead.
     pub fn type_line(&mut self, line: &str) {
@@ -352,4 +374,18 @@ mod tests {
         assert!(dump.lines().any(|l| l == "12 50"));
         t.hang_up();
     }
+    #[test]
+    fn a_paste_is_wrapped_only_when_the_program_asked_for_it() {
+        assert_eq!(
+            Term::paste_bytes("ls\n", false),
+            b"ls\n".to_vec(),
+            "a program that never asked must receive the text and nothing else"
+        );
+        assert_eq!(
+            Term::paste_bytes("ls\n", true),
+            b"\x1b[200~ls\n\x1b[201~".to_vec(),
+            "mode 2004 means the text arrives between the two markers"
+        );
+    }
+
 }

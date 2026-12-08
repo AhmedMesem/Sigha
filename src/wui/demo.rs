@@ -2114,6 +2114,15 @@ impl Demo {
     }
 
     pub fn paste(&mut self, s: String) {
+        // The terminal takes text, not paths. Without this branch a paste with
+        // the terminal in front is read as a list of file paths and nothing
+        // reaches the child at all.
+        if self.active.as_deref() == Some(TERM_TAB) {
+            if let Some(term) = self.term.as_mut() {
+                term.paste(&s);
+                return;
+            }
+        }
         
         if self.browser_active && self.browser.editing {
             for c in s.trim().trim_matches('"').chars() {
