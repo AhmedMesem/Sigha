@@ -1001,6 +1001,57 @@ pub fn number(s: &str) -> Option<f32> {
     t.parse::<f32>().ok()
 }
 
+/// Scan one SVG number starting at `*i`. A number has at most one decimal
+/// point, so "3.355.082" is two numbers, 3.355 and 0.082, and "l.5.5" is two
+/// numbers as well. Reading the second point as part of the first used to make
+/// the whole token unparsable, which dropped it and shifted every argument
+/// after it, so the rest of the path was drawn from wrong numbers.
+fn scan_number(bytes: &[u8], i: &mut usize) -> Option<f32> {
+    let len = bytes.len();
+    let mut j = *i;
+    if j < len {
+        let c = bytes.get(j).copied().unwrap_or(0) as char;
+        if c == '-' || c == '+' {
+            j += 1;
+        }
+    }
+    let mut digits = false;
+    let mut dot = false;
+    let mut exp = false;
+    let mut exp_sign = false;
+    while j < len {
+        let d = bytes.get(j).copied().unwrap_or(0) as char;
+        if d.is_ascii_digit() {
+            digits = true;
+            j += 1;
+            continue;
+        }
+        if d == '.' && !dot && !exp {
+            dot = true;
+            j += 1;
+            continue;
+        }
+        if (d == 'e' || d == 'E') && !exp && digits {
+            exp = true;
+            j += 1;
+            continue;
+        }
+        if (d == '-' || d == '+') && exp && !exp_sign {
+            exp_sign = true;
+            j += 1;
+            continue;
+        }
+        break;
+    }
+    if !digits {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes.get(*i..j)?).ok()?;
+    let v = number(text)?;
+    *i = j;
+    Some(v)
+}
+
 pub fn numbers(s: &str) -> Vec<f32> {
     let bytes = s.as_bytes();
     let mut out = Vec::new();
@@ -1008,20 +1059,9 @@ pub fn numbers(s: &str) -> Vec<f32> {
     while i < bytes.len() {
         let c = bytes.get(i).copied().unwrap_or(0) as char;
         if c.is_ascii_digit() || c == '-' || c == '+' || c == '.' {
-            let start = i;
-            i += 1;
-            while i < bytes.len() {
-                let d = bytes.get(i).copied().unwrap_or(0) as char;
-                let prev = bytes.get(i - 1).copied().unwrap_or(0) as char;
-                let exponent_sign = (d == '-' || d == '+') && (prev == 'e' || prev == 'E');
-                if d.is_ascii_digit() || d == '.' || ((d == 'e' || d == 'E') && prev.is_ascii_digit()) || exponent_sign {
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            if let Some(v) = s.get(start..i).and_then(number) {
-                out.push(v);
+            match scan_number(bytes, &mut i) {
+                Some(v) => out.push(v),
+                None => i += 1,
             }
         } else {
             i += 1;
@@ -1155,24 +1195,9 @@ pub fn parse_path(d: &str) -> Path {
                 if *i >= bytes.len() {
                     return out;
                 }
-                let start = *i;
-                let c = bytes.get(*i).copied().unwrap_or(0) as char;
-                if !(c.is_ascii_digit() || c == '-' || c == '+' || c == '.') {
-                    return out;
-                }
-                *i += 1;
-                while *i < bytes.len() {
-                    let ch = bytes.get(*i).copied().unwrap_or(0) as char;
-                    let prev = bytes.get(*i - 1).copied().unwrap_or(0) as char;
-                    let exponent_sign = (ch == '-' || ch == '+') && (prev == 'e' || prev == 'E');
-                    if ch.is_ascii_digit() || ch == '.' || ((ch == 'e' || ch == 'E') && prev.is_ascii_digit()) || exponent_sign {
-                        *i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                if let Some(v) = d.get(start..*i).and_then(number) {
-                    out.push(v);
+                match scan_number(bytes, i) {
+                    Some(v) => out.push(v),
+                    None => return out,
                 }
             }
             out

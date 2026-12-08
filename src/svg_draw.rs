@@ -1021,4 +1021,25 @@ mod tests {
         assert_eq!(t.pixel(12, 8), [255, 255, 255], "the stroke past the clip edge is not");
     }
 
+    #[test]
+    fn numbers_that_touch_are_two_numbers() {
+        // "l.5.5" is two numbers, half a unit each way; a tokenizer that reads
+        // the second point as part of the first draws a different shape.
+        let touching = doc("width=\"16\" height=\"16\"><path d=\"M2,2 l.5.5 h4 v4 h-4 Z\" fill=\"#000\"/></svg>");
+        let spaced = doc("width=\"16\" height=\"16\"><path d=\"M2,2 l0.5,0.5 h4 v4 h-4 Z\" fill=\"#000\"/></svg>");
+        assert_eq!(render(&touching, 1.0).data, render(&spaced, 1.0).data);
+    }
+
+    #[test]
+    fn a_path_does_not_stop_at_a_touching_number() {
+        // The same shape as the Angular logo's letters: an argument that runs
+        // straight into the next one. Dropping that argument shifted every
+        // number after it and the rest of the path, including the second
+        // subpath here, was never drawn.
+        let s = doc("width=\"16\" height=\"16\"><path d=\"M1,1 l3.355.082 h2 v2 h-2 Z M10,10 h4 v4 h-4 Z\" fill=\"#000\"/></svg>");
+        let t = render(&s, 1.0);
+        assert_eq!(t.pixel(11, 11), [0, 0, 0], "the subpath after the touching number is drawn");
+        assert_eq!(t.pixel(8, 1), [255, 255, 255], "and nothing is drawn between the two subpaths");
+    }
+
 }
