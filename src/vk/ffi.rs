@@ -779,7 +779,7 @@ pub struct DebugFns {
 impl DebugFns {
     /// None when the driver does not offer the extension, which is not an
     /// error: the messenger is an instrument and the product runs without it.
-    pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Option<DebugFns> {
+    pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Option<DebugFns> { unsafe {
         let create = gipa(inst, c"vkCreateDebugUtilsMessengerEXT".as_ptr());
         let destroy = gipa(inst, c"vkDestroyDebugUtilsMessengerEXT".as_ptr());
         if create.is_null() || destroy.is_null() {
@@ -789,7 +789,7 @@ impl DebugFns {
             vkCreateDebugUtilsMessengerEXT: std::mem::transmute(create),
             vkDestroyDebugUtilsMessengerEXT: std::mem::transmute(destroy),
         })
-    }
+    }}
 }
 
 pub type GetInstanceProcAddr = unsafe extern "system" fn(Ptr, *const c_char) -> *mut c_void;
@@ -833,13 +833,13 @@ macro_rules! fns {
         pub struct Fns { $(pub $name: unsafe extern "system" fn($($a),*) $(-> $r)?,)* }
         impl Fns {
             
-            pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Result<Fns, String> {
+            pub unsafe fn load(gipa: GetInstanceProcAddr, inst: Ptr) -> Result<Fns, String> { unsafe {
                 Ok(Fns { $($name: {
                     let p = gipa(inst, concat!(stringify!($name), "\0").as_ptr() as *const c_char);
                     if p.is_null() { return Err(format!("missing {}", stringify!($name))); }
                     std::mem::transmute::<*mut c_void, unsafe extern "system" fn($($a),*) $(-> $r)?>(p)
                 },)* })
-            }
+            }}
         }
     };
 }
@@ -934,7 +934,7 @@ pub struct Global {
         unsafe extern "system" fn(*const c_char, *mut u32, *mut ExtensionProperties) -> VkResult,
 }
 impl Global {
-    pub unsafe fn load(gipa: GetInstanceProcAddr) -> Result<Global, String> {
+    pub unsafe fn load(gipa: GetInstanceProcAddr) -> Result<Global, String> { unsafe {
         let a = gipa(std::ptr::null_mut(), c"vkCreateInstance".as_ptr());
         let b = gipa(std::ptr::null_mut(), c"vkEnumerateInstanceExtensionProperties".as_ptr());
         if a.is_null() || b.is_null() {
@@ -944,5 +944,5 @@ impl Global {
             vkCreateInstance: std::mem::transmute(a),
             vkEnumerateInstanceExtensionProperties: std::mem::transmute(b),
         })
-    }
+    }}
 }
