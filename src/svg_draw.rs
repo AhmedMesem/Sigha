@@ -188,6 +188,97 @@ fn disc(cx: f32, cy: f32, r: f32, out: &mut Vec<Vec<(f32, f32)>>) {
     out.push(v);
 }
 
+/// Cut a polyline into the runs a dash pattern keeps. The pattern repeats; an
+/// odd count is duplicated first, as the spec says, so every cycle has the same
+/// on and off lengths.
+fn dash_split(poly: &[(f32, f32)], dash: &[f32], offset: f32, closed: bool) -> Vec<Vec<(f32, f32)>> {
+    let mut pts: Vec<(f32, f32)> = poly.to_vec();
+    if closed && pts.len() > 1 {
+        let (a, b) = (pts[0], pts[pts.len() - 1]);
+        if (a.0 - b.0).abs() > 1e-6 || (a.1 - b.1).abs() > 1e-6 {
+            pts.push(a);
+        }
+    }
+    let mut pattern: Vec<f32> = dash.to_vec();
+    if pattern.len() % 2 == 1 {
+        pattern.extend_from_slice(dash);
+    }
+    let cycle: f32 = pattern.iter().sum();
+    if pattern.is_empty() || !(cycle > 0.0) || pts.len() < 2 {
+        return vec![pts];
+    }
+    let mut idx = 0usize;
+    let mut remaining = pattern[0];
+    let mut on = true;
+    let mut skip = offset.rem_euclid(cycle);
+    let mut guard = 0;
+    while skip > 0.0 && guard < 100000 {
+        guard += 1;
+        if skip >= remaining {
+            skip -= remaining;
+            let mut hops = 0;
+            loop {
+                idx = (idx + 1) % pattern.len();
+                remaining = pattern[idx];
+                on = idx % 2 == 0;
+                hops += 1;
+                if remaining > 1e-9 || hops >= pattern.len() {
+                    break;
+                }
+            }
+        } else {
+            remaining -= skip;
+            skip = 0.0;
+        }
+    }
+    let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
+    let mut cur: Vec<(f32, f32)> = if on { vec![pts[0]] } else { Vec::new() };
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let seg = ((b.0 - a.0) * (b.0 - a.0) + (b.1 - a.1) * (b.1 - a.1)).sqrt();
+        if seg <= 0.0 {
+            continue;
+        }
+        let mut done = 0.0f32;
+        let mut steps = 0;
+        while done < seg - 1e-9 && steps < 10000 {
+            steps += 1;
+            let take = remaining.min(seg - done);
+            done += take;
+            remaining -= take;
+            let t = (done / seg).clamp(0.0, 1.0);
+            let q = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            if on {
+                cur.push(q);
+            }
+            if remaining <= 1e-9 {
+                if on && cur.len() > 1 {
+                    out.push(std::mem::take(&mut cur));
+                } else {
+                    cur.clear();
+                }
+                let mut hops = 0;
+                loop {
+                    idx = (idx + 1) % pattern.len();
+                    remaining = pattern[idx];
+                    on = idx % 2 == 0;
+                    hops += 1;
+                    if remaining > 1e-9 || hops >= pattern.len() {
+                        break;
+                    }
+                }
+                if on {
+                    cur = vec![q];
+                }
+            }
+        }
+    }
+    if on && cur.len() > 1 {
+        out.push(cur);
+    }
+    out
+}
+
 fn stroke_loops(
     polys: &[Vec<(f32, f32)>],
     closed: bool,
@@ -435,7 +526,26 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                     (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4
                 }
             });
-            let outline = stroke_loops(&polys, closed, width, stroke.cap, stroke.join, stroke.miter);
+            let solid = stroke.dash.is_empty()
+                || stroke.dash.iter().any(|d| *d < 0.0)
+                || !(stroke.dash.iter().sum::<f32>() > 0.0);
+            let outline = if solid {
+                stroke_loops(&polys, closed, width, stroke.cap, stroke.join, stroke.miter)
+            } else {
+                // The dash pattern is in user units, so it scales with the same
+                // factor the width does. Each dash is an open run of the path,
+                // stroked with the same cap and join rules, so a round cap
+                // closes a dash with a disc.
+                let k = m.scale_factor();
+                let pattern: Vec<f32> = stroke.dash.iter().map(|d| (d * k).max(0.0)).collect();
+                let mut out = Vec::new();
+                for poly in &polys {
+                    for run in dash_split(poly, &pattern, stroke.dash_offset * k, closed) {
+                        out.extend(stroke_loops(&[run], false, width, stroke.cap, stroke.join, stroke.miter));
+                    }
+                }
+                out
+            };
             // The pieces of one stroke are unioned by taking the highest
             // coverage any piece gives a pixel, then painted once. Filling them
             // as one polygon set would need every piece to share a winding
@@ -1064,6 +1174,45 @@ mod tests {
         assert_eq!(t.pixel(8, 8), [0, 0, 255], "the centre is still the first colour");
         let mid = t.pixel(11, 8);
         assert!(mid[0] > 0, "halfway out it has started to blend towards white, got {mid:?}");
+    }
+
+    fn dash_line(extra: &str) -> Target {
+        let s = doc(&format!("width=\"16\" height=\"16\"><line x1=\"0\" y1=\"8\" x2=\"16\" y2=\"8\" stroke=\"#000\" stroke-width=\"2\" {extra}/></svg>"));
+        render(&s, 1.0)
+    }
+
+    #[test]
+    fn a_dash_pattern_leaves_the_gaps_it_declares() {
+        let t = dash_line("stroke-dasharray=\"4 4\"");
+        assert_eq!(t.pixel(2, 8), [0, 0, 0], "the first four units are drawn");
+        assert_eq!(t.pixel(6, 8), [255, 255, 255], "the next four are a gap");
+        assert_eq!(t.pixel(10, 8), [0, 0, 0], "the pattern repeats");
+        assert_eq!(t.pixel(14, 8), [255, 255, 255], "and repeats its gap");
+    }
+
+    #[test]
+    fn an_odd_dash_count_is_repeated_to_an_even_one() {
+        let odd = dash_line("stroke-dasharray=\"4\"");
+        let even = dash_line("stroke-dasharray=\"4 4\"");
+        assert_eq!(odd.data, even.data);
+    }
+
+    #[test]
+    fn a_dash_offset_moves_the_pattern_along_the_path() {
+        let t = dash_line("stroke-dasharray=\"4 4\" stroke-dashoffset=\"4\"");
+        assert_eq!(t.pixel(2, 8), [255, 255, 255], "the offset starts the path in a gap");
+        assert_eq!(t.pixel(6, 8), [0, 0, 0], "and the first dash lands four units in");
+    }
+
+    #[test]
+    fn a_round_cap_closes_each_dash_with_a_disc() {
+        // The dash from 4 to 8 ends at 8, and a round cap adds half the width,
+        // so the pixel just past the end is covered; with a butt cap it is not.
+        let round = dash_line("stroke-dasharray=\"4 100\" stroke-linecap=\"round\"");
+        let butt = dash_line("stroke-dasharray=\"4 100\" stroke-linecap=\"butt\"");
+        assert_eq!(butt.pixel(4, 8), [255, 255, 255], "the butt cap stops at the dash end");
+        assert!(round.pixel(4, 8)[0] < 128, "the round cap reaches past it, got {:?}", round.pixel(4, 8));
+        assert_eq!(round.pixel(6, 8), [255, 255, 255], "and no further than half the width");
     }
 
 }
