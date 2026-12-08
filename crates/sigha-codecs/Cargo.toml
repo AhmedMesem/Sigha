@@ -5,8 +5,6 @@ edition = "2024"
 description = "Pure-Rust codec stack: the media codecs and the OCR engine"
 license = "MIT"
 publish = false
-# src/bin/mconv.rs is source no target builds today, and the root package builds its
-# bins by name only; keep that true here rather than discovering it as a new binary.
 autobins = false
 
 [dependencies]
