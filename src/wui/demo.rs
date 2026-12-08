@@ -5806,17 +5806,17 @@ measured: None,
         // the marker belongs to the line and not to the window around it
         let shown = line.replace('\u{FFFD}', "?");
         let line_rtl = crate::script::is_rtl_text(&shown);
-        let flow = self.flow();
         let (marker, marker_right, body) = preview_line_plan(&shown, line_rtl);
         let dir = if line_rtl {
             crate::base::bidi::Dir::Rtl
         } else {
             crate::base::bidi::Dir::Ltr
         };
-        // the row is laid out in the window's flow, so a marker that belongs on
-        // the visual right goes last in a left to right row and first in a
-        // right to left one
-        let marker_last = if flow { !marker_right } else { marker_right };
+        // the row stands on the line's own side, not the window's: an arabic
+        // line in an english window starts at the right, and its marker stands
+        // there too, so the marker is the first cell of a row laid out in the
+        // line's direction when the two agree on the side it belongs
+        let marker_first = marker_right == line_rtl;
         let mut cells: Vec<Box<dyn Widget>> = Vec::with_capacity(2);
         let mut marker_cell: Option<Box<dyn Widget>> = None;
         if let Some(m) = marker {
@@ -5837,20 +5837,20 @@ measured: None,
         let mut body_w = Wrap::new(&body, PX, rgb_of(theme::TEXT_PRIMARY));
         body_w.dir = dir;
         let body_cell: Box<dyn Widget> = boxed(body_w);
-        if marker_last {
-            cells.push(body_cell);
+        if marker_first {
             if let Some(m) = marker_cell {
                 cells.push(m);
             }
+            cells.push(body_cell);
         } else {
+            cells.push(body_cell);
             if let Some(m) = marker_cell {
                 cells.push(m);
             }
-            cells.push(body_cell);
         }
         boxed(Row {
             spacing: 8.0,
-            rtl: flow,
+            rtl: line_rtl,
             fill_w: true,
             center: false,
             children: cells,
