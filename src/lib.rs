@@ -9,7 +9,7 @@ pub mod audio_out;
 
 
 pub mod codecs;
-pub mod core;
+pub mod base;
 pub mod formats;
 pub mod bmp_read;
 pub mod bmp_write;
@@ -56,7 +56,7 @@ pub mod render_text;
 pub mod resample;
 pub mod refusal;
 pub mod repair;
-pub use crate::core::script;
+pub use crate::base::script;
 pub mod sniff;
 pub mod shape;
 pub mod shaping_data;
@@ -1026,13 +1026,13 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         
         ("mesh", "mesh") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
-            let (mesh, report) = crate::core::mesh::read_path(std::path::Path::new(&a.input))
+            let (mesh, report) = crate::base::mesh::read_path(std::path::Path::new(&a.input))
                 .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
             let written = match out_ext.as_str() {
-                "stl" => crate::core::mesh::stl::write_binary(&mesh),
-                "obj" => crate::core::mesh::obj::write(&mesh),
-                "glb" => crate::core::mesh::gltf::write_glb(&mesh),
-                _ => crate::core::mesh::gltf::write_gltf_embedded(&mesh),
+                "stl" => crate::base::mesh::stl::write_binary(&mesh),
+                "obj" => crate::base::mesh::obj::write(&mesh),
+                "glb" => crate::base::mesh::gltf::write_glb(&mesh),
+                _ => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
             }
             .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?;
             util::write_atomic(&out, &written.bytes).map_err(Refusal::write_failed)?;

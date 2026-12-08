@@ -4,7 +4,7 @@
 
 
 
-use crate::core::std14_widths::{Face, FACES};
+use crate::base::std14_widths::{Face, FACES};
 
 
 

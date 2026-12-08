@@ -292,7 +292,7 @@ pub struct Text {
     pub rgb: [u8; 3],
     
     
-    pub dir: crate::core::bidi::Dir,
+    pub dir: crate::base::bidi::Dir,
     
     
     
@@ -315,7 +315,7 @@ impl Text {
             text: text.to_string(),
             px,
             rgb,
-            dir: crate::core::bidi::Dir::Auto,
+            dir: crate::base::bidi::Dir::Auto,
             max_w: None,
             ellipsis: EllipsisSide::End,
             no_floor: false,
@@ -351,7 +351,7 @@ impl Text {
             text: text.to_string(),
             px,
             rgb,
-            dir: crate::core::bidi::Dir::Ltr,
+            dir: crate::base::bidi::Dir::Ltr,
             max_w: None,
             ellipsis: EllipsisSide::End,
             no_floor: false,
@@ -1084,7 +1084,7 @@ impl Widget for Fill {
 pub struct Button {
     pub id: u64,
     pub label: String,
-    pub dir: crate::core::bidi::Dir,
+    pub dir: crate::base::bidi::Dir,
     pub px: f32,
     pub pad_x: f32,
     pub pad_y: f32,
@@ -1117,7 +1117,7 @@ impl Button {
         Button {
             id,
             label: label.to_string(),
-            dir: crate::core::bidi::Dir::Auto,
+            dir: crate::base::bidi::Dir::Auto,
             px: 15.0,
             pad_x: 14.0,
             pad_y: 8.0,
@@ -1232,7 +1232,7 @@ impl Widget for Button {
         let (tw, th) = (sub.size.w, sub.size.h);
         let tx = if self.lead {
             match self.dir {
-                crate::core::bidi::Dir::Rtl => (x + w - tw - self.pad_x).max(x + self.pad_x),
+                crate::base::bidi::Dir::Rtl => (x + w - tw - self.pad_x).max(x + self.pad_x),
                 _ => x + self.pad_x,
             }
         } else {
@@ -1255,7 +1255,7 @@ impl Widget for Button {
 pub struct OptionRow {
     pub id: u64,
     pub label: String,
-    pub dir: crate::core::bidi::Dir,
+    pub dir: crate::base::bidi::Dir,
     pub enabled: bool,
     
     
@@ -1268,7 +1268,7 @@ impl OptionRow {
         OptionRow {
             id,
             label: label.to_string(),
-            dir: crate::core::bidi::Dir::Auto,
+            dir: crate::base::bidi::Dir::Auto,
             enabled: true,
             reason: None,
         }
@@ -1278,7 +1278,7 @@ impl OptionRow {
     
     
     pub fn rtl(mut self) -> OptionRow {
-        self.dir = crate::core::bidi::Dir::Rtl;
+        self.dir = crate::base::bidi::Dir::Rtl;
         self
     }
 
@@ -1365,7 +1365,7 @@ pub fn wrap_text(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: crate::core::bidi::Dir,
+    dir: crate::base::bidi::Dir,
     max_w: f32,
 ) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
@@ -1452,7 +1452,7 @@ pub fn fit_text(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: crate::core::bidi::Dir,
+    dir: crate::base::bidi::Dir,
     max_w: f32,
 ) -> String {
     fit_text_side(ctx, text, px, dir, max_w, EllipsisSide::End)
@@ -1462,7 +1462,7 @@ pub fn fit_text_side(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: crate::core::bidi::Dir,
+    dir: crate::base::bidi::Dir,
     max_w: f32,
     side: EllipsisSide,
 ) -> String {
@@ -1486,9 +1486,9 @@ pub fn fit_text_side(
     
     
     let paragraph_rtl = match dir {
-        crate::core::bidi::Dir::Rtl => true,
-        crate::core::bidi::Dir::Ltr => false,
-        crate::core::bidi::Dir::Auto => crate::script::is_rtl_text(text),
+        crate::base::bidi::Dir::Rtl => true,
+        crate::base::bidi::Dir::Ltr => false,
+        crate::base::bidi::Dir::Auto => crate::script::is_rtl_text(text),
     };
     
     
@@ -1779,7 +1779,7 @@ impl Dropdown {
             if let Some(reason) = &r.reason {
                 let (rw, _) = ctx
                     .engine
-                    .measure(reason, crate::core::bidi::Dir::Auto, 12.0, ctx.scale);
+                    .measure(reason, crate::base::bidi::Dir::Auto, 12.0, ctx.scale);
                 row += 8.0 + rw;
             }
             w = w.max(row);
@@ -1903,7 +1903,7 @@ impl Dropdown {
             
             let ell_w = ctx
                 .engine
-                .measure("\u{2026}", crate::core::bidi::Dir::Auto, 12.0, ctx.scale)
+                .measure("\u{2026}", crate::base::bidi::Dir::Auto, 12.0, ctx.scale)
                 .0;
             let reason = r.reason.as_ref().and_then(|reason| {
                 let left = popup_row_content_w(w) - label_w - MIN_ROW_GAP;
@@ -2049,7 +2049,7 @@ impl Dropdown {
 
 impl Widget for Dropdown {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
-        let dir = self.current().map(|r| r.dir).unwrap_or(crate::core::bidi::Dir::Auto);
+        let dir = self.current().map(|r| r.dir).unwrap_or(crate::base::bidi::Dir::Auto);
         let (tw, th) = ctx
             .engine
             .measure(self.current_label(), dir, self.px, ctx.scale);
@@ -2062,7 +2062,7 @@ impl Widget for Dropdown {
         
         
         if let Some(r) = self.reason.as_ref().filter(|_| !self.enabled) {
-            let lines = wrap_text(ctx, r, REASON_PX, crate::core::bidi::Dir::Auto, c.max_w);
+            let lines = wrap_text(ctx, r, REASON_PX, crate::base::bidi::Dir::Auto, c.max_w);
             self.reason_w.set(c.max_w);
             let lh = ctx.engine.line_height(REASON_PX);
             h += REASON_GAP + lh * lines.len() as f32;
@@ -2089,7 +2089,7 @@ impl Widget for Dropdown {
             w
         };
         let lines = reason
-            .map(|r| wrap_text(ctx, r, REASON_PX, crate::core::bidi::Dir::Auto, wrap_w))
+            .map(|r| wrap_text(ctx, r, REASON_PX, crate::base::bidi::Dir::Auto, wrap_w))
             .unwrap_or_default();
         let line_h = ctx.engine.line_height(REASON_PX);
         let reason_h = line_h * lines.len() as f32;
@@ -2133,7 +2133,7 @@ impl Widget for Dropdown {
                 color: col(rgb, 1.0),
             });
         }
-        let dir = self.current().map(|r| r.dir).unwrap_or(crate::core::bidi::Dir::Auto);
+        let dir = self.current().map(|r| r.dir).unwrap_or(crate::base::bidi::Dir::Auto);
         let fg = if self.enabled { self.fg } else { self.dim };
         let label = Text {
             text: self.current_label().to_string(),
@@ -2464,7 +2464,7 @@ impl Widget for Corner {
 pub struct PasteField {
     pub id: u64,
     pub text: String,
-    pub dir: crate::core::bidi::Dir,
+    pub dir: crate::base::bidi::Dir,
     pub px: f32,
     pub width: f32,
     pub focused: bool,
@@ -2477,7 +2477,7 @@ impl PasteField {
         PasteField {
             id,
             text: String::new(),
-            dir: crate::core::bidi::Dir::Ltr,
+            dir: crate::base::bidi::Dir::Ltr,
             px: 15.0,
             width,
             focused: false,
@@ -2492,7 +2492,7 @@ impl Widget for PasteField {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
         let (_, th) = ctx
             .engine
-            .measure("Mg", crate::core::bidi::Dir::Ltr, self.px, ctx.scale);
+            .measure("Mg", crate::base::bidi::Dir::Ltr, self.px, ctx.scale);
         Node {
             widget: self,
             size: Size {
@@ -3001,7 +3001,7 @@ pub struct TextField {
     
     
     
-    pub dir: crate::core::bidi::Dir,
+    pub dir: crate::base::bidi::Dir,
     
     
     
@@ -3039,7 +3039,7 @@ impl TextField {
             fg: tok(theme::TEXT_PRIMARY),
             dim: tok(theme::TEXT_SECONDARY),
             ring: tok(theme::FOCUS_RING),
-            dir: crate::core::bidi::Dir::Ltr,
+            dir: crate::base::bidi::Dir::Ltr,
             magnifier: false,
         }
     }
@@ -3164,7 +3164,7 @@ impl Widget for TextField {
         if self.magnifier {
             
             
-            let gx = if self.dir == crate::core::bidi::Dir::Rtl {
+            let gx = if self.dir == crate::base::bidi::Dir::Rtl {
                 x + w - TEXT_FIELD_PAD - MAGNIFIER_SLOT + 2.0
             } else {
                 x + TEXT_FIELD_PAD + 2.0
@@ -3172,7 +3172,7 @@ impl Widget for TextField {
             magnifier(gx, y + (h - 16.0) / 2.0, 16.0, self.dim, out);
         }
         
-        let start_x = if self.dir == crate::core::bidi::Dir::Rtl {
+        let start_x = if self.dir == crate::base::bidi::Dir::Rtl {
             x + w - pad - tw
         } else {
             x + pad
@@ -3192,7 +3192,7 @@ impl Widget for TextField {
             
             let lo = x + pad;
             let hi = (x + w - pad).max(lo);
-            let caret_x = if self.dir == crate::core::bidi::Dir::Rtl {
+            let caret_x = if self.dir == crate::base::bidi::Dir::Rtl {
                 (x + w - pad - cw - 1.0).clamp(lo, hi)
             } else {
                 (x + pad + cw).clamp(lo, hi)

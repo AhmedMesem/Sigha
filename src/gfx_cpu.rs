@@ -31,7 +31,7 @@ use crate::util::Res;
 use crate::wui::draw::{Cmd, TexId};
 use crate::wui::text::GlyphRaster;
 use crate::wui::tree::TextSink;
-use crate::core::raster::{self, Stats as Profile};
+use crate::base::raster::{self, Stats as Profile};
 #[cfg(target_os = "linux")]
 use crate::x11_shm::X11Shm;
 

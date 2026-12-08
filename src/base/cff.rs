@@ -597,7 +597,7 @@ impl Program {
     pub fn advance(&self, gid: usize, data: &[u8]) -> Option<f64> {
         let code = self.charstring(gid, data)?;
         let private = self.private_of(gid)?;
-        Some(crate::core::charstring::advance(
+        Some(crate::base::charstring::advance(
             code,
             data,
             &self.global_subrs,
@@ -632,12 +632,12 @@ impl Program {
         &self,
         gid: usize,
         data: &[u8],
-        sink: &mut dyn crate::core::font::OutlineSink,
-    ) -> Option<crate::core::font::Bbox> {
+        sink: &mut dyn crate::base::font::OutlineSink,
+    ) -> Option<crate::base::font::Bbox> {
         let code = self.charstring(gid, data)?;
         let private = self.private_of(gid)?;
         let (bbox, seac) =
-            crate::core::charstring::outline_seac(code, data, &self.global_subrs, &private.subrs, sink)?;
+            crate::base::charstring::outline_seac(code, data, &self.global_subrs, &private.subrs, sink)?;
         let Some(seac) = seac else {
             return bbox;
         };
@@ -645,18 +645,18 @@ impl Program {
         
         let base = self.gid_for_standard_code(seac.bchar, data)?;
         let accent = self.gid_for_standard_code(seac.achar, data)?;
-        let mut union: Option<crate::core::font::Bbox> = None;
+        let mut union: Option<crate::base::font::Bbox> = None;
         for (g, dx, dy) in [(base, 0.0, 0.0), (accent, seac.adx, seac.ady)] {
             let part = self.charstring(g, data)?;
             let private = self.private_of(g)?;
             let mut shifted = Shifted { sink: &mut *sink, dx, dy };
-            let b = crate::core::charstring::outline(part, data, &self.global_subrs, &private.subrs, &mut shifted)?;
+            let b = crate::base::charstring::outline(part, data, &self.global_subrs, &private.subrs, &mut shifted)?;
             
             
-            let b = crate::core::font::Bbox { x_min: b.x_min + dx, y_min: b.y_min + dy, x_max: b.x_max + dx, y_max: b.y_max + dy };
+            let b = crate::base::font::Bbox { x_min: b.x_min + dx, y_min: b.y_min + dy, x_max: b.x_max + dx, y_max: b.y_max + dy };
             union = Some(match (union, b) {
                 (None, b) => b,
-                (Some(u), b) => crate::core::font::Bbox {
+                (Some(u), b) => crate::base::font::Bbox {
                     x_min: u.x_min.min(b.x_min),
                     y_min: u.y_min.min(b.y_min),
                     x_max: u.x_max.max(b.x_max),
@@ -676,12 +676,12 @@ impl Program {
 
 
 struct Shifted<'a> {
-    sink: &'a mut dyn crate::core::font::OutlineSink,
+    sink: &'a mut dyn crate::base::font::OutlineSink,
     dx: f32,
     dy: f32,
 }
 
-impl crate::core::font::OutlineSink for Shifted<'_> {
+impl crate::base::font::OutlineSink for Shifted<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
         self.sink.move_to(x + self.dx, y + self.dy)
     }

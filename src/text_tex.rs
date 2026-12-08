@@ -18,26 +18,26 @@ const SS: u32 = 4;
 
 
 pub fn visual(s: &str) -> String {
-    visual_dir(s, crate::core::bidi::Dir::Auto)
+    visual_dir(s, crate::base::bidi::Dir::Auto)
 }
 
 
 
 pub fn visual_ltr(s: &str) -> String {
-    visual_dir(s, crate::core::bidi::Dir::Ltr)
+    visual_dir(s, crate::base::bidi::Dir::Ltr)
 }
 
 
 
 
 
-pub fn visual_dir(s: &str, dir: crate::core::bidi::Dir) -> String {
+pub fn visual_dir(s: &str, dir: crate::base::bidi::Dir) -> String {
     let mut out = String::new();
-    for (rtl, run) in crate::core::bidi::visual_runs_dir(s, dir) {
+    for (rtl, run) in crate::base::bidi::visual_runs_dir(s, dir) {
         if rtl {
             let mirrored: String = run
                 .chars()
-                .map(|c| crate::core::bidi::mirror(c).unwrap_or(c))
+                .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
                 .collect();
             let shaped = crate::shape::shape_run(&mirrored);
             out.push_str(&crate::shape::rev_clusters(&shaped));
@@ -81,7 +81,7 @@ impl Polygons {
     }
 }
 
-impl crate::core::font::OutlineSink for Polygons {
+impl crate::base::font::OutlineSink for Polygons {
     fn move_to(&mut self, x: f32, y: f32) {
         self.flush();
         self.cur.push((x, y));
@@ -125,8 +125,8 @@ pub const FONT_CFF_UNSUPPORTED: &str = "font_cff_unsupported";
 pub const FONT_COLLECTION_UNSUPPORTED: &str = "font_collection_unsupported";
 pub const FONT_UNREADABLE: &str = "font_unreadable";
 
-fn refusal_key(r: crate::core::font::FontRefusal) -> &'static str {
-    use crate::core::font::FontRefusal as R;
+fn refusal_key(r: crate::base::font::FontRefusal) -> &'static str {
+    use crate::base::font::FontRefusal as R;
     match r {
         R::Cff => FONT_CFF_UNSUPPORTED,
         R::Collection => FONT_COLLECTION_UNSUPPORTED,
@@ -163,7 +163,7 @@ impl Face {
     pub(crate) fn load(rel: &'static str, bytes: &'static [u8]) -> Option<Face> {
         let face = Face::parse(bytes);
         if face.is_none() {
-            let key = refusal_key(crate::core::font::refusal_of(bytes));
+            let key = refusal_key(crate::base::font::refusal_of(bytes));
             REFUSED.with(|r| {
                 let mut r = r.borrow_mut();
                 if !r.iter().any(|&(f, _)| f == rel) {
@@ -194,8 +194,8 @@ impl Face {
     pub(crate) fn outline_glyph(
         &self,
         gid: u16,
-        sink: &mut dyn crate::core::font::OutlineSink,
-    ) -> Option<crate::core::font::Bbox> {
+        sink: &mut dyn crate::base::font::OutlineSink,
+    ) -> Option<crate::base::font::Bbox> {
         self.font.outline(gid, sink)
     }
 }
@@ -351,7 +351,7 @@ pub struct GlyphRun {
 pub fn shaped_runs(
     text: &str,
     size_dev: f32,
-    dir: crate::core::bidi::Dir,
+    dir: crate::base::bidi::Dir,
     faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
 ) -> Vec<(bool, Vec<Glyph>)> {
     let mut runs: Vec<(bool, Vec<Glyph>)> = Vec::new();
@@ -417,7 +417,7 @@ pub fn shaped_runs(
 pub fn glyph_runs(
     text: &str,
     px: f32,
-    dir: crate::core::bidi::Dir,
+    dir: crate::base::bidi::Dir,
 ) -> Option<(Vec<GlyphRun>, Vec<&'static [u8]>)> {
     let shown_runs = shown_runs(text, dir);
     if shown_runs.is_empty() {
@@ -437,15 +437,15 @@ pub fn glyph_runs(
 
 
 
-pub fn shown_runs(text: &str, dir: crate::core::bidi::Dir) -> Vec<(bool, String)> {
+pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
-    for (rtl, run) in crate::core::bidi::visual_runs_dir(text, dir) {
+    for (rtl, run) in crate::base::bidi::visual_runs_dir(text, dir) {
         if run.is_empty() {
             continue;
         }
         let mut shown: String = if rtl {
             run.chars()
-                .map(|c| crate::core::bidi::mirror(c).unwrap_or(c))
+                .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
                 .collect()
         } else {
             run.to_string()
@@ -524,11 +524,11 @@ pub struct Rendered {
 
 
 pub fn render(text: &str, px: f32, rgb: [u8; 3]) -> Option<Rendered> {
-    render_dir(text, px, rgb, crate::core::bidi::Dir::Auto)
+    render_dir(text, px, rgb, crate::base::bidi::Dir::Auto)
 }
 
 
-pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::core::bidi::Dir) -> Option<Rendered> {
+pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir) -> Option<Rendered> {
     let (runs, blobs) = glyph_runs(text, px, dir)?;
     if runs.iter().all(|r| r.glyphs.is_empty()) {
         return None;

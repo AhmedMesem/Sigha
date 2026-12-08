@@ -58,7 +58,7 @@ pub const MASK_RTLM: u32 = 1 << 9;
 
 
 fn mirror_of(cp: u32) -> Option<u32> {
-    char::from_u32(cp).and_then(crate::core::bidi::mirror).map(|c| c as u32)
+    char::from_u32(cp).and_then(crate::base::bidi::mirror).map(|c| c as u32)
 }
 
 

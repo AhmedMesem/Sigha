@@ -13,7 +13,7 @@ use crate::formats::crc::crc32;
 use crate::formats::deflate;
 use crate::formats::images::{ImageBudget, ImageLimits};
 use crate::formats::pdf::{Dict, Obj, Pdf, Stream};
-use crate::core::model::ImageData;
+use crate::base::model::ImageData;
 
 
 #[derive(Debug)]

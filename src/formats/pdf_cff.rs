@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 
-use crate::core::cff::{be16, dict, index, Index};
+use crate::base::cff::{be16, dict, index, Index};
 
 use crate::formats::pdf::{Dict, Obj, Pdf};
 

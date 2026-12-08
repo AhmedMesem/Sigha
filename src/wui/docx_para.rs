@@ -130,7 +130,7 @@ impl Editor {
         let mut index = TextField::new(ID_INDEX, 72.0, 30.0);
         index.value = "0".to_string();
         index.caret = 1;
-        index.dir = crate::core::bidi::Dir::Ltr;
+        index.dir = crate::base::bidi::Dir::Ltr;
         index.bg = rgb(theme::BG_SUNKEN);
         index.border = rgb(theme::BORDER_SUBTLE);
         index.fg = rgb(theme::TEXT_PRIMARY);
@@ -138,7 +138,7 @@ impl Editor {
         index.ring = rgb(theme::ACCENT_PRIMARY);
 
         let mut text = TextField::new(ID_TEXT, 300.0, 30.0);
-        text.dir = if rtl { crate::core::bidi::Dir::Rtl } else { crate::core::bidi::Dir::Auto };
+        text.dir = if rtl { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Auto };
         text.bg = rgb(theme::BG_SUNKEN);
         text.border = rgb(theme::BORDER_SUBTLE);
         text.fg = rgb(theme::TEXT_PRIMARY);
@@ -372,7 +372,7 @@ impl Editor {
         index.value = self.index.value.clone();
         index.caret = self.index.caret;
         index.focused = self.focus == Focus::Index;
-        index.dir = crate::core::bidi::Dir::Ltr;
+        index.dir = crate::base::bidi::Dir::Ltr;
         index.bg = self.index.bg;
         index.border = self.index.border;
         index.fg = self.index.fg;
@@ -416,7 +416,7 @@ impl Editor {
         let mut apply = Button::new(ID_APPLY, words.apply);
         apply.bg = rgb(theme::ACCENT_PRIMARY);
         apply.fg = [255, 255, 255];
-        apply.dir = if self.rtl { crate::core::bidi::Dir::Rtl } else { crate::core::bidi::Dir::Ltr };
+        apply.dir = if self.rtl { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
         let mut cancel = Button::new(ID_CANCEL, words.cancel);
         cancel.bg = rgb(theme::BG_SUNKEN);
         cancel.fg = rgb(theme::TEXT_PRIMARY);

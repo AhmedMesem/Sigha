@@ -15,7 +15,7 @@ use crate::formats::html::{self, Node};
 use crate::formats::images::{self, ImageBudget};
 use crate::formats::opc::{self, Package};
 use crate::formats::{Error, Parsed};
-use crate::core::model::{Block, Doc, Inline};
+use crate::base::model::{Block, Doc, Inline};
 
 
 const EMU_PER_PX: u64 = 9_525;

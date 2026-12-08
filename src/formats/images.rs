@@ -6,7 +6,7 @@
 
 use crate::formats::Error;
 use crate::formats::sniff::{self, Family};
-use crate::core::model::ImageData;
+use crate::base::model::ImageData;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageLimits {

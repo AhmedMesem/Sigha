@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::formats::images::{self, ImageBudget};
 use crate::formats::{Error, Parsed};
-use crate::core::model::{Block, Doc, Inline};
+use crate::base::model::{Block, Doc, Inline};
 
 const MAX_INPUT: usize = 32 << 20;
 const MAX_GROUP_DEPTH: usize = 256;

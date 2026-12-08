@@ -186,8 +186,8 @@ impl FormatAdapter for Docx {
         ledger
     }
 
-    fn project(&self, doc: &EditDoc) -> crate::core::model::Doc {
-        let mut out = crate::core::model::Doc::new();
+    fn project(&self, doc: &EditDoc) -> crate::base::model::Doc {
+        let mut out = crate::base::model::Doc::new();
         for id in doc.tree.roots() {
             project_node(doc, *id, &mut out.blocks);
         }
@@ -198,8 +198,8 @@ impl FormatAdapter for Docx {
 
 
 
-fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<crate::core::model::Block>) {
-    use crate::core::model::{Block, Cell, Inline};
+fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<crate::base::model::Block>) {
+    use crate::base::model::{Block, Cell, Inline};
     let Some(node) = doc.tree.get(id) else { return };
     match node.kind {
         NodeKind::Text => {

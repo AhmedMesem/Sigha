@@ -663,7 +663,7 @@ fn stroke_subpaths(
 
 
 struct FaceSet {
-    faces: Vec<(bool, bool, crate::core::font::Font)>,
+    faces: Vec<(bool, bool, crate::base::font::Font)>,
 }
 
 impl FaceSet {
@@ -676,7 +676,7 @@ impl FaceSet {
             (crate::font_source::Slot::Arabic, true, true),
         ] {
             if let Ok(f) = crate::font_source::face_styled(slot, bold) {
-                if let Ok(parsed) = crate::core::font::Font::parse(&f.bytes) {
+                if let Ok(parsed) = crate::base::font::Font::parse(&f.bytes) {
                     faces.push((bold, arabic, parsed));
                 }
             }
@@ -701,7 +701,7 @@ impl FaceSet {
         FaceSet { faces }
     }
 
-    fn pick(&self, c: char, bold: bool) -> Option<&crate::core::font::Font> {
+    fn pick(&self, c: char, bold: bool) -> Option<&crate::base::font::Font> {
         let arabic = ('\u{0600}'..='\u{06FF}').contains(&c) || ('\u{FB50}'..='\u{FEFF}').contains(&c);
         self.faces
             .iter()
@@ -770,7 +770,7 @@ impl OutlineSink {
     }
 }
 
-impl crate::core::font::OutlineSink for OutlineSink {
+impl crate::base::font::OutlineSink for OutlineSink {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.xf(x, y);
         self.subpaths.push(vec![p]);
@@ -1326,7 +1326,7 @@ fn paint_image(
                             let bh = (maxy.ceil() - by).max(1.0) as u32;
                             let mx = (x as f32 - bx).max(0.0) as u32;
                             let my = (y as f32 - by).max(0.0) as u32;
-                            crate::core::raster::mask_area_coverage(ap, *aw, *ah, bw, bh, mx, my) as u32
+                            crate::base::raster::mask_area_coverage(ap, *aw, *ah, bw, bh, mx, my) as u32
                         }
                         None => 255,
                     };
@@ -1562,7 +1562,7 @@ struct TextCaches {
     
     
     cid_fonts: HashMap<Oid, Option<CidFont>>,
-    programs: HashMap<Oid, Option<crate::core::font::Font>>,
+    programs: HashMap<Oid, Option<crate::base::font::Font>>,
     
     
     simple_cff: HashMap<Oid, Option<crate::pdf_text::SimpleCff>>,
@@ -1573,7 +1573,7 @@ struct TextCaches {
 
 
 enum Own<'a> {
-    Sfnt(&'a crate::core::font::Font, u16),
+    Sfnt(&'a crate::base::font::Font, u16),
     Cff(&'a crate::pdf_text::SimpleCff, usize),
 }
 
@@ -1880,7 +1880,7 @@ fn show_shaped(
         return false;
     }
     let t_shape = std::time::Instant::now();
-    let Some((runs, blobs)) = crate::text_tex::glyph_runs(text, px, crate::core::bidi::Dir::Auto) else {
+    let Some((runs, blobs)) = crate::text_tex::glyph_runs(text, px, crate::base::bidi::Dir::Auto) else {
         return false;
     };
     gsplit::add(&gsplit::SHAPE_NS, t_shape);
@@ -1892,7 +1892,7 @@ fn show_shaped(
     let doc_dev = doc_tx * dev;
     let k = if shaped_total > 0.0 { doc_dev / shaped_total } else { 1.0 };
     let mut drawn = 0usize;
-    let mut cache: Vec<Option<crate::core::font::Font>> = Vec::new();
+    let mut cache: Vec<Option<crate::base::font::Font>> = Vec::new();
     for run in &runs {
         let mut pen = 0.0f32;
         for g in &run.glyphs {
@@ -1901,7 +1901,7 @@ fn show_shaped(
                 None => continue,
             };
             if cache.len() <= g.font { cache.resize_with(g.font + 1, || None); }
-            if cache[g.font].is_none() { cache[g.font] = crate::core::font::Font::parse(bytes).ok(); }
+            if cache[g.font].is_none() { cache[g.font] = crate::base::font::Font::parse(bytes).ok(); }
             let Some(face) = cache[g.font].as_ref() else { continue };
             let mut m = base;
             m[4] += pen + g.offset;
@@ -1990,16 +1990,16 @@ fn embedded_cid_program(doc: &Pdf, font_id: Oid) -> Option<CidProgram> {
 struct CidFont {
     program: CidProgram,
     
-    face: Option<crate::core::font::Font>,
+    face: Option<crate::base::font::Font>,
     
-    cff: Option<crate::core::cff::Program>,
+    cff: Option<crate::base::cff::Program>,
 }
 
 fn load_cid_font(doc: &Pdf, font_id: Oid) -> Option<CidFont> {
     let program = embedded_cid_program(doc, font_id)?;
     let (face, cff) = match &program {
-        CidProgram::TrueType(b) => (crate::core::font::Font::parse(b).ok(), None),
-        CidProgram::Cff(b) => (None, crate::core::cff::Program::parse(b)),
+        CidProgram::TrueType(b) => (crate::base::font::Font::parse(b).ok(), None),
+        CidProgram::Cff(b) => (None, crate::base::cff::Program::parse(b)),
     };
     Some(CidFont { program, face, cff })
 }

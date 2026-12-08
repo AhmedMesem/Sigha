@@ -19,7 +19,7 @@ use crate::formats::images::{self, ImageBudget};
 use crate::formats::opc::{self, Package, Rels};
 use crate::formats::xml::El;
 use crate::formats::{Error, Parsed};
-use crate::core::model::{Block, Doc, Inline, plain};
+use crate::base::model::{Block, Doc, Inline, plain};
 
 
 pub const MAX_LEVEL: u8 = 8;

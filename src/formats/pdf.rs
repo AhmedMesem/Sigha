@@ -1374,7 +1374,7 @@ impl<'a> Pdf<'a> {
                 "LZWDecode" | "LZW" => {
                     let early_change =
                         parm_int(s.dict.get("DecodeParms").or_else(|| s.dict.get("DP")), "EarlyChange", 1) != 0;
-                    crate::core::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
+                    crate::base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
                         .map_err(|e| Error::Pdf(format!("an LZW stream is damaged: {e:?}")))?
                 }
                 "DCTDecode" | "JPXDecode" | "CCITTFaxDecode" | "JBIG2Decode" => data,
@@ -1547,7 +1547,7 @@ fn zlib_parts(data: &[u8]) -> (&[u8], Option<u32>) {
 pub(crate) fn adler32(data: &[u8]) -> u32 {
     
     
-    crate::core::deflate::inflate::adler32(data)
+    crate::base::deflate::inflate::adler32(data)
 }
 
 
