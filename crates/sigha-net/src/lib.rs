@@ -51,6 +51,9 @@ pub enum Error {
     TooLarge { what: String, cap: u64 },
     Protocol { at: &'static str, detail: String },
     Redirect { detail: String },
+    /// A reply this client will not take: well formed, and carrying something it
+    /// cannot undo. Not a protocol error, because nothing was malformed.
+    Coding { detail: String },
     Status { code: u16, reason: String, url: String },
     Range { detail: String },
     /// A primitive refused its input: more output than the construction can
@@ -73,6 +76,7 @@ impl fmt::Display for Error {
             Error::TooLarge { what, cap } => write!(f, "refused: {} is larger than the {} byte cap", what, cap),
             Error::Protocol { at, detail } => write!(f, "malformed reply at {}: {}", at, detail),
             Error::Redirect { detail } => write!(f, "redirect: {}", detail),
+            Error::Coding { detail } => write!(f, "refused: {}", detail),
             Error::Status { code, reason, url } => write!(f, "the server answered {} {} for {}", code, reason, url),
             Error::Range { detail } => write!(f, "the byte range did not line up: {}", detail),
             Error::Crypto { what, detail } => write!(f, "refused in {}: {}", what, detail),

@@ -133,6 +133,35 @@ fn read_one_head<S: crate::tcp::Stream>(conn: &mut Buf<S>) -> Result<Head, Error
     Ok(Head { status, reason, version: version.to_string(), headers })
 }
 
+/// The codings this client can undo, asked of a reply before its body is taken.
+///
+/// There is one: identity, which is no coding at all, and the request asks for it in
+/// `Accept-Encoding` (see `send`). A server is free to ignore that and compress
+/// anyway, and the bytes it sends are then a compressed file that looks exactly like
+/// a page: right status, right length, wrong contents. Storing that is worse than
+/// refusing it, so a coding this client cannot undo is refused by name, with the one
+/// it asked for in the sentence.
+pub fn check_encoding(head: &Head) -> Result<(), Error> {
+    for (name, value) in &head.headers {
+        if !name.eq_ignore_ascii_case("content-encoding") {
+            continue;
+        }
+        for coding in value.split(',') {
+            let coding = coding.trim();
+            if coding.is_empty() || coding.eq_ignore_ascii_case("identity") {
+                continue;
+            }
+            return Err(Error::Coding {
+                detail: format!(
+                    "the reply is encoded as {:?} and this client asked for identity, which is the only coding it can undo",
+                    coding
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 pub fn content_length(head: &Head) -> Result<Option<u64>, Error> {
     let mut got: Option<u64> = None;
     for (name, value) in &head.headers {
