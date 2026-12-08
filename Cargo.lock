@@ -7,6 +7,7 @@ name = "harness"
 version = "0.1.0"
 dependencies = [
  "sigha-codecs",
+ "sigha-net",
 ]
 
 [[package]]
@@ -16,6 +17,7 @@ dependencies = [
  "sigha-base",
  "sigha-codecs",
  "sigha-formats",
+ "sigha-net",
 ]
 
 [[package]]
@@ -38,6 +40,13 @@ dependencies = [
 
 [[package]]
 name = "sigha-formats"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
+
+[[package]]
+name = "sigha-net"
 version = "0.1.0"
 dependencies = [
  "sigha-base",

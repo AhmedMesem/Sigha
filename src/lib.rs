@@ -3,6 +3,7 @@ pub mod audio_out;
 pub use sigha_codecs as codecs;
 pub use sigha_base as base;
 pub use sigha_formats as formats;
+pub use sigha_net as net;
 pub mod bmp_read;
 pub mod bmp_write;
 pub mod ccitt;

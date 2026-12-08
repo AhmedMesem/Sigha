@@ -9,6 +9,9 @@ fn main() {
     let mut args = std::env::args().skip(1);
     
     let mut paths: Vec<String> = Vec::new();
+    let mut get: Option<String> = None;
+    let mut out: Option<String> = None;
+    let mut net = fileconv::net::Options::default();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
@@ -16,6 +19,11 @@ fn main() {
                 print!("{}", fileconv::matrix::report());
                 std::process::exit(0);
             }
+            "--get" => get = args.next(),
+            "--out" => out = args.next(),
+            "--deadline-ms" => net.deadline = std::time::Duration::from_millis(number(args.next(), "--deadline-ms")),
+            "--max-bytes" => net.max_bytes = number(args.next(), "--max-bytes"),
+            "--resume-from" => net.resume_from = number(args.next(), "--resume-from"),
             "--shot" => opts.shot = args.next(),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
@@ -33,10 +41,19 @@ fn main() {
             other => {
                 eprintln!("unknown arg: {other}");
                 eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
+                eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
                 eprintln!("SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2");
                 std::process::exit(2);
             }
         }
+    }
+
+    if let Some(url) = get {
+        let Some(out) = out else {
+            eprintln!("--get needs --out <path> to write the bytes to");
+            std::process::exit(2);
+        };
+        std::process::exit(fileconv::cli::fetch_to(&url, &out, &net));
     }
 
     if !paths.is_empty() {
@@ -49,6 +66,16 @@ fn main() {
             fileconv::trace::log("window", &e);
             eprintln!("wui: {e}");
             std::process::exit(1);
+        }
+    }
+}
+
+fn number(value: Option<String>, flag: &str) -> u64 {
+    match value.as_deref().map(|s| s.parse::<u64>()) {
+        Some(Ok(n)) => n,
+        _ => {
+            eprintln!("{flag} needs a number");
+            std::process::exit(2);
         }
     }
 }
