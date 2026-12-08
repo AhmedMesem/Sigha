@@ -33,20 +33,35 @@ pub enum Rule {
     EvenOdd,
 }
 
-/// Horizontal positions per sub-scanline: the overlap of a span with a pixel is
-/// measured to a sixteenth of a pixel, which is four times finer than the
-/// vertical sub-scanline spacing and keeps a shallow edge from banding.
+/// Horizontal positions per subsample: the overlap of a span with a pixel is
+/// measured to a sixteenth of a subsample, which is sixteen times finer than
+/// the vertical sub-scanline spacing.
 ///
-/// Both numbers here and in [`SS`] were raised once, and both were measured
-/// against the reference renderer before being put back. Sixteen sub-scanlines
-/// on the rows that hold a vertex moved the mean edge error from 30.3907 to
-/// 31.4643, and sixteen horizontal positions instead of four moved it to
-/// 30.3919: the four sub-scanlines already measure a straight edge exactly,
-/// because the span's length is linear in y across a pixel, and every extra
-/// sample multiplies the rounding of a span end rather than reducing it. What
-/// limits this sweep is not how often it samples. Raising either number again
-/// will not move the error either, so the work has to go somewhere else.
-const HSUB: u32 = 4;
+/// What this number buys is measured against geometry, not against the
+/// reference renderer. Each piece of a run is rounded to a whole number of
+/// these units, and at 45 degrees that rounding is a bias, not noise: the row
+/// mass of a stroke 2 pixels wide read +1.65% over its true value at 4, +0.54%
+/// at 16 and -0.02% at 64, and a stroke 0.4 wide read +6.76%, -0.17% and
+/// -0.17%. Sixteen is the smallest value that removes the bias; 64 buys half a
+/// point more for four times the units.
+///
+/// The census, which measures against the reference renderer, goes the other
+/// way, and by little: the mean edge error is 30.3854 at 4, 30.3912 at 16 and
+/// 30.4029 at 64, so sixteen is 0.06% further from the reference. That is not
+/// a regression. The reference reads a 2 pixel stroke 5.2% thicker than the
+/// geometry and a 0.4 pixel stroke 74% thicker, because it enforces a minimum
+/// width, so agreement with it is agreement with an engine, not accuracy. The
+/// device, which measures coverage by the same edge equations, agrees better
+/// the higher this goes: 2723, 2588 and 2433 differing pixels on UI shapes at
+/// 900x600 (540000 pixels) for 4, 16 and 64.
+///
+/// An earlier note here said raising this does not move the error. That held
+/// for the census alone, which is the oracle that cannot see the bias. More
+/// sub-scanlines are a different matter and are still not wanted: sixteen of
+/// them on the rows that hold a vertex moved the census mean edge error from
+/// 30.3907 to 31.4643, because the limit of the sweep is the rounding of a span
+/// end, which is this number, not how often it samples.
+const HSUB: u32 = 16;
 
 /// The full-coverage accumulator value: [`SS`] sub-scanlines, each contributing
 /// at most one whole pixel of overlap, each in [`HSUB`] parts.

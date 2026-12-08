@@ -107,24 +107,34 @@ const TOL: f32 = 0.02;
 
 /// Rows the probe prints at zoom 1, per group and width: lit widths and
 /// coverage mass, low and high over the interior rows.
+///
+/// Every case starts and ends on a whole device pixel, which is the phase that
+/// hurts most: a span end is rounded to a sixteenth of a sub-scanline, and with
+/// both ends on whole pixels that rounding falls the same way on every row of
+/// the stroke instead of cancelling along it. These are therefore worst-phase
+/// pins, not typical rows, and on their own they say nothing about whether the
+/// mass is the width of the stroke or one phase of it. The test after this one
+/// measures the same strokes averaged over a grid of eighths of a pixel, where
+/// the phase is taken out, and that is the one that measures against the
+/// geometry.
 fn cases() -> Vec<(&'static str, (f32, f32), (f32, f32), f32, (f32, f32), (f32, f32))> {
     vec![
-        ("diagonal", (8.0, 8.0), (28.0, 28.0), 1.0, (3.0, 3.0), (1.38, 1.38)),
-        ("diagonal", (8.0, 8.0), (28.0, 28.0), 2.0, (5.0, 5.0), (2.87, 2.87)),
-        ("diagonal", (8.0, 8.0), (28.0, 28.0), 4.0, (5.0, 7.0), (3.82, 5.63)),
-        ("diagonal", (8.0, 8.0), (28.0, 28.0), 0.4, (3.0, 3.0), (0.60, 0.60)),
-        ("diagonal", (8.3, 7.7), (28.4, 28.2), 1.0, (3.0, 4.0), (1.37, 1.44)),
-        ("diagonal", (8.3, 7.7), (28.4, 28.2), 2.0, (4.0, 5.0), (2.78, 2.82)),
-        ("diagonal", (8.3, 7.7), (28.4, 28.2), 4.0, (6.0, 8.0), (4.20, 5.62)),
-        ("diagonal", (8.3, 7.7), (28.4, 28.2), 0.4, (2.0, 2.0), (0.55, 0.57)),
-        ("slope", (6.0, 10.0), (34.0, 26.0), 1.0, (4.0, 4.0), (2.05, 2.06)),
-        ("slope", (6.0, 10.0), (34.0, 26.0), 2.0, (6.0, 6.0), (4.03, 4.06)),
-        ("slope", (6.0, 10.0), (34.0, 26.0), 4.0, (7.0, 10.0), (5.19, 8.06)),
-        ("slope", (6.0, 10.0), (34.0, 26.0), 0.4, (3.0, 3.0), (0.80, 0.82)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 1.0, (2.0, 2.0), (1.06, 1.06)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 2.0, (3.0, 3.0), (2.05, 2.06)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 4.0, (5.0, 5.0), (4.06, 4.06)),
-        ("steep", (10.0, 6.0), (16.0, 30.0), 0.4, (1.0, 2.0), (0.44, 0.44)),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 1.0, (3.0, 3.0), (1.41, 1.41)),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 2.0, (5.0, 5.0), (2.84, 2.84)),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 4.0, (5.0, 7.0), (3.83, 5.66)),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 0.4, (3.0, 3.0), (0.56, 0.56)),
+        ("diagonal", (8.3, 7.7), (28.4, 28.2), 1.0, (3.0, 4.0), (1.40, 1.40)),
+        ("diagonal", (8.3, 7.7), (28.4, 28.2), 2.0, (4.0, 5.0), (2.80, 2.81)),
+        ("diagonal", (8.3, 7.7), (28.4, 28.2), 4.0, (6.0, 8.0), (4.20, 5.60)),
+        ("diagonal", (8.3, 7.7), (28.4, 28.2), 0.4, (2.0, 2.0), (0.56, 0.56)),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 1.0, (4.0, 4.0), (1.99, 2.00)),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 2.0, (6.0, 6.0), (4.02, 4.03)),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 4.0, (7.0, 10.0), (5.20, 8.06)),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 0.4, (3.0, 3.0), (0.82, 0.82)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 1.0, (2.0, 2.0), (1.03, 1.03)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 2.0, (3.0, 3.0), (2.06, 2.06)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 4.0, (5.0, 6.0), (4.13, 4.13)),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 0.4, (1.0, 2.0), (0.41, 0.41)),
     ]
 }
 
@@ -254,3 +264,60 @@ fn a_stroke_does_not_fade_towards_its_middle() {
     );
 }
 
+
+/// The width the geometry says, with the phase taken out.
+///
+/// The pins above hold one phase of the rounding, the one where the stroke's
+/// ends sit on whole pixels. Shifting the same stroke over a grid of eighths of
+/// a pixel and averaging the row mass removes that phase, so the mean is what
+/// the geometry says: a stroke of width w at an angle has a row mass of w times
+/// its length divided by the number of rows it spans, whatever the phase. This
+/// test is the one that measures against the geometry; the census in the
+/// examples measures against another renderer, and the two do not agree on a
+/// thin stroke.
+///
+/// The tolerance on the 0.4 wide shallow stroke is the loose one. That stroke
+/// still reads 1.17% heavy over its phases, which is a bias that the rounding
+/// of a span end leaves at this width, not something this test may pretend is
+/// not there: the number is in the tolerance and in the message the commit
+/// carries, and closing it would take finer sub-scanline rounding than the
+/// sweep uses.
+#[test]
+fn mass_over_phases_is_the_geometry() {
+    // Name, from, to, width, and the fraction of the geometry the mean may miss
+    // it by.
+    let cases = [
+        ("diagonal", (8.0f32, 8.0f32), (28.0f32, 28.0f32), 2.0f32, 0.015f64),
+        ("diagonal", (8.0, 8.0), (28.0, 28.0), 0.4, 0.015),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 2.0, 0.015),
+        ("slope", (6.0, 10.0), (34.0, 26.0), 0.4, 0.02),
+        ("steep", (10.0, 6.0), (16.0, 30.0), 1.0, 0.015),
+    ];
+    for (name, a, b, width, tol) in cases {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = ((dx * dx + dy * dy) as f64).sqrt();
+        let truth = width as f64 * len / dy.abs() as f64;
+        // Rows that are wholly inside the run: the rows at each end carry the
+        // cap, which the row mass of an infinite stroke does not describe.
+        let lo = (a.1.min(b.1) + width + 2.0) as usize;
+        let hi = (a.1.max(b.1) - width - 2.0) as usize;
+        let (mut sum, mut n) = (0.0f64, 0u32);
+        for k in 0..64u32 {
+            let (sx, sy) = ((k % 8) as f32 / 8.0, (k / 8) as f32 / 8.0);
+            let q = stroke(a, b, width).map(|(x, y)| (x + sx, y + sy));
+            let rows = mask_rows(&mask(q, 1.0));
+            for row in rows.iter().take(hi).skip(lo) {
+                sum += row.1 as f64;
+                n += 1;
+            }
+        }
+        let mean = sum / n as f64;
+        let off = mean / truth - 1.0;
+        assert!(
+            off.abs() < tol,
+            "{name} w{width}: mean row mass {mean:.4} over 64 phases against the geometry \
+             {truth:.4}, {:+.2}%",
+            off * 100.0
+        );
+    }
+}
