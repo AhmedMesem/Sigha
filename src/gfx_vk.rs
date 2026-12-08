@@ -560,3 +560,60 @@ impl Backend for VkBackend {
         out
     }
 }
+
+// The rectangle that comes out of scissor_for is clamped again in set_scissor
+// before it reaches the driver, so a test that drew pixels could not tell this
+// arithmetic from that clamp: the clamp would absorb exactly the bugs these
+// cases pin. That is why they assert the numbers and not the frame.
+
+#[cfg(test)]
+mod tests {
+    use super::scissor_for;
+
+    /// No clip and no damage: the batch may paint the whole frame.
+    #[test]
+    fn a_batch_with_no_clip_paints_the_whole_frame() {
+        assert_eq!(scissor_for(None, None, (32, 32)), Some((0, 0, 32, 32)));
+    }
+
+    /// A clip on the page is exactly the region that may be painted.
+    #[test]
+    fn a_clip_on_the_page_is_exactly_the_region_painted() {
+        assert_eq!(scissor_for(Some((8, 4, 16, 12)), None, (32, 32)), Some((8, 4, 8, 8)));
+    }
+
+    /// A clip that starts outside the frame keeps only the part on the page, and
+    /// never asks for a corner the frame does not have.
+    #[test]
+    fn a_clip_that_starts_outside_the_frame_keeps_the_part_on_the_page() {
+        assert_eq!(scissor_for(Some((-10, -10, 20, 20)), None, (32, 32)), Some((0, 0, 20, 20)));
+    }
+
+    /// A clip past the far edge keeps only the part on the page.
+    #[test]
+    fn a_clip_past_the_far_edge_keeps_the_part_on_the_page() {
+        assert_eq!(scissor_for(Some((16, 16, 64, 64)), None, (32, 32)), Some((16, 16, 16, 16)));
+    }
+
+    /// A clip that misses the page entirely paints nothing, which a person sees
+    /// as nothing rather than as a stray pixel in a corner.
+    #[test]
+    fn a_clip_that_misses_the_page_paints_nothing() {
+        assert_eq!(scissor_for(Some((100, 100, 120, 120)), None, (32, 32)), None);
+        assert_eq!(scissor_for(Some((-20, 0, -1, 10)), None, (32, 32)), None);
+    }
+
+    /// Damage narrows the clip rather than replacing it: a repair inside the
+    /// clip paints the repair, and a repair outside the clip paints nothing.
+    #[test]
+    fn damage_inside_the_clip_narrows_it_and_damage_outside_paints_nothing() {
+        assert_eq!(scissor_for(Some((0, 0, 16, 16)), Some((4, 4, 4, 4)), (32, 32)), Some((4, 4, 4, 4)));
+        assert_eq!(scissor_for(Some((0, 0, 16, 16)), Some((24, 24, 4, 4)), (32, 32)), None);
+    }
+
+    /// Damage larger than the clip does not widen it.
+    #[test]
+    fn damage_larger_than_the_clip_does_not_widen_it() {
+        assert_eq!(scissor_for(Some((8, 8, 16, 16)), Some((0, 0, 32, 32)), (32, 32)), Some((8, 8, 8, 8)));
+    }
+}
