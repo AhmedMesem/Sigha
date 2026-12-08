@@ -130,6 +130,10 @@ fn cases() -> Vec<(&'static str, (f32, f32), (f32, f32), f32, (f32, f32), (f32, 
         ("slope", (6.0, 10.0), (34.0, 26.0), 1.0, (4.0, 4.0), (1.99, 2.00)),
         ("slope", (6.0, 10.0), (34.0, 26.0), 2.0, (6.0, 6.0), (4.02, 4.03)),
         ("slope", (6.0, 10.0), (34.0, 26.0), 4.0, (7.0, 10.0), (5.20, 8.06)),
+        // The one pin this change leaves where it was, at 0.82 against a
+        // geometry of 0.8062: the +1.17% the phase mean carries at this angle.
+        // It is named rather than tuned to the geometry, because a pin moved to
+        // match the arithmetic is a pin that stops reporting the arithmetic.
         ("slope", (6.0, 10.0), (34.0, 26.0), 0.4, (3.0, 3.0), (0.82, 0.82)),
         ("steep", (10.0, 6.0), (16.0, 30.0), 1.0, (2.0, 2.0), (1.03, 1.03)),
         ("steep", (10.0, 6.0), (16.0, 30.0), 2.0, (3.0, 3.0), (2.06, 2.06)),
