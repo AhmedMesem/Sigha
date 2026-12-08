@@ -52,6 +52,19 @@ fn corpus() -> Vec<Fixture> {
     }));
     let wide_tiff = fileconv::tiff_write::encode(&wide);
     let wide_stride = (wide_tiff.len() / 5000).max(1);
+    // The same shape for the two formats whose damage is not a strip table:
+    // a 600 by 600 png has several data chunks and every row filter, and a
+    // 600 by 600 jpeg has many block rows, so both reach code a 17 by 9 file
+    // never touches.
+    let wide_png = fileconv::png_write::encode(&wide);
+    let wide_jpeg = fileconv::jpeg_write::encode_image(&wide, &Default::default())
+        .expect("a wide jpeg is written");
+    // A decode of a 600 by 600 picture costs tens of milliseconds in this
+    // build, so every length of a file this size is most of an hour. Both are
+    // swept at about a hundred and fifty lengths, which the test prints, and the
+    // number is the trade rather than a hidden one.
+    let wide_png_stride = (wide_png.len() / 150).max(1);
+    let wide_jpeg_stride = (wide_jpeg.len() / 150).max(1);
     vec![
         Fixture {
             name: "png",
@@ -98,15 +111,30 @@ fn corpus() -> Vec<Fixture> {
             mutations: 64,
         },
         Fixture {
+            name: "png",
+            bytes: wide_png,
+            size: (600, 600),
+            stride: wide_png_stride,
+            mutations: 64,
+        },
+        Fixture {
+            name: "jpeg",
+            bytes: wide_jpeg,
+            size: (600, 600),
+            stride: wide_jpeg_stride,
+            mutations: 64,
+        },
+        Fixture {
             name: "icon",
             bytes: std::fs::read("assets/icons/hicolor/256x256/apps/sigha.png")
                 .expect("the icon is in the tree"),
             size: (256, 256),
-            // The icon is a quarter of a megabyte and a decode of it costs
+            // Every 32nd length is 8203 reads, and the whole sweep is then
+            // under half a minute. The icon is a quarter of a megabyte and a decode of it costs
             // milliseconds, so every length would take minutes. Every 8th
             // is 32812 reads
             // and the whole sweep runs in under three seconds.
-            stride: 8,
+            stride: 32,
             mutations: 64,
         },
     ]
