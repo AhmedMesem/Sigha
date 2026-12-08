@@ -46,7 +46,14 @@ impl Source {
             return H264Track::from_ts(data).map(Source::H264);
         }
         if mkv::is_mkv(&data) {
-            return H264Track::from_mkv(data).map(Source::H264);
+            // A Matroska file can carry a track the Part 2 reader reads, and
+            // routing every Matroska file to the H.264 reader refused those by
+            // name while the other reader could read them. Only an H.264 track
+            // comes here; anything else falls through to the Part 2 reader,
+            // which names what it cannot read.
+            if mkv_track_is_avc(&data)? {
+                return H264Track::from_mkv(data).map(Source::H264);
+            }
         }
         if is_avi(&data) {
             return Self::from_avi(data);
@@ -56,7 +63,22 @@ impl Source {
                 .map(Source::H264);
         }
         
-        Ok(Source::Mpeg4(VideoSource::open(path)?))
+        match VideoSource::open(path) {
+            Ok(s) => Ok(Source::Mpeg4(s)),
+            // That reader puts the path into its own messages and the caller
+            // that shows them puts it in again, so a file that is neither an
+            // MP4 nor an MKV was reported as "path: path: not an MP4 or MKV
+            // container". The path is dropped here and added once, by the
+            // caller, which is the only one that knows what to show.
+            Err(OpenError::Broken(m)) => {
+                let m = match m.strip_prefix(format!("{path}: ").as_str()) {
+                    Some(rest) => rest.to_string(),
+                    None => m,
+                };
+                Err(OpenError::Broken(m))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn from_avi(data: Vec<u8>) -> Result<Source, OpenError> {
@@ -431,6 +453,18 @@ impl H264Track {
             container_notes(demux.skipped.len(), demux.trailing_bytes),
         )
     }
+}
+
+// The codec identifier of the video track a Matroska file carries, which is
+// what decides whether the H.264 reader or the Part 2 reader is handed the
+// file.
+fn mkv_track_is_avc(data: &[u8]) -> Result<bool, OpenError> {
+    let (tracks, _) = mkv::tracks(data).map_err(|e| OpenError::Broken(e.to_string()))?;
+    Ok(tracks
+        .iter()
+        .find(|t| t.track_type == 1)
+        .map(|t| t.codec_id == "V_MPEG4/ISO/AVC")
+        .unwrap_or(false))
 }
 
 fn is_avi(d: &[u8]) -> bool {
