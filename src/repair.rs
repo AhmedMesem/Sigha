@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub use crate::core::refusal::RepairKind;
+pub use crate::base::refusal::RepairKind;
 
 
 pub struct Repaired {

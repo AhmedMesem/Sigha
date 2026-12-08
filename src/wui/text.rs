@@ -62,7 +62,7 @@ impl Font {
     
     fn ink_box(&self, gid: u16) -> Option<InkBox> {
         struct Null;
-        impl crate::core::font::OutlineSink for Null {
+        impl crate::base::font::OutlineSink for Null {
             fn move_to(&mut self, _: f32, _: f32) {}
             fn line_to(&mut self, _: f32, _: f32) {}
             fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
@@ -223,11 +223,11 @@ fn size_q(px: f32, scale: f32) -> u32 {
 }
 
 
-fn dir_q(d: crate::core::bidi::Dir) -> u32 {
+fn dir_q(d: crate::base::bidi::Dir) -> u32 {
     match d {
-        crate::core::bidi::Dir::Ltr => 0,
-        crate::core::bidi::Dir::Rtl => 1,
-        crate::core::bidi::Dir::Auto => 2,
+        crate::base::bidi::Dir::Ltr => 0,
+        crate::base::bidi::Dir::Rtl => 1,
+        crate::base::bidi::Dir::Auto => 2,
     }
 }
 
@@ -250,14 +250,14 @@ impl TextEngine {
 
     
     
-    pub fn measure(&mut self, text: &str, dir: crate::core::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
+    pub fn measure(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
         let run = self.shape_run(text, dir, px, scale);
         (run.advance, self.line_height(px))
     }
 
     
     
-    pub fn shape_run(&mut self, text: &str, dir: crate::core::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
+    pub fn shape_run(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
         let t0 = std::time::Instant::now();
         let out = self.shape_run_inner(text, dir, px, scale);
         self.stats.shape_ms += t0.elapsed().as_secs_f32() * 1000.0;
@@ -273,7 +273,7 @@ impl TextEngine {
         t
     }
 
-    fn shape_run_inner(&mut self, text: &str, dir: crate::core::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
+    fn shape_run_inner(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
         let key = RunKey(
             text.to_string(),
             dir_q(dir),
@@ -289,7 +289,7 @@ impl TextEngine {
         run
     }
 
-    fn shape_uncached(&self, text: &str, dir: crate::core::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
+    fn shape_uncached(&self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
         
         
         
@@ -475,7 +475,7 @@ impl Flatten {
     }
 }
 
-impl crate::core::font::OutlineSink for Flatten {
+impl crate::base::font::OutlineSink for Flatten {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.pt(x, y);
         self.cur = p;

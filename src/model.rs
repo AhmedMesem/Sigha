@@ -4,4 +4,4 @@
 
 
 
-pub use crate::core::model::*;
+pub use crate::base::model::*;

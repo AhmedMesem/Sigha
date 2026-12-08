@@ -515,7 +515,7 @@ fn named(name: &str) -> Option<char> {
 
 
 
-use crate::core::model::{text_of, Block, Doc, Inline, TableBuf};
+use crate::base::model::{text_of, Block, Doc, Inline, TableBuf};
 
 
 
@@ -660,7 +660,7 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                     }
                     "td" | "th" => {
                         if let Some(c) = cell.take() {
-                            row.push(crate::core::script::tidy_spaces(&c));
+                            row.push(crate::base::script::tidy_spaces(&c));
                         }
                     }
                     _ => {}

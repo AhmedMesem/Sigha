@@ -6,7 +6,6 @@
 
 
 
-use crate::lang as core;
 use crate::ocr::OcrEngine;
 
 
@@ -37,7 +36,7 @@ pub struct Guess {
 
 
 pub fn rows(installed: &[String]) -> Vec<Row> {
-    core::LANGUAGES
+    crate::lang::LANGUAGES
         .iter()
         .map(|l| Row {
             code: l.code.to_string(),
@@ -75,7 +74,7 @@ pub fn installed_models() -> Vec<String> {
 
 
 pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
-    let hits = core::detect(text);
+    let hits = crate::lang::detect(text);
     let top = hits.first()?;
     if no_evidence(top) {
         return None;
@@ -91,7 +90,7 @@ pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
         
         
         evidence: match lang {
-            crate::wui::strings::Lang::Ar => core::evidence_ar(top, second),
+            crate::wui::strings::Lang::Ar => crate::lang::evidence_ar(top, second),
             crate::wui::strings::Lang::En
             | crate::wui::strings::Lang::Fr
             | crate::wui::strings::Lang::De
@@ -99,17 +98,17 @@ pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
             | crate::wui::strings::Lang::Tr
             | crate::wui::strings::Lang::Ru
             | crate::wui::strings::Lang::Uk
-            | crate::wui::strings::Lang::Fa => core::evidence_en(top, second),
+            | crate::wui::strings::Lang::Fa => crate::lang::evidence_en(top, second),
         },
         
-        unsure: core::is_uncertain(top, second),
+        unsure: crate::lang::is_uncertain(top, second),
     })
 }
 
 
 
 
-fn no_evidence(h: &core::Hit) -> bool {
+fn no_evidence(h: &crate::lang::Hit) -> bool {
     h.score == 0
 }
 
@@ -212,7 +211,7 @@ impl Picker {
             (None, Some(g)) if !g.unsure => g.code.clone(),
             _ => return DEFAULT_LANG.to_string(),
         };
-        core::by_code(&code)
+        crate::lang::by_code(&code)
             .map(|l| l.tessdata.to_string())
             .unwrap_or(code)
     }

@@ -13,7 +13,7 @@ use crate::pdf_access::{self as acc, Oid};
 use crate::formats::pdf::{Dict, Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
 
-use crate::core::glyph_data;
+use crate::base::glyph_data;
 
 
 
@@ -728,7 +728,7 @@ pub(crate) fn has_embedded_program(doc: &Pdf, id: Oid) -> bool {
     fd.get("FontFile2").is_some() || fd.get("FontFile3").is_some() || fd.get("FontFile").is_some()
 }
 
-pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::core::font::Font> {
+pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::base::font::Font> {
     let d = acc::dict_at(doc, id)?;
     let subtype = d.name("Subtype")?;
     
@@ -744,14 +744,14 @@ pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::core::fo
     };
     if let Some(ff) = fd.get("FontFile2") {
         let st = acc::stream_at(doc, acc::oid(ff)?)?;
-        return crate::core::font::Font::parse(&acc::data_or_raw(doc, &st)).ok();
+        return crate::base::font::Font::parse(&acc::data_or_raw(doc, &st)).ok();
     }
     let ff = fd.get("FontFile3")?;
     let st = acc::stream_at(doc, acc::oid(ff)?)?;
     if st.dict.name("Subtype")? != "OpenType" {
         return None;
     }
-    crate::core::font::Font::parse(&acc::data_or_raw(doc, &st)).ok()
+    crate::base::font::Font::parse(&acc::data_or_raw(doc, &st)).ok()
 }
 
 
@@ -761,7 +761,7 @@ pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::core::fo
 
 
 pub(crate) struct SimpleCff {
-    pub program: crate::core::cff::Program,
+    pub program: crate::base::cff::Program,
     
     pub data: Vec<u8>,
     
@@ -782,7 +782,7 @@ pub(crate) fn embedded_simple_cff(doc: &Pdf, id: Oid) -> Option<SimpleCff> {
         return None;
     }
     let data = acc::data_or_raw(doc, &st);
-    let program = crate::core::cff::Program::parse(&data)?;
+    let program = crate::base::cff::Program::parse(&data)?;
     if program.is_cid() {
         return None;
     }
@@ -1039,7 +1039,7 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
         
         if d.widths.is_empty() && !is_type3 {
             let base = dict.name("BaseFont").unwrap_or_default().to_string();
-            if let Some(face) = crate::core::std14::face_for(&base) {
+            if let Some(face) = crate::base::std14::face_for(&base) {
                 for code in 0..256u32 {
                     let key = if face.by_code { Some(code) } else { d.simple.get(code as usize).copied().flatten().map(|c| c as u32) };
                     if let Some(w) = key.and_then(|k| face.width(k)) {
@@ -2196,18 +2196,18 @@ fn visual_to_logical_rtl(line: &str) -> String {
     
     
     
-    let dir = if script::is_rtl_text(&line) { crate::core::bidi::Dir::Rtl } else { crate::core::bidi::Dir::Ltr };
+    let dir = if script::is_rtl_text(&line) { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
-    let cls: Vec<crate::core::bidi::Class> = chars.iter().map(|&c| crate::core::bidi::class_of(c)).collect();
-    let br = vec![crate::core::bidi::Bracket::None; chars.len()];
-    let r = crate::core::bidi::resolve(&cls, &br, dir);
-    let order = crate::core::bidi::reorder(&r.levels);
+    let cls: Vec<crate::base::bidi::Class> = chars.iter().map(|&c| crate::base::bidi::class_of(c)).collect();
+    let br = vec![crate::base::bidi::Bracket::None; chars.len()];
+    let r = crate::base::bidi::resolve(&cls, &br, dir);
+    let order = crate::base::bidi::reorder(&r.levels);
     
     
     let out: String = order
         .into_iter()
         .map(|i| match r.levels[i] {
-            Some(l) if l & 1 == 1 => crate::core::bidi::mirror(chars[i]).unwrap_or(chars[i]),
+            Some(l) if l & 1 == 1 => crate::base::bidi::mirror(chars[i]).unwrap_or(chars[i]),
             _ => chars[i],
         })
         .collect();

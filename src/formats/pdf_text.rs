@@ -588,7 +588,7 @@ impl Font {
         if !two_byte && widths.is_empty() {
             let named = dict.get("BaseFont").map(|o| pdf.resolve(o).unwrap_or(Obj::Null));
             if let Some(Obj::Name(base_font)) = named
-                && let Some(face) = crate::core::std14::face_for(&base_font)
+                && let Some(face) = crate::base::std14::face_for(&base_font)
             {
                 for code in 0..256u32 {
                     
@@ -612,7 +612,7 @@ impl Font {
             && widths.is_empty()
             && let Some(data) = type1c_program
             && let Some(table) = crate::formats::pdf_cff::simple_code_to_gid(pdf, dict, &data)
-            && let Some(parsed) = crate::core::cff::Program::parse(&data)
+            && let Some(parsed) = crate::base::cff::Program::parse(&data)
         {
             for (code, gid) in table.iter().enumerate() {
                 if let Some(gid) = gid
@@ -1191,8 +1191,8 @@ pub(crate) fn name_to_unicode(name: &str) -> String {
         _ => {
             
             
-            if let Ok(i) = crate::core::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
-                && let Some((_, code)) = crate::core::glyph_data::AGL.get(i)
+            if let Ok(i) = crate::base::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
+                && let Some((_, code)) = crate::base::glyph_data::AGL.get(i)
                 && let Some(c) = char::from_u32(*code)
             {
                 return c.to_string();
@@ -1566,10 +1566,10 @@ impl GState {
 
 
 fn push_glyph_text(s: &str) -> String {
-    let base = crate::core::script::presentation_to_base(s);
+    let base = crate::base::script::presentation_to_base(s);
     let mut it = base.chars();
     if let (Some(first), Some(_)) = (it.next(), it.next()) {
-        if crate::core::script::is_rtl(first) {
+        if crate::base::script::is_rtl(first) {
             return base.chars().rev().collect();
         }
     }
@@ -2042,7 +2042,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 let tol = (prev.size * 0.35).max(1.0);
                 let right_edge = bx + prev.size * 0.28;
                 let same_line = (by - prev.y).abs() <= prev.size * 0.1;
-                if (bx - prev.end).abs() <= tol || !same_line || !crate::core::script::is_rtl_text(&prev.text()) {
+                if (bx - prev.end).abs() <= tol || !same_line || !crate::base::script::is_rtl_text(&prev.text()) {
                     prev.blank_after = true;
                 } else if (right_edge - prev.x).abs() <= tol && bx < prev.x {
                     prev.blank_before = true;
@@ -2401,7 +2401,7 @@ fn layout_lines(runs: &[Run]) -> (Vec<(Vec<&Run>, LineBase)>, Vec<&Run>) {
                     if tie
                         && !rest.is_empty()
                         && matches!(last.text().trim(), "." | "?" | "\u{61f}")
-                        && crate::core::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
+                        && crate::base::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
                 {
                     LineBase::Ltr
                 }
@@ -2423,7 +2423,7 @@ pub fn visual_to_logical(line: &str) -> String {
 }
 
 fn visual_to_logical_in(line: &str, base: LineBase) -> String {
-    let line = crate::core::script::presentation_to_base(line);
+    let line = crate::base::script::presentation_to_base(line);
     if line.is_empty() {
         return line;
     }
@@ -2434,7 +2434,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     
     let mut tail = String::new();
     let mut body = line.clone();
-    if base == LineBase::Ltr && crate::core::script::is_rtl_text(&body) {
+    if base == LineBase::Ltr && crate::base::script::is_rtl_text(&body) {
         let chars: Vec<char> = body.chars().collect();
         let cut = chars.iter().rposition(|c| c.is_alphanumeric()).map_or(0, |i| i + 1);
         if cut < chars.len() {
@@ -2444,7 +2444,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     }
     let out = visual_to_logical_rtl(&body);
     let out = format!("{}{}", out.trim_end(), tail);
-    crate::core::script::tidy_spaces(&out)
+    crate::base::script::tidy_spaces(&out)
 }
 
 fn visual_to_logical_rtl(line: &str) -> String {
@@ -2454,12 +2454,12 @@ fn visual_to_logical_rtl(line: &str) -> String {
     
     
     
-    let dir = if crate::core::script::is_rtl_text(line) { crate::core::bidi::Dir::Rtl } else { crate::core::bidi::Dir::Ltr };
+    let dir = if crate::base::script::is_rtl_text(line) { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
-    let cls: Vec<crate::core::bidi::Class> = chars.iter().map(|&c| crate::core::bidi::class_of(c)).collect();
-    let br = vec![crate::core::bidi::Bracket::None; chars.len()];
-    let r = crate::core::bidi::resolve(&cls, &br, dir);
-    let order = crate::core::bidi::reorder(&r.levels);
+    let cls: Vec<crate::base::bidi::Class> = chars.iter().map(|&c| crate::base::bidi::class_of(c)).collect();
+    let br = vec![crate::base::bidi::Bracket::None; chars.len()];
+    let r = crate::base::bidi::resolve(&cls, &br, dir);
+    let order = crate::base::bidi::reorder(&r.levels);
     
     
     let out: String = order
@@ -2467,12 +2467,12 @@ fn visual_to_logical_rtl(line: &str) -> String {
         .map(|i| {
             let c = chars.get(i).copied().unwrap_or(' ');
             match r.levels.get(i) {
-                Some(Some(l)) if l & 1 == 1 => crate::core::bidi::mirror(c).unwrap_or(c),
+                Some(Some(l)) if l & 1 == 1 => crate::base::bidi::mirror(c).unwrap_or(c),
                 _ => c,
             }
         })
         .collect();
-    crate::core::script::tidy_spaces(&out)
+    crate::base::script::tidy_spaces(&out)
 }
 
 fn last_string(operands: &[Tok]) -> Option<&[u8]> {

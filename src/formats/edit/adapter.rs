@@ -63,5 +63,5 @@ pub trait FormatAdapter {
 
     
     
-    fn project(&self, doc: &EditDoc) -> crate::core::model::Doc;
+    fn project(&self, doc: &EditDoc) -> crate::base::model::Doc;
 }

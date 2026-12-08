@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use crate::formats::opc::{self, Package, Rels};
 use crate::formats::xml::El;
 use crate::formats::{Error, Parsed};
-use crate::core::model::{Block, Doc, plain};
+use crate::base::model::{Block, Doc, plain};
 
 
 pub const MAX_ROWS: usize = 100_000;

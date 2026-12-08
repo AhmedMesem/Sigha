@@ -5,7 +5,7 @@
 
 
 
-use crate::core::refusal::{Refusal, Res};
+use crate::base::refusal::{Refusal, Res};
 
 
 #[derive(Debug, Clone)]

@@ -23,7 +23,7 @@ mod vorbis_tables;
 pub mod wav;
 use super::util::{err, MediaError, Result};
 
-pub use crate::core::audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
+pub use crate::base::audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
 pub use track::{first_track, undecoded_codec, TrackCodec};
 
 
@@ -37,7 +37,7 @@ pub type StreamFormat = StreamAudio;
 
 
 
-fn core_err(e: crate::core::refusal::Refusal) -> MediaError { MediaError(e.to_string()) }
+fn core_err(e: crate::base::refusal::Refusal) -> MediaError { MediaError(e.to_string()) }
 
 pub fn int_format(bits: u8) -> Result<SampleFormat> {
     match bits {

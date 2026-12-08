@@ -60,7 +60,7 @@ pub fn encode(img: &Pix) -> Vec<u8> {
         let y1 = (y0 + rows_per_strip).min(h);
         let start = y0 as usize * row_bytes;
         let end = y1 as usize * row_bytes;
-        strips.push(crate::core::deflate::zlib::compress(&bytes[start..end.min(bytes.len())]));
+        strips.push(crate::base::deflate::zlib::compress(&bytes[start..end.min(bytes.len())]));
     }
     let compression = COMPRESSION_DEFLATE;
 

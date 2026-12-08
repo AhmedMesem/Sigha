@@ -16,7 +16,7 @@
 
 
 
-use crate::core::refusal::{Refusal, RefusalKind, Res};
+use crate::base::refusal::{Refusal, RefusalKind, Res};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

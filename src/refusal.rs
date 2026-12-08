@@ -1,4 +1,4 @@
 
 
 
-pub use crate::core::refusal::{Refusal, RefusalKind};
+pub use crate::base::refusal::{Refusal, RefusalKind};

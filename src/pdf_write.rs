@@ -6,7 +6,7 @@ use crate::model::*;
 use crate::script;
 use crate::util::Res;
 use std::collections::{BTreeMap, BTreeSet};
-use crate::core::bidi;
+use crate::base::bidi;
 
 const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
@@ -1203,13 +1203,13 @@ fn stream_obj(
     dict: &str,
     data: &[u8],
     compress: bool,
-    scratch: &mut crate::core::deflate::Scratch,
+    scratch: &mut crate::base::deflate::Scratch,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     if compress {
         
         
-        let comp = crate::core::deflate::zlib::compress_with(data, scratch);
+        let comp = crate::base::deflate::zlib::compress_with(data, scratch);
         out.extend_from_slice(
             format!("<< {} /Filter /FlateDecode /Length {} >>\nstream\n", dict, comp.len())
                 .as_bytes(),
@@ -1624,7 +1624,7 @@ fn whole_fonts() -> bool {
 }
 
 fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage]) -> Res<()> {
-    let mut scratch = crate::core::deflate::Scratch::new();
+    let mut scratch = crate::base::deflate::Scratch::new();
     let mut objs = Objs::new();
     let catalog = objs.reserve();
     let pages_num = objs.reserve();

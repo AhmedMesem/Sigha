@@ -456,9 +456,9 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     for (i, entry) in entries.iter().enumerate() {
         let offset = out.len();
         if i == replace {
-            let mut scratch = crate::core::deflate::Scratch::new();
+            let mut scratch = crate::base::deflate::Scratch::new();
             
-            let compressed = crate::core::deflate::enc::deflate_with(content, &mut scratch);
+            let compressed = crate::base::deflate::enc::deflate_with(content, &mut scratch);
             let crc = crc32(content);
             let lh = entry.local;
             let name_len = usize::from(u16_at(bytes, lh + 26).ok_or("a local header is damaged")?);

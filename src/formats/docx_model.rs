@@ -26,7 +26,7 @@ use crate::formats::images::{self, ImageBudget};
 use crate::formats::opc::{self, Package, Rels};
 use crate::formats::xml::El;
 use crate::formats::{Error, Parsed};
-use crate::core::model::{Block, Doc, Inline};
+use crate::base::model::{Block, Doc, Inline};
 
 const MAX_STYLE_CHAIN: usize = 16;
 

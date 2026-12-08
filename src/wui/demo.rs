@@ -4177,9 +4177,9 @@ impl Demo {
                                 
                                 let mut t = Text::new(&r.name, 14.0, name_rgb);
                                 t.dir = if self.flow() {
-                                    crate::core::bidi::Dir::Rtl
+                                    crate::base::bidi::Dir::Rtl
                                 } else {
-                                    crate::core::bidi::Dir::Ltr
+                                    crate::base::bidi::Dir::Ltr
                                 };
                                 t
                             })],
@@ -4349,9 +4349,9 @@ impl Demo {
                                         rgb_of(theme::TEXT_PRIMARY),
                                     );
                                     t.dir = if self.flow() {
-                                        crate::core::bidi::Dir::Rtl
+                                        crate::base::bidi::Dir::Rtl
                                     } else {
-                                        crate::core::bidi::Dir::Ltr
+                                        crate::base::bidi::Dir::Ltr
                                     };
                                     t
                                 })],
@@ -4661,9 +4661,9 @@ impl Demo {
                                                 rgb_of(theme::TEXT_PRIMARY),
                                             );
                                             t.dir = if self.flow() {
-                                                crate::core::bidi::Dir::Rtl
+                                                crate::base::bidi::Dir::Rtl
                                             } else {
-                                                crate::core::bidi::Dir::Ltr
+                                                crate::base::bidi::Dir::Ltr
                                             };
                                             t
                                         })],
@@ -5595,9 +5595,9 @@ lane: 0.0,
         
         
         f.dir = if self.flow() {
-            crate::core::bidi::Dir::Rtl
+            crate::base::bidi::Dir::Rtl
         } else {
-            crate::core::bidi::Dir::Ltr
+            crate::base::bidi::Dir::Ltr
         };
         f
     }
@@ -7396,9 +7396,9 @@ lane: 0.0,
             
             b.lead = true;
             b.dir = if self.ui_lang.rtl() {
-                crate::core::bidi::Dir::Rtl
+                crate::base::bidi::Dir::Rtl
             } else {
-                crate::core::bidi::Dir::Ltr
+                crate::base::bidi::Dir::Ltr
             };
             b.hot = self.hot(id);
             b.down = self.pressed == Some(id);
