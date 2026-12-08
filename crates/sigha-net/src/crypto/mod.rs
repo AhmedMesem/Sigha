@@ -28,6 +28,8 @@ pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;
 pub mod pem;
+pub mod random;
 pub mod roots;
 pub mod rsa;
+pub mod tls;
 pub mod x509;
