@@ -238,6 +238,15 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
     mesh.validate("STL")?;
     let mut report = Report::new(Convention::of(Format::StlBinary));
     writer_convention_note(&mut report, mesh.convention, Format::StlBinary);
+    if !mesh.parts.is_empty() {
+        report.note(
+            "stl.part_names",
+            format!(
+                "binary STL has no name field, so the {} part name(s) were dropped and the triangles are written as one flat list",
+                mesh.parts.len()
+            ),
+        );
+    }
     let normals = facet_normals(mesh, &mut report);
     let mut out = Vec::with_capacity(84 + 50 * mesh.triangles.len());
     let mut h = header(mesh).into_bytes();
