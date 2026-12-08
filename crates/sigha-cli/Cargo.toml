@@ -1,0 +1,14 @@
+[package]
+name = "sigha-cli"
+version = "0.1.0"
+edition = "2024"
+description = "The Sigha application: the window, and the command line that converts files"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "sigha"
+path = "src/main.rs"
+
+[dependencies]
+sigha = { path = "../.." }

@@ -1,5 +1,8 @@
 [workspace]
-members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/xtask"]
+members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask"]
+# One folder, one `cargo run --release`: the app is the default member, so a bare
+# cargo run at the root runs it without naming a package.
+default-members = ["crates/sigha-cli"]
 
 [package]
 name = "sigha"
@@ -7,26 +10,12 @@ version = "0.1.0"
 edition = "2024"
 description = "Offline file converter (images, documents, PDF, OCR) with first-class Arabic support"
 license = "MIT"
-# auto-discovery would name the bins after the package; they are declared below
+# This package is a library only: the binaries are their own packages under crates/.
 autobins = false
-default-run = "sigha"
 
 [lib]
 name = "fileconv"
 path = "src/lib.rs"
-
-# Two binaries, named explicitly. Auto-discovery would hand src/main.rs the
-# package name and the app would stay a second-class artefact: the window the
-# user opens is src/bin/wui.rs, so that is `sigha`, and it is the default, so
-# `cargo run --release` is the whole instruction.
-[[bin]]
-name = "sigha"
-path = "src/bin/wui.rs"
-
-# The OCR tool the codecs module used to ship from its own package.
-[[bin]]
-name = "sigha-ocr"
-path = "src/bin/ocr.rs"
 
 [dependencies]
 sigha-base = { path = "crates/sigha-base" }
