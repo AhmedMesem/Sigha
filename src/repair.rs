@@ -43,24 +43,88 @@ fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
     dest.join(name)
 }
 
+/// Write the repaired copy under a temporary name first, then bring the final
+/// name into existence in one step, so an interruption leaves a temporary nobody
+/// has been told about and never a half-written copy under the name a person is
+/// about to open.
+///
+/// Where the filesystem has no links, the final name is created and written in
+/// place instead. There the copy does appear at its final name while it is being
+/// written, so an interruption can leave it truncated, and the walk over
+/// `.repaired`, `.repaired-2` and so on is not race-free. Every filesystem this
+/// build has met so far has links; the fallback exists so that a rescue on one
+/// that does not still happens instead of failing with nothing to show.
 fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<PathBuf> {
     use std::io::Write;
+    crate::util::sweep_once(dest);
     for n in 1..1000u32 {
         let suf = if n == 1 { suffix.to_string() } else { format!("{suffix}-{n}") };
         let target = target_in(dest, path, &suf);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
-            Ok(mut f) => {
-                if f.write_all(bytes).is_err() {
-                    let _ = std::fs::remove_file(&target);
-                    return None;
+        if target.exists() {
+            continue;
+        }
+        let name = target.file_name().map(|s| s.to_string_lossy().into_owned())?;
+        let mut opened = None;
+        for t in 0..1000u32 {
+            let tmp = dest.join(format!(".{name}.sigha-tmp-{}-{}", std::process::id(), t));
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+                Ok(f) => {
+                    opened = Some((tmp, f));
+                    break;
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return None,
+            }
+        }
+        let (tmp, mut f) = opened?;
+        let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
+        let body = match stop {
+            Some(k) if k < bytes.len() => &bytes[..k],
+            _ => bytes,
+        };
+        let written = f.write_all(body).and_then(|_| f.sync_all());
+        drop(f);
+        crate::util::crash_point_before_rename();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+        match std::fs::hard_link(&tmp, &target) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                sync_dir(dest);
                 return Some(target);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&tmp);
+                continue;
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp);
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
+                    Ok(mut g) => {
+                        let placed = g.write_all(body).and_then(|_| g.sync_all());
+                        drop(g);
+                        if placed.is_err() {
+                            let _ = std::fs::remove_file(&target);
+                            return None;
+                        }
+                        sync_dir(dest);
+                        return Some(target);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(_) => return None,
+                }
+            }
         }
     }
     None
+}
+
+fn sync_dir(dir: &Path) {
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
 }
 
 fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
@@ -498,5 +562,55 @@ mod tests {
     #[test]
     fn plain_ascii_is_never_guessed() {
         assert!(decode_text(b"plain ascii text with no high bytes").is_none());
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-repair-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_repaired_copy_is_written_whole_and_never_replaces_an_earlier_one() {
+        let dir = scratch("whole");
+        let src = dir.join("book.pdf");
+        let bytes = b"repaired bytes";
+        let first = write_into(&dir, &src, ".repaired", bytes).expect("the copy must be made");
+        assert_eq!(std::fs::read(&first).unwrap(), bytes, "the copy must hold what was written");
+        let second = write_into(&dir, &src, ".repaired", bytes).expect("a second copy must be made");
+        assert_ne!(first, second, "an earlier repaired copy must not be replaced");
+        assert!(second.to_string_lossy().contains(".repaired-2"), "{second:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_interrupted_repair_leaves_nothing_under_the_repaired_name() {
+        let dir = scratch("crash");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "repair::write_tests::a_repair_that_is_stopped_part_way", "--nocapture"])
+            .env("SIGHA_WRITE_STOP_AFTER", "4")
+            .env("SIGHA_REPAIR_DIR", dir.to_string_lossy().to_string())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(70), "the child must stop the way the hook stops it: {out:?}");
+        assert!(
+            !dir.join("book.repaired.pdf").exists(),
+            "no copy may exist under the name a person is about to open"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_repair_that_is_stopped_part_way() {
+        let Ok(dir) = std::env::var("SIGHA_REPAIR_DIR") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let src = dir.join("book.pdf");
+        let _ = write_into(&dir, &src, ".repaired", b"repaired bytes");
     }
 }
