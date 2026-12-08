@@ -29,6 +29,8 @@ pub enum Key {
     Down,
     Home,
     End,
+    PageUp,
+    PageDown,
     
     Other,
 }
@@ -46,6 +48,8 @@ pub fn named_key(code: u16) -> Option<Key> {
         102 => Key::Home,
         107 => Key::End,
         111 => Key::Delete,
+        104 => Key::PageUp,
+        109 => Key::PageDown,
         _ => return None,
     })
 }

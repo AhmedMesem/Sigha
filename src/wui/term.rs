@@ -190,6 +190,8 @@ impl Term {
                     Key::Home => b"\x1b[H",
                     Key::End => b"\x1b[F",
                     Key::Delete => b"\x1b[3~",
+                    Key::PageUp => b"\x1b[5~",
+                    Key::PageDown => b"\x1b[6~",
                     _ => b"",
                 };
                 if bytes.is_empty() {

@@ -185,6 +185,23 @@ impl Grid {
         self.scrollback.len()
     }
 
+    /// Every row the terminal has kept: the scrollback and the live screen.
+    pub fn kept_rows(&self) -> usize {
+        self.scrollback.len() + self.rows
+    }
+
+    /// A kept row counted from the oldest, so a view can start above the live
+    /// screen. `line` is the live screen; this is everything behind it that the
+    /// terminal has not thrown away.
+    pub fn kept_line(&self, i: usize) -> Option<&[Cell]> {
+        let sb = self.scrollback.len();
+        if i < sb {
+            self.scrollback.get(i).map(|r| r.cells.as_slice())
+        } else {
+            self.line(i - sb)
+        }
+    }
+
     pub fn attrs(&self) -> Attrs {
         self.attrs
     }

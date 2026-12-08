@@ -29,6 +29,9 @@ pub struct TermView {
     /// Solid while the terminal has focus; the blink is a later item because it
     /// needs a timer and the loop repaints only when something changes.
     pub cursor_on: bool,
+    /// Rows scrolled back from the live screen. Zero is the bottom, where the
+    /// cursor is; anything above it shows what the terminal kept.
+    pub scroll: usize,
 }
 
 impl TermView {
@@ -77,8 +80,11 @@ impl Widget for TermView {
             (node.size.h / line).floor().max(0.0) as usize,
             (node.size.w / adv).floor().max(0.0) as usize,
         );
-        for row in 0..rows_visible.min(grid.rows()) {
-            let Some(cells) = grid.line(row) else { break };
+        // Everything kept, not only the live screen: with a scroll offset the
+        // view starts that many rows above the bottom.
+        let top = grid.kept_rows().saturating_sub(rows_visible + self.scroll);
+        for row in 0..rows_visible {
+            let Some(cells) = grid.kept_line(top + row) else { break };
             let y = origin.1 + row as f32 * line;
             for col in 0..cols_visible.min(cells.len()) {
                 let cell = cells[col];
@@ -123,7 +129,7 @@ impl Widget for TermView {
         }
         // The cursor is a filled cell with the character redrawn in the
         // background colour, which is what a block cursor looks like.
-        if self.focused && self.cursor_on {
+        if self.focused && self.cursor_on && self.scroll == 0 {
             let (r, c) = (grid.cursor_row, grid.cursor_col);
             if r < rows_visible && c < cols_visible {
                 let x = origin.0 + c as f32 * adv;

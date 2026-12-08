@@ -872,6 +872,12 @@ pub struct Demo {
     /// cleared when the tab closes. A strip that came and went with the text
     /// would resize a full-screen program every time Arabic scrolled past.
     term_notice: std::cell::Cell<bool>,
+    /// Rows scrolled back in the terminal tab. Reset when the user types, so
+    /// the next key always lands where they can see the cursor.
+    term_scroll: std::cell::Cell<usize>,
+    /// Shift is held. The terminal sends every key to the child, so the only
+    /// way to give it scrollback keys is to ask for a modifier.
+    shift: bool,
 
     browser: crate::wui::browser::Browser,
     browser_open: bool,
@@ -1468,6 +1474,8 @@ impl Demo {
             term: None,
             term_px: std::cell::Cell::new((0.0, 0.0)),
             term_notice: std::cell::Cell::new(false),
+            term_scroll: std::cell::Cell::new(0),
+            shift: false,
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
             browser_active: false,
@@ -2678,6 +2686,9 @@ impl Demo {
     }
 
     pub fn handle(&mut self, event: &Event) {
+        if let Event::Modifiers { shift, .. } = event {
+            self.shift = *shift;
+        }
         if self.dd_open.is_some() && matches!(event, Event::Key { key: Key::Escape, pressed: true }) {
             self.dd_open = None;
             return;
@@ -2693,8 +2704,47 @@ impl Demo {
         // behind it. Ctrl+T never reaches here, because the window layer takes
         // its own bindings before the app sees the event.
         if self.active.as_deref() == Some(TERM_TAB) {
+            // Shift+PageUp and Shift+PageDown walk the scrollback the way the
+            // wheel does, for a keyboard with no wheel in reach. The child never
+            // sees these two: every other key is its own.
+            if self.shift {
+                let page_key = match event {
+                    Event::Key { key: Key::PageUp, pressed: true } => Some(true),
+                    Event::Key { key: Key::PageDown, pressed: true } => Some(false),
+                    Event::KeyCode { code: 0xFF55, pressed: true } => Some(true),
+                    Event::KeyCode { code: 0xFF56, pressed: true } => Some(false),
+                    _ => None,
+                };
+                if let Some(up) = page_key {
+                    let page = self
+                        .term
+                        .as_ref()
+                        .map(|t| t.rows().saturating_sub(1).max(1))
+                        .unwrap_or(20);
+                    let kept = self
+                        .term
+                        .as_ref()
+                        .map(|t| t.grid.borrow().scrollback_lines())
+                        .unwrap_or(0);
+                    if up {
+                        let want = self.term_scroll.get() + page;
+                        self.term_scroll.set(want.min(kept));
+                    } else {
+                        let now = self.term_scroll.get();
+                        self.term_scroll.set(now.saturating_sub(page));
+                    }
+                    return;
+                }
+            }
+            // A key means the user is working at the prompt again, so the view
+            // goes back to the bottom where the cursor is.
             if let Some(t) = self.term.as_mut() {
                 if t.key(event) {
+                    // The child took the key, so the user is typing at the
+                    // prompt and the view belongs at the bottom where the
+                    // cursor is. Anything the terminal did not take - a scroll
+                    // key, a modifier, a release - leaves the offset alone.
+                    self.term_scroll.set(0);
                     return;
                 }
             }
@@ -2997,6 +3047,21 @@ impl Demo {
                 self.pressed = None;
             }
             Event::Scroll { dy, .. } => {
+                // Over the terminal pane the wheel walks back through what the
+                // terminal kept. Without this the scrollback is stored and
+                // unreachable, which is the one gap that makes it not a
+                // terminal: output that scrolled off the top is still there and
+                // nobody can get to it.
+                if self.active.as_deref() == Some(TERM_TAB) && self.hit_rect(ID_TERM).is_some() {
+                    let kept = self
+                        .term
+                        .as_ref()
+                        .map(|t| t.grid.borrow().scrollback_lines())
+                        .unwrap_or(0);
+                    let want = self.term_scroll.get() as f32 + dy * 3.0;
+                    self.term_scroll.set(want.max(0.0).min(kept as f32) as usize);
+                    return;
+                }
                 
                 if self.dd_wheel(*dy) {
                     return;
@@ -4277,6 +4342,7 @@ measured: None,
             h: pane_h,
             child: boxed(crate::wui::term_view::TermView {
                 grid: std::rc::Rc::clone(&t.grid),
+                scroll: self.term_scroll.get(),
                 id: ID_TERM,
                 focused: self.active.as_deref() == Some(TERM_TAB),
                 cursor_on: t.exit.is_none(),
