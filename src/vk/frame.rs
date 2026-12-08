@@ -456,6 +456,13 @@ impl Vk {
             check((f.vkCreateImage)(d, &ici, null(), &mut image), "vkCreateImage")?;
             let mut req = MemoryRequirements::default();
             (f.vkGetImageMemoryRequirements)(d, image, &mut req);
+            // A test can make this allocation fail. It is the first thing that
+            // can fail after the staging buffer exists, and the one that fails
+            // for real when the device is short of memory.
+            #[cfg(test)]
+            if fail::image_memory_should_fail() {
+                return Err("image memory allocation failed".into());
+            }
             let alloc = self.alloc.alloc(f, d, Kind::DeviceLocal, true, req)?;
             check((f.vkBindImageMemory)(d, image, alloc.memory, alloc.offset), "vkBindImageMemory")?;
 
@@ -964,6 +971,8 @@ pub mod fail {
     thread_local! {
         static AT: Cell<Option<usize>> = Cell::new(None);
         static SEEN: Cell<usize> = Cell::new(0);
+        static IMAGE_AT: Cell<Option<usize>> = Cell::new(None);
+        static IMAGE_SEEN: Cell<usize> = Cell::new(0);
     }
 
     /// Make the `at`th descriptor set allocation after this call fail, counting
@@ -973,28 +982,47 @@ pub mod fail {
         SEEN.with(|c| c.set(0));
     }
 
-    /// Let every later allocation succeed again.
+    /// Let every later allocation succeed again, both kinds.
     pub fn disarm() {
         AT.with(|c| c.set(None));
+        IMAGE_AT.with(|c| c.set(None));
     }
 
-    /// True for the one allocation the test armed, and for no other.
-    pub(crate) fn set_should_fail() -> bool {
-        AT.with(|a| match a.get() {
+    /// Make the `at`th image memory allocation after this call fail, counting
+    /// from zero. That is the allocation create_texture makes once its staging
+    /// buffer exists, and the first thing that can fail after it.
+    pub fn arm_image_memory_failure(at: usize) {
+        IMAGE_AT.with(|c| c.set(Some(at)));
+        IMAGE_SEEN.with(|c| c.set(0));
+    }
+
+    fn fires(at: &Cell<Option<usize>>, seen: &Cell<usize>) -> bool {
+        match at.get() {
             None => false,
-            Some(at) => {
-                let n = SEEN.with(|s| {
-                    let n = s.get();
-                    s.set(n + 1);
-                    n
-                });
-                n == at
+            Some(want) => {
+                let n = seen.get();
+                seen.set(n + 1);
+                n == want
             }
-        })
+        }
+    }
+
+    /// True for the one descriptor set allocation the test armed, and for no
+    /// other.
+    pub(crate) fn set_should_fail() -> bool {
+        AT.with(|a| SEEN.with(|s| fires(a, s)))
+    }
+
+    /// True for the one image memory allocation the test armed, and for no
+    /// other.
+    pub(crate) fn image_memory_should_fail() -> bool {
+        IMAGE_AT.with(|a| IMAGE_SEEN.with(|s| fires(a, s)))
     }
 
     mod tests {
-        use super::{arm_set_failure, disarm, set_should_fail};
+        use super::{
+            arm_image_memory_failure, arm_set_failure, disarm, image_memory_should_fail, set_should_fail,
+        };
 
         /// The seam fails at the call the test chose and at no other. A seam
         /// that failed at every call would let a test pass by failing
@@ -1007,6 +1035,18 @@ pub mod fail {
             assert_eq!(got, vec![false, false, true, false, false], "the seam fired at the wrong call");
             disarm();
             assert!(!set_should_fail(), "a disarmed seam still fails");
+        }
+
+        /// The same property for the second seam: it fires at the call the test
+        /// armed and at no other, so a test built on it exercises the failure
+        /// path it means to.
+        #[test]
+        fn the_image_memory_seam_fails_at_the_call_the_test_chose() {
+            arm_image_memory_failure(1);
+            let got: Vec<bool> = (0..3).map(|_| image_memory_should_fail()).collect();
+            assert_eq!(got, vec![false, true, false], "the seam fired at the wrong call");
+            disarm();
+            assert!(!image_memory_should_fail(), "a disarmed seam still fails");
         }
     }
 }
