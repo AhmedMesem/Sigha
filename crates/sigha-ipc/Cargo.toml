@@ -1,0 +1,9 @@
+[package]
+name = "sigha-ipc"
+version = "0.1.0"
+edition = "2024"
+description = "The interface between the window and an agent: transport, gate, stages, tools"
+license = "MIT"
+publish = false
+
+[dependencies]
