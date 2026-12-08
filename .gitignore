@@ -1,5 +1,1 @@
-/target/
-*.repaired.*
-tests/foreign-docx/
-
-oracle/ttf-parity/target/
+target/
