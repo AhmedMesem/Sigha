@@ -226,3 +226,23 @@ fn a_repair_that_converts_names_no_copy_and_leaves_one_file() {
         "one input, one output, and nothing left between them"
     );
 }
+
+#[test]
+fn repairing_the_same_file_three_times_leaves_one_copy() {
+    let dir = scratch("twice");
+    let input = dir.join("broken.png");
+    std::fs::write(&input, broken_png()).expect("the broken file");
+
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let got = fileconv::repair::attempt("image", &input, &dir).expect("the picture can be repaired");
+        seen.push(got.path);
+    }
+    assert_eq!(seen.get(1), seen.first(), "the same repair lands on the same copy");
+    assert_eq!(seen.get(2), seen.first());
+    assert_eq!(
+        files(&dir),
+        vec!["broken.png".to_string(), "broken.repaired.png".to_string()],
+        "three repairs leave one copy, not three"
+    );
+}
