@@ -290,14 +290,6 @@ impl DocWriter {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Route {
-    
-    pub label: &'static str,
-    
-    pub detail: &'static str,
-}
-
 /// Every output a document source can be written to. A cell here is a promise
 /// the window makes, so it holds only targets `routes` can actually return.
 pub const DOC_OUTS: &[(&str, &[&str])] = &[
@@ -314,69 +306,97 @@ pub const DOC_OUTS: &[(&str, &[&str])] = &[
     ("tsv", &["pdf", "md", "html", "txt", "xlsx", "odt", "epub", "rtf"]),
 ];
 
+/// What a conversion costs, as a closed set.
+///
+/// A route carries the kinds that apply to it, and the picker shows them under
+/// the chosen target, so the price is visible before the button is pressed.
+/// Every kind below is derived from a detail sentence that used to sit in the
+/// table as prose; the prose itself is gone, because twenty two sentences of it
+/// would have to be translated into every language to say in a paragraph what
+/// these say in a phrase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossKind {
+    /// Pixels or samples are decoded and encoded again, so a generation of
+    /// quality goes with it.
+    Reencoded,
+    /// The colours are reduced to a palette.
+    PaletteLimited,
+    /// Text survives, pictures and layout do not.
+    TextOnly,
+    /// Characters are read from pixels, so they are the reader's best reading
+    /// of the page rather than the characters the file contains.
+    RecognisedText,
+    /// Shape survives, materials, textures and vertex attributes do not.
+    GeometryOnly,
+    /// One still frame survives, the rest of the video does not.
+    OneFrame,
+    /// Sound survives, the picture does not.
+    SoundOnly,
+    /// The page is rasterised at a fixed resolution, so vector precision goes.
+    Rasterised,
+    /// The document is read and written out again, so the structure is rebuilt
+    /// rather than copied.
+    StructureRebuilt,
+}
+
+pub struct Route {
+    pub label: &'static str,
+    /// What this route costs. Empty means nothing is given up.
+    pub losses: &'static [LossKind],
+}
+
 pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
-    
+    use LossKind::*;
+
     if ok == "pptx" {
         return Vec::new();
     }
-    let r = |label, detail| Route { label, detail };
-    let doc = || r("document", "read it and write it out");
-    
+    let r = |label, losses| Route { label, losses };
+    let doc = || r("document", &[StructureRebuilt]);
+
     let doc_outs = DOC_OUTS;
     match (ik, ok) {
-        
         ("pdf", "txt") | ("pdf", "md") | ("pdf", "html") => vec![
-            r("text layer", "embedded text, exact characters"),
-            r("OCR", "render each page and read the pixels"),
+            r("text layer", &[TextOnly]),
+            // Characters come from the rendered page, so this reading is the
+            // reader's, not the file's.
+            r("OCR", &[TextOnly, RecognisedText]),
         ],
-        ("mesh", "stl") | ("mesh", "obj") | ("mesh", "gltf") | ("mesh", "glb") => vec![r(
-            "3D mesh",
-            "read the triangles and write them out; materials and textures are dropped",
-        )],
-        ("pdf", "png") | ("pdf", "jpg") => {
-            vec![r("render pages", "our own renderer at the chosen dpi")]
+        ("mesh", "stl") | ("mesh", "obj") | ("mesh", "gltf") | ("mesh", "glb") => {
+            vec![r("3D mesh", &[GeometryOnly])]
         }
+        ("pdf", "png") | ("pdf", "jpg") => vec![r("render pages", &[Rasterised])],
         ("pdf", "docx") | ("pdf", "odt") | ("pdf", "epub") | ("pdf", "rtf") | ("pdf", "pdf") => vec![doc()],
         ("image", "txt") | ("image", "md") | ("image", "html") => {
-            vec![r("OCR", "read the pixels with tesseract")]
+            vec![r("OCR", &[TextOnly, RecognisedText])]
         }
         ("image", "png") | ("image", "jpg") | ("image", "bmp") | ("image", "tiff") => {
-            vec![r("re-encode", "decode and encode at the chosen quality")]
+            vec![r("re-encode", &[Reencoded])]
         }
-        ("image", "webp") => vec![r(
-            "re-encode",
-            "decode and encode lossless; this build has no lossy webp encoder, so no quality applies",
-        )],
-        ("image", "gif") => vec![r("re-encode", "decode and encode, our own palette and LZW")],
-        
+        // This build has no lossy webp encoder, so the pixels come through
+        // exactly and there is nothing to warn about.
+        ("image", "webp") => vec![r("re-encode", &[])],
+        ("image", "gif") => vec![r("re-encode", &[Reencoded, PaletteLimited])],
+
         (i, o) if doc_outs.iter().any(|(k, outs)| *k == i && outs.contains(&o)) => vec![doc()],
-        ("video", "audio") | ("video", "wav") | ("video", "flac") => vec![r(
-            "audio track",
-            "the container's audio track: AAC-LC decoded, a PCM or FLAC track copied \
-             sample for sample; targets are wav and flac",
-        )],
-        ("audio", "audio") | ("audio", "wav") | ("audio", "flac") => vec![r(
-            "pure Rust",
-            "decoded and written in-tree; targets are wav and flac, other audio targets need an encoder this build does not have",
-        )],
-        
-        ("video", "mp4") => vec![r(
-            "transcode",
-            "our own encoder first, and the external ffmpeg only when ours declines this file; that program may not be installed",
-        )],
-        ("video", "gif") => vec![r(
-            "animation",
-            "palette gif decoded, scaled, quantised and written in-tree; 3.7x slower than ffmpeg on this path",
-        )],
-        ("video", "video") => vec![r(
-            "transcode",
-            "our own encoder first, and the external ffmpeg only when ours declines this file; that program may not be installed",
-        )],
+        // The container's other streams do not come along: only the audio
+        // track does. A PCM or FLAC track is copied sample for sample, so only
+        // a track that has to be decoded is re-encoded.
+        ("video", "audio") | ("video", "wav") | ("video", "flac") => {
+            vec![r("audio track", &[SoundOnly])]
+        }
+        // Targets are wav and flac, both lossless containers; other audio
+        // targets would need an encoder this build does not have.
+        ("audio", "audio") | ("audio", "wav") | ("audio", "flac") => vec![r("pure Rust", &[])],
+        // Our own encoder is tried first, and the external program only when
+        // ours declines this file, so that program may not be installed.
+        ("video", "mp4") => vec![r("transcode", &[Reencoded])],
+        ("video", "gif") => vec![r("animation", &[Reencoded, PaletteLimited])],
+        ("video", "video") => vec![r("transcode", &[Reencoded])],
+        // H.264 is a subset here: 16x16 partitions, one reference frame, one
+        // GOP, and anything outside it is refused by name.
         ("video", "png") | ("video", "jpg") | ("video", "tiff") => {
-            vec![r(
-                "one frame",
-                "our own MPEG-4 Part 2 and H.264 decoders; H.264 is a subset - 16x16 partitions, one reference frame, one GOP - and anything outside it is refused by name",
-            )]
+            vec![r("one frame", &[OneFrame])]
         }
         _ => Vec::new(),
     }

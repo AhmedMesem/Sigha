@@ -1630,6 +1630,21 @@ impl Demo {
                     d.preview_scroll_b = 24.0;
                 }
                 
+                "targets" => {
+                    d.compact = false;
+                    if let Some(p) = demo_doc() {
+                        d.files.insert(0, FileEntry::new(&p));
+                        let n = d.files[0].name.clone();
+                        d.open_tab(&n);
+                        d.selected = vec![0];
+                    } else if let Some(f) = d.files.first() {
+                        let n = f.name.clone();
+                        d.open_tab(&n);
+                        d.selected = vec![0];
+                    }
+                    d.float_open = Some(0);
+                    d.float_scroll = 0.0;
+                }
                 "pages" => {
                     d.compact = false;
                     match demo_doc() {
@@ -2101,6 +2116,27 @@ impl Demo {
             self.active = Some(n);
         }
         i
+    }
+
+    /// What the chosen target costs, in the phrases the loss table holds. The
+    /// picker shows this under the chosen row, so the price is read before the
+    /// button is pressed rather than discovered in the report afterwards.
+    fn loss_line(&self, target: &str) -> Option<String> {
+        let kind = self.subject_kind()?;
+        let mut parts: Vec<&'static str> = Vec::new();
+        for r in crate::routes(&kind, target) {
+            for k in r.losses {
+                let p = crate::wui::strings::loss_phrase(self.ui_lang, *k);
+                if !parts.contains(&p) {
+                    parts.push(p);
+                }
+            }
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" \u{b7} "))
+        }
     }
 
     fn float_targets(&self) -> Vec<&'static str> {
@@ -6002,6 +6038,35 @@ lane: 0.0,
                 } else {
                     rgb_of(theme::TEXT_PRIMARY)
                 };
+                let label = self.row_label(t);
+                let loss = if is_quick { self.loss_line(t) } else { None };
+                let inside: Box<dyn Widget> = match loss {
+                    Some(line) => boxed(Column {
+                        spacing: 0.0,
+                        fill_w: true,
+                        children: vec![
+                            boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::ltr(&label, 13.0, rgb))],
+                            }),
+                            boxed(Row {
+                                spacing: 0.0,
+                                rtl: self.flow(),
+                                fill_w: true,
+                                center: false,
+                                children: vec![boxed(Text::new(
+                                    &line,
+                                    10.0,
+                                    rgb_of(theme::TEXT_SECONDARY),
+                                ))],
+                            }),
+                        ],
+                    }),
+                    None => boxed(Text::ltr(&label, 13.0, rgb)),
+                };
                 boxed(Sized {
                     w: (w - 2.0 * FLOAT_PAD).max(80.0),
                     h: FLOAT_ROW_H,
@@ -6012,7 +6077,7 @@ lane: 0.0,
                             rtl: self.flow(),
                             fill_w: true,
                             center: false,
-                            children: vec![boxed(Text::ltr(&self.row_label(t), 13.0, rgb))],
+                            children: vec![inside],
                         }),
                     }),
                 })
