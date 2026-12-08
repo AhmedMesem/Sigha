@@ -21,6 +21,7 @@ pub mod font_layout;
 pub mod font_parse;
 pub mod font_source;
 pub mod mark_anchors;
+pub mod mesh_preview;
 pub mod font_subset;
 pub mod jpeg_write;
 pub mod jbig2;
