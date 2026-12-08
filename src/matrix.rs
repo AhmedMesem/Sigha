@@ -119,6 +119,16 @@ const IMAGE_TARGETS: &[&str] = &["png", "jpg", "bmp", "tiff", "webp", "gif", "md
 
 /// The targets an image input writes through OCR, which needs a program
 /// outside the build unless the in-tree engine is chosen.
+/// The drawing formats this build reads. Empty today: the DXF reader is written
+/// on its own branch and has not landed, and DWG has no reader at all. The list
+/// is here so that a name in `INPUT_EXTS` is refused for a stated reason rather
+/// than left unknown, which is the one thing the user ruled out.
+pub const DRAWING_READS: &[&str] = &[];
+
+/// What a drawing is expected to produce: a page and a picture, which is what
+/// the drawing lane owes. DWG offers neither until a reader exists.
+const DRAWING_TARGETS: &[&str] = &["pdf", "png"];
+
 const IMAGE_OCR_TARGETS: &[&str] = &["md", "html", "txt"];
 
 /// Which input formats this build has a name for, and the kind each one is.
@@ -166,6 +176,7 @@ pub const INPUT_EXTS: &[(&str, &str)] = &[
     ("glb", "mesh"),
     ("ply", "mesh"),
     ("3mf", "mesh"),
+    ("dwg", "drawing"),
     ("csv", "csv"),
     ("tsv", "tsv"),
     ("html", "html"),
@@ -236,6 +247,9 @@ pub fn targets(ik: &str, src_ext: &str) -> Vec<&'static str> {
         return Vec::new();
     }
     if ik == "mesh" && !MESH_READS.contains(&src_ext) {
+        return Vec::new();
+    }
+    if ik == "drawing" && !DRAWING_READS.contains(&src_ext) {
         return Vec::new();
     }
     let mut out: Vec<&'static str> = TARGET_EXTS
@@ -342,6 +356,22 @@ fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
                 // Nothing reads this source, so nothing can be written from
                 // it: the refusal names the reader, not the target.
                 if MESH_WRITES.contains(&target) {
+                    State::Refused(Why::NoReader)
+                } else {
+                    State::Absent
+                }
+            } else if offered {
+                State::Direct
+            } else {
+                State::Absent
+            }
+        }
+        // A drawing is a named format with no reader: the refusal names the
+        // reader, not the target, and a target the lane never promised is
+        // absent rather than refused.
+        "drawing" => {
+            if !DRAWING_READS.contains(&ext) {
+                if DRAWING_TARGETS.contains(&target) {
                     State::Refused(Why::NoReader)
                 } else {
                     State::Absent
@@ -482,6 +512,18 @@ pub fn report() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dwg_is_named_and_refused_for_its_missing_reader() {
+        use super::*;
+        assert_eq!(kind_of("dwg"), "drawing");
+        assert!(targets("drawing", "dwg").is_empty());
+        assert_eq!(cell("dwg", "pdf").state, State::Refused(Why::NoReader));
+        assert_eq!(cell("dwg", "png").state, State::Refused(Why::NoReader));
+        // The lane never promised a deck from a drawing, so that cell is
+        // absent rather than refused.
+        assert_eq!(cell("dwg", "docx").state, State::Absent);
+    }
+
     use super::*;
 
     #[test]
@@ -585,13 +627,16 @@ mod tests {
     #[test]
     fn the_headline_numbers() {
         let c = counts();
-        assert_eq!(c.inputs, 100);
+        // DXF is a drawing this build reads, and DWG is named beside it with no
+        // reader: one more input each, and DWG adds the two cells its lane owes
+        // and nothing can produce yet.
+        assert_eq!(c.inputs, 102);
         assert_eq!(c.outputs, 22);
         assert_eq!(c.routed, 454);
         assert_eq!(c.direct, 203);
         assert_eq!(c.refused_listed, 154);
-        assert_eq!(c.refused_unlisted, 107);
-        assert_eq!(c.refused_no_reader, 151);
+        assert_eq!(c.refused_unlisted, 109);
+        assert_eq!(c.refused_no_reader, 153);
     }
 
     #[test]
