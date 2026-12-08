@@ -891,6 +891,21 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 line.push_str(&format!("  [geometry only, {} not carried over]", dropped.join(", ")));
             }
             
+            let all = crate::base::mesh::loss::rows(&in_ext, &out_ext);
+            let announced: Vec<&str> = all.iter().filter(|(_, r)| !r.is_silent()).map(|(_, r)| r.short).collect();
+            let mut unsaid: Vec<&str> = Vec::new();
+            for (side, r) in &all {
+                if *side == crate::base::mesh::loss::Side::Model {
+                    continue;
+                }
+                if r.is_silent() && !announced.contains(&r.short) && !unsaid.contains(&r.short) {
+                    unsaid.push(r.short);
+                }
+            }
+            if !unsaid.is_empty() {
+                line.push_str(&format!("  [also not carried: {}]", unsaid.join(", ")));
+            }
+
             if out_ext == "stl" {
                 let said: Vec<&str> = ["stl.f32", "stl.vertex_normals_averaged"]
                     .iter()
