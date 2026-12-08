@@ -120,6 +120,9 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.starts_with(b"OggS") {
         return s("audio", "Ogg", "ogg");
     }
+    if b.len() >= 2 && b[0] == 0x0B && b[1] == 0x77 {
+        return s("audio", "AC-3", "ac3");
+    }
     if b.starts_with(b"ID3") || (b.len() > 1 && b[0] == 0xFF && b[1] & 0xE0 == 0xE0 && !looks_utf16(b)) {
         return s("audio", "MPEG audio", "mp3");
     }
@@ -309,5 +312,19 @@ fn looks_utf16(b: &[u8]) -> bool {
     match String::from_utf16(&units) {
         Ok(t) => t.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t')),
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ac3_file_is_named_as_ac3() {
+        let mut b = vec![0x0Bu8, 0x77];
+        b.extend_from_slice(&[0u8; 64]);
+        let s = sniff_bytes(&b).expect("the first bytes should name a format");
+        assert_eq!(s.ext, "ac3", "extension is {}", s.ext);
+        assert!(s.format.contains("AC-3"), "the format name is {}", s.format);
     }
 }

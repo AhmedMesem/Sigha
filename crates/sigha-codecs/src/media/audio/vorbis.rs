@@ -1009,18 +1009,14 @@ impl Vorbis {
         let mut out: Vec<Vec<f32>> = vec![Vec::new(); channels];
         let mut prev: Vec<Vec<f32>> = vec![Vec::new(); channels];
         let mut last_granule: Option<u64> = None;
-        let mut first_n = 0usize;
         for (index, pkt) in packets.iter().enumerate() {
             if let Some(g) = pkt.granule {
                 last_granule = Some(g);
             }
             self.decode_one(&pkt.data, &mut prev, &mut out, index == 0)?;
-            if index == 0 {
-                first_n = prev[0].len();
-            }
         }
         let total = match last_granule {
-            Some(g) => (g.saturating_sub(first_n as u64 / 2) as usize).min(out[0].len()),
+            Some(g) => (g as usize).min(out[0].len()),
             None => out[0].len(),
         };
         let mut inter = Vec::with_capacity(total * channels);
