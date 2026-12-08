@@ -174,6 +174,15 @@ impl Report {
     pub fn warnings(&self) -> Vec<&Note> {
         self.notes.iter().filter(|n| n.level == Level::Warning).collect()
     }
+
+    /// Every note, whatever its level, in the order they were recorded.
+    ///
+    /// warnings() answers "what should a person be told loudly"; this answers
+    /// "what did the reader say", which is what a test asserting a sentence needs,
+    /// because a loss that is not a warning is still a sentence in the report.
+    pub fn notes(&self) -> Vec<&Note> {
+        self.notes.iter().collect()
+    }
     pub fn has(&self, code: &str) -> bool {
         self.notes.iter().any(|n| n.code == code)
     }
