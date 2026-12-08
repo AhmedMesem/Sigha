@@ -956,7 +956,20 @@ impl Encoder {
         if !self.subpel_inside(px, py, mv) {
             return None;
         }
-        let cost = self.sad_luma_subpel(src, px, py, mv, best_cost, 1) + Self::frac_penalty(mv);
+        let Some(r) = self.reference.as_ref() else { return None };
+        let ix = (px as i32 + (mv.x >> 2)) as usize;
+        let iy = (py as i32 + (mv.y >> 2)) as usize;
+        // The two orthogonal half-pel positions are most of the candidates, so
+        // they get a loop with the row slices hoisted out of the inner loop
+        // instead of the general path's per-sample closure calls.
+        let sad = if mv.x & 3 == 2 && mv.y & 3 == 0 {
+            sad_half_h(src, r, px, py, ix, iy, best_cost)
+        } else if mv.x & 3 == 0 && mv.y & 3 == 2 {
+            sad_half_v(src, r, px, py, ix, iy, best_cost)
+        } else {
+            self.sad_luma_subpel(src, px, py, mv, best_cost, 1)
+        };
+        let cost = sad + Self::frac_penalty(mv);
         if cost < best_cost { Some((mv, cost)) } else { None }
     }
 
@@ -1471,4 +1484,58 @@ fn me_tap6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
 
 fn me_clip(v: i32) -> i32 {
     v.max(0).min(255)
+}
+
+// The two orthogonal half-pel positions, with the row slices hoisted: the same
+// six-tap filter and the same rounding as motion::luma_block, and the same
+// samples, so the number this returns is the number the general path would.
+fn sad_half_h(src: &Frame, r: &Frame, px: usize, py: usize, ix: usize, iy: usize, cap: i64) -> i64 {
+    let ss = src.stride_y;
+    let rs = r.stride_y;
+    let mut sad = 0i64;
+    for y in 0..16 {
+        let srow = &src.y[(py + y) * ss + px..];
+        let rrow = &r.y[(iy + y) * rs + ix - 2..];
+        for x in 0..16 {
+            let b = rrow[x] as i32 - 5 * rrow[x + 1] as i32
+                + 20 * rrow[x + 2] as i32
+                + 20 * rrow[x + 3] as i32
+                - 5 * rrow[x + 4] as i32
+                + rrow[x + 5] as i32;
+            let v = me_clip((b + 16) >> 5);
+            sad += (srow[x] as i32 - v).abs() as i64;
+        }
+        if sad > cap {
+            return sad;
+        }
+    }
+    sad
+}
+
+fn sad_half_v(src: &Frame, r: &Frame, px: usize, py: usize, ix: usize, iy: usize, cap: i64) -> i64 {
+    let ss = src.stride_y;
+    let rs = r.stride_y;
+    let mut sad = 0i64;
+    for y in 0..16 {
+        let srow = &src.y[(py + y) * ss + px..];
+        let r0 = &r.y[(iy + y - 2) * rs + ix..];
+        let r1 = &r.y[(iy + y - 1) * rs + ix..];
+        let r2 = &r.y[(iy + y) * rs + ix..];
+        let r3 = &r.y[(iy + y + 1) * rs + ix..];
+        let r4 = &r.y[(iy + y + 2) * rs + ix..];
+        let r5 = &r.y[(iy + y + 3) * rs + ix..];
+        for x in 0..16 {
+            let b = r0[x] as i32 - 5 * r1[x] as i32
+                + 20 * r2[x] as i32
+                + 20 * r3[x] as i32
+                - 5 * r4[x] as i32
+                + r5[x] as i32;
+            let v = me_clip((b + 16) >> 5);
+            sad += (srow[x] as i32 - v).abs() as i64;
+        }
+        if sad > cap {
+            return sad;
+        }
+    }
+    sad
 }
