@@ -86,8 +86,8 @@ pub fn pps() -> Vec<u8> {
     super::bits::nal(3, 8, &w.finish())
 }
 
-pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32) {
-    w.ue(0); 
+pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32, first_mb: u32) {
+    w.ue(first_mb);
     w.ue(7); 
     w.ue(0); 
     w.put(0, 4); 
@@ -106,8 +106,15 @@ pub fn slice_header(w: &mut Rbsp, qp: i32, deblock: bool, idr_pic_id: u32) {
     }
 }
 
-pub fn p_slice_header(w: &mut Rbsp, qp: i32, deblock: bool, frame_num: u32, poc_lsb: u32) {
-    w.ue(0); 
+pub fn p_slice_header(
+    w: &mut Rbsp,
+    qp: i32,
+    deblock: bool,
+    frame_num: u32,
+    poc_lsb: u32,
+    first_mb: u32,
+) {
+    w.ue(first_mb);
     w.ue(0); 
     w.ue(0); 
     w.put(frame_num as u64, 4); 
