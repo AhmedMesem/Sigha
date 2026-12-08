@@ -506,7 +506,7 @@ fn a_block_placed_twice_resolves_its_weight_per_placement() {
     let widths: Vec<Option<f32>> = d
         .drawn_entities_weighted()
         .iter()
-        .map(|(_, _, _, w)| *w)
+        .map(|(_, _, _, w, _)| *w)
         .collect();
     assert_eq!(
         widths,
@@ -553,4 +553,120 @@ fn the_reader_keeps_the_dash_patterns_and_resolves_them_through_the_layer() {
         resolved += 1;
     }
     assert!(resolved > 0, "the fixture has entities on a layer that names a linetype");
+}
+
+/// A file with a DASHED linetype, a layer that names it, and a solid layer.
+fn dashed_file(header: &str, entities: &str) -> Vec<u8> {
+    let tables = concat!(
+        "0\nTABLE\n2\nLTYPE\n70\n2\n",
+        "0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n",
+        "0\nLTYPE\n2\nDASHED\n70\n0\n3\n__ __ __\n72\n65\n73\n2\n40\n0.75\n49\n0.5\n49\n-0.25\n",
+        "0\nENDTAB\n",
+        "0\nTABLE\n2\nLAYER\n70\n2\n",
+        "0\nLAYER\n2\nA-DASH\n70\n0\n62\n1\n6\nDASHED\n370\n25\n",
+        "0\nLAYER\n2\nA-SOLID\n70\n0\n62\n7\n6\nCONTINUOUS\n370\n25\n",
+        "0\nENDTAB\n",
+    );
+    build(header, tables, "", entities)
+}
+
+/// The quads on one layer as `(where the piece starts in device x, how long it is)`.
+///
+/// The length of a piece is the distance between the midpoints of its two short
+/// edges, which is the segment it was cut from and not its diagonal.
+fn pieces(quads: &[(u16, Color, [Point2; 4])], layer: u16) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = quads
+        .iter()
+        .filter(|(l, _, _)| *l == layer)
+        .map(|(_, _, q)| {
+            let mid = |a: Point2, b: Point2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            let (p, r) = (mid(q[0], q[3]), mid(q[1], q[2]));
+            let len = ((r[0] - p[0]).powi(2) + (r[1] - p[1]).powi(2)).sqrt();
+            (p[0].min(r[0]), len)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+fn layer_index(d: &Drawing, name: &str) -> u16 {
+    d.layers.iter().position(|l| l.name == name).expect("the file declares that layer") as u16
+}
+
+/// The view every dash test measures through: ten drawing units across eight
+/// hundred device units, so one unit is eighty device units and the pattern the
+/// file states - 0.5 then -0.25 - is 40 device units of ink and 20 of white.
+fn dash_view() -> sigha_base::draw::view::View {
+    sigha_base::draw::view::View::fit(([0.0, 0.0], [10.0, 10.0]), 800.0, 800.0, 0.0)
+}
+
+#[test]
+fn a_dashed_line_is_drawn_as_the_dashes_the_file_states() {
+    let entities = concat!(
+        "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n",
+        "0\nLINE\n8\nA-SOLID\n10\n0\n20\n5\n11\n10\n21\n5\n",
+    );
+    let (d, _r) = read(&dashed_file("", entities));
+    let quads = dash_view().strokes_weighted(&d, 1.0);
+
+    let dashed = pieces(&quads, layer_index(&d, "A-DASH"));
+    // 0.5 units of dash is 40 device units and 0.25 units of gap is 20, so a
+    // period is 60 and an 800-unit line holds 13 whole periods and one dash cut
+    // at 800: 14 pieces, the last of them 20 long.
+    assert_eq!(dashed.len(), 14, "an 800 unit line at a 60 unit period: {dashed:?}");
+    assert_eq!(
+        dashed.iter().take(3).map(|p| (p.0, p.1)).collect::<Vec<_>>(),
+        vec![(0.0, 40.0), (60.0, 40.0), (120.0, 40.0)],
+        "the dashes start where the pattern starts and are 40 units long"
+    );
+    assert_eq!(
+        dashed.last().map(|p| (p.0, p.1)),
+        Some((780.0, 20.0)),
+        "the last dash is cut by the end of the line, not moved to fit it"
+    );
+
+    let solid = pieces(&quads, layer_index(&d, "A-SOLID"));
+    assert_eq!(solid, vec![(0.0, 800.0)], "a Continuous line is one piece, not a dash of the whole length");
+}
+
+#[test]
+fn a_dash_crosses_a_vertex_and_keeps_its_length() {
+    // A vertex at 2.5 units is 200 device units in, which is a third of the way
+    // through the third period: the dash that spans it runs 180 to 220.
+    let entities = "0\nPOLYLINE\n8\nA-DASH\n66\n1\n70\n0\n\
+                    0\nVERTEX\n8\nA-DASH\n10\n0\n20\n0\n\
+                    0\nVERTEX\n8\nA-DASH\n10\n2.5\n20\n0\n\
+                    0\nVERTEX\n8\nA-DASH\n10\n10\n20\n0\n\
+                    0\nSEQEND\n";
+    let (d, _r) = read(&dashed_file("", entities));
+    let quads = dash_view().strokes_weighted(&d, 1.0);
+    let dashed = pieces(&quads, layer_index(&d, "A-DASH"));
+    let across: Vec<(f64, f64)> = dashed.iter().copied().filter(|p| p.0 >= 180.0 && p.0 < 220.0).collect();
+    assert_eq!(
+        across,
+        vec![(180.0, 20.0), (200.0, 20.0)],
+        "the dash spanning the vertex is 40 long in two pieces, not a fresh 40 started at the vertex: {dashed:?}"
+    );
+}
+
+#[test]
+fn the_linetype_scale_multiplies_the_dashes_and_absent_means_one() {
+    let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
+    // Absent: the format's default is 1.0, so the dashes are the lengths the file
+    // writes, and the reader says so.
+    let (d, r) = read(&dashed_file("", entities));
+    assert_eq!(d.linetype_scale, 1.0);
+    assert!(
+        r.notes.iter().any(|n| n.code == "dxf.ltscale_missing"),
+        "a file with no $LTSCALE says the patterns are drawn at their own lengths"
+    );
+    // Stated: 2.0 doubles both the dash and the gap, so a period is 120 and an
+    // 800-unit line holds 7 dashes of 80 with no piece cut at the end.
+    let (d2, _r2) = read(&dashed_file("9\n$LTSCALE\n40\n2.0\n", entities));
+    assert_eq!(d2.linetype_scale, 2.0);
+    let quads = dash_view().strokes_weighted(&d2, 1.0);
+    let dashed = pieces(&quads, layer_index(&d2, "A-DASH"));
+    assert_eq!(dashed.len(), 7, "800 at a 120 unit period: {dashed:?}");
+    assert_eq!(dashed.first().map(|p| p.1), Some(80.0), "$LTSCALE 2 doubles a 40 unit dash to 80");
+    assert_eq!(dashed.get(1).map(|p| p.0), Some(120.0), "and doubles the 20 unit gap to 40");
 }

@@ -240,7 +240,7 @@ fn weight_lines(drawing: &Drawing, page_w_pt: f64) -> String {
     let mut below = 0usize;
     let mut narrowest: Option<(f64, f64)> = None;
     let mut widest: Option<(f64, f64)> = None;
-    for (_layer, _color, _g, mm) in drawing.drawn_entities_weighted() {
+    for (_layer, _color, _g, mm, _dash) in drawing.drawn_entities_weighted() {
         drawn += 1;
         let mm = match mm {
             Some(mm) if per_metre > 0.0 => mm as f64,
@@ -390,9 +390,14 @@ mod tests {
         // the width that stroke is drawn at.
         //
         // 1643 of floorplan's 1647 drawn entities state no weight and fall to the
-        // floor, so the median short edge must be the floor the caller passed.
+        // floor, so the median width must be the floor the caller passed.
         // 0.2 is chosen because it is below the 0.5 that `push_geometry` used to
         // clamp to: with that clamp back, the median becomes 0.5 and this fails.
+        //
+        // The width is the second edge and not the shorter of the two. A quad is
+        // [a+n, b+n, b-n, a-n], so that edge is the normal offset whatever the
+        // piece's length; the shorter of the two is the piece's length once a dash
+        // is shorter than the line is wide, which on this drawing it is.
         let (drawing, _r) = floorplan();
         let extents = drawing
             .drawn_extents_with_face(text_face().map(|t| &t.font))
@@ -403,7 +408,7 @@ mod tests {
         let mut widths: Vec<f64> = view
             .strokes_weighted(&drawing, 0.2)
             .iter()
-            .map(|(_, _, q)| edge(q[0], q[1]).min(edge(q[1], q[2])))
+            .map(|(_, _, q)| edge(q[1], q[2]))
             .collect();
         widths.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let median = widths[widths.len() / 2];
