@@ -943,6 +943,9 @@ pub struct Demo {
     browser: crate::wui::browser::Browser,
     browser_open: bool,
     browser_active: bool,
+    /// The chrome hit boxes from the last scene, kept because the panel is an
+    /// overlay drawn after the content and it still needs them.
+    base_hits_last: Vec<(u64, (f32, f32, f32, f32))>,
     
     compact: bool,
     
@@ -1544,6 +1547,7 @@ impl Demo {
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
             browser_active: false,
+            base_hits_last: Vec::new(),
             compact: false,
             focus_mode: false,
             split: false,
@@ -7537,6 +7541,85 @@ measured: None,
         scale: f32,
         now_secs: u32,
     ) -> (Vec<Cmd>, u32) {
+        let (mut cmds, uploads) = self.scene_inner(engine, sink, size, scale, now_secs);
+        // The panel is an overlay: the content is built first and the panel is
+        // drawn on top of it, so the window behind it exists while it is
+        // arriving and while it is leaving.
+        if self.browser_active {
+            let (ocmds, ouploads) = self.scene_panel(engine, sink, size, scale, now_secs);
+            cmds.extend(ocmds);
+            return (cmds, uploads + ouploads);
+        }
+        (cmds, uploads)
+    }
+
+    /// The panel that floats over the content, drawn after it rather than
+    /// instead of it. It used to return early from the scene, which meant the
+    /// window behind it was never built: fine while the panel appeared and
+    /// disappeared instantly, wrong the moment it has to be seen leaving.
+    fn scene_panel(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+        now_secs: u32,
+    ) -> (Vec<Cmd>, u32) {
+        let mut cmds = Vec::new();
+        let mut uploads = 0u32;
+        cmds.push(Cmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.0,
+            h: size.1,
+            color: [0.0, 0.0, 0.0, 0.65],
+        });
+        let pw = PICK_W.min(size.0 - 32.0);
+        let ph = PICK_H.min(size.1 - 32.0);
+        let win = self.picker_window(pw, ph);
+let mut h = self.base_hits_last.clone();
+        let mut ctx = Ctx {
+            engine,
+            sink,
+            scale,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut wcmds = Vec::new();
+        crate::wui::tree::render(
+            win.as_ref(),
+            &mut ctx,
+            Constraints {
+                max_w: pw,
+                max_h: ph,
+            },
+            &mut wcmds,
+        );
+        uploads += ctx.uploads;
+        let fx = (size.0 - pw) / 2.0;
+        let fy = (size.1 - ph) / 2.0;
+        for c in wcmds {
+            cmds.push(c.shifted(fx, fy));
+        }
+        for (id, (x, y, w2, h2)) in ctx.hits.iter() {
+            h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+        }
+        
+        h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
+        self.hits = h;
+        self.frames_rendered += 1;
+        self.last_secs = now_secs;
+        (cmds, uploads)
+    }
+    fn scene_inner(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+        now_secs: u32,
+    ) -> (Vec<Cmd>, u32) {
         self.drain_jobs();
         self.drain_term();
         self.fit_term(engine);
@@ -7595,6 +7678,7 @@ measured: None,
             );
             uploads += ctx.uploads;
             base_hits = ctx.hits;
+            self.base_hits_last = base_hits.clone();
         }
 
         if let Some((_, r)) = base_hits.iter().find(|(id, _)| *id == ID_ACTION) {
@@ -7749,52 +7833,6 @@ measured: None,
             }
         }
 
-        if self.browser_active {
-            cmds.push(Cmd::Rect {
-                x: 0.0,
-                y: 0.0,
-                w: size.0,
-                h: size.1,
-                color: [0.0, 0.0, 0.0, 0.65],
-            });
-            let pw = PICK_W.min(size.0 - 32.0);
-            let ph = PICK_H.min(size.1 - 32.0);
-            let win = self.picker_window(pw, ph);
-            let mut h = base_hits;
-            let mut ctx = Ctx {
-                engine,
-                sink,
-                scale,
-                uploads: 0,
-                hits: Vec::new(),
-                clip: None,
-            };
-            let mut wcmds = Vec::new();
-            crate::wui::tree::render(
-                win.as_ref(),
-                &mut ctx,
-                Constraints {
-                    max_w: pw,
-                    max_h: ph,
-                },
-                &mut wcmds,
-            );
-            uploads += ctx.uploads;
-            let fx = (size.0 - pw) / 2.0;
-            let fy = (size.1 - ph) / 2.0;
-            for c in wcmds {
-                cmds.push(c.shifted(fx, fy));
-            }
-            for (id, (x, y, w2, h2)) in ctx.hits.iter() {
-                h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
-            }
-            
-            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
-            self.hits = h;
-            self.frames_rendered += 1;
-            self.last_secs = now_secs;
-            return (cmds, uploads);
-        }
         
         if self.docx_para.is_some() {
             let (ecmds, ehits, euploads) = {
@@ -8371,5 +8409,28 @@ mod paint_tests {
         assert_eq!(masks, 4, "the rail should draw four 16 px icon masks");
         let arcs = rail.iter().filter(|c| matches!(c, Cmd::Arc { .. })).count();
         assert_eq!(arcs, 0, "the rail should draw no arcs");
+    }
+
+    // The panel used to return early from the scene, so the window behind it was
+    // never built. That is invisible while the panel appears and disappears
+    // instantly and it is the whole problem the moment it has to be seen
+    // leaving, so the test asks for both: the window's own drawing and the
+    // panel's, in that order.
+    #[test]
+    fn the_panel_is_drawn_over_the_window_and_not_instead_of_it() {
+        let mut d = Demo::new();
+        d.browser_active = true;
+        let mut e = engine();
+        let mut s = Sink;
+        let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+        let rail = cmds
+            .iter()
+            .position(|c| matches!(c, Cmd::Image { x, y, w, h, .. }
+                if *x < 40.0 && *y < 180.0 && (*w - 16.0).abs() < 0.01 && (*h - 16.0).abs() < 0.01));
+        let scrim = cmds.iter().position(|c| matches!(c, Cmd::Rect { x, y, w, h, color }
+                if *x == 0.0 && *y == 0.0 && *w == 1440.0 && *h == 900.0 && (color[3] - 0.65).abs() < 1e-6));
+        assert!(rail.is_some(), "the window behind the panel was not drawn");
+        assert!(scrim.is_some(), "the panel did not draw its scrim");
+        assert!(rail.unwrap() < scrim.unwrap(), "the panel has to be on top");
     }
 }
