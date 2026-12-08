@@ -73,24 +73,39 @@ impl CadPane {
     /// and no clip: what lands on the screen is a function of the drawing, the view
     /// and the pane's size, and a test can hold all three.
     pub fn commands(&self, size: Size) -> Vec<Cmd> {
-        let view = self.view_at(size);
-        let strokes = view.strokes(&self.drawing, self.line_px);
-        let mut out = Vec::with_capacity(1 + 2 * strokes.len());
-        out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: self.page });
-        for (layer, color, quad) in strokes {
-            let [r, g, b] = self.drawing.ink(layer, color, self.background);
-            let ink = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
-            let p = [
-                (quad[0][0] as f32, quad[0][1] as f32),
-                (quad[1][0] as f32, quad[1][1] as f32),
-                (quad[2][0] as f32, quad[2][1] as f32),
-                (quad[3][0] as f32, quad[3][1] as f32),
-            ];
-            out.push(Cmd::Tri { p: [p[0], p[1], p[2]], color: ink });
-            out.push(Cmd::Tri { p: [p[0], p[2], p[3]], color: ink });
-        }
-        out
+        page_commands(&self.drawing, &self.view_at(size), size, self.page, self.background, self.line_px)
     }
+}
+
+/// The commands a drawing becomes on a page of a given size.
+///
+/// Free of the widget so that an export can produce the same page the window
+/// shows: a drawing exported by a second path is a drawing that will disagree
+/// with the one on screen, and the disagreement will be found by a user.
+pub fn page_commands(
+    drawing: &Drawing,
+    view: &View,
+    size: Size,
+    page: [f32; 4],
+    background: Background,
+    line_px: f64,
+) -> Vec<Cmd> {
+    let strokes = view.strokes(drawing, line_px);
+    let mut out = Vec::with_capacity(1 + 2 * strokes.len());
+    out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: page });
+    for (layer, color, quad) in strokes {
+        let [r, g, b] = drawing.ink(layer, color, background);
+        let ink = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
+        let p = [
+            (quad[0][0] as f32, quad[0][1] as f32),
+            (quad[1][0] as f32, quad[1][1] as f32),
+            (quad[2][0] as f32, quad[2][1] as f32),
+            (quad[3][0] as f32, quad[3][1] as f32),
+        ];
+        out.push(Cmd::Tri { p: [p[0], p[1], p[2]], color: ink });
+        out.push(Cmd::Tri { p: [p[0], p[2], p[3]], color: ink });
+    }
+    out
 }
 
 impl Widget for CadPane {

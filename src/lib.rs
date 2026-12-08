@@ -17,6 +17,7 @@ pub mod gif_write;
 pub mod docx_write;
 pub mod lang;
 pub mod linebreak;
+pub mod draw_export;
 pub mod imgconv;
 pub mod jpeg_read;
 pub mod font_layout;
