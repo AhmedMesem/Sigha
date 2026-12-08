@@ -2,7 +2,7 @@
 name = "xtask"
 version = "0.1.0"
 license = "MIT"
-edition = "2021"
+edition = "2024"
 publish = false
 
 # No dependencies at all, on purpose: these are the tools the tree is measured with, and they must
