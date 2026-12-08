@@ -217,6 +217,12 @@ fn no_face_message(slot: Slot) -> String {
 }
 
 fn font_dirs() -> Vec<PathBuf> {
+    if let Ok(v) = std::env::var("FILECONV_FONT_DIRS") {
+        eprintln!(
+            "sigha: FILECONV_FONT_DIRS is set to {v:?}: the system font directories are overridden"
+        );
+        return dirs_from_override(&v);
+    }
     let mut dirs: Vec<PathBuf> = Vec::new();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let push = |dirs: &mut Vec<PathBuf>, p: PathBuf| {
@@ -256,6 +262,29 @@ fn font_dirs() -> Vec<PathBuf> {
         push(&mut dirs, PathBuf::from("/usr/share/X11/fonts"));
     }
     dirs
+}
+
+/// FILECONV_FONT_DIRS replaces the system font directories outright: the value
+/// is a list in the platform's separator, and an empty value means none at all.
+fn dirs_from_override(v: &str) -> Vec<PathBuf> {
+    std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect()
+}
+
+#[cfg(test)]
+mod font_dirs_tests {
+    use super::dirs_from_override;
+    use std::path::PathBuf;
+
+    #[test]
+    fn an_empty_override_leaves_no_directories() {
+        assert!(dirs_from_override("").is_empty());
+    }
+
+    #[test]
+    fn an_override_is_read_as_a_platform_list() {
+        let got = dirs_from_override(&std::env::join_paths(["/a", "/b"]).unwrap().to_string_lossy());
+        assert_eq!(got, vec![PathBuf::from("/a"), PathBuf::from("/b")]);
+    }
 }
 
 fn system_faces() -> &'static Vec<Candidate> {
