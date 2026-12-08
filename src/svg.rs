@@ -216,6 +216,11 @@ pub struct Filter {
     pub key: String,
     pub seq: u32,
     pub sigma: f32,
+    /// The scale the filtered element's own coordinate system carried when the
+    /// filter was attached. A filter's stdDeviation is in the user units of the
+    /// element the filter is on, so a sigma inherited from an ancestor has to be
+    /// scaled by that ancestor's transform, not by the painted item's.
+    pub scale: f32,
     pub region: [f32; 4],
 }
 
@@ -853,6 +858,7 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
                 key,
                 seq: scene.items.len() as u32,
                 sigma: *sigma,
+                scale: ctm.scale_factor(),
                 region: *region,
             });
         }
