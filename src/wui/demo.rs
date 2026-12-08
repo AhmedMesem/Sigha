@@ -8316,3 +8316,60 @@ mod name_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    // A sink that hands back one texture for everything. The harness is here to
+    // see which commands the window emits, not to draw them.
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(
+            &mut self,
+            _key: u64,
+            _r: &GlyphRaster,
+        ) -> (crate::wui::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    fn rail_commands() -> Vec<Cmd> {
+        let mut d = Demo::new();
+        let mut e = engine();
+        let mut s = Sink;
+        let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+        cmds.into_iter()
+            .filter(|c| {
+                let (x, y, w, h) = c.bounds();
+                x < 40.0 && y < 180.0 && w <= 24.0 && h <= 24.0
+            })
+            .collect()
+    }
+
+    // The rail draws its four icons as masks of the path geometry. Built from
+    // widget trees it emits rects and arcs instead, which is what the window
+    // did while the geometry sat unused, so this fails if the rail goes back.
+    #[test]
+    fn the_rail_draws_four_icon_masks_and_no_widget_tree_arcs() {
+        let rail = rail_commands();
+        let masks = rail
+            .iter()
+            .filter(|c| matches!(c, Cmd::Image { w, h, .. } if (*w - 16.0).abs() < 0.01 && (*h - 16.0).abs() < 0.01))
+            .count();
+        assert_eq!(masks, 4, "the rail should draw four 16 px icon masks");
+        let arcs = rail.iter().filter(|c| matches!(c, Cmd::Arc { .. })).count();
+        assert_eq!(arcs, 0, "the rail should draw no arcs");
+    }
+}
