@@ -109,7 +109,37 @@ impl VideoSource {
                 "this build decodes H.264 and MPEG-4 Part 2 video; the video track here is {}",
                 mkv_codec_name(&t.codec_id))));
         }
-        let vol = mpeg4::parse_vol(&t.codec_private).map_err(|e| vol_error(&e.to_string()))?;
+        // A muxer writes an empty codec private when the source it copied had no
+        // configuration, and the layer header is then at the start of the first
+        // block. The AVI reader builds this same five-byte header for the same
+        // reason, because an AVI carries no configuration either. The codec
+        // private is still read first, so a file that carries a real one never
+        // reaches the fallback.
+        let vol = if t.codec_private.len() >= 6 && t.codec_private[..4] == [0, 0, 1, 0xB0] {
+            mpeg4::parse_vol(&t.codec_private).map_err(|e| vol_error(&e.to_string()))?
+        } else {
+            let first = t.packets.first().ok_or_else(|| {
+                OpenError::Broken("mkv: the video track carries no frames".into())
+            })?;
+            let start = first.0 as usize;
+            let end = start + first.1 as usize;
+            if end > data.len() {
+                return Err(OpenError::Broken(format!(
+                    "mkv: the first packet runs past the end of the file at byte {start}"
+                )));
+            }
+            let mut asc = vec![0u8, 0, 1, 0xB0, 0x01];
+            asc.extend_from_slice(&data[start..end]);
+            match mpeg4::parse_vol(&asc) {
+                Ok(vol) => vol,
+                Err(e) => {
+                    return Err(vol_error(&format!(
+                        "{e}; the codec private holds no configuration and the first block does \
+                         not open with one either"
+                    )))
+                }
+            }
+        };
         check_vol(&vol)?;
         
         let times = t.frame_times().map_err(|e| OpenError::Broken(e.to_string()))?;
