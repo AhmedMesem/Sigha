@@ -237,7 +237,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let dp = dilate(&poly, &e, 1.0);
                 for (i, (px, py)) in [(cx0, cy0), (cx1, cy0), (cx1, cy1), (cx0, cy1)].into_iter().enumerate() {
                     let (dx, dy) = dp[i];
-                    push_wide(&mut verts, [px, py], (dx, dy), [ux(dx), vy(dy)], *color, &e);
+                    push_wide(&mut verts, [px, py], (dx, dy), [ux(px), vy(py)], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
