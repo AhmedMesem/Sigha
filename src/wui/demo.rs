@@ -7,6 +7,7 @@ use super::theme;
 use super::tree::{
     Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
     Gap, Hit, Inset, MinBox, Ring, Row, ScrollColumn, Sized, Text, TextSink, TextField, Widget,
+    Wrap,
 };
 use super::tree::{Dropdown, OptionRow};
 
@@ -932,7 +933,7 @@ pub struct Demo {
     preview_scroll_b: f32,
     
     preview_viewport: std::cell::Cell<f32>,
-    preview_content: std::cell::Cell<f32>,
+    preview_content: std::rc::Rc<std::cell::Cell<f32>>,
     
     folder: Option<FsTree>,
     
@@ -1440,7 +1441,7 @@ impl Demo {
             preview_scroll: 0.0,
             preview_scroll_b: 0.0,
             preview_viewport: std::cell::Cell::new(0.0),
-            preview_content: std::cell::Cell::new(0.0),
+            preview_content: std::rc::Rc::new(std::cell::Cell::new(0.0)),
             folder: None,
             glyphs: seeds.iter().any(|t| *t == "glyphs"),
             icon_sheet: seeds.iter().any(|t| *t == "icons"),
@@ -3892,6 +3893,7 @@ impl Demo {
                 bar_alpha: 0.4,
 bar_rtl: self.flow(),
 lane: 0.0,
+measured: None,
                 children: rows,
             }),
         };
@@ -5074,6 +5076,7 @@ lane: 0.0,
                 bar_alpha: 0.4,
                 bar_rtl: self.flow(),
                 lane: 0.0,
+                measured: None,
                 children: rows,
             }));
             kids.push(boxed(Gap((avail - vh).max(0.0))));
@@ -5264,6 +5267,7 @@ lane: 0.0,
                     bar_alpha: 0.4,
 bar_rtl: self.flow(),
 lane: 0.0,
+measured: None,
                     children: rows,
                 }));
                 
@@ -5818,7 +5822,9 @@ lane: 0.0,
                 }),
             }));
         }
-        let body_cell: Box<dyn Widget> = boxed(Text::new(&body, PX, rgb_of(theme::TEXT_PRIMARY)));
+        let mut body_w = Wrap::new(&body, PX, rgb_of(theme::TEXT_PRIMARY));
+        body_w.dir = dir;
+        let body_cell: Box<dyn Widget> = boxed(body_w);
         if marker_last {
             cells.push(body_cell);
             if let Some(m) = marker_cell {
@@ -5999,6 +6005,7 @@ lane: 0.0,
             bar_rtl: self.flow(),
             
             lane: if content_h > h + 0.5 { 12.0 } else { 0.0 },
+            measured: Some(self.preview_content.clone()),
             children: kids,
         });
         
@@ -6391,6 +6398,7 @@ lane: 0.0,
                                 bar_alpha: 0.4,
                                 bar_rtl: self.flow(),
                                 lane: 0.0,
+                                measured: None,
                                 children: rows,
                             }),
                         ],

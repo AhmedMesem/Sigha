@@ -301,38 +301,149 @@ impl Widget for Text {
     }
 
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
-        
         let text = self.fitted(ctx, node.size.w);
+        paint_run(ctx, &text, self.dir, self.px_eff(), self.rgb, origin, out);
+    }
+}
+
+// One run of text on one line, shaped and drawn from its top left corner. A
+// paragraph on several lines and a single line both come through here, so a
+// line is drawn the same way whichever widget it came from.
+fn paint_run(
+    ctx: &mut Ctx,
+    text: &str,
+    dir: crate::base::bidi::Dir,
+    px: f32,
+    rgb: [u8; 3],
+    origin: (f32, f32),
+    out: &mut Vec<Cmd>,
+) {
+    let run = ctx.engine.shape_run(text, dir, px, ctx.scale);
+    let ascent = ctx.engine.ascent(px);
+    let inv = 1.0 / ctx.scale;
+    let col = [
+        rgb[0] as f32 / 255.0,
+        rgb[1] as f32 / 255.0,
+        rgb[2] as f32 / 255.0,
+        1.0,
+    ];
+    for g in &run.glyphs {
+        let r = ctx.engine.glyph_raster(g.font, g.gid, px, ctx.scale);
+        if r.w == 0 || r.h == 0 {
+            continue;
+        }
+        let key = TextEngine::glyph_key(g.font, g.gid, px, ctx.scale);
+        let (tex, uv, uploaded) = ctx.sink.upload_glyph(key, &r);
+        if uploaded {
+            ctx.uploads += 1;
+        }
+        out.push(Cmd::Image {
+            tex,
+            src: uv,
+            x: origin.0 + (g.x + r.x_off) * inv,
+            
+            y: origin.1 + ascent + (r.y_off + g.y) * inv,
+            w: r.w as f32 * inv,
+            h: r.h as f32 * inv,
+            color: col,
+        });
+    }
+}
+
+// A paragraph drawn on as many lines as it needs inside the width it is given.
+// The lines come from wrap_ranges, so the height the layout reports and the
+// lines that are painted are the same list, and a line that fits is drawn
+// exactly as a single line would be.
+pub struct Wrap {
+    pub text: String,
+    pub px: f32,
+    pub rgb: [u8; 3],
+    
+    pub dir: crate::base::bidi::Dir,
+    
+    pub max_w: Option<f32>,
+    
+    no_floor: bool,
+    
+    // the width the lines were cut to, kept so the paint cuts at the width the
+    // layout measured instead of at the widest line it produced
+    cap: std::cell::Cell<f32>,
+}
+
+impl Wrap {
+    pub fn new(text: &str, px: f32, rgb: [u8; 3]) -> Wrap {
+        Wrap {
+            text: text.to_string(),
+            px,
+            rgb,
+            dir: crate::base::bidi::Dir::Auto,
+            max_w: None,
+            no_floor: false,
+            cap: std::cell::Cell::new(0.0),
+        }
+    }
+
+    fn px_eff(&self) -> f32 {
+        if self.no_floor {
+            self.px
+        } else {
+            text_px(&self.text, self.px)
+        }
+    }
+
+    fn lines(&self, ctx: &mut Ctx, max_w: f32) -> Vec<(usize, usize)> {
+        wrap_ranges(ctx, &self.text, self.px_eff(), self.dir, max_w)
+    }
+}
+
+impl Widget for Wrap {
+    fn drawn_text(&self) -> Option<&str> {
+        Some(&self.text)
+    }
+
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let cap = self.max_w.unwrap_or(f32::INFINITY).min(c.max_w);
+        self.cap.set(cap);
         let px = self.px_eff();
-        let run = ctx.engine.shape_run(&text, self.dir, px, ctx.scale);
-        let ascent = ctx.engine.ascent(px);
-        let inv = 1.0 / ctx.scale;
-        let col = [
-            self.rgb[0] as f32 / 255.0,
-            self.rgb[1] as f32 / 255.0,
-            self.rgb[2] as f32 / 255.0,
-            1.0,
-        ];
-        for g in &run.glyphs {
-            let r = ctx.engine.glyph_raster(g.font, g.gid, px, ctx.scale);
-            if r.w == 0 || r.h == 0 {
-                continue;
-            }
-            let key = TextEngine::glyph_key(g.font, g.gid, px, ctx.scale);
-            let (tex, uv, uploaded) = ctx.sink.upload_glyph(key, &r);
-            if uploaded {
-                ctx.uploads += 1;
-            }
-            out.push(Cmd::Image {
-                tex,
-                src: uv,
-                x: origin.0 + (g.x + r.x_off) * inv,
-                
-                y: origin.1 + ascent + (r.y_off + g.y) * inv,
-                w: r.w as f32 * inv,
-                h: r.h as f32 * inv,
-                color: col,
-            });
+        let mut w: f32 = 0.0;
+        let mut h: f32 = 0.0;
+        for (start, end) in self.lines(ctx, cap) {
+            let (lw, lh) = ctx.engine.measure(&self.text[start..end], self.dir, px, ctx.scale);
+            w = w.max(lw);
+            h += lh;
+        }
+        Node {
+            widget: self,
+            size: Size {
+                w,
+                h: h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let px = self.px_eff();
+        let cap = if self.cap.get() > 0.0 { self.cap.get() } else { node.size.w };
+        // every line of a paragraph stands on the paragraph's own side, so the
+        // short last line of a right to left paragraph ends where the lines
+        // above it end instead of starting where they start
+        let para_rtl = match self.dir {
+            crate::base::bidi::Dir::Rtl => true,
+            crate::base::bidi::Dir::Ltr => false,
+            crate::base::bidi::Dir::Auto => crate::script::is_rtl_text(&self.text),
+        };
+        let mut y = origin.1;
+        for (start, end) in self.lines(ctx, cap) {
+            let line = &self.text[start..end];
+            let (lw, lh) = ctx.engine.measure(line, self.dir, px, ctx.scale);
+            let x = if para_rtl {
+                origin.0 + (node.size.w - lw).max(0.0)
+            } else {
+                origin.0
+            };
+            paint_run(ctx, line, self.dir, px, self.rgb, (x, y), out);
+            y += lh;
         }
     }
 }
@@ -1222,6 +1333,97 @@ fn is_word_break(c: char) -> bool {
     )
 }
 
+// The cuts a line may be made at, in the order they are tried: a word break
+// before a cut inside a word, from the end for a line that keeps its start and
+// from the start for one that keeps its end. Nothing here measures. The caller
+// decides which of these fits, so a line that is shortened and a line that is
+// wrapped choose from the same list, and a cut never falls inside a cluster or
+// between the two letters of a lam and the alef after it.
+fn cut_candidates(body: &str, side: EllipsisSide) -> Vec<usize> {
+    let starts = cluster_starts(body);
+    let mut words: Vec<usize> = starts
+        .iter()
+        .copied()
+        .filter(|i| {
+            *i > 0 && body[..*i].chars().next_back().map(is_word_break).unwrap_or(false)
+        })
+        .collect();
+    let mut all: Vec<usize> = starts.into_iter().filter(|i| *i > 0 && *i < body.len()).collect();
+    match side {
+        EllipsisSide::End => {
+            words.sort_unstable_by(|a, b| b.cmp(a));
+            all.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        EllipsisSide::Start => {
+            words.sort_unstable();
+            all.sort_unstable();
+        }
+    }
+    words.extend(all);
+    words
+}
+
+// Where a line has to stop to fit, without the mark that says it was cut: the
+// first of the cuts above whose text fits. The whole text when it fits as it
+// is, and 0 when not even its first cluster does.
+pub fn fit_prefix(
+    ctx: &mut Ctx,
+    text: &str,
+    px: f32,
+    dir: crate::base::bidi::Dir,
+    max_w: f32,
+    side: EllipsisSide,
+) -> usize {
+    if ctx.engine.measure(text, dir, px, ctx.scale).0 <= max_w {
+        return text.len();
+    }
+    for cut in cut_candidates(text, side) {
+        if ctx.engine.measure(&text[..cut], dir, px, ctx.scale).0 <= max_w {
+            return cut;
+        }
+    }
+    0
+}
+
+// The lines a paragraph is drawn on: each one stops where fit_prefix says, and
+// the space a line was cut at is drawn on neither line. A word wider than the
+// column is cut at a cluster, so a line is never empty and no character of the
+// paragraph is dropped.
+pub fn wrap_ranges(
+    ctx: &mut Ctx,
+    text: &str,
+    px: f32,
+    dir: crate::base::bidi::Dir,
+    max_w: f32,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < text.len() {
+        while start < text.len() && text[start..].starts_with(' ') {
+            start += 1;
+        }
+        if start >= text.len() {
+            break;
+        }
+        let rest = &text[start..];
+        let cut = fit_prefix(ctx, rest, px, dir, max_w, EllipsisSide::End);
+        // nothing of this line fits: one cluster, so the loop still moves and
+        // the character is drawn on a line of its own instead of being lost
+        let cut = if cut == 0 {
+            cluster_starts(rest).get(1).copied().unwrap_or(rest.len())
+        } else {
+            cut
+        };
+        let mut end = start + cut;
+        while end > start && text[..end].ends_with(' ') {
+            end -= 1;
+        }
+        out.push((start, end));
+        start += cut;
+    }
+    out
+}
+
 pub fn fit_text(
     ctx: &mut Ctx,
     text: &str,
@@ -1265,27 +1467,7 @@ pub fn fit_text_side(
         EllipsisSide::Start => (text, String::new()),
     };
 
-    let starts = cluster_starts(body);
-    let mut words: Vec<usize> = starts
-        .iter()
-        .copied()
-        .filter(|i| {
-            *i > 0 && body[..*i].chars().next_back().map(is_word_break).unwrap_or(false)
-        })
-        .collect();
-    let mut all: Vec<usize> = starts.into_iter().filter(|i| *i > 0 && *i < body.len()).collect();
-    match side {
-        EllipsisSide::End => {
-            words.sort_unstable_by(|a, b| b.cmp(a));
-            all.sort_unstable_by(|a, b| b.cmp(a));
-        }
-        EllipsisSide::Start => {
-            words.sort_unstable();
-            all.sort_unstable();
-        }
-    }
-
-    for &cut in words.iter().chain(all.iter()) {
+    for cut in cut_candidates(body, side) {
         let mut cand = String::with_capacity(text.len() + 8);
         match side {
             EllipsisSide::End => {
@@ -1656,6 +1838,7 @@ impl Dropdown {
             bar_alpha: 1.0,
             bar_rtl: self.rtl,
             lane: bar_w + 2.0 * bar_inset,
+            measured: None,
             children,
         })
     }
@@ -1878,6 +2061,11 @@ pub struct ScrollColumn {
     pub bar_rtl: bool,
     
     pub lane: f32,
+    
+    // where the height the children actually came to is written, for a caller
+    // that has to know it before the children are laid out: it sets an estimate
+    // to start from and reads back the measured height on the next frame
+    pub measured: Option<std::rc::Rc<std::cell::Cell<f32>>>,
     pub children: Vec<Box<dyn Widget>>,
 }
 
@@ -1893,6 +2081,16 @@ impl ScrollColumn {
             }
         }
         y
+    }
+
+    // the height the children came to: the number the layout wrote back, when
+    // the caller keeps it, so the bar is drawn against the same height the
+    // caller clamps the scroll against instead of against an estimate
+    fn content_h_now(&self) -> f32 {
+        match &self.measured {
+            Some(m) if m.get() > 0.0 => m.get(),
+            _ => self.content_h,
+        }
     }
 }
 
@@ -1913,6 +2111,9 @@ impl Widget for ScrollColumn {
             if i + 1 < n {
                 y += self.spacing;
             }
+        }
+        if let Some(m) = &self.measured {
+            m.set(y + self.offset);
         }
         Node {
             widget: self,
@@ -1940,10 +2141,11 @@ impl Widget for ScrollColumn {
             );
         }
         
-        if self.content_h > node.size.h + 0.5 {
-            let frac = node.size.h / self.content_h;
+        let content_h = self.content_h_now();
+        if content_h > node.size.h + 0.5 {
+            let frac = node.size.h / content_h;
             let th = (node.size.h * frac).max(24.0);
-            let max_off = (self.content_h - node.size.h).max(1.0);
+            let max_off = (content_h - node.size.h).max(1.0);
             let ty = y + (node.size.h - th) * (self.offset / max_off).clamp(0.0, 1.0);
             
             let bx = if self.bar_rtl {
@@ -1965,7 +2167,7 @@ impl Widget for ScrollColumn {
             });
         }
         
-        let more_below = self.offset + self.viewport_h < self.content_h - 0.5;
+        let more_below = self.offset + self.viewport_h < content_h - 0.5;
         if let (Some(rgb), true) = (self.fade_rgb, more_below) {
             out.push(Cmd::Gradient {
                 x,
@@ -2848,5 +3050,75 @@ mod fit_tests {
             "-_ .".contains(last),
             "{out:?} was cut inside a word, at {last:?}"
         );
+    }
+
+    fn wrap(text: &str, dir: Dir, max_w: f32) -> Vec<String> {
+        let mut e = engine();
+        let mut sink = Sink;
+        let mut ctx = Ctx {
+            engine: &mut e,
+            sink: &mut sink,
+            scale: 1.0,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        wrap_ranges(&mut ctx, text, 14.0, dir, max_w)
+            .into_iter()
+            .map(|(s, e)| text[s..e].to_string())
+            .collect()
+    }
+
+    fn width(text: &str, dir: Dir) -> f32 {
+        let mut e = engine();
+        e.measure(text, dir, 14.0, 1.0).0
+    }
+
+    const PARAGRAPH: &str = "هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.";
+
+    #[test]
+    fn a_paragraph_that_does_not_fit_is_drawn_on_more_than_one_line() {
+        for dir in [Dir::Rtl, Dir::Ltr] {
+            let lines = wrap(PARAGRAPH, dir, 300.0);
+            assert!(lines.len() > 1, "{dir:?} drew the whole paragraph on one line");
+            for l in &lines {
+                assert!(!l.is_empty(), "an empty line in {lines:?}");
+                assert!(width(l, dir) <= 300.0, "{l:?} is wider than the column");
+            }
+            // nothing is dropped and nothing is doubled: the same words in the
+            // same order, however many lines they took
+            let words = |s: &str| s.split_whitespace().map(|w| w.to_string()).collect::<Vec<_>>();
+            assert!(
+                words(&lines.join(" ")) == words(PARAGRAPH),
+                "the wrapped lines lost or gained a word: {lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_word_wider_than_the_column_is_cut_between_clusters() {
+        let word = "الاستقلالالاستقلالالاستقلالالاستقلال";
+        let lines = wrap(word, Dir::Rtl, 40.0);
+        assert!(lines.len() > 1, "{lines:?}");
+        assert_eq!(lines.concat(), word, "the cut dropped or doubled a letter");
+        for l in &lines {
+            assert!(!l.is_empty(), "an empty line in {lines:?}");
+            assert!(width(l, Dir::Rtl) <= 40.0, "{l:?} is wider than the column");
+        }
+        for pair in lines.windows(2) {
+            let last = pair[0].chars().next_back().expect("a letter");
+            let first = pair[1].chars().next().expect("a letter");
+            assert!(
+                !(last == '\u{0644}' && crate::shape::lam_alef(first).is_some()),
+                "the cut fell between a lam and its alef: {lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_that_fits_is_drawn_on_one_line() {
+        let text = "اتصل على +201000000000 اليوم.";
+        let lines = wrap(text, Dir::Rtl, 400.0);
+        assert_eq!(lines, vec![text.to_string()]);
     }
 }
