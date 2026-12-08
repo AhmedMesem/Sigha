@@ -36,7 +36,7 @@ fn vint(d: &[u8], p: usize, keep_marker: bool) -> Result<(u64, usize)> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct El { pub id: u64, pub body: usize, pub end: usize, pub unknown: bool }
+pub struct El { pub id: u64, pub body: usize, pub end: usize, pub unknown: bool, pub truncated: bool }
 
 fn elements(d: &[u8], start: usize, end: usize) -> Result<Vec<El>> {
     let mut out = Vec::new();
@@ -47,9 +47,14 @@ fn elements(d: &[u8], start: usize, end: usize) -> Result<Vec<El>> {
         let body = p + il + sl;
         
         let unknown = sz == (1u64 << (7 * sl)) - 1;
-        let e = if unknown { end } else { body + sz as usize };
-        if e > end || e < body { return err(format!("mkv: element {id:#x} at {p} overruns its parent")); }
-        out.push(El { id, body, end: e, unknown });
+        // A head of a file, which is what a sample cut is, declares the size of the
+        // whole original file. Clamp to what is here instead of refusing the file:
+        // the elements that are complete still decode, and the cut shows up where it
+        // is, as a read past the end of the last block.
+        let declared = if unknown { end } else { body.saturating_add(sz as usize) };
+        if declared < body { return err(format!("mkv: element {id:#x} at {p} overruns its parent")); }
+        let e = declared.min(end);
+        out.push(El { id, body, end: e, unknown, truncated: declared > end });
         if unknown { break; }
         p = e;
     }
@@ -112,7 +117,7 @@ impl Track {
     }
 }
 
-fn laced(d: &[u8], p: usize, end: usize, flags: u8) -> Result<Vec<(usize, usize)>> {
+fn laced(d: &[u8], p: usize, end: usize, flags: u8, truncated: bool) -> Result<Vec<(usize, usize)>> {
     let lacing = (flags >> 1) & 0x03;
     if lacing == 0 { return Ok(vec![(p, end - p)]); }
     
@@ -154,7 +159,21 @@ fn laced(d: &[u8], p: usize, end: usize, flags: u8) -> Result<Vec<(usize, usize)
         }
     }
     let used: usize = sizes.iter().sum();
-    if q + used > end { return err("mkv: laced frames overrun the block"); }
+    if q + used > end {
+        if !truncated { return err("mkv: laced frames overrun the block"); }
+        // The block runs past the end of a file that was cut short. Keep the frames
+        // that are wholly here and drop the rest, so the cut costs the tail and not
+        // the file.
+        let room = end.saturating_sub(q);
+        let mut kept = Vec::new();
+        let mut acc = 0usize;
+        for s in &sizes {
+            if acc + s > room { break; }
+            kept.push(*s);
+            acc += s;
+        }
+        sizes = kept;
+    }
     let mut out = Vec::with_capacity(n);
     let mut o = q;
     for s in sizes { out.push((o, s)); o += s; }
@@ -263,7 +282,7 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
             let flags = d[p + 2];
             let key = if simple { Some((flags & 0x80) != 0) } else { None };
             let time_ns = (cluster_tc + rel as i64) * scale as i64;
-            let frames = laced(d, p + 3, blk.end, flags)?;
+            let frames = laced(d, p + 3, blk.end, flags, blk.truncated)?;
             let laced_block = frames.len() > 1;
             
             let Some(t) = out.iter_mut().find(|t| t.number == tn) else {
