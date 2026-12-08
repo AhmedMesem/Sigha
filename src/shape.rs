@@ -237,6 +237,13 @@ pub fn visual_columns(s: &str) -> Vec<(usize, bool)> {
 /// Where a logical column lands on screen, using the same map the paint draws
 /// with. A right-to-left line moves cells, so the cursor has to be placed by
 /// this map too or it sits on a character the program did not write.
+/// Which logical column a visual cell holds: the other direction of the same
+/// map. A click lands on a visual cell and the program wrote a logical one, so
+/// the pointer path needs this the way the cursor path needs the other way.
+pub fn logical_of(order: &[(usize, bool)], visual: usize) -> usize {
+    order.get(visual).map(|&(l, _)| l).unwrap_or(visual)
+}
+
 pub fn visual_cell_of(order: &[(usize, bool)], logical: usize) -> usize {
     order
         .iter()
@@ -317,6 +324,34 @@ mod cell_tests {
             5,
             "the space is inside the run, so it travels with it and stays between the words"
         );
+    }
+
+    #[test]
+    fn the_two_directions_are_inverses_of_each_other() {
+        for row in [
+            "\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{643}\u{645}",
+            "ab \u{633}\u{644}\u{627}\u{645}",
+            "\u{645} 12",
+            "plain ascii",
+        ] {
+            let order = super::visual_columns(row);
+            let cells = row.chars().count();
+            assert_eq!(order.len(), cells, "every cell has a place in {row:?}");
+            for l in 0..cells {
+                assert_eq!(
+                    super::logical_of(&order, super::visual_cell_of(&order, l)),
+                    l,
+                    "row {row:?} cell {l}"
+                );
+            }
+            let mut seen: Vec<usize> = order.iter().map(|&(l, _)| l).collect();
+            seen.sort_unstable();
+            assert_eq!(
+                seen,
+                (0..cells).collect::<Vec<_>>(),
+                "the map is a bijection on {row:?}"
+            );
+        }
     }
 
     #[test]
