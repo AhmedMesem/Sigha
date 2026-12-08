@@ -103,13 +103,13 @@ impl<'a> CabacP<'a> {
         Ok(if sign == 1 { -(mag as i32) } else { mag as i32 })
     }
 
-    fn luma_residual(&mut self, mbx: usize, mby: usize, luma_cbp: u32, cat: usize, start: usize, end: usize, max: usize) -> Result<u32> {
+    fn luma_residual(&mut self, mbx: usize, mby: usize, luma_cbp: u32, cat: usize, start: usize, end: usize, max: usize, intra: bool) -> Result<u32> {
         let mut coeffs = 0u32;
         for blk in 0..16 {
             if (luma_cbp >> (blk / 4)) & 1 == 0 {
                 continue;
             }
-            let inc = self.r.cbf_inc(cat, mbx, mby, blk, 0);
+            let inc = self.r.cbf_inc(cat, mbx, mby, blk, 0, intra);
             let (c, any) = self.r.residual_block(cat, start, end, max, inc)?;
             coeffs += c.iter().filter(|x| **x != 0).count() as u32;
             self.r.set_luma_cbf(mbx, mby, blk, any);
@@ -117,18 +117,18 @@ impl<'a> CabacP<'a> {
         Ok(coeffs)
     }
 
-    fn chroma_residual(&mut self, mbx: usize, mby: usize, chroma_cbp: u32) -> Result<u32> {
+    fn chroma_residual(&mut self, mbx: usize, mby: usize, chroma_cbp: u32, intra: bool) -> Result<u32> {
         let mut coeffs = 0u32;
         for plane in 0..2usize {
             if chroma_cbp == 0 {
                 continue;
             }
-            let inc = self.r.cbf_inc(CAT_CHROMA_DC, mbx, mby, 0, plane);
+            let inc = self.r.cbf_inc(CAT_CHROMA_DC, mbx, mby, 0, plane, intra);
             let (c, _coded) = self.r.residual_block(CAT_CHROMA_DC, 0, 3, 4, inc)?;
             coeffs += c.iter().filter(|x| **x != 0).count() as u32;
             if chroma_cbp == 2 {
                 for blk in 0..4 {
-                    let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane);
+                    let inc = self.r.cbf_inc(CAT_CHROMA_AC, mbx, mby, blk, plane, intra);
                     let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 0, 15, 15, inc)?;
                     coeffs += c.iter().filter(|x| **x != 0).count() as u32;
                     self.r.set_chroma_cbf(plane, mbx, mby, blk, any);
@@ -193,7 +193,7 @@ impl<'a> CabacP<'a> {
                 3
             };
             let qp_delta = self.se(self.r.qp_delta_inc(addr))?;
-            let dc_inc = self.r.cbf_inc(CAT_LUMA_DC, mbx, mby, 0, 0);
+            let dc_inc = self.r.cbf_inc(CAT_LUMA_DC, mbx, mby, 0, 0, true);
             let (c, coded) = self.r.residual_block(CAT_LUMA_DC, 0, 15, 16, dc_inc)?;
             let mut coeffs = c.iter().filter(|x| **x != 0).count() as u32;
             {
@@ -205,8 +205,8 @@ impl<'a> CabacP<'a> {
                 st.chroma_pred = chroma_pred;
                 st.qp_delta = qp_delta;
             }
-            coeffs += self.luma_residual(mbx, mby, luma_cbp, CAT_LUMA_AC, 1, 15, 15)?;
-            coeffs += self.chroma_residual(mbx, mby, chroma_cbp)?;
+            coeffs += self.luma_residual(mbx, mby, luma_cbp, CAT_LUMA_AC, 1, 15, 15, true)?;
+            coeffs += self.chroma_residual(mbx, mby, chroma_cbp, true)?;
             return Ok(PMbSyntax {
                 skip: false,
                 mb_type,
@@ -287,8 +287,8 @@ impl<'a> CabacP<'a> {
             }
         }
 
-        let mut coeffs = self.luma_residual(mbx, mby, luma_cbp, CAT_LUMA_4X4, 0, 15, 16)?;
-        coeffs += self.chroma_residual(mbx, mby, chroma_cbp)?;
+        let mut coeffs = self.luma_residual(mbx, mby, luma_cbp, CAT_LUMA_4X4, 0, 15, 16, false)?;
+        coeffs += self.chroma_residual(mbx, mby, chroma_cbp, false)?;
         Ok(PMbSyntax {
             skip: false,
             mb_type,
