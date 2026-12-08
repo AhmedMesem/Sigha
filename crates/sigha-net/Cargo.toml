@@ -1,0 +1,10 @@
+[package]
+name = "sigha-net"
+version = "0.1.0"
+edition = "2024"
+description = "The transport, written here: names, sockets, the request protocol, and the secure layer that will stand on it"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }

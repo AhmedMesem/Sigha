@@ -1,0 +1,338 @@
+//! Development harness: the transport's own checks, one line each.
+//!
+//! Not part of the app. Three kinds of check, because no single server can be
+//! all of them at once:
+//!
+//! - punycode, against the sample labels in RFC 3492 §7.1 and against the
+//!   A-labels an independent implementation produces. That implementation was
+//!   python's `punycode` and `idna` codecs, run once; the results are recorded
+//!   here as constants. It is a measuring instrument, never a dependency, so it
+//!   stays outside the tree.
+//! - the local server, `harness/src/bin/netsrv.rs`, started and stopped here.
+//!   It performs what a public server will not do on request: a body cut short
+//!   of its own content-length, a range the server drops, a redirect loop, a
+//!   body with no length at all. It is a sibling binary in this package and
+//!   shares no code with sigha-net, so a passing check is not the code agreeing
+//!   with itself.
+//! - with `--real`, a public server: the first page of the WWW project over
+//!   http, and the same url resumed at a byte offset, joined back up. That is
+//!   the check that proves a resume rejoins into one file rather than two
+//!   halves that happen to be the right size.
+//!
+//!   cargo run -p harness --bin net_check
+//!   cargo run -p harness --bin net_check -- --real
+//!
+//! `cargo build -p harness` builds both binaries; the local half needs
+//! `netsrv` next to `net_check`. Exit code is the number of failed checks,
+//! capped at 1, so a gate can read it.
+
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use sigha_net::{Options, fetch, punycode};
+
+const PORT: u16 = 8931;
+
+fn body() -> Vec<u8> {
+    let mut v = Vec::with_capacity(1000);
+    for _ in 0..100 {
+        v.extend_from_slice(b"0123456789");
+    }
+    v
+}
+
+struct Tally {
+    pass: usize,
+    fail: usize,
+}
+
+impl Tally {
+    fn new() -> Tally {
+        Tally { pass: 0, fail: 0 }
+    }
+
+    fn is(&mut self, name: &str, got: &str, want: &str) {
+        if got == want {
+            println!("ok   {name}");
+            self.pass += 1;
+        } else {
+            println!("FAIL {name}\n       want: {want}\n       got:  {got}");
+            self.fail += 1;
+        }
+    }
+
+    fn has(&mut self, name: &str, got: &str, part: &str) {
+        if got.contains(part) {
+            println!("ok   {name}");
+            self.pass += 1;
+        } else {
+            println!("FAIL {name}\n       want it to hold: {part}\n       got: {got}");
+            self.fail += 1;
+        }
+    }
+
+    fn yes(&mut self, name: &str, cond: bool, why: &str) {
+        if cond {
+            println!("ok   {name}");
+            self.pass += 1;
+        } else {
+            println!("FAIL {name}: {why}");
+            self.fail += 1;
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let real = args.iter().any(|a| a == "--real");
+    let mut t = Tally::new();
+
+    punycode_checks(&mut t);
+
+    let mut server = match start_server() {
+        Some(child) => child,
+        None => {
+            eprintln!("net_check: the local server did not start");
+            std::process::exit(1);
+        }
+    };
+    local_checks(&mut t);
+    let _ = server.kill();
+
+    if real {
+        real_checks(&mut t);
+    }
+
+    println!("\n{} ok, {} failed", t.pass, t.fail);
+    std::process::exit(if t.fail == 0 { 0 } else { 1 });
+}
+
+/// RFC 3492 §7.1's sample labels, with the A-labels python's `idna` codec
+/// produced for the same strings. The Arabic pair `مثال` and `إختبار` is the
+/// IDN test domain, which is also what a person typing a name expects to see
+/// come back.
+fn punycode_checks(t: &mut Tally) {
+    let samples: &[(&str, &str)] = &[
+        ("ليهمابتكلموشعربي؟", "xn--egbpdaj6bu4bxfgehfvwxn"),
+        ("他们为什么不说中文", "xn--ihqwcrb4cv8a8dqg056pqjye"),
+        ("почемужеонинеговорятпорусски", "xn--b1abfaaepdrnnbgefbadotcwatmq2g4l"),
+        ("なぜみんな日本語を話してくれないのか", "xn--n8jok5ay5dzabd5bym9f0cm5685rrjetr6pdxa"),
+        ("Pročprostěnemluvíčesky", "xn--proprostnemluvesky-uyb24dma41a"),
+        ("Τιδενμιλάτεελληνικά", "xn--hxaawebaokcelgdaipj6ii"),
+        ("مثال", "xn--mgbh0fb"),
+        ("إختبار", "xn--kgbechtv"),
+    ];
+    for (text, want) in samples {
+        let got = match punycode::to_ascii(text) {
+            Ok(got) => got,
+            Err(e) => format!("error: {e}"),
+        };
+        t.is(&format!("punycode {:?}", text), &got, want);
+    }
+
+    let hosts: &[(&str, &str)] = &[
+        ("مثال.إختبار", "xn--mgbh0fb.xn--kgbechtv"),
+        ("الجزيرة.نت", "xn--mgbeiue0iwb.xn--pgb9c"),
+        ("موقع.وزارة-الاتصالات.مصر", "xn--4gbrim.xn----ymcbaaajlc6dj7bxne2c.xn--wgbh1c"),
+    ];
+    for (text, want) in hosts {
+        let got = punycode::to_ascii(text).unwrap_or_else(|e| format!("error: {e}"));
+        t.is(&format!("host {:?}", text), &got, want);
+    }
+
+    for (text, _) in hosts {
+        let ascii = punycode::to_ascii(text).unwrap_or_default();
+        let back = punycode::to_unicode(&ascii).unwrap_or_else(|e| format!("error: {e}"));
+        t.is(&format!("round trip {:?}", text), &back, text);
+    }
+
+    let passthrough = punycode::to_ascii("xn--mgbh0fb.example").unwrap_or_default();
+    t.is("an A-label is not encoded twice", &passthrough, "xn--mgbh0fb.example");
+
+    let long = "ا".repeat(60);
+    let refused = match punycode::to_ascii(&long) {
+        Ok(got) => format!("encoded to {}", got.len()),
+        Err(e) => e.to_string(),
+    };
+    t.has("a label too long is refused", &refused, "63 is the most a label may be");
+}
+
+fn local_checks(t: &mut Tally) {
+    let base = format!("http://127.0.0.1:{PORT}");
+    let body = body();
+    let body_len = body.len();
+
+    match fetch(&format!("{base}/plain"), &Options::default()) {
+        Ok(got) => {
+            t.is("plain: status", &got.status.to_string(), "200");
+            t.is("plain: bytes", &got.bytes.len().to_string(), &body_len.to_string());
+            t.yes("plain: same bytes", got.bytes == body, "the body differs");
+            t.is("plain: framing", got.framing, "length");
+        }
+        Err(e) => t.yes("plain", false, &e.to_string()),
+    }
+
+    match fetch(&format!("{base}/chunked"), &Options::default()) {
+        Ok(got) => {
+            t.is("chunked: bytes", &got.bytes.len().to_string(), &body_len.to_string());
+            t.yes("chunked: same bytes", got.bytes == body, "the body differs");
+            t.is("chunked: chunks", &got.chunks.to_string(), "10");
+        }
+        Err(e) => t.yes("chunked", false, &e.to_string()),
+    }
+
+    match fetch(&format!("{base}/redirect-chain"), &Options::default()) {
+        Ok(got) => {
+            t.is("redirect: hops", &got.redirects.len().to_string(), "2");
+            t.is("redirect: lands on", &got.url.path, "/plain");
+            t.yes("redirect: same bytes", got.bytes == body, "the body differs");
+        }
+        Err(e) => t.yes("redirect", false, &e.to_string()),
+    }
+
+    let resume = Options { resume_from: 500, ..Options::default() };
+    match fetch(&format!("{base}/range"), &resume) {
+        Ok(got) => {
+            t.is("range: status", &got.status.to_string(), "206");
+            t.is("range: resumed at", &format!("{:?}", got.resumed_at), "Some(500)");
+            t.is("range: bytes", &got.bytes.len().to_string(), "500");
+            t.yes("range: continues the file", got.bytes == body.get(500..).unwrap_or(&[]), "the tail differs");
+        }
+        Err(e) => t.yes("range", false, &e.to_string()),
+    }
+
+    match fetch(&format!("{base}/norange"), &resume) {
+        Ok(got) => {
+            t.is("range ignored: status", &got.status.to_string(), "200");
+            t.yes("range ignored: said so", got.range_ignored, "range_ignored is false");
+            t.yes("range ignored: whole file", got.bytes == body, "the body is not the whole file");
+        }
+        Err(e) => t.yes("range ignored", false, &e.to_string()),
+    }
+
+    let at_end = Options { resume_from: 1000, ..Options::default() };
+    match fetch(&format!("{base}/range"), &at_end) {
+        Ok(got) => {
+            t.is("range at the end: status", &got.status.to_string(), "416");
+            t.is("range at the end: nothing left", &got.bytes.len().to_string(), "0");
+        }
+        Err(e) => t.yes("range at the end", false, &e.to_string()),
+    }
+
+    let capped = Options { max_bytes: 100_000, ..Options::default() };
+    let got = fetch(&format!("{base}/big"), &capped).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("cap: refused", &got, "larger than the 100000 byte cap");
+
+    let quick = Options { deadline: Duration::from_millis(1200), ..Options::default() };
+    let got = fetch(&format!("{base}/slow"), &quick).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("deadline: ran out", &got, "the deadline ran out after 1200 ms");
+
+    let got = fetch(&format!("{base}/404"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("404: named", &got, "answered 404 Not Found");
+
+    let got = fetch(&format!("{base}/short"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("short body: refused", &got, "closed 90 bytes early");
+
+    match fetch(&format!("{base}/nolen"), &Options::default()) {
+        Ok(got) => {
+            t.is("to close: framing", got.framing, "to close");
+            t.is("to close: body", &String::from_utf8_lossy(&got.bytes).to_string(), "no length here");
+        }
+        Err(e) => t.yes("to close", false, &e.to_string()),
+    }
+
+    match fetch(&format!("{base}/echo/a b?x=1&y=%2F"), &Options::default()) {
+        Ok(got) => t.is(
+            "target encoding",
+            &String::from_utf8_lossy(&got.bytes).to_string(),
+            "target=/echo/a%20b?x=1&y=%2F",
+        ),
+        Err(e) => t.yes("target encoding", false, &e.to_string()),
+    }
+
+    match fetch(&format!("{base}/echo?x=1#frag"), &Options::default()) {
+        Ok(got) => t.is(
+            "the fragment never crosses the wire",
+            &String::from_utf8_lossy(&got.bytes).to_string(),
+            "target=/echo?x=1",
+        ),
+        Err(e) => t.yes("the fragment never crosses the wire", false, &e.to_string()),
+    }
+
+    let got = fetch("https://example.com/", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("https: no route yet", &got, "no route: https");
+
+    let got = fetch(&format!("{base}/tls"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("a redirect into https: no route", &got, "no route: https");
+
+    let got = fetch(&format!("{base}/loop"), &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("redirect loop: stopped", &got, "more than 10 redirects");
+
+    let bad = Options { resume_from: 500, ..Options::default() };
+    let got = fetch(&format!("{base}/badrange"), &bad).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("a range from the wrong place: refused", &got, "sent from byte 0");
+
+    let got = fetch("http://[::1]:8931/plain", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("an ipv6 literal is parsed and tried", &got, "[::1]:8931");
+
+    let got = fetch("http://no-such-host.invalid/", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("a name that does not exist", &got, "NXDOMAIN");
+
+    let got = fetch("example.com/x", &Options::default()).err().map(|e| e.to_string()).unwrap_or_default();
+    t.has("no scheme", &got, "no scheme");
+}
+
+fn real_checks(t: &mut Tally) {
+    let url = "http://info.cern.ch/hypertext/WWW/TheProject.html";
+    let whole = match fetch(url, &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+        Ok(got) => {
+            t.is("real: status", &got.status.to_string(), "200");
+            t.yes("real: bytes", !got.bytes.is_empty(), "the page came back empty");
+            got.bytes
+        }
+        Err(e) => {
+            t.yes("real: fetch", false, &e.to_string());
+            return;
+        }
+    };
+    let resumed = Options { deadline: Duration::from_secs(20), resume_from: 400, ..Options::default() };
+    match fetch(url, &resumed) {
+        Ok(got) => {
+            t.is("real: 206", &got.status.to_string(), "206");
+            let mut joined = whole.get(..400).unwrap_or(&[]).to_vec();
+            joined.extend_from_slice(&got.bytes);
+            t.yes("real: the resume rejoins into one file", joined == whole, "the joined file differs from the whole");
+        }
+        Err(e) => t.yes("real: resume", false, &e.to_string()),
+    }
+}
+
+/// The server is a sibling binary, so the check drives the same program the
+/// gate does: no interpreter and no script path to get wrong.
+fn start_server() -> Option<Child> {
+    let server = std::env::current_exe().ok()?.with_file_name(if cfg!(windows) { "netsrv.exe" } else { "netsrv" });
+    if !server.is_file() {
+        eprintln!(
+            "net_check: {} is missing; build it with `cargo build -p harness --bin netsrv`",
+            server.display()
+        );
+        return None;
+    }
+    let mut child = Command::new(&server)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        if TcpStream::connect(("127.0.0.1", PORT)).is_ok() {
+            return Some(child);
+        }
+        if let Ok(Some(_)) = child.try_wait() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}

@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask", "harness"]
+members = ["crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-net", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask", "harness"]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
 # tests and exit zero, which is a green tick over nothing.
-default-members = [".", "crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask", "harness"]
+default-members = [".", "crates/sigha-base", "crates/sigha-codecs", "crates/sigha-formats", "crates/sigha-net", "crates/sigha-cli", "crates/sigha-ocr", "crates/xtask", "harness"]
 
 [package]
 name = "sigha"
@@ -22,6 +22,7 @@ path = "src/lib.rs"
 sigha-base = { path = "crates/sigha-base" }
 sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
+sigha-net = { path = "crates/sigha-net" }
 
 [profile.release]
 opt-level = 2

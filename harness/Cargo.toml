@@ -8,3 +8,4 @@ publish = false
 
 [dependencies]
 sigha-codecs = { path = "../crates/sigha-codecs" }
+sigha-net = { path = "../crates/sigha-net" }
