@@ -112,6 +112,38 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
         }
         s.write_all(b"0\r\nX-Trailer: yes\r\n\r\n")?;
         s.flush()?;
+    } else if path.starts_with("/lying-chunked") {
+        // The same thousand bytes the chunked route sends, with the framing it
+        // announces left off. A proxy that re-encoded a reply and got the header
+        // wrong looks exactly like this, and the only right answer is to refuse:
+        // a reader that trusts the header hands back a body with chunk sizes in
+        // it, and one that falls back to reading to close hands back whatever it
+        // happened to read first.
+        head(&mut s, "200 OK", &[("Transfer-Encoding", "chunked")], None)?;
+        s.write_all(&b)?;
+        s.flush()?;
+    } else if path.starts_with("/cut-chunked") {
+        // Well formed for one chunk, then a second that promises a hundred bytes
+        // and sends fifty before closing: a body truncated inside a framing that
+        // was valid when it started.
+        head(&mut s, "200 OK", &[("Transfer-Encoding", "chunked")], None)?;
+        s.write_all(b"64\r\n")?;
+        s.write_all(&b[..100])?;
+        s.write_all(b"\r\n64\r\n")?;
+        s.write_all(&b[100..150])?;
+        s.flush()?;
+    } else if path.starts_with("/mislabeled") {
+        // The plain body under a content type that describes nothing, and a name
+        // that suggests a language this program does not run. Nothing in the
+        // reply decides what the bytes are, so the fetch has to return them as
+        // they arrived.
+        head(
+            &mut s,
+            "200 OK",
+            &[("Content-Type", "application/octet-stream; name=index.php")],
+            Some(b.len()),
+        )?;
+        s.write_all(&b)?;
     } else if path.starts_with("/redirect-chain") {
         head(&mut s, "302 Found", &[("Location", "/redirect2")], Some(0))?;
     } else if path.starts_with("/redirect2") {

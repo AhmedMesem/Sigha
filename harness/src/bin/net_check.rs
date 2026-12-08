@@ -14,10 +14,12 @@
 //!   body with no length at all. It is a sibling binary in this package and
 //!   shares no code with sigha-net, so a passing check is not the code agreeing
 //!   with itself.
-//! - with `--real`, a public server: the first page of the WWW project over
-//!   http, and the same url resumed at a byte offset, joined back up. That is
-//!   the check that proves a resume rejoins into one file rather than two
-//!   halves that happen to be the right size.
+//! - with `--real`, two public servers: the first page of the WWW project over
+//!   http, and the same url resumed at a byte offset, joined back up, which is
+//!   the check that proves a resume rejoins into one file rather than two halves
+//!   that happen to be the right size; and example.com, which answers in chunked
+//!   framing, with the body's sha256 compared against a value recorded
+//!   separately with curl.
 //!
 //!   cargo run -p harness --bin net_check
 //!   cargo run -p harness --bin net_check -- --real
@@ -30,6 +32,7 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use sigha_net::crypto::digest::Digest;
 use sigha_net::{Options, fetch, punycode};
 
 const PORT: u16 = 8931;
@@ -182,6 +185,32 @@ fn local_checks(t: &mut Tally) {
         Err(e) => t.yes("chunked", false, &e.to_string()),
     }
 
+    // The chunked route's bytes with the framing left off. A reply that says
+    // chunked and then sends the body as it is must be refused, and the bytes
+    // read before the refusal must not come back as a body: half a file that
+    // looks whole is the failure this guards against.
+    let got = fetch(&format!("{base}/lying-chunked"), &Options::default())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    t.has("chunked claimed, body unframed: refused", &got, "a chunk size line did not arrive");
+
+    let got = fetch(&format!("{base}/cut-chunked"), &Options::default())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    t.has("a chunk cut short: refused", &got, "closed 50 bytes early");
+
+    // Nothing on the reply says what the bytes are, and the path suggests a
+    // language this program does not run. What arrives is what comes back.
+    match fetch(&format!("{base}/mislabeled"), &Options::default()) {
+        Ok(got) => {
+            t.yes("a content type that describes nothing: same bytes", got.bytes == body, "the body differs");
+            t.is("a content type that describes nothing: framing", got.framing, "length");
+        }
+        Err(e) => t.yes("a content type that describes nothing", false, &e.to_string()),
+    }
+
     match fetch(&format!("{base}/redirect-chain"), &Options::default()) {
         Ok(got) => {
             t.is("redirect: hops", &got.redirects.len().to_string(), "2");
@@ -284,6 +313,26 @@ fn local_checks(t: &mut Tally) {
 }
 
 fn real_checks(t: &mut Tally) {
+    // A public server that answers in chunked framing, which is the framing a
+    // real server uses and the one the local routes have to imitate. The sha256
+    // was recorded separately, on 8 December 2026, with
+    // `curl -sS http://example.com/ | sha256sum`, and it came back the same on a
+    // second fetch. curl is an instrument here and not a dependency, so the
+    // value lives in this file and the check compares against it: if the page
+    // changes, this fails and someone records the new value on purpose.
+    const EXAMPLE_SHA256: &str = "25ddf2c883e0d1958ea971d279a7e4f0fd446724ee3db7db19dadabd4a62e484";
+    match fetch("http://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+        Ok(got) => {
+            t.is("real chunked: status", &got.status.to_string(), "200");
+            t.is("real chunked: framing", got.framing, "chunked");
+            t.yes("real chunked: chunks", got.chunks > 0, "the reply was not read as chunks");
+            t.is("real chunked: bytes", &got.bytes.len().to_string(), "577");
+            let hex: String = Digest::Sha256.hash(&got.bytes).iter().map(|b| format!("{b:02x}")).collect();
+            t.is("real chunked: sha256 of the body", &hex, EXAMPLE_SHA256);
+        }
+        Err(e) => t.yes("real chunked", false, &e.to_string()),
+    }
+
     let url = "http://info.cern.ch/hypertext/WWW/TheProject.html";
     let whole = match fetch(url, &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
         Ok(got) => {

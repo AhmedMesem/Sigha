@@ -7,7 +7,11 @@
 //! is how a request smuggles a second header past a filter. Two different
 //! content lengths are refused for the same reason. A reply that says both
 //! chunked and content-length is refused: the two framings disagree, and a
-//! reader that picks one has picked which of two servers to believe.
+//! reader that picks one has picked which of two servers to believe. A reply
+//! that announces chunked and then sends bytes that are not chunk framing is
+//! refused where the framing stops making sense, and never falls back to
+//! reading to the close: the fallback would hand back the bytes it happened to
+//! read first, and a body with a chunk size line inside it looks like a file.
 //!
 //! The limits are part of the protocol, not a nicety: 64 KiB of head and 200
 //! headers, so a reply cannot spend the caller's memory before its body starts,
@@ -188,7 +192,14 @@ fn read_chunked(conn: &mut Buffered, cap: u64, out: &mut Vec<u8>) -> Result<Body
     let mut chunks = 0usize;
     let mut trailers = 0usize;
     loop {
-        let line = conn.read_line(1024)?;
+        // The failure this names is the one worth naming: a reply that announced
+        // chunked framing and then sent something that is not chunk framing. Left
+        // alone, the line reader says the connection closed in the middle of a
+        // line, which is true and says nothing about the framing that was wrong.
+        let line = conn.read_line(1024).map_err(|e| Error::Protocol {
+            at: "a chunk size",
+            detail: format!("the reply announced a chunked body, and a chunk size line did not arrive: {e}"),
+        })?;
         let text = std::str::from_utf8(&line)
             .map_err(|_| Error::Protocol { at: "a chunk size", detail: "the chunk size line is not ascii".into() })?;
         let size_text = text.split(';').next().unwrap_or("").trim();
