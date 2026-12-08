@@ -54,8 +54,21 @@ impl CpuAtlas {
         [u, u, u, u]
     }
 
+    /// The transparent texel beside the white one. A picture that samples it
+    /// draws nothing, which is what a glyph with no room in the atlas should
+    /// do: the run still lays out, because an advance comes from the shape and
+    /// not from the raster.
+    fn blank_uv(&self) -> [f32; 4] {
+        let u = 2.5 / self.size as f32;
+        let v = 0.5 / self.size as f32;
+        [u, v, u, v]
+    }
+
     fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
-        let (pw, ph) = (w + 2, h + 2);
+        let (pw, ph) = (w.saturating_add(2), h.saturating_add(2));
+        if pw > self.size || ph > self.size {
+            return None;
+        }
         if self.cursor_x + pw > self.size {
             self.cursor_x = 0;
             self.cursor_y += self.row_h + 1;
@@ -79,6 +92,7 @@ impl CpuAtlas {
         let s = self.size as usize;
         self.px[0] = 255;
         self.px[1] = 255;
+        self.px[2] = 0;
         self.px[s] = 255;
         self.px[s + 1] = 255;
     }
@@ -88,6 +102,7 @@ impl CpuAtlas {
         let mut px = vec![0u8; (size * size) as usize];
         px[0] = 255;
         px[1] = 255;
+        px[2] = 0;
         px[size as usize] = 255;
         px[size as usize + 1] = 255;
         self.px = px;
@@ -1042,17 +1057,20 @@ impl TextSink for CpuBackend {
         }
         let t0 = Instant::now();
         let (w, h) = (raster.w, raster.h);
-        let pos = match self.atlas.alloc(w, h) {
-            Some(p) => p,
-            None => {
-                if self.atlas.size >= ATLAS_MAX {
-                    
-                    self.atlas.reset();
-                } else {
-                    self.atlas.grow();
-                }
-                self.atlas.alloc(w, h).expect("fresh atlas fits one glyph")
-            }
+        let mut pos = self.atlas.alloc(w, h);
+        // A glyph that does not fit grows the atlas until it does. One doubling
+        // was enough for the sizes a window uses and not for a zoomed view: a
+        // 300 point glyph at 8x is 2400 pixels wide, which needs 4096 and was
+        // given 2048, and the program then stopped on it.
+        while pos.is_none() && self.atlas.size < ATLAS_MAX {
+            self.atlas.grow();
+            pos = self.atlas.alloc(w, h);
+        }
+        let Some(pos) = pos else {
+            // Wider or taller than the largest atlas. One glyph is not worth
+            // growing past that, and it must not stop the program either, so it
+            // draws nothing.
+            return (ATLAS_ID, self.atlas.blank_uv(), false);
         };
         if w > 0 && h > 0 {
             let s = self.atlas.size as usize;
@@ -1289,6 +1307,37 @@ mod tests {
             h: 2.0,
             color: [1.0, 1.0, 1.0, 1.0],
         }
+    }
+
+    /// A glyph bigger than the atlas is a real glyph: a zoomed view asks for
+    /// one. The atlas used to grow once and then expect the glyph to fit, so a
+    /// glyph of 2400 pixels stopped the program on an ordinary zoom.
+    #[test]
+    fn a_glyph_bigger_than_the_atlas_grows_it_until_it_fits() {
+        let mut b = CpuBackend::headless(8, 8);
+        let (w, h) = (2400u32, 8u32);
+        let r = GlyphRaster { w, h, cov: vec![255u8; (w * h) as usize], x_off: 0.0, y_off: 0.0 };
+        let (_tex, uv, new) = b.upload_glyph(7, &r);
+        assert!(new, "the glyph was uploaded");
+        assert_eq!(b.atlas.size, ATLAS_MAX, "the atlas grew until the glyph fit");
+        assert_eq!(
+            ((uv[2] - uv[0]) * b.atlas.size as f32).round(),
+            w as f32,
+            "the whole glyph is in the atlas"
+        );
+    }
+
+    /// A glyph larger than the largest atlas is not worth growing past it, and
+    /// it must not stop the program either: it draws nothing.
+    #[test]
+    fn a_glyph_larger_than_the_largest_atlas_draws_nothing() {
+        let mut b = CpuBackend::headless(8, 8);
+        let (w, h) = (ATLAS_MAX + 100, 8u32);
+        let r = GlyphRaster { w, h, cov: vec![255u8; (w * h) as usize], x_off: 0.0, y_off: 0.0 };
+        let (_tex, uv, new) = b.upload_glyph(9, &r);
+        assert!(!new, "nothing was uploaded");
+        assert_eq!(uv, b.atlas.blank_uv(), "a blank texel, so it draws nothing");
+        assert_eq!(b.atlas.size, ATLAS_MAX, "the atlas stopped at its largest");
     }
 
     /// The defect this closes: a refresh on an existing key used to return the
