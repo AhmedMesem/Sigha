@@ -56,6 +56,7 @@ pub mod refusal;
 pub mod repair;
 pub use crate::base::script;
 pub mod sniff;
+pub mod svg;
 pub mod shape;
 pub mod shaping_data;
 pub mod shaper;
