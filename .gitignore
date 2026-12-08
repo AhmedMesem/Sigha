@@ -1,0 +1,6 @@
+/target/
+*.repaired.*
+tests/foreign-docx/
+
+# the oracle crate is built out of tree: its target/ is a build artefact, not a fixture
+oracle/ttf-parity/target/

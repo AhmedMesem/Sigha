@@ -1,0 +1,757 @@
+
+
+#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InflateError {
+    
+    Truncated,
+    
+    BadCode,
+    
+    BadBlock,
+    
+    TooLarge,
+    
+    ZlibShort,
+    
+    ZlibMethod,
+    
+    ZlibHeader,
+    
+    ZlibDict,
+    
+    ZlibWindow,
+    
+    ZlibJunk,
+    
+    ZlibChecksum,
+}
+
+impl std::fmt::Display for InflateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            InflateError::Truncated => "compressed data ends early",
+            InflateError::BadCode => "invalid Huffman code",
+            InflateError::BadBlock => "invalid block",
+            InflateError::TooLarge => "decompressed data is too large",
+            InflateError::ZlibShort => "zlib stream is shorter than a header and a checksum",
+            InflateError::ZlibMethod => "zlib header names a compression method that is not DEFLATE",
+            InflateError::ZlibHeader => "zlib header checksum does not match its own bytes",
+            InflateError::ZlibDict => "zlib stream needs a preset dictionary, and this decoder has none",
+            InflateError::ZlibWindow => "zlib header names a window larger than DEFLATE defines",
+            InflateError::ZlibJunk => "bytes between the end of the deflate data and the checksum",
+            InflateError::ZlibChecksum => "zlib checksum does not match the data it decoded",
+        };
+        f.write_str(s)
+    }
+}
+
+
+
+
+
+
+
+
+
+
+struct Bits<'a> {
+    d: &'a [u8],
+    pos: usize,
+    buf: u64,
+    cnt: u32,
+}
+
+impl<'a> Bits<'a> {
+    fn new(d: &'a [u8]) -> Self {
+        Bits { d, pos: 0, buf: 0, cnt: 0 }
+    }
+
+    
+    
+    #[inline]
+    fn refill(&mut self) {
+        
+        
+        
+        
+        if self.cnt <= 56 {
+            if let Some(chunk) = self
+                .d
+                .get(self.pos..)
+                .and_then(|t| t.get(..8))
+                .and_then(|s| <[u8; 8]>::try_from(s).ok())
+            {
+                let chunk = u64::from_le_bytes(chunk);
+                let take = ((64 - self.cnt) >> 3) as usize;
+                self.buf |= chunk << self.cnt;
+                self.cnt += (take as u32) << 3;
+                self.pos += take;
+                return;
+            }
+        }
+        while self.cnt <= 56 {
+            match self.d.get(self.pos) {
+                Some(&byte) => {
+                    self.buf |= (byte as u64) << self.cnt;
+                    self.cnt += 8;
+                    self.pos += 1;
+                }
+                None => break,
+            }
+        }
+    }
+
+    
+    #[inline]
+    fn has(&mut self, n: u32) -> bool {
+        if self.cnt < n {
+            self.refill();
+        }
+        self.cnt >= n
+    }
+
+    
+    #[inline]
+    fn peek(&self, n: u32) -> u32 {
+        (self.buf & ((1u64 << n) - 1)) as u32
+    }
+
+    #[inline]
+    fn skip(&mut self, n: u32) {
+        self.buf >>= n;
+        self.cnt -= n;
+    }
+
+    
+    #[inline]
+    fn bits(&mut self, n: u32) -> Result<u32, InflateError> {
+        if n == 0 {
+            return Ok(0);
+        }
+        if !self.has(n) {
+            return Err(InflateError::Truncated);
+        }
+        let v = self.peek(n);
+        self.skip(n);
+        Ok(v)
+    }
+
+    fn align(&mut self) {
+        let r = self.cnt & 7;
+        self.buf >>= r;
+        self.cnt -= r;
+    }
+
+    
+    fn consumed(&self) -> usize {
+        self.pos * 8 - self.cnt as usize
+    }
+}
+
+
+
+const ROOT_BITS: u32 = 9;
+const ROOT_SIZE: usize = 1 << ROOT_BITS;
+const ROOT_MASK: u64 = (ROOT_SIZE as u64) - 1;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+struct Huff {
+    root: Vec<u32>,
+    long: Vec<u32>,
+    sub: Vec<u32>,
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+}
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Table {
+    CodeLengths,
+    Symbols,
+}
+
+impl Huff {
+    fn new(lengths: &[u8], table: Table) -> Result<Huff, InflateError> {
+        let mut counts = [0u16; 16];
+        for &l in lengths {
+            
+            
+            
+            
+            let slot = counts.get_mut(l as usize).ok_or(InflateError::BadCode)?;
+            *slot += 1;
+        }
+        counts[0] = 0;
+        let mut left: i32 = 1;
+        let mut max_len = 0usize;
+        for len in 1..16 {
+            left <<= 1;
+            left -= counts[len] as i32;
+            if left < 0 {
+                return Err(InflateError::BadCode);
+            }
+            if counts[len] > 0 {
+                max_len = len;
+            }
+        }
+        
+        
+        
+        
+        if left > 0 && max_len != 0 && (table == Table::CodeLengths || max_len != 1) {
+            return Err(InflateError::BadCode);
+        }
+        let mut offs = [0u16; 16];
+        for len in 1..15 {
+            offs[len + 1] = offs[len] + counts[len];
+        }
+        let mut symbols = vec![0u16; lengths.len()];
+        for (sym, &l) in lengths.iter().enumerate() {
+            if l != 0 {
+                symbols[offs[l as usize] as usize] = sym as u16;
+                offs[l as usize] += 1;
+            }
+        }
+        
+        
+        let mut next_code = [0u32; 16];
+        let mut code = 0u32;
+        for len in 1..16 {
+            code = (code + counts[len - 1] as u32) << 1;
+            next_code[len] = code;
+        }
+        
+        
+        let mut root = vec![0u32; ROOT_SIZE];
+        let mut long = vec![0u32; ROOT_SIZE];
+        let mut sub_width = [0u8; ROOT_SIZE];
+        let mut fill = |sym: u16, len: usize, rev: usize| {
+            if len <= ROOT_BITS as usize {
+                let step = 1usize << len;
+                let mut i = rev;
+                while i < ROOT_SIZE {
+                    root[i] = ((len as u32) << 16) | sym as u32;
+                    i += step;
+                }
+            } else {
+                let need = (len - ROOT_BITS as usize) as u8;
+                if need > sub_width[rev & (ROOT_SIZE - 1)] {
+                    sub_width[rev & (ROOT_SIZE - 1)] = need;
+                }
+            }
+        };
+        for (sym, &l) in lengths.iter().enumerate() {
+            if l == 0 {
+                continue;
+            }
+            let len = l as usize;
+            let c = next_code[len];
+            next_code[len] += 1;
+            fill(sym as u16, len, (c.reverse_bits() >> (32 - len as u32)) as usize);
+        }
+        let mut sub: Vec<u32> = Vec::new();
+        for p in 0..ROOT_SIZE {
+            let w = sub_width[p] as u32;
+            if w > 0 {
+                long[p] = (w << 16) | sub.len() as u32;
+                sub.resize(sub.len() + (1usize << w), 0);
+            }
+        }
+        let mut next_code = [0u32; 16];
+        let mut code = 0u32;
+        for len in 1..16 {
+            code = (code + counts[len - 1] as u32) << 1;
+            next_code[len] = code;
+        }
+        for (sym, &l) in lengths.iter().enumerate() {
+            if l == 0 {
+                continue;
+            }
+            let len = l as usize;
+            let c = next_code[len];
+            next_code[len] += 1;
+            let rev = (c.reverse_bits() >> (32 - len as u32)) as usize;
+            if len <= ROOT_BITS as usize {
+                continue;
+            }
+            let low = rev & (ROOT_SIZE - 1);
+            let w = sub_width[low] as u32;
+            let off = (long[low] & 0xffff) as usize;
+            let need = (len as u32) - ROOT_BITS;
+            let step = 1usize << need;
+            let end = off + (1usize << w);
+            let mut i = off + (rev >> ROOT_BITS);
+            while i < end {
+                sub[i] = ((len as u32) << 16) | sym as u32;
+                i += step;
+            }
+        }
+        Ok(Huff { root, long, sub, counts, symbols })
+    }
+
+    
+    
+    
+    
+    
+    
+    #[inline]
+    fn decode(&self, b: &mut Bits) -> Result<u16, InflateError> {
+        if b.has(ROOT_BITS) {
+            
+            
+            
+            
+            
+            let at = (b.buf & ROOT_MASK) as usize;
+            let Some(&e) = self.root.get(at) else { return self.decode_slow(b) };
+            let len = e >> 16;
+            if len != 0 {
+                b.skip(len);
+                return Ok((e & 0xffff) as u16);
+            }
+            let Some(&lo) = self.long.get(at) else { return self.decode_slow(b) };
+            if lo != 0 {
+                let width = lo >> 16;
+                if b.has(ROOT_BITS + width) {
+                    let off = (lo & 0xffff) as usize;
+                    let idx = ((b.buf >> ROOT_BITS) & ((1u64 << width) - 1)) as usize;
+                    let Some(&e) = off.checked_add(idx).and_then(|i| self.sub.get(i)) else {
+                        return self.decode_slow(b);
+                    };
+                    let len = e >> 16;
+                    if len != 0 {
+                        b.skip(len);
+                        return Ok((e & 0xffff) as u16);
+                    }
+                }
+            }
+        }
+        self.decode_slow(b)
+    }
+
+    
+    
+    
+    fn decode_slow(&self, b: &mut Bits) -> Result<u16, InflateError> {
+        let mut code: i32 = 0;
+        let mut first: i32 = 0;
+        let mut index: i32 = 0;
+        for len in 1..16 {
+            code |= b.bits(1)? as i32;
+            let count = self.counts[len] as i32;
+            if code - first < count {
+                return Ok(self.symbols[(index + (code - first)) as usize]);
+            }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(InflateError::BadCode)
+    }
+}
+
+const LEN_BASE: [u16; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+const LEN_EXTRA: [u8; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DIST_BASE: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const DIST_EXTRA: [u8; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
+
+const CLEN_ORDER: [usize; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
+
+fn fixed_tables() -> &'static (Huff, Huff) {
+    static FIXED: std::sync::OnceLock<(Huff, Huff)> = std::sync::OnceLock::new();
+    FIXED.get_or_init(|| {
+        let mut litlen = [0u8; 288];
+        for (i, l) in litlen.iter_mut().enumerate() {
+            *l = match i {
+                0..=143 => 8,
+                144..=255 => 9,
+                256..=279 => 7,
+                _ => 8,
+            };
+        }
+        
+        
+        let dist = [5u8; 32];
+        (
+            Huff::new(&litlen, Table::Symbols).expect("fixed literal table"),
+            Huff::new(&dist, Table::Symbols).expect("fixed distance table"),
+        )
+    })
+}
+
+
+
+
+
+
+
+
+
+
+pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
+    if is_zlib(data) {
+        if let Ok(out) = zlib_inflate(data, Some(limit)) {
+            return Ok(out);
+        }
+    }
+    inflate_limited(data, Some(limit))
+}
+
+
+fn is_zlib(data: &[u8]) -> bool {
+    match data {
+        [cmf, flg, ..] => cmf & 0x0f == 8 && ((*cmf as u16) << 8 | *flg as u16) % 31 == 0,
+        _ => false,
+    }
+}
+
+
+
+impl InflateError {
+    pub fn message(self) -> &'static str {
+        match self {
+            InflateError::Truncated => "compressed data is cut short",
+            InflateError::BadCode => "a Huffman code is not in its own table",
+            InflateError::BadBlock => "a block header or length/distance pair is not legal",
+            InflateError::TooLarge => "the output passes the limit",
+            InflateError::ZlibShort => "the zlib stream is shorter than a header and a checksum",
+            InflateError::ZlibMethod => "the zlib header names a method that is not DEFLATE",
+            InflateError::ZlibHeader => "the zlib header checksum does not match its own bytes",
+            InflateError::ZlibDict => "the zlib stream needs a preset dictionary",
+            InflateError::ZlibWindow => "the zlib header names a window larger than DEFLATE defines",
+            InflateError::ZlibJunk => "there are bytes between the deflate data and the checksum",
+            InflateError::ZlibChecksum => "the zlib checksum does not match the data it decoded",
+        }
+    }
+}
+
+pub fn inflate_limited(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, InflateError> {
+    inflate_used(data, limit).map(|(out, _)| out)
+}
+
+
+
+
+pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize), InflateError> {
+    let mut b = Bits::new(data);
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        let last = b.bits(1)?;
+        let btype = b.bits(2)?;
+        match btype {
+            0 => {
+                
+                b.align();
+                let len = b.bits(16)? as usize;
+                let nlen = b.bits(16)? as usize;
+                if len != (!nlen & 0xffff) {
+                    return Err(InflateError::BadBlock);
+                }
+                check_limit(&out, len, limit)?;
+                
+                
+                let mut left = len;
+                while left > 0 && b.cnt >= 8 {
+                    let byte = b.peek(8) as u8;
+                    b.skip(8);
+                    out.push(byte);
+                    left -= 1;
+                }
+                if left > 0 {
+                    let from = b.pos;
+                    let to = from.checked_add(left).ok_or(InflateError::Truncated)?;
+                    let bytes = data.get(from..to).ok_or(InflateError::Truncated)?;
+                    out.extend_from_slice(bytes);
+                    b.pos = to;
+                }
+            }
+            1 | 2 => {
+                let owned;
+                let (lit, dist): &(Huff, Huff) = if btype == 1 {
+                    fixed_tables()
+                } else {
+                    owned = dynamic_tables(&mut b)?;
+                    &owned
+                };
+                loop {
+                    let sym = lit.decode(&mut b)?;
+                    if sym < 256 {
+                        check_limit(&out, 1, limit)?;
+                        out.push(sym as u8);
+                        continue;
+                    }
+                    if sym == 256 {
+                        break;
+                    }
+                    if sym > 285 {
+                        return Err(InflateError::BadCode);
+                    }
+                    let i = (sym - 257) as usize;
+                    let len = LEN_BASE[i] as usize + b.bits(LEN_EXTRA[i] as u32)? as usize;
+                    let dsym = dist.decode(&mut b)? as usize;
+                    if dsym >= 30 {
+                        return Err(InflateError::BadBlock);
+                    }
+                    let d = DIST_BASE[dsym] as usize + b.bits(DIST_EXTRA[dsym] as u32)? as usize;
+                    if d > out.len() {
+                        return Err(InflateError::BadBlock);
+                    }
+                    check_limit(&out, len, limit)?;
+                    
+                    
+                    
+                    
+                    
+                    let start = out.len() - d;
+                    let mut done = 0;
+                    let mut step = d;
+                    while done < len {
+                        let piece = if step < len - done { step } else { len - done };
+                        out.extend_from_within(start..start + piece);
+                        done += piece;
+                        step = done;
+                    }
+                }
+            }
+            _ => return Err(InflateError::BadBlock),
+        }
+        if last == 1 {
+            return Ok((out, b.consumed().div_ceil(8)));
+        }
+    }
+}
+
+fn check_limit(out: &Vec<u8>, add: usize, limit: Option<usize>) -> Result<(), InflateError> {
+    if let Some(max) = limit {
+        if out.len().saturating_add(add) > max {
+            return Err(InflateError::TooLarge);
+        }
+    }
+    Ok(())
+}
+
+fn dynamic_tables(b: &mut Bits) -> Result<(Huff, Huff), InflateError> {
+    let hlit = b.bits(5)? as usize + 257;
+    let hdist = b.bits(5)? as usize + 1;
+    let hclen = b.bits(4)? as usize + 4;
+    if hlit > 286 || hdist > 30 {
+        return Err(InflateError::BadBlock);
+    }
+    let mut clen = [0u8; 19];
+    for &idx in CLEN_ORDER.iter().take(hclen) {
+        clen[idx] = b.bits(3)? as u8;
+    }
+    let clh = Huff::new(&clen, Table::CodeLengths)?;
+    let mut lengths = vec![0u8; hlit + hdist];
+    let mut i = 0;
+    while i < lengths.len() {
+        let sym = clh.decode(b)?;
+        match sym {
+            0..=15 => {
+                lengths[i] = sym as u8;
+                i += 1;
+            }
+            16 => {
+                if i == 0 {
+                    return Err(InflateError::BadBlock);
+                }
+                let prev = lengths[i - 1];
+                let rep = 3 + b.bits(2)? as usize;
+                if i + rep > lengths.len() {
+                    return Err(InflateError::BadBlock);
+                }
+                for _ in 0..rep {
+                    lengths[i] = prev;
+                    i += 1;
+                }
+            }
+            17 | 18 => {
+                let rep = if sym == 17 { 3 + b.bits(3)? as usize } else { 11 + b.bits(7)? as usize };
+                if i + rep > lengths.len() {
+                    return Err(InflateError::BadBlock);
+                }
+                i += rep;
+            }
+            _ => return Err(InflateError::BadCode),
+        }
+    }
+    if lengths[256] == 0 {
+        return Err(InflateError::BadBlock);
+    }
+    let lit = Huff::new(&lengths[..hlit], Table::Symbols)?;
+    let dist = Huff::new(&lengths[hlit..], Table::Symbols)?;
+    Ok((lit, dist))
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Clone, Copy, Debug)]
+pub struct Adler32 {
+    a: u32,
+    b: u32,
+}
+
+impl Adler32 {
+    
+    pub const fn new() -> Self {
+        Adler32 { a: 1, b: 0 }
+    }
+
+    
+    pub fn write(&mut self, data: &[u8]) {
+        const MOD: u64 = 65521;
+        const RUN: usize = 4096;
+        let mut a = self.a as u64;
+        let mut b = self.b as u64;
+        for chunk in data.chunks(RUN) {
+            let mut groups = chunk.chunks_exact(16);
+            for g in &mut groups {
+                let mut s1: u64 = 0;
+                let mut s2: u64 = 0;
+                
+                
+                
+                
+                for (k, &byte) in g.iter().enumerate() {
+                    s1 += byte as u64;
+                    s2 += (16 - k as u64) * byte as u64;
+                }
+                b += 16 * a + s2;
+                a += s1;
+            }
+            for &byte in groups.remainder() {
+                a += byte as u64;
+                b += a;
+            }
+            a %= MOD;
+            b %= MOD;
+        }
+        self.a = a as u32;
+        self.b = b as u32;
+    }
+
+    
+    pub fn finish(&self) -> u32 {
+        (self.b << 16) | self.a
+    }
+}
+
+impl Default for Adler32 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+
+
+pub fn adler32(data: &[u8]) -> u32 {
+    let mut sum = Adler32::new();
+    sum.write(data);
+    sum.finish()
+}
+
+
+
+pub fn zlib_inflate(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, InflateError> {
+    if data.len() < 6 {
+        return Err(InflateError::ZlibShort);
+    }
+    let cmf = data[0];
+    let flg = data[1];
+    if cmf & 0x0f != 8 {
+        return Err(InflateError::ZlibMethod);
+    }
+    if ((cmf as u32) * 256 + flg as u32) % 31 != 0 {
+        return Err(InflateError::ZlibHeader);
+    }
+    if flg & 0x20 != 0 {
+        return Err(InflateError::ZlibDict);
+    }
+    
+    
+    if cmf >> 4 > 7 {
+        return Err(InflateError::ZlibWindow);
+    }
+    let body = &data[2..data.len() - 4];
+    let (out, used) = inflate_used(body, limit)?;
+    
+    
+    if used != body.len() {
+        return Err(InflateError::ZlibJunk);
+    }
+    let want = u32::from_be_bytes([data[data.len() - 4], data[data.len() - 3], data[data.len() - 2], data[data.len() - 1]]);
+    if adler32(&out) != want {
+        return Err(InflateError::ZlibChecksum);
+    }
+    Ok(out)
+}
+
+
+
+pub fn flate_decode(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, InflateError> {
+    match zlib_inflate(data, limit) {
+        Ok(v) => Ok(v),
+        Err(zlib_err) => match inflate_limited(data, limit) {
+            Ok(v) => Ok(v),
+            Err(_) => Err(zlib_err),
+        },
+    }
+}
+

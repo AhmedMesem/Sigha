@@ -1,0 +1,705 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#![allow(clippy::indexing_slicing)]
+
+use std::collections::HashMap;
+
+use crate::formats::images::{self, ImageBudget};
+use crate::formats::{Error, Parsed};
+use crate::core::model::{Block, Doc, Inline};
+
+const MAX_INPUT: usize = 32 << 20;
+const MAX_GROUP_DEPTH: usize = 256;
+const MAX_BIN: u64 = 32 << 20;
+
+const EMU_PER_TWIP: u64 = 635;
+
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Fmt {
+    bold: bool,
+    italic: bool,
+    link: Option<String>,
+}
+
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dest {
+    Text,
+    
+    FieldInst,
+    
+    FieldResult,
+    
+    Pict,
+    
+    ListText,
+    
+    Title,
+    
+    Skip,
+}
+
+#[derive(Clone)]
+struct State {
+    fmt: Fmt,
+    dest: Dest,
+    uc: usize,
+    heading: Option<u8>,
+    
+    in_stylesheet: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { fmt: Fmt::default(), dest: Dest::Text, uc: 1, heading: None, in_stylesheet: false }
+    }
+}
+
+pub fn read(bytes: &[u8], limits: images::ImageLimits) -> Result<Parsed, Error> {
+    if bytes.len() > MAX_INPUT {
+        return Err(Error::Limit { what: "RTF input bytes", limit: MAX_INPUT as u64 });
+    }
+    let mut r = Reader {
+        b: bytes,
+        i: 0,
+        out: Vec::new(),
+        cur: Vec::new(),
+        st: State::default(),
+        stack: Vec::new(),
+        skip: 0,
+        cp: Codepage::Cp1252,
+        styles: HashMap::new(),
+        pending_style: None,
+        style_buf: String::new(),
+        style: None,
+        title: None,
+        field: None,
+        field_text: String::new(),
+        pic: None,
+        pic_hex: Vec::new(),
+        row: Vec::new(),
+        rows: Vec::new(),
+        list_marker: String::new(),
+        list_level: 0,
+        list_item: false,
+        list_buf: Vec::new(),
+        list_ordered: None,
+        row_header: false,
+        header_row: None,
+        budget: ImageBudget::new(limits),
+        warnings: Vec::new(),
+        in_table: false,
+    };
+    r.run()?;
+    r.finish()?;
+    let Reader { out, mut warnings, title, .. } = r;
+    warnings.dedup();
+    Ok(Parsed { doc: Doc { title: title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()), blocks: out, date1904: false }, warnings })
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    i: usize,
+    out: Vec<Block>,
+    cur: Vec<Inline>,
+    st: State,
+    stack: Vec<State>,
+    
+    skip: usize,
+    cp: Codepage,
+    
+    styles: HashMap<u32, String>,
+    
+    pending_style: Option<u32>,
+    style_buf: String,
+    style: Option<u32>,
+    title: Option<String>,
+    field: Option<String>,
+    field_text: String,
+    pic: Option<(Option<u64>, Option<u64>)>,
+    pic_hex: Vec<u8>,
+    row: Vec<String>,
+    rows: Vec<Vec<String>>,
+    
+    list_marker: String,
+    
+    
+    list_level: u8,
+    list_item: bool,
+    
+    
+    list_buf: Vec<(u8, Vec<Inline>)>,
+    list_ordered: Option<bool>,
+    row_header: bool,
+    header_row: Option<Vec<String>>,
+    budget: ImageBudget,
+    warnings: Vec<String>,
+    in_table: bool,
+}
+
+impl Reader<'_> {
+    fn warn(&mut self, msg: impl Into<String>) {
+        let m = msg.into();
+        if !self.warnings.contains(&m) && self.warnings.len() < 100 {
+            self.warnings.push(m);
+        }
+    }
+
+    fn run(&mut self) -> Result<(), Error> {
+        while self.i < self.b.len() {
+            match self.b[self.i] {
+                b'{' => {
+                    self.i += 1;
+                    if self.stack.len() >= MAX_GROUP_DEPTH {
+                        return Err(Error::Limit { what: "RTF group nesting", limit: MAX_GROUP_DEPTH as u64 });
+                    }
+                    self.stack.push(self.st.clone());
+                }
+                b'}' => {
+                    self.i += 1;
+                    self.close_group()?;
+                }
+                b'\\' => {
+                    self.i += 1;
+                    self.control()?;
+                }
+                b'\r' | b'\n' => self.i += 1,
+                c => {
+                    self.i += 1;
+                    self.text_byte(c);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    
+    fn close_group(&mut self) -> Result<(), Error> {
+        match self.st.dest {
+            Dest::FieldInst => {
+                
+                
+                if !self.field_text.trim().is_empty() {
+                    self.field = parse_hyperlink(&self.field_text);
+                }
+                self.field_text.clear();
+            }
+            Dest::Pict => self.finish_picture()?,
+            Dest::FieldResult => {
+                self.st.fmt.link = None;
+            }
+            _ => {}
+        }
+        match self.stack.pop() {
+            Some(prev) => self.st = prev,
+            None => self.st = State::default(),
+        }
+        Ok(())
+    }
+
+    fn control(&mut self) -> Result<(), Error> {
+        let Some(&c) = self.b.get(self.i) else { return Ok(()) };
+        if !c.is_ascii_alphabetic() {
+            self.i += 1;
+            match c {
+                b'\\' | b'{' | b'}' => self.text_byte(c),
+                b'\'' => {
+                    
+                    let hex = self.b.get(self.i..self.i + 2).map(|h| String::from_utf8_lossy(h).into_owned()).unwrap_or_default();
+                    self.i = (self.i + 2).min(self.b.len());
+                    if let Ok(v) = u8::from_str_radix(hex.trim(), 16) {
+                        self.text_byte(v);
+                    }
+                }
+                b'*' => self.st.dest = Dest::Skip,
+                b'~' => self.char('\u{a0}'),
+                b'_' => self.char('\u{2011}'),
+                b'\r' | b'\n' => self.char('\n'),
+                
+                _ => {}
+            }
+            return Ok(());
+        }
+        let start = self.i;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_alphabetic() {
+            self.i += 1;
+        }
+        let word = String::from_utf8_lossy(&self.b[start..self.i]).to_ascii_lowercase();
+        let mut negative = false;
+        if self.b.get(self.i) == Some(&b'-') {
+            negative = true;
+            self.i += 1;
+        }
+        let digits = self.i;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+            self.i += 1;
+        }
+        let mut param: Option<i64> = None;
+        if self.i > digits {
+            let text = String::from_utf8_lossy(&self.b[digits..self.i]);
+            match text.parse::<i64>() {
+                Ok(n) => param = Some(if negative { -n } else { n }),
+                Err(_) => {
+                    
+                    self.warn("a control word's number was too large to read and was clipped");
+                    param = Some(if negative { i64::MIN } else { i64::MAX });
+                }
+            }
+        }
+        if self.b.get(self.i) == Some(&b' ') {
+            self.i += 1;
+        }
+        self.word(&word, param)?;
+        Ok(())
+    }
+
+    fn word(&mut self, w: &str, p: Option<i64>) -> Result<(), Error> {
+        let n = p.unwrap_or(0);
+        let on = p != Some(0);
+        match w {
+            
+            "stylesheet" => {
+                self.st.dest = Dest::Skip;
+                self.st.in_stylesheet = true;
+            }
+            "fonttbl" | "colortbl" | "info" | "header" | "headerl" | "headerr" | "headerf" | "footer"
+            | "footerl" | "footerr" | "footerf" | "footnote" | "object" | "objdata" | "listtable" | "listoverridetable"
+            | "rsidtbl" | "generator" | "xmlnstbl" | "themedata" | "colorschememapping" | "latentstyles" | "datastore"
+            | "mmathpr" | "pgdsctbl" | "filetbl" | "revtbl" | "xmlopen" | "private" | "nonshppict" | "shppict" => {
+                self.st.dest = Dest::Skip
+            }
+            "listtext" => {
+                self.list_marker.clear();
+                self.list_item = true;
+                self.st.dest = Dest::ListText;
+            }
+            "pict" => {
+                self.st.dest = Dest::Pict;
+                self.pic = Some((None, None));
+                self.pic_hex.clear();
+            }
+            "fldinst" => {
+                self.st.dest = Dest::FieldInst;
+                self.field_text.clear();
+            }
+            "fldrslt" => {
+                self.st.dest = Dest::FieldResult;
+                self.st.fmt.link = self.field.clone();
+            }
+            "title" if self.st.dest == Dest::Skip => self.st.dest = Dest::Title,
+            
+            
+            "bin" => {
+                let take = u64::try_from(n).unwrap_or(0).min(MAX_BIN) as usize;
+                if u64::try_from(n).unwrap_or(0) > MAX_BIN {
+                    self.warn("a binary run was longer than the limit and was cut");
+                }
+                self.i = (self.i + take).min(self.b.len());
+            }
+            "uc" => self.st.uc = n.clamp(0, 16) as usize,
+            "u" => {
+                
+                let code = if n < 0 { n + 65536 } else { n };
+                if let Some(c) = u32::try_from(code).ok().and_then(char::from_u32) {
+                    self.char(c);
+                }
+                self.skip = self.st.uc;
+            }
+            "ansicpg" => {
+                self.cp = match n {
+                    1256 => Codepage::Cp1256,
+                    1252 | 0 => Codepage::Cp1252,
+                    other => {
+                        self.warn(format!("the text is in code page {other}, which is read as Windows-1252"));
+                        Codepage::Cp1252
+                    }
+                }
+            }
+            "picwgoal" => {
+                if let Some(pic) = self.pic.as_mut() {
+                    pic.0 = u64::try_from(n).ok().map(|v| v * EMU_PER_TWIP);
+                }
+            }
+            "pichgoal" => {
+                if let Some(pic) = self.pic.as_mut() {
+                    pic.1 = u64::try_from(n).ok().map(|v| v * EMU_PER_TWIP);
+                }
+            }
+            "pngblip" | "jpegblip" | "emfblip" | "wmetafile" | "macpict" | "dibitmap" | "wbitmap" => {}
+            
+            "s" if p.is_some() && self.st.in_stylesheet => {
+                self.finish_style();
+                self.pending_style = u32::try_from(n).ok();
+                self.style_buf.clear();
+            }
+
+            
+            _ if self.st.dest != Dest::Text => {}
+            "s" if p.is_some() => self.style = Some(n as u32),
+            "outlinelevel" => self.st.heading = Some((n.clamp(0, 5) + 1) as u8),
+            
+            "ls" => self.list_item = true,
+            "ilvl" => self.list_level = n.clamp(0, 8) as u8,
+            
+            "b" => self.st.fmt.bold = on,
+            "i" => self.st.fmt.italic = on,
+            "plain" => {
+                self.st.fmt = Fmt::default();
+                self.style = None;
+                self.st.heading = None;
+            }
+            "pard" => {
+                self.st.heading = None;
+                self.style = None;
+            }
+            "par" => self.paragraph(),
+            "line" => self.char('\n'),
+            "tab" => self.char('\t'),
+            
+            "trowd" => self.in_table = true,
+            "trhdr" => self.row_header = true,
+            "cell" => {
+                let text = take_text(&mut self.cur);
+                self.row.push(text);
+            }
+            "row" => {
+                let text = take_text(&mut self.cur);
+                if !text.is_empty() {
+                    self.row.push(text);
+                }
+                let row = std::mem::take(&mut self.row);
+                if !row.is_empty() {
+                    if self.row_header && self.header_row.is_none() {
+                        self.header_row = Some(row);
+                    } else {
+                        self.rows.push(row);
+                    }
+                }
+                self.row_header = false;
+                self.in_table = false;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn text_byte(&mut self, c: u8) {
+        if self.skip > 0 {
+            self.skip -= 1;
+            return;
+        }
+        match self.st.dest {
+            Dest::Pict => {
+                if self.pic_hex.len() < MAX_BIN as usize {
+                    self.pic_hex.push(c);
+                }
+            }
+            _ => {
+                let ch = self.cp.decode(c);
+                self.char(ch);
+            }
+        }
+    }
+
+    
+    fn char(&mut self, c: char) {
+        match self.st.dest {
+            Dest::Text | Dest::FieldResult => {
+                let mut buf = [0u8; 4];
+                let s = c.encode_utf8(&mut buf);
+                self.push_text(s);
+            }
+            Dest::FieldInst => self.field_text.push(c),
+            Dest::ListText => self.list_marker.push(c),
+            Dest::Title => self.title.get_or_insert_with(String::new).push(c),
+            Dest::Pict => {
+                let mut buf = [0u8; 4];
+                let s = c.encode_utf8(&mut buf);
+                self.pic_hex.extend_from_slice(s.as_bytes());
+            }
+            Dest::Skip => {
+                if self.st.in_stylesheet && self.pending_style.is_some() {
+                    if c == ';' {
+                        self.finish_style();
+                    } else {
+                        self.style_buf.push(c);
+                    }
+                }
+            }
+        }
+    }
+
+    
+    fn finish_style(&mut self) {
+        if let Some(n) = self.pending_style.take() {
+            let name = self.style_buf.trim().trim_end_matches(';').trim().to_ascii_lowercase();
+            if !name.is_empty() {
+                self.styles.insert(n, name);
+            }
+        }
+        self.style_buf.clear();
+    }
+
+    fn push_text(&mut self, s: &str) {
+        if let Some(last) = self.cur.last_mut()
+            && last.bold == self.st.fmt.bold
+            && last.italic == self.st.fmt.italic
+            && last.link == self.st.fmt.link
+        {
+            last.text.push_str(s);
+            return;
+        }
+        self.cur.push(Inline {
+            text: s.to_string(),
+            bold: self.st.fmt.bold,
+            italic: self.st.fmt.italic,
+            code: false,
+            link: self.st.fmt.link.clone(),
+        });
+    }
+
+    
+    fn paragraph(&mut self) {
+        if self.in_table {
+            
+            trim(&mut self.cur);
+            return;
+        }
+        let mut inl = std::mem::take(&mut self.cur);
+        trim(&mut inl);
+        
+        
+        let marker = std::mem::take(&mut self.list_marker);
+        let item = self.list_item;
+        self.list_item = false;
+        if !inl.is_empty() && (item || !marker.trim().is_empty()) {
+            let ordered = marker.chars().any(|c| c.is_ascii_digit());
+            if self.list_ordered != Some(ordered) {
+                self.flush_list();
+                self.list_ordered = Some(ordered);
+            }
+            self.list_buf.push((self.list_level, inl));
+            return;
+        }
+        self.flush_list();
+        let level = self
+            .st
+            .heading
+            .or_else(|| self.style.and_then(|s| heading_of(self.styles.get(&s).map(String::as_str))))
+            .map(|l| l.clamp(1, 6));
+        self.flush_table();
+        if inl.is_empty() {
+            return;
+        }
+        match level {
+            Some(l) => self.out.push(Block::Heading(l, inl)),
+            None => self.out.push(Block::Para(inl)),
+        }
+    }
+
+    
+    fn flush_list(&mut self) {
+        if self.list_buf.is_empty() {
+            return;
+        }
+        let items = std::mem::take(&mut self.list_buf);
+        let ordered = self.list_ordered.take().unwrap_or(false);
+        self.out.push(Block::List { ordered, items });
+    }
+
+    fn flush_table(&mut self) {
+        if self.rows.is_empty() && self.header_row.is_none() {
+            return;
+        }
+        let header = self.header_row.take();
+        let rows = std::mem::take(&mut self.rows);
+        self.out.push(Block::table(header, rows));
+    }
+
+    fn finish_picture(&mut self) -> Result<(), Error> {
+        let (w, h) = self.pic.take().unwrap_or((None, None));
+        let hex = std::mem::take(&mut self.pic_hex);
+        let bytes = hex_decode(&hex);
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        self.budget.admit(bytes.len() as u64)?;
+        let Some(_media) = images::media_type(&bytes) else {
+            self.warn("a picture in the document is in a format this reader does not know and was dropped");
+            return Ok(());
+        };
+        self.budget.charge(bytes.len() as u64)?;
+        self.paragraph();
+        self.out.push(Block::Image { alt: String::new(), src: format!("picture-{}", self.out.len() + 1), data: images::image_data(bytes, w, h) });
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), Error> {
+        self.paragraph();
+        self.flush_list();
+        self.flush_table();
+        Ok(())
+    }
+}
+
+
+fn hex_decode(hex: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    let mut half: Option<u8> = None;
+    for &c in hex {
+        let v = match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            b'A'..=b'F' => c - b'A' + 10,
+            b' ' | b'\r' | b'\n' | b'\t' => continue,
+            _ => continue,
+        };
+        match half.take() {
+            Some(hi) => out.push((hi << 4) | v),
+            None => half = Some(v),
+        }
+    }
+    out
+}
+
+fn take_text(cur: &mut Vec<Inline>) -> String {
+    let mut inl = std::mem::take(cur);
+    trim(&mut inl);
+    let mut s = String::new();
+    for i in &inl {
+        s.push_str(&i.text);
+    }
+    s.trim().to_string()
+}
+
+fn trim(inl: &mut Vec<Inline>) {
+    if let Some(first) = inl.first_mut() {
+        first.text = first.text.trim_start().to_string();
+    }
+    if let Some(last) = inl.last_mut() {
+        last.text = last.text.trim_end().to_string();
+    }
+    inl.retain(|i| !i.text.is_empty());
+}
+
+
+fn heading_of(name: Option<&str>) -> Option<u8> {
+    let name = name?.trim().to_ascii_lowercase().replace("_20_", " ");
+    let rest = name.strip_prefix("heading")?.trim();
+    rest.parse::<u8>().ok().filter(|l| (1..=9).contains(l))
+}
+
+
+fn parse_hyperlink(inst: &str) -> Option<String> {
+    let t = inst.trim();
+    let rest = t.get(..9).filter(|h| h.eq_ignore_ascii_case("hyperlink")).map(|_| &t[9..])?;
+    let start = rest.find('"')? + 1;
+    let end = rest[start..].find('"')? + start;
+    let url = rest.get(start..end)?.trim();
+    (!url.is_empty()).then(|| url.to_string())
+}
+
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codepage {
+    Cp1252,
+    Cp1256,
+}
+
+impl Codepage {
+    fn decode(self, b: u8) -> char {
+        match self {
+            Codepage::Cp1256 => CP1256[b as usize],
+            Codepage::Cp1252 => CP1252[b as usize],
+        }
+    }
+}
+
+static CP1252: [char; 256] = {
+    let mut t = ['\u{0}'; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = i as u8 as char;
+        i += 1;
+    }
+    
+    let high: [(usize, char); 27] = [
+        (0x80, '\u{20ac}'),
+        (0x82, '\u{201a}'),
+        (0x83, '\u{192}'),
+        (0x84, '\u{201e}'),
+        (0x85, '\u{2026}'),
+        (0x86, '\u{2020}'),
+        (0x87, '\u{2021}'),
+        (0x88, '\u{2c6}'),
+        (0x89, '\u{2030}'),
+        (0x8a, '\u{160}'),
+        (0x8b, '\u{2039}'),
+        (0x8c, '\u{152}'),
+        (0x8e, '\u{17d}'),
+        (0x91, '\u{2018}'),
+        (0x92, '\u{2019}'),
+        (0x93, '\u{201c}'),
+        (0x94, '\u{201d}'),
+        (0x95, '\u{2022}'),
+        (0x96, '\u{2013}'),
+        (0x97, '\u{2014}'),
+        (0x98, '\u{2dc}'),
+        (0x99, '\u{2122}'),
+        (0x9a, '\u{161}'),
+        (0x9b, '\u{203a}'),
+        (0x9c, '\u{153}'),
+        (0x9e, '\u{17e}'),
+        (0x9f, '\u{178}'),
+    ];
+    let mut k = 0;
+    while k < high.len() {
+        t[high[k].0] = high[k].1;
+        k += 1;
+    }
+    t
+};
+
+static CP1256: [char; 256] = {
+    let mut t = ['\u{0}'; 256];
+    let mut i = 0;
+    while i < 128 {
+        t[i] = i as u8 as char;
+        i += 1;
+    }
+    let high: [char; 128] = [
+        '\u{20ac}', '\u{67e}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}',
+        '\u{2030}', '\u{679}', '\u{2039}', '\u{152}', '\u{686}', '\u{698}', '\u{688}', '\u{6af}', '\u{2018}',
+        '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{6a9}', '\u{2122}', '\u{691}',
+        '\u{203a}', '\u{153}', '\u{200c}', '\u{200d}', '\u{6ba}', '\u{a0}', '\u{60c}', '\u{a2}', '\u{a3}', '\u{a4}',
+        '\u{a5}', '\u{a6}', '\u{a7}', '\u{a8}', '\u{a9}', '\u{6be}', '\u{ab}', '\u{ac}', '\u{ad}', '\u{ae}', '\u{af}',
+        '\u{b0}', '\u{b1}', '\u{b2}', '\u{b3}', '\u{b4}', '\u{b5}', '\u{b6}', '\u{b7}', '\u{b8}', '\u{b9}', '\u{61b}',
+        '\u{bb}', '\u{bc}', '\u{bd}', '\u{be}', '\u{61f}', '\u{6c1}', '\u{621}', '\u{622}', '\u{623}', '\u{624}',
+        '\u{625}', '\u{626}', '\u{627}', '\u{628}', '\u{629}', '\u{62a}', '\u{62b}', '\u{62c}', '\u{62d}', '\u{62e}',
+        '\u{62f}', '\u{630}', '\u{631}', '\u{632}', '\u{633}', '\u{634}', '\u{635}', '\u{636}', '\u{d7}', '\u{637}',
+        '\u{638}', '\u{639}', '\u{63a}', '\u{640}', '\u{641}', '\u{642}', '\u{643}', '\u{e0}', '\u{644}', '\u{e2}',
+        '\u{645}', '\u{646}', '\u{647}', '\u{648}', '\u{e7}', '\u{e8}', '\u{e9}', '\u{ea}', '\u{eb}', '\u{649}',
+        '\u{64a}', '\u{ee}', '\u{ef}', '\u{64b}', '\u{64c}', '\u{64d}', '\u{64e}', '\u{64f}', '\u{650}', '\u{651}',
+        '\u{f7}', '\u{652}', '\u{f9}', '\u{fa}', '\u{fb}', '\u{fc}', '\u{200e}', '\u{200f}', '\u{6d2}',
+    ];
+    let mut k = 0;
+    while k < 128 {
+        t[128 + k] = high[k];
+        k += 1;
+    }
+    t
+};

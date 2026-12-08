@@ -1,0 +1,166 @@
+
+
+
+
+
+
+
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RepairKind {
+    Xref { objects: usize },
+    ZipDirectory { entries: usize },
+    JpegTail,
+    Utf8 { replaced: usize },
+    
+    Cp1256 { chars: usize },
+    
+    Utf16 { chars: usize },
+    PngCrc { fixed: usize, dropped: usize },
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RefusalKind {
+    
+    InputNotFound,
+    
+    Unidentified { name_ext: String },
+    
+    
+    NotImplemented { from_ext: String, from_kind: String, to_ext: String },
+    
+    EmptyDocument,
+    
+    NoTextFound,
+    
+    ToolMissing { tool: String },
+    
+    LanguageDataMissing { lang: String },
+    
+    Unreadable { kind: String },
+    
+    WriteFailed,
+    
+    RepairFailed { what: RepairKind, inner: Box<RefusalKind> },
+    
+    Failed,
+}
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    pub kind: RefusalKind,
+    
+    pub text: String,
+}
+
+impl Refusal {
+    pub fn new(kind: RefusalKind, text: impl Into<String>) -> Refusal {
+        Refusal { kind, text: text.into() }
+    }
+
+    
+    pub fn unreadable(kind: &str, e: String) -> Refusal {
+        Refusal::new(RefusalKind::Unreadable { kind: kind.to_string() }, e)
+    }
+
+    
+    pub fn write_failed(e: String) -> Refusal {
+        Refusal::new(RefusalKind::WriteFailed, e)
+    }
+
+    
+    
+    pub fn tool_or(e: String, otherwise: RefusalKind) -> Refusal {
+        let low = e.to_lowercase();
+        
+        
+        if let Some((_, rest)) = low.split_once("language data missing:") {
+            let lang = rest
+                .split(|c: char| c == ',' || c == '\n')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            return Refusal::new(RefusalKind::LanguageDataMissing { lang }, e);
+        }
+        if low.contains("ffmpeg is not installed") {
+            return Refusal::new(RefusalKind::ToolMissing { tool: "ffmpeg".into() }, e);
+        }
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        if low.contains("cannot run tesseract:") || low.contains("the ocr engine is not installed:") {
+            return Refusal::new(RefusalKind::ToolMissing { tool: "tesseract".into() }, e);
+        }
+        
+        
+        
+        
+        
+        if low.contains("did not answer `tesseract --list-langs`") {
+            return Refusal::new(RefusalKind::Failed, e);
+        }
+        if low.starts_with("qari: model files not found") || low.starts_with("qari: needs an x86-64") || low.starts_with("qari: this cpu lacks") {
+            return Refusal::new(RefusalKind::ToolMissing { tool: "Qari".into() }, e);
+        }
+        Refusal::new(otherwise, e)
+    }
+
+    
+    
+    pub fn message(&self) -> &str {
+        &self.text
+    }
+
+    
+    pub fn with_suffix(mut self, s: &str) -> Refusal {
+        self.text.push_str(s);
+        self
+    }
+}
+
+
+impl From<&str> for Refusal {
+    fn from(e: &str) -> Refusal {
+        Refusal::new(RefusalKind::Failed, e)
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(e: String) -> Refusal {
+        Refusal::new(RefusalKind::Failed, e)
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+
+
+pub type Res<T> = Result<T, Refusal>;
+

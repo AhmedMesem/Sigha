@@ -1,0 +1,54 @@
+[workspace]
+members = ["crates/xtask"]
+
+[package]
+name = "sigha"
+version = "0.1.0"
+edition = "2024"
+description = "Offline file converter (images, documents, PDF, OCR) with first-class Arabic support"
+license = "MIT"
+# auto-discovery would name the bins after the package; they are declared below
+autobins = false
+default-run = "sigha"
+
+[lib]
+name = "fileconv"
+path = "src/lib.rs"
+
+# Two binaries, named explicitly. Auto-discovery would hand src/main.rs the
+# package name and the app would stay a second-class artefact: the window the
+# user opens is src/bin/wui.rs, so that is `sigha`, and it is the default, so
+# `cargo run --release` is the whole instruction.
+[[bin]]
+name = "sigha"
+path = "src/bin/wui.rs"
+
+# The OCR tool the codecs module used to ship from its own package.
+[[bin]]
+name = "sigha-ocr"
+path = "src/codecs/ocr/bin/ocr.rs"
+
+[dependencies]
+# No third-party crates: the merged modules brought none with them.
+
+
+
+[profile.release]
+opt-level = 2
+panic = "unwind"
+strip = true
+lto = true
+codegen-units = 1
+
+
+
+[lints.rust]
+# One edition for the merged crate: in 2021 an operation inside an unsafe fn was
+# allowed without its own block, and 2024 warns about every one of them (455
+# here). The deny-lints step runs clippy with warnings denied, so the tree would
+# stop building for a rule that never applied to this code. This says so instead
+# of adding 455 blocks in a commit that is meant to be a move.
+unsafe_op_in_unsafe_fn = "allow"
+# An expectation that is fulfilled is a held field that gained a reader: that
+# has to stop the build, or the held list is decoration.
+unfulfilled_lint_expectations = "deny"

@@ -1,0 +1,648 @@
+
+
+
+
+
+
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+
+
+const SUPER: f32 = 2.0;
+
+const SS: u32 = 4;
+
+
+
+pub fn visual(s: &str) -> String {
+    visual_dir(s, crate::core::bidi::Dir::Auto)
+}
+
+
+
+pub fn visual_ltr(s: &str) -> String {
+    visual_dir(s, crate::core::bidi::Dir::Ltr)
+}
+
+
+
+
+
+pub fn visual_dir(s: &str, dir: crate::core::bidi::Dir) -> String {
+    let mut out = String::new();
+    for (rtl, run) in crate::core::bidi::visual_runs_dir(s, dir) {
+        if rtl {
+            let mirrored: String = run
+                .chars()
+                .map(|c| crate::core::bidi::mirror(c).unwrap_or(c))
+                .collect();
+            let shaped = crate::shape::shape_run(&mirrored);
+            out.push_str(&crate::shape::rev_clusters(&shaped));
+        } else {
+            out.push_str(&run);
+        }
+    }
+    
+    
+    
+    
+    
+    out.retain(|c| !is_bidi_control(c));
+    out
+}
+
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200E}' | '\u{200F}' | '\u{061C}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+    )
+}
+
+
+#[derive(Default)]
+struct Polygons {
+    done: Vec<Vec<(f32, f32)>>,
+    cur: Vec<(f32, f32)>,
+}
+
+impl Polygons {
+    fn flush(&mut self) {
+        if self.cur.len() >= 3 {
+            self.done.push(std::mem::take(&mut self.cur));
+        } else {
+            self.cur.clear();
+        }
+    }
+}
+
+impl crate::core::font::OutlineSink for Polygons {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.flush();
+        self.cur.push((x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.cur.push((x, y));
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let Some(&(x0, y0)) = self.cur.last() else { return };
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            let u = 1.0 - t;
+            self.cur.push((
+                u * u * x0 + 2.0 * u * t * x1 + t * t * x,
+                u * u * y0 + 2.0 * u * t * y1 + t * t * y,
+            ));
+        }
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let Some(&(x0, y0)) = self.cur.last() else { return };
+        for i in 1..=12 {
+            let t = i as f32 / 12.0;
+            let u = 1.0 - t;
+            self.cur.push((
+                u * u * u * x0 + 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t * x,
+                u * u * u * y0 + 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t * y,
+            ));
+        }
+    }
+    fn close(&mut self) {
+        self.flush();
+    }
+}
+
+
+
+
+
+
+pub const FONT_CFF_UNSUPPORTED: &str = "font_cff_unsupported";
+pub const FONT_COLLECTION_UNSUPPORTED: &str = "font_collection_unsupported";
+pub const FONT_UNREADABLE: &str = "font_unreadable";
+
+fn refusal_key(r: crate::core::font::FontRefusal) -> &'static str {
+    use crate::core::font::FontRefusal as R;
+    match r {
+        R::Cff => FONT_CFF_UNSUPPORTED,
+        R::Collection => FONT_COLLECTION_UNSUPPORTED,
+        R::Unreadable => FONT_UNREADABLE,
+    }
+}
+
+thread_local! {
+    
+    
+    static REFUSED: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
+}
+
+
+
+pub fn refused_fonts() -> Vec<(&'static str, &'static str)> {
+    REFUSED.with(|r| r.borrow().clone())
+}
+
+
+
+
+
+
+pub(crate) struct Face {
+    font: crate::font_parse::Font,
+    
+    
+    layout: crate::font_layout::FontLayout,
+}
+
+impl Face {
+    
+    pub(crate) fn load(rel: &'static str, bytes: &'static [u8]) -> Option<Face> {
+        let face = Face::parse(bytes);
+        if face.is_none() {
+            let key = refusal_key(crate::core::font::refusal_of(bytes));
+            REFUSED.with(|r| {
+                let mut r = r.borrow_mut();
+                if !r.iter().any(|&(f, _)| f == rel) {
+                    r.push((rel, key));
+                }
+            });
+        }
+        face
+    }
+
+    pub(crate) fn parse(bytes: &'static [u8]) -> Option<Face> {
+        let font = crate::font_parse::Font::parse(bytes).ok()?;
+        let layout = crate::font_layout::FontLayout::parse(&font).ok()?;
+        Some(Face { font, layout })
+    }
+    pub(crate) fn glyph_index(&self, c: char) -> Option<u16> {
+        self.font.glyph_index(c as u32)
+    }
+    pub(crate) fn units_per_em(&self) -> u16 {
+        self.font.units_per_em()
+    }
+    pub(crate) fn ascender(&self) -> i16 {
+        self.font.ascender()
+    }
+    pub(crate) fn descender(&self) -> i16 {
+        self.font.descender()
+    }
+    pub(crate) fn outline_glyph(
+        &self,
+        gid: u16,
+        sink: &mut dyn crate::core::font::OutlineSink,
+    ) -> Option<crate::core::font::Bbox> {
+        self.font.outline(gid, sink)
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+fn always_faces() -> Result<Vec<(&'static str, &'static [u8])>, String> {
+    static FACES: OnceLock<Result<Vec<(&'static str, &'static [u8])>, String>> = OnceLock::new();
+    FACES
+        .get_or_init(|| {
+            let mut out = Vec::new();
+            for slot in [crate::font_source::Slot::Latin, crate::font_source::Slot::Arabic] {
+                let f = crate::font_source::face(slot)?;
+                let name: &'static str = String::leak(f.origin);
+                let bytes: &'static [u8] = Vec::leak(f.bytes);
+                out.push((name, bytes));
+            }
+            Ok(out)
+        })
+        .clone()
+}
+
+
+
+
+const FONTS_OPTIONAL: &[&str] = &["fonts/NotoSansCJK-Regular.otf"];
+
+thread_local! {
+    
+    
+    static FONT_DATA: RefCell<HashMap<&'static str, Option<&'static [u8]>>> = RefCell::new(HashMap::new());
+}
+
+
+
+
+
+
+
+
+
+
+pub fn can_draw(s: &str) -> bool {
+    let Some(faces) = faces_for(s) else { return false };
+    s.chars()
+        .filter(|c| !c.is_whitespace())
+        .all(|c| faces.iter().any(|f| f.glyph_index(c).is_some()))
+}
+
+pub(crate) fn font_bytes(rel: &'static str) -> Option<&'static [u8]> {
+    FONT_DATA.with(|d| {
+        d.borrow_mut()
+            .entry(rel)
+            .or_insert_with(|| {
+                crate::util::asset(rel)
+                    .and_then(|p| std::fs::read(p).ok())
+                    .map(|v| &*Vec::leak(v))
+            })
+            .to_owned()
+    })
+}
+
+
+
+fn faces_for(shown: &str) -> Option<Vec<Face>> {
+    let mut faces: Vec<Face> = always_faces()
+        .ok()?
+        .into_iter()
+        .map(|(_, b)| Face::parse(b))
+        .collect::<Option<_>>()?;
+    let uncovered = |faces: &[Face]| {
+        shown
+            .chars()
+            .any(|c| !c.is_whitespace() && faces.iter().all(|f| f.glyph_index(c).is_none()))
+    };
+    for &rel in FONTS_OPTIONAL {
+        if !uncovered(&faces) {
+            break;
+        }
+        if let Some(f) = font_bytes(rel).and_then(|b| Face::load(rel, b)) {
+            faces.push(f);
+        }
+    }
+    Some(faces)
+}
+
+
+fn faces_and_bytes(
+    shown: &str,
+) -> Option<(Vec<&'static [u8]>, Vec<Face>)> {
+    let mut blobs: Vec<&'static [u8]> = Vec::new();
+    let mut faces: Vec<Face> = Vec::new();
+    for (name, b) in always_faces().ok()? {
+        faces.push(Face::load(name, b)?);
+        blobs.push(b);
+    }
+    let uncovered = |faces: &[Face]| {
+        shown
+            .chars()
+            .any(|c| !c.is_whitespace() && faces.iter().all(|f| f.glyph_index(c).is_none()))
+    };
+    for &rel in FONTS_OPTIONAL {
+        if !uncovered(&faces) {
+            break;
+        }
+        if let Some(b) = font_bytes(rel) {
+            if let Some(f) = Face::load(rel, b) {
+                faces.push(f);
+                blobs.push(b);
+            }
+        }
+    }
+    Some((blobs, faces))
+}
+
+
+pub struct Glyph {
+    pub font: usize,
+    pub gid: u16,
+    
+    pub advance: f32,
+    
+    pub offset: f32,
+    
+    
+    pub y_off: f32,
+}
+
+
+pub struct GlyphRun {
+    pub rtl: bool,
+    pub glyphs: Vec<Glyph>,
+}
+
+
+
+
+
+
+
+
+
+
+pub fn shaped_runs(
+    text: &str,
+    size_dev: f32,
+    dir: crate::core::bidi::Dir,
+    faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
+) -> Vec<(bool, Vec<Glyph>)> {
+    let mut runs: Vec<(bool, Vec<Glyph>)> = Vec::new();
+    for (rtl, shown) in shown_runs(text, dir) {
+        let mut glyphs: Vec<Glyph> = Vec::new();
+        let segments = face_segments(&shown, faces);
+        
+        
+        
+        let order: Vec<usize> = if rtl {
+            (0..segments.len()).rev().collect()
+        } else {
+            (0..segments.len()).collect()
+        };
+        for si in order {
+            let (face, seg) = &segments[si];
+            let Some(fi) = *face else {
+                
+                
+                
+                
+                let Some(gid) = faces[0].0.glyph_index(' ' as u32) else { continue };
+                for _ in seg.chars() {
+                    glyphs.push(Glyph {
+                        font: 0,
+                        gid,
+                        advance: size_dev * 0.25,
+                        offset: 0.0,
+                        y_off: 0.0,
+                    });
+                }
+                continue;
+            };
+            let (f, layout) = faces[fi];
+            let scale = size_dev / f.units_per_em() as f32;
+            let Some(shaped) = shape_segment(f, Some(layout), seg, rtl) else { continue };
+            for (gid, adv, xo, yo) in shaped {
+                glyphs.push(Glyph {
+                    font: fi,
+                    gid,
+                    advance: adv as f32 * scale,
+                    offset: xo as f32 * scale,
+                    y_off: yo as f32 * scale,
+                });
+            }
+        }
+        runs.push((rtl, glyphs));
+    }
+    runs
+}
+
+
+
+
+
+
+
+
+
+
+
+
+pub fn glyph_runs(
+    text: &str,
+    px: f32,
+    dir: crate::core::bidi::Dir,
+) -> Option<(Vec<GlyphRun>, Vec<&'static [u8]>)> {
+    let shown_runs = shown_runs(text, dir);
+    if shown_runs.is_empty() {
+        return None;
+    }
+    let all: String = shown_runs.iter().map(|(_, s)| s.as_str()).collect();
+    let (blobs, faces) = faces_and_bytes(&all)?;
+    let parsed: Vec<(&crate::font_parse::Font, &crate::font_layout::FontLayout)> =
+        faces.iter().map(|f| (&f.font, &f.layout)).collect();
+    let runs: Vec<GlyphRun> = shaped_runs(text, px * SUPER, dir, &parsed)
+        .into_iter()
+        .map(|(rtl, glyphs)| GlyphRun { rtl, glyphs })
+        .collect();
+    Some((runs, blobs))
+}
+
+
+
+
+pub fn shown_runs(text: &str, dir: crate::core::bidi::Dir) -> Vec<(bool, String)> {
+    let mut out: Vec<(bool, String)> = Vec::new();
+    for (rtl, run) in crate::core::bidi::visual_runs_dir(text, dir) {
+        if run.is_empty() {
+            continue;
+        }
+        let mut shown: String = if rtl {
+            run.chars()
+                .map(|c| crate::core::bidi::mirror(c).unwrap_or(c))
+                .collect()
+        } else {
+            run.to_string()
+        };
+        shown.retain(|c| !is_bidi_control(c));
+        if shown.is_empty() {
+            continue;
+        }
+        out.push((rtl, shown));
+    }
+    out
+}
+
+
+
+
+pub fn shape_segment(
+    font: &crate::font_parse::Font,
+    layout: Option<&crate::font_layout::FontLayout>,
+    seg: &str,
+    rtl: bool,
+) -> Option<Vec<(u16, i32, i32, i32)>> {
+    let shaper = match layout {
+        Some(l) => crate::shaper::Shaper::with_layout(font, seg, rtl, l),
+        None => crate::shaper::Shaper::new(font, seg, rtl),
+    };
+    let shaped = shaper.shape_positioned_text(seg).ok()?;
+    Some(
+        shaped
+            .into_iter()
+            .map(|(gid, adv, xo, yo, _src)| (gid, adv, xo, yo))
+            .collect(),
+    )
+}
+
+
+
+
+
+
+
+pub fn face_segments(
+    shown: &str,
+    faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
+) -> Vec<(Option<usize>, String)> {
+    let arabic = shown.chars().any(crate::script::is_arabic_letter);
+    let primary = if arabic {
+        faces
+            .iter()
+            .position(|f| f.0.glyph_index('\u{0627}' as u32).is_some())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut out: Vec<(Option<usize>, String)> = Vec::new();
+    for c in shown.chars() {
+        let fi = if faces[primary].0.glyph_index(c as u32).is_some() {
+            Some(primary)
+        } else {
+            (0..faces.len()).find(|&i| faces[i].0.glyph_index(c as u32).is_some())
+        };
+        match out.last_mut() {
+            Some((last, s)) if *last == fi => s.push(c),
+            _ => out.push((fi, c.to_string())),
+        }
+    }
+    out
+}
+
+
+pub struct Rendered {
+    pub image: crate::pix::Rgba8,
+    
+    pub size: (f32, f32),
+}
+
+
+pub fn render(text: &str, px: f32, rgb: [u8; 3]) -> Option<Rendered> {
+    render_dir(text, px, rgb, crate::core::bidi::Dir::Auto)
+}
+
+
+pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::core::bidi::Dir) -> Option<Rendered> {
+    let (runs, blobs) = glyph_runs(text, px, dir)?;
+    if runs.iter().all(|r| r.glyphs.is_empty()) {
+        return None;
+    }
+    let faces: Vec<Face> = blobs.iter().map(|b| Face::parse(b)).collect::<Option<_>>()?;
+    
+    let scales: Vec<f32> = faces
+        .iter()
+        .map(|f| px * SUPER / f.units_per_em() as f32)
+        .collect();
+    let base_y = faces
+        .iter()
+        .zip(&scales)
+        .map(|(f, s)| f.ascender() as f32 * s)
+        .fold(0.0f32, f32::max);
+    let bottom = faces
+        .iter()
+        .zip(&scales)
+        .map(|(f, s)| -(f.descender() as f32) * s)
+        .fold(0.0f32, f32::max);
+
+    
+    
+    
+    let mut cursor = 0.0f32;
+    let mut edges: Vec<(f32, f32, f32, f32)> = Vec::new();
+    for run in &runs {
+        for g in &run.glyphs {
+            let Some(face) = faces.get(g.font) else { continue };
+            let scale = scales[g.font];
+            let ox = cursor + g.offset;
+            let oy = g.y_off;
+            let mut polys = Polygons::default();
+            face.outline_glyph(g.gid, &mut polys);
+            polys.flush();
+            for poly in &polys.done {
+                let pts: Vec<(f32, f32)> = poly
+                    .iter()
+                    .map(|&(x, y)| (ox + x * scale, base_y - y * scale - oy))
+                    .collect();
+                for i in 0..pts.len() {
+                    let (x0, y0) = pts[i];
+                    let (x1, y1) = pts[(i + 1) % pts.len()];
+                    if y0 != y1 {
+                        edges.push((x0, y0, x1, y1));
+                    }
+                }
+            }
+            cursor += g.advance;
+        }
+    }
+    if edges.is_empty() {
+        return None;
+    }
+
+    let w = cursor.ceil().max(1.0) as u32 + 1;
+    let h = (base_y + bottom).ceil().max(1.0) as u32 + 1;
+    let mut cov = vec![0u16; (w * h) as usize];
+
+    
+    let mut xs: Vec<f32> = Vec::new();
+    for py in 0..h {
+        for sy in 0..SS {
+            let y = py as f32 + (sy as f32 + 0.5) / SS as f32;
+            xs.clear();
+            for &(x0, y0, x1, y1) in &edges {
+                if (y0 <= y && y < y1) || (y1 <= y && y < y0) {
+                    xs.push(x0 + (y - y0) * (x1 - x0) / (y1 - y0));
+                }
+            }
+            if xs.len() < 2 {
+                continue;
+            }
+            xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            for span in xs.as_chunks::<2>().0 {
+                let (a, b) = (span[0], span[1]);
+                let first = a.floor().max(0.0) as u32;
+                let last = (b.ceil() as u32).min(w);
+                if first < last {
+                    fill_span(&mut cov, w, py, first, last, a, b);
+                }
+            }
+        }
+    }
+
+    let full = (SS * SS) as u16;
+    let mut image = crate::pix::Rgba8::new(w, h);
+    for (i, px) in image.pixels_mut().enumerate() {
+        let a = (cov[i].min(full) as u32 * 255 / full as u32) as u8;
+        *px = [rgb[0], rgb[1], rgb[2], a];
+    }
+    Some(Rendered {
+        image,
+        size: (w as f32 / SUPER, h as f32 / SUPER),
+    })
+}
+
+
+fn span_scalar(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32, b: f32) {
+    let base_i = (row * w) as usize;
+    for p in first..last {
+        let mut inside = 0u16;
+        for sx in 0..SS {
+            let x = p as f32 + (sx as f32 + 0.5) / SS as f32;
+            if x >= a && x < b {
+                inside += 1;
+            }
+        }
+        cov[base_i + p as usize] = cov[base_i + p as usize].saturating_add(inside);
+    }
+}
+
+#[inline]
+fn fill_span(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32, b: f32) {
+    span_scalar(cov, w, row, first, last, a, b);
+}
+

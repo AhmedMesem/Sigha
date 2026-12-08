@@ -1,0 +1,162 @@
+
+
+
+
+
+
+
+
+
+
+use crate::core::presentation_data;
+
+pub fn is_arabic_letter(c: char) -> bool {
+    matches!(c as u32,
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+}
+
+pub fn is_rtl(c: char) -> bool {
+    is_arabic_letter(c)  || matches!(c as u32, 0x0700..=0x074F | 0x0780..=0x07BF | 0x1E900..=0x1E95F)
+}
+
+pub fn is_latin_letter(c: char) -> bool {
+    c.is_ascii_alphabetic() || matches!(c as u32, 0x00C0..=0x024F | 0x0370..=0x04FF)
+}
+
+
+pub fn counts(s: &str) -> (usize, usize) {
+    let mut r = 0;
+    let mut l = 0;
+    for c in s.chars() {
+        if is_rtl(c) {
+            r += 1;
+        } else if is_latin_letter(c) {
+            l += 1;
+        }
+    }
+    (r, l)
+}
+
+
+pub fn is_rtl_text(s: &str) -> bool {
+    let (r, l) = counts(s);
+    r > 0 && r >= l
+}
+
+
+
+
+
+
+
+pub fn presentation_to_base(s: &str) -> String {
+    if !s.chars().any(|c| (0xFB50..=0xFEFF).contains(&(c as u32))) {
+        return s.to_string();
+    }
+    let table = presentation_data::DECOMP;
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let u = c as u32;
+        if (0xFB50..=0xFDFF).contains(&u) || (0xFE70..=0xFEFC).contains(&u) {
+            if let Ok(i) = table.binary_search_by_key(&u, |e| e.0) {
+                let d = table.get(i).map(|e| e.1).unwrap_or("");
+                let d = match d.strip_prefix(' ') {
+                    Some(rest) if rest.chars().next().is_some_and(|m| ('\u{064B}'..='\u{0652}').contains(&m)) => rest,
+                    _ => d,
+                };
+                out.push_str(d);
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+
+pub fn strip_tatweel(s: &str) -> String {
+    s.replace('\u{0640}', "")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DigitMode {
+    Keep,
+    Ascii,
+    Arabic,
+}
+
+impl DigitMode {
+    pub fn parse(s: &str) -> Option<DigitMode> {
+        match s {
+            "keep" => Some(DigitMode::Keep),
+            "ascii" | "latin" => Some(DigitMode::Ascii),
+            "arabic" | "ar" | "hindi" => Some(DigitMode::Arabic),
+            _ => None,
+        }
+    }
+}
+
+fn map_digit(c: char, to_ascii: bool) -> Option<char> {
+    let u = c as u32;
+    
+    if (0x0660..=0x0669).contains(&u) || (0x06F0..=0x06F9).contains(&u) {
+        let d = (u % 16) as u8;
+        if to_ascii {
+            return Some((b'0' + d) as char);
+        }
+    }
+    if c.is_ascii_digit() && !to_ascii {
+        return char::from_u32(0x0660 + (c as u32 - u32::from(b'0')));
+    }
+    None
+}
+
+pub fn map_digits(s: &str, mode: DigitMode) -> String {
+    match mode {
+        DigitMode::Keep => s.to_string(),
+        DigitMode::Ascii => s
+            .chars()
+            .map(|c| map_digit(c, true).unwrap_or(c))
+            .collect(),
+        DigitMode::Arabic => s
+            .chars()
+            .map(|c| map_digit(c, false).unwrap_or(c))
+            .collect(),
+    }
+}
+
+
+pub fn tidy_spaces(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_space = false;
+    for c in s.chars() {
+        let is_sp = c == ' ' || c == '\t' || c == '\u{00a0}';
+        if is_sp {
+            if !prev_space {
+                out.push(' ');
+            }
+            prev_space = true;
+        } else {
+            prev_space = false;
+            out.push(c);
+        }
+    }
+    let mut out = out.trim().to_string();
+    for p in [
+        "،", "؛", "؟", ",", ";", "?", "!", ".", ":", ")", "]", "»",
+    ] {
+        out = out.replace(&format!(" {}", p), p);
+    }
+    for p in ["(", "[", "«"] {
+        out = out.replace(&format!("{} ", p), p);
+    }
+    out
+}
+
+
+
+pub fn mostly_latin(s: &str) -> bool {
+    let (r, l) = counts(s);
+    l > 0 && l >= r
+}
+

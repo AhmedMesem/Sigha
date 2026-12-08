@@ -1,0 +1,199 @@
+name: verify
+
+# What each job proves, and what it does not, is in the summary step of each job.
+# Read it before treating a green run as evidence about a platform.
+
+on:
+  # Twice a week-ish, and by hand: no push and no pull_request trigger, because
+  # the check that gates a landing runs on the machine doing the work.
+  #
+  # The minutes are 7, not 0, on purpose: GitHub queues scheduled runs heavily at
+  # the top of the hour, and an offset minute gets the run started closer to the
+  # time it names. 09:07 and 21:07 Africa/Cairo are 07:07 and 19:07 UTC.
+  #
+  # `github.event.schedule` carries the cron string that fired, which is the only
+  # way the two entries are distinguishable in a job condition.
+  schedule:
+    - cron: '7 7 * * *'     # daily, 09:07 Cairo: linux and windows
+    - cron: '7 19 * * 1'    # Monday, 21:07 Cairo: macOS alone
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing here needs a secret, a token or a cache.
+
+jobs:
+  linux:
+    name: linux-gnu (build, analyzer, capture settles)
+    runs-on: ubuntu-latest
+    # Daily and on a manual dispatch; the Monday entry is macOS alone, so an
+    # unconditional linux job would run twice on Mondays.
+    #
+    # The condition is on the job, not on the workflow's `on:` block, on purpose:
+    # gating the trigger would make the check silently stop existing rather than
+    # show as skipped, and a missing check reads exactly like a passing one.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 7 * * *'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: build (host)
+        run: cargo build --bin sigha
+
+      - name: the bar a landing is measured by
+        # The analyzer component is installed here because a bare runner does not
+        # have it, and its absence reads as a failure of the tree rather than a
+        # missing tool.
+        #
+        # `ra-real --fail-on-errors` is the same read as `rust-analyzer
+        # diagnostics .`, filtered to what the tree means to have: that command
+        # exits 1 whenever any diagnostic exists, and this tree always carries
+        # two standing remove-unnecessary-else lints, so it would be red on every
+        # run by construction.
+        run: |
+          rustup component add rust-analyzer
+          cargo check --offline --workspace --all-targets
+          cargo xtask ra-real --fail-on-errors
+
+      - name: the capture settles, across two processes
+        # Two invocations of the same binary, back to back on one X display, must
+        # produce the same still: the process boundary is the variable that
+        # matters. A mismatch is not a change in what is drawn - it means the
+        # shot was taken before the scene finished its outstanding work, so no
+        # still from this run can be trusted. Fix the capture; do not re-record.
+        run: |
+          set -euo pipefail
+          command -v Xvfb >/dev/null || sudo apt-get install -y -qq xvfb
+          Xvfb :98 -screen 0 1600x1000x24 &
+          sleep 2
+          export DISPLAY=:98 SIGHA_BACKEND=cpu
+          ./target/debug/sigha --shot /tmp/settle-tree.png
+          ./target/debug/sigha --shot /tmp/settle-tree-again.png
+          a=$(md5sum /tmp/settle-tree.png | awk '{print $1}')
+          b=$(md5sum /tmp/settle-tree-again.png | awk '{print $1}')
+          echo "settle: $a $b"
+          if [ "$a" != "$b" ]; then
+            echo "::error::the tree still differs between two runs of the same binary on the same display ($a vs $b). The process is the only variable left, so this is the capture not settling - the shot was taken before the scene finished its outstanding work - not the drawing changing. No still from this run is trustworthy. Do not re-record the hashes; fix the capture."
+            exit 1
+          fi
+
+      - name: type-check the macOS window layer (types only)
+        # cargo check does not link, so it needs no macOS SDK. It proves the
+        # macOS arms type-check and every match is exhaustive; it does not prove
+        # a selector, struct layout or framework symbol is real.
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo check --locked --target x86_64-apple-darwin
+          cargo check --locked --target aarch64-apple-darwin
+
+      - name: what this job proved
+        if: always()
+        run: |
+          {
+            echo "### linux-gnu"
+            echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
+            echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
+            echo "- type-checked only: the macOS window layer for x86_64 and aarch64 darwin (cargo check, no link, no SDK, nothing run)"
+            echo "- skipped: the Vulkan rows, because a hosted runner has no DRM device and no Vulkan driver that llvmpipe is pinned to here"
+            echo "- not covered: anything about Windows or macOS"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: windows (build, window shot attempted)
+    runs-on: windows-latest
+    # Daily with linux, and on a manual dispatch. Linux 18 minutes at 1x plus
+    # windows 7 minutes at 2x is about 32 weighted minutes a day, macOS at 10x once
+    # a week adds a few more, and the month lands around 1,000-1,200 against
+    # GitHub Free's 2,000 included minutes.
+    #
+    # The condition is on the job, not on the workflow's `on:` block, on purpose:
+    # gating the trigger would make the check silently stop existing rather than
+    # show as skipped, and a missing check reads exactly like a passing one.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 7 * * *'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: build
+        # The default target here is x86_64-pc-windows-msvc, and the tree has only
+        # ever been compiled for x86_64-pc-windows-gnu: a failure is a finding to
+        # report, not to work around.
+        run: cargo build --bin sigha
+
+      - name: window shot (attempted, not required)
+        # A hosted Windows runner may have no interactive desktop session, and a
+        # window cannot be created without one, so this step is allowed to fail
+        # and the summary says which happened.
+        id: shot
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $p = Start-Process -FilePath ".\target\debug\sigha.exe" -ArgumentList "--shot", "shot.png" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the window shot did not finish in 120 s" }
+          if (-not (Test-Path shot.png)) { throw "no shot.png was written" }
+          $len = (Get-Item shot.png).Length
+          Write-Output "shot.png written, $len bytes"
+          if ($len -lt 5000) { throw "shot.png is $len bytes, which is not a drawn window" }
+
+      - name: what this job proved
+        if: always()
+        run: |
+          $shot = "${{ steps.shot.outcome }}"
+          @(
+            "### windows",
+            "- ran: build for x86_64-pc-windows-msvc",
+            "- window shot: $shot (attempted, not required; a hosted runner may have no desktop session)",
+            "- skipped: every Wayland and X11 path, which is compiled only on Linux",
+            "- not covered: DPI awareness, WM_DPICHANGED, the Vulkan backend, and anything a real desktop does. This job proves the code builds on Windows. It does not prove the window works."
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+  macos:
+    name: macos (portable crates, app check)
+    runs-on: macos-latest
+    # Weekly, and on a manual dispatch: macOS bills at about ten times the Linux
+    # rate, so it is the one job worth paying for once a week.
+    #
+    # The condition is on the job, not on the workflow's `on:` block, on purpose:
+    # gating the trigger would make the check silently stop existing rather than
+    # show as skipped, and a missing check reads exactly like a passing one.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 19 * * 1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: portable crates
+        run: |
+          cargo check
+
+      - name: the app (check of the macOS window arm)
+        # A check, not a link: it compiles the macOS arms against a real SDK but
+        # never links a binary, so a wrong framework symbol is not caught here.
+        # Allowed to fail so the job reports the real state.
+        id: app
+        continue-on-error: true
+        run: cargo check --bin sigha
+
+      - name: what this job proved
+        if: always()
+        run: |
+          {
+            echo "### macos"
+            echo "- ran: check of the portable crates (formats, core, codecs) on arm64 macOS"
+            echo "- the app itself: ${{ steps.app.outcome }} (a check, not a link: it compiles the macOS window arm against a real SDK, and a wrong framework symbol would not be caught here)"
+            echo "- skipped: every window and input check, because there is no window to gate"
+          } >> "$GITHUB_STEP_SUMMARY"

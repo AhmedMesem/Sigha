@@ -1,0 +1,399 @@
+
+
+use crate::util::{ensure_parent, Res};
+
+
+
+
+
+
+
+
+
+
+
+
+pub const READ_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
+
+
+
+
+pub const CARRIES_ICC: &[&str] = &["png", "jpg", "jpeg", "webp"];
+
+
+
+
+
+
+pub const CARRIES_EXIF: &[&str] = &["jpg", "jpeg", "webp"];
+
+
+pub fn reads_ext(ext: &str) -> bool {
+    READ_EXTS.contains(&ext)
+}
+
+
+
+
+
+
+pub fn decode_bytes(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
+    if crate::tiff_read::sniff(data) {
+        return crate::tiff_read::decode(data).map_err(|e| format!("{}: {}", name, e));
+    }
+    if crate::jpeg_read::sniff(data) {
+        return crate::jpeg_read::decode(data).map_err(|e| format!("{}: {}", name, e));
+    }
+    
+    
+    if crate::png_read::is_png(data) {
+        if let Some((w, h)) = crate::png_read::dimensions(data) {
+            crate::util::check_pixels(name, w, h)?;
+        }
+        return crate::png_read::decode(data).map_err(|e| format!("{}: {}", name, e));
+    }
+    if crate::bmp_read::is_bmp(data) {
+        if let Some((w, h)) = crate::bmp_read::dimensions(data) {
+            crate::util::check_pixels(name, w, h)?;
+        }
+        return crate::bmp_read::decode(data).map_err(|e| format!("{}: {}", name, e));
+    }
+    if crate::webp::is_webp(data) {
+        if let Some((w, h)) = crate::webp::dimensions(data) {
+            crate::util::check_pixels(name, w, h)?;
+        }
+        return webp_pixels(name, data);
+    }
+    Err(not_a_picture(name, data))
+}
+
+
+
+
+
+
+
+
+fn webp_pixels(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
+    crate::webp::pixels(data)
+        .map(|picture| picture.to_pix())
+        .map_err(|e| format!("{}: {}", name, e))
+}
+
+
+
+
+fn not_a_picture(name: &str, data: &[u8]) -> String {
+    
+    
+    if data.is_empty() {
+        return format!("{}: the file is empty", name);
+    }
+    match crate::sniff::sniff_bytes(data) {
+        Some(s) => format!("{}: {} is not a picture format this tool reads", name, s.format),
+        None => {
+            let head: Vec<String> = data.iter().take(8).map(|b| format!("{:02X}", b)).collect();
+            format!(
+                "{}: the first bytes are {}, which is not a picture format this tool reads",
+                name,
+                head.join(" ")
+            )
+        }
+    }
+}
+
+pub fn convert(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<String> {
+    convert_read(input, output, quality, max_dim).map(|(d, _)| d)
+}
+
+
+
+
+pub fn convert_read(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<(String, bool)> {
+    let data = std::fs::read(input).map_err(|e| format!("{}: {}", input, e))?;
+    let cut = crate::jpeg_read::sniff(&data) && !crate::jpeg_read::is_complete(&data);
+    convert_data(input, &data, output, quality, max_dim).map(|d| (d, cut))
+}
+
+fn convert_data(input: &str, data: &[u8], output: &str, quality: u8, max_dim: Option<u32>) -> Res<String> {
+    let data = data;
+    let img = decode_bytes(input, data)?;
+    let ext = crate::util::ext_of(output);
+    let mut meta = crate::meta::read(data);
+
+    
+    
+    
+    
+    
+    let mut img = img;
+    if let Some(o) = exif_orientation(data) {
+        img = img.orient(o);
+        if o != 1 {
+            meta.exif = meta.exif.as_deref().and_then(|b| crate::meta::with_orientation(b, 1));
+        }
+    }
+    if let Some(m) = max_dim {
+        let (w, h) = (img.width(), img.height());
+        if w > m || h > m {
+            let k = m as f32 / w.max(h) as f32;
+            img = crate::resample::pix(
+                &img,
+                ((w as f32 * k) as u32).max(1) as usize,
+                ((h as f32 * k) as u32).max(1) as usize,
+                crate::resample::Kernel::Lanczos3,
+            );
+        }
+    }
+
+    
+    
+    
+    write_pix_meta(&img, output, quality, &meta)?;
+    let mut dropped = String::new();
+    if meta.icc.is_some() && !CARRIES_ICC.contains(&ext.as_str()) {
+        dropped.push_str(&format!("; the ICC profile was dropped: .{ext} has nowhere to put one"));
+    }
+    if let Some(block) = &meta.exif {
+        if !CARRIES_EXIF.contains(&ext.as_str()) {
+            dropped.push_str(&format!("; the EXIF block was dropped: .{ext} has nowhere to put one"));
+        } else if block.len() > crate::meta::EXIF_MAX && matches!(ext.as_str(), "jpg" | "jpeg") {
+            dropped.push_str("; the EXIF block was dropped: it is too large for one JPEG segment");
+        }
+    }
+    let pages = if crate::tiff_read::sniff(data) { crate::tiff_read::page_count(data) } else { 1 };
+    if pages > 1 {
+        
+        
+        return Ok(format!(
+            "{}x{}; first page only, the other {} not converted{}",
+            img.width(),
+            img.height(),
+            pages - 1,
+            dropped
+        ));
+    }
+    Ok(format!("{}x{}{}", img.width(), img.height(), dropped))
+}
+
+pub fn dims(path: &str) -> Option<(u32, u32)> {
+    let data = std::fs::read(path).ok()?;
+    if crate::tiff_read::sniff(&data) {
+        return crate::tiff_read::dimensions(&data);
+    }
+    if crate::jpeg_read::sniff(&data) {
+        return crate::jpeg_read::dimensions(&data);
+    }
+    if crate::png_read::is_png(&data) {
+        return crate::png_read::dimensions(&data);
+    }
+    if crate::bmp_read::is_bmp(&data) {
+        return crate::bmp_read::dimensions(&data);
+    }
+    if crate::webp::is_webp(&data) {
+        return crate::webp::dimensions(&data);
+    }
+    None
+}
+
+
+
+pub fn exif_orientation(data: &[u8]) -> Option<u8> {
+    let tiff: &[u8] = if data.starts_with(&[0xFF, 0xD8]) {
+        let mut pos = 2usize;
+        loop {
+            if pos + 4 > data.len() || data[pos] != 0xFF {
+                return None;
+            }
+            let m = data[pos + 1];
+            if m == 0xFF {
+                pos += 1;
+                continue;
+            }
+            if m == 0xDA || m == 0xD9 {
+                return None;
+            }
+            let len = ((data[pos + 2] as usize) << 8) | data[pos + 3] as usize;
+            let body = data.get(pos + 4..pos + 2 + len)?;
+            if m == 0xE1 && body.starts_with(b"Exif\0\0") {
+                break &body[6..];
+            }
+            pos += 2 + len;
+        }
+    } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+        data
+    } else {
+        return None;
+    };
+    let le = tiff.starts_with(b"II");
+    let u16_at = |o: usize| -> Option<u16> {
+        let b = tiff.get(o..o + 2)?;
+        Some(if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+    };
+    let u32_at = |o: usize| -> Option<usize> {
+        let b = tiff.get(o..o + 4)?;
+        Some(if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } as usize)
+    };
+    let ifd = u32_at(4)?;
+    let n = u16_at(ifd)? as usize;
+    for i in 0..n.min(512) {
+        let e = ifd + 2 + i * 12;
+        if u16_at(e)? == 0x0112 {
+            let v = u16_at(e + 8)? as u8;
+            return (1..=8).contains(&v).then_some(v);
+        }
+    }
+    None
+}
+
+
+
+
+
+pub fn read_picture(path: &str) -> Res<crate::pix::Pix> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    decode_bytes(path, &data)
+}
+
+
+
+
+
+
+
+
+pub fn save_pix(img: &crate::pix::Pix, path: &str) -> Res<()> {
+    match crate::util::ext_of(path).as_str() {
+        "png" => crate::png_write::save(img, path),
+        
+        
+        "tif" | "tiff" | "bmp" | "jpg" | "jpeg" | "webp" | "gif" => write_pix(img, path, 90),
+        other => Err(format!(
+            "{}: .{} is not a format this tool writes; it writes png, jpg, webp, tif, bmp and gif",
+            path, other
+        )),
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+pub fn write_pix(img: &crate::pix::Pix, output: &str, quality: u8) -> Res<()> {
+    write_pix_meta(img, output, quality, &crate::meta::Meta::default())
+}
+
+
+
+pub fn write_pix_meta(
+    img: &crate::pix::Pix,
+    output: &str,
+    quality: u8,
+    meta: &crate::meta::Meta,
+) -> Res<()> {
+    let ext = crate::util::ext_of(output);
+    ensure_parent(output)?;
+    
+    
+    
+    
+    
+    
+    
+    
+    let out_path = std::path::Path::new(output);
+    let tmp_name = format!(
+        ".sigha-part-{}-{}",
+        std::process::id(),
+        out_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    );
+    let tmp_path = out_path.with_file_name(tmp_name);
+    let tmp = tmp_path.to_string_lossy().into_owned();
+    let written: Res<()> = (|| -> Res<()> {
+    match ext.as_str() {
+        "jpg" | "jpeg" => {
+            
+            
+            if img.width() > 65_535 || img.height() > 65_535 {
+                return Err(format!(
+                    "{}: a JPEG cannot be wider or taller than 65535 pixels, this picture is {} x {}",
+                    output,
+                    img.width(),
+                    img.height()
+                ));
+            }
+            let opt = crate::jpeg_write::Options {
+                quality,
+                subsample: true,
+                icc: meta.icc.clone(),
+                exif: meta.exif.clone(),
+                ..Default::default()
+            };
+            let data = crate::jpeg_write::encode_image(img, &opt).map_err(|e| format!("{}: {}", output, e))?;
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        "webp" => {
+            
+            
+            
+            
+            
+            
+            let rgba = img.to_rgba8();
+            let data = crate::webp::encode_lossless_with_meta(
+                rgba.width(),
+                rgba.height(),
+                rgba.as_raw(),
+                meta.icc.as_deref(),
+                meta.exif.as_deref(),
+            )
+            .map_err(|e| format!("{}: {}", output, e))?;
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        "tif" | "tiff" => {
+            let data = crate::tiff_write::encode(img);
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        "png" => {
+            let data = crate::png_write::encode_with_icc(img, meta.icc.as_deref());
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        "bmp" => {
+            let data = crate::bmp_write::encode(img)?;
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        "gif" => {
+            let data = crate::gif_write::encode(img)?;
+            std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
+        }
+        other => {
+            return Err(format!(
+                "{}: .{} is not a format this tool writes; it writes png, jpg, webp, tif, bmp and gif",
+                output, other
+            ));
+        }
+    }
+    Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    crate::util::crash_point_before_rename();
+    if let Err(e) = std::fs::rename(&tmp, output) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {}", output, e));
+    }
+    Ok(())
+}
+
+

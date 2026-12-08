@@ -1,0 +1,3210 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+use super::draw::Cmd;
+use super::text::{GlyphRaster, TextEngine};
+use super::theme;
+
+
+
+fn tok(c: theme::Rgba) -> [u8; 3] {
+    [c[0], c[1], c[2]]
+}
+
+
+#[derive(Clone, Copy, Debug)]
+pub struct Constraints {
+    pub max_w: f32,
+    pub max_h: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Size {
+    pub w: f32,
+    pub h: f32,
+}
+
+
+
+pub trait TextSink {
+    
+    
+    fn upload_glyph(
+        &mut self,
+        key: u64,
+        raster: &GlyphRaster,
+    ) -> (super::draw::TexId, [f32; 4], bool);
+
+    
+    
+    
+    fn upload_picture(
+        &mut self,
+        _key: u64,
+        _w: u32,
+        _h: u32,
+        _rgba: &[u8],
+    ) -> Option<super::draw::TexId> {
+        None
+    }
+}
+
+
+
+
+pub struct Pic {
+    pub key: u64,
+    pub w: u32,
+    pub h: u32,
+    pub rgba: std::sync::Arc<Vec<u8>>,
+}
+
+impl Widget for Pic {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: c.max_w,
+                h: c.max_h,
+            },
+            children: Vec::new(),
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        
+        
+        
+        
+        
+        
+        
+        if ctx.clipped_out((origin.0, origin.1, node.size.w, node.size.h)) {
+            return;
+        }
+        let Some(tex) = ctx.sink.upload_picture(self.key, self.w, self.h, &self.rgba) else {
+            return;
+        };
+        out.push(Cmd::Image {
+            tex,
+            src: [0.0, 0.0, 1.0, 1.0],
+            x: origin.0,
+            y: origin.1,
+            w: node.size.w,
+            h: node.size.h,
+            
+            color: [1.0, 1.0, 1.0, 1.0],
+        });
+    }
+}
+
+
+pub struct Ctx<'a> {
+    pub engine: &'a mut TextEngine,
+    pub sink: &'a mut dyn TextSink,
+    pub scale: f32,
+    
+    pub uploads: u32,
+    
+    
+    pub hits: Vec<(u64, (f32, f32, f32, f32))>,
+    
+    
+    
+    
+    
+    
+    pub clip: Option<(f32, f32, f32, f32)>,
+}
+
+impl Ctx<'_> {
+    
+    
+    
+    
+    pub fn clip_to(&mut self, r: (f32, f32, f32, f32)) -> Option<(f32, f32, f32, f32)> {
+        let prev = self.clip;
+        self.clip = Some(match prev {
+            Some(p) => intersect(p, r),
+            None => r,
+        });
+        prev
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    pub fn hit(&mut self, id: u64, r: (f32, f32, f32, f32)) {
+        let r = match self.clip {
+            Some(c) => intersect(c, r),
+            None => r,
+        };
+        if r.2 > 0.0 && r.3 > 0.0 {
+            self.hits.push((id, r));
+        }
+    }
+
+    
+    
+    
+    pub fn clipped_out(&self, r: (f32, f32, f32, f32)) -> bool {
+        match self.clip {
+            Some(c) => {
+                r.0 >= c.0 + c.2 || r.0 + r.2 <= c.0 || r.1 >= c.1 + c.3 || r.1 + r.3 <= c.1
+            }
+            None => false,
+        }
+    }
+}
+
+
+fn intersect(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+    let x0 = a.0.max(b.0);
+    let y0 = a.1.max(b.1);
+    let x1 = (a.0 + a.2).min(b.0 + b.2);
+    let y1 = (a.1 + a.3).min(b.1 + b.3);
+    (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+}
+
+
+pub struct Node<'w> {
+    pub widget: &'w dyn Widget,
+    pub size: Size,
+    pub children: Vec<((f32, f32), Node<'w>)>,
+}
+
+pub trait Widget {
+    
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w>;
+    
+    
+    
+    
+    
+    
+    fn drawn_text(&self) -> Option<&str> {
+        None
+    }
+    
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>);
+    
+    
+    fn paints_own_children(&self) -> bool {
+        false
+    }
+}
+
+
+pub fn render(widget: &dyn Widget, ctx: &mut Ctx, c: Constraints, out: &mut Vec<Cmd>) {
+    let node = widget.layout(ctx, c);
+    paint_node(widget, &node, ctx, (0.0, 0.0), out);
+}
+
+fn paint_node(
+    widget: &dyn Widget,
+    node: &Node,
+    ctx: &mut Ctx,
+    origin: (f32, f32),
+    out: &mut Vec<Cmd>,
+) {
+    widget.paint(ctx, node, origin, out);
+    if widget.paints_own_children() {
+        return;
+    }
+    for (offset, child) in &node.children {
+        paint_node(
+            child.widget,
+            child,
+            ctx,
+            (origin.0 + offset.0, origin.1 + offset.1),
+            out,
+        );
+    }
+}
+
+
+
+
+
+
+
+
+pub const ARABIC_MIN_PX: f32 = 14.0;
+
+
+
+
+
+pub fn has_arabic_script(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        
+        
+        if matches!(u, 0x0660..=0x0669 | 0x06f0..=0x06f9) {
+            return false;
+        }
+        matches!(u,
+            0x0600..=0x06ff | 0x0750..=0x077f | 0x08a0..=0x08ff
+            | 0xfb50..=0xfdff | 0xfe70..=0xfeff)
+    })
+}
+
+
+
+
+pub fn text_px(text: &str, px: f32) -> f32 {
+    if px < ARABIC_MIN_PX && has_arabic_script(text) {
+        ARABIC_MIN_PX
+    } else {
+        px
+    }
+}
+
+
+pub struct Text {
+    pub text: String,
+    pub px: f32,
+    pub rgb: [u8; 3],
+    
+    
+    pub dir: crate::core::bidi::Dir,
+    
+    
+    
+    
+    
+    pub max_w: Option<f32>,
+    
+    
+    
+    pub ellipsis: EllipsisSide,
+    
+    
+    
+    pub no_floor: bool,
+}
+
+impl Text {
+    pub fn new(text: &str, px: f32, rgb: [u8; 3]) -> Text {
+        Text {
+            text: text.to_string(),
+            px,
+            rgb,
+            dir: crate::core::bidi::Dir::Auto,
+            max_w: None,
+            ellipsis: EllipsisSide::End,
+            no_floor: false,
+        }
+    }
+
+    
+    
+    
+    fn px_eff(&self) -> f32 {
+        if self.no_floor {
+            self.px
+        } else {
+            text_px(&self.text, self.px)
+        }
+    }
+
+    
+    pub fn without_floor(mut self) -> Text {
+        self.no_floor = true;
+        self
+    }
+
+    
+    
+    pub fn fitted(&self, ctx: &mut Ctx, max_w: f32) -> String {
+        fit_text_side(ctx, &self.text, self.px_eff(), self.dir, max_w, self.ellipsis)
+    }
+
+    
+    pub fn ltr(text: &str, px: f32, rgb: [u8; 3]) -> Text {
+        Text {
+            text: text.to_string(),
+            px,
+            rgb,
+            dir: crate::core::bidi::Dir::Ltr,
+            max_w: None,
+            ellipsis: EllipsisSide::End,
+            no_floor: false,
+        }
+    }
+}
+
+impl Widget for Text {
+    fn drawn_text(&self) -> Option<&str> {
+        Some(&self.text)
+    }
+
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        
+        let (w, h) = ctx.engine.measure(&self.text, self.dir, self.px_eff(), ctx.scale);
+        
+        
+        
+        
+        let cap = self.max_w.unwrap_or(f32::INFINITY).min(c.max_w);
+        
+        
+        
+        let w = if w > cap {
+            let fitted = self.fitted(ctx, cap);
+            ctx.engine.measure(&fitted, self.dir, self.px, ctx.scale).0
+        } else {
+            w
+        };
+        Node {
+            widget: self,
+            size: Size {
+                w,
+                h: h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        
+        
+        let text = self.fitted(ctx, node.size.w);
+        let px = self.px_eff();
+        let run = ctx.engine.shape_run(&text, self.dir, px, ctx.scale);
+        let ascent = ctx.engine.ascent(px);
+        let inv = 1.0 / ctx.scale;
+        let col = [
+            self.rgb[0] as f32 / 255.0,
+            self.rgb[1] as f32 / 255.0,
+            self.rgb[2] as f32 / 255.0,
+            1.0,
+        ];
+        for g in &run.glyphs {
+            let r = ctx.engine.glyph_raster(g.font, g.gid, px, ctx.scale);
+            if r.w == 0 || r.h == 0 {
+                continue;
+            }
+            let key = TextEngine::glyph_key(g.font, g.gid, px, ctx.scale);
+            let (tex, uv, uploaded) = ctx.sink.upload_glyph(key, &r);
+            if uploaded {
+                ctx.uploads += 1;
+            }
+            out.push(Cmd::Image {
+                tex,
+                src: uv,
+                x: origin.0 + (g.x + r.x_off) * inv,
+                
+                
+                y: origin.1 + ascent + (r.y_off + g.y) * inv,
+                w: r.w as f32 * inv,
+                h: r.h as f32 * inv,
+                color: col,
+            });
+        }
+    }
+}
+
+
+pub struct Container {
+    pub color: [f32; 4],
+    pub padding: f32,
+    
+    
+    pub fill_h: bool,
+    
+    
+    pub radius: f32,
+    
+    
+    
+    pub ring_alpha: f32,
+    
+    
+    
+    pub ring: Option<[u8; 3]>,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for Container {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let inner = Constraints {
+            max_w: (c.max_w - 2.0 * self.padding).max(0.0),
+            max_h: (c.max_h - 2.0 * self.padding).max(0.0),
+        };
+        let child = self.child.layout(ctx, inner);
+        
+        
+        let size = Size {
+            w: c.max_w,
+            h: if self.fill_h {
+                c.max_h
+            } else {
+                (child.size.h + 2.0 * self.padding).min(c.max_h)
+            },
+        };
+        Node {
+            widget: self,
+            size,
+            children: vec![((self.padding, self.padding), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        if let Some(ring) = self.ring {
+            let (x, y) = origin;
+            let (w, h) = (node.size.w, node.size.h);
+            if self.radius > 0.0 {
+                out.push(Cmd::RoundRect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    r: self.radius,
+                    color: col(ring, self.ring_alpha),
+                });
+                out.push(Cmd::RoundRect {
+                    x: x + 1.0,
+                    y: y + 1.0,
+                    w: (w - 2.0).max(0.0),
+                    h: (h - 2.0).max(0.0),
+                    r: (self.radius - 1.0).max(0.0),
+                    color: self.color,
+                });
+            } else {
+                out.push(Cmd::Rect { x, y, w, h, color: col(ring, 1.0) });
+                out.push(Cmd::Rect {
+                    x: x + 1.0,
+                    y: y + 1.0,
+                    w: (w - 2.0).max(0.0),
+                    h: (h - 2.0).max(0.0),
+                    color: self.color,
+                });
+            }
+            return;
+        }
+        if self.radius > 0.0 {
+            out.push(Cmd::RoundRect {
+                x: origin.0,
+                y: origin.1,
+                w: node.size.w,
+                h: node.size.h,
+                r: self.radius,
+                color: self.color,
+            });
+        } else {
+            out.push(Cmd::Rect {
+                x: origin.0,
+                y: origin.1,
+                w: node.size.w,
+                h: node.size.h,
+                color: self.color,
+            });
+        }
+    }
+}
+
+
+pub struct Column {
+    pub spacing: f32,
+    
+    
+    pub fill_w: bool,
+    pub children: Vec<Box<dyn Widget>>,
+}
+
+
+
+pub struct Ring {
+    
+    pub fraction: f32,
+    pub diameter: f32,
+    pub thickness: f32,
+    pub color: [f32; 4],
+    pub track: [f32; 4],
+}
+
+impl Widget for Ring {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let d = self.diameter.min(c.max_w).min(c.max_h);
+        Node {
+            widget: self,
+            size: Size { w: d, h: d },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let center = (
+            origin.0 + node.size.w / 2.0,
+            origin.1 + node.size.h / 2.0,
+        );
+        let r = node.size.w / 2.0;
+        out.push(Cmd::Arc {
+            x: center.0,
+            y: center.1,
+            r_outer: r,
+            thickness: self.thickness,
+            start: 0.0,
+            sweep: std::f32::consts::TAU,
+            color: self.track,
+        });
+        let f = self.fraction.clamp(0.0, 1.0);
+        if f > 0.0 {
+            out.push(Cmd::Arc {
+                x: center.0,
+                y: center.1,
+                r_outer: r,
+                thickness: self.thickness,
+                start: 0.0,
+                sweep: f * std::f32::consts::TAU,
+                color: self.color,
+            });
+        }
+    }
+}
+
+
+pub struct Row {
+    pub spacing: f32,
+    
+    
+    
+    
+    
+    pub rtl: bool,
+    
+    
+    pub fill_w: bool,
+    
+    
+    pub center: bool,
+    pub children: Vec<Box<dyn Widget>>,
+}
+
+
+
+
+
+
+
+
+
+fn water_fill(widths: &[f32], budget: f32) -> Vec<f32> {
+    let n = widths.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| {
+        widths[*a]
+            .partial_cmp(&widths[*b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut out = vec![0.0f32; n];
+    let mut left = budget.max(0.0);
+    for (k, &i) in order.iter().enumerate() {
+        let share = left / (n - k) as f32;
+        out[i] = widths[i].min(share);
+        left -= out[i];
+    }
+    out
+}
+
+impl Widget for Row {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let mut nodes = Vec::with_capacity(self.children.len());
+        let mut total = 0.0f32;
+        let mut h = 0.0f32;
+        let n = self.children.len();
+        for (i, ch) in self.children.iter().enumerate() {
+            let node = ch.layout(ctx, c);
+            total += node.size.w;
+            if i + 1 < n {
+                total += self.spacing;
+            }
+            h = h.max(node.size.h);
+            nodes.push(node);
+        }
+        
+        
+        
+        
+        
+        
+        if total > c.max_w + 0.01 && n > 0 {
+            let budget = (c.max_w - self.spacing * (n - 1) as f32).max(0.0);
+            let widths: Vec<f32> = nodes.iter().map(|nd| nd.size.w).collect();
+            let shares = water_fill(&widths, budget);
+            let mut again = Vec::with_capacity(n);
+            for (i, ch) in self.children.iter().enumerate() {
+                again.push(ch.layout(
+                    ctx,
+                    Constraints {
+                        max_w: shares[i],
+                        max_h: c.max_h,
+                    },
+                ));
+            }
+            nodes = again;
+            total = nodes.iter().map(|nd| nd.size.w).sum::<f32>()
+                + self.spacing * (n - 1) as f32;
+        }
+        let w = if self.fill_w { c.max_w } else { total.min(c.max_w) };
+        let mut laid = Vec::with_capacity(n);
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        let (lo, hi) = if self.center && self.fill_w {
+            let pad = (w - total) / 2.0;
+            (pad, w - pad)
+        } else if self.rtl {
+            (w - total, w)
+        } else {
+            (0.0, total)
+        };
+        if self.rtl {
+            
+            
+            let mut x = hi;
+            for node in nodes {
+                x -= node.size.w;
+                laid.push(((x, 0.0), node));
+                x -= self.spacing;
+            }
+        } else {
+            let mut x = lo;
+            for node in nodes {
+                let cw = node.size.w;
+                laid.push(((x, 0.0), node));
+                x += cw + self.spacing;
+            }
+        }
+        Node {
+            widget: self,
+            size: Size {
+                w,
+                h: h.min(c.max_h),
+            },
+            children: laid,
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+impl Widget for Column {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let mut y = 0.0f32;
+        let mut w = 0.0f32;
+        let mut laid = Vec::with_capacity(self.children.len());
+        let n = self.children.len();
+        for (i, ch) in self.children.iter().enumerate() {
+            let node = ch.layout(ctx, c);
+            let offset = (0.0, y);
+            y += node.size.h;
+            if i + 1 < n {
+                y += self.spacing;
+            }
+            w = w.max(node.size.w);
+            laid.push((offset, node));
+        }
+        Node {
+            widget: self,
+            size: Size {
+                w: if self.fill_w { c.max_w } else { w.min(c.max_w) },
+                h: y.min(c.max_h),
+            },
+            children: laid,
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+
+
+
+
+
+
+
+
+fn col(rgb: [u8; 3], a: f32) -> [f32; 4] {
+    [
+        rgb[0] as f32 / 255.0,
+        rgb[1] as f32 / 255.0,
+        rgb[2] as f32 / 255.0,
+        a,
+    ]
+}
+
+
+pub struct Fill {
+    pub w: f32,
+    pub h: f32,
+    pub rgb: [u8; 3],
+    pub alpha: f32,
+    pub radius: f32,
+}
+
+
+
+
+
+
+
+
+
+
+
+
+pub const MARK_ARCS: [(f32, f32, f32, f32, f32, f32); 2] = [
+    
+    (0.5, 0.5, 0.36, 0.19, 250.0, 220.0),
+    
+    (0.5, 0.59, 0.36, 0.19, 155.0, 50.0),
+];
+
+
+
+
+
+pub struct Mark {
+    pub size: f32,
+    pub rgb: [u8; 3],
+    
+    
+    
+    pub alpha: f32,
+}
+
+impl Mark {
+    pub fn new(size: f32, rgb: [u8; 3]) -> Mark {
+        Mark { size, rgb, alpha: 1.0 }
+    }
+
+    pub fn with_alpha(mut self, alpha: f32) -> Mark {
+        self.alpha = alpha;
+        self
+    }
+}
+
+impl Widget for Mark {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let s = self.size.min(c.max_w).min(c.max_h);
+        Node {
+            widget: self,
+            size: Size { w: s, h: s },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let s = node.size.w.min(node.size.h);
+        let color = col(self.rgb, self.alpha);
+        for (cx, cy, r_outer, thickness, start, sweep) in MARK_ARCS {
+            out.push(Cmd::Arc {
+                x: x + s * cx,
+                y: y + s * cy,
+                r_outer: s * r_outer,
+                thickness: s * thickness,
+                start: start.to_radians(),
+                sweep: sweep.to_radians(),
+                color,
+            });
+        }
+    }
+}
+
+
+
+
+
+pub struct SplitIcon {
+    pub rgb: [u8; 3],
+}
+
+impl Widget for SplitIcon {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size { w: 16.0f32.min(c.max_w), h: 16.0f32.min(c.max_h) },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        let color = col(self.rgb, 1.0);
+        let t = 2.0;
+        let mut r = |x: f32, y: f32, w: f32, h: f32| out.push(Cmd::Rect { x, y, w, h, color });
+        r(x, y, w, t);
+        r(x, y + h - t, w, t);
+        r(x, y + t, t, h - 2.0 * t);
+        r(x + w - t, y + t, t, h - 2.0 * t);
+        r(x + (w - t) * 0.5, y + t, t, h - 2.0 * t);
+    }
+}
+
+
+
+
+
+
+
+
+pub struct FileIcon {
+    pub fam: super::fileicon::Fam,
+    pub rgb: [u8; 3],
+    
+    pub size: f32,
+    
+    
+    
+    
+    
+    pub polys: Option<&'static [&'static [(f32, f32)]]>,
+    
+    pub id: u32,
+    
+    
+    
+    
+    
+    pub nudge: f32,
+}
+
+impl Widget for FileIcon {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.size.min(c.max_w),
+                h: self.size.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let s = self.size.min(node.size.w).min(node.size.h);
+        if s <= 0.0 {
+            return;
+        }
+        let x0 = origin.0 + (node.size.w - s) * 0.5;
+        let y0 = origin.1 + (node.size.h - s) * 0.5 + self.nudge;
+        let color = col(self.rgb, 1.0);
+        if let Some(polys) = self.polys {
+            
+            
+            
+            let dev = (s * ctx.scale).round().max(1.0) as u32;
+            let key = 0x8000_0000_0000_0000u64 | ((self.id as u64) << 24) | dev as u64;
+            let raster = super::fileicon::mask(polys, self.id, dev);
+            let (tex, uv, _) = ctx.sink.upload_glyph(key, &raster);
+            out.push(Cmd::Image {
+                tex,
+                src: uv,
+                x: x0,
+                y: y0,
+                w: s,
+                h: s,
+                color,
+            });
+            return;
+        }
+        let k = s / super::fileicon::GRID;
+        for p in super::fileicon::shapes(self.fam) {
+            match *p {
+                super::fileicon::Prim::Rect { x, y, w, h } => out.push(Cmd::Rect {
+                    x: x0 + x * k,
+                    y: y0 + y * k,
+                    w: w * k,
+                    h: h * k,
+                    color,
+                }),
+                super::fileicon::Prim::Tri { p } => out.push(Cmd::Tri {
+                    p: [
+                        (x0 + p[0].0 * k, y0 + p[0].1 * k),
+                        (x0 + p[1].0 * k, y0 + p[1].1 * k),
+                        (x0 + p[2].0 * k, y0 + p[2].1 * k),
+                    ],
+                    color,
+                }),
+                super::fileicon::Prim::Disc { x, y, r } => out.push(Cmd::Arc {
+                    x: x0 + x * k,
+                    y: y0 + y * k,
+                    r_outer: r * k,
+                    thickness: r * k,
+                    start: 0.0,
+                    sweep: std::f32::consts::TAU,
+                    color,
+                }),
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+pub struct Shadow {
+    
+    pub r: f32,
+    
+    pub alpha: f32,
+    pub child: Box<dyn Widget>,
+}
+
+
+
+
+const SHADOW_SPREAD: f32 = 6.0;
+const SHADOW_DOWN: f32 = 2.0;
+
+impl Widget for Shadow {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(
+            ctx,
+            Constraints {
+                max_w: (c.max_w - 2.0 * SHADOW_SPREAD).max(0.0),
+                max_h: (c.max_h - 2.0 * SHADOW_SPREAD - SHADOW_DOWN).max(0.0),
+            },
+        );
+        Node {
+            widget: self,
+            size: Size {
+                w: child.size.w + 2.0 * SHADOW_SPREAD,
+                h: child.size.h + 2.0 * SHADOW_SPREAD + SHADOW_DOWN,
+            },
+            children: vec![((SHADOW_SPREAD, SHADOW_SPREAD), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        const RINGS: u32 = 4;
+        let step = SHADOW_SPREAD / RINGS as f32;
+        for i in 0..RINGS {
+            
+            
+            let grow = (RINGS - i) as f32 * step;
+            let a = self.alpha * 0.22 * ((i + 1) as f32 / RINGS as f32);
+            out.push(Cmd::RoundRect {
+                x: origin.0 + SHADOW_SPREAD - grow,
+                y: origin.1 + SHADOW_SPREAD - grow + SHADOW_DOWN,
+                w: node.size.w - 2.0 * SHADOW_SPREAD + 2.0 * grow,
+                h: node.size.h - 2.0 * SHADOW_SPREAD - SHADOW_DOWN + 2.0 * grow,
+                r: self.r + grow,
+                color: [0.0, 0.0, 0.0, a],
+            });
+        }
+    }
+}
+
+impl Widget for Fill {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.min(c.max_w),
+                h: self.h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        if self.radius > 0.0 {
+            out.push(Cmd::RoundRect {
+                x: origin.0,
+                y: origin.1,
+                w: node.size.w,
+                h: node.size.h,
+                r: self.radius,
+                color: col(self.rgb, self.alpha),
+            });
+        } else {
+            out.push(Cmd::Rect {
+                x: origin.0,
+                y: origin.1,
+                w: node.size.w,
+                h: node.size.h,
+                color: col(self.rgb, self.alpha),
+            });
+        }
+    }
+}
+
+
+
+
+pub struct Button {
+    pub id: u64,
+    pub label: String,
+    pub dir: crate::core::bidi::Dir,
+    pub px: f32,
+    pub pad_x: f32,
+    pub pad_y: f32,
+    pub bg: [u8; 3],
+    pub fg: [u8; 3],
+    pub hot: bool,
+    pub down: bool,
+    
+    
+    pub enabled: bool,
+    
+    
+    
+    
+    pub full_w: bool,
+    
+    
+    pub focus: bool,
+    pub ring: [u8; 3],
+    
+    
+    
+    
+    
+    pub lead: bool,
+}
+
+impl Button {
+    pub fn new(id: u64, label: &str) -> Button {
+        Button {
+            id,
+            label: label.to_string(),
+            dir: crate::core::bidi::Dir::Auto,
+            px: 15.0,
+            pad_x: 14.0,
+            pad_y: 8.0,
+            bg: tok(theme::BG_RAISED),
+            fg: tok(theme::TEXT_PRIMARY),
+            hot: false,
+            down: false,
+            enabled: true,
+            full_w: false,
+            focus: false,
+            ring: tok(theme::FOCUS_RING),
+            lead: false,
+        }
+    }
+}
+
+impl Widget for Button {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let (tw, th) = ctx.engine.measure(&self.label, self.dir, self.px, ctx.scale);
+        Node {
+            widget: self,
+            size: Size {
+                w: if self.full_w {
+                    c.max_w
+                } else {
+                    
+                    
+                    
+                    
+                    
+                    tw + 2.0 * self.pad_x
+                },
+                h: (th + 2.0 * self.pad_y).min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        if self.enabled {
+            ctx.hit(self.id, (x, y, w, h));
+        }
+        let mut rgb = if self.enabled {
+            self.bg
+        } else {
+            tok(theme::BG_SUNKEN)
+        };
+        let fg = if self.enabled {
+            self.fg
+        } else {
+            tok(theme::TEXT_DISABLED)
+        };
+        
+        
+        
+        if self.hot && self.enabled {
+            rgb = tok(theme::BG_HOVER_RAISED);
+        }
+        if self.down && self.enabled {
+            rgb = tok(theme::BG_SELECTED_RAISED);
+        }
+        if self.focus && self.enabled {
+            
+            out.push(Cmd::Rect {
+                x,
+                y,
+                w,
+                h,
+                color: col(self.ring, 1.0),
+            });
+            out.push(Cmd::Rect {
+                x: x + 1.0,
+                y: y + 1.0,
+                w: (w - 2.0).max(0.0),
+                h: (h - 2.0).max(0.0),
+                color: col(rgb, 1.0),
+            });
+        } else {
+            out.push(Cmd::Rect {
+                x,
+                y,
+                w,
+                h,
+                color: col(rgb, 1.0),
+            });
+        }
+        let label = Text {
+            text: self.label.clone(),
+            px: self.px,
+            rgb: fg,
+            dir: self.dir,
+            max_w: None,
+            ellipsis: EllipsisSide::End,
+            
+            no_floor: false,
+        };
+        
+        
+        
+        
+        
+        
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: f32::INFINITY,
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        let tx = if self.lead {
+            match self.dir {
+                crate::core::bidi::Dir::Rtl => (x + w - tw - self.pad_x).max(x + self.pad_x),
+                _ => x + self.pad_x,
+            }
+        } else {
+            x + (w - tw) / 2.0
+        };
+        label.paint(ctx, &sub, (tx, y + (h - th) / 2.0), out);
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+pub struct OptionRow {
+    pub id: u64,
+    pub label: String,
+    pub dir: crate::core::bidi::Dir,
+    pub enabled: bool,
+    
+    
+    
+    pub reason: Option<String>,
+}
+
+impl OptionRow {
+    pub fn new(id: u64, label: &str) -> OptionRow {
+        OptionRow {
+            id,
+            label: label.to_string(),
+            dir: crate::core::bidi::Dir::Auto,
+            enabled: true,
+            reason: None,
+        }
+    }
+
+    
+    
+    
+    pub fn rtl(mut self) -> OptionRow {
+        self.dir = crate::core::bidi::Dir::Rtl;
+        self
+    }
+
+    pub fn disabled(mut self, reason: &str) -> OptionRow {
+        self.enabled = false;
+        self.reason = Some(reason.to_string());
+        self
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+pub struct Dropdown {
+    pub id: u64,
+    pub rows: Vec<OptionRow>,
+    pub selected: usize,
+    pub open: bool,
+    
+    
+    pub highlight: usize,
+    pub scroll: f32,
+    
+    
+    
+    pub row_h: f32,
+    
+    
+    
+    pub max_rows: usize,
+    pub px: f32,
+    pub pad_x: f32,
+    pub pad_y: f32,
+    pub bg: [u8; 3],
+    pub fg: [u8; 3],
+    pub dim: [u8; 3],
+    pub popup_bg: [u8; 3],
+    
+    
+    pub border: [u8; 3],
+    
+    
+    pub selected_bg: [u8; 3],
+    pub hot_bg: [u8; 3],
+    pub hot: bool,
+    pub focus: bool,
+    pub ring: [u8; 3],
+    pub enabled: bool,
+    
+    
+    
+    
+    
+    pub reason: Option<String>,
+    
+    
+    pub rtl: bool,
+    
+    
+    
+    
+    reason_w: std::cell::Cell<f32>,
+}
+
+
+
+
+
+
+
+
+
+
+
+pub fn wrap_text(
+    ctx: &mut Ctx,
+    text: &str,
+    px: f32,
+    dir: crate::core::bidi::Dir,
+    max_w: f32,
+) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split(' ') {
+        let candidate = if cur.is_empty() {
+            word.to_string()
+        } else {
+            format!("{cur} {word}")
+        };
+        let (w, _) = ctx.engine.measure(&candidate, dir, px, ctx.scale);
+        if cur.is_empty() || w <= max_w {
+            cur = candidate;
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+        }
+    }
+    if !cur.is_empty() || lines.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EllipsisSide {
+    End,
+    Start,
+}
+
+
+
+
+fn split_extension(text: &str) -> Option<(&str, &str)> {
+    let dot = text.rfind('.')?;
+    let ext = &text[dot + 1..];
+    let n = ext.chars().count();
+    let ok = (2..=5).contains(&n) && !ext.chars().any(char::is_whitespace) && dot > 0;
+    ok.then(|| (&text[..dot], ext))
+}
+
+
+
+
+
+
+fn tie_dir(chars: impl Iterator<Item = char>, paragraph_rtl: bool) -> &'static str {
+    for c in chars {
+        if crate::shape::is_mark(c) {
+            continue;
+        }
+        if crate::script::is_rtl(c) {
+            return if paragraph_rtl { "" } else { "\u{200F}" };
+        }
+        if crate::script::is_latin_letter(c) || c.is_ascii_digit() {
+            return if paragraph_rtl { "\u{200E}" } else { "" };
+        }
+    }
+    ""
+}
+
+pub fn fit_text(
+    ctx: &mut Ctx,
+    text: &str,
+    px: f32,
+    dir: crate::core::bidi::Dir,
+    max_w: f32,
+) -> String {
+    fit_text_side(ctx, text, px, dir, max_w, EllipsisSide::End)
+}
+
+pub fn fit_text_side(
+    ctx: &mut Ctx,
+    text: &str,
+    px: f32,
+    dir: crate::core::bidi::Dir,
+    max_w: f32,
+    side: EllipsisSide,
+) -> String {
+    if ctx.engine.measure(text, dir, px, ctx.scale).0 <= max_w {
+        return text.to_string();
+    }
+    
+    
+    const ELLIPSIS: &str = "\u{2026}";
+    if ctx.engine.measure(ELLIPSIS, dir, px, ctx.scale).0 > max_w {
+        return String::new();
+    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    let paragraph_rtl = match dir {
+        crate::core::bidi::Dir::Rtl => true,
+        crate::core::bidi::Dir::Ltr => false,
+        crate::core::bidi::Dir::Auto => crate::script::is_rtl_text(text),
+    };
+    
+    
+    
+    
+    let (body, tail) = match side {
+        EllipsisSide::End => match split_extension(text) {
+            
+            
+            
+            
+            
+            
+            Some((stem, ext)) => (stem, ext.to_string()),
+            None => (text, String::new()),
+        },
+        EllipsisSide::Start => (text, String::new()),
+    };
+    let mut cuts: Vec<usize> = Vec::new();
+    let mut prev: Option<char> = None;
+    for (i, c) in body.char_indices() {
+        let splits_ligature = prev == Some('\u{0644}') && crate::shape::lam_alef(c).is_some();
+        let starts_cluster = i == 0 || (!crate::shape::is_mark(c) && !splits_ligature);
+        if starts_cluster {
+            cuts.push(i);
+        }
+        prev = Some(c);
+    }
+    cuts.push(body.len());
+    
+    
+    
+    
+    for &cut in match side {
+        EllipsisSide::End => cuts.iter().rev().collect::<Vec<_>>(),
+        EllipsisSide::Start => cuts.iter().collect::<Vec<_>>(),
+    } {
+        let mut cand = String::with_capacity(text.len() + 8);
+        
+        
+        
+        
+        
+        
+        
+        match side {
+            EllipsisSide::End => {
+                cand.push_str(&body[..cut]);
+                cand.push_str(ELLIPSIS);
+                cand.push_str(tie_dir(body[..cut].chars().rev(), paragraph_rtl));
+                cand.push_str(&tail);
+            }
+            EllipsisSide::Start => {
+                cand.push_str(tie_dir(text[cut..].chars(), paragraph_rtl));
+                cand.push_str(ELLIPSIS);
+                cand.push_str(&text[cut..]);
+            }
+        }
+        if ctx.engine.measure(&cand, dir, px, ctx.scale).0 <= max_w {
+            return cand;
+        }
+    }
+    ELLIPSIS.to_string()
+}
+
+
+
+const POPUP_INSET: f32 = 1.0;
+
+
+
+
+
+
+
+pub const MIN_ROW_GAP: f32 = 12.0;
+
+
+
+
+pub const POPUP_ROW_PAD: f32 = 10.0;
+
+
+
+
+
+pub const POPUP_BAR_W: f32 = 4.0;
+pub const POPUP_BAR_INSET: f32 = 2.0;
+
+
+
+pub fn popup_row_w(panel_w: f32) -> f32 {
+    (panel_w - (POPUP_BAR_W + 2.0 * POPUP_BAR_INSET)).max(0.0)
+}
+
+
+
+
+
+pub fn popup_row_content_w(panel_w: f32) -> f32 {
+    (popup_row_w(panel_w) - 2.0 * POPUP_ROW_PAD).max(0.0)
+}
+
+impl Dropdown {
+    pub fn new(id: u64, rows: Vec<OptionRow>, selected: usize) -> Dropdown {
+        let selected = selected.min(rows.len().saturating_sub(1));
+        Dropdown {
+            id,
+            rows,
+            selected,
+            open: false,
+            highlight: selected,
+            scroll: 0.0,
+            row_h: 34.0,
+            max_rows: 8,
+            px: 14.0,
+            pad_x: 12.0,
+            pad_y: 8.0,
+            bg: tok(theme::BG_RAISED),
+            fg: tok(theme::TEXT_PRIMARY),
+            dim: tok(theme::TEXT_SECONDARY),
+            popup_bg: tok(theme::BG_BASE),
+            border: tok(theme::BORDER_STRONG),
+            selected_bg: tok(theme::BG_SELECTED),
+            hot_bg: tok(theme::BG_HOVER),
+            hot: false,
+            focus: false,
+            ring: tok(theme::FOCUS_RING),
+            enabled: true,
+            reason: None,
+            rtl: true,
+            reason_w: std::cell::Cell::new(0.0),
+        }
+    }
+
+    pub fn current(&self) -> Option<&OptionRow> {
+        self.rows.get(self.selected)
+    }
+
+    
+    
+    pub fn current_label(&self) -> &str {
+        self.current().map(|r| r.label.as_str()).unwrap_or("")
+    }
+
+    pub fn open(&mut self) {
+        if !self.enabled || self.rows.is_empty() {
+            return;
+        }
+        self.open = true;
+        self.highlight = self.selected;
+        self.scroll_to_highlight();
+    }
+
+    
+    
+    pub fn cancel(&mut self) {
+        self.open = false;
+    }
+
+    
+    
+    pub fn move_highlight(&mut self, delta: i32) {
+        if !self.open || self.rows.is_empty() {
+            return;
+        }
+        let mut i = self.highlight as i32;
+        for _ in 0..self.rows.len() {
+            i += delta;
+            if i < 0 || i >= self.rows.len() as i32 {
+                return;
+            }
+            if self.rows[i as usize].enabled {
+                self.highlight = i as usize;
+                self.scroll_to_highlight();
+                return;
+            }
+        }
+    }
+
+    
+    
+    
+    
+    pub fn highlight_end(&mut self, last: bool) {
+        if !self.open || self.rows.is_empty() {
+            return;
+        }
+        let found = if last {
+            (0..self.rows.len()).rev().find(|i| self.rows[*i].enabled)
+        } else {
+            (0..self.rows.len()).find(|i| self.rows[*i].enabled)
+        };
+        if let Some(i) = found {
+            self.highlight = i;
+            self.scroll_to_highlight();
+        }
+    }
+
+    
+    
+    
+    pub fn choose_highlight(&mut self) -> Option<u64> {
+        if !self.open {
+            return None;
+        }
+        let row = self.rows.get(self.highlight)?;
+        if !row.enabled {
+            return None;
+        }
+        let id = row.id;
+        self.selected = self.highlight;
+        self.open = false;
+        Some(id)
+    }
+
+    
+    
+    pub fn dismiss_outside(
+        &mut self,
+        point: (f32, f32),
+        popup: (f32, f32, f32, f32),
+        control: (f32, f32, f32, f32),
+    ) -> bool {
+        if !self.open {
+            return false;
+        }
+        let inside = |r: (f32, f32, f32, f32)| {
+            point.0 >= r.0 && point.0 < r.0 + r.2 && point.1 >= r.1 && point.1 < r.1 + r.3
+        };
+        if inside(popup) || inside(control) {
+            return false;
+        }
+        self.open = false;
+        true
+    }
+
+    pub fn rows_visible(&self) -> usize {
+        self.rows.len().min(self.max_rows.max(1))
+    }
+
+    pub fn content_h(&self) -> f32 {
+        self.rows.len() as f32 * self.row_h
+    }
+
+    pub fn viewport_h(&self) -> f32 {
+        self.rows_visible() as f32 * self.row_h
+    }
+
+    
+    
+    fn scroll_fitted(&self, viewport_h: f32) -> f32 {
+        let top = self.highlight as f32 * self.row_h;
+        let bottom = top + self.row_h;
+        let mut s = self.scroll;
+        if top < s {
+            s = top;
+        }
+        if bottom > s + viewport_h {
+            s = bottom - viewport_h;
+        }
+        s.clamp(0.0, (self.content_h() - viewport_h).max(0.0))
+    }
+
+    fn scroll_to_highlight(&mut self) {
+        let top = self.highlight as f32 * self.row_h;
+        let bottom = top + self.row_h;
+        if top < self.scroll {
+            self.scroll = top;
+        } else if bottom > self.scroll + self.viewport_h() {
+            self.scroll = bottom - self.viewport_h();
+        }
+        let max = (self.content_h() - self.viewport_h()).max(0.0);
+        self.scroll = self.scroll.clamp(0.0, max);
+    }
+
+    
+    
+    
+    
+    
+    
+    pub fn popup_width(&self, ctx: &mut Ctx) -> f32 {
+        let mut w: f32 = 0.0;
+        for r in &self.rows {
+            let (tw, _) = ctx.engine.measure(&r.label, r.dir, self.px, ctx.scale);
+            let mut row = tw;
+            if let Some(reason) = &r.reason {
+                let (rw, _) = ctx
+                    .engine
+                    .measure(reason, crate::core::bidi::Dir::Auto, 12.0, ctx.scale);
+                row += 8.0 + rw;
+            }
+            w = w.max(row);
+        }
+        w + 2.0 * self.pad_x + 12.0
+    }
+
+    
+    
+    
+    
+    
+    
+    
+    pub fn popup_rect(
+        &self,
+        control: (f32, f32, f32, f32),
+        bounds: (f32, f32, f32, f32),
+        width: f32,
+    ) -> (f32, f32, f32, f32) {
+        let w = width.max(control.2).min(bounds.2.max(control.2));
+        
+        
+        
+        let mut h = self.viewport_h() + 2.0 * POPUP_INSET;
+        
+        
+        
+        
+        let x = if self.rtl {
+            control.0 + control.2 - w
+        } else {
+            control.0
+        };
+        let x = x.clamp(bounds.0, (bounds.0 + bounds.2 - w).max(bounds.0));
+        let below = control.1 + control.3;
+        let room_below = (bounds.1 + bounds.3) - below;
+        let room_above = control.1 - bounds.1;
+        let y = if h <= room_below {
+            below
+        } else if h <= room_above {
+            control.1 - h
+        } else {
+            
+            
+            
+            
+            let (room, above) = if room_below >= room_above {
+                (room_below, false)
+            } else {
+                (room_above, true)
+            };
+            let rows = (((room - 2.0 * POPUP_INSET) / self.row_h).floor() as usize)
+                .max(1)
+                .min(self.rows_visible());
+            h = rows as f32 * self.row_h + 2.0 * POPUP_INSET;
+            if above {
+                control.1 - h
+            } else {
+                below
+            }
+        };
+        let y = y.clamp(bounds.1, (bounds.1 + bounds.3 - h).max(bounds.1));
+        (x, y, w, h)
+    }
+
+    
+    
+    pub fn popup(&self, ctx: &mut Ctx, w: f32) -> Box<dyn Widget> {
+        self.popup_fitted(ctx, w, self.viewport_h())
+    }
+
+    
+    
+    
+    
+    fn popup_fitted(&self, ctx: &mut Ctx, w: f32, viewport_h: f32) -> Box<dyn Widget> {
+        let scroll = self.scroll_fitted(viewport_h);
+        
+        
+        
+        
+        
+        
+        let bar_w = POPUP_BAR_W;
+        let bar_inset = POPUP_BAR_INSET;
+        let row_w = popup_row_w(w);
+        let mut children: Vec<Box<dyn Widget>> = Vec::with_capacity(self.rows.len());
+        for (i, r) in self.rows.iter().enumerate() {
+            let fg = if r.enabled { self.fg } else { self.dim };
+            let bg = if i == self.selected && r.enabled {
+                self.selected_bg
+            } else if self.open && i == self.highlight && r.enabled {
+                self.hot_bg
+            } else {
+                self.popup_bg
+            };
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            let avail = (popup_row_content_w(w) - MIN_ROW_GAP).max(0.0);
+            let label_nat = ctx.engine.measure(&r.label, r.dir, self.px, ctx.scale).0;
+            let label_max = if r.reason.is_some() {
+                label_nat.min(avail * 0.5)
+            } else {
+                avail
+            };
+            let label = fit_text(ctx, &r.label, self.px, r.dir, label_max);
+            let label_w = ctx.engine.measure(&label, r.dir, self.px, ctx.scale).0;
+            
+            
+            
+            
+            
+            let ell_w = ctx
+                .engine
+                .measure("\u{2026}", crate::core::bidi::Dir::Auto, 12.0, ctx.scale)
+                .0;
+            let reason = r.reason.as_ref().and_then(|reason| {
+                let left = popup_row_content_w(w) - label_w - MIN_ROW_GAP;
+                if left < ell_w {
+                    None
+                } else {
+                    Some((reason.clone(), left))
+                }
+            });
+            let mut kids: Vec<Box<dyn Widget>> = vec![Box::new(Text {
+                text: label,
+                px: self.px,
+                rgb: fg,
+                dir: r.dir,
+                max_w: None,
+                ellipsis: EllipsisSide::End,
+                no_floor: false,
+            })];
+            if let Some((reason, left)) = reason {
+                let mut t = Text::new(&reason, 12.0, self.dim);
+                t.max_w = Some(left);
+                kids.push(Box::new(t));
+            }
+            let spacing = if kids.len() > 1 { MIN_ROW_GAP } else { 0.0 };
+            let row: Box<dyn Widget> = Box::new(Container {
+                color: col(bg, 1.0),
+                padding: 0.0,
+                
+                
+                
+                
+                fill_h: true,
+                radius: 0.0,
+                ring_alpha: 1.0,
+                ring: None,
+                
+                
+                
+                
+                
+                
+                
+                child: Box::new(Inset {
+                    left: POPUP_ROW_PAD,
+                    top: 0.0,
+                    right: POPUP_ROW_PAD,
+                    bottom: 0.0,
+                    child: Box::new(Row {
+                        spacing,
+                        rtl: self.rtl,
+                        fill_w: true,
+                        center: false,
+                        children: kids,
+                    }),
+                }),
+            });
+            
+            let row: Box<dyn Widget> = if r.enabled {
+                Box::new(Hit { id: r.id, child: row })
+            } else {
+                row
+            };
+            children.push(Box::new(Sized {
+                w: row_w,
+                h: self.row_h,
+                child: row,
+            }));
+        }
+        Box::new(ScrollColumn {
+            id: self.id ^ 0x1000,
+            spacing: 0.0,
+            offset: scroll,
+            viewport_h,
+            width: w,
+            content_h: self.content_h(),
+            fade_rgb: None,
+            bar_w,
+            bar_inset,
+            bar_rgb: tok(theme::BG_HOVER_RAISED),
+            bar_alpha: 1.0,
+            bar_rtl: self.rtl,
+            lane: bar_w + 2.0 * bar_inset,
+            children,
+        })
+    }
+
+    
+    
+    
+    
+    
+    pub fn paint_popup(&self, ctx: &mut Ctx, rect: (f32, f32, f32, f32), out: &mut Vec<Cmd>) {
+        if !self.open || self.rows.is_empty() {
+            return;
+        }
+        let prev = ctx.clip;
+        ctx.clip = Some(rect);
+        
+        
+        
+        
+        
+        out.push(Cmd::Rect {
+            x: rect.0,
+            y: rect.1,
+            w: rect.2,
+            h: rect.3,
+            color: col(self.border, 1.0),
+        });
+        let inner = (
+            rect.0 + POPUP_INSET,
+            rect.1 + POPUP_INSET,
+            (rect.2 - 2.0 * POPUP_INSET).max(0.0),
+            (rect.3 - 2.0 * POPUP_INSET).max(0.0),
+        );
+        out.push(Cmd::Rect {
+            x: inner.0,
+            y: inner.1,
+            w: inner.2,
+            h: inner.3,
+            color: col(self.popup_bg, 1.0),
+        });
+        
+        
+        
+        let vh = ((inner.3 / self.row_h).floor() * self.row_h).max(self.row_h);
+        let w = self.popup_fitted(ctx, inner.2, vh.min(inner.3));
+        let node = w.layout(
+            ctx,
+            Constraints {
+                max_w: inner.2,
+                max_h: vh.min(inner.3),
+            },
+        );
+        
+        
+        
+        ctx.clip = Some(inner);
+        paint_node(w.as_ref(), &node, ctx, (inner.0, inner.1), out);
+        ctx.clip = prev;
+    }
+}
+
+impl Widget for Dropdown {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let dir = self.current().map(|r| r.dir).unwrap_or(crate::core::bidi::Dir::Auto);
+        let (tw, th) = ctx
+            .engine
+            .measure(self.current_label(), dir, self.px, ctx.scale);
+        let mut h = (th + 2.0 * self.pad_y).min(c.max_h);
+        
+        
+        
+        
+        
+        
+        
+        if let Some(r) = self.reason.as_ref().filter(|_| !self.enabled) {
+            let lines = wrap_text(ctx, r, REASON_PX, crate::core::bidi::Dir::Auto, c.max_w);
+            self.reason_w.set(c.max_w);
+            let lh = ctx.engine.line_height(REASON_PX);
+            h += REASON_GAP + lh * lines.len() as f32;
+        }
+        Node {
+            widget: self,
+            size: Size {
+                w: (tw + 2.0 * self.pad_x + CHEVRON_W).min(c.max_w),
+                h,
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, mut h) = (node.size.w, node.size.h);
+        
+        
+        let reason = self.reason.as_ref().filter(|_| !self.enabled);
+        let wrap_w = if self.reason_w.get() > 0.0 {
+            self.reason_w.get()
+        } else {
+            w
+        };
+        let lines = reason
+            .map(|r| wrap_text(ctx, r, REASON_PX, crate::core::bidi::Dir::Auto, wrap_w))
+            .unwrap_or_default();
+        let line_h = ctx.engine.line_height(REASON_PX);
+        let reason_h = line_h * lines.len() as f32;
+        if reason.is_some() {
+            h -= REASON_GAP + reason_h;
+        }
+        if self.enabled {
+            ctx.hit(self.id, (x, y, w, h));
+        }
+        let mut rgb = self.bg;
+        if self.hot && self.enabled {
+            for c in &mut rgb {
+                *c = (*c as u16 + 24).min(255) as u8;
+            }
+        }
+        let ringed = (self.focus || self.open) && self.enabled;
+        if ringed {
+            out.push(Cmd::RoundRect {
+                x,
+                y,
+                w,
+                h,
+                r: 8.0,
+                color: col(self.ring, 1.0),
+            });
+            out.push(Cmd::RoundRect {
+                x: x + 1.0,
+                y: y + 1.0,
+                w: (w - 2.0).max(0.0),
+                h: (h - 2.0).max(0.0),
+                r: 7.0,
+                color: col(rgb, 1.0),
+            });
+        } else {
+            out.push(Cmd::RoundRect {
+                x,
+                y,
+                w,
+                h,
+                r: 8.0,
+                color: col(rgb, 1.0),
+            });
+        }
+        let dir = self.current().map(|r| r.dir).unwrap_or(crate::core::bidi::Dir::Auto);
+        let fg = if self.enabled { self.fg } else { self.dim };
+        let label = Text {
+            text: self.current_label().to_string(),
+            px: self.px,
+            rgb: fg,
+            dir,
+            max_w: None,
+            ellipsis: EllipsisSide::End,
+            no_floor: false,
+        };
+        
+        
+        
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: (w - 2.0 * self.pad_x - CHEVRON_W).max(0.0),
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        let tx = if self.rtl {
+            (x + w - tw - self.pad_x - CHEVRON_W).max(x + self.pad_x)
+        } else {
+            x + self.pad_x
+        };
+        label.paint(ctx, &sub, (tx, y + (h - th) / 2.0), out);
+        
+        
+        
+        let dim = col(self.dim, 1.0);
+        let (cx, cy) = if self.rtl {
+            (x + w - self.pad_x - 4.0, y + h / 2.0)
+        } else {
+            (x + w - self.pad_x - 4.0, y + h / 2.0)
+        };
+        let up = self.open;
+        out.push(Cmd::Rect {
+            x: cx - 4.0,
+            y: if up { cy } else { cy - 2.0 },
+            w: 8.0,
+            h: 1.0,
+            color: dim,
+        });
+        out.push(Cmd::Rect {
+            x: cx - 3.0,
+            y: if up { cy + 1.0 } else { cy - 1.0 },
+            w: 6.0,
+            h: 1.0,
+            color: dim,
+        });
+        if reason.is_some() {
+            
+            
+            
+            let mut ty = y + h + REASON_GAP;
+            for line in &lines {
+                let t = Text::new(line, REASON_PX, self.dim);
+                let sub = t.layout(
+                    ctx,
+                    Constraints {
+                        max_w: wrap_w,
+                        max_h: line_h,
+                    },
+                );
+                let tw = sub.size.w;
+                let tx = if self.rtl { x + w - tw } else { x };
+                t.paint(ctx, &sub, (tx, ty), out);
+                ty += line_h;
+            }
+        }
+    }
+}
+
+
+
+
+
+pub const PANEL_GAP: f32 = 8.0;
+
+
+const CHEVRON_W: f32 = 18.0;
+
+
+
+
+const REASON_PX: f32 = 12.0;
+const REASON_GAP: f32 = 2.0;
+
+pub struct ScrollColumn {
+    pub id: u64,
+    pub spacing: f32,
+    pub offset: f32,
+    pub viewport_h: f32,
+    pub width: f32,
+    
+    
+    pub content_h: f32,
+    
+    
+    
+    pub fade_rgb: Option<[u8; 3]>,
+    
+    
+    
+    pub bar_w: f32,
+    pub bar_inset: f32,
+    pub bar_rgb: [u8; 3],
+    pub bar_alpha: f32,
+    
+    
+    pub bar_rtl: bool,
+    
+    
+    
+    pub lane: f32,
+    pub children: Vec<Box<dyn Widget>>,
+}
+
+impl ScrollColumn {
+    
+    pub fn content_height(&self, ctx: &mut Ctx, c: Constraints) -> f32 {
+        let mut y = 0.0;
+        let n = self.children.len();
+        for (i, ch) in self.children.iter().enumerate() {
+            y += ch.layout(ctx, c).size.h;
+            if i + 1 < n {
+                y += self.spacing;
+            }
+        }
+        y
+    }
+}
+
+impl Widget for ScrollColumn {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let cc = Constraints {
+            max_w: (self.width.min(c.max_w) - self.lane).max(0.0),
+            max_h: f32::INFINITY,
+        };
+        let x0 = if self.bar_rtl { self.lane } else { 0.0 };
+        let mut y = -self.offset;
+        let mut laid = Vec::with_capacity(self.children.len());
+        let n = self.children.len();
+        for (i, ch) in self.children.iter().enumerate() {
+            let node = ch.layout(ctx, cc);
+            laid.push(((x0, y), node));
+            y += laid[i].1.size.h;
+            if i + 1 < n {
+                y += self.spacing;
+            }
+        }
+        Node {
+            widget: self,
+            size: Size {
+                w: self.width.min(c.max_w),
+                h: self.viewport_h.min(c.max_h),
+            },
+            children: laid,
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        ctx.hit(self.id, (x, y, node.size.w, node.size.h));
+        out.push(Cmd::Clip(Some((x, y, node.size.w, node.size.h))));
+        
+        
+        let prev_clip = ctx.clip_to((x, y, node.size.w, node.size.h));
+        for (offset, child) in &node.children {
+            paint_node(
+                child.widget,
+                child,
+                ctx,
+                (x + offset.0, y + offset.1),
+                out,
+            );
+        }
+        
+        
+        if self.content_h > node.size.h + 0.5 {
+            let frac = node.size.h / self.content_h;
+            let th = (node.size.h * frac).max(24.0);
+            let max_off = (self.content_h - node.size.h).max(1.0);
+            let ty = y + (node.size.h - th) * (self.offset / max_off).clamp(0.0, 1.0);
+            
+            
+            let bx = if self.bar_rtl {
+                x + self.bar_inset
+            } else {
+                x + node.size.w - self.bar_inset - self.bar_w
+            };
+            out.push(Cmd::Rect {
+                x: bx,
+                y: ty,
+                w: self.bar_w,
+                h: th,
+                color: [
+                    self.bar_rgb[0] as f32 / 255.0,
+                    self.bar_rgb[1] as f32 / 255.0,
+                    self.bar_rgb[2] as f32 / 255.0,
+                    self.bar_alpha,
+                ],
+            });
+        }
+        
+        
+        let more_below = self.offset + self.viewport_h < self.content_h - 0.5;
+        if let (Some(rgb), true) = (self.fade_rgb, more_below) {
+            out.push(Cmd::Gradient {
+                x,
+                y: y + node.size.h - 12.0,
+                w: node.size.w,
+                h: 12.0,
+                top: [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0, 0.0],
+                bottom: [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0, 1.0],
+            });
+        }
+        out.push(Cmd::Clip(None));
+        ctx.clip = prev_clip;
+    }
+
+    fn paints_own_children(&self) -> bool {
+        true
+    }
+}
+
+
+
+
+pub struct Corner {
+    pub child: Box<dyn Widget>,
+    pub label: String,
+    pub px: f32,
+    
+    pub inset: f32,
+    pub rtl: bool,
+    pub bg: [u8; 3],
+    pub border: [u8; 3],
+    pub text: [u8; 3],
+}
+
+impl Widget for Corner {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(ctx, c);
+        Node {
+            widget: self,
+            size: child.size,
+            children: vec![((0.0, 0.0), child)],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        for (offset, child) in &node.children {
+            paint_node(child.widget, child, ctx, (origin.0 + offset.0, origin.1 + offset.1), out);
+        }
+        let label = Text::new(&self.label, self.px, self.text);
+        let t = label.layout(ctx, Constraints { max_w: 200.0, max_h: 40.0 });
+        let (tw, th) = (t.size.w, t.size.h);
+        let (pw, ph) = (tw + 24.0, 28.0_f32.max(th));
+        let x = if self.rtl {
+            origin.0 + self.inset
+        } else {
+            origin.0 + node.size.w - self.inset - pw
+        };
+        let y = origin.1 + node.size.h - self.inset - ph;
+        out.push(Cmd::RoundRect {
+            x,
+            y,
+            w: pw,
+            h: ph,
+            r: ph / 2.0,
+            color: [
+                self.bg[0] as f32 / 255.0,
+                self.bg[1] as f32 / 255.0,
+                self.bg[2] as f32 / 255.0,
+                1.0,
+            ],
+        });
+        let ring = [
+            self.border[0] as f32 / 255.0,
+            self.border[1] as f32 / 255.0,
+            self.border[2] as f32 / 255.0,
+            1.0,
+        ];
+        out.push(Cmd::RoundRect {
+            x,
+            y,
+            w: pw,
+            h: ph,
+            r: ph / 2.0,
+            color: ring,
+        });
+        
+        
+        out.push(Cmd::RoundRect {
+            x: x + 1.0,
+            y: y + 1.0,
+            w: pw - 2.0,
+            h: ph - 2.0,
+            r: (ph - 2.0) / 2.0,
+            color: [
+                self.bg[0] as f32 / 255.0,
+                self.bg[1] as f32 / 255.0,
+                self.bg[2] as f32 / 255.0,
+                1.0,
+            ],
+        });
+        let node2 = label.layout(
+            ctx,
+            Constraints {
+                max_w: pw,
+                max_h: ph,
+            },
+        );
+        let (tw, th) = (node2.size.w, node2.size.h);
+        label.paint(ctx, &node2, (x + (pw - tw) / 2.0, y + (ph - th) / 2.0), out);
+    }
+
+    fn paints_own_children(&self) -> bool {
+        true
+    }
+}
+
+
+
+
+pub struct PasteField {
+    pub id: u64,
+    pub text: String,
+    pub dir: crate::core::bidi::Dir,
+    pub px: f32,
+    pub width: f32,
+    pub focused: bool,
+    pub hot: bool,
+    pub placeholder: String,
+}
+
+impl PasteField {
+    pub fn new(id: u64, width: f32) -> PasteField {
+        PasteField {
+            id,
+            text: String::new(),
+            dir: crate::core::bidi::Dir::Ltr,
+            px: 15.0,
+            width,
+            focused: false,
+            hot: false,
+            placeholder: "Ctrl+V \u{0644}\u{0644}\u{0644}\u{0635}\u{0642}"
+                .to_string(),
+        }
+    }
+}
+
+impl Widget for PasteField {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let (_, th) = ctx
+            .engine
+            .measure("Mg", crate::core::bidi::Dir::Ltr, self.px, ctx.scale);
+        Node {
+            widget: self,
+            size: Size {
+                w: self.width.min(c.max_w),
+                h: (th + 16.0).min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        ctx.hit(self.id, (x, y, w, h));
+        let rgb = if self.focused {
+            tok(theme::BG_RAISED)
+        } else {
+            tok(theme::BG_SUNKEN)
+        };
+        out.push(Cmd::Rect {
+            x,
+            y,
+            w,
+            h,
+            color: col(rgb, 1.0),
+        });
+        let (shown, shown_rgb) = if self.text.is_empty() {
+            (self.placeholder.clone(), tok(theme::TEXT_SECONDARY))
+        } else {
+            (self.text.clone(), tok(theme::TEXT_PRIMARY))
+        };
+        let label = Text {
+            text: shown,
+            px: self.px,
+            rgb: shown_rgb,
+            dir: self.dir,
+            max_w: None,
+            ellipsis: EllipsisSide::End,
+            no_floor: false,
+        };
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: (w - 16.0).max(0.0),
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        label.paint(ctx, &sub, (x + 8.0, y + (h - th) / 2.0), out);
+        if self.focused {
+            
+            
+            let cx = (x + 8.0 + tw + 2.0).min(x + w - 8.0);
+            out.push(Cmd::Rect {
+                x: cx,
+                y: y + (h - th) / 2.0,
+                w: 2.0,
+                h: th,
+                color: col(tok(theme::ACCENT_PRIMARY), 1.0),
+            });
+        }
+    }
+}
+
+
+
+
+
+
+pub struct DropZone {
+    pub w: f32,
+    pub h: f32,
+    pub label: String,
+    
+    
+    
+    pub hint: Option<String>,
+    pub px: f32,
+    pub hint_px: f32,
+    pub hint_rgb: [u8; 3],
+    pub rgb: [u8; 3],
+    pub label_rgb: [u8; 3],
+    pub dash: f32,
+    pub gap: f32,
+    pub thickness: f32,
+}
+
+impl DropZone {
+    pub fn new(w: f32, h: f32, label: &str) -> DropZone {
+        DropZone {
+            w,
+            h,
+            label: label.to_string(),
+            hint: None,
+            px: 13.0,
+            hint_px: 11.0,
+            hint_rgb: tok(theme::TEXT_SECONDARY),
+            rgb: tok(theme::BORDER_STRONG),
+            label_rgb: tok(theme::TEXT_PRIMARY),
+            dash: 8.0,
+            gap: 6.0,
+            thickness: 1.0,
+        }
+    }
+
+    fn dashes(&self, x: f32, y: f32, w: f32, h: f32, out: &mut Vec<Cmd>) {
+        let c = col(self.rgb, 1.0);
+        let step = self.dash + self.gap;
+        
+        let mut t = 0.0;
+        while t < w {
+            let d = self.dash.min(w - t);
+            out.push(Cmd::Rect { x: x + t, y, w: d, h: self.thickness, color: c });
+            out.push(Cmd::Rect {
+                x: x + t,
+                y: y + h - self.thickness,
+                w: d,
+                h: self.thickness,
+                color: c,
+            });
+            t += step;
+        }
+        
+        let mut s = 0.0;
+        while s < h {
+            let d = self.dash.min(h - s);
+            out.push(Cmd::Rect { x, y: y + s, w: self.thickness, h: d, color: c });
+            out.push(Cmd::Rect {
+                x: x + w - self.thickness,
+                y: y + s,
+                w: self.thickness,
+                h: d,
+                color: c,
+            });
+            s += step;
+        }
+    }
+}
+
+impl Widget for DropZone {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.min(c.max_w),
+                h: self.h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        self.dashes(x, y, w, h, out);
+        let label = Text::new(&self.label, self.px, self.label_rgb);
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: w,
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        match &self.hint {
+            None => label.paint(ctx, &sub, (x + (w - tw) / 2.0, y + (h - th) / 2.0), out),
+            Some(text) => {
+                
+                
+                
+                
+                
+                let hint = Text::new(text, self.hint_px, self.hint_rgb);
+                let sub2 = hint.layout(
+                    ctx,
+                    Constraints {
+                        max_w: w,
+                        max_h: h,
+                    },
+                );
+                let (hw, hh) = (sub2.size.w, sub2.size.h);
+                let block = th + 4.0 + hh;
+                let top = y + ((h - block) / 2.0).max(0.0);
+                label.paint(ctx, &sub, (x + (w - tw) / 2.0, top), out);
+                hint.paint(ctx, &sub2, (x + (w - hw) / 2.0, top + th + 4.0), out);
+            }
+        }
+    }
+}
+
+
+
+pub struct Gap(pub f32);
+
+impl Widget for Gap {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: 0.0f32.min(c.max_w),
+                h: self.0.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+
+
+
+pub struct Badge {
+    pub label: String,
+    pub w: f32,
+    pub h: f32,
+    pub rgb: [u8; 3],
+    pub px: f32,
+}
+
+impl Widget for Badge {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.min(c.max_w),
+                h: self.h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        out.push(Cmd::RoundRect {
+            x,
+            y,
+            w,
+            h,
+            r: 6.0,
+            color: col(self.rgb, 1.0),
+        });
+        let label = Text::ltr(&self.label, self.px, tok(theme::TEXT_PRIMARY));
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: w,
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        label.paint(ctx, &sub, (x + (w - tw) / 2.0, y + (h - th) / 2.0), out);
+    }
+}
+
+
+
+
+pub struct Sized {
+    pub w: f32,
+    pub h: f32,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for Sized {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(
+            ctx,
+            Constraints {
+                max_w: self.w.min(c.max_w),
+                max_h: self.h.min(c.max_h),
+            },
+        );
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.min(c.max_w),
+                h: self.h.min(c.max_h),
+            },
+            children: vec![((0.0, 0.0), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+
+
+
+
+
+
+
+pub struct MinBox {
+    pub w: f32,
+    pub h: f32,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for MinBox {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        
+        
+        
+        
+        let room_w = c.max_w.max(self.w);
+        let room_h = c.max_h.max(self.h);
+        let child = self.child.layout(
+            ctx,
+            Constraints {
+                max_w: room_w,
+                max_h: room_h,
+            },
+        );
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.max(child.size.w).min(room_w),
+                h: self.h.max(child.size.h).min(room_h),
+            },
+            children: vec![((0.0, 0.0), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+
+
+
+
+pub struct Inset {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub child: Box<dyn Widget>,
+}
+
+impl Inset {
+    
+    
+    pub fn all(gap: f32, child: Box<dyn Widget>) -> Inset {
+        Inset {
+            left: gap,
+            top: gap,
+            right: gap,
+            bottom: gap,
+            child,
+        }
+    }
+}
+
+impl Widget for Inset {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(
+            ctx,
+            Constraints {
+                max_w: (c.max_w - self.left - self.right).max(0.0),
+                max_h: (c.max_h - self.top - self.bottom).max(0.0),
+            },
+        );
+        Node {
+            widget: self,
+            size: Size {
+                w: (child.size.w + self.left + self.right).min(c.max_w),
+                h: (child.size.h + self.top + self.bottom).min(c.max_h),
+            },
+            children: vec![((self.left, self.top), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, _node: &Node, _origin: (f32, f32), _out: &mut Vec<Cmd>) {}
+}
+
+
+
+pub struct Bordered {
+    pub fill: [u8; 3],
+    pub border: [u8; 3],
+    pub padding: f32,
+    pub fill_h: bool,
+    pub radius: f32,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for Bordered {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(
+            ctx,
+            Constraints {
+                max_w: (c.max_w - 2.0 * self.padding).max(0.0),
+                max_h: (c.max_h - 2.0 * self.padding).max(0.0),
+            },
+        );
+        Node {
+            widget: self,
+            size: Size {
+                w: (child.size.w + 2.0 * self.padding).min(c.max_w),
+                h: if self.fill_h {
+                    c.max_h
+                } else {
+                    (child.size.h + 2.0 * self.padding).min(c.max_h)
+                },
+            },
+            children: vec![((self.padding, self.padding), child)],
+        }
+    }
+
+    fn paint(&self, _ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        if self.radius > 0.0 {
+            
+            
+            
+            out.push(Cmd::RoundRect {
+                x,
+                y,
+                w,
+                h,
+                r: self.radius,
+                color: col(self.border, 1.0),
+            });
+            out.push(Cmd::RoundRect {
+                x: x + 1.0,
+                y: y + 1.0,
+                w: (w - 2.0).max(0.0),
+                h: (h - 2.0).max(0.0),
+                r: (self.radius - 1.0).max(0.0),
+                color: col(self.fill, 1.0),
+            });
+        } else {
+            out.push(Cmd::Rect {
+                x,
+                y,
+                w,
+                h,
+                color: col(self.fill, 1.0),
+            });
+            let b = col(self.border, 1.0);
+            for (bx, by, bw, bh) in [
+                (x, y, w, 1.0),
+                (x, y + h - 1.0, w, 1.0),
+                (x, y, 1.0, h),
+                (x + w - 1.0, y, 1.0, h),
+            ] {
+                out.push(Cmd::Rect {
+                    x: bx,
+                    y: by,
+                    w: bw,
+                    h: bh,
+                    color: b,
+                });
+            }
+        }
+    }
+}
+
+
+
+
+
+pub struct Hit {
+    pub id: u64,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for Hit {
+    fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        let child = self.child.layout(ctx, c);
+        Node {
+            widget: self,
+            size: child.size,
+            children: vec![((0.0, 0.0), child)],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        ctx.hit(self.id, (origin.0, origin.1, node.size.w, node.size.h));
+        let _ = out;
+    }
+}
+
+
+
+
+
+
+pub struct TextField {
+    pub id: u64,
+    pub value: String,
+    
+    pub caret: usize,
+    pub focused: bool,
+    pub w: f32,
+    pub h: f32,
+    pub px: f32,
+    pub placeholder: String,
+    pub bg: [u8; 3],
+    pub border: [u8; 3],
+    pub fg: [u8; 3],
+    pub dim: [u8; 3],
+    pub ring: [u8; 3],
+    
+    
+    
+    pub dir: crate::core::bidi::Dir,
+    
+    
+    
+    pub magnifier: bool,
+}
+
+impl TextField {
+    
+    
+    
+    pub fn shown(&self, ctx: &mut Ctx, inner_w: f32) -> String {
+        
+        
+        
+        let (text, side) = if self.value.is_empty() {
+            (&self.placeholder, EllipsisSide::End)
+        } else {
+            (&self.value, EllipsisSide::Start)
+        };
+        fit_text_side(ctx, text, self.px, self.dir, inner_w, side)
+    }
+
+    pub fn new(id: u64, w: f32, h: f32) -> TextField {
+        TextField {
+            id,
+            value: String::new(),
+            caret: 0,
+            focused: false,
+            w,
+            h,
+            px: 13.0,
+            placeholder: String::new(),
+            bg: tok(theme::BG_SUNKEN),
+            border: tok(theme::BORDER_STRONG),
+            fg: tok(theme::TEXT_PRIMARY),
+            dim: tok(theme::TEXT_SECONDARY),
+            ring: tok(theme::FOCUS_RING),
+            dir: crate::core::bidi::Dir::Ltr,
+            magnifier: false,
+        }
+    }
+}
+
+
+
+
+const TEXT_FIELD_PAD: f32 = 12.0;
+
+
+const MAGNIFIER_SLOT: f32 = 20.0;
+
+
+
+
+
+fn magnifier(x: f32, y: f32, size: f32, rgb: [u8; 3], out: &mut Vec<Cmd>) {
+    let color = col(rgb, 1.0);
+    let s = size;
+    
+    
+    let cx = x + s * 0.40;
+    let cy = y + s * 0.40;
+    let r = s * 0.30;
+    out.push(Cmd::Arc {
+        x: cx,
+        y: cy,
+        r_outer: r,
+        thickness: s * 0.125,
+        start: 0.0,
+        sweep: std::f32::consts::TAU,
+        color,
+    });
+    
+    
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    let (ax, ay) = (cx + r * d, cy + r * d);
+    let (bx, by) = (x + s * 0.86, y + s * 0.86);
+    let hw = s * 0.06;
+    let (nx, ny) = (-d * hw, d * hw);
+    out.push(Cmd::Tri {
+        p: [(ax + nx, ay + ny), (ax - nx, ay - ny), (bx + nx, by + ny)],
+        color,
+    });
+    out.push(Cmd::Tri {
+        p: [(ax - nx, ay - ny), (bx - nx, by - ny), (bx + nx, by + ny)],
+        color,
+    });
+}
+
+impl TextField {
+    
+    
+    
+    pub fn inset(&self) -> f32 {
+        TEXT_FIELD_PAD + if self.magnifier { MAGNIFIER_SLOT } else { 0.0 }
+    }
+}
+
+
+impl Widget for TextField {
+    fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
+        Node {
+            widget: self,
+            size: Size {
+                w: self.w.min(c.max_w),
+                h: self.h.min(c.max_h),
+            },
+            children: vec![],
+        }
+    }
+
+    fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
+        let (x, y) = origin;
+        let (w, h) = (node.size.w, node.size.h);
+        ctx.hit(self.id, (x, y, w, h));
+        
+        
+        
+        
+        let fill = if self.focused {
+            tok(theme::BG_RAISED)
+        } else {
+            self.bg
+        };
+        let (outer, inner) = if self.focused {
+            (self.ring, fill)
+        } else {
+            (self.border, fill)
+        };
+        out.push(Cmd::RoundRect {
+            x,
+            y,
+            w,
+            h,
+            r: 8.0,
+            color: col(outer, 1.0),
+        });
+        out.push(Cmd::RoundRect {
+            x: x + 1.0,
+            y: y + 1.0,
+            w: (w - 2.0).max(0.0),
+            h: (h - 2.0).max(0.0),
+            r: 7.0,
+            color: col(inner, 1.0),
+        });
+        let pad = self.inset();
+        let empty = self.value.is_empty();
+        let shown = self.shown(ctx, (w - 2.0 * pad).max(0.0));
+        let rgb = if empty { self.dim } else { self.fg };
+        let mut label = Text::new(&shown, self.px, rgb);
+        label.dir = self.dir;
+        let sub = label.layout(
+            ctx,
+            Constraints {
+                max_w: (w - 2.0 * pad).max(0.0),
+                max_h: h,
+            },
+        );
+        let (tw, th) = (sub.size.w, sub.size.h);
+        if self.magnifier {
+            
+            
+            let gx = if self.dir == crate::core::bidi::Dir::Rtl {
+                x + w - TEXT_FIELD_PAD - MAGNIFIER_SLOT + 2.0
+            } else {
+                x + TEXT_FIELD_PAD + 2.0
+            };
+            magnifier(gx, y + (h - 16.0) / 2.0, 16.0, self.dim, out);
+        }
+        
+        let start_x = if self.dir == crate::core::bidi::Dir::Rtl {
+            x + w - pad - tw
+        } else {
+            x + pad
+        };
+        label.paint(ctx, &sub, (start_x, y + (h - th) / 2.0), out);
+        if self.focused {
+            
+            let upto: String = self.value.chars().take(self.caret).collect();
+            let (cw, _) = ctx
+                .engine
+                .measure(&upto, self.dir, self.px, ctx.scale);
+            
+            
+            
+            
+            
+            
+            let lo = x + pad;
+            let hi = (x + w - pad).max(lo);
+            let caret_x = if self.dir == crate::core::bidi::Dir::Rtl {
+                (x + w - pad - cw - 1.0).clamp(lo, hi)
+            } else {
+                (x + pad + cw).clamp(lo, hi)
+            };
+            out.push(Cmd::Rect {
+                x: caret_x,
+                y: y + (h - 16.0) / 2.0,
+                w: 1.0,
+                h: 16.0,
+                color: col(self.ring, 1.0),
+            });
+        }
+    }
+}
+
