@@ -3,3 +3,4 @@ pub mod duration;
 pub mod mkv;
 pub mod mp4;
 pub mod mpegts;
+pub mod mpegts_mux;
