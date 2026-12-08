@@ -612,6 +612,91 @@ mod tests {
         assert_eq!(scissor_for(Some((0, 0, 16, 16)), Some((24, 24, 4, 4)), (32, 32)), None);
     }
 
+    #[test]
+    fn the_rectangle_covers_exactly_the_pixels_inside_all_three() {
+        let mut cases = 0usize;
+        let mut bad = 0usize;
+        let mut shown: Vec<String> = Vec::new();
+        for extent in [(1u32, 1u32), (3, 3), (5, 3)] {
+            let (ew, eh) = extent;
+            let mut clips: Vec<Option<(i32, i32, i32, i32)>> = vec![None];
+            for a in -2..=2i32 {
+                for b in -2..=2i32 {
+                    for c in -2..=2i32 {
+                        for d in -2..=2i32 {
+                            clips.push(Some((a, b, c, d)));
+                        }
+                    }
+                }
+            }
+            let mut dirties: Vec<Option<(u32, u32, u32, u32)>> = vec![None];
+            for dx in 0..=2u32 {
+                for dy in 0..=2u32 {
+                    for dw in 0..=2u32 {
+                        for dh in 0..=2u32 {
+                            dirties.push(Some((dx, dy, dw, dh)));
+                        }
+                    }
+                }
+            }
+            for clip in &clips {
+                for dirty in &dirties {
+                    cases += 1;
+                    let mut want = 0u64;
+                    for y in 0..eh {
+                        for x in 0..ew {
+                            let (px, py) = (x as i32, y as i32);
+                            let in_clip = match clip {
+                                None => true,
+                                Some((a, b, c, d)) => px >= *a && px < *c && py >= *b && py < *d,
+                            };
+                            let in_dirty = match dirty {
+                                None => true,
+                                Some((dx, dy, dw, dh)) => {
+                                    px >= *dx as i32
+                                        && px < *dx as i32 + *dw as i32
+                                        && py >= *dy as i32
+                                        && py < *dy as i32 + *dh as i32
+                                }
+                            };
+                            if in_clip && in_dirty {
+                                want |= 1 << (y * ew + x);
+                            }
+                        }
+                    }
+                    let mut have = 0u64;
+                    let mut outside = 0usize;
+                    if let Some((sx, sy, sw, sh)) = scissor_for(*clip, *dirty, extent) {
+                        for y in sy..sy + sh {
+                            for x in sx..sx + sw {
+                                if x < ew && y < eh {
+                                    have |= 1 << (y * ew + x);
+                                } else {
+                                    outside += 1;
+                                }
+                            }
+                        }
+                    }
+                    if have != want || outside > 0 {
+                        bad += 1;
+                        if shown.len() < 5 {
+                            shown.push(format!(
+                                "extent {extent:?} clip {clip:?} dirty {dirty:?}: {} pixels outside the frame, answer {:?}",
+                                outside,
+                                scissor_for(*clip, *dirty, extent)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for s in &shown {
+            eprintln!("  {s}");
+        }
+        eprintln!("{cases} cases, {bad} disagreements");
+        assert_eq!(bad, 0, "{bad} of {cases} cases disagree with the pixels");
+    }
+
     /// Damage larger than the clip does not widen it.
     #[test]
     fn damage_larger_than_the_clip_does_not_widen_it() {
