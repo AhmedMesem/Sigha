@@ -287,6 +287,11 @@ struct PreviewStore {
     cache: std::collections::HashMap<PreviewKey, (Preview, u64)>,
     pending: std::collections::HashMap<PreviewKey, std::time::Instant>,
     tick: u64,
+    // how many previews have come back from the worker, ever. The loop
+    // compares it with the count it has drawn, so a result that lands
+    // between two frames still buys one more frame instead of waiting for
+    // the next unrelated event to put it on the screen.
+    arrived: u64,
     
     requests: u32,
 }
@@ -328,6 +333,7 @@ impl PreviewStore {
             cache: std::collections::HashMap::new(),
             pending: std::collections::HashMap::new(),
             tick: 0,
+            arrived: 0,
             requests: 0,
         }
     }
@@ -336,6 +342,7 @@ impl PreviewStore {
         while let Ok((key, p)) = self.rx.try_recv() {
             self.pending.remove(&key);
             self.tick += 1;
+            self.arrived += 1;
             self.cache.insert(key, (p, self.tick));
             self.trim();
         }
@@ -383,9 +390,13 @@ impl PreviewStore {
         })
     }
 
-    fn busy(&mut self) -> bool {
+    // A request in flight keeps the loop awake, and so does a result the
+    // last frame did not draw. Draining here must not be the thing that
+    // makes the answer disappear: the loop asks this before it sleeps, so a
+    // result swallowed by the question would wait for the next click.
+    fn busy(&mut self, drawn: u64) -> bool {
         self.drain();
-        !self.pending.is_empty()
+        !self.pending.is_empty() || self.arrived != drawn
     }
 }
 
@@ -915,6 +926,8 @@ pub struct Demo {
     
     previews: std::cell::RefCell<PreviewStore>,
     
+    preview_seen: std::cell::Cell<u64>,
+    
     preview_scroll: f32,
     preview_scroll_b: f32,
     
@@ -1419,6 +1432,7 @@ impl Demo {
             menu_idx: None,
             menu_anchor: (0.0, 0.0, 0.0, 0.0),
             previews: std::cell::RefCell::new(PreviewStore::new()),
+            preview_seen: std::cell::Cell::new(0),
             identities: std::cell::RefCell::new(std::collections::HashMap::new()),
             queue: crate::wui::work::Queue::new(),
             job_rx: Vec::new(),
@@ -2087,7 +2101,19 @@ impl Demo {
     }
 
     pub fn jobs_running(&self) -> bool {
-        !self.job_files.is_empty() || self.previews.borrow_mut().busy()
+        if !self.job_files.is_empty() {
+            return true;
+        }
+        let drawn = self.preview_seen.get();
+        self.previews.borrow_mut().busy(drawn)
+    }
+
+    // Called as a frame starts: that frame takes responsibility for every
+    // preview that has come back so far, and anything that lands while it is
+    // being built still buys the next one.
+    pub fn preview_drawn(&self) {
+        let seen = self.previews.borrow().arrived;
+        self.preview_seen.set(seen);
     }
 
     fn drain_jobs(&mut self) {
@@ -7736,5 +7762,53 @@ mod marker_tests {
         let (marker, _, body) = preview_line_plan("-", false);
         assert_eq!(marker, None);
         assert_eq!(body, "-");
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    // The loop asks the store whether it owes a frame before it goes to
+    // sleep. A preview that came back after the last frame has to be one of
+    // the reasons, or the window sits on "Preparing the preview" until some
+    // unrelated event arrives.
+    #[test]
+    fn a_preview_that_arrives_after_a_frame_asks_for_one_more() {
+        let dir = std::env::temp_dir().join(format!("sigha-preview-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "first line\nsecond line\n").expect("a file to preview");
+        let path = file.to_string_lossy().into_owned();
+
+        let mut store = PreviewStore::new();
+        let drawn = store.arrived;
+        assert!(
+            matches!(store.get(path.clone(), "txt".to_string()), Preview::Loading),
+            "the first read has nothing to give yet"
+        );
+        assert!(store.busy(drawn), "a request in flight keeps the loop awake");
+
+        // wait for the worker without drawing, the way the loop does
+        let mut waited = 0;
+        while store.arrived == drawn && waited < 300 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            store.drain();
+            waited += 1;
+        }
+        assert!(store.arrived != drawn, "the preview never came back");
+        assert!(
+            store.busy(drawn),
+            "a preview that arrived after the frame must ask for another one"
+        );
+
+        let drawn = store.arrived;
+        assert!(
+            matches!(store.get(path, "txt".to_string()), Preview::Text(_)),
+            "the frame that draws it gets the lines"
+        );
+        assert!(!store.busy(drawn), "once drawn, the store is quiet");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

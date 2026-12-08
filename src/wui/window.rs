@@ -379,6 +379,15 @@ impl Shell {
                 if first_diff == usize::MAX {
                     first_diff = i;
                 }
+                // What was here matters as much as what is here now. A line
+                // that got shorter leaves the tail of the old one on the
+                // surface, and only the old command's rect covers it. The old
+                // one is taken without the clip stack, because the stack being
+                // walked belongs to the new frame: marking too much costs a
+                // repaint, marking too little leaves a ghost.
+                if i < n {
+                    acc(&prev[i], None);
+                }
                 acc(&new[i], clip.last().copied());
             }
         }
@@ -1607,6 +1616,7 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
     }
     
     let mut first = false;
+    shell.demo.preview_drawn();
     shell.render_frame(&mut first);
     if first {
         return Ok(());
@@ -1713,6 +1723,7 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
             None => false,
         };
         if redraw || term_ready || owes_frame(woke, shell.demo.jobs_running()) {
+            shell.demo.preview_drawn();
             shell.render_frame(&mut quit);
             shell.frames += 1;
             if quit {
@@ -1877,5 +1888,53 @@ pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
         // The terminal. Free before this work: nothing else bound it.
         Some(20) => "toggle-terminal",
         _ => "none",
+    }
+}
+
+#[cfg(test)]
+mod damage_tests {
+    use super::*;
+    use crate::wui::draw::Cmd;
+
+    fn quad(x: f32, y: f32, w: f32, h: f32) -> Cmd {
+        Cmd::Rect { x, y, w, h, color: [0.0, 0.0, 0.0, 1.0] }
+    }
+
+    #[test]
+    fn an_unchanged_frame_marks_nothing() {
+        let a = vec![quad(0.0, 536.0, 60.0, 20.0)];
+        assert_eq!(Shell::dirty_region(&a, &a), None);
+    }
+
+    #[test]
+    fn a_line_that_gets_shorter_marks_the_tail_it_used_to_cover() {
+        // the status line loses its last word: the new frame ends at 600, the
+        // old one ended at 700, and the surface between them has to be redrawn
+        let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(670.0, 536.0, 30.0, 20.0)];
+        let new = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 60.0, 20.0)];
+        let (x, y, w, h) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        assert!(x <= 540.0 && y <= 536.0, "the region must start at the first change: {x},{y}");
+        assert!(
+            x + w >= 700.0,
+            "the region stops at {:.0} and leaves the old tail on the surface",
+            x + w
+        );
+        assert!(y + h >= 556.0, "the region must cover the line's height");
+    }
+
+    #[test]
+    fn a_line_that_gets_longer_marks_the_new_tail() {
+        let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 60.0, 20.0)];
+        let new = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 160.0, 20.0)];
+        let (x, _, w, _) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        assert!(x + w >= 700.0, "the new tail must be repainted");
+    }
+
+    #[test]
+    fn a_frame_that_loses_its_last_commands_marks_them() {
+        let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(670.0, 536.0, 30.0, 20.0)];
+        let new = vec![quad(0.0, 536.0, 60.0, 20.0)];
+        let (x, _, w, _) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        assert!(x + w >= 700.0, "the dropped commands must be repainted");
     }
 }
