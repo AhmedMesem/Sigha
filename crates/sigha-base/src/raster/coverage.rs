@@ -77,9 +77,7 @@ pub fn poly_edges(subpaths: &[&[(f32, f32)]], k: f32, ox: f32, oy: f32) -> Vec<E
         if loop_pts.len() < 3 {
             continue;
         }
-        for i in 0..loop_pts.len() {
-            let (ax, ay) = loop_pts[i];
-            let (bx, by) = loop_pts[(i + 1) % loop_pts.len()];
+        for (&(ax, ay), &(bx, by)) in loop_pts.iter().zip(loop_pts.iter().cycle().skip(1)) {
             let (x0, y0) = (ax * k + ox, ay * k + oy);
             let (x1, y1) = (bx * k + ox, by * k + oy);
             if (y0 - y1).abs() < f32::EPSILON {
@@ -98,8 +96,7 @@ pub fn tri_edges(tris: &[super::Triangle]) -> Vec<Edge> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
         let p = t.points();
-        for i in 0..3 {
-            let (a, b) = (p[i], p[(i + 1) % 3]);
+        for (a, b) in p.iter().zip(p.iter().cycle().skip(1)).take(3) {
             let (x0, y0) = (a.x * ss, a.y * ss);
             let (x1, y1) = (b.x * ss, b.y * ss);
             if (y0 - y1).abs() < f32::EPSILON {
@@ -123,7 +120,10 @@ pub fn fill_edges_rule(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32, rule: R
     for row in 0..c.h as usize {
         let src = row * c.w as usize;
         let dst = (c.y as usize + row) * w as usize + c.x as usize;
-        out[dst..dst + c.w as usize].copy_from_slice(&c.data[src..src + c.w as usize]);
+        let n = c.w as usize;
+        if let (Some(to), Some(from)) = (out.get_mut(dst..dst + n), c.data.get(src..src + n)) {
+            to.copy_from_slice(from);
+        }
     }
     out
 }
@@ -176,8 +176,9 @@ pub fn fill_edges_bbox_rule(
     let tops: Vec<f32> = edges.iter().map(|e| e.y0.min(e.y1)).collect();
     let mut order: Vec<u32> = (0..edges.len() as u32).collect();
     order.sort_by(|&a, &b| {
-        tops[a as usize]
-            .partial_cmp(&tops[b as usize])
+        let top = |i: u32| tops.get(i as usize).copied().unwrap_or(f32::NAN);
+        top(a)
+            .partial_cmp(&top(b))
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(&b))
     });
@@ -185,10 +186,15 @@ pub fn fill_edges_bbox_rule(
     let mut crossings: Vec<(f32, u32, i32)> = Vec::with_capacity(1024);
     for sy in (py0 * SS)..(py1 * SS) {
         let y = sy as f32 + 0.5 - dy;
-        crossings.retain(|&(_, i, _)| edges[i as usize].y0.max(edges[i as usize].y1) > y);
-        while next < order.len() && tops[order[next] as usize] <= y {
-            let i = order[next];
-            let e = &edges[i as usize];
+        crossings.retain(|&(_, i, _)| edges.get(i as usize).is_some_and(|e| e.y0.max(e.y1) > y));
+        while let Some(&i) = order.get(next) {
+            if !tops.get(i as usize).is_some_and(|&t| t <= y) {
+                break;
+            }
+            let Some(e) = edges.get(i as usize) else {
+                next += 1;
+                continue;
+            };
             if e.y0.max(e.y1) > y {
                 let t = (y - e.y0) / (e.y1 - e.y0);
                 let x = e.x0 + t * (e.x1 - e.x0) + dx;
@@ -201,7 +207,9 @@ pub fn fill_edges_bbox_rule(
             continue;
         }
         for c in crossings.iter_mut() {
-            let e = &edges[c.1 as usize];
+            let Some(e) = edges.get(c.1 as usize) else {
+                continue;
+            };
             let t = (y - e.y0) / (e.y1 - e.y0);
             c.0 = e.x0 + t * (e.x1 - e.x0) + dx;
         }
@@ -212,13 +220,9 @@ pub fn fill_edges_bbox_rule(
                     .then(a.1.cmp(&b.1))
             });
         } else {
-            for i in 1..crossings.len() {
-                let mut j = i;
-                while j > 0 && crossings[j - 1].0 > crossings[j].0 {
-                    crossings.swap(j - 1, j);
-                    j -= 1;
-                }
-            }
+            // Stable, and the order of equal positions is the order the edges
+            // were met in, which is what the insertion sort here kept.
+            crossings.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         }
         let row = (sy / SS - py0) as usize * bw as usize;
         let mut wind = 0i32;
@@ -263,15 +267,14 @@ pub fn fill_edges_bbox_rule(
             }
         }
     }
-    let mut cov = vec![0u8; acc.len()];
-    for (i, a) in acc.iter().enumerate() {
-        // Two spans that meet inside a pixel round their halves up on their
-        // own, so a pixel can accumulate a unit or two past full. Clamping is
-        // what keeps that a fraction of a level instead of a byte that wrapped
-        // past 255 and came back near zero.
-        let levels = (*a as u32 * 255 + FULL / 2) / FULL;
-        cov[i] = levels.min(255) as u8;
-    }
+    // Two runs that touch inside a pixel round their halves up on their own,
+    // so a pixel can accumulate a unit or two past full. Clamping is what keeps
+    // that a fraction of a level instead of a byte that wrapped past 255 and
+    // came back near zero.
+    let cov: Vec<u8> = acc
+        .iter()
+        .map(|&a| ((a as u32 * 255 + FULL / 2) / FULL).min(255) as u8)
+        .collect();
     Coverage { x: px0, y: py0, w: bw, h: bh, data: cov }
 }
 
