@@ -1,5 +1,5 @@
 use crate::pix::Rgb8;
-use crate::svg::{FillRule, Mat, Paint, Path, Scene, Seg};
+use crate::svg::{FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
 use crate::base::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
 
 pub const FLATTEN_TOLERANCE: f32 = 0.2;
@@ -27,6 +27,109 @@ impl Target {
     }
 }
 
+fn invert(m: Mat) -> Option<Mat> {
+    let [a, b, c, d, e, f] = m.0;
+    let det = a * d - b * c;
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let k = 1.0 / det;
+    Some(Mat([d * k, -b * k, -c * k, a * k, (c * f - d * e) * k, (b * e - a * f) * k]))
+}
+
+fn unit_box(loops: &[Vec<(f32, f32)>]) -> Mat {
+    let mut lo = (f32::MAX, f32::MAX);
+    let mut hi = (f32::MIN, f32::MIN);
+    for l in loops {
+        for &(x, y) in l {
+            lo = (lo.0.min(x), lo.1.min(y));
+            hi = (hi.0.max(x), hi.1.max(y));
+        }
+    }
+    if !(lo.0.is_finite() && hi.0.is_finite()) {
+        return Mat::ID;
+    }
+    Mat([hi.0 - lo.0, 0.0, 0.0, hi.1 - lo.1, lo.0, lo.1])
+}
+
+fn stops_at(stops: &[crate::svg::Stop], t: f32) -> [f32; 4] {
+    let Some(first) = stops.first() else {
+        return [0.0, 0.0, 0.0, 1.0];
+    };
+    if t <= first.offset {
+        return first.color;
+    }
+    for w in stops.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if t <= b.offset {
+            let span = b.offset - a.offset;
+            let u = if span <= 0.0 { 0.0 } else { (t - a.offset) / span };
+            let mut out = [0.0f32; 4];
+            for k in 0..4 {
+                out[k] = a.color[k] + (b.color[k] - a.color[k]) * u;
+            }
+            return out;
+        }
+    }
+    stops[stops.len() - 1].color
+}
+
+fn sample(g: &Gradient, p: (f32, f32)) -> [f32; 4] {
+    let t = if g.linear {
+        let (dx, dy) = (g.x2 - g.x1, g.y2 - g.y1);
+        let len2 = dx * dx + dy * dy;
+        if len2 <= 0.0 {
+            0.0
+        } else {
+            ((p.0 - g.x1) * dx + (p.1 - g.y1) * dy) / len2
+        }
+    } else {
+        let d = ((p.0 - g.cx) * (p.0 - g.cx) + (p.1 - g.cy) * (p.1 - g.cy)).sqrt();
+        if g.r <= 0.0 { 0.0 } else { d / g.r }
+    };
+    let t = match g.spread {
+        Spread::Pad => t.clamp(0.0, 1.0),
+        Spread::Repeat => t.rem_euclid(1.0),
+        Spread::Reflect => {
+            let u = t.rem_euclid(2.0);
+            if u > 1.0 { 2.0 - u } else { u }
+        }
+    };
+    stops_at(&g.stops, t)
+}
+
+fn blend_gradient(data: &mut [u8], w: u32, cov: &Coverage, g: &Gradient, inv: Mat, opacity: f32) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    for row in 0..cov.h {
+        let y = cov.y + row;
+        for col in 0..cov.w {
+            let c = match cov.data.get((row * cov.w + col) as usize) {
+                Some(v) => *v,
+                None => continue,
+            };
+            if c == 0 {
+                continue;
+            }
+            let x = cov.x + col;
+            let (gx, gy) = inv.apply(x as f32 + 0.5, y as f32 + 0.5);
+            let rgba = sample(g, (gx, gy));
+            let alpha = rgba[3].clamp(0.0, 1.0) * opacity;
+            if alpha <= 0.0 {
+                continue;
+            }
+            let a = c as f32 / 255.0 * alpha;
+            let i = ((y * w + x) * 3) as usize;
+            for k in 0..3 {
+                let Some(dst) = data.get(i + k).copied() else { continue };
+                let out = rgba[k].clamp(0.0, 1.0) * a + (dst as f32 / 255.0) * (1.0 - a);
+                if let Some(slot) = data.get_mut(i + k) {
+                    *slot = (out.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+    }
+}
+
 fn rule_of(rule: FillRule) -> Rule {
     match rule {
         FillRule::NonZero => Rule::NonZero,
@@ -42,7 +145,7 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     let device = Mat::scale(scale, scale);
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
-        let Some(Paint::Solid(rgba)) = item.fill.as_ref() else {
+        let Some(paint) = item.fill.as_ref() else {
             continue;
         };
         let m = device.then(scene.view).then(item.ctm);
@@ -60,7 +163,22 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
             continue;
         }
         let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(item.fill_rule));
-        blend(&mut data, w, &cov, *rgba, item.opacity);
+        match paint {
+            Paint::Solid(rgba) => blend(&mut data, w, &cov, *rgba, item.opacity),
+            Paint::Ref(id) => {
+                let Some(g) = scene.gradients.iter().find(|g| &g.id == id) else {
+                    continue;
+                };
+                let to_user = match g.units {
+                    Units::UserSpace => g.ctm,
+                    Units::BoundingBox => unit_box(&loops).then(g.ctm),
+                };
+                let Some(inv) = invert(m.then(to_user)) else {
+                    continue;
+                };
+                blend_gradient(&mut data, w, &cov, g, inv, item.opacity);
+            }
+        }
     }
     Target { w, h, data }
 }
@@ -341,5 +459,63 @@ mod tests {
         assert_eq!((t2.w, t2.h), (400, 800));
         assert_eq!(t2.pixel(100, 300), [0, 0, 0], "the centre of the square at scale 2");
         assert_eq!(t2.pixel(70, 170), [255, 255, 255], "where a device-first order would put it");
+    }
+
+    fn ramp(units: &str, coords: &str) -> Target {
+        let doc = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"1\">\
+             <defs><linearGradient id=\"g\" gradientUnits=\"{units}\" {coords}>\
+             <stop offset=\"0\" stop-color=\"#000000\"/>\
+             <stop offset=\"1\" stop-color=\"#ffffff\"/>\
+             </linearGradient></defs>\
+             <rect x=\"0\" y=\"0\" width=\"100\" height=\"1\" fill=\"url(#g)\"/></svg>"
+        );
+        let scene = crate::svg::parse(doc.as_bytes()).expect("the document parses");
+        render(&scene, 1.0)
+    }
+
+    #[test]
+    fn a_linear_gradient_ramps_at_the_pixel_centres() {
+        // Stops black at 0 and white at 1 across 100 units. The sample point of
+        // pixel n is its centre, n + 0.5, so the ramp value there is
+        // (n + 0.5) / 100 and the byte is that times 255, rounded once:
+        //   25 -> 0.255 -> 65.025 -> 65
+        //   50 -> 0.505 -> 128.775 -> 129
+        //   75 -> 0.755 -> 192.525 -> 193
+        // The rounded 64, 128, 192 would mean the parameter was quantised
+        // before interpolation, which is the bug a smooth gradient hides.
+        let t = ramp("userSpaceOnUse", "x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"");
+        assert_eq!(t.pixel(25, 0), [65, 65, 65]);
+        assert_eq!(t.pixel(50, 0), [129, 129, 129]);
+        assert_eq!(t.pixel(75, 0), [193, 193, 193]);
+        assert_eq!(t.pixel(0, 0), [1, 1, 1], "the first pixel centre is 0.005");
+        assert_eq!(t.pixel(99, 0), [254, 254, 254], "the last is 0.995");
+    }
+
+    #[test]
+    fn object_bounding_box_units_reach_the_same_pixels() {
+        // The same ramp declared in the element's own box, where the box is
+        // 0..100 by 0..1, so the numbers must match the user-space case.
+        let t = ramp("objectBoundingBox", "x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"");
+        assert_eq!(t.pixel(25, 0), [65, 65, 65]);
+        assert_eq!(t.pixel(50, 0), [129, 129, 129]);
+        assert_eq!(t.pixel(75, 0), [193, 193, 193]);
+    }
+
+    #[test]
+    fn a_page_tall_as_a4_puts_a_view_box_that_is_not_the_page_at_the_row_it_declares() {
+        // The tiger's own numbers: viewBox 0 0 594 840 on a page declared
+        // 594 wide and 297mm tall. 297mm is 1122.5197px, the viewBox scales by
+        // min(594/594, 1122.52/840) = 1, and xMidYMid centres it, so
+        // ty = (1122.5197 - 840) / 2 = 141.2598. A rect whose top is at y 96.7
+        // therefore starts at 237.9598, which is inside row 237 by its centre
+        // 237.5 and inside row 238 by its centre 238.5. This pins the placement
+        // that gradients must not disturb.
+        let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"594\" height=\"297mm\" viewBox=\"0 0 594 840\"><rect x=\"0\" y=\"96.7\" width=\"100\" height=\"100\" fill=\"#000000\"/></svg>";
+        let scene = crate::svg::parse(doc.as_bytes()).expect("the document parses");
+        let t = render(&scene, 1.0);
+        assert_eq!(t.h, 1123);
+        assert_eq!(t.pixel(10, 237), [255, 255, 255], "row 237 is above the rect");
+        assert_eq!(t.pixel(10, 238), [0, 0, 0], "row 238 is the first row inside it");
     }
 }
