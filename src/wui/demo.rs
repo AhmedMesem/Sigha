@@ -126,6 +126,7 @@ fn id_name(id: u64) -> &'static str {
         ID_ACT_SETTINGS => "activity-settings",
         ID_ACT_SEARCH => "activity-search",
         ID_ACT_CONV => "activity-conv",
+        ID_OUTPUT => "output-file",
         ID_FLOAT => "float-window",
         ID_FLOAT_CLOSE => "float-close",
         id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => "float-row",
@@ -186,6 +187,10 @@ const ID_ACT_SETTINGS: u64 = 1902;
 
 const ID_ACT_SEARCH: u64 = 1914;
 const ID_ACT_CONV: u64 = 1917;
+
+/// The name of the file a finished conversion wrote, in the status line.
+/// It is the one thing on that line that can be clicked.
+const ID_OUTPUT: u64 = 2100;
 
 const ID_FLOAT: u64 = 1915;
 const ID_FLOAT_CLOSE: u64 = 1916;
@@ -929,6 +934,11 @@ struct FileEntry {
     refusal: Option<crate::Refusal>,
     
     editing: bool,
+    
+    /// The job that last wrote a file for this entry. It outlives the job,
+    /// because the queue is the only place that knows which name the output
+    /// actually got, and the row has to be able to ask about it afterwards.
+    job: Option<u64>,
 }
 
 impl FileEntry {
@@ -952,6 +962,7 @@ impl FileEntry {
             report: None,
             refusal: None,
             editing: false,
+            job: None,
         }
     }
 }
@@ -2036,6 +2047,7 @@ impl Demo {
         entry.busy = true;
         entry.report = None;
         entry.refusal = None;
+        entry.job = Some(id);
         self.job_files.insert(id, input);
         Some(id)
     }
@@ -3292,6 +3304,14 @@ impl Demo {
                 let i = (id - ID_FILE_ROW0) as usize;
                 if let Some(name) = self.files.get(i).map(|f| f.name.clone()) {
                     self.activate_tab(&name);
+                }
+            }
+            ID_OUTPUT => {
+                // the file the last conversion wrote, opened the same way a
+                // file picked from the folder is opened: it becomes a row and
+                // a tab of its own, so it can be looked at
+                if let Some((out, _)) = self.active.clone().and_then(|t| self.output_of(&t)) {
+                    self.open_from_tree(&out);
                 }
             }
             _ => {}
@@ -5474,6 +5494,20 @@ lane: 0.0,
         }
     }
 
+    /// The file a finished conversion wrote, and how big it is.
+    ///
+    /// The name is read from the queue, which settled it when the job was
+    /// queued. It is not the name the job asked for, and it is not the input
+    /// name with its extension swapped: either of those can point at a file
+    /// that was never written.
+    fn output_of(&self, name: &str) -> Option<(std::path::PathBuf, Option<u64>)> {
+        let entry = self.files.iter().find(|f| f.name == name)?;
+        entry.report.as_ref()?;
+        let path = self.queue.output(entry.job?)?;
+        let len = std::fs::metadata(&path).ok().map(|m| m.len());
+        Some((path, len))
+    }
+
     fn file_status(&self, name: &str, ground: bool) -> (String, [u8; 3]) {
         let busy = self
             .files
@@ -7117,7 +7151,8 @@ lane: 0.0,
         if self.focus_mode {
             return boxed(Gap(0.0));
         }
-        let mut parts: Vec<(String, [u8; 3])> = Vec::new();
+        // (text, colour, clickable)
+        let mut parts: Vec<(String, [u8; 3], bool)> = Vec::new();
         if let Some(tab) = self.active.as_deref() {
             let path = self.path_of(tab).to_string();
             if let Some(ext) = std::path::Path::new(&path)
@@ -7125,21 +7160,47 @@ lane: 0.0,
                 .map(|e| e.to_string_lossy().to_uppercase())
             {
                 if !ext.is_empty() {
-                    parts.push((ext, rgb_of(theme::TEXT_SECONDARY)));
+                    parts.push((ext, rgb_of(theme::TEXT_SECONDARY), false));
                 }
             }
-            if let Ok(m) = std::fs::metadata(&path) {
-                parts.push((size_word(m.len()), rgb_of(theme::TEXT_SECONDARY)));
+            match self.output_of(tab) {
+                // a conversion that finished: say what it wrote, and let a
+                // click open it. The size belongs to the file it wrote, not
+                // to the file it read.
+                Some((out, len)) => {
+                    if let Some(n) = len {
+                        parts.push((
+                            crate::wui::strings::size_text(self.ui_lang, n),
+                            rgb_of(theme::TEXT_SECONDARY),
+                            false,
+                        ));
+                    }
+                    let shown = out
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| out.to_string_lossy().into_owned());
+                    parts.push((shown, rgb_of(theme::ACCENT_PRIMARY), true));
+                }
+                None => {
+                    if let Ok(m) = std::fs::metadata(&path) {
+                        parts.push((size_word(m.len()), rgb_of(theme::TEXT_SECONDARY), false));
+                    }
+                }
             }
             let (word, rgb) = self.file_status(tab, true);
-            parts.push((word, rgb));
+            parts.push((word, rgb, false));
         }
         let mut kids: Vec<Box<dyn Widget>> = vec![boxed(Gap(16.0))];
-        for (n, (text, rgb)) in parts.iter().enumerate() {
+        for (n, (text, rgb, clickable)) in parts.iter().enumerate() {
             if n > 0 {
                 kids.push(boxed(Text::ltr("  ·  ", 12.0, rgb_of(theme::TEXT_SECONDARY))));
             }
-            kids.push(boxed(Text::new(text, 12.0, *rgb)));
+            let t: Box<dyn Widget> = boxed(Text::new(text, 12.0, *rgb));
+            kids.push(if *clickable {
+                boxed(Hit { id: ID_OUTPUT, child: t })
+            } else {
+                t
+            });
         }
         boxed(Sized {
             w,
