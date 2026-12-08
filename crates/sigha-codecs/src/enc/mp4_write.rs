@@ -178,6 +178,13 @@ impl Mp4Writer {
     }
 
     pub fn finish(&self) -> Result<Vec<u8>> {
+        if self.video.is_none() {
+            return match &self.audio {
+                Some(a) if !self.audio_samples.is_empty() => self.finish_audio_only(a),
+                Some(_) => refuse("a track with no samples", "the audio track was declared and nothing was pushed"),
+                None => err("mp4_write: no video track was declared"),
+            };
+        }
         let spec = match &self.video {
             Some(v) => v,
             None => return err("mp4_write: no video track was declared"),
@@ -239,6 +246,54 @@ impl Mp4Writer {
         out.extend_from_slice(&moov_box(spec, &self.samples, &video_offsets, audio_part)?);
         Ok(out)
     }
+}
+
+impl Mp4Writer {
+    /// A file with an audio track and no video track. The movie timescale is
+    /// the audio sample rate, so the track needs no scaling and no video track
+    /// has to be invented to carry the header. Precedent: the audio-only mkv
+    /// and webm writers declare their audio track without a video one.
+    fn finish_audio_only(&self, a: &AudioSpec) -> Result<Vec<u8>> {
+        let ftyp = ftyp_box();
+        let first = ftyp.len() as u64 + 8;
+        let mut offsets: Vec<u64> = Vec::with_capacity(self.audio_samples.len());
+        let mut at = first;
+        for s in &self.audio_samples {
+            offsets.push(at);
+            at += s.bytes.len() as u64;
+        }
+        let mdat_len = at - first;
+        let mut out = Vec::with_capacity(at as usize + 8192);
+        out.extend_from_slice(&ftyp);
+        out.extend_from_slice(&(mdat_len as u32 + 8).to_be_bytes());
+        out.extend_from_slice(b"mdat");
+        for s in &self.audio_samples {
+            out.extend_from_slice(&s.bytes);
+        }
+        out.extend_from_slice(&moov_box_audio_only(a, &self.audio_samples, &offsets)?);
+        Ok(out)
+    }
+}
+
+/// The moov for a file with one audio track and nothing else: mvhd at the
+/// audio sample rate, then the audio track as track 1.
+fn moov_box_audio_only(
+    a: &AudioSpec,
+    samples: &[AudioSample],
+    offsets: &[u64],
+) -> Result<Vec<u8>> {
+    let total: u64 = samples.iter().map(|s| s.duration as u64).sum();
+    if a.priming as u64 >= total {
+        return err(format!(
+            "mp4_write: a priming offset of {} samples is the whole {} sample track; nothing would be heard",
+            a.priming, total
+        ));
+    }
+    let presented = total - a.priming as u64;
+    let mut body = Vec::new();
+    body.extend_from_slice(&mvhd_box(a.sample_rate, presented, 2));
+    body.extend_from_slice(&audio_trak_box(a, samples, offsets, 1, a.sample_rate)?);
+    Ok(boxed(b"moov", &body))
 }
 
 fn refuse<T>(name: &str, detail: &str) -> Result<T> {
@@ -743,4 +798,59 @@ fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
 
 pub fn refusals() -> &'static [(&'static str, &'static str)] {
     REFUSALS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Walks nested boxes by path, so a test can assert where a field sits
+    /// instead of grepping the bytes for a tag.
+    fn find<'a>(d: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
+        let mut cur = d;
+        for ty in path {
+            let mut p = 0;
+            let mut found = None;
+            while p + 8 <= cur.len() {
+                let len = u32::from_be_bytes([cur[p], cur[p + 1], cur[p + 2], cur[p + 3]]) as usize;
+                if len < 8 || p + len > cur.len() {
+                    break;
+                }
+                if &cur[p + 4..p + 8] == &ty[..] {
+                    found = Some(&cur[p + 8..p + len]);
+                    break;
+                }
+                p += len;
+            }
+            cur = found?;
+        }
+        Some(cur)
+    }
+
+    fn be32(b: &[u8], at: usize) -> u32 {
+        u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+    }
+
+    /// An audio-only file: one sound track, the movie timescale taken from the
+    /// audio rate, and the encoder delay declared as an edit list that skips
+    /// it. Without the edit list a player starts 1024 samples early.
+    #[test]
+    fn an_audio_only_file_declares_its_priming() {
+        let mut w = Mp4Writer::new();
+        w.set_audio(AudioSpec { sample_rate: 44100, channels: 2, asc: vec![0x12, 0x10], priming: 1024 })
+            .expect("declare the audio track");
+        for _ in 0..4 {
+            w.push_audio(AudioSample::new(vec![0u8; 100], 1024)).expect("push a frame");
+        }
+        let f = w.finish().expect("an audio-only file must finish");
+        assert!(find(&f, &[b"moov"]).is_some(), "no moov");
+        let trak = find(&f, &[b"moov", b"trak"]).expect("no track");
+        assert!(find(trak, &[b"mdia", b"hdlr"]).is_some(), "the track has no handler");
+        let mvhd = find(&f, &[b"moov", b"mvhd"]).expect("no movie header");
+        assert_eq!(be32(mvhd, 12), 44100, "the movie timescale must be the audio sample rate");
+        assert_eq!(be32(mvhd, 16), 4 * 1024 - 1024, "the movie duration must leave out the priming");
+        let elst = find(trak, &[b"edts", b"elst"]).expect("no edit list");
+        assert_eq!(be32(elst, 4), 1, "one edit");
+        assert_eq!(be32(elst, 12), 1024, "the edit must skip the priming");
+    }
 }

@@ -109,17 +109,18 @@ fn looks_like_mp3(d: &[u8]) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format { Wav, Flac, Aac, OggVorbis }
+pub enum Format { Wav, Flac, Aac, M4a, OggVorbis }
 impl Format {
     pub fn from_extension(path: &str) -> Option<Format> {
         let p = path.to_ascii_lowercase();
         if p.ends_with(".wav") { Some(Format::Wav) }
         else if p.ends_with(".flac") { Some(Format::Flac) }
         else if p.ends_with(".aac") || p.ends_with(".adts") { Some(Format::Aac) }
+        else if p.ends_with(".m4a") { Some(Format::M4a) }
         else if p.ends_with(".ogg") || p.ends_with(".oga") { Some(Format::OggVorbis) }
         else { None }
     }
-    pub fn extension(self) -> &'static str { match self { Format::Wav => "wav", Format::Flac => "flac", Format::Aac => "aac", Format::OggVorbis => "ogg" } }
+    pub fn extension(self) -> &'static str { match self { Format::Wav => "wav", Format::Flac => "flac", Format::Aac => "aac", Format::M4a => "m4a", Format::OggVorbis => "ogg" } }
 }
 
 pub fn detect(d: &[u8]) -> Option<Format> {
@@ -151,6 +152,7 @@ pub fn probe(d: &[u8]) -> Result<AudioInfo> {
                            frames: Some(i.samples_per_channel) })
         }
         Some(Format::OggVorbis) => vorbis::probe(d),
+        Some(Format::M4a) => err("m4a: no audio-only MP4 is recognised here yet; the video path demuxes MP4"),
         None => err("unrecognized audio format"),
     }
 }
@@ -160,6 +162,7 @@ pub fn encode(a: &AudioBuffer, f: Format) -> Result<Vec<u8>> {
         Format::Wav => wav::encode(a),
         Format::Flac => flac::encode(a),
         Format::Aac => Ok(encode_aac_stats(a, default_bitrate(a))?.adts),
+        Format::M4a => encode_m4a(a, default_bitrate(a)),
         Format::OggVorbis => err("audio: there is no Vorbis encoder in this build; Vorbis is decoded only"),
     }
 }
@@ -173,6 +176,44 @@ pub fn encode_aac_stats(a: &AudioBuffer, bitrate: u32) -> Result<aac_stream::Enc
 }
 
 pub fn encode_aac(a: &AudioBuffer, bitrate: u32) -> Result<Vec<u8>> { Ok(encode_aac_stats(a, bitrate)?.adts) }
+
+/// The delay this encoder puts in front of its input: the first frame is built
+/// from 1024 samples of silence, so a decoder that plays the stream from its
+/// first frame emits 1024 samples before the input starts. Measured on a real
+/// stereo file by lining the decode up against its source: agreement peaks at
+/// exactly 1024 samples and falls away at 1023 and at 1025. ADTS has nowhere
+/// to say this; the MP4 track says it in an edit list.
+pub const ENCODER_PRIMING: u32 = 1024;
+
+/// AAC in an MP4 container: the same stream `encode_aac` produces, with its
+/// frames carried as MP4 samples and the encoder delay declared in an edit
+/// list, so a player that honours the edit list starts at the first input
+/// sample. Precedent: enc/mp4_write.rs already carries an audio track beside a
+/// video one; this is the audio-only case of it.
+pub fn encode_m4a(a: &AudioBuffer, bitrate: u32) -> Result<Vec<u8>> {
+    let enc = encode_aac_stats(a, bitrate)?;
+    m4a_from_adts(&enc.adts, enc.sample_rate, enc.channels as u8)
+}
+
+/// The same stream, muxed: frames become MP4 samples, the encoder delay goes
+/// into the edit list, and the sample description carries the configuration
+/// the ADTS headers declared.
+pub fn m4a_from_adts(adts: &[u8], sample_rate: u32, channels: u8) -> Result<Vec<u8>> {
+    use crate::enc::mp4_write::{AudioSample, AudioSpec, Mp4Writer};
+    let frames = aac::adts_frames(adts)?;
+    if frames.is_empty() { return err("m4a: the encoder produced no frames"); }
+    let mut w = Mp4Writer::new();
+    w.set_audio(AudioSpec {
+        sample_rate,
+        channels,
+        asc: aac::audio_specific_config(sample_rate, channels)?,
+        priming: ENCODER_PRIMING,
+    })?;
+    for f in &frames {
+        w.push_audio(AudioSample::new(adts[f.start..f.end].to_vec(), 1024 * f.blocks as u32))?;
+    }
+    w.finish()
+}
 
 pub fn convert(input: &[u8], to: Format) -> Result<Vec<u8>> { encode(&read_bytes(input)?, to) }
 
@@ -425,7 +466,7 @@ pub fn convert_file_range(
     report: Option<Box<dyn FnMut(f32)>>,
 ) -> Result<()> {
     use std::io::{BufWriter, Write};
-    let fmt = Format::from_extension(out).ok_or_else(|| super::util::MediaError("output must be .wav, .flac or .aac".into()))?;
+    let fmt = Format::from_extension(out).ok_or_else(|| super::util::MediaError("output must be .wav, .flac, .aac or .m4a".into()))?;
     let src = open_source(inp)?;
     let mut src = TrimSource::new(src, start, dur);
     if let Some(r) = report {
@@ -440,6 +481,14 @@ pub fn convert_file_range(
         Format::Aac => {
             let ch = src.format().channels().max(1);
             aac_stream::encode_source(&mut src, if ch > 1 { 128_000 } else { 96_000 }, &mut w)?;
+        }
+        Format::M4a => {
+            let ch = src.format().channels().max(1);
+            let bitrate = if ch > 1 { 128_000 } else { 96_000 };
+            let mut adts: Vec<u8> = Vec::new();
+            aac_stream::encode_source(&mut src, bitrate, &mut adts)?;
+            let bytes = m4a_from_adts(&adts, src.format().sample_rate, ch as u8)?;
+            w.write_all(&bytes).map_err(|e| super::util::MediaError(format!("{out}: {e}")))?;
         }
         Format::OggVorbis => {
             return err("audio: this build has no Vorbis encoder; .ogg is an input format here")
