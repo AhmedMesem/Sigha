@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod container;
+pub mod image;
 pub mod util;
 pub mod video;
 
