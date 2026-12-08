@@ -32,10 +32,12 @@ pub fn page(drawing: &Drawing, px_w: u32) -> Result<(Vec<u8>, u32, u32), String>
     let span_x = (hi[0] - lo[0]).abs().max(1e-9);
     let span_y = (hi[1] - lo[1]).abs().max(1e-9);
     let w = px_w.max(64);
-    // Two pixels of margin, not for looks: a stroke is a quad half a pixel wider
-    // than its centre line, so a drawing fitted to the page exactly puts geometry
-    // at -0.5, and the rasteriser's band arithmetic does not take negative rows.
-    let margin = 2.0;
+    // No margin: the page is the drawing's bound exactly. A stroke is a quad half
+    // a pixel wider than its centre line, so the edge of the page carries geometry
+    // at -0.09 of a pixel and past the right edge by the same; that used to stop
+    // the rasteriser, and the raster series clamps the span instead. A margin here
+    // would compensate for a defect that no longer exists and hide the next one.
+    let margin = 0.0;
     let h = ((((w as f64 - 2.0 * margin) * span_y / span_x).ceil() as u32) + 2 * margin as u32)
         .clamp(64, 40_000);
     let view = View::fit(extents, w as f64, h as f64, margin);
