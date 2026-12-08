@@ -348,13 +348,11 @@ pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)
         if run.is_empty() {
             continue;
         }
-        let mut shown: String = if rtl {
-            run.chars()
-                .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
-                .collect()
-        } else {
-            run.to_string()
-        };
+        // L4 belongs to the shaper: it mirrors a run as it lays it out, which
+        // is the visual order the rule asks for. Mirroring the run here as
+        // well mirrors it twice, so a bracket came back the way it was
+        // written: (ب) reached the screen as )ب(.
+        let mut shown: String = run.to_string();
         shown.retain(|c| !is_bidi_control(c));
         if shown.is_empty() {
             continue;
@@ -532,4 +530,51 @@ fn span_scalar(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32,
 #[inline]
 fn fill_span(cov: &mut [u16], w: u32, row: u32, first: u32, last: u32, a: f32, b: f32) {
     span_scalar(cov, w, row, first, last, a, b);
+}
+
+#[cfg(test)]
+mod bidi_tests {
+    use super::*;
+
+    // What a reader sees, left to right: each run the bidi step hands over,
+    // mirrored the way the shaper mirrors it while laying it out, then in its
+    // own order. The latin run is left to right and is not reversed.
+    fn drawn(s: &str) -> String {
+        let mut out = String::new();
+        for (rtl, run) in shown_runs(s, crate::base::bidi::Dir::Auto) {
+            if rtl {
+                let mirrored: String = run
+                    .chars()
+                    .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
+                    .collect();
+                out.push_str(&crate::shape::rev_clusters(&mirrored));
+            } else {
+                out.push_str(&run);
+            }
+        }
+        out
+    }
+
+    // L4 is the last step: the bracket is mirrored on the visual order, after
+    // the reorder. Mirroring the run before the shaper mirrors it again, and
+    // the two cancel: (ب) reached the screen as )ب(.
+    #[test]
+    fn a_bracket_around_arabic_keeps_its_sides_on_screen() {
+        assert_eq!(drawn("أ (ب) ج"), "ج (ب) أ");
+        assert_eq!(drawn("أ [ب] ج"), "ج [ب] أ");
+    }
+
+    // The run around the latin is left to right and is not reversed, so this
+    // one was right before the mirror moved and has to stay right.
+    #[test]
+    fn a_bracket_around_latin_keeps_its_sides_on_screen() {
+        assert_eq!(drawn("أ (hello) ج"), "ج (hello) أ");
+        assert_eq!(drawn("أ [hello] ج"), "ج [hello] أ");
+    }
+
+    #[test]
+    fn the_bidi_step_hands_the_shaper_the_logical_text() {
+        let runs = shown_runs("أ (ب) ج", crate::base::bidi::Dir::Auto);
+        assert_eq!(runs, vec![(true, "أ (ب) ج".to_string())]);
+    }
 }
