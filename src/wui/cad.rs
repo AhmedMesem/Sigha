@@ -46,7 +46,13 @@ impl CadPane {
     pub fn new(drawing: Arc<Drawing>, width: f64, height: f64, page: [f32; 4], background: Background) -> CadPane {
         // The drawn bound, not the definitions' bound: a block placed away from its
         // definition would otherwise be fitted to a rectangle it does not occupy.
-        let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+        // Measured with the face, so a title that runs past the last stroke is
+        // inside the canvas rather than cut off at its right edge.
+        let face = crate::draw_export::text_face().map(|t| &t.font);
+        let extents = drawing
+            .drawn_extents_with_face(face)
+            .or(drawing.extents)
+            .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
         let view = View::fit(extents, width.max(1.0), height.max(1.0), MARGIN_PX);
         CadPane { drawing, view, page, background, line_px: 1.0 }
     }
