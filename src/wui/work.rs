@@ -311,10 +311,12 @@ impl Queue {
                 crate::util::hold_name(&args.target);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert(&args)))
                     .unwrap_or_else(|_| {
-                        Err(crate::Refusal::new(
-                            crate::RefusalKind::ConverterStopped { path: args.input.clone() },
-                            format!("the converter stopped unexpectedly on {}; nothing was written", args.input),
-                        ))
+                        let kind = crate::RefusalKind::ConverterStopped { path: args.input.clone() };
+                        let text = crate::wui::strings::refusal_words(
+                            crate::wui::strings::Lang::En,
+                            &kind,
+                        );
+                        Err(crate::Refusal::new(kind, text))
                     });
                 crate::util::release_name(&args.target);
                 let state = match result {

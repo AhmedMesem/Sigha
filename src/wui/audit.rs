@@ -46,7 +46,7 @@ pub const FAILURES: &[(&str, &str)] = &[
 /// with a reason, and the check fails when one stops holding any, so a fixed
 /// file cannot stay on this list.
 pub const HOLES: &[(&str, &str)] = &[
-    ("work.rs", "the queue's state words and its stopped-converter refusal are english at the call site"),
+    ("work.rs", "the queue's state words are english at the call site"),
 ];
 
 pub const PDF_BYTES: &str = "pdf syntax: bytes of a file the demo scene builds, not words the window shows";
