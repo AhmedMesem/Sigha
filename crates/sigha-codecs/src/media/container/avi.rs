@@ -235,10 +235,12 @@ fn chunks(d: &[u8], at: usize, end: usize) -> Result<Vec<Chunk<'_>>> {
         let id = [d[p], d[p + 1], d[p + 2], d[p + 3]];
         let size = le32(d, p + 4).ok_or_else(|| MediaError("avi: a chunk header that ends in the middle".into()))? as usize;
         let body_at = p + 8;
-        let body_end = body_at
-            .checked_add(size)
-            .filter(|e| *e <= end)
-            .ok_or_else(|| MediaError(format!("avi: the {} chunk at {p} claims {size} bytes past the end of its container", fourcc(id))))?;
+        let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {
+            Some(e) => e,
+
+
+            None => end,
+        };
         let padded = size % 2 == 1 && body_end < end;
         out.push(Chunk { id, at: p, body: &d[body_at..body_end], padded });
         p = body_end + if size % 2 == 1 { 1 } else { 0 };
