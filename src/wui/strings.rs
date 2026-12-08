@@ -858,6 +858,42 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
             "خود فایل تعمیر شد و نسخه تعمیرشده ذخیره شد. {}",
             refusal_words(lang, inner)
         ),
+        // The order is the person's question, in the order they ask it: what
+        // happened (nothing was converted), why (this folder refused the copy),
+        // that the file is recoverable (it is repaired and readable), and what
+        // to do about it. The folder is in the kind rather than in the refusal
+        // text because this sentence is built from the kind, and a sentence that
+        // names the file and hides the folder sends people to look at the file.
+        (Lang::En, R::RepairNotWritten { folder, .. }) => format!(
+            "Nothing was converted. The repaired copy could not be written into {folder}. The file itself is repaired and readable, so run it again with a folder you can write to."
+        ),
+        (Lang::Ar, R::RepairNotWritten { folder, .. }) => format!(
+            "لم يُحوَّل شيء. تعذّر كتابة النسخة المُصلَحة في {folder}. الملف نفسه أُصلح وصار مقروءًا، فأعِد تشغيله بمجلد يمكنك الكتابة فيه."
+        ),
+        (Lang::Fr, R::RepairNotWritten { folder, .. }) => format!(
+            "Rien n'a été converti. La copie réparée n'a pas pu être écrite dans {folder}. Le fichier lui-même est réparé et lisible : relancez-le vers un dossier où vous pouvez écrire."
+        ),
+        (Lang::De, R::RepairNotWritten { folder, .. }) => format!(
+            "Es wurde nichts umgewandelt. Die reparierte Kopie konnte nicht in {folder} geschrieben werden. Die Datei selbst ist repariert und lesbar; führen Sie sie erneut in einen Ordner aus, in den Sie schreiben können."
+        ),
+        (Lang::Es, R::RepairNotWritten { folder, .. }) => format!(
+            "No se convirtió nada. La copia reparada no se pudo escribir en {folder}. El archivo en sí está reparado y es legible; vuelve a ejecutarlo en una carpeta donde puedas escribir."
+        ),
+        (Lang::Tr, R::RepairNotWritten { folder, .. }) => format!(
+            "Hiçbir şey dönüştürülmedi. Onarılan kopya {folder} içine yazılamadı. Dosyanın kendisi onarıldı ve okunabilir; yazabildiğiniz bir klasöre yeniden çalıştırın."
+        ),
+        (Lang::Ru, R::RepairNotWritten { folder, .. }) => format!(
+            "Ничего не преобразовано. Исправленную копию не удалось записать в {folder}. Сам файл исправлен и читается; запустите его снова в папку, куда можно писать."
+        ),
+        (Lang::Uk, R::RepairNotWritten { folder, .. }) => format!(
+            "Нічого не перетворено. Виправлену копію не вдалося записати в {folder}. Сам файл виправлено й він читається; запустіть його знову в теку, куди можна писати."
+        ),
+        (Lang::Fa, R::RepairNotWritten { folder, .. }) => format!(
+            "هیچ چیز تبدیل نشد. نسخه تعمیرشده در {folder} نوشته نشد. خود فایل تعمیر شده و خوانا است؛ آن را دوباره در پوشهای که میتوانید در آن بنویسید اجرا کنید."
+        ),
+        (Lang::Pt, R::RepairNotWritten { folder, .. }) => format!(
+            "Nada foi convertido. A cópia reparada não pôde ser escrita em {folder}. O arquivo em si está reparado e legível; execute-o de novo numa pasta onde você possa escrever."
+        ),
         (Lang::En, R::ConverterStopped { path }) => {
             format!("The converter stopped while it was working on {path}. Nothing was written.")
         }

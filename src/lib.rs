@@ -1546,7 +1546,8 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 .unwrap_or_default();
                 if d.as_os_str().is_empty() { std::path::PathBuf::from(".") } else { d }
             };
-            if let Some(rep) = repair::attempt(ik, std::path::Path::new(&a.input), &dest) {
+            match repair::attempt(ik, std::path::Path::new(&a.input), &dest) {
+                Ok(rep) => {
                 let mut retry = a.clone();
                 retry.input = rep.path.to_string_lossy().to_string();
                 
@@ -1598,6 +1599,41 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         ))
                     }
                 };
+                }
+                Err(repair::Miss::NotWritten { what, folder, reason }) => {
+                    // Nothing was converted, and the folder is why. The refusal
+                    // the conversion already gave is the reason the file needed
+                    // repairing, so it stays in the sentence as exactly that and
+                    // never as the reason the run stopped. A person told their
+                    // file is unreadable when the folder refused the copy stops
+                    // looking for a folder and deletes a file that has already
+                    // been repaired, which is this tool causing a wrong belief
+                    // rather than failing to explain one.
+                    let mut cause = first
+                        .text
+                        .strip_prefix(&format!("{}: ", a.input))
+                        .unwrap_or(&first.text)
+                        .trim_end_matches('.')
+                        .to_string();
+                    // The cause arrives as the second half of a sentence the
+                    // conversion built ("<input>: the cross-reference ..."), and
+                    // here it starts a sentence of its own.
+                    if let Some(c) = cause.chars().next() {
+                        let up = c.to_uppercase().to_string();
+                        cause.replace_range(0..c.len_utf8(), &up);
+                    }
+                    return Err(Refusal::new(
+                        RefusalKind::RepairNotWritten { what, folder: folder.display().to_string() },
+                        format!(
+                            "{}: nothing was converted. The repaired copy could not be written into {} ({}). {}, so the file needs repairing before it can be converted; the repair itself worked, and running the same file into a folder you can write to will convert it.",
+                            a.input,
+                            folder.display(),
+                            reason,
+                            cause
+                        ),
+                    ));
+                }
+                Err(repair::Miss::NotNeeded) => {}
             }
             
             if matches!(&first.kind, RefusalKind::NotImplemented { from_kind, .. } if from_kind == "zip")

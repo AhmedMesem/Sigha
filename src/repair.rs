@@ -19,14 +19,48 @@ pub struct Repaired {
 /// reading a repaired file has to take the last table and the last /Size. The
 /// first table is the stale one, and reading it gives a confident wrong answer
 /// rather than an error.
-pub fn attempt(kind: &str, path: &Path, dest: &Path) -> Option<Repaired> {
+/// Why a repair this build knows how to do did not happen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Miss {
+    /// Nothing in this file needs repairing, or this build has no way to repair
+    /// it, so the refusal the conversion already gave stands unchanged.
+    NotNeeded,
+    /// The repair built a copy and could not place it in the folder it was
+    /// asked to write into. The run stopped because of the folder and not the
+    /// file, and the sentence a person reads has to say so: a message that
+    /// blames the file sends them looking for another tool when the file has
+    /// already been repaired and only needs somewhere to be written.
+    NotWritten { what: RepairKind, folder: PathBuf, reason: String },
+}
+
+/// An absence that means this file needs no repair, as opposed to a repair that
+/// was built and could not be written. Keeping the two apart is what lets the
+/// sentence a person reads name the folder instead of the file.
+trait Needed<T> {
+    fn needed(self) -> Result<T, Miss>;
+}
+
+impl<T> Needed<T> for Option<T> {
+    fn needed(self) -> Result<T, Miss> {
+        self.ok_or(Miss::NotNeeded)
+    }
+}
+
+pub fn attempt(kind: &str, path: &Path, dest: &Path) -> Result<Repaired, Miss> {
     match kind {
         "pdf" => repair_pdf(path, dest),
-        "image" => repair_png(path, dest).or_else(|| repair_jpeg(path, dest)),
+        // A file whose first repair refuses because it needs none is still worth
+        // the second: a JPEG is not a PNG and says so by refusing, not by
+        // failing, and a copy that could not be written must not be retried as
+        // the other kind, which would report a second folder it never used.
+        "image" => repair_png(path, dest).or_else(|e| match e {
+            Miss::NotNeeded => repair_jpeg(path, dest),
+            other => Err(other),
+        }),
         
         "zip" | "docx" | "xlsx" | "pptx" => repair_zip(path, dest),
         "txt" | "md" | "html" => repair_text(path, dest),
-        _ => None,
+        _ => Err(Miss::NotNeeded),
     }
 }
 
@@ -66,7 +100,13 @@ fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
 /// holding anything else is somebody's file, and the next name is used. Every filesystem this
 /// build has met so far has links; the fallback exists so that a rescue on one
 /// that does not still happens instead of failing with nothing to show.
-fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<PathBuf> {
+///
+/// A folder that refuses the copy is not a file that cannot be read, so the
+/// failure comes back carrying the operating system's own words. The sentence a
+/// person reads has to name the folder and say why it was refused: a refusal
+/// whose text blames the file leaves them believing it is unfixable and deleting
+/// something that has already been repaired.
+fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     use std::io::Write;
     crate::util::sweep_once(dest);
     for n in 1..1000u32 {
@@ -81,8 +121,12 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
                 continue;
             }
         }
-        let name = target.file_name().map(|s| s.to_string_lossy().into_owned())?;
+        let name = match target.file_name() {
+            Some(s) => s.to_string_lossy().into_owned(),
+            None => return Err(format!("{} has no file name", target.display())),
+        };
         let mut opened = None;
+        let mut why = String::new();
         for t in 0..1000u32 {
             let tmp = dest.join(format!(".{name}.sigha-tmp-{}-{}", std::process::id(), t));
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
@@ -91,10 +135,19 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
                     break;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(_) => return None,
+                Err(e) => {
+                    why = e.to_string();
+                    break;
+                }
             }
         }
-        let (tmp, mut f) = opened?;
+        let (tmp, mut f) = match opened {
+            Some(o) => o,
+            None if why.is_empty() => {
+                return Err(format!("every temporary name in {} is taken", dest.display()));
+            }
+            None => return Err(why),
+        };
         let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
         let body = match stop {
             Some(k) if k < bytes.len() => &bytes[..k],
@@ -103,15 +156,15 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
         let written = f.write_all(body).and_then(|_| f.sync_all());
         drop(f);
         crate::util::crash_point_before_rename();
-        if written.is_err() {
+        if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
-            return None;
+            return Err(e.to_string());
         }
         match std::fs::hard_link(&tmp, &target) {
             Ok(()) => {
                 let _ = std::fs::remove_file(&tmp);
                 sync_dir(dest);
-                return Some(target);
+                return Ok(target);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 // The name holds a copy this repair wrote before, byte for byte,
@@ -119,7 +172,7 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
                 let same = std::fs::read(&target).map(|old| old == body).unwrap_or(false);
                 if same && std::fs::rename(&tmp, &target).is_ok() {
                     sync_dir(dest);
-                    return Some(target);
+                    return Ok(target);
                 }
                 let _ = std::fs::remove_file(&tmp);
                 continue;
@@ -130,20 +183,20 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
                     Ok(mut g) => {
                         let placed = g.write_all(body).and_then(|_| g.sync_all());
                         drop(g);
-                        if placed.is_err() {
+                        if let Err(e) = placed {
                             let _ = std::fs::remove_file(&target);
-                            return None;
+                            return Err(e.to_string());
                         }
                         sync_dir(dest);
-                        return Some(target);
+                        return Ok(target);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(_) => return None,
+                    Err(e) => return Err(e.to_string()),
                 }
             }
         }
     }
-    None
+    Err(format!("every name this copy could take in {} is taken", dest.display()))
 }
 
 fn sync_dir(dir: &Path) {
@@ -152,10 +205,10 @@ fn sync_dir(dir: &Path) {
     }
 }
 
-fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
-    let bytes = std::fs::read(path).ok()?;
+fn repair_pdf(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
+    let bytes = std::fs::read(path).map_err(|_| Miss::NotNeeded)?;
     if !bytes.starts_with(b"%PDF-") {
-        return None;
+        return Err(Miss::NotNeeded);
     }
     let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
     let mut i = 0usize;
@@ -170,9 +223,9 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
         i = at + 3;
     }
     if offsets.is_empty() {
-        return None;
+        return Err(Miss::NotNeeded);
     }
-    let root = find_root(&bytes, &offsets)?;
+    let root = find_root(&bytes, &offsets).needed()?;
 
     let mut out = bytes.clone();
     if !out.ends_with(b"\n") {
@@ -192,7 +245,7 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
     let highest = u64::from(offsets.keys().next_back().copied().unwrap_or(0));
     let size = highest + 1;
     if size - offsets.len() as u64 > MAX_FREE_ENTRIES {
-        return None;
+        return Err(Miss::NotNeeded);
     }
     out.extend_from_slice(format!("0 {}\n", size).as_bytes());
     out.extend_from_slice(b"0000000000 65535 f \n");
@@ -214,8 +267,12 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
         .as_bytes(),
     );
 
-    let target = write_into(dest, path, ".repaired", &out)?;
-    Some(Repaired {
+    let target = write_into(dest, path, ".repaired", &out).map_err(|reason| Miss::NotWritten {
+        what: RepairKind::Xref { objects: recovered },
+        folder: dest.to_path_buf(),
+        reason,
+    })?;
+    Ok(Repaired {
         what: RepairKind::Xref { objects: recovered },
         path: target,
         sentence: format!("rebuilt xref, {} recovered", count(recovered, "object", "objects")),
@@ -284,10 +341,10 @@ fn find_root(bytes: &[u8], offsets: &BTreeMap<u32, usize>) -> Option<u32> {
     None
 }
 
-fn repair_png(path: &Path, dest: &Path) -> Option<Repaired> {
-    let bytes = std::fs::read(path).ok()?;
+fn repair_png(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
+    let bytes = std::fs::read(path).map_err(|_| Miss::NotNeeded)?;
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return None;
+        return Err(Miss::NotNeeded);
     }
     let mut out = bytes[..8].to_vec();
     let mut i = 8usize;
@@ -328,18 +385,22 @@ fn repair_png(path: &Path, dest: &Path) -> Option<Repaired> {
         i = end;
     }
     if !saw_idat || out.len() <= 8 {
-        return None;
+        return Err(Miss::NotNeeded);
     }
     
     if out == bytes {
-        return None;
+        return Err(Miss::NotNeeded);
     }
-    let target = write_into(dest, path, ".repaired", &out)?;
+    let target = write_into(dest, path, ".repaired", &out).map_err(|reason| Miss::NotWritten {
+        what: RepairKind::PngCrc { fixed, dropped },
+        folder: dest.to_path_buf(),
+        reason,
+    })?;
     let mut sentence = format!("CRC recomputed on {}", count(fixed, "chunk", "chunks"));
     if dropped > 0 {
         sentence.push_str(&format!(", {} dropped", count(dropped, "unreadable chunk", "unreadable chunks")));
     }
-    Some(Repaired { what: RepairKind::PngCrc { fixed, dropped }, path: target, sentence })
+    Ok(Repaired { what: RepairKind::PngCrc { fixed, dropped }, path: target, sentence })
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -358,18 +419,22 @@ fn crc32(data: &[u8]) -> u32 {
     crc ^ 0xFFFF_FFFF
 }
 
-fn repair_jpeg(path: &Path, dest: &Path) -> Option<Repaired> {
-    let bytes = std::fs::read(path).ok()?;
+fn repair_jpeg(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
+    let bytes = std::fs::read(path).map_err(|_| Miss::NotNeeded)?;
     if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return None;
+        return Err(Miss::NotNeeded);
     }
     if bytes.len() >= 2 && bytes[bytes.len() - 2..] == [0xFF, 0xD9] {
-        return None; 
+        return Err(Miss::NotNeeded); 
     }
     let mut out = bytes.clone();
     out.extend_from_slice(&[0xFF, 0xD9]);
-    let target = write_into(dest, path, ".repaired", &out)?;
-    Some(Repaired {
+    let target = write_into(dest, path, ".repaired", &out).map_err(|reason| Miss::NotWritten {
+        what: RepairKind::JpegTail,
+        folder: dest.to_path_buf(),
+        reason,
+    })?;
+    Ok(Repaired {
         what: RepairKind::JpegTail,
         path: target,
         sentence: "closed a truncated tail with an end-of-image marker (2 bytes added)".to_string(),
@@ -378,14 +443,18 @@ fn repair_jpeg(path: &Path, dest: &Path) -> Option<Repaired> {
 
 const CP1256: [char; 128] = ['\u{20AC}', '\u{067E}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0679}', '\u{2039}', '\u{0152}', '\u{0686}', '\u{0698}', '\u{0688}', '\u{06AF}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{06A9}', '\u{2122}', '\u{0691}', '\u{203A}', '\u{0153}', '\u{200C}', '\u{200D}', '\u{06BA}', '\u{00A0}', '\u{060C}', '\u{00A2}', '\u{00A3}', '\u{00A4}', '\u{00A5}', '\u{00A6}', '\u{00A7}', '\u{00A8}', '\u{00A9}', '\u{06BE}', '\u{00AB}', '\u{00AC}', '\u{00AD}', '\u{00AE}', '\u{00AF}', '\u{00B0}', '\u{00B1}', '\u{00B2}', '\u{00B3}', '\u{00B4}', '\u{00B5}', '\u{00B6}', '\u{00B7}', '\u{00B8}', '\u{00B9}', '\u{061B}', '\u{00BB}', '\u{00BC}', '\u{00BD}', '\u{00BE}', '\u{061F}', '\u{06C1}', '\u{0621}', '\u{0622}', '\u{0623}', '\u{0624}', '\u{0625}', '\u{0626}', '\u{0627}', '\u{0628}', '\u{0629}', '\u{062A}', '\u{062B}', '\u{062C}', '\u{062D}', '\u{062E}', '\u{062F}', '\u{0630}', '\u{0631}', '\u{0632}', '\u{0633}', '\u{0634}', '\u{0635}', '\u{0636}', '\u{00D7}', '\u{0637}', '\u{0638}', '\u{0639}', '\u{063A}', '\u{0640}', '\u{0641}', '\u{0642}', '\u{0643}', '\u{00E0}', '\u{0644}', '\u{00E2}', '\u{0645}', '\u{0646}', '\u{0647}', '\u{0648}', '\u{00E7}', '\u{00E8}', '\u{00E9}', '\u{00EA}', '\u{00EB}', '\u{0649}', '\u{064A}', '\u{00EE}', '\u{00EF}', '\u{064B}', '\u{064C}', '\u{064D}', '\u{064E}', '\u{00F4}', '\u{064F}', '\u{0650}', '\u{00F7}', '\u{0651}', '\u{00F9}', '\u{0652}', '\u{00FB}', '\u{00FC}', '\u{200E}', '\u{200F}', '\u{06D2}'];
 
-fn repair_text(path: &Path, dest: &Path) -> Option<Repaired> {
-    let bytes = std::fs::read(path).ok()?;
+fn repair_text(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
+    let bytes = std::fs::read(path).map_err(|_| Miss::NotNeeded)?;
     if std::str::from_utf8(&bytes).is_ok() {
-        return None;
+        return Err(Miss::NotNeeded);
     }
-    let (text, what, sentence) = decode_text(&bytes)?;
-    let target = write_into(dest, path, ".repaired", text.as_bytes())?;
-    Some(Repaired { what, path: target, sentence })
+    let (text, what, sentence) = decode_text(&bytes).needed()?;
+    let target = write_into(dest, path, ".repaired", text.as_bytes()).map_err(|reason| Miss::NotWritten {
+        what: what.clone(),
+        folder: dest.to_path_buf(),
+        reason,
+    })?;
+    Ok(Repaired { what, path: target, sentence })
 }
 
 pub fn text_of_bytes(bytes: &[u8]) -> Option<String> {
@@ -484,56 +553,56 @@ fn has_end_record(bytes: &[u8]) -> bool {
     false
 }
 
-fn repair_zip(path: &Path, dest: &Path) -> Option<Repaired> {
-    let bytes = std::fs::read(path).ok()?;
-    if bytes.len() < 4 || u32_at(&bytes, 0)? != LOCAL_SIG {
-        return None;
+fn repair_zip(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
+    let bytes = std::fs::read(path).map_err(|_| Miss::NotNeeded)?;
+    if bytes.len() < 4 || u32_at(&bytes, 0).needed()? != LOCAL_SIG {
+        return Err(Miss::NotNeeded);
     }
     
     if has_end_record(&bytes) {
-        return None;
+        return Err(Miss::NotNeeded);
     }
 
     let mut entries: Vec<LocalEntry> = Vec::new();
     let mut at = 0usize;
     while at + 30 <= bytes.len() && u32_at(&bytes, at) == Some(LOCAL_SIG) {
-        let flags = u16_at(&bytes, at + 6)?;
-        let method = u16_at(&bytes, at + 8)?;
-        let name_len = u16_at(&bytes, at + 26)? as usize;
-        let extra_len = u16_at(&bytes, at + 28)? as usize;
+        let flags = u16_at(&bytes, at + 6).needed()?;
+        let method = u16_at(&bytes, at + 8).needed()?;
+        let name_len = u16_at(&bytes, at + 26).needed()? as usize;
+        let extra_len = u16_at(&bytes, at + 28).needed()? as usize;
         let name_at = at + 30;
-        let name_end = name_at.checked_add(name_len)?;
+        let name_end = name_at.checked_add(name_len).needed()?;
         if name_len == 0 || name_end > bytes.len() {
             break;
         }
         
         if flags & 0x0008 != 0 {
-            return None;
+            return Err(Miss::NotNeeded);
         }
-        let compressed = u32_at(&bytes, at + 18)?;
+        let compressed = u32_at(&bytes, at + 18).needed()?;
         let data_end = name_end
-            .checked_add(extra_len)?
-            .checked_add(compressed as usize)?;
+            .checked_add(extra_len).needed()?
+            .checked_add(compressed as usize).needed()?;
         if data_end > bytes.len() {
             
             break;
         }
         entries.push(LocalEntry {
             name: bytes[name_at..name_end].to_vec(),
-            version: u16_at(&bytes, at + 4)?,
+            version: u16_at(&bytes, at + 4).needed()?,
             flags,
             method,
-            time: u16_at(&bytes, at + 10)?,
-            date: u16_at(&bytes, at + 12)?,
-            crc: u32_at(&bytes, at + 14)?,
+            time: u16_at(&bytes, at + 10).needed()?,
+            date: u16_at(&bytes, at + 12).needed()?,
+            crc: u32_at(&bytes, at + 14).needed()?,
             compressed,
-            uncompressed: u32_at(&bytes, at + 22)?,
+            uncompressed: u32_at(&bytes, at + 22).needed()?,
             offset: at as u32,
         });
         at = data_end;
     }
     if entries.is_empty() || entries.len() > u16::MAX as usize {
-        return None;
+        return Err(Miss::NotNeeded);
     }
 
     let mut out = bytes.clone();
@@ -569,8 +638,12 @@ fn repair_zip(path: &Path, dest: &Path) -> Option<Repaired> {
     out.extend_from_slice(&(cd_at as u32).to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes()); 
 
-    let target = write_into(dest, path, ".repaired", &out)?;
-    Some(Repaired {
+    let target = write_into(dest, path, ".repaired", &out).map_err(|reason| Miss::NotWritten {
+        what: RepairKind::ZipDirectory { entries: entries.len() },
+        folder: dest.to_path_buf(),
+        reason,
+    })?;
+    Ok(Repaired {
         what: RepairKind::ZipDirectory { entries: entries.len() },
         path: target,
         sentence: format!("rebuilt central directory, {} recovered", count(entries.len(), "entry", "entries")),
@@ -614,7 +687,7 @@ mod tests {
     /// The route a person takes: the file is named by the same sniffer the
     /// conversion uses, and the name it returns is what the repair is asked for.
     /// Nothing here calls a repair function by name.
-    fn repaired(kind: &str, src: &std::path::Path, dest: &std::path::Path) -> Option<Repaired> {
+    fn repaired(kind: &str, src: &std::path::Path, dest: &std::path::Path) -> Result<Repaired, Miss> {
         let path = src.to_string_lossy().into_owned();
         let id = crate::sniff::identify(&path).expect("the file is identified");
         let named = id.kind("pdf").expect("the file is named");
@@ -768,7 +841,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            repaired("pdf", &src, &dir).is_none(),
+            repaired("pdf", &src, &dir).is_err(),
             "a table that would be four billion free entries is not a repair"
         );
     }
@@ -826,6 +899,61 @@ mod write_tests {
         assert!(
             !dir.join("book.repaired.pdf").exists(),
             "no copy may exist under the name a person is about to open"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The folder, not the file, is what stopped the run, and the two answers
+    /// have to be different answers rather than one sentence worded two ways:
+    /// what comes back carries the folder and the operating system's own reason,
+    /// so the sentence built from it can name the folder. A file with nothing to
+    /// repair answers the other way, and the conversion's own refusal stands.
+    ///
+    /// This is the case the tool got wrong before this test existed. A folder
+    /// that refused the copy produced the file's own refusal, unamended, so a
+    /// person was told their file could not be read when the file had already
+    /// been repaired and the folder had refused it.
+    #[test]
+    fn a_folder_that_refuses_the_copy_is_reported_as_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("refused");
+        let src = dir.join("refused.pdf");
+        std::fs::write(
+            &src,
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n",
+        )
+        .unwrap();
+        let dest = dir.join("locked");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let answer = attempt("pdf", &src, &dest);
+        // Put the folder back before asserting, so a failing assertion still
+        // leaves something the test runner can remove.
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).unwrap();
+        match answer {
+            Err(Miss::NotWritten { what, folder, reason }) => {
+                assert_eq!(folder, dest, "the folder the copy was refused by");
+                assert!(
+                    matches!(what, RepairKind::Xref { .. }),
+                    "the kind says what was repaired, so the sentence can say the repair worked"
+                );
+                assert!(
+                    reason.to_lowercase().contains("denied"),
+                    "the operating system's own words, not ours: {reason}"
+                );
+            }
+            Ok(rep) => panic!("a folder that refuses writes cannot receive a copy, yet {} appeared", rep.path.display()),
+            Err(Miss::NotNeeded) => panic!(
+                "this file needs repairing, so a folder that refused the copy is not an absence of repair"
+            ),
+        }
+        // The other answer, from the same call: a file with nothing to repair.
+        let whole = dir.join("whole.txt");
+        std::fs::write(&whole, "plain text, nothing to repair\n").unwrap();
+        assert!(
+            matches!(attempt("txt", &whole, &dir), Err(Miss::NotNeeded)),
+            "a file that needs no repair must not be reported as a copy that could not be written"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -38,6 +38,14 @@ pub enum RefusalKind {
     /// reads the kind has no other way to name it.
     RepairFailed { what: RepairKind, inner: Box<RefusalKind>, copy: String },
     
+    /// The repair worked and the copy could not be written where the run was
+    /// asked to put it. The run stopped because of the folder, not the file: the
+    /// person's file has already been repaired and only needs somewhere it can
+    /// be written, so this must not be counted among the files that could not be
+    /// read. Carries the folder, because a sentence that names the file and
+    /// hides the folder sends people to look at the wrong one.
+    RepairNotWritten { what: RepairKind, folder: String },
+    
     Failed,
 
     /// The converter itself stopped, rather than failing on the file. Carries
