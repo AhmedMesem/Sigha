@@ -493,6 +493,60 @@ impl Shell {
         cmds
     }
 
+    /// The geometry probe: white shapes whose edges land between pixels, on the
+    /// clear colour, drawn the way the window draws them. Two backends given
+    /// this scene are given the same edges, so a difference between their
+    /// frames is the difference between their rasterisers and nothing else.
+    /// `backend_diff` renders it through both and counts.
+    fn scene_geom(_be: &mut dyn Backend, size: (f32, f32), _scale: f32) -> Vec<Cmd> {
+        let (w, h) = size;
+        let white = [1.0f32, 1.0, 1.0, 1.0];
+        let mut cmds: Vec<Cmd> = Vec::with_capacity(8);
+        // A bar at 33 degrees: no edge of it lies on a pixel boundary, so every
+        // row it crosses has a pixel it covers part of.
+        let (cx, cy) = (w * 0.5, h * 0.52);
+        let (len, wid) = (w * 0.9, 26.0f32);
+        let (s, c) = 33.0f32.to_radians().sin_cos();
+        let (dx, dy) = (len * 0.5 * c, len * 0.5 * s);
+        let (nx, ny) = (-wid * 0.5 * s, wid * 0.5 * c);
+        cmds.push(Cmd::Quad {
+            p: [
+                (cx - dx + nx, cy - dy + ny),
+                (cx + dx + nx, cy + dy + ny),
+                (cx + dx - nx, cy + dy - ny),
+                (cx - dx - nx, cy - dy - ny),
+            ],
+            color: white,
+        });
+        // A line one pixel wide at 45 degrees, which is the width the sampler
+        // cannot see at all.
+        let (lx, ly, half) = (w * 0.2, h * 0.78, 110.0f32);
+        let r = std::f32::consts::FRAC_1_SQRT_2 * 0.5;
+        cmds.push(Cmd::Quad {
+            p: [
+                (lx - half + r, ly - half - r),
+                (lx + half + r, ly + half - r),
+                (lx + half - r, ly + half + r),
+                (lx - half - r, ly - half + r),
+            ],
+            color: white,
+        });
+        // A band whose top edge is halfway across a row.
+        cmds.push(Cmd::Rect { x: w * 0.06, y: 120.5, w: w * 0.34, h: 30.0, color: white });
+        // A rounded corner, and a ring.
+        cmds.push(Cmd::RoundRect { x: w * 0.62, y: 60.0, w: 200.0, h: 140.0, r: 28.0, color: white });
+        cmds.push(Cmd::Arc {
+            x: w * 0.2,
+            y: 150.0,
+            r_outer: 70.0,
+            thickness: 12.0,
+            start: 0.0,
+            sweep: std::f32::consts::TAU,
+            color: white,
+        });
+        cmds
+    }
+
     fn scene_clip_probe(be: &mut dyn Backend, size: (f32, f32), scale: f32) -> Vec<Cmd> {
         let (w, h) = size;
         let scale = if scale > 0.0 { scale } else { 1.0 };
@@ -796,6 +850,8 @@ impl Shell {
                 Self::scene_clip_probe(&mut *state.gfx, size_log, scale),
                 0u32,
             )
+        } else if scene == "geom" {
+            (Self::scene_geom(&mut *state.gfx, size_log, scale), 0u32)
         } else if scene == "scroll" || scene == "page5" {
             let offset = match Self::scroll_sequence() {
                 Some(seq) => seq[(self.frames as usize).min(seq.len() - 1)],
@@ -1079,6 +1135,8 @@ impl Shell {
                 Self::scene_clip_probe(&mut *state.gfx, size_log, scale),
                 0u32,
             )
+        } else if scene == "geom" {
+            (Self::scene_geom(&mut *state.gfx, size_log, scale), 0u32)
         } else if scene == "scroll" || scene == "page5" {
             let offset = Self::scroll_offset() + self.frames as f32;
             let cmds = if scene == "scroll" {
@@ -1824,6 +1882,8 @@ pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
         (Shell::scene_dense_text(&mut *gfx, size_log, scale), 0u32)
     } else if scene == "clip3" {
         (Shell::scene_clip_probe(&mut *gfx, size_log, scale), 0u32)
+    } else if scene == "geom" {
+        (Shell::scene_geom(&mut *gfx, size_log, scale), 0u32)
     } else if scene == "scroll" || scene == "page5" {
         let offset = Shell::scroll_offset();
         let cmds = if scene == "scroll" {
