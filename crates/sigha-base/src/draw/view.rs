@@ -17,6 +17,7 @@
 //! another.
 
 use super::model::{Color, Drawing, Geometry, Point2};
+use crate::font::Font;
 
 /// What part of the drawing is on screen, and how big the screen is.
 ///
@@ -97,6 +98,34 @@ impl View {
     /// count: that is the number a window cares about, and the number this reports.
     pub fn quads(&self, drawing: &Drawing, width_px: f64) -> Vec<[Point2; 4]> {
         self.strokes(drawing, width_px).into_iter().map(|(_, _, q)| q).collect()
+    }
+
+    /// The same quads, with text placed using `face`.
+    ///
+    /// A file names a font and carries none, so text can only be drawn with a face
+    /// this program has. Passing `None` draws no text at all, which is the honest
+    /// result of having no face: a substituted letter is a decision, and a decision
+    /// belongs in the loss table rather than in a silent default.
+    pub fn strokes_with_face(
+        &self,
+        drawing: &Drawing,
+        width_px: f64,
+        face: Option<&Font>,
+    ) -> Vec<(u16, Color, [Point2; 4])> {
+        let mut out = self.strokes(drawing, width_px);
+        let Some(face) = face else { return out };
+        let half = (width_px.max(0.5)) / 2.0;
+        for (layer, color, g) in drawing.drawn_entities() {
+            if !matches!(g, Geometry::Text { .. } | Geometry::MText { .. }) {
+                continue;
+            }
+            let mut qs: Vec<[Point2; 4]> = Vec::new();
+            for run in super::face::place_entity(face, drawing, &g) {
+                push_run(&mut qs, &run, self, half, false);
+            }
+            out.extend(qs.into_iter().map(|q| (layer, color, q)));
+        }
+        out
     }
 
     /// The same quads, each with the layer it sits on and the colour the file gave

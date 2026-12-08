@@ -183,8 +183,8 @@ pub enum Geometry {
     Point { at: Point2 },
     /// A filled triangle or quadrilateral, in the file's own vertex order.
     Solid { points: Vec<Point2> },
-    Text { at: Point2, height: f64, rotation_deg: f64, text: String },
-    MText { at: Point2, height: f64, rotation_deg: f64, text: String },
+    Text { at: Point2, height: f64, rotation_deg: f64, text: String, style: Option<u16> },
+    MText { at: Point2, height: f64, rotation_deg: f64, text: String, style: Option<u16> },
     /// A block placed in the drawing: the block's index, the point its base lands
     /// on, a per-axis scale and a rotation. This is a placement, not a copy: the
     /// definition stays in [`Drawing::blocks`] once however many times it is used.
@@ -269,17 +269,19 @@ impl Geometry {
             }
             Geometry::Point { at } => Geometry::Point { at: m.apply(*at) },
             Geometry::Solid { points } => Geometry::Solid { points: points.iter().map(|p| m.apply(*p)).collect() },
-            Geometry::Text { at, height, rotation_deg, text } => Geometry::Text {
+            Geometry::Text { at, height, rotation_deg, text, style } => Geometry::Text {
                 at: m.apply(*at),
                 height: height * k,
                 rotation_deg: rotation_deg + turn,
                 text: text.clone(),
+                style: *style,
             },
-            Geometry::MText { at, height, rotation_deg, text } => Geometry::MText {
+            Geometry::MText { at, height, rotation_deg, text, style } => Geometry::MText {
                 at: m.apply(*at),
                 height: height * k,
                 rotation_deg: rotation_deg + turn,
                 text: text.clone(),
+                style: *style,
             },
             // A placement is expanded before it reaches here; one that does is
             // carried as it stands rather than moved twice.
@@ -387,6 +389,26 @@ pub struct Block {
     pub entities: Vec<Entity>,
 }
 
+/// A text style as the file states it: a name, the font file it asks for, and the
+/// width factor and slant it applies.
+///
+/// The file names a font by file name (`arial.ttf`), not by a face this program
+/// can load, so the name is carried and a face is substituted for it where the
+/// text is placed. Carrying the name is what lets the substitution be reported
+/// rather than silently made.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStyle {
+    pub name: String,
+    /// The font file the style names, as the file writes it.
+    pub font: String,
+    /// A bigfont for double-byte text, when the style names one.
+    pub bigfont: Option<String>,
+    /// The style's width factor: text is drawn this many times wider than the face.
+    pub width: f64,
+    /// The style's slant, in degrees.
+    pub oblique_deg: f64,
+}
+
 /// A drawing as a reader found it.
 #[derive(Clone, Debug)]
 pub struct Drawing {
@@ -396,6 +418,8 @@ pub struct Drawing {
     /// the file, not a computed bound.
     pub extents: Option<(Point2, Point2)>,
     pub layers: Vec<Layer>,
+    /// The text styles the file defines, in the order it defines them.
+    pub styles: Vec<TextStyle>,
     pub blocks: Vec<Block>,
     /// The entities of the drawing's model space.
     pub entities: Vec<Entity>,
@@ -403,7 +427,7 @@ pub struct Drawing {
 
 impl Drawing {
     pub fn new(convention: Convention) -> Drawing {
-        Drawing { convention, extents: None, layers: vec![], blocks: vec![], entities: vec![] }
+        Drawing { convention, extents: None, layers: vec![], styles: vec![], blocks: vec![], entities: vec![] }
     }
 
     /// The RGB an entity draws in, resolved through the layer it sits on.
@@ -895,7 +919,7 @@ mod tests {
             base: [0.0, 0.0],
             entities: vec![
                 ent(seg([0.0, 0.0], [10.0, 0.0])),
-                ent(Geometry::Text { at: [5.0, 0.0], height: 2.5, rotation_deg: 0.0, text: "10".into() }),
+                ent(Geometry::Text { at: [5.0, 0.0], height: 2.5, rotation_deg: 0.0, text: "10".into(), style: None }),
             ],
         });
         d.entities.push(ent(Geometry::Dimension { block: Some(0), at: [0.0, 0.0] }));
@@ -918,7 +942,7 @@ mod tests {
     fn the_view_loss_table_names_each_thing_it_cannot_carry() {
         let mut d = drawing();
         d.entities.push(ent(seg([0.0, 0.0], [1.0, 0.0])));
-        d.entities.push(ent(Geometry::Text { at: [0.0, 0.0], height: 1.0, rotation_deg: 0.0, text: "x".into() }));
+        d.entities.push(ent(Geometry::Text { at: [0.0, 0.0], height: 1.0, rotation_deg: 0.0, text: "x".into(), style: None }));
         d.entities.push(ent(Geometry::Point { at: [0.0, 0.0] }));
         d.entities.push(ent(Geometry::Solid { points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]] }));
         let t = view_table(&d);

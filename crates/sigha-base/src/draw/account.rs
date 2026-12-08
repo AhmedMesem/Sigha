@@ -242,8 +242,22 @@ impl Account {
     }
 }
 
-/// Count the file into buckets.
+/// Count the file into buckets, with text drawn using the named face.
+///
+/// A face is a fact about the run, not about the file: the same drawing is drawn
+/// with text by a program that has one and without text by a program that does
+/// not. So the account takes the face label it was drawn with, and names it in the
+/// bucket, rather than deciding on its own that text was drawn.
+pub fn account_with_face(drawing: &Drawing, report: &Report, text_reason: Option<&'static str>) -> Account {
+    account_inner(drawing, report, text_reason)
+}
+
+/// Count the file into buckets, as a program with no face would.
 pub fn account(drawing: &Drawing, report: &Report) -> Account {
+    account_inner(drawing, report, None)
+}
+
+fn account_inner(drawing: &Drawing, report: &Report, text_reason: Option<&'static str>) -> Account {
     let model_records = drawing.entities.len();
     let block_records: usize = drawing.blocks.iter().map(|b| b.entities.len()).sum();
     let unsupported: Vec<(String, usize)> = report.census.unsupported.clone();
@@ -329,7 +343,7 @@ pub fn account(drawing: &Drawing, report: &Report) -> Account {
         }
     };
 
-    fn place(kind: &Geometry) -> (Family, &'static str, &'static str) {
+    let place = |kind: &Geometry| -> (Family, &'static str, &'static str) {
         match kind {
             Geometry::Insert { .. } => (
                 Family::DrawnAsOther,
@@ -341,16 +355,22 @@ pub fn account(drawing: &Drawing, report: &Report) -> Account {
                 "dimension",
                 "the lines of its block are drawn and counted by their own kind; the measurement value is not read",
             ),
-            Geometry::Text { .. } => (
-                Family::ReachedNotDrawn,
-                "text",
-                "the file names a text style and carries no font, so no glyph is placed",
-            ),
-            Geometry::MText { .. } => (
-                Family::ReachedNotDrawn,
-                "mtext",
-                "the file names a text style and carries no font, so no glyph is placed",
-            ),
+            Geometry::Text { .. } => match text_reason {
+                Some(reason) => (Family::DrawnAsOther, "text", reason),
+                None => (
+                    Family::ReachedNotDrawn,
+                    "text",
+                    "the file names a text style and carries no font, so no glyph is placed",
+                ),
+            },
+            Geometry::MText { .. } => match text_reason {
+                Some(reason) => (Family::DrawnAsOther, "mtext", reason),
+                None => (
+                    Family::ReachedNotDrawn,
+                    "mtext",
+                    "the file names a text style and carries no font, so no glyph is placed",
+                ),
+            },
             Geometry::Point { .. } => (
                 Family::ReachedNotDrawn,
                 "point",
@@ -359,7 +379,7 @@ pub fn account(drawing: &Drawing, report: &Report) -> Account {
             Geometry::Spline { .. } => (Family::DrawnAsOther, "spline", "flattened to a polyline by the reader"),
             other => (Family::Drawn, other.kind(), ""),
         }
-    }
+    };
 
     // Model space: every record is reached by definition.
     for e in &drawing.entities {
@@ -617,7 +637,7 @@ mod tests {
             entities: vec![
                 ent(Geometry::Line { a: [0.0, 0.0], b: [1.0, 0.0] }),
                 ent(Geometry::Line { a: [1.0, 0.0], b: [1.0, 1.0] }),
-                ent(Geometry::Text { at: [0.5, 0.2], height: 2.0, rotation_deg: 0.0, text: "3".into() }),
+                ent(Geometry::Text { at: [0.5, 0.2], height: 2.0, rotation_deg: 0.0, text: "3".into(), style: None }),
             ],
         });
         d.entities.push(ent(Geometry::Dimension { block: Some(0), at: [0.0, 0.0] }));

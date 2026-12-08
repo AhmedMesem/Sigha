@@ -63,7 +63,9 @@ impl CadPane {
     /// How many quads this pane draws at a size: the number a person sees as
     /// segments, and the number to quote when asking whether a frame is fast.
     pub fn quads_at(&self, size: Size) -> usize {
-        self.view_at(size).strokes(&self.drawing, self.line_px).len()
+        self.view_at(size)
+            .strokes_with_face(&self.drawing, self.line_px, crate::draw_export::text_face().map(|t| &t.font))
+            .len()
     }
 
     /// Everything this pane draws, in draw order: the page, then two triangles
@@ -90,7 +92,7 @@ pub fn page_commands(
     background: Background,
     line_px: f64,
 ) -> Vec<Cmd> {
-    let strokes = view.strokes(drawing, line_px);
+    let strokes = view.strokes_with_face(drawing, line_px, crate::draw_export::text_face().map(|t| &t.font));
     let mut out = Vec::with_capacity(1 + 2 * strokes.len());
     out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: page });
     for (layer, color, quad) in strokes {

@@ -127,6 +127,8 @@ struct Reader<'a> {
     report: Report,
     layers: HashMap<String, u16>,
     blocks: HashMap<String, u16>,
+    /// Text styles by name, as the STYLE table defines them.
+    styles: HashMap<String, u16>,
     /// The block record whose entities are being read.
     current_block: Option<usize>,
     /// A POLYLINE waiting for its VERTEX records and its SEQEND.
@@ -170,6 +172,7 @@ impl<'a> Reader<'a> {
             report: Report::new(conv),
             layers: HashMap::new(),
             blocks: HashMap::new(),
+            styles: HashMap::new(),
             current_block: None,
             pending: None,
             non_utf8: 0,
@@ -378,7 +381,7 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
     if r.style_count > 0 {
         r.report.note(
             "dxf.text_style_not_carried",
-            format!("the drawing defines {} text style(s); text is carried with its string and height, and the style's font is not resolved", r.style_count),
+            format!("the drawing defines {} text style(s); a text record carries the style it names and the font file that style asks for, and a face is substituted for that font when the text is placed", r.style_count),
         );
     }
     if r.attrib_count > 0 {
@@ -490,6 +493,13 @@ fn header_pair(hdr: &mut Header, var: &str, code: i32, value: &[u8]) {
     }
 }
 
+
+/// The style a text record names, as an index into the drawing's styles.
+fn style_of(r: &mut Reader<'_>, rec: &[(i32, &[u8])]) -> Option<u16> {
+    let name = s_of(rec, 7).map(|b| text_of(trim(b), &mut r.non_utf8))?;
+    r.styles.get(&name).copied()
+}
+
 fn flush_record(
     r: &mut Reader<'_>,
     kind: &[u8],
@@ -503,7 +513,23 @@ fn flush_record(
         "TABLES" => match table {
             "LAYER" if k == "LAYER" => layer_row(r, rec),
             "LTYPE" if k == "LTYPE" => r.ltype_count += 1,
-            "STYLE" if k == "STYLE" => r.style_count += 1,
+            "STYLE" if k == "STYLE" => {
+                let name = s_of(rec, 2).map(|b| text_of(trim(b), &mut r.non_utf8)).unwrap_or_default();
+                let font = s_of(rec, 3).map(|b| text_of(trim(b), &mut r.non_utf8)).unwrap_or_default();
+                let bigfont = s_of(rec, 4)
+                    .map(|b| text_of(trim(b), &mut r.non_utf8))
+                    .filter(|f| !f.is_empty());
+                let i = r.dwg.styles.len();
+                r.dwg.styles.push(TextStyle {
+                    name: name.clone(),
+                    font,
+                    bigfont,
+                    width: f_of(rec, 41).unwrap_or(1.0),
+                    oblique_deg: f_of(rec, 50).unwrap_or(0.0),
+                });
+                r.styles.insert(name, i as u16);
+                r.style_count += 1;
+            }
             "DIMSTYLE" if k == "DIMSTYLE" => r.dimstyle_count += 1,
             _ => {}
         },
@@ -704,6 +730,7 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
                 height: f_of(rec, 40).unwrap_or(0.0),
                 rotation_deg: f_of(rec, 50).unwrap_or(0.0),
                 text: text_of(trim(s_of(rec, 1).unwrap_or(&[])), &mut r.non_utf8),
+                style: style_of(r, rec),
             }
         }
         "MTEXT" => {
@@ -719,6 +746,7 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
                 height: f_of(rec, 40).unwrap_or(0.0),
                 rotation_deg: f_of(rec, 50).unwrap_or(0.0),
                 text: mtext_plain(&body),
+                style: style_of(r, rec),
             }
         }
         "INSERT" => {
