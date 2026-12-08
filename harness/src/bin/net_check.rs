@@ -14,20 +14,18 @@
 //!   body with no length at all. It is a sibling binary in this package and
 //!   shares no code with sigha-net, so a passing check is not the code agreeing
 //!   with itself.
-//! - with `--real`, two public servers: the first page of the WWW project over
-//!   http, and the same url resumed at a byte offset, joined back up, which is
-//!   the check that proves a resume rejoins into one file rather than two halves
-//!   that happen to be the right size; and example.com, which answers in chunked
-//!   framing, with the body's sha256 compared against a value recorded
-//!   separately with curl.
+//! - with `--real`, live public servers. Every live check names the server it
+//!   contacts in its own label, and the label and the request are built from the
+//!   same const, so a label cannot name a server the request does not go to.
+//!   What each live check is for is written beside the check, not counted here:
+//!   an inventory in this paragraph was wrong twice, and a list of servers is a
+//!   fact that drifts every time one is added, while the rule above cannot.
 //!
 //!   cargo run -p harness --bin net_check
 //!   cargo run -p harness --bin net_check -- --real
 //!
-//! `--real` also asks two servers with certificate shapes example.com is not: an
-//! rsa leaf and an ecdsa one. Those are live third-party endpoints, so they live
-//! behind the flag with the other real ones: the default run must not need a
-//! network to be green.
+//! Live checks are third-party endpoints, so they sit behind the flag: the
+//! default run must not need a network to be green.
 //!
 //! The four certificates that are deliberately wrong (expired, for another name,
 //! self-signed, chained to a root nobody carries) are not here and cannot be. They
@@ -405,6 +403,15 @@ fn local_checks(t: &mut Tally) {
 }
 
 fn real_checks(t: &mut Tally) {
+    // The labels name the server they measure. A number whose subject is only in
+    // this file gets read as a missing check: `real chunked: status` said what was
+    // measured and not what it was measured against, and a reader counting the
+    // servers in the output came up one short of the ones actually contacted. Each
+    // host is one const here, and the request and the label are both built from it,
+    // so a label cannot name a server the request does not go to.
+    const CHUNKED: &str = "example.com";
+    const CERN: &str = "info.cern.ch";
+
     // A public server that answers in chunked framing, which is the framing a
     // real server uses and the one the local routes have to imitate. The sha256
     // was recorded separately, on 8 December 2026, with
@@ -413,60 +420,61 @@ fn real_checks(t: &mut Tally) {
     // value lives in this file and the check compares against it: if the page
     // changes, this fails and someone records the new value on purpose.
     const EXAMPLE_SHA256: &str = "25ddf2c883e0d1958ea971d279a7e4f0fd446724ee3db7db19dadabd4a62e484";
-    match fetch("http://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+    let chunked = format!("http://{CHUNKED}/");
+    match fetch(&chunked, &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
         Ok(got) => {
-            t.is("real chunked: status", &got.status.to_string(), "200");
-            t.is("real chunked: framing", got.framing, "chunked");
-            t.yes("real chunked: chunks", got.chunks > 0, "the reply was not read as chunks");
-            t.is("real chunked: bytes", &got.bytes.len().to_string(), "577");
+            t.is(&format!("real chunked {CHUNKED}: status"), &got.status.to_string(), "200");
+            t.is(&format!("real chunked {CHUNKED}: framing"), got.framing, "chunked");
+            t.yes(&format!("real chunked {CHUNKED}: chunks"), got.chunks > 0, "the reply was not read as chunks");
+            t.is(&format!("real chunked {CHUNKED}: bytes"), &got.bytes.len().to_string(), "577");
             let hex: String = Digest::Sha256.hash(&got.bytes).iter().map(|b| format!("{b:02x}")).collect();
-            t.is("real chunked: sha256 of the body", &hex, EXAMPLE_SHA256);
+            t.is(&format!("real chunked {CHUNKED}: sha256 of the body"), &hex, EXAMPLE_SHA256);
         }
-        Err(e) => t.yes("real chunked", false, &e.to_string()),
+        Err(e) => t.yes(&format!("real chunked {CHUNKED}"), false, &e.to_string()),
     }
 
-    let url = "http://info.cern.ch/hypertext/WWW/TheProject.html";
-    let whole = match fetch(url, &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+    let url = format!("http://{CERN}/hypertext/WWW/TheProject.html");
+    let whole = match fetch(&url, &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
         Ok(got) => {
-            t.is("real: status", &got.status.to_string(), "200");
-            t.yes("real: bytes", !got.bytes.is_empty(), "the page came back empty");
-            t.yes("real: the server says how long the page is", got.total.is_some(), "the reply gave no length");
+            t.is(&format!("real {CERN}: status"), &got.status.to_string(), "200");
+            t.yes(&format!("real {CERN}: bytes"), !got.bytes.is_empty(), "the page came back empty");
+            t.yes(&format!("real {CERN}: the server says how long the page is"), got.total.is_some(), "the reply gave no length");
             got.bytes
         }
         Err(e) => {
-            t.yes("real: fetch", false, &e.to_string());
+            t.yes(&format!("real {CERN}: fetch"), false, &e.to_string());
             return;
         }
     };
     let resumed = Options { deadline: Duration::from_secs(20), resume_from: 400, ..Options::default() };
-    match fetch(url, &resumed) {
+    match fetch(&url, &resumed) {
         Ok(got) => {
-            t.is("real: 206", &got.status.to_string(), "206");
+            t.is(&format!("real {CERN}: 206"), &got.status.to_string(), "206");
             let mut joined = whole.get(..400).unwrap_or(&[]).to_vec();
             joined.extend_from_slice(&got.bytes);
-            t.yes("real: the resume rejoins into one file", joined == whole, "the joined file differs from the whole");
+            t.yes(&format!("real {CERN}: the resume rejoins into one file"), joined == whole, "the joined file differs from the whole");
         }
-        Err(e) => t.yes("real: resume", false, &e.to_string()),
+        Err(e) => t.yes(&format!("real {CERN}: resume"), false, &e.to_string()),
     }
 
     // The secure route against a real server: the handshake, the name check, and the
     // reply read over the record layer. example.com answers the same page on port 80,
     // so the two bodies have to be the same bytes, and that is the check that says the
     // record layer did not lose or invent anything on the way.
-    let plain = fetch("http://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() })
+    let plain = fetch(&chunked, &Options { deadline: Duration::from_secs(20), ..Options::default() })
         .map(|got| got.bytes)
         .unwrap_or_default();
-    match fetch("https://example.com/", &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
+    match fetch(&format!("https://{CHUNKED}/"), &Options { deadline: Duration::from_secs(20), ..Options::default() }) {
         Ok(got) => {
-            t.is("real https: status", &got.status.to_string(), "200");
-            t.yes("real https: bytes", !got.bytes.is_empty(), "the page came back empty");
+            t.is(&format!("real https {CHUNKED}: status"), &got.status.to_string(), "200");
+            t.yes(&format!("real https {CHUNKED}: bytes"), !got.bytes.is_empty(), "the page came back empty");
             t.yes(
-                "real https: the page over the record layer is the same bytes as over the socket",
+                &format!("real https {CHUNKED}: the page over the record layer is the same bytes as over the socket"),
                 !plain.is_empty() && plain == got.bytes,
                 &format!("{} bytes over tls, {} over the socket", got.bytes.len(), plain.len()),
             );
         }
-        Err(e) => t.yes("real https", false, &e.to_string()),
+        Err(e) => t.yes(&format!("real https {CHUNKED}"), false, &e.to_string()),
     }
 
     live_certificate_checks(t);
