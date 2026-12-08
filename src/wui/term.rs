@@ -261,6 +261,13 @@ impl Term {
         Ok(())
     }
 
+    /// Bytes a terminal protocol produced, straight to the child. A mouse
+    /// report is not a paste: it is already the program's own protocol, so it
+    /// goes out exactly as encoded.
+    pub fn send_bytes(&mut self, bytes: &[u8]) {
+        self.write(bytes);
+    }
+
     fn write(&mut self, bytes: &[u8]) {
         if self.exit.is_some() {
             return;

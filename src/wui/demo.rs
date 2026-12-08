@@ -237,6 +237,29 @@ const VIEW_CONV: u8 = 3;
 const ID_SPLIT: u64 = 1903;
 const ID_TERM: u64 = 1920;
 
+/// The protocol's own numbering for the buttons: left 0, middle 1, right 2. A
+/// motion is a drag only while a button is held, and the wheel is the wheel.
+fn mouse_action(ev: &Event, held: Option<u8>) -> Option<(crate::vt::MouseAction, u8)> {
+    use crate::vt::MouseAction;
+    let button = |b: &MouseButton| match b {
+        MouseButton::Left => Some(0u8),
+        MouseButton::Middle => Some(1),
+        MouseButton::Right => Some(2),
+        _ => None,
+    };
+    match ev {
+        Event::PointerDown { button: b, .. } => Some((MouseAction::Press, button(b)?)),
+        Event::PointerUp { button: b, .. } => Some((MouseAction::Release, button(b)?)),
+        Event::PointerMove { .. } => Some((MouseAction::Drag, held?)),
+        Event::Scroll { dy, .. } => Some(if *dy > 0.0 {
+            (MouseAction::WheelDown, 0)
+        } else {
+            (MouseAction::WheelUp, 0)
+        }),
+        _ => None,
+    }
+}
+
 const ID_PREVIEW: u64 = 1912;
 
 const ID_PREVIEW_B: u64 = 1913;
@@ -901,6 +924,12 @@ pub struct Demo {
     /// Where the terminal pane was laid out last frame, in logical pixels, so
     /// the next frame can tell the child how many rows and columns that is.
     term_px: std::cell::Cell<(f32, f32)>,
+    /// Where the terminal pane was drawn and how big a cell is, written by the
+    /// view's paint and read by the pointer path.
+    term_rect: std::rc::Rc<std::cell::Cell<(f32, f32, f32, f32, f32, f32)>>,
+    /// The button a drag belongs to, or None when no button is held: a motion
+    /// with nothing held is not a drag and must not be reported as one.
+    term_held: Option<u8>,
     /// Latched the first time a line that needs joining reaches the grid, and
     /// cleared when the tab closes. A strip that came and went with the text
     /// would resize a full-screen program every time Arabic scrolled past.
@@ -1508,6 +1537,8 @@ impl Demo {
             focus: None,
             term: None,
             term_px: std::cell::Cell::new((0.0, 0.0)),
+            term_rect: std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))),
+            term_held: None,
             term_scroll: std::cell::Cell::new(0),
             shift: false,
             browser: crate::wui::browser::Browser::new(),
@@ -2990,6 +3021,10 @@ impl Demo {
                 _ => {}
             }
         }
+        // A program that asked for the mouse gets the pointer before the window
+        // uses it: the pane still takes focus below, but the click is the
+        // program's to act on.
+        self.term_mouse(event);
         match event {
             Event::PointerMove { x, y } => {
                 self.pointer = (*x, *y);
@@ -4374,6 +4409,70 @@ measured: None,
         self.fit_term(engine);
     }
 
+    /// A pointer event over the terminal pane, turned into the bytes the program
+    /// asked for with DECSET 1000, 1002 or 1003. Nothing is sent when the program
+    /// asked for no mouse, when the view is scrolled back (the rows on screen are
+    /// then not the live grid and a click has no cell to name yet), or when the
+    /// pointer is outside the pane.
+    fn term_mouse(&mut self, ev: &Event) {
+        let (ox, oy, w, h, adv, line) = self.term_rect.get();
+        if adv <= 0.0 || line <= 0.0 {
+            return;
+        }
+        let (x, y) = match ev {
+            Event::PointerDown { x, y, .. } | Event::PointerUp { x, y, .. } => (*x, *y),
+            Event::PointerMove { .. } | Event::Scroll { .. } => self.pointer,
+            _ => return,
+        };
+        if x < ox || y < oy || x >= ox + w || y >= oy + h {
+            return;
+        }
+        if self.term_scroll.get() != 0 {
+            return;
+        }
+        let Some((action, button)) = mouse_action(ev, self.term_held) else { return };
+        if let Event::PointerDown { .. } = ev {
+            self.term_held = Some(button);
+        }
+        if let Event::PointerUp { .. } = ev {
+            self.term_held = None;
+        }
+        let Some(t) = self.term.as_ref() else { return };
+        let (mode, sgr) = {
+            let g = t.grid.borrow();
+            (g.mouse_mode, g.mouse_sgr)
+        };
+        if mode == crate::vt::MouseMode::Off {
+            return;
+        }
+        let vis_col = (((x - ox) / adv).floor().max(0.0)) as usize;
+        let row = (((y - oy) / line).floor().max(0.0)) as usize;
+        // The click names a visual cell and the program wrote a logical one, so
+        // the column goes through the same map the paint draws with.
+        let logical = {
+            let g = t.grid.borrow();
+            let Some(cells) = g.line(row) else { return };
+            if vis_col >= cells.len() {
+                return;
+            }
+            let text: String = cells.iter().map(|c| c.ch).collect();
+            crate::shape::logical_of(&crate::shape::visual_columns(&text), vis_col)
+        };
+        let Some(bytes) = crate::vt::encode_mouse(
+            mode,
+            sgr,
+            action,
+            button,
+            (logical as u16).saturating_add(1),
+            (row as u16).saturating_add(1),
+        ) else {
+            return;
+        };
+        if let Some(t) = self.term.as_mut() {
+            t.send_bytes(&bytes);
+        }
+    }
+
     fn terminal_view(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);
@@ -4388,6 +4487,7 @@ measured: None,
                 id: ID_TERM,
                 focused: self.active.as_deref() == Some(TERM_TAB),
                 cursor_on: t.exit.is_none(),
+                rect: std::rc::Rc::clone(&self.term_rect),
             }),
         })
     }
