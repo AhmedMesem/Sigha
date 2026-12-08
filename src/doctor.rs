@@ -47,11 +47,11 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: "pdf_output",
         title: "PDF output",
-        requires: "the four font files in fonts/ beside the program (Liberation Sans and Noto Naskh Arabic, regular and bold)",
+        requires: "a face that can draw Latin and a face that can draw Arabic, from the system font directories, from assets/fonts beside the program, or from the folder FILECONV_ASSETS names",
         when_missing: "unavailable, nothing written",
         kind: "REFUSAL",
-        en: "PDF output needs the font file {x}, and it was not found beside the program. Nothing was written.",
-        ar: "إخراج PDF يحتاج إلى ملف الخط {x}، ولم يُعثر عليه بجانب البرنامج. لم يُكتب شيء.",
+        en: "PDF output needs a font that can draw {x}, and this machine has none: not in the system font directories, not beside the program, and not under FILECONV_ASSETS. Nothing was written.",
+        ar: "إخراج PDF يحتاج إلى خط يرسم {x}، ولا يوجد على هذا الجهاز: لا في مجلدات خطوط النظام، ولا بجانب البرنامج، ولا تحت FILECONV_ASSETS. لم يُكتب شيء.",
     },
     FeatureSpec {
         id: "pdf_text",
@@ -152,12 +152,6 @@ pub const FONT_FILES: &[&str] = &[
 ];
 
 const SCRIPT_FONTS: &[(&str, &str)] = &[("Chinese, Japanese or Korean", "fonts/NotoSansCJK-Regular.otf")];
-const PDF_FONT_FILES: &[&str] = &[
-    "fonts/LiberationSans-Regular.ttf",
-    "fonts/LiberationSans-Bold.ttf",
-    "fonts/NotoNaskhArabic-Regular.ttf",
-    "fonts/NotoNaskhArabic-Bold.ttf",
-];
 pub const TOOLS: &[&str] = &["tesseract", "ffmpeg"];
 fn lib_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
@@ -370,12 +364,36 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         out.push(good("window", d));
     }
 
-    let missing_pdf_font = PDF_FONT_FILES
-        .iter()
-        .find(|f| !env.fonts.iter().any(|(n, p)| n.as_str() == **f && p.is_some()));
-    match missing_pdf_font {
-        Some(f) => out.push(bad("pdf_output", Verdict::Unavailable, format!("{f} not found beside the binary, in assets/, or under FILECONV_ASSETS"), f)),
-        None => out.push(good("pdf_output", "all four font files found".into())),
+    // The verdict asks the question the writer asks, by running the writer's own
+    // search: each face is resolved the way src/font_source.rs resolves it, so the
+    // answer names the file that will be used and where it came from. Asking only
+    // about the bundled copy made this line say UNAVAILABLE on a machine that had
+    // just written a PDF from the system's fonts.
+    let mut pdf_faces: Vec<String> = Vec::new();
+    let mut pdf_missing: Vec<&str> = Vec::new();
+    for slot in [crate::font_source::Slot::Latin, crate::font_source::Slot::Arabic] {
+        match crate::font_source::find_styled(slot, false) {
+            Ok(f) => {
+                let place = if f.from_system { "from the system" } else { "from the tree" };
+                let mut line = format!("{} {place} ({})", slot.label(), f.path.display());
+                if matches!(crate::font_source::find_styled(slot, true), Ok(b) if b.bold_missing) {
+                    line.push_str(", and bold is drawn with the regular face");
+                }
+                pdf_faces.push(line);
+            }
+            Err(_) => pdf_missing.push(slot.label()),
+        }
+    }
+    if pdf_missing.is_empty() {
+        out.push(good("pdf_output", pdf_faces.join("; ")));
+    } else {
+        let named: Vec<String> = pdf_missing.iter().map(|l| format!("no {l} face")).collect();
+        out.push(bad(
+            "pdf_output",
+            Verdict::Unavailable,
+            format!("{} on this machine or beside the program", named.join(" and ")),
+            &pdf_missing.join(" and "),
+        ));
     }
 
     out.push(good("pdf_text", "this program's reader is the only one; no second reader".into()));
@@ -472,10 +490,23 @@ pub fn render(env: &Env) -> String {
     for f in &env.bundled_fonts {
         s.push_str(&format!("{f}: compiled into the program\n"));
     }
-    for (name, found) in &env.fonts {
-        match found {
-            Some(p) => s.push_str(&format!("{name}: found at {p}\n")),
-            None => s.push_str(&format!("{name}: MISSING\n")),
+    // Each face, resolved the way the writer resolves it, so this section and the
+    // feature line below cannot disagree about whether a font is there.
+    for (slot, bold) in [
+        (crate::font_source::Slot::Latin, false),
+        (crate::font_source::Slot::Latin, true),
+        (crate::font_source::Slot::Arabic, false),
+        (crate::font_source::Slot::Arabic, true),
+        (crate::font_source::Slot::Mono, false),
+    ] {
+        let name = format!("{}{}", slot.label(), if bold { " bold" } else { "" });
+        match crate::font_source::find_styled(slot, bold) {
+            Ok(f) => {
+                let place = if f.from_system { "from the system" } else { "from the tree" };
+                let stands = if f.bold_missing { ", the regular face stands in" } else { "" };
+                s.push_str(&format!("{name}: {place} ({}){stands}\n", f.path.display()));
+            }
+            Err(_) => s.push_str(&format!("{name}: none on this machine and none beside the program\n")),
         }
     }
     s.push('\n');
