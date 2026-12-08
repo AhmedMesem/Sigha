@@ -99,7 +99,7 @@ fn scale_sample(v: u16, bit_depth: u8) -> u16 {
 }
 
 
-fn sample_at(row: &[u8], index: usize, bit_depth: u8) -> u16 {
+fn sample_at(row: &[u8], index: usize, bit_depth: u8, palette: bool) -> u16 {
     match bit_depth {
         8 => row.get(index).copied().unwrap_or(0) as u16,
         16 => {
@@ -114,7 +114,8 @@ fn sample_at(row: &[u8], index: usize, bit_depth: u8) -> u16 {
             let byte = row.get(index / per_byte).copied().unwrap_or(0) as u16;
             let shift = 8 - bits as usize * (index % per_byte + 1);
             let mask = (1u16 << bits) - 1;
-            scale_sample((byte >> shift) & mask, bits)
+            let v = (byte >> shift) & mask;
+            if palette { v } else { scale_sample(v, bits) }
         }
     }
 }
@@ -379,7 +380,7 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
                     if narrow {
                         samples8[at] = cur[i * ch + c];
                     } else {
-                        samples[at] = sample_at(&cur, i * ch + c, ih.bit_depth);
+                        samples[at] = sample_at(&cur, i * ch + c, ih.bit_depth, ih.color_type == 3);
                     }
                 }
             }

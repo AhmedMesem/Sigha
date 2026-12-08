@@ -307,10 +307,11 @@ pub fn decode(
                 break;
             }
             if k > 0 {
-                if had_eol || !byte_align {
-                    two_d = b.peek(1) == 0;
-                    b.skip(1);
+                if b.at_end() {
+                    break;
                 }
+                two_d = b.peek(1) == 0;
+                b.skip(1);
             }
             
             if had_eol && b.peek(12) == 1 {
