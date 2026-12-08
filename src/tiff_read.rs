@@ -20,6 +20,8 @@ const TAG_TILE_OFFSETS: u16 = 324;
 const TAG_TILE_COUNTS: u16 = 325;
 const TAG_EXTRA_SAMPLES: u16 = 338;
 const TAG_SAMPLE_FORMAT: u16 = 339;
+const TAG_REF_BW: u16 = 318;
+const TAG_YCBCR_COEFF: u16 = 529;
 const TAG_YCBCR_SUBSAMPLING: u16 = 530;
 
 fn u16_at(d: &[u8], off: usize, le: bool) -> Option<u16> {
@@ -108,6 +110,28 @@ impl Ifd {
                 }
             };
             out.push(v);
+        }
+        Some(out)
+    }
+
+    fn rationals(&self, d: &[u8], tag: u16) -> Option<Vec<f32>> {
+        let (typ, count, val) = self.entry(tag)?;
+        if typ != 5 && typ != 10 {
+            return None;
+        }
+        let base = val as usize;
+        let count = (count as usize).min(d.len().checked_sub(base)? / 8);
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let at = base.checked_add(i.checked_mul(8)?)?;
+            let num = u32_at(d, at, self.le)?;
+            let den = u32_at(d, at + 4, self.le)?;
+            let (num, den) = if typ == 10 {
+                (num as i32 as f32, den as i32 as f32)
+            } else {
+                (num as f32, den as f32)
+            };
+            out.push(if den == 0.0 { 0.0 } else { num / den });
         }
         Some(out)
     }
@@ -207,6 +231,8 @@ struct Layout {
     colormap: Vec<u16>,
     extra_samples: u32,
     ycbcr_sub: (u32, u32),
+    black_white: [(f32, f32); 3],
+    luma: (f32, f32, f32),
     sample_format: u32,
     
     chunks: Vec<(usize, usize)>,
@@ -253,6 +279,19 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
         (2, 2)
     };
 
+    let mut black_white = [(0.0f32, 255.0f32), (128.0, 255.0), (128.0, 255.0)];
+    if let Some(v) = ifd.rationals(d, TAG_REF_BW) {
+        for (i, pair) in v.chunks(2).take(3).enumerate() {
+            if pair.len() == 2 && pair[1] > pair[0] {
+                black_white[i] = (pair[0], pair[1]);
+            }
+        }
+    }
+    let luma = match ifd.rationals(d, TAG_YCBCR_COEFF) {
+        Some(v) if v.len() >= 3 && v[1] > 0.0 => (v[0], v[1], v[2]),
+        _ => (0.299, 0.587, 0.114),
+    };
+
     let mut chunks = Vec::new();
     let mut tile = None;
     if let (Some(offs), Some(counts)) = (ifd.ints(d, TAG_TILE_OFFSETS), ifd.ints(d, TAG_TILE_COUNTS))
@@ -295,6 +334,8 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
         colormap,
         extra_samples,
         ycbcr_sub,
+        black_white,
+        luma,
         sample_format,
         chunks,
         tile,
@@ -932,7 +973,7 @@ fn ycbcr_subsampled(data: &[u8], l: &Layout, notes: &mut Vec<Warning>) -> Result
                             continue;
                         }
                         let luma = raw.get(base + dy * sx + dx).copied().unwrap_or(0);
-                        let (r, g, b) = ycbcr_px(luma, cb, cr);
+                        let (r, g, b) = ycbcr_px(luma, cb, cr, l);
                         let at = (py * w + px) * 3;
                         buf[at] = r;
                         buf[at + 1] = g;
@@ -963,6 +1004,7 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
                     p.first().copied().unwrap_or(0),
                     p.get(1).copied().unwrap_or(128),
                     p.get(2).copied().unwrap_or(128),
+                    l,
                 );
                 buf.extend_from_slice(&[r, g, b]);
             }
@@ -983,7 +1025,7 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
                 let idx = (cy * blocks_across + cx) * 2;
                 let cb = raw.get(chroma_base + idx).copied().unwrap_or(128);
                 let cr = raw.get(chroma_base + idx + 1).copied().unwrap_or(128);
-                let (r, g, b) = ycbcr_px(luma, cb, cr);
+                let (r, g, b) = ycbcr_px(luma, cb, cr, l);
                 buf.extend_from_slice(&[r, g, b]);
             }
         }
@@ -993,14 +1035,31 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
     ))
 }
 
-fn ycbcr_px(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
-    let y = y as f32;
-    let cb = cb as f32 - 128.0;
-    let cr = cr as f32 - 128.0;
-    let r = (y + 1.402 * cr).round().clamp(0.0, 255.0) as u8;
-    let g = (y - 0.344136 * cb - 0.714136 * cr).round().clamp(0.0, 255.0) as u8;
-    let b = (y + 1.772 * cb).round().clamp(0.0, 255.0) as u8;
-    (r, g, b)
+/// The declared black and white points expand each component's coding range
+/// onto the full range, and the declared coefficients pick the matrix that is
+/// inverted. The defaults are the values an ordinary file carries, and with
+/// them this is the arithmetic the reader always did.
+fn ycbcr_px(y: u8, cb: u8, cr: u8, l: &Layout) -> (u8, u8, u8) {
+    let full = |code: u8, (black, white): (f32, f32), coding: f32| {
+        let code = code as f32;
+        if white <= black {
+            code
+        } else {
+            (code - black) * coding / (white - black)
+        }
+    };
+    let yf = full(y, l.black_white[0], 255.0);
+    let cbf = full(cb, l.black_white[1], 127.0);
+    let crf = full(cr, l.black_white[2], 127.0);
+    let (luma_red, luma_green, luma_blue) = l.luma;
+    let r = yf + (2.0 - 2.0 * luma_red) * crf;
+    let b = yf + (2.0 - 2.0 * luma_blue) * cbf;
+    let g = (yf - luma_red * r - luma_blue * b) / luma_green;
+    (
+        r.round().clamp(0.0, 255.0) as u8,
+        g.round().clamp(0.0, 255.0) as u8,
+        b.round().clamp(0.0, 255.0) as u8,
+    )
 }
 
 #[cfg(test)]
@@ -1021,42 +1080,78 @@ mod subsampled_ycbcr_tests {
     /// running across the picture and then down it. With no subsampling a data
     /// unit is one pixel and the same order is Y, Cb, Cr per pixel.
     fn tiff(w: u32, h: u32, photometric: u16, sub: Option<(u16, u16)>, data: &[u8]) -> Vec<u8> {
-        let entries = if sub.is_some() { 11u16 } else { 10 };
-        let ifd_end = 8 + 2 + entries as usize * 12 + 4;
+        tiff_with(w, h, photometric, sub, &[], data)
+    }
+
+    /// The same file with further tags whose values are rationals, given as
+    /// numerator and denominator pairs.
+    fn tiff_with(
+        w: u32,
+        h: u32,
+        photometric: u16,
+        sub: Option<(u16, u16)>,
+        extra: &[(u16, &[(u32, u32)])],
+        data: &[u8],
+    ) -> Vec<u8> {
+        let entries = 10 + sub.is_some() as usize + extra.len();
+        let ifd_end = 8 + 2 + entries * 12 + 4;
         let bits_off = ifd_end as u32;
-        let data_off = bits_off + 6;
+        let mut next = bits_off + 6;
+        let mut placed: Vec<(u16, u32, u32)> = Vec::new();
+        for (tag, vals) in extra {
+            placed.push((*tag, next, vals.len() as u32));
+            next += (vals.len() * 8) as u32;
+        }
+        let data_off = next;
+        let mut rows: Vec<(u16, u16, u32, u32)> = vec![
+            (256, 3, 1, w),
+            (257, 3, 1, h),
+            (258, 3, 3, bits_off),
+            (259, 3, 1, 1),
+            (262, 3, 1, photometric as u32),
+            (273, 4, 1, data_off),
+            (277, 3, 1, 3),
+            (278, 3, 1, h),
+            (279, 4, 1, data.len() as u32),
+            (284, 3, 1, 1),
+        ];
+        if let Some((sx, sy)) = sub {
+            rows.push((530, 3, 2, sx as u32 | (sy as u32) << 16));
+        }
+        for (tag, off, count) in &placed {
+            rows.push((*tag, 5, *count, *off));
+        }
+        rows.sort_by_key(|r| r.0);
         let mut out = Vec::new();
         out.extend_from_slice(b"II");
         put16(&mut out, 42);
         put32(&mut out, 8);
-        put16(&mut out, entries);
-        let mut entry = |tag: u16, ty: u16, count: u32, val: u32, out: &mut Vec<u8>| {
-            put16(out, tag);
-            put16(out, ty);
-            put32(out, count);
+        put16(&mut out, rows.len() as u16);
+        for (tag, ty, count, val) in rows {
+            put16(&mut out, tag);
+            put16(&mut out, ty);
+            put32(&mut out, count);
             if ty == 3 && count == 1 {
-                put16(out, val as u16);
-                put16(out, 0);
+                put16(&mut out, val as u16);
+                put16(&mut out, 0);
             } else {
-                put32(out, val);
+                put32(&mut out, val);
             }
-        };
-        entry(256, 3, 1, w, &mut out);
-        entry(257, 3, 1, h, &mut out);
-        entry(258, 3, 3, bits_off, &mut out);
-        entry(259, 3, 1, 1, &mut out);
-        entry(262, 3, 1, photometric as u32, &mut out);
-        entry(273, 4, 1, data_off, &mut out);
-        entry(277, 3, 1, 3, &mut out);
-        entry(278, 3, 1, h, &mut out);
-        entry(279, 4, 1, data.len() as u32, &mut out);
-        entry(284, 3, 1, 1, &mut out);
-        if let Some((sx, sy)) = sub {
-            entry(530, 3, 2, sx as u32 | (sy as u32) << 16, &mut out);
         }
         put32(&mut out, 0);
         for _ in 0..3 {
             put16(&mut out, 8);
+        }
+        for ((_, vals), (_, off, _)) in extra.iter().zip(placed.iter()) {
+            assert_eq!(
+                out.len(),
+                *off as usize,
+                "a tag value must start where its entry says"
+            );
+            for (num, den) in *vals {
+                put32(&mut out, *num);
+                put32(&mut out, *den);
+            }
         }
         assert_eq!(out.len(), data_off as usize, "the strip starts where the tag says");
         out.extend_from_slice(data);
@@ -1210,6 +1305,115 @@ mod subsampled_ycbcr_tests {
                 "pixel {}: wanted (40, 90, 160), got {:?}",
                 i,
                 px
+            );
+        }
+    }
+
+    /// Four colours far enough from mid-grey that a reader ignoring a declared
+    /// range or a declared matrix could not land near them by accident.
+    const COLOURS: [(u8, u8, u8); 4] = [(220, 20, 30), (20, 200, 40), (30, 40, 220), (200, 190, 20)];
+
+    /// A colour as full-range luma and the two colour differences, with the
+    /// coefficients the format gives as its default.
+    fn full_range(rgb: (u8, u8, u8)) -> (f32, f32, f32) {
+        let (r, g, b) = (rgb.0 as f32, rgb.1 as f32, rgb.2 as f32);
+        let y = 0.299 * r + 0.587 * g + 0.114 * b;
+        let cb = (b - y) / (2.0 * (1.0 - 0.114));
+        let cr = (r - y) / (2.0 * (1.0 - 0.299));
+        (y, cb, cr)
+    }
+
+    fn as_code(v: f32) -> u8 {
+        v.round().clamp(0.0, 255.0) as u8
+    }
+
+    /// The file declares black and white points for each component instead of
+    /// the full range, with the values the format lists for a picture that
+    /// carries head and foot room. The reader has to expand the coding range
+    /// before it inverts anything.
+    #[test]
+    fn a_picture_that_declares_its_own_range_comes_back_as_its_colours() {
+        let range = [(16u32, 1u32), (235, 1), (128, 1), (240, 1), (128, 1), (240, 1)];
+        let mut data = Vec::new();
+        for rgb in COLOURS {
+            let (y, cb, cr) = full_range(rgb);
+            data.extend_from_slice(&[
+                as_code(16.0 + y * 219.0 / 255.0),
+                as_code(128.0 + cb * 112.0 / 127.0),
+                as_code(128.0 + cr * 112.0 / 127.0),
+            ]);
+        }
+        let file = tiff_with(2, 2, 6, Some((1, 1)), &[(318, &range)], &data);
+        let got = rgb_pixels(&file);
+        for (i, want) in COLOURS.iter().enumerate() {
+            assert!(
+                close(got[i], *want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                got[i],
+                got
+            );
+        }
+    }
+
+    /// The file declares its own coefficients, so the reader has to invert the
+    /// matrix those describe rather than the one it would otherwise assume.
+    #[test]
+    fn a_picture_that_declares_its_own_matrix_comes_back_as_its_colours() {
+        let coeff = [(2126u32, 10000u32), (7152, 10000), (722, 10000)];
+        let (luma_red, luma_green, luma_blue) = (0.2126f32, 0.7152, 0.0722);
+        let mut data = Vec::new();
+        for rgb in COLOURS {
+            let (r, g, b) = (rgb.0 as f32, rgb.1 as f32, rgb.2 as f32);
+            let y = luma_red * r + luma_green * g + luma_blue * b;
+            let cb = (b - y) / (2.0 * (1.0 - luma_blue));
+            let cr = (r - y) / (2.0 * (1.0 - luma_red));
+            data.extend_from_slice(&[as_code(y), as_code(128.0 + cb), as_code(128.0 + cr)]);
+        }
+        let file = tiff_with(2, 2, 6, Some((1, 1)), &[(529, &coeff)], &data);
+        let got = rgb_pixels(&file);
+        for (i, want) in COLOURS.iter().enumerate() {
+            assert!(
+                close(got[i], *want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                got[i],
+                got
+            );
+        }
+    }
+
+    /// A file that states the defaults must read exactly as one that states
+    /// nothing, so that honouring the tags cannot move an ordinary picture.
+    #[test]
+    fn a_picture_that_declares_the_defaults_reads_as_one_that_declares_nothing() {
+        let range = [(0u32, 1u32), (255, 1), (128, 1), (255, 1), (128, 1), (255, 1)];
+        let coeff = [(299u32, 1000u32), (587, 1000), (114, 1000)];
+        let mut data = Vec::new();
+        for rgb in COLOURS {
+            let (y, cb, cr) = full_range(rgb);
+            data.extend_from_slice(&[as_code(y), as_code(128.0 + cb), as_code(128.0 + cr)]);
+        }
+        let bare = rgb_pixels(&tiff(2, 2, 6, Some((1, 1)), &data));
+        let declared = rgb_pixels(&tiff_with(
+            2,
+            2,
+            6,
+            Some((1, 1)),
+            &[(318, &range), (529, &coeff)],
+            &data,
+        ));
+        assert_eq!(bare, declared, "a declared default must change nothing");
+        for (i, want) in COLOURS.iter().enumerate() {
+            assert!(
+                close(bare[i], *want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                bare[i],
+                bare
             );
         }
     }
