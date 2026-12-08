@@ -36,8 +36,23 @@ fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) ->
     let r = run(cmd, limit);
     if r.is_err() {
         let _ = std::fs::remove_file(out);
+        return r;
     }
-    r
+    // A helper that exited successfully has not necessarily written anything: a
+    // wrapper script on PATH, a broken symlink, another build of the same tool.
+    // Believing the exit code here sends the caller on to move a file that was
+    // never made, and the move is what fails, so the person is told the
+    // conversion finished and is pointed at their output directory for a
+    // permissions problem that is not there.
+    let why = match std::fs::metadata(out) {
+        Ok(m) if m.len() > 0 => return Ok(()),
+        Ok(_) => "the file is empty".to_string(),
+        Err(e) => e.to_string(),
+    };
+    let _ = std::fs::remove_file(out);
+    Err(format!(
+        "the helper exited successfully without writing its output to {out} ({why}). Nothing was written."
+    ))
 }
 
 const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
@@ -1240,5 +1255,53 @@ mod transcode_progress_tests {
         );
         let last = *seen.last().expect("a report");
         assert!((last - 1.0).abs() < 1e-6, "ends at its target: {seen:?}");
+    }
+}
+
+#[cfg(test)]
+mod run_out_tests {
+    use super::*;
+
+    /// A helper that exits successfully has not necessarily written anything:
+    /// a wrapper script on PATH, a broken symlink, another build of the same
+    /// tool. If the caller believes it, it goes on to move a file that was
+    /// never made and reports the move as the failure, which sends the person
+    /// looking for a permissions problem on their output directory.
+    #[test]
+    fn a_helper_that_exits_successfully_without_writing_is_an_error() {
+        let dir = std::env::temp_dir().join("sigha-video-wrote-nothing");
+        let _ = std::fs::create_dir_all(&dir);
+        // Two ways to write nothing: no file at all, and an empty one.
+        for script in ["exit 0", ": > \"$1\""] {
+            let out = dir.join("out.mp4");
+            let _ = std::fs::remove_file(&out);
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", script, "sh"]);
+            cmd.arg(&out);
+            let e = run_out(cmd, &out.to_string_lossy(), std::time::Duration::from_secs(10))
+                .expect_err("a helper that wrote nothing is not a success");
+            assert!(
+                e.contains("without writing its output"),
+                "the sentence says what happened: {e}"
+            );
+            assert!(!out.exists(), "nothing is left behind at the output path");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same call with a helper that does write is a success, so the check
+    /// above is not a check that refuses everything.
+    #[test]
+    fn a_helper_that_writes_is_a_success() {
+        let dir = std::env::temp_dir().join("sigha-video-wrote-something");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "printf data > \"$1\"", "sh"]);
+        cmd.arg(&out);
+        run_out(cmd, &out.to_string_lossy(), std::time::Duration::from_secs(10))
+            .expect("a helper that wrote its output is a success");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
