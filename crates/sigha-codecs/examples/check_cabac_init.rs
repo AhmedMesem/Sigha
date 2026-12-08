@@ -1,7 +1,3 @@
-// Check the CABAC context initialisation against the table the tree already
-// carried: INIT_ALL's "I and SI" column and INIT_I are the same table from
-// ITU-T Rec. H.264 (03/2009), Tables 9-12 to 9-33, transcribed independently.
-// Exits non-zero on any context where they disagree.
 use sigha_codecs::media::video::h264::cabac_init::{INIT_ALL, INIT_I};
 
 fn ranges(v: &[usize]) -> String {

@@ -86,12 +86,7 @@ pub struct Config {
     
     
     pub fps: u32,
-    /// A size budget for the whole encode, in bits. When set, the encoder moves
-    /// its quantiser frame by frame to land inside it; when unset it holds the
-    /// fixed QP, which stays the caller's lever for constant quality.
     pub target_bits: Option<u64>,
-    /// How many pictures the caller is going to feed. A budget without a picture
-    /// count has no per-frame allowance, so the controller waits for both.
     pub total_frames: Option<u32>,
 }
 
@@ -180,7 +175,6 @@ pub struct Encoder {
     
     
     reference: Option<Frame>,
-    /// Bits written so far, and by the last picture, for the size-budget control.
     spent_bits: u64,
     last_bits: u64,
 }
@@ -338,12 +332,6 @@ impl Encoder {
     }
 
     
-    // One step of the size-budget controller. The budget is spent frame by
-    // frame, so the allowance for the next picture is what is left over the
-    // pictures still to come, and the quantiser moves towards it by a step
-    // proportional to how far the last picture was from its share: 3 QP per
-    // doubling, clamped. A caller that wants constant quality leaves target_bits
-    // unset and keeps the fixed QP.
     fn rate_control_step(&mut self) {
         let (Some(target), Some(total)) = (self.cfg.target_bits, self.cfg.total_frames) else {
             return;
@@ -805,10 +793,6 @@ impl Encoder {
         if best_sad <= Self::STATIC_SAD {
             return centre_mv;
         }
-        // Three-step whole-pel search: a stride-4 sweep over the range, then
-        // stride 2 and stride 1 around the winner, climbing while a neighbour is
-        // better. The old sweep visited every position in the square, which cost
-        // 289 block comparisons per macroblock for the same answer.
         let mut best = centre_mv;
         for step in [4i32, 2, 1] {
             loop {
@@ -845,8 +829,6 @@ impl Encoder {
         self.refine_subpel(src, px, py, best, best_sad)
     }
 
-    // A fractional vector costs bits for its residual, so it is only taken when
-    // it buys more SAD than that. One fractioned axis = one extra residual.
     const SUBPEL_SAD_PER_AXIS: i64 = 96;
 
     fn frac_penalty(mv: Mv) -> i64 {
@@ -854,9 +836,6 @@ impl Encoder {
         axes * Self::SUBPEL_SAD_PER_AXIS
     }
 
-    // The six-tap luma filter reads two samples before and three past the block,
-    // so a fractional vector is only searched where those taps are inside the
-    // picture. Everything else keeps the whole-pel result.
     fn subpel_inside(&self, px: usize, py: usize, mv: Mv) -> bool {
         let ix = px as i32 + (mv.x >> 2);
         let iy = py as i32 + (mv.y >> 2);
@@ -864,10 +843,6 @@ impl Encoder {
         ix >= 2 && iy >= 2 && ix + 18 < w && iy + 18 < h
     }
 
-    // Same filter as motion::luma_block, evaluated for ranking only and with a
-    // cap so a losing candidate stops early. The coded prediction still comes
-    // from luma_block, so a rounding difference here can only pick a different
-    // vector, never a different picture.
     fn sad_luma_subpel(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64, step: usize) -> i64 {
         let Some(r) = self.reference.as_ref() else { return i64::MAX };
         let ix = px as i32 + (mv.x >> 2);
@@ -947,11 +922,6 @@ impl Encoder {
         sad
     }
 
-    // Half-pel, then quarter-pel, climbing one step at a time: the four
-    // orthogonal neighbours are tried first and the climb re-centres as soon as
-    // one wins, so the expensive diagonal interpolations are only paid for when
-    // no orthogonal move improves the match. Every candidate is measured on all
-    // 256 samples, so what wins is the best vector by the real metric.
     fn refine_subpel(&self, src: &Frame, px: usize, py: usize, start: Mv, start_sad: i64) -> Mv {
         let mut best = start;
         let mut best_cost = start_sad + Self::frac_penalty(start);
@@ -1005,9 +975,6 @@ impl Encoder {
         let Some(r) = self.reference.as_ref() else { return None };
         let ix = (px as i32 + (mv.x >> 2)) as usize;
         let iy = (py as i32 + (mv.y >> 2)) as usize;
-        // The two orthogonal half-pel positions are most of the candidates, so
-        // they get a loop with the row slices hoisted out of the inner loop
-        // instead of the general path's per-sample closure calls.
         let sad = if mv.x & 3 == 2 && mv.y & 3 == 0 {
             sad_half_h(src, r, px, py, ix, iy, best_cost)
         } else if mv.x & 3 == 0 && mv.y & 3 == 2 {
@@ -1515,9 +1482,6 @@ fn sad_block(src: &Frame, plane: usize, x: usize, y: usize, pred: &[i32], w: usi
     sad
 }
 
-// The interpolation the motion search ranks candidates with. motion::luma_block
-// is the same filter and stays the one that produces the coded prediction; these
-// three exist so the search can stop a losing candidate early.
 fn me_at(r: &Frame, x: i32, y: i32) -> i32 {
     let x = x.max(0) as usize;
     let y = y.max(0) as usize;
@@ -1532,9 +1496,6 @@ fn me_clip(v: i32) -> i32 {
     v.max(0).min(255)
 }
 
-// The two orthogonal half-pel positions, with the row slices hoisted: the same
-// six-tap filter and the same rounding as motion::luma_block, and the same
-// samples, so the number this returns is the number the general path would.
 fn sad_half_h(src: &Frame, r: &Frame, px: usize, py: usize, ix: usize, iy: usize, cap: i64) -> i64 {
     let ss = src.stride_y;
     let rs = r.stride_y;
