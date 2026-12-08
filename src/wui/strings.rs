@@ -720,7 +720,35 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
         (Lang::Fa, W::ContainerNote { issue: CI::Skipped, count }) => format!(
             "{count} مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است برخی جریان‌ها از دست رفته باشند."
         ),
-}
+        (Lang::En, W::TextGuessed { guessed, total }) => format!(
+            "Part of the text in this file was guessed: {guessed} of {total} characters are not the characters the font defines."
+        ),
+        (Lang::Ar, W::TextGuessed { guessed, total }) => format!(
+            "جُزء من نص هذا الملف حُزر: {guessed} من {total} حرفًا ليست الأحرف التي يعرّفها الخط."
+        ),
+        (Lang::Fr, W::TextGuessed { guessed, total }) => format!(
+            "Une partie du texte de ce fichier a été devinée : {guessed} caractères sur {total} ne sont pas ceux que la police définit."
+        ),
+        (Lang::De, W::TextGuessed { guessed, total }) => format!(
+            "Ein Teil des Textes in dieser Datei wurde geraten: {guessed} von {total} Zeichen sind nicht die Zeichen, die die Schrift definiert."
+        ),
+        (Lang::Es, W::TextGuessed { guessed, total }) => format!(
+            "Parte del texto de este archivo se adivinó: {guessed} de {total} caracteres no son los que define la fuente."
+        ),
+        (Lang::Tr, W::TextGuessed { guessed, total }) => format!(
+            "Bu dosyadaki metnin bir kısmı tahmin edildi: {total} karakterden {guessed} tanesi yazı tipinin tanımladığı karakterler değil."
+        ),
+        (Lang::Ru, W::TextGuessed { guessed, total }) => format!(
+            "Часть текста в этом файле угадана: {guessed} из {total} символов — не те, что определяет шрифт."
+        ),
+        (Lang::Uk, W::TextGuessed { guessed, total }) => format!(
+            "Частину тексту в цьому файлі вгадано: {guessed} із {total} символів — не ті, що визначає шрифт."
+        ),
+        (Lang::Fa, W::TextGuessed { guessed, total }) => format!(
+            "بخشی از متن این فایل حدس زده شد: {guessed} از {total} نویسه، نویسه‌هایی نیستند که قلم تعریف می‌کند."
+        ),
+
+    }
 }
 
 fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {

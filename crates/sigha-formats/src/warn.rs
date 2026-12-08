@@ -21,6 +21,10 @@ pub enum Warning {
     /// It carries the kind and how much, never a sentence, so each language
     /// builds its own.
     ContainerNote { issue: ContainerIssue, count: usize },
+
+    /// Part of the text had to be guessed, because the font gives no glyph for
+    /// the character found. Carries how many of how many, never a sentence.
+    TextGuessed { guessed: usize, total: usize },
     
     CommentDropped { count: u32 },
     
@@ -104,6 +108,9 @@ impl Warning {
             Warning::ContainerNote { issue: ContainerIssue::Skipped, count } => format!(
                 "in this file's container: {count} entries in this file's stream list were not read"
             ),
+            Warning::TextGuessed { guessed, total } => format!(
+                "in this document's text: {guessed} of {total} characters were guessed, because the font does not define them"
+            ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
             Warning::CommentDropped { count: 1 } => {
                 "a comment in this document was not carried over, so the converted file has none of it".into()
@@ -139,6 +146,15 @@ impl Warning {
         ] {
             if w.text() == s {
                 return Some(w);
+            }
+        }
+        const TQ: &str = "in this document's text: ";
+        const TQ_END: &str = " characters were guessed, because the font does not define them";
+        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TQ_END)) {
+            if let Some((g, t)) = rest.split_once(" of ") {
+                if let (Ok(guessed), Ok(total)) = (g.parse::<usize>(), t.parse::<usize>()) {
+                    return Some(Warning::TextGuessed { guessed, total });
+                }
             }
         }
         const K: &str = "in this file's container: ";
