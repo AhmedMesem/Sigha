@@ -826,11 +826,18 @@ fn parse_cid_ranges(bytes: &[u8]) -> HashMap<(usize, u32), u32> {
                 match (token, tokens.get(i + 1), tokens.get(i + 2)) {
                     (Tok::Hex(lo), Some(Tok::Hex(hi)), Some(Tok::Num(first))) => {
                         let (lo_code, hi_code, len) = (be(lo), be(hi), lo.len());
+                        // Twenty bytes of CMap can name four billion codes, and this
+                        // loop inserted one entry per code until the process died:
+                        // a one-kilobyte page took the machine's memory with it. The
+                        // bfrange arm above bounds the same span at 65536 for the
+                        // same reason; this arm was written without it. Keep the two
+                        // together, and check the third when one is added.
+                        let last = hi_code.min(lo_code.saturating_add(65535));
                         let mut cid = *first as u32;
                         let mut code = lo_code;
-                        while code <= hi_code {
+                        while code <= last {
                             map.insert((len, code), cid);
-                            if code == u32::MAX {
+                            if code == last {
                                 break;
                             }
                             code += 1;
