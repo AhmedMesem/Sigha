@@ -604,6 +604,48 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
     write_atomic(out, &file).map_err(Ours::Failed)
 }
 
+/// Whether a container can hold this audio codec as it stands. Only the
+/// containers this build's fallback is asked for are listed; anything else
+/// leaves the decision to ffmpeg's own copy, which fails loudly instead of
+/// picking an encoder.
+fn carries_audio(container: &str, codec: &crate::codecs::media::audio::track::TrackCodec) -> bool {
+    use crate::codecs::media::audio::track::TrackCodec;
+    let label = match codec {
+        TrackCodec::Aac => "aac",
+        TrackCodec::Mp3 => "mp3",
+        TrackCodec::Flac => "flac",
+        TrackCodec::Pcm { .. } => "pcm",
+        TrackCodec::Other(s) => {
+            let s = s.to_ascii_lowercase();
+            if s.contains("vorbis") {
+                "vorbis"
+            } else if s.contains("opus") {
+                "opus"
+            } else if s.contains("ac-3") || s.contains("ac3") {
+                "ac3"
+            } else if s.contains("eac3") || s.contains("e-ac-3") {
+                "eac3"
+            } else if s.contains("dts") {
+                "dts"
+            } else {
+                "other"
+            }
+        }
+    };
+    match container {
+        "mkv" => matches!(
+            label,
+            "aac" | "mp3" | "flac" | "vorbis" | "opus" | "ac3" | "eac3" | "dts" | "pcm"
+        ),
+        "mp4" | "m4v" | "mov" => matches!(label, "aac" | "mp3" | "ac3" | "eac3" | "pcm"),
+        "webm" => matches!(label, "vorbis" | "opus"),
+        "avi" => matches!(label, "mp3" | "ac3" | "pcm"),
+        "ts" | "m2ts" | "mts" => matches!(label, "aac" | "mp3" | "ac3"),
+        "flv" => matches!(label, "aac" | "mp3"),
+        _ => false,
+    }
+}
+
 pub fn transcode(
     input: &str,
     out: &str,
@@ -632,6 +674,27 @@ pub fn transcode(
     if let Some(d) = dur {
         cmd.args(["-t", &format!("{:.3}", d)]);
     }
+    // ffmpeg picks its own encoder for the output container when nothing is
+    // said, and for Matroska that default is Vorbis: a lossy re-encode of
+    // sound that was already coded. Ask for the stream as it stands, and when
+    // the output container is one we know cannot hold it, say so here instead
+    // of letting a default choose an encoder.
+    let out_ext = std::path::Path::new(out)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if let Ok(bytes) = std::fs::read(input) {
+        if let Ok(Some(codec)) = crate::codecs::media::audio::track::first_track(&bytes) {
+            if !carries_audio(&out_ext, &codec) {
+                return Err(format!(
+                    "the sound in {input} is {} and a .{out_ext} file does not carry it as it stands; this build will not hand the file to the external tool to re-encode the sound into another codec",
+                    codec.name()
+                ));
+            }
+        }
+    }
+    cmd.args(["-c:a", "copy"]);
     cmd.arg(out);
     run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT))
 }
