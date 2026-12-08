@@ -1,4 +1,5 @@
 mod build;
+mod gates;
 mod git_identity;
 mod json;
 mod md5;
@@ -26,6 +27,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("build") => std::process::exit(build::run(&args[1..])),
+        Some("gates") => std::process::exit(gates::run()),
         Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),
         Some("ra-baseline") => std::process::exit(ra_baseline::run(&args[1..])),
         Some("ra-real") => std::process::exit(ra_real::run(&args[1..])),
@@ -35,7 +37,7 @@ fn main() {
         Some("queue") => std::process::exit(queue::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some(
-            gone @ ("suite" | "fast" | "gates" | "test-warnings" | "external-sites"
+            gone @ ("suite" | "fast" | "test-warnings" | "external-sites"
             | "compare-results" | "measure" | "make-indirect-cf"),
         ) => {
             eprintln!("xtask: `{gone}` was removed on 2026-12-08 with the tests, examples, fixtures and documents it ran or measured, so there is nothing here for it to do");
