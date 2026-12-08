@@ -3632,7 +3632,7 @@ impl Demo {
                 fill_w: true,
                 center: false,
                 children: vec![
-                    self.row_icon(&self.path_of(&r.name).to_string(), &r.name, r.accepted),
+                    self.row_icon(&self.path_of(&r.name).to_string(), &r.name, false, r.accepted),
                     boxed(MinBox {
                         w: (body_w - 28.0).max(40.0),
                         h: 20.0,
@@ -3759,7 +3759,7 @@ impl Demo {
                 fill_w: true,
                 center: false,
                 children: vec![
-                    self.row_icon(&self.path_of(name).to_string(), name, selected),
+                    self.row_icon(&self.path_of(name).to_string(), name, false, selected),
                     boxed(MinBox {
                         w: name_w,
                         h: 24.0,
@@ -4134,7 +4134,7 @@ impl Demo {
                             fill_w: true,
                             center: false,
                             children: vec![
-                                self.row_icon(&e.path.to_string_lossy(), &e.name, false),
+                                self.row_icon(&e.path.to_string_lossy(), &e.name, e.dir, false),
                                 boxed(MinBox {
                                     w: (inner - 16.0 - 8.0 - 16.0).max(60.0),
                                     h: 20.0,
@@ -4989,7 +4989,7 @@ measured: None,
                             )),
                         })
                     } else {
-                        self.row_icon(path, path, active)
+                        self.row_icon(path, path, false, active)
                     },
                     boxed(MinBox {
                         w: (width - 32.0 - 16.0 - 8.0 - 16.0 - 8.0).max(40.0),
@@ -5808,11 +5808,11 @@ measured: None,
         })
     }
 
-    fn row_icon(&self, path: &str, name: &str, emphasis: bool) -> Box<dyn Widget> {
+    fn row_icon(&self, path: &str, name: &str, dir: bool, emphasis: bool) -> Box<dyn Widget> {
         let _ = path;
         let fam = self.row_family(path, name);
         
-        let (id, polys) = crate::wui::fileicon::unified(name, false);
+        let (id, polys) = crate::wui::fileicon::unified(name, dir);
         let ink = if emphasis {
             rgb_of(theme::TEXT_PRIMARY)
         } else {
@@ -7085,7 +7085,7 @@ measured: None,
                     children: vec![
                         cell(boxed(FileIcon { fam: Fam::Doc, rgb: rgb_of(theme::INK_BLUE), size: 16.0, nudge: 0.0, polys: None, id: 0 }), "hand doc"),
                         cell(boxed(FileIcon { fam: Fam::Doc, rgb: rgb_of(theme::INK_BLUE), size: 16.0, nudge: 0.0, polys: Some(wpoly), id: wid }), "conv word"),
-                        cell(self.row_icon("x.docx", "x.docx", false), "row_icon"),
+                        cell(self.row_icon("x.docx", "x.docx", false, false), "row_icon"),
                         cell(boxed(FileIcon { fam: Fam::Pdf, rgb: rgb_of(theme::INK_RED), size: 16.0, nudge: 0.0, polys: None, id: 0 }), "hand pdf"),
                         cell(boxed(FileIcon { fam: Fam::Pdf, rgb: rgb_of(theme::INK_RED), size: 16.0, nudge: 0.0, polys: Some(ppoly), id: pid }), "conv pdf"),
                     ],
