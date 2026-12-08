@@ -364,6 +364,10 @@ pub struct CpuBackend {
 struct Shade {
     uv: [[f32; 2]; 3],
     col: [[f32; 4]; 3],
+    /// The depth at each corner. A command with no depth of its own leaves
+    /// them all at zero, so its corners tie and the first face to reach a
+    /// pixel carries it.
+    z: [f32; 3],
     
     solid: bool,
 }
@@ -605,12 +609,19 @@ impl CpuBackend {
         if hi_class {
             prof.px_tests_hi += (bw * bh) as u64;
         }
-        // One shape paints a pixel once. Two triangles that share an edge both
-        // report the pixel that edge runs through, and blending it twice leaves
-        // 0.99 of the colour where the shape covers 0.9.
-        let mut painted = vec![false; bw as usize];
+        // One pixel is painted once. Two faces that share an edge both report
+        // the pixel that edge runs through, and blending it twice leaves 0.99
+        // of the colour where the shape covers 0.9. The face that carries a
+        // pixel is the one nearest the eye at its centre: a list of faces is
+        // one surface, and where two of them reach the same pixel the one in
+        // front is what is seen. A command with no depth of its own puts every
+        // corner at zero, so its faces tie and the first one to reach the
+        // pixel carries it, which is what this did before there was a depth.
+        let mut owner = vec![u32::MAX; bw as usize];
+        let mut owner_z = vec![f32::INFINITY; bw as usize];
         for ly in 0..bh {
-            painted.iter_mut().for_each(|p| *p = false);
+            owner.iter_mut().for_each(|o| *o = u32::MAX);
+            owner_z.iter_mut().for_each(|z| *z = f32::INFINITY);
             let py = (by0 + ly as i32) as f32 + 0.5;
             
             let spans = walk.row(tris, py, bx0, bx1 - 1, hi_class, prof);
@@ -669,15 +680,28 @@ impl CpuBackend {
                     (slo, shi)
                 };
                 for lx in lo..=hi {
-                    let cv = cov_at(lx - bx0, ly);
-                    if cv == 0 {
-                        continue;
-                    }
                     let kx = (lx - bx0).clamp(0, bw as i32 - 1) as usize;
-                    if painted[kx] {
-                        continue;
+                    let (l0, l1, l2) = t.weights(lx as f32 + 0.5, py);
+                    let z = l0 * sh.z[0] + l1 * sh.z[1] + l2 * sh.z[2];
+                    if z < owner_z[kx] {
+                        owner_z[kx] = z;
+                        owner[kx] = ti as u32;
                     }
-                    painted[kx] = true;
+                }
+            }
+            for kx in 0..bw as usize {
+                let ti = owner[kx];
+                if ti == u32::MAX {
+                    continue;
+                }
+                let cv = cov_at(kx as i32, ly);
+                if cv == 0 {
+                    continue;
+                }
+                let lx = bx0 + kx as i32;
+                let ti = ti as usize;
+                let t = &tris[ti];
+                let sh = &shade[ti];
                     let px = lx as f32 + 0.5;
                     let (mut l0, mut l1, mut l2) = t.weights(px, py);
                     if slanted {
@@ -762,9 +786,9 @@ impl CpuBackend {
                         prof.opaque += 1;
                     }
                     raster::blend_over_at(fb, di, src);
-                }
             }
         }
+
         let m = mask?.into_vec();
         Some((bx0 as u32, by0 as u32, bw, bh, m))
     }
@@ -907,6 +931,7 @@ impl CpuBackend {
                     let mut p = [[0.0f32; 2]; 3];
                     let mut uv = [[0.0f32; 2]; 3];
                     let mut col = [[0.0f32; 4]; 3];
+                    let mut z = [0.0f32; 3];
                     for k in 0..3 {
                         let idx =
                             ex.indices[(i + k as u32) as usize] as usize + b.vertex_offset as usize;
@@ -914,6 +939,7 @@ impl CpuBackend {
                         p[k] = vp;
                         uv[k] = vu;
                         col[k] = vc;
+                        z[k] = ex.depth(idx);
                     }
                     
                     let (tri, swapped) = match raster::Triangle::new(
@@ -927,6 +953,7 @@ impl CpuBackend {
                     if swapped {
                         uv.swap(1, 2);
                         col.swap(1, 2);
+                        z.swap(1, 2);
                     }
                     
                     let solid = uv[0] == white
@@ -971,7 +998,7 @@ impl CpuBackend {
                         }
                     }
                     tris.push(tri);
-                    shade.push(Shade { uv, col, solid });
+                    shade.push(Shade { uv, col, z, solid });
                 }
                 
                 let clip = match b.clip {

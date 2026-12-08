@@ -1,5 +1,17 @@
 pub type TexId = u32;
 
+/// A corner of a face in a [`Cmd::Mesh`]: where it is, how deep it is, which
+/// part of the texture it reads, and what colour it carries.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshVert {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub u: f32,
+    pub v: f32,
+    pub color: [f32; 4],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     
@@ -52,7 +64,35 @@ pub enum Cmd {
         p: [(f32, f32); 4],
         color: [f32; 4],
     },
-    
+    /// A triangle list as one shape.
+    ///
+    /// The faces of one surface are not separate shapes. Emitted one command
+    /// each, every pixel their shared edge runs through is covered twice and
+    /// blended twice, and the surface comes out with a dim line along each
+    /// edge it is built from. As one command the whole list is swept in one
+    /// tile, so a pixel on a shared edge carries the surface once, and the
+    /// list reaches the device as one draw instead of one per face.
+    ///
+    /// The faces are not expected to overlap in screen space. Where two of
+    /// them do, the one nearer the eye carries the pixel, which is what the
+    /// depth is for. Nothing here resolves more than that one comparison: a
+    /// list that crosses itself is a list the caller should have split.
+    Mesh {
+        /// Position, depth, texture coordinate and paint of each corner. The
+        /// paint is per corner because the shading of a surface varies across
+        /// a face, the depth is per corner because a face at an angle is at a
+        /// different depth at each of them, and the texture coordinate is per
+        /// corner because the part of the texture a face reads is not the same
+        /// at all three.
+        verts: Vec<MeshVert>,
+        /// Three corner indices per face, wound the same way as `Tri`.
+        tris: Vec<[u32; 3]>,
+        /// The texture the corners read, or `None` for a list painted in the
+        /// colour each corner carries. A list that reads a texture and one
+        /// that does not are the same command: a surface with a picture on it
+        /// and a surface shaded by its own normals are the same kind of thing.
+        texture: Option<TexId>,
+    },
     Gradient {
         x: f32,
         y: f32,
@@ -83,6 +123,23 @@ impl Cmd {
                 let x1 = p[0].0.max(p[1].0).max(p[2].0);
                 let y1 = p[0].1.max(p[1].1).max(p[2].1);
                 (x0, y0, x1 - x0, y1 - y0)
+            }
+            Cmd::Mesh { verts, .. } => {
+                let mut it = verts.iter();
+                match it.next() {
+                    None => (0.0, 0.0, 0.0, 0.0),
+                    Some(first) => {
+                        let (mut x0, mut y0) = (first.x, first.y);
+                        let (mut x1, mut y1) = (first.x, first.y);
+                        for v in it {
+                            x0 = x0.min(v.x);
+                            y0 = y0.min(v.y);
+                            x1 = x1.max(v.x);
+                            y1 = y1.max(v.y);
+                        }
+                        (x0, y0, x1 - x0, y1 - y0)
+                    }
+                }
             }
             Cmd::Quad { p, .. } => {
                 let mut x0 = p[0].0;
@@ -123,6 +180,12 @@ impl Cmd {
                 for q in p.iter_mut() {
                     q.0 += dx;
                     q.1 += dy;
+                }
+            }
+            Cmd::Mesh { verts, .. } => {
+                for v in verts.iter_mut() {
+                    v.x += dx;
+                    v.y += dy;
                 }
             }
             Cmd::Clip(Some((x, y, _, _))) => {

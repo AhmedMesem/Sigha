@@ -463,6 +463,7 @@ impl Backend for VkBackend {
                 indices: vec![0, 1, 2, 0, 2, 3],
                 batches: vec![Batch { tex: ATLAS_ID, first_index: 0, index_count: 6, vertex_offset: 0, clip: None }],
                 spans: Vec::new(),
+                depths: vec![0.0; 4],
                 quads: 1,
             };
         }
