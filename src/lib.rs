@@ -1679,3 +1679,6 @@ mod route_tests;
 
 #[cfg(test)]
 mod typed_tests;
+
+#[cfg(test)]
+mod term_sel_tests;

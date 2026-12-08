@@ -37,6 +37,10 @@ pub struct TermView {
     /// the event path needs the rectangle the paint used rather than a second
     /// guess at the layout.
     pub rect: Rc<std::cell::Cell<(f32, f32, f32, f32, f32, f32)>>,
+    /// The selection, in the grid's own coordinates. The paint marks the cells
+    /// it covers and a copy reads the same cells through the same map, so the
+    /// highlight cannot name one set of cells and the clipboard another.
+    pub sel: Rc<RefCell<Option<crate::wui::term_sel::Sel>>>,
 }
 
 impl TermView {
@@ -82,6 +86,8 @@ impl Widget for TermView {
         self.rect.set((origin.0, origin.1, node.size.w, node.size.h, adv, line));
         let fg_default = rgb4(theme::TEXT_PRIMARY);
         let bg_default = rgb4(bg);
+        let sel_bg = rgb4(theme::BG_SELECTED);
+        let sel = self.sel.borrow();
         let (rows_visible, cols_visible) = (
             (node.size.h / line).floor().max(0.0) as usize,
             (node.size.w / adv).floor().max(0.0) as usize,
@@ -109,15 +115,26 @@ impl Widget for TermView {
                     continue;
                 }
                 let x = origin.0 + vis as f32 * adv;
+                let wide = crate::vt::char_width(cell.ch) == 2;
+                let cell_w = if wide { adv * 2.0 } else { adv };
                 let (fg, cell_bg) = self.colours(cell, fg_default, bg_default);
                 if cell_bg != bg_default {
                     out.push(Cmd::Rect { x, y, w: adv, h: line, color: cell_bg });
                 }
+                // The selection is marked after the cell's own background, so it
+                // is visible on a cell a program painted itself, and before the
+                // glyph, so the character sits on the highlight.
+                if let Some(s) = sel.as_ref() {
+                    // A click that did not move is not a selection: marking one
+                    // cell after every click would leave a highlight nobody
+                    // asked for, and the next click would look like a change.
+                    if !s.is_empty() && s.has(top + row, col) {
+                        out.push(Cmd::Rect { x, y, w: cell_w, h: line, color: sel_bg });
+                    }
+                }
                 if cell.attrs.flags & FLAG_HIDDEN != 0 {
                     continue;
                 }
-                let wide = crate::vt::char_width(cell.ch) == 2;
-                let cell_w = if wide { adv * 2.0 } else { adv };
                 let mut ch = shaped.get(col).copied().unwrap_or(cell.ch);
                 if rtl {
                     ch = crate::base::bidi::mirror(ch).unwrap_or(ch);
