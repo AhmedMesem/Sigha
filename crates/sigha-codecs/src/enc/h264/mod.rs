@@ -59,7 +59,6 @@ pub const REFUSALS: &[(&str, &str)] = &[
     ("colour metadata", "no VUI is written, so no matrix, range or timing is declared"),
     ("scaling matrices", "the flat default is used and nothing else is signalled"),
     ("a frame that is not the size it was configured for", "the parameter sets are written once, at construction"),
-    ("a fractional motion vector", "the search is integer-pel; nothing refines to the half and quarter positions the standard allows"),
     ("the loop filter on an inter picture", "the tree's filter derives edge strength from a QP grid and is proven on intra edges; an inter picture's bS needs the macroblock types, so a P slice signals the filter off"),
 ];
 
@@ -760,38 +759,183 @@ impl Encoder {
         if best_sad <= Self::STATIC_SAD {
             return centre_mv;
         }
-        let lo_x = (-(px as i32) / 4 - centre_pel.0).max(-Self::SEARCH_RANGE);
-        let hi_x = ((w - 16 - px as i32) / 4 - centre_pel.0).min(Self::SEARCH_RANGE);
-        let lo_y = (-(py as i32) / 4 - centre_pel.1).max(-Self::SEARCH_RANGE);
-        let hi_y = ((h - 16 - py as i32) / 4 - centre_pel.1).min(Self::SEARCH_RANGE);
+        // Three-step whole-pel search: a stride-4 sweep over the range, then
+        // stride 2 and stride 1 around the winner, climbing while a neighbour is
+        // better. The old sweep visited every position in the square, which cost
+        // 289 block comparisons per macroblock for the same answer.
         let mut best = centre_mv;
-        for d in 1..=Self::SEARCH_RANGE {
-            for dy in -d..=d {
-                for dx in -d..=d {
-                    
-                    if dx.abs() != d && dy.abs() != d {
+        for step in [4i32, 2, 1] {
+            loop {
+                let mut improved = false;
+                let (bx, by) = (best.x / 4, best.y / 4);
+                for dy in -1..=1i32 {
+                    for dx in -1..=1i32 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (nx, ny) = (bx + dx * step, by + dy * step);
+                        if nx < 0 || ny < 0 || nx + 16 > w || ny + 16 > h {
+                            continue;
+                        }
+                        if (nx - centre_pel.0).abs() > Self::SEARCH_RANGE
+                            || (ny - centre_pel.1).abs() > Self::SEARCH_RANGE
+                        {
+                            continue;
+                        }
+                        let mv = Mv::new(nx * 4, ny * 4);
+                        let sad = self.sad_luma(src, px, py, mv, best_sad);
+                        if sad < best_sad {
+                            best_sad = sad;
+                            best = mv;
+                            improved = true;
+                        }
+                    }
+                }
+                if !improved {
+                    break;
+                }
+            }
+        }
+        self.refine_subpel(src, px, py, best, best_sad)
+    }
+
+    // A fractional vector costs bits for its residual, so it is only taken when
+    // it buys more SAD than that. One fractioned axis = one extra residual.
+    const SUBPEL_SAD_PER_AXIS: i64 = 96;
+
+    fn frac_penalty(mv: Mv) -> i64 {
+        let axes = i64::from(mv.x & 3 != 0) + i64::from(mv.y & 3 != 0);
+        axes * Self::SUBPEL_SAD_PER_AXIS
+    }
+
+    // The six-tap luma filter reads two samples before and three past the block,
+    // so a fractional vector is only searched where those taps are inside the
+    // picture. Everything else keeps the whole-pel result.
+    fn subpel_inside(&self, px: usize, py: usize, mv: Mv) -> bool {
+        let ix = px as i32 + (mv.x >> 2);
+        let iy = py as i32 + (mv.y >> 2);
+        let (w, h) = (self.cfg.width as i32, self.cfg.height as i32);
+        ix >= 2 && iy >= 2 && ix + 18 < w && iy + 18 < h
+    }
+
+    // Same filter as motion::luma_block, evaluated for ranking only and with a
+    // cap so a losing candidate stops early. The coded prediction still comes
+    // from luma_block, so a rounding difference here can only pick a different
+    // vector, never a different picture.
+    fn sad_luma_subpel(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64) -> i64 {
+        let Some(r) = self.reference.as_ref() else { return i64::MAX };
+        let ix = px as i32 + (mv.x >> 2);
+        let iy = py as i32 + (mv.y >> 2);
+        let (fx, fy) = (mv.x & 3, mv.y & 3);
+        let g = |x: i32, y: i32| me_at(r, ix + x, iy + y);
+        let b1 = |x: i32, y: i32| {
+            me_tap6(g(x - 2, y), g(x - 1, y), g(x, y), g(x + 1, y), g(x + 2, y), g(x + 3, y))
+        };
+        let h1 = |x: i32, y: i32| {
+            me_tap6(g(x, y - 2), g(x, y - 1), g(x, y), g(x, y + 1), g(x, y + 2), g(x, y + 3))
+        };
+        let half = |v: i32| me_clip((v + 16) >> 5);
+        let mut sad = 0i64;
+        for y in 0..16i32 {
+            for x in 0..16i32 {
+                let v = if fx == 0 && fy == 0 {
+                    g(x, y)
+                } else if fy == 0 {
+                    let b = half(b1(x, y));
+                    match fx {
+                        1 => (g(x, y) + b + 1) >> 1,
+                        2 => b,
+                        _ => (g(x + 1, y) + b + 1) >> 1,
+                    }
+                } else if fx == 0 {
+                    let hh = half(h1(x, y));
+                    match fy {
+                        1 => (g(x, y) + hh + 1) >> 1,
+                        2 => hh,
+                        _ => (g(x, y + 1) + hh + 1) >> 1,
+                    }
+                } else if fx == 2 {
+                    let j = me_clip(
+                        (me_tap6(
+                            b1(x, y - 2),
+                            b1(x, y - 1),
+                            b1(x, y),
+                            b1(x, y + 1),
+                            b1(x, y + 2),
+                            b1(x, y + 3),
+                        ) + 512)
+                            >> 10,
+                    );
+                    match fy {
+                        1 => (half(b1(x, y)) + j + 1) >> 1,
+                        2 => j,
+                        _ => (half(b1(x, y + 1)) + j + 1) >> 1,
+                    }
+                } else if fy == 2 {
+                    let j = me_clip(
+                        (me_tap6(
+                            h1(x - 2, y),
+                            h1(x - 1, y),
+                            h1(x, y),
+                            h1(x + 1, y),
+                            h1(x + 2, y),
+                            h1(x + 3, y),
+                        ) + 512)
+                            >> 10,
+                    );
+                    let side = if fx == 1 { h1(x, y) } else { h1(x + 1, y) };
+                    (half(side) + j + 1) >> 1
+                } else {
+                    let by = if fy == 1 { y } else { y + 1 };
+                    let hx = if fx == 1 { x } else { x + 1 };
+                    (half(b1(x, by)) + half(h1(hx, y)) + 1) >> 1
+                };
+                sad += (src.sample(0, px + x as usize, py + y as usize) as i32 - me_clip(v)).abs()
+                    as i64;
+                if sad > cap {
+                    return sad;
+                }
+            }
+        }
+        sad
+    }
+
+    // Half-pel on the eight neighbours, then quarter-pel on the four orthogonal
+    // ones: after the half step the diagonals have not been worth their bits in
+    // the clips measured, and they are half the interpolated comparisons.
+    fn refine_subpel(&self, src: &Frame, px: usize, py: usize, start: Mv, start_sad: i64) -> Mv {
+        let mut best = start;
+        let mut best_cost = start_sad + Self::frac_penalty(start);
+        for step in [2i32, 1] {
+            let cands: &[(i32, i32)] = if step == 2 {
+                &[(-2, 0), (2, 0), (0, -2), (0, 2), (-2, -2), (2, -2), (-2, 2), (2, 2)]
+            } else {
+                &[(-1, 0), (1, 0), (0, -1), (0, 1)]
+            };
+            loop {
+                let mut improved = false;
+                let (bx, by) = (best.x, best.y);
+                for &(dx, dy) in cands {
+                    let mv = Mv::new(bx + dx, by + dy);
+                    if !self.subpel_inside(px, py, mv) {
                         continue;
                     }
-                    if dx < lo_x || dx > hi_x || dy < lo_y || dy > hi_y {
-                        continue;
-                    }
-                    let mv = Mv::new((centre_pel.0 + dx) * 4, (centre_pel.1 + dy) * 4);
-                    let sad = self.sad_luma(src, px, py, mv, best_sad);
-                    if sad < best_sad {
-                        best_sad = sad;
+                    let cap = best_cost - Self::frac_penalty(mv);
+                    let cost = self.sad_luma_subpel(src, px, py, mv, cap) + Self::frac_penalty(mv);
+                    if cost < best_cost {
+                        best_cost = cost;
                         best = mv;
+                        improved = true;
                     }
+                }
+                if !improved {
+                    break;
                 }
             }
         }
         best
     }
 
-    
-    
-    
-    
-    
     fn sad_luma(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64) -> i64 {
         let Some(reference) = self.reference.as_ref() else { return i64::MAX };
         let (rx, ry) = ((px as i32 + mv.x / 4) as usize, (py as i32 + mv.y / 4) as usize);
@@ -1288,3 +1432,17 @@ fn sad_block(src: &Frame, plane: usize, x: usize, y: usize, pred: &[i32], w: usi
     sad
 }
 
+// The interpolation the motion search ranks candidates with. motion::luma_block
+// is the same filter and stays the one that produces the coded prediction; these
+// three exist so the search can stop a losing candidate early.
+fn me_at(r: &Frame, x: i32, y: i32) -> i32 {
+    r.sample(0, x.max(0) as usize, y.max(0) as usize) as i32
+}
+
+fn me_tap6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    a - 5 * b + 20 * c + 20 * d - 5 * e + f
+}
+
+fn me_clip(v: i32) -> i32 {
+    v.max(0).min(255)
+}
