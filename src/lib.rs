@@ -1003,7 +1003,9 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 None => (1, total.max(1)),
             };
             
-            let (pages, xref_rebuilt) = pdf_read::page_texts(&a.input);
+            let (pages, report) = pdf_read::page_texts(&a.input);
+            let xref_rebuilt = report.rebuilt;
+            doc_warnings.extend(report.warnings);
             
             if xref_rebuilt && allow_repair {
                 return Err(Refusal::unreadable(

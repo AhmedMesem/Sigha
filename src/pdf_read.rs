@@ -775,13 +775,27 @@ pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
         .collect()
 }
 
-pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, bool) {
+/// What a whole file's text read amounted to: whether the cross-reference had
+/// to be rebuilt, and what the reader had to guess on the way. The route passes
+/// these on instead of dropping them here.
+pub struct TextReport {
+    pub rebuilt: bool,
+    pub warnings: Vec<sigha_formats::warn::Warning>,
+}
+
+impl TextReport {
+    fn nothing() -> TextReport {
+        TextReport { rebuilt: false, warnings: Vec::new() }
+    }
+}
+
+pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, TextReport) {
     let Ok(bytes) = std::fs::read(path) else {
-        return (Vec::new(), false);
+        return (Vec::new(), TextReport::nothing());
     };
     match sigha_formats::pdf_text::extract_pages(&bytes) {
-        Ok((p, stats)) => (p, stats.rebuilt),
-        Err(_) => (Vec::new(), false),
+        Ok((p, stats)) => (p, TextReport { rebuilt: stats.rebuilt, warnings: stats.warnings() }),
+        Err(_) => (Vec::new(), TextReport::nothing()),
     }
 }
 
@@ -832,4 +846,48 @@ pub fn extract_text_best(path: &str) -> Res<String> {
     let _prof = crate::prof::guard(crate::prof::PARSE);
     
     Ok(crate_text(path).unwrap_or_default())
+}
+
+
+#[cfg(test)]
+mod text_report_tests {
+    use super::*;
+
+    /// One page whose three text bytes have no glyph in the standard table, so
+    /// the reader has to guess all of them.
+    fn guessed_pdf() -> Vec<u8> {
+        let content = "BT /F1 12 Tf 1 0 0 1 72 700 Tm <818283> Tj ET";
+        let mut out = String::new();
+        out.push_str("%PDF-1.4\n");
+        out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
+        out.push_str("2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n");
+        out.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n");
+        out.push_str("4 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n");
+        out.push_str(&format!(
+            "5 0 obj\n<</Length {}>>\nstream\n{}\nendstream\nendobj\n",
+            content.len(),
+            content
+        ));
+        out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
+        out.into_bytes()
+    }
+
+    #[test]
+    fn the_report_carries_what_the_reader_guessed() {
+        let dir = std::env::temp_dir().join(format!("sigha-text-report-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp directory");
+        let path = dir.join("guessed.pdf");
+        std::fs::write(&path, guessed_pdf()).expect("the fixture is written");
+        let (pages, report) = page_texts(&path.to_string_lossy());
+        assert!(!pages.is_empty(), "the page still reads");
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| matches!(w, sigha_formats::warn::Warning::TextGuessed { .. })),
+            "the guesses are reported rather than dropped: {:?}",
+            report.warnings
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
