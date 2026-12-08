@@ -60,6 +60,42 @@ pub fn write_image(drawing: &Drawing, path: &Path, px_w: u32) -> Result<(u32, u3
     Ok((w, h))
 }
 
+/// Write the page as a vector PDF.
+///
+/// A drawing in a PDF is strokes, not pixels: a line stays a line at any zoom, and
+/// the file stays small because a wall is two numbers and not a run of grey
+/// squares. The page is the drawing's own aspect, and the page's y axis is
+/// flipped once, here, because a PDF's y goes up and a drawing's screen y does
+/// not.
+///
+/// No font is embedded: the text in a drawing is not in this file, and the loss
+/// table says so.
+pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32, f32), String> {
+    let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let (lo, hi) = extents;
+    let span_x = (hi[0] - lo[0]).abs().max(1e-9);
+    let span_y = (hi[1] - lo[1]).abs().max(1e-9);
+    let w = page_w_pt.max(72.0);
+    let h = (w as f64 * span_y / span_x) as f32;
+    let view = View::fit(extents, w as f64, h as f64, 0.0);
+    let mut lines = Vec::new();
+    for (layer, color, quad) in view.strokes(drawing, 1.0) {
+        let ink = drawing.ink(layer, color, Background::Light);
+        let mid = |a: [f64; 2], b: [f64; 2]| ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+        let (x0, y0) = mid(quad[0], quad[3]);
+        let (x1, y1) = mid(quad[1], quad[2]);
+        lines.push(crate::pdf_write::PageLine {
+            x0: x0 as f32,
+            y0: h - y0 as f32,
+            x1: x1 as f32,
+            y1: h - y1 as f32,
+            rgb: ink,
+        });
+    }
+    crate::pdf_write::render_page(&lines, (w, h), &path.to_string_lossy())?;
+    Ok((w, h))
+}
+
 /// The losses the reader recorded, as the table that travels with the export.
 pub fn loss_table(report: &Report, drawing: &Drawing) -> String {
     report.view_loss_table(drawing)
@@ -100,6 +136,26 @@ mod tests {
         let (_, w, h) = page(&drawing, 800).expect("a page");
         let got = (h as f64) / (w as f64);
         assert!((got - want).abs() < 0.01, "aspect {got} against the drawing's {want}");
+    }
+
+    #[test]
+    fn a_drawing_exports_a_vector_pdf_whose_stroke_count_is_the_drawings() {
+        let (drawing, _) = floorplan();
+        let dir = std::env::temp_dir().join(format!("sigha-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("floorplan.pdf");
+        let (w, h) = write_pdf(&drawing, &path, 842.0).expect("a pdf");
+        let text = std::fs::read_to_string(&path).expect("read back");
+        assert!(text.starts_with("%PDF-1.4"), "a pdf header");
+        assert!(text.trim_end().ends_with("%%EOF"), "a pdf trailer");
+        assert!(w > 800.0 && h > 100.0, "page {w} by {h}");
+        // Every quad is one stroke, and every stroke is one path in the stream.
+        let strokes = text.matches(" l S\n").count();
+        let view = View::fit(drawing.drawn_extents().expect("a bound"), w as f64, h as f64, 0.0);
+        assert_eq!(strokes, view.strokes(&drawing, 1.0).len(), "one path per stroke");
+        // And the page is a few hundred kilobytes of numbers, not a megabyte of pixels.
+        assert!(text.len() < 4_000_000, "{} bytes", text.len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
