@@ -1035,6 +1035,14 @@ pub struct S {
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) waiting: &'static str,
     pub(crate) done: &'static str,
+    pub(crate) para_title: &'static str,
+    pub(crate) para_number: &'static str,
+    pub(crate) para_new_text: &'static str,
+    pub(crate) para_apply: &'static str,
+    pub(crate) para_now_says: &'static str,
+    pub(crate) para_count: &'static str,
+    pub(crate) para_bad_index: &'static str,
+    pub(crate) para_done: &'static str,
 }
 
 pub static EN: S = S {
@@ -1136,6 +1144,14 @@ pub static EN: S = S {
     tabs: "Tabs",
     waiting: "Waiting",
     done: "Done",
+    para_title: "Edit paragraph",
+    para_number: "Paragraph number",
+    para_new_text: "New text",
+    para_apply: "Apply",
+    para_now_says: "paragraph {n} now says: {text}",
+    para_count: "the file has {n} paragraphs",
+    para_bad_index: "the paragraph number has to be a number, from 0 to the last paragraph in the file",
+    para_done: "paragraph {n} rewritten",
 };
 
 pub static AR: S = S {
@@ -1237,6 +1253,14 @@ pub static AR: S = S {
     tabs: "التبويبات",
     waiting: "في الانتظار",
     done: "تم",
+    para_title: "تعديل فقرة",
+    para_number: "رقم الفقرة",
+    para_new_text: "النص الجديد",
+    para_apply: "طبّق",
+    para_now_says: "الفقرة {n} تقول الآن: {text}",
+    para_count: "الملف فيه {n} فقرة",
+    para_bad_index: "رقم الفقرة لا بد أن يكون رقما، من 0 إلى آخر فقرة في الملف",
+    para_done: "تم تعديل الفقرة {n}",
 };
 
 pub static FR: S = S {
@@ -1338,6 +1362,14 @@ pub static FR: S = S {
     tabs: "Onglets",
     waiting: "En attente",
     done: "Terminé",
+    para_title: "Modifier le paragraphe",
+    para_number: "Numéro du paragraphe",
+    para_new_text: "Nouveau texte",
+    para_apply: "Appliquer",
+    para_now_says: "le paragraphe {n} dit maintenant : {text}",
+    para_count: "le fichier compte {n} paragraphes",
+    para_bad_index: "le numéro de paragraphe doit être un nombre, de 0 au dernier paragraphe du fichier",
+    para_done: "paragraphe {n} réécrit",
 };
 
 pub static DE: S = S {
@@ -1439,6 +1471,14 @@ pub static DE: S = S {
     tabs: "Tabs",
     waiting: "Warten",
     done: "Fertig",
+    para_title: "Absatz bearbeiten",
+    para_number: "Absatznummer",
+    para_new_text: "Neuer Text",
+    para_apply: "Anwenden",
+    para_now_says: "Absatz {n} sagt jetzt: {text}",
+    para_count: "die Datei hat {n} Absätze",
+    para_bad_index: "die Absatznummer muss eine Zahl sein, von 0 bis zum letzten Absatz der Datei",
+    para_done: "Absatz {n} neu geschrieben",
 };
 
 pub static ES: S = S {
@@ -1540,6 +1580,14 @@ pub static ES: S = S {
     tabs: "Pestañas",
     waiting: "Esperando",
     done: "Hecho",
+    para_title: "Editar párrafo",
+    para_number: "Número de párrafo",
+    para_new_text: "Texto nuevo",
+    para_apply: "Aplicar",
+    para_now_says: "el párrafo {n} ahora dice: {text}",
+    para_count: "el archivo tiene {n} párrafos",
+    para_bad_index: "el número de párrafo tiene que ser un número, de 0 al último párrafo del archivo",
+    para_done: "párrafo {n} reescrito",
 };
 
 pub static TR: S = S {
@@ -1641,6 +1689,14 @@ pub static TR: S = S {
     tabs: "Sekmeler",
     waiting: "Bekleniyor",
     done: "Bitti",
+    para_title: "Paragrafı düzenle",
+    para_number: "Paragraf numarası",
+    para_new_text: "Yeni metin",
+    para_apply: "Uygula",
+    para_now_says: "paragraf {n} artık şöyle diyor: {text}",
+    para_count: "dosyada {n} paragraf var",
+    para_bad_index: "paragraf numarası bir sayı olmalı, 0 ile dosyadaki son paragraf arasında",
+    para_done: "paragraf {n} yeniden yazıldı",
 };
 
 pub static RU: S = S {
@@ -1742,6 +1798,14 @@ pub static RU: S = S {
     tabs: "Вкладки",
     waiting: "Ожидание",
     done: "Готово",
+    para_title: "Изменить абзац",
+    para_number: "Номер абзаца",
+    para_new_text: "Новый текст",
+    para_apply: "Применить",
+    para_now_says: "абзац {n} теперь говорит: {text}",
+    para_count: "в файле {n} абзацев",
+    para_bad_index: "номер абзаца должен быть числом, от 0 до последнего абзаца в файле",
+    para_done: "абзац {n} перезаписан",
 };
 
 pub static UK: S = S {
@@ -1843,6 +1907,14 @@ pub static UK: S = S {
     tabs: "Вкладки",
     waiting: "Очікування",
     done: "Готово",
+    para_title: "Змінити абзац",
+    para_number: "Номер абзацу",
+    para_new_text: "Новий текст",
+    para_apply: "Застосувати",
+    para_now_says: "абзац {n} тепер каже: {text}",
+    para_count: "у файлі {n} абзаців",
+    para_bad_index: "номер абзацу має бути числом, від 0 до останнього абзацу у файлі",
+    para_done: "абзац {n} перезаписано",
 };
 
 pub static FA: S = S {
@@ -1944,6 +2016,14 @@ pub static FA: S = S {
     tabs: "زبانه‌ها",
     waiting: "در انتظار",
     done: "انجام شد",
+    para_title: "ویرایش بند",
+    para_number: "شماره بند",
+    para_new_text: "متن تازه",
+    para_apply: "اعمال",
+    para_now_says: "بند {n} اکنون می‌گوید: {text}",
+    para_count: "پرونده {n} بند دارد",
+    para_bad_index: "شماره بند باید یک عدد باشد، از ۰ تا آخرین بند پرونده",
+    para_done: "بند {n} بازنویسی شد",
 };
 
 static PT: S = S {
@@ -2036,6 +2116,14 @@ static PT: S = S {
     tabs: "Abas",
     waiting: "Aguardando",
     done: "Concluído",
+    para_title: "Editar parágrafo",
+    para_number: "Número do parágrafo",
+    para_new_text: "Texto novo",
+    para_apply: "Aplicar",
+    para_now_says: "o parágrafo {n} agora diz: {text}",
+    para_count: "o arquivo tem {n} parágrafos",
+    para_bad_index: "o número do parágrafo tem de ser um número, de 0 até o último parágrafo do arquivo",
+    para_done: "parágrafo {n} reescrito",
 };
 
 /// The phrases the picker shows under the chosen target, one per loss kind, in
