@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sigha-base", "crates/xtask"]
+members = ["crates/sigha-base", "crates/sigha-codecs", "crates/xtask"]
 
 [package]
 name = "sigha"
@@ -30,6 +30,7 @@ path = "src/bin/ocr.rs"
 
 [dependencies]
 sigha-base = { path = "crates/sigha-base" }
+sigha-codecs = { path = "crates/sigha-codecs" }
 # No third-party crates: the merged modules brought none with them.
 
 

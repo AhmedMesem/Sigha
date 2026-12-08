@@ -7,11 +7,19 @@ name = "sigha"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-codecs",
 ]
 
 [[package]]
 name = "sigha-base"
 version = "0.1.0"
+
+[[package]]
+name = "sigha-codecs"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "xtask"
