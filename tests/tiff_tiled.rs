@@ -1,9 +1,11 @@
 //! A tiled tiff, built here because the crate's writer has no tile path, so
 //! the tiled branch of the reader is reached by nothing else in the tree.
-//! The hand-built file must read back as the same pixels it was built from,
-//! otherwise the fixture is measuring the builder rather than the reader.
+//! The control comes first: the hand-built file must read back as the same
+//! pixels it was built from, otherwise the fixture is measuring the builder.
+//! Then the same file is cut and changed, and none of that may panic.
 
 use fileconv::pix::{Pix, Rgba8};
+use std::panic::{self, AssertUnwindSafe};
 
 const SIDE: u32 = 32;
 const TILE: u32 = 16;
@@ -103,4 +105,46 @@ fn a_tiled_tiff_reads_as_the_pixels_it_was_built_from() {
     let differ = want.iter().zip(got.iter()).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "{differ} of {} bytes differ from what was built", want.len());
 
+}
+
+#[test]
+fn a_damaged_tiled_tiff_never_panics() {
+    let good = tiled_tiff();
+    let mut reads = 0usize;
+    let mut panics = Vec::new();
+    for len in 0..=good.len() {
+        reads += 1;
+        if panic::catch_unwind(AssertUnwindSafe(|| {
+            let _ = fileconv::imgconv::decode_bytes("tiled", &good[..len]);
+        }))
+        .is_err()
+        {
+            panics.push(format!("cut to {len}"));
+        }
+    }
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut changed = 0usize;
+    for _ in 0..512 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let at = (seed % good.len() as u64) as usize;
+        for v in [0x00u8, good[at] ^ 0xff] {
+            let mut bad = good.clone();
+            bad[at] = v;
+            changed += 1;
+            if panic::catch_unwind(AssertUnwindSafe(|| {
+                let _ = fileconv::imgconv::decode_bytes("tiled", &bad);
+            }))
+            .is_err()
+            {
+                panics.push(format!("byte {at} set to {v:02x}"));
+            }
+        }
+    }
+    eprintln!("tiled: {} bytes, {reads} lengths, {changed} changed bytes, {} panics", good.len(), panics.len());
+    for p in panics.iter().take(10) {
+        eprintln!("  PANIC {p}");
+    }
+    assert!(panics.is_empty(), "{} panics over {reads} truncated and {changed} changed tiled files", panics.len());
 }
