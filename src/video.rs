@@ -109,6 +109,28 @@ pub fn cut_window(times: &[f64], fps: u32, start: f64, dur: Option<f64>) -> Resu
 
 const GIF_MAX_FRAME_BYTES: usize = 512 << 20;
 
+/// The rate a GIF can carry: a frame's delay is a whole number of hundredths of
+/// a second, so the only rates a file can hold are 100/delay. 12 fps is not one
+/// of them - 8 cs is 12.5 - and the file plays at what it holds, not at what was
+/// asked for.
+fn gif_rate(fps: u32) -> (u16, f64) {
+    let delay_cs = ((100.0 / fps as f64).round() as u16).max(1);
+    (delay_cs, 100.0 / delay_cs as f64)
+}
+
+/// How many frames the span holds at the rate the file carries. Counting at the
+/// requested rate instead is what made a 10 s clip run 9 s: 300 frames at a 3 cs
+/// delay is 9.000 s, not 10.
+fn gif_frames(span: f64, real_fps: f64) -> usize {
+    ((span * real_fps).round() as usize).max(1)
+}
+
+/// 12.5 as "12.5", 25 as "25", 33.3333 as "33.33".
+fn rate_text(fps: f64) -> String {
+    let s = format!("{fps:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 pub fn to_gif(
     input: &str,
     out: &str,
@@ -133,10 +155,11 @@ pub fn to_gif(
         None => src.seconds(),
     };
     let span = (end_t - start_t).max(0.0);
+    let (delay_cs, real_fps) = gif_rate(fps);
     
     let asked: Vec<f64> = if span > 1e-9 {
-        let n = ((span * fps as f64).round() as usize).max(1);
-        (0..n).map(|k| start_t + k as f64 / fps as f64).collect()
+        let n = gif_frames(span, real_fps);
+        (0..n).map(|k| start_t + k as f64 / real_fps).collect()
     } else {
         times.iter().copied().filter(|t| *t + 1e-9 >= start_t).collect()
     };
@@ -246,11 +269,24 @@ pub fn to_gif(
     }
     let frames: Vec<crate::pix::Pix> = frames.into_iter().map(|f| f.expect("checked above")).collect();
     
-    let delay_cs = ((100.0 / fps as f64).round() as u16).max(1);
     let bytes = crate::gif_write::encode_frames_dithered(&frames, delay_cs)
         .map_err(|e| Refusal::write_failed(format!("{out}: {e}")))?;
     write_atomic(out, &bytes).map_err(Refusal::write_failed)?;
-    let mut line = format!("{} frame(s) at {} fps, {}x{}", frames.len(), fps, dw, dh);
+    let mut line = format!(
+        "{} frame(s) at {} fps ({} cs per frame), {}x{}",
+        frames.len(),
+        rate_text(real_fps),
+        delay_cs,
+        dw,
+        dh
+    );
+    if (real_fps - fps as f64).abs() > 1e-9 {
+        line.push_str(&format!(
+            "; asked for {} fps, which a GIF cannot hold: a frame's delay is a whole number of \
+             hundredths of a second",
+            fps
+        ));
+    }
     if (dw, dh) != (sw, sh) {
         line.push_str(&format!(
             "; scaled {}x{} to {}x{} with a lanczos3 filter",
@@ -500,4 +536,49 @@ pub fn transcode(
     }
     cmd.arg(out);
     run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT))
+}
+
+#[cfg(test)]
+mod gif_rate_tests {
+    use super::*;
+
+    // The three rates the CLI's default and the docs use, over spans that are
+    // whole seconds and spans that are not.
+    #[test]
+    fn the_file_plays_for_the_length_it_was_asked_for() {
+        for asked in [12u32, 24, 30] {
+            let (delay_cs, real_fps) = gif_rate(asked);
+            for span in [10.0f64, 1.0, 0.5, 3.0] {
+                let n = gif_frames(span, real_fps);
+                let plays = n as f64 * delay_cs as f64 / 100.0;
+                assert!(
+                    (plays - span).abs() <= delay_cs as f64 / 100.0 / 2.0 + 1e-9,
+                    "{asked} fps over {span} s: {n} frames at {delay_cs} cs plays {plays} s"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ten_seconds_at_the_default_is_ten_seconds() {
+        let (delay_cs, real_fps) = gif_rate(12);
+        assert_eq!(delay_cs, 8);
+        let n = gif_frames(10.0, real_fps);
+        assert_eq!(n, 125);
+        assert_eq!(n as f64 * delay_cs as f64 / 100.0, 10.0);
+        assert_eq!(rate_text(real_fps), "12.5");
+    }
+
+    #[test]
+    fn the_printed_rate_is_the_rate_the_delay_states() {
+        for asked in [12u32, 24, 30, 25, 50] {
+            let (delay_cs, real_fps) = gif_rate(asked);
+            let printed: f64 = rate_text(real_fps).parse().expect("a number");
+            assert!(
+                (printed - 100.0 / delay_cs as f64).abs() < 0.005,
+                "{asked} fps prints {printed} but the delay states {}",
+                100.0 / delay_cs as f64
+            );
+        }
+    }
 }
