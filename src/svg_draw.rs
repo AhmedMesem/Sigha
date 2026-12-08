@@ -130,6 +130,178 @@ fn blend_gradient(data: &mut [u8], w: u32, cov: &Coverage, g: &Gradient, inv: Ma
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn paint_coverage(
+    data: &mut [u8],
+    w: u32,
+    cov: &Coverage,
+    paint: &Paint,
+    scene: &Scene,
+    loops: &[Vec<(f32, f32)>],
+    m: Mat,
+    opacity: f32,
+) {
+    match paint {
+        Paint::Solid(rgba) => blend(data, w, cov, *rgba, opacity),
+        Paint::Ref(id) => {
+            let Some(g) = scene.gradients.iter().find(|g| &g.id == id) else {
+                return;
+            };
+            let to_user = match g.units {
+                Units::UserSpace => g.ctm,
+                Units::BoundingBox => unit_box(loops).then(g.ctm),
+            };
+            let Some(inv) = invert(m.then(to_user)) else {
+                return;
+            };
+            blend_gradient(data, w, cov, g, inv, opacity);
+        }
+    }
+}
+
+fn disc(cx: f32, cy: f32, r: f32, out: &mut Vec<Vec<(f32, f32)>>) {
+    const N: usize = 24;
+    let mut v = Vec::with_capacity(N);
+    for i in 0..N {
+        let a = i as f32 * std::f32::consts::TAU / N as f32;
+        v.push((cx + r * a.cos(), cy + r * a.sin()));
+    }
+    out.push(v);
+}
+
+fn stroke_loops(
+    polys: &[Vec<(f32, f32)>],
+    closed: bool,
+    width: f32,
+    cap: u8,
+    join: u8,
+    miter_limit: f32,
+) -> Vec<Vec<(f32, f32)>> {
+    let h = width * 0.5;
+    let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
+    if !(h > 0.0) {
+        return out;
+    }
+    for p in polys {
+        if p.len() < 2 {
+            continue;
+        }
+        let n = p.len();
+        let last = if closed { n } else { n - 1 };
+        for i in 0..last {
+            let (ax, ay) = p[i];
+            let (bx, by) = p[(i + 1) % n];
+            let (dx, dy) = (bx - ax, by - ay);
+            let len = (dx * dx + dy * dy).sqrt();
+            if len <= 0.0 {
+                continue;
+            }
+            let (nx, ny) = (-dy / len, dx / len);
+            out.push(vec![
+                (ax + nx * h, ay + ny * h),
+                (bx + nx * h, by + ny * h),
+                (bx - nx * h, by - ny * h),
+                (ax - nx * h, ay - ny * h),
+            ]);
+        }
+        let interior = if closed { 0..n } else { 1..n.saturating_sub(1) };
+        for i in interior {
+            let (px, py) = p[(i + n - 1) % n];
+            let (vx, vy) = p[i];
+            let (qx, qy) = p[(i + 1) % n];
+            let (u1x, u1y) = norm(vx - px, vy - py);
+            let (u2x, u2y) = norm(qx - vx, qy - vy);
+            if u1x == 0.0 && u1y == 0.0 || u2x == 0.0 && u2y == 0.0 {
+                continue;
+            }
+            let cross = u1x * u2y - u1y * u2x;
+            if cross.abs() < 1e-6 {
+                continue;
+            }
+            let side = if cross > 0.0 { 1.0 } else { -1.0 };
+            let (n1x, n1y) = (-u1y * side, u1x * side);
+            let (n2x, n2y) = (-u2y * side, u2x * side);
+            let d = n1x * n2x + n1y * n2y;
+            let ratio = if 1.0 + d > 1e-6 {
+                (2.0 / (1.0 + d)).sqrt()
+            } else {
+                f32::MAX
+            };
+            let bevel = || {
+                let mut v = Vec::with_capacity(3);
+                v.push((vx, vy));
+                v.push((vx + n1x * h, vy + n1y * h));
+                v.push((vx + n2x * h, vy + n2y * h));
+                v
+            };
+            if join == 1 {
+                disc(vx, vy, h, &mut out);
+            } else if ratio <= miter_limit {
+                let k = h / (1.0 + d);
+                let mx = vx + (n1x + n2x) * k;
+                let my = vy + (n1y + n2y) * k;
+                out.push(vec![
+                    (vx, vy),
+                    (vx + n1x * h, vy + n1y * h),
+                    (mx, my),
+                    (vx + n2x * h, vy + n2y * h),
+                ]);
+            } else {
+                out.push(bevel());
+            }
+        }
+        if !closed {
+            for (idx, dir) in [(0usize, -1.0f32), (n - 1, 1.0)] {
+                let (vx, vy) = p[idx];
+                let (ox, oy) = if dir < 0.0 {
+                    (p[0].0 - p[1].0, p[0].1 - p[1].1)
+                } else {
+                    (p[n - 1].0 - p[n - 2].0, p[n - 1].1 - p[n - 2].1)
+                };
+                let (ux, uy) = norm(ox, oy);
+                if ux == 0.0 && uy == 0.0 {
+                    continue;
+                }
+                let (nx, ny) = (-uy, ux);
+                match cap {
+                    1 => disc(vx, vy, h, &mut out),
+                    2 => out.push(vec![
+                        (vx + nx * h, vy + ny * h),
+                        (vx + nx * h + ux * h, vy + ny * h + uy * h),
+                        (vx - nx * h + ux * h, vy - ny * h + uy * h),
+                        (vx - nx * h, vy - ny * h),
+                    ]),
+                    _ => {}
+                }
+            }
+        }
+    }
+    // One union, one winding: the pieces of a stroke are filled together under
+    // the nonzero rule, so an overlap whose two loops ran opposite ways would
+    // cancel to a hole.
+    for l in out.iter_mut() {
+        if signed_area(l) < 0.0 {
+            l.reverse();
+        }
+    }
+    out
+}
+
+fn signed_area(l: &[(f32, f32)]) -> f32 {
+    let mut a = 0.0;
+    for i in 0..l.len() {
+        let (x0, y0) = l[i];
+        let (x1, y1) = l[(i + 1) % l.len()];
+        a += x0 * y1 - x1 * y0;
+    }
+    a * 0.5
+}
+
+fn norm(x: f32, y: f32) -> (f32, f32) {
+    let l = (x * x + y * y).sqrt();
+    if l <= 0.0 { (0.0, 0.0) } else { (x / l, y / l) }
+}
+
 fn rule_of(rule: FillRule) -> Rule {
     match rule {
         FillRule::NonZero => Rule::NonZero,
@@ -145,9 +317,6 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
     let device = Mat::scale(scale, scale);
     let tol = FLATTEN_TOLERANCE / scale;
     for item in &scene.items {
-        let Some(paint) = item.fill.as_ref() else {
-            continue;
-        };
         let m = device.then(scene.view).then(item.ctm);
         let loops = flatten(&item.path, tol);
         if loops.is_empty() {
@@ -158,25 +327,34 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
             .map(|l| l.iter().map(|&(x, y)| m.apply(x, y)).collect())
             .collect();
         let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
-        let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
-        if edges.is_empty() {
-            continue;
+        if let Some(paint) = item.fill.as_ref() {
+            let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
+            if !edges.is_empty() {
+                let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(item.fill_rule));
+                paint_coverage(&mut data, w, &cov, paint, scene, &loops, m, item.opacity);
+            }
         }
-        let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, rule_of(item.fill_rule));
-        match paint {
-            Paint::Solid(rgba) => blend(&mut data, w, &cov, *rgba, item.opacity),
-            Paint::Ref(id) => {
-                let Some(g) = scene.gradients.iter().find(|g| &g.id == id) else {
+        if let Some(stroke) = item.stroke.as_ref() {
+            let width = stroke.width * m.scale_factor();
+            let closed = loops.iter().all(|l| {
+                l.len() > 2 && {
+                    let (a, b) = (l[0], l[l.len() - 1]);
+                    (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4
+                }
+            });
+            let outline = stroke_loops(&polys, closed, width, stroke.cap, stroke.join, stroke.miter);
+            // Each piece of the outline is filled on its own. Filling them as one
+            // union is faster but depends on every piece sharing a winding
+            // direction, and a piece that ran the other way cancels the overlap
+            // to a hole; painting them in turn has no such coupling.
+            for piece in &outline {
+                let one: [&[(f32, f32)]; 1] = [piece.as_slice()];
+                let edges = poly_edges(&one, 1.0, 0.0, 0.0);
+                if edges.is_empty() {
                     continue;
-                };
-                let to_user = match g.units {
-                    Units::UserSpace => g.ctm,
-                    Units::BoundingBox => unit_box(&loops).then(g.ctm),
-                };
-                let Some(inv) = invert(m.then(to_user)) else {
-                    continue;
-                };
-                blend_gradient(&mut data, w, &cov, g, inv, item.opacity);
+                }
+                let cov = fill_edges_bbox_rule(&edges, w, h, 0.0, 0.0, Rule::NonZero);
+                paint_coverage(&mut data, w, &cov, &stroke.paint, scene, &loops, m, item.opacity);
             }
         }
     }
@@ -262,7 +440,9 @@ pub fn flatten(path: &Path, tol: f32) -> Vec<Vec<(f32, f32)>> {
             }
         }
     }
-    out.retain(|l| l.len() >= 3);
+    // Two points are a valid stroke: a straight segment. Fills still skip
+    // anything under three points, and poly_edges does that on its own.
+    out.retain(|l| l.len() >= 2);
     out
 }
 
@@ -518,4 +698,67 @@ mod tests {
         assert_eq!(t.pixel(10, 237), [255, 255, 255], "row 237 is above the rect");
         assert_eq!(t.pixel(10, 238), [0, 0, 0], "row 238 is the first row inside it");
     }
+
+    fn one_stroke_only_line(cap: &str) -> Target {
+        let doc = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\">\
+             <line x1=\"10\" y1=\"50\" x2=\"90\" y2=\"50\" fill=\"none\" stroke=\"#000000\" stroke-width=\"4\"{cap}/></svg>"
+        );
+        let scene = crate::svg::parse(doc.as_bytes()).expect("the document parses");
+        render(&scene, 1.0)
+    }
+
+    #[test]
+    fn a_stroke_is_the_band_its_width_declares() {
+        // A line from x 10 to x 90 at y 50, width 4, so the band is y 48..52.
+        // Row 48 has its centre at 48.5, inside; row 47 at 47.5, outside.
+        // Butt caps mean the band starts at x 10 and ends at x 90 exactly.
+        let t = one_stroke_only_line("");
+        assert_eq!(t.pixel(50, 47), [255, 255, 255], "above the band");
+        assert_eq!(t.pixel(50, 48), [0, 0, 0], "first row of the band");
+        assert_eq!(t.pixel(50, 51), [0, 0, 0], "last row of the band");
+        assert_eq!(t.pixel(50, 52), [255, 255, 255], "below the band");
+        assert_eq!(t.pixel(9, 50), [255, 255, 255], "before a butt cap");
+        assert_eq!(t.pixel(10, 50), [0, 0, 0], "the first column of the band");
+        assert_eq!(t.pixel(89, 50), [0, 0, 0], "the last column of the band");
+        assert_eq!(t.pixel(90, 50), [255, 255, 255], "after a butt cap");
+    }
+
+    #[test]
+    fn a_round_cap_reaches_half_the_width_past_the_end() {
+        // Half the width is 2, so the cap reaches x 8. Pixel 8 has its centre
+        // at 8.5, which is 1.58 from the end point (10, 50) and therefore
+        // inside a radius of 2; pixel 7 has its centre at 7.5, which is 2.55
+        // away and outside. The cap is a 24-sided polygon inscribed in that
+        // circle, so pixel 8 is covered but not completely: its outer corner
+        // falls outside the polygon, which is why it is dark rather than black.
+        let t = one_stroke_only_line(" stroke-linecap=\"round\"");
+        let cap = t.pixel(8, 50);
+        assert!(cap[0] < 40, "inside the round cap, got {cap:?}");
+        assert_eq!(t.pixel(7, 50), [255, 255, 255], "past the round cap");
+        let far = t.pixel(91, 50);
+        assert!(far[0] < 40, "inside the cap at the other end, got {far:?}");
+        assert_eq!(t.pixel(92, 50), [255, 255, 255], "past it");
+    }
+
+
+    #[test]
+    fn debug_round_cap() {
+        let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><line x1=\"10\" y1=\"50\" x2=\"90\" y2=\"50\" fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>";
+        let scene = crate::svg::parse(doc.as_bytes()).expect("parse");
+        println!("stroke {:?}", scene.items[0].stroke);
+        let loops = flatten(&scene.items[0].path, 0.2);
+        println!("loops {:?}", loops);
+        let outline = stroke_loops(&loops, false, 4.0, 1, 0, 4.0);
+        println!("outline len {} first {:?}", outline.len(), outline.first());
+        let t = render(&scene, 1.0);
+        for x in 6..14 {
+            println!("x {x}: {:?}", t.pixel(x, 50));
+        }
+        for y in 46..54 {
+            println!("y {y} at x 50: {:?}", t.pixel(50, y));
+        }
+    }
+
+
 }
