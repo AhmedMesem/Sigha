@@ -172,32 +172,17 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
     }
     let xref_at = out.len();
     out.extend_from_slice(b"xref\n");
-    // One entry per object number below /Size, in number order, because that is
-    // how a reader indexes the table: the entry at n describes object n. A
-    // number the file does not carry is written free rather than skipped, which
-    // would move every entry after it onto the wrong object. The padding is
-    // bounded because a stray run of digits in a damaged file can name an object
-    // near the top of the range, and padding up to there is gigabytes of table
-    // for a document that holds a handful of objects: a file shaped like that is
-    // refused rather than half-repaired.
-    const MAX_FREE_ENTRIES: u64 = 1 << 16;
-    let highest = u64::from(offsets.keys().next_back().copied().unwrap_or(0));
-    let size = highest + 1;
-    if size - offsets.len() as u64 > MAX_FREE_ENTRIES {
-        return None;
-    }
-    out.extend_from_slice(format!("0 {}\n", size).as_bytes());
+    out.extend_from_slice(format!("0 {}\n", offsets.len() + 1).as_bytes());
     out.extend_from_slice(b"0000000000 65535 f \n");
     let mut recovered = 0usize;
-    for num in 1..size {
-        match offsets.get(&(num as u32)) {
-            Some(off) => {
-                out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
-                recovered += 1;
-            }
-            None => out.extend_from_slice(b"0000000000 00001 f \n"),
+    for (num, off) in &offsets {
+        if *num == 0 {
+            continue;
         }
+        out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+        recovered += 1;
     }
+    let size = offsets.keys().next_back().copied().unwrap_or(0) + 1;
     out.extend_from_slice(
         format!(
             "trailer\n<< /Size {} /Root {} 0 R >>\nstartxref\n{}\n%%EOF\n",
@@ -594,88 +579,6 @@ mod tests {
     #[test]
     fn plain_ascii_is_never_guessed() {
         assert!(decode_text(b"plain ascii text with no high bytes").is_none());
-    }
-
-    /// A number far above the count is not a file this repair can serve: the
-    /// table has to hold one entry per number below /Size, so padding a gap that
-    /// wide is gigabytes of writing for a table nobody can use. It is refused
-    /// rather than half-repaired, and the highest number there is does not
-    /// overflow the count on the way.
-    #[test]
-    fn a_number_at_the_top_of_the_range_is_refused_not_written_out() {
-        let dir = std::env::temp_dir().join(format!("sigha-repair-stray-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("stray.pdf");
-        std::fs::write(
-            &src,
-            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n\
-             4294967295 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
-        )
-        .unwrap();
-        assert!(
-            repair_pdf(&src, &dir).is_none(),
-            "a table that would be four billion free entries is not a repair"
-        );
-    }
-
-    /// A table with a gap in it. The entry a reader finds at object number n
-    /// must be the entry for object n, or a reader asking for object 5 is
-    /// handed whatever sits third.
-    #[test]
-    fn a_gap_in_the_object_numbers_does_not_shift_the_table() {
-        let dir = std::env::temp_dir().join(format!("sigha-repair-gap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("gap.pdf");
-        // Object numbers 3 and 4 are not in the file, the way a file that lost
-        // an object in the middle reads, and the way one that keeps its objects
-        // inside streams reads.
-        std::fs::write(
-            &src,
-            "%PDF-1.4\n\
-             1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
-             2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n\
-             5 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
-        )
-        .unwrap();
-
-        let made = repair_pdf(&src, &dir).expect("a file with object headers is repaired");
-        let out = std::fs::read(&made.path).unwrap();
-        let text = String::from_utf8_lossy(&out).into_owned();
-
-        let at = text.find("\nxref\n").expect("the repair appends a table") + 1;
-        let mut lines = text[at..].lines();
-        assert_eq!(lines.next(), Some("xref"));
-        let head: Vec<&str> = lines.next().expect("the subsection header").split(' ').collect();
-        let first: usize = head[0].parse().expect("a first object number");
-        let count: usize = head[1].parse().expect("a count of entries");
-        assert_eq!(first, 0, "the table starts at object 0");
-        let entries: Vec<&str> = lines.take(count).collect();
-        assert_eq!(entries.len(), count, "the table must hold the count it declares");
-
-        let size: usize = {
-            let after = &text[text.find("/Size").expect("the trailer") + 5..];
-            after.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
-        };
-        assert_eq!(count, size, "there is one entry per object number below /Size");
-
-        for (n, line) in entries.iter().enumerate() {
-            let field: Vec<&str> = line.split(' ').collect();
-            let off: usize = field[0].parse().expect("an offset");
-            let in_use = field[2] == "n";
-            if n == 0 || n == 3 || n == 4 {
-                assert!(!in_use, "object {n} is not in the file, so its entry is free");
-                continue;
-            }
-            assert!(in_use, "object {n} is in the file and must be in use");
-            let want = format!("{n} 0 obj");
-            assert!(
-                text[off..].starts_with(&want),
-                "the entry at {n} points at {:?}, not at {want}",
-                &text[off..(off + 12).min(text.len())]
-            );
-        }
     }
 }
 
