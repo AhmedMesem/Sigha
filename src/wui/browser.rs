@@ -1,7 +1,13 @@
 use std::path::{Path, PathBuf};
 
-pub const ERR_MISSING: &str = "المسار غير موجود";
-pub const ERR_UNREADABLE: &str = "لا يمكن قراءة هذا المجلد";
+/// Why the browser could not show a folder. The reason is held here and the
+/// sentence comes from the interface table when it is drawn, so the message a
+/// person reads is in the language they chose rather than in this file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PathErr {
+    Missing,
+    Unreadable,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -33,7 +39,7 @@ pub struct Browser {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
     
-    pub error: Option<&'static str>,
+    pub error: Option<PathErr>,
     pub selected: Vec<usize>,
     pub cursor: usize,
     
@@ -70,13 +76,13 @@ impl Browser {
         self.field = p.to_string_lossy().into_owned();
         self.caret = self.field.chars().count();
         if !p.is_dir() {
-            self.error = Some(if p.exists() { ERR_UNREADABLE } else { ERR_MISSING });
+            self.error = Some(if p.exists() { PathErr::Unreadable } else { PathErr::Missing });
             return;
         }
         let rd = match std::fs::read_dir(p) {
             Ok(r) => r,
             Err(_) => {
-                self.error = Some(ERR_UNREADABLE);
+                self.error = Some(PathErr::Unreadable);
                 return;
             }
         };

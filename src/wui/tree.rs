@@ -2082,8 +2082,13 @@ impl PasteField {
             width,
             focused: false,
             hot: false,
-            placeholder: "Ctrl+V \u{0644}\u{0644}\u{0644}\u{0635}\u{0642}"
-                .to_string(),
+            // The caller fills this from the interface table: a widget does not
+            // know which language is on, so it does not get to hold a sentence.
+            // This used to hold an arabic phrase. No caller builds this widget,
+            // so the phrase never reached a screen; it was reported as drawn
+            // once, and it was not. An empty field is the honest state of a
+            // widget waiting for a caller.
+            placeholder: String::new(),
         }
     }
 }
