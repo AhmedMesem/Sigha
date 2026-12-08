@@ -72,6 +72,7 @@ const OID_SECP384R1: [u64; 5] = [1, 3, 132, 0, 34];
 const OID_EC_PUBLIC_KEY: [u64; 6] = [1, 2, 840, 10045, 2, 1];
 const OID_PRIME256V1: [u64; 7] = [1, 2, 840, 10045, 3, 1, 7];
 const OID_BASIC_CONSTRAINTS: [u64; 4] = [2, 5, 29, 19];
+const OID_SUBJECT_ALT_NAME: [u64; 4] = [2, 5, 29, 17];
 
 /// An AlgorithmIdentifier: an object identifier and the parameters exactly as
 /// they arrived, since some algorithms need them and the rest ignore them.
@@ -293,6 +294,10 @@ pub struct Certificate {
     pub spki: Spki,
     pub signature: Vec<u8>,
     pub basic_constraints: Option<BasicConstraints>,
+    /// The dNSName entries of the subject alternative name extension, lowercased.
+    /// These are the names the certificate is for; the common name is not one of
+    /// them, whatever it says.
+    pub names: Vec<String>,
 }
 
 fn parse_algorithm(tlv: &der::Tlv<'_>) -> Result<Algorithm, Error> {
@@ -404,10 +409,13 @@ fn parse_basic_constraints(bytes: &[u8]) -> Result<BasicConstraints, Error> {
 /// The extensions a chain cares about, out of the `[3]` wrapper. Everything else
 /// is stepped over: this reader decides whether a chain holds, not whether a
 /// certificate is well thought of.
-fn parse_extensions(wrapper: &der::Tlv<'_>) -> Result<Option<BasicConstraints>, Error> {
+/// What this reader takes from a certificate's extensions: the basic
+/// constraints, which decide whether it may sign another, and the subject
+/// alternative names, which decide whether it is the certificate for a host.
+fn parse_extensions(wrapper: &der::Tlv<'_>) -> Result<Extensions, Error> {
     let seq = wrapper.content().read_tag(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?;
     let mut r = seq.content();
-    let mut found = None;
+    let mut found = Extensions::default();
     while !r.done() {
         let ext = r.read_tag(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?;
         let mut er = ext.content();
@@ -418,10 +426,64 @@ fn parse_extensions(wrapper: &der::Tlv<'_>) -> Result<Option<BasicConstraints>, 
         let value = der::octet_string(&er.read_tag(Tag::universal(universal::OCTET_STRING)).map_err(der_bad)?).map_err(der_bad)?;
         er.finish().map_err(der_bad)?;
         if oid == OID_BASIC_CONSTRAINTS {
-            found = Some(parse_basic_constraints(value)?);
+            found.basic_constraints = Some(parse_basic_constraints(value)?);
+        } else if oid == OID_SUBJECT_ALT_NAME {
+            found.names = parse_subject_alt_names(value)?;
         }
     }
     Ok(found)
+}
+
+#[derive(Default)]
+struct Extensions {
+    basic_constraints: Option<BasicConstraints>,
+    names: Vec<String>,
+}
+
+/// The dNSName entries of a subjectAltName extension, and nothing else. An
+/// iPAddress is not a name this client asks for, and the other GeneralName forms
+/// are not names a server is reached by, so they are stepped over rather than
+/// guessed at. A name that is not ascii is refused instead of converted: names
+/// are compared byte for byte, and a converted one is a different name.
+fn parse_subject_alt_names(value: &[u8]) -> Result<Vec<String>, Error> {
+    let tlv = der::single(value).map_err(der_bad)?;
+    tlv.expect(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?;
+    let mut r = tlv.content();
+    let mut names = Vec::new();
+    while !r.done() {
+        let general = r.read().map_err(der_bad)?;
+        if general.tag.class != Class::Context {
+            return Err(bad("certificate", format!("{} inside a subjectAltName", general.tag)));
+        }
+        if general.tag.number != 2 {
+            continue;
+        }
+        let name = std::str::from_utf8(general.body)
+            .map_err(|_| bad("certificate", "a dNSName that is not ascii".into()))?;
+        names.push(name.to_ascii_lowercase());
+    }
+    Ok(names)
+}
+
+/// RFC 6125 name matching, the strict half of it. The whole leftmost label may be
+/// a wildcard and nothing else may be, a wildcard stands for exactly one label,
+/// and it never stands for the last two, so `*.com` matches nothing here.
+fn dns_name_matches(pattern: &str, host: &str) -> bool {
+    if pattern.is_empty() || host.is_empty() {
+        return false;
+    }
+    match pattern.strip_prefix("*.") {
+        Some(rest) => {
+            if rest.is_empty() || rest.contains('*') || !rest.contains('.') {
+                return false;
+            }
+            match host.split_once('.') {
+                Some((label, tail)) => !label.is_empty() && tail == rest,
+                None => false,
+            }
+        }
+        None => !pattern.contains('*') && pattern == host,
+    }
 }
 
 /// One certificate, from the bytes of one DER object and nothing after it.
@@ -462,13 +524,16 @@ pub fn parse(bytes: &[u8]) -> Result<Certificate, Error> {
     let subject = parse_name(&t.read_tag(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?)?;
     let spki = parse_spki(&t.read_tag(Tag::constructed(universal::SEQUENCE)).map_err(der_bad)?)?;
     let mut basic_constraints = None;
+    let mut names: Vec<String> = Vec::new();
     while !t.done() {
         let extra = t.read().map_err(der_bad)?;
         if extra.tag.class != Class::Context || !(1..=3).contains(&extra.tag.number) {
             return Err(bad("certificate", format!("{} where a version 3 field belongs", extra.tag)));
         }
         if extra.tag.number == 3 {
-            basic_constraints = parse_extensions(&extra)?;
+            let extensions = parse_extensions(&extra)?;
+            basic_constraints = extensions.basic_constraints;
+            names = extensions.names;
         }
     }
 
@@ -500,6 +565,7 @@ pub fn parse(bytes: &[u8]) -> Result<Certificate, Error> {
         spki,
         signature: signature.to_vec(),
         basic_constraints,
+        names,
     })
 }
 
@@ -632,6 +698,21 @@ impl Certificate {
     /// This is how an anchor is recognised, and it is never how a link is made.
     pub fn same_key_as(&self, other: &Certificate) -> bool {
         self.subject.equal(&other.subject) && self.spki.key == other.spki.key
+    }
+
+    /// Whether this certificate is the certificate for `host`.
+    ///
+    /// The subject alternative names decide, and the common name is not consulted
+    /// even when there are none: RFC 9525 §6.2 stopped a CN from standing in for a
+    /// name, because a CN is a display name a CA does not check the way it checks
+    /// a SAN. A certificate with no dNSName therefore matches nothing, which is
+    /// the safe direction to be wrong in.
+    pub fn matches_name(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        if host.is_empty() || host.parse::<std::net::IpAddr>().is_ok() {
+            return false;
+        }
+        self.names.iter().any(|pattern| dns_name_matches(pattern, &host))
     }
 
     pub fn valid_at(&self, now: i64) -> bool {
