@@ -459,6 +459,7 @@ impl CpuBackend {
         prof: &mut Profile,
         skip: u8,
         walk: &mut raster::SpanWalk,
+        slanted: bool,
     ) -> Option<(u32, u32, u32, u32, Vec<u8>)> {
         if tris.is_empty() {
             return None;
@@ -491,6 +492,43 @@ impl CpuBackend {
             return None;
         }
         let (bw, bh) = ((bx1 - bx0) as u32, (by1 - by0) as u32);
+        // A span whose edges are all axis-aligned keeps the point path: its
+        // coverage is whole pixels and the sampler's rows are exact there, so
+        // nothing about it should change. A span with a slanted edge does not:
+        // the sampler lights whole pixels along that edge however far the edge
+        // runs across them, which is the staircase. Those spans are swept for
+        // coverage instead, and the sampler is used only to say what colour a
+        // pixel is.
+        let cov = if slanted {
+            let edges = raster::tri_edges(tris);
+            // The sweep works in sub-scanline space, so the shift that puts the
+            // span's box at the tile's origin is a pixel offset scaled by the
+            // sub-scanline count.
+            let ss = raster::SS as f32;
+            Some(raster::fill_edges_bbox(
+                &edges,
+                bw,
+                bh,
+                -(bx0 as f32) * ss,
+                -(by0 as f32) * ss,
+            ))
+        } else {
+            None
+        };
+        // The coverage of a pixel in the band, 255 where there is no tile.
+        let cov_at = |lx: i32, ly: u32| -> u8 {
+            match &cov {
+                None => 255,
+                Some(c) => {
+                    let (tx, ty) = (lx.max(0) as u32, ly);
+                    if tx < c.x || ty < c.y || tx >= c.x + c.w || ty >= c.y + c.h {
+                        0
+                    } else {
+                        c.data[((ty - c.y) * c.w + (tx - c.x)) as usize]
+                    }
+                }
+            }
+        };
         let mut mask = if dump { Some(raster::Mask::new(bw, bh)) } else { None };
         prof.px_tests += (bw * bh) as u64;
         let hi_class = tris.len() > 8;
@@ -503,9 +541,29 @@ impl CpuBackend {
             for &(ti, slo, shi) in walk.row(tris, py, bx0, bx1 - 1, hi_class, prof) {
                 let t = &tris[ti];
                 let sh = &shade[ti];
-                for lx in slo..=shi {
+                let (lo, hi) = if slanted { (slo - 1, shi + 1) } else { (slo, shi) };
+                for lx in lo..=hi {
+                    let cv = cov_at(lx - bx0, ly);
+                    if cv == 0 {
+                        continue;
+                    }
                     let px = lx as f32 + 0.5;
-                    let (l0, l1, l2) = t.weights(px, py);
+                    let (mut l0, mut l1, mut l2) = t.weights(px, py);
+                    if slanted {
+                        l0 = l0.max(0.0);
+                        l1 = l1.max(0.0);
+                        l2 = l2.max(0.0);
+                        let s = l0 + l1 + l2;
+                        if s > 0.0 {
+                            l0 /= s;
+                            l1 /= s;
+                            l2 /= s;
+                        } else {
+                            l0 = 0.0;
+                            l1 = 0.0;
+                            l2 = 1.0;
+                        }
+                    }
                     if let Some(m) = &mut mask {
                         m.set((lx - bx0) as u32, ly as u32, 255);
                     }
@@ -553,6 +611,16 @@ impl CpuBackend {
                     let di = ((by0 as u32 + ly - band_y0) as usize * fw as usize
                         + lx as usize)
                         * 4;
+                    // The shape covers part of this pixel, so it contributes
+                    // part of its colour. The sampler gave the whole pixel the
+                    // colour at its centre; the sweep says how much of it the
+                    // shape actually reaches.
+                    let src = if cv == 255 {
+                        src
+                    } else {
+                        let a = cv as f32 / 255.0;
+                        [src[0] * a, src[1] * a, src[2] * a, src[3] * a]
+                    };
                     if skip == 3 {
                         
                         std::hint::black_box(src);
@@ -691,6 +759,7 @@ impl CpuBackend {
                 };
                 tris.clear();
                 shade.clear();
+                let mut slanted = false;
                 for i in (b.first_index..b.first_index + b.index_count).step_by(3) {
                     let mut p = [[0.0f32; 2]; 3];
                     let mut uv = [[0.0f32; 2]; 3];
@@ -722,6 +791,33 @@ impl CpuBackend {
                         && uv[2] == white
                         && col[0] == col[1]
                         && col[1] == col[2];
+                    // A quad is axis-aligned when its corners use two x values
+                    // and two y values; then every edge it has is a whole-pixel
+                    // step and the point sampler is exact. Anything else has an
+                    // edge running across pixels, which is the staircase.
+                    {
+                        let base = b.first_index + ((i - b.first_index) / 6) * 6;
+                        let mut xs: Vec<f32> = Vec::new();
+                        let mut ys: Vec<f32> = Vec::new();
+                        for k in 0..6u32 {
+                            let ii = base + k;
+                            if ii >= b.first_index + b.index_count {
+                                break;
+                            }
+                            let idx =
+                                ex.indices[ii as usize] as usize + b.vertex_offset as usize;
+                            let (vp, _, _) = ex.vertex(idx);
+                            if !xs.iter().any(|v| (*v - vp[0]).abs() < 1e-4) {
+                                xs.push(vp[0]);
+                            }
+                            if !ys.iter().any(|v| (*v - vp[1]).abs() < 1e-4) {
+                                ys.push(vp[1]);
+                            }
+                        }
+                        if xs.len() > 2 || ys.len() > 2 {
+                            slanted = true;
+                        }
+                    }
                     tris.push(tri);
                     shade.push(Shade { uv, col, solid });
                 }
@@ -748,6 +844,7 @@ impl CpuBackend {
                     prof,
                     skip,
                     walk,
+                    slanted,
                 );
                 if let (Some(d), Some(c)) = (dump_out.as_deref_mut(), covered) {
                     let mut line = format!("tex {}", b.tex);
