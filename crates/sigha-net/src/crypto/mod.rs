@@ -18,6 +18,7 @@
 //! an attacker how much of a forged tag was right.
 
 pub mod aead;
+pub mod aes;
 pub mod bignum;
 pub mod chacha;
 pub mod curve25519;
@@ -25,6 +26,7 @@ pub mod der;
 pub mod der_write;
 pub mod ecdsa;
 pub mod digest;
+pub mod gcm;
 pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;

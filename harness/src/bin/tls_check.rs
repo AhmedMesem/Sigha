@@ -288,6 +288,11 @@ const RFC8448_HANDSHAKE: &str = "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed
 const RFC8448_CLIENT_HS: &str = "b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21";
 const RFC8448_SERVER_HS: &str = "b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38";
 const RFC8448_CLIENT_HS_IV: &str = "5bd3c71b836e0b76bb73265f";
+/// RFC 8448 §3, "derive write traffic keys for handshake data": the trace is
+/// TLS_AES_128_GCM_SHA256, so its key is sixteen octets and its iv is the same
+/// twelve the other suite uses. Read from the document on 2026-12-08.
+const RFC8448_SERVER_HS_KEY: &str = "3fce516009c21727d0f2e4e86ee403bc";
+const RFC8448_SERVER_HS_IV: &str = "5d313eb2671276ee13000b30";
 const RFC8448_SERVER_FINISHED_KEY: &str =
     "008d3b66f816ea559f96b537e885c31fc068bf492c652f01f288a1d8cdc19fc8";
 const RFC8448_MASTER: &str = "18df06843d13a08bf2a449844c5f8a478001bc4d4c627984d5a41da8d0402919";
@@ -325,17 +330,28 @@ fn schedule_checks(r: &mut Report) {
     secret_is(r, "s hs traffic is the published one", &schedule.server_hs, RFC8448_SERVER_HS);
     secret_is(r, "the master secret is the published one", &schedule.master, RFC8448_MASTER);
 
-    // The published traffic key is 16 octets because that trace uses AES-128-GCM,
-    // and this tree carries ChaCha20-Poly1305, whose key is 32. So the key itself
-    // has no counterpart in the trace and is not claimed against one. The IV is 12
-    // octets in both suites and the finished key is 32 in both, and both go through
-    // the same expand_label as the key: those two are the published witnesses that
-    // the expansion is right at 32 octets, which is the length that matters here.
-    match tls::traffic_keys(&schedule.client_hs) {
+    // RFC 8448 §3's trace is TLS_AES_128_GCM_SHA256, so its published key is
+    // sixteen octets, and now that this tree has that suite the key has a
+    // counterpart in the document: the expansion is witnessed at the length AES
+    // uses as well as at the thirty-two chacha uses, which is the length that only
+    // the finished key and the iv could speak for before.
+    match tls::traffic_keys(&schedule.server_hs, tls::SUITE_AES_128_GCM_SHA256) {
         Ok(keys) => {
-            let want = hex(RFC8448_CLIENT_HS_IV);
-            let shown = keys.iv.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-            r.yes("the client handshake iv is the published one", want == keys.iv, &format!("got {}", shown));
+            let key: String = keys.key.iter().take(16).map(|b| format!("{:02x}", b)).collect();
+            r.yes(
+                "the server handshake key is the published one, at the suite's own length",
+                key == RFC8448_SERVER_HS_KEY,
+                &format!("got {}", key),
+            );
+            let iv: String = keys.iv.iter().map(|b| format!("{:02x}", b)).collect();
+            r.yes("the server handshake iv is the published one", iv == RFC8448_SERVER_HS_IV, &format!("got {}", iv));
+        }
+        Err(e) => r.yes("the server handshake traffic keys can be built", false, &format!("{}", e)),
+    }
+    match tls::traffic_keys(&schedule.client_hs, tls::SUITE_CHACHA20_POLY1305_SHA256) {
+        Ok(keys) => {
+            let shown: String = keys.iv.iter().map(|b| format!("{:02x}", b)).collect();
+            r.yes("the client handshake iv is the published one", RFC8448_CLIENT_HS_IV == shown, &format!("got {}", shown));
         }
         Err(e) => r.yes("the client handshake traffic keys can be built", false, &format!("{}", e)),
     }
@@ -550,7 +566,7 @@ fn reseal_with_changed_finished(flight: &tls::Flight) -> Result<Vec<u8>, &'stati
     transcript.extend_from_slice(&hello_record[5..]);
     let through_hello = Digest::Sha256.hash(&transcript);
     let schedule = tls::Schedule::new(&shared, &through_hello).map_err(|_| "the schedule did not build")?;
-    let keys = tls::traffic_keys(&schedule.server_hs).map_err(|_| "the traffic keys did not build")?;
+    let keys = tls::traffic_keys(&schedule.server_hs, tls::SUITE_CHACHA20_POLY1305_SHA256).map_err(|_| "the traffic keys did not build")?;
 
     // The compatibility change_cipher_spec is plaintext, carries one byte, and takes
     // no sequence number: RFC 8446 §5.1 keeps it outside the encrypted sequence so
@@ -793,7 +809,7 @@ fn application_checks(r: &mut Report) {
     // A key update: the record after it is sealed with the next generation of the
     // read secret, at sequence zero.
     let next_read = tls::next_secret(&session.read_secret).expect("the next read secret");
-    let next_read_keys = tls::traffic_keys(&next_read).expect("the keys after the update");
+    let next_read_keys = tls::traffic_keys(&next_read, tls::SUITE_CHACHA20_POLY1305_SHA256).expect("the keys after the update");
     let mut stream = sealed(&session.read, 0, 22, &key_update(0));
     stream.extend_from_slice(&sealed(&next_read_keys, 0, 23, b"body after an update"));
     let mut app = tls::Application::new(&session);
@@ -864,7 +880,7 @@ fn application_checks(r: &mut Report) {
     r.yes("a key update is acknowledged once", again.is_empty(), &format!("{} more bytes", again.len()));
 
     let next_write = tls::next_secret(&session.write_secret).expect("the next write secret");
-    let next_write_keys = tls::traffic_keys(&next_write).expect("the write keys after the update");
+    let next_write_keys = tls::traffic_keys(&next_write, tls::SUITE_CHACHA20_POLY1305_SHA256).expect("the write keys after the update");
     let mut written: Vec<u8> = Vec::new();
     app.write(&mut written, b"after the acknowledgement").expect("a write after the acknowledgement");
     let read_back = unsealed(&next_write_keys, 0, &written);
@@ -983,10 +999,90 @@ fn record(server_name: &str) {
     }
 }
 
+/// Both suites, each forced on its own. A server chooses the suite, and after AES
+/// landed most servers choose AES, so a check that only ever runs what a server
+/// chose would leave the other suite untested from the day it stopped being
+/// chosen. These records are built with each AEAD directly and read back through
+/// the record layer, so neither suite depends on a server's preference.
+fn suite_checks(r: &mut Report) {
+    use sigha_net::crypto::{aead, gcm};
+    for (suite, name) in [
+        (tls::SUITE_AES_128_GCM_SHA256, "aes-128-gcm"),
+        (tls::SUITE_CHACHA20_POLY1305_SHA256, "chacha20-poly1305"),
+    ] {
+        let secret = [0x5au8; 32];
+        let keys = match tls::traffic_keys(&secret, suite) {
+            Ok(keys) => keys,
+            Err(e) => {
+                r.yes(&format!("{name}: the record keys build"), false, &format!("{}", e));
+                continue;
+            }
+        };
+        let plaintext = b"a record under this suite";
+        let mut content = plaintext.to_vec();
+        content.push(23);
+        let len = content.len() + 16;
+        let header = [23u8, 3, 3, (len >> 8) as u8, (len & 0xff) as u8];
+        // Sequence zero leaves the nonce as the iv, in both suites.
+        let sealed = match suite {
+            tls::SUITE_AES_128_GCM_SHA256 => {
+                let mut key = [0u8; gcm::KEY];
+                key.copy_from_slice(&keys.key[..gcm::KEY]);
+                gcm::seal(&key, &keys.iv, &header, &content)
+            }
+            _ => aead::seal(&keys.key, &keys.iv, &header, &content),
+        };
+        let sealed = match sealed {
+            Ok(sealed) => sealed,
+            Err(e) => {
+                r.yes(&format!("{name}: the record seals"), false, &format!("{}", e));
+                continue;
+            }
+        };
+        let mut stream = header.to_vec();
+        stream.extend_from_slice(&sealed);
+        let session = tls::Session {
+            suite,
+            version: 0x0304,
+            server_name: "test".into(),
+            chain_links: 0,
+            read: keys,
+            write: keys,
+            read_secret: secret,
+            write_secret: secret,
+        };
+        let mut app = tls::Application::new(&session);
+        let mut src = Bytes { data: &stream, at: 0 };
+        match app.read(&mut src) {
+            Ok(tls::Read::Data(got)) => r.yes(
+                &format!("{name}: a record sealed under this suite reads back"),
+                got == plaintext,
+                &format!("got {:?}", String::from_utf8_lossy(&got)),
+            ),
+            Ok(tls::Read::Closed) => {
+                r.yes(&format!("{name}: a record sealed under this suite reads back"), false, "it read as a close")
+            }
+            Err(e) => r.yes(&format!("{name}: a record sealed under this suite reads back"), false, &format!("{}", e)),
+        }
+        let mut changed = stream.clone();
+        if let Some(last) = changed.last_mut() {
+            *last ^= 0x01;
+        }
+        let mut app = tls::Application::new(&session);
+        let mut src = Bytes { data: &changed, at: 0 };
+        r.yes(
+            &format!("{name}: a changed byte is refused under this suite"),
+            app.read(&mut src).is_err(),
+            "a changed byte was accepted",
+        );
+    }
+}
+
 fn main() {
     let mut r = Report::new();
     name_checks(&mut r);
     schedule_checks(&mut r);
+    suite_checks(&mut r);
     flight_checks(&mut r);
     application_checks(&mut r);
     if std::env::args().any(|a| a == "--record") {
