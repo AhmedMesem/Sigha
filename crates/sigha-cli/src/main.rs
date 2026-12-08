@@ -16,6 +16,7 @@ fn main() {
         match a.as_str() {
             "--doctor" => std::process::exit(fileconv::doctor::run()),
             "--fetch" => std::process::exit(fileconv::fetch::cli::run(args.collect())),
+            "--pe" => std::process::exit(pe_report(args.next())),
             "--matrix" => {
                 print!("{}", fileconv::matrix::report());
                 std::process::exit(0);
@@ -42,7 +43,7 @@ fn main() {
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix");
+                eprintln!("usage: sigha <input> <output> | wui [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] | --doctor | --matrix | --pe <file.exe>");
                 eprintln!("       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab");
                 eprintln!("       the grid dumper is harness/bin/term_probe, not this binary");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
@@ -82,6 +83,33 @@ fn number(value: Option<String>, flag: &str) -> u64 {
         _ => {
             eprintln!("{flag} needs a number");
             std::process::exit(2);
+        }
+    }
+}
+
+/// Read a Windows executable or library and print what its headers, sections
+/// and tables say. The report goes to stdout; a file that cannot be read says
+/// why on stderr and exits 1.
+fn pe_report(path: Option<String>) -> i32 {
+    let Some(path) = path else {
+        eprintln!("--pe needs a file to read");
+        return 2;
+    };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("sigha: {path}: {e}");
+            return 1;
+        }
+    };
+    match fileconv::formats::pe::read(&bytes) {
+        Ok(pe) => {
+            print!("{}", pe.report(&path, bytes.len()));
+            0
+        }
+        Err(e) => {
+            eprintln!("sigha: {path}: {e}");
+            1
         }
     }
 }
