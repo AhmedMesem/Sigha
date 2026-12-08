@@ -24,6 +24,7 @@ mod pdf_truetype;
 pub mod pptx;
 pub mod rtf;
 pub mod sniff;
+pub mod threemf;
 pub mod xlsx;
 pub mod warn;
 pub mod xml;
@@ -45,6 +46,14 @@ pub enum Error {
     Pdf(String),
     
     Encrypted,
+
+    /// A package whose model part could not be read as a model: which part, and
+    /// what was wrong with it.
+    Model { part: String, message: String },
+
+    /// A file that could not be written: what was being written, and why. A
+    /// writer that builds a container fails here, not in the model it built.
+    Write { what: String, message: String },
 }
 
 impl Error {
@@ -64,6 +73,8 @@ impl std::fmt::Display for Error {
             Error::ImageLimit { what, limit } => write!(f, "the document has more than {limit} {what}"),
             Error::Limit { what, limit } => write!(f, "the file is past the limit of {limit} {what}"),
             Error::Pdf(m) => write!(f, "pdf: {m}"),
+            Error::Model { part, message } => write!(f, "3mf: {}: {}", part, message),
+            Error::Write { what, message } => write!(f, "{}: {}", what, message),
             Error::Encrypted => write!(f, "this file needs a password"),
         }
     }

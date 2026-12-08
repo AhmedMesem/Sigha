@@ -15,6 +15,7 @@ pub enum Format {
     Gltf,
     Glb,
     Ply,
+    ThreeMf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,7 +346,11 @@ pub fn key(p: Vec3) -> [u64; 3] {
     [(p[0] + 0.0).to_bits(), (p[1] + 0.0).to_bits(), (p[2] + 0.0).to_bits()]
 }
 
-pub(crate) fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Result<(Mesh, Report), Error> {
+/// Close a mesh a reader has built: validate it, check its normals against its
+/// winding, and record the convention it arrived with. Public so a codec that
+/// lives outside this crate closes a mesh the same way the ones inside it do,
+/// instead of writing a second copy of the convention sentence.
+pub fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Result<(Mesh, Report), Error> {
     mesh.validate(format)?;
     report.normal_check = mesh.check_normals();
     if let Some(c) = report.normal_check {
@@ -375,7 +380,9 @@ pub(crate) fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Re
     Ok((mesh, report))
 }
 
-pub(crate) fn writer_convention_note(report: &mut Report, from: Convention, to: Format) {
+/// Record what a writer's output says about units and up axis, and the sentence
+/// that goes with it. Public for the same reason as `finish`.
+pub fn writer_convention_note(report: &mut Report, from: Convention, to: Format) {
     let target = Convention::of(to);
     let mut t = format!("output {}. Numbers written unchanged", target.statement());
     if from.units != target.units || from.up_axis != target.up_axis {
