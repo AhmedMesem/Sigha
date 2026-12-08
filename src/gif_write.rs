@@ -606,7 +606,7 @@ const TOO_MANY: u16 = u16::MAX;
 
 const CELL_SHIFT: usize = 3;
 
-const REFINE_CELL_SHIFT: usize = 4;
+const REFINE_CELL_SHIFT: usize = 3;
 
 impl PaletteIndex {
     fn new() -> PaletteIndex {
