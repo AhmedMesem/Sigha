@@ -39,6 +39,29 @@ pub fn adts_frame(d: &[u8], p: usize) -> Result<(AdtsFrame, usize)> {
         p + len))
 }
 
+/// The two-byte AudioSpecificConfig an MP4 sample description carries, built
+/// from the same object type, sampling frequency and channel configuration the
+/// ADTS headers use, so a track muxed from our own encoder declares what the
+/// frames actually are.
+pub fn audio_specific_config(sample_rate: u32, channels: u8) -> Result<Vec<u8>> {
+    let freq_index = SAMPLE_RATES
+        .iter()
+        .position(|&r| r == sample_rate)
+        .ok_or_else(|| {
+            crate::media::util::MediaError(format!(
+                "aac: {sample_rate} Hz has no sampling frequency index"
+            ))
+        })?
+        as u8;
+    if channels == 0 || channels > 7 {
+        return err(format!("aac: {channels} channels has no channel configuration"));
+    }
+    Ok(vec![
+        (2u8 << 3) | (freq_index >> 1),
+        ((freq_index & 1) << 7) | (channels << 3),
+    ])
+}
+
 pub fn adts_frames(d: &[u8]) -> Result<Vec<AdtsFrame>> {
     let mut out = Vec::new();
     let mut p = 0;
