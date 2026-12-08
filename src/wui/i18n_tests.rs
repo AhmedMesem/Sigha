@@ -218,7 +218,7 @@ fn chrome_digits_follow_the_interface_language_and_a_document_keeps_its_own() {
 
 
 #[test]
-fn a_repaired_file_says_the_file_was_repaired_and_the_copy_was_saved() {
+fn a_repaired_file_says_nothing_was_converted_before_it_says_the_copy_was_saved() {
     use crate::wui::strings::{refusal_words, ALL, Lang};
     // The window used to tell people that a repair was tried and that the
     // repaired copy still failed. The converter no longer throws that copy
@@ -233,23 +233,31 @@ fn a_repaired_file_says_the_file_was_repaired_and_the_copy_was_saved() {
         copy: "/tmp/book.repaired.jpg".to_string(),
     };
     let want = [
-        (Lang::En, "The file itself was repaired and the repaired copy was saved."),
-        (Lang::Ar, "أُصلح الملف نفسه، وحُفظت النسخة المُصلَحة. "),
-        (Lang::Fr, "Le fichier a été réparé et la copie réparée a été enregistrée."),
-        (Lang::De, "Die Datei selbst wurde repariert, die reparierte Kopie wurde gespeichert."),
-        (Lang::Es, "El archivo se reparó y la copia reparada quedó guardada."),
-        (Lang::Tr, "Dosyanın kendisi onarıldı ve onarılan kopya kaydedildi."),
-        (Lang::Ru, "Файл исправлен, исправленная копия сохранена."),
-        (Lang::Uk, "Файл виправлено, виправлену копію збережено."),
-        (Lang::Fa, "خود فایل تعمیر شد و نسخه تعمیرشده ذخیره شد."),
-        (Lang::Pt, "O arquivo em si foi reparado e a cópia reparada foi salva."),
+        (Lang::En, "Nothing was converted. The file itself was repaired, so it is readable, and the repaired copy was saved."),
+        (Lang::Ar, "لم يُحوَّل شيء. أُصلح الملف نفسه فصار مقروءًا، وحُفظت النسخة المُصلَحة."),
+        (Lang::Fr, "Rien n'a été converti. Le fichier lui-même a été réparé et il est lisible ; la copie réparée a été enregistrée."),
+        (Lang::De, "Es wurde nichts umgewandelt. Die Datei selbst wurde repariert und ist lesbar; die reparierte Kopie wurde gespeichert."),
+        (Lang::Es, "No se convirtió nada. El archivo en sí se reparó y es legible; la copia reparada quedó guardada."),
+        (Lang::Tr, "Hiçbir şey dönüştürülmedi. Dosyanın kendisi onarıldı ve okunabilir; onarılan kopya kaydedildi."),
+        (Lang::Ru, "Ничего не преобразовано. Сам файл исправлен и читается; исправленная копия сохранена."),
+        (Lang::Uk, "Нічого не перетворено. Сам файл виправлено, він читається; виправлену копію збережено."),
+        (Lang::Fa, "هیچ چیز تبدیل نشد. خود فایل تعمیر شد و خوانا است؛ نسخه تعمیرشده ذخیره شد."),
+        (Lang::Pt, "Nada foi convertido. O arquivo em si foi reparado e é legível; a cópia reparada foi salva."),
     ];
     assert_eq!(want.len(), ALL.len(), "a language was added and this sentence was not");
     for (lang, head) in want {
         let got = refusal_words(lang, &kind);
         assert!(
             got.starts_with(head),
-            "{lang:?} does not say the copy was saved: {got:?}"
+            "{lang:?} does not put what did not happen before the copy that was saved: {got:?}"
+        );
+        // The cause is the last thing in the sentence, in every language: a
+        // reason placed first is a reason read before the person knows whether
+        // anything came of the run.
+        let cause = refusal_words(lang, &crate::RefusalKind::WriteFailed);
+        assert!(
+            got.ends_with(&cause),
+            "{lang:?} does not put the cause last: {got:?}"
         );
     }
 }
