@@ -1,86 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[path = "bidi_data.rs"]
 mod data;
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
@@ -89,8 +8,6 @@ pub enum Class {
 }
 use Class::*;
 
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bracket {
     None,
@@ -98,17 +15,12 @@ pub enum Bracket {
     Close(u32),
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dir {
     Ltr,
     Rtl,
     Auto,
 }
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn class_of(c: char) -> Class {
@@ -143,10 +55,6 @@ pub fn class_of(c: char) -> Class {
     }
 }
 
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 pub fn bracket_of(c: char) -> Bracket {
     let cp = c as u32;
@@ -171,11 +79,6 @@ fn canon_bracket(cp: u32) -> u32 {
     }
 }
 
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 pub fn mirror(c: char) -> Option<char> {
     let cp = c as u32;
@@ -197,20 +100,11 @@ fn is_ni(c: Class) -> bool {
 
 const MAX_DEPTH: usize = 125;
 
-
 pub struct Resolved {
     pub para_level: u8,
     
-    
     pub levels: Vec<Option<u8>>,
 }
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn match_isolates(cls: &[Class]) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
@@ -231,22 +125,6 @@ fn match_isolates(cls: &[Class]) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
     (pdi_of, init_of)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn first_strong(cls: &[Class], pdi_of: &[Option<usize>], start: usize, end: usize) -> Option<u8> {
     debug_assert!(end <= cls.len() && end <= pdi_of.len());
@@ -266,43 +144,6 @@ fn first_strong(cls: &[Class], pdi_of: &[Option<usize>], start: usize, end: usiz
     None
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing, clippy::unwrap_used)]
 pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
     debug_assert_eq!(br.len(), cls.len(), "resolve: one bracket per class");
@@ -314,7 +155,6 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         Dir::Auto => first_strong(cls, &pdi_of, 0, n).unwrap_or(0),
     };
 
-    
     let mut cur: Vec<Class> = cls.to_vec(); 
     let mut lvl: Vec<u8> = vec![para; n];
     #[derive(Clone, Copy)]
@@ -412,7 +252,6 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         }
     }
 
-    
     let kept: Vec<usize> = (0..n).filter(|&i| !is_removed(cls[i])).collect();
     
     let mut runs: Vec<(usize, usize)> = Vec::new();
@@ -489,7 +328,6 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         }
     }
 
-    
     let mut trailing = true;
     for i in (0..n).rev() {
         let c = cls[i];
@@ -509,24 +347,6 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
     Resolved { para_level: para, levels: out_level }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn resolve_sequence(
     seq: &[usize],
@@ -542,7 +362,6 @@ fn resolve_sequence(
     let mut t: Vec<Class> = seq.iter().map(|&i| cur[i]).collect();
     let was_nsm: Vec<bool> = t.iter().map(|&c| c == NSM).collect();
 
-    
     for k in 0..m {
         if t[k] == NSM {
             t[k] = if k == 0 {
@@ -611,7 +430,6 @@ fn resolve_sequence(
         }
     }
 
-    
     let e = if level & 1 == 1 { R } else { L };
     let strong_of = |c: Class| -> Option<Class> {
         match c {
@@ -687,7 +505,6 @@ fn resolve_sequence(
         }
     }
 
-    
     let mut k = 0;
     while k < m {
         if is_ni(t[k]) {
@@ -714,22 +531,6 @@ fn resolve_sequence(
         cur[i] = t[j];
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn reorder(levels: &[Option<u8>]) -> Vec<usize> {
@@ -764,14 +565,6 @@ pub fn reorder(levels: &[Option<u8>]) -> Vec<usize> {
     slots.into_iter().map(|s| s.0).collect()
 }
 
-
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 pub fn resolve_str(text: &str, dir: Dir) -> Vec<(std::ops::Range<usize>, Resolved)> {
     let chars: Vec<char> = text.chars().collect();
@@ -788,26 +581,9 @@ pub fn resolve_str(text: &str, dir: Dir) -> Vec<(std::ops::Range<usize>, Resolve
     out
 }
 
-
-
 pub fn visual_runs(text: &str) -> Vec<(bool, String)> {
     visual_runs_dir(text, Dir::Auto)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn visual_runs_dir(text: &str, dir: Dir) -> Vec<(bool, String)> {
@@ -847,7 +623,6 @@ fn is_num(c: char) -> bool {
     matches!(c, '0'..='9' | '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}')
 }
 
-
 fn is_num_sep(c: char) -> bool {
     matches!(c, ' ' | '\u{00A0}' | ',' | '.' | ':' | '/' | '-' | '\u{066B}' | '\u{066C}' | '\u{060C}')
 }
@@ -855,35 +630,6 @@ fn is_num_sep(c: char) -> bool {
 fn is_sign(c: char) -> bool {
     c == '+' || c == '-' || c == '\u{2212}'
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, para: u8) {
@@ -933,4 +679,3 @@ fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, 
     }
     res
 }
-

@@ -1,31 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::ccitt;
-
-
 
 #[derive(Clone)]
 pub struct Bitmap {
@@ -72,9 +45,6 @@ impl Bitmap {
         }
     }
 }
-
-
-
 
 static QE: [(u32, u8, u8, u8); 47] = [
     (0x5601, 1, 1, 1), (0x3401, 2, 6, 0), (0x1801, 3, 9, 0), (0x0AC1, 4, 12, 0),
@@ -192,8 +162,6 @@ impl<'a> Arith<'a> {
     }
 }
 
-
-
 struct IntCtx(Vec<u8>);
 
 impl IntCtx {
@@ -254,8 +222,6 @@ impl IaId {
         prev - (1usize << self.len)
     }
 }
-
-
 
 struct GenericParams {
     mmr: bool,
@@ -384,8 +350,6 @@ fn generic_ctx_size(template: u8) -> usize {
     }
 }
 
-
-
 struct RefineParams<'b> {
     w: usize,
     h: usize,
@@ -469,8 +433,6 @@ fn refine_ctx_size(template: u8) -> usize {
     }
 }
 
-
-
 struct TextParams<'b> {
     w: usize,
     h: usize,
@@ -534,7 +496,6 @@ fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut Vec
                 curs = firsts;
                 first = false;
             } else {
-                
                 
                 match tc.iads.decode(ar) {
                     None => break,
@@ -605,8 +566,6 @@ fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut Vec
     }
     Some(bm)
 }
-
-
 
 struct SymDict {
     exported: Vec<Bitmap>,
@@ -748,16 +707,12 @@ fn symbol_dict(data: &[u8], input: &[&Bitmap], reuse: Option<&(Vec<u8>, Vec<u8>)
     Some(SymDict { exported, retained })
 }
 
-
-
 struct Segment<'d> {
     number: u32,
     kind: u8,
     refs: Vec<u32>,
     data: &'d [u8],
 }
-
-
 
 type Header = (u32, u8, Vec<u32>, Option<usize>, usize);
 
@@ -795,8 +750,6 @@ fn parse_header(d: &[u8], start: usize) -> Option<Header> {
     Some((number, kind, refs, if len == 0xFFFF_FFFF { None } else { Some(len as usize) }, pos))
 }
 
-
-
 fn unknown_length(d: &[u8], pos: usize) -> Option<usize> {
     
     let mmr = d.get(pos + 17)? & 1 != 0;
@@ -827,9 +780,6 @@ fn parse_segments(d: &[u8]) -> Option<Vec<Segment<'_>>> {
     Some(out)
 }
 
-
-
-
 fn parse_file(d: &[u8]) -> Option<Vec<Segment<'_>>> {
     if d.len() < 9 || d[..8] != [0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A] {
         return None;
@@ -859,7 +809,6 @@ fn parse_file(d: &[u8]) -> Option<Vec<Segment<'_>>> {
     Some(out)
 }
 
-
 fn grow(pg: &mut Bitmap, unknown: bool, y: i32, h: usize, def: u8) {
     if unknown && y >= 0 && y as usize + h > pg.h {
         pg.h = y as usize + h;
@@ -887,14 +836,11 @@ fn region_info(d: &[u8]) -> Option<RegionInfo> {
     Some(RegionInfo { w, h, x: be(8) as i32, y: be(12) as i32, op: d[16] & 7 })
 }
 
-
 pub fn decode_bitmap(data: &[u8], globals: Option<&[u8]>, fallback_w: usize, fallback_h: usize) -> Option<Bitmap> {
     let mut segs = Vec::new();
     if let Some(g) = globals {
         segs.extend(parse_segments(g)?);
     }
-    
-    
     
     if data.starts_with(&[0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A]) {
         segs.extend(parse_file(data)?);
@@ -904,12 +850,10 @@ pub fn decode_bitmap(data: &[u8], globals: Option<&[u8]>, fallback_w: usize, fal
     decode_segments(&segs, fallback_w, fallback_h)
 }
 
-
 pub fn decode_file(data: &[u8]) -> Option<Bitmap> {
     let segs = parse_file(data)?;
     decode_segments(&segs, 0, 0)
 }
-
 
 fn huff_guard(syms: usize, instances: u32) -> bool {
     syms > 65536 || instances > 262144
@@ -948,8 +892,6 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                 let def = (fl >> 2) & 1;
                 page_def = def;
                 page_op = (fl >> 3) & 3;
-                
-                
                 
                 if w == 0
                     || (h == 0 && !unknown_h)
@@ -1149,8 +1091,6 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
     page
 }
 
-
-
 pub fn decode(data: &[u8], globals: Option<&[u8]>, width: usize, height: usize) -> Option<Vec<u8>> {
     let bm = decode_bitmap(data, globals, width, height)?;
     let stride = width.div_ceil(8);
@@ -1165,11 +1105,8 @@ pub fn decode(data: &[u8], globals: Option<&[u8]>, width: usize, height: usize) 
     Some(out)
 }
 
-
-
 #[path = "jbig2_huffdata.rs"]
 mod huffdata;
-
 
 struct Bits<'a> {
     d: &'a [u8],
@@ -1206,7 +1143,6 @@ impl<'a> Bits<'a> {
     }
 }
 
-
 #[derive(Clone)]
 struct HuffTable {
     lines: Vec<(u8, u8, i32)>,
@@ -1219,8 +1155,6 @@ enum HV {
     Oob,
     Val(i64),
 }
-
-
 
 fn huff_build(lines: &[(u8, u8, i32)], has_oob: bool) -> Option<HuffTable> {
     let n = lines.len();
@@ -1283,7 +1217,6 @@ fn hval(b: &mut Bits, t: &HuffTable) -> Option<i64> {
     }
 }
 
-
 fn std_tab(i: usize) -> Option<HuffTable> {
     let (oob, lines) = huffdata::STANDARD[i];
     huff_build(lines, oob)
@@ -1306,7 +1239,6 @@ struct TrTabs {
     rdy: HuffTable,
     rsize: HuffTable,
 }
-
 
 fn custom_table(data: &[u8]) -> Option<HuffTable> {
     if data.len() < 9 {
@@ -1344,12 +1276,9 @@ fn custom_table(data: &[u8]) -> Option<HuffTable> {
     huff_build(&lines, has_oob)
 }
 
-
 fn ref_table(refs: &[u32], tables: &std::collections::HashMap<u32, HuffTable>, n: usize) -> Option<HuffTable> {
     refs.iter().filter_map(|r| tables.get(r)).nth(n).cloned()
 }
-
-
 
 fn sd_tabs(fl: u16, refs: &[u32], tables: &std::collections::HashMap<u32, HuffTable>) -> Option<SdTabs> {
     let mut used = 0usize;
@@ -1387,8 +1316,6 @@ fn sd_tabs(fl: u16, refs: &[u32], tables: &std::collections::HashMap<u32, HuffTa
     };
     Some(SdTabs { dh, dw, bmsize, agginst })
 }
-
-
 
 fn tr_tabs(fl: u16, refs: &[u32], tables: &std::collections::HashMap<u32, HuffTable>) -> Option<TrTabs> {
     let mut used = 0usize;
@@ -1449,8 +1376,6 @@ fn tr_tabs(fl: u16, refs: &[u32], tables: &std::collections::HashMap<u32, HuffTa
     Some(TrTabs { fs, ds, dt, rdw, rdh, rdx, rdy, rsize })
 }
 
-
-
 fn symbol_id_table(b: &mut Bits, nsyms: usize) -> Option<HuffTable> {
     if nsyms == 0 {
         return None;
@@ -1487,8 +1412,6 @@ fn symbol_id_table(b: &mut Bits, nsyms: usize) -> Option<HuffTable> {
     b.align();
     huff_build(&lens, false)
 }
-
-
 
 fn text_region_huff(p: &TextParams, b: &mut Bits, t: &TrTabs) -> Option<Bitmap> {
     if huff_guard(0, p.num_instances) || p.w * p.h > 1 << 26 {
@@ -1586,8 +1509,6 @@ fn text_region_huff(p: &TextParams, b: &mut Bits, t: &TrTabs) -> Option<Bitmap> 
     Some(bm)
 }
 
-
-
 fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDict> {
     let fl = u16::from_be_bytes([*data.first()?, *data.get(1)?]);
     let refagg = fl & 2 != 0;
@@ -1617,7 +1538,6 @@ fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDic
     if num_new > 1 << 20 || num_ex > 1 << 21 {
         return None;
     }
-    
     
     if huff_guard(num_new, 0) {
         return None;
@@ -1787,4 +1707,3 @@ fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDic
     }
     Some(SymDict { exported, retained: None })
 }
-

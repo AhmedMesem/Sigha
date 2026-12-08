@@ -1,5 +1,3 @@
-
-
 use crate::mesh::*;
 
 fn bad(ln: usize, m: impl Into<String>) -> Error {
@@ -28,36 +26,6 @@ fn resolve(tok: &str, count: usize, ln: usize, what: &str) -> Result<usize, Erro
     }
     Ok(r as usize)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
@@ -194,15 +162,6 @@ fn sanitize(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c }).collect();
     if t.is_empty() { "part".into() } else { t }
 }
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn write(mesh: &Mesh) -> Result<Written, Error> {

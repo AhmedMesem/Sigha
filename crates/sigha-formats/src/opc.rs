@@ -1,8 +1,3 @@
-
-
-
-
-
 use crate::xml;
 use crate::zip::{self, Archive};
 
@@ -44,9 +39,6 @@ impl From<zip::Error> for Error {
     }
 }
 
-
-
-
 pub fn clean(name: &str) -> String {
     name.replace('\\', "/").trim_start_matches('/').to_string()
 }
@@ -63,7 +55,6 @@ pub fn rels_path(part: &str) -> String {
     let (dir, file) = split_dir(part);
     if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") }
 }
-
 
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -90,8 +81,6 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-
-
 pub fn resolve(dir: &str, target: &str) -> String {
     let target = target.split('#').next().unwrap_or("").replace('\\', "/");
     let mut segs: Vec<&str> = if target.starts_with('/') { Vec::new() } else { dir.split('/').filter(|s| !s.is_empty()).collect() };
@@ -106,8 +95,6 @@ pub fn resolve(dir: &str, target: &str) -> String {
     }
     segs.join("/")
 }
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rel {
@@ -148,7 +135,6 @@ impl Rels {
         self.0.iter().find(|r| !r.external && r.is(kind))
     }
 
-    
     pub fn by_id(&self, id: &str) -> Option<&Rel> {
         self.0.iter().find(|r| r.id == id)
     }
@@ -196,8 +182,6 @@ impl ContentTypes {
     }
 }
 
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_entries: u64,
@@ -220,12 +204,10 @@ impl<'a> Package<'a> {
         Ok(Package { zip })
     }
 
-    
     pub fn warnings(&self) -> &[String] {
         self.zip.warnings()
     }
 
-    
     pub fn declared_size(&self, part: &str) -> Option<u64> {
         let i = self.zip.find(part).ok().flatten()?;
         self.zip.entries().get(i).map(|e| e.declared_size())
@@ -267,7 +249,6 @@ impl<'a> Package<'a> {
         Ok(self.get("[Content_Types].xml")?.map(|b| ContentTypes::parse(&b)).unwrap_or_default())
     }
 
-    
     pub fn main_part(&mut self) -> Result<Option<String>, Error> {
         Ok(self.rels("")?.first(RT_OFFICE_DOCUMENT).map(|r| r.target.clone()).filter(|t| self.has(t)))
     }

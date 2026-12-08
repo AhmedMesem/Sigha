@@ -1,6 +1,3 @@
-
-
-
 use crate::model::*;
 use crate::util::Res;
 use sigha_formats::xml;
@@ -15,19 +12,10 @@ fn slide_no(name: &str) -> u32 {
         .unwrap_or(0)
 }
 
-
-
-
-
-
-
 fn slide_order(zip: &mut sigha_formats::compat::Zip, present: &[String]) -> Option<Vec<String>> {
     let pres = zip.read_part("pptx", "ppt/presentation.xml").ok()??;
     let rels = zip.read_part("pptx", "ppt/_rels/presentation.xml.rels").ok()??;
     let mut target_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    
-    
-    
     
     if let Ok(root) = xml::parse(rels.as_bytes()) {
         for el in root.elements() {
@@ -52,7 +40,6 @@ fn slide_order(zip: &mut sigha_formats::compat::Zip, present: &[String]) -> Opti
                     continue;
                 }
                 
-                
                 if let Some(t) = el.attr_prefixed("id").and_then(|r| target_of.get(r)) {
                     if present.contains(t) && !ordered.contains(t) {
                         ordered.push(t.clone());
@@ -72,9 +59,6 @@ pub fn read(path: &str) -> Res<Doc> {
     read_noted(path).map(|(doc, _)| doc)
 }
 
-
-
-
 pub fn read_noted(path: &str) -> Res<(Doc, Vec<String>)> {
     let _prof = crate::prof::guard(crate::prof::PARSE);
     let mut zip = sigha_formats::compat::Zip::open(path)?;
@@ -86,7 +70,6 @@ pub fn read_noted(path: &str) -> Res<(Doc, Vec<String>)> {
     if names.is_empty() {
         return Err("pptx: no slides found (is this a .pptx file?)".to_string());
     }
-    
     
     names.sort_by_key(|n| slide_no(n));
     let mut notes: Vec<String> = Vec::new();
@@ -126,10 +109,6 @@ pub fn read_noted(path: &str) -> Res<(Doc, Vec<String>)> {
     Ok((doc, notes))
 }
 
-
-
-
-
 fn slide_paragraphs(xml: &str) -> Vec<String> {
     fn go(el: &xml::El, out: &mut Vec<String>) {
         if el.local() == "p" {
@@ -149,4 +128,3 @@ fn slide_paragraphs(xml: &str) -> Vec<String> {
     }
     out
 }
-

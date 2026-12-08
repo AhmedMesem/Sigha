@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::cabac::{
     Cabac, B_CBF_CB_CR, B_CBF_LUMA, B_CU_TRANSQUANT, B_PART_MODE,
     B_PREV_INTRA_LUMA_PRED, B_SPLIT_CU, B_SPLIT_TRANSFORM,
@@ -21,7 +8,6 @@ use super::residual::{self, Params as ResParams};
 use super::scan::ScanIdx;
 use super::transform;
 use crate::media::util::{err, Result};
-
 
 fn chroma_qp(qpi: i32) -> i32 {
     const TABLE: [i32; 22] = [
@@ -35,7 +21,6 @@ fn chroma_qp(qpi: i32) -> i32 {
         qpi - 6
     }
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -57,10 +42,6 @@ pub struct Config {
     pub pcm_enabled: bool,
     pub cu_qp_delta_enabled: bool,
     
-    
-    
-    
-    
     pub final_shift: bool,
     pub flags: Flags,
 }
@@ -73,7 +54,6 @@ struct Walk<'a> {
     ct_depth: Vec<u8>,
     
     intra_mode: Vec<u8>,
-    
     
     by_mpm: u64,
     by_rem: u64,
@@ -100,7 +80,6 @@ impl<'a> Walk<'a> {
         (y / 4) * self.grid_w + (x / 4)
     }
 
-    
     fn split_cu_ctx(&self, x0: usize, y0: usize, cqt_depth: usize) -> usize {
         let mut ctx = 0;
         if x0 > 0 {
@@ -159,7 +138,6 @@ impl<'a> Walk<'a> {
             let ctx = self.split_cu_ctx(x0, y0, cqt_depth);
             if std::env::var("HEVC_FORCE_NOSPLIT").is_ok() && cqt_depth == 0 {
                 
-                
                 let _ = cabac.decision(B_SPLIT_CU + ctx);
                 split = false;
             } else {
@@ -210,9 +188,6 @@ impl<'a> Walk<'a> {
             }
         }
         if self.cfg.pcm_enabled {
-            
-            
-            
             
             return err("hevc: pcm_enabled_flag is set and PCM is not supported");
         }
@@ -276,7 +251,6 @@ impl<'a> Walk<'a> {
         )
     }
 
-    
     fn mpm_list(&self, x: usize, y: usize) -> [u32; 3] {
         let mut cand_a = INTRA_DC;
         if x > 0 {
@@ -423,7 +397,6 @@ impl<'a> Walk<'a> {
         }
         if self.cfg.cu_qp_delta_enabled && log2_tb >= 3 {
             
-            
             return err("hevc: cu_qp_delta_enabled_flag is not supported");
         }
         let qp = self.cfg.qp;
@@ -455,7 +428,6 @@ impl<'a> Walk<'a> {
             }
         } else if trafo_depth > 0 {
             
-            
             if cbf.cb.get(cbf_depth_c).copied().unwrap_or(false) {
                 self.decode_block(
                     cabac,
@@ -484,8 +456,6 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    
-    
     fn decode_block(
         &mut self,
         cabac: &mut Cabac,
@@ -628,7 +598,6 @@ struct Cbf {
     cr: [bool; 4],
 }
 
-
 fn decode_mpm_idx(cabac: &mut Cabac) -> Result<u32> {
     let mut v = 0u32;
     while v < 2 {
@@ -640,7 +609,6 @@ fn decode_mpm_idx(cabac: &mut Cabac) -> Result<u32> {
     }
     Ok(v)
 }
-
 
 fn decode_intra_chroma_mode(cabac: &mut Cabac, luma: u32) -> Result<u32> {
     let first = cabac.bypass();
@@ -665,9 +633,7 @@ fn decode_intra_chroma_mode(cabac: &mut Cabac, luma: u32) -> Result<u32> {
     Ok(mode_idx)
 }
 
-
 pub fn decode_i_picture(cabac: &mut Cabac, cfg: &Config, frame: &mut Frame) -> Result<()> {
     let mut walk = Walk::new(cfg, frame);
     walk.decode_picture(cabac)
 }
-

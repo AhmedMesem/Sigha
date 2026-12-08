@@ -1,37 +1,14 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::model::*;
 use crate::util::Res;
-
 
 pub fn to_rtf(doc: &Doc) -> Vec<u8> {
     let mut out = String::from(
         "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fnil\\fcharset0 Calibri;}{\\f1\\fmodern\\fcharset0 Consolas;}}\\viewkind4\\uc1\n",
     );
     
-    
     out.push_str(
         "{\\stylesheet{\\s1 heading 1;}{\\s2 heading 2;}{\\s3 heading 3;}{\\s4 heading 4;}}\n",
     );
-    
-    
     
     out.push_str(
         "{\\*\\listtable{\\list\\listtemplateid1{\\listlevel\\levelnfc23\\levelnfcn23\\leveljc0\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0{\\leveltext\\'01\\u8226 ?;}{\\levelnumbers;}\\f0\\fs24}\\listid1}",
@@ -55,7 +32,6 @@ pub fn to_rtf(doc: &Doc) -> Vec<u8> {
     out.push_str("}\n");
     out.into_bytes()
 }
-
 
 pub fn write(doc: &Doc, path: &str) -> Res<()> {
     let bytes = to_rtf(doc);
@@ -86,7 +62,6 @@ fn block_rtf(out: &mut String, block: &Block) {
             for (n, (depth, inlines)) in items.iter().enumerate() {
                 let indent = 720 * (*depth as i32 + 1);
                 let ls = if *ordered { 2 } else { 1 };
-                
                 
                 let marker =
                     if *ordered { format!("{}.", n + 1) } else { "\\u8226?".to_string() };
@@ -155,8 +130,6 @@ fn inlines_rtf(out: &mut String, inlines: &[Inline]) {
     }
 }
 
-
-
 fn table_rtf(out: &mut String, header: Option<&[Cell]>, rows: &[Vec<Cell>], rtl: bool) {
     let columns = header
         .map(|h| h.len())
@@ -201,8 +174,6 @@ fn table_rtf(out: &mut String, header: Option<&[Cell]>, rows: &[Vec<Cell>], rtl:
     }
 }
 
-
-
 fn esc_into(out: &mut String, s: &str) {
     for ch in s.chars() {
         match ch {
@@ -222,4 +193,3 @@ fn esc_into(out: &mut String, s: &str) {
         }
     }
 }
-

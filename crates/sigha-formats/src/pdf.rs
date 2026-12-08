@@ -1,23 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::{HashMap, HashSet};
 
 use crate::inflate;
 use crate::Error;
-
 
 pub const MAX_OBJECTS: usize = 2_000_000;
 
@@ -25,11 +9,9 @@ pub const MAX_STREAM: usize = 64 << 20;
 
 const MAX_REVISIONS: usize = 64;
 
-
 pub const MAX_DEPTH: usize = 64;
 
 const TAIL: usize = 4096;
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Obj {
@@ -44,7 +26,6 @@ pub enum Obj {
     Ref(u32, u16),
     Stream(Stream),
 }
-
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dict(Vec<(String, Obj)>);
@@ -61,12 +42,10 @@ impl Dict {
         self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
-    
     pub fn entries(&self) -> impl Iterator<Item = (&str, &Obj)> {
         self.0.iter().map(|(k, v)| (k.as_str(), v))
     }
 
-    
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Obj> {
         self.0.iter_mut().map(|(_, v)| v)
     }
@@ -128,13 +107,10 @@ impl Obj {
     }
 }
 
-
-
 struct Lexer<'a> {
     b: &'a [u8],
     i: usize,
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tok<'a> {
@@ -158,8 +134,6 @@ impl<'a> Lexer<'a> {
         Lexer { b, i }
     }
 
-    
-    
     fn peek(&self, n: usize) -> &'a [u8] {
         self.b.get(self.i..self.i + n).unwrap_or(&[])
     }
@@ -185,11 +159,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    
-    
-    
-    
-    
     fn structural_ahead(&mut self) -> Option<&'static str> {
         let save = self.i;
         self.skip_space();
@@ -273,7 +242,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    
     fn name(&mut self) -> String {
         let mut out = String::new();
         while let Some(c) = self.peek_byte() {
@@ -398,8 +366,6 @@ fn num(t: &[u8]) -> Option<Obj> {
     s.parse::<f64>().ok().map(Obj::Real)
 }
 
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
     
@@ -414,7 +380,6 @@ struct Section {
     prev: Option<usize>,
 }
 
-
 pub struct Pdf<'a> {
     bytes: &'a [u8],
     entries: HashMap<u32, Entry>,
@@ -428,25 +393,17 @@ pub struct Pdf<'a> {
     
     pub streams_lost: std::cell::Cell<usize>,
     
-    
-    
     pub contents_unread: std::cell::Cell<usize>,
-    
     
     pub length_repaired: std::cell::Cell<usize>,
     
-    
-    
     pub truncated: std::cell::Cell<usize>,
     
-    
     pub unfiltered_flate: std::cell::Cell<usize>,
-    
     
     decryptor: Option<crate::pdf_crypt::Decryptor>,
     
     encrypt_object: Option<u32>,
-    
     
     crypt_filters: Vec<(String, crate::pdf_crypt::Method)>,
 }
@@ -484,29 +441,18 @@ impl<'a> Pdf<'a> {
             }
         }
         
-        
         if pdf.trailer.get("Encrypt").is_some() {
             pdf.install_decryptor()?;
         }
-        
-        
-        
-        
         
         if !pdf.catalog_leads_to_a_page_tree() {
             pdf.warnings.push("the cross-reference does not lead to a page tree; rebuilt by scanning".into());
             pdf.rebuild()?;
         }
         
-        
-        
         if pdf.decryptor.is_some() && !pdf.catalog_leads_to_a_page_tree() {
             return Err(Error::Encrypted);
         }
-        
-        
-        
-        
         
         if !pdf.catalog_leads_to_a_page_tree() {
             let why = pdf
@@ -522,12 +468,10 @@ impl<'a> Pdf<'a> {
         Ok(pdf)
     }
 
-    
     pub fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
 
-    
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -536,14 +480,11 @@ impl<'a> Pdf<'a> {
         self.entries.is_empty()
     }
 
-    
     pub fn numbers(&self) -> Vec<u32> {
         let mut v: Vec<u32> = self.entries.keys().copied().collect();
         v.sort_unstable();
         v
     }
-
-    
 
     fn read_xref(&mut self) -> Result<(), Error> {
         let start = self.start_xref()?;
@@ -591,7 +532,6 @@ impl<'a> Pdf<'a> {
         }
     }
 
-    
     fn read_section(&mut self, off: usize, newest: bool) -> Result<Option<Section>, Error> {
         if off >= self.bytes.len() {
             return Err(Error::Pdf("the cross-reference offset is past the end".into()));
@@ -723,26 +663,13 @@ impl<'a> Pdf<'a> {
         Ok(Some(Section { prev }))
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn catalog_leads_to_a_page_tree(&self) -> bool {
-        
         
         let Ok(Some(cat)) = self.catalog() else { return false };
         let Some(pages) = cat.get("Pages") else { return false };
         matches!(self.resolve(pages), Ok(Obj::Dict(_)))
     }
 
-    
-    
-    
-    
-    
     fn install_decryptor(&mut self) -> Result<(), Error> {
         use crate::pdf_crypt::{EncryptionParams, Method};
 
@@ -751,15 +678,11 @@ impl<'a> Pdf<'a> {
             Obj::Ref(n, g) => match self.object(*n, *g)? {
                 Some(Obj::Dict(d)) => (d, Some(*n)),
                 
-                
                 _ => return Err(Error::Pdf(format!("the encryption object {n} is damaged: it is not a dictionary"))),
             },
             Obj::Dict(d) => (d.clone(), None),
             _ => return Err(Error::Pdf("the /Encrypt entry is damaged: it is neither a dictionary nor a reference".to_string())),
         };
-        
-        
-        
         
         let resolve = |obj: Option<&Obj>| -> Option<Obj> {
             match obj? {
@@ -803,7 +726,6 @@ impl<'a> Pdf<'a> {
             },
             _ => Vec::new(),
         };
-        
         
         let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };
         let mut stream_method = default_method;
@@ -860,9 +782,6 @@ impl<'a> Pdf<'a> {
         match params.decryptor(b"") {
             Some(decryptor) => self.decryptor = Some(decryptor),
             
-            
-            
-            
             None if stream_method == Method::None && string_method == Method::None => {
                 self.encrypt_object = encrypt_object;
                 return Ok(());
@@ -874,11 +793,6 @@ impl<'a> Pdf<'a> {
         Ok(())
     }
 
-    
-    
-    
-    
-    
     fn crypt_method_for(&self, dict: &Dict, decryptor: &crate::pdf_crypt::Decryptor) -> crate::pdf_crypt::Method {
         use crate::pdf_crypt::Method;
         let filters: Vec<&str> = match dict.get("Filter") {
@@ -904,10 +818,6 @@ impl<'a> Pdf<'a> {
         }
     }
 
-    
-    
-    
-    
     fn decrypt_strings(&self, decryptor: &crate::pdf_crypt::Decryptor, id: (u32, u16), obj: &mut Obj) {
         match obj {
             Obj::Str(bytes) => {
@@ -980,7 +890,6 @@ impl<'a> Pdf<'a> {
             self.entries.insert(n, Entry::At(off));
         }
         
-        
         for n in self.numbers() {
             let Ok(Some(Obj::Stream(s))) = self.object(n, 0) else { continue };
             if s.dict.name("Type") != Some("ObjStm") {
@@ -1031,9 +940,6 @@ impl<'a> Pdf<'a> {
         }
     }
 
-    
-
-    
     pub fn object(&self, num: u32, generation: u16) -> Result<Option<Obj>, Error> {
         self.object_depth(num, generation, 0)
     }
@@ -1075,7 +981,6 @@ impl<'a> Pdf<'a> {
         }
     }
 
-    
     pub fn resolve(&self, o: &Obj) -> Result<Obj, Error> {
         match o {
             Obj::Ref(n, g) => Ok(self.object(*n, *g)?.unwrap_or(Obj::Null)),
@@ -1083,12 +988,6 @@ impl<'a> Pdf<'a> {
         }
     }
 
-    
-    
-    
-    
-    
-    
     fn resolve_length(&self, obj: Obj, depth: usize) -> Result<Obj, Error> {
         let Obj::Stream(mut s) = obj else { return Ok(obj) };
         let Some(Obj::Ref(n, g)) = s.dict.get("Length").cloned() else { return Ok(Obj::Stream(s)) };
@@ -1106,11 +1005,6 @@ impl<'a> Pdf<'a> {
         Ok(Obj::Stream(s))
     }
 
-    
-    
-    
-    
-    
     fn length_at(&self, num: u32, generation: u16) -> Option<usize> {
         let _ = generation;
         let Entry::At(off) = *self.entries.get(&num)? else { return None };
@@ -1140,7 +1034,6 @@ impl<'a> Pdf<'a> {
         }
         let mut obj = self.parse_object(&mut lx, 0)?;
         
-        
         if let Some(decryptor) = &self.decryptor
             && Some(num) != self.encrypt_object
         {
@@ -1160,15 +1053,11 @@ impl<'a> Pdf<'a> {
             start += 1;
         }
         
-        
-        
         let declared = match dict.get("Length") {
             Some(Obj::Int(n)) if *n >= 0 => Some(*n as usize),
             Some(Obj::Ref(n, g)) => self.length_at(*n, *g),
             _ => None,
         };
-        
-        
         
         let declared_end_fits = match declared {
             Some(len) if start + len <= self.bytes.len() => {
@@ -1201,7 +1090,6 @@ impl<'a> Pdf<'a> {
                 self.bytes.get(start..end).unwrap_or(&[]).to_vec()
             }
         };
-        
         
         if let Some(decryptor) = &self.decryptor {
             let is_xref = dict.name("Type") == Some("XRef");
@@ -1240,7 +1128,6 @@ impl<'a> Pdf<'a> {
                         break;
                     }
                     if lx.structural_ahead().is_some() {
-                        
                         
                         self.truncated.set(self.truncated.get() + 1);
                         break;
@@ -1289,8 +1176,6 @@ impl<'a> Pdf<'a> {
                 break;
             }
             
-            
-            
             if lx.peek_byte().is_none() {
                 self.truncated.set(self.truncated.get() + 1);
                 break;
@@ -1314,11 +1199,6 @@ impl<'a> Pdf<'a> {
         Ok(Obj::Dict(d))
     }
 
-    
-
-    
-    
-    
     pub fn decode_stream(&self, s: &Stream) -> Result<Vec<u8>, Error> {
         let mut data = s.raw.clone();
         let filters: Vec<String> = match s.dict.get("Filter") {
@@ -1326,10 +1206,6 @@ impl<'a> Pdf<'a> {
             Some(Obj::Array(a)) => a.iter().filter_map(|o| if let Obj::Name(n) = o { Some(n.clone()) } else { None }).collect(),
             _ => Vec::new(),
         };
-        
-        
-        
-        
         
         if filters.is_empty()
             && data.len() > 2
@@ -1350,7 +1226,6 @@ impl<'a> Pdf<'a> {
         for f in filters {
             data = match f.as_str() {
                 
-                
                 "FlateDecode" | "Fl" => {
                     let (body, adler) = zlib_parts(&data);
                     let out = inflate::inflate(body, MAX_STREAM).map_err(|e| match e {
@@ -1369,8 +1244,6 @@ impl<'a> Pdf<'a> {
                 "ASCII85Decode" | "A85" => ascii_85(&data)?,
                 "RunLengthDecode" | "RL" => run_length(&data),
                 
-                
-                
                 "LZWDecode" | "LZW" => {
                     let early_change =
                         parm_int(s.dict.get("DecodeParms").or_else(|| s.dict.get("DP")), "EarlyChange", 1) != 0;
@@ -1378,7 +1251,6 @@ impl<'a> Pdf<'a> {
                         .map_err(|e| Error::Pdf(format!("an LZW stream is damaged: {e:?}")))?
                 }
                 "DCTDecode" | "JPXDecode" | "CCITTFaxDecode" | "JBIG2Decode" => data,
-                
                 
                 "Crypt" => data,
                 other => return Err(Error::Pdf(format!("the stream filter {other} is not read"))),
@@ -1400,8 +1272,6 @@ impl<'a> Pdf<'a> {
         Ok(data)
     }
 
-    
-    
     pub fn pages(&self) -> Result<Vec<Page>, Error> {
         let mut out: Vec<Page> = Vec::new();
         let Some(cat) = self.catalog()? else { return Ok(out) };
@@ -1433,10 +1303,6 @@ impl<'a> Pdf<'a> {
         let resources = match d.get("Resources") {
             Some(r) => {
                 
-                
-                
-                
-                
                 let own = self.resolve(r)?.as_dict().cloned().unwrap_or_default();
                 let mut merged = inherited.clone();
                 for (key, value) in own.entries() {
@@ -1446,7 +1312,6 @@ impl<'a> Pdf<'a> {
             }
             None => inherited.clone(),
         };
-        
         
         let untyped_interior = d.name("Type").is_none() && d.get("Kids").is_some() && d.get("Contents").is_none();
         if d.name("Type") == Some("Pages") || untyped_interior {
@@ -1462,9 +1327,6 @@ impl<'a> Pdf<'a> {
         let mut contents: Vec<u8> = Vec::new();
         let names_contents = d.get("Contents").is_some();
         let mut read_any = false;
-        
-        
-        
         
         let resolved_contents = match d.get("Contents") {
             Some(value) => Some(self.resolve(value)?),
@@ -1502,8 +1364,6 @@ impl<'a> Pdf<'a> {
             None => {}
         }
         
-        
-        
         if names_contents && !read_any {
             self.contents_unread.set(self.contents_unread.get() + 1);
         }
@@ -1512,7 +1372,6 @@ impl<'a> Pdf<'a> {
         Ok(())
     }
 
-    
     pub fn page_count(&self) -> Result<usize, Error> {
         let Some(cat) = self.catalog()? else { return Ok(0) };
         let Some(pages) = cat.get("Pages") else { return Ok(0) };
@@ -1521,13 +1380,11 @@ impl<'a> Pdf<'a> {
         Ok(d.int("Count").unwrap_or(0).max(0) as usize)
     }
 
-    
     pub fn catalog(&self) -> Result<Option<Dict>, Error> {
         let Some(root) = self.trailer.get("Root") else { return Ok(None) };
         Ok(self.resolve(root)?.as_dict().cloned())
     }
 }
-
 
 fn zlib_parts(data: &[u8]) -> (&[u8], Option<u32>) {
     let cmf = data.first().copied().unwrap_or(0);
@@ -1546,10 +1403,8 @@ fn zlib_parts(data: &[u8]) -> (&[u8], Option<u32>) {
 
 pub(crate) fn adler32(data: &[u8]) -> u32 {
     
-    
     sigha_base::deflate::inflate::adler32(data)
 }
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Page {
@@ -1567,7 +1422,6 @@ fn be(bytes: &[u8]) -> u64 {
     }
     v
 }
-
 
 fn run_length(data: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(data.len() * 2);
@@ -1595,7 +1449,6 @@ fn run_length(data: &[u8]) -> Vec<u8> {
     out
 }
 
-
 fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
     let dict = match params {
         Some(Obj::Dict(d)) => Some(d),
@@ -1608,12 +1461,6 @@ fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
         _ => default,
     }
 }
-
-
-
-
-
-
 
 fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out: Vec<u8> = Vec::new();
@@ -1679,7 +1526,6 @@ fn ascii_hex(data: &[u8]) -> Vec<u8> {
     out
 }
 
-
 fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
     let predictor = p.int("Predictor").unwrap_or(1);
     if predictor <= 1 {
@@ -1689,9 +1535,6 @@ fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
     let bpc = p.int("BitsPerComponent").unwrap_or(8).max(1) as usize;
     let columns = p.int("Columns").unwrap_or(1).max(1) as usize;
     let bpp = colors.saturating_mul(bpc).div_ceil(8);
-    
-    
-    
     
     let row = columns
         .saturating_mul(colors)
@@ -1751,4 +1594,3 @@ fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
     }
     Ok(out)
 }
-

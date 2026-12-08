@@ -1,26 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::bits::Rbsp;
 use crate::media::video::h264::cavlc::BlockKind;
 use crate::media::video::h264::cavlc_tables as t;
-
-
 
 fn max_num_coeff(kind: BlockKind) -> usize {
     match kind {
@@ -30,7 +10,6 @@ fn max_num_coeff(kind: BlockKind) -> usize {
     }
 }
 
-
 fn write_vlc(w: &mut Rbsp, table: &[(u32, u8, u32)], value: u32) {
     for &(bits, len, v) in table {
         if v == value {
@@ -38,8 +17,6 @@ fn write_vlc(w: &mut Rbsp, table: &[(u32, u8, u32)], value: u32) {
             return;
         }
     }
-    
-    
     
     panic!("cavlc: no codeword for value {value} in a table of {} rows", table.len());
 }
@@ -55,7 +32,6 @@ fn coeff_token_table(n_c: i32) -> &'static [(u32, u8, (u32, u32))] {
     }
 }
 
-
 fn write_coeff_token(w: &mut Rbsp, n_c: i32, total_coeff: usize, trailing_ones: usize) {
     let table = coeff_token_table(n_c);
     let want = (total_coeff as u32, trailing_ones as u32);
@@ -68,7 +44,6 @@ fn write_coeff_token(w: &mut Rbsp, n_c: i32, total_coeff: usize, trailing_ones: 
     panic!("cavlc: no coeff_token codeword for {want:?} at nC {n_c}");
 }
 
-
 fn suffix_size(prefix: u32, suffix_length: u32) -> u32 {
     if prefix == 14 && suffix_length == 0 {
         4
@@ -78,11 +53,6 @@ fn suffix_size(prefix: u32, suffix_length: u32) -> u32 {
         suffix_length
     }
 }
-
-
-
-
-
 
 fn decoded_level_code(prefix: u32, suffix: u32, suffix_length: u32) -> i64 {
     let mut code = ((prefix.min(15) as i64) << suffix_length) + suffix as i64;
@@ -94,13 +64,6 @@ fn decoded_level_code(prefix: u32, suffix: u32, suffix_length: u32) -> i64 {
     }
     code
 }
-
-
-
-
-
-
-
 
 fn write_level(w: &mut Rbsp, level: i32, code_adjust: i64, suffix_length: &mut u32) {
     
@@ -115,8 +78,6 @@ fn write_level(w: &mut Rbsp, level: i32, code_adjust: i64, suffix_length: &mut u
         let bits = suffix_size(prefix, *suffix_length);
         let base = decoded_level_code(prefix, 0, *suffix_length);
         let s = code - base;
-        
-        
         
         if s >= 0 && if bits == 0 { s == 0 } else { s < (1i64 << bits) } {
             break (bits, s as u32);
@@ -177,12 +138,6 @@ fn run_before_table(zeros_left: usize) -> &'static [(u32, u8, u32)] {
     }
 }
 
-
-
-
-
-
-
 pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i32) -> usize {
     let max = max_num_coeff(kind);
     
@@ -198,8 +153,6 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
         return 0;
     }
 
-    
-    
     let mut trailing_ones = 0usize;
     for &(_, level) in coeffs.iter().rev() {
         if level.abs() == 1 && trailing_ones < 3 {
@@ -210,21 +163,16 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
     }
     write_coeff_token(w, n_c, total_coeff, trailing_ones);
 
-    
-    
     for &(_, level) in coeffs.iter().rev().take(trailing_ones) {
         w.put((level < 0) as u64, 1);
     }
 
-    
-    
     let mut suffix_length: u32 = if total_coeff > 10 && trailing_ones < 3 { 1 } else { 0 };
     for (i, &(_, level)) in coeffs.iter().rev().skip(trailing_ones).enumerate() {
         let adjust = if i == 0 && trailing_ones < 3 { -2 } else { 0 };
         write_level(w, level, adjust, &mut suffix_length);
     }
 
-    
     let total_zeros = if total_coeff < max {
         let last = coeffs[total_coeff - 1].0;
         let zeros = last + 1 - total_coeff;
@@ -236,7 +184,6 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
     let mut zeros_left = total_zeros;
     for i in 0..total_coeff.saturating_sub(1) {
         
-        
         let (pos, _) = coeffs[total_coeff - 1 - i];
         let (next_pos, _) = coeffs[total_coeff - 2 - i];
         let run = pos - next_pos - 1;
@@ -247,4 +194,3 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
     }
     total_coeff
 }
-

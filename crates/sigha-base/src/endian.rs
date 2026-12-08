@@ -1,19 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::io::{self, Read, Write};
-
-
 
 pub trait ByteOrder: Copy {
     fn read_u16(buf: &[u8]) -> u16;
@@ -24,20 +9,11 @@ pub trait ByteOrder: Copy {
     fn write_u32(buf: &mut [u8], n: u32);
 }
 
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LittleEndian;
 
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BigEndian;
-
-
-
-
-
-
-
 
 impl ByteOrder for LittleEndian {
     fn read_u16(buf: &[u8]) -> u16 {
@@ -101,7 +77,6 @@ impl ByteOrder for BigEndian {
     }
 }
 
-
 pub trait ReadBytesExt: Read {
     fn read_u8(&mut self) -> io::Result<u8> {
         let mut buf = [0u8; 1];
@@ -115,8 +90,6 @@ pub trait ReadBytesExt: Read {
         Ok(T::read_u16(&buf))
     }
 
-    
-    
     fn read_u24<T: ByteOrder>(&mut self) -> io::Result<u32> {
         let mut buf = [0u8; 3];
         self.read_exact(&mut buf)?;
@@ -135,7 +108,6 @@ pub trait ReadBytesExt: Read {
 }
 
 impl<R: Read + ?Sized> ReadBytesExt for R {}
-
 
 pub trait WriteBytesExt: Write {
     fn write_u8(&mut self, n: u8) -> io::Result<()> {
@@ -166,4 +138,3 @@ pub trait WriteBytesExt: Write {
 }
 
 impl<W: Write + ?Sized> WriteBytesExt for W {}
-

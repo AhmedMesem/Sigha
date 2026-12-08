@@ -1,32 +1,18 @@
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
-
 
 pub const INTRA_PLANAR: u32 = 0;
 pub const INTRA_DC: u32 = 1;
 pub const INTRA_ANGULAR_MIN: u32 = 2;
 pub const INTRA_ANGULAR_MAX: u32 = 34;
 
-
 const INTRA_PRED_ANGLE: [i32; 33] = [
     32, 26, 21, 17, 13, 9, 5, 2, 0, -2, -5, -9, -13, -17, -21, -26, -32, -26, -21, -17, -13, -9,
     -5, -2, 0, 2, 5, 9, 13, 17, 21, 26, 32,
 ];
 
-
 const INV_ANGLE: [i32; 15] = [
     -4096, -1638, -910, -630, -482, -390, -315, -256, -315, -390, -482, -630, -910, -1638, -4096,
 ];
-
 
 fn intra_hor_ver_dist_thres(n_tbs: usize) -> i32 {
     match n_tbs {
@@ -36,14 +22,12 @@ fn intra_hor_ver_dist_thres(n_tbs: usize) -> i32 {
     }
 }
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Flags {
     pub intra_boundary_filtering_disabled: bool,
     pub strong_intra_smoothing_enabled: bool,
     pub intra_smoothing_disabled: bool,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Neighbours {
@@ -57,9 +41,7 @@ pub struct Neighbours {
 
 impl Neighbours {
     
-    
     pub fn new(n_tbs: usize) -> Self {
-        
         
         let len = 2 * n_tbs + 1;
         Neighbours {
@@ -70,7 +52,6 @@ impl Neighbours {
         }
     }
 
-    
     fn p_top(&self, x: i32) -> i32 {
         self.top[(x + 1) as usize]
     }
@@ -79,7 +60,6 @@ impl Neighbours {
         self.left[(y + 1) as usize]
     }
 
-    
     pub fn substitute(&mut self, n_tbs: usize, bit_depth: u32) {
         let all_unavailable = !self.top_available.iter().any(|a| *a)
             && !self.left_available.iter().any(|a| *a);
@@ -133,8 +113,6 @@ impl Neighbours {
         self.left_available.iter_mut().for_each(|a| *a = true);
     }
 
-    
-    
     pub fn filter(
         &self,
         n_tbs: usize,
@@ -192,8 +170,6 @@ impl Neighbours {
         out
     }
 
-    
-    
     pub fn predict(
         &self,
         n_tbs: usize,
@@ -213,7 +189,6 @@ impl Neighbours {
         }
     }
 
-    
     fn planar(&self, n_tbs: usize) -> Vec<i32> {
         let n = n_tbs as i32;
         let mut out = vec![0i32; n_tbs * n_tbs];
@@ -230,7 +205,6 @@ impl Neighbours {
         out
     }
 
-    
     fn dc(&self, n_tbs: usize, c_idx: usize, flags: Flags) -> Vec<i32> {
         let mut sum = n_tbs as i32;
         for x in 0..n_tbs {
@@ -254,7 +228,6 @@ impl Neighbours {
         out
     }
 
-    
     fn angular(
         &self,
         n_tbs: usize,
@@ -368,4 +341,3 @@ impl Neighbours {
         Ok(out)
     }
 }
-

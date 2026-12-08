@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 use super::nal::{kind, Bits, Nal};
 use super::pps::Pps;
 use super::sps::{parse_st_ref_pic_set, ShortTermRps, Sps};
@@ -67,7 +59,6 @@ impl SliceHeader {
         (16..=23).contains(&nal_kind)
     }
 
-    
     pub fn rap_pic(nal_kind: u8) -> bool {
         Self::is_irap(nal_kind)
     }
@@ -201,9 +192,6 @@ impl SliceHeader {
             }
             if pps.lists_modification_present {
                 
-                
-                
-                
                 let num_pic_total_curr = h.short_term_rps.used_s0.iter().filter(|&&u| u).count()
                     + h.short_term_rps.used_s1.iter().filter(|&&u| u).count();
                 if num_pic_total_curr > 1 {
@@ -285,9 +273,7 @@ impl SliceHeader {
         Ok(h)
     }
 
-    
     pub fn slice_qp(&self, pps: &Pps) -> i32 {
         26 + pps.init_qp_minus26 + self.slice_qp_delta
     }
 }
-

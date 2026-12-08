@@ -1,17 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::{convert, Args};
-
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -19,14 +6,8 @@ pub enum Plan {
     Convert { input: String, target: String },
 }
 
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Usage(pub String);
-
-
-
-
-
 
 pub fn plan(args: &[String]) -> Result<Plan, Usage> {
     match args {
@@ -41,11 +22,6 @@ pub fn plan(args: &[String]) -> Result<Plan, Usage> {
         _ => Err(Usage(format!("{} paths were given: a conversion takes one input and one output", args.len()))),
     }
 }
-
-
-
-
-
 
 pub fn convert_paths(args: &[String]) -> i32 {
     let plan = match plan(args) {

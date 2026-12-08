@@ -1,21 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::cavlc::{self, BlockKind};
 use super::frame::Frame;
 use super::mb::{MbKind, Macroblock, PPartition, SubPartition};
@@ -27,9 +9,6 @@ use super::slice::{PredWeights, Weight};
 use super::transform;
 use crate::media::util::{err, Result};
 
-
-
-
 fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     match (left, top) {
         (Some(l), Some(t)) => ((l + t + 1) >> 1) as i32,
@@ -38,19 +17,11 @@ fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     }
 }
 
-
-
 fn luma4x4_position(blk: usize) -> (usize, usize) {
     let quadrant = blk / 4;
     let inside = blk % 4;
     ((quadrant % 2) * 2 + inside % 2, (quadrant / 2) * 2 + inside / 2)
 }
-
-
-
-
-
-
 
 pub(super) fn pick<'a>(refs: &[&'a Frame], idx: u32) -> Result<&'a Frame> {
     match refs.get(idx as usize) {
@@ -62,12 +33,6 @@ pub(super) fn pick<'a>(refs: &[&'a Frame], idx: u32) -> Result<&'a Frame> {
     }
 }
 
-
-
-
-
-
-
 fn weighted(sample: i32, log2: u32, w: i32, o: i32) -> i32 {
     let v = if log2 >= 1 {
         ((sample * w + (1 << (log2 - 1))) >> log2) + o
@@ -76,9 +41,6 @@ fn weighted(sample: i32, log2: u32, w: i32, o: i32) -> i32 {
     };
     v.clamp(0, 255)
 }
-
-
-
 
 fn weight_for<'a>(
     weights: Option<&'a PredWeights>,
@@ -93,11 +55,6 @@ fn weight_for<'a>(
         )),
     }
 }
-
-
-
-
-
 
 pub(super) fn weight_block(
     block: &mut [i32],
@@ -117,21 +74,12 @@ pub(super) fn weight_block(
     Ok(())
 }
 
-
-
 pub fn supported(partition: PPartition) -> bool {
     matches!(
         partition,
         PPartition::P16x16 | PPartition::P16x8 | PPartition::P8x16 | PPartition::P8x8
     )
 }
-
-
-
-
-
-
-
 
 pub fn reconstruct_inter(
     rbsp: &mut Rbsp,
@@ -179,10 +127,6 @@ pub fn reconstruct_inter(
     let (cx, cy) = (mb_x * 8, mb_y * 8);
     let scaling = transform::scaling_for(false);
 
-    
-    
-    
-    
     let mut pred = [0i32; 256];
     for ((cell, mv), idx) in cells.iter().zip(mvs).zip(ref_idxs) {
         let w = cell.across * 4;
@@ -196,8 +140,6 @@ pub fn reconstruct_inter(
             *mv,
         );
         
-        
-        
         weight_block(&mut block, weights, *idx, 0)?;
         for yy in 0..h {
             for xx in 0..w {
@@ -205,14 +147,6 @@ pub fn reconstruct_inter(
             }
         }
     }
-    
-    
-    
-    
-    
-    
-    
-    
     
     let mut pred_c = [[0i32; 64]; 2];
     for ((cell, mv), idx) in cells.iter().zip(mvs).zip(ref_idxs) {
@@ -236,10 +170,6 @@ pub fn reconstruct_inter(
             }
         }
     }
-    
-    
-    
-    
     
     for blk in 0..16usize {
         let (bx, by) = luma4x4_position(blk);
@@ -272,8 +202,6 @@ pub fn reconstruct_inter(
         }
     }
 
-    
-    
     let qp_c = [
         0,
         transform::chroma_qp(qp, pps.chroma_qp_index_offset),
@@ -317,9 +245,6 @@ pub fn reconstruct_inter(
             for bx in 0..2 {
                 let mut block = ac_levels[plane][by * 2 + bx];
                 block[0] = dc[plane][by * 2 + bx];
-                
-                
-                
                 
                 transform::dequantise_ac(&mut block, qp_c[plane], &scaling);
                 transform::inverse_transform(&mut block);

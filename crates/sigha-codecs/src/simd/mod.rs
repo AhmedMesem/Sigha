@@ -1,14 +1,6 @@
 #![allow(unsafe_code)]
 
-
-
-
-
-
 pub mod sad;
-
-
-
 
 pub fn butterfly_scalar(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) {
     for k in 0..lo_r.len() {
@@ -19,16 +11,12 @@ pub fn butterfly_scalar(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi
     }
 }
 
-
 pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) {
     let n = lo_r.len();
     assert!(lo_i.len() == n && hi_r.len() == n && hi_i.len() == n && wr.len() == n && wi.len() == n);
     #[cfg(target_arch = "x86_64")]
     {
         if n % 8 == 0 && std::is_x86_feature_detected!("avx") {
-            
-            
-            
             
             unsafe { butterfly_avx(lo_r, lo_i, hi_r, hi_i, wr, wi) };
             return;
@@ -60,4 +48,3 @@ unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi
         k += 8;
     }
 }
-

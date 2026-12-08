@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -34,11 +19,9 @@ static NS: [AtomicU64; 5] = [
     AtomicU64::new(0),
 ];
 
-
 pub fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("SIGHA_PDF_PROF").is_some())
 }
-
 
 pub fn add(stage: usize, ns: u64) {
     if on() {
@@ -46,12 +29,9 @@ pub fn add(stage: usize, ns: u64) {
     }
 }
 
-
 pub fn stage_ns(stage: usize) -> u64 {
     NS[stage].load(Ordering::Relaxed)
 }
-
-
 
 pub struct Guard(Option<Instant>, usize);
 
@@ -66,8 +46,6 @@ impl Drop for Guard {
 pub fn guard(stage: usize) -> Guard {
     Guard(if on() { Some(Instant::now()) } else { None }, stage)
 }
-
-
 
 pub fn report() {
     if !on() {

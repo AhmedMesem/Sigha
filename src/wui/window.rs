@@ -1,21 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::time::Instant;
-
 
 use crate::util::Res;
 
@@ -37,9 +20,7 @@ pub struct DemoOpts {
     pub width: u32,
     pub height: u32,
     
-    
     pub size_set: bool,
-    
     
     pub tick: Option<u32>,
 }
@@ -64,14 +45,12 @@ struct Stats {
     build_ms: Vec<f32>,
     render_ms: Vec<f32>,
     
-    
     shape_ms: Vec<f32>,
     raster_ms: Vec<f32>,
     upload_ms: Vec<f32>,
     expand_ms: Vec<f32>,
     submit_ms: Vec<f32>,
     present_ms: Vec<f32>,
-    
     
     first: Option<[f32; 7]>,
     rendered: u32,
@@ -83,12 +62,6 @@ struct Stats {
 }
 
 struct State {
-    
-    
-    
-    
-    
-    
     
     gfx: Box<dyn Backend>,
     window: Win,
@@ -105,61 +78,30 @@ pub struct Shell {
     state: Option<State>,
     frames: u32,
     
-    
-    
-    
-    
-    
     shot_settle: u32,
     started: Instant,
     stats: Stats,
     
-    
     not_ready_since: Option<Instant>,
-    
     
     trace: bool,
     
     ctrl: bool,
     
-    
-    
     no_blit: bool,
-    
-    
     
     last_scene_offset: Option<f32>,
     
     idle_deadline: Option<Instant>,
     
-    
-    
-    
     redraw_at: Option<Instant>,
     
     input_flight: InputFlight,
     
-    
-    
     exit_reason: Option<&'static str>,
-    
-    
-    
     
     clipboard: Option<Clip>,
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn fallback_logical(
     requested: (u32, u32),
@@ -174,7 +116,6 @@ pub fn fallback_logical(
         let (lw, lh) = (ow / scale, oh / scale);
         if lw > 0 && lh > 0 {
             
-            
             let cap_w = (lw * 4 / 5).max((MIN_W as u32).min(lw));
             let cap_h = (lh * 4 / 5).max((MIN_H as u32).min(lh));
             w = w.min(cap_w);
@@ -184,18 +125,11 @@ pub fn fallback_logical(
     (w.max(1), h.max(1))
 }
 
-
-
-
-
-
-
 enum Clip {
     #[cfg(target_os = "linux")]
     X11(crate::wui::x11::X11),
     #[cfg(target_os = "linux")]
     Wayland,
-    
     
     #[cfg(windows)]
     Win32,
@@ -224,28 +158,20 @@ impl Clip {
             }
         }
         
-        
-        
         eprintln!("wui: no clipboard this session: {}", notes.join("; "));
         None
     }
 
-    
     #[cfg(windows)]
     fn open() -> Option<Clip> {
         Some(Clip::Win32)
     }
 
-    
     #[cfg(target_os = "macos")]
     fn open() -> Option<Clip> {
         Some(Clip::Mac)
     }
 
-    
-    
-    
-    
     #[allow(dead_code)]
     fn write_text(&mut self, _text: &str) -> bool {
         match self {
@@ -275,33 +201,21 @@ impl Clip {
     }
 }
 
-
-
 pub const MIN_W: f64 = 640.0;
 pub const MIN_H: f64 = 430.0;
-
 
 const NOT_READY_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Shell {
     pub fn new(opts: DemoOpts, fonts: Fonts) -> Shell {
         
-        
-        
-        
         let mut demo = Demo::new();
-        
-        
-        
-        
         
         if opts.shot.is_none() && opts.bench.is_none() && std::env::var_os("SIGHA_DEMO").is_none() {
             demo.restore_session();
         }
         
-        
         let clipboard = Clip::open();
-        
         
         let opts_idle = opts
             .idle
@@ -328,20 +242,6 @@ impl Shell {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn scroll_repaint(
         dirty: (f32, f32, f32, f32),
         rect: (f32, f32, f32, f32),
@@ -398,8 +298,6 @@ impl Shell {
             Some(o) => (strip.0.min(o.0), strip.1.min(o.1), strip.2.max(o.2), strip.3.max(o.3)),
         };
         
-        
-        
         let (ax0, ay0) = (ax0.max(0) as u32, ay0.max(0) as u32);
         let (ax1, ay1) = (ax1.max(0) as u32, ay1.max(0) as u32);
         if ax0 >= ax1 || ay0 >= ay1 {
@@ -408,19 +306,6 @@ impl Shell {
         Some((ax0, ay0, ax1 - ax0, ay1 - ay0))
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn frame_damage(
         dirty: Option<(f32, f32, f32, f32)>,
         forced: bool,
@@ -432,11 +317,6 @@ impl Shell {
         dirty
     }
 
-    
-    
-    
-    
-    
     fn offset_to_compare(last: Option<f32>, forced: bool) -> Option<f32> {
         if forced {
             None
@@ -513,30 +393,13 @@ impl Shell {
         union
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn leaving(&mut self, why: &'static str) {
         self.exit_reason = Some(why);
-        
-        
-        
         
         self.demo.save_session();
         eprintln!("wui: exiting: {why} (frames drawn: {})", self.frames);
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn scene_dense_text(be: &mut dyn Backend, size: (f32, f32), scale: f32) -> Vec<Cmd> {
         let (w, h) = size;
         let scale = if scale > 0.0 { scale } else { 1.0 };
@@ -616,12 +479,6 @@ impl Shell {
         cmds
     }
 
-    
-    
-    
-    
-    
-    
     fn scene_clip_probe(be: &mut dyn Backend, size: (f32, f32), scale: f32) -> Vec<Cmd> {
         let (w, h) = size;
         let scale = if scale > 0.0 { scale } else { 1.0 };
@@ -690,9 +547,6 @@ impl Shell {
         cmds
     }
 
-    
-    
-    
     fn scroll_offset() -> f32 {
         std::env::var("SIGHA_SCROLL")
             .ok()
@@ -701,12 +555,6 @@ impl Shell {
             .unwrap_or(0.0)
     }
 
-    
-    
-    
-    
-    
-    
     fn scroll_sequence() -> Option<Vec<f32>> {
         Self::parse_scroll_sequence(&std::env::var("SIGHA_SCROLL_SEQ").ok()?)
     }
@@ -724,12 +572,6 @@ impl Shell {
         }
     }
 
-    
-    
-    
-    
-    
-    
     fn scene_scroll(
         be: &mut dyn Backend,
         size: (f32, f32),
@@ -742,7 +584,6 @@ impl Shell {
         let head = 56.0;
         let mut cmds: Vec<Cmd> = Vec::with_capacity(4000);
         cmds.push(Cmd::Rect { x: 0.0, y: 0.0, w, h, color: [0.09, 0.09, 0.12, 1.0] });
-        
         
         let px = side + 24.0;
         cmds.push(Cmd::RoundRect {
@@ -853,11 +694,6 @@ impl Shell {
         (cmds, Some((0.0, vp_y, side, vp_h)))
     }
 
-    
-    
-    
-    
-    
     fn scene_page(
         be: &mut dyn Backend,
         size: (f32, f32),
@@ -876,7 +712,6 @@ impl Shell {
             r: 10.0,
             color: [0.16, 0.16, 0.2, 1.0],
         });
-        
         
         let cx = 48.0;
         let cy = 40.0;
@@ -953,8 +788,6 @@ impl Shell {
                 None => Self::scroll_offset() + self.frames as f32,
             };
             
-            
-            
             let prev = Self::offset_to_compare(self.last_scene_offset, state.prev_cmds.is_empty());
             self.last_scene_offset = Some(offset);
             let (cmds, moved) = if scene == "scroll" {
@@ -962,8 +795,6 @@ impl Shell {
             } else {
                 Self::scene_page(&mut *state.gfx, size_log, scale, offset)
             };
-            
-            
             
             if let (Some(rect), Some(p)) = (moved, prev) {
                 let d = offset - p;
@@ -973,10 +804,6 @@ impl Shell {
             }
             (cmds, 0u32)
         } else {
-            
-            
-            
-            
             
             if self.opts.bench.is_some() {
                 if let Some(dy) = std::env::var("SIGHA_SCROLL_PER_FRAME")
@@ -996,9 +823,6 @@ impl Shell {
 
         let Some(state) = &mut self.state else { return };
 
-        
-        
-        
         let hint = self.demo.take_scroll_hint();
         let dirty_log = Self::frame_damage(
             Self::dirty_region(&state.prev_cmds, &cmds),
@@ -1034,9 +858,6 @@ impl Shell {
 
         let t1 = Instant::now();
         
-        
-        
-        
         let (surf_w, surf_h) = state.gfx.physical_size();
         if surf_w == 0 || surf_h == 0 {
             
@@ -1054,18 +875,7 @@ impl Shell {
         let y0 = y0.min(y1.saturating_sub(1));
         let dirty_phys = (x0, y0, x1 - x0, y1 - y0);
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
         let mut dirty_arg = if state.gfx.keeps_its_frame() { Some(dirty_phys) } else { None };
-        
-        
         
         if damage_log() {
             eprintln!(
@@ -1087,9 +897,6 @@ impl Shell {
             );
             let dy = (moved * scale).round() as i32;
             let repaint = Shell::scroll_repaint(dirty_log, rect, m, dy);
-            
-            
-            
             
             let worth_it = blit_is_worth_it(repaint, dirty_log, scale);
             let took = dy != 0 && repaint.is_some() && worth_it && state.gfx.scroll_blit(m, dy);
@@ -1113,9 +920,6 @@ impl Shell {
             }
             Err(RenderFail::NotReady) => {
                 
-                
-                
-                
                 let since = self.not_ready_since.get_or_insert_with(Instant::now);
                 if since.elapsed() > NOT_READY_LIMIT {
                     eprintln!(
@@ -1138,13 +942,8 @@ impl Shell {
             }
         }
         
-        
         let render_ms = t1.elapsed().as_secs_f32() * 1000.0;
         if let Some((t, events, rounds)) = self.input_flight.finish() {
-            
-            
-            
-            
             
             let total = t.elapsed().as_secs_f64() * 1000.0;
             let queue = self
@@ -1203,12 +1002,10 @@ impl Shell {
         self.stats.rendered += 1;
         if self.stats.rendered == 1 {
             
-            
             let first_ms = build_ms + render_ms;
             crate::prof::add(crate::prof::FIRST_FRAME, (first_ms as f64 * 1e6) as u64);
             crate::prof::report();
         }
-        
         
         if self.stats.rendered == 1 {
             if let Ok(n) = std::env::var("SIGHA_LAYOUT_BENCH") {
@@ -1232,8 +1029,6 @@ impl Shell {
             let up_ms = frame_stats.upload_ms;
             let (scroll, scroll_max, content, viewport) = self.demo.bench_scroll_state();
             
-            
-            
             if n % Self::bench_every() == 0 {
                 println!(
                     "frame {n}: build {build_ms:.3}ms upload {up_ms:.3}ms render {render_ms:.2}ms uploads {uploads} dirty {area:.1}% scroll {scroll:.0}/{scroll_max:.0} c {content:.0} v {viewport:.0}"
@@ -1242,9 +1037,6 @@ impl Shell {
         }
     }
 
-    
-    
-    
     fn bench_every() -> u32 {
         std::env::var("SIGHA_BENCH_EVERY")
             .ok()
@@ -1371,15 +1163,6 @@ impl Shell {
     }
 }
 
-
-
-
-
-
-
-
-
-
 fn damage_log() -> bool {
     std::env::var_os("SIGHA_DAMAGE_LOG").is_some() || std::env::var_os("SIGHA_CPU_DAMAGE_LOG").is_some()
 }
@@ -1390,11 +1173,6 @@ fn shot_extra_frames() -> u32 {
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(0)
 }
-
-
-
-
-
 
 fn shot_press() -> Option<(f32, f32, MouseButton)> {
     let raw = std::env::var("SIGHA_SHOT_PRESS").ok()?;
@@ -1438,15 +1216,7 @@ impl InputFlight {
 
 impl Shell {
     
-    
-    
-    
-    
     fn on_input(&mut self, ev: Event) -> bool {
-        
-        
-        
-        
         
         if ev == Event::Expose {
             self.on_expose();
@@ -1458,13 +1228,9 @@ impl Shell {
         }
         self.input_flight.event(Instant::now());
         
-        
-        
         if let Event::Modifiers { ctrl, .. } = &ev {
             self.ctrl = *ctrl;
         }
-        
-        
         
         if let Event::KeyCode { code, pressed: true } = &ev {
             let action = shortcut_action(self.ctrl, Some(*code));
@@ -1502,7 +1268,6 @@ impl Shell {
         false
     }
 
-    
     fn run_shortcut(&mut self, action: &str) {
         match action {
             "open-files" => self.demo.open_files(),
@@ -1511,7 +1276,6 @@ impl Shell {
             "toggle-hidden" => self.demo.toggle_hidden(),
             "paste" => {
                 self.demo.handle(&Event::PasteRequested);
-                
                 
                 let text = self.clipboard.as_mut().and_then(|x| x.read_text());
                 if let Some(text) = text {
@@ -1525,12 +1289,6 @@ impl Shell {
         }
     }
 
-    
-    
-    
-    
-    
-    
     fn exposed(prev: &mut Vec<Cmd>) -> bool {
         prev.clear();
         true
@@ -1552,8 +1310,6 @@ impl Shell {
             
             s.prev_cmds.clear();
             
-            
-            
             let after = s.gfx.physical_size();
             eprintln!(
                 "wui: resized {width}x{height}, surface {before:?} -> {after:?}, size_log {:.0}x{:.0}",
@@ -1563,7 +1319,6 @@ impl Shell {
         }
     }
 
-    
     fn on_scale(&mut self, scale_factor: f64) {
         if let Some(s) = &mut self.state {
             s.scale = if scale_factor > 0.0 {
@@ -1571,8 +1326,6 @@ impl Shell {
             } else {
                 s.scale
             };
-            
-            
             
             let (pw, ph) = s.window.inner_size();
             if pw > 0 && ph > 0 {
@@ -1589,25 +1342,9 @@ impl Shell {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn open(&mut self, win: Win) -> bool {
         let (width, height) = win.inner_size();
         let handles = win.raw_handles();
-        
-        
-        
-        
-        
-        
-        
-        
-        
         
         let asked = std::env::var("SIGHA_BACKEND").ok();
         let known = matches!(asked.as_deref(), None | Some("vulkan") | Some("cpu"));
@@ -1659,9 +1396,6 @@ impl Shell {
                     if cpu_err.is_empty() { "not tried" } else { cpu_err.as_str() },
                 );
                 
-                
-                
-                
                 if let Some(req) = asked.as_deref().filter(|_| known) {
                     let err = if req == "vulkan" { vk_err.as_str() } else { cpu_err.as_str() };
                     eprintln!("wui: {}", crate::gfx_backend::init_failure(req, err));
@@ -1684,16 +1418,10 @@ impl Shell {
             std::process::exit(2);
         }
         
-        
         println!("wui: window backend {}, gpu {}", win.backend_name(), gfx.description());
-        
-        
-        
         
         let chosen = gfx.kind();
         let requested = asked.clone();
-        
-        
         
         let why = match asked.as_deref() {
             Some(v) => format!("asked for {v}"),
@@ -1706,17 +1434,11 @@ impl Shell {
         };
         println!("wui: backend {chosen}: {why}");
         
-        
-        
         if let Err(why) = crate::gfx_backend::backend_ok(requested.as_deref(), chosen) {
             eprintln!("wui: {why}");
             self.leaving("backend choice refused");
             std::process::exit(2);
         }
-        
-        
-        
-        
         
         let forced_scale = std::env::var("SIGHA_SCALE")
             .ok()
@@ -1740,8 +1462,6 @@ impl Shell {
         });
         if let Some(s) = &self.state {
             
-            
-            
             let (sw, sh) = s.gfx.physical_size();
             eprintln!(
                 "wui: surface {sw}x{sh}, inner {pw}x{ph}, visible {}, scale {scale} from {scale_source}",
@@ -1752,9 +1472,6 @@ impl Shell {
         false
     }
 
-    
-    
-    
     fn backend_failed(&mut self) -> bool {
         self.leaving("gpu init failed");
         if self.opts.shot.is_some() {
@@ -1766,17 +1483,9 @@ impl Shell {
 
 }
 
-
-
-
-
-
-
-
 fn own_session() -> Option<&'static str> {
     #[cfg(windows)]
     {
-        
         
         return Some("win32");
     }
@@ -1797,14 +1506,6 @@ fn own_session() -> Option<&'static str> {
     }
 }
 
-
-
-
-
-
-
-
-
 fn after_failed_open(kind: &'static str, display_set: bool) -> Option<&'static str> {
     if kind == "wayland" && display_set {
         Some("x11")
@@ -1812,10 +1513,6 @@ fn after_failed_open(kind: &'static str, display_set: bool) -> Option<&'static s
         None
     }
 }
-
-
-
-
 
 fn open_window_with_fallback(
     kind: &'static str,
@@ -1836,13 +1533,6 @@ fn open_window_with_fallback(
         },
     }
 }
-
-
-
-
-
-
-
 
 fn open_own_window(kind: &str, opts: &DemoOpts) -> Result<Win, String> {
     #[cfg(target_os = "linux")]
@@ -1878,9 +1568,6 @@ fn open_own_window(kind: &str, opts: &DemoOpts) -> Result<Win, String> {
     }
 }
 
-
-
-
 fn event_kind(ev: &Event) -> &'static str {
     match ev {
         Event::PointerMove { .. } => "move",
@@ -1901,17 +1588,9 @@ fn event_kind(ev: &Event) -> &'static str {
     }
 }
 
-
-
-
-
-
-
-
 fn owes_frame(woke: bool, jobs_running: bool) -> bool {
     woke || jobs_running
 }
-
 
 fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
     let mut shell = Shell::new(opts, fonts);
@@ -1921,8 +1600,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
         return Ok(());
     }
     
-    
-    
     let mut first = false;
     shell.render_frame(&mut first);
     if first {
@@ -1930,9 +1607,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
     }
     shell.frames += 1;
     let busy = shell.opts.shot.is_some() || shell.opts.bench.is_some();
-    
-    
-    
     
     let input_trace = std::env::var_os("SIGHA_INPUT_TRACE").is_some();
     if input_trace {
@@ -1951,9 +1625,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
     }
     loop {
         
-        
-        
-        
         let timeout = if busy {
             Some(std::time::Duration::from_millis(0))
         } else if let Some(dl) = shell.idle_deadline {
@@ -1964,7 +1635,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
         } else {
             None
         };
-        
         
         let timeout = match (&shell.state, timeout) {
             (Some(s), t) if s.window.polls() => {
@@ -1982,7 +1652,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
         let ready = wake::wait(&fds, timeout)?;
         let woke = ready.contains(&waker.fd());
         waker.drain();
-        
         
         let pumped = match &mut shell.state {
             Some(s) => s.window.pump(),
@@ -2030,13 +1699,9 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                 break;
             }
             
-            
-            
-            
             if let Some(path) = shell.opts.shot.clone() {
                 let n = shell.frames;
                 if n == 6 {
-                    
                     
                     if let Some((x, y, button)) = shot_press() {
                         shell.demo.handle(&Event::PointerMove { x, y });
@@ -2044,11 +1709,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                         shell.demo.handle(&Event::PointerUp { x, y, button });
                     }
                 } else if n >= 8 + shot_extra_frames() {
-                    
-                    
-                    
-                    
-                    
                     
                     if shell.demo.jobs_running() && shell.shot_settle > 0 {
                         shell.shot_settle -= 1;
@@ -2061,7 +1721,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                     match shell.save_shot(&path) {
                         Ok(()) => shell.leaving("shot saved"),
                         Err(e) => {
-                            
                             
                             eprintln!("wui: shot failed: {e}");
                             std::process::exit(3);
@@ -2096,8 +1755,6 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
 pub fn run(opts: DemoOpts, fonts: Fonts) -> Res<()> {
     let Some(kind) = own_session() else {
         
-        
-        
         if opts.shot.is_some() {
             return headless_shot(opts, fonts);
         }
@@ -2107,18 +1764,6 @@ pub fn run(opts: DemoOpts, fonts: Fonts) -> Res<()> {
     println!("wui: loop ours ({kind})");
     run_own_loop(opts, fonts, win)
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
     let path = opts.shot.clone().ok_or_else(|| "no shot path".to_string())?;
@@ -2165,13 +1810,6 @@ pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
     Ok(())
 }
 
-
-
-
-
-
-
-
 fn write_shot(path: &str, w: u32, h: u32, rgba: Vec<u8>) -> Res<()> {
     let pix = crate::pix::Rgba8::from_raw(w, h, rgba)
         .ok_or_else(|| "shot buffer size mismatch".to_string())?;
@@ -2179,16 +1817,6 @@ fn write_shot(path: &str, w: u32, h: u32, rgba: Vec<u8>) -> Res<()> {
         .map_err(|e| format!("save {path}: {e}"))?;
     Ok(())
 }
-
-
-
-
-
-
-
-
-
-
 
 fn blit_is_worth_it(
     repaint: Option<(u32, u32, u32, u32)>,
@@ -2205,13 +1833,6 @@ fn blit_is_worth_it(
     }
 }
 
-
-
-
-
-
-
-
 pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
     if !ctrl {
         return "none";
@@ -2226,10 +1847,3 @@ pub(crate) fn shortcut_action(ctrl: bool, code: Option<u16>) -> &'static str {
         _ => "none",
     }
 }
-
-
-
-
-
-
-

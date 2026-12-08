@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 
 #[derive(Clone, Debug)]
@@ -30,9 +22,6 @@ impl Plane {
         self.data[y * self.width + x] = v;
     }
 
-    
-    
-    
     #[inline]
     pub fn clamped(&self, x: isize, y: isize) -> u8 {
         let x = x.clamp(0, self.width as isize - 1) as usize;
@@ -52,8 +41,6 @@ pub struct Frame {
     pub y: Plane,
     pub u: Plane,
     pub v: Plane,
-    
-    
     
     pub poc: i32,
     
@@ -76,8 +63,6 @@ impl Frame {
         }
     }
 
-    
-    
     pub fn to_yuv420(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.y.data.len() + 2 * self.u.data.len());
         out.extend_from_slice(&self.y.data);
@@ -86,9 +71,6 @@ impl Frame {
         out
     }
 
-    
-    
-    
     pub fn cropped(&self, width: usize, height: usize) -> Result<Frame> {
         if width > self.width || height > self.height {
             return err("hevc: crop is larger than the coded picture");
@@ -109,4 +91,3 @@ impl Frame {
         Ok(out)
     }
 }
-

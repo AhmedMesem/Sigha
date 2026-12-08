@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 fn u16_at(data: &[u8], off: usize) -> Option<u16> {
@@ -16,11 +9,6 @@ fn u32_at(data: &[u8], off: usize) -> Option<u32> {
     let b = data.get(off..off + 4)?;
     Some(u32::from_be_bytes([*b.first()?, *b.get(1)?, *b.get(2)?, *b.get(3)?]))
 }
-
-
-
-
-
 
 pub(crate) fn gid_to_unicode(font: &[u8]) -> Option<HashMap<u32, u32>> {
     let num_tables = usize::from(u16_at(font, 4)?);
@@ -71,7 +59,6 @@ pub(crate) fn gid_to_unicode(font: &[u8]) -> Option<HashMap<u32, u32>> {
     Some(gid_to_cp)
 }
 
-
 fn format_4(font: &[u8], off: usize, out: &mut HashMap<u32, u32>) -> Option<()> {
     let seg_x2 = usize::from(u16_at(font, off + 6)?);
     let segs = seg_x2 / 2;
@@ -108,7 +95,6 @@ fn format_4(font: &[u8], off: usize, out: &mut HashMap<u32, u32>) -> Option<()> 
     }
     Some(())
 }
-
 
 fn format_12(font: &[u8], off: usize, out: &mut HashMap<u32, u32>) -> Option<()> {
     let groups = usize::try_from(u32_at(font, off + 12)?).ok()?;

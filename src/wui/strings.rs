@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
     En,
@@ -19,16 +11,12 @@ pub enum Lang {
     Fa,
 }
 
-
-
-
 pub struct LangInfo {
     pub lang: Lang,
     pub code: &'static str,
     pub native: &'static str,
     pub rtl: bool,
 }
-
 
 pub const ALL: &[LangInfo] = &[
     LangInfo { lang: Lang::En, code: "en", native: "English", rtl: false },
@@ -42,46 +30,25 @@ pub const ALL: &[LangInfo] = &[
     LangInfo { lang: Lang::Uk, code: "uk", native: "Українська", rtl: false },
 ];
 
-
-
-
-
-
-
-
-
-
 pub struct SettingRow {
     pub code: &'static str,
     pub native: &'static str,
-    
-    
-    
     
     pub label: &'static str,
     pub rtl: bool,
     
     pub lang: Option<Lang>,
     
-    
-    
     pub sample: &'static str,
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotYet {
     
-    
     NoStrings,
-    
     
     NoGlyphs,
 }
-
-
-
-
 
 pub const SETTINGS: &[SettingRow] = &[
     SettingRow { code: "en", label: "English", native: "English", rtl: false, lang: Some(Lang::En), sample: "Interface language" },
@@ -102,15 +69,7 @@ pub const SETTINGS: &[SettingRow] = &[
 
 impl SettingRow {
     
-    
-    
-    
-    
     pub fn state(&self, cover: bool) -> Result<Lang, NotYet> {
-        
-        
-        
-        
         
         if !cover {
             Err(NotYet::NoGlyphs)
@@ -125,18 +84,11 @@ impl SettingRow {
 
 impl Lang {
     
-    
-    
-    
-    
     pub fn from_env() -> Lang {
         let want = std::env::var("SIGHA_UI_LANG").unwrap_or_default();
         Lang::resolve(&want)
     }
 
-    
-    
-    
     pub fn resolve(want: &str) -> Lang {
         let want = want.trim().replace('_', "-").to_lowercase();
         ALL.iter()
@@ -145,7 +97,6 @@ impl Lang {
             .unwrap_or(Lang::En)
     }
 
-    
     pub fn info(self) -> &'static LangInfo {
         ALL.iter()
             .find(|l| l.lang == self)
@@ -156,8 +107,6 @@ impl Lang {
         self.info().rtl
     }
 }
-
-
 
 #[derive(Clone, Copy)]
 pub enum Noun {
@@ -171,9 +120,6 @@ pub enum Noun {
     Block,
     Path,
 }
-
-
-
 
 pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
     match lang {
@@ -314,9 +260,6 @@ pub fn counted(lang: Lang, noun: Noun, n: usize) -> String {
     }
 }
 
-
-
-
 pub fn skipped_line(lang: Lang, n: usize) -> String {
     match lang {
         Lang::En => format!("{} skipped", counted(lang, Noun::Path, n)),
@@ -325,8 +268,6 @@ pub fn skipped_line(lang: Lang, n: usize) -> String {
             2 => "تم تخطي مساران".to_string(),
             _ => format!("تم تخطي {}", counted(lang, Noun::Path, n)),
         },
-        
-        
         
         Lang::Fr => two_forms(n, "chemin ignoré", "chemins ignorés"),
         Lang::De => two_forms(n, "Pfad übersprungen", "Pfade übersprungen"),
@@ -337,11 +278,6 @@ pub fn skipped_line(lang: Lang, n: usize) -> String {
         Lang::Uk => three_forms(n, "шлях пропущено", "шляхи пропущено", "шляхів пропущено"),
     }
 }
-
-
-
-
-
 
 pub fn hidden_line(lang: Lang, n: usize) -> String {
     match lang {
@@ -361,9 +297,6 @@ pub fn hidden_line(lang: Lang, n: usize) -> String {
         Lang::Uk => three_forms(n, "файл приховано", "файли приховано", "файлів приховано"),
     }
 }
-
-
-
 
 struct StageWords {
     reading: &'static str,
@@ -451,8 +384,6 @@ fn stage_words(lang: Lang) -> StageWords {
     }
 }
 
-
-
 pub fn stage_line(lang: Lang, st: crate::progress::Stage) -> Option<String> {
     use crate::progress::Stage;
     let w = stage_words(lang);
@@ -463,7 +394,6 @@ pub fn stage_line(lang: Lang, st: crate::progress::Stage) -> Option<String> {
         Stage::Recognizing => w.recognizing.to_string(),
         Stage::Assembling => w.assembling.to_string(),
         
-        
         Stage::Page { n, of } => match lang {
             Lang::Ar => format!("{} {} {} {}", w.page, ar_digits(n), w.of, ar_digits(of)),
             Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa => {
@@ -472,9 +402,6 @@ pub fn stage_line(lang: Lang, st: crate::progress::Stage) -> Option<String> {
         },
     })
 }
-
-
-
 
 struct SizeWords {
     b: &'static str,
@@ -497,9 +424,6 @@ fn size_words(lang: Lang) -> SizeWords {
     }
 }
 
-
-
-
 pub fn size_text(lang: Lang, bytes: u64) -> String {
     let w = size_words(lang);
     let (n, unit) = if bytes < 1024 {
@@ -511,7 +435,6 @@ pub fn size_text(lang: Lang, bytes: u64) -> String {
         (format!("{}{}{}", tenths / 10, w.sep, tenths % 10), w.mb)
     };
     
-    
     let n = match lang {
         Lang::Ar => ar_digits_in(&n),
         Lang::En | Lang::Fr | Lang::De | Lang::Es | Lang::Tr | Lang::Ru | Lang::Uk | Lang::Fa => n,
@@ -519,17 +442,13 @@ pub fn size_text(lang: Lang, bytes: u64) -> String {
     format!("{n} {unit}")
 }
 
-
 fn two_forms(n: usize, one: &str, many: &str) -> String {
     format!("{} {}", n, if n == 1 { one } else { many })
 }
 
-
 fn one_form(n: usize, word: &str) -> String {
     format!("{} {}", n, word)
 }
-
-
 
 fn three_forms(n: usize, one: &str, few: &str, many: &str) -> String {
     let (tens, hundreds) = (n % 10, n % 100);
@@ -543,12 +462,9 @@ fn three_forms(n: usize, one: &str, few: &str, many: &str) -> String {
     format!("{} {}", n, word)
 }
 
-
 pub fn ar_digits(n: usize) -> String {
     ar_digits_in(&n.to_string())
 }
-
-
 
 fn ar_digits_in(s: &str) -> String {
     s.chars()
@@ -558,9 +474,6 @@ fn ar_digits_in(s: &str) -> String {
         })
         .collect()
 }
-
-
-
 
 fn format_name(lang: Lang, kind_or_ext: &str) -> String {
     match (lang, kind_or_ext) {
@@ -576,9 +489,6 @@ fn format_name(lang: Lang, kind_or_ext: &str) -> String {
         (_, other) => other.trim_start_matches('.').to_uppercase(),
     }
 }
-
-
-
 
 pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
     use sigha_formats::warn::Warning as W;
@@ -656,7 +566,6 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
         (Lang::Uk, W::ImageIncomplete) => "Файл зображення обривається раніше, частини картинки немає.".into(),
         (Lang::Fa, W::ImageIncomplete) => "پرونده تصویر زود تمام می‌شود و بخشی از تصویر نیست.".into(),
         
-        
         (Lang::En, W::PictureDropped { page, .. }) => format!("A picture on page {page} could not be drawn."),
         (Lang::Ar, W::PictureDropped { page, .. }) => format!("تعذّر رسم صورة في الصفحة {page}."),
         (Lang::Fr, W::PictureDropped { page, .. }) => format!("Une image de la page {page} n'a pas pu être dessinée."),
@@ -667,9 +576,6 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
         (Lang::Uk, W::PictureDropped { page, .. }) => format!("Зображення на сторінці {page} не вдалося намалювати."),
         (Lang::Fa, W::PictureDropped { page, .. }) => format!("تصویری در صفحهٔ {page} کشیده نشد."),
         
-        
-        
-        
         (Lang::En, W::CommentDropped { .. }) => "Comments in this document were not carried over, so the converted file has none of them.".into(),
         (Lang::Ar, W::CommentDropped { .. }) => "تعليقات في هذا المستند لم تُنقل، فليس في الملف المحوَّل أي منها.".into(),
         (Lang::Fr, W::CommentDropped { .. }) => "Des commentaires de ce document n'ont pas été repris, le fichier converti n'en contient aucun.".into(),
@@ -679,8 +585,6 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
         (Lang::Ru, W::CommentDropped { .. }) => "Комментарии из этого документа не перенесены, в преобразованном файле их нет.".into(),
         (Lang::Uk, W::CommentDropped { .. }) => "Коментарі з цього документа не перенесено, у перетвореному файлі їх немає.".into(),
         (Lang::Fa, W::CommentDropped { .. }) => "نظرهای این سند منتقل نشدند و در پرونده تبدیل‌شده هیچ‌کدام نیست.".into(),
-        
-        
         
         (Lang::En, W::PictureReplaced { .. }) => {
             "Pictures in this document could not be read, so lines of text stand where they were.".into()
@@ -737,9 +641,6 @@ pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
     }
 }
 
-
-
-
 fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {
     if crate::kind_of(ext) == kind {
         ext
@@ -747,10 +648,6 @@ fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {
         kind
     }
 }
-
-
-
-
 
 pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
     use crate::RefusalKind as R;
@@ -1045,11 +942,7 @@ pub struct S {
     pub(crate) actions: &'static str,
     pub(crate) open_files: &'static str,
     
-    
-    
     pub(crate) filter_hint: &'static str,
-    
-    
     
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) open_files_header: &'static str,
@@ -1072,30 +965,23 @@ pub struct S {
     
     pub(crate) size_ready: &'static str,
     
-    
     pub(crate) page_of: &'static str,
     
-    
     pub(crate) convert_word: &'static str,
-    
     
     pub(crate) edit_word: &'static str,
     pub(crate) view_word: &'static str,
     
     pub(crate) info_word: &'static str,
     
-    
-    
     pub(crate) details_word: &'static str,
     
     pub(crate) save_word: &'static str,
-    
     
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) new_folder_word: &'static str,
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) rename_word: &'static str,
-    
     
     pub(crate) rep_xref: &'static str,
     pub(crate) rep_zip: &'static str,
@@ -1109,29 +995,20 @@ pub struct S {
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) not_available: &'static str,
     
-    
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) lang_arabic: &'static str,
     pub(crate) no_preview: &'static str,
     pub(crate) preview_loading: &'static str,
     
-    
-    
-    
     pub(crate) unreadable: &'static str,
     
     pub(crate) not_found: &'static str,
-    
-    
-    
     
     pub(crate) unread_page_one: &'static str,
     pub(crate) unread_pages_two: &'static str,
     pub(crate) unread_pages_many: &'static str,
     
-    
     pub(crate) needs_password: &'static str,
-    
     
     pub(crate) content_is_not: &'static str,
     
@@ -1182,14 +1059,11 @@ pub struct S {
     
     pub(crate) picker_qari_arabic_only: &'static str,
     
-    
     pub(crate) new_tab: &'static str,
     pub(crate) settings: &'static str,
     
     pub(crate) explorer: &'static str,
     pub(crate) interface_language: &'static str,
-    
-    
     
     pub(crate) ui_lang_no_strings: &'static str,
     pub(crate) ui_lang_no_glyphs: &'static str,
@@ -1200,12 +1074,9 @@ pub struct S {
     pub(crate) open_folder: &'static str,
     pub(crate) empty_folder: &'static str,
     
-    
     pub(crate) hidden_shown: &'static str,
     pub(crate) add_word: &'static str,
     pub(crate) cancel_word: &'static str,
-    
-    
     
     pub(crate) no_folder: &'static str,
     
@@ -1413,9 +1284,6 @@ pub static AR: S = S {
     done: "تم",
 };
 
-
-
-
 pub static FR: S = S {
     home_tab: "Accueil",
     actions: "Actions",
@@ -1514,8 +1382,6 @@ pub static FR: S = S {
     waiting: "En attente",
     done: "Terminé",
 };
-
-
 
 pub static DE: S = S {
     home_tab: "Start",
@@ -1616,8 +1482,6 @@ pub static DE: S = S {
     done: "Fertig",
 };
 
-
-
 pub static ES: S = S {
     home_tab: "Inicio",
     actions: "Acciones",
@@ -1716,8 +1580,6 @@ pub static ES: S = S {
     waiting: "Esperando",
     done: "Hecho",
 };
-
-
 
 pub static TR: S = S {
     home_tab: "Giriş",
@@ -1818,8 +1680,6 @@ pub static TR: S = S {
     done: "Bitti",
 };
 
-
-
 pub static RU: S = S {
     home_tab: "Главная",
     actions: "Действия",
@@ -1919,8 +1779,6 @@ pub static RU: S = S {
     done: "Готово",
 };
 
-
-
 pub static UK: S = S {
     home_tab: "Головна",
     actions: "Дії",
@@ -2019,8 +1877,6 @@ pub static UK: S = S {
     waiting: "Очікування",
     done: "Готово",
 };
-
-
 
 pub static FA: S = S {
     home_tab: "خانه",
@@ -2134,8 +1990,3 @@ pub fn s(lang: Lang) -> &'static S {
         Lang::Fa => &FA,
     }
 }
-
-
-
-
-

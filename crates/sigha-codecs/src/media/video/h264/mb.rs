@@ -1,21 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::nal::Rbsp;
 use crate::media::util::{err, Result};
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MbKind {
@@ -23,11 +7,6 @@ pub enum MbKind {
     Intra4x4,
     
     Intra16x16 { pred_mode: u32, chroma_cbp: u32, luma_cbp: u32 },
-    
-    
-    
-    
-    
     
     Inter {
         partition: PPartition,
@@ -37,7 +16,6 @@ pub enum MbKind {
     },
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PPartition {
     
@@ -46,7 +24,6 @@ pub enum PPartition {
     P16x8,
     
     P8x16,
-    
     
     P8x8,
 }
@@ -71,14 +48,6 @@ impl PPartition {
     }
 }
 
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubPartition {
     pub x: usize,
@@ -86,11 +55,6 @@ pub struct SubPartition {
     pub across: usize,
     pub down: usize,
 }
-
-
-
-
-
 
 pub fn partition_rects(partition: PPartition, sub_types: &[u8]) -> Result<Vec<SubPartition>> {
     Ok(match partition {
@@ -139,12 +103,9 @@ pub fn partition_rects(partition: PPartition, sub_types: &[u8]) -> Result<Vec<Su
     })
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Macroblock {
     pub kind: MbKind,
-    
-    
     
     pub intra4x4_modes: Vec<u32>,
     
@@ -157,10 +118,6 @@ pub struct Macroblock {
     pub cbp_chroma: u32,
 }
 
-
-
-
-
 pub fn i_mb_type(mb_type: u32) -> Option<(u32, u32, u32)> {
     if mb_type == 0 {
         return None; 
@@ -170,40 +127,20 @@ pub fn i_mb_type(mb_type: u32) -> Option<(u32, u32, u32)> {
         return None;
     }
     
-    
-    
-    
-    
     let pred_mode = t % 4;
     let chroma_cbp = (t / 4) % 3;
     let luma_cbp = (t / 12) * 15;
     Some((pred_mode, chroma_cbp, luma_cbp))
 }
 
-
-
-
-
 pub fn i_pcm_refused() -> String {
     "h264: this macroblock is I_PCM, which this build does not implement".to_string()
 }
-
-
-
-
 
 const ME_INTRA_420: [u8; 48] = [
     47, 31, 15, 0, 23, 27, 29, 30, 7, 11, 13, 14, 39, 43, 45, 46, 16, 3, 5, 10, 12, 19, 21, 26,
     28, 35, 37, 42, 44, 1, 2, 4, 8, 17, 18, 20, 24, 6, 9, 22, 25, 32, 33, 34, 36, 40, 38, 41,
 ];
-
-
-
-
-
-
-
-
 
 const ME_INTER_420: [u8; 48] = [
     0, 16, 1, 2, 4, 8, 32, 3, 5, 10, 12, 15, 47, 7, 11, 13, 14, 6, 9, 31, 35, 37, 42, 44, 33, 34,
@@ -223,22 +160,10 @@ fn cbp_me(code_num: u32, intra: bool) -> Result<u32> {
     }
 }
 
-
-
-
-
-
-
-
-
 pub(crate) fn cbp_code(cbp: u32, intra: bool) -> Option<u32> {
     let table = if intra { &ME_INTRA_420[..] } else { &ME_INTER_420[..] };
     table.iter().position(|&v| v as u32 == cbp).map(|i| i as u32)
 }
-
-
-
-
 
 pub fn p_mb_type(mb_type: u32) -> Option<PPartition> {
     match mb_type {
@@ -250,7 +175,6 @@ pub fn p_mb_type(mb_type: u32) -> Option<PPartition> {
     }
 }
 
-
 fn sub_partitions(sub_mb_type: u8) -> Option<usize> {
     match sub_mb_type {
         0 => Some(1), 
@@ -261,12 +185,8 @@ fn sub_partitions(sub_mb_type: u8) -> Option<usize> {
     }
 }
 
-
 pub fn parse_i(rbsp: &mut Rbsp, chroma_array_type: u32) -> Result<Macroblock> {
     let mb_type = rbsp.ue()?;
-    
-    
-    
     
     if mb_type == 25 {
         return err(i_pcm_refused());
@@ -280,12 +200,6 @@ pub fn parse_i(rbsp: &mut Rbsp, chroma_array_type: u32) -> Result<Macroblock> {
     parse_i_body(rbsp, mb_type, chroma_array_type)
 }
 
-
-
-
-
-
-
 fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result<Macroblock> {
     if mb_type == 25 {
         return err(i_pcm_refused());
@@ -297,11 +211,9 @@ fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result
     let mut intra4x4_modes = Vec::new();
     let (kind, chroma_pred_mode, cbp_luma, cbp_chroma) = if mb_type == 0 {
         
-        
         for _ in 0..16 {
             let prev_flag = rbsp.flag()?;
             let mode = if prev_flag {
-                
                 
                 255
             } else {
@@ -313,9 +225,6 @@ fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result
         if chroma > 3 {
             return err(format!("h264: intra_chroma_pred_mode {} is outside 0..=3", chroma));
         }
-        
-        
-        
         
         let cbp = cbp_me(rbsp.ue()?, true)?;
         (MbKind::Intra4x4, chroma, cbp & 0x0F, (cbp >> 4) & 0x03)
@@ -336,11 +245,6 @@ fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result
         )
     };
 
-    
-    
-    
-    
-    
     let qp_delta = if cbp_luma != 0 || cbp_chroma != 0 || matches!(kind, MbKind::Intra16x16 { .. }) {
         rbsp.se()?
     } else {
@@ -349,15 +253,6 @@ fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result
 
     Ok(Macroblock { kind, intra4x4_modes, chroma_pred_mode, cbp_luma, cbp_chroma, qp_delta })
 }
-
-
-
-
-
-
-
-
-
 
 pub fn parse_p(
     rbsp: &mut Rbsp,
@@ -385,9 +280,6 @@ pub fn parse_p(
         }
     };
 
-    
-    
-    
     let mut sub_types: Vec<u8> = Vec::new();
     if partition == PPartition::P8x8 {
         for _ in 0..4 {
@@ -407,16 +299,10 @@ pub fn parse_p(
     if num_ref_idx_l0_active > 1 && mb_type != 4 {
         for r in ref_idx.iter_mut() {
             
-            
-            
-            
             *r = rbsp.te(num_ref_idx_l0_active - 1)?;
         }
     }
 
-    
-    
-    
     let mut mvd: Vec<(i32, i32)> = Vec::new();
     if partition == PPartition::P8x8 {
         for &st in &sub_types {
@@ -438,8 +324,6 @@ pub fn parse_p(
         }
     }
 
-    
-    
     let cbp = cbp_me(rbsp.ue()?, false)?;
     let cbp_luma = cbp & 0x0F;
     let cbp_chroma = (cbp >> 4) & 0x03;
@@ -453,11 +337,9 @@ pub fn parse_p(
         kind: MbKind::Inter { partition, mvd, ref_idx, sub_types },
         intra4x4_modes: Vec::new(),
         
-        
         chroma_pred_mode: 0,
         cbp_luma,
         cbp_chroma,
         qp_delta,
     })
 }
-

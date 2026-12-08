@@ -1,33 +1,14 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::enc::mp4_write::{AudioSample, Sample};
 use crate::media::util::{err, Result};
 
-
-
 const SCALE_NS: u64 = 1_000_000;
 
-
 const MAX_BLOCK_OFFSET: i64 = i16::MAX as i64;
-
 
 #[derive(Clone, Debug)]
 pub struct VideoTrack {
     
     pub codec_id: String,
-    
     
     pub codec_private: Vec<u8>,
     pub width: u32,
@@ -35,10 +16,8 @@ pub struct VideoTrack {
     
     pub timescale: u32,
     
-    
     pub default_duration_ns: u64,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct AudioTrack {
@@ -52,7 +31,6 @@ pub struct AudioTrack {
     pub bit_depth: u8,
 }
 
-
 #[derive(Clone)]
 struct Block {
     track: u64,
@@ -60,8 +38,6 @@ struct Block {
     key: bool,
     bytes: Vec<u8>,
 }
-
-
 
 pub struct MkvWriter {
     doctype: &'static str,
@@ -78,7 +54,6 @@ impl Default for MkvWriter {
 }
 
 impl MkvWriter {
-    
     
     pub fn new() -> MkvWriter {
         MkvWriter { doctype: "matroska", video: None, samples: Vec::new(), audio: None, audio_samples: Vec::new() }
@@ -159,8 +134,6 @@ impl MkvWriter {
         self.samples.is_empty()
     }
 
-    
-    
     pub fn finish(&self) -> Result<Vec<u8>> {
         let video = self.video.as_ref().ok_or_else(||
             crate::media::util::MediaError("mkv_write: a file needs a video track".into()))?;
@@ -177,7 +150,6 @@ impl MkvWriter {
         let tracks = el(ID_TRACKS, &tracks_body);
 
         let clusters = self.clusters(&blocks);
-        
         
         let video_end = {
             let t: u64 = self.samples.iter().map(|s| s.duration as u64).sum();
@@ -207,11 +179,6 @@ impl MkvWriter {
         Ok(out)
     }
 
-    
-    
-    
-    
-    
     fn blocks(&self) -> Result<Vec<Block>> {
         let video = self.video.as_ref().expect("checked in finish");
         let mut video_blocks: Vec<Block> = Vec::with_capacity(self.samples.len());
@@ -251,12 +218,6 @@ impl MkvWriter {
         Ok(out)
     }
 
-    
-    
-    
-    
-    
-    
     fn clusters(&self, blocks: &[Block]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut i = 0;
@@ -268,7 +229,6 @@ impl MkvWriter {
             let time = |k: usize| to_ms(blocks[k].time_ns);
             let (mut lo, mut hi) = (time(i), time(i));
             for k in i..j { lo = lo.min(time(k)); hi = hi.max(time(k)); }
-            
             
             while j > i + 1 && hi.saturating_sub(lo.max(0)) > MAX_BLOCK_OFFSET {
                 j -= 1;
@@ -290,14 +250,9 @@ impl MkvWriter {
     }
 }
 
-
-
-
 fn to_ms(ns: i64) -> i64 {
     (ns + SCALE_NS as i64 / 2).div_euclid(SCALE_NS as i64)
 }
-
-
 
 const ID_EBML: u64 = 0x1A45DFA3;
 const ID_EBML_VERSION: u64 = 0x4286;
@@ -338,8 +293,6 @@ fn id_bytes(id: u64) -> Vec<u8> {
     if n == 0 { n = 1; }
     (0..n).rev().map(|i| ((id >> (i * 8)) & 0xFF) as u8).collect()
 }
-
-
 
 fn size_bytes(n: u64) -> Vec<u8> {
     for len in 1..=8usize {
@@ -424,8 +377,6 @@ fn audio_entry(a: &AudioTrack) -> Vec<u8> {
     b
 }
 
-
-
 fn simple_block(track: u64, rel: i16, key: bool, bytes: &[u8]) -> Vec<u8> {
     let mut b = size_bytes(track);
     b.extend_from_slice(&rel.to_be_bytes());
@@ -433,4 +384,3 @@ fn simple_block(track: u64, rel: i16, key: bool, bytes: &[u8]) -> Vec<u8> {
     b.extend_from_slice(bytes);
     el(ID_SIMPLE_BLOCK, &b)
 }
-

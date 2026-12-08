@@ -1,47 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Meta {
     
     pub icc: Option<Vec<u8>>,
-    
     
     pub exif: Option<Vec<u8>>,
 }
@@ -53,12 +13,9 @@ impl Meta {
     }
 }
 
-
-
 pub fn read(data: &[u8]) -> Meta {
     Meta { icc: icc(data), exif: exif(data) }
 }
-
 
 pub fn icc(data: &[u8]) -> Option<Vec<u8>> {
     if data.starts_with(&[0xFF, 0xD8]) {
@@ -73,11 +30,6 @@ pub fn icc(data: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-
-
-
-
-
 pub fn exif(data: &[u8]) -> Option<Vec<u8>> {
     if data.starts_with(&[0xFF, 0xD8]) {
         return jpeg_exif(data);
@@ -90,9 +42,6 @@ pub fn exif(data: &[u8]) -> Option<Vec<u8>> {
     }
     None
 }
-
-
-
 
 fn jpeg_exif(data: &[u8]) -> Option<Vec<u8>> {
     const HEAD: &[u8] = b"Exif\0\0";
@@ -121,7 +70,6 @@ fn jpeg_exif(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-
 fn webp_exif(data: &[u8]) -> Option<Vec<u8>> {
     let chunks = crate::webp::chunks(data).ok()?;
     chunks.iter().find_map(|(kind, body)| match kind {
@@ -129,7 +77,6 @@ fn webp_exif(data: &[u8]) -> Option<Vec<u8>> {
         _ => None,
     })
 }
-
 
 fn png_exif(data: &[u8]) -> Option<Vec<u8>> {
     let mut pos = 8usize;
@@ -145,13 +92,7 @@ fn png_exif(data: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-
-
 pub const EXIF_MAX: usize = 65_527;
-
-
-
-
 
 pub fn jpeg_app1(exif: &[u8]) -> Option<Vec<u8>> {
     if exif.len() > EXIF_MAX {
@@ -162,13 +103,6 @@ pub fn jpeg_app1(exif: &[u8]) -> Option<Vec<u8>> {
     body.extend_from_slice(exif);
     Some(body)
 }
-
-
-
-
-
-
-
 
 pub fn with_orientation(exif: &[u8], value: u16) -> Option<Vec<u8>> {
     let le = exif.starts_with(b"II");
@@ -202,13 +136,6 @@ pub fn with_orientation(exif: &[u8], value: u16) -> Option<Vec<u8>> {
     }
     None
 }
-
-
-
-
-
-
-
 
 fn jpeg_icc(data: &[u8]) -> Option<Vec<u8>> {
     const HEAD: &[u8] = b"ICC_PROFILE\0";
@@ -265,7 +192,6 @@ fn jpeg_icc(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-
 fn webp_icc(data: &[u8]) -> Option<Vec<u8>> {
     let chunks = crate::webp::chunks(data).ok()?;
     chunks.iter().find_map(|(kind, body)| match kind {
@@ -273,8 +199,6 @@ fn webp_icc(data: &[u8]) -> Option<Vec<u8>> {
         _ => None,
     })
 }
-
-
 
 fn png_icc(data: &[u8]) -> Option<Vec<u8>> {
     let mut pos = 8usize;
@@ -298,8 +222,6 @@ fn png_icc(data: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-
-
 pub fn jpeg_icc_segments(icc: &[u8]) -> Vec<Vec<u8>> {
     const HEAD: &[u8] = b"ICC_PROFILE\0";
     const MAX: usize = 65_519;
@@ -315,4 +237,3 @@ pub fn jpeg_icc_segments(icc: &[u8]) -> Vec<Vec<u8>> {
     }
     out
 }
-

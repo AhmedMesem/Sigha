@@ -1,19 +1,10 @@
-
-
-
-
-
-
 use crate::enc::mkv_write::{AudioTrack, MkvWriter, VideoTrack};
 use crate::enc::mp4_write::{AudioSample, Sample};
 use crate::media::util::{err, Result};
 
-
 const VIDEO_CODECS: [&str; 3] = ["V_VP8", "V_VP9", "V_AV1"];
 
 const AUDIO_CODECS: [&str; 2] = ["A_OPUS", "A_VORBIS"];
-
-
 
 pub struct WebmWriter {
     inner: MkvWriter,
@@ -70,4 +61,3 @@ impl WebmWriter {
         self.inner.finish()
     }
 }
-

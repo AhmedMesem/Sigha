@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Neighbours {
     pub top: bool,
@@ -28,9 +11,6 @@ impl Neighbours {
     pub const ALL: Neighbours = Neighbours { top: true, left: true, top_left: true };
 }
 
-
-
-
 #[derive(Debug, Clone, Copy)]
 pub struct Samples4x4 {
     pub top: [i32; 8],
@@ -38,20 +18,12 @@ pub struct Samples4x4 {
     pub top_left: i32,
     pub have: Neighbours,
     
-    
-    
-    
-    
-    
     pub top_right: bool,
 }
 
 fn clip(v: i32) -> i32 {
     v.clamp(0, 255)
 }
-
-
-
 
 fn fill(s: &Samples4x4) -> ([i32; 8], [i32; 5], i32) {
     let mut top = s.top;
@@ -86,19 +58,6 @@ fn fill(s: &Samples4x4) -> ([i32; 8], [i32; 5], i32) {
     }
     (top, left, top_left)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn predict_chroma_dc(
     top: &[i32],
@@ -209,15 +168,6 @@ pub fn predict_block(
             out[..size * size].fill(v);
         }
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
         _ => {
             let size_i = size as i32;
             let half = size / 2;
@@ -238,10 +188,6 @@ pub fn predict_block(
                     v += w * (p_left((half + i) as i32) - p_left((half as i32 - 2) - i as i32));
                 }
                 
-                
-                
-                
-                
                 let a = 16 * (left[size - 1] + top[size - 1]);
                 let coef = if size == 16 { 5 } else { 34 };
                 let b = (coef * h + 32) >> 6;
@@ -256,7 +202,6 @@ pub fn predict_block(
                 }
             } else {
                 
-                
                 let v = (top_v + left_v) / 2;
                 out[..size * size].fill(v);
             }
@@ -264,14 +209,8 @@ pub fn predict_block(
     }
 }
 
-
-
 pub fn predict_4x4(mode: u32, s: &Samples4x4, out: &mut [i32; 16]) {
     let (top, left, tl) = fill(s);
-    
-    
-    
-    
     
     let pt = |x: i32| -> i32 {
         if x < 0 {
@@ -380,4 +319,3 @@ pub fn predict_4x4(mode: u32, s: &Samples4x4, out: &mut [i32; 16]) {
         }
     }
 }
-

@@ -1,59 +1,13 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::mdct::Imdct;
 use super::ogg;
 use super::vorbis_tables::FLOOR1_DB;
 use super::{core_err, stream_float, AudioBlock, AudioBuffer, AudioInfo, Format};
 use crate::media::util::{err, Result};
 
-
-
-
-
-
-
-
-
-
-
-
-
 struct Bits<'a> {
     d: &'a [u8],
     pos: usize,
     overrun: bool,
-    
     
     over_wide: Option<u32>,
 }
@@ -63,9 +17,6 @@ impl<'a> Bits<'a> {
         Bits { d, pos: 0, overrun: false, over_wide: None }
     }
 
-    
-    
-    
     fn read(&mut self, n: u32) -> u32 {
         if n > 32 {
             self.over_wide = Some(n);
@@ -80,13 +31,6 @@ impl<'a> Bits<'a> {
         v
     }
 
-    
-    
-    
-    
-    
-    
-    
     fn skip(&mut self, n: u32) {
         for _ in 0..n {
             self.bit();
@@ -106,13 +50,9 @@ impl<'a> Bits<'a> {
 
 }
 
-
 fn ilog(x: u32) -> u32 {
     32 - x.leading_zeros()
 }
-
-
-
 
 fn float32_unpack(x: u32) -> f32 {
     let mantissa = (x & 0x1f_ffff) as f64;
@@ -121,7 +61,6 @@ fn float32_unpack(x: u32) -> f32 {
     let v = mantissa * (2.0f64).powi(exponent - 788);
     (if sign != 0 { -v } else { v }) as f32
 }
-
 
 fn lookup1_values(entries: usize, dims: usize) -> usize {
     if dims == 0 {
@@ -134,30 +73,13 @@ fn lookup1_values(entries: usize, dims: usize) -> usize {
     r
 }
 
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, Default)]
 struct Huff {
-    
-    
     
     nodes: Vec<[i32; 2]>,
 }
 
 impl Huff {
-    
-    
-    
-    
-    
-    
-    
     
     fn build(lengths: &[Option<u8>]) -> Result<Huff> {
         let mut marker = [0u32; 33];
@@ -205,7 +127,6 @@ impl Huff {
             return err("vorbis: a codebook has no used entries, so it can decode nothing");
         }
         
-        
         if !(codes.len() == 1 && marker[2] == 2) {
             for (i, m) in marker.iter().enumerate().skip(1) {
                 if m & (u32::MAX >> (32 - i)) != 0 {
@@ -214,7 +135,6 @@ impl Huff {
             }
         }
         if codes.len() == 1 && codes[0].2 == 1 {
-            
             
             let leaf = -(codes[0].0 as i32 + 1);
             return Ok(Huff { nodes: vec![[leaf, leaf]] });
@@ -259,17 +179,6 @@ impl Huff {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Clone, Debug)]
 struct Lookup {
@@ -337,7 +246,6 @@ impl Codebook {
                     for i in 0..dims {
                         let offset = if kind == 1 {
                             
-                            
                             (entry / values.pow(i as u32)) % values
                         } else {
                             entry * dims + i
@@ -364,7 +272,6 @@ impl Codebook {
         Ok(Codebook { dims, entries, huff, lookup })
     }
 
-    
     fn scalar(&self, b: &mut Bits) -> Result<usize> {
         let e = self.huff.decode(b)?;
         if e >= self.entries {
@@ -373,7 +280,6 @@ impl Codebook {
         Ok(e)
     }
 
-    
     fn vector(&self, b: &mut Bits, out: &mut [f32]) -> Result<()> {
         let e = self.scalar(b)?;
         let lookup = match &self.lookup {
@@ -387,17 +293,10 @@ impl Codebook {
     }
 }
 
-
-
-
-
 enum FloorState {
     Type0(Floor0State),
     Type1(Floor1State),
 }
-
-
-
 
 struct Floor0State;
 
@@ -411,16 +310,11 @@ enum Floor {
     Type1(Floor1),
 }
 
-
-
-
 struct Floor0 {
     order: usize,
     amplitude_bits: u32,
     books: Vec<usize>,
 }
-
-
 
 struct Floor1 {
     partition_class: Vec<usize>,
@@ -508,9 +402,6 @@ impl Floor {
         }
     }
 
-    
-    
-    
     fn decode(&self, b: &mut Bits, books: &[Codebook]) -> Result<Option<FloorState>> {
         match self {
             Floor::Type0(f) => {
@@ -562,7 +453,6 @@ impl Floor {
                 }
                 if b.overrun {
                     
-                    
                     return Ok(None);
                 }
                 let (final_y, step2) = f.unwrap(y, range);
@@ -573,8 +463,6 @@ impl Floor {
 }
 
 impl Floor1 {
-    
-    
     
     fn unwrap(&self, y: Vec<i32>, range: i32) -> (Vec<i32>, Vec<bool>) {
         let mut final_y = y;
@@ -612,8 +500,6 @@ impl Floor1 {
         (final_y, step2)
     }
 
-    
-    
     fn curve(&self, state: &Floor1State, n: usize) -> Vec<f32> {
         let mut floor = vec![0i32; n];
         let mut hx = 0usize;
@@ -644,27 +530,12 @@ impl Floor1 {
 
 impl Floor0 {
     
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn curve(&self, _state: &Floor0State, _n: usize) -> Result<Vec<f32>> {
         err("vorbis: this stream uses floor 0, whose curve this decoder does not compute \
              (no encoder writes floor 0, so there is nothing to check it against); \
              floor 1 streams decode")
     }
 }
-
-
-
-
 
 fn low_neighbor(v: &[i32], x: usize) -> usize {
     let mut best: Option<usize> = None;
@@ -676,10 +547,7 @@ fn low_neighbor(v: &[i32], x: usize) -> usize {
     best.unwrap_or(0)
 }
 
-
 fn high_neighbor(v: &[i32], x: usize) -> usize {
-    
-    
     
     let mut best: Option<usize> = None;
     for n in 0..x {
@@ -689,7 +557,6 @@ fn high_neighbor(v: &[i32], x: usize) -> usize {
     }
     best.unwrap_or(0)
 }
-
 
 fn render_point(x0: i32, y0: i32, x1: i32, y1: i32, x: i32) -> i32 {
     let dy = y1 - y0;
@@ -703,8 +570,6 @@ fn render_point(x0: i32, y0: i32, x1: i32, y1: i32, x: i32) -> i32 {
         y0 + off
     }
 }
-
-
 
 fn render_line(x0: usize, y0: i32, x1: usize, y1: i32, v: &mut [i32]) {
     if x1 <= x0 || x0 >= v.len() {
@@ -733,11 +598,6 @@ fn render_line(x0: usize, y0: i32, x1: usize, y1: i32, v: &mut [i32]) {
     }
 }
 
-
-
-
-
-
 struct Residue {
     kind: u8,
     begin: usize,
@@ -762,10 +622,6 @@ impl Residue {
         if classbook >= books {
             return err(format!("vorbis: residue names classbook {classbook} of {books}"));
         }
-        
-        
-        
-        
         
         let mut cascades = Vec::with_capacity(classifications);
         for _ in 0..classifications {
@@ -793,11 +649,6 @@ impl Residue {
         Ok(Residue { kind, begin, end, partition_size, classifications, classbook, books: book_list })
     }
 
-    
-    
-    
-    
-    
     fn decode(&self, b: &mut Bits, out: &mut [Vec<f32>], skip: &[bool], n: usize, books: &[Codebook]) -> Result<()> {
         let ch = out.len();
         let half = n / 2;
@@ -811,8 +662,6 @@ impl Residue {
             return err("vorbis: the residue classbook has no dimensions");
         }
         
-        
-        
         let actual_size = if self.kind == 2 { half * ch } else { half };
         let begin = self.begin.min(actual_size);
         let end = self.end.min(actual_size);
@@ -823,9 +672,6 @@ impl Residue {
         }
 
         if self.kind == 2 && ch > 1 {
-            
-            
-            
             
             let mut interleaved = vec![0.0f32; actual_size];
             let mut classes = vec![0usize; partitions];
@@ -906,8 +752,6 @@ impl Residue {
                 }
                 if b.overrun {
                     
-                    
-                    
                     return Ok(());
                 }
             }
@@ -915,9 +759,6 @@ impl Residue {
         Ok(())
     }
 
-    
-    
-    
     fn decode_partition(&self, b: &mut Bits, v: &mut [f32], offset: usize, book: usize, books: &[Codebook]) {
         let cb = &books[book];
         let dims = cb.dims;
@@ -959,8 +800,6 @@ impl Residue {
     }
 }
 
-
-
 struct Mapping {
     coupling: Vec<(usize, usize)>,
     mux: Vec<usize>,
@@ -984,7 +823,6 @@ struct Setup {
 impl Setup {
     fn parse(d: &[u8], channels: usize) -> Result<Setup> {
         let mut b = Bits::new(d);
-        
         
         b.read(8);
         b.skip(8 * 6);
@@ -1080,8 +918,6 @@ impl Setup {
     }
 }
 
-
-
 struct Info {
     channels: usize,
     rate: u32,
@@ -1089,21 +925,11 @@ struct Info {
     bs1: usize,
 }
 
-
 pub struct Vorbis {
     info: Info,
     setup: Setup,
     imdct: [Imdct; 2],
 }
-
-
-
-
-
-
-
-
-
 
 fn window(n: usize, blockflag: bool, prev_short: bool, next_short: bool, bs0: usize) -> Vec<f32> {
     let mut w = vec![1.0f32; n];
@@ -1117,8 +943,6 @@ fn window(n: usize, blockflag: bool, prev_short: bool, next_short: bool, bs0: us
     } else {
         (n / 2, n)
     };
-    
-    
     
     let lhalf = (lend - lstart) as f64;
     let rhalf = (rend - rstart) as f64;
@@ -1180,29 +1004,6 @@ impl Vorbis {
     pub fn rate(&self) -> u32 { self.info.rate }
     pub fn channels(&self) -> usize { self.info.channels }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn decode_packets(&mut self, packets: &[ogg::Packet]) -> Result<Vec<f32>> {
         let channels = self.info.channels;
         let mut out: Vec<Vec<f32>> = vec![Vec::new(); channels];
@@ -1231,13 +1032,10 @@ impl Vorbis {
         Ok(inter)
     }
 
-    
-    
     fn decode_one(&mut self, data: &[u8], prev: &mut [Vec<f32>], out: &mut [Vec<f32>], priming: bool) -> Result<()> {
         let channels = self.info.channels;
         let mut b = Bits::new(data);
         if b.read(1) != 0 {
-            
             
             return Ok(());
         }
@@ -1255,14 +1053,12 @@ impl Vorbis {
         let win = window(n, mode.blockflag, prev_short, next_short, self.info.bs0);
         let mapping = &self.setup.mappings[mode.mapping];
 
-        
         let mut floors: Vec<Option<FloorState>> = Vec::with_capacity(channels);
         for ch in 0..channels {
             let submap = mapping.mux[ch];
             let floor = &self.setup.floors[mapping.submap_floor[submap]];
             floors.push(floor.decode(&mut b, &self.setup.books)?);
         }
-        
         
         let mut used: Vec<bool> = floors.iter().map(|f| f.is_some()).collect();
         for &(m, a) in &mapping.coupling {
@@ -1272,7 +1068,6 @@ impl Vorbis {
             }
         }
 
-        
         let mut residue: Vec<Vec<f32>> = vec![Vec::new(); channels];
         for submap in 0..mapping.submap_floor.len() {
             let chans: Vec<usize> = (0..channels).filter(|&c| mapping.mux[c] == submap).collect();
@@ -1291,7 +1086,6 @@ impl Vorbis {
             v.resize(n / 2, 0.0);
         }
 
-        
         for &(m, a) in mapping.coupling.iter().rev() {
             let (mv, av) = {
                 let (left, right) = residue.split_at_mut(a.max(m));
@@ -1321,7 +1115,6 @@ impl Vorbis {
             }
         }
 
-        
         let half = n / 2;
         let imdct = &mut self.imdct[if mode.blockflag { 1 } else { 0 }];
         let mut block: Vec<f32> = vec![0.0; n];
@@ -1348,8 +1141,6 @@ impl Vorbis {
                 *v *= win[i];
             }
             
-            
-            
             let prev_n = prev[ch].len();
             if prev_n > 0 && !priming {
                 let count = (prev_n + n) / 4;
@@ -1374,9 +1165,6 @@ impl Vorbis {
     }
 }
 
-
-
-
 pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
     let streams = ogg::logical(d)?;
     let stream = match ogg::first_stream(&streams, is_vorbis) {
@@ -1398,7 +1186,6 @@ pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
     AudioBlock::from_float(f, pcm).map_err(core_err)
 }
 
-
 pub fn probe(d: &[u8]) -> Result<AudioInfo> {
     let streams = ogg::logical(d)?;
     let stream = match ogg::first_stream(&streams, is_vorbis) {
@@ -1419,4 +1206,3 @@ pub fn probe(d: &[u8]) -> Result<AudioInfo> {
 fn is_vorbis(p: &[u8]) -> bool {
     p.len() >= 7 && p[0] == 1 && &p[1..7] == b"vorbis"
 }
-

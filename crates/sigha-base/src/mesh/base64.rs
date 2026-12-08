@@ -1,10 +1,5 @@
 const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 pub fn encode(d: &[u8]) -> String {
     let mut s = String::with_capacity(d.len().div_ceil(3) * 4);

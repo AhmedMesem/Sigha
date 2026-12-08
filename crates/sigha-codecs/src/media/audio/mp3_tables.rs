@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 #![allow(clippy::all, dead_code)]
 pub const SCALE_FACTOR_BAND_INDICES: [([u32; 23], [u32; 14]); 9] = [
     
@@ -1110,4 +1103,3 @@ pub const SYNTH_DTBL: [f32; 512] = [
     0.000015259,
     0.000015259,
 ];
-

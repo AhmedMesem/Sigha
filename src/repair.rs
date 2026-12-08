@@ -1,20 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use crate::base::refusal::RepairKind;
-
 
 pub struct Repaired {
     pub what: RepairKind,
@@ -24,31 +11,10 @@ pub struct Repaired {
     pub sentence: String,
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn attempt(kind: &str, path: &Path, dest: &Path) -> Option<Repaired> {
     match kind {
         "pdf" => repair_pdf(path, dest),
         "image" => repair_png(path, dest).or_else(|| repair_jpeg(path, dest)),
-        
-        
-        
-        
-        
-        
         
         "zip" | "docx" | "xlsx" | "pptx" => repair_zip(path, dest),
         "txt" | "md" | "html" => repair_text(path, dest),
@@ -56,15 +22,9 @@ pub fn attempt(kind: &str, path: &Path, dest: &Path) -> Option<Repaired> {
     }
 }
 
-
-
-
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{} {}", n, if n == 1 { one } else { many })
 }
-
-
-
 
 fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
     let stem = path
@@ -82,11 +42,6 @@ fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
     };
     dest.join(name)
 }
-
-
-
-
-
 
 fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<PathBuf> {
     use std::io::Write;
@@ -107,12 +62,6 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Option<Pa
     }
     None
 }
-
-
-
-
-
-
 
 fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
     let bytes = std::fs::read(path).ok()?;
@@ -136,9 +85,6 @@ fn repair_pdf(path: &Path, dest: &Path) -> Option<Repaired> {
     }
     let root = find_root(&bytes, &offsets)?;
 
-    
-    
-    
     let mut out = bytes.clone();
     if !out.ends_with(b"\n") {
         out.push(b'\n');
@@ -176,7 +122,6 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-
 fn header_before(bytes: &[u8], at: usize) -> Option<(u32, u32, usize)> {
     let start = at.saturating_sub(40);
     let window = &bytes[start..at];
@@ -198,7 +143,6 @@ fn header_before(bytes: &[u8], at: usize) -> Option<(u32, u32, usize)> {
         nums.push((cur_at, cur));
     }
     
-    
     if nums.len() < 2 {
         return None;
     }
@@ -210,8 +154,6 @@ fn header_before(bytes: &[u8], at: usize) -> Option<(u32, u32, usize)> {
     }
     Some((num.parse().ok()?, r#gen.parse().ok()?, start + num_at))
 }
-
-
 
 fn find_root(bytes: &[u8], offsets: &BTreeMap<u32, usize>) -> Option<u32> {
     let text = String::from_utf8_lossy(bytes);
@@ -237,12 +179,6 @@ fn find_root(bytes: &[u8], offsets: &BTreeMap<u32, usize>) -> Option<u32> {
     }
     None
 }
-
-
-
-
-
-
 
 fn repair_png(path: &Path, dest: &Path) -> Option<Repaired> {
     let bytes = std::fs::read(path).ok()?;
@@ -273,8 +209,6 @@ fn repair_png(path: &Path, dest: &Path) -> Option<Repaired> {
             saw_idat = true;
         }
         
-        
-        
         let keep = matches!(kind, b"IHDR" | b"PLTE" | b"IDAT" | b"IEND") || kind[0] & 0x20 != 0;
         if keep {
             out.extend_from_slice(&bytes[i..i + 4]);
@@ -292,7 +226,6 @@ fn repair_png(path: &Path, dest: &Path) -> Option<Repaired> {
     if !saw_idat || out.len() <= 8 {
         return None;
     }
-    
     
     if out == bytes {
         return None;
@@ -321,11 +254,6 @@ fn crc32(data: &[u8]) -> u32 {
     crc ^ 0xFFFF_FFFF
 }
 
-
-
-
-
-
 fn repair_jpeg(path: &Path, dest: &Path) -> Option<Repaired> {
     let bytes = std::fs::read(path).ok()?;
     if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -344,18 +272,7 @@ fn repair_jpeg(path: &Path, dest: &Path) -> Option<Repaired> {
     })
 }
 
-
-
-
 const CP1256: [char; 128] = ['\u{20AC}', '\u{067E}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0679}', '\u{2039}', '\u{0152}', '\u{0686}', '\u{0698}', '\u{0688}', '\u{06AF}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{06A9}', '\u{2122}', '\u{0691}', '\u{203A}', '\u{0153}', '\u{200C}', '\u{200D}', '\u{06BA}', '\u{00A0}', '\u{060C}', '\u{00A2}', '\u{00A3}', '\u{00A4}', '\u{00A5}', '\u{00A6}', '\u{00A7}', '\u{00A8}', '\u{00A9}', '\u{06BE}', '\u{00AB}', '\u{00AC}', '\u{00AD}', '\u{00AE}', '\u{00AF}', '\u{00B0}', '\u{00B1}', '\u{00B2}', '\u{00B3}', '\u{00B4}', '\u{00B5}', '\u{00B6}', '\u{00B7}', '\u{00B8}', '\u{00B9}', '\u{061B}', '\u{00BB}', '\u{00BC}', '\u{00BD}', '\u{00BE}', '\u{061F}', '\u{06C1}', '\u{0621}', '\u{0622}', '\u{0623}', '\u{0624}', '\u{0625}', '\u{0626}', '\u{0627}', '\u{0628}', '\u{0629}', '\u{062A}', '\u{062B}', '\u{062C}', '\u{062D}', '\u{062E}', '\u{062F}', '\u{0630}', '\u{0631}', '\u{0632}', '\u{0633}', '\u{0634}', '\u{0635}', '\u{0636}', '\u{00D7}', '\u{0637}', '\u{0638}', '\u{0639}', '\u{063A}', '\u{0640}', '\u{0641}', '\u{0642}', '\u{0643}', '\u{00E0}', '\u{0644}', '\u{00E2}', '\u{0645}', '\u{0646}', '\u{0647}', '\u{0648}', '\u{00E7}', '\u{00E8}', '\u{00E9}', '\u{00EA}', '\u{00EB}', '\u{0649}', '\u{064A}', '\u{00EE}', '\u{00EF}', '\u{064B}', '\u{064C}', '\u{064D}', '\u{064E}', '\u{00F4}', '\u{064F}', '\u{0650}', '\u{00F7}', '\u{0651}', '\u{00F9}', '\u{0652}', '\u{00FB}', '\u{00FC}', '\u{200E}', '\u{200F}', '\u{06D2}'];
-
-
-
-
-
-
-
-
 
 fn repair_text(path: &Path, dest: &Path) -> Option<Repaired> {
     let bytes = std::fs::read(path).ok()?;
@@ -366,11 +283,6 @@ fn repair_text(path: &Path, dest: &Path) -> Option<Repaired> {
     let target = write_into(dest, path, ".repaired", text.as_bytes())?;
     Some(Repaired { what, path: target, sentence })
 }
-
-
-
-
-
 
 pub fn text_of_bytes(bytes: &[u8]) -> Option<String> {
     match std::str::from_utf8(bytes) {
@@ -420,11 +332,6 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Option<(String, RepairKind, String)> 
     None
 }
 
-
-
-
-
-
 struct LocalEntry {
     name: Vec<u8>,
     version: u16,
@@ -455,10 +362,6 @@ const LOCAL_SIG: u32 = 0x0403_4b50;
 const CENTRAL_SIG: u32 = 0x0201_4b50;
 const END_SIG: u32 = 0x0605_4b50;
 
-
-
-
-
 fn has_end_record(bytes: &[u8]) -> bool {
     let mut from = 0usize;
     while let Some(p) = find(&bytes[from..], b"PK\x05\x06") {
@@ -474,18 +377,6 @@ fn has_end_record(bytes: &[u8]) -> bool {
     }
     false
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn repair_zip(path: &Path, dest: &Path) -> Option<Repaired> {
     let bytes = std::fs::read(path).ok()?;
@@ -518,7 +409,6 @@ fn repair_zip(path: &Path, dest: &Path) -> Option<Repaired> {
             .checked_add(extra_len)?
             .checked_add(compressed as usize)?;
         if data_end > bytes.len() {
-            
             
             break;
         }

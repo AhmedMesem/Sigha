@@ -1,22 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 mod build;
 mod git_identity;
 mod json;
@@ -28,9 +9,6 @@ mod ra_real;
 mod shaders;
 mod shot;
 mod thread_sweep;
-
-
-
 
 pub(crate) fn repo_root() -> Option<std::path::PathBuf> {
     let out = std::process::Command::new("git")

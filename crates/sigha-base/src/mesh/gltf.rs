@@ -1,5 +1,3 @@
-
-
 use crate::mesh::json::{self, Value};
 use crate::mesh::base64;
 use crate::mesh::*;
@@ -10,7 +8,6 @@ fn mal(loc: impl Into<String>, m: impl Into<String>) -> Error {
     Error::malformed("glTF", loc, m)
 }
 
-
 pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     read_with(bytes, &|uri| {
         Err(Error::unsupported(
@@ -19,7 +16,6 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         ))
     })
 }
-
 
 pub fn read_path(path: &Path) -> Result<(Mesh, Report), Error> {
     let bytes = std::fs::read(path).map_err(Error::io)?;
@@ -30,10 +26,6 @@ pub fn read_path(path: &Path) -> Result<(Mesh, Report), Error> {
     };
     read_with(&bytes, &|uri| resolve_external(&dir, uri))
 }
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn percent_decode(s: &str) -> Option<String> {
@@ -91,20 +83,10 @@ fn resolve_external(dir: &Path, uri: &str) -> Result<Vec<u8>, Error> {
 
 type Resolver<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, Error>;
 
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn u32le(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn split_glb(b: &[u8]) -> Result<(String, Option<Vec<u8>>), Error> {
@@ -149,8 +131,6 @@ fn list<'a>(j: &'a Value, k: &str) -> &'a [Value] {
     j.get(k).and_then(|v| v.arr()).unwrap_or(&[])
 }
 
-
-
 const MAX_ZERO_ACCESSOR_ELEMS: usize = 1 << 28;
 
 fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str) -> Result<(Vec<f64>, usize, usize), Error> {
@@ -184,13 +164,6 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
     let bvi = match acc.get("bufferView") {
         None => {
             
-            
-            
-            
-            
-            
-            
-            
             let cap = count
                 .checked_mul(n)
                 .filter(|c| *c <= MAX_ZERO_ACCESSOR_ELEMS)
@@ -217,10 +190,6 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
         .ok_or_else(|| mal(loc, format!("accessor {} byte offset overflows", ai)))?;
     let limit = bv_off.saturating_add(bv_len).min(buf.len());
     
-    
-    
-    
-    
     if count > 0 {
         let need = stride
             .checked_mul(count - 1)
@@ -230,8 +199,6 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
             return Err(mal(loc, format!("accessor {} reads past the end of its buffer view/buffer", ai)));
         }
     }
-    
-    
     
     let cap = count
         .checked_mul(n)
@@ -264,10 +231,6 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
 type M = [f64; 16];
 const ID: M = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn mmul(a: &M, b: &M) -> M {
     let mut r = [0.0; 16];
@@ -291,12 +254,6 @@ fn nums(v: Option<&Value>, n: usize, loc: &str) -> Result<Option<Vec<f64>>, Erro
         }
     }
 }
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn local_matrix(node: &Value, loc: &str) -> Result<M, Error> {
@@ -336,13 +293,6 @@ fn apply_point(m: &M, p: Vec3) -> Vec3 {
     ]
 }
 
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 fn normal_transform(m: &M) -> (M, f64) {
     let (a, b, c) = ([m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]);
@@ -357,24 +307,6 @@ fn normal_transform(m: &M) -> (M, f64) {
     }
     (r, sg)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> {
@@ -443,7 +375,6 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     let doc = Doc { j, buffers };
     let j = &doc.j;
 
-    
     let nodes = list(j, "nodes");
     let mut instances: Vec<(usize, Option<usize>, M)> = vec![]; 
     let mut roots: Vec<usize> = vec![];
@@ -636,8 +567,6 @@ fn apply_normal(m: &M, v: Vec3) -> Vec3 {
     [m[0] * v[0] + m[4] * v[1] + m[8] * v[2], m[1] * v[0] + m[5] * v[1] + m[9] * v[2], m[2] * v[0] + m[6] * v[1] + m[10] * v[2]]
 }
 
-
-
 fn esc(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
@@ -656,14 +585,6 @@ struct Built {
     json: String,
     bin: Vec<u8>,
 }
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 fn build(mesh: &Mesh, report: &mut Report, uri: Option<String>) -> Result<Built, Error> {
@@ -788,7 +709,6 @@ pub fn write_glb(mesh: &Mesh) -> Result<Written, Error> {
     Ok(Written { bytes: o, report })
 }
 
-
 pub fn write_gltf_embedded(mesh: &Mesh) -> Result<Written, Error> {
     let mut report = new_report(mesh, Format::Gltf);
     let b = build(mesh, &mut report, Some(String::new()))?;
@@ -797,7 +717,6 @@ pub fn write_gltf_embedded(mesh: &Mesh) -> Result<Written, Error> {
     let json = b.json.replacen("\"uri\":\"\"", &format!("\"uri\":\"{}\"", uri), 1);
     Ok(Written { bytes: json.into_bytes(), report })
 }
-
 
 pub fn write_gltf_external(mesh: &Mesh, gltf_path: &Path) -> Result<Report, Error> {
     let stem = gltf_path.file_stem().and_then(|s| s.to_str()).ok_or_else(|| mal("path", "no file name"))?;

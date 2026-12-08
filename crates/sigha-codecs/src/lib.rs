@@ -1,8 +1,3 @@
-
-
-
-
-
 #![deny(unsafe_code)]
 pub mod enc;
 pub mod media;

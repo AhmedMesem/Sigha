@@ -1,42 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
 use crate::pix::{Pix, Rgb8};
 use crate::util::Res;
-
-
-
-
-
-
-
-
 
 #[derive(Default)]
 struct KeyHasher(u64);
@@ -59,79 +25,21 @@ impl std::hash::Hasher for KeyHasher {
     }
 }
 
-
 type KeyMap<V> = HashMap<u32, V, BuildHasherDefault<KeyHasher>>;
-
 
 const MAX_COLORS: usize = 256;
 
-
 const MAX_CODE: u16 = 4096;
-
 
 pub fn encode(img: &Pix) -> Res<Vec<u8>> {
     encode_frames(std::slice::from_ref(img), 0)
 }
 
-
-
-
-
-
-
 pub fn encode_frames(frames: &[Pix], delay_cs: u16) -> Res<Vec<u8>> {
     encode_with(frames, delay_cs, 0)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const DITHER_SPREAD: i32 = 24;
-
-
 
 pub fn encode_frames_dithered(frames: &[Pix], delay_cs: u16) -> Res<Vec<u8>> {
     encode_with(frames, delay_cs, DITHER_SPREAD)
@@ -172,9 +80,6 @@ fn encode_with(frames: &[Pix], delay_cs: u16, dither: i32) -> Res<Vec<u8>> {
         }
     }
     
-    
-    
-    
     let animated = rgbs.len() > 1;
     let colors = if animated { MAX_COLORS - 1 } else { MAX_COLORS };
     let mut palette = median_cut(&hist, colors);
@@ -182,29 +87,18 @@ fn encode_with(frames: &[Pix], delay_cs: u16, dither: i32) -> Res<Vec<u8>> {
     let mut refine_index = PaletteIndex::with_shift(REFINE_CELL_SHIFT);
     let stats = refine(&hist, &mut palette, &mut refine_index);
     
-    
-    
-    
-    
-    
-    
     if hist.len() > palette.len() && separate(&mut palette, &stats) >= SETTLE_MIN_MERGED {
         refine_n(&hist, &mut palette, &mut refine_index, SETTLE_ITERATIONS);
     }
-    
-    
-    
     
     index.reset();
     
     let mut bits = palette.len().max(2).next_power_of_two().trailing_zeros() as usize;
     
-    
     if animated && (1usize << bits) <= palette.len() {
         bits += 1;
     }
     let table_len = 1usize << bits;
-    
     
     let transparent = (table_len - 1) as u8;
 
@@ -229,10 +123,6 @@ fn encode_with(frames: &[Pix], delay_cs: u16, dither: i32) -> Res<Vec<u8>> {
 
     let mut previous: Vec<u8> = Vec::new();
     for (k, rgb) in rgbs.iter().enumerate() {
-        
-        
-        
-        
         
         let delta = animated && k > 0;
         let packed = if delta { 0x04 | 0x01 } else { 0x04 };
@@ -276,10 +166,6 @@ fn unkey(k: u32) -> [u8; 3] {
     [(k >> 16) as u8, (k >> 8) as u8, k as u8]
 }
 
-
-
-
-
 fn median_cut(hist: &KeyMap<u32>, max: usize) -> Vec<[u8; 3]> {
     let mut colors: Vec<(u32, [u8; 3])> = hist.iter().map(|(&k, &n)| (n, unkey(k))).collect();
     
@@ -287,10 +173,6 @@ fn median_cut(hist: &KeyMap<u32>, max: usize) -> Vec<[u8; 3]> {
     if colors.len() <= max {
         return colors.iter().map(|(_, c)| *c).collect();
     }
-    
-    
-    
-    
     
     let mut boxes: Vec<(Vec<usize>, u64)> = vec![{
         let b: Vec<usize> = (0..colors.len()).collect();
@@ -358,51 +240,12 @@ fn median_cut(hist: &KeyMap<u32>, max: usize) -> Vec<[u8; 3]> {
         .collect()
 }
 
-
-
 fn box_score(b: &[usize], colors: &[(u32, [u8; 3])]) -> u64 {
     let (ext, weight) = extent(b, colors);
     ext as u64 * weight
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const REFINE_ITERATIONS: usize = 4;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn refine(hist: &KeyMap<u32>, palette: &mut [[u8; 3]], index: &mut PaletteIndex) -> ClusterStats {
     refine_n(hist, palette, index, REFINE_ITERATIONS)
@@ -419,7 +262,6 @@ fn refine_n(
         return stats;
     }
     for _ in 0..passes {
-        
         
         index.reset();
         let mut sums = vec![[0u64; 3]; palette.len()];
@@ -446,7 +288,6 @@ fn refine_n(
             let mut c = [0u8; 3];
             for ch in 0..3 {
                 
-                
                 c[ch] = ((sums[i][ch] + stats.weight[i] / 2) / stats.weight[i]) as u8;
             }
             if c != palette[i] {
@@ -460,12 +301,6 @@ fn refine_n(
     }
     stats
 }
-
-
-
-
-
-
 
 struct ClusterStats {
     weight: Vec<u64>,
@@ -485,49 +320,11 @@ impl ClusterStats {
     }
 }
 
-
-
-
 const MERGE_DIST2: u32 = 2;
-
 
 const SETTLE_ITERATIONS: usize = 2;
 
-
-
-
-
-
 const SETTLE_MIN_MERGED: usize = 4;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn separate(palette: &mut Vec<[u8; 3]>, stats: &ClusterStats) -> usize {
     let n = palette.len();
@@ -586,7 +383,6 @@ fn separate(palette: &mut Vec<[u8; 3]>, stats: &ClusterStats) -> usize {
         sse[donor] /= 2;
     }
     
-    
     let mut i = 0;
     palette.retain(|_| {
         let keep = !dead[i];
@@ -595,7 +391,6 @@ fn separate(palette: &mut Vec<[u8; 3]>, stats: &ClusterStats) -> usize {
     });
     merged
 }
-
 
 fn extent(b: &[usize], colors: &[(u32, [u8; 3])]) -> (u8, u64) {
     let mut lo = [255u8; 3];
@@ -611,19 +406,12 @@ fn extent(b: &[usize], colors: &[(u32, [u8; 3])]) -> (u8, u64) {
     ((hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]), weight)
 }
 
-
-
-
-
-
-
 const BAYER8: [[u8; 8]; 8] = {
     let mut m = [[0u8; 8]; 8];
     m[0][0] = 0;
     m[0][1] = 2;
     m[1][0] = 3;
     m[1][1] = 1;
-    
     
     let mut side = 2usize;
     while side < 8 {
@@ -645,19 +433,6 @@ const BAYER8: [[u8; 8]; 8] = {
     m
 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn indices_for_with(
     rgb: &Rgb8,
     palette: &[[u8; 3]],
@@ -665,12 +440,7 @@ fn indices_for_with(
     index: &mut PaletteIndex,
 ) -> Vec<u8> {
     
-    
-    
-    
     let mut memo: Vec<(u32, u8)> = vec![(NO_KEY, 0); MEMO_SLOTS];
-    
-    
     
     let mut dither_memo: Vec<(u32, u8, u8, f64)> = if dither == 0 {
         Vec::new()
@@ -682,10 +452,6 @@ fn indices_for_with(
     let w = rgb.width() as usize;
     let mut out = Vec::with_capacity((rgb.width() * rgb.height()) as usize);
     let (mut px, mut py) = (0usize, 0usize);
-    
-    
-    
-    
     
     let mut coherent_on = dither == 0;
     let mut idle = 0usize;
@@ -730,13 +496,10 @@ fn indices_for_with(
             });
         }
         
-        
         px += 1;
         if px == w {
             px = 0;
             py += 1;
-            
-            
             
             coherent_on = dither == 0;
             idle = 0;
@@ -747,25 +510,9 @@ fn indices_for_with(
     out
 }
 
-
-
-
-
-
-
-
-
-
-
-
 const COHERENCE_TOL: u32 = 0;
 
-
-
-
-
 const COHERENCE_IDLE: usize = 256;
-
 
 fn coherent(best: u8, p: &[u8], palette: &[[u8; 3]], out: &[u8], px: usize, py: usize, w: usize) -> u8 {
     let own = dist2(p, &palette[best as usize]);
@@ -783,33 +530,6 @@ fn coherent(best: u8, p: &[u8], palette: &[[u8; 3]], out: &[u8], px: usize, py: 
     }
     best
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn dither_fraction(p: &[u8], palette: &[[u8; 3]], index: &mut PaletteIndex) -> (u8, u8, f64) {
     let (i0, i1) = index.pick(palette, p);
@@ -834,13 +554,6 @@ fn dither_fraction(p: &[u8], palette: &[[u8; 3]], index: &mut PaletteIndex) -> (
     (i0, i1, fraction)
 }
 
-
-
-
-
-
-
-
 fn dither_thresholds(dither: i32) -> [[f64; 8]; 8] {
     let amplitude = dither as f64 / 64.0;
     let mut t = [[0.0f64; 8]; 8];
@@ -852,18 +565,6 @@ fn dither_thresholds(dither: i32) -> [[f64; 8]; 8] {
     }
     t
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn two_nearest(p: &[u8], palette: &[[u8; 3]]) -> (u8, u8) {
     let mut first = (u32::MAX, 0usize);
@@ -880,7 +581,6 @@ fn two_nearest(p: &[u8], palette: &[[u8; 3]]) -> (u8, u8) {
     (first.1 as u8, second.1 as u8)
 }
 
-
 fn dist2(p: &[u8], c: &[u8; 3]) -> u32 {
     let dr = p[0] as i32 - c[0] as i32;
     let dg = p[1] as i32 - c[1] as i32;
@@ -888,28 +588,7 @@ fn dist2(p: &[u8], c: &[u8; 3]) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 struct PaletteIndex {
-    
     
     shift: usize,
     
@@ -919,29 +598,13 @@ struct PaletteIndex {
     pool: Vec<u8>,
 }
 
-
-
-
 const MAX_CANDIDATES: usize = 64;
-
 
 const UNBUILT: u32 = u32::MAX;
 
-
 const TOO_MANY: u16 = u16::MAX;
 
-
-
 const CELL_SHIFT: usize = 3;
-
-
-
-
-
-
-
-
-
 
 const REFINE_CELL_SHIFT: usize = 4;
 
@@ -960,16 +623,11 @@ impl PaletteIndex {
         }
     }
 
-    
-
-    
-    
     fn radius(&self) -> f64 {
         let half = (1usize << (self.shift - 1)) as f64;
         (3.0 * half * half).sqrt()
     }
 
-    
     fn cell_of(&self, p: &[u8]) -> usize {
         let bits = 8 - self.shift;
         ((p[0] as usize >> self.shift) << (2 * bits))
@@ -977,7 +635,6 @@ impl PaletteIndex {
             | (p[2] as usize >> self.shift)
     }
 
-    
     fn reset(&mut self) {
         for s in self.start.iter_mut() {
             *s = UNBUILT;
@@ -988,8 +645,6 @@ impl PaletteIndex {
         self.pool.clear();
     }
 
-    
-    
     fn pick(&mut self, palette: &[[u8; 3]], p: &[u8]) -> (u8, u8) {
         let cell = self.cell_of(p);
         if self.start[cell] == UNBUILT && self.count[cell] != TOO_MANY {
@@ -1034,9 +689,6 @@ impl PaletteIndex {
             }
         }
         
-        
-        
-        
         let bound = if d1 == u32::MAX {
             f64::INFINITY
         } else {
@@ -1064,22 +716,13 @@ impl PaletteIndex {
     }
 }
 
-
 const NO_KEY: u32 = u32::MAX;
-
-
 
 const MEMO_SLOTS: usize = 1 << 12;
 
 fn memo_slot(k: u32) -> usize {
     (k.wrapping_mul(0x9E37_79B1) >> 20) as usize & (MEMO_SLOTS - 1)
 }
-
-
-
-
-
-
 
 struct ExactIndex {
     keys: Vec<u32>,
@@ -1123,11 +766,7 @@ impl ExactIndex {
     }
 }
 
-
 const EXACT_SLOTS: usize = 1 << 10;
-
-
-
 
 fn lzw(indices: &[u8], min_code_size: usize) -> Vec<u8> {
     let clear = 1u16 << min_code_size;
@@ -1151,8 +790,6 @@ fn lzw(indices: &[u8], min_code_size: usize) -> Vec<u8> {
                 if next < MAX_CODE {
                     dict.insert((prefix as u32) << 8 | b as u32, next);
                     next += 1;
-                    
-                    
                     
                     if next > (1 << width) && width < 12 {
                         width += 1;
@@ -1200,4 +837,3 @@ impl BitWriter {
         self.out
     }
 }
-

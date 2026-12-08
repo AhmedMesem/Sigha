@@ -1,25 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::Path;
 use std::process::Command;
-
-
 
 pub const NAME: &str = "AhmedMesem";
 pub const EMAIL: &str = "54547158+AhmedMesem@users.noreply.github.com";
@@ -86,7 +66,6 @@ fn describe(root: &Path, name: &Option<String>, email: &Option<String>) -> Strin
     )
 }
 
-
 fn read(root: &Path, key: &str) -> Option<String> {
     let out = Command::new("git")
         .args(["config", "--get", key])
@@ -103,4 +82,3 @@ fn read(root: &Path, key: &str) -> Option<String> {
         Some(text)
     }
 }
-

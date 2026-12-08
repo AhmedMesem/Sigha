@@ -1,37 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::input::{Event, MouseButton};
 
-
-
-
 pub const PX_PER_STEP: f32 = 40.0;
-
 
 #[derive(Clone, Copy, Debug)]
 struct Contact {
@@ -43,15 +12,11 @@ struct Contact {
 #[derive(Default)]
 pub struct Touch {
     
-    
     contacts: Vec<Contact>,
     
     pointing: bool,
     
-    
-    
     last_centroid: Option<(f32, f32)>,
-    
     
     pending: f32,
 }
@@ -61,8 +26,6 @@ impl Touch {
         Touch::default()
     }
 
-    
-    
     pub fn contacts(&self) -> usize {
         self.contacts.len()
     }
@@ -84,7 +47,6 @@ impl Touch {
         Some((x / n, y / n))
     }
 
-    
     pub fn down(&mut self, id: i32, x: f32, y: f32) -> Vec<Event> {
         let mut out = Vec::new();
         if self.index(id).is_some() {
@@ -99,7 +61,6 @@ impl Touch {
             }
             2 => {
                 
-                
                 if self.pointing {
                     let at = self.contacts[0];
                     out.push(Event::PointerUp { x: at.x, y: at.y, button: MouseButton::Left });
@@ -113,7 +74,6 @@ impl Touch {
         out
     }
 
-    
     pub fn motion(&mut self, id: i32, x: f32, y: f32) -> Vec<Event> {
         let mut out = Vec::new();
         let Some(i) = self.index(id) else {
@@ -145,8 +105,6 @@ impl Touch {
         out
     }
 
-    
-    
     pub fn up(&mut self, id: i32) -> Vec<Event> {
         let mut out = Vec::new();
         let Some(i) = self.index(id) else {
@@ -163,8 +121,6 @@ impl Touch {
             self.pending = 0.0;
         } else {
             
-            
-            
             self.last_centroid = self.centroid();
             if self.contacts.len() == 1 {
                 let c = self.contacts[0];
@@ -175,9 +131,6 @@ impl Touch {
         out
     }
 
-    
-    
-    
     pub fn cancel(&mut self) -> Vec<Event> {
         let mut out = Vec::new();
         if let Some(c) = self.contacts.first().copied() {
@@ -192,4 +145,3 @@ impl Touch {
         out
     }
 }
-

@@ -1,24 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::{L8, Pix, Rgb8};
 
 #[derive(Debug)]
@@ -58,15 +37,10 @@ impl<'a> Bits<'a> {
         }
     }
 
-    
-    
-    
     fn starved(&self) -> bool {
         self.padded > 16
     }
 
-    
-    
     fn fill(&mut self) {
         while self.bit <= 24 {
             let b = match self.data.get(self.pos) {
@@ -161,7 +135,6 @@ impl Huff {
             k += counts[l];
             max_code[l] = code - 1;
             
-            
             code <<= 1;
         }
         let mut look = vec![(0u8, 0u8); 1 << 9];
@@ -243,17 +216,11 @@ fn read_u16(d: &[u8], at: usize) -> Option<usize> {
     Some(((b[0] as usize) << 8) | b[1] as usize)
 }
 
-
 pub fn sniff(data: &[u8]) -> bool {
     data.len() >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff
 }
 
-
-
-
-
 pub fn is_complete(data: &[u8]) -> bool {
-    
     
     let mut pos = 2usize;
     while pos + 4 <= data.len() {
@@ -273,14 +240,11 @@ pub fn is_complete(data: &[u8]) -> bool {
         pos += 2 + len;
         if marker == 0xda {
             
-            
             return data[pos.min(data.len())..].windows(2).any(|w| w == [0xff, 0xd9]);
         }
     }
     false
 }
-
-
 
 pub fn is_progressive(data: &[u8]) -> bool {
     let mut pos = 2usize;
@@ -309,11 +273,6 @@ pub fn is_progressive(data: &[u8]) -> bool {
     false
 }
 
-
-
-
-
-
 pub fn frame_shape(data: &[u8]) -> Option<(usize, Option<u8>)> {
     let mut pos = 2usize;
     let mut comps: Option<usize> = None;
@@ -332,7 +291,6 @@ pub fn frame_shape(data: &[u8]) -> Option<(usize, Option<u8>)> {
             break;
         }
         
-        
         let len = ((data[pos + 2] as usize) << 8) | data[pos + 3] as usize;
         let body = pos + 4;
         let end = pos + 2 + len;
@@ -349,7 +307,6 @@ pub fn frame_shape(data: &[u8]) -> Option<(usize, Option<u8>)> {
     }
     comps.map(|c| (c, adobe))
 }
-
 
 pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     let mut pos = 2usize;
@@ -369,9 +326,6 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
         let len = ((data[pos + 2] as usize) << 8) | data[pos + 3] as usize;
         if matches!(marker, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
             
-            
-            
-            
             if pos + 9 > data.len() {
                 return None;
             }
@@ -383,7 +337,6 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     }
     None
 }
-
 
 pub fn decode(data: &[u8]) -> Res<Pix> {
     if data.get(0..2) != Some(&[0xff, 0xd8]) {
@@ -497,8 +450,6 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
             0xc0 | 0xc1 | 0xc2 => {
                 progressive = marker == 0xc2;
                 
-                
-                
                 if end < body + 6 {
                     return err("jpeg: frame segment shorter than its header");
                 }
@@ -542,7 +493,6 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                 restart_interval = read_u16(data, body).ok_or(Error("jpeg: short DRI".into()))?;
             }
             0xee => {
-                
                 
                 if end >= body + 12 && &data[body..body + 5] == b"Adobe" {
                     adobe_transform = Some(data[body + 11]);
@@ -603,8 +553,6 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                 pos = next;
                 scan_count += 1;
                 
-                
-                
                 continue;
             }
             0xe0..=0xef | 0xfe => {}
@@ -618,7 +566,6 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
     }
     let _ = (frame_components, scan_count);
 
-    
     let mut planes: Vec<Vec<u8>> = Vec::with_capacity(comps.len());
     for c in comps.iter() {
         let mut plane = vec![0u8; c.width * c.height];
@@ -658,8 +605,6 @@ fn decode_baseline_scan(
 ) -> Res<usize> {
     let mut bits = Bits::new(data, start);
     
-    
-    
     let (mcu_cols, mcu_rows) = if scan.len() == 1 {
         let c = &comps[scan[0]];
         (c.blocks_per_line, c.blocks_per_col)
@@ -691,16 +636,9 @@ fn decode_baseline_scan(
             mcu_count += 1;
             for &ci in scan {
                 
-                
-                
-                
                 if ci >= comps.len() {
                     return err("jpeg: scan names a component the frame does not carry");
                 }
-                
-                
-                
-                
                 
                 let (h, v) = if scan.len() == 1 { (1, 1) } else { (comps[ci].h, comps[ci].v) };
                 let (td, ta) = (comps[ci].td, comps[ci].ta);
@@ -713,9 +651,6 @@ fn decode_baseline_scan(
                         let blk_x = mx * h + bx;
                         let blk_y = my * v + by;
                         if blk_x >= bpl || blk_y >= bpc {
-                            
-                            
-                            
                             
                             decode_block(&mut bits, dct, act, &mut dc_pred[ci], |_, _| {})?;
                             continue;
@@ -740,9 +675,6 @@ fn decode_block<F: FnMut(usize, i16)>(
     mut put: F,
 ) -> Res<()> {
     let t = dc.decode(bits)? as u32;
-    
-    
-    
     
     if t > 11 {
         return err(format!(
@@ -849,10 +781,6 @@ fn decode_progressive_scan(
                         (mx * h + b % h, my * v + b / h)
                     };
                     
-                    
-                    
-                    
-                    
                     let in_range = bx < bpl && by < bpc;
                     let base = by * 8 * comps[ci].width + bx * 8;
                     if ss == 0 {
@@ -921,12 +849,6 @@ fn decode_progressive_scan(
                                 k += 1;
                             }
                         } else {
-                            
-                            
-                            
-                            
-                            
-                            
                             
                             let p1: i16 = 1i16 << al;
                             let m1: i16 = -1i16 << al;
@@ -1055,15 +977,6 @@ fn assemble(
     ))
 }
 
-
-
-
-
-
-
-
-
-
 fn assemble_cmyk(
     planes: &[Vec<u8>],
     comps: &[Component],
@@ -1106,8 +1019,6 @@ fn assemble_cmyk(
     ))
 }
 
-
-
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn upsample_rows(
@@ -1124,8 +1035,6 @@ fn upsample_rows(
 ) -> Vec<u8> {
     let hx = hmax / h;
     let vx = vmax / v;
-    
-    
     
     let plane_height = plane_h.min((plane.len() / plane_width.max(1)).max(1));
     let plane_w = plane_w.min(plane_width).max(1);
@@ -1147,9 +1056,6 @@ fn upsample_rows(
     }
     let mut out = vec![0u8; out_width * out_height];
     if hx == 2 && vx == 2 {
-        
-        
-        
         
         for r in 0..plane_height {
             let prev = r.saturating_sub(1);
@@ -1195,7 +1101,6 @@ fn upsample_rows(
             let v = if hx == 2 {
                 let ix = x / 2;
                 
-                
                 if x % 2 == 0 {
                     (3 * s(r, ix) + s(r, ix.saturating_sub(1)) + 1) >> 2
                 } else {
@@ -1231,8 +1136,6 @@ fn upsample_rows(
     out
 }
 
-
-
 fn ycbcr_to_rgb(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
     const SCALEBITS: u32 = 16;
     const ONE_HALF: i32 = 1 << (SCALEBITS - 1);
@@ -1253,23 +1156,9 @@ fn ycbcr_to_rgb(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
     )
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 const ISLOW_TRUSTED: bool = true;
 
 fn idct_8x8(block: &mut [i32; 64]) {
-    
-    
     
     if !ISLOW_TRUSTED {
         return idct_ref_impl(block);
@@ -1312,7 +1201,6 @@ fn idct_1d(v: &[i64; 8], shift: u32, first_pass: bool) -> [i64; 8] {
     let round = 1i64 << (shift - 1);
     if v[1] == 0 && v[2] == 0 && v[3] == 0 && v[4] == 0 && v[5] == 0 && v[6] == 0 && v[7] == 0 {
         
-        
         let dc = if first_pass { v[0] << 2 } else { (v[0] + 16) >> 5 };
         return [dc; 8];
     }
@@ -1325,7 +1213,6 @@ fn idct_1d(v: &[i64; 8], shift: u32, first_pass: bool) -> [i64; 8] {
     let tmp13 = tmp0 - tmp3;
     let tmp11 = tmp1 + tmp2;
     let tmp12 = tmp1 - tmp2;
-    
     
     let (i0, i1, i2, i3) = (v[7], v[5], v[3], v[1]);
     let z1 = i0 + i3;
@@ -1356,7 +1243,6 @@ fn idct_1d(v: &[i64; 8], shift: u32, first_pass: bool) -> [i64; 8] {
         (tmp10 - t3 + round) >> shift,
     ]
 }
-
 
 pub fn idct_8x8_reference(block: &mut [i32; 64]) {
     idct_ref_impl(block)
@@ -1393,4 +1279,3 @@ fn idct_ref_impl(block: &mut [i32; 64]) {
         }
     }
 }
-

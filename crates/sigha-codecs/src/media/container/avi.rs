@@ -1,40 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, MediaError, Result};
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -43,19 +7,14 @@ pub enum Kind {
     Other,
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Stream {
 
-    
     pub number: usize,
     pub kind: Kind,
 
-    
-
     pub label: &'static str,
 
-    
     pub handler: [u8; 4],
 
     pub time_base: (u32, u32),
@@ -65,8 +24,6 @@ pub struct Stream {
     pub length: u32,
     pub sample_rate: u32,
 
-    
-
     pub block_align: u16,
     pub bits: u16,
     pub width: u32,
@@ -74,7 +31,6 @@ pub struct Stream {
 
     pub avg_bytes_per_sec: u32,
 
-    
     pub compression: [u8; 4],
 
     pub format_tag: u16,
@@ -84,11 +40,6 @@ pub struct Stream {
 
 impl Stream {
 
-    
-
-    
-
-    
     pub fn units(&self, bytes: usize) -> Option<i64> {
         let (scale, rate) = self.time_base;
         if self.block_align > 0 {
@@ -103,7 +54,6 @@ impl Stream {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Packet {
 
@@ -113,14 +63,11 @@ pub struct Packet {
 
     pub dts: i64,
 
-    
     pub duration: Option<i64>,
 
-    
     pub key: bool,
     pub data: Vec<u8>,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct Skipped {
@@ -129,14 +76,12 @@ pub struct Skipped {
     pub why: &'static str,
 }
 
-
 #[derive(Debug)]
 pub struct Demux {
     pub streams: Vec<Stream>,
     pub packets: Vec<Packet>,
     pub skipped: Vec<Skipped>,
 
-    
     pub frame_micros: u32,
     pub width: u32,
     pub height: u32,
@@ -150,8 +95,6 @@ pub struct Demux {
     pub containers: usize,
 }
 
-
-
 fn le16(d: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes([*d.get(at)?, *d.get(at + 1)?]))
 }
@@ -159,7 +102,6 @@ fn le16(d: &[u8], at: usize) -> Option<u16> {
 fn le32(d: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([*d.get(at)?, *d.get(at + 1)?, *d.get(at + 2)?, *d.get(at + 3)?]))
 }
-
 
 pub fn video_label(fourcc: [u8; 4]) -> &'static str {
     match &fourcc {
@@ -176,7 +118,6 @@ pub fn video_label(fourcc: [u8; 4]) -> &'static str {
         _ => "unknown",
     }
 }
-
 
 pub fn audio_label(tag: u16, bits: u16) -> &'static str {
     match tag {
@@ -200,11 +141,9 @@ pub fn audio_label(tag: u16, bits: u16) -> &'static str {
     }
 }
 
-
 pub fn fourcc(id: [u8; 4]) -> String {
     id.iter().map(|b| if b.is_ascii_graphic() || *b == b' ' { *b as char } else { '.' }).collect()
 }
-
 
 fn numbered(id: [u8; 4]) -> Option<(usize, [u8; 2])> {
     if !id[0].is_ascii_digit() || !id[1].is_ascii_digit() {
@@ -213,7 +152,6 @@ fn numbered(id: [u8; 4]) -> Option<(usize, [u8; 2])> {
     let n = (id[0] - b'0') as usize * 10 + (id[1] - b'0') as usize;
     Some((n, [id[2], id[3]]))
 }
-
 
 #[derive(Debug)]
 struct Chunk<'a> {
@@ -224,10 +162,6 @@ struct Chunk<'a> {
 
     padded: bool,
 }
-
-
-
-
 
 fn chunks(d: &[u8], at: usize, end: usize) -> Result<Vec<Chunk<'_>>> {
     let end = end.min(d.len());
@@ -240,7 +174,6 @@ fn chunks(d: &[u8], at: usize, end: usize) -> Result<Vec<Chunk<'_>>> {
         let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {
             Some(e) => e,
 
-
             None => end,
         };
         let padded = size % 2 == 1 && body_end < end;
@@ -249,8 +182,6 @@ fn chunks(d: &[u8], at: usize, end: usize) -> Result<Vec<Chunk<'_>>> {
     }
     Ok(out)
 }
-
-
 
 struct Ctx {
     streams: Vec<Stream>,
@@ -267,7 +198,6 @@ struct Ctx {
     padding: usize,
     containers: usize,
 }
-
 
 pub fn read(d: &[u8]) -> Result<Demux> {
     if d.len() < 12 || &d[0..4] != b"RIFF" {
@@ -368,8 +298,6 @@ impl Ctx {
             match &ch.id {
                 b"RIFF" => {
 
-                    
-
                     if ch.body.starts_with(b"AVI ") || ch.body.starts_with(b"AVIX") {
                         self.containers += 1;
                         self.walk(d, ch.at + 12, ch.at + 8 + ch.body.len())?;
@@ -404,7 +332,6 @@ impl Ctx {
         for ch in chunks(d, at, end)? {
             match &ch.id {
 
-                
                 b"LIST" => self.movi(d, ch.at + 12, ch.at + 8 + ch.body.len())?,
                 b"JUNK" | b"ix00" | b"ix01" | b"ix02" | b"ix03" => {
                     if ch.padded {
@@ -440,7 +367,6 @@ impl Ctx {
         }
         Ok(())
     }
-
 
     fn strl(&mut self, d: &[u8], at: usize, end: usize) -> Result<()> {
         let chs = chunks(d, at, end)?;
@@ -526,4 +452,3 @@ impl Ctx {
         Ok(())
     }
 }
-

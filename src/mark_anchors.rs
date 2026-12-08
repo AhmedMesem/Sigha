@@ -1,16 +1,5 @@
-
-
-
-
-
-
-
-
-
-
 #[derive(Default)]
 pub struct MarkAnchors {
-    
     
     subs: Vec<(
         std::collections::HashMap<u16, (u16, crate::font_layout::Anchor)>,
@@ -49,13 +38,10 @@ impl MarkAnchors {
         }
     }
 
-    
     pub fn mark_glyphs(&self) -> Vec<u16> {
         self.subs.iter().flat_map(|s| s.0.keys().copied()).collect()
     }
 
-    
-    
     pub fn anchor(&self, base: u16, mark: u16) -> Option<(i32, i32)> {
         for (marks, bases) in &self.subs {
             let Some(&(class, ma)) = marks.get(&mark) else { continue };

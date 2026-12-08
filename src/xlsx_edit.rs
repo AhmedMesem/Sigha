@@ -1,61 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::docx_edit::{read_directory, replace_part};
 use crate::util::Res;
 use sigha_formats::opc::{Limits, Package};
 
-
-
-
-
-
 pub fn set_cell_text(path: &str, sheet: &str, cell: &str, text: &str, must_contain: Option<&str>) -> Res<String> {
     edit_cell(path, sheet, cell, Write::Text(text), must_contain)
 }
-
-
-
 
 pub fn set_cell_number(path: &str, sheet: &str, cell: &str, number: &str, must_contain: Option<&str>) -> Res<String> {
     edit_cell(path, sheet, cell, Write::Number(number), must_contain)
@@ -171,7 +120,6 @@ fn edit_cell(path: &str, sheet: &str, cell: &str, write: Write, must_contain: Op
     ))
 }
 
-
 pub fn cell_text(path: &str, sheet: &str, cell: &str) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let mut pkg = Package::open(&bytes, Limits::DOCUMENT).map_err(|e| format!("{path}: {e}"))?;
@@ -186,13 +134,11 @@ pub fn cell_text(path: &str, sheet: &str, cell: &str) -> Res<String> {
     cell_display(&xml[start..end], kind.as_deref(), &sst)
 }
 
-
 pub fn sheet_part_name(path: &str, sheet: &str) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let mut pkg = Package::open(&bytes, Limits::DOCUMENT).map_err(|e| format!("{path}: {e}"))?;
     sheet_part(&mut pkg, sheet).map_err(|e| format!("{path}: {e}"))
 }
-
 
 pub fn sheet_names(path: &str) -> Res<Vec<String>> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -200,8 +146,6 @@ pub fn sheet_names(path: &str) -> Res<Vec<String>> {
     let workbook = workbook_xml(&mut pkg).map_err(|e| format!("{path}: {e}"))?;
     Ok(sheet_elements(&workbook).into_iter().map(|(name, _, _)| name).collect())
 }
-
-
 
 fn workbook_xml(pkg: &mut Package) -> Result<String, String> {
     let main = pkg.main_part().map_err(|e| e.to_string())?.ok_or("the package names no workbook part")?;
@@ -212,7 +156,6 @@ fn part_text(pkg: &mut Package, part: &str) -> Result<String, String> {
     let bytes = pkg.get(part).map_err(|e| e.to_string())?.ok_or_else(|| format!("the package does not contain {part}"))?;
     String::from_utf8(bytes).map_err(|_| format!("{part} is not UTF-8 text"))
 }
-
 
 fn sheet_part(pkg: &mut Package, sheet: &str) -> Result<String, String> {
     let workbook = workbook_xml(pkg)?;
@@ -232,7 +175,6 @@ fn sheet_part(pkg: &mut Package, sheet: &str) -> Result<String, String> {
     };
     Ok(part)
 }
-
 
 fn sheet_elements(workbook: &str) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
@@ -262,8 +204,6 @@ fn relationship_target(rels: &str, id: &str) -> Option<String> {
     None
 }
 
-
-
 fn shared_strings(pkg: &mut Package) -> Option<Vec<String>> {
     let xml = part_text(pkg, "xl/sharedStrings.xml").ok()?;
     let mut out = Vec::new();
@@ -281,10 +221,6 @@ fn shared_strings(pkg: &mut Package) -> Option<Vec<String>> {
     }
     Some(out)
 }
-
-
-
-
 
 fn date_style_indexes(pkg: &mut Package) -> Vec<String> {
     let Ok(xml) = part_text(pkg, "xl/styles.xml") else { return Vec::new() };
@@ -343,9 +279,6 @@ fn looks_like_date(code: &str) -> bool {
     false
 }
 
-
-
-
 fn cell_span(xml: &str, cell: &str) -> Option<(usize, usize)> {
     let needle = format!("r=\"{cell}\"");
     let mut at = 0;
@@ -372,7 +305,6 @@ fn cell_span(xml: &str, cell: &str) -> Option<(usize, usize)> {
     }
     None
 }
-
 
 fn open_tag_attrs(element: &str) -> Vec<(String, String)> {
     let gt = element.find('>').map(|i| i + 1).unwrap_or(element.len());
@@ -417,7 +349,6 @@ fn open_tag_attrs(element: &str) -> Vec<(String, String)> {
     out
 }
 
-
 fn cell_display(element: &str, kind: Option<&str>, sst: &[String]) -> Result<String, String> {
     match kind {
         Some("s") => {
@@ -437,7 +368,6 @@ fn cell_display(element: &str, kind: Option<&str>, sst: &[String]) -> Result<Str
         _ => Ok(value_of(element, "<v").unwrap_or_default()),
     }
 }
-
 
 fn text_of(fragment: &str) -> String {
     let mut out = String::new();
@@ -461,7 +391,6 @@ fn value_of(fragment: &str, open: &str) -> Option<String> {
     let close = fragment[gt..].find("</")? + gt;
     Some(unescape(&fragment[gt..close]))
 }
-
 
 fn merge_covering(xml: &str, cell: &str) -> Option<String> {
     let start = find_tag(xml, "<mergeCells", 0)?;
@@ -492,7 +421,6 @@ fn range_bounds(range: &str) -> Option<(u32, u32, u32, u32)> {
     Some((c1.min(c2), r1.min(r2), c1.max(c2), r1.max(r2)))
 }
 
-
 fn cell_position(cell: &str) -> Option<(u32, u32)> {
     let mut col = 0u32;
     let mut row = 0u32;
@@ -513,20 +441,10 @@ fn cell_position(cell: &str) -> Option<(u32, u32)> {
     Some((col, row))
 }
 
-
-
-
-
-
-
-
-
-
 fn referenced_by(pkg: &mut Package, sheet: &str, cell: &str) -> Option<(String, String)> {
     let (col, row) = cell_position(cell)?;
     let target_part = sheet_part(pkg, sheet).ok()?;
 
-    
     let names = defined_names(pkg);
     let workbook = workbook_xml(pkg).ok()?;
     let sheets = sheet_elements(&workbook);
@@ -562,7 +480,6 @@ fn referenced_by(pkg: &mut Package, sheet: &str, cell: &str) -> Option<(String, 
     None
 }
 
-
 fn defined_names(pkg: &mut Package) -> Vec<(String, String)> {
     let Ok(workbook) = workbook_xml(pkg) else { return Vec::new() };
     let mut out = Vec::new();
@@ -578,7 +495,6 @@ fn defined_names(pkg: &mut Package) -> Vec<(String, String)> {
     }
     out
 }
-
 
 fn tokens(formula: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -597,7 +513,6 @@ fn tokens(formula: &str) -> Vec<String> {
     }
     out
 }
-
 
 fn token_hits(
     token: &str,
@@ -640,17 +555,12 @@ fn token_hits(
     matches!(cell_position(&reference), Some((c, r)) if c == col && r == row)
 }
 
-
-
-
 fn sheet_name_matches(prefix: &str, formula_sheet: &str, formula_part: &str, target_part: &str, parts: &[(String, String)]) -> bool {
     if prefix.eq_ignore_ascii_case(formula_sheet) && formula_part == target_part {
         return true;
     }
     parts.iter().any(|(name, part)| name.eq_ignore_ascii_case(prefix) && part == target_part)
 }
-
-
 
 fn find_tag(haystack: &str, tag: &str, from: usize) -> Option<usize> {
     let mut at = from;
@@ -692,10 +602,6 @@ fn escape(s: &str) -> String {
     }
     out
 }
-
-
-
-
 
 fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
     use std::io::Write;

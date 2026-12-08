@@ -1,6 +1,3 @@
-
-
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json { Null, Bool(bool), Num(f64), Str(String), Arr(Vec<Json>), Obj(Vec<(String, Json)>) }
 

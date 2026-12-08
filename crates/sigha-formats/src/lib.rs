@@ -1,17 +1,5 @@
-
-
-
-
-
-
-
-
-
-
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
-
 
 pub use sigha_base::deflate::crc;
 pub use sigha_base::deflate::deflate;
@@ -44,7 +32,6 @@ pub mod zip_write;
 
 pub use sniff::{Family, Kind};
 
-
 #[derive(Debug)]
 pub enum Error {
     
@@ -56,7 +43,6 @@ pub enum Error {
     Limit { what: &'static str, limit: u64 },
     
     Pdf(String),
-    
     
     Encrypted,
 }
@@ -90,7 +76,6 @@ impl From<opc::Error> for Error {
         Error::Package(e)
     }
 }
-
 
 fn refine_zip(bytes: &[u8]) -> Kind {
     let Ok(mut pkg) = opc::Package::open(bytes, opc::Limits { max_entries: 20_000, max_part: 1 << 20, max_total: 1 << 20 }) else {
@@ -127,14 +112,12 @@ fn refine_zip(bytes: &[u8]) -> Kind {
     Kind::Zip
 }
 
-
 pub fn identify(bytes: &[u8]) -> Option<Kind> {
     match sniff::identify(bytes)? {
         Kind::Zip => Some(refine_zip(bytes)),
         k => Some(k),
     }
 }
-
 
 pub fn read_text(bytes: &[u8]) -> Result<String, Error> {
     let kind = identify(bytes);
@@ -148,14 +131,12 @@ pub fn read_text(bytes: &[u8]) -> Result<String, Error> {
     }
 }
 
-
 #[derive(Debug)]
 pub struct Parsed {
     pub doc: sigha_base::model::Doc,
     
     pub warnings: Vec<String>,
 }
-
 
 pub fn read_doc(bytes: &[u8]) -> Result<Parsed, Error> {
     match identify(bytes) {

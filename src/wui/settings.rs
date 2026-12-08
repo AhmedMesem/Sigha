@@ -1,33 +1,15 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::strings::Lang;
 use std::path::{Path, PathBuf};
-
-
 
 const HEADER: &str = "sigha-settings 1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     
-    
-    
     pub lang: Option<Lang>,
 }
 
 impl Settings {
-    
     
     pub fn path() -> Option<PathBuf> {
         let base = match std::env::var_os("XDG_CONFIG_HOME") {
@@ -40,9 +22,6 @@ impl Settings {
         Some(base.join("sigha").join("settings"))
     }
 
-    
-    
-    
     pub fn load() -> Settings {
         match Self::path() {
             Some(p) => Self::load_at(&p),
@@ -50,9 +29,6 @@ impl Settings {
         }
     }
 
-    
-    
-    
     pub fn load_at(path: &Path) -> Settings {
         match std::fs::read_to_string(path) {
             Ok(text) => Settings::parse(&text),
@@ -60,8 +36,6 @@ impl Settings {
         }
     }
 
-    
-    
     pub fn parse(text: &str) -> Settings {
         let mut out = Settings::default();
         let mut lines = text.lines();
@@ -75,9 +49,6 @@ impl Settings {
             };
             if key == "lang" {
                 
-                
-                
-                
                 out.lang = super::strings::ALL
                     .iter()
                     .find(|l| l.code == value.trim())
@@ -87,10 +58,6 @@ impl Settings {
         out
     }
 
-    
-    
-    
-    
     pub fn save(&self) -> std::io::Result<()> {
         match Self::path() {
             Some(p) => self.save_at(&p),
@@ -113,13 +80,6 @@ impl Settings {
     }
 }
 
-
-
-
-
-
-
-
 pub fn resolve(saved: Option<Lang>, env: &str) -> Lang {
     match saved {
         Some(l) => l,
@@ -127,11 +87,9 @@ pub fn resolve(saved: Option<Lang>, env: &str) -> Lang {
     }
 }
 
-
 pub fn ui_lang() -> Lang {
     resolve(
         Settings::load().lang,
         &std::env::var("SIGHA_UI_LANG").unwrap_or_default(),
     )
 }
-

@@ -1,27 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
     AI,
@@ -75,7 +51,6 @@ pub enum Class {
     ZWJ,
 }
 
-
 pub const NAMES: [&str; 49] = [
     "AI", "AK", "AL", "AP", "AS", "B2", "BA", "BB", "BK", "CB",
     "CJ", "CL", "CM", "CP", "CR", "EB", "EM", "EX", "GL", "H2",
@@ -90,12 +65,10 @@ impl Class {
         NAMES[self as usize]
     }
 
-    
     pub fn from_name(s: &str) -> Option<Class> {
         NAMES.iter().position(|n| *n == s).map(|i| ALL[i])
     }
 }
-
 
 const ALL: [Class; 49] = [
     Class::AI, Class::AK, Class::AL, Class::AP, Class::AS, Class::B2, Class::BA, Class::BB, Class::BK, Class::CB,
@@ -104,7 +77,6 @@ const ALL: [Class; 49] = [
     Class::LF, Class::NL, Class::NS, Class::NU, Class::OP, Class::PO, Class::PR, Class::QU, Class::RI, Class::SA,
     Class::SG, Class::SP, Class::SY, Class::VF, Class::VI, Class::WJ, Class::XX, Class::ZW, Class::ZWJ,
 ];
-
 
 const RANGES: [(u32, u32, u8); 3685] = [
     (0x0000, 0x0008, 12),
@@ -3794,11 +3766,6 @@ const RANGES: [(u32, u32, u8); 3685] = [
     (0x100000, 0x10FFFD, 46),
 ];
 
-
-
-
-
-
 pub fn class(c: char) -> Class {
     let cp = c as u32;
     let i = RANGES.partition_point(|(first, _, _)| *first <= cp);
@@ -3810,15 +3777,6 @@ pub fn class(c: char) -> Class {
     }
     default_class(cp)
 }
-
-
-
-
-
-
-
-
-
 
 fn default_class(cp: u32) -> Class {
     if char::from_u32(cp).map(is_extended_pictographic).unwrap_or(false) {
@@ -3832,17 +3790,6 @@ fn default_class(cp: u32) -> Class {
         _ => Class::XX,
     }
 }
-
-
-
-
-
-
-
-
-
-
-
 
 const SA_MARKS: [(u32, u32); 27] = [
     (0x0E31, 0x0E31),
@@ -3874,22 +3821,11 @@ const SA_MARKS: [(u32, u32); 27] = [
     (0x1171D, 0x1172B),
 ];
 
-
-
 pub fn sa_is_mark(c: char) -> bool {
     let cp = c as u32;
     let i = SA_MARKS.partition_point(|(first, _)| *first <= cp);
     i > 0 && cp <= SA_MARKS[i - 1].1
 }
-
-
-
-
-
-
-
-
-
 
 const EAST_ASIAN: [(u32, u32); 132] = [
     (0x1100, 0x115F),
@@ -4026,47 +3962,19 @@ const EAST_ASIAN: [(u32, u32); 132] = [
     (0x30000, 0x3FFFD),
 ];
 
-
-
 pub fn is_east_asian(c: char) -> bool {
     let cp = c as u32;
     let i = EAST_ASIAN.partition_point(|(first, _)| *first <= cp);
     i > 0 && cp <= EAST_ASIAN[i - 1].1
 }
 
-
-
-
-
-
-
-
 const QU_PI: [u32; 12] = [0x00AB, 0x2018, 0x201B, 0x201C, 0x201F, 0x2039, 0x2E02, 0x2E04, 0x2E09, 0x2E0C, 0x2E1C, 0x2E20];
-
-
 
 pub fn is_initial_quote(c: char) -> bool {
     QU_PI.binary_search(&(c as u32)).is_ok()
 }
 
-
-
-
-
-
-
-
 const QU_PF: [u32; 10] = [0x00BB, 0x2019, 0x201D, 0x203A, 0x2E03, 0x2E05, 0x2E0A, 0x2E0D, 0x2E1D, 0x2E21];
-
-
-
-
-
-
-
-
-
-
 
 const EXT_PICT: [(u32, u32); 156] = [
     (0x00A9, 0x00A9),
@@ -4227,16 +4135,6 @@ const EXT_PICT: [(u32, u32); 156] = [
     (0x1FC00, 0x1FFFD),
 ];
 
-
-
-
-
-
-
-
-
-
-
 const CN_LISTED: [(u32, u32); 39] = [
     (0x20C5, 0x20CF),
     (0xFA6E, 0xFA6F),
@@ -4279,23 +4177,15 @@ const CN_LISTED: [(u32, u32); 39] = [
     (0x3FC40, 0x3FFFD),
 ];
 
-
-
 pub fn is_unlisted(c: char) -> bool {
     let cp = c as u32;
     let i = RANGES.partition_point(|(first, _, _)| *first <= cp);
     !(i > 0 && cp >= RANGES[i - 1].0 && cp <= RANGES[i - 1].1)
 }
 
-
-
-
-
-
 pub fn is_unassigned(c: char) -> bool {
     is_listed_unassigned(c) || is_unlisted(c)
 }
-
 
 pub fn is_listed_unassigned(c: char) -> bool {
     let cp = c as u32;
@@ -4303,25 +4193,15 @@ pub fn is_listed_unassigned(c: char) -> bool {
     i > 0 && cp <= CN_LISTED[i - 1].1
 }
 
-
 pub fn is_extended_pictographic(c: char) -> bool {
     let cp = c as u32;
     let i = EXT_PICT.partition_point(|(first, _)| *first <= cp);
     i > 0 && cp <= EXT_PICT[i - 1].1
 }
 
-
 pub fn is_final_quote(c: char) -> bool {
     QU_PF.binary_search(&(c as u32)).is_ok()
 }
-
-
-
-
-
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rule {
@@ -4418,13 +4298,11 @@ impl Rule {
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Decision {
     pub break_here: bool,
     pub rule: Rule,
 }
-
 
 fn resolve(orig: Class, c: char) -> Class {
     match orig {
@@ -4440,8 +4318,6 @@ fn resolve(orig: Class, c: char) -> Class {
         other => other,
     }
 }
-
-
 
 pub fn analyse(chars: &[char]) -> Vec<Decision> {
     let n = chars.len();
@@ -4485,14 +4361,10 @@ impl Ctx<'_> {
         self.cls.len()
     }
 
-    
-    
     fn before_spaces(&self, i: usize) -> Option<usize> {
         let mut j = i;
         while j > 0 {
             j -= 1;
-            
-            
             
             if self.cls[j] != Class::SP && !self.attached[j] {
                 return Some(j);
@@ -4501,7 +4373,6 @@ impl Ctx<'_> {
         None
     }
 
-    
     fn after_marks(&self, i: usize) -> Option<usize> {
         let mut j = i;
         while j < self.n() {
@@ -4513,7 +4384,6 @@ impl Ctx<'_> {
         None
     }
 
-    
     fn number_run_ends_at(&self, j: usize) -> bool {
         let mut k = j as isize;
         while k >= 0 && matches!(self.cls[k as usize], Class::SY | Class::IS) {
@@ -4526,7 +4396,6 @@ impl Ctx<'_> {
         self.chars[j] == '\u{25CC}'
     }
 
-    
     fn base_at(&self, j: usize) -> Option<usize> {
         let mut k = j as isize;
         while k >= 0 {
@@ -4538,12 +4407,10 @@ impl Ctx<'_> {
         None
     }
 
-    
     fn ak_as_or_circle(&self, j: usize) -> bool {
         matches!(self.cls[j], Class::AK | Class::AS) || self.is_dotted_circle(j)
     }
 
-    
     fn lb28a(&self, i: usize) -> bool {
         let Some(li) = self.base_at(i - 1) else { return false };
         let l = self.cls[li];
@@ -4552,7 +4419,6 @@ impl Ctx<'_> {
         if l == Class::AP && (matches!(r, Class::AK | Class::AS) || self.is_dotted_circle(i)) {
             return true;
         }
-        
         
         if self.ak_as_or_circle(li) && matches!(r, Class::VF | Class::VI) {
             return true;
@@ -4623,9 +4489,6 @@ impl Ctx<'_> {
         if l == Class::GL {
             return no(Rule::LB12);
         }
-        
-        
-        
         
         if r == Class::GL && !matches!(l, Class::SP | Class::HY | Class::HH) {
             return no(Rule::LB12a);
@@ -4850,7 +4713,6 @@ impl Ctx<'_> {
         }
         if r == Class::EM {
             
-            
             if let Some(li) = self.base_at(i - 1) {
                 let base = self.chars[li];
                 if is_extended_pictographic(base) && is_unassigned(base) {
@@ -4877,12 +4739,6 @@ impl Ctx<'_> {
         yes(Rule::LB31)
     }
 }
-
-
-
-
-
-
 
 pub fn pieces(s: &str) -> Vec<&str> {
     let chars: Vec<char> = s.chars().collect();

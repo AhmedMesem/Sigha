@@ -1,26 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effect {
     
@@ -29,7 +6,6 @@ pub enum Effect {
     Diagnostics,
 }
 
-
 pub struct Knob {
     pub name: &'static str,
     pub effect: Effect,
@@ -37,8 +13,6 @@ pub struct Knob {
     pub documented: bool,
     pub what: &'static str,
 }
-
-
 
 pub const KNOBS: &[Knob] = &[
     
@@ -88,8 +62,6 @@ pub const KNOBS: &[Knob] = &[
         what: "drop the system prompt" },
 ];
 
-
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Verdict {
     
@@ -117,8 +89,6 @@ pub fn verdict(name: &str, release: bool) -> Verdict {
     }
 }
 
-
-
 pub fn active() -> Vec<(&'static str, String)> {
     KNOBS
         .iter()
@@ -127,14 +97,9 @@ pub fn active() -> Vec<(&'static str, String)> {
         .collect()
 }
 
-
-
-
 pub fn check() -> Result<(), String> {
     check_with(cfg!(debug_assertions))
 }
-
-
 
 pub fn check_with(debug: bool) -> Result<(), String> {
     let release = !debug;
@@ -164,8 +129,6 @@ pub fn check_with(debug: bool) -> Result<(), String> {
     Ok(())
 }
 
-
-
 pub fn announcement() -> Option<String> {
     let act = active();
     if act.is_empty() {
@@ -177,4 +140,3 @@ pub fn announcement() -> Option<String> {
         list.join(", ")
     ))
 }
-

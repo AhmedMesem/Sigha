@@ -1,15 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
 use std::sync::OnceLock;
 
 static WHITE_CODES: &[(u16, &str)] = &[
@@ -122,7 +110,6 @@ impl<'a> Bits<'a> {
     }
 }
 
-
 fn read_run(b: &mut Bits, black: bool) -> Option<usize> {
     let t = tables();
     let tab = if black { &t.black } else { &t.white };
@@ -139,8 +126,6 @@ fn read_run(b: &mut Bits, black: bool) -> Option<usize> {
         }
     }
 }
-
-
 
 fn eat_eol(b: &mut Bits) -> bool {
     let start = b.pos;
@@ -191,7 +176,6 @@ fn read_mode(b: &mut Bits) -> Option<Mode> {
     Some(m)
 }
 
-
 fn row_1d(b: &mut Bits, columns: usize) -> Option<Vec<usize>> {
     let mut changes = Vec::new();
     let mut x = 0usize;
@@ -205,13 +189,11 @@ fn row_1d(b: &mut Bits, columns: usize) -> Option<Vec<usize>> {
     Some(changes)
 }
 
-
 fn row_2d(b: &mut Bits, reference: &[usize], columns: usize) -> Option<Vec<usize>> {
     let mut changes: Vec<usize> = Vec::new();
     let mut a0: i64 = -1;
     let mut black = false;
     while (a0 as i64) < columns as i64 {
-        
         
         let mut i = 0usize;
         while i < reference.len() && ((reference[i] as i64) <= a0 || (i % 2 == 1) != black) {
@@ -275,9 +257,6 @@ fn paint(out: &mut Vec<u8>, changes: &[usize], columns: usize, black_is_1: bool)
     }
 }
 
-
-
-
 pub fn decode(
     data: &[u8],
     k: i32,
@@ -336,4 +315,3 @@ pub fn decode(
     }
     Some(out)
 }
-

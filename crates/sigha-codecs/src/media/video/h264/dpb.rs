@@ -1,24 +1,5 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use crate::media::video::h264::slice::{Mmco, RefPicMarking};
-
-
 
 #[derive(Debug, Clone)]
 pub struct Picture<T> {
@@ -42,14 +23,10 @@ impl<T> Picture<T> {
 pub struct Dpb<T> {
     pub max_refs: usize,
     
-    
-    
-    
     max_frame_num: i64,
     
     pub max_long_term_index: i32,
     pics: Vec<Picture<T>>,
-    
     
     released: Vec<i32>,
 }
@@ -65,10 +42,6 @@ impl<T> Dpb<T> {
         }
     }
 
-    
-    
-    
-    
     fn frame_num_wrap(&self, frame_num: u32, current_frame_num: u32) -> i64 {
         let f = frame_num as i64;
         if f > current_frame_num as i64 {
@@ -78,38 +51,28 @@ impl<T> Dpb<T> {
         }
     }
 
-    
     fn position_of_pic_num(&self, pic_num: i64, current_frame_num: u32) -> Option<usize> {
         self.pics
             .iter()
             .position(|p| p.is_short_term() && self.frame_num_wrap(p.frame_num, current_frame_num) == pic_num)
     }
 
-    
     pub fn held(&self) -> &[Picture<T>] {
         &self.pics
     }
 
-    
     pub fn released(&self) -> &[i32] {
         &self.released
     }
 
-    
-    
     pub fn short_term(&self, frame_num: u32) -> Option<&Picture<T>> {
         self.pics.iter().find(|p| p.is_short_term() && p.frame_num == frame_num)
     }
 
-    
     pub fn long_term(&self, idx: u32) -> Option<&Picture<T>> {
         self.pics.iter().find(|p| p.long_term == Some(idx))
     }
 
-    
-    
-    
-    
     pub fn insert(&mut self, mut pic: Picture<T>, marking: Option<&RefPicMarking>) -> Result<()> {
         if pic.idr {
             self.flush_into_output();
@@ -181,10 +144,6 @@ impl<T> Dpb<T> {
         Ok(())
     }
 
-    
-    
-    
-    
     fn pic_num_of(&self, current_frame_num: u32, difference_minus1: u32) -> i64 {
         current_frame_num as i64 - (difference_minus1 as i64 + 1)
     }
@@ -196,12 +155,6 @@ impl<T> Dpb<T> {
         Ok(())
     }
 
-    
-    
-    
-    
-    
-    
     fn sliding_window(&mut self, current_frame_num: u32) {
         let refs = self.pics.iter().filter(|p| p.reference).count();
         if refs < self.max_refs {
@@ -220,14 +173,10 @@ impl<T> Dpb<T> {
             }
             None => {
                 
-                
-                
             }
         }
     }
 
-    
-    
     pub fn bump(&mut self) -> Vec<Picture<T>> {
         let mut out = Vec::new();
         loop {
@@ -248,7 +197,6 @@ impl<T> Dpb<T> {
         out
     }
 
-    
     pub fn flush(&mut self) -> Vec<Picture<T>> {
         let mut all: Vec<Picture<T>> = self.pics.drain(..).collect();
         all.sort_by_key(|p| p.poc);
@@ -262,4 +210,3 @@ impl<T> Dpb<T> {
         self.released.extend(all.iter().map(|p| p.poc));
     }
 }
-

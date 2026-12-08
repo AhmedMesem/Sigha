@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::{L8, Pix, Rgb8};
 
 const ZIGZAG: [usize; 64] = [
@@ -16,26 +5,6 @@ const ZIGZAG: [usize; 64] = [
     13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
     52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 const MPEG_INTRA_QUANT: [u8; 64] = [
     8, 16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37, 19, 22, 26, 27, 29, 34, 34, 38,
@@ -77,8 +46,6 @@ const VAL_AC_CHROM: [u8; 162] = [
     229, 230, 231, 232, 233, 234, 242, 243, 244, 245, 246, 247, 248, 249, 250,
 ];
 
-
-
 fn quality_scale(quality: u8) -> u32 {
     let q = quality.clamp(1, 100) as u32;
     if q < 50 {
@@ -87,8 +54,6 @@ fn quality_scale(quality: u8) -> u32 {
         200 - q * 2
     }
 }
-
-
 
 fn quant_table(base: &[u8; 64], quality: u8) -> [u16; 64] {
     let scale = quality_scale(quality);
@@ -105,8 +70,6 @@ fn quant_table(base: &[u8; 64], quality: u8) -> [u16; 64] {
     }
     out
 }
-
-
 
 fn huff_codes(bits: &[u8], vals: &[u8]) -> (Vec<u32>, Vec<u8>) {
     let mut code: u32 = 0;
@@ -170,10 +133,6 @@ fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
     out.extend_from_slice(body);
 }
 
-
-
-
-
 const CONST_BITS: i32 = 13;
 const PASS1_BITS: i32 = 2;
 
@@ -189,7 +148,6 @@ const FIX_1_961570560: i32 = 16069;
 const FIX_2_053119869: i32 = 16819;
 const FIX_2_562915447: i32 = 20995;
 const FIX_3_072711026: i32 = 25172;
-
 
 #[inline]
 fn descale(x: i32, n: i32) -> i32 {
@@ -245,7 +203,6 @@ fn fdct_islow(d: &mut [i32; 64]) {
         d[p + 1] = descale(tmp7 + z1 + z4, CONST_BITS - PASS1_BITS);
     }
 
-    
     for col in 0..8 {
         let tmp0 = d[col] + d[col + 56];
         let mut tmp7 = d[col] - d[col + 56];
@@ -293,9 +250,6 @@ fn fdct_islow(d: &mut [i32; 64]) {
     }
 }
 
-
-
-
 struct Recip {
     recip: u64,
     corr: u64,
@@ -322,8 +276,6 @@ fn compute_reciprocal(divisor: u32) -> Recip {
     Recip { recip: fq, corr: c, shift: r - 16 }
 }
 
-
-
 fn divisors(q: &[u16; 64]) -> [Recip; 64] {
     std::array::from_fn(|i| compute_reciprocal((q[i] as u32) << 3))
 }
@@ -339,19 +291,11 @@ fn quantize(ws: &[i32; 64], div: &[Recip; 64]) -> [i32; 64] {
     })
 }
 
-
-
-
 #[derive(Clone, Copy)]
 enum Sym {
     Dc,
     Ac,
 }
-
-
-
-
-
 
 fn block_codes(block: &[i32; 64], pred: &mut i32, mut emit: impl FnMut(Sym, u8, u8, u32)) {
     let dcval = block[0];
@@ -411,20 +355,8 @@ fn encode_block(
     });
 }
 
-
-
 #[derive(Clone, Debug)]
 pub struct Options {
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     pub quality: u8,
     
@@ -432,11 +364,7 @@ pub struct Options {
     
     pub restart_interval: u16,
     
-    
-    
     pub icc: Option<Vec<u8>>,
-    
-    
     
     pub exif: Option<Vec<u8>>,
 }
@@ -456,7 +384,6 @@ struct Comp {
     
     tbl: usize,
 }
-
 
 fn color_planes(img: &Rgb8, subsample: bool) -> Vec<Comp> {
     let (w, h) = (img.width() as usize, img.height() as usize);
@@ -505,10 +432,6 @@ fn color_planes(img: &Rgb8, subsample: bool) -> Vec<Comp> {
         }
     }
     
-    
-    
-    
-    
     for j in ch..ch_full {
         for i in 0..cw_full {
             if subsample {
@@ -551,12 +474,6 @@ fn gray_planes(img: &L8) -> Vec<Comp> {
     vec![Comp { data: img.as_raw().to_vec(), w, h, hs: 1, vs: 1, tbl: 0 }]
 }
 
-
-
-
-
-
-
 fn quant_block(c: &Comp, blk_x: usize, blk_y: usize, div: &[Recip; 64]) -> Option<[i32; 64]> {
     let bpl = c.w.div_ceil(8);
     let bpc = c.h.div_ceil(8);
@@ -577,19 +494,11 @@ fn quant_block(c: &Comp, blk_x: usize, blk_y: usize, div: &[Recip; 64]) -> Optio
     Some(quantize(&ws, div))
 }
 
-
-
-
-
-
-
 static FALLBACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn fallback_count() -> u64 {
     FALLBACKS.load(std::sync::atomic::Ordering::Relaxed)
 }
-
-
 
 fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut freq = [0u64; 257];
@@ -634,7 +543,6 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
         }
     }
     
-    
     let mut bits = [0i32; 258];
     for i in 0..257 {
         let n = codesize[i];
@@ -657,12 +565,6 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
         i -= 1;
     }
     
-    
-    
-    
-    
-    
-    
     let mut longest = 16;
     while longest > 0 && bits[longest] == 0 {
         longest -= 1;
@@ -675,8 +577,6 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
         out_bits[k] = bits[k] as u8;
     }
     
-    
-    
     let mut vals = Vec::new();
     for len in 1..=257u16 {
         for sym in 0..256usize {
@@ -686,33 +586,15 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
         }
     }
     
-    
-    
     let used: usize = out_bits[1..].iter().map(|b| *b as usize).sum();
     let forced = false;
     if forced || used != vals.len() {
-        
-        
-        
-        
         
         FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return (std_bits.to_vec(), std_vals.to_vec());
     }
     (out_bits, vals)
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 const LUMA_DC_CEILING: u16 = 16;
 
@@ -730,27 +612,18 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     app0.extend_from_slice(&[1, 1, 0, 0, 1, 0, 1, 0, 0]);
     segment(&mut out, 0xe0, &app0);
 
-    
-    
     if let Some(block) = &opt.exif {
         if let Some(body) = crate::meta::jpeg_app1(block) {
             segment(&mut out, 0xe1, &body);
         }
     }
 
-    
-    
-    
     if let Some(profile) = &opt.icc {
         for body in crate::meta::jpeg_icc_segments(profile) {
             segment(&mut out, 0xe2, &body);
         }
     }
 
-    
-    
-    
-    
     let divs: Vec<[Recip; 64]> = comps
         .iter()
         .map(|c| if c.tbl == 0 { divisors(&qy) } else { divisors(&qc) })
@@ -807,7 +680,6 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     let dc_chrom = huff_codes(&bits_dc_chrom, &val_dc_chrom);
     let ac_chrom = huff_codes(&bits_ac_chrom, &val_ac_chrom);
 
-    
     let mut dqt = Vec::new();
     dqt.push(0);
     for k in 0..64 {
@@ -821,7 +693,6 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     }
     segment(&mut out, 0xdb, &dqt);
 
-    
     let mut sof = Vec::new();
     sof.push(8);
     put_u16(&mut sof, h as u16);
@@ -834,7 +705,6 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     }
     segment(&mut out, 0xc0, &sof);
 
-    
     let mut dht = Vec::new();
     let mut table_set: Vec<(u8, u8, &[u8], &[u8])> = vec![
         (0, 0, &bits_dc_lum, &val_dc_lum),
@@ -851,14 +721,12 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     }
     segment(&mut out, 0xc4, &dht);
 
-    
     if opt.restart_interval > 0 {
         let mut dri = Vec::new();
         put_u16(&mut dri, opt.restart_interval);
         segment(&mut out, 0xdd, &dri);
     }
 
-    
     let mut sos = Vec::new();
     sos.push(comps.len() as u8);
     for (i, c) in comps.iter().enumerate() {
@@ -885,7 +753,6 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
                 && mcu_count % opt.restart_interval as usize == 0
             {
                 
-                
                 bw.flush();
                 bw.out.push(0xff);
                 bw.out.push(0xd0 | rst);
@@ -906,13 +773,9 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
                         let blk_x = bx * c.hs + hx;
                         let blk_y = by * c.vs + vy;
                         
-                        
-                        
                         let bpl = c.w.div_ceil(8);
                         let bpc = c.h.div_ceil(8);
                         if blk_x >= bpl || blk_y >= bpc {
-                            
-                            
                             
                             let mut flat = [0i32; 64];
                             flat[0] = pred[ci];
@@ -932,8 +795,6 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     out
 }
 
-
-
 pub fn encode(img: &Rgb8, quality: u8, subsample: bool) -> Vec<u8> {
     let opt = Options { quality, subsample, ..Options::default() };
     encode_rgb(img, &opt)
@@ -947,7 +808,6 @@ pub fn encode_rgb(img: &Rgb8, opt: &Options) -> Vec<u8> {
     encode_planes(&color_planes(img, opt.subsample), w, h, opt)
 }
 
-
 pub fn encode_gray(img: &L8, opt: &Options) -> Vec<u8> {
     let (w, h) = (img.width() as usize, img.height() as usize);
     if w == 0 || h == 0 {
@@ -956,17 +816,10 @@ pub fn encode_gray(img: &L8, opt: &Options) -> Vec<u8> {
     encode_planes(&gray_planes(img), w, h, opt)
 }
 
-
-
-
-
-
-
 pub fn encode_image(img: &Pix, opt: &Options) -> Result<Vec<u8>, String> {
     if img.width() == 0 || img.height() == 0 {
         return Err(format!("a {} x {} picture has no pixels to write", img.width(), img.height()));
     }
-    
     
     let flat = img.flatten_on_white();
     let bytes = match &flat {
@@ -978,4 +831,3 @@ pub fn encode_image(img: &Pix, opt: &Options) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-

@@ -1,27 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
-
-
-
 
 pub const MAX_ROWS: usize = 1200;
 
-
 pub const MAX_DEPTH: u16 = 16;
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -33,7 +14,6 @@ pub struct Row {
     
     pub open: bool,
     
-    
     pub accepted: bool,
 }
 
@@ -42,21 +22,13 @@ pub struct Tree {
     expanded: Vec<PathBuf>,
     pub rows: Vec<Row>,
     
-    
-    
-    
     pub filter: String,
 }
-
-
 
 pub fn name_matches(filter: &str, name: &str) -> bool {
     let needle = filter.trim().to_lowercase();
     needle.is_empty() || name.to_lowercase().contains(&needle)
 }
-
-
-
 
 pub(crate) fn accepted(name: &str) -> bool {
     let ext = name
@@ -67,7 +39,6 @@ pub(crate) fn accepted(name: &str) -> bool {
 }
 
 impl Tree {
-    
     
     pub fn open(root: PathBuf) -> Tree {
         let mut t = Tree {
@@ -84,11 +55,7 @@ impl Tree {
         self.expanded.iter().any(|q| q.as_path() == p)
     }
 
-    
-    
     pub fn toggle(&mut self, p: &Path) {
-        
-        
         
         if !self.filter.trim().is_empty() {
             return;
@@ -101,8 +68,6 @@ impl Tree {
         self.rebuild();
     }
 
-    
-    
     pub fn set_filter(&mut self, f: &str) {
         if self.filter == f {
             return;
@@ -123,10 +88,6 @@ impl Tree {
         self.rows = out;
     }
 
-    
-    
-    
-    
     fn walk_matching(
         &self,
         dir: &Path,
@@ -265,24 +226,10 @@ impl Tree {
         }
     }
 
-    
-    
     pub fn hit_cap(&self) -> bool {
         self.rows.len() >= MAX_ROWS
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn config_root() -> Option<PathBuf> {
     static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
@@ -298,8 +245,6 @@ pub fn config_root() -> Option<PathBuf> {
 fn pref_path_in(root: &Path, key: &str) -> PathBuf {
     root.join(key)
 }
-
-
 
 pub fn load_folder() -> Option<PathBuf> {
     load_folder_in(&config_root()?)
@@ -326,10 +271,6 @@ pub fn save_folder_in(root: &Path, p: &Path) {
     let _ = std::fs::write(pref_path_in(root, "folder"), p.to_string_lossy().as_bytes());
 }
 
-
-
-
-
 pub fn load_picker_dir() -> Option<PathBuf> {
     load_picker_dir_in(&config_root()?)
 }
@@ -354,13 +295,6 @@ pub fn save_picker_dir_in(root: &Path, p: &Path) {
     let _ = std::fs::create_dir_all(root);
     let _ = std::fs::write(pref_path_in(root, "picker"), p.to_string_lossy().as_bytes());
 }
-
-
-
-
-
-
-
 
 use super::draw::Cmd;
 use super::tree::{Constraints, Ctx, Node, Size, Widget};
@@ -409,4 +343,3 @@ impl Widget for Disclosure {
         });
     }
 }
-

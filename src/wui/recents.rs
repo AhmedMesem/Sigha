@@ -1,19 +1,6 @@
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 
-
-
-
 pub const CAP: usize = 12;
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recent {
@@ -21,15 +8,9 @@ pub struct Recent {
     pub opened_at: u64,
 }
 
-
-
-
 fn pref_path_in(root: &Path) -> PathBuf {
     root.join("recent")
 }
-
-
-
 
 pub fn load() -> Vec<Recent> {
     match crate::wui::fs_tree::config_root() {
@@ -37,8 +18,6 @@ pub fn load() -> Vec<Recent> {
         None => Vec::new(),
     }
 }
-
-
 
 pub fn load_in(root: &Path) -> Vec<Recent> {
     let Ok(text) = std::fs::read_to_string(pref_path_in(root)) else {
@@ -61,10 +40,6 @@ pub fn load_in(root: &Path) -> Vec<Recent> {
     out.truncate(CAP);
     out
 }
-
-
-
-
 
 pub fn add(p: &Path) -> Vec<Recent> {
     match crate::wui::fs_tree::config_root() {
@@ -97,4 +72,3 @@ fn add_at_in(root: &Path, p: &Path, at: u64) -> Vec<Recent> {
     let _ = std::fs::write(file, text);
     list
 }
-

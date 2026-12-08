@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn book(n: usize) -> &'static [(u8, u16)] {
     match n {
         1 => &HCOD1,
@@ -1303,9 +1289,6 @@ pub const HCOD11: [(u8, u16); 289] = [
     (5, 0x0004),  
 ];
 
-
-
-
 pub const HCOD_SF: [(u8, u32); 121] = [
     (18, 0x3ffe8), 
     (18, 0x3ffe6), 
@@ -1430,19 +1413,10 @@ pub const HCOD_SF: [(u8, u32); 121] = [
     (19, 0x7fff3), 
 ];
 
-
 pub const DIM: [usize; 12] = [0, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2];
 pub const LAV: [u32; 12] = [0, 1, 1, 2, 2, 4, 4, 7, 7, 12, 12, 16];
 
-
 pub const UNSIGNED: [bool; 12] = [false, false, false, true, true, false, false, true, true, true, true, true];
-
-
-
-
-
-
-
 
 pub const NUM_SWB_LONG: [usize; 12] = [41, 41, 47, 49, 49, 51, 47, 47, 43, 43, 43, 40];
 
@@ -1477,4 +1451,3 @@ pub const SWB_SHORT: [&[u16]; 12] = [
     &[0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 60, 72, 88, 108, 128],
     &[0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 60, 72, 88, 108, 128],
 ];
-

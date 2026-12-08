@@ -1,13 +1,5 @@
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use super::aac_tables;
-
-
 
 pub const SAMPLE_RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
@@ -29,7 +21,6 @@ impl AdtsFrame {
     pub fn payload_len(&self) -> usize { self.end - self.start }
 }
 
-
 pub fn adts_frame(d: &[u8], p: usize) -> Result<(AdtsFrame, usize)> {
     if p + 7 > d.len() { return err("aac: truncated ADTS header"); }
     if d[p] != 0xFF || (d[p + 1] & 0xF0) != 0xF0 { return err(format!("aac: no ADTS sync at byte {p}")); }
@@ -48,7 +39,6 @@ pub fn adts_frame(d: &[u8], p: usize) -> Result<(AdtsFrame, usize)> {
         p + len))
 }
 
-
 pub fn adts_frames(d: &[u8]) -> Result<Vec<AdtsFrame>> {
     let mut out = Vec::new();
     let mut p = 0;
@@ -61,7 +51,6 @@ pub fn adts_frames(d: &[u8]) -> Result<Vec<AdtsFrame>> {
     }
     Ok(out)
 }
-
 
 #[derive(Clone, Debug)]
 pub struct AdtsInfo {
@@ -83,15 +72,6 @@ pub fn adts_info(d: &[u8]) -> Result<AdtsInfo> {
 }
 
 pub fn is_adts(d: &[u8]) -> bool { d.len() >= 2 && d[0] == 0xFF && (d[1] & 0xF6) == 0xF0 }
-
-
-
-
-
-
-
-
-
 
 pub struct Bits<'a> { pub d: &'a [u8], pub pos: usize }
 
@@ -123,8 +103,6 @@ impl<'a> Bits<'a> {
     #[inline]
     pub(super) fn bit(&mut self) -> Result<u32> { self.read(1) }
 }
-
-
 
 pub(super) struct BookIdx { pub(super) by_len: Vec<Vec<(u32, usize)>>, pub(super) max_len: u32, lut: Vec<u32>, lut_bits: u32 }
 
@@ -215,8 +193,6 @@ pub(super) fn ics_info(b: &mut Bits, fs_index: usize) -> Result<IcsInfo> {
     Ok(info)
 }
 
-
-
 fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
               books: &[BookIdx], sf_book: &BookIdx) -> Result<usize> {
     let tr = std::env::var_os("AAC_TRACE").is_some();
@@ -229,8 +205,6 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
         _global_gain, info.window_seq, info.window_shape, info.max_sfb, info.num_groups,
         &info.group_len[..info.num_groups], num_swb, have_ics); }
 
-    
-    
     let (len_bits, esc_val) = if short { (3u32, 7usize) } else { (5u32, 31usize) };
     let mut cb = vec![0u8; info.num_groups * num_swb];
     for g in 0..info.num_groups {
@@ -251,10 +225,6 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
         }
     }
 
-    
-    
-    
-    
     let mut noise_pcm = true;
     for g in 0..info.num_groups {
         for sfb in 0..info.max_sfb {
@@ -265,13 +235,11 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
         }
     }
 
-    
     if b.read(1)? == 1 {
         let number_pulse = b.read(2)? as usize + 1;
         let _pulse_start_sfb = b.read(6)?;
         for _ in 0..number_pulse { let _off = b.read(5)?; let _amp = b.read(4)?; }
     }
-    
     
     if b.read(1)? == 1 {
         for _w in 0..info.num_windows {
@@ -292,7 +260,6 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
     
     if b.read(1)? == 1 { return err("aac: gain control data in an LC stream"); }
 
-    
     if tr { eprintln!("    ics: spectral start bit {} (left {})", b.pos, b.left()); }
     let mut coeffs = 0usize;
     for g in 0..info.num_groups {
@@ -313,7 +280,6 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
                     let mut vals = [0u32; 4];
                     while k < dim { vals[dim - 1 - k] = rem % (lav + 1); rem /= lav + 1; k += 1; }
                     
-                    
                     for &x in vals.iter().take(dim) { if x != 0 { let _sign = b.read(1)?; } }
                     if codebook == 11 {
                         for &x in vals.iter().take(dim) {
@@ -333,10 +299,8 @@ fn ics_stream(b: &mut Bits, info: &IcsInfo, fs_index: usize, have_ics: bool,
     Ok(coeffs)
 }
 
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameSummary { pub elements: usize, pub channels: usize, pub bits_used: usize, pub payload_bits: usize }
-
 
 pub fn parse_frame(f: &AdtsFrame, payload: &[u8]) -> Result<FrameSummary> {
     let fs_index = SAMPLE_RATES.iter().position(|&r| r == f.sample_rate)

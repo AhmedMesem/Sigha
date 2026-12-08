@@ -1,26 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::refusal::{Refusal, RefusalKind};
 use crate::sniff;
 
-
 pub const NATIVE_OUT: &[&str] = &["wav", "flac"];
 
-
-
-
 const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm"];
-
-
 
 pub fn convert(
     input: &str,
@@ -44,7 +27,6 @@ pub fn convert(
             ),
         ));
     }
-    
     
     let look = sniff::sniff_file(input).map_err(|e| Refusal::unreadable("audio", e))?;
     let s = match &look.sniff {
@@ -76,10 +58,6 @@ pub fn convert(
     }
 }
 
-
-
-
-
 fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind: &str) -> Refusal {
     let low = e.to_lowercase();
     let gap = |text: String| {
@@ -92,7 +70,6 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
             text,
         )
     };
-    
     
     if let Some(codec) = crate::codecs::media::audio::undecoded_codec(e) {
         return gap(format!(
@@ -115,4 +92,3 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
     }
     Refusal::unreadable("audio", format!("{input}: {e}"))
 }
-

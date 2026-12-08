@@ -1,17 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::model::*;
 use crate::script;
 use crate::util::{ensure_parent, Res};
@@ -23,9 +9,6 @@ const MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
 fn esc(s: &str) -> String {
     crate::util::xml_esc(s)
 }
-
-
-
 
 fn para(text: &str, style: Option<&str>, rtl: bool) -> String {
     let style_name = match (style, rtl) {
@@ -53,8 +36,6 @@ fn table_xml(header: &Option<Vec<String>>, rows: &[Vec<String>], rtl: bool) -> S
         .unwrap_or(0)
         .max(rows.iter().map(|r| r.len()).max().unwrap_or(1))
         .max(1);
-    
-    
     
     let style = if rtl { "T-rtl" } else { "T" };
     let mut s = format!("<table:table table:name=\"Table\" table:style-name=\"{style}\">");
@@ -123,8 +104,6 @@ fn content_xml(doc: &Doc) -> String {
             }
             Block::Table { header, rows, rtl, .. } => {
                 
-                
-                
                 let header: Option<Vec<String>> = header
                     .as_ref()
                     .map(|h| h.iter().map(|c| c.text.clone()).collect());
@@ -155,9 +134,6 @@ fn content_xml(doc: &Doc) -> String {
     )
 }
 
-
-
-
 const AUTOMATIC_STYLES: &str = r##"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:text-align="start"/></style:style>
 <style:style style:name="P-rtl" style:family="paragraph"><style:paragraph-properties fo:text-align="right" style:writing-mode="rl-tb"/></style:style>
 <style:style style:name="PreR" style:family="paragraph"><style:paragraph-properties fo:text-align="right" style:writing-mode="rl-tb"/></style:style>
@@ -184,7 +160,6 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     let mut zip = ZipWriter::new();
-    
     
     zip.add_with("mimetype", MIMETYPE.as_bytes(), false)
         .map_err(|e| format!("zip mimetype: {}", e))?;

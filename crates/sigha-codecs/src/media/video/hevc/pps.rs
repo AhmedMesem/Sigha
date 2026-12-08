@@ -1,5 +1,3 @@
-
-
 use super::nal::{Bits, Nal};
 use crate::media::util::{err, Result};
 

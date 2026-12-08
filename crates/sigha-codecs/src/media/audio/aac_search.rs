@@ -1,31 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aac_enc::Codebook;
 use super::aac_quant::{dequantise, quantise, sf_to_fit};
 use super::aac_tables::{LAV, NUM_SWB_LONG, SWB_LONG, UNSIGNED};
-
 
 pub struct Bands {
     
@@ -49,7 +24,6 @@ impl Bands {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct BandPlan {
     
@@ -64,14 +38,6 @@ pub struct BandPlan {
     pub err: f64,
 }
 
-
-
-
-
-
-
-
-
 pub fn book_for(peak: i16, all_non_negative: bool) -> usize {
     let mag = peak.unsigned_abs();
     let mut fallback = 11usize;
@@ -81,9 +47,6 @@ pub fn book_for(peak: i16, all_non_negative: bool) -> usize {
         }
         let unsigned = UNSIGNED[n];
         
-        
-        
-        
         if (all_non_negative && unsigned) || (!all_non_negative && !unsigned) {
             return n;
         }
@@ -91,11 +54,6 @@ pub fn book_for(peak: i16, all_non_negative: bool) -> usize {
     }
     fallback
 }
-
-
-
-
-
 
 pub fn band_tuples(q: &[i16], book: &Codebook) -> Vec<Vec<i16>> {
     q.chunks(book.dim)
@@ -109,15 +67,9 @@ pub fn band_tuples(q: &[i16], book: &Codebook) -> Vec<Vec<i16>> {
         .collect()
 }
 
-
-
-
-
 fn band_fits(q: &[i16], book: &Codebook) -> bool {
     band_tuples(q, book).iter().all(|t| book.fits(t))
 }
-
-
 
 fn band_rate(q: &[i16], book: &Codebook) -> Option<usize> {
     let mut bits = 0usize;
@@ -130,7 +82,6 @@ fn band_rate(q: &[i16], book: &Codebook) -> Option<usize> {
     }
     Some(bits)
 }
-
 
 fn plan_band(x: &[f32], sf: u8, book_no: usize, book: &Codebook) -> Option<BandPlan> {
     let q: Vec<i16> = x.iter().map(|&v| quantise(v, sf) as i16).collect();
@@ -146,17 +97,12 @@ fn plan_band(x: &[f32], sf: u8, book_no: usize, book: &Codebook) -> Option<BandP
     Some(BandPlan { sf, book: book_no, q, bits, err })
 }
 
-
 #[derive(Debug)]
 pub struct FramePlan {
     pub bands: Vec<BandPlan>,
     pub bits: usize,
     pub err: f64,
 }
-
-
-
-
 
 pub(crate) fn plan_band_at_offset(x: &[f32], offset: i32, books: &[Codebook]) -> Option<BandPlan> {
     let peak = x.iter().fold(0f32, |a, &v| a.max(v.abs()));
@@ -174,19 +120,6 @@ pub(crate) fn plan_band_at_offset(x: &[f32], offset: i32, books: &[Codebook]) ->
     }
     plan_band(x, sf, book_no, &books[book_no - 1])
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn allocate(spec: &[f32; 1024], bands: &Bands, budget: usize) -> Option<FramePlan> {
     let books: Vec<Codebook> = (1..=11).map(Codebook::new).collect();
@@ -248,10 +181,6 @@ fn allocate(spec: &[f32; 1024], bands: &Bands, budget: usize) -> Option<FramePla
     Some(FramePlan { bands: plan_bands, bits, err })
 }
 
-
-
-
-
 pub fn search_frame(spec: &[f32; 1024], bands: &Bands, budget: usize) -> Option<FramePlan> {
     let plan = allocate(spec, bands, budget)?;
     if relative_error(spec, &plan) > MAX_RELATIVE_ERROR {
@@ -260,35 +189,9 @@ pub fn search_frame(spec: &[f32; 1024], bands: &Bands, budget: usize) -> Option<
     Some(plan)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const MAX_RELATIVE_ERROR: f64 = 0.01;
 
-
-
-
 pub const CATASTROPHIC_ERROR: f64 = 1.0;
-
-
 
 pub fn relative_error(spec: &[f32; 1024], plan: &FramePlan) -> f64 {
     let energy: f64 = spec.iter().map(|&v| (v as f64) * (v as f64)).sum();
@@ -297,9 +200,6 @@ pub fn relative_error(spec: &[f32; 1024], plan: &FramePlan) -> f64 {
     }
     plan.err / energy
 }
-
-
-
 
 pub fn search_frame_checked(spec: &[f32; 1024], bands: &Bands, budget: usize) -> Result<FramePlan, String> {
     match search_frame(spec, bands, budget) {
@@ -319,9 +219,6 @@ pub fn search_frame_checked(spec: &[f32; 1024], bands: &Bands, budget: usize) ->
         }
     }
 }
-
-
-
 
 fn plan_error_at_budget(spec: &[f32; 1024], bands: &Bands, budget: usize) -> f64 {
     match allocate(spec, bands, budget) {

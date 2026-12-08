@@ -1,41 +1,14 @@
-
-
 use crate::util::{ensure_parent, Res};
-
-
-
-
-
-
-
-
-
-
-
 
 pub const READ_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
 
-
-
-
 pub const CARRIES_ICC: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
-
-
-
-
-
 pub const CARRIES_EXIF: &[&str] = &["jpg", "jpeg", "webp"];
-
 
 pub fn reads_ext(ext: &str) -> bool {
     READ_EXTS.contains(&ext)
 }
-
-
-
-
-
 
 pub fn decode_bytes(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
     if crate::tiff_read::sniff(data) {
@@ -44,7 +17,6 @@ pub fn decode_bytes(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
     if crate::jpeg_read::sniff(data) {
         return crate::jpeg_read::decode(data).map_err(|e| format!("{}: {}", name, e));
     }
-    
     
     if crate::png_read::is_png(data) {
         if let Some((w, h)) = crate::png_read::dimensions(data) {
@@ -67,24 +39,13 @@ pub fn decode_bytes(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
     Err(not_a_picture(name, data))
 }
 
-
-
-
-
-
-
-
 fn webp_pixels(name: &str, data: &[u8]) -> Res<crate::pix::Pix> {
     crate::webp::pixels(data)
         .map(|picture| picture.to_pix())
         .map_err(|e| format!("{}: {}", name, e))
 }
 
-
-
-
 fn not_a_picture(name: &str, data: &[u8]) -> String {
-    
     
     if data.is_empty() {
         return format!("{}: the file is empty", name);
@@ -106,9 +67,6 @@ pub fn convert(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> 
     convert_read(input, output, quality, max_dim).map(|(d, _)| d)
 }
 
-
-
-
 pub fn convert_read(input: &str, output: &str, quality: u8, max_dim: Option<u32>) -> Res<(String, bool)> {
     let data = std::fs::read(input).map_err(|e| format!("{}: {}", input, e))?;
     let cut = crate::jpeg_read::sniff(&data) && !crate::jpeg_read::is_complete(&data);
@@ -121,11 +79,6 @@ fn convert_data(input: &str, data: &[u8], output: &str, quality: u8, max_dim: Op
     let ext = crate::util::ext_of(output);
     let mut meta = crate::meta::read(data);
 
-    
-    
-    
-    
-    
     let mut img = img;
     if let Some(o) = exif_orientation(data) {
         img = img.orient(o);
@@ -146,9 +99,6 @@ fn convert_data(input: &str, data: &[u8], output: &str, quality: u8, max_dim: Op
         }
     }
 
-    
-    
-    
     write_pix_meta(&img, output, quality, &meta)?;
     let mut dropped = String::new();
     if meta.icc.is_some() && !CARRIES_ICC.contains(&ext.as_str()) {
@@ -163,7 +113,6 @@ fn convert_data(input: &str, data: &[u8], output: &str, quality: u8, max_dim: Op
     }
     let pages = if crate::tiff_read::sniff(data) { crate::tiff_read::page_count(data) } else { 1 };
     if pages > 1 {
-        
         
         return Ok(format!(
             "{}x{}; first page only, the other {} not converted{}",
@@ -195,8 +144,6 @@ pub fn dims(path: &str) -> Option<(u32, u32)> {
     }
     None
 }
-
-
 
 pub fn exif_orientation(data: &[u8]) -> Option<u8> {
     let tiff: &[u8] = if data.starts_with(&[0xFF, 0xD8]) {
@@ -246,26 +193,14 @@ pub fn exif_orientation(data: &[u8]) -> Option<u8> {
     None
 }
 
-
-
-
-
 pub fn read_picture(path: &str) -> Res<crate::pix::Pix> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     decode_bytes(path, &data)
 }
 
-
-
-
-
-
-
-
 pub fn save_pix(img: &crate::pix::Pix, path: &str) -> Res<()> {
     match crate::util::ext_of(path).as_str() {
         "png" => crate::png_write::save(img, path),
-        
         
         "tif" | "tiff" | "bmp" | "jpg" | "jpeg" | "webp" | "gif" => write_pix(img, path, 90),
         other => Err(format!(
@@ -275,24 +210,9 @@ pub fn save_pix(img: &crate::pix::Pix, path: &str) -> Res<()> {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn write_pix(img: &crate::pix::Pix, output: &str, quality: u8) -> Res<()> {
     write_pix_meta(img, output, quality, &crate::meta::Meta::default())
 }
-
-
 
 pub fn write_pix_meta(
     img: &crate::pix::Pix,
@@ -302,13 +222,6 @@ pub fn write_pix_meta(
 ) -> Res<()> {
     let ext = crate::util::ext_of(output);
     ensure_parent(output)?;
-    
-    
-    
-    
-    
-    
-    
     
     let out_path = std::path::Path::new(output);
     let tmp_name = format!(
@@ -321,7 +234,6 @@ pub fn write_pix_meta(
     let written: Res<()> = (|| -> Res<()> {
     match ext.as_str() {
         "jpg" | "jpeg" => {
-            
             
             if img.width() > 65_535 || img.height() > 65_535 {
                 return Err(format!(
@@ -342,11 +254,6 @@ pub fn write_pix_meta(
             std::fs::write(&tmp, &data).map_err(|e| format!("{}: {}", output, e))?;
         }
         "webp" => {
-            
-            
-            
-            
-            
             
             let rgba = img.to_rgba8();
             let data = crate::webp::encode_lossless_with_meta(
@@ -395,5 +302,3 @@ pub fn write_pix_meta(
     }
     Ok(())
 }
-
-

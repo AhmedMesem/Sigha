@@ -1,34 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::vp8_tables as t;
 
-
 pub const B_PRED: u8 = 4;
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -48,9 +20,7 @@ pub struct Header {
     pub quantizer: Quantizer,
     pub refresh_entropy_probs: bool,
     
-    
     pub coefficient_probs: [u8; t::COEFF_PROB_COUNT],
-    
     
     pub skip_enabled: bool,
     pub skip_prob: u8,
@@ -60,7 +30,6 @@ pub struct Header {
 pub struct Segmentation {
     pub enabled: bool,
     pub update_map: bool,
-    
     
     pub absolute: bool,
     
@@ -76,7 +45,6 @@ pub struct Filter {
     pub level: u32,
     pub sharpness: u32,
     
-    
     pub ref_delta: [i32; 4],
     pub mode_delta: [i32; 4],
 }
@@ -88,15 +56,9 @@ pub struct Quantizer {
     pub delta: [i32; 5],
 }
 
-
-
-
-
 pub fn header(data: &[u8]) -> Result<Header, String> {
     begin(data).map(|(header, _)| header)
 }
-
-
 
 fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
     if data.len() < 10 {
@@ -139,8 +101,6 @@ fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
         if update_data {
             segmentation.absolute = bits.flag()? == 1;
             
-            
-            
             for segment in 0..4 {
                 segmentation.quantizer[segment] = bits.optional_signed(7)?;
             }
@@ -159,16 +119,6 @@ fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
     filter.simple = bits.flag()? == 1;
     filter.level = bits.literal(6)?;
     filter.sharpness = bits.literal(3)?;
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     if bits.flag()? == 1 && bits.flag()? == 1 {
         for delta in filter.ref_delta.iter_mut() {
@@ -221,14 +171,9 @@ fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
     Ok((header, bits))
 }
 
-
-
-
-
 pub fn header_bytes_left(data: &[u8]) -> Result<usize, String> {
     begin(data).map(|(_, bits)| bits.bytes_left())
 }
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Modes {
@@ -243,11 +188,7 @@ pub struct Modes {
     
     pub uv_mode: Vec<u8>,
     
-    
-    
     pub bmode: Vec<[u8; 16]>,
-    
-    
     
     pub leftover: usize,
 }
@@ -258,23 +199,16 @@ impl Modes {
         self.ymode.iter().filter(|m| **m == mode).count()
     }
 
-    
     pub fn count_bmode(&self, mode: u8) -> usize {
         self.bmode.iter().flat_map(|block| block.iter()).filter(|m| **m == mode).count()
     }
 }
-
-
-
-
-
 
 pub fn modes(data: &[u8]) -> Result<(Header, Modes), String> {
     let (header, mut bits) = begin(data)?;
     let modes = read_modes(&header, &mut bits)?;
     Ok((header, modes))
 }
-
 
 fn read_modes(header: &Header, bits: &mut Bool<'_>) -> Result<Modes, String> {
     let columns = header.width.div_ceil(16) as usize;
@@ -293,7 +227,6 @@ fn read_modes(header: &Header, bits: &mut Bool<'_>) -> Result<Modes, String> {
     let segment_probs: [u8; 3] =
         [header.segmentation.tree[0] as u8, header.segmentation.tree[1] as u8, header.segmentation.tree[2] as u8];
     
-    
     let mut above = vec![[0u8; 4]; columns];
     for row in 0..rows {
         let mut left = [0u8; 4];
@@ -310,16 +243,9 @@ fn read_modes(header: &Header, bits: &mut Bool<'_>) -> Result<Modes, String> {
             if ymode == B_PRED {
                 let mut block = [0u8; 16];
                 
-                
-                
-                
                 let left_edge = left;
                 for y in 0..4 {
                     for x in 0..4 {
-                        
-                        
-                        
-                        
                         
                         let up = above[column][x];
                         let side = if x > 0 {
@@ -336,17 +262,9 @@ fn read_modes(header: &Header, bits: &mut Bool<'_>) -> Result<Modes, String> {
                     }
                 }
                 
-                
-                
                 left = [block[3], block[7], block[11], block[15]];
                 modes.bmode[index] = block;
             } else {
-                
-                
-                
-                
-                
-                
                 
                 let stand_in = t::YMODE_TO_BMODE[ymode as usize];
                 above[column] = [stand_in; 4];
@@ -360,8 +278,6 @@ fn read_modes(header: &Header, bits: &mut Bool<'_>) -> Result<Modes, String> {
     Ok(modes)
 }
 
-
-
 pub struct Bool<'a> {
     data: &'a [u8],
     
@@ -371,12 +287,7 @@ pub struct Bool<'a> {
     
     shifted: u32,
     
-    
-    
-    
     past_end: usize,
-    
-    
     
     reads: usize,
 }
@@ -400,7 +311,6 @@ impl<'a> Bool<'a> {
         byte
     }
 
-    
     pub fn get(&mut self, probability: u32) -> u32 {
         self.reads += 1;
         let split = 1 + (((self.range - 1) * probability) >> 8);
@@ -426,22 +336,10 @@ impl<'a> Bool<'a> {
         bit
     }
 
-    
-    
     pub fn tree(&mut self, tree: &[i8], probs: &[u8]) -> Result<i32, String> {
         self.tree_from(tree, probs, 0)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn tree_from(&mut self, tree: &[i8], probs: &[u8], start: usize) -> Result<i32, String> {
         let mut node = start;
         loop {
@@ -461,41 +359,27 @@ impl<'a> Bool<'a> {
         }
     }
 
-    
     pub fn bytes_left(&self) -> usize {
         self.data.len()
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn bits_left(&self) -> usize {
-        
-        
         
         (self.data.len() * 8).saturating_sub(self.shifted as usize)
     }
 
-    
     pub fn reads(&self) -> usize {
         self.reads
     }
 
-    
     pub fn past_end(&self) -> usize {
         self.past_end
     }
 
-    
     pub fn flag(&mut self) -> Result<u32, String> {
         Ok(self.get(128))
     }
 
-    
     pub fn literal(&mut self, n: u32) -> Result<u32, String> {
         if n > 32 {
             return Err(format!("vp8: a {n} bit literal"));
@@ -507,10 +391,6 @@ impl<'a> Bool<'a> {
         Ok(value)
     }
 
-    
-    
-    
-    
     pub fn optional_signed(&mut self, n: u32) -> Result<i32, String> {
         if self.flag()? == 0 {
             return Ok(0);
@@ -520,13 +400,8 @@ impl<'a> Bool<'a> {
     }
 }
 
-
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tokens {
-    
-    
-    
     
     pub blocks_read: usize,
     
@@ -534,20 +409,8 @@ pub struct Tokens {
     
     pub coefficients: usize,
     
-    
     pub largest: i32,
 }
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirstPartition {
@@ -557,16 +420,10 @@ pub struct FirstPartition {
     
     pub leftover: usize,
     
-    
-    
-    
     pub bits_left: usize,
-    
-    
     
     pub past_end: usize,
 }
-
 
 pub fn first_partition(data: &[u8]) -> Result<FirstPartition, String> {
     let (header, mut bits) = begin(data)?;
@@ -585,19 +442,6 @@ pub fn first_partition(data: &[u8]) -> Result<FirstPartition, String> {
         past_end: mode_overrun + token_overrun(&tokens_bits),
     })
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn token_readers<'a>(data: &'a [u8], header: &Header) -> Result<Vec<Bool<'a>>, String> {
     let count = header.partitions as usize;
@@ -643,20 +487,9 @@ pub fn token_readers<'a>(data: &'a [u8], header: &Header) -> Result<Vec<Bool<'a>
     Ok(readers)
 }
 
-
-
 fn lookahead_excess(past_end: usize) -> usize {
     past_end.saturating_sub(1)
 }
-
-
-
-
-
-
-
-
-
 
 fn token_overrun(parts: &[Bool<'_>]) -> usize {
     parts
@@ -666,7 +499,6 @@ fn token_overrun(parts: &[Bool<'_>]) -> usize {
         .sum()
 }
 
-
 fn token_overrun_used(parts: &[Bool<'_>]) -> usize {
     parts
         .iter()
@@ -674,9 +506,6 @@ fn token_overrun_used(parts: &[Bool<'_>]) -> usize {
         .map(|partition| lookahead_excess(partition.past_end()))
         .sum()
 }
-
-
-
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Coefficients {
@@ -686,11 +515,6 @@ pub struct Coefficients {
     pub v: Vec<[[i32; 16]; 4]>,
 }
 
-
-
-
-
-
 fn read_tokens(
     header: &Header,
     modes: &Modes,
@@ -698,8 +522,6 @@ fn read_tokens(
     mut out: Option<&mut Coefficients>,
 ) -> Result<Tokens, String> {
     let mut tokens = Tokens::default();
-    
-    
     
     let _total = parts[0].bytes_left();
     let columns = modes.columns;
@@ -711,16 +533,11 @@ fn read_tokens(
         coefficients.v = vec![[[0i32; 16]; 4]; macroblocks];
     }
     
-    
-    
     let mut y_above = vec![[0u8; 4]; columns];
-    
     
     let mut u_above = vec![[0u8; 2]; columns];
     let mut v_above = vec![[0u8; 2]; columns];
     let mut y2_above = vec![0u8; columns];
-    
-    
     
     let partition_count = parts.len();
     for row in 0..modes.rows {
@@ -750,11 +567,6 @@ fn read_tokens(
                     for x in 0..4 {
                         let context = y_above[column][x] + y_left[y];
                         let mut block = [0i32; 16];
-                        
-                        
-                        
-                        
-                        
                         
                         let kind = if luma != B_PRED { 0 } else { 3 };
                         let first = if luma != B_PRED { 1 } else { 0 };
@@ -798,8 +610,6 @@ fn read_tokens(
                 }
             } else {
                 
-                
-                
                 if luma != B_PRED {
                     y2_above[column] = 0;
                     y2_left = 0;
@@ -816,11 +626,6 @@ fn read_tokens(
     Ok(tokens)
 }
 
-
-
-
-
-
 fn read_block(
     header: &Header,
     kind: usize,
@@ -832,11 +637,6 @@ fn read_block(
 ) -> Result<u8, String> {
     let mut non_zero = 0usize;
     let mut any_token = false;
-    
-    
-    
-    
-    
     
     let mut category = context.min(2) as usize;
     let _start_bits = bits.reads();
@@ -867,9 +667,6 @@ fn read_block(
             let base = t::CAT_BASE[category_bits - 1] as i32;
             let mut extra = 0i32;
             
-            
-            
-            
             for &probability in t::CAT_PROBS[category_bits - 1].iter() {
                 if probability == 0 {
                     break;
@@ -894,35 +691,14 @@ fn read_block(
         tokens.blocks_with_coefficients += 1;
     }
     
-    
     Ok(if any_token { 1 } else { 0 })
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 const WS_STRIDE: usize = 1 + 16 + 4;
 const WS_ROWS: usize = 1 + 16;
 
-
 const CHROMA_STRIDE: usize = 1 + 8;
 const CHROMA_ROWS: usize = 1 + 8;
-
-
 
 pub struct Plane {
     stride: usize,
@@ -935,16 +711,6 @@ impl Plane {
         Plane { stride, data: vec![0u8; (height + 2) * stride] }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn index(&self, x: isize, y: isize) -> usize {
         ((y + 1) as usize) * self.stride + (x + 1) as usize
     }
@@ -962,13 +728,6 @@ impl Plane {
         self.stride - 2
     }
 }
-
-
-
-
-
-
-
 
 fn luma_workspace(
     plane: &Plane,
@@ -988,7 +747,6 @@ fn luma_workspace(
             ws[1 + x] = plane.get(x0 + x as isize, y0 - 1);
         }
         
-        
         if column + 1 == columns {
             for x in 0..4 {
                 ws[17 + x] = ws[16];
@@ -999,7 +757,6 @@ fn luma_workspace(
             }
         }
     }
-    
     
     for by in 1..4 {
         for x in 17..WS_STRIDE {
@@ -1024,8 +781,6 @@ fn luma_workspace(
     };
     ws
 }
-
-
 
 fn chroma_workspace(
     plane: &Plane,
@@ -1071,16 +826,10 @@ fn avg3(a: u8, b: u8, c: u8) -> u8 {
     ((a as u16 + 2 * b as u16 + c as u16 + 2) >> 2) as u8
 }
 
-
-
-
-
 fn predict_whole(ws: &mut [u8], stride: usize, size: usize, mode: u8, has_above: bool, has_left: bool) {
     let corner = ws[0];
     match mode {
         0 => {
-            
-            
             
             let mut sum = 0u32;
             let mut shift = if size == 8 { 2 } else { 3 };
@@ -1133,16 +882,10 @@ fn predict_whole(ws: &mut [u8], stride: usize, size: usize, mode: u8, has_above:
     }
 }
 
-
-
-
-
 fn predict_4(ws: &mut [u8], stride: usize, x0: usize, y0: usize, mode: u8) {
     let above: [u8; 8] = std::array::from_fn(|i| ws[(y0 - 1) * stride + x0 + i]);
     let left: [u8; 4] = std::array::from_fn(|i| ws[(y0 + i) * stride + x0 - 1]);
     let corner = ws[(y0 - 1) * stride + x0 - 1];
-    
-    
     
     let edge = [left[3], left[2], left[1], left[0], corner, above[0], above[1], above[2], above[3]];
     let mut out = [[0u8; 4]; 4];
@@ -1295,7 +1038,6 @@ fn predict_4(ws: &mut [u8], stride: usize, x0: usize, y0: usize, mode: u8) {
     }
 }
 
-
 fn add_residual(ws: &mut [u8], stride: usize, x0: usize, y0: usize, residual: &[i32; 16]) {
     for y in 0..4 {
         for x in 0..4 {
@@ -1305,7 +1047,6 @@ fn add_residual(ws: &mut [u8], stride: usize, x0: usize, y0: usize, residual: &[
     }
 }
 
-
 fn write_out(plane: &mut Plane, x0: isize, y0: isize, ws: &[u8], stride: usize, size: isize) {
     for y in 0..size {
         for x in 0..size {
@@ -1313,7 +1054,6 @@ fn write_out(plane: &mut Plane, x0: isize, y0: isize, ws: &[u8], stride: usize, 
         }
     }
 }
-
 
 pub struct Planes {
     pub width: usize,
@@ -1323,29 +1063,12 @@ pub struct Planes {
     pub v: Plane,
 }
 
-
-
-
-
-
 pub fn decode_planes(data: &[u8]) -> Result<Planes, String> {
     let (header, mut bits) = begin(data)?;
     let modes = read_modes(&header, &mut bits)?;
     let mut coefficients = Coefficients::default();
     let mut tokens_bits = token_readers(data, &header)?;
     read_tokens(&header, &modes, &mut tokens_bits, Some(&mut coefficients))?;
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     let overrun = lookahead_excess(bits.past_end()) + token_overrun_used(&tokens_bits);
     if overrun > 0 {
@@ -1355,9 +1078,6 @@ pub fn decode_planes(data: &[u8]) -> Result<Planes, String> {
     }
 
     let columns = modes.columns;
-    
-    
-    
     
     let mut y = Plane::new(columns * 16, modes.rows * 16);
     let mut u = Plane::new(columns * 8, modes.rows * 8);
@@ -1375,8 +1095,6 @@ pub fn decode_planes(data: &[u8]) -> Result<Planes, String> {
             let mut ws = luma_workspace(&y, x0, y0, column, row, columns);
             if luma_mode == B_PRED {
                 
-                
-                
                 for by in 0..4 {
                     for bx in 0..4 {
                         let (wx, wy) = (1 + bx * 4, 1 + by * 4);
@@ -1391,9 +1109,6 @@ pub fn decode_planes(data: &[u8]) -> Result<Planes, String> {
                     }
                 }
             } else {
-                
-                
-                
                 
                 let mut dc_terms = [0i32; 16];
                 if let Some(y2) = coefficients.y2[index] {
@@ -1443,13 +1158,8 @@ pub fn decode_planes(data: &[u8]) -> Result<Planes, String> {
     Ok(Planes { width: header.width as usize, height: header.height as usize, y, u, v })
 }
 
-
-
-
 fn yuv_to_rgb(y: u8, u: u8, v: u8) -> [u8; 3] {
     let mulhi = |sample: u8, coefficient: u32| ((sample as u32 * coefficient) >> 8) as i32;
-    
-    
     
     let clip = |value: i32| (value >> 6).clamp(0, 255) as u8;
     let luma = mulhi(y, 19077);
@@ -1458,19 +1168,6 @@ fn yuv_to_rgb(y: u8, u: u8, v: u8) -> [u8; 3] {
     let blue = clip(luma + mulhi(u, 33050) - 17685);
     [red, green, blue]
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn signed_byte(value: i32) -> i32 {
     value.clamp(-128, 127)
@@ -1488,11 +1185,6 @@ fn edge_diff(first: u8, second: u8) -> i32 {
     first.abs_diff(second) as i32
 }
 
-
-
-
-
-
 fn adjust(pixels: &mut [u8], q0: usize, stride: usize, outer_taps: bool) -> i32 {
     let p1 = as_signed(pixels[q0 - 2 * stride]);
     let p0 = as_signed(pixels[q0 - stride]);
@@ -1507,16 +1199,11 @@ fn adjust(pixels: &mut [u8], q0: usize, stride: usize, outer_taps: bool) -> i32 
     toward_p
 }
 
-
-
 fn simple_threshold(pixels: &[u8], q0: usize, stride: usize, limit: i32) -> bool {
     edge_diff(pixels[q0 - stride], pixels[q0]) * 2
         + edge_diff(pixels[q0 - 2 * stride], pixels[q0 + stride]) / 2
         <= limit
 }
-
-
-
 
 fn should_filter(pixels: &[u8], q0: usize, stride: usize, interior: i32, limit: i32) -> bool {
     simple_threshold(pixels, q0, stride, limit)
@@ -1533,14 +1220,11 @@ fn high_edge_variance(pixels: &[u8], q0: usize, stride: usize, threshold: i32) -
         || edge_diff(pixels[q0 + stride], pixels[q0]) > threshold
 }
 
-
 fn simple_segment(pixels: &mut [u8], q0: usize, stride: usize, limit: i32) {
     if simple_threshold(pixels, q0, stride, limit) {
         adjust(pixels, q0, stride, true);
     }
 }
-
-
 
 fn subblock_edge(pixels: &mut [u8], q0: usize, stride: usize, hev: i32, interior: i32, limit: i32) {
     if should_filter(pixels, q0, stride, interior, limit) {
@@ -1552,9 +1236,6 @@ fn subblock_edge(pixels: &mut [u8], q0: usize, stride: usize, hev: i32, interior
         }
     }
 }
-
-
-
 
 fn macroblock_edge(pixels: &mut [u8], q0: usize, stride: usize, hev: i32, interior: i32, limit: i32) {
     if !should_filter(pixels, q0, stride, interior, limit) {
@@ -1582,8 +1263,6 @@ fn macroblock_edge(pixels: &mut [u8], q0: usize, stride: usize, hev: i32, interi
     pixels[q0 - 3 * stride] = as_sample(p2 + step);
 }
 
-
-
 fn has_coefficients(coefficients: &Coefficients, index: usize) -> bool {
     let non_zero = |block: &[i32; 16]| block.iter().any(|&value| value != 0);
     coefficients.y2[index].map_or(false, |block| non_zero(&block))
@@ -1591,8 +1270,6 @@ fn has_coefficients(coefficients: &Coefficients, index: usize) -> bool {
         || coefficients.u[index].iter().any(non_zero)
         || coefficients.v[index].iter().any(non_zero)
 }
-
-
 
 fn filter_parameters(header: &Header, modes: &Modes, index: usize) -> (i32, i32, i32) {
     let mut level = header.filter.level as i32;
@@ -1628,7 +1305,6 @@ fn filter_parameters(header: &Header, modes: &Modes, index: usize) -> (i32, i32,
     (level, interior, variance)
 }
 
-
 fn loop_filter(
     y: &mut Plane,
     u: &mut Plane,
@@ -1658,10 +1334,6 @@ fn loop_filter(
             let stride = y.stride;
             let chroma_stride = u.stride;
 
-            
-            
-            
-            
             if column > 0 {
                 for i in 0..16 {
                     let q0 = y.index(x0, y0 + i as isize);
@@ -1742,22 +1414,10 @@ fn loop_filter(
     }
 }
 
-
-
-
-
-
-
-
-
 fn fancy(main: u8, side: u8, other_side: u8, corner: u8) -> u8 {
     let sum = 9 * main as u32 + 3 * side as u32 + 3 * other_side as u32 + corner as u32 + 8;
     (sum / 16) as u8
 }
-
-
-
-
 
 fn write_row(dst: &mut [u8], y: &[u8], main_u: &[u8], main_v: &[u8], far_u: &[u8], far_v: &[u8]) {
     let width = y.len();
@@ -1778,7 +1438,6 @@ fn write_row(dst: &mut [u8], y: &[u8], main_u: &[u8], main_v: &[u8], far_u: &[u8
     let mut k = 0;
     while x < width {
         
-        
         let k1 = if k + 1 < chroma { k + 1 } else { k };
         put(
             x,
@@ -1798,19 +1457,10 @@ fn write_row(dst: &mut [u8], y: &[u8], main_u: &[u8], main_v: &[u8], far_u: &[u8
     }
 }
 
-
-
-
-
-
 pub fn decode(data: &[u8]) -> Result<super::Picture, String> {
     let planes = decode_planes(data)?;
     Ok(picture(&planes, None))
 }
-
-
-
-
 
 pub fn decode_file(data: &[u8]) -> Result<super::Picture, String> {
     let chunks = super::chunks(data)?;
@@ -1832,15 +1482,6 @@ pub fn decode_file(data: &[u8]) -> Result<super::Picture, String> {
     Ok(picture(&planes, alpha.as_deref()))
 }
 
-
-
-
-
-
-
-
-
-
 pub fn alpha_plane(chunk: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
     let header = *chunk.first().ok_or_else(|| "webp: empty ALPH chunk".to_string())?;
     let method = header & 3;
@@ -1848,21 +1489,8 @@ pub fn alpha_plane(chunk: &[u8], width: usize, height: usize) -> Result<Vec<u8>,
     let preprocessing = (header >> 4) & 3;
     if preprocessing > 1 {
         
-        
-        
-        
-        
         return Err(format!("webp: alpha pre-processing {preprocessing} is not defined"));
     }
-    
-    
-    
-    
-    
-    
-    
-    
-    
     
     let samples = width * height;
     let mut plane = match method {
@@ -1878,11 +1506,6 @@ pub fn alpha_plane(chunk: &[u8], width: usize, height: usize) -> Result<Vec<u8>,
         }
         1 => {
             
-            
-            
-            
-            
-            
             let header_bits = (width as u32 - 1) | ((height as u32 - 1) << 14) | (1 << 28);
             let mut body = Vec::with_capacity(chunk.len() + 5);
             body.push(0x2f);
@@ -1896,7 +1519,6 @@ pub fn alpha_plane(chunk: &[u8], width: usize, height: usize) -> Result<Vec<u8>,
                 ));
             }
             
-            
             decoded.rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[1]).collect()
         }
         other => return Err(format!("webp: alpha compression method {other} is not defined")),
@@ -1905,19 +1527,10 @@ pub fn alpha_plane(chunk: &[u8], width: usize, height: usize) -> Result<Vec<u8>,
     Ok(plane)
 }
 
-
 fn unfilter_alpha(plane: &mut [u8], width: usize, height: usize, filter: u8) {
     if width == 0 || height == 0 {
         return;
     }
-    
-    
-    
-    
-    
-    
-    
-    
     
     match filter {
         0 => {}
@@ -1946,7 +1559,6 @@ fn unfilter_alpha(plane: &mut [u8], width: usize, height: usize, filter: u8) {
         }
         _ => {
             
-            
             for row in 0..height {
                 for column in 0..width {
                     let index = row * width + column;
@@ -1961,8 +1573,6 @@ fn unfilter_alpha(plane: &mut [u8], width: usize, height: usize, filter: u8) {
         }
     }
 }
-
-
 
 fn picture(planes: &Planes, alpha: Option<&[u8]>) -> super::Picture {
     let width = planes.width;
@@ -1984,8 +1594,6 @@ fn picture(planes: &Planes, alpha: Option<&[u8]>) -> super::Picture {
     let (u0, v0) = (u_row(0), v_row(0));
     write_row(&mut rgba[..width * 4], &y_row(0), &u0, &v0, &u0, &v0);
 
-    
-    
     let mut row = 1;
     while row + 1 < height {
         let near = (row - 1) / 2;
@@ -2022,7 +1630,6 @@ fn picture(planes: &Planes, alpha: Option<&[u8]>) -> super::Picture {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dequant {
     pub y1_dc: i32,
@@ -2035,20 +1642,10 @@ pub struct Dequant {
 
 impl Dequant {
     
-    
-    
     pub fn new(header: &Header) -> Dequant {
         Self::for_segment(header, 0)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn for_segment(header: &Header, segment: usize) -> Dequant {
         let frame = header.quantizer.base as i32;
         let base = if header.segmentation.enabled {
@@ -2059,7 +1656,6 @@ impl Dequant {
         };
         let delta = header.quantizer.delta;
         let index = |offset: i32| (base + offset).clamp(0, 127) as usize;
-        
         
         let y1_dc = index(delta[0]);
         let y1_ac = index(0);
@@ -2072,15 +1668,12 @@ impl Dequant {
             y1_ac: t::AC_QUANT[y1_ac] as i32,
             y2_dc: t::DC_QUANT[y2_dc] as i32 * 2,
             
-            
             y2_ac: (t::AC_QUANT[y2_ac] as i32 * 155 / 100).max(8),
             uv_dc: (t::DC_QUANT[uv_dc] as i32).min(132),
             uv_ac: t::AC_QUANT[uv_ac] as i32,
         }
     }
 }
-
-
 
 pub fn dequantise(block: &[i32; 16], dc: i32, ac: i32) -> [i32; 16] {
     let mut out = [0i32; 16];
@@ -2093,8 +1686,6 @@ pub fn dequantise(block: &[i32; 16], dc: i32, ac: i32) -> [i32; 16] {
     }
     out
 }
-
-
 
 pub fn inverse_wht(block: &[i32; 16]) -> [i32; 16] {
     let mut column = [0i32; 16];
@@ -2123,10 +1714,7 @@ pub fn inverse_wht(block: &[i32; 16]) -> [i32; 16] {
     out
 }
 
-
-
 pub fn inverse_dct(block: &[i32; 16]) -> [i32; 16] {
-    
     
     let mul1 = |a: i32| ((a * 20091) >> 16) + a;
     let mul2 = |a: i32| (a * 35468) >> 16;
@@ -2156,4 +1744,3 @@ pub fn inverse_dct(block: &[i32; 16]) -> [i32; 16] {
     }
     out
 }
-

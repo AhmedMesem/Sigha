@@ -3,14 +3,7 @@ use std::fmt;
 
 pub type Vec3 = [f64; 3];
 
-
-
-
-
-
-
 pub const POSITION_REL_TOL: f64 = 1e-6;
-
 
 pub const NORMAL_ANGLE_TOL: f64 = 1e-4;
 
@@ -69,8 +62,6 @@ pub struct Part {
     pub triangle_count: usize,
 }
 
-
-
 #[derive(Clone, Debug)]
 pub struct Mesh {
     pub positions: Vec<Vec3>,
@@ -88,7 +79,6 @@ pub enum Level {
     
     Warning,
 }
-
 
 pub const WARNING_CODES: &[&str] = &["gltf.primitives_skipped", "normals.against_winding", "stl.mixed_conventions"];
 
@@ -200,14 +190,6 @@ impl Mesh {
         Mesh { positions: vec![], triangles: vec![], corner_normals: None, parts: vec![], convention }
     }
     
-    
-    
-    
-    
-    
-    
-    
-    
     #[allow(clippy::indexing_slicing)]
     pub fn corners(&self, t: usize) -> [Vec3; 3] {
         let tri = self.triangles[t];
@@ -263,9 +245,6 @@ impl Mesh {
         for t in &self.triangles {
             for &v in t {
                 
-                
-                
-                
                 if let Some(slot) = used.get_mut(v as usize) {
                     *slot = true;
                 }
@@ -273,10 +252,6 @@ impl Mesh {
         }
         self.positions.iter().zip(used).filter(|(_, u)| *u).map(|(p, _)| *p).collect()
     }
-    
-    
-    
-    
     
     #[allow(clippy::indexing_slicing)]
     pub fn bbox_diagonal(&self) -> f64 {
@@ -301,12 +276,6 @@ impl Mesh {
         }
         m.len()
     }
-    
-    
-    
-    
-    
-    
     
     #[allow(clippy::indexing_slicing)]
     pub fn check_normals(&self) -> Option<NormalCheck> {
@@ -335,7 +304,6 @@ pub fn key(p: Vec3) -> [u64; 3] {
     [(p[0] + 0.0).to_bits(), (p[1] + 0.0).to_bits(), (p[2] + 0.0).to_bits()]
 }
 
-
 pub(crate) fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Result<(Mesh, Report), Error> {
     mesh.validate(format)?;
     report.normal_check = mesh.check_normals();
@@ -361,7 +329,6 @@ pub(crate) fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Re
     Ok((mesh, report))
 }
 
-
 pub(crate) fn writer_convention_note(report: &mut Report, from: Convention, to: Format) {
     let target = Convention::of(to);
     let mut t = format!("output {}. Numbers written unchanged", target.statement());
@@ -380,15 +347,6 @@ pub struct Comparison {
     pub triangles: usize,
     pub welded_vertices: usize,
 }
-
-
-
-
-
-
-
-
-
 
 #[allow(clippy::indexing_slicing)]
 pub fn compare(a: &Mesh, b: &Mesh) -> Result<Comparison, String> {

@@ -1,25 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 use crate::images::{self, ImageBudget};
@@ -29,7 +7,6 @@ use crate::{Error, Parsed};
 use sigha_base::model::{Block, Doc, Inline};
 
 const MAX_STYLE_CHAIN: usize = 16;
-
 
 type ListBuf = (String, bool, Vec<(u8, Vec<Inline>)>);
 
@@ -81,7 +58,6 @@ impl Styles {
         Ok(s)
     }
 
-    
     fn chain<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Style> {
         let mut cur = Some(id);
         let mut n = 0;
@@ -114,8 +90,6 @@ impl Styles {
     }
 }
 
-
-
 fn heading_of(name: &str) -> Option<u8> {
     let n = name.trim().to_ascii_lowercase().replace(['_', '-'], " ");
     let n = n.trim();
@@ -135,7 +109,6 @@ fn heading_of(name: &str) -> Option<u8> {
     }
     None
 }
-
 
 fn flag(e: &El, name: &str) -> Option<bool> {
     let el = e.child(name)?;
@@ -157,8 +130,6 @@ struct Numbering {
     
     lists: HashMap<String, Vec<bool>>,
     
-    
-    
     indents: HashMap<(String, u8), i64>,
 }
 
@@ -179,7 +150,6 @@ impl Numbering {
                 if let Some(slot) = v.get_mut(usize::from(i)) {
                     *slot = fmt != "bullet" && fmt != "none";
                 }
-                
                 
                 if let Some(left) = lvl
                     .child("pPr")
@@ -218,7 +188,6 @@ impl Numbering {
         Ok(n)
     }
 
-    
     fn indent(&self, num_id: &str, level: u8) -> Option<i64> {
         self.indents.get(&(num_id.to_string(), level)).copied()
     }
@@ -280,20 +249,6 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn rank_levels(blocks: &mut [Block], lefts: &[Option<i64>]) {
     let mut distinct: Vec<i64> = lefts.iter().flatten().copied().collect();
     distinct.sort_unstable();
@@ -309,7 +264,6 @@ fn rank_levels(blocks: &mut [Block], lefts: &[Option<i64>]) {
         }
     }
 }
-
 
 struct Notes {
     foot: HashMap<String, String>,
@@ -356,13 +310,10 @@ struct Reader<'p, 'a, 's> {
     budget: ImageBudget,
     warnings: Vec<String>,
     
-    
     comments: u32,
     out: Vec<Block>,
     
     list: Option<ListBuf>,
-    
-    
     
     lefts: Vec<Option<i64>>,
     notes: &'s mut Notes,
@@ -376,7 +327,6 @@ impl Reader<'_, '_, '_> {
         }
     }
 
-    
     fn blocks(&mut self, e: &El) -> Result<(), Error> {
         for c in e.elements() {
             match c.local() {
@@ -466,7 +416,6 @@ impl Reader<'_, '_, '_> {
             }
             let values: Vec<String> = cells.iter().map(|c| cell_text(c)).collect();
             
-            
             let marked = tr.child("trPr").and_then(|p| p.child("tblHeader")).is_some();
             let first = rows.is_empty() && header.is_none();
             if header.is_none() && (marked || first) {
@@ -552,8 +501,6 @@ impl Reader<'_, '_, '_> {
                 "pPr" | "rPr" | "del" | "moveFrom" | "delText" | "instrText" | "delInstrText" | "Fallback" | "proofErr"
                 | "bookmarkStart" | "bookmarkEnd" => {}
                 
-                
-                
                 "commentReference" => self.comments += 1,
                 "commentRangeStart" | "commentRangeEnd" => {}
                 _ => self.inline(c, fmt, out, after)?,
@@ -562,7 +509,6 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
-    
     fn sub_blocks(&mut self, e: &El) -> Result<Vec<Block>, Error> {
         let mut r = Reader {
             pkg: self.pkg,
@@ -584,7 +530,6 @@ impl Reader<'_, '_, '_> {
         Ok(std::mem::take(&mut r.out))
     }
 
-    
     fn drawing(&mut self, e: &El) -> Result<Option<Vec<Block>>, Error> {
         let mut blip: Option<&El> = None;
         let mut extent: Option<(u64, u64)> = None;
@@ -675,7 +620,6 @@ fn table_rows(tbl: &El) -> Vec<&El> {
     v
 }
 
-
 fn cell_text(cell: &El) -> String {
     let mut parts: Vec<String> = Vec::new();
     for c in cell.elements() {
@@ -710,7 +654,6 @@ fn cell_text(cell: &El) -> String {
     parts.join(" ")
 }
 
-
 fn text_of_element(e: &El, s: &mut String) {
     for c in e.elements() {
         match c.local() {
@@ -723,7 +666,6 @@ fn text_of_element(e: &El, s: &mut String) {
         }
     }
 }
-
 
 fn blocks_text(e: &El) -> String {
     let mut s = String::new();

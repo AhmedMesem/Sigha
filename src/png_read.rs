@@ -1,34 +1,13 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::pix::{La16, La8, L16, L8, Pix, Rgb16, Rgb8, Rgba16, Rgba8};
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
-
 const PASSES: [(u32, u32, u32, u32); 7] =
     [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
-
 
 pub fn is_png(data: &[u8]) -> bool {
     data.len() >= 8 && data[..8] == SIGNATURE
 }
-
 
 pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     if !is_png(data) || data.len() < 24 || &data[12..16] != b"IHDR" {
@@ -47,7 +26,6 @@ struct Ihdr {
     interlace: u8,
 }
 
-
 struct Pass {
     x0: u32,
     y0: u32,
@@ -62,7 +40,6 @@ fn be32(d: &[u8], at: usize) -> Option<u32> {
     let b = d.get(at..at + 4)?;
     Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
-
 
 fn chunk_name(ty: &[u8]) -> String {
     ty.iter().map(|&b| if b.is_ascii_graphic() { b as char } else { '?' }).collect()
@@ -87,8 +64,6 @@ fn depth_allowed(color_type: u8, bit_depth: u8) -> bool {
     }
 }
 
-
-
 fn scale_sample(v: u16, bit_depth: u8) -> u16 {
     match bit_depth {
         1 => if v & 1 == 0 { 0 } else { 255 },
@@ -97,7 +72,6 @@ fn scale_sample(v: u16, bit_depth: u8) -> u16 {
         _ => v,
     }
 }
-
 
 fn sample_at(row: &[u8], index: usize, bit_depth: u8, palette: bool) -> u16 {
     match bit_depth {
@@ -134,8 +108,6 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-
-
 fn unfilter(filter: u8, cur: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), String> {
     match filter {
         0 => {}
@@ -168,7 +140,6 @@ fn unfilter(filter: u8, cur: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), S
     }
     Ok(())
 }
-
 
 pub fn decode(data: &[u8]) -> Result<Pix, String> {
     if !is_png(data) {
@@ -266,9 +237,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         None => return Err("png: no IHDR chunk before the image data".into()),
     };
     
-    
-    
-    
     crate::util::check_pixels("png", ih.width, ih.height)?;
     let ch = match channels_of(ih.color_type) {
         Some(c) => c,
@@ -287,22 +255,10 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         return Err("png: no IDAT chunk, so there is no image data".into());
     }
     
-    
-    
-    
-    
-    
-    
     let bits = u64::from(ih.bit_depth) * ch as u64;
     let row = 1 + (u64::from(ih.width) * bits).div_ceil(8);
     let most = (row * u64::from(ih.height) + 8 * u64::from(ih.height) + (1 << 20)) as usize;
     let raw = crate::zlib::unzlib_within(&idat, most).map_err(|e| format!("png: image data: {e}"))?;
-    
-    
-    
-    
-    
-    
     
     let expected = row * u64::from(ih.height);
     let allowed = expected + 8 * u64::from(ih.height);
@@ -317,7 +273,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         ));
     }
 
-    
     let passes: Vec<(u32, u32, u32, u32)> =
         if ih.interlace == 1 { PASSES.to_vec() } else { vec![(0, 0, 1, 1)] };
     let mut geometry: Vec<Pass> = Vec::new();
@@ -335,16 +290,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         return Err(format!("png: the image data holds {} bytes, the header needs {need}", raw.len()));
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     let key: Option<Vec<u16>> = trns.as_ref().and_then(|t| match ih.color_type {
         0 if t.len() >= 2 => Some(vec![scale_sample(u16::from_be_bytes([t[0], t[1]]), ih.bit_depth)]),
         2 if t.len() >= 6 => Some(vec![
@@ -387,7 +332,6 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
             std::mem::swap(&mut prev, &mut cur);
         }
     }
-    
     
     drop(raw);
 
@@ -527,4 +471,3 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
         other => Err(format!("png: colour type {other} is not one the spec defines")),
     }
 }
-

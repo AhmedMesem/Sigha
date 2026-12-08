@@ -1,20 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 
-
 pub const MAX_FRAME: usize = 1275;
-
 
 pub const MAX_PACKET_MICROS: u32 = 120_000;
 
@@ -36,7 +22,6 @@ pub enum Bandwidth {
 
 impl Bandwidth {
     
-    
     pub fn sample_rate(self) -> u32 {
         match self {
             Bandwidth::Narrow => 8000,
@@ -48,12 +33,10 @@ impl Bandwidth {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Toc {
     pub config: u8,
     pub stereo: bool,
-    
     
     pub code: u8,
 }
@@ -85,8 +68,6 @@ impl Toc {
         }
     }
 
-    
-    
     pub fn frame_micros(&self) -> u32 {
         match self.mode() {
             Mode::Silk => [10_000, 20_000, 40_000, 60_000][(self.config % 4) as usize],
@@ -104,12 +85,9 @@ impl Toc {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Packet<'a> {
     pub toc: Toc,
-    
-    
     
     pub frames: Vec<&'a [u8]>,
     
@@ -122,9 +100,6 @@ impl<'a> Packet<'a> {
         self.toc.frame_micros() * self.frames.len() as u32
     }
 }
-
-
-
 
 fn frame_len(b: &[u8]) -> Result<(usize, usize)> {
     let first = *b.first().ok_or_else(|| crate::media::util::MediaError("opus: a frame length runs past the end of the packet".to_string()))?;
@@ -140,7 +115,6 @@ fn frame_len(b: &[u8]) -> Result<(usize, usize)> {
 fn frame_too_long(n: usize) -> crate::media::util::MediaError {
     crate::media::util::MediaError(format!("opus: a {n}-byte frame is longer than the 1275 bytes a packet may carry"))
 }
-
 
 pub fn parse(packet: &[u8]) -> Result<Packet<'_>> {
     let first = match packet.first() {

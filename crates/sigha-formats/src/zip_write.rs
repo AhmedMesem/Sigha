@@ -1,12 +1,3 @@
-
-
-
-
-
-
-
-
-
 use crate::crc::crc32;
 use crate::deflate;
 
@@ -33,7 +24,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-
 pub struct ZipWriter {
     out: Vec<u8>,
     central: Vec<u8>,
@@ -51,12 +41,10 @@ impl ZipWriter {
         ZipWriter { out: Vec::new(), central: Vec::new(), count: 0 }
     }
 
-    
     pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.add_with(name, bytes, true)
     }
 
-    
     pub fn add_with(&mut self, name: &str, bytes: &[u8], compress: bool) -> Result<(), Error> {
         if name.is_empty() || name.starts_with('/') || name.contains('\\') {
             return Err(Error::BadName);
@@ -121,7 +109,6 @@ impl ZipWriter {
         Ok(())
     }
 
-    
     pub fn finish(mut self) -> Result<Vec<u8>, Error> {
         let dir_offset = self.out.len() as u64;
         let dir = std::mem::take(&mut self.central);
@@ -141,7 +128,6 @@ impl ZipWriter {
         Ok(self.out)
     }
 }
-
 
 pub fn zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>, Error> {
     let mut w = ZipWriter::new();

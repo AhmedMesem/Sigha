@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Warning {
     
@@ -24,20 +17,14 @@ pub enum Warning {
     
     ImageIncomplete,
     
-    
     CommentDropped { count: u32 },
-    
     
     OcrEngineDigits { major: u32, minor: u32 },
     
-    
     PictureReplaced { pictures: Vec<ReplacedPicture> },
-    
-    
     
     PictureDropped { page: u32, why: String },
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReplacedPicture {
@@ -96,8 +83,6 @@ impl Warning {
         }
     }
 
-    
-    
     pub fn parse(s: &str) -> Option<Warning> {
         const A: &str = "a picture is missing from the document: ";
         const B: &str = "a file named as a picture is not one and was dropped: ";
@@ -126,8 +111,6 @@ impl Warning {
         if let Some(n) = s.strip_suffix(D) {
             return Some(Warning::ChecksumMismatch { name: n.to_string() });
         }
-        
-        
         
         if let Some(rest) = s.strip_prefix("page ") {
             if let Some((n, why)) = rest.split_once(": ") {
@@ -168,4 +151,3 @@ impl Warning {
         None
     }
 }
-

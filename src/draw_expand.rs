@@ -1,44 +1,19 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::wui::draw::{round_rect_outline, Cmd, TexId};
 
 pub const VERTEX_BYTES: usize = 32;
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
-
 const MAX_VERTS_PER_CMD: usize = 600;
 const CHUNK_LIMIT: usize = 65535 - MAX_VERTS_PER_CMD;
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct ExpandParams {
     
     pub scale: f32,
     
-    
     pub white_tex: TexId,
     pub white_uv: [f32; 4],
 }
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {
@@ -46,11 +21,6 @@ pub struct Batch {
     pub first_index: u32,
     pub index_count: u32,
     pub vertex_offset: u32,
-    
-    
-    
-    
-    
     
     pub clip: Option<(i32, i32, i32, i32)>,
 }
@@ -60,10 +30,6 @@ pub struct Expanded {
     pub verts: Vec<u8>,
     pub indices: Vec<u16>,
     pub batches: Vec<Batch>,
-    
-    
-    
-    
     
     pub spans: Vec<Batch>,
     
@@ -81,8 +47,6 @@ impl Expanded {
         ([f(0), f(1)], [f(2), f(3)], [f(4), f(5), f(6), f(7)])
     }
 }
-
-
 
 fn clamp_quad(
     x0: f32,
@@ -114,7 +78,6 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
     let mut indices: Vec<u16> = Vec::with_capacity(cmds.len() * 6);
     let mut batches: Vec<Batch> = Vec::new();
     let mut spans: Vec<Batch> = Vec::new();
-    
     
     let mut clip: Option<(f32, f32, f32, f32)> = None;
     
@@ -220,8 +183,6 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let (x0, y0) = (x * scale, y * scale);
                 let (x1, y1) = ((x + w) * scale, (y + h) * scale);
                 
-                
-                
                 if clamp_quad(x0, y0, x1, y1, clip).is_none() {
                     continue;
                 }
@@ -289,4 +250,3 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
     }
     Expanded { verts, indices, batches, spans, quads: cmds.len() as u32 }
 }
-

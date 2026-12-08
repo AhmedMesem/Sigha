@@ -9,7 +9,6 @@
 // without charge, with or without modification, provided that all copyright notices are
 // retained. This file is derived data and keeps that notice.
 
-
 pub struct Face {
     pub name: &'static str,
     pub by_code: bool,

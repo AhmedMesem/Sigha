@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -21,7 +10,6 @@ const EOCD64: &[u8; 4] = b"PK\x06\x06";
 const CENTRAL: &[u8; 4] = b"PK\x01\x02";
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const CENTRAL_MIN: u64 = 46;
-
 
 const MAX_END_RECORDS: usize = 16;
 
@@ -38,7 +26,6 @@ pub enum Error {
     TooManyEntries { declared: u64, limit: u64 },
     TooManyEndRecords(usize),
     EntryTooLarge { name: String, limit: u64 },
-    
     
     AmbiguousName { name: String },
     BudgetSpent { name: String, limit: u64 },
@@ -104,7 +91,6 @@ struct Records {
     dir_offset: u64,
 }
 
-
 fn find_records(bytes: &[u8], max_entries: u64) -> Result<Records, Error> {
     let mut end = bytes.len();
     let mut seen = 0;
@@ -165,7 +151,6 @@ impl<'a> Archive<'a> {
         Archive::open_cow(Cow::Borrowed(bytes), limits)
     }
 
-    
     pub fn open_owned(bytes: Vec<u8>, limits: Limits) -> Result<Archive<'static>, Error> {
         Archive::open_cow(Cow::Owned(bytes), limits)
     }
@@ -214,16 +199,12 @@ impl<'a> Archive<'a> {
         Ok(Archive { bytes, entries, by_exact, by_lower, duplicates, limits, used: 0, strict: false, warnings: Vec::new() })
     }
 
-    
-    
-    
     #[must_use]
     pub fn strict(mut self) -> Self {
         self.strict = true;
         self
     }
 
-    
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -232,16 +213,10 @@ impl<'a> Archive<'a> {
         &self.entries
     }
 
-    
     pub fn has_duplicate_names(&self) -> bool {
         self.duplicates
     }
 
-    
-    
-    
-    
-    
     pub fn find(&self, name: &str) -> Result<Option<usize>, Error> {
         let n = name.replace('\\', "/");
         let n = n.trim_start_matches('/');
@@ -356,20 +331,6 @@ fn apply_zip64(mut extra: &[u8], size: &mut u64, compressed: &mut u64, offset: &
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug)]
 pub struct Part {
     pub name: String,
@@ -382,16 +343,10 @@ pub struct Part {
     record: Vec<u8>,
 }
 
-
 fn eocd_at(bytes: &[u8]) -> Option<usize> {
     let last = bytes.len().checked_sub(22)?;
     (0..=last).rev().find(|i| bytes.get(*i..*i + 4) == Some(EOCD.as_slice()))
 }
-
-
-
-
-
 
 pub fn read_directory(bytes: &[u8]) -> Result<Vec<Part>, String> {
     let limits = crate::compat::LIMITS;
@@ -441,8 +396,6 @@ pub fn read_directory(bytes: &[u8]) -> Result<Vec<Part>, String> {
     Ok(entries)
 }
 
-
-
 pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u8]) -> Result<Vec<u8>, String> {
     let eocd = eocd_at(bytes).ok_or("not a ZIP archive: no end-of-central-directory record")?;
     let cd_at = usize::try_from(u32_at(bytes, eocd + 16).ok_or("the end-of-central-directory record is cut short")?)
@@ -468,9 +421,6 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
                 .get(lh + 30 + name_len..lh + 30 + name_len + extra_len)
                 .ok_or("a local header is damaged")?;
             let time_date = bytes.get(lh + 10..lh + 14).ok_or("a local header is damaged")?;
-            
-            
-            
             
             let flags = entry.flags & !0x0008;
             out.extend_from_slice(LOCAL);
@@ -499,8 +449,6 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
         let source = entries.get(*i).ok_or("the directory changed while writing")?;
         let mut record = source.record.clone();
         
-        
-        
         record.get_mut(8..10).ok_or("a directory record is damaged")?.copy_from_slice(&flags.to_le_bytes());
         record.get_mut(10..12).ok_or("a directory record is damaged")?.copy_from_slice(&method.to_le_bytes());
         record.get_mut(16..20).ok_or("a directory record is damaged")?.copy_from_slice(&crc.to_le_bytes());
@@ -523,4 +471,3 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     out.extend_from_slice(comment);
     Ok(out)
 }
-

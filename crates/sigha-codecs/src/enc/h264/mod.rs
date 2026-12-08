@@ -1,40 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub mod bits;
 pub mod cavlc_enc;
 pub mod quant;
@@ -45,7 +8,6 @@ use crate::media::video::h264::cavlc::BlockKind;
 use crate::media::video::h264::motion::{Mv, Neighbour};
 use crate::media::video::h264::frame::Frame;
 use crate::media::video::h264::{deblock, intra, mb, motion, transform};
-
 
 pub const REFUSALS: &[(&str, &str)] = &[
     ("a picture rate no level covers", "Table A-1 has a MaxMBPS for every level and this picture rate is past the last one"),
@@ -62,9 +24,6 @@ pub const REFUSALS: &[(&str, &str)] = &[
     ("the loop filter on an inter picture", "the tree's filter derives edge strength from a QP grid and is proven on intra edges; an inter picture's bS needs the macroblock types, so a P slice signals the filter off"),
 ];
 
-
-
-
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub width: usize,
@@ -72,18 +31,9 @@ pub struct Config {
     
     pub qp: i32,
     
-    
-    
     pub deblock: bool,
     
-    
-    
-    
-    
-    
     pub inter: bool,
-    
-    
     
     pub fps: u32,
     pub target_bits: Option<u64>,
@@ -105,7 +55,6 @@ impl Config {
     }
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Picture {
     pub nals: Vec<Vec<u8>>,
@@ -114,19 +63,14 @@ pub struct Picture {
 
 impl Picture {
     
-    
     pub fn annex_b(&self) -> Vec<u8> {
         bits::annex_b(&self.nals)
     }
 
-    
-    
     pub fn avcc(&self) -> Vec<u8> {
         bits::avcc(&self.nals)
     }
 
-    
-    
     pub fn slice(&self) -> &[u8] {
         self.nals.last().map(|v| v.as_slice()).unwrap_or(&[])
     }
@@ -140,8 +84,6 @@ impl Picture {
     }
 }
 
-
-
 #[derive(Debug)]
 pub struct Encoder {
     cfg: Config,
@@ -150,12 +92,8 @@ pub struct Encoder {
     sps: Vec<u8>,
     pps: Vec<u8>,
     
-    
-    
     recon: Frame,
     qp_grid: Vec<i32>,
-    
-    
     
     luma_counts: Vec<u8>,
     chroma_counts: [Vec<u8>; 2],
@@ -163,16 +101,9 @@ pub struct Encoder {
     scan: [usize; 16],
     frames: u32,
     
-    
     out: (Vec<u8>, Vec<u8>, Vec<u8>),
     
-    
-    
-    
     mv_grid: Vec<Neighbour>,
-    
-    
-    
     
     reference: Option<Frame>,
     spent_bits: u64,
@@ -230,7 +161,6 @@ impl Encoder {
         self.cfg
     }
 
-    
     pub fn sps(&self) -> &[u8] {
         &self.sps
     }
@@ -239,14 +169,10 @@ impl Encoder {
         &self.pps
     }
 
-    
-    
-    
     pub fn reconstruction(&self) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         self.out.clone()
     }
 
-    
     pub fn encode(&mut self, y: &[u8], u: &[u8], v: &[u8]) -> Result<Picture> {
         self.rate_control_step();
         let (w, h) = (self.cfg.width, self.cfg.height);
@@ -262,8 +188,6 @@ impl Encoder {
         }
         let src = source_frame(w, h, y, u, v);
         
-        
-        
         self.recon = Frame::new(w, h);
         self.luma_counts.iter_mut().for_each(|c| *c = 0);
         for c in self.chroma_counts.iter_mut() {
@@ -273,11 +197,8 @@ impl Encoder {
 
         let mut w_bits = bits::Rbsp::new();
         
-        
         let inter_picture = self.cfg.inter && self.frames > 0;
         if inter_picture {
-            
-            
             
             syntax::p_slice_header(
                 &mut w_bits,
@@ -294,8 +215,6 @@ impl Encoder {
                 }
             }
             
-            
-            
             if skip_run > 0 {
                 w_bits.ue(skip_run);
             }
@@ -309,7 +228,6 @@ impl Encoder {
         }
         let slice = bits::nal(3, if inter_picture { 1 } else { 5 }, &w_bits.finish());
 
-        
         let mut filtered = self.recon.clone();
         if self.cfg.deblock && !inter_picture {
             let params = deblock::LoopFilterParams {
@@ -331,7 +249,6 @@ impl Encoder {
         Ok(Picture { nals: vec![self.sps.clone(), self.pps.clone(), slice], key: true })
     }
 
-    
     fn rate_control_step(&mut self) {
         let (Some(target), Some(total)) = (self.cfg.target_bits, self.cfg.total_frames) else {
             return;
@@ -350,37 +267,21 @@ impl Encoder {
 
     fn encode_mb(&mut self, w: &mut bits::Rbsp, mb_x: usize, mb_y: usize, src: &Frame, mb_type_base: u32) {
         
-        
-        
-        
-        
-        
         let plan = self.plan_intra(mb_x, mb_y, src);
         self.write_intra(w, mb_x, mb_y, &plan, mb_type_base);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     fn plan_intra(&self, mb_x: usize, mb_y: usize, src: &Frame) -> MbPlan {
         let (px, py) = (mb_x * 16, mb_y * 16);
         let qp = self.cfg.qp;
 
-        
         let (best_mode, _best_sad, luma_pred) = self.choose_luma_mode(mb_x, mb_y, src);
 
-        
         let (cx, cy) = (mb_x * 8, mb_y * 8);
         let have_c = intra::Neighbours { top: cy > 0, left: cx > 0, top_left: cy > 0 && cx > 0 };
         let mut chroma_mode = 0u32; 
         let mut chroma_sad = i64::MAX;
         let mut chroma_pred = [[0i32; 64]; 2];
-        
         
         let chroma_neighbours = [1usize, 2].map(|plane| self.recon.samples_block(plane, cx, cy, 8, have_c));
         for syntax_mode in allowed_chroma_modes(have_c) {
@@ -389,8 +290,6 @@ impl Encoder {
             for plane in 1..3usize {
                 let (t, l, tl) = chroma_neighbours[plane - 1];
                 let mut pred = [0i32; 64];
-                
-                
                 
                 match syntax_mode {
                     0 => intra::predict_chroma_dc(&t, &l, have_c, &mut pred, 8),
@@ -408,22 +307,9 @@ impl Encoder {
             }
         }
 
-        
         let mut w_luma = [[0i32; 16]; 16]; 
         for by in 0..4 {
             for bx in 0..4 {
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
                 
                 let mut res = [0i32; 16];
                 for yy in 0..4 {
@@ -446,7 +332,6 @@ impl Encoder {
         }
         let luma_coded = luma_ac.iter().any(|b| b.iter().any(|&v| v != 0));
 
-        
         let qp_c = [transform::chroma_qp(qp, 0), transform::chroma_qp(qp, 0)];
         let mut chroma_w = [[[0i32; 16]; 4]; 2];
         let mut chroma_dc = [[0i32; 4]; 2];
@@ -476,7 +361,6 @@ impl Encoder {
             0
         };
 
-        
         let mut recon_luma = [0i32; 256];
         let mut recon_chroma = [[0i32; 64]; 2];
         let scaling = transform::scaling_for(true);
@@ -542,16 +426,6 @@ impl Encoder {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn plan_inter(&self, mb_x: usize, mb_y: usize, src: &Frame, mv: Mv) -> Option<MbPlan> {
         let reference = self.reference.as_ref()?;
         let (px, py) = (mb_x * 16, mb_y * 16);
@@ -565,9 +439,6 @@ impl Encoder {
             chroma_pred[plane - 1].copy_from_slice(&block[..64]);
         }
 
-        
-        
-        
         let mut luma_ac = [[0i32; 16]; 16]; 
         for blk in 0..16usize {
             let (bx, by) = luma4x4_position(blk);
@@ -582,8 +453,6 @@ impl Encoder {
             luma_ac[by * 4 + bx] = quant::quantise(&w, qp, &self.mf);
         }
         
-        
-        
         let mut luma_cbp = 0u32;
         for blk in 0..16usize {
             let (bx, by) = luma4x4_position(blk);
@@ -592,8 +461,6 @@ impl Encoder {
             }
         }
 
-        
-        
         let qp_c = [transform::chroma_qp(qp, 0), transform::chroma_qp(qp, 0)];
         let mut chroma_dc = [[0i32; 4]; 2];
         let mut chroma_ac = [[[0i32; 16]; 4]; 2];
@@ -681,8 +548,6 @@ impl Encoder {
         })
     }
 
-    
-    
     fn plan_skip(&self, mb_x: usize, mb_y: usize, src: &Frame, mv: Mv) -> Option<MbPlan> {
         let reference = self.reference.as_ref()?;
         let (px, py) = (mb_x * 16, mb_y * 16);
@@ -720,21 +585,10 @@ impl Encoder {
         })
     }
 
-    
     const SEARCH_RANGE: i32 = 8;
 
-    
-    
-    
     const STATIC_SAD: i64 = 256;
 
-    
-    
-    
-    
-    
-    
-    
     fn neighbours(&self, mb_x: usize, mb_y: usize) -> (Neighbour, Neighbour, Neighbour) {
         let at = |x: i32, y: i32| -> Neighbour {
             if x < 0 || y < 0 || x as usize >= self.width_mbs || y as usize >= self.height_mbs {
@@ -753,37 +607,16 @@ impl Encoder {
         (a, b, c)
     }
 
-    
-    
     fn predicted_mv(&self, mb_x: usize, mb_y: usize) -> Mv {
         let (a, b, c) = self.neighbours(mb_x, mb_y);
         motion::predict(a, b, c, 0)
     }
 
-    
-    
-    
-    
     fn skip_mv(&self, mb_x: usize, mb_y: usize) -> Mv {
         let (a, b, c) = self.neighbours(mb_x, mb_y);
         motion::skip(a, b, c)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn search_mv(&self, mb_x: usize, mb_y: usize, src: &Frame, centre: Mv) -> Mv {
         let (px, py) = (mb_x * 16, mb_y * 16);
         let (w, h) = (self.cfg.width as i32, self.cfg.height as i32);
@@ -1017,12 +850,6 @@ impl Encoder {
         sad
     }
 
-    
-    
-    
-    
-    
-    
     fn intra_dc_sad(&self, mb_x: usize, mb_y: usize, src: &Frame) -> i64 {
         let (px, py) = (mb_x * 16, mb_y * 16);
         let have = intra::Neighbours { top: py > 0, left: px > 0, top_left: py > 0 && px > 0 };
@@ -1052,15 +879,6 @@ impl Encoder {
         (best_mode, best_sad, best_pred)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn encode_mb_p(
         &mut self,
         w: &mut bits::Rbsp,
@@ -1077,10 +895,6 @@ impl Encoder {
         let mv = self.search_mv(mb_x, mb_y, src, self.predicted_mv(mb_x, mb_y));
         let inter = self.plan_inter(mb_x, mb_y, src, mv);
 
-        
-        
-        
-        
         let mut choice = 0u8;
         let mut best = skip.sad;
         if let Some(p) = &inter {
@@ -1090,21 +904,6 @@ impl Encoder {
             }
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
         let intra = if best * 2 < self.intra_dc_sad(mb_x, mb_y, src) {
             None
         } else {
@@ -1139,27 +938,16 @@ impl Encoder {
         }
     }
 
-    
     fn write_intra(&mut self, w: &mut bits::Rbsp, mb_x: usize, mb_y: usize, plan: &MbPlan, mb_type_base: u32) {
         let luma_coded = plan.luma_cbp != 0;
-        
-        
-        
         
         let mb_type =
             mb_type_base + 1 + plan.best_mode + 4 * plan.chroma_cbp + if luma_coded { 12 } else { 0 };
         w.ue(mb_type);
         w.ue(plan.chroma_mode);
         
-        
-        
-        
-        
-        
         w.se(0); 
 
-        
-        
         let dc_scan = self.to_scan(&plan.luma_dc);
         let dc_n_c = self.n_c_luma(mb_x * 4, mb_y * 4);
         cavlc_enc::write_residual(w, &dc_scan, BlockKind::LumaDc420, dc_n_c);
@@ -1176,7 +964,6 @@ impl Encoder {
         }
 
         if plan.chroma_cbp > 0 {
-            
             
             for plane in 0..2usize {
                 let dc = &plan.chroma_dc[plane];
@@ -1205,21 +992,12 @@ impl Encoder {
         self.write_samples(mb_x, mb_y, plan);
     }
 
-    
-    
-    
-    
-    
     fn write_inter(&mut self, w: &mut bits::Rbsp, mb_x: usize, mb_y: usize, plan: &MbPlan) {
         w.ue(0); 
-        
         
         w.se(plan.mv.x - plan.mv_pred.x); 
         w.se(plan.mv.y - plan.mv_pred.y); 
 
-        
-        
-        
         let cbp = (plan.chroma_cbp << 4) | plan.luma_cbp;
         let code = mb::cbp_code(cbp, false).expect("every pattern the encoder builds is in Table 9-4");
         w.ue(code);
@@ -1238,8 +1016,6 @@ impl Encoder {
                 let total = cavlc_enc::write_residual(w, &scan, BlockKind::Luma4x4, n_c);
                 self.luma_counts[at] = total as u8;
             } else {
-                
-                
                 
                 self.luma_counts[at] = 0;
             }
@@ -1276,13 +1052,10 @@ impl Encoder {
         self.write_samples(mb_x, mb_y, plan);
     }
 
-    
     fn set_mv(&mut self, mb_x: usize, mb_y: usize, n: Neighbour) {
         self.mv_grid[mb_y * self.width_mbs + mb_x] = n;
     }
 
-    
-    
     fn write_samples(&mut self, mb_x: usize, mb_y: usize, plan: &MbPlan) {
         let (px, py) = (mb_x * 16, mb_y * 16);
         let (cx, cy) = (mb_x * 8, mb_y * 8);
@@ -1300,8 +1073,6 @@ impl Encoder {
         }
     }
 
-    
-    
     fn to_scan(&self, raster: &[i32; 16]) -> [i32; 16] {
         let mut out = [0i32; 16];
         for (pos, &s) in self.scan.iter().enumerate() {
@@ -1310,18 +1081,6 @@ impl Encoder {
         out
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn ac_to_scan(&self, raster: &[i32; 16]) -> [i32; 16] {
         let mut out = [0i32; 16];
         for pos in 0..16 {
@@ -1349,22 +1108,12 @@ impl Encoder {
     }
 }
 
-
-
-
-
-
-
-
-
 struct MbPlan {
     
     best_mode: u32,
     
     chroma_mode: u32,
     luma_dc: [i32; 16],
-    
-    
     
     luma_ac: [[i32; 16]; 16],
     chroma_dc: [[i32; 4]; 2],
@@ -1376,17 +1125,12 @@ struct MbPlan {
     recon_luma: [i32; 256],
     recon_chroma: [[i32; 64]; 2],
     
-    
     sad: i64,
-    
     
     mv: Mv,
     
-    
     mv_pred: Mv,
 }
-
-
 
 fn plan_sad(src: &Frame, mb_x: usize, mb_y: usize, luma: &[i32; 256], chroma: &[[i32; 64]; 2]) -> i64 {
     let (px, py) = (mb_x * 16, mb_y * 16);
@@ -1397,14 +1141,6 @@ fn plan_sad(src: &Frame, mb_x: usize, mb_y: usize, luma: &[i32; 256], chroma: &[
     }
     sad
 }
-
-
-
-
-
-
-
-
 
 fn allowed_modes(have: intra::Neighbours) -> Vec<u32> {
     let mut modes = Vec::with_capacity(4);
@@ -1421,8 +1157,6 @@ fn allowed_modes(have: intra::Neighbours) -> Vec<u32> {
     modes
 }
 
-
-
 fn allowed_chroma_modes(have: intra::Neighbours) -> Vec<u32> {
     let mut modes = vec![0u32]; 
     if have.left {
@@ -1437,8 +1171,6 @@ fn allowed_chroma_modes(have: intra::Neighbours) -> Vec<u32> {
     modes
 }
 
-
-
 fn n_c(left: Option<u8>, top: Option<u8>) -> i32 {
     match (left, top) {
         (Some(a), Some(b)) => (a as i32 + b as i32 + 1) >> 1,
@@ -1448,14 +1180,10 @@ fn n_c(left: Option<u8>, top: Option<u8>) -> i32 {
     }
 }
 
-
-
 fn luma4x4_position(blk: usize) -> (usize, usize) {
     let (i8x8, i4x4) = (blk / 4, blk % 4);
     ((i8x8 % 2) * 2 + (i4x4 % 2), (i8x8 / 2) * 2 + (i4x4 / 2))
 }
-
-
 
 fn source_frame(width: usize, height: usize, y: &[u8], u: &[u8], v: &[u8]) -> Frame {
     let mut f = Frame::new(width, height);

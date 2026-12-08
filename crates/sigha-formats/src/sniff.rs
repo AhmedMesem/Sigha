@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
     Image,
@@ -136,10 +129,8 @@ impl Kind {
     }
 }
 
-
 pub const HEAD: usize = 4096;
 const MAX_BRANDS: usize = 32;
-
 
 pub fn identify(bytes: &[u8]) -> Option<Kind> {
     let head = bytes.get(..HEAD).unwrap_or(bytes);
@@ -185,7 +176,6 @@ fn checked(b: &[u8]) -> Option<Kind> {
     }
 }
 
-
 fn bmp(b: &[u8]) -> Option<Kind> {
     let reserved = b.get(6..10)? == [0, 0, 0, 0];
     let dib = matches!(le32(b, 14)?, 12 | 16 | 40 | 52 | 56 | 64 | 108 | 124);
@@ -215,7 +205,6 @@ fn ogg(b: &[u8]) -> Option<Kind> {
         Kind::Ogg
     })
 }
-
 
 fn ebml(b: &[u8]) -> Kind {
     let header = b.get(..64).unwrap_or(b);
@@ -255,7 +244,6 @@ fn iso_bmff(b: &[u8]) -> Option<Kind> {
     best.map(|(_, k)| k)
 }
 
-
 fn rank(k: Kind) -> u8 {
     match k {
         Kind::Avif | Kind::Jxl => 3,
@@ -277,7 +265,6 @@ fn brand_kind(brand: &[u8; 4]) -> Option<Kind> {
         _ => return None,
     })
 }
-
 
 fn trailing(b: &[u8]) -> Option<Kind> {
     if let Some(magic) = b.get(257..263)

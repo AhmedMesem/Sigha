@@ -1,12 +1,4 @@
-
-
-
-
-
-
-
 use crate::edit::model::Address;
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fidelity {
@@ -21,8 +13,6 @@ pub enum Fidelity {
     
     Refused,
 }
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Feature {
@@ -62,7 +52,6 @@ pub enum Feature {
 }
 
 impl Feature {
-    
     
     pub fn key(self) -> &'static str {
         match self {
@@ -179,7 +168,6 @@ impl Feature {
     }
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loss {
     pub feature: Feature,
@@ -194,12 +182,10 @@ impl Loss {
         Loss { feature, fidelity, count, where_: Vec::new() }
     }
 
-    
     pub fn key(&self) -> String {
         format!("edit_loss_{}", self.feature.key())
     }
 
-    
     pub fn sentence(&self) -> String {
         let one = self.count == 1;
         let what = if one { self.feature.one() } else { self.feature.many() };
@@ -219,7 +205,6 @@ impl Loss {
     }
 }
 
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ledger {
     losses: Vec<Loss>,
@@ -230,8 +215,6 @@ impl Ledger {
         Ledger::default()
     }
 
-    
-    
     pub fn push(&mut self, feature: Feature, fidelity: Fidelity, count: u32) {
         if count > 0 {
             self.losses.push(Loss::new(feature, fidelity, count));
@@ -266,14 +249,10 @@ impl Ledger {
         self.losses.is_empty()
     }
 
-    
-    
     pub fn blocks_save(&self) -> bool {
         self.losses.iter().any(|l| matches!(l.fidelity, Fidelity::Dropped | Fidelity::Refused))
     }
 
-    
-    
     pub fn unacknowledged(&self, acknowledged: &[Feature]) -> Vec<&Loss> {
         self.losses
             .iter()
@@ -282,9 +261,7 @@ impl Ledger {
             .collect()
     }
 
-    
     pub fn sentences(&self) -> Vec<String> {
         self.losses.iter().map(Loss::sentence).collect()
     }
 }
-

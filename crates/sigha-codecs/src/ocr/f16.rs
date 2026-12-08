@@ -1,14 +1,4 @@
-
-
-
-
-
-
-
-
 pub const F16_MAX: f32 = 65504.0;
-
-
 
 pub fn f16_to_f32(h: u16) -> f32 {
     let sign = ((h >> 15) & 1) as u32;
@@ -29,9 +19,6 @@ pub fn f16_to_f32(h: u16) -> f32 {
     f32::from_bits(bits)
 }
 
-
-
-
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
@@ -40,14 +27,9 @@ pub unsafe fn hw(h: u16) -> f32 {
     _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(h as i32)))
 }
 
-
 pub fn f16_from_le(b: &[u8]) -> f32 {
     f16_to_f32(u16::from_le_bytes([b[0], b[1]]))
 }
-
-
-
-
 
 pub fn f16_from_f32(x: f32) -> u16 {
     let bits = x.to_bits();
@@ -56,7 +38,6 @@ pub fn f16_from_f32(x: f32) -> u16 {
     let mant = bits & 0x007F_FFFF;
 
     if exp32 == 0xFF {
-        
         
         return sign | 0x7C00 | if mant != 0 { 0x0200 | ((mant >> 13) as u16) } else { 0 };
     }
@@ -95,4 +76,3 @@ pub fn f16_from_f32(x: f32) -> u16 {
     }
     sign | ((e as u16) << 10) | m as u16
 }
-

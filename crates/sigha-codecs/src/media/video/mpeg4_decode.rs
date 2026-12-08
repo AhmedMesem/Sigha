@@ -1,46 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use crate::media::video::mpeg4::{parse_vop, Bits, VopType, Vol};
 use crate::media::video::mpeg4_tables as t;
-
-
-
-
-
-
 
 pub struct Frame {
     pub width: usize,
@@ -51,12 +11,6 @@ pub struct Frame {
 }
 
 impl Frame {
-    
-    
-    
-    
-    
-    
     
     pub fn visible(&self) -> Frame {
         if self.y.len() == self.width * self.height
@@ -99,36 +53,6 @@ const ZIGZAG: [usize; 64] = [
     52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const DC_OUTSIDE: i32 = 1024;
 
 const ALT_SCAN_H: [usize; 64] = [
@@ -153,7 +77,6 @@ const ALT_SCAN_V: [usize; 64] = [
     38, 46, 54, 62, 39, 47, 55, 63,
 ];
 
-
 #[derive(Clone, Copy)]
 struct Ev { last: bool, run: usize, level: i32 }
 
@@ -161,7 +84,6 @@ fn lookup(table: &[(u32, u8, u8, u8, u16)], code: u32, len: u8) -> Option<Ev> {
     table.iter().find(|&&(c, l, _, _, _)| c == code && l == len)
         .map(|&(_, _, last, run, level)| Ev { last: last == 1, run: run as usize, level: level as i32 })
 }
-
 
 fn read_plain(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     let mut code = 0u32;
@@ -177,12 +99,6 @@ fn read_plain(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     }
     err("mpeg4: no VLC matched in 13 bits, so the coefficient stream is misaligned")
 }
-
-
-
-
-
-
 
 fn read_event(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     let mut code = 0u32;
@@ -222,8 +138,6 @@ fn read_event(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
             }
             if let Some(mut ev) = lookup(table, code, len) {
                 
-                
-                
                 if b.u(1)? == 1 { ev.level = -ev.level; }
                 return Ok(ev);
             }
@@ -231,7 +145,6 @@ fn read_event(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     }
     err("mpeg4: no VLC matched in 13 bits, so the coefficient stream is misaligned")
 }
-
 
 fn read_dc_diff(b: &mut Bits, table: &[(u16, u8, u8)]) -> Result<i32> {
     let mut code = 0u32;
@@ -247,13 +160,11 @@ fn read_dc_diff(b: &mut Bits, table: &[(u16, u8, u8)]) -> Result<i32> {
     err("mpeg4: no DC size VLC matched in 11 bits")
 }
 
-
 fn div_round_half_away(n: i32, d: i32) -> i32 {
     let d = d.abs();
     let q = (n.abs() + d / 2) / d;
     if n < 0 { -q } else { q }
 }
-
 
 fn dc_scaler(q: u32, luma: bool) -> i32 {
     let q = q as i32;
@@ -273,55 +184,10 @@ fn dc_scaler(q: u32, luma: bool) -> i32 {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn dc_offset_residue(quant: u32, luma: bool) -> i32 {
     let scaler = dc_scaler(quant, luma);
     DC_OUTSIDE - scaler * div_round_half_away(DC_OUTSIDE, scaler)
 }
-
 
 fn dequant(qf: i32, quant: u32, intra_dc: bool, scaler: i32) -> i32 {
     if qf == 0 { return 0; }
@@ -331,32 +197,20 @@ fn dequant(qf: i32, quant: u32, intra_dc: bool, scaler: i32) -> i32 {
     if qf < 0 { -mag } else { mag }
 }
 
-
 fn block_to_samples(coeffs: &[i32; 64], out: &mut [i32; 64]) {
     let mut idct = [0i32; 64];
     crate::media::video::mpeg4::idct_reference(coeffs, &mut idct);
     for i in 0..64 { out[i] = (idct[i] + 128).clamp(0, 255); }
 }
 
-
-
 const INTRA_DC_THRESHOLD: [u32; 8] = [99, 13, 15, 17, 19, 21, 23, 0];
-
-
-
-
-
-
-
 
 pub struct VopState {
     pub kind: VopType,
     pub quant: u32,
     pub intra_dc_vlc_thr: usize,
     
-    
     pub fcode_forward: u32,
-    
     
     pub rounding_type: bool,
     pub coded: bool,
@@ -382,28 +236,16 @@ fn read_vop_header<'a>(sample: &'a [u8], vol: &Vol) -> Result<(Bits<'a>, VopStat
         return Ok((b, VopState { kind, quant: 0, intra_dc_vlc_thr: 0, fcode_forward: 1, rounding_type: false, coded: false }));
     }
     
-    
-    
-    
     let has_forward = kind == VopType::P || kind == VopType::S;
     let rounding_type = if has_forward { b.flag()? } else { false };
     let intra_dc_vlc_thr = b.u(3)? as usize;
     let quant = b.u(5)?;
     if quant == 0 { return err("mpeg4: vop_quant 0 is not a legal quantiser"); }
     
-    
     let fcode_forward = if has_forward { b.u(3)? } else { 1 };
     if has_forward && fcode_forward == 0 { return err("mpeg4: vop_fcode_forward 0 is not a legal range class"); }
     Ok((b, VopState { kind, quant, intra_dc_vlc_thr, fcode_forward, rounding_type, coded: true }))
 }
-
-
-
-
-
-
-
-
 
 pub struct IntraFrame {
     f: Frame,
@@ -451,9 +293,6 @@ impl IntraFrame {
     pub fn frame_mut(&mut self) -> &mut Frame { &mut self.f }
     pub fn into_frame(self) -> Frame { self.f }
 
-    
-    
-    
     pub fn mark_inter(&mut self, mx: usize, my: usize) {
         let (bx, by) = (mx * 2, my * 2);
         for dy in 0..2 {
@@ -471,9 +310,6 @@ impl IntraFrame {
         }
     }
 
-    
-    
-    
     #[allow(clippy::too_many_arguments)]
     fn mb(&mut self, b: &mut Bits, mx: usize, my: usize, ty: u8, cbpc: u8, quant_in: &mut u32,
           thr: usize, have_quant: bool) -> Result<()> {
@@ -488,16 +324,12 @@ impl IntraFrame {
         for len in 1..=6u8 {
             code = (code << 1) | b.u(1)?;
             
-            
-            
             if let Some(&(_, _, ci, _)) = t::CBPY_4.iter().find(|&&(c, l, _, _)| c as u32 == code && l == len) {
                 cbpy = Some(ci);
                 break;
             }
         }
         let cbpy = cbpy.ok_or_else(|| crate::media::util::MediaError("mpeg4: CBPY did not match".into()))?;
-        
-        
         
         if have_quant {
             let dq = b.u(2)? as i32;
@@ -512,19 +344,15 @@ impl IntraFrame {
         for blk in 0..6 {
             let luma = blk < 4;
             
-            
-            
             let (px, py, gw, gh) = if luma {
                 (mx * 16 + (blk % 2) * 8, my * 16 + (blk / 2) * 8, gw_y, gh_y)
             } else {
                 (mx * 8, my * 8, gw_c, gh_c)
             };
             
-            
             let coded = if blk < 4 { (cbpy >> (3 - blk)) & 1 != 0 } else { (cbpc >> (5 - blk)) & 1 != 0 };
             let scaler = if luma { scaler_y } else { scaler_c };
 
-            
             let (fa, fb, fc) = if luma {
                 let (bx, by) = (mx * 2 + blk % 2, my * 2 + blk / 2);
                 let at = |x: usize, y: usize| if self.has_y[y * bw + x] { self.dc_y[y * bw + x] } else { DC_OUTSIDE };
@@ -542,7 +370,6 @@ impl IntraFrame {
                     if my > 0 { at(mx, my - 1) } else { DC_OUTSIDE },
                 )
             };
-            
             
             let dc_offset = DC_OUTSIDE - dc_offset_residue(quant, luma);
             let from_above = (fa - fb).unsigned_abs() < (fb - fc).unsigned_abs();
@@ -584,9 +411,6 @@ impl IntraFrame {
             
             let mut qf = [0i32; 64];
             
-            
-            
-            
             let scan: &[usize; 64] = if ac_pred {
                 if from_above { &ALT_SCAN_H } else { &ALT_SCAN_V }
             } else {
@@ -619,15 +443,7 @@ impl IntraFrame {
                 }
             }
             
-            
-            
-            
             if ac_pred {
-                
-                
-                
-                
-                
                 
                 if luma {
                     let (bx, by) = (mx * 2 + blk % 2, my * 2 + blk / 2);
@@ -695,10 +511,6 @@ impl IntraFrame {
     }
 }
 
-
-
-
-
 pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
     let h = parse_vop(sample, vol)?;
     if h.kind != VopType::I { return err(format!("mpeg4: this step decodes intra VOPs only, got {}", h.kind.name())); }
@@ -707,10 +519,6 @@ pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
     let (w, ht) = (vol.width, vol.height);
     let mbw = w.div_ceil(16);
     let mbh = ht.div_ceil(16);
-    
-    
-    
-    
     
     let (pw, ph) = plane_dims(w, ht);
     let f = Frame {
@@ -729,8 +537,6 @@ pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
 
     for my in 0..mbh {
         for mx in 0..mbw {
-            
-            
             
             let mut code = 0u32;
             let mut mcbpc = None;
@@ -771,20 +577,8 @@ fn place(f: &mut Frame, dc_y: &mut [i32], has_y: &mut [bool], dc_cb: &mut [i32],
     }
 }
 
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PMb {
-    
-    
     
     pub skipped: bool,
     pub intra: bool,
@@ -795,10 +589,8 @@ pub struct PMb {
     pub cbp: u8,
     pub ac_pred: bool,
     
-    
     pub mv: (i32, i32),
 }
-
 
 pub struct PPlan {
     pub mbw: usize,
@@ -814,15 +606,8 @@ pub struct PPlan {
     
     pub bits_read: usize,
     
-    
-    
-    
     pub mb_bits: Vec<usize>,
 }
-
-
-
-
 
 pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
     let (mut b, st) = read_vop_header(sample, vol)?;
@@ -838,8 +623,6 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
     let mut quant = st.quant;
     let mut mbs = Vec::with_capacity(mbw * mbh);
     
-    
-    
     let mut grid = vec![(0i32, 0i32); mbw * mbh];
     let mut stuffing = 0usize;
     let mut mb_bits = Vec::with_capacity(mbw * mbh);
@@ -850,7 +633,6 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
             if std::env::var("M4V_PLAN").is_ok() {
                 eprintln!("our mbpos ({mx},{my}) bit={}", b.tell());
             }
-            
             
             let mut skipped = false;
             let mut parsed = None;
@@ -871,11 +653,6 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
                 None => return err("mpeg4: the macroblock layer ended with no macroblock type"),
             };
             
-            
-            
-            
-            
-            
             let (intra, dquant) = match ty {
                 0 => (false, false),
                 1 => (false, true),
@@ -890,7 +667,6 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
             let ac_pred = if intra { b.flag()? } else { false };
             let (intra_cbpy, inter_cbpy) = read_cbpy(&mut b)?;
             
-            
             let cbpy = if intra { intra_cbpy } else { inter_cbpy };
             if dquant {
                 let delta = match b.u(2)? { 0 => -1, 1 => -2, 2 => 1, _ => 2 };
@@ -904,17 +680,10 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
                 let dx = decode_mvd(&mut b, st.fcode_forward)?;
                 let dy = decode_mvd(&mut b, st.fcode_forward)?;
                 
-                
-                
                 let bits = 5 + st.fcode_forward;
                 (sign_extend(p.0 + dx, bits), sign_extend(p.1 + dy, bits))
             };
             grid[my * mbw + mx] = mv;
-            
-            
-            
-            
-            
             
             let use_dc_vlc = quant < INTRA_DC_THRESHOLD[st.intra_dc_vlc_thr.min(7)];
             for blk in 0..6 {
@@ -935,44 +704,17 @@ pub fn parse_p(sample: &[u8], vol: &Vol) -> Result<PPlan> {
     Ok(PPlan { mbw, mbh, mbs, quant_start: st.quant, fcode: st.fcode_forward, rounding_type: st.rounding_type, stuffing, bits_read: b.tell(), mb_bits })
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[inline]
 fn hp_pair(a: u8, b: u8, no_rounding: bool) -> u8 {
     let s = a as u32 + b as u32 + if no_rounding { 0 } else { 1 };
     (s >> 1) as u8
 }
 
-
 #[inline]
 fn hp_quad(a: u8, b: u8, c: u8, d: u8, no_rounding: bool) -> u8 {
     let s = a as u32 + b as u32 + c as u32 + d as u32 + if no_rounding { 1 } else { 2 };
     (s >> 2) as u8
 }
-
-
-
-
-
-
-
 
 #[allow(clippy::too_many_arguments)]
 fn mc_block_at(
@@ -1000,7 +742,6 @@ fn mc_block_at(
     }
 }
 
-
 #[allow(clippy::too_many_arguments)]
 fn mc_block(
     rp: &[u8], rw: usize, rh: usize, bx: isize, by: isize, mv: (i32, i32),
@@ -1012,18 +753,6 @@ fn mc_block(
                 (mv.0 & 1) != 0, (mv.1 & 1) != 0, w, h, no_rounding, dp, dw, dx0, dy0);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 #[allow(clippy::too_many_arguments)]
 fn mc_block_chroma(
     rp: &[u8], rw: usize, rh: usize, bx: isize, by: isize, mv: (i32, i32),
@@ -1034,14 +763,9 @@ fn mc_block_chroma(
                 (mv.0 & 3) != 0, (mv.1 & 3) != 0, w, h, no_rounding, dp, dw, dx0, dy0);
 }
 
-
-
 pub fn plane_dims(width: usize, height: usize) -> (usize, usize) {
     (width.div_ceil(16) * 16, height.div_ceil(16) * 16)
 }
-
-
-
 
 pub fn mc_macroblock(prev: &Frame, mbx: usize, mby: usize, mv: (i32, i32), no_rounding: bool, dst: &mut Frame) -> Result<()> {
     let (pw, ph) = plane_dims(prev.width, prev.height);
@@ -1059,12 +783,6 @@ pub fn mc_macroblock(prev: &Frame, mbx: usize, mby: usize, mv: (i32, i32), no_ro
     Ok(())
 }
 
-
-
-
-
-
-
 pub fn first_uncompensatable(plan: &PPlan) -> Option<(usize, usize, String)> {
     for (i, mb) in plan.mbs.iter().enumerate() {
         let (mx, my) = (i % plan.mbw, i / plan.mbw);
@@ -1077,10 +795,6 @@ pub fn first_uncompensatable(plan: &PPlan) -> Option<(usize, usize, String)> {
     }
     None
 }
-
-
-
-
 
 pub fn compensate_p(prev: &Frame, plan: &PPlan, no_rounding: bool) -> Result<Frame> {
     if let Some((mx, my, why)) = first_uncompensatable(plan) {
@@ -1103,8 +817,6 @@ pub fn compensate_p(prev: &Frame, plan: &PPlan, no_rounding: bool) -> Result<Fra
     Ok(dst)
 }
 
-
-
 fn add_residual(f: &mut Frame, mx: usize, my: usize, blk: usize, idct: &[i32; 64], pw: usize) {
     let (plane, stride, ox, oy) = if blk < 4 {
         (&mut f.y, pw, mx * 16 + (blk % 2) * 8, my * 16 + (blk / 2) * 8)
@@ -1122,11 +834,6 @@ fn add_residual(f: &mut Frame, mx: usize, my: usize, blk: usize, idct: &[i32; 64
         }
     }
 }
-
-
-
-
-
 
 pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
     let (mut b, st) = read_vop_header(sample, vol)?;
@@ -1152,8 +859,6 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
     let mut mb_bits = Vec::with_capacity(mbw * mbh);
     let mut coded_mbs = 0usize;
     let mut intra_mbs = 0usize;
-    
-    
     
     let mut iframe = IntraFrame::new(f, mbw, mbh, (pw, ph), (pw / 2, ph / 2));
 
@@ -1189,12 +894,7 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
             };
             if intra {
                 
-                
-                
-                
-                
                 iframe.mb(&mut b, mx, my, ty, cbpc, &mut quant, st.intra_dc_vlc_thr as usize, dquant)?;
-                
                 
                 grid[my * mbw + mx] = (0, 0);
                 intra_mbs += 1;
@@ -1232,7 +932,6 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
                     i += 1;
                 }
                 
-                
                 let mut coefs = [0i32; 64];
                 for k in 0..64 { coefs[k] = dequant(qf[k], quant, false, 0); }
                 let mut idct = [0i32; 64];
@@ -1247,12 +946,6 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
     }
     Ok(iframe.into_frame())
 }
-
-
-
-
-
-
 
 fn skip_block(b: &mut Bits, intra: bool, coded: bool, use_dc_vlc: bool, luma: bool) -> Result<()> {
     if intra {
@@ -1274,7 +967,6 @@ fn skip_block(b: &mut Bits, intra: bool, coded: bool, use_dc_vlc: bool, luma: bo
     }
 }
 
-
 fn read_mcbpc_p(b: &mut Bits) -> Result<(u8, u8)> {
     let mut code = 0u16;
     for len in 1..=9u8 {
@@ -1286,8 +978,6 @@ fn read_mcbpc_p(b: &mut Bits) -> Result<(u8, u8)> {
     err("mpeg4: MCBPC_P did not match")
 }
 
-
-
 fn read_cbpy(b: &mut Bits) -> Result<(u8, u8)> {
     let mut code = 0u8;
     for len in 1..=6u8 {
@@ -1298,11 +988,6 @@ fn read_cbpy(b: &mut Bits) -> Result<(u8, u8)> {
     }
     err("mpeg4: CBPY did not match")
 }
-
-
-
-
-
 
 fn decode_mvd(b: &mut Bits, f_code: u32) -> Result<i32> {
     let mut code = 0u16;
@@ -1320,11 +1005,6 @@ fn decode_mvd(b: &mut Bits, f_code: u32) -> Result<i32> {
     };
     if v == 0 { return Ok(0); }
     
-    
-    
-    
-    
-    
     let shift = f_code - 1;
     let mut mag = v.unsigned_abs();
     if shift > 0 {
@@ -1334,28 +1014,11 @@ fn decode_mvd(b: &mut Bits, f_code: u32) -> Result<i32> {
     Ok(if v < 0 { -(mag as i32) } else { mag as i32 })
 }
 
-
 fn mid_pred(a: i32, b: i32, c: i32) -> i32 {
     let mut v = [a, b, c];
     v.sort_unstable();
     v[1]
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn predict_mv(grid: &[(i32, i32)], mbw: usize, mx: usize, my: usize) -> (i32, i32) {
     if my == 0 {
@@ -1367,13 +1030,8 @@ fn predict_mv(grid: &[(i32, i32)], mbw: usize, mx: usize, my: usize) -> (i32, i3
     (mid_pred(a.0, b.0, c.0), mid_pred(a.1, b.1, c.1))
 }
 
-
-
 fn sign_extend(x: i32, bits: u32) -> i32 {
     let m = 1i32 << (bits - 1);
     let x = x & ((1i32 << bits) - 1);
     if x >= m { x - (1i32 << bits) } else { x }
 }
-
-
-

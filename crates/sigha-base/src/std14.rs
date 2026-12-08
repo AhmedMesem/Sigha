@@ -1,14 +1,4 @@
-
-
-
-
-
-
 use crate::std14_widths::{Face, FACES};
-
-
-
-
 
 pub fn face_for(base_font: &str) -> Option<&'static Face> {
     let name = match base_font.split_once('+') {
@@ -26,7 +16,6 @@ pub fn face_for(base_font: &str) -> Option<&'static Face> {
     };
     let bold = style.contains("bold");
     let italic = style.contains("italic") || style.contains("oblique");
-    
     
     let pick = |names: [&'static str; 4]| -> &'static str {
         match (bold, italic) {
@@ -59,7 +48,6 @@ pub fn face_for(base_font: &str) -> Option<&'static Face> {
 }
 
 impl Face {
-    
     
     pub fn width(&self, key: u32) -> Option<f32> {
         self.widths

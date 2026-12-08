@@ -1,46 +1,17 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::aac_bits::BitWriter;
 use super::aac_enc::Codebook;
 use super::aac_search::{band_tuples, plan_band_at_offset, relative_error, BandPlan, Bands, FramePlan};
 use super::aac_tables::HCOD_SF;
 use crate::media::util::{err, Result};
 
-
-
 pub const MAX_SF_DELTA: i32 = 60;
 
-
 pub use super::aac_search::MAX_RELATIVE_ERROR;
-
-
-
-
-
-
-
 
 fn books() -> &'static [Codebook] {
     static B: std::sync::OnceLock<Vec<Codebook>> = std::sync::OnceLock::new();
     B.get_or_init(|| (1..=11).map(Codebook::new).collect())
 }
-
-
-
-
 
 fn write_sect_len(w: &mut BitWriter, mut len: usize) -> Result<()> {
     while len >= 31 {
@@ -50,11 +21,6 @@ fn write_sect_len(w: &mut BitWriter, mut len: usize) -> Result<()> {
     w.put(len as u32, 5);
     Ok(())
 }
-
-
-
-
-
 
 fn write_sections(w: &mut BitWriter, plan: &FramePlan, max_sfb: usize) -> Result<()> {
     let mut b = 0usize;
@@ -74,19 +40,11 @@ fn write_sections(w: &mut BitWriter, plan: &FramePlan, max_sfb: usize) -> Result
     Ok(())
 }
 
-
-
-
-
-
 pub fn write_channel(w: &mut BitWriter, plan: &FramePlan, max_sfb: usize, bk: &[Codebook]) -> Result<()> {
     let global_gain = plan.bands.iter().take(max_sfb).find(|b| b.book != 0).map(|b| b.sf).unwrap_or(100);
     w.put(global_gain as u32, 8);
     write_channel_rest(w, plan, max_sfb, bk, global_gain)
 }
-
-
-
 
 pub fn write_channel_rest(
     w: &mut BitWriter,
@@ -162,11 +120,6 @@ fn write_ics_info(w: &mut BitWriter, max_sfb: usize) {
     w.put(0, 1); 
 }
 
-
-
-
-
-
 pub fn write_sce(w: &mut BitWriter, plan: &FramePlan) -> Result<()> {
     let bk = books();
     let last = plan.bands.iter().rposition(|b| b.book != 0).map(|i| i + 1).unwrap_or(0);
@@ -181,7 +134,6 @@ pub fn write_sce(w: &mut BitWriter, plan: &FramePlan) -> Result<()> {
     w.put(7, 3); 
     Ok(())
 }
-
 
 pub fn write_cpe(w: &mut BitWriter, left: &FramePlan, right: &FramePlan, ms_used: &[bool], max_sfb: usize) -> Result<()> {
     let bk = books();
@@ -199,17 +151,11 @@ pub fn write_cpe(w: &mut BitWriter, left: &FramePlan, right: &FramePlan, ms_used
     Ok(())
 }
 
-
-
 pub fn max_sfb_of(left: &FramePlan, right: &FramePlan) -> usize {
     let a = left.bands.iter().rposition(|b| b.book != 0).map(|i| i + 1).unwrap_or(0);
     let b = right.bands.iter().rposition(|b| b.book != 0).map(|i| i + 1).unwrap_or(0);
     a.max(b).max(1)
 }
-
-
-
-
 
 pub struct Menus {
     chans: Vec<Vec<Vec<BandPlan>>>,
@@ -241,17 +187,10 @@ impl Menus {
         self.chans.len()
     }
 
-    
-    
-    
     pub fn pick(&self, specs: &[&[f32; 1024]], budget: usize) -> Option<Vec<FramePlan>> {
         self.pick_inner(specs, budget, true)
     }
 
-    
-    
-    
-    
     pub fn pick_any(&self, specs: &[&[f32; 1024]], budget: usize) -> Option<Vec<FramePlan>> {
         self.pick_inner(specs, budget, false)
     }

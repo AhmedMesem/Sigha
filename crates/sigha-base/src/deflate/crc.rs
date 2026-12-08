@@ -1,9 +1,3 @@
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 const fn table() -> [u32; 256] {
     let mut t = [0u32; 256];
@@ -23,7 +17,6 @@ const fn table() -> [u32; 256] {
 
 static TABLE: [u32; 256] = table();
 
-
 #[derive(Clone, Copy, Debug)]
 pub struct Crc32 {
     state: u32,
@@ -34,15 +27,10 @@ impl Crc32 {
         Crc32 { state: !0 }
     }
 
-    
     pub const fn resume(previous: u32) -> Crc32 {
         Crc32 { state: !previous }
     }
 
-    
-    
-    
-    
     pub fn reset(&mut self) {
         self.state = !0;
     }
@@ -72,4 +60,3 @@ pub fn crc32(data: &[u8]) -> u32 {
     h.update(data);
     h.finalize()
 }
-

@@ -1,7 +1,3 @@
-
-
-
-
 use crate::model::*;
 use crate::script;
 use crate::util::Res;
@@ -11,8 +7,6 @@ use crate::base::bidi;
 const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
 const MARGIN: f32 = 54.0;
-
-
 
 struct Font {
     parsed: crate::font_parse::Font,
@@ -58,11 +52,8 @@ fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
 struct Fonts {
     f: Vec<Font>,
     
-    
-    
     refused: std::rc::Rc<std::cell::RefCell<Option<String>>>,
 }
-
 
 const LATIN: usize = 0;
 const LATIN_BOLD: usize = 1;
@@ -73,9 +64,6 @@ impl Fonts {
     fn load() -> Res<Fonts> {
         use crate::font_source::{face_styled, Slot};
         let mut f = Vec::new();
-        
-        
-        
         
         let specs = [
             (Slot::Latin, false, "LiberationSans"),
@@ -101,7 +89,6 @@ impl Fonts {
         }
     }
 
-    
     fn shape(&mut self, idx: usize, text: &str, size: f32, rtl: bool) -> Vec<(u16, f32, f32, f32)> {
         let _prof = crate::prof::guard(crate::prof::SHAPE);
         if text.is_empty() {
@@ -129,15 +116,6 @@ impl Fonts {
         res
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn draws(&self, c: char) -> bool {
         let (regular, bold) = if crate::script::is_rtl(c) {
             (ARABIC, ARABIC_BOLD)
@@ -152,10 +130,6 @@ impl Fonts {
         has(regular) && has(bold)
     }
 
-    
-    
-    
-    
     fn missing_in(&self, doc: &Doc) -> Vec<(char, usize)> {
         let mut counts: BTreeMap<char, usize> = BTreeMap::new();
         document_chars(doc, &mut counts);
@@ -173,16 +147,6 @@ impl Fonts {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
 fn space_rtl(prev: &str, next: &str, para_rtl: bool) -> bool {
     let (a, b) = (script::is_rtl_text(prev), script::is_rtl_text(next));
     if a == b {
@@ -192,7 +156,6 @@ fn space_rtl(prev: &str, next: &str, para_rtl: bool) -> bool {
     }
 }
 
-
 fn visual_runs(text: &str) -> Vec<(bool, String)> {
     let mut out = bidi::visual_runs(text);
     out.retain(|(_, s)| !s.is_empty());
@@ -201,8 +164,6 @@ fn visual_runs(text: &str) -> Vec<(bool, String)> {
     }
     out
 }
-
-
 
 enum Op {
     
@@ -227,7 +188,6 @@ enum Op {
         gray: f32,
     },
     
-    
     Image {
         idx: usize,
         x: f32,
@@ -237,11 +197,8 @@ enum Op {
     },
 }
 
-
-
 struct PdfImage {
     jpeg: bool,
-    
     
     gray: bool,
     data: Vec<u8>,
@@ -275,7 +232,6 @@ impl Pdf {
             self.pages.push(old);
         }
         
-        
         self.cur.reserve(want);
         self.y = PAGE_H - MARGIN;
     }
@@ -293,7 +249,6 @@ impl Pdf {
         }
     }
 
-    
     fn word_w_dir(&mut self, fonts: &mut Fonts, word: &str, size: f32, bold: bool, rtl: bool) -> f32 {
         let idx = fonts.pick(rtl, bold);
         let key = (idx, (size * 16.0) as u32, word.to_string());
@@ -305,28 +260,15 @@ impl Pdf {
         w
     }
 
-    
     fn word_w(&mut self, fonts: &mut Fonts, word: &str, size: f32, bold: bool) -> f32 {
         let rtl = script::is_rtl_text(word);
         self.word_w_dir(fonts, word, size, bold, rtl)
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     fn space_w(&mut self, fonts: &mut Fonts, size: f32, bold: bool, rtl: bool) -> f32 {
         self.word_w_dir(fonts, " ", size, bold, rtl)
     }
 
-    
-    
-    
-    
     fn break_long(
         &mut self,
         fonts: &mut Fonts,
@@ -368,12 +310,6 @@ impl Pdf {
         let mut line: Vec<(String, Style)> = Vec::new();
         let mut w = 0.0f32;
         
-        
-        
-        
-        
-        
-        
         let mut pieces: Vec<(String, Style, bool)> = Vec::new();
         for (word, st) in words {
             for (pi, piece) in crate::linebreak::pieces(word).into_iter().enumerate() {
@@ -391,8 +327,6 @@ impl Pdf {
                 None => 0.0,
                 Some(_) if *glue => 0.0,
                 Some((prev, _)) => {
-                    
-                    
                     
                     self.space_w(fonts, size, false, space_rtl(prev, piece, para_rtl))
                 }
@@ -453,8 +387,6 @@ impl Pdf {
         let runs = visual_runs(&text);
         let offsets = run_offsets(&text, &runs);
         for ((rtl, run), base) in runs.iter().zip(offsets) {
-            
-            
             
             let mut spans = style_spans(&text, base, run, &flags);
             if *rtl {
@@ -534,8 +466,6 @@ impl Pdf {
         self.cur.push(Op::Rect { x, y, w, h, gray });
     }
 
-    
-    
     fn add_image(&mut self, img: PdfImage) -> usize {
         if let Some(i) = self
             .images
@@ -549,17 +479,9 @@ impl Pdf {
     }
 }
 
-
-
-
-
-
 fn font_segments(run: &str) -> Vec<(String, bool, bool)> {
     let mut out: Vec<(String, bool, bool)> = Vec::new();
     for c in run.chars() {
-        
-        
-        
         
         let (arabic, rtl) = if c.is_whitespace() {
             out.last().map(|(_, a, r)| (*a, *r)).unwrap_or((false, false))
@@ -576,20 +498,12 @@ fn font_segments(run: &str) -> Vec<(String, bool, bool)> {
     out
 }
 
-
-
-
-
 fn is_number(c: char) -> bool {
     matches!(
         c,
         '0'..='9' | '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' | '\u{066B}' | '\u{066C}'
     )
 }
-
-
-
-
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Style {
@@ -606,10 +520,6 @@ fn style_at(flags: &[(usize, usize, Style)], pos: usize) -> Style {
     flags.first().map(|f| f.2).unwrap_or_default()
 }
 
-
-
-
-
 fn style_spans(text: &str, base: usize, run: &str, flags: &[(usize, usize, Style)]) -> Vec<(String, Style)> {
     let mut out: Vec<(String, Style)> = Vec::new();
     for (off, ch) in run.char_indices() {
@@ -622,13 +532,6 @@ fn style_spans(text: &str, base: usize, run: &str, flags: &[(usize, usize, Style
     let _ = text;
     out
 }
-
-
-
-
-
-
-
 
 fn run_offsets(text: &str, runs: &[(bool, String)]) -> Vec<usize> {
     let mut placed = vec![false; runs.len()];
@@ -654,17 +557,11 @@ fn run_offsets(text: &str, runs: &[(bool, String)]) -> Vec<usize> {
     offsets
 }
 
-
-
 struct Ctx {
-    
-    
-    
     
     ordered_run: u64,
     pdf: Pdf,
     fonts: Fonts,
-    
     
     replaced: Vec<sigha_formats::warn::ReplacedPicture>,
 }
@@ -681,16 +578,6 @@ impl Ctx {
         out
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     fn para(
         &mut self,
         inlines: &[Inline],
@@ -712,9 +599,6 @@ impl Ctx {
             }
         }
         
-        
-        
-        
         let indent = match marker {
             Some(m) => {
                 let marker_w = self.pdf.word_w(&mut self.fonts, m, size, false);
@@ -732,9 +616,6 @@ impl Ctx {
             }
             None => indent,
         };
-        
-        
-        
         
         let (x_left, max_w) = if rtl {
             (MARGIN, PAGE_W - 2.0 * MARGIN - indent)
@@ -785,7 +666,6 @@ impl Ctx {
                 "\u{2022}".to_string()
             };
             
-            
             self.para(inl, size, leading, false, indent, Some(&marker));
         }
         self.pdf.y -= 3.0;
@@ -821,7 +701,6 @@ impl Ctx {
     fn quote(&mut self, inlines: &[Inline]) {
         let start_y = self.pdf.y;
         
-        
         let rtl = self.para(inlines, 11.0, 15.5, false, 14.0, None);
         let end_y = self.pdf.y + 4.0;
         let x = if rtl {
@@ -842,8 +721,6 @@ impl Ctx {
     fn table(&mut self, header: &Option<Vec<String>>, rows: &[Vec<String>]) {
         let size = 9.5;
         let leading = 12.0;
-        
-        
         
         const CELL_INSET: f32 = 6.0;
         let cols = header
@@ -868,7 +745,6 @@ impl Ctx {
             let mut max = 0.0f32;
             for (ri, r) in all.iter().enumerate() {
                 if let Some(c) = r.get(ci) {
-                    
                     
                     let bold = header.is_some() && ri == 0;
                     let ww = self
@@ -978,12 +854,9 @@ impl Ctx {
             }
             Block::Image { alt, src, data } => {
                 
-                
-                
                 if let Some(d) = data {
                     let decoded = decode_image(d);
                     if decoded.is_none() {
-                        
                         
                         self.replaced.push(sigha_formats::warn::ReplacedPicture {
                             part: src.clone(),
@@ -994,12 +867,6 @@ impl Ctx {
                     if let Some((img, nat_w, nat_h)) = decoded {
                         let max_w = PAGE_W - 2.0 * MARGIN;
                         
-                        
-                        
-                        
-                        
-                        
-                        
                         let want_w = match d.width_emu {
                             Some(emu) => emu as f32 * 72.0 / 914400.0,
                             None => nat_w,
@@ -1008,7 +875,6 @@ impl Ctx {
                             Some(emu) => emu as f32 * 72.0 / 914400.0,
                             None => nat_h,
                         };
-                        
                         
                         let k = (max_w / want_w.max(1.0)).min(1.0);
                         let (w, h) = (want_w * k, want_h * k);
@@ -1023,12 +889,10 @@ impl Ctx {
                             h,
                         });
                         
-                        
                         self.pdf.y = y - 12.0;
                         return;
                     }
                 }
-                
                 
                 self.para(&plain(&format!("[image: {}] {}", alt, src)), 10.0, 13.0, false, 0.0, None);
                 self.pdf.y -= 4.0;
@@ -1036,8 +900,6 @@ impl Ctx {
         }
     }
 }
-
-
 
 struct Objs {
     items: Vec<Option<Vec<u8>>>,
@@ -1074,8 +936,6 @@ fn hex4(gid: u16) -> String {
     format!("{:04X}", gid)
 }
 
-
-
 fn push_hex4(s: &mut Vec<u8>, gid: u16) {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     s.push(b'<');
@@ -1085,25 +945,10 @@ fn push_hex4(s: &mut Vec<u8>, gid: u16) {
     s.push(b'>');
 }
 
-
-
-
-
-
-
-
 fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
     let mut jpeg = d.bytes.starts_with(&[0xFF, 0xD8]);
     
-    
-    
     let mut img = crate::imgconv::decode_bytes("embedded picture", &d.bytes).ok()?;
-    
-    
-    
-    
-    
-    
     
     if jpeg {
         if let Some(o) = crate::imgconv::exif_orientation(&d.bytes) {
@@ -1113,15 +958,10 @@ fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
                 let turn = match (d.width_emu, d.height_emu) {
                     (Some(fw), Some(fh)) if swaps && fw > 0 && fh > 0 => {
                         
-                        
-                        
-                        
                         let frame = (fw as f64 / fh as f64).ln();
                         let raw = (rw / rh).ln();
                         let turned = (rh / rw).ln();
                         let (to_turned, to_raw) = ((frame - turned).abs(), (frame - raw).abs());
-                        
-                        
                         
                         to_turned <= to_raw * (1.0 + 1e-9)
                     }
@@ -1140,15 +980,6 @@ fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
     }
     let nat = (pw as f32 * 72.0 / 96.0, ph as f32 * 72.0 / 96.0);
     if jpeg {
-        
-        
-        
-        
-        
-        
-        
-        
-        
         
         match crate::jpeg_read::frame_shape(&d.bytes) {
             Some((1, _)) | Some((3, _)) => {}
@@ -1194,7 +1025,6 @@ fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
     ))
 }
 
-
 fn exif_swaps(bytes: &[u8]) -> bool {
     matches!(crate::imgconv::exif_orientation(bytes), Some(5..=8))
 }
@@ -1207,7 +1037,6 @@ fn stream_obj(
 ) -> Vec<u8> {
     let mut out = Vec::new();
     if compress {
-        
         
         let comp = crate::base::deflate::zlib::compress_with(data, scratch);
         out.extend_from_slice(
@@ -1223,9 +1052,6 @@ fn stream_obj(
     out.extend_from_slice(b"\nendstream");
     out
 }
-
-
-
 
 fn content_stream(pages: &[Op], s: &mut Vec<u8>) {
     s.clear();
@@ -1249,8 +1075,6 @@ fn content_stream(pages: &[Op], s: &mut Vec<u8>) {
                     cur_size = *size;
                 }
                 let first = &glyphs[0];
-                
-                
                 
                 let shear = if *italic { "0.21" } else { "0" };
                 s.extend_from_slice(
@@ -1355,9 +1179,6 @@ fn to_unicode_cmap(font: &Font) -> Vec<u8> {
         .used
         .iter()
         
-        
-        
-        
         .filter(|(g, (_, txt))| **g != 0 && !txt.is_empty())
         .map(|(g, (_, txt))| (*g, txt.clone()))
         .collect();
@@ -1377,25 +1198,12 @@ fn to_unicode_cmap(font: &Font) -> Vec<u8> {
     s.into_bytes()
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn missing_characters(doc: &Doc) -> Vec<(char, usize)> {
     match Fonts::load() {
         Ok(fonts) => fonts.missing_in(doc),
         Err(_) => Vec::new(),
     }
 }
-
 
 fn document_chars(doc: &Doc, out: &mut BTreeMap<char, usize>) {
     fn add(out: &mut BTreeMap<char, usize>, s: &str) {
@@ -1438,9 +1246,6 @@ fn document_chars(doc: &Doc, out: &mut BTreeMap<char, usize>) {
     }
 }
 
-
-
-
 fn claimed_script(c: char) -> bool {
     let cp = c as u32;
     crate::script::is_latin_letter(c)
@@ -1449,7 +1254,6 @@ fn claimed_script(c: char) -> bool {
         || (0xA640..=0xA7FF).contains(&cp) 
         || (0x1F00..=0x1FFF).contains(&cp) 
 }
-
 
 fn coverage_refusal(gaps: &[(char, usize)]) -> String {
     let total: usize = gaps.iter().map(|(_, n)| *n).sum();
@@ -1470,19 +1274,9 @@ fn coverage_refusal(gaps: &[(char, usize)]) -> String {
     )
 }
 
-
-
-
-
 pub fn render(doc: &Doc, out: &str) -> Res<Report> {
     render_with(doc, out, false)
 }
-
-
-
-
-
-
 
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -1490,29 +1284,17 @@ pub struct Report {
     pub pictures_replaced: Vec<sigha_formats::warn::ReplacedPicture>,
 }
 
-
-
-
-
-
-
-
-
-
 pub fn render_allowing_missing(doc: &Doc, out: &str) -> Res<Report> {
     render_with(doc, out, true)
 }
 
 fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     
-    
     let prof = crate::prof::on();
     let shape0 = crate::prof::stage_ns(crate::prof::SHAPE);
     let t0 = if prof { Some(std::time::Instant::now()) } else { None };
     let fonts = Fonts::load()?;
     let refused = fonts.refused.clone();
-    
-    
     
     if !allow_missing {
         let gaps: Vec<(char, usize)> = fonts
@@ -1558,7 +1340,6 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     let t_blocks = t0.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
     if prof {
         
-        
         let shaped = crate::prof::stage_ns(crate::prof::SHAPE).saturating_sub(shape0);
         let blocks_ns = (t_blocks * 1e6) as u64;
         crate::prof::add(crate::prof::LAYOUT, blocks_ns.saturating_sub(shaped));
@@ -1566,7 +1347,6 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     ctx.pdf.finish();
     let t_finish = t0.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
     let mut fonts = ctx.fonts;
-    
     
     if let Some(why) = refused.borrow_mut().take() {
         return Err(why);
@@ -1589,11 +1369,6 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     r.map(|()| report)
 }
 
-
-
-
-
-
 fn missing_glyph(pages: &[Vec<Op>], carried: &[BTreeSet<u16>], names: &[String]) -> Option<String> {
     for page in pages {
         for op in page {
@@ -1614,11 +1389,6 @@ fn missing_glyph(pages: &[Vec<Op>], carried: &[BTreeSet<u16>], names: &[String])
     None
 }
 
-
-
-
-
-
 fn whole_fonts() -> bool {
     std::env::var_os("SIGHA_PDF_WHOLE_FONTS").is_some()
 }
@@ -1629,7 +1399,6 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
     let catalog = objs.reserve();
     let pages_num = objs.reserve();
 
-    
     let mut font_nums: Vec<Option<usize>> = vec![None; fonts.f.len()];
     let mut carried: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); fonts.f.len()];
     for i in 0..fonts.f.len() {
@@ -1637,8 +1406,6 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
             continue;
         }
         let f = &fonts.f[i];
-        
-        
         
         let (program, kept) = if whole_fonts() {
             let all = (0..f.parsed.num_glyphs()).collect::<BTreeSet<u16>>();
@@ -1700,8 +1467,6 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
         return Err(why);
     }
 
-    
-    
     let mut image_nums: Vec<usize> = Vec::new();
     for im in images {
         let body = if im.jpeg {
@@ -1733,7 +1498,6 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
         image_nums.push(objs.add(body));
     }
 
-    
     let mut page_nums = Vec::new();
     let mut content_buf: Vec<u8> = Vec::new();
     for page in pages {
@@ -1782,7 +1546,6 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
         format!("<< /Type /Catalog /Pages {} 0 R >>", pages_num).into_bytes(),
     );
 
-    
     let mut buf: Vec<u8> = Vec::new();
     buf.extend_from_slice(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
     let mut offsets: Vec<usize> = vec![0; objs.items.len() + 1];
@@ -1813,6 +1576,3 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
     crate::util::write_atomic(out, &buf)?;
     Ok(())
 }
-
-
-

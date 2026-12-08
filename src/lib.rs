@@ -1,12 +1,4 @@
-
-
-
-
-
-
-
 pub mod audio_out;
-
 
 pub use sigha_codecs as codecs;
 pub use sigha_base as base;
@@ -62,7 +54,6 @@ pub mod shape;
 pub mod shaping_data;
 pub mod shaper;
 
-
 pub mod shaper_gpos;
 pub mod shaper_gsub;
 pub mod shaper_norm;
@@ -98,14 +89,10 @@ pub use util::Res;
 
 pub const VERSION: &str = "0.1.0";
 
-
 #[derive(Clone)]
 pub struct Args {
     pub input: String,
     pub target: String,
-    
-    
-    
     
     pub out_dir: String,
     pub force_ocr: Option<bool>,
@@ -128,9 +115,6 @@ pub struct Args {
     pub duration: Option<f64>,
     pub verbose: bool,
     pub mode: enhance::Mode,
-    
-    
-    
     
     pub tool_timeout: Option<std::time::Duration>,
 }
@@ -165,7 +149,6 @@ impl Default for Args {
     }
 }
 
-
 pub fn kind_of(ext: &str) -> &'static str {
     match ext {
         "png" | "jpg" | "jpeg" | "webp" | "bmp" | "tif" | "tiff" | "gif" | "heic" | "heif"
@@ -193,11 +176,6 @@ pub fn kind_of(ext: &str) -> &'static str {
     }
 }
 
-
-
-
-
-
 pub fn output_kind(out_ext: &str) -> &'static str {
     if out_ext == "gif" {
         "gif"
@@ -206,32 +184,14 @@ pub fn output_kind(out_ext: &str) -> &'static str {
     }
 }
 
-
-
-
-
-
-
 pub const PPTX_TARGET_UNAVAILABLE: &str = "a .pptx file cannot be written yet: the deck this tool produces has no slide master, layout or theme, so PowerPoint would offer to repair it or refuse it. Nothing was written. Use .pdf, .docx or .odt instead.";
-
-
-
-
-
-
-
 
 pub const TARGET_EXTS: &[&str] = &[
     "pdf", "docx", "odt", "epub", "md", "html", "txt", "rtf", "xlsx", "png", "jpg", "webp",
     "bmp", "tiff", "stl", "obj", "gltf", "glb", "gif",
     
-    
-    
-    
-    
     "wav", "flac", "mp4",
 ];
-
 
 fn canon_ext(e: &str) -> &str {
     match e {
@@ -244,14 +204,8 @@ fn canon_ext(e: &str) -> &str {
     }
 }
 
-
-
-
-
 pub fn targets_for(ik: &str, src_ext: &str) -> Vec<&'static str> {
     let src = canon_ext(src_ext);
-    
-    
     
     if ik == "image" && !imgconv::reads_ext(src_ext) {
         return Vec::new();
@@ -264,11 +218,6 @@ pub fn targets_for(ik: &str, src_ext: &str) -> Vec<&'static str> {
         .collect()
 }
 
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergePolicy {
     
@@ -276,10 +225,6 @@ pub enum MergePolicy {
     
     Drops,
 }
-
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocWriter {
@@ -325,13 +270,10 @@ impl DocWriter {
         }
     }
 
-    
     pub fn from_kind(kind: &str) -> Option<DocWriter> {
         DOC_WRITERS.iter().copied().find(|w| w.kind() == kind)
     }
 
-    
-    
     pub fn merge_policy(self) -> MergePolicy {
         match self {
             DocWriter::Xlsx => MergePolicy::Keeps,
@@ -348,11 +290,6 @@ impl DocWriter {
     }
 }
 
-
-
-
-
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
     
@@ -361,21 +298,13 @@ pub struct Route {
     pub detail: &'static str,
 }
 
-
-
-
-
-
-
 pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
-    
     
     if ok == "pptx" {
         return Vec::new();
     }
     let r = |label, detail| Route { label, detail };
     let doc = || r("document", "read it and write it out");
-    
     
     let doc_outs: &[(&str, &[&str])] = &[
         ("docx", &["pdf", "md", "html", "txt", "odt", "epub", "rtf", "pptx"]),
@@ -416,8 +345,6 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         )],
         ("image", "gif") => vec![r("re-encode", "decode and encode, our own palette and LZW")],
         
-        
-        
         (i, o) if doc_outs.iter().any(|(k, outs)| *k == i && outs.contains(&o)) => vec![doc()],
         ("video", "audio") | ("video", "wav") | ("video", "flac") => vec![r(
             "audio track",
@@ -428,7 +355,6 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
             "pure Rust",
             "decoded and written in-tree; targets are wav and flac, other audio targets need an encoder this build does not have",
         )],
-        
         
         ("video", "mp4") => vec![r("transcode", "through the external ffmpeg")],
         ("video", "gif") => vec![r(
@@ -445,16 +371,6 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         _ => Vec::new(),
     }
 }
-
-
-
-
-
-
-
-
-
-
 
 fn text_to_doc(text: &str) -> Doc {
     let mut doc = Doc::new();
@@ -489,15 +405,6 @@ fn text_to_doc(text: &str) -> Doc {
     doc
 }
 
-
-
-
-
-
-
-
-
-
 fn plain_text_to_doc(text: &str) -> Doc {
     let mut doc = Doc::new();
     for line in text.lines() {
@@ -510,9 +417,6 @@ fn write_text(path: &str, s: &str) -> Res<()> {
     util::ensure_parent(path)?;
     util::write_atomic(path, s.as_bytes())
 }
-
-
-
 
 fn flags_report(flagged: &[ocr::FlaggedWord]) -> String {
     let mut s = String::from("line\tword\tconfidence\ttrigger\ttext\n");
@@ -529,7 +433,6 @@ fn flags_report(flagged: &[ocr::FlaggedWord]) -> String {
     s
 }
 
-
 fn flags_path(out: &str) -> String {
     let p = std::path::Path::new(out);
     let stem = p
@@ -543,9 +446,6 @@ fn flags_path(out: &str) -> String {
     }
 }
 
-
-
-
 fn write_flags(out: &str, flagged: &[ocr::FlaggedWord]) -> Res<String> {
     if flagged.is_empty() {
         return Ok(String::new());
@@ -554,16 +454,6 @@ fn write_flags(out: &str, flagged: &[ocr::FlaggedWord]) -> Res<String> {
     write_text(&side, &flags_report(flagged))?;
     Ok(format!(", {} word(s) flagged, listed in {}", flagged.len(), side))
 }
-
-
-
-
-
-
-
-
-
-
 
 fn video_frames(
     a: &Args,
@@ -575,10 +465,6 @@ fn video_frames(
 ) -> Result<(Vec<String>, Vec<String>), Refusal> {
     match video_out::frames(&a.input, out_dir, count, fmt, a.start, a.duration, a.width, a.quality)? {
         video_out::Frames::Ours { files, notes } => Ok((files, notes)),
-        
-        
-        
-        
         
         video_out::Frames::NotOurs { why } => Err(video::cannot_decode(in_ext, out_ext, &why)),
     }
@@ -594,13 +480,6 @@ fn ffmpeg_note(e: String, in_ext: &str, out_ext: &str) -> String {
         e
     }
 }
-
-
-
-
-
-
-
 
 fn read_text_input(a: &Args, kind: &str, note: &mut Option<RepairNote>) -> Result<String, Refusal> {
     let _prof = crate::prof::guard(crate::prof::PARSE);
@@ -620,9 +499,6 @@ fn read_text_input(a: &Args, kind: &str, note: &mut Option<RepairNote>) -> Resul
     }
 }
 
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepairNote {
     pub sentence: String,
@@ -632,21 +508,13 @@ pub struct RepairNote {
     pub copy: String,
 }
 
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub line: String,
     pub repaired: Option<RepairNote>,
     
-    
-    
     pub warnings: Vec<sigha_formats::warn::Warning>,
 }
-
-
-
-
 
 pub fn convert(a: &Args) -> Res<String> {
     convert_detailed(a).map_err(|r| r.text).map(|o| match &o.repaired {
@@ -657,12 +525,6 @@ pub fn convert(a: &Args) -> Res<String> {
     })
 }
 
-
-
-
-
-
-
 fn ocr_pages_note(engine: ocr::OcrEngine, pages: usize, conf_sum: f32) -> String {
     match engine {
         ocr::OcrEngine::Tesseract => format!(
@@ -672,10 +534,6 @@ fn ocr_pages_note(engine: ocr::OcrEngine, pages: usize, conf_sum: f32) -> String
         ocr::OcrEngine::Qari => format!("qari ocr {pages} page(s)"),
     }
 }
-
-
-
-
 
 fn note_engine_version(
     engine: ocr::OcrEngine,
@@ -703,16 +561,10 @@ fn ocr_note(engine: ocr::OcrEngine, r: &ocr::OcrOut) -> String {
     }
 }
 
-
-
 pub fn convert_detailed(a: &Args) -> Result<Outcome, Refusal> {
     let a = with_out_dir(a)?;
     convert_once(&a, true)
 }
-
-
-
-
 
 fn with_out_dir(a: &Args) -> Result<Args, Refusal> {
     let dir = a.out_dir.trim();
@@ -730,8 +582,6 @@ fn with_out_dir(a: &Args) -> Result<Args, Refusal> {
     };
     Ok(out)
 }
-
-
 
 fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
     let names = util::Names::process();
@@ -761,8 +611,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             format!("input not found: {}", a.input),
         ));
     }
-    
-    
     
     let id = sniff::identify(&a.input).map_err(|e| Refusal::unreadable(hint, e))?;
     let (ik, sniff_note) = match id.kind(hint) {
@@ -797,10 +645,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         lang: &a.lang,
     };
 
-    
-    
-    
-    
     let job_scratch = util::Scratch::beside(&util::temp_dir()).map_err(Refusal::write_failed)?;
     let ocr_opts = ocr::OcrOpts {
         engine: a.engine,
@@ -816,8 +660,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         tool_timeout: a.tool_timeout,
     };
 
-    
-    
     let mut doc_warnings: Vec<sigha_formats::warn::Warning> = Vec::new();
     let mut text_note: Option<RepairNote> = None;
     let result = (|| -> Result<String, Refusal> {
@@ -826,7 +668,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         ("image", "image") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
-            
             let (dims, cut) = imgconv::convert_read(&a.input, &out, a.quality, a.max_dim).map_err(|e| {
                 if e.starts_with(&a.input) {
                     Refusal::unreadable("image", e)
@@ -834,7 +675,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     Refusal::write_failed(e)
                 }
             })?;
-            
             
             if cut {
                 let w = sigha_formats::warn::Warning::ImageIncomplete;
@@ -865,9 +705,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 _ => r.text.clone(),
             };
             
-            
-            
-            
             if r.text.trim().is_empty() && r.tables.is_empty() {
                 return Err(Refusal::new(
                     RefusalKind::NoTextFound,
@@ -887,18 +724,13 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         ("audio", "audio") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
-            
-            
             audio_out::convert(&a.input, &out, &in_ext, &out_ext, "audio", a.start, a.duration)
         }
-        
-        
         
         ("video", "audio") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             audio_out::convert(&a.input, &out, &in_ext, &out_ext, "video", a.start, a.duration)
         }
-        
         
         ("image", "gif") => {
             let out = names.resolve(&a.input, &a.target, "gif")?;
@@ -949,12 +781,10 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let paths: Vec<String> = made.iter().map(|o| o.file.clone()).collect();
             let files = move_to_free_names(&paths, &a.target)?;
             
-            
             let mut line = format!("{} -> {}/{}-page-*.png  [{} page(s)]", a.input, a.target, prefix, files.len());
             for o in made.iter().filter(|o| o.note.is_some()) {
                 line.push_str(&format!("  [page {}: {}]", o.page, o.note.as_deref().unwrap_or("")));
             }
-            
             
             for o in &made {
                 for why in &o.pictures {
@@ -975,16 +805,11 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 "png"
             };
             
-            
-            
-            
             if !std::path::Path::new(&a.target).is_dir() && !out_ext.is_empty() {
                 let parent = std::path::Path::new(&a.target)
                     .parent()
                     .map(|p| p.to_string_lossy().to_string())
                     .unwrap_or_else(|| ".".to_string());
-                
-                
                 
                 let scratch = util::Scratch::beside(&parent).map_err(Refusal::write_failed)?;
                 let scratch_dir = scratch.path().to_string_lossy().to_string();
@@ -1020,10 +845,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             Ok(line)
         }
         
-        
-        
-        
-        
         ("mesh", "mesh") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             let (mesh, report) = crate::base::mesh::read_path(std::path::Path::new(&a.input))
@@ -1043,7 +864,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             for n in written.report.warnings() {
                 line.push_str(&format!("  [{}]", n.text));
             }
-            
             
             let (from, to) = (report.convention, written.report.convention);
             if from.units != to.units || from.up_axis != to.up_axis {
@@ -1068,7 +888,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 line.push_str(&format!("  [geometry only, {} not carried over]", dropped.join(", ")));
             }
             
-            
             if out_ext == "stl" {
                 let said: Vec<&str> = ["stl.f32", "stl.vertex_normals_averaged"]
                     .iter()
@@ -1083,11 +902,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         }
         ("video", "video") => {
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
-            
-            
-            
-            
-            
             
             let parent = std::path::Path::new(&out)
                 .parent()
@@ -1133,9 +947,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 util::stem_of(&a.target)
             };
             
-            
-            
-            
             let named = !out_ext.is_empty() && !std::path::Path::new(&a.target).is_dir();
             let scratch = util::Scratch::beside(&dir).map_err(Refusal::write_failed)?;
             let render_dir = scratch.path().to_string_lossy().to_string();
@@ -1147,7 +958,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 .filter(|o| o.note.is_some())
                 .map(|o| format!("  [page {}: {}]", o.page, o.note.as_deref().unwrap_or("")))
                 .collect();
-            
             
             for o in &made {
                 for why in &o.pictures {
@@ -1193,18 +1003,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 None => (1, total.max(1)),
             };
             
-            
-            
-            
-            
-            
             let (pages, xref_rebuilt) = pdf_read::page_texts(&a.input);
-            
-            
-            
-            
-            
-            
             
             if xref_rebuilt && allow_repair {
                 return Err(Refusal::unreadable(
@@ -1220,14 +1019,11 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let mut notes: Vec<String> = Vec::new();
             if xref_rebuilt {
                 
-                
-                
                 notes.push(
                     "the cross-reference could not be read; the objects were found by scanning the file"
                         .to_string(),
                 );
             }
-            
             
             for (page, cause) in pdf_read::failed_pages(&pages) {
                 notes.push(format!("page {page}: {}", pdf_read::cause_note(cause)));
@@ -1238,9 +1034,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let mut ocr_flags: Vec<ocr::FlaggedWord> = Vec::new();
             let mut reread_total = ocr::Reread::default();
 
-            
-            
-            
             let use_layer = |t: &str| match forced {
                 Some(true) => false,
                 Some(false) => true,
@@ -1261,8 +1054,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         text.push('\n');
                         layer_pages += 1;
                         
-                        
-                        
                         let bad = pdf_read::unreadable_chars(&t);
                         if bad > 0 {
                             notes.push(format!(
@@ -1280,7 +1071,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     p += 1;
                     continue;
                 }
-                
                 
                 let mut run: Vec<(usize, pdf_read::LayerVerdict)> =
                     vec![(p, pdf_read::layer_verdict(&t, &a.lang))];
@@ -1349,7 +1139,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 format!("{}; {}", note, notes.join("; "))
             };
             
-            
             let note = match reread_total.note() {
                 s if s.is_empty() => note,
                 s => format!("{note}; {s}"),
@@ -1400,8 +1189,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         | ("xlsx", "pptx") | ("pptx", "pptx") | ("md", "pptx") | ("html", "pptx")
         | ("txt", "pptx") | ("csv", "pptx") | ("tsv", "pptx") | ("pdf", "pptx") => {
             
-            
-            
             let mut warnings: Vec<String> = Vec::new();
             let mut doc = match ik {
                 "docx" | "odt" | "epub" | "rtf" => {
@@ -1435,15 +1222,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     csv_read::read_text(&text, csv_read::delimiter_for(ik))
                 }
                 
-                
-                
-                
-                
                 "pdf" => {
-                    
-                    
-                    
-                    
                     
                     let text = pdf_read::extract_text_best(&a.input)
                         .map_err(|e| Refusal::unreadable("pdf", e))?;
@@ -1475,17 +1254,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             enhancer.improve(&mut doc, &ectx)?;
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
-            
-            
             let writer = DocWriter::from_kind(&out_ext).ok_or_else(|| {
                 Refusal::write_failed(format!("{}: no document writer for .{}", a.input, out_ext))
             })?;
             match writer {
                 DocWriter::Pdf => {
                     let report = pdf_write::render(&doc, &out).map_err(Refusal::write_failed)?;
-                    
-                    
-                    
                     
                     if !report.pictures_replaced.is_empty() {
                         let w = sigha_formats::warn::Warning::PictureReplaced {
@@ -1522,7 +1296,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let mut note = format!("{} blocks", doc.blocks.len());
             if !warnings.is_empty() {
                 
-                
                 note.push_str(&format!("; {}", warnings.join("; ")));
             }
             Ok(format!("{} -> {}  [{}]", a.input, out, note))
@@ -1542,7 +1315,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         }
     })();
     
-    
     let mut result = match result {
         Ok(m) if sniff_note.is_empty() => Ok(m),
         Ok(m) => Ok(format!("{m}{sniff_note}")),
@@ -1550,21 +1322,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         Err(e) => Err(e.with_suffix(&sniff_note)),
     };
     
-    
     if let (Ok(line), Some(taken)) = (&mut result, util::numbered_fallback()) {
         line.push_str(&format!(" [{} was taken, so a new name was used]", taken));
     }
 
-    
-    
     if allow_repair {
         if let Err(first) = &result {
-            
-            
-            
-            
-            
-            
             
             let read_failed = match &first.kind {
                 RefusalKind::Unreadable { .. } => true,
@@ -1574,8 +1337,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             if !read_failed {
                 return Err(first.clone());
             }
-            
-            
             
             let dest = {
                 let t = std::path::Path::new(&a.target);
@@ -1590,9 +1351,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 let mut retry = a.clone();
                 retry.input = rep.path.to_string_lossy().to_string();
                 
-                
-                
-                
                 let held = util::hold_last_claim();
                 let outcome = convert_once(&retry, false);
                 if let Some(name) = held {
@@ -1600,9 +1358,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
                 return match outcome {
                     Ok(mut o) => {
-                        
-                        
-                        
                         
                         o.line = o.line.replace(&rep.path.display().to_string(), &a.input);
                         let note = RepairNote {
@@ -1614,7 +1369,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         Ok(o)
                     }
                     Err(second) => {
-                        
                         
                         let _ = std::fs::remove_file(&rep.path);
                         Err(Refusal::new(
@@ -1630,9 +1384,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     }
                 };
             }
-            
-            
-            
             
             if matches!(&first.kind, RefusalKind::NotImplemented { from_kind, .. } if from_kind == "zip")
                 && matches!(in_ext.as_str(), "docx" | "xlsx" | "pptx")
@@ -1651,10 +1402,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
     result.map(|line| Outcome { line, repaired: text_note, warnings: doc_warnings })
 }
 
-
-
-
-
 fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusal> {
     let names = util::Names::process();
     let mut out = Vec::new();
@@ -1667,13 +1414,6 @@ fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusa
     }
     Ok(out)
 }
-
-
-
-
-
-
-
 
 pub fn build_stamp() -> String {
     format!("{}+{}", env!("SIGHA_GIT_SHA"), env!("SIGHA_GIT_DIRTY"))

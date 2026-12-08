@@ -1,20 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::util::Res;
 use crate::wui::draw::Cmd;
 use crate::wui::text::GlyphRaster;
 use crate::wui::tree::TextSink;
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresentMode {
@@ -31,8 +18,6 @@ pub enum PresentMode {
 
 impl PresentMode {
     
-    
-    
     pub fn is_non_blocking(self) -> bool {
         !matches!(self, PresentMode::Fifo | PresentMode::FifoRelaxed)
     }
@@ -47,7 +32,6 @@ impl PresentMode {
     }
 }
 
-
 #[derive(Default, Clone, Copy, Debug)]
 pub struct FrameStats {
     pub draws: u32,
@@ -56,7 +40,6 @@ pub struct FrameStats {
     pub submit_ms: f32,
     pub present_ms: f32,
     pub upload_ms: f32,
-    
     
     pub acquire_ms: f32,
 }
@@ -77,20 +60,14 @@ impl std::fmt::Display for RenderFail {
     }
 }
 
-
-
 pub trait Backend: TextSink {
     
     fn description(&self) -> &str;
-    
-    
     
     fn kind(&self) -> &'static str;
     fn resize(&mut self, width: u32, height: u32);
     fn physical_size(&self) -> (u32, u32);
     fn present_mode(&self) -> PresentMode;
-    
-    
     
     fn render(
         &mut self,
@@ -100,30 +77,18 @@ pub trait Backend: TextSink {
         dirty: Option<(u32, u32, u32, u32)>,
     ) -> Result<FrameStats, RenderFail>;
     
-    
     fn render_offscreen(&mut self, cmds: &[Cmd], scale: f32, clear: [f64; 4]) -> Res<Vec<u8>>;
-    
-    
-    
     
     fn keeps_its_frame(&self) -> bool {
         false
     }
     
-    
-    
-    
-    
     fn scroll_blit(&mut self, _rect: (u32, u32, u32, u32), _dy: i32) -> bool {
         false
     }
 
-    
-    
     fn bench_vertex_layout(&mut self, _n: usize) {}
 }
-
-
 
 impl TextSink for Box<dyn Backend> {
     fn upload_glyph(&mut self, key: u64, raster: &GlyphRaster) -> (crate::wui::draw::TexId, [f32; 4], bool) {
@@ -133,12 +98,6 @@ impl TextSink for Box<dyn Backend> {
         (**self).upload_picture(key, w, h, rgba)
     }
 }
-
-
-
-
-
-
 
 pub fn backend_ok(requested: Option<&str>, chosen: &str) -> Result<(), String> {
     match requested {
@@ -150,16 +109,9 @@ pub fn backend_ok(requested: Option<&str>, chosen: &str) -> Result<(), String> {
     }
 }
 
-
-
-
-
 pub fn init_failure(requested: &str, err: &str) -> String {
     format!(
         "SIGHA_BACKEND={requested} was asked for but {requested} could not start: {err}; \
          refusing to run on another backend - unset SIGHA_BACKEND to let the default chain choose"
     )
 }
-
-
-

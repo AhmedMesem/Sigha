@@ -1,44 +1,6 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::Picture;
 
-
 const MAX_CODE_LEN: u32 = 15;
-
-
-
 
 const PLANE_CODES: [(i8, i8); 120] = [
     (0, 1), (1, 0), (1, 1), (-1, 1), (0, 2), (2, 0), (1, 2), (-1, 2),
@@ -57,10 +19,6 @@ const PLANE_CODES: [(i8, i8); 120] = [
     (-6, 6), (8, 3), (5, 7), (-5, 7), (7, 5), (-7, 5), (8, 4), (6, 7),
     (-6, 7), (7, 6), (-7, 6), (8, 5), (7, 7), (-7, 7), (8, 6), (8, 7),
 ];
-
-
-
-
 
 pub fn decode(body: &[u8]) -> Result<Picture, String> {
     let mut bits = Bits::new(body);
@@ -92,10 +50,6 @@ pub fn decode(body: &[u8]) -> Result<Picture, String> {
         ));
     }
 
-    
-    
-    
-    
     let mut alpha = alpha_flag;
     let mut rgba = Vec::with_capacity(pixels.len() * 4);
     for &p in &pixels {
@@ -110,13 +64,6 @@ pub fn decode(body: &[u8]) -> Result<Picture, String> {
     }
     Ok(Picture { width, height, rgba, alpha })
 }
-
-
-
-
-
-
-
 
 fn stream(bits: &mut Bits, width: u32, height: u32, top: bool) -> Result<(Vec<u32>, u32), String> {
     if width == 0 || height == 0 {
@@ -153,12 +100,10 @@ fn stream(bits: &mut Bits, width: u32, height: u32, top: bool) -> Result<(Vec<u3
                     let colours = bits.read(8)? + 1;
                     let (table, _) = stream(bits, colours, 1, false)?;
                     
-                    
                     let mut table = table;
                     for i in 1..table.len() {
                         table[i] = add_argb(table[i], table[i - 1]);
                     }
-                    
                     
                     let width_bits = if colours > 16 {
                         0
@@ -208,7 +153,6 @@ fn stream(bits: &mut Bits, width: u32, height: u32, top: bool) -> Result<(Vec<u3
     Ok((pixels, current))
 }
 
-
 enum Transform {
     
     Predictor { size_bits: u32, tw: u32, data: Vec<u32> },
@@ -219,8 +163,6 @@ enum Transform {
     
     Palette { width_bits: u32, table: Vec<u32>, width: u32 },
 }
-
-
 
 struct Groups {
     list: Vec<Group>,
@@ -241,7 +183,6 @@ struct Meta {
     map: Vec<u16>,
 }
 
-
 fn read_groups(
     bits: &mut Bits,
     w: u32,
@@ -249,7 +190,6 @@ fn read_groups(
     cache_bits: u32,
     top: bool,
 ) -> Result<Groups, String> {
-    
     
     let green_alphabet = 256 + 24 + if cache_bits > 0 { 1 << cache_bits } else { 0 };
 
@@ -287,12 +227,6 @@ fn read_groups(
     Ok(Groups { list, meta })
 }
 
-
-
-
-
-
-
 #[derive(Debug)]
 enum Huff {
     One(u32),
@@ -319,8 +253,6 @@ impl Huff {
     }
 }
 
-
-
 fn read_code(bits: &mut Bits, alphabet: u32) -> Result<Huff, String> {
     if bits.read(1)? == 1 {
         let symbols = bits.read(1)? + 1;
@@ -346,10 +278,6 @@ fn read_code(bits: &mut Bits, alphabet: u32) -> Result<Huff, String> {
         return build(&lengths);
     }
 
-    
-    
-    
-    
     const ORDER: [usize; 19] = [
         17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     ];
@@ -360,8 +288,6 @@ fn read_code(bits: &mut Bits, alphabet: u32) -> Result<Huff, String> {
     }
     let tree = build(&code_length_lengths)?;
 
-    
-    
     let max_symbol = if bits.read(1)? == 1 {
         let nbits = 2 + 2 * bits.read(3)?;
         let extra = bits.read(nbits)?;
@@ -408,12 +334,6 @@ fn read_code(bits: &mut Bits, alphabet: u32) -> Result<Huff, String> {
     }
     build(&lengths)
 }
-
-
-
-
-
-
 
 fn build(lengths: &[u16]) -> Result<Huff, String> {
     let mut count = [0u32; MAX_CODE_LEN as usize + 1];
@@ -476,7 +396,6 @@ fn build(lengths: &[u16]) -> Result<Huff, String> {
     Ok(Huff::Table { bits: longest, table })
 }
 
-
 fn reverse(mut value: u32, n: u32) -> u32 {
     let mut out = 0u32;
     for _ in 0..n {
@@ -485,7 +404,6 @@ fn reverse(mut value: u32, n: u32) -> u32 {
     }
     out
 }
-
 
 fn read_pixels(
     bits: &mut Bits,
@@ -567,8 +485,6 @@ fn read_pixels(
     Ok(out)
 }
 
-
-
 fn prefix_value(bits: &mut Bits, code: u32) -> Result<u32, String> {
     if code < 4 {
         return Ok(code + 1);
@@ -578,9 +494,6 @@ fn prefix_value(bits: &mut Bits, code: u32) -> Result<u32, String> {
     Ok(base + bits.read(extra_bits)? + 1)
 }
 
-
-
-
 fn plane_distance(code: u32, width: usize) -> Result<usize, String> {
     if code > 120 {
         return Ok(code as usize - 120);
@@ -589,7 +502,6 @@ fn plane_distance(code: u32, width: usize) -> Result<usize, String> {
     let distance = x as isize + y as isize * width as isize;
     Ok(if distance < 1 { 1 } else { distance as usize })
 }
-
 
 fn expand_palette(packed: &[u32], width: u32, height: u32, width_bits: u32, table: &[u32]) -> Vec<u32> {
     let w = width as usize;
@@ -601,7 +513,6 @@ fn expand_palette(packed: &[u32], width: u32, height: u32, width_bits: u32, tabl
     for y in 0..height as usize {
         for x in 0..w {
             
-            
             let byte = (packed[y * packed_width + x / per_byte] >> 8) & 0xff;
             let index = (byte >> ((x % per_byte) * bits_per_index)) & mask;
             out[y * w + x] = table.get(index as usize).copied().unwrap_or(0);
@@ -609,7 +520,6 @@ fn expand_palette(packed: &[u32], width: u32, height: u32, width_bits: u32, tabl
     }
     out
 }
-
 
 fn undo_subtract_green(pixels: &mut [u32]) {
     for p in pixels.iter_mut() {
@@ -619,9 +529,6 @@ fn undo_subtract_green(pixels: &mut [u32]) {
         *p = (*p & 0xff00_ff00) | (red << 16) | blue;
     }
 }
-
-
-
 
 fn undo_cross_colour(pixels: &mut [u32], width: usize, height: u32, size_bits: u32, tw: u32, data: &[u32]) {
     for y in 0..height as usize {
@@ -647,13 +554,6 @@ fn colour_delta(multiplier: i32, colour: i32) -> i32 {
     (multiplier * colour) >> 5
 }
 
-
-
-
-
-
-
-
 fn undo_predictor(pixels: &mut [u32], width: usize, height: u32, size_bits: u32, tw: u32, data: &[u32]) {
     const BLACK: u32 = 0xff00_0000;
     for y in 0..height as usize {
@@ -666,8 +566,6 @@ fn undo_predictor(pixels: &mut [u32], width: usize, height: u32, size_bits: u32,
             } else if x == 0 {
                 pixels[i - width]
             } else {
-                
-                
                 
                 let left = pixels[i - 1];
                 let top = pixels[i - width];
@@ -698,11 +596,9 @@ fn predict(mode: u32, left: u32, top: u32, top_left: u32, top_right: u32) -> u32
         12 => clamp_add_subtract(left, top, top_left),
         13 => clamp_add_subtract_half(left, top, top_left),
         
-        
         _ => 0,
     }
 }
-
 
 fn average(a: u32, b: u32) -> u32 {
     let mut out = 0u32;
@@ -713,8 +609,6 @@ fn average(a: u32, b: u32) -> u32 {
     }
     out
 }
-
-
 
 fn select(top: u32, left: u32, top_left: u32) -> u32 {
     let mut towards_left = 0i32;
@@ -734,7 +628,6 @@ fn select(top: u32, left: u32, top_left: u32) -> u32 {
     }
 }
 
-
 fn clamp_add_subtract(left: u32, top: u32, top_left: u32) -> u32 {
     let mut out = 0u32;
     for shift in [0u32, 8, 16, 24] {
@@ -745,8 +638,6 @@ fn clamp_add_subtract(left: u32, top: u32, top_left: u32) -> u32 {
     }
     out
 }
-
-
 
 fn clamp_add_subtract_half(left: u32, top: u32, top_left: u32) -> u32 {
     let mut out = 0u32;
@@ -760,7 +651,6 @@ fn clamp_add_subtract_half(left: u32, top: u32, top_left: u32) -> u32 {
     out
 }
 
-
 fn add_argb(a: u32, b: u32) -> u32 {
     let mut out = 0u32;
     for shift in [0u32, 8, 16, 24] {
@@ -771,12 +661,9 @@ fn add_argb(a: u32, b: u32) -> u32 {
     out
 }
 
-
-
 fn subsample(size: u32, bits: u32) -> u32 {
     (size + (1 << bits) - 1) >> bits
 }
-
 
 struct Bits<'a> {
     data: &'a [u8],
@@ -792,10 +679,6 @@ impl<'a> Bits<'a> {
         self.data.len() * 8 - self.pos
     }
 
-    
-    
-    
-    
     fn peek(&self, n: u32) -> u32 {
         let byte = self.pos >> 3;
         let mut window = 0u64;
@@ -826,4 +709,3 @@ impl<'a> Bits<'a> {
         Ok(value)
     }
 }
-

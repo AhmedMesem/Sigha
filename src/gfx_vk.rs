@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -31,7 +16,6 @@ use crate::wui::text::GlyphRaster;
 use crate::wui::tree::TextSink;
 
 const WUI_SPV: &[u8] = include_bytes!("vk/wui.spv");
-
 
 pub const ATLAS_ID: TexId = 1;
 const ATLAS_START: u32 = 1024;
@@ -65,8 +49,6 @@ impl VkAtlas {
         [u, u, u, u]
     }
 
-    
-    
     fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
         let (pw, ph) = (w + 2, h + 2);
         if self.cursor_x + pw > self.size {
@@ -98,10 +80,8 @@ struct VkPic {
     h: u32,
     id: TexId,
     
-    
     seen: u64,
 }
-
 
 struct Planned {
     pipe: usize,
@@ -110,14 +90,8 @@ struct Planned {
     index_count: u32,
     vertex_offset: u32,
     
-    
-    
     clip: Option<(i32, i32, i32, i32)>,
 }
-
-
-
-
 
 fn scissor_for(
     clip: Option<(i32, i32, i32, i32)>,
@@ -218,10 +192,6 @@ impl VkBackend {
         })
     }
 
-    
-    
-    
-    
     fn plan(&self, ex: &Expanded) -> Vec<Planned> {
         let trace = std::env::var_os("SIGHA_VK_BATCH").is_some();
         let mut out: Vec<Planned> = Vec::with_capacity(ex.batches.len());
@@ -284,15 +254,11 @@ impl VkBackend {
             None => {
                 if self.atlas.size >= ATLAS_MAX {
                     
-                    
-                    
-                    
                     self.atlas.reset();
                     let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
                     self.atlas.alloc(w, h).expect("empty atlas fits one glyph")
                 } else {
                     if self.atlas_grow().is_err() {
-                        
                         
                         self.atlas.reset();
                         let _ = self.vk.queue_texture_update(&self.atlas.tex, 0, 0, 2, 2, 1, &[255, 255, 255, 255]);
@@ -335,7 +301,6 @@ impl TextSink for VkBackend {
         }
         if self.pictures.len() >= PICTURES_MAX && !self.pictures.contains_key(&key) {
             
-            
             let old = self
                 .pictures
                 .iter()
@@ -347,7 +312,6 @@ impl TextSink for VkBackend {
                 self.vk.retire_texture(p.tex, &[p.set]);
             }
         }
-        
         
         if let Some(p) = self.pictures.remove(&key) {
             self.pic_sets.remove(&p.id);
@@ -388,14 +352,10 @@ impl Backend for VkBackend {
         self.vk.extent()
     }
 
-    
-    
     fn keeps_its_frame(&self) -> bool {
         self.vk.keeps_frame()
     }
 
-    
-    
     fn scroll_blit(&mut self, rect: (u32, u32, u32, u32), dy: i32) -> bool {
         self.vk.scroll_blit(rect, dy)
     }
@@ -423,9 +383,6 @@ impl Backend for VkBackend {
         let t = Instant::now();
         let mut ex = expand(cmds, &ExpandParams { scale, white_tex: ATLAS_ID, white_uv: self.atlas.white_uv() });
         
-        
-        
-        
         if std::env::var_os("SIGHA_VK_PROBE").is_some() {
             let (pw, ph) = self.vk.extent();
             let uv = self.atlas.white_uv();
@@ -451,20 +408,6 @@ impl Backend for VkBackend {
         let planned = self.plan(&ex);
         let sets0: Vec<u64> = self.sets0.clone();
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
         let fraglog = std::env::var_os("SIGHA_VK_FRAGLOG").is_some();
         let shaded = std::cell::Cell::new(0u64);
         let shaded_ref = &shaded;
@@ -480,10 +423,6 @@ impl Backend for VkBackend {
             let g = p.upload(&ex.verts, &ex.indices)?;
             for b in &planned {
                 let Some((sx, sy, sw, sh)) = scissor_for(b.clip, dirty, p.extent) else { continue };
-                
-                
-                
-                
                 
                 if nodraw {
                     continue;
@@ -531,10 +470,6 @@ impl Backend for VkBackend {
         let planned = self.plan(&ex);
         let sets0: Vec<u64> = self.sets0.clone();
 
-        
-        
-        
-        
         let uptr: [usize; 2] = [self.uniforms[0].ptr() as usize, self.uniforms[1].ptr() as usize];
         let record = move |p: &mut crate::vk::frame::Pass| -> Result<(), String> {
             let (w, h) = (p.extent.0 as f32, p.extent.1 as f32);
@@ -556,4 +491,3 @@ impl Backend for VkBackend {
         self.vk.render_shot(clear, record)
     }
 }
-

@@ -1,27 +1,8 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-
 
 pub type Proxy = c_void;
 
 pub type Display = c_void;
-
-
-
-
 
 #[repr(C)]
 pub struct Interface {
@@ -33,7 +14,6 @@ pub struct Interface {
     pub events: *const Message,
 }
 
-
 #[repr(C)]
 pub struct Message {
     pub name: *const c_char,
@@ -44,14 +24,12 @@ pub struct Message {
 unsafe impl Sync for Interface {}
 unsafe impl Sync for Message {}
 
-
 #[repr(C)]
 pub struct Array {
     pub size: usize,
     pub alloc: usize,
     pub data: *mut c_void,
 }
-
 
 pub type RegistryGlobal =
     unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, *const c_char, u32);
@@ -64,7 +42,6 @@ pub struct RegistryListener {
     pub global_remove: Option<RegistryGlobalRemove>,
 }
 
-
 pub type SeatCapabilities = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
 
 pub type SeatName = unsafe extern "C" fn(*mut c_void, *mut Proxy, *const c_char);
@@ -75,18 +52,12 @@ pub struct SeatListener {
     pub name: Option<SeatName>,
 }
 
-
-
-
-
 pub struct OutputListener {
     pub geometry: Option<OutputGeometry>,
     pub mode: Option<OutputMode>,
     pub done: Option<OutputDone>,
     pub scale: Option<OutputScale>,
 }
-
-
 
 pub type OutputGeometry = unsafe extern "C" fn(
     *mut c_void,
@@ -106,7 +77,6 @@ pub type OutputDone = unsafe extern "C" fn(*mut c_void, *mut Proxy);
 
 pub type OutputScale = unsafe extern "C" fn(*mut c_void, *mut Proxy, i32);
 
-
 pub type KeyboardKeymap = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, c_int, u32);
 pub type KeyboardEnter = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, *mut Proxy, *mut Array);
 pub type KeyboardLeave = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, *mut Proxy);
@@ -124,12 +94,6 @@ pub struct KeyboardListener {
     pub modifiers: Option<KeyboardModifiers>,
     pub repeat_info: Option<KeyboardRepeatInfo>,
 }
-
-
-
-
-
-
 
 pub type PointerEnter = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, *mut Proxy, i32, i32);
 pub type PointerLeave = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, *mut Proxy);
@@ -154,8 +118,6 @@ pub struct PointerListener {
     pub axis_discrete: Option<PointerAxisDiscrete>,
 }
 
-
-
 pub type TouchDown =
     unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, u32, *mut Proxy, i32, i32, i32);
 
@@ -167,11 +129,8 @@ pub type TouchFrame = unsafe extern "C" fn(*mut c_void, *mut Proxy);
 
 pub type TouchCancel = unsafe extern "C" fn(*mut c_void, *mut Proxy);
 
-
-
 pub type TouchShape = unsafe extern "C" fn(*mut c_void, *mut Proxy, i32, i32, i32);
 pub type TouchOrientation = unsafe extern "C" fn(*mut c_void, *mut Proxy, i32, i32);
-
 
 #[repr(C)]
 pub struct TouchListener {
@@ -184,7 +143,6 @@ pub struct TouchListener {
     pub orientation: Option<TouchOrientation>,
 }
 
-
 pub type WmBasePing = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
 
 #[repr(C)]
@@ -192,14 +150,12 @@ pub struct WmBaseListener {
     pub ping: Option<WmBasePing>,
 }
 
-
 pub type SurfaceConfigure = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
 
 #[repr(C)]
 pub struct XdgSurfaceListener {
     pub configure: Option<SurfaceConfigure>,
 }
-
 
 pub type ToplevelConfigure =
     unsafe extern "C" fn(*mut c_void, *mut Proxy, i32, i32, *mut Array);
@@ -245,7 +201,6 @@ unsafe extern "C" {
     fn dlclose(handle: *mut c_void) -> c_int;
 }
 
-
 pub struct Lib {
     handle: *mut c_void,
     pub display_connect: DisplayConnect,
@@ -280,9 +235,6 @@ unsafe impl Send for Lib {}
 unsafe impl Sync for Lib {}
 
 impl Lib {
-    
-    
-    
     
     fn load() -> Result<Lib, String> {
         let name = c"libwayland-client.so.0";
@@ -332,7 +284,6 @@ impl Drop for Lib {
     }
 }
 
-
 unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> {
     assert_eq!(
         std::mem::size_of::<T>(),
@@ -349,7 +300,6 @@ unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> 
     }
     Ok(std::mem::transmute_copy(&p))
 }
-
 
 unsafe fn data(handle: *mut c_void, name: &CStr) -> Result<*const Interface, String> {
     let p = dlsym(handle, name.as_ptr());
@@ -374,7 +324,6 @@ fn last_error() -> String {
     }
 }
 
-
 pub fn lib() -> Result<&'static Lib, String> {
     static ONCE: std::sync::OnceLock<Result<Lib, String>> = std::sync::OnceLock::new();
     match ONCE.get_or_init(Lib::load) {
@@ -382,7 +331,6 @@ pub fn lib() -> Result<&'static Lib, String> {
         Err(e) => Err(e.clone()),
     }
 }
-
 
 pub fn cstring(s: &str) -> Result<CString, String> {
     CString::new(s).map_err(|_| format!("{s:?} has a NUL"))

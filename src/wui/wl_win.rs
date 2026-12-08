@@ -1,21 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::os::fd::FromRawFd;
@@ -24,9 +6,6 @@ use std::rc::Rc;
 use super::input::{self, Event, MouseButton};
 use super::wl_ffi::{self, Array, Display, Interface, Lib, Message, Proxy};
 use super::xkb::Keymap;
-
-
-
 
 static XDG_WM_BASE: Interface = Interface {
     name: c"xdg_wm_base".as_ptr(),
@@ -95,28 +74,15 @@ static XDG_TOPLEVEL_EVENTS: [Message; 4] = [
     msg(c"wm_capabilities", c"a"),
 ];
 
-
-
-
-
-
-
 struct Shared {
     globals: Vec<(u32, String, u32)>,
-    
-    
-    
     
     seat_name: Option<String>,
     size: (u32, u32),
     
-    
-    
     logical: (u32, u32),
     
-    
     default_logical: (u32, u32),
-    
     
     output_mode: (u32, u32),
     
@@ -124,35 +90,16 @@ struct Shared {
     
     maximized: bool,
     
-    
-    
-    
     pointer: (f32, f32),
-    
-    
-    
-    
-    
-    
-    
     
     axis_notches: f32,
     axis_value: f32,
     
-    
-    
-    
     output_scale: i32,
-    
     
     scale_known: bool,
     
-    
     surface: *mut Proxy,
-    
-    
-    
-    
     
     focused: Option<*mut Proxy>,
     configured: bool,
@@ -161,8 +108,6 @@ struct Shared {
     redraw: bool,
     
     events: Vec<Event>,
-    
-    
     
     touch: super::touch::Touch,
     
@@ -202,7 +147,6 @@ impl Shared {
     }
 }
 
-
 pub struct Window {
     lib: &'static Lib,
     display: *mut Display,
@@ -211,8 +155,6 @@ pub struct Window {
     xdg_surface: *mut Proxy,
     toplevel: *mut Proxy,
     shared: Rc<RefCell<Shared>>,
-    
-    
     
     #[allow(dead_code)] 
     keyboard_listener: Box<wl_ffi::KeyboardListener>,
@@ -239,8 +181,6 @@ impl Window {
         Window::from_display(lib, display, title, app_id, size, min)
     }
 
-    
-    
     pub fn from_display(
         lib: &'static Lib,
         display: *mut Display,
@@ -252,7 +192,6 @@ impl Window {
         let shared = Rc::new(RefCell::new(Shared::new()));
         let data = Rc::as_ptr(&shared) as *mut c_void;
         unsafe {
-            
             
             let registry = (lib.proxy_marshal_flags)(
                 display as *mut Proxy,
@@ -276,7 +215,6 @@ impl Window {
                 return Err("wl_registry listener refused".to_string());
             }
             
-            
             if (lib.display_roundtrip)(display) < 0 {
                 (lib.display_disconnect)(display);
                 return Err("wl_display_roundtrip failed".to_string());
@@ -298,9 +236,6 @@ impl Window {
             let compositor = bind(lib, registry, comp_name, lib.wl_compositor_interface, c"wl_compositor", comp_ver.min(WANT_WL_COMPOSITOR))?;
             let shm = bind(lib, registry, shm_name, lib.wl_shm_interface, c"wl_shm", shm_ver.min(WANT_WL_SHM))?;
             let wm_base = bind(lib, registry, base_name, &XDG_WM_BASE, c"xdg_wm_base", base_ver.min(WANT_XDG_WM_BASE))?;
-            
-            
-            
             
             let output_proxy = match output {
                 Some((name, ver)) => {
@@ -324,7 +259,6 @@ impl Window {
             ) != 0 {
                 return Err("xdg_wm_base listener refused".to_string());
             }
-            
             
             let keyboard_listener: Box<wl_ffi::KeyboardListener> = Box::new(wl_ffi::KeyboardListener {
                 keymap: Some(keyboard_keymap),
@@ -386,7 +320,6 @@ impl Window {
                 min.1 as i32,
             );
             
-            
             (lib.proxy_marshal_flags)(surface, 6, std::ptr::null(), 0, 0);
             let _ = (lib.display_flush)(display);
             eprintln!("wui: startup: committed and flushed");
@@ -403,19 +336,15 @@ impl Window {
                 pointer_listener,
             };
             
-            
-            
             {
                 let mut s = win.shared.borrow_mut();
                 s.surface = surface;
                 s.toplevel = toplevel;
                 
-                
                 s.default_logical = (size.0.max(1), size.1.max(1));
             }
             eprintln!("wui: startup: waiting for configure");
             win.wait_configured()?;
-            
             
             {
                 let (known, factor, logical) = {
@@ -436,13 +365,6 @@ impl Window {
                 }
             }
             
-            
-            
-            
-            
-            
-            
-            
             win.set_maximized(START_MAXIMIZED);
             win.request_redraw();
             SHM_HANDLES.with(|c| c.set(Some((win.display, win.surface, win.shm))));
@@ -450,12 +372,10 @@ impl Window {
         }
     }
 
-    
     pub fn fd(&self) -> c_int {
         unsafe { (self.lib.display_get_fd)(self.display) }
     }
 
-    
     pub fn raw_handles(
         &self,
     ) -> Option<(crate::raw_handle::RawDisplayHandle, crate::raw_handle::RawWindowHandle)> {
@@ -474,10 +394,6 @@ impl Window {
         self.shared.borrow().size
     }
 
-    
-    
-    
-    
     pub fn output_px(&self) -> Option<(u32, u32)> {
         let s = self.shared.borrow();
         if s.output_mode.0 > 0 && s.output_mode.1 > 0 {
@@ -487,9 +403,6 @@ impl Window {
         }
     }
 
-    
-    
-    
     pub fn set_maximized(&self, on: bool) {
         let (toplevel, version) = {
             let s = self.shared.borrow();
@@ -511,13 +424,6 @@ impl Window {
         self.shared.borrow_mut().maximized = on;
     }
 
-    
-    
-    
-    
-    
-    
-    
     pub fn focused(&self) -> bool {
         let s = self.shared.borrow();
         !s.surface.is_null() && s.focused == Some(s.surface)
@@ -527,7 +433,6 @@ impl Window {
         self.shared.borrow().maximized
     }
 
-    
     pub fn scale_int(&self) -> u32 {
         self.shared.borrow().output_scale.max(1) as u32
     }
@@ -557,16 +462,10 @@ impl Window {
         std::mem::take(&mut self.shared.borrow_mut().redraw)
     }
 
-    
     pub fn keymap_text(&self) -> Option<String> {
         self.shared.borrow().keymap_text.clone()
     }
 
-    
-    
-    
-    
-    
     pub fn pump(&mut self) -> Result<Vec<Event>, String> {
         unsafe {
             let pending = (self.lib.display_dispatch_pending)(self.display);
@@ -584,7 +483,6 @@ impl Window {
         Ok(out)
     }
 
-    
     fn wait_configured(&mut self) -> Result<(u32, u32), String> {
         while !self.shared.borrow().configured {
             unsafe {
@@ -619,7 +517,6 @@ impl Drop for Window {
     }
 }
 
-
 fn new_id(lib: &Lib, proxy: *mut Proxy, opcode: u32, iface: *const Interface) -> Result<*mut Proxy, String> {
     unsafe {
         let version = (lib.proxy_get_version)(proxy);
@@ -637,7 +534,6 @@ fn new_id(lib: &Lib, proxy: *mut Proxy, opcode: u32, iface: *const Interface) ->
         Ok(p)
     }
 }
-
 
 fn new_id_with(
     lib: &Lib,
@@ -691,7 +587,6 @@ fn bind(
     }
 }
 
-
 unsafe fn shared<'a>(data: *mut c_void) -> &'a RefCell<Shared> {
     &*(data as *const RefCell<Shared>)
 }
@@ -742,10 +637,6 @@ unsafe extern "C" fn toplevel_configure(
     let s = shared(data);
     let mut s = s.borrow_mut();
     
-    
-    
-    
-    
     let (logical_w, logical_h) = if width > 0 && height > 0 {
         (width as u32, height as u32)
     } else {
@@ -758,11 +649,8 @@ unsafe extern "C" fn toplevel_configure(
             None
         };
         
-        
         crate::wui::window::fallback_logical(s.default_logical, mode, s.output_scale.max(1) as u32)
     };
-    
-    
     
     s.logical = (logical_w, logical_h);
     let scale = s.output_scale.max(1) as u32;
@@ -789,9 +677,6 @@ unsafe extern "C" fn noop_output_geometry(
 ) {
 }
 
-
-
-
 unsafe extern "C" fn noop_output_mode(
     data: *mut c_void,
     _o: *mut Proxy,
@@ -806,10 +691,6 @@ unsafe extern "C" fn noop_output_mode(
 }
 
 unsafe extern "C" fn noop_output_done(_d: *mut c_void, _o: *mut Proxy) {}
-
-
-
-
 
 unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, factor: i32) {
     let lib = wl_ffi::lib().expect("libwayland was loaded to get here");
@@ -840,7 +721,6 @@ unsafe extern "C" fn output_scale_event(data: *mut c_void, _output: *mut Proxy, 
         }
     }
     
-    
     s.events.push(Event::Scale(factor as f32));
     s.redraw = true;
 }
@@ -866,7 +746,6 @@ unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps
         return;
     };
     
-    
     if caps & 1 != 0 {
         match new_id(lib, seat, 0, lib.wl_pointer_interface) {
             Ok(p) => {
@@ -888,9 +767,6 @@ unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps
         }
     }
     
-    
-    
-    
     if caps & 4 != 0 {
         match new_id(lib, seat, 2, lib.wl_touch_interface) {
             Ok(p) => {
@@ -905,24 +781,15 @@ unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: *mut Proxy, caps
 
 thread_local! {
     
-    
-    
-    
     static SHM_HANDLES: std::cell::Cell<Option<(*mut c_void, *mut Proxy, *mut Proxy)>> =
         const { std::cell::Cell::new(None) };
 }
-
 
 pub fn shm_handles() -> Option<(*mut c_void, *mut Proxy, *mut Proxy)> {
     SHM_HANDLES.with(|c| c.get())
 }
 
 thread_local! {
-    
-    
-    
-    
-    
     
     static DEVICE_LISTENERS: std::cell::Cell<
         Option<(
@@ -933,32 +800,12 @@ thread_local! {
     > = const { std::cell::Cell::new(None) };
 }
 
-
-
-
-
-
-
-
-
 pub const WANT_WL_COMPOSITOR: u32 = 4;
 pub const WANT_WL_SHM: u32 = 1;
 pub const WANT_WL_OUTPUT: u32 = 2;
 pub const WANT_WL_SEAT: u32 = 5;
 
-
-
 pub const WANT_XDG_WM_BASE: u32 = 6;
-
-
-
-
-
-
-
-
-
-
 
 struct WindowListeners {
     registry: wl_ffi::RegistryListener,
@@ -973,14 +820,6 @@ thread_local! {
     static WINDOW_LISTENERS: std::cell::RefCell<Option<Box<WindowListeners>>> =
         const { std::cell::RefCell::new(None) };
 }
-
-
-
-
-
-
-
-
 
 fn pointer_listener() -> wl_ffi::PointerListener {
     wl_ffi::PointerListener {
@@ -1015,10 +854,6 @@ fn build_listeners() -> WindowListeners {
         },
         xdg_surface: wl_ffi::XdgSurfaceListener { configure: Some(xdg_surface_configure) },
         
-        
-        
-        
-        
         toplevel: wl_ffi::ToplevelListener {
             configure: Some(toplevel_configure),
             close: Some(toplevel_close),
@@ -1027,7 +862,6 @@ fn build_listeners() -> WindowListeners {
         },
     }
 }
-
 
 fn window_listeners() -> *const WindowListeners {
     WINDOW_LISTENERS.with(|l| {
@@ -1041,12 +875,6 @@ fn window_listeners() -> *const WindowListeners {
 
 unsafe extern "C" fn noop_leave(_d: *mut c_void, _p: *mut Proxy, _s: u32, _q: *mut Proxy) {}
 
-
-
-
-
-
-
 unsafe extern "C" fn pointer_axis(data: *mut c_void, _p: *mut Proxy, _t: u32, axis: u32, value: i32) {
     if axis != 0 {
         return;
@@ -1056,9 +884,6 @@ unsafe extern "C" fn pointer_axis(data: *mut c_void, _p: *mut Proxy, _t: u32, ax
     s.axis_value = fixed(value) / AXIS_UNITS_PER_STEP;
 }
 
-
-
-
 unsafe extern "C" fn pointer_axis_discrete(data: *mut c_void, _p: *mut Proxy, axis: u32, discrete: i32) {
     if axis != 0 {
         return;
@@ -1067,9 +892,6 @@ unsafe extern "C" fn pointer_axis_discrete(data: *mut c_void, _p: *mut Proxy, ax
     let mut s = s.borrow_mut();
     s.axis_notches += discrete as f32;
 }
-
-
-
 
 unsafe extern "C" fn pointer_frame(data: *mut c_void, _p: *mut Proxy) {
     let s = shared(data);
@@ -1086,17 +908,9 @@ unsafe extern "C" fn noop_axis_source(_d: *mut c_void, _p: *mut Proxy, _a: u32) 
 unsafe extern "C" fn noop_axis_stop(_d: *mut c_void, _p: *mut Proxy, _t: u32, _a: u32) {}
 unsafe extern "C" fn noop_repeat(_d: *mut c_void, _p: *mut Proxy, _a: i32, _b: i32) {}
 
-
 unsafe extern "C" fn noop_configure_bounds(_d: *mut c_void, _t: *mut Proxy, _w: i32, _h: i32) {}
 
-
 unsafe extern "C" fn noop_wm_capabilities(_d: *mut c_void, _t: *mut Proxy, _c: *mut Array) {}
-
-
-
-
-
-
 
 unsafe extern "C" fn keyboard_enter(
     data: *mut c_void,
@@ -1124,15 +938,6 @@ unsafe extern "C" fn keyboard_leave(
     let s = shared(data);
     s.borrow_mut().focused = None;
 }
-
-
-
-
-
-
-
-
-
 
 unsafe extern "C" fn keyboard_keymap(
     data: *mut c_void,
@@ -1181,10 +986,6 @@ unsafe extern "C" fn keyboard_key(
 ) {
     let pressed = state != 0;
     
-    
-    
-    
-    
     let evdev = key.min(u16::MAX as u32) as u16;
     let s = shared(data);
     let text = s.borrow().keys.as_ref().and_then(|k| k.text(evdev));
@@ -1200,10 +1001,7 @@ unsafe extern "C" fn keyboard_key(
     }
 }
 
-
-
 pub const START_MAXIMIZED: bool = true;
-
 
 unsafe extern "C" fn keyboard_modifiers(
     data: *mut c_void,
@@ -1226,15 +1024,9 @@ unsafe extern "C" fn keyboard_modifiers(
     }
 }
 
-
-
 fn fixed(v: i32) -> f32 {
     v as f32 / 256.0
 }
-
-
-
-
 
 const AXIS_UNITS_PER_STEP: f32 = 10.0;
 
@@ -1252,9 +1044,6 @@ unsafe extern "C" fn pointer_enter(
     s.pointer = (x, y);
     s.events.push(Event::PointerMove { x, y });
 }
-
-
-
 
 unsafe extern "C" fn touch_down(
     data: *mut c_void,
@@ -1294,8 +1083,6 @@ unsafe extern "C" fn touch_motion(data: *mut c_void, _touch: *mut Proxy, _time: 
     s.events.extend(evs);
 }
 
-
-
 unsafe extern "C" fn touch_cancel(data: *mut c_void, _touch: *mut Proxy) {
     let s = shared(data);
     let mut s = s.borrow_mut();
@@ -1314,9 +1101,6 @@ fn touch_listener() -> wl_ffi::TouchListener {
         orientation: Some(noop_touch_orientation),
     }
 }
-
-
-
 
 unsafe extern "C" fn noop_touch_frame(_d: *mut c_void, _t: *mut Proxy) {}
 unsafe extern "C" fn noop_touch_shape(_d: *mut c_void, _t: *mut Proxy, _id: i32, _x: i32, _y: i32) {}
@@ -1356,5 +1140,3 @@ unsafe extern "C" fn pointer_button(
 
 impl Shared {
 }
-
-

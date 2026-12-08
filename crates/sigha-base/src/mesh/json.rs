@@ -63,21 +63,6 @@ struct P<'a> {
     i: usize,
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[allow(clippy::indexing_slicing)]
 impl<'a> P<'a> {
     fn ws(&mut self) {
@@ -165,7 +150,6 @@ impl<'a> P<'a> {
                 while self.i < self.b.len() && matches!(self.b[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
                     self.i += 1;
                 }
-                
                 
                 let t = std::str::from_utf8(&self.b[st..self.i]).map_err(|_| format!("invalid number at byte {}", st))?;
                 match t.parse::<f64>() {

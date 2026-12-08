@@ -1,7 +1,5 @@
-
 use super::Class::*;
 use super::Class;
-
 
 pub(super) static CLASS_RANGES: &[(u32, u32, Class)] = &[
     (0x0, 0x8, BN),
@@ -772,7 +770,6 @@ pub(super) static CLASS_RANGES: &[(u32, u32, Class)] = &[
     (0x10FFFE, 0x10FFFF, BN),
 ];
 
-
 pub(super) static BRACKETS: &[(u32, u32, bool)] = &[
     (0x28, 0x29, true),
     (0x29, 0x28, false),
@@ -905,7 +902,6 @@ pub(super) static BRACKETS: &[(u32, u32, bool)] = &[
     (0xFF62, 0xFF63, true),
     (0xFF63, 0xFF62, false),
 ];
-
 
 pub(super) static MIRROR: &[(u32, u32)] = &[
     (0x28, 0x29),

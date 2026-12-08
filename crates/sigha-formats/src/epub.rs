@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use std::collections::HashMap;
 
 use crate::html::{self, Node};
@@ -16,7 +5,6 @@ use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package};
 use crate::{Error, Parsed};
 use sigha_base::model::{Block, Doc, Inline};
-
 
 const EMU_PER_PX: u64 = 9_525;
 
@@ -132,7 +120,6 @@ impl Reader<'_, '_> {
         }
     }
 
-    
     fn blocks(&mut self, e: &html::El) -> Result<(), Error> {
         for c in &e.children {
             let el = match c {
@@ -188,7 +175,6 @@ impl Reader<'_, '_> {
                 "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "body" | "html"
                 | "figure" | "details" | "summary" | "dl" | "form" | "fieldset" => self.blocks(el)?,
                 _ => {
-                    
                     
                     if el.elements().any(is_block) {
                         self.blocks(el)?;
@@ -269,9 +255,6 @@ impl Reader<'_, '_> {
             return Ok(());
         }
         
-        
-        
-        
         let rtl = e
             .attr("dir")
             .map(|d| d.trim().eq_ignore_ascii_case("rtl"))
@@ -286,7 +269,6 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
-    
     fn inlines(&mut self, e: &html::El, fmt: &Fmt, out: &mut Vec<Inline>, after: &mut Vec<Block>) -> Result<(), Error> {
         for c in &e.children {
             match c {
@@ -306,7 +288,6 @@ impl Reader<'_, '_> {
                         self.inlines(el, &Fmt { link, ..fmt.clone() }, out, after)?
                     }
                     
-                    
                     "ul" | "ol" | "table" | "pre" | "blockquote" => {}
                     "script" | "style" | "template" => {}
                     _ => self.inlines(el, fmt, out, after)?,
@@ -316,7 +297,6 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
-    
     fn picture(&mut self, el: &html::El) -> Result<Option<Block>, Error> {
         let Some(src) = el.attr("src").map(|s| s.to_string()) else {
             self.warn("a picture had no src and was dropped");
@@ -352,7 +332,6 @@ impl Reader<'_, '_> {
         Ok(Some(Block::Image { alt, src: path, data }))
     }
 }
-
 
 fn tidy(inl: &mut Vec<Inline>) {
     if let Some(first) = inl.first_mut() {

@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use super::cavlc::{self, BlockKind};
 use super::frame::Frame;
 use super::intra::{self, Neighbours};
@@ -22,8 +7,6 @@ use super::pps::Pps;
 use super::sps::Sps;
 use super::transform;
 use crate::media::util::Result;
-
-
 
 pub fn dc_transform_luma(dc: &mut [i32; 16]) {
     
@@ -45,9 +28,6 @@ pub fn dc_transform_luma(dc: &mut [i32; 16]) {
     }
 }
 
-
-
-
 pub fn dc_transform_chroma(dc: &mut [i32; 4]) {
     let f = [
         dc[0] + dc[2],
@@ -61,18 +41,6 @@ pub fn dc_transform_chroma(dc: &mut [i32; 4]) {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy)]
 pub struct SliceStart {
     pub first_mb: usize,
@@ -84,12 +52,10 @@ impl SliceStart {
         mb_y * self.width_mbs + mb_x
     }
     
-    
     pub fn top(self, mb_x: usize, mb_y: usize) -> bool {
         let a = self.addr(mb_x, mb_y);
         a >= self.width_mbs && a - self.width_mbs >= self.first_mb
     }
-    
     
     pub fn left(self, mb_x: usize, mb_y: usize) -> bool {
         let a = self.addr(mb_x, mb_y);
@@ -97,27 +63,13 @@ impl SliceStart {
     }
 }
 
-
-
 pub fn neighbours_4x4(mb_x: usize, mb_y: usize, x: usize, y: usize, slice: SliceStart) -> Neighbours {
-    
-    
-    
-    
     
     let top = y > 0 || slice.top(mb_x, mb_y);
     let left = x > 0 || slice.left(mb_x, mb_y);
     
-    
     Neighbours { top, left, top_left: top && left }
 }
-
-
-
-
-
-
-
 
 pub struct Counts {
     luma: Vec<u8>,
@@ -158,14 +110,6 @@ impl Counts {
     }
 }
 
-
-
-
-
-
-
-
-
 pub struct Modes {
     grid: Vec<u8>,
     w4: usize,
@@ -196,13 +140,6 @@ impl Modes {
     }
 }
 
-
-
-
-
-
-
-
 fn trace_at(mb_x: usize, mb_y: usize) -> bool {
     match std::env::var("MEDIASTACK_H264_TRACE") {
         Ok(v) => {
@@ -224,10 +161,6 @@ fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     }
 }
 
-
-
-
-
 #[allow(clippy::too_many_arguments)]
 pub fn reconstruct_intra(
     rbsp: &mut Rbsp,
@@ -245,15 +178,9 @@ pub fn reconstruct_intra(
     let (px, py) = (mb_x * 16, mb_y * 16);
     let scaling_intra = transform::scaling_for(true);
     
-    
-    
-
     match &mb.kind {
         MbKind::Intra16x16 { pred_mode, luma_cbp, .. } => {
             let (pred_mode, luma_cbp) = (*pred_mode, *luma_cbp);
-            
-            
-            
             
             for blk in 0..16 {
                 let (bx, by) = luma4x4_position(blk);
@@ -269,12 +196,6 @@ pub fn reconstruct_intra(
             let mut pred = vec![0i32; 256];
             intra::predict_block(pred_mode, 16, &top, &left, top_left, have, &mut pred);
 
-            
-            
-            
-            
-            
-            
             let (ax, ay) = (mb_x * 4, mb_y * 4);
             let left_n = if slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
             let top_n = if slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
@@ -282,14 +203,9 @@ pub fn reconstruct_intra(
             let dc_raw = cavlc::residual_block(rbsp, BlockKind::LumaDc420, dc_n_c)?.coeffs;
             let mut dc_levels = transform::inverse_scan_4x4(&dc_raw);
             
-            
             transform::hadamard_luma_dc(&mut dc_levels);
             transform::scale_dc(&mut dc_levels, qp, scaling_intra[0], 6);
 
-            
-            
-            
-            
             for blk in 0..16 {
                 let (bx, by) = luma4x4_position(blk);
                 {
@@ -303,9 +219,6 @@ pub fn reconstruct_intra(
                         let ac_tc = ac.total_coeff as u8;
                         let ac = transform::inverse_scan_4x4_ac(&ac.coeffs);
                         counts.set(0, ax, ay, ac_tc);
-                        
-                        
-                        
                         
                         for i in 0..16 {
                             block[i] = ac[i];
@@ -336,11 +249,6 @@ pub fn reconstruct_intra(
             }
         }
         
-        
-        
-        
-        
-        
         MbKind::Inter { .. } => {
             return Err(crate::media::util::MediaError(
                 "h264: an inter macroblock reached the intra reconstruction path (driver bug)"
@@ -349,16 +257,11 @@ pub fn reconstruct_intra(
         }
         MbKind::Intra4x4 => {
             
-            
-            
-            
             for blk in 0..16 {
                 let (bx, by) = luma4x4_position(blk);
                 {
                     let (x, y) = (px + bx * 4, py + by * 4);
                     let have = neighbours_4x4(mb_x, mb_y, bx * 4, by * 4, slice);
-                    
-                    
                     
                     let (gx, gy) = (mb_x * 4 + bx, mb_y * 4 + by);
                     let left_mode = if have.left { modes.get(gx - 1, gy) } else { None };
@@ -374,15 +277,6 @@ pub fn reconstruct_intra(
                     };
                     modes.set(gx, gy, mode);
                     
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     let top_right = have.top && !matches!(blk, 3 | 7 | 11 | 13 | 15);
                     let samples = frame.samples_4x4(x, y, have, top_right);
                     let mut pred = [0i32; 16];
@@ -391,11 +285,6 @@ pub fn reconstruct_intra(
                     let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
                     let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
                     let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
-                    
-                    
-                    
-                    
-                    
                     
                     let mut block = [0i32; 16];
                     if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
@@ -426,11 +315,6 @@ pub fn reconstruct_intra(
         }
     }
 
-    
-    
-    
-    
-    
     let cx = mb_x * 8;
     let cy = mb_y * 8;
     let have_c = Neighbours {
@@ -444,31 +328,23 @@ pub fn reconstruct_intra(
         transform::chroma_qp(qp, pps.second_chroma_qp_index_offset),
     ];
 
-    
     let mut dc = [[0i32; 4]; 3];
     if mb.cbp_chroma > 0 {
         for plane in 1..3usize {
             let block = cavlc::residual_block(rbsp, BlockKind::ChromaDc420, -1)?;
             dc[plane].copy_from_slice(&block.coeffs[..4]);
             
-            
-            
             transform::hadamard_chroma_dc(&mut dc[plane]);
             transform::scale_dc(&mut dc[plane], qp_c[plane], scaling_intra[0], 5);
         }
     }
 
-    
-    
     let mut ac_levels = [[[0i32; 16]; 4]; 3];
     if mb.cbp_chroma == 2 {
         for plane in 1..3usize {
             for by in 0..2 {
                 for bx in 0..2 {
                     let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
-                    
-                    
-                    
                     
                     let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
                         counts.get(plane, ax - 1, ay)
@@ -486,20 +362,15 @@ pub fn reconstruct_intra(
                     let ac = transform::inverse_scan_4x4_ac(&ac.coeffs);
                     counts.set(plane, ax, ay, ac_tc);
                     
-                    
                     ac_levels[plane][by * 2 + bx] = ac;
                 }
             }
         }
     }
 
-    
     for plane in 1..3usize {
         let (top, left, top_left) = frame.samples_block(plane, cx, cy, 8, have_c);
         let mut pred = vec![0i32; 64];
-        
-        
-        
         
         let chroma_mode = match mb.chroma_pred_mode {
             0 => 2,
@@ -530,52 +401,21 @@ pub fn reconstruct_intra(
     Ok(())
 }
 
-
-
-
-
-
-
-
-
-
 fn luma4x4_position(blk: usize) -> (usize, usize) {
     let (i8x8, i4x4) = (blk / 4, blk % 4);
     ((i8x8 % 2) * 2 + (i4x4 % 2), (i8x8 / 2) * 2 + (i4x4 / 2))
 }
 
-
-
-
-
-
-
-
 fn predicted_mode(left: Option<u32>, top: Option<u32>) -> u32 {
     match (left, top) {
         (Some(a), Some(b)) => a.min(b),
-        
-        
-        
-        
         
         _ => 2,
     }
 }
 
-
-
-
 pub fn mb_qp(previous: i32, delta: i32, pic_init_qp: i32) -> i32 {
     let base = if previous < 0 { pic_init_qp } else { previous };
     
-    
-    
-    
-    
-    
-    
-    
     (base + delta + 52).rem_euclid(52)
 }
-

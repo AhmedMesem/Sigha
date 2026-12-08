@@ -1,19 +1,9 @@
-
-
-
-
-
-
-
 use crate::pdf_text::{mul, tokenize, Tok};
 use sigha_formats::pdf::{Dict, Obj, Page, Pdf};
-
 
 pub(crate) type Oid = (u32, u16);
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-
-
 
 pub(crate) fn inherited(pdf: &Pdf, page: &Dict, key: &str) -> Option<Obj> {
     let mut d = page.clone();
@@ -27,23 +17,11 @@ pub(crate) fn inherited(pdf: &Pdf, page: &Dict, key: &str) -> Option<Obj> {
     None
 }
 
-
-
-
 pub(crate) fn placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6])> {
     let mut out = Vec::new();
     walk(pdf, &page.contents, Some(&page.resources), IDENTITY, 0, &mut out);
     out
 }
-
-
-
-
-
-
-
-
-
 
 pub(crate) fn annotation_placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6])> {
     let mut out: Vec<(Oid, [f32; 6])> = Vec::new();
@@ -98,11 +76,9 @@ pub(crate) fn annotation_placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6
                 _ => {}
             },
             
-            
             _ => {}
         }
         for id in forms {
-            
             
             if seen.contains(&id) {
                 continue;
@@ -232,11 +208,9 @@ fn walk(
     }
 }
 
-
 pub(crate) fn deref(pdf: &Pdf, o: &Obj) -> Obj {
     pdf.resolve(o).unwrap_or(Obj::Null)
 }
-
 
 pub(crate) fn float_of(o: &Obj) -> Option<f32> {
     match o {
@@ -246,7 +220,6 @@ pub(crate) fn float_of(o: &Obj) -> Option<f32> {
     }
 }
 
-
 pub(crate) fn int_of(o: &Obj) -> Option<i64> {
     match o {
         Obj::Int(i) => Some(*i),
@@ -254,14 +227,12 @@ pub(crate) fn int_of(o: &Obj) -> Option<i64> {
     }
 }
 
-
 fn deref_dict(pdf: &Pdf, o: &Obj) -> Option<Dict> {
     match deref(pdf, o) {
         Obj::Dict(d) => Some(d),
         _ => None,
     }
 }
-
 
 fn floats<const N: usize>(dict: &Dict, key: &str) -> Option<[f32; N]> {
     let Obj::Array(a) = dict.get(key)? else { return None };

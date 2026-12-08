@@ -1,12 +1,3 @@
-
-
-
-
-
-
-
-
-
 mod base64;
 mod json;
 mod model;
@@ -16,8 +7,6 @@ pub mod stl;
 pub use model::*;
 
 use std::path::Path;
-
-
 
 pub fn read_path(path: &Path) -> Result<(Mesh, Report), Error> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -31,7 +20,6 @@ pub fn read_path(path: &Path) -> Result<(Mesh, Report), Error> {
         }),
     }
 }
-
 
 pub fn write_path(mesh: &Mesh, path: &Path) -> Result<Report, Error> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

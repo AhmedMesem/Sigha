@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RepairKind {
     Xref { objects: usize },
@@ -19,26 +11,12 @@ pub enum RepairKind {
     PngCrc { fixed: usize, dropped: usize },
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefusalKind {
     
     InputNotFound,
     
     Unidentified { name_ext: String },
-    
     
     NotImplemented { from_ext: String, from_kind: String, to_ext: String },
     
@@ -59,7 +37,6 @@ pub enum RefusalKind {
     Failed,
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
     pub kind: RefusalKind,
@@ -72,21 +49,16 @@ impl Refusal {
         Refusal { kind, text: text.into() }
     }
 
-    
     pub fn unreadable(kind: &str, e: String) -> Refusal {
         Refusal::new(RefusalKind::Unreadable { kind: kind.to_string() }, e)
     }
 
-    
     pub fn write_failed(e: String) -> Refusal {
         Refusal::new(RefusalKind::WriteFailed, e)
     }
 
-    
-    
     pub fn tool_or(e: String, otherwise: RefusalKind) -> Refusal {
         let low = e.to_lowercase();
-        
         
         if let Some((_, rest)) = low.split_once("language data missing:") {
             let lang = rest
@@ -101,23 +73,9 @@ impl Refusal {
             return Refusal::new(RefusalKind::ToolMissing { tool: "ffmpeg".into() }, e);
         }
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
         if low.contains("cannot run tesseract:") || low.contains("the ocr engine is not installed:") {
             return Refusal::new(RefusalKind::ToolMissing { tool: "tesseract".into() }, e);
         }
-        
-        
-        
-        
         
         if low.contains("did not answer `tesseract --list-langs`") {
             return Refusal::new(RefusalKind::Failed, e);
@@ -128,19 +86,15 @@ impl Refusal {
         Refusal::new(otherwise, e)
     }
 
-    
-    
     pub fn message(&self) -> &str {
         &self.text
     }
 
-    
     pub fn with_suffix(mut self, s: &str) -> Refusal {
         self.text.push_str(s);
         self
     }
 }
-
 
 impl From<&str> for Refusal {
     fn from(e: &str) -> Refusal {
@@ -160,7 +114,4 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-
-
 pub type Res<T> = Result<T, Refusal>;
-

@@ -1,5 +1,3 @@
-
-
 pub static DECOMP: &[(u32, &str)] = &[
     (0xFB50, "\u{0671}"),
     (0xFB51, "\u{0671}"),

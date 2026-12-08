@@ -1,13 +1,5 @@
-
-
-
-
-
-
-
 use crate::opc::{self, Package};
 use crate::xml::{El, Node};
-
 
 const CELL_SEP: char = '\t';
 
@@ -63,7 +55,6 @@ pub fn extract(pkg: &mut Package<'_>) -> Result<DocxText, opc::Error> {
     Ok(text)
 }
 
-
 fn blocks<'a>(nodes: impl Iterator<Item = &'a Node>) -> String {
     let mut out = String::new();
     for n in nodes {
@@ -108,7 +99,6 @@ fn table(tbl: &El) -> String {
     out
 }
 
-
 fn rows(tbl: &El) -> Vec<&El> {
     fn go<'a>(e: &'a El, out: &mut Vec<&'a El>) {
         for c in e.elements() {
@@ -128,7 +118,6 @@ fn rows(tbl: &El) -> Vec<&El> {
     go(tbl, &mut v);
     v
 }
-
 
 fn paragraph(p: &El) -> String {
     let mut s = String::new();

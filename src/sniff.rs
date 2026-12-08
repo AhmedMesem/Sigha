@@ -1,20 +1,8 @@
-
-
-
-
-
-
 use std::io::Read;
-
 
 const HEAD: usize = 4096;
 
-
-
-
-
 const TEXT_FAMILY: [&str; 5] = ["md", "html", "txt", "csv", "tsv"];
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sniff {
@@ -25,8 +13,6 @@ pub struct Sniff {
     
     pub ext: &'static str,
 }
-
-
 
 pub struct Look {
     pub sniff: Option<Sniff>,
@@ -54,7 +40,6 @@ pub fn sniff_file(path: &str) -> Result<Look, String> {
         .map_err(|e| format!("cannot read {}: {e}", path))?;
     head.truncate(n);
     
-    
     let whole = match total {
         Some(t) if n < HEAD => Some(t),
         _ => None,
@@ -67,21 +52,15 @@ pub fn sniff_file(path: &str) -> Result<Look, String> {
     Ok(Look { sniff, head })
 }
 
-
 pub fn sniff_bytes(b: &[u8]) -> Option<Sniff> {
     sniff_head(b, None)
 }
-
-
 
 const BMP_DIB_SIZES: [u32; 8] = [12, 16, 40, 52, 56, 64, 108, 124];
 
 fn le32(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
-
-
-
 
 fn is_bmp(b: &[u8], total: Option<usize>) -> bool {
     if !b.starts_with(b"BM") || b.len() < 18 {
@@ -162,7 +141,6 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
             return s("html", "HTML", "html");
         }
         
-        
         if lower.contains("<svg") {
             return s("image", "SVG", "svg");
         }
@@ -173,8 +151,6 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     }
     None
 }
-
-
 
 fn looks_like_text(b: &[u8]) -> bool {
     if b.is_empty() {
@@ -190,14 +166,10 @@ fn looks_like_text(b: &[u8]) -> bool {
     odd * 100 < b.len() * 2
 }
 
-
-
-
 #[derive(Clone)]
 pub struct Identified {
     
     pub sniff: Option<Sniff>,
-    
     
     pub claimed: String,
     
@@ -206,15 +178,9 @@ pub struct Identified {
 
 impl Identified {
     
-    
-    
     pub fn kind(&self, hint: &str) -> Option<&'static str> {
         
-        
-        
-        
         if hint == "mesh" {
-            
             
             return Some("mesh");
         }
@@ -233,7 +199,6 @@ impl Identified {
         Some(s.kind)
     }
 
-    
     pub fn hex(&self) -> String {
         self.head
             .iter()
@@ -243,15 +208,6 @@ impl Identified {
             .join(" ")
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn disagrees(&self, hint: &str, claimed: &str) -> bool {
         
         if hint == "mesh" {
@@ -265,21 +221,12 @@ impl Identified {
             return false;
         }
         
-        
-        
-        
         if s.kind == "txt" && TEXT_FAMILY.contains(&hint) {
             return false;
         }
         s.ext != claimed && !same_family(s.ext, claimed)
     }
 
-    
-    
-    
-    
-    
-    
     pub fn disagreement(&self, hint: &str, claimed: &str) -> Option<String> {
         if !self.disagrees(hint, claimed) {
             return None;
@@ -288,7 +235,6 @@ impl Identified {
         Some(format!("content is {}, not .{}", s.format, claimed))
     }
 }
-
 
 fn same_family(a: &str, b: &str) -> bool {
     fn fam(e: &str) -> &str {
@@ -304,9 +250,6 @@ fn same_family(a: &str, b: &str) -> bool {
     fam(a) == fam(b)
 }
 
-
-
-
 pub fn identify(path: &str) -> Result<Identified, String> {
     let look = sniff_file(path)?;
     let claimed = std::path::Path::new(path)
@@ -319,8 +262,6 @@ pub fn identify(path: &str) -> Result<Identified, String> {
         head: look.head,
     })
 }
-
-
 
 fn refine_zip(path: &str) -> Option<Sniff> {
     let names = sigha_formats::compat::zip_names(path, 400)?;
@@ -359,9 +300,6 @@ fn refine_zip(path: &str) -> Option<Sniff> {
     }
     Some(Sniff { kind: "office", format: "zip", ext: "zip" })
 }
-
-
-
 
 fn looks_utf16(b: &[u8]) -> bool {
     if b.len() < 4 || b.len() % 2 != 0 || b[1] != 0xFE {

@@ -1,13 +1,3 @@
-
-
-
-
-
-
-
-
-
-
 use crate::presentation_data;
 
 pub fn is_arabic_letter(c: char) -> bool {
@@ -23,7 +13,6 @@ pub fn is_latin_letter(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c as u32, 0x00C0..=0x024F | 0x0370..=0x04FF)
 }
 
-
 pub fn counts(s: &str) -> (usize, usize) {
     let mut r = 0;
     let mut l = 0;
@@ -37,17 +26,10 @@ pub fn counts(s: &str) -> (usize, usize) {
     (r, l)
 }
 
-
 pub fn is_rtl_text(s: &str) -> bool {
     let (r, l) = counts(s);
     r > 0 && r >= l
 }
-
-
-
-
-
-
 
 pub fn presentation_to_base(s: &str) -> String {
     if !s.chars().any(|c| (0xFB50..=0xFEFF).contains(&(c as u32))) {
@@ -72,7 +54,6 @@ pub fn presentation_to_base(s: &str) -> String {
     }
     out
 }
-
 
 pub fn strip_tatweel(s: &str) -> String {
     s.replace('\u{0640}', "")
@@ -125,7 +106,6 @@ pub fn map_digits(s: &str, mode: DigitMode) -> String {
     }
 }
 
-
 pub fn tidy_spaces(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev_space = false;
@@ -153,10 +133,7 @@ pub fn tidy_spaces(s: &str) -> String {
     out
 }
 
-
-
 pub fn mostly_latin(s: &str) -> bool {
     let (r, l) = counts(s);
     l > 0 && l >= r
 }
-

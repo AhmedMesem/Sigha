@@ -1,23 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Prim {
     Rect { x: f32, y: f32, w: f32, h: f32 },
@@ -26,11 +6,7 @@ pub enum Prim {
     Disc { x: f32, y: f32, r: f32 },
 }
 
-
 pub const GRID: f32 = 16.0;
-
-
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fam {
@@ -49,14 +25,7 @@ pub enum Fam {
     Generic,
 }
 
-
-
-
 pub type GlyphMap = &'static [(Fam, &'static [&'static str])];
-
-
-
-
 
 pub fn glyph_for(map: GlyphMap, fallback: Fam, kind: &str) -> Fam {
     for (fam, kinds) in map.iter() {
@@ -67,12 +36,8 @@ pub fn glyph_for(map: GlyphMap, fallback: Fam, kind: &str) -> Fam {
     fallback
 }
 
-
-
-
 pub const MEDIA_MAP: GlyphMap = &[
     (Fam::Pdf, &["pdf"]),
-    
     
     (Fam::Doc, &["docx", "odt", "rtf", "office", "epub"]),
     (Fam::Text, &["txt", "md", "html"]),
@@ -86,16 +51,9 @@ pub const MEDIA_MAP: GlyphMap = &[
     (Fam::Model, &["model"]),
 ];
 
-
-
-
 pub fn family(kind: &str) -> Fam {
     glyph_for(MEDIA_MAP, Fam::Generic, kind)
 }
-
-
-
-
 
 pub fn family_of_name(name: &str) -> Fam {
     let ext = match name.rsplit_once('.') {
@@ -103,13 +61,9 @@ pub fn family_of_name(name: &str) -> Fam {
         None => return Fam::Generic,
     };
     
-    
-    
     if ext == "zip" {
         return Fam::Archive;
     }
-    
-    
     
     if matches!(
         ext.as_str(),
@@ -121,21 +75,12 @@ pub fn family_of_name(name: &str) -> Fam {
     family(crate::kind_of(&ext))
 }
 
-
-
-
-
-
-
-
 const PAGE_LEFT: Prim = Prim::Rect { x: 2.0, y: 1.0, w: 2.0, h: 13.0 };
 const PAGE_TOP: Prim = Prim::Rect { x: 2.0, y: 1.0, w: 12.0, h: 2.0 };
 const PAGE_RIGHT: Prim = Prim::Rect { x: 12.0, y: 1.0, w: 2.0, h: 13.0 };
 const PAGE_BOTTOM: Prim = Prim::Rect { x: 2.0, y: 12.0, w: 12.0, h: 2.0 };
 
-
 const GENERIC: [Prim; 4] = [PAGE_LEFT, PAGE_TOP, PAGE_RIGHT, PAGE_BOTTOM];
-
 
 const TEXT: [Prim; 7] = [
     PAGE_LEFT,
@@ -147,8 +92,6 @@ const TEXT: [Prim; 7] = [
     Prim::Rect { x: 5.0, y: 10.0, w: 6.0, h: 2.0 },
 ];
 
-
-
 const DOC: [Prim; 6] = [
     PAGE_LEFT,
     PAGE_TOP,
@@ -158,8 +101,6 @@ const DOC: [Prim; 6] = [
     Prim::Rect { x: 5.0, y: 10.0, w: 6.0, h: 2.0 },
 ];
 
-
-
 const PDF: [Prim; 5] = [
     PAGE_LEFT,
     PAGE_TOP,
@@ -167,7 +108,6 @@ const PDF: [Prim; 5] = [
     PAGE_BOTTOM,
     Prim::Rect { x: 5.0, y: 7.0, w: 6.0, h: 4.0 },
 ];
-
 
 const IMAGE: [Prim; 6] = [
     PAGE_LEFT,
@@ -178,7 +118,6 @@ const IMAGE: [Prim; 6] = [
     Prim::Disc { x: 10.5, y: 5.0, r: 1.5 },
 ];
 
-
 const AUDIO: [Prim; 6] = [
     PAGE_LEFT,
     PAGE_TOP,
@@ -187,8 +126,6 @@ const AUDIO: [Prim; 6] = [
     Prim::Rect { x: 9.0, y: 3.0, w: 2.0, h: 6.0 },
     Prim::Disc { x: 8.0, y: 9.0, r: 2.0 },
 ];
-
-
 
 const SHEET: [Prim; 6] = [
     Prim::Rect { x: 2.0, y: 1.0, w: 2.0, h: 12.0 },
@@ -199,8 +136,6 @@ const SHEET: [Prim; 6] = [
     Prim::Rect { x: 4.0, y: 7.0, w: 8.0, h: 2.0 },
 ];
 
-
-
 const SLIDES: [Prim; 6] = [
     Prim::Rect { x: 1.0, y: 3.0, w: 2.0, h: 10.0 },
     Prim::Rect { x: 1.0, y: 3.0, w: 14.0, h: 2.0 },
@@ -210,7 +145,6 @@ const SLIDES: [Prim; 6] = [
     Prim::Rect { x: 3.0, y: 9.0, w: 6.0, h: 2.0 },
 ];
 
-
 const VIDEO: [Prim; 5] = [
     Prim::Rect { x: 1.0, y: 3.0, w: 2.0, h: 10.0 },
     Prim::Rect { x: 1.0, y: 3.0, w: 14.0, h: 2.0 },
@@ -218,9 +152,6 @@ const VIDEO: [Prim; 5] = [
     Prim::Rect { x: 1.0, y: 11.0, w: 14.0, h: 2.0 },
     Prim::Tri { p: [(5.5, 5.0), (5.5, 11.0), (11.0, 8.0)] },
 ];
-
-
-
 
 const MODEL: [Prim; 10] = [
     PAGE_LEFT,
@@ -238,7 +169,6 @@ const MODEL: [Prim; 10] = [
     Prim::Tri { p: [(11.5, 6.5), (8.0, 11.5), (11.5, 9.5)] },
 ];
 
-
 const ARCHIVE: [Prim; 6] = [
     Prim::Rect { x: 2.0, y: 2.0, w: 2.0, h: 12.0 },
     Prim::Rect { x: 2.0, y: 2.0, w: 12.0, h: 2.0 },
@@ -248,7 +178,6 @@ const ARCHIVE: [Prim; 6] = [
     Prim::Rect { x: 9.0, y: 5.0, w: 2.0, h: 3.0 },
 ];
 
-
 const FOLDER: [Prim; 6] = [
     Prim::Rect { x: 2.0, y: 4.0, w: 5.0, h: 2.0 },
     Prim::Rect { x: 2.0, y: 4.0, w: 2.0, h: 2.0 },
@@ -257,7 +186,6 @@ const FOLDER: [Prim; 6] = [
     Prim::Rect { x: 12.0, y: 6.0, w: 2.0, h: 8.0 },
     Prim::Rect { x: 2.0, y: 12.0, w: 12.0, h: 2.0 },
 ];
-
 
 pub fn shapes(fam: Fam) -> &'static [Prim] {
     match fam {
@@ -276,39 +204,23 @@ pub fn shapes(fam: Fam) -> &'static [Prim] {
     }
 }
 
-
-
-
-
-
-
-
-
-
 pub fn material(name: &str) -> Option<(u32, &'static [&'static [(f32, f32)]])> {
     let (_, ext) = name.rsplit_once('.')?;
     let want = ext_icon(&ext.to_ascii_lowercase())?;
     let idx = super::fileicon_data::ICONS.iter().position(|(n, _)| *n == want)?;
     
-    
     Some((idx as u32 + 1, super::fileicon_data::ICONS[idx].1))
 }
-
 
 pub fn icon_of_name(name: &str) -> Option<&'static str> {
     let (_, ext) = name.rsplit_once('.')?;
     ext_icon(&ext.to_ascii_lowercase())
 }
 
-
-
 pub fn converted(name: &str) -> Option<(u32, &'static [&'static [(f32, f32)]])> {
     let idx = super::fileicon_data::ICONS.iter().position(|(n, _)| *n == name)?;
     Some((idx as u32 + 1, super::fileicon_data::ICONS[idx].1))
 }
-
-
-
 
 fn ext_icon(ext: &str) -> Option<&'static str> {
     Some(match ext {
@@ -365,12 +277,6 @@ fn ext_icon(ext: &str) -> Option<&'static str> {
     })
 }
 
-
-
-
-
-
-
 pub fn mask(
     polys: &'static [&'static [(f32, f32)]],
     id: u32,
@@ -398,12 +304,6 @@ pub fn mask(
     CACHE.with(|c| c.borrow_mut().insert((id, dev), r.clone()));
     r
 }
-
-
-
-
-
-
 
 pub const ICON_INK: [(&str, super::theme::Rgba); 46] = [
     ("pdf", super::theme::INK_RED),
@@ -454,8 +354,6 @@ pub const ICON_INK: [(&str, super::theme::Rgba); 46] = [
     ("3d", super::theme::INK_PINK),
 ];
 
-
-
 pub fn hue_of(icon: &str) -> super::theme::Rgba {
     ICON_INK
         .iter()
@@ -463,10 +361,6 @@ pub fn hue_of(icon: &str) -> super::theme::Rgba {
         .map(|(_, c)| *c)
         .unwrap_or(super::theme::INK_GREY)
 }
-
-
-
-
 
 pub fn unified(name: &str, dir: bool) -> (u32, &'static [&'static [(f32, f32)]]) {
     let want = if dir { "folder-base" } else { icon_of_name(name).unwrap_or("document") };

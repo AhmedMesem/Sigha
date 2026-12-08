@@ -1,17 +1,6 @@
-
-
-
-
-
-
-
-
 use crate::ocr::OcrEngine;
 
-
-
 pub const DEFAULT_LANG: &str = "eng+ara";
-
 
 pub struct Row {
     pub code: String,
@@ -20,20 +9,16 @@ pub struct Row {
     pub rtl: bool,
     pub sample: String,
     
-    
     pub available: bool,
 }
-
 
 pub struct Guess {
     pub code: String,
     
     pub evidence: String,
     
-    
     pub unsure: bool,
 }
-
 
 pub fn rows(installed: &[String]) -> Vec<Row> {
     crate::lang::LANGUAGES
@@ -49,16 +34,11 @@ pub fn rows(installed: &[String]) -> Vec<Row> {
         .collect()
 }
 
-
-
-
 pub fn model_available(tessdata: &str, installed: &[String]) -> bool {
     tessdata
         .split('+')
         .all(|m| installed.iter().any(|i| i == m))
 }
-
-
 
 pub fn installed_models() -> Vec<String> {
     let mut v = crate::ocr::system_langs();
@@ -67,11 +47,6 @@ pub fn installed_models() -> Vec<String> {
     v.dedup();
     v
 }
-
-
-
-
-
 
 pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
     let hits = crate::lang::detect(text);
@@ -82,12 +57,6 @@ pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
     let second = hits.get(1);
     Some(Guess {
         code: top.code.to_string(),
-        
-        
-        
-        
-        
-        
         
         evidence: match lang {
             crate::wui::strings::Lang::Ar => crate::lang::evidence_ar(top, second),
@@ -105,14 +74,9 @@ pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
     })
 }
 
-
-
-
 fn no_evidence(h: &crate::lang::Hit) -> bool {
     h.score == 0
 }
-
-
 
 pub struct Picker {
     pub chosen: Option<String>,
@@ -120,7 +84,6 @@ pub struct Picker {
     pub rows: Vec<Row>,
     pub guess: Option<Guess>,
     engine: OcrEngine,
-    
     
     qari: Result<(), crate::qari::Unavailable>,
 }
@@ -130,13 +93,10 @@ impl Picker {
         Picker::with_installed(&installed_models())
     }
 
-    
     pub fn with_installed(installed: &[String]) -> Picker {
         Picker::with_state(installed, crate::qari::status().map(|_| ()))
     }
 
-    
-    
     pub fn with_state(installed: &[String], qari: Result<(), crate::qari::Unavailable>) -> Picker {
         Picker {
             chosen: None,
@@ -148,21 +108,14 @@ impl Picker {
         }
     }
 
-    
-    
     pub fn engine(&self) -> OcrEngine {
         self.engine
     }
 
-    
-    
     pub fn qari_state(&self) -> &Result<(), crate::qari::Unavailable> {
         &self.qari
     }
 
-    
-    
-    
     pub fn choose_engine(&mut self, engine: OcrEngine) {
         if engine == OcrEngine::Qari && self.qari.is_err() {
             return;
@@ -170,14 +123,10 @@ impl Picker {
         self.engine = engine;
     }
 
-    
-    
     pub fn languages_enabled(&self) -> bool {
         self.engine == OcrEngine::Tesseract
     }
 
-    
-    
     pub fn effective(&self) -> String {
         
         if self.engine == OcrEngine::Qari {
@@ -193,14 +142,6 @@ impl Picker {
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn tessdata(&self) -> String {
         
         if self.engine == OcrEngine::Qari {
@@ -216,14 +157,10 @@ impl Picker {
             .unwrap_or(code)
     }
 
-    
     pub fn choose(&mut self, code: Option<String>) {
         self.chosen = code;
     }
 
-    
-    
-    
     pub fn set_text(&mut self, text: &str, lang: crate::wui::strings::Lang) {
         self.guess = guess(text, lang);
     }
@@ -235,11 +172,8 @@ impl Picker {
             .map(|r| r.name.as_str())
     }
 
-    
-    
     pub fn guess_name(&self) -> Option<String> {
         let g = self.guess.as_ref()?;
         Some(self.name_of(&g.code).unwrap_or(&g.code).to_string())
     }
 }
-

@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Clone)]
 pub struct Frame {
     pub width: usize,
@@ -19,8 +8,6 @@ pub struct Frame {
     pub u: Vec<u8>,
     pub v: Vec<u8>,
 }
-
-
 
 pub fn padded(width: usize, height: usize) -> (usize, usize) {
     let stride_y = width.div_ceil(16) * 16;
@@ -46,10 +33,6 @@ impl Frame {
         }
     }
 
-    
-    
-    
-    
     pub fn sample(&self, plane: usize, x: usize, y: usize) -> u8 {
         let (w, h) = if plane == 0 {
             (self.width, self.height)
@@ -73,11 +56,6 @@ impl Frame {
         }
     }
 
-    
-    
-    
-    
-    
     #[inline]
     pub fn residual_4x4(&self, plane: usize, x: usize, y: usize, pred: &[i32], pred_stride: usize, pred_at: usize) -> [i32; 16] {
         let (w, h) = if plane == 0 {
@@ -108,9 +86,6 @@ impl Frame {
         out
     }
 
-    
-    
-    
     pub fn samples_4x4(
         &self,
         x: usize,
@@ -143,8 +118,6 @@ impl Frame {
         super::intra::Samples4x4 { top, left, top_left, have, top_right }
     }
 
-    
-    
     pub fn samples_block(
         &self,
         plane: usize,
@@ -153,8 +126,6 @@ impl Frame {
         size: usize,
         have: super::intra::Neighbours,
     ) -> ([i32; 16], [i32; 16], i32) {
-        
-        
         
         let mut top = [0i32; 16];
         let mut left = [0i32; 16];
@@ -176,9 +147,6 @@ impl Frame {
         (top, left, top_left)
     }
 
-    
-    
-    
     pub fn planes(&self) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         let mut y = Vec::with_capacity(self.width * self.height);
         for row in 0..self.height {
@@ -196,4 +164,3 @@ impl Frame {
         (y, u, v)
     }
 }
-

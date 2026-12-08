@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use crate::Error;
 use crate::sniff::{self, Family};
 use sigha_base::model::ImageData;
@@ -37,7 +31,6 @@ impl ImageBudget {
         ImageBudget { limits, count: 0, bytes: 0 }
     }
 
-    
     pub fn admit(&self, size: u64) -> Result<(), Error> {
         if self.count >= self.limits.max_images {
             return Err(Error::ImageLimit { what: "pictures", limit: self.limits.max_images as u64 });
@@ -51,7 +44,6 @@ impl ImageBudget {
         Ok(())
     }
 
-    
     pub fn charge(&mut self, size: u64) -> Result<(), Error> {
         self.admit(size)?;
         self.count += 1;
@@ -59,7 +51,6 @@ impl ImageBudget {
         Ok(())
     }
 }
-
 
 pub fn media_type(bytes: &[u8]) -> Option<&'static str> {
     if let Some(k) = sniff::identify(bytes) {
@@ -70,12 +61,10 @@ pub fn media_type(bytes: &[u8]) -> Option<&'static str> {
     (text.contains("<svg") || (text.trim_start().starts_with("<?xml") && text.contains("svg"))).then_some("image/svg+xml")
 }
 
-
 pub fn image_data(bytes: Vec<u8>, width_emu: Option<u64>, height_emu: Option<u64>) -> Option<ImageData> {
     let media_type = media_type(&bytes)?.to_string();
     Some(ImageData { media_type, bytes, width_emu, height_emu })
 }
-
 
 pub fn emu(length: &str) -> Option<u64> {
     let t = length.trim();

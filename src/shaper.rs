@@ -1,30 +1,9 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::font_parse::Font;
 use crate::shaping_data::{
     gc, JoiningType, CCC_RANGES, COMPOSE, DECOMP, GC_RANGES, JOINING_EXPLICIT_U, JOINING_RANGES,
 };
 
-
-
 pub const MASK_GLOBAL: u32 = 1;
-
 
 pub mod action {
     pub const ISOL: u8 = 0;
@@ -37,10 +16,6 @@ pub mod action {
     pub const NONE: u8 = 7;
 }
 
-
-
-
-
 pub fn is_default_ignorable(cp: u32) -> bool {
     matches!(cp,
         0x00AD | 0x034F | 0x061C | 0x115F..=0x1160 | 0x17B4..=0x17B5
@@ -49,18 +24,11 @@ pub fn is_default_ignorable(cp: u32) -> bool {
         | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
-
-
 pub const MASK_RTLM: u32 = 1 << 9;
-
-
-
-
 
 fn mirror_of(cp: u32) -> Option<u32> {
     char::from_u32(cp).and_then(crate::base::bidi::mirror).map(|c| c as u32)
 }
-
 
 pub const fn action_mask(a: u8) -> u32 {
     if a < action::NONE {
@@ -69,9 +37,6 @@ pub const fn action_mask(a: u8) -> u32 {
         0
     }
 }
-
-
-
 
 #[derive(Clone, Debug)]
 pub struct GlyphInfo {
@@ -87,11 +52,6 @@ pub struct GlyphInfo {
     pub x_offset: i32,
     pub y_offset: i32,
 }
-
-
-
-
-
 
 pub fn unsupported_script(text: &str) -> Option<&'static str> {
     for c in text.chars() {
@@ -169,10 +129,6 @@ fn is_variation_selector(cp: u32) -> bool {
 
 const TRANSPARENT: u8 = 7;
 
-
-
-
-
 fn joining_type(cp: u32, gc: u8) -> u8 {
     match find(JOINING_RANGES, cp) {
         Some(JoiningType::L) => 1,
@@ -194,10 +150,6 @@ fn joining_type(cp: u32, gc: u8) -> u8 {
         }
     }
 }
-
-
-
-
 
 #[rustfmt::skip]
 const STATE_TABLE: [[(u8, u8, u8); 6]; 7] = [
@@ -266,29 +218,16 @@ const STATE_TABLE: [[(u8, u8, u8); 6]; 7] = [
     ],
 ];
 
-
-
 const MODIFIER_COMBINING_MARKS: &[u32] = &[
     0x0654, 0x0655, 0x0658, 0x06DC, 0x06E3, 0x06E7, 0x06E8, 0x08CA, 0x08CB, 0x08CD, 0x08CE,
     0x08CF, 0x08D3, 0x08F3, 0x10EF4, 0x10EF6, 0x10EF9,
 ];
 
-
-
 const HEBREW_MODIFIED_CCC: [u8; 17] = [
     22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26,
 ];
 
-
-
 const ARABIC_MODIFIED_CCC: [u8; 7] = [28, 29, 30, 31, 32, 33, 27];
-
-
-
-
-
-
-
 
 pub fn modified_ccc_of(cp: u32) -> u8 {
     match ccc_of(cp) {
@@ -302,21 +241,15 @@ pub fn modified_ccc_of(cp: u32) -> u8 {
     }
 }
 
-
 const MAX_COMBINING_MARKS: usize = 32;
 
 pub struct Shaper<'f> {
     pub font: &'f Font,
     
-    
-    
-    
     pub layout: Option<&'f crate::font_layout::FontLayout>,
     
     pub arabic: bool,
     pub rtl: bool,
-    
-    
     
     pub script_tag: [u8; 4],
 }
@@ -326,13 +259,6 @@ impl<'f> Shaper<'f> {
         let arabic = text.chars().any(|c| {
             matches!(c as u32, 0x600..=0x6FF | 0x750..=0x77F | 0x8A0..=0x8FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
         });
-        
-        
-        
-        
-        
-        
-        
         
         let script_tag = if arabic {
             *b"arab"
@@ -354,9 +280,6 @@ impl<'f> Shaper<'f> {
         }
     }
 
-    
-    
-    
     pub fn with_layout(
         font: &'f Font,
         text: &str,
@@ -389,7 +312,6 @@ impl<'f> Shaper<'f> {
         }
     }
 
-    
     pub fn shape_ids(&self, text: &str) -> Vec<u16> {
         let mut buf: Vec<GlyphInfo> = text
             .char_indices()
@@ -423,9 +345,6 @@ impl<'f> Shaper<'f> {
         buf.iter().map(|i| i.gid).collect()
     }
 
-    
-    
-    
     fn shape_buffer(&self, text: &str) -> Result<(Vec<GlyphInfo>, bool), String> {
         if let Some(name) = unsupported_script(text) {
             return Err(format!(
@@ -467,7 +386,6 @@ impl<'f> Shaper<'f> {
             crate::shaper_gsub::apply_gsub(data, gsub, layout.gdef.as_ref(), &self.script_tag, &mut buf)?;
         }
         
-        
         if let Some(space) = self.glyph(0x20) {
             for info in &mut buf {
                 if is_default_ignorable(info.cp) {
@@ -478,10 +396,6 @@ impl<'f> Shaper<'f> {
         Ok((buf, effective_rtl))
     }
 
-    
-    
-    
-    
     pub fn shape_ids_gsub(&self, text: &str) -> Result<Vec<u16>, String> {
         let (mut buf, effective_rtl) = self.shape_buffer(text)?;
         if effective_rtl {
@@ -490,8 +404,6 @@ impl<'f> Shaper<'f> {
         Ok(buf.iter().map(|i| i.gid).collect())
     }
 
-    
-    
     pub fn shape_positioned(&self, text: &str) -> Result<Vec<(u16, i32, i32, i32)>, String> {
         let (mut buf, effective_rtl) = self.shape_buffer(text)?;
         self.position(&mut buf, effective_rtl)?;
@@ -504,9 +416,6 @@ impl<'f> Shaper<'f> {
             .collect())
     }
 
-    
-    
-    
     pub fn shape_positioned_cp(&self, text: &str) -> Result<Vec<(u16, i32, i32, i32, u32)>, String> {
         let (mut buf, effective_rtl) = self.shape_buffer(text)?;
         self.position(&mut buf, effective_rtl)?;
@@ -519,11 +428,6 @@ impl<'f> Shaper<'f> {
             .collect())
     }
 
-    
-    
-    
-    
-    
     pub fn shape_positioned_text(
         &self,
         text: &str,
@@ -545,9 +449,7 @@ impl<'f> Shaper<'f> {
                     .find(|&&c| c > i.cluster)
                     .map_or(text.len(), |&c| c as usize);
                 
-                
                 let slice = text.get(from..to).filter(|t| !t.is_empty());
-                
                 
                 let inserted_circle = i.cp == 0x25CC && slice.is_some_and(|t| !t.contains('\u{25CC}'));
                 let own = match slice {
@@ -560,11 +462,6 @@ impl<'f> Shaper<'f> {
             .collect())
     }
 
-    
-    
-    
-    
-    
     fn position(&self, buf: &mut [GlyphInfo], rtl: bool) -> Result<(), String> {
         
         for info in buf.iter_mut() {
@@ -581,20 +478,10 @@ impl<'f> Shaper<'f> {
         };
         if let (Some(data), Some(gpos)) = (self.font.table(b"GPOS"), layout.gpos.as_ref()) {
             
-            
-            
-            
-            
             if rtl {
                 buf.reverse();
             }
             crate::shaper_gpos::apply_gpos(data, gpos, layout.gdef.as_ref(), &self.script_tag, rtl, buf)?;
-            
-            
-            
-            
-            
-            
             
             if crate::shaper_gpos::kern_lookups(gpos, &self.script_tag).is_empty()
                 && crate::shaper_gpos::kern_lookups(gpos, b"DFLT").is_empty()
@@ -607,12 +494,10 @@ impl<'f> Shaper<'f> {
                 buf.reverse();
             }
             
-            
             crate::shaper_gpos::apply_marks(data, gpos, layout.gdef.as_ref(), &self.script_tag, buf)?;
             crate::shaper_gpos::apply_cursive(data, gpos, layout.gdef.as_ref(), &self.script_tag, rtl, buf)?;
         }
         crate::shaper_gpos::zero_mark_widths(layout.gdef.as_ref(), buf);
-        
         
         for info in buf.iter_mut() {
             if is_default_ignorable(info.cp) {
@@ -622,8 +507,6 @@ impl<'f> Shaper<'f> {
         Ok(())
     }
 
-    
-    
     fn insert_dotted_circle(&self, buf: &mut Vec<GlyphInfo>) {
         if is_mark(buf[0].gc) && self.glyph(0x25CC).is_some() {
             let mut dot = self.info(0x25CC, buf[0].cluster);
@@ -632,9 +515,6 @@ impl<'f> Shaper<'f> {
         }
     }
 
-    
-    
-    
     fn rotate_chars(&self, buf: &mut [GlyphInfo]) {
         for info in buf.iter_mut() {
             if let Some(m) = mirror_of(info.cp) {
@@ -649,10 +529,6 @@ impl<'f> Shaper<'f> {
         }
     }
 
-    
-    
-    
-    
     fn ensure_native_direction(&self, buf: &mut Vec<GlyphInfo>) -> bool {
         if !self.arabic {
             return self.rtl;
@@ -687,11 +563,6 @@ impl<'f> Shaper<'f> {
         self.rtl
     }
 
-    
-
-    
-    
-    
     fn decompose(&self, shortest: bool, cp: u32, cluster: u32, out: &mut Vec<GlyphInfo>) -> u32 {
         let Some([a, b]) = decomp_of(cp) else {
             return 0;
@@ -776,15 +647,7 @@ impl<'f> Shaper<'f> {
         out.push(m);
     }
 
-    
-    
     fn normalize(&self, buf: Vec<GlyphInfo>) -> Vec<GlyphInfo> {
-        
-        
-        
-        
-        
-        
         
         let mut all_simple = !buf.iter().any(|g| is_mark(g.gc));
         let mut out: Vec<GlyphInfo> = Vec::with_capacity(buf.len());
@@ -823,8 +686,6 @@ impl<'f> Shaper<'f> {
                 end += 1;
             }
             
-            
-            
             let has_vs = buf[idx..end].iter().any(|i| is_variation_selector(i.cp));
             while idx < end {
                 if has_vs {
@@ -843,8 +704,6 @@ impl<'f> Shaper<'f> {
         }
         let mut buf = out;
 
-        
-        
         if !all_simple {
             let mut i = 0;
             let len = buf.len();
@@ -871,7 +730,6 @@ impl<'f> Shaper<'f> {
             }
         }
 
-        
         if all_simple {
             return buf;
         }
@@ -901,8 +759,6 @@ impl<'f> Shaper<'f> {
         out
     }
 
-    
-
     fn arabic_joining(&self, buf: &mut [GlyphInfo]) {
         let mut prev: Option<usize> = None;
         let mut state = 0usize;
@@ -927,25 +783,6 @@ impl<'f> Shaper<'f> {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub fn mark_run_permutation(marks: &[u32], arabic: bool) -> Vec<usize> {
     let mut run: Vec<usize> = (0..marks.len()).collect();

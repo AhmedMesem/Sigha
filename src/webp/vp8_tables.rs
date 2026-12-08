@@ -1,33 +1,11 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const SEGMENT_TREE: [i8; 6] = [2, 4, 0, -1, -2, -3];
-
 
 pub const YMODE_TREE: [i8; 8] = [-4, 2, 4, 6, 0, -1, -2, -3];
 pub const YMODE_PROBS: [u8; 4] = [145, 156, 163, 128];
 
-
 pub const BMODE_TREE: [i8; 18] = [
     -0, 2, -1, 4, -2, 6, 8, 12, -3, 10, -5, -6, -4, 14, -7, 16, -8, -9,
 ];
-
-
 
 pub const BMODE_PROBS: [[[u8; 9]; 10]; 10] = [
 
@@ -153,15 +131,10 @@ pub const BMODE_PROBS: [[[u8; 9]; 10]; 10] = [
     ],
 ];
 
-
 pub const UV_MODE_TREE: [i8; 6] = [0, 2, -1, 4, -2, -3];
 pub const UV_MODE_PROBS: [u8; 3] = [142, 114, 183];
 
-
-
 pub const COEFF_PROB_COUNT: usize = 4 * 8 * 3 * 11;
-
-
 
 pub const COEFF_UPDATE_PROBS: [u8; COEFF_PROB_COUNT] = [
 
@@ -255,7 +228,6 @@ pub const COEFF_UPDATE_PROBS: [u8; COEFF_PROB_COUNT] = [
      255,  255,  255,  255,  255,  255,  255,  255,  255,  255,  255,  255,
 ];
 
-
 pub const DEFAULT_COEFF_PROBS: [u8; COEFF_PROB_COUNT] = [
 
      128,  128,  128,  128,  128,  128,  128,  128,  128,  128,  128,  128,
@@ -348,12 +320,9 @@ pub const DEFAULT_COEFF_PROBS: [u8; COEFF_PROB_COUNT] = [
      128,  238,    1,  255,  128,  128,  128,  128,  128,  128,  128,  128,
 ];
 
-
-
 pub const TOKEN_TREE: [i8; 22] = [
     -11, 2, -0, 4, -1, 6, 8, 12, -2, 10, -3, -4, 14, 16, -5, -6, 18, 20, -7, -8, -9, -10,
 ];
-
 
 pub const CAT_PROBS: [[u8; 12]; 6] = [
 
@@ -365,12 +334,9 @@ pub const CAT_PROBS: [[u8; 12]; 6] = [
     [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129,   0],
 ];
 
-
 pub const CAT_BASE: [u8; 6] = [5, 7, 11, 19, 35, 67];
 
-
 pub const COEFF_BANDS: [u8; 16] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7];
-
 
 pub const DC_QUANT: [i16; 128] = [
 
@@ -411,9 +377,6 @@ pub const AC_QUANT: [i16; 128] = [
      249,  254,  259,  264,  269,  274,  279,  284,
 ];
 
-
 pub const ZIGZAG: [u8; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-
-
 
 pub const YMODE_TO_BMODE: [u8; 4] = [0, 2, 3, 1];

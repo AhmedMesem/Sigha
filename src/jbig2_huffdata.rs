@@ -1,5 +1,3 @@
-
-
 pub(super) static STANDARD: [(bool, &[(u8, u8, i32)]); 15] = [
     (false, &[
         (1, 4, 0),

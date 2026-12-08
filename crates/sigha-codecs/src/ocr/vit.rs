@@ -1,14 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
 use crate::ocr::f16::f16_from_le;
 use crate::ocr::gemm;
 use crate::ocr::gguf::Gguf;
@@ -42,8 +31,6 @@ struct VitLayer {
 }
 
 pub struct Vit {
-    
-    
     
     patch_k: QTensor,
     layers: Vec<VitLayer>,
@@ -140,9 +127,6 @@ impl Vit {
         })
     }
 
-    
-    
-    
     pub fn forward(
         &self,
         img: &[f32],
@@ -158,7 +142,6 @@ impl Vit {
         let plane = w * h;
         let d = D;
 
-        
         let mut a = vec![0.0f32; n * 588];
         for py in 0..ph {
             for px in 0..pw {
@@ -179,8 +162,6 @@ impl Vit {
         self.patch_k.matmul_into_pool(&a, n, &mut x, pool);
         drop(a);
 
-        
-        
         let nx = pw / MERGE; 
         let ny = ph / MERGE;
         let mut perm = vec![0usize; n];
@@ -213,8 +194,6 @@ impl Vit {
         let mut x = xr;
         dump("patch", &x);
 
-        
-        
         let inv40: Vec<f32> = (0..40).map(|j| 10000f32.powf(-2.0 * j as f32 / 40.0)).collect();
 
         let mut hbuf = vec![0.0f32; n * d];
@@ -274,7 +253,6 @@ impl Vit {
         dump("prepostln", &x);
         ln_rows(&x, n, d, &self.post_ln_w, &self.post_ln_b, &mut hbuf, pool);
 
-        
         let nm = n / 4;
         let mut xm = vec![0.0f32; nm * 4 * d];
         xm.copy_from_slice(&hbuf[..nm * 4 * d]); 
@@ -293,7 +271,6 @@ impl Vit {
         Ok((out, nx, ny))
     }
 }
-
 
 fn ln_rows(x: &[f32], n: usize, d: usize, w: &[f32], b: &[f32], out: &mut [f32], pool: &Pool) {
     let xp = x.as_ptr() as usize;
@@ -368,12 +345,9 @@ fn par_rows(pool: &Pool, n: usize, f: impl Fn(usize, usize) + Sync) {
     });
 }
 
-
-
 fn vision_rope(v: &mut [f32], pos_y: &[i32], pos_x: &[i32], inv40: &[f32], pool: &Pool) {
     let n = pos_y.len();
     let vp = v.as_mut_ptr() as usize;
-    
     
     let variant: u32 = std::env::var("RUTRIX_ROPE").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     par_rows(pool, n, |r0, r1| {
@@ -400,10 +374,6 @@ fn vision_rope(v: &mut [f32], pos_y: &[i32], pos_x: &[i32], inv40: &[f32], pool:
     });
 }
 
-
-
-
-
 fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &Pool) {
     const QC: usize = 512; 
     let inv_sqrt_hd = 1.0 / (HD as f32).sqrt();
@@ -424,7 +394,6 @@ fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &
         let mut oc = vec![0.0f32; QC * HD];
         let mut hd = t;
         while hd < HEADS {
-            
             
             let (qs, ks, vs) = unsafe {
                 (
@@ -472,7 +441,6 @@ fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &
     });
 }
 
-
 fn dump(tag: &str, x: &[f32]) {
     if let Ok(prefix) = std::env::var("RUTRIX_VIT_DUMP") {
         let path = format!("{prefix}.{tag}");
@@ -483,8 +451,6 @@ fn dump(tag: &str, x: &[f32]) {
         let _ = std::fs::write(&path, &bytes);
     }
 }
-
-
 
 fn softmax_row(row: &mut [f32], scale: f32) {
     if crate::ocr::gemm::avx2_available() && !scalar_softmax() {
@@ -584,4 +550,3 @@ unsafe fn softmax_row_avx2(row: &mut [f32], scale: f32) {
         i += 1;
     }
 }
-

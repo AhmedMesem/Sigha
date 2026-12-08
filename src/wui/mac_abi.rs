@@ -1,30 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![allow(non_snake_case, non_upper_case_globals, dead_code)]
 
 use std::ffi::{c_char, c_void, CStr};
@@ -32,8 +5,6 @@ use std::ffi::{c_char, c_void, CStr};
 pub type Id = *mut c_void;
 pub type Sel = *mut c_void;
 pub type Class = *mut c_void;
-
-
 
 #[link(name = "objc")]
 extern "C" {
@@ -43,8 +14,6 @@ extern "C" {
     #[cfg(target_arch = "x86_64")]
     pub fn objc_msgSend_stret();
 }
-
-
 
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {}
@@ -66,7 +35,6 @@ extern "C" {
     ) -> *mut c_void;
     pub fn CGDataProviderRelease(p: *mut c_void);
     
-    
     pub fn CGImageCreate(
         width: usize,
         height: usize,
@@ -82,8 +50,6 @@ extern "C" {
     ) -> *mut c_void;
     pub fn CGImageRelease(i: *mut c_void);
 }
-
-
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -105,9 +71,6 @@ pub struct NSRect {
     pub origin: NSPoint,
     pub size: NSSize,
 }
-
-
-
 
 pub const STYLE_TITLED: usize = 1 << 0;
 pub const STYLE_CLOSABLE: usize = 1 << 1;
@@ -135,25 +98,18 @@ pub const EV_OTHER_DOWN: usize = 25;
 pub const EV_OTHER_UP: usize = 26;
 pub const EV_OTHER_DRAGGED: usize = 27;
 
-
 pub const MOD_SHIFT: usize = 1 << 17;
 pub const MOD_CONTROL: usize = 1 << 18;
 pub const MOD_OPTION: usize = 1 << 19;
 pub const MOD_COMMAND: usize = 1 << 20;
 
-
-
 pub const BITMAP_BGRX: u32 = 0x2000 | 6;
 
 pub const INTENT_DEFAULT: i32 = 0;
 
-
 pub const RUNLOOP_DEFAULT_MODE: &CStr = c"kCFRunLoopDefaultMode";
 
 pub const PASTEBOARD_TYPE_STRING: &CStr = c"public.utf8-plain-text";
-
-
-
 
 pub const KVK_TO_EVDEV: &[(u16, u16)] = &[
     (0, 30),  
@@ -195,10 +151,6 @@ pub const KVK_TO_EVDEV: &[(u16, u16)] = &[
     (125, 108), 
     (126, 103), 
 ];
-
-
-
-
 
 pub fn class(name: &CStr) -> Class {
     unsafe { objc_getClass(name.as_ptr()) }
@@ -279,9 +231,6 @@ pub mod sels {
     pub fn setStringForType() -> Sel { sel(c"setString:forType:") }
 }
 
-
-
-
 #[macro_export]
 macro_rules! msg {
     ($ret:ty; $obj:expr, $sel:expr $(, $t:ty = $a:expr)* $(,)?) => {{
@@ -290,9 +239,6 @@ macro_rules! msg {
         f($obj, $sel $(, $a)*)
     }};
 }
-
-
-
 
 pub unsafe fn msg_rect(obj: Id, s: Sel) -> NSRect {
     #[cfg(target_arch = "x86_64")]
@@ -308,7 +254,6 @@ pub unsafe fn msg_rect(obj: Id, s: Sel) -> NSRect {
         f(obj, s)
     }
 }
-
 
 pub unsafe fn nsstring(s: &CStr) -> Id {
     msg!(Id; cls::NSString(), sels::stringWithUTF8String(), *const c_char = s.as_ptr())

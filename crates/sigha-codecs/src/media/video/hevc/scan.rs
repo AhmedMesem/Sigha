@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanIdx {
     Diagonal,
@@ -31,14 +16,12 @@ impl ScanIdx {
     }
 }
 
-
 pub fn diag_scan(blk_size: usize) -> Vec<[usize; 2]> {
     let mut out = Vec::with_capacity(blk_size * blk_size);
     let mut x = 0i64;
     let mut y = 0i64;
     let mut stop = false;
     while !stop {
-        
         
         while y >= 0 {
             if x < blk_size as i64 && y < blk_size as i64 {
@@ -56,7 +39,6 @@ pub fn diag_scan(blk_size: usize) -> Vec<[usize; 2]> {
     out
 }
 
-
 pub fn hor_scan(blk_size: usize) -> Vec<[usize; 2]> {
     let mut out = Vec::with_capacity(blk_size * blk_size);
     for y in 0..blk_size {
@@ -66,7 +48,6 @@ pub fn hor_scan(blk_size: usize) -> Vec<[usize; 2]> {
     }
     out
 }
-
 
 pub fn ver_scan(blk_size: usize) -> Vec<[usize; 2]> {
     let mut out = Vec::with_capacity(blk_size * blk_size);
@@ -78,7 +59,6 @@ pub fn ver_scan(blk_size: usize) -> Vec<[usize; 2]> {
     out
 }
 
-
 pub fn scan_order(log2_size: usize, scan_idx: ScanIdx) -> Vec<[usize; 2]> {
     let blk_size = 1usize << log2_size;
     match scan_idx {
@@ -87,4 +67,3 @@ pub fn scan_order(log2_size: usize, scan_idx: ScanIdx) -> Vec<[usize; 2]> {
         ScanIdx::Vertical => ver_scan(blk_size),
     }
 }
-

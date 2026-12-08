@@ -1,15 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
 pub struct Features {
     
     pub joining: bool,
@@ -24,7 +12,6 @@ pub struct Features {
 const NONE: Features = Features { joining: false, lam_alef: false, marks: false, rtl: false };
 const ARABIC_SCRIPT: Features = Features { joining: true, lam_alef: true, marks: true, rtl: true };
 
-
 pub struct Language {
     
     pub code: &'static str,
@@ -37,14 +24,10 @@ pub struct Language {
     pub sample: &'static str,
     pub features: Features,
     
-    
     pub text_shaping: bool,
-    
     
     pub distinctive: &'static [char],
 }
-
-
 
 fn is_arabic_script(c: char) -> bool {
     matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{08A0}'..='\u{08FF}')
@@ -70,8 +53,6 @@ fn is_han(c: char) -> bool {
             | '\u{20000}'..='\u{323AF}'
     )
 }
-
-
 
 pub const LANGUAGES: &[Language] = &[
     Language {
@@ -165,10 +146,6 @@ pub const LANGUAGES: &[Language] = &[
         distinctive: &['ы', 'э', 'ё', 'ъ', 'щ'],
     },
     
-    
-    
-    
-    
     Language {
         code: "id",
         tessdata: "ind",
@@ -181,22 +158,16 @@ pub const LANGUAGES: &[Language] = &[
     },
 ];
 
-
 pub struct Hit {
     pub code: &'static str,
-    
     
     pub score: usize,
     
     pub block_letters: usize,
     
-    
     pub distinctive_letters: usize,
     pub distinctive_found: Vec<char>,
 }
-
-
-
 
 pub fn detect(text: &str) -> Vec<Hit> {
     let mut hits: Vec<Hit> = LANGUAGES
@@ -239,18 +210,10 @@ pub fn detect(text: &str) -> Vec<Hit> {
     hits
 }
 
-
-
-
 pub const UNCERTAIN_NUM: usize = 3;
 pub const UNCERTAIN_DEN: usize = 4;
 
-
-
 pub const DISTINCTIVE_WEIGHT: usize = 4;
-
-
-
 
 pub fn is_uncertain(top: &Hit, second: Option<&Hit>) -> bool {
     match second {
@@ -258,11 +221,6 @@ pub fn is_uncertain(top: &Hit, second: Option<&Hit>) -> bool {
         None => false,
     }
 }
-
-
-
-
-
 
 pub fn evidence_ar(top: &Hit, second: Option<&Hit>) -> String {
     if is_uncertain(top, second) {
@@ -275,11 +233,6 @@ pub fn evidence_ar(top: &Hit, second: Option<&Hit>) -> String {
     format!("واضح: حروف مميزة ({})", letters.join(" "))
 }
 
-
-
-
-
-
 pub fn evidence_en(top: &Hit, second: Option<&Hit>) -> String {
     if is_uncertain(top, second) {
         return "uncertain".to_string();
@@ -291,12 +244,9 @@ pub fn evidence_en(top: &Hit, second: Option<&Hit>) -> String {
     format!("clear: distinctive letters ({})", letters.join(" "))
 }
 
-
 pub fn by_code(code: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.code == code)
 }
-
-
 
 pub fn by_tessdata(code: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.tessdata == code)

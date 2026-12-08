@@ -1,18 +1,8 @@
-
-
-
-
-
-
-
-
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static WARNED: AtomicBool = AtomicBool::new(false);
-
 
 pub fn path() -> PathBuf {
     
@@ -25,7 +15,6 @@ pub fn path() -> PathBuf {
         std::env::var_os("HOME"),
     )
 }
-
 
 pub fn path_from(log: Option<std::ffi::OsString>, state: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> PathBuf {
     let nonempty = |v: Option<std::ffi::OsString>| v.filter(|s| !s.is_empty());
@@ -41,13 +30,10 @@ pub fn path_from(log: Option<std::ffi::OsString>, state: Option<std::ffi::OsStri
     std::env::temp_dir().join("sigha-trace.log")
 }
 
-
-
 pub fn format_line(secs: u64, component: &str, msg: &str) -> String {
     let flat: String = msg.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).collect();
     format!("{secs} {component}: {flat}\n")
 }
-
 
 pub fn append_to(file: &Path, line: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
@@ -59,20 +45,15 @@ pub fn append_to(file: &Path, line: &str) -> std::io::Result<()> {
     f.write_all(line.as_bytes())
 }
 
-
-
-
 pub const FORBIDDEN_NAMES: &[&str] = &[
     "ttf-parser", "ttf_parser", "flate2",
 ];
-
 
 pub fn scrub(msg: &str) -> String {
     let mut out = msg.to_string();
     for name in FORBIDDEN_NAMES {
         loop {
             let low = out.to_lowercase();
-            
             
             if low.len() != out.len() {
                 break;
@@ -85,7 +66,6 @@ pub fn scrub(msg: &str) -> String {
     }
     out
 }
-
 
 pub fn log(component: &str, msg: &str) {
     let msg = scrub(msg);
@@ -103,4 +83,3 @@ pub fn log(component: &str, msg: &str) {
         eprint!("{line}");
     }
 }
-

@@ -1,19 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #![allow(clippy::indexing_slicing)]
 
 use std::collections::HashMap;
@@ -34,7 +18,6 @@ struct Fmt {
     italic: bool,
     link: Option<String>,
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dest {
@@ -137,10 +120,8 @@ struct Reader<'a> {
     
     list_marker: String,
     
-    
     list_level: u8,
     list_item: bool,
-    
     
     list_buf: Vec<(u8, Vec<Inline>)>,
     list_ordered: Option<bool>,
@@ -187,11 +168,9 @@ impl Reader<'_> {
         Ok(())
     }
 
-    
     fn close_group(&mut self) -> Result<(), Error> {
         match self.st.dest {
             Dest::FieldInst => {
-                
                 
                 if !self.field_text.trim().is_empty() {
                     self.field = parse_hyperlink(&self.field_text);
@@ -302,7 +281,6 @@ impl Reader<'_> {
             }
             "title" if self.st.dest == Dest::Skip => self.st.dest = Dest::Title,
             
-            
             "bin" => {
                 let take = u64::try_from(n).unwrap_or(0).min(MAX_BIN) as usize;
                 if u64::try_from(n).unwrap_or(0) > MAX_BIN {
@@ -347,7 +325,6 @@ impl Reader<'_> {
                 self.style_buf.clear();
             }
 
-            
             _ if self.st.dest != Dest::Text => {}
             "s" if p.is_some() => self.style = Some(n as u32),
             "outlinelevel" => self.st.heading = Some((n.clamp(0, 5) + 1) as u8),
@@ -415,7 +392,6 @@ impl Reader<'_> {
         }
     }
 
-    
     fn char(&mut self, c: char) {
         match self.st.dest {
             Dest::Text | Dest::FieldResult => {
@@ -443,7 +419,6 @@ impl Reader<'_> {
         }
     }
 
-    
     fn finish_style(&mut self) {
         if let Some(n) = self.pending_style.take() {
             let name = self.style_buf.trim().trim_end_matches(';').trim().to_ascii_lowercase();
@@ -472,7 +447,6 @@ impl Reader<'_> {
         });
     }
 
-    
     fn paragraph(&mut self) {
         if self.in_table {
             
@@ -481,7 +455,6 @@ impl Reader<'_> {
         }
         let mut inl = std::mem::take(&mut self.cur);
         trim(&mut inl);
-        
         
         let marker = std::mem::take(&mut self.list_marker);
         let item = self.list_item;
@@ -511,7 +484,6 @@ impl Reader<'_> {
         }
     }
 
-    
     fn flush_list(&mut self) {
         if self.list_buf.is_empty() {
             return;
@@ -556,7 +528,6 @@ impl Reader<'_> {
     }
 }
 
-
 fn hex_decode(hex: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(hex.len() / 2);
     let mut half: Option<u8> = None;
@@ -596,13 +567,11 @@ fn trim(inl: &mut Vec<Inline>) {
     inl.retain(|i| !i.text.is_empty());
 }
 
-
 fn heading_of(name: Option<&str>) -> Option<u8> {
     let name = name?.trim().to_ascii_lowercase().replace("_20_", " ");
     let rest = name.strip_prefix("heading")?.trim();
     rest.parse::<u8>().ok().filter(|l| (1..=9).contains(l))
 }
-
 
 fn parse_hyperlink(inst: &str) -> Option<String> {
     let t = inst.trim();
@@ -612,7 +581,6 @@ fn parse_hyperlink(inst: &str) -> Option<String> {
     let url = rest.get(start..end)?.trim();
     (!url.is_empty()).then(|| url.to_string())
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Codepage {

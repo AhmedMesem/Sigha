@@ -1,58 +1,27 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::io::{Read, Write};
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-
 const WL_DISPLAY: u32 = 1;
-
 
 const DISPLAY_SYNC: u16 = 0;
 const DISPLAY_GET_REGISTRY: u16 = 1;
 
 const EV_DISPLAY_ERROR: u16 = 0;
 
-
 const REGISTRY_BIND: u16 = 0;
 const EV_REGISTRY_GLOBAL: u16 = 0;
 
-
 const EV_CALLBACK_DONE: u16 = 0;
 
-
 const DDM_GET_DATA_DEVICE: u16 = 1;
-
 
 const EV_DATA_DEVICE_DATA_OFFER: u16 = 0;
 const EV_DATA_DEVICE_SELECTION: u16 = 5;
 
-
 const OFFER_RECEIVE: u16 = 1;
 const EV_DATA_OFFER_OFFER: u16 = 0;
-
-
-
 
 const MIMES: [&str; 4] = [
     "text/plain;charset=utf-8",
@@ -60,8 +29,6 @@ const MIMES: [&str; 4] = [
     "text/plain",
     "TEXT",
 ];
-
-
 
 const SETUP_TIMEOUT: Duration = Duration::from_millis(800);
 const DATA_TIMEOUT_MS: i32 = 400;
@@ -89,13 +56,9 @@ impl From<std::io::Error> for WlError {
     }
 }
 
-
-
-
 unsafe extern "C" {
     fn pipe(fds: *mut i32) -> i32;
     fn close(fd: i32) -> i32;
-    
     
     #[link_name = "read"]
     fn sys_read(fd: i32, buf: *mut core::ffi::c_void, n: usize) -> isize;
@@ -131,13 +94,9 @@ const SOL_SOCKET: i32 = 1;
 const SCM_RIGHTS: i32 = 1;
 const POLLIN: i16 = 1;
 
-
-
 fn put_u32(v: &mut Vec<u8>, x: u32) {
     v.extend_from_slice(&x.to_le_bytes());
 }
-
-
 
 fn put_str(v: &mut Vec<u8>, s: &str) {
     let b = s.as_bytes();
@@ -149,7 +108,6 @@ fn put_str(v: &mut Vec<u8>, s: &str) {
     }
 }
 
-
 fn message(obj: u32, op: u16, body: &[u8]) -> Vec<u8> {
     let size = (8 + body.len()) as u32;
     let mut v = Vec::with_capacity(size as usize);
@@ -158,7 +116,6 @@ fn message(obj: u32, op: u16, body: &[u8]) -> Vec<u8> {
     v.extend_from_slice(body);
     v
 }
-
 
 struct Args<'a> {
     b: &'a [u8],
@@ -192,15 +149,12 @@ impl<'a> Args<'a> {
     }
 }
 
-
-
 pub struct Wl {
     sock: UnixStream,
     next: u32,
 }
 
 impl Wl {
-    
     
     pub fn connect() -> Result<Wl, WlError> {
         Wl::connect_display(
@@ -243,7 +197,6 @@ impl Wl {
         Ok(())
     }
 
-    
     fn recv(&mut self) -> Option<(u32, u16, Vec<u8>)> {
         let mut h = [0u8; 8];
         self.sock.read_exact(&mut h).ok()?;
@@ -264,8 +217,6 @@ impl Wl {
         Some((obj, op, body))
     }
 
-    
-    
     pub fn read_selection(&mut self) -> Option<String> {
         let registry = self.alloc();
         let mut b = Vec::new();
@@ -277,7 +228,6 @@ impl Wl {
         put_u32(&mut b, done1);
         self.send(&message(WL_DISPLAY, DISPLAY_SYNC, &b)).ok()?;
 
-        
         let mut seat: Option<(u32, u32)> = None;
         let mut ddm: Option<(u32, u32)> = None;
         loop {
@@ -300,8 +250,6 @@ impl Wl {
         let (seat_name, seat_ver) = seat?;
         let (ddm_name, ddm_ver) = ddm?;
 
-        
-        
         let seat_id = self.alloc();
         let mut b = Vec::new();
         put_u32(&mut b, seat_name);
@@ -329,9 +277,6 @@ impl Wl {
         put_u32(&mut b, done2);
         self.send(&message(WL_DISPLAY, DISPLAY_SYNC, &b)).ok()?;
 
-        
-        
-        
         let deadline = Instant::now() + SETUP_TIMEOUT;
         let mut offers: Vec<(u32, Vec<String>)> = Vec::new();
         let mut chosen: Option<u32> = None;
@@ -375,7 +320,6 @@ impl Wl {
         self.receive(id, mime)
     }
 
-    
     fn receive(&mut self, offer: u32, mime: &str) -> Option<String> {
         let (rfd, wfd) = make_pipe()?;
         let mut b = Vec::new();
@@ -394,14 +338,10 @@ impl Wl {
     }
 }
 
-
-
 pub fn read_text() -> Option<String> {
     let mut w = Wl::connect().ok()?;
     w.read_selection()
 }
-
-
 
 fn make_pipe() -> Option<(RawFd, RawFd)> {
     let mut fds = [0i32; 2];
@@ -411,7 +351,6 @@ fn make_pipe() -> Option<(RawFd, RawFd)> {
     }
     Some((fds[0], fds[1]))
 }
-
 
 fn send_with_fd(sock: RawFd, msg: &[u8], fd: RawFd) -> Option<()> {
     let iov = IoVec {
@@ -442,7 +381,6 @@ fn send_with_fd(sock: RawFd, msg: &[u8], fd: RawFd) -> Option<()> {
     }
 }
 
-
 fn read_all(fd: RawFd, timeout_ms: i32) -> Option<Vec<u8>> {
     let mut out: Vec<u8> = Vec::new();
     let mut buf = [0u8; 4096];
@@ -467,4 +405,3 @@ fn read_all(fd: RawFd, timeout_ms: i32) -> Option<Vec<u8>> {
     }
     Some(out)
 }
-

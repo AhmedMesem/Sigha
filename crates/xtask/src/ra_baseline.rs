@@ -1,18 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::Path;
 use std::process::Command;
 
@@ -49,9 +34,6 @@ pub fn run(args: &[String]) -> i32 {
         .and_then(|s| s.split_whitespace().nth(1).map(|v| v.to_string()))
         .unwrap_or_else(|| "unknown".to_string());
 
-    
-    
-    
     let capture = match Command::new("rust-analyzer")
         .arg("diagnostics")
         .arg(".")
@@ -109,8 +91,6 @@ pub fn run(args: &[String]) -> i32 {
 fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root).unwrap_or(path).display().to_string()
 }
-
-
 
 fn report_difference(was: &str, fresh: &str) {
     let a: Vec<&str> = was.lines().collect();

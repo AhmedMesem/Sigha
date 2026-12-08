@@ -1,33 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub const LONG_BLOCK: usize = 2048;
 
 pub const LONG_COEF: usize = LONG_BLOCK / 2;
@@ -36,21 +6,11 @@ pub const SHORT_BLOCK: usize = 256;
 
 pub const SHORT_COEF: usize = SHORT_BLOCK / 2;
 
-
-
-
-
 pub fn sine_window(n: usize) -> Vec<f32> {
     assert!(n >= 2 && n % 2 == 0, "a window is an even number of samples, not {n}");
     let d = std::f64::consts::PI / n as f64;
     (0..n).map(|i| (d * (i as f64 + 0.5)).sin() as f32).collect()
 }
-
-
-
-
-
-
 
 pub fn mdct(x: &[f32]) -> Vec<f32> {
     let two_m = x.len();
@@ -64,17 +24,6 @@ pub fn mdct(x: &[f32]) -> Vec<f32> {
     out
 }
 
-
-
-
-
-
-
-
-
-
-
-
 pub fn imdct(x: &[f32]) -> Vec<f32> {
     let m = x.len();
     assert!(m >= 1, "an IMDCT takes at least one coefficient");
@@ -83,8 +32,6 @@ pub fn imdct(x: &[f32]) -> Vec<f32> {
     for (n, o) in out.iter_mut().enumerate() {
         let step = std::f64::consts::PI / m as f64 * (n as f64 + 0.5 + m as f64 / 2.0);
         let mut acc = 0.0f64;
-        
-        
         
         let d = step;
         let (sd, cd) = d.sin_cos();
@@ -108,8 +55,6 @@ pub fn imdct(x: &[f32]) -> Vec<f32> {
     out
 }
 
-
-
 fn dot_cos(x: &[f32], step: f64, phase: f64) -> f64 {
     let (sd, cd) = step.sin_cos();
     let (mut s, mut c) = phase.sin_cos();
@@ -129,32 +74,6 @@ fn dot_cos(x: &[f32], step: f64, phase: f64) -> f64 {
     }
     acc
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Clone, Debug)]
 pub struct Fft {
@@ -182,7 +101,6 @@ impl Fft {
         Fft { n, rev, cos, sin }
     }
 
-    
     pub fn forward(&self, re: &mut [f32], im: &mut [f32]) {
         let n = self.n;
         assert!(re.len() == n && im.len() == n);
@@ -217,10 +135,6 @@ impl Fft {
     }
 }
 
-
-
-
-
 #[derive(Clone, Debug)]
 pub struct Imdct {
     m: usize,
@@ -239,14 +153,6 @@ impl Imdct {
 
     pub fn len(&self) -> usize { self.m }
 
-    
-    
-    
-    
-    
-    
-    
-    
     pub fn process(&mut self, x: &[f32], out: &mut [f32]) {
         assert!(x.len() == self.m && out.len() == 2 * self.m);
         self.re.fill(0.0);
@@ -269,20 +175,6 @@ impl Imdct {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[derive(Clone, Debug)]
 pub struct ImdctMixed {
     m: usize,
@@ -293,7 +185,6 @@ pub struct ImdctMixed {
 }
 
 impl ImdctMixed {
-    
     
     pub fn new(m: usize) -> ImdctMixed {
         assert!(
@@ -312,8 +203,6 @@ impl ImdctMixed {
 
     pub fn len(&self) -> usize { self.m }
 
-    
-    
     pub fn process(&mut self, x: &[f32], out: &mut [f32]) {
         assert!(x.len() == self.m && out.len() == 2 * self.m);
         self.re.fill(0.0);
@@ -335,4 +224,3 @@ impl ImdctMixed {
         out
     }
 }
-

@@ -1,23 +1,4 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use crate::refusal::{Refusal, RefusalKind, Res};
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleFormat {
@@ -44,8 +25,6 @@ impl SampleFormat {
         matches!(self, SampleFormat::F32)
     }
 
-    
-    
     pub fn int_max(self) -> Option<i32> {
         match self {
             SampleFormat::U8 => Some(0x7F),
@@ -56,13 +35,6 @@ impl SampleFormat {
         }
     }
 }
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChannelLayout {
@@ -79,7 +51,6 @@ impl ChannelLayout {
         ChannelLayout { channels: 2, mask: Some(0x3) } 
     }
 
-    
     pub fn discrete(channels: u16) -> Res<Self> {
         if channels == 0 {
             return Err(Refusal::new(RefusalKind::Failed, "audio: a layout with no channels is not a layout"));
@@ -87,7 +58,6 @@ impl ChannelLayout {
         Ok(ChannelLayout { channels, mask: None })
     }
 
-    
     pub fn with_mask(channels: u16, mask: u64) -> Res<Self> {
         if channels == 0 {
             return Err(Refusal::new(RefusalKind::Failed, "audio: a layout with no channels is not a layout"));
@@ -105,7 +75,6 @@ impl ChannelLayout {
         self.channels
     }
 
-    
     pub fn mask(self) -> Option<u64> {
         self.mask
     }
@@ -119,15 +88,11 @@ impl ChannelLayout {
     }
 }
 
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamAudio {
     pub format: SampleFormat,
     pub layout: ChannelLayout,
     pub sample_rate: u32,
-    
     
     pub source_bits: u8,
     pub total_frames: Option<u64>,
@@ -141,7 +106,6 @@ impl StreamAudio {
         Ok(StreamAudio { format, layout, sample_rate, source_bits: format.bits() as u8, total_frames: None })
     }
 
-    
     pub fn with_source_bits(mut self, bits: u8) -> Self {
         self.source_bits = bits;
         self
@@ -156,16 +120,10 @@ impl StreamAudio {
         self.layout.channels()
     }
 
-    
     pub fn frame_bytes(&self) -> usize {
         self.layout.channels() as usize * (self.format.bits() as usize / 8).max(1)
     }
 }
-
-
-
-
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockSamples {
@@ -194,7 +152,6 @@ impl BlockSamples {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioBlock {
@@ -227,15 +184,11 @@ impl AudioBlock {
         Ok(AudioBlock { stream, samples: BlockSamples::Float(samples) })
     }
 
-    
     pub fn frames(&self) -> usize {
         let ch = self.stream.channels().max(1) as usize;
         self.samples.len() / ch
     }
 
-    
-    
-    
     pub fn check(&self) -> Res<()> {
         let ch = self.stream.channels() as usize;
         if ch == 0 {
@@ -253,9 +206,6 @@ impl AudioBlock {
         Ok(())
     }
 
-    
-    
-    
     pub fn samples_left_i32(&self) -> Vec<i32> {
         let bits = self.stream.source_bits as u32;
         match &self.samples {
@@ -276,4 +226,3 @@ impl AudioBlock {
         }
     }
 }
-

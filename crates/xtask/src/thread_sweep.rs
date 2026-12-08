@@ -1,19 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,7 +68,6 @@ pub fn run(args: &[String]) -> i32 {
         );
         return 2;
     };
-    
     
     if !model.is_file() {
         eprintln!(
@@ -186,7 +169,6 @@ fn release_binary(root: &Path) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-
 fn number_after(line: &str, needle: &str) -> Option<f64> {
     let rest = &line[line.find(needle)? + needle.len()..];
     let token = rest.split_whitespace().next()?;
@@ -224,4 +206,3 @@ fn parse_row(threads: usize, stderr: &str) -> Result<Row, String> {
     let rate = rate.ok_or("no decode rate in the output")?;
     Ok(Row { threads, vision, prefill, decode, rate })
 }
-

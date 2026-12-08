@@ -1,9 +1,3 @@
-
-
-
-
-
-
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
 
@@ -71,8 +65,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let level_idc = r.u(8)? as u8;
     let id = r.ue()?;
     
-    
-    
     let extended = matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135);
     if extended {
         let chroma_format_idc = r.ue()?;
@@ -96,13 +88,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
             return err("h264: a sequence scaling matrix is present, and this build does not apply scaling lists yet");
         }
     }
-    
-    
-    
-    
-    
-    
-    
     
     if !matches!(profile_idc, 66 | 77 | 88 | 100) {
         return err(format!(
@@ -145,9 +130,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         (0, 0, 0, 0)
     };
     
-    
-    
-    
     let (crop_w, crop_h) = (2 * (crop.0 + crop.1), 2 * (crop.2 + crop.3));
     if crop_w >= pic_width_in_mbs * 16 || crop_h >= pic_height_in_map_units * 16 {
         return err(format!(
@@ -160,7 +142,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let mut full_range = false;
     let mut has_vui_colour = false;
     if r.flag()? {
-        
         
         if r.flag()? {
             let aspect_ratio_idc = r.u(8)? as u8;
@@ -189,4 +170,3 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         direct_8x8_inference, crop, matrix_coefficients, full_range, has_vui_colour,
     })
 }
-
