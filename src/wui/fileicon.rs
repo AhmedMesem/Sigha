@@ -292,8 +292,8 @@ pub fn mask(
         return r;
     }
     let k = dev as f32 / GRID;
-    let edges = super::raster::poly_edges(polys, k, 0.0, 0.0);
-    let cov = super::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
+    let edges = crate::base::raster::poly_edges(polys, k, 0.0, 0.0);
+    let cov = crate::base::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
     let r = std::rc::Rc::new(super::text::GlyphRaster {
         w: dev,
         h: dev,

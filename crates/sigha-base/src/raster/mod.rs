@@ -1,3 +1,11 @@
+//! One rasteriser: the single place a shape becomes pixels.
+//!
+//! [`span`] walks a triangle row by row with the top-left fill rule and is the
+//! point sampler. [`coverage`] turns a path, or a fan of triangles, into an
+//! 8-bit coverage tile. [`blend_over`] composites a source over a destination,
+//! [`Mask`] and [`Scissor`] clip, and the gradient below is the two-stop axial
+//! form a page shading and a UI fill share.
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Pt {
     pub x: f32,
@@ -508,3 +516,8 @@ pub fn mask_area_coverage(mask: &[u8], mw: u32, mh: u32, dw: u32, dh: u32, x: u3
     }
     to_u8(sum / area / 255.0)
 }
+
+
+mod coverage;
+
+pub use coverage::{fill_edges, fill_edges_bbox, poly_edges, tri_edges, Coverage, Edge, SS};

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::util::Res;
 
-const SS: u32 = super::raster::SS;
+const SS: u32 = crate::base::raster::SS;
 
 pub struct Font {
     font: crate::font_parse::Font,
@@ -106,7 +106,7 @@ pub struct GlyphRaster {
     pub y_off: f32,
 }
 
-use super::raster::Edge;
+use crate::base::raster::Edge;
 
 #[derive(Hash, PartialEq, Eq)]
 struct GlyphKey(u8, u16, u32);
@@ -343,7 +343,7 @@ impl TextEngine {
         
         let dx = -min_x * SS as f32;
         let dy = -min_y * SS as f32;
-        let cov = super::raster::fill_edges(&edges, w_img, h_img, dx, dy);
+        let cov = crate::base::raster::fill_edges(&edges, w_img, h_img, dx, dy);
 
         GlyphRaster {
             w: w_img,

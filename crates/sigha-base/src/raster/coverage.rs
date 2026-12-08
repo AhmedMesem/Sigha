@@ -1,0 +1,341 @@
+//! Coverage: the fraction of each pixel a shape covers, as an 8-bit tile.
+//!
+//! A path arrives as device-space edges ([`poly_edges`]), or as the edges of a
+//! fan of triangles ([`tri_edges`]), and leaves as a [`Coverage`] tile: a
+//! rectangle of the surface plus one byte per pixel, 255 for a pixel the shape
+//! fills and 0 for one it misses.
+//!
+//! The sweep runs [`SS`] sub-scanlines per pixel row. On each sub-scanline the
+//! crossings of every live edge are sorted, the winding count says which spans
+//! are inside, and each span contributes the length of its overlap with every
+//! pixel it touches, to a sixteenth of a pixel. Winding is non-zero, so a fan of
+//! triangles fills as the union of its triangles: a pixel on the shared diagonal
+//! of a quad is covered once, not twice, and no seam appears along it.
+//!
+//! The overlap is measured rather than snapped. Snapping it to whole pixels
+//! leaves an edge that runs mostly vertically with no horizontal antialiasing at
+//! all, because every span end lands on a pixel boundary however far across the
+//! pixel the true edge is; measuring it gives such an edge the same treatment a
+//! mostly horizontal one gets from the sub-scanlines.
+//!
+//! The tile is clamped to the surface it is drawn into, on both axes and in the
+//! sub-scanline loop as well as the pixel rectangle. That clamp is load-bearing:
+//! a page can hold a stroke whose geometry reaches twenty thousand pixels past
+//! the edge of the page, and without the clamp the sweep would run over that
+//! reach instead of over the page.
+
+/// Sub-scanlines per pixel row.
+pub const SS: u32 = 4;
+
+/// Horizontal positions per sub-scanline: the overlap of a span with a pixel is
+/// measured to a sixteenth of a pixel, which is four times finer than the
+/// vertical sub-scanline spacing and keeps a shallow edge from banding.
+const HSUB: u32 = 4;
+
+/// The full-coverage accumulator value: [`SS`] sub-scanlines, each contributing
+/// at most one whole pixel of overlap, each in [`HSUB`] parts.
+const FULL: u32 = SS * SS * HSUB;
+
+pub struct Coverage {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Edge {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+/// The edges of a path in subsample space. `k` scales a path unit to a device
+/// pixel, `ox`/`oy` place it on the surface.
+pub fn poly_edges(subpaths: &[&[(f32, f32)]], k: f32, ox: f32, oy: f32) -> Vec<Edge> {
+    let (k, ox, oy) = (k * SS as f32, ox * SS as f32, oy * SS as f32);
+    let mut out = Vec::new();
+    for loop_pts in subpaths {
+        if loop_pts.len() < 3 {
+            continue;
+        }
+        for i in 0..loop_pts.len() {
+            let (ax, ay) = loop_pts[i];
+            let (bx, by) = loop_pts[(i + 1) % loop_pts.len()];
+            let (x0, y0) = (ax * k + ox, ay * k + oy);
+            let (x1, y1) = (bx * k + ox, by * k + oy);
+            if (y0 - y1).abs() < f32::EPSILON {
+                continue;
+            }
+            out.push(Edge { x0, y0, x1, y1 });
+        }
+    }
+    out
+}
+
+/// The edges of a fan of triangles in subsample space. Horizontal edges are
+/// dropped, which changes nothing: a horizontal edge crosses no scanline.
+pub fn tri_edges(tris: &[super::Triangle]) -> Vec<Edge> {
+    let ss = SS as f32;
+    let mut out = Vec::with_capacity(tris.len() * 3);
+    for t in tris {
+        let p = t.points();
+        for i in 0..3 {
+            let (a, b) = (p[i], p[(i + 1) % 3]);
+            let (x0, y0) = (a.x * ss, a.y * ss);
+            let (x1, y1) = (b.x * ss, b.y * ss);
+            if (y0 - y1).abs() < f32::EPSILON {
+                continue;
+            }
+            out.push(Edge { x0, y0, x1, y1 });
+        }
+    }
+    out
+}
+
+/// The same coverage, copied into a tile the size of the whole surface.
+pub fn fill_edges(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Vec<u8> {
+    let c = fill_edges_bbox(edges, w, h, dx, dy);
+    let mut out = vec![0u8; (w * h) as usize];
+    for row in 0..c.h as usize {
+        let src = row * c.w as usize;
+        let dst = (c.y as usize + row) * w as usize + c.x as usize;
+        out[dst..dst + c.w as usize].copy_from_slice(&c.data[src..src + c.w as usize]);
+    }
+    out
+}
+
+/// Sweep a set of subsample-space edges into a coverage tile, clamped to a
+/// surface `w` by `h`, and offset by `(dx, dy)` subsamples.
+pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Coverage {
+    if w == 0 || h == 0 || edges.is_empty() {
+        return Coverage { x: 0, y: 0, w: 0, h: 0, data: Vec::new() };
+    }
+    let (mut minx, mut maxx) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut miny, mut maxy) = (f32::INFINITY, f32::NEG_INFINITY);
+    for e in edges {
+        let (x0, x1) = (e.x0 + dx, e.x1 + dx);
+        let (y0, y1) = (e.y0 + dy, e.y1 + dy);
+        minx = minx.min(x0.min(x1));
+        maxx = maxx.max(x0.max(x1));
+        miny = miny.min(y0.min(y1));
+        maxy = maxy.max(y0.max(y1));
+    }
+    if !(minx.is_finite() && maxx.is_finite() && miny.is_finite() && maxy.is_finite()) {
+        return Coverage { x: 0, y: 0, w: 0, h: 0, data: Vec::new() };
+    }
+    let ss = SS as f32;
+    let px0 = ((minx / ss).floor() - 1.0).max(0.0) as u32;
+    let py0 = ((miny / ss).floor() - 1.0).max(0.0) as u32;
+    let px1 = (((maxx / ss).ceil() + 1.0).max(0.0) as u32).min(w);
+    let py1 = (((maxy / ss).ceil() + 1.0).max(0.0) as u32).min(h);
+    if px1 <= px0 || py1 <= py0 {
+        return Coverage { x: 0, y: 0, w: 0, h: 0, data: Vec::new() };
+    }
+    let (bw, bh) = (px1 - px0, py1 - py0);
+    let (sx0, sx1) = (px0 * SS, px1 * SS);
+    let mut acc = vec![0u16; (bw * bh) as usize];
+
+    let tops: Vec<f32> = edges.iter().map(|e| e.y0.min(e.y1)).collect();
+    let mut order: Vec<u32> = (0..edges.len() as u32).collect();
+    order.sort_by(|&a, &b| {
+        tops[a as usize]
+            .partial_cmp(&tops[b as usize])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    let mut next = 0usize;
+    let mut crossings: Vec<(f32, u32, i32)> = Vec::with_capacity(1024);
+    for sy in (py0 * SS)..(py1 * SS) {
+        let y = sy as f32 + 0.5 - dy;
+        crossings.retain(|&(_, i, _)| edges[i as usize].y0.max(edges[i as usize].y1) > y);
+        while next < order.len() && tops[order[next] as usize] <= y {
+            let i = order[next];
+            let e = &edges[i as usize];
+            if e.y0.max(e.y1) > y {
+                let t = (y - e.y0) / (e.y1 - e.y0);
+                let x = e.x0 + t * (e.x1 - e.x0) + dx;
+                let wind = if e.y1 > e.y0 { 1 } else { -1 };
+                crossings.push((x, i, wind));
+            }
+            next += 1;
+        }
+        if crossings.is_empty() {
+            continue;
+        }
+        for c in crossings.iter_mut() {
+            let e = &edges[c.1 as usize];
+            let t = (y - e.y0) / (e.y1 - e.y0);
+            c.0 = e.x0 + t * (e.x1 - e.x0) + dx;
+        }
+        if crossings.iter().any(|c| c.0.is_nan()) {
+            crossings.sort_by(|a, b| {
+                a.0.partial_cmp(&b.0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.1.cmp(&b.1))
+            });
+        } else {
+            for i in 1..crossings.len() {
+                let mut j = i;
+                while j > 0 && crossings[j - 1].0 > crossings[j].0 {
+                    crossings.swap(j - 1, j);
+                    j -= 1;
+                }
+            }
+        }
+        let row = (sy / SS - py0) as usize * bw as usize;
+        let mut wind = 0i32;
+        let mut prev_x = crossings[0].0;
+        for &(x, _, wnd) in &crossings {
+            if wind != 0 && x > prev_x {
+                // The overlap of this span with each pixel it crosses, measured
+                // to a sixteenth of a pixel instead of snapped to the pixel.
+                let a0 = (prev_x as f64).max(sx0 as f64).min(sx1 as f64);
+                let b0 = (x as f64).max(sx0 as f64).min(sx1 as f64);
+                if b0 > a0 {
+                    let ss_f = ss as f64;
+                    let mut p = (a0 / ss_f).floor().max(0.0) as usize;
+                    while p < bw as usize + px0 as usize {
+                        let pa = p as f64 * ss_f;
+                        if pa >= b0 {
+                            break;
+                        }
+                        let a = a0.max(pa);
+                        let b = b0.min(pa + ss_f);
+                        if b > a {
+                            let units = (((b - a) * HSUB as f64) + 0.5) as u32;
+                            let slot = row + p - px0 as usize;
+                            if let Some(v) = acc.get_mut(slot) {
+                                *v = v.saturating_add(units.min(SS * HSUB) as u16);
+                            }
+                        }
+                        p += 1;
+                    }
+                }
+            }
+            wind += wnd;
+            prev_x = x;
+        }
+    }
+    let mut cov = vec![0u8; acc.len()];
+    for (i, a) in acc.iter().enumerate() {
+        cov[i] = ((*a as u32 * 255 + FULL / 2) / FULL) as u8;
+    }
+    Coverage { x: px0, y: py0, w: bw, h: bh, data: cov }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<Edge> {
+        let pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        poly_edges(&[&pts[..]], 1.0, 0.0, 0.0)
+    }
+
+    fn at(c: &Coverage, x: u32, y: u32) -> u8 {
+        c.data[(y - c.y) as usize * c.w as usize + (x - c.x) as usize]
+    }
+
+    /// A rectangle on the pixel grid covers whole pixels and nothing else: the
+    /// answer the geometry path has always given for an axis-aligned edge.
+    #[test]
+    fn a_grid_aligned_rectangle_is_exact() {
+        let c = fill_edges_bbox(&rect(4.0, 6.0, 9.0, 11.0), 16, 16, 0.0, 0.0);
+        for y in 6..11 {
+            for x in 4..9 {
+                assert_eq!(at(&c, x, y), 255, "inside at {x},{y}");
+            }
+        }
+        assert_eq!(at(&c, 3, 8), 0);
+        assert_eq!(at(&c, 9, 8), 0);
+        assert_eq!(at(&c, 6, 5), 0);
+        assert_eq!(at(&c, 6, 11), 0);
+    }
+
+    /// A vertical edge halfway across a pixel column gives that column half a
+    /// pixel of coverage. Snapping the span to the pixel boundary gave it all or
+    /// nothing, which is the horizontal staircase.
+    #[test]
+    fn a_vertical_edge_between_pixels_is_half_a_pixel() {
+        let c = fill_edges_bbox(&rect(4.5, 2.0, 9.0, 12.0), 16, 16, 0.0, 0.0);
+        assert_eq!(at(&c, 4, 8), 128, "half a column");
+        assert_eq!(at(&c, 5, 8), 255, "a whole column");
+        assert_eq!(at(&c, 8, 8), 255);
+        assert_eq!(at(&c, 3, 8), 0);
+    }
+
+    /// A diagonal band carries the same coverage on every row it crosses, which
+    /// is what it means for the edge to be antialiased rather than quantised.
+    #[test]
+    fn a_diagonal_band_holds_its_coverage_across_rows() {
+        let pts = [(4.0, 4.0), (20.0, 20.0), (20.0, 24.0), (4.0, 8.0)];
+        let edges = poly_edges(&[&pts[..]], 1.0, 0.0, 0.0);
+        let c = fill_edges_bbox(&edges, 32, 32, 0.0, 0.0);
+        let mass = |y: u32| -> u32 {
+            (0..c.w).map(|i| c.data[(y - c.y) as usize * c.w as usize + i as usize] as u32).sum()
+        };
+        let first = mass(8);
+        for y in 9..19 {
+            let m = mass(y);
+            let d = (m as i32 - first as i32).abs();
+            assert!(d <= 4 * 255 / 16, "row {y} carries {m}, row 8 carries {first}");
+        }
+    }
+
+    /// Winding is non-zero, so the two triangles of a quad fill as one shape and
+    /// the shared diagonal is not counted twice.
+    #[test]
+    fn a_quad_of_two_triangles_has_no_seam() {
+        let q = [(4.0f32, 4.0f32), (20.0, 4.0), (20.0, 20.0), (4.0, 20.0)];
+        let (a, b) = (q[0], q[1]);
+        let (c, d) = (q[2], q[3]);
+        let t1 = crate::raster::Triangle::new(
+            crate::raster::Pt::new(a.0, a.1),
+            crate::raster::Pt::new(b.0, b.1),
+            crate::raster::Pt::new(c.0, c.1),
+        )
+        .expect("a triangle")
+        .0;
+        let t2 = crate::raster::Triangle::new(
+            crate::raster::Pt::new(a.0, a.1),
+            crate::raster::Pt::new(c.0, c.1),
+            crate::raster::Pt::new(d.0, d.1),
+        )
+        .expect("a triangle")
+        .0;
+        let cov = fill_edges_bbox(&tri_edges(&[t1, t2]), 32, 32, 0.0, 0.0);
+        for y in 4..20 {
+            for x in 4..20 {
+                assert_eq!(at(&cov, x, y), 255, "the quad is solid at {x},{y}");
+            }
+        }
+    }
+
+    /// Where a horizontal edge's coverage comes from, row by row. The band
+    /// starts a third of a pixel into row 20; the sweep reports 191 of 255 for
+    /// that row, because the edge is quantised to the sub-scanline grid: with
+    /// four sub-scanlines a row can only report a multiple of a quarter, and
+    /// three of the four land inside. This is the derivation for the dash and
+    /// axis numbers, and it is the bias a measured horizontal overlap would
+    /// remove.
+    #[test]
+    fn a_horizontal_edge_is_quantised_to_the_sub_scanline_grid() {
+        let c = fill_edges_bbox(&rect(4.0, 20.3, 12.0, 24.0), 24, 28, 0.0, 0.0);
+        let rows: Vec<u8> = (c.y..c.y + c.h).map(|y| at(&c, 8, y)).collect();
+        println!("rows {}..{}: {rows:?}", c.y, c.y + c.h);
+        let first = at(&c, 8, 20);
+        let three_quarters = (255.0f32 * 3.0 / SS as f32).round() as u8;
+        assert_eq!(
+            first, three_quarters,
+            "three of the four sub-scanlines of row 20 are inside, and a row can only report whole ones"
+        );
+        let truth = (255.0f32 * 0.7).round() as i32;
+        assert!(
+            (first as i32 - truth).abs() <= 255 / SS as i32,
+            "the error is bounded by one sub-scanline"
+        );
+    }
+}
