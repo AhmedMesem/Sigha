@@ -43,7 +43,7 @@ pub fn zlib(input: &[u8]) -> Vec<u8> {
     
     let mut out = Vec::with_capacity(input.len() / 2 + 16);
     out.extend_from_slice(&[0x78, 0x9c]);
-    out.extend_from_slice(&crate::formats::deflate::deflate(input));
+    out.extend_from_slice(&sigha_formats::deflate::deflate(input));
     out.extend_from_slice(&adler32(input).to_be_bytes());
     out
 }

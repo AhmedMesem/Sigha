@@ -13,7 +13,7 @@ pub fn read(path: &str) -> Res<Doc> {
     
     
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
-    let wb = crate::formats::xlsx::read(&bytes, crate::formats::opc::Limits::DOCUMENT)
+    let wb = sigha_formats::xlsx::read(&bytes, sigha_formats::opc::Limits::DOCUMENT)
         .map_err(|e| format!("xlsx: {}", e))?;
     let mut doc = Doc::new();
     
@@ -55,7 +55,7 @@ pub fn read(path: &str) -> Res<Doc> {
         
         
         
-        let rtl = s.direction == crate::formats::xlsx::Direction::Rtl;
+        let rtl = s.direction == sigha_formats::xlsx::Direction::Rtl;
         
         
         
@@ -77,13 +77,13 @@ pub fn read(path: &str) -> Res<Doc> {
 
 
 
-fn cell_of(c: &crate::formats::xlsx::Cell) -> Cell {
+fn cell_of(c: &sigha_formats::xlsx::Cell) -> Cell {
     let kind = match c.kind {
-        crate::formats::xlsx::CellKind::Empty => CellKind::Empty,
-        crate::formats::xlsx::CellKind::Number => CellKind::Number,
-        crate::formats::xlsx::CellKind::Date => CellKind::Date,
-        crate::formats::xlsx::CellKind::Bool => CellKind::Bool,
-        crate::formats::xlsx::CellKind::Text | crate::formats::xlsx::CellKind::Error => CellKind::Text,
+        sigha_formats::xlsx::CellKind::Empty => CellKind::Empty,
+        sigha_formats::xlsx::CellKind::Number => CellKind::Number,
+        sigha_formats::xlsx::CellKind::Date => CellKind::Date,
+        sigha_formats::xlsx::CellKind::Bool => CellKind::Bool,
+        sigha_formats::xlsx::CellKind::Text | sigha_formats::xlsx::CellKind::Error => CellKind::Text,
     };
     Cell { text: c.text.clone(), kind, inferred: c.inferred, merge: None }
 }

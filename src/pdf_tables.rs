@@ -51,7 +51,7 @@ use std::cmp::Ordering;
 use crate::model::Block;
 use crate::pdf_text::{self, Page, Rule, Run};
 use crate::script;
-use crate::formats::xlsx::{Cell, CellKind, Direction, Merge, Sheet};
+use sigha_formats::xlsx::{Cell, CellKind, Direction, Merge, Sheet};
 
 
 

@@ -6,7 +6,7 @@
 
 
 use crate::pdf_text::{mul, tokenize, Tok};
-use crate::formats::pdf::{Dict, Obj, Page, Pdf};
+use sigha_formats::pdf::{Dict, Obj, Page, Pdf};
 
 
 pub(crate) type Oid = (u32, u16);

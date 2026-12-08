@@ -666,7 +666,7 @@ struct Ctx {
     fonts: Fonts,
     
     
-    replaced: Vec<crate::formats::warn::ReplacedPicture>,
+    replaced: Vec<sigha_formats::warn::ReplacedPicture>,
 }
 
 impl Ctx {
@@ -985,7 +985,7 @@ impl Ctx {
                     if decoded.is_none() {
                         
                         
-                        self.replaced.push(crate::formats::warn::ReplacedPicture {
+                        self.replaced.push(sigha_formats::warn::ReplacedPicture {
                             part: src.clone(),
                             media_type: d.media_type.clone(),
                             page: (self.pdf.pages.len() + 1) as u32,
@@ -1487,7 +1487,7 @@ pub fn render(doc: &Doc, out: &str) -> Res<Report> {
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     
-    pub pictures_replaced: Vec<crate::formats::warn::ReplacedPicture>,
+    pub pictures_replaced: Vec<sigha_formats::warn::ReplacedPicture>,
 }
 
 

@@ -10,7 +10,7 @@ pub mod audio_out;
 
 pub use sigha_codecs as codecs;
 pub use sigha_base as base;
-pub mod formats;
+pub use sigha_formats as formats;
 pub mod bmp_read;
 pub mod bmp_write;
 pub mod ccitt;
@@ -641,7 +641,7 @@ pub struct Outcome {
     
     
     
-    pub warnings: Vec<crate::formats::warn::Warning>,
+    pub warnings: Vec<sigha_formats::warn::Warning>,
 }
 
 
@@ -679,7 +679,7 @@ fn ocr_pages_note(engine: ocr::OcrEngine, pages: usize, conf_sum: f32) -> String
 
 fn note_engine_version(
     engine: ocr::OcrEngine,
-    warnings: &mut Vec<crate::formats::warn::Warning>,
+    warnings: &mut Vec<sigha_formats::warn::Warning>,
 ) -> String {
     match ocr::digits_warning(engine, ocr::engine_version()) {
         Some(w) => {
@@ -818,7 +818,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
 
     
     
-    let mut doc_warnings: Vec<crate::formats::warn::Warning> = Vec::new();
+    let mut doc_warnings: Vec<sigha_formats::warn::Warning> = Vec::new();
     let mut text_note: Option<RepairNote> = None;
     let result = (|| -> Result<String, Refusal> {
         match (ik, ok) {
@@ -837,7 +837,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             
             
             if cut {
-                let w = crate::formats::warn::Warning::ImageIncomplete;
+                let w = sigha_formats::warn::Warning::ImageIncomplete;
                 let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, w.text());
                 doc_warnings.push(w);
                 return Ok(line);
@@ -910,7 +910,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
             })?;
             if cut {
-                let w = crate::formats::warn::Warning::ImageIncomplete;
+                let w = sigha_formats::warn::Warning::ImageIncomplete;
                 let line = format!("{} -> {}  [{}; {}]", a.input, out, dims, w.text());
                 doc_warnings.push(w);
                 return Ok(line);
@@ -958,7 +958,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             
             for o in &made {
                 for why in &o.pictures {
-                    doc_warnings.push(crate::formats::warn::Warning::PictureDropped {
+                    doc_warnings.push(sigha_formats::warn::Warning::PictureDropped {
                         page: o.page as u32,
                         why: why.clone(),
                     });
@@ -1151,7 +1151,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             
             for o in &made {
                 for why in &o.pictures {
-                    doc_warnings.push(crate::formats::warn::Warning::PictureDropped {
+                    doc_warnings.push(sigha_formats::warn::Warning::PictureDropped {
                         page: o.page as u32,
                         why: why.clone(),
                     });
@@ -1407,12 +1407,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 "docx" | "odt" | "epub" | "rtf" => {
                     let bytes = std::fs::read(&a.input)
                         .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
-                    let parsed = crate::formats::read_doc(&bytes)
+                    let parsed = sigha_formats::read_doc(&bytes)
                         .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
                     doc_warnings = parsed
                         .warnings
                         .iter()
-                        .filter_map(|w| crate::formats::warn::Warning::parse(w))
+                        .filter_map(|w| sigha_formats::warn::Warning::parse(w))
                         .collect();
                     warnings = parsed.warnings;
                     parsed.doc
@@ -1427,7 +1427,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 "md" => md_read::parse(&read_text_input(a, "md", &mut text_note)?),
                 "html" => {
                     let text = read_text_input(a, "html", &mut text_note)?;
-                    crate::formats::html::parse_doc(text.as_bytes(), crate::formats::html::Limits::DEFAULT)
+                    sigha_formats::html::parse_doc(text.as_bytes(), sigha_formats::html::Limits::DEFAULT)
                         .map_err(|e| Refusal::unreadable("html", e.to_string()))?
                 }
                 "csv" | "tsv" => {
@@ -1488,7 +1488,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     
                     
                     if !report.pictures_replaced.is_empty() {
-                        let w = crate::formats::warn::Warning::PictureReplaced {
+                        let w = sigha_formats::warn::Warning::PictureReplaced {
                             pictures: report.pictures_replaced,
                         };
                         warnings.push(w.text());

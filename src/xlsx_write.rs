@@ -352,7 +352,7 @@ fn pack(parts: &[Part], date1904: bool) -> Res<Vec<u8>> {
         ));
     }
     let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-    crate::formats::zip_write::zip(&refs).map_err(|e| format!("xlsx: {}", e))
+    sigha_formats::zip_write::zip(&refs).map_err(|e| format!("xlsx: {}", e))
 }
 
 
@@ -416,13 +416,13 @@ pub fn write(doc: &Doc) -> Res<Vec<u8>> {
 
 
 
-pub fn write_sheet(sheet: &crate::formats::xlsx::Sheet) -> Res<Vec<u8>> {
+pub fn write_sheet(sheet: &sigha_formats::xlsx::Sheet) -> Res<Vec<u8>> {
     
     pack(&[part_from_sheet(sheet, 1)], false)
 }
 
 
-pub fn write_book(book: &crate::formats::xlsx::Workbook) -> Res<Vec<u8>> {
+pub fn write_book(book: &sigha_formats::xlsx::Workbook) -> Res<Vec<u8>> {
     if book.sheets.is_empty() {
         return Err("xlsx: the workbook has no sheets to write".into());
     }
@@ -433,8 +433,8 @@ pub fn write_book(book: &crate::formats::xlsx::Workbook) -> Res<Vec<u8>> {
     pack(&parts, book.date1904)
 }
 
-fn part_from_sheet(sheet: &crate::formats::xlsx::Sheet, index: usize) -> Part {
-    use crate::formats::xlsx::CellKind;
+fn part_from_sheet(sheet: &sigha_formats::xlsx::Sheet, index: usize) -> Part {
+    use sigha_formats::xlsx::CellKind;
     let rows = sheet
         .rows
         .iter()
@@ -459,7 +459,7 @@ fn part_from_sheet(sheet: &crate::formats::xlsx::Sheet, index: usize) -> Part {
         name,
         rows,
         merges: sheet.merges.iter().map(|m| (m.first_row, m.first_col, m.last_row, m.last_col)).collect(),
-        rtl: matches!(sheet.direction, crate::formats::xlsx::Direction::Rtl),
+        rtl: matches!(sheet.direction, sigha_formats::xlsx::Direction::Rtl),
         hidden: sheet.hidden,
     }
 }

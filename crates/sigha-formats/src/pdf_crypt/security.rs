@@ -18,7 +18,7 @@ use super::aes::{cbc_decrypt_padded, cbc_encrypt_nopad};
 use super::md5::md5;
 use super::rc4::rc4;
 use super::sha2::{sha256, sha384, sha512};
-use crate::formats::Error;
+use crate::Error;
 
 
 type ObjectId = (u32, u16);

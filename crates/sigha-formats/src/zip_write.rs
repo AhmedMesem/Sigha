@@ -7,8 +7,8 @@
 
 
 
-use crate::formats::crc::crc32;
-use crate::formats::deflate;
+use crate::crc::crc32;
+use crate::deflate;
 
 pub const MAX_ENTRIES: usize = 20_000;
 

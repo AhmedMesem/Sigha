@@ -323,7 +323,7 @@ pub fn identify(path: &str) -> Result<Identified, String> {
 
 
 fn refine_zip(path: &str) -> Option<Sniff> {
-    let names = crate::formats::compat::zip_names(path, 400)?;
+    let names = sigha_formats::compat::zip_names(path, 400)?;
     let has = |n: &str| names.iter().any(|x| x == n);
     if has("word/document.xml") {
         return Some(Sniff { kind: "docx", format: "zip (docx)", ext: "docx" });
@@ -336,7 +336,7 @@ fn refine_zip(path: &str) -> Option<Sniff> {
     }
     if has("mimetype") {
         
-        let mime = crate::formats::compat::read_part(path, "mimetype")
+        let mime = sigha_formats::compat::read_part(path, "mimetype")
             .ok()
             .flatten()
             .unwrap_or_default();

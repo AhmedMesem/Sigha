@@ -170,7 +170,7 @@ fn pack(slides: &[Slide]) -> Res<Vec<u8>> {
         files.push((format!("ppt/slides/slide{i}.xml"), slide.into_bytes()));
     }
     let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-    crate::formats::zip_write::zip(&refs).map_err(|e| format!("pptx: {}", e))
+    sigha_formats::zip_write::zip(&refs).map_err(|e| format!("pptx: {}", e))
 }
 
 

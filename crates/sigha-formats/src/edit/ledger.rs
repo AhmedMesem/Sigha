@@ -5,7 +5,7 @@
 
 
 
-use crate::formats::edit::model::Address;
+use crate::edit::model::Address;
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

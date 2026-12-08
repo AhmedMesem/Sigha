@@ -740,7 +740,7 @@ fn reread_digits(
 pub fn digits_warning(
     engine: OcrEngine,
     version: Option<(u32, u32)>,
-) -> Option<crate::formats::warn::Warning> {
+) -> Option<sigha_formats::warn::Warning> {
     if engine != OcrEngine::Tesseract {
         return None;
     }
@@ -748,7 +748,7 @@ pub fn digits_warning(
     if (major, minor) >= DIGITS_FIRST_GOOD {
         return None;
     }
-    Some(crate::formats::warn::Warning::OcrEngineDigits { major, minor })
+    Some(sigha_formats::warn::Warning::OcrEngineDigits { major, minor })
 }
 
 pub fn system_langs() -> Vec<String> {

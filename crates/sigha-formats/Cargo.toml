@@ -1,0 +1,10 @@
+[package]
+name = "sigha-formats"
+version = "0.1.0"
+edition = "2024"
+description = "Document formats: readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, PPTX, HTML, Markdown, CSV and the document model"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }

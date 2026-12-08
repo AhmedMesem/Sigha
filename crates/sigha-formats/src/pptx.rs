@@ -15,11 +15,11 @@
 
 
 
-use crate::formats::images::{self, ImageBudget};
-use crate::formats::opc::{self, Package, Rels};
-use crate::formats::xml::El;
-use crate::formats::{Error, Parsed};
-use crate::base::model::{Block, Doc, Inline, plain};
+use crate::images::{self, ImageBudget};
+use crate::opc::{self, Package, Rels};
+use crate::xml::El;
+use crate::{Error, Parsed};
+use sigha_base::model::{Block, Doc, Inline, plain};
 
 
 pub const MAX_LEVEL: u8 = 8;

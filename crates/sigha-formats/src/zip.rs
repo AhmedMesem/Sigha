@@ -12,8 +12,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::formats::crc::crc32;
-use crate::formats::inflate::{InflateError, inflate};
+use crate::crc::crc32;
+use crate::inflate::{InflateError, inflate};
 
 const EOCD: &[u8; 4] = b"PK\x05\x06";
 const EOCD64_LOCATOR: &[u8; 4] = b"PK\x06\x07";
@@ -305,13 +305,13 @@ impl<'a> Archive<'a> {
             if self.strict {
                 return Err(bad("size does not match the directory"));
             }
-            self.warnings.push(crate::formats::warn::Warning::SizeMismatch { name: e.name.clone() }.text());
+            self.warnings.push(crate::warn::Warning::SizeMismatch { name: e.name.clone() }.text());
         }
         if crc32(&out) != e.crc {
             if self.strict {
                 return Err(bad("checksum does not match"));
             }
-            self.warnings.push(crate::formats::warn::Warning::ChecksumMismatch { name: e.name.clone() }.text());
+            self.warnings.push(crate::warn::Warning::ChecksumMismatch { name: e.name.clone() }.text());
         }
         self.used = self.used.saturating_add(out.len() as u64);
         Ok(out)
@@ -394,7 +394,7 @@ fn eocd_at(bytes: &[u8]) -> Option<usize> {
 
 
 pub fn read_directory(bytes: &[u8]) -> Result<Vec<Part>, String> {
-    let limits = crate::formats::compat::LIMITS;
+    let limits = crate::compat::LIMITS;
     let eocd = eocd_at(bytes).ok_or("not a ZIP archive: no end-of-central-directory record")?;
     let count = u64::from(u16_at(bytes, eocd + 10).ok_or("the end-of-central-directory record is cut short")?);
     let cd_size = u64::from(u32_at(bytes, eocd + 12).ok_or("the end-of-central-directory record is cut short")?);
@@ -456,9 +456,9 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     for (i, entry) in entries.iter().enumerate() {
         let offset = out.len();
         if i == replace {
-            let mut scratch = crate::base::deflate::Scratch::new();
+            let mut scratch = sigha_base::deflate::Scratch::new();
             
-            let compressed = crate::base::deflate::enc::deflate_with(content, &mut scratch);
+            let compressed = sigha_base::deflate::enc::deflate_with(content, &mut scratch);
             let crc = crc32(content);
             let lh = entry.local;
             let name_len = usize::from(u16_at(bytes, lh + 26).ok_or("a local header is damaged")?);

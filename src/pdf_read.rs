@@ -2,8 +2,8 @@
 
 use crate::pdf_page_images::{self, deref, float_of, int_of, Oid};
 use crate::util::Res;
-use crate::formats::pdf_text::{PageBody, PageCause, PageOutcome as TextPageOutcome};
-use crate::formats::pdf::{Dict, Obj, Pdf, Stream};
+use sigha_formats::pdf_text::{PageBody, PageCause, PageOutcome as TextPageOutcome};
+use sigha_formats::pdf::{Dict, Obj, Pdf, Stream};
 
 pub fn page_count(path: &str) -> Res<usize> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
@@ -25,7 +25,7 @@ pub fn page_count(path: &str) -> Res<usize> {
 
 fn crate_text(path: &str) -> Res<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
-    crate::formats::pdf_text::extract(&bytes).map_err(|e| format!("{}: {}", path, e))
+    sigha_formats::pdf_text::extract(&bytes).map_err(|e| format!("{}: {}", path, e))
 }
 
 
@@ -956,7 +956,7 @@ pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, bool) {
     let Ok(bytes) = std::fs::read(path) else {
         return (Vec::new(), false);
     };
-    match crate::formats::pdf_text::extract_pages(&bytes) {
+    match sigha_formats::pdf_text::extract_pages(&bytes) {
         Ok((p, stats)) => (p, stats.rebuilt),
         Err(_) => (Vec::new(), false),
     }

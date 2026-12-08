@@ -18,9 +18,9 @@
 
 use std::collections::HashMap;
 
-use crate::formats::images::{self, ImageBudget};
-use crate::formats::{Error, Parsed};
-use crate::base::model::{Block, Doc, Inline};
+use crate::images::{self, ImageBudget};
+use crate::{Error, Parsed};
+use sigha_base::model::{Block, Doc, Inline};
 
 const MAX_INPUT: usize = 32 << 20;
 const MAX_GROUP_DEPTH: usize = 256;

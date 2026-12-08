@@ -3,7 +3,7 @@
 
 use crate::model::*;
 use crate::util::Res;
-use crate::formats::xml;
+use sigha_formats::xml;
 
 fn slide_no(name: &str) -> u32 {
     name.rsplit('/')
@@ -21,7 +21,7 @@ fn slide_no(name: &str) -> u32 {
 
 
 
-fn slide_order(zip: &mut crate::formats::compat::Zip, present: &[String]) -> Option<Vec<String>> {
+fn slide_order(zip: &mut sigha_formats::compat::Zip, present: &[String]) -> Option<Vec<String>> {
     let pres = zip.read_part("pptx", "ppt/presentation.xml").ok()??;
     let rels = zip.read_part("pptx", "ppt/_rels/presentation.xml.rels").ok()??;
     let mut target_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
@@ -77,7 +77,7 @@ pub fn read(path: &str) -> Res<Doc> {
 
 pub fn read_noted(path: &str) -> Res<(Doc, Vec<String>)> {
     let _prof = crate::prof::guard(crate::prof::PARSE);
-    let mut zip = crate::formats::compat::Zip::open(path)?;
+    let mut zip = sigha_formats::compat::Zip::open(path)?;
     let mut names: Vec<String> = zip
         .names()
         .into_iter()

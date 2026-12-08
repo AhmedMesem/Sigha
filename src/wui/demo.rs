@@ -772,9 +772,9 @@ struct PdfFacts {
 
 fn pdf_facts(path: &str) -> Result<PdfFacts, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let pdf = match crate::formats::pdf::Pdf::open(&bytes) {
+    let pdf = match sigha_formats::pdf::Pdf::open(&bytes) {
         Ok(p) => p,
-        Err(crate::formats::Error::Encrypted) => {
+        Err(sigha_formats::Error::Encrypted) => {
             return Ok(PdfFacts { pages: 0, unread: 0, locked: true });
         }
         Err(e) => return Err(format!("{path}: {e}")),
@@ -6467,7 +6467,7 @@ lane: 0.0,
                 
                 
                 
-                let mut seen: Vec<std::mem::Discriminant<crate::formats::warn::Warning>> = Vec::new();
+                let mut seen: Vec<std::mem::Discriminant<sigha_formats::warn::Warning>> = Vec::new();
                 for w in &o.warnings {
                     let d = std::mem::discriminant(w);
                     if seen.contains(&d) {

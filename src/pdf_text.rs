@@ -10,7 +10,7 @@
 use crate::script;
 use crate::util::Res;
 use crate::pdf_access::{self as acc, Oid};
-use crate::formats::pdf::{Dict, Obj, Page as RawPage, Pdf};
+use sigha_formats::pdf::{Dict, Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
 
 use crate::base::glyph_data;
@@ -43,15 +43,15 @@ pub(crate) fn tokenize(data: &[u8]) -> Vec<Tok> {
 
 
 
-pub(crate) fn try_tokenize(data: &[u8]) -> Result<Vec<Tok>, crate::formats::Error> {
+pub(crate) fn try_tokenize(data: &[u8]) -> Result<Vec<Tok>, sigha_formats::Error> {
     tokenize_at(data, 0)
 }
 
-fn tokenize_at(data: &[u8], depth: usize) -> Result<Vec<Tok>, crate::formats::Error> {
-    if depth > crate::formats::pdf::MAX_DEPTH {
-        return Err(crate::formats::Error::Limit {
+fn tokenize_at(data: &[u8], depth: usize) -> Result<Vec<Tok>, sigha_formats::Error> {
+    if depth > sigha_formats::pdf::MAX_DEPTH {
+        return Err(sigha_formats::Error::Limit {
             what: "content-stream array nesting",
-            limit: crate::formats::pdf::MAX_DEPTH as u64,
+            limit: sigha_formats::pdf::MAX_DEPTH as u64,
         });
     }
     let mut out = Vec::new();
@@ -232,7 +232,7 @@ fn read_array(
     data: &[u8],
     start: usize,
     depth: usize,
-) -> Result<(Vec<Tok>, usize), crate::formats::Error> {
+) -> Result<(Vec<Tok>, usize), sigha_formats::Error> {
     
     let mut i = start + 1;
     let n = data.len();
@@ -786,7 +786,7 @@ pub(crate) fn embedded_simple_cff(doc: &Pdf, id: Oid) -> Option<SimpleCff> {
     if program.is_cid() {
         return None;
     }
-    let code_to_gid = crate::formats::pdf_cff::simple_code_to_gid(doc, &d, &data)?;
+    let code_to_gid = sigha_formats::pdf_cff::simple_code_to_gid(doc, &d, &data)?;
     Some(SimpleCff { program, data, code_to_gid })
 }
 

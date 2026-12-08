@@ -5,8 +5,8 @@
 
 
 
-use crate::formats::edit::ledger::{Feature, Ledger};
-use crate::formats::edit::model::{EditDoc, Limits, Source};
+use crate::edit::ledger::{Feature, Ledger};
+use crate::edit::model::{EditDoc, Limits, Source};
 
 
 
@@ -63,5 +63,5 @@ pub trait FormatAdapter {
 
     
     
-    fn project(&self, doc: &EditDoc) -> crate::base::model::Doc;
+    fn project(&self, doc: &EditDoc) -> sigha_base::model::Doc;
 }

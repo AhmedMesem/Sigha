@@ -18,13 +18,13 @@
 
 
 
-use crate::formats::edit::adapter::{Capabilities, FormatAdapter, Res, WriteOptions, Written};
-use crate::formats::edit::ledger::{Feature, Fidelity, Ledger};
-use crate::formats::edit::model::{
+use crate::edit::adapter::{Capabilities, FormatAdapter, Res, WriteOptions, Written};
+use crate::edit::ledger::{Feature, Fidelity, Ledger};
+use crate::edit::model::{
     Address, EditDoc, Limits, Node, NodeId, NodeKind, PartId, PartKind, Props, Retained, Run, Source, Span, Tree, WordProps,
 };
-use crate::formats::zip;
-use crate::formats::opc::{Limits as OpcLimits, Package};
+use crate::zip;
+use crate::opc::{Limits as OpcLimits, Package};
 
 pub const FAMILY: &str = "docx";
 
@@ -186,8 +186,8 @@ impl FormatAdapter for Docx {
         ledger
     }
 
-    fn project(&self, doc: &EditDoc) -> crate::base::model::Doc {
-        let mut out = crate::base::model::Doc::new();
+    fn project(&self, doc: &EditDoc) -> sigha_base::model::Doc {
+        let mut out = sigha_base::model::Doc::new();
         for id in doc.tree.roots() {
             project_node(doc, *id, &mut out.blocks);
         }
@@ -198,8 +198,8 @@ impl FormatAdapter for Docx {
 
 
 
-fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<crate::base::model::Block>) {
-    use crate::base::model::{Block, Cell, Inline};
+fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<sigha_base::model::Block>) {
+    use sigha_base::model::{Block, Cell, Inline};
     let Some(node) = doc.tree.get(id) else { return };
     match node.kind {
         NodeKind::Text => {
@@ -278,7 +278,7 @@ pub fn source_from_bytes(raw: &[u8]) -> Res<Source> {
         let bytes = pkg.get(&entry.name).map_err(|e| format!("{}: {e}", entry.name))?.ok_or_else(|| {
             format!("{} is in the directory but its bytes could not be read", entry.name)
         })?;
-        parts.push(crate::formats::edit::model::Part::new(&entry.name, part_kind(&entry.name), bytes));
+        parts.push(crate::edit::model::Part::new(&entry.name, part_kind(&entry.name), bytes));
     }
     Ok(Source::with_container(parts, raw.to_vec()))
 }

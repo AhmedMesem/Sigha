@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
  "sigha-codecs",
+ "sigha-formats",
 ]
 
 [[package]]
@@ -16,6 +17,13 @@ version = "0.1.0"
 
 [[package]]
 name = "sigha-codecs"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
+
+[[package]]
+name = "sigha-formats"
 version = "0.1.0"
 dependencies = [
  "sigha-base",

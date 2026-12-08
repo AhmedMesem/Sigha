@@ -13,9 +13,9 @@
 
 
 
-pub use crate::base::deflate::crc;
-pub use crate::base::deflate::deflate;
-pub use crate::base::deflate::inflate;
+pub use sigha_base::deflate::crc;
+pub use sigha_base::deflate::deflate;
+pub use sigha_base::deflate::inflate;
 
 pub mod compat;
 pub mod docx;
@@ -151,7 +151,7 @@ pub fn read_text(bytes: &[u8]) -> Result<String, Error> {
 
 #[derive(Debug)]
 pub struct Parsed {
-    pub doc: crate::base::model::Doc,
+    pub doc: sigha_base::model::Doc,
     
     pub warnings: Vec<String>,
 }

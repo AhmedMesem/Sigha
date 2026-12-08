@@ -153,7 +153,7 @@ pub struct Queue {
     repairs: Mutex<std::collections::HashMap<u64, crate::RepairNote>>,
     
     
-    warnings: Mutex<std::collections::HashMap<u64, Vec<crate::formats::warn::Warning>>>,
+    warnings: Mutex<std::collections::HashMap<u64, Vec<sigha_formats::warn::Warning>>>,
     
     
     
@@ -249,7 +249,7 @@ impl Queue {
     }
 
     
-    pub fn warnings(&self, id: u64) -> Vec<crate::formats::warn::Warning> {
+    pub fn warnings(&self, id: u64) -> Vec<sigha_formats::warn::Warning> {
         self.warnings.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned().unwrap_or_default()
     }
 

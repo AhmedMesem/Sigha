@@ -580,8 +580,8 @@ fn format_name(lang: Lang, kind_or_ext: &str) -> String {
 
 
 
-pub fn warning_words(lang: Lang, w: &crate::formats::warn::Warning) -> String {
-    use crate::formats::warn::Warning as W;
+pub fn warning_words(lang: Lang, w: &sigha_formats::warn::Warning) -> String {
+    use sigha_formats::warn::Warning as W;
     match (lang, w) {
         (Lang::En, W::NoteMissing) => "A note is referred to that the document does not have.".into(),
         (Lang::Ar, W::NoteMissing) => "المستند يشير إلى حاشية غير موجودة فيه.".into(),

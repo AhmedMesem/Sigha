@@ -24,10 +24,10 @@
 
 use std::collections::HashMap;
 
-use crate::formats::opc::{self, Package, Rels};
-use crate::formats::xml::El;
-use crate::formats::{Error, Parsed};
-use crate::base::model::{Block, Doc, plain};
+use crate::opc::{self, Package, Rels};
+use crate::xml::El;
+use crate::{Error, Parsed};
+use sigha_base::model::{Block, Doc, plain};
 
 
 pub const MAX_ROWS: usize = 100_000;

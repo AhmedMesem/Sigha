@@ -15,7 +15,7 @@
 use crate::model::*;
 use crate::script;
 use crate::util::{ensure_parent, Res};
-use crate::formats::zip_write::ZipWriter;
+use sigha_formats::zip_write::ZipWriter;
 use std::io::Write;
 
 const MIMETYPE: &str = "application/epub+zip";
@@ -173,7 +173,7 @@ fn identifier(title: &str, chapters: &[String]) -> String {
         buf.push(0);
         buf.extend_from_slice(c.as_bytes());
     }
-    let h = crate::formats::pdf_crypt::sha2::sha256(&buf);
+    let h = sigha_formats::pdf_crypt::sha2::sha256(&buf);
     let mut b = [0u8; 16];
     b.copy_from_slice(&h[..16]);
     b[6] = (b[6] & 0x0f) | 0x50;
