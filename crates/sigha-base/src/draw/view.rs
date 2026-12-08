@@ -508,6 +508,7 @@ mod tests {
             kind: Geometry::Line { a, b },
             handle: None,
             owner: None,
+            linetype_scale: 1.0,
             lineweight: crate::draw::LineWeight::Default,
         }
     }
@@ -520,7 +521,7 @@ mod tests {
 
     fn drawing_with(kind: Geometry) -> Drawing {
         let mut d = Drawing::new(drawing_convention(Unit::Millimetre));
-        d.entities.push(Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, lineweight: crate::draw::LineWeight::Default });
+        d.entities.push(Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, linetype_scale: 1.0, lineweight: crate::draw::LineWeight::Default });
         d
     }
 
@@ -610,6 +611,7 @@ mod tests {
             },
             handle: None,
             owner: None,
+            linetype_scale: 1.0,
             lineweight: crate::draw::LineWeight::Default,
         });
         let v = View::fit(([-1.0, -1.0], [11.0, 11.0]), 600.0, 600.0, 10.0);
