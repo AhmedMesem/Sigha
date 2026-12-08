@@ -1115,7 +1115,12 @@ fn upsample_rows(
                     (3 * s(r, ix) + s(r, (ix + 1).min(plane_w - 1)) + 2) >> 2
                 }
             } else {
-                s(r, x)
+                // Any ratio other than two falls back to the sample the column
+                // stands over. Without the division every column of the
+                // picture read the plane one for one, so a plane four times
+                // narrower was painted into the left quarter of the row and
+                // then repeated from its last sample across the rest.
+                s(r, x / hx)
             };
             mid[r * out_width + x] = v.clamp(0, 255) as u8;
         }
@@ -1285,5 +1290,24 @@ fn idct_ref_impl(block: &mut [i32; 64]) {
             }
             block[y * 8 + x] = (sum / 2.0).round() as i32;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::upsample_rows;
+
+    /// A chroma plane four times narrower than the picture, which is what a
+    /// 4:1:1 file carries: every column of the picture takes the sample it
+    /// falls under. The vertical direction divides the row index by the ratio
+    /// and the horizontal direction has to divide the column index by it too.
+    #[test]
+    fn a_chroma_plane_four_times_narrower_than_the_picture_repeats_each_sample_four_wide() {
+        let plane: Vec<u8> = vec![10, 60, 110, 160];
+        let out = upsample_rows(&plane, 4, 4, 1, 16, 1, 1, 4, 1, 1);
+        let want: Vec<u8> = vec![
+            10, 10, 10, 10, 60, 60, 60, 60, 110, 110, 110, 110, 160, 160, 160, 160,
+        ];
+        assert_eq!(out, want, "the chroma row is not repeated four columns wide");
     }
 }
