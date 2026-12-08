@@ -635,7 +635,17 @@ fn is_sign(c: char) -> bool {
 fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, para: u8) {
     debug_assert!(to <= chars.len() && to <= lv.len(), "merge_numeric_islands: to past an input");
     
-    let base = if para & 1 == 1 { para.saturating_add(1) } else { para };
+    // a number inside a right to left paragraph sits one level above it, and
+    // inside a left to right paragraph two levels above it, so the run it forms
+    // is lifted out of the surrounding text instead of being folded into it:
+    // folding it in leaves the space that separates it from the arabic run on
+    // the wrong side, where it is drawn as a gap at the far edge of the line
+    // instead of between the number and the word.
+    let base = if para & 1 == 1 {
+        para.saturating_add(1)
+    } else {
+        para.saturating_add(2)
+    };
     let mut i = from;
     while i < to {
         let start = if is_num(chars[i]) {
@@ -678,4 +688,47 @@ fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, 
         }
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runs(text: &str, dir: Dir) -> Vec<(bool, String)> {
+        visual_runs_dir(text, dir)
+            .into_iter()
+            .filter(|(_, s)| !s.is_empty())
+            .collect()
+    }
+
+    #[test]
+    fn a_space_between_an_arabic_run_and_a_following_number_stays_between_them() {
+        let text = "\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} 2026.pdf";
+        let got = runs(text, Dir::Ltr);
+        assert_eq!(
+            got,
+            vec![
+                (false, "2026".to_string()),
+                (true, format!("\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ")),
+                (false, ".pdf".to_string()),
+            ],
+            "the number comes first in a left to right paragraph, and the arabic run keeps its \
+             trailing space so the space is drawn between the two"
+        );
+    }
+
+    #[test]
+    fn the_same_name_in_a_right_to_left_paragraph_keeps_the_space_too() {
+        let text = "\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} 2026.pdf";
+        let got = runs(text, Dir::Rtl);
+        assert_eq!(
+            got,
+            vec![
+                (false, "pdf".to_string()),
+                (true, ".".to_string()),
+                (false, "2026".to_string()),
+                (true, format!("\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ")),
+            ]
+        );
+    }
 }
