@@ -32,6 +32,11 @@ pub struct TermView {
     /// Rows scrolled back from the live screen. Zero is the bottom, where the
     /// cursor is; anything above it shows what the terminal kept.
     pub scroll: usize,
+    /// Where the grid was last drawn and how big a cell is: origin x, origin y,
+    /// width, height, advance, line. A pointer arrives in window coordinates, so
+    /// the event path needs the rectangle the paint used rather than a second
+    /// guess at the layout.
+    pub rect: Rc<std::cell::Cell<(f32, f32, f32, f32, f32, f32)>>,
 }
 
 impl TermView {
@@ -74,6 +79,7 @@ impl Widget for TermView {
             return;
         };
         let Some(ascent) = ctx.engine.mono_ascent(TERM_PX) else { return };
+        self.rect.set((origin.0, origin.1, node.size.w, node.size.h, adv, line));
         let fg_default = rgb4(theme::TEXT_PRIMARY);
         let bg_default = rgb4(bg);
         let (rows_visible, cols_visible) = (
