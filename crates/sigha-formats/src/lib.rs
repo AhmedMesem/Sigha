@@ -5,6 +5,7 @@ pub use sigha_base::deflate::crc;
 pub use sigha_base::deflate::deflate;
 pub use sigha_base::deflate::inflate;
 
+pub mod axml;
 pub mod compat;
 pub mod docx;
 pub mod edit;
