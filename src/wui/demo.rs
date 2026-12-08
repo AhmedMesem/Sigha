@@ -2050,7 +2050,7 @@ impl Demo {
                 match st {
                     State::Done(line) => {
                         let warnings = self.queue.warnings(id);
-                        e.report = Some(crate::Outcome { line, repaired, warnings });
+                        e.report = Some(crate::Outcome { line, typed: None, repaired, warnings });
                     }
                     State::Failed(why) => e.refusal = Some(why),
                     _ => {}
@@ -5355,7 +5355,7 @@ lane: 0.0,
         if let Some(f) = self.entry_for(path) {
             if let Some(o) = f.report.as_ref() {
                 
-                notes.push((card_line(&o.line, &|n| crate::wui::strings::counted(self.ui_lang, crate::wui::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
+                notes.push((card_line(&o.sentence(), &|n| crate::wui::strings::counted(self.ui_lang, crate::wui::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
                 
                 let mut seen: Vec<std::mem::Discriminant<sigha_formats::warn::Warning>> = Vec::new();
                 for w in &o.warnings {

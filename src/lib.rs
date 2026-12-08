@@ -512,20 +512,121 @@ pub struct RepairNote {
     pub copy: String,
 }
 
+/// What a conversion did, as kinds and numbers rather than a sentence.
+///
+/// The window draws this in the reader's language, so a branch that has been
+/// converted returns one of these instead of building its own sentence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Done {
+    /// The file the conversion read.
+    pub input: String,
+    /// The file the conversion wrote, after any name it had to free.
+    pub output: String,
+    /// The facts the sentence spells out, in the order they are read.
+    pub details: Vec<Detail>,
+}
+
+/// One fact about a finished conversion, with its numbers still separate.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Detail {
+    /// The size of the picture that was written.
+    Pixels { w: u32, h: u32 },
+    /// How many pages were written.
+    Pages { n: usize },
+    /// How many files were written into a directory.
+    Files { n: usize },
+    /// How many frames were written, and where the single one was taken.
+    Frames { n: usize, at: Option<f32> },
+    /// Text was read from pixels by an engine, which is a different claim from
+    /// reading a text layer, so it says which engine and how sure it was.
+    Ocr {
+        engine: crate::ocr::OcrEngine,
+        pages: usize,
+        confidence: Option<f32>,
+    },
+    /// The characters came from a reading of the page, not from the file.
+    TextFromPixels,
+    /// The characters came from the document's own text layer.
+    TextLayer { pages: usize },
+    /// The shape that was written, counted.
+    Mesh { vertices: usize, triangles: usize },
+}
+
+impl Done {
+    /// The sentence this outcome reads as today, in English.
+    ///
+    /// It exists for two reasons: a branch that starts filling the typed value
+    /// can be proved to say exactly what its sentence said, and the window has
+    /// something to draw until every branch is converted. It is not the final
+    /// renderer; that one reads the interface's own table, and it arrives with
+    /// the languages.
+    pub fn line(&self) -> String {
+        let mut s = format!("{} -> {}", self.input, self.output);
+        if !self.details.is_empty() {
+            let parts: Vec<String> = self.details.iter().map(Detail::text).collect();
+            s.push_str(&format!("  [{}]", parts.join("; ")));
+        }
+        s
+    }
+}
+
+impl Detail {
+    fn text(&self) -> String {
+        match self {
+            Detail::Pixels { w, h } => format!("{w}x{h}"),
+            Detail::Pages { n } => format!("{n} page(s)"),
+            Detail::Files { n } => format!("{n} file(s)"),
+            Detail::Frames { n, at } => match at {
+                Some(t) => format!("{n} frame at {t:.3}s"),
+                None => format!("{n} frame(s)"),
+            },
+            Detail::Ocr { engine, pages, confidence } => match (engine, confidence) {
+                (crate::ocr::OcrEngine::Qari, _) => format!("qari ocr {pages} page(s)"),
+                (_, Some(c)) => format!("ocr {pages} page(s), confidence {c:.0}%"),
+                (_, None) => format!("ocr {pages} page(s)"),
+            },
+            Detail::TextFromPixels => "text read from pixels".to_string(),
+            Detail::TextLayer { pages } => format!("text layer {pages} page(s)"),
+            Detail::Mesh { vertices, triangles } => {
+                format!("{vertices} vertices, {triangles} triangles")
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
+    /// The sentence the branch built. Temporary: patch six of this series
+    /// deletes it, and with it every branch that still builds one.
     pub line: String,
+    /// What the branch did, when it has been converted to say it as a kind.
+    pub typed: Option<Done>,
     pub repaired: Option<RepairNote>,
     
     pub warnings: Vec<sigha_formats::warn::Warning>,
 }
 
+impl Outcome {
+    /// The sentence to show for this outcome.
+    ///
+    /// The typed value wins when a branch filled it, and the line stands in
+    /// while branches are still being converted. This fallback is temporary:
+    /// patch six of this series deletes it, so that a tree cannot look
+    /// converted while half of it still speaks prose.
+    pub fn sentence(&self) -> String {
+        match &self.typed {
+            Some(d) => d.line(),
+            None => self.line.clone(),
+        }
+    }
+}
+
 pub fn convert(a: &Args) -> Res<String> {
     convert_detailed(a).map_err(|r| r.text).map(|o| match &o.repaired {
         
-        Some(r) if r.copy == a.input => format!("{}  [{}]", o.line, r.sentence),
-        Some(r) => format!("{}  [{}; repaired copy is {}]", o.line, r.sentence, r.copy),
-        None => o.line,
+        Some(r) if r.copy == a.input => format!("{}  [{}]", o.sentence(), r.sentence),
+        Some(r) => format!("{}  [{}; repaired copy is {}]", o.sentence(), r.sentence, r.copy),
+        None => o.sentence(),
     })
 }
 
@@ -1440,7 +1541,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         }
     }
     crate::prof::report();
-    result.map(|line| Outcome { line, repaired: text_note, warnings: doc_warnings })
+    result.map(|line| Outcome { line, typed: None, repaired: text_note, warnings: doc_warnings })
 }
 
 fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusal> {
