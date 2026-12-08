@@ -971,8 +971,39 @@ struct FileEntry {
     job: Option<u64>,
 }
 
+/// The name a row and a tab are found by. Two files whose names match would
+/// share one tab and one set of lookups, so a name that is already taken is
+/// qualified with the folder it came from, and one still taken after that gets
+/// a number. Every path that enters the list comes through here.
+fn unique_name(abs: &std::path::Path, taken: &[String]) -> String {
+    let base = abs
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| abs.to_string_lossy().into_owned());
+    if !taken.iter().any(|t| *t == base) {
+        return base;
+    }
+    let folder = abs
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let qualified = if folder.is_empty() {
+        base.clone()
+    } else {
+        format!("{folder}/{base}")
+    };
+    let mut cand = qualified.clone();
+    let mut n = 2usize;
+    while taken.iter().any(|t| *t == cand) {
+        cand = format!("{qualified} ({n})");
+        n += 1;
+    }
+    cand
+}
+
 impl FileEntry {
-    fn new(p: &std::path::Path) -> FileEntry {
+    fn new(p: &std::path::Path, taken: &[String]) -> FileEntry {
         
         let abs = if p.is_absolute() {
             p.to_path_buf()
@@ -981,10 +1012,7 @@ impl FileEntry {
                 .map(|d| d.join(p))
                 .unwrap_or_else(|_| p.to_path_buf())
         };
-        let name = abs
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| abs.to_string_lossy().into_owned());
+        let name = unique_name(&abs, taken);
         FileEntry {
             path: abs,
             name,
@@ -1339,10 +1367,14 @@ impl Demo {
             
             let demo_dir = demo_dir();
             seed_demo_files(&demo_dir);
-            DEMO_NAMES
-                .iter()
-                .map(|n| FileEntry::new(&demo_dir.join(n)))
-                .collect()
+            let mut taken: Vec<String> = Vec::new();
+            let mut out = Vec::new();
+            for n in DEMO_NAMES.iter() {
+                let e = FileEntry::new(&demo_dir.join(n), &taken);
+                taken.push(e.name.clone());
+                out.push(e);
+            }
+            out
         };
         let mut d = Demo {
             frames_rendered: 0,
@@ -1654,7 +1686,7 @@ impl Demo {
                     let _ = std::fs::create_dir_all(&demo_dir);
                     seed_demo_files(&demo_dir);
                     let path = demo_dir.join(DEMO_NAMES[0]);
-                    d.files.push(FileEntry::new(&path));
+                    d.files.push(d.entry(&path));
                     d.selected = vec![d.files.len() - 1];
                     d.set_editing(true);
                     d.open_paragraph_editor(&path.to_string_lossy());
@@ -1699,7 +1731,7 @@ impl Demo {
                 "targets" => {
                     d.compact = false;
                     if let Some(p) = demo_doc() {
-                        d.files.insert(0, FileEntry::new(&p));
+                        d.files.insert(0, d.entry(&p));
                         let n = d.files[0].name.clone();
                         d.open_tab(&n);
                         d.selected = vec![0];
@@ -1715,7 +1747,7 @@ impl Demo {
                     d.compact = false;
                     match demo_doc() {
                         Some(p) => {
-                            d.files.insert(0, FileEntry::new(&p));
+                            d.files.insert(0, d.entry(&p));
                             let n = d.files[0].name.clone();
                             d.open_tab(&n);
                         }
@@ -1729,7 +1761,7 @@ impl Demo {
                     d.compact = false;
                     match demo_doc() {
                         Some(p) => {
-                            d.files.insert(0, FileEntry::new(&p));
+                            d.files.insert(0, d.entry(&p));
                             let n = d.files[0].name.clone();
                             d.open_tab(&n);
                         }
@@ -1750,7 +1782,7 @@ impl Demo {
                     if let Ok(bytes) = std::fs::read(&src) {
                         let _ = std::fs::write(&lie, bytes);
                     }
-                    d.files.insert(0, FileEntry::new(&lie));
+                    d.files.insert(0, d.entry(&lie));
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
@@ -1767,7 +1799,7 @@ impl Demo {
                     for n in ["تقرير-متضرر.md", "تقرير-متضرر-2.md", "تقرير-متضرر.pdf.bak"] {
                         let _ = std::fs::remove_file(dir.join(n));
                     }
-                    d.files.insert(0, FileEntry::new(&bad));
+                    d.files.insert(0, d.entry(&bad));
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
@@ -1788,7 +1820,7 @@ impl Demo {
                     args.input = bad.to_string_lossy().into_owned();
                     args.target = out.to_string_lossy().into_owned();
                     let report = crate::convert_detailed(&args).ok();
-                    let mut e = FileEntry::new(&bad);
+                    let mut e = d.entry(&bad);
                     e.report = report;
                     d.files.insert(0, e);
                     let n = d.files[0].name.clone();
@@ -1801,13 +1833,13 @@ impl Demo {
                     let _ = std::fs::create_dir_all(&dir);
                     let p = dir.join("تقرير-صفحتان.pdf");
                     let _ = std::fs::write(&p, pdf_with_one_unread_page());
-                    d.files.insert(0, FileEntry::new(&p));
+                    d.files.insert(0, d.entry(&p));
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
                 "broken" => {
                     let p = demo_dir().join("تقرير-الربع.pdf");
-                    d.files.insert(0, FileEntry::new(&p));
+                    d.files.insert(0, d.entry(&p));
                     let n = d.files[0].name.clone();
                     d.open_tab(&n);
                 }
@@ -1876,7 +1908,7 @@ impl Demo {
                 
                 "latin" => {
                     let dir = demo_dir();
-                    d.files.insert(0, FileEntry::new(&dir.join("report.pdf")));
+                    d.files.insert(0, d.entry(&dir.join("report.pdf")));
                 }
                 "menu" => {
                     d.menu_open = true;
@@ -2009,13 +2041,18 @@ impl Demo {
         }
     }
 
+    fn entry(&self, p: &std::path::Path) -> FileEntry {
+        let taken: Vec<String> = self.files.iter().map(|f| f.name.clone()).collect();
+        FileEntry::new(p, &taken)
+    }
+
     fn add_paths(&mut self, paths: &[std::path::PathBuf]) {
         if paths.is_empty() {
             return;
         }
         let before = self.files.len();
         for p in paths {
-            self.files.insert(0, FileEntry::new(p));
+            self.files.insert(0, self.entry(p));
         }
         let added = self.files.len() - before;
         for i in 0..added {
@@ -2044,7 +2081,7 @@ impl Demo {
         let name = match self.files.iter().find(|f| f.path == *path) {
             Some(f) => f.name.clone(),
             None => {
-                let entry = FileEntry::new(path);
+                let entry = self.entry(path);
                 let name = entry.name.clone();
                 self.files.insert(0, entry);
                 name
@@ -2376,7 +2413,7 @@ impl Demo {
             return;
         }
         self.files
-            .insert(0, FileEntry::new(std::path::Path::new(p)));
+            .insert(0, self.entry(std::path::Path::new(p)));
         self.hover_file = None;
         self.notice = None;
         
@@ -7825,5 +7862,75 @@ mod preview_tests {
         assert!(!store.busy(drawn), "once drawn, the store is quiet");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn a_taken_name_is_qualified_with_the_folder_it_came_from() {
+        let p = |s: &str| std::path::PathBuf::from(s);
+        assert_eq!(unique_name(&p("/a/notes.txt"), &[]), "notes.txt");
+        let taken = vec!["notes.txt".to_string()];
+        assert_eq!(unique_name(&p("/b/notes.txt"), &taken), "b/notes.txt");
+        let taken = vec!["notes.txt".to_string(), "b/notes.txt".to_string()];
+        assert_eq!(unique_name(&p("/c/notes.txt"), &taken), "c/notes.txt");
+        // the same folder twice is still two files, so the name gets a number
+        assert_eq!(unique_name(&p("/b/notes.txt"), &taken), "b/notes.txt (2)");
+    }
+
+    #[test]
+    fn two_same_named_files_keep_their_own_rows_and_tabs() {
+        let root = std::env::temp_dir().join(format!("sigha-name-test-{}", std::process::id()));
+        let one = root.join("one");
+        let two = root.join("two");
+        std::fs::create_dir_all(&one).expect("a scratch dir");
+        std::fs::create_dir_all(&two).expect("a scratch dir");
+        let first = one.join("notes.txt");
+        let second = two.join("notes.txt");
+        std::fs::write(&first, "a\n").expect("a file");
+        std::fs::write(&second, "bb\n").expect("a file");
+
+        let mut d = Demo::assemble_with(
+            None,
+            false,
+            Launch {
+                plain: true,
+                remembered: None,
+                persist: false,
+            },
+        );
+        let tabs_before = d.tabs.len();
+        d.add_paths(&[first.clone(), second.clone()]);
+
+        assert_eq!(d.files.len(), 2, "two files, two rows");
+        assert_ne!(
+            d.files[0].name, d.files[1].name,
+            "two rows with one name share every lookup by name"
+        );
+        // each row still points at its own file, so the size it shows and the
+        // preview it opens are its own
+        assert!(d.files.iter().any(|f| f.path == first));
+        assert!(d.files.iter().any(|f| f.path == second));
+        let sizes: Vec<u64> = d
+            .files
+            .iter()
+            .map(|f| std::fs::metadata(&f.path).expect("the file").len())
+            .collect();
+        assert_ne!(sizes[0], sizes[1], "the two files are not the same size");
+        assert_eq!(
+            d.tabs.len(),
+            tabs_before + 2,
+            "each file opens its own tab instead of sharing one"
+        );
+        for f in &d.files {
+            assert!(
+                d.tabs.iter().any(|t| *t == f.name),
+                "no tab named {:?}: the row and its tab disagree",
+                f.name
+            );
+        }
     }
 }

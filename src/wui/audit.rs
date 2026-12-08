@@ -95,6 +95,7 @@ pub const HOLES: &[(&str, &str)] = &[];
 
 pub const PDF_BYTES: &str = "pdf syntax: bytes of a file the demo scene builds, not words the window shows";
 pub const SAMPLE: &str = "sample content: the document the demo previews, not the window's own words";
+pub const NAMED: &str = "a file name the window shows: what it says is the file's own name, not a sentence from the table";
 pub const TEST_SAMPLE: &str = "a document sentence a test wraps or measures: test input, never drawn by the window";
 pub const SPECIMEN: &str = "a specimen sheet in the demo build: it labels the sample being measured, not the interface";
 pub const TRACE: &str = "a trace line, printed on the error stream when tracing is asked for";
@@ -137,6 +138,7 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("app mark", SPECIMEN),
     ("width {w:.1}\n", CONSOLE),
     ("{name} \u{b7} {size}", JOINED),
+    ("{qualified} ({n})", NAMED),
     ("{cur} {word}", JOINED),
     ("الفاتورة 2026.pdf", SAMPLE),
     ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", TEST_SAMPLE),
