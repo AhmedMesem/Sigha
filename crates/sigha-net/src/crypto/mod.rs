@@ -15,6 +15,7 @@
 
 pub mod aead;
 pub mod chacha;
+pub mod curve25519;
 pub mod hkdf;
 pub mod hmac;
 pub mod poly1305;
