@@ -1,0 +1,106 @@
+//! A tiled tiff, built here because the crate's writer has no tile path, so
+//! the tiled branch of the reader is reached by nothing else in the tree.
+//! The hand-built file must read back as the same pixels it was built from,
+//! otherwise the fixture is measuring the builder rather than the reader.
+
+use fileconv::pix::{Pix, Rgba8};
+
+const SIDE: u32 = 32;
+const TILE: u32 = 16;
+
+fn pixels() -> Vec<u8> {
+    Pix::Rgba8(Rgba8::from_fn(SIDE, SIDE, |x, y| {
+        [
+            (x * 7) as u8,
+            (y * 5) as u8,
+            ((x + y) * 3) as u8,
+            if (x + y) % 5 == 0 { 200 } else { 255 },
+        ]
+    }))
+    .to_rgba8()
+    .as_raw()
+    .to_vec()
+}
+
+fn entry(tag: u16, kind: u16, count: u32, value: u32) -> Vec<u8> {
+    let mut e = Vec::with_capacity(12);
+    e.extend_from_slice(&tag.to_le_bytes());
+    e.extend_from_slice(&kind.to_le_bytes());
+    e.extend_from_slice(&count.to_le_bytes());
+    e.extend_from_slice(&value.to_le_bytes());
+    e
+}
+
+/// 32x32 RGBA, four 16x16 tiles, uncompressed, little endian.
+fn tiled_tiff() -> Vec<u8> {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    let tags: usize = 12;
+    let ifd = 8usize;
+    let after_ifd = ifd + 2 + tags * 12 + 4;
+    let bits_at = after_ifd;
+    let offsets_at = bits_at + 8;
+    let counts_at = offsets_at + 16;
+    let tiles_at = counts_at + 16;
+
+    let src = pixels();
+    let tile_bytes = (TILE * TILE * 4) as usize;
+    let mut tiles: Vec<u8> = Vec::with_capacity(tile_bytes * 4);
+    for ty in 0..(SIDE / TILE) {
+        for tx in 0..(SIDE / TILE) {
+            for y in 0..TILE {
+                for x in 0..TILE {
+                    let sx = tx * TILE + x;
+                    let sy = ty * TILE + y;
+                    let at = ((sy * SIDE + sx) * 4) as usize;
+                    tiles.extend_from_slice(&src[at..at + 4]);
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<u8> = Vec::with_capacity(tiles_at + tiles.len());
+    out.extend_from_slice(b"II");
+    out.extend_from_slice(&42u16.to_le_bytes());
+    out.extend_from_slice(&(ifd as u32).to_le_bytes());
+    out.extend_from_slice(&(tags as u16).to_le_bytes());
+    out.extend(entry(256, SHORT, 1, SIDE));
+    out.extend(entry(257, SHORT, 1, SIDE));
+    out.extend(entry(258, SHORT, 4, bits_at as u32));
+    out.extend(entry(259, SHORT, 1, 1));
+    out.extend(entry(262, SHORT, 1, 2));
+    out.extend(entry(277, SHORT, 1, 4));
+    out.extend(entry(284, SHORT, 1, 1));
+    out.extend(entry(322, SHORT, 1, TILE));
+    out.extend(entry(323, SHORT, 1, TILE));
+    out.extend(entry(324, LONG, 4, offsets_at as u32));
+    out.extend(entry(325, LONG, 4, counts_at as u32));
+    // Without this the fourth sample is undefined and a reader that assumes
+    // three colour samples is right to: the control caught exactly that.
+    out.extend(entry(338, SHORT, 1, 2));
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for _ in 0..4 {
+        out.extend_from_slice(&8u16.to_le_bytes());
+    }
+    for i in 0..4u32 {
+        out.extend_from_slice(&((tiles_at + i as usize * tile_bytes) as u32).to_le_bytes());
+    }
+    for _ in 0..4u32 {
+        out.extend_from_slice(&(tile_bytes as u32).to_le_bytes());
+    }
+    out.extend_from_slice(&tiles);
+    out
+}
+
+#[test]
+fn a_tiled_tiff_reads_as_the_pixels_it_was_built_from() {
+    let good = tiled_tiff();
+    let want = pixels();
+    let pix = fileconv::imgconv::decode_bytes("tiled", &good).expect("the tiled file reads");
+    assert_eq!(pix.dimensions(), (SIDE, SIDE), "the tiled file reads at the wrong size");
+    let got = pix.to_rgba8();
+    let got = got.as_raw();
+    let differ = want.iter().zip(got.iter()).filter(|(a, b)| a != b).count();
+    assert_eq!(differ, 0, "{differ} of {} bytes differ from what was built", want.len());
+
+}
