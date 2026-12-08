@@ -231,20 +231,59 @@ fn dir_q(d: crate::base::bidi::Dir) -> u32 {
 
 impl TextEngine {
     
-    pub fn line_height(&self, px: f32) -> f32 {
-        let f = self.face(0);
+    /// Whether a piece of text is drawn with the Arabic face at all. Arabic
+    /// script is drawn with it, and everything else, including the digits and
+    /// the Latin words inside an Arabic paragraph, with the Latin face.
+    pub fn uses_arabic(text: &str) -> bool {
+        text.chars().any(crate::script::is_rtl)
+    }
+
+    /// The box one line of a face occupies at this size: its ascender, its
+    /// descender and its line gap.
+    fn face_box(&self, which: u8, px: f32) -> f32 {
+        let f = self.face(which);
         let upm = f.font.units_per_em() as f32;
         (f.font.ascender() - f.font.descender() + f.font.line_gap()) as f32 * px / upm
     }
 
-    pub fn ascent(&self, px: f32) -> f32 {
-        let f = self.face(0);
+    fn face_ascent(&self, which: u8, px: f32) -> f32 {
+        let f = self.face(which);
         f.font.ascender() as f32 * px / f.font.units_per_em() as f32
+    }
+
+    /// The box one line of this text occupies: the tallest of the faces the
+    /// text is drawn with. The text is the paragraph and not the line, because
+    /// the lines of a paragraph share one pitch: a height taken from each line
+    /// on its own makes a paragraph that mixes the two faces ragged.
+    pub fn line_height(&self, text: &str, px: f32) -> f32 {
+        self.line_box(Self::uses_arabic(text), px)
+    }
+
+    /// The box one line occupies when the Arabic face is one of the faces it is
+    /// drawn with. A caller that knows the answer from elsewhere, such as a
+    /// scene holding the two factors rather than the text, asks this.
+    pub fn line_box(&self, arabic: bool, px: f32) -> f32 {
+        let latin = self.face_box(1, px);
+        if arabic {
+            self.face_box(0, px).max(latin)
+        } else {
+            latin
+        }
+    }
+
+    /// The baseline the same faces stand on.
+    pub fn ascent(&self, text: &str, px: f32) -> f32 {
+        let latin = self.face_ascent(1, px);
+        if Self::uses_arabic(text) {
+            self.face_ascent(0, px).max(latin)
+        } else {
+            latin
+        }
     }
 
     pub fn measure(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
         let run = self.shape_run(text, dir, px, scale);
-        (run.advance, self.line_height(px))
+        (run.advance, self.line_height(text, px))
     }
 
     pub fn shape_run(&mut self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {

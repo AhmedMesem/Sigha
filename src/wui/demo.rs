@@ -828,9 +828,14 @@ fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
     (marker, right, body, rtl)
 }
 
-fn text_h(lh_factor: f32, text: &str, px: f32) -> f32 {
-    debug_assert!(lh_factor > 0.0, "scene sets lh_factor before build");
-    lh_factor * crate::wui::tree::text_px(text, px)
+fn text_h(lh: (f32, f32), text: &str, px: f32) -> f32 {
+    debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, "scene sets the line box before build");
+    let factor = if crate::wui::text::TextEngine::uses_arabic(text) {
+        lh.0
+    } else {
+        lh.1
+    };
+    factor * crate::wui::tree::text_px(text, px)
 }
 
 // The sentence says what kind of failure it was; the reason names the file and
@@ -938,7 +943,7 @@ pub struct Demo {
     
     tree_content: std::cell::Cell<f32>,
     
-    lh_factor: std::cell::Cell<f32>,
+    lh_factor: std::cell::Cell<(f32, f32)>,
     
     dd_open: Option<u8>,
     
@@ -1523,7 +1528,7 @@ impl Demo {
             tree_scroll: 0.0,
             tree_viewport: std::cell::Cell::new(0.0),
             tree_content: std::cell::Cell::new(0.0),
-            lh_factor: std::cell::Cell::new(0.0),
+            lh_factor: std::cell::Cell::new((0.0, 0.0)),
             dd_open: None,
             dd_scroll: 0.0,
             dd_highlight: 0,
@@ -6025,7 +6030,7 @@ measured: None,
         })
     }
 
-    fn preview_line(&self, line: &str, lh: f32) -> Box<dyn Widget> {
+    fn preview_line(&self, line: &str, lh: (f32, f32)) -> Box<dyn Widget> {
         const PX: f32 = 14.0;
         const MARKER_W: f32 = 22.0;
         // one decision for the whole line: a marker belongs to the line, so it
@@ -7584,7 +7589,8 @@ measured: None,
                 self.scroll_list(-step * ROW_STEP);
             }
         }
-        self.lh_factor.set(engine.line_height(1.0));
+        self.lh_factor
+            .set((engine.line_box(true, 1.0), engine.line_box(false, 1.0)));
         let tree = self.build(now_secs, size);
         let mut cmds = Vec::new();
         let mut uploads = 0u32;

@@ -302,7 +302,8 @@ impl Widget for Text {
 
     fn paint(&self, ctx: &mut Ctx, node: &Node, origin: (f32, f32), out: &mut Vec<Cmd>) {
         let text = self.fitted(ctx, node.size.w);
-        paint_run(ctx, &text, self.dir, self.px_eff(), self.rgb, origin, out);
+        let ascent = ctx.engine.ascent(&text, self.px_eff());
+        paint_run(ctx, &text, self.dir, self.px_eff(), ascent, self.rgb, origin, out);
     }
 }
 
@@ -314,12 +315,12 @@ fn paint_run(
     text: &str,
     dir: crate::base::bidi::Dir,
     px: f32,
+    ascent: f32,
     rgb: [u8; 3],
     origin: (f32, f32),
     out: &mut Vec<Cmd>,
 ) {
     let run = ctx.engine.shape_run(text, dir, px, ctx.scale);
-    let ascent = ctx.engine.ascent(px);
     let inv = 1.0 / ctx.scale;
     let col = [
         rgb[0] as f32 / 255.0,
@@ -405,13 +406,19 @@ impl Widget for Wrap {
         let cap = self.max_w.unwrap_or(f32::INFINITY).min(c.max_w);
         self.cap.set(cap);
         let px = self.px_eff();
+        // one pitch for the whole paragraph, from the faces the paragraph is
+        // drawn with. A height taken from each line on its own makes a
+        // paragraph that mixes the two faces ragged, and makes an English
+        // paragraph pay for the Arabic face when any one of its lines needs it.
+        let pitch = ctx.engine.line_height(&self.text, px);
         let mut w: f32 = 0.0;
-        let mut h: f32 = 0.0;
+        let mut count = 0usize;
         for (start, end) in self.lines(ctx, cap) {
-            let (lw, lh) = ctx.engine.measure(&self.text[start..end], self.dir, px, ctx.scale);
+            let lw = ctx.engine.measure(&self.text[start..end], self.dir, px, ctx.scale).0;
             w = w.max(lw);
-            h += lh;
+            count += 1;
         }
+        let h = pitch * count as f32;
         Node {
             widget: self,
             size: Size {
@@ -433,17 +440,19 @@ impl Widget for Wrap {
             crate::base::bidi::Dir::Ltr => false,
             crate::base::bidi::Dir::Auto => crate::script::is_rtl_text(&self.text),
         };
+        let pitch = ctx.engine.line_height(&self.text, px);
+        let ascent = ctx.engine.ascent(&self.text, px);
         let mut y = origin.1;
         for (start, end) in self.lines(ctx, cap) {
             let line = &self.text[start..end];
-            let (lw, lh) = ctx.engine.measure(line, self.dir, px, ctx.scale);
+            let lw = ctx.engine.measure(line, self.dir, px, ctx.scale).0;
             let x = if para_rtl {
                 origin.0 + (node.size.w - lw).max(0.0)
             } else {
                 origin.0
             };
-            paint_run(ctx, line, self.dir, px, self.rgb, (x, y), out);
-            y += lh;
+            paint_run(ctx, line, self.dir, px, ascent, self.rgb, (x, y), out);
+            y += pitch;
         }
     }
 }
@@ -1898,7 +1907,7 @@ impl Widget for Dropdown {
         if let Some(r) = self.reason.as_ref().filter(|_| !self.enabled) {
             let lines = wrap_text(ctx, r, REASON_PX, crate::base::bidi::Dir::Auto, c.max_w);
             self.reason_w.set(c.max_w);
-            let lh = ctx.engine.line_height(REASON_PX);
+            let lh = ctx.engine.line_height(r, REASON_PX);
             h += REASON_GAP + lh * lines.len() as f32;
         }
         Node {
@@ -1924,7 +1933,9 @@ impl Widget for Dropdown {
         let lines = reason
             .map(|r| wrap_text(ctx, r, REASON_PX, crate::base::bidi::Dir::Auto, wrap_w))
             .unwrap_or_default();
-        let line_h = ctx.engine.line_height(REASON_PX);
+        let line_h = ctx
+            .engine
+            .line_height(reason.map(|r| r.as_str()).unwrap_or(""), REASON_PX);
         let reason_h = line_h * lines.len() as f32;
         if reason.is_some() {
             h -= REASON_GAP + reason_h;
@@ -3028,6 +3039,58 @@ mod fit_tests {
     }
 
     const ARABIC_NAME: &str = "\u{062a}\u{0642}\u{0631}\u{064a}\u{0631}-\u{0627}\u{0644}\u{0633}\u{0646}\u{0629}-\u{0627}\u{0644}\u{0645}\u{0627}\u{0644}\u{064a}\u{0629}-\u{0627}\u{0644}\u{0637}\u{0648}\u{064a}\u{0644}\u{0629}.docx";
+
+    // The lines of a paragraph share one pitch, taken from the tallest face the
+    // paragraph uses. A paragraph that mixes the two faces is the case that
+    // tells a paragraph rule from a line rule: a line rule sets the Arabic line
+    // and the English line at two different distances and the block comes apart.
+    #[test]
+    fn a_mixed_paragraph_is_laid_out_at_one_pitch_for_all_of_its_lines() {
+        let mut e = engine();
+        let mut sink = Sink;
+        let mut ctx = Ctx {
+            engine: &mut e,
+            sink: &mut sink,
+            scale: 1.0,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        // built word by word rather than written as a sentence: this is a
+        // sample paragraph for a layout, not a line the window can show, and
+        // the audit that keeps the strings table honest reads literals
+        let words = [
+            "\u{628}\u{646}\u{62f}",
+            "\u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639}",
+            "committee",
+            "read",
+            "the",
+            "draft",
+            "twice",
+            "and",
+            "asked",
+            "for",
+            "two",
+            "changes",
+            "before",
+            "the",
+            "numbers",
+            "could",
+            "be",
+            "agreed",
+        ];
+        let text = words.join(" ");
+        let w = Wrap::new(&text, 14.0, [0, 0, 0]);
+        let node = w.layout(&mut ctx, Constraints { max_w: 260.0, max_h: 10_000.0 });
+        let lines = w.lines(&mut ctx, 260.0).len();
+        assert!(lines >= 2, "the paragraph wrapped to {lines} lines");
+        let pitch = ctx.engine.line_box(true, 14.0);
+        assert!(
+            (node.size.h - lines as f32 * pitch).abs() < 0.05,
+            "the paragraph is {} high over {lines} lines, and one pitch of the Arabic face at 14 px is {pitch}",
+            node.size.h
+        );
+    }
 
     #[test]
     fn a_cut_name_keeps_the_dot_before_its_extension() {
