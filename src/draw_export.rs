@@ -326,31 +326,6 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         .find(|b| b.name == "hatch fill")
         .map(|b| b.count)
         .unwrap_or(0);
-    let extents = drawing
-        .drawn_extents_with_face(text_face().map(|t| &t.font))
-        .or(drawing.extents)
-        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
-    let span_x = (extents.1[0] - extents.0[0]).abs().max(1e-9);
-    let view = View::fit(extents, page_w_pt, page_w_pt, 0.0);
-    let mut widths: Vec<f64> = view
-        .strokes_weighted(drawing, weight_floor(page_w_pt))
-        .iter()
-        .map(|(_, _, q)| {
-            let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-            edge(q[1], q[2])
-        })
-        .collect();
-    widths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let widths_cell = if widths.is_empty() {
-        "unmeasured".to_string()
-    } else {
-        format!(
-            "{} distinct, {:.4} to {:.4} pt",
-            widths.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-9).count() + 1,
-            widths[0],
-            widths[widths.len() - 1]
-        )
-    };
     let (page_h_pt, _) = page_size(drawing, page_w_pt);
     let png_h = (px_w * page_h_pt / page_w_pt).round();
     let mut out = String::from("export losses, one column per format:\n");

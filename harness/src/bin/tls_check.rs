@@ -904,7 +904,7 @@ fn application_checks(r: &mut Report) {
     stream.clear();
 
     // And a key update whose byte is neither 0 nor 1 is refused, not guessed at.
-    let mut stream = sealed(&session.read, 0, 22, &[24u8, 0, 0, 1, 2]);
+    let stream = sealed(&session.read, 0, 22, &[24u8, 0, 0, 1, 2]);
     let mut app = tls::Application::new(&session);
     let mut src = Bytes { data: &stream, at: 0 };
     match app.read(&mut src) {

@@ -1410,7 +1410,7 @@ pub fn render_page_filled(lines: &[PageLine], fills: &[PageFill], page: (f32, f3
 
     let mut buf = String::from("%PDF-1.4\n");
     let mut offsets: Vec<usize> = Vec::new();
-    let mut obj = |buf: &mut String, offsets: &mut Vec<usize>, body: &str| {
+    let obj = |buf: &mut String, offsets: &mut Vec<usize>, body: &str| {
         offsets.push(buf.len());
         buf.push_str(&format!("{} 0 obj\n{body}\nendobj\n", offsets.len()));
     };

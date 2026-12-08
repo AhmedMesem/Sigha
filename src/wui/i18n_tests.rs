@@ -8,6 +8,7 @@ use super::strings::{s, Lang, ALL};
 
 /// The fields the window holds for later use rather than drawing yet. Named
 /// here so the dead code expectations on the struct point at something.
+#[allow(dead_code)]
 pub const HELD: &[&str] = &["home_tab", "actions", "open_files_header", "add_selected"];
 
 pub const LANGS: usize = 10;

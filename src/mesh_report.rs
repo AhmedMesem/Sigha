@@ -6,8 +6,9 @@
 //! report and a picture are read by different people for different reasons.
 
 use crate::base::mesh::{Mesh, Report};
-use crate::wui::draw::Cmd;
 use crate::mesh_preview::{paint_counted, View};
+#[cfg(test)]
+use crate::wui::draw::Cmd;
 
 /// What the panel beside the picture says, in separate lists that are never
 /// merged into one string.

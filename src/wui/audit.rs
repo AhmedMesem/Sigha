@@ -102,7 +102,6 @@ pub const TRACE: &str = "a trace line, printed on the error stream when tracing 
 pub const CONSOLE: &str = "a line written to a stream or a dump file for whoever runs the program";
 pub const COLUMNS: &str = "columns of a file this build writes, with no words of its own";
 pub const JOINED: &str = "table values joined by a separator, with no words of its own";
-pub const ASSERT: &str = "a build-time assertion's message, read only when the assumption breaks";
 pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
 pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
 

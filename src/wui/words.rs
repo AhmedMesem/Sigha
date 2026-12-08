@@ -333,6 +333,7 @@ pub fn render(lang: Lang, w: &W) -> String {
     }
 }
 
+#[cfg(test)]
 fn field_of(t: &WarningWords, name: &str) -> &'static str {
     match name {
         "note_missing" => t.note_missing,

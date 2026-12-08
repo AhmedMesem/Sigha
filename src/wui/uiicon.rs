@@ -122,52 +122,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod width_tests {
-    use super::*;
-    use crate::base::raster::{fill_edges, poly_edges};
-
-    fn cover(polys: &[Poly], dev: u32) -> Vec<u8> {
-        let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
-        let k = dev as f32 / GRID;
-        let edges = poly_edges(&refs, k, 0.0, 0.0);
-        fill_edges(&edges, dev, dev, 0.0, 0.0)
-    }
-
-    fn walls(cov: &[u8], dev: u32, y: u32) -> (u32, u32) {
-        let mut peaks: Vec<u32> = Vec::new();
-        let mut run: Vec<u32> = Vec::new();
-        for x in 0..dev {
-            let v = cov[(y * dev + x) as usize] as u32;
-            if v > 0 {
-                run.push(v);
-            } else if !run.is_empty() {
-                peaks.push(*run.iter().max().unwrap());
-                run.clear();
-            }
-        }
-        if !run.is_empty() {
-            peaks.push(*run.iter().max().unwrap());
-        }
-        if peaks.len() >= 2 { (peaks[0], peaks[1]) } else { (0, 0) }
-    }
-
-}
-
-#[cfg(test)]
-mod twelve_tests {
-    use super::*;
-    use crate::base::raster::{fill_edges, poly_edges};
-
-    fn cover(polys: &[Poly], dev: u32) -> Vec<u8> {
-        let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
-        let k = dev as f32 / GRID;
-        let edges = poly_edges(&refs, k, 0.0, 0.0);
-        fill_edges(&edges, dev, dev, 0.0, 0.0)
-    }
-
-}
-
 pub fn search_dev(dev: u32, w: f32) -> Vec<Poly> {
     let s = dev as f32;
     let c = s * 0.5 - 0.5;
@@ -178,19 +132,6 @@ pub fn search_dev(dev: u32, w: f32) -> Vec<Poly> {
     let h1 = (s - 1.5).max(h0 + 1.0);
     out.extend(stroke(&[(h0, h0), (h1, h1)], w));
     out
-}
-
-#[cfg(test)]
-mod dev_tests {
-    use super::*;
-    use crate::base::raster::{fill_edges, poly_edges};
-
-    fn cover(polys: &[Poly], dev: u32) -> Vec<u8> {
-        let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
-        let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
-        fill_edges(&edges, dev, dev, 0.0, 0.0)
-    }
-
 }
 
 // The four icons the rail and the tabs need besides the search one. Each is
@@ -370,11 +311,6 @@ mod four_tests {
         let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
         let edges = poly_edges(&refs, 1.0, 0.0, 0.0);
         fill_edges(&edges, dev, dev, 0.0, 0.0)
-    }
-
-    fn row(polys: &[Poly], dev: u32, y: u32) -> Vec<u32> {
-        let cov = cover(polys, dev);
-        (0..dev).map(|x| cov[(y * dev + x) as usize] as u32).collect()
     }
 
     /// A sheet with the four icons at the three sizes they ship at, one pixel

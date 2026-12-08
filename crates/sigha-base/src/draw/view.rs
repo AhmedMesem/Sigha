@@ -500,19 +500,6 @@ mod tests {
     use crate::draw::model::{drawing_convention, Color, Entity};
     use crate::unit::Unit;
 
-    fn line(a: Point2, b: Point2) -> Entity {
-        Entity {
-            layer: 0,
-            color: Color::ByLayer,
-            linetype: None,
-            kind: Geometry::Line { a, b },
-            handle: None,
-            owner: None,
-            linetype_scale: 1.0,
-            lineweight: crate::draw::LineWeight::Default,
-        }
-    }
-
     fn panic_test() -> ! {
         // A test that cannot build its fixture has failed; this keeps the deny on
         // `panic` while still failing loudly.

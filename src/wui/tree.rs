@@ -1051,6 +1051,8 @@ pub struct Button {
     pub pad_y: f32,
     pub bg: [u8; 3],
     pub fg: [u8; 3],
+    
+    pub hover_bg: Option<[u8; 3]>,
     pub hot: bool,
     pub down: bool,
     
@@ -1060,6 +1062,8 @@ pub struct Button {
     
     pub focus: bool,
     pub ring: [u8; 3],
+    
+    pub radius: f32,
     
     pub lead: bool,
 }
@@ -1075,12 +1079,14 @@ impl Button {
             pad_y: 8.0,
             bg: tok(theme::BG_RAISED),
             fg: tok(theme::TEXT_PRIMARY),
+            hover_bg: None,
             hot: false,
             down: false,
             enabled: true,
             full_w: false,
             focus: false,
             ring: tok(theme::FOCUS_RING),
+            radius: 8.0,
             lead: false,
         }
     }
@@ -1126,25 +1132,53 @@ impl Widget for Button {
         };
         
         if self.hot && self.enabled {
-            rgb = tok(theme::BG_HOVER_RAISED);
+            rgb = self.hover_bg.unwrap_or(tok(theme::BG_HOVER_RAISED));
         }
         if self.down && self.enabled {
             rgb = tok(theme::BG_SELECTED_RAISED);
         }
+        let radius = self.radius.max(0.0).min(h * 0.5);
         if self.focus && self.enabled {
-            
-            out.push(Cmd::Rect {
+            if radius > 0.0 {
+                out.push(Cmd::RoundRect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    r: radius,
+                    color: col(self.ring, 1.0),
+                });
+                out.push(Cmd::RoundRect {
+                    x: x + 1.0,
+                    y: y + 1.0,
+                    w: (w - 2.0).max(0.0),
+                    h: (h - 2.0).max(0.0),
+                    r: (radius - 1.0).max(0.0),
+                    color: col(rgb, 1.0),
+                });
+            } else {
+                out.push(Cmd::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    color: col(self.ring, 1.0),
+                });
+                out.push(Cmd::Rect {
+                    x: x + 1.0,
+                    y: y + 1.0,
+                    w: (w - 2.0).max(0.0),
+                    h: (h - 2.0).max(0.0),
+                    color: col(rgb, 1.0),
+                });
+            }
+        } else if radius > 0.0 {
+            out.push(Cmd::RoundRect {
                 x,
                 y,
                 w,
                 h,
-                color: col(self.ring, 1.0),
-            });
-            out.push(Cmd::Rect {
-                x: x + 1.0,
-                y: y + 1.0,
-                w: (w - 2.0).max(0.0),
-                h: (h - 2.0).max(0.0),
+                r: radius,
                 color: col(rgb, 1.0),
             });
         } else {
@@ -3175,7 +3209,7 @@ mod fit_tests {
         let mut sink = Recorded(keys.clone());
         let b = Button::new(1, label);
         let mut cmds = Vec::new();
-        let mut width = 0.0f32;
+        let width;
         {
             let mut ctx = Ctx {
                 engine: &mut e,
