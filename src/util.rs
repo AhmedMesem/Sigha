@@ -179,6 +179,27 @@ fn free_path_with(want: &str, ceiling: u32) -> Res<String> {
     ))
 }
 
+#[cfg(unix)]
+fn mode_bits(p: &std::fs::Permissions) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    p.mode() & 0o777
+}
+
+#[cfg(not(unix))]
+fn mode_bits(_p: &std::fs::Permissions) -> u32 {
+    0
+}
+
+#[cfg(unix)]
+fn marked_read_only(p: &std::fs::Permissions) -> bool {
+    mode_bits(p) & 0o200 == 0
+}
+
+#[cfg(not(unix))]
+fn marked_read_only(p: &std::fs::Permissions) -> bool {
+    p.readonly()
+}
+
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
     use std::io::Write;
     let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
@@ -199,6 +220,25 @@ pub fn crash_point_before_rename() {
 
 pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
     let p = std::path::Path::new(path);
+
+    let kept_mode = match std::fs::metadata(p) {
+        Ok(m) => {
+            let mode = m.permissions();
+            if marked_read_only(&mode) {
+                return Err(format!(
+                    "{path}: nothing was written, the file is marked read-only (mode {:03o}), so make it writable or save the edit somewhere else",
+                    mode_bits(&mode)
+                ));
+            }
+            Some(mode)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "{path}: nothing was written, the file's permissions could not be read, so the new copy could be readable by more people than the old one ({e})"
+            ))
+        }
+    };
     let dir = match p.parent().filter(|d| !d.as_os_str().is_empty()) {
         Some(d) => d.to_path_buf(),
         None => std::path::PathBuf::from("."),
@@ -214,17 +254,26 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
         let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("{}: {}", path, e)),
+            Err(e) => return Err(format!("{path}: nothing was written, the original is untouched ({e})")),
         };
         if let Err(e) = body(&mut f) {
             drop(f);
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
+        if let Some(mode) = kept_mode.clone() {
+            if let Err(e) = std::fs::set_permissions(&tmp, mode) {
+                drop(f);
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!(
+                    "{path}: nothing was written, the original is untouched, because the new copy could not be given the original's permissions ({e})"
+                ));
+            }
+        }
         if let Err(e) = f.sync_all() {
             drop(f);
             let _ = std::fs::remove_file(&tmp);
-            return Err(format!("{}: {}", path, e));
+            return Err(format!("{path}: nothing was written, the original is untouched ({e})"));
         }
         
         drop(f);
@@ -239,11 +288,11 @@ pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Re
             }
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                Err(format!("{}: {}", path, e))
+                Err(format!("{path}: nothing was written, the original is untouched ({e})"))
             }
         };
     }
-    Err(format!("{}: could not make a temporary beside it", path))
+    Err(format!("{path}: nothing was written, the original is untouched, because no temporary file could be made beside it"))
 }
 
 thread_local! {
@@ -707,4 +756,51 @@ fn pid_alive(pid: u32) -> bool {
 #[cfg(not(any(unix, windows)))]
 fn pid_alive(_pid: u32) -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-util-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_marked_read_only_is_refused_and_comes_back_unchanged() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("readonly");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"first").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let err = write_atomic(file.to_str().unwrap(), b"second")
+            .expect_err("a file marked read-only must be refused, not replaced");
+        assert!(err.contains("read-only"), "the refusal must say why: {err}");
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"first",
+            "the file must come back byte for byte, with nothing written over it"
+        );
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_mode_the_file_had() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("mode");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"first").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(file.to_str().unwrap(), b"second").expect("a writable file must be replaced");
+        assert_eq!(std::fs::read(&file).unwrap(), b"second");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640, "the new copy must keep the mode the old one had");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

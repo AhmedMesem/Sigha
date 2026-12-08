@@ -68,7 +68,7 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
     let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
     let inside = paragraph_spans(&xml).get(index).copied().unwrap_or((0, xml.len()));
     check_before_writing(&bytes, &names, &main, &xml, &edited, inside, &new_bytes).map_err(|e| format!("{path}: {e}"))?;
-    write_atomically(path, &new_bytes)?;
+    crate::util::write_atomic(path, &new_bytes)?;
     let links = if external_links == 0 {
         String::new()
     } else {
@@ -465,30 +465,6 @@ fn check_before_writing(
     Ok(())
 }
 
-fn write_atomically(path: &str, bytes: &[u8]) -> Res<()> {
-    let target = std::path::Path::new(path);
-    let mode = std::fs::metadata(target).map(|m| m.permissions()).map_err(|e| {
-        format!("{path}: nothing was written, the file's permissions could not be read, so the new copy could be readable by more people than the old one ({e})")
-    })?;
-    let dir = target.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "document.docx".to_string());
-    let temp = dir.join(format!(".{name}.sigha-{}.tmp", std::process::id()));
-    let write = std::fs::write(&temp, bytes)
-        .and_then(|_| std::fs::set_permissions(&temp, mode))
-        .and_then(|_| {
-        
-        std::fs::File::open(&temp)?.sync_all()
-    });
-    if let Err(e) = write {
-        let _ = std::fs::remove_file(&temp);
-        return Err(format!("{path}: nothing was written, the original is untouched ({e})"));
-    }
-    if let Err(e) = std::fs::rename(&temp, target) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(format!("{path}: nothing was written, the original is untouched ({e})"));
-    }
-    Ok(())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pos {
@@ -900,7 +876,7 @@ pub fn save(model: &DocModel) -> Res<String> {
     let old = String::from_utf8(old).map_err(|_| format!("{}: {main} is not UTF-8 text", model.path))?;
     let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
     check_before_writing(&bytes, &names, &main, &old, &model.xml, (0, old.len()), &new_bytes).map_err(|e| format!("{}: {e}", model.path))?;
-    write_atomically(&model.path, &new_bytes)?;
+    crate::util::write_atomic(&model.path, &new_bytes)?;
     Ok(format!(
         "{}  [saved, {} bytes of {main} written, {} other parts copied unchanged]",
         model.path,
