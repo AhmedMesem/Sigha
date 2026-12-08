@@ -219,6 +219,9 @@ pub struct Filter {
     /// A colour matrix the filter applies after its blur, as the four rows of a
     /// five column matrix, the same numbers feColorMatrix takes.
     pub matrix: Option<[f32; 20]>,
+    /// The filter as a graph, when it needs two inputs at once. Empty for a
+    /// plain chain, which is drawn from sigma and matrix above.
+    pub nodes: Vec<FxNode>,
     /// The scale the filtered element's own coordinate system carried when the
     /// filter was attached. A filter's stdDeviation is in the user units of the
     /// element the filter is on, so a sigma inherited from an ancestor has to be
@@ -383,11 +386,77 @@ fn without_doctype(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Every filter definition we can draw, keyed by id: its blur sigma (zero when
-/// it has no blur), its colour matrix when it has one, and its region as
-/// fractions of the element's bounding box. A filter holding a primitive we do
-/// not read is left out entirely, so the shape is drawn as if it had none.
-fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, Option<[f32; 20]>, [f32; 4])> {
+/// Where a filter primitive takes its input from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FxInput {
+    Source,
+    Background,
+    Named(String),
+}
+
+/// The blend modes feBlend can ask for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BlendMode {
+    Normal,
+    Multiply,
+    Screen,
+    Darken,
+    Lighten,
+    Overlay,
+}
+
+/// One node of a filter graph. A filter that is a plain chain of blur and
+/// colour matrix is drawn from the compact fields on `Filter`; a filter that
+/// needs two inputs at once, which means feBlend, is drawn from these.
+///
+/// The graph does not have feComposite, feFlood or feOffset. Nothing in the
+/// documents we measure references them, so a filter that uses one is dropped
+/// whole and its element is drawn as if it had no filter. That is silent, which
+/// is why the gap is written here rather than left as an absence.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FxNode {
+    Blur { input: FxInput, sigma: f32, result: String },
+    Matrix { input: FxInput, m: [f32; 20], result: String },
+    Blend { input: FxInput, input2: FxInput, mode: BlendMode, result: String },
+}
+
+/// One filter definition, parsed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FxDef {
+    pub sigma: f32,
+    pub matrix: Option<[f32; 20]>,
+    pub nodes: Vec<FxNode>,
+    pub region: [f32; 4],
+}
+
+/// A primitive's input, from its attribute or from the primitive before it.
+fn fx_input(attr: Option<&str>, prev: &Option<String>) -> FxInput {
+    match attr.map(str::trim) {
+        Some("SourceGraphic") => FxInput::Source,
+        Some("BackgroundImage") => FxInput::Background,
+        Some(other) if !other.is_empty() => FxInput::Named(other.to_string()),
+        _ => match prev {
+            Some(name) => FxInput::Named(name.clone()),
+            None => FxInput::Source,
+        },
+    }
+}
+
+fn blend_mode_of(v: Option<&str>) -> BlendMode {
+    match v.unwrap_or("normal").trim() {
+        "multiply" => BlendMode::Multiply,
+        "screen" => BlendMode::Screen,
+        "darken" => BlendMode::Darken,
+        "lighten" => BlendMode::Lighten,
+        "overlay" => BlendMode::Overlay,
+        _ => BlendMode::Normal,
+    }
+}
+
+/// Every filter definition we can draw, keyed by id. A filter holding a
+/// primitive we do not read is left out entirely, so the shape is drawn as if
+/// it had none.
+fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, FxDef> {
     let mut out = HashMap::new();
     for (id, el) in defs {
         if el.local() != "filter" {
@@ -395,31 +464,46 @@ fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, Option<[f32; 
         }
         let mut sigma = 0.0f32;
         let mut matrix: Option<[f32; 20]> = None;
+        let mut nodes: Vec<FxNode> = Vec::new();
+        let mut prev: Option<String> = None;
         let mut readable = true;
-        for c in el.elements() {
+        let mut needs_graph = false;
+        for (i, c) in el.elements().enumerate() {
+            let result = c.attr("result").map(|s| s.trim().to_string()).unwrap_or_else(|| format!("{id}-{i}"));
+            let input = fx_input(c.attr("in"), &prev);
             match c.local() {
                 "feGaussianBlur" => {
-                    if let Some(v) = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()) {
-                        sigma = v;
-                    }
+                    let sd = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()).unwrap_or(0.0);
+                    sigma = sd;
+                    nodes.push(FxNode::Blur { input, sigma: sd, result: result.clone() });
                 }
                 "feColorMatrix" => match color_matrix_of(c) {
-                    Some(m) => matrix = Some(match matrix {
-                        Some(prev) => compose_matrix(m, prev),
-                        None => m,
-                    }),
+                    Some(m) => {
+                        matrix = Some(match matrix {
+                            Some(p) => compose_matrix(m, p),
+                            None => m,
+                        });
+                        nodes.push(FxNode::Matrix { input, m, result: result.clone() });
+                    }
                     None => {
                         readable = false;
                         break;
                     }
                 },
+                "feBlend" => {
+                    needs_graph = true;
+                    let input2 = fx_input(c.attr("in2"), &prev);
+                    let mode = blend_mode_of(c.attr("mode"));
+                    nodes.push(FxNode::Blend { input, input2, mode, result: result.clone() });
+                }
                 _ => {
                     readable = false;
                     break;
                 }
             }
+            prev = Some(result);
         }
-        if !readable || !(sigma > 0.0 || matrix.is_some()) {
+        if !readable || !(sigma > 0.0 || matrix.is_some() || needs_graph) {
             continue;
         }
         let region_of = |name: &str, fallback: f32| -> f32 {
@@ -429,7 +513,8 @@ fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, (f32, Option<[f32; 
             }
         };
         let region = [region_of("x", -0.1), region_of("y", -0.1), region_of("width", 1.2), region_of("height", 1.2)];
-        out.insert(id.clone(), (sigma, matrix, region));
+        let def = FxDef { sigma, matrix, nodes: if needs_graph { nodes } else { Vec::new() }, region };
+        out.insert(id.clone(), def);
     }
     out
 }
@@ -915,7 +1000,7 @@ fn shape_path(el: &El, _w: f32, _h: f32) -> Option<Path> {
     (!path.is_empty()).then_some(path)
 }
 
-fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, (f32, Option<[f32; 20]>, [f32; 4])>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: &[Filter]) -> Result<(), String> {
+fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: &HashMap<String, FxDef>, scene: &mut Scene, depth: u32, inherited: &[Clip], inherited_filter: &[Filter]) -> Result<(), String> {
     if depth > 64 {
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
@@ -928,14 +1013,15 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
     }
     let mut chain: Vec<Filter> = inherited_filter.to_vec();
     if let Some(key) = filter_ref(el) {
-        if let Some((sigma, matrix, region)) = filters.get(&key) {
+        if let Some(def) = filters.get(&key) {
             chain.push(Filter {
                 key,
                 seq: scene.items.len() as u32,
-                sigma: *sigma,
-                matrix: *matrix,
+                sigma: def.sigma,
+                matrix: def.matrix,
+                nodes: def.nodes.clone(),
                 scale: ctm.scale_factor(),
-                region: *region,
+                region: def.region,
             });
         }
     }

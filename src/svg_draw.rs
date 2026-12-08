@@ -1,6 +1,7 @@
 use crate::pix::Rgb8;
-use crate::svg::{Clip, Filter, FillRule, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
+use crate::svg::{BlendMode, Clip, Filter, FillRule, FxInput, FxNode, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
 use crate::base::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
+use std::collections::HashMap;
 
 pub const FLATTEN_TOLERANCE: f32 = 0.2;
 
@@ -844,6 +845,223 @@ fn color_matrix(input: &Layer, m: &[f32; 20]) -> Layer {
     }
 }
 
+/// Where a filtered layer is about to be placed. A filter's BackgroundImage
+/// names the image already there, which is the page or the layer that will
+/// receive this one.
+enum Dest<'a> {
+    Page(&'a [u8]),
+    Layer(&'a Layer),
+}
+
+impl Layer {
+    fn duplicate(&self) -> Layer {
+        Layer { w: self.w, h: self.h, data: self.data.clone(), lo: self.lo, hi: self.hi }
+    }
+}
+
+/// The image under the layer, as a layer of its own.
+///
+/// The specification defines BackgroundImage as the canvas as it stood before
+/// this element was painted. Chrome instead hands the filter the backdrop with
+/// the element's own paint already in it - measured, not assumed: a red square
+/// screening against it comes out at screen(red, red) in linear light, 237, not
+/// screen(red, page), 204. We follow the browser where it differs from the
+/// standard here, deliberately, because the documents we are measured against
+/// were authored in browsers, and a filter written to screen against its own
+/// paint has no meaning under the standard's reading. So the source is
+/// composited over the backdrop before the graph reads it.
+fn background_layer(dest: &Dest, w: u32, h: u32, source: &Layer) -> Layer {
+    let mut out = Layer::new(w, h);
+    match dest {
+        Dest::Page(d) => {
+            for i in 0..(w as usize * h as usize) {
+                let s = i * 3;
+                out.data[i * 4] = d.get(s).copied().unwrap_or(255) as f32 / 255.0;
+                out.data[i * 4 + 1] = d.get(s + 1).copied().unwrap_or(255) as f32 / 255.0;
+                out.data[i * 4 + 2] = d.get(s + 2).copied().unwrap_or(255) as f32 / 255.0;
+                out.data[i * 4 + 3] = 1.0;
+            }
+            out.lo = (0, 0);
+            out.hi = (w.saturating_sub(1), h.saturating_sub(1));
+        }
+        Dest::Layer(l) => {
+            out.data.copy_from_slice(&l.data);
+            out.lo = l.lo;
+            out.hi = l.hi;
+        }
+    }
+    for i in (0..out.data.len()).step_by(4) {
+        let sa = source.data[i + 3].clamp(0.0, 1.0);
+        if sa <= 0.0 {
+            continue;
+        }
+        for k in 0..3 {
+            out.data[i + k] = source.data[i + k] + out.data[i + k] * (1.0 - sa);
+        }
+        out.data[i + 3] = sa + out.data[i + 3] * (1.0 - sa);
+        let x = (i / 4) as u32 % w;
+        let y = (i / 4) as u32 / w;
+        out.mark(x, y);
+    }
+    out
+}
+
+/// Chrome filters in linear light by default, which for a blur of a saturated
+/// edge is under one level but for a blend is up to thirteen, so the blend is
+/// done there and the result comes back to sRGB to be stored.
+fn to_linear(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn blend_channel(cb: f32, cs: f32, mode: BlendMode) -> f32 {
+    match mode {
+        BlendMode::Normal => cs,
+        BlendMode::Multiply => cb * cs,
+        BlendMode::Screen => cb + cs - cb * cs,
+        BlendMode::Darken => cb.min(cs),
+        BlendMode::Lighten => cb.max(cs),
+        BlendMode::Overlay => {
+            if cb <= 0.5 {
+                2.0 * cb * cs
+            } else {
+                1.0 - 2.0 * (1.0 - cb) * (1.0 - cs)
+            }
+        }
+    }
+}
+
+/// feBlend. The blend function applies where the two overlap and the backdrop
+/// shows through where the source is empty, so a region wider than the shape
+/// comes out as the backdrop it started as rather than as a darkened rectangle.
+/// In premultiplied terms, with Cs and Cb the source and backdrop colours:
+/// out = as*(1-ab)*Cs + as*ab*B(Cb,Cs) + (1-as)*ab*Cb, alpha = as + ab*(1-as).
+fn blend_layers(a: &Layer, b: &Layer, mode: BlendMode) -> Layer {
+    let mut out = a.duplicate();
+    for i in (0..a.data.len()).step_by(4) {
+        let sa = a.data[i + 3].clamp(0.0, 1.0);
+        let sb = b.data[i + 3].clamp(0.0, 1.0);
+        let ra = sa + sb * (1.0 - sa);
+        if ra <= 0.0 {
+            out.data[i] = 0.0;
+            out.data[i + 1] = 0.0;
+            out.data[i + 2] = 0.0;
+            out.data[i + 3] = 0.0;
+            continue;
+        }
+        let cs = if sa > 0.0 { [a.data[i] / sa, a.data[i + 1] / sa, a.data[i + 2] / sa] } else { [0.0; 3] };
+        let cb = if sb > 0.0 { [b.data[i] / sb, b.data[i + 1] / sb, b.data[i + 2] / sb] } else { [0.0; 3] };
+        for k in 0..3 {
+            let (sl, bl) = (to_linear(cs[k]), to_linear(cb[k]));
+            let blended = blend_channel(bl, sl, mode);
+            let v = sa * (1.0 - sb) * sl + sa * sb * blended + (1.0 - sa) * sb * bl;
+            out.data[i + k] = to_srgb(v);
+        }
+        out.data[i + 3] = ra;
+    }
+    out
+}
+
+fn take_input(
+    input: &FxInput,
+    named: &HashMap<String, Layer>,
+    source: &Layer,
+    bg: &mut Option<Layer>,
+    dest: &Dest,
+    w: u32,
+    h: u32,
+) -> Layer {
+    match input {
+        FxInput::Source => source.duplicate(),
+        FxInput::Background => {
+            if bg.is_none() {
+                *bg = Some(background_layer(dest, w, h, source));
+            }
+            match bg.as_ref() {
+                Some(l) => l.duplicate(),
+                None => source.duplicate(),
+            }
+        }
+        FxInput::Named(n) => match named.get(n) {
+            Some(l) => l.duplicate(),
+            None => source.duplicate(),
+        },
+    }
+}
+
+/// Evaluate a filter graph on the element's own image. The last node's result
+/// is what the element looks like; anything the graph did not name is dropped.
+fn eval_nodes(nodes: &[FxNode], source: Layer, dest: &Dest, w: u32, h: u32, region: [f32; 4], scale: f32) -> Layer {
+    let mut named: HashMap<String, Layer> = HashMap::new();
+    let mut bg: Option<Layer> = None;
+    let mut last: Option<String> = None;
+    for node in nodes {
+        let (result, out) = match node {
+            FxNode::Blur { input, sigma, result } => {
+                let mut l = take_input(input, &named, &source, &mut bg, dest, w, h);
+                l.blur(*sigma * scale, region);
+                (result.clone(), l)
+            }
+            FxNode::Matrix { input, m, result } => {
+                let l = take_input(input, &named, &source, &mut bg, dest, w, h);
+                (result.clone(), Layer::color_matrix(&l, m))
+            }
+            FxNode::Blend { input, input2, mode, result } => {
+                let a = take_input(input, &named, &source, &mut bg, dest, w, h);
+                let b = take_input(input2, &named, &source, &mut bg, dest, w, h);
+                (result.clone(), blend_layers(&a, &b, *mode))
+            }
+        };
+        named.insert(result.clone(), out);
+        last = Some(result);
+    }
+    match last.and_then(|n| named.remove(&n)) {
+        Some(l) => l,
+        None => source,
+    }
+}
+
+/// The finished image of one filtered element: a plain chain uses the blur and
+/// the colour matrix, a graph evaluates its nodes.
+#[allow(clippy::too_many_arguments)]
+fn finish_layer(
+    f: &Filter,
+    sigma: f32,
+    l: Layer,
+    stack: &[(Filter, f32, Layer)],
+    data: &[u8],
+    w: u32,
+    h: u32,
+    scale: f32,
+) -> Layer {
+    if f.nodes.is_empty() {
+        let mut l = l;
+        l.blur(sigma, f.region);
+        return match f.matrix {
+            Some(m) => Layer::color_matrix(&l, &m),
+            None => l,
+        };
+    }
+    let dest = match stack.last() {
+        Some(parent) => Dest::Layer(&parent.2),
+        None => Dest::Page(data),
+    };
+    eval_nodes(&f.nodes, l, &dest, w, h, f.region, scale)
+}
+
 pub fn render(scene: &Scene, scale: f32) -> Target {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let w = ((scene.width * scale).ceil() as u32).max(1);
@@ -874,15 +1092,11 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
             common += 1;
         }
         while stack.len() > common {
-            let Some((f, sigma, mut l)) = stack.pop() else { break };
-            l.blur(sigma, f.region);
-            let l = match f.matrix {
-                Some(m) => Layer::color_matrix(&l, &m),
-                None => l,
-            };
+            let Some((f, sigma, l)) = stack.pop() else { break };
+            let out = finish_layer(&f, sigma, l, &stack, &data, w, h, f.scale * base_scale);
             match stack.last_mut() {
-                Some(parent) => l.composite_into(&mut parent.2, f.region),
-                None => l.composite(&mut data, f.region),
+                Some(parent) => out.composite_into(&mut parent.2, f.region),
+                None => out.composite(&mut data, f.region),
             }
         }
         // A filter's stdDeviation is in the user units of the element that
@@ -1014,15 +1228,11 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
             }
         }
     }
-    while let Some((f, sigma, mut l)) = stack.pop() {
-        l.blur(sigma, f.region);
-        let l = match f.matrix {
-            Some(m) => Layer::color_matrix(&l, &m),
-            None => l,
-        };
+    while let Some((f, sigma, l)) = stack.pop() {
+        let out = finish_layer(&f, sigma, l, &stack, &data, w, h, f.scale * base_scale);
         match stack.last_mut() {
-            Some(parent) => l.composite_into(&mut parent.2, f.region),
-            None => l.composite(&mut data, f.region),
+            Some(parent) => out.composite_into(&mut parent.2, f.region),
+            None => out.composite(&mut data, f.region),
         }
     }
     Target { w, h, data }
