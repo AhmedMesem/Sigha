@@ -822,7 +822,7 @@ impl Encoder {
     // cap so a losing candidate stops early. The coded prediction still comes
     // from luma_block, so a rounding difference here can only pick a different
     // vector, never a different picture.
-    fn sad_luma_subpel(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64) -> i64 {
+    fn sad_luma_subpel(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64, step: usize) -> i64 {
         let Some(r) = self.reference.as_ref() else { return i64::MAX };
         let ix = px as i32 + (mv.x >> 2);
         let iy = py as i32 + (mv.y >> 2);
@@ -836,8 +836,8 @@ impl Encoder {
         };
         let half = |v: i32| me_clip((v + 16) >> 5);
         let mut sad = 0i64;
-        for y in 0..16i32 {
-            for x in 0..16i32 {
+        for y in (0..16i32).step_by(step) {
+            for x in (0..16i32).step_by(step) {
                 let v = if fx == 0 && fy == 0 {
                     g(x, y)
                 } else if fy == 0 {
@@ -890,8 +890,9 @@ impl Encoder {
                     let hx = if fx == 1 { x } else { x + 1 };
                     (half(b1(x, by)) + half(h1(hx, y)) + 1) >> 1
                 };
-                sad += (src.sample(0, px + x as usize, py + y as usize) as i32 - me_clip(v)).abs()
-                    as i64;
+                sad += (src.y[(py + y as usize) * src.stride_y + px + x as usize] as i32
+                    - me_clip(v))
+                    .abs() as i64;
                 if sad > cap {
                     return sad;
                 }
@@ -900,40 +901,63 @@ impl Encoder {
         sad
     }
 
-    // Half-pel on the eight neighbours, then quarter-pel on the four orthogonal
-    // ones: after the half step the diagonals have not been worth their bits in
-    // the clips measured, and they are half the interpolated comparisons.
+    // Half-pel, then quarter-pel, climbing one step at a time: the four
+    // orthogonal neighbours are tried first and the climb re-centres as soon as
+    // one wins, so the expensive diagonal interpolations are only paid for when
+    // no orthogonal move improves the match. Every candidate is measured on all
+    // 256 samples, so what wins is the best vector by the real metric.
     fn refine_subpel(&self, src: &Frame, px: usize, py: usize, start: Mv, start_sad: i64) -> Mv {
         let mut best = start;
         let mut best_cost = start_sad + Self::frac_penalty(start);
         for step in [2i32, 1] {
-            let cands: &[(i32, i32)] = if step == 2 {
-                &[(-2, 0), (2, 0), (0, -2), (0, 2), (-2, -2), (2, -2), (-2, 2), (2, 2)]
-            } else {
-                &[(-1, 0), (1, 0), (0, -1), (0, 1)]
-            };
             loop {
-                let mut improved = false;
-                let (bx, by) = (best.x, best.y);
-                for &(dx, dy) in cands {
-                    let mv = Mv::new(bx + dx, by + dy);
-                    if !self.subpel_inside(px, py, mv) {
-                        continue;
-                    }
-                    let cap = best_cost - Self::frac_penalty(mv);
-                    let cost = self.sad_luma_subpel(src, px, py, mv, cap) + Self::frac_penalty(mv);
-                    if cost < best_cost {
-                        best_cost = cost;
+                let mut moved = false;
+                for &(dx, dy) in &[(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+                    if let Some((mv, cost)) =
+                        self.try_cand(src, px, py, best, dx * step, dy * step, best_cost)
+                    {
                         best = mv;
-                        improved = true;
+                        best_cost = cost;
+                        moved = true;
+                        break;
                     }
                 }
-                if !improved {
+                if !moved && step == 2 {
+                    for &(dx, dy) in &[(-1i32, -1i32), (1, -1), (-1, 1), (1, 1)] {
+                        if let Some((mv, cost)) =
+                            self.try_cand(src, px, py, best, dx * step, dy * step, best_cost)
+                        {
+                            best = mv;
+                            best_cost = cost;
+                            moved = true;
+                            break;
+                        }
+                    }
+                }
+                if !moved {
                     break;
                 }
             }
         }
         best
+    }
+
+    fn try_cand(
+        &self,
+        src: &Frame,
+        px: usize,
+        py: usize,
+        base: Mv,
+        dx: i32,
+        dy: i32,
+        best_cost: i64,
+    ) -> Option<(Mv, i64)> {
+        let mv = Mv::new(base.x + dx, base.y + dy);
+        if !self.subpel_inside(px, py, mv) {
+            return None;
+        }
+        let cost = self.sad_luma_subpel(src, px, py, mv, best_cost, 1) + Self::frac_penalty(mv);
+        if cost < best_cost { Some((mv, cost)) } else { None }
     }
 
     fn sad_luma(&self, src: &Frame, px: usize, py: usize, mv: Mv, cap: i64) -> i64 {
@@ -1436,7 +1460,9 @@ fn sad_block(src: &Frame, plane: usize, x: usize, y: usize, pred: &[i32], w: usi
 // is the same filter and stays the one that produces the coded prediction; these
 // three exist so the search can stop a losing candidate early.
 fn me_at(r: &Frame, x: i32, y: i32) -> i32 {
-    r.sample(0, x.max(0) as usize, y.max(0) as usize) as i32
+    let x = x.max(0) as usize;
+    let y = y.max(0) as usize;
+    r.y[y * r.stride_y + x] as i32
 }
 
 fn me_tap6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {

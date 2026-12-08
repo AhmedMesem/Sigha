@@ -3,7 +3,7 @@
 //! Not part of the app. It exists so an encode can be measured frame for frame
 //! against another encoder on the same clip, without going through a decoder.
 //!
-//! usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1]
+//! usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv]
 
 use std::io::{Read, Write};
 use std::time::Instant;
@@ -13,7 +13,7 @@ use sigha_codecs::enc::h264::{Config, Encoder};
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 6 {
-        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1]");
+        eprintln!("usage: enc <in.yuv> <width> <height> <qp> <fps> <out.h264> [frames] [inter 0|1] [deblock 0|1] [last_recon.yuv]");
         std::process::exit(2);
     }
     let inp = &a[0];
@@ -60,6 +60,15 @@ fn main() {
         let bytes = pic.annex_b();
         total += bytes.len();
         file.write_all(&bytes).expect("write");
+    }
+    // Optional: the encoder's own reconstruction of the last frame, so it can be
+    // compared byte for byte with a decoder's output. A difference there is drift.
+    if let Some(path) = a.get(9) {
+        let (y, u, v) = enc.reconstruction();
+        let mut f = std::fs::File::create(path).expect("create recon output");
+        f.write_all(&y).expect("recon y");
+        f.write_all(&u).expect("recon u");
+        f.write_all(&v).expect("recon v");
     }
     let wall = t_all.elapsed();
     eprintln!(
