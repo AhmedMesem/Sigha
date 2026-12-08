@@ -1078,3 +1078,56 @@ mod gif_rate_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod avi_sink_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    fn picture(nal: &[u8], duration: u32) -> Sample {
+        let mut bytes = (nal.len() as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(nal);
+        Sample { bytes, duration, cts: 0, sync: true }
+    }
+
+    #[test]
+    fn a_conversion_to_avi_writes_both_streams_with_their_configs() {
+        let config = vec![0u8, 0u8, 1, 0x42, 0xc0, 0x0d];
+        let mut mux = AviMux::new(320, 240, 25, config.clone());
+        let asc = vec![0x12u8, 0x08, 0x56, 0xe5, 0x00];
+        let spec = AudioSpec { sample_rate: 44100, channels: 1, asc: asc.clone(), priming: 0 };
+        let frames = vec![(vec![0x11u8; 40], 1024u32), (vec![0x22u8; 42], 1024u32)];
+        mux.set_audio(&spec, &frames);
+        mux.push(picture(&[0x65, 0x11, 0x22], 3600)).unwrap();
+        mux.push(picture(&[0x41, 0x33], 3600)).unwrap();
+        let bytes = mux.file().unwrap();
+        let d = avi::read(&bytes).unwrap();
+        assert_eq!(d.streams.len(), 2, "one picture track and one sound track");
+        let v = &d.streams[0];
+        assert_eq!(v.kind, avi::Kind::Video);
+        assert_eq!(v.handler, *b"avc1");
+        assert_eq!((v.width, v.height), (320, 240));
+        assert_eq!(v.config, config, "the picture's config comes back as it was given");
+        let a = &d.streams[1];
+        assert_eq!(a.kind, avi::Kind::Audio);
+        assert_eq!(a.format_tag, 0x00ff);
+        assert_eq!(a.channels, 1);
+        assert_eq!(a.sample_rate, 44100);
+        assert_eq!(a.block_align, 768, "1024 samples at six bits a sample for one channel");
+        assert_eq!(a.bits, 16);
+        assert_eq!(a.config, asc, "the sound's config comes back as it was given");
+        let video: Vec<&avi::Packet> = d.packets.iter().filter(|p| p.stream == 0).collect();
+        assert_eq!(video.len(), 2);
+        assert_eq!(&video[0].data[..4], &[0, 0, 0, 1], "a picture carries a start code, not a length");
+        assert_eq!(&video[0].data[4..], &[0x65, 0x11, 0x22]);
+    }
+
+    #[test]
+    fn a_sound_frame_that_arrives_with_a_transport_header_is_written_without_it() {
+        let mut frame = vec![0xffu8, 0xf1, 0x50, 0x80, 0x01, 0x1f, 0xfc];
+        frame.extend_from_slice(&[0xaau8; 20]);
+        assert_eq!(AviMux::bare(&frame), vec![0xaau8; 20]);
+        let bare = vec![0xbbu8; 12];
+        assert_eq!(AviMux::bare(&bare), bare);
+    }
+}
