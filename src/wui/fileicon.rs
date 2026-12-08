@@ -68,7 +68,7 @@ pub fn family_of_name(name: &str) -> Fam {
     if matches!(
         ext.as_str(),
         "stl" | "obj" | "3ds" | "fbx" | "blend" | "blend1" | "gltf" | "glb" | "ply" | "dae"
-            | "usd" | "usdz" | "step" | "stp" | "iges" | "igs" | "max" | "c4d"
+            | "usd" | "usdz" | "step" | "stp" | "iges" | "igs" | "max" | "c4d" | "3mf"
     ) {
         return Fam::Model;
     }

@@ -43,6 +43,10 @@ const ROW_EDGE_INSET: f32 = 12.0;
 const ROW_EDGE_H: f32 = 16.0;
 
 const FOOTER_H: f32 = 41.0;
+
+const TOOLBAR_H: f32 = 40.0;
+
+const STATUS_LINE_H: f32 = 24.0;
 const ROW_STEP: f32 = 48.0;
 
 const PREVIEW_STEP: f32 = 40.0;
@@ -120,7 +124,8 @@ fn id_name(id: u64) -> &'static str {
         ID_SIDEBAR_TOGGLE => "sidebar-toggle",
         ID_ACT_FILES => "activity-files",
         ID_ACT_SETTINGS => "activity-settings",
-        ID_ACT_TABS => "activity-tabs",
+        ID_ACT_SEARCH => "activity-search",
+        ID_ACT_CONV => "activity-conv",
         ID_FLOAT => "float-window",
         ID_FLOAT_CLOSE => "float-close",
         id if (ID_FLOAT_ROW0..ID_FLOAT_ROW0 + FLOAT_ROW_CAP).contains(&id) => "float-row",
@@ -174,7 +179,8 @@ const START_TAB: &str = "\u{0}start";
 const ID_ACT_FILES: u64 = 1901;
 const ID_ACT_SETTINGS: u64 = 1902;
 
-const ID_ACT_TABS: u64 = 1914;
+const ID_ACT_SEARCH: u64 = 1914;
+const ID_ACT_CONV: u64 = 1917;
 
 const ID_FLOAT: u64 = 1915;
 const ID_FLOAT_CLOSE: u64 = 1916;
@@ -215,7 +221,8 @@ const FLOAT_HEAD: f32 = FLOAT_PAD + FLOAT_TITLE_H;
 
 const VIEW_TREE: u8 = 0;
 const VIEW_SETTINGS: u8 = 1;
-const VIEW_TABS: u8 = 2;
+const VIEW_SEARCH: u8 = 2;
+const VIEW_CONV: u8 = 3;
 const ID_SPLIT: u64 = 1903;
 
 const ID_PREVIEW: u64 = 1912;
@@ -782,6 +789,8 @@ pub struct Demo {
     
     compact: bool,
     
+    focus_mode: bool,
+    
     view: u8,
     
     split: bool,
@@ -929,6 +938,17 @@ impl FileEntry {
 
 fn boxed(w: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(w)
+}
+
+fn size_word(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1024.0 * 1024.0 {
+        format!("{:.1} MB", b / (1024.0 * 1024.0))
+    } else if b >= 1024.0 {
+        format!("{:.0} KB", b / 1024.0)
+    } else {
+        format!("{} B", bytes)
+    }
 }
 
 fn page_indicator_text(lang: crate::wui::strings::Lang, cur: String, total: String) -> String {
@@ -1285,6 +1305,7 @@ impl Demo {
             browser_open: false,
             browser_active: false,
             compact: false,
+            focus_mode: false,
             split: false,
             pane_b: None,
             focus_pane: 0,
@@ -1454,6 +1475,10 @@ impl Demo {
                 }
                 
                 "compact" => d.compact = true,
+                "focus" => {
+                    d.compact = true;
+                    d.focus_mode = true;
+                }
                 "reveal" => {
                     d.compact = true;
                     d.pointer = (if d.flow() { 899.0 } else { 1.0 }, 300.0);
@@ -1530,7 +1555,7 @@ impl Demo {
                 }
                 
                 "tabview" => {
-                    d.view = VIEW_TABS;
+                    d.view = VIEW_TREE;
                     d.compact = false;
                 }
                 
@@ -3051,7 +3076,8 @@ impl Demo {
             ID_PANE_B => self.focus_pane = 1,
             ID_ACT_FILES => self.choose_view(0),
             ID_ACT_SETTINGS => self.choose_view(1),
-            ID_ACT_TABS => self.choose_view(VIEW_TABS),
+            ID_ACT_SEARCH => self.choose_view(VIEW_SEARCH),
+            ID_ACT_CONV => self.choose_view(VIEW_CONV),
             
             ID_SPLIT => {
                 if self.split {
@@ -3461,7 +3487,7 @@ impl Demo {
                                     center: false,
                                     children: vec![boxed(Text::new(
                                         word,
-                                        11.0,
+                                        crate::wui::tree::TEXT_MIN_PX,
                                         rgb_of(theme::TEXT_SECONDARY),
                                     ))],
                                 }),
@@ -3786,7 +3812,7 @@ lane: 0.0,
         let mut add = Button::new(ID_BROWSE_ADD, t.add_word);
         add.bg = rgb_of(theme::BG_SUNKEN);
         add.fg = rgb_of(theme::TEXT_PRIMARY);
-        add.px = 11.0;
+        add.px = crate::wui::tree::TEXT_MIN_PX;
         add.pad_x = 10.0;
         add.pad_y = 1.0;
         add.full_w = true;
@@ -3827,7 +3853,7 @@ lane: 0.0,
                                 center: false,
                                 children: vec![boxed(Text::new(
                                     &hidden_txt,
-                                    11.0,
+                                    crate::wui::tree::TEXT_MIN_PX,
                                     rgb_of(theme::TEXT_SECONDARY),
                                 ))],
                             }),
@@ -3847,7 +3873,7 @@ lane: 0.0,
                                 center: false,
                                 children: vec![boxed(Text::new(
                                     &hint,
-                                    11.0,
+                                    crate::wui::tree::TEXT_MIN_PX,
                                     rgb_of(theme::TEXT_SECONDARY),
                                 ))],
                             }),
@@ -3881,15 +3907,30 @@ lane: 0.0,
     }
 
     fn choose_view(&mut self, v: u8) {
-        if self.view == v && !self.compact {
-            self.compact = true;
-        } else {
+        if self.view == v {
             
+            self.cycle_chrome();
+        } else {
             if self.view != v {
                 self.tree_scroll = 0.0;
             }
             self.view = v;
             self.compact = false;
+            self.focus_mode = false;
+        }
+    }
+    
+    fn cycle_chrome(&mut self) {
+        if self.focus_mode {
+            
+            self.focus_mode = false;
+            self.compact = false;
+        } else if self.compact {
+            
+            self.focus_mode = true;
+        } else {
+            
+            self.compact = true;
         }
     }
 
@@ -3907,7 +3948,7 @@ lane: 0.0,
     }
 
     pub fn toggle_compact(&mut self) {
-        self.compact = !self.compact;
+        self.cycle_chrome();
     }
 
     fn doc_count(&self) -> usize {
@@ -3922,12 +3963,16 @@ lane: 0.0,
         }
     }
 
+    
+    // The heading says tabs and the rows under it are the open documents: one row
+    // per document, which is what a tab is here. Do not rename either side to match
+    // the other; the word in the heading is the one the interface uses for them.
     fn tabs_header_label(&self) -> String {
         format!("{} ({})", self.t().tabs, self.num(self.tabs.len()))
     }
 
     fn panel_revealed(&self, size: (f32, f32)) -> bool {
-        if !self.compact {
+        if !self.compact || self.focus_mode {
             return false;
         }
         let sidebar_w = self.sidebar_width(size.0);
@@ -4075,6 +4120,41 @@ lane: 0.0,
             },
         });
         
+        let search_icon = boxed(Column {
+            spacing: 1.0,
+            fill_w: false,
+            children: vec![
+                boxed(Ring {
+                    fraction: 1.0,
+                    diameter: 11.0,
+                    thickness: 2.0,
+                    color: {
+                        let c = ink(self.view == VIEW_SEARCH);
+                        rgba(c[0], c[1], c[2], 255)
+                    },
+                    track: {
+                        let c = ink(self.view == VIEW_SEARCH);
+                        rgba(c[0], c[1], c[2], 255)
+                    },
+                }),
+                boxed(Row {
+                    spacing: 0.0,
+                    rtl: false,
+                    fill_w: false,
+                    center: false,
+                    children: vec![
+                        boxed(Gap(7.0)),
+                        boxed(Fill {
+                            w: 1.5,
+                            h: 4.0,
+                            rgb: ink(self.view == VIEW_SEARCH),
+                            alpha: 1.0,
+                            radius: 0.75,
+                        }),
+                    ],
+                }),
+            ],
+        });
         let tabs_icon = boxed(Column {
             spacing: 2.0,
             fill_w: false,
@@ -4082,14 +4162,14 @@ lane: 0.0,
                 boxed(Fill {
                     w: 9.0,
                     h: 4.0,
-                    rgb: ink(self.view == VIEW_TABS),
+                    rgb: ink(self.view == VIEW_CONV),
                     alpha: 1.0,
                     radius: 1.5,
                 }),
                 boxed(Fill {
                     w: 14.0,
                     h: 8.0,
-                    rgb: ink(self.view == VIEW_TABS),
+                    rgb: ink(self.view == VIEW_CONV),
                     alpha: 1.0,
                     radius: 2.0,
                 }),
@@ -4122,7 +4202,14 @@ lane: 0.0,
                             rtl: self.flow(),
                             fill_w: true,
                             center: true,
-                            children: vec![self.activity_item(ID_ACT_TABS, self.view == VIEW_TABS, tabs_icon)],
+                            children: vec![self.activity_item(ID_ACT_SEARCH, self.view == VIEW_SEARCH, search_icon)],
+                        }),
+                        boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![self.activity_item(ID_ACT_CONV, self.view == VIEW_CONV, tabs_icon)],
                         }),
                         boxed(Row {
                             spacing: 0.0,
@@ -4685,15 +4772,27 @@ lane: 0.0,
         let small = h < 500.0;
         
         let filter = |inner_w: f32| self.filter_band(inner_w);
-        if self.view == VIEW_TABS {
-            
+        if self.view == VIEW_SEARCH || self.view == VIEW_CONV {
             let row_h = if small { TAB_ROW_H_SMALL } else { TAB_ROW_H };
             let step = row_h + 8.0;
+            let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+            let mut n = 0usize;
+            for (i, f) in self.files.iter().enumerate() {
+                if self.shows(&f.name) {
+                    rows.push(self.file_row(i, &f.name, inner_w));
+                    n += 1;
+                }
+            }
+            let head = if self.view == VIEW_SEARCH {
+                format!("{} ({})", self.t().open_files, self.num(n))
+            } else {
+                let busy = self.files.iter().filter(|f| f.busy).count();
+                format!("{} ({})", self.t().converting, self.num(busy))
+            };
             let mut kids: Vec<Box<dyn Widget>> = vec![
                 boxed(Gap(8.0)),
                 filter(inner_w),
                 boxed(Gap(8.0)),
-                
                 boxed(MinBox {
                     w: inner_w,
                     h: 28.0,
@@ -4703,7 +4802,7 @@ lane: 0.0,
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Text::new(
-                            &self.tabs_header_label(),
+                            &head,
                             14.0,
                             rgb_of(theme::TEXT_SECONDARY),
                         ))],
@@ -4711,18 +4810,20 @@ lane: 0.0,
                 }),
                 boxed(Gap(8.0)),
             ];
-            let stack = 16.0 + 8.0 + FILTER_BAND_H + 8.0 + 28.0 + 8.0 + FOOTER_H + 16.0;
+            let stack = 16.0 + 8.0 + FILTER_BAND_H + 8.0 + 28.0 + 8.0 + 16.0;
             let avail = (h - stack).max(row_h * 2.0);
-            let n = ((avail + 8.0) / step).floor().max(2.0);
-            let vh = n * step - 8.0;
+            let vn = ((avail + 8.0) / step).floor().max(2.0);
+            let vh = vn * step - 8.0;
             self.tree_viewport.set(vh);
+            let content_h = (rows.len() as f32 * step - 8.0).max(0.0);
+            self.tree_content.set(content_h);
             kids.push(boxed(ScrollColumn {
                 id: ID_TREE,
                 spacing: 8.0,
                 offset: self.tree_scroll,
                 viewport_h: vh,
                 width: inner_w,
-                content_h: (self.tabs.len() as f32 * step).max(0.0),
+                content_h,
                 fade_rgb: Some(rgb_of(theme::BG_SIDEBAR)),
                 bar_w: 4.0,
                 bar_inset: 0.0,
@@ -4730,8 +4831,10 @@ lane: 0.0,
                 bar_alpha: 0.4,
                 bar_rtl: self.flow(),
                 lane: 0.0,
-                children: vec![self.tab_section(inner_w, small)],
+                children: rows,
             }));
+            kids.push(boxed(Gap((avail - vh).max(0.0))));
+            kids.push(self.list_footer(inner_w));
             return self.panel_frame(inner_w, kids);
         }
         let mut children: Vec<Box<dyn Widget>> = vec![
@@ -4840,7 +4943,21 @@ lane: 0.0,
                         }),
                     }),
                     
-                    None => boxed(Gap(0.0)),
+                    None => boxed(MinBox {
+                        w: inner_w,
+                        h: 28.0,
+                        child: boxed(Row {
+                            spacing: 8.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::new(
+                                &self.tabs_header_label(),
+                                14.0,
+                                rgb_of(theme::TEXT_SECONDARY),
+                            ))],
+                        }),
+                    }),
                 };
                 let header_h = 28.0 + 8.0;
                 children.push(boxed(Hit {
@@ -4870,12 +4987,7 @@ lane: 0.0,
                         }
                     }
                     None => {
-                        for (i, f) in self.files.iter().enumerate() {
-                            
-                            if self.shows(&f.name) {
-                                rows.push(self.file_row(i, &f.name, inner_w));
-                            }
-                        }
+                        rows.push(self.tab_section(inner_w, small));
                     }
                 }
                 if self.files_collapsed && self.filter.trim().is_empty() {
@@ -4888,7 +5000,12 @@ lane: 0.0,
                 let vh = n * ROW_STEP - 8.0;
                 self.tree_viewport.set(vh);
                 
-                let content_h = (rows.len() as f32 * ROW_STEP - 8.0).max(0.0);
+                let tab_h = if self.tabs.is_empty() {
+                    0.0
+                } else {
+                    self.tabs.len() as f32 * (if small { TAB_ROW_H_SMALL } else { TAB_ROW_H }) + 8.0
+                };
+                let content_h = (rows.len() as f32 * ROW_STEP - 8.0 + tab_h).max(0.0);
                 self.tree_content.set(content_h);
                 children.push(boxed(ScrollColumn {
                     id: ID_TREE,
@@ -5931,6 +6048,7 @@ lane: 0.0,
             Some(0) => self.t().convert_word.to_string(),
             _ => self.t().info_word.to_string(),
         };
+        let rows = self.float_rows(w);
         boxed(Sized {
             w: FLOAT_W.min(w),
             h: FLOAT_H.min(h),
@@ -5986,7 +6104,7 @@ lane: 0.0,
                                 offset: self.float_scroll,
                                 viewport_h: self.float_viewport(FLOAT_H.min(h)),
                                 width: (w - 2.0 * FLOAT_PAD).max(80.0),
-                                content_h: self.float_targets().len() as f32 * FLOAT_ROW_STEP,
+                                content_h: rows.len() as f32 * FLOAT_ROW_STEP,
                                 fade_rgb: Some(rgb_of(theme::BG_RAISED)),
                                 bar_w: 4.0,
                                 bar_inset: 0.0,
@@ -5994,7 +6112,7 @@ lane: 0.0,
                                 bar_alpha: 0.4,
                                 bar_rtl: self.flow(),
                                 lane: 0.0,
-                                children: self.float_rows(w),
+                                children: rows,
                             }),
                         ],
                     }),
@@ -6003,8 +6121,55 @@ lane: 0.0,
         })
     }
 
+    fn no_target_reason(&self) -> Option<String> {
+        if !self.targets().is_empty() {
+            return None;
+        }
+        let i = self.subject_file()?;
+        let path = self.files.get(i)?.path.to_string_lossy().to_string();
+        let ext = crate::util::ext_of(&path);
+        let kind = self.kind_of_file(&path);
+        let why = if kind == "image" || crate::kind_of(&ext) == "image" {
+            crate::RefusalKind::Unreadable { kind: "image".to_string() }
+        } else {
+            crate::RefusalKind::Unidentified { name_ext: ext.clone() }
+        };
+        Some(crate::wui::strings::refusal_words(self.ui_lang, &why))
+    }
+
+    fn no_target_rows(&self, w: f32) -> Vec<Box<dyn Widget>> {
+        let Some(reason) = self.no_target_reason() else {
+            return Vec::new();
+        };
+        let inner = (w - 2.0 * FLOAT_PAD).max(80.0);
+        let budget = (inner / 6.6).floor().max(16.0) as usize;
+        wrap_words(&reason, budget)
+            .into_iter()
+            .map(|line| {
+                boxed(Sized {
+                    w: inner,
+                    h: FLOAT_ROW_H,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: false,
+                        children: vec![boxed(Text::new(
+                            &line,
+                            13.0,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        ))],
+                    }),
+                })
+            })
+            .collect()
+    }
+
     fn float_rows(&self, w: f32) -> Vec<Box<dyn Widget>> {
         let targets = self.float_targets();
+        if targets.is_empty() {
+            return self.no_target_rows(w);
+        }
         let quick = self.default_target();
         targets
             .iter()
@@ -6505,16 +6670,22 @@ lane: 0.0,
         let top_h = 0.0;
         let body_h = size.1.max(0.0);
 
-        let panel_in_layout = !self.compact;
+        let panel_in_layout = !self.compact && !self.focus_mode;
         let sidebar_shown = panel_in_layout && !self.sidebar_hidden;
-        let panel_w = ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 };
+        
+        let panel_w = if self.focus_mode {
+            0.0
+        } else {
+            ACTIVITY_W
+                + if sidebar_shown || self.compact {
+                    sidebar_w
+                } else {
+                    0.0
+                }
+        };
         let revealed = self.panel_revealed(size);
 
-        let content_w = if panel_in_layout {
-            (size.0 - panel_w).max(200.0)
-        } else {
-            size.0
-        };
+        let content_w = (size.0 - panel_w).max(200.0);
 
         if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
             eprintln!(
@@ -6530,11 +6701,7 @@ lane: 0.0,
             .clamp(pane_min, (content_w - 8.0 - pane_min).max(pane_min));
         let pane_b_w = (content_w - 8.0 - pane_a_w).max(pane_min);
         
-        let content_x = if self.panel_left() {
-            ACTIVITY_W + if sidebar_shown { sidebar_w } else { 0.0 }
-        } else {
-            0.0
-        };
+        let content_x = if self.panel_left() { panel_w } else { 0.0 };
         self.content_rect
             .set((content_x, top_h, content_w, body_h));
         let divider_x = if self.flow() {
@@ -6549,19 +6716,22 @@ lane: 0.0,
             );
         }
 
+        let bar_h = if self.focus_mode { 0.0 } else { TOOLBAR_H };
+        let status_h = if self.focus_mode { 0.0 } else { STATUS_LINE_H };
+        let view_h = (body_h - bar_h - status_h).max(160.0);
         let content_inner: Box<dyn Widget> = if self.view == VIEW_SETTINGS {
-            self.settings_page(content_w, body_h)
+            self.settings_page(content_w, view_h)
         } else if let Some(path) = self.shown_document() {
             boxed(Hit {
                 id: ID_DOC_VIEW,
-                child: self.document(&path, content_w, body_h, 0),
+                child: self.document(&path, content_w, view_h, 0),
             })
         } else if self.active.as_deref() == Some(START_TAB) {
             
-            self.home_screen(content_w, body_h)
+            self.home_screen(content_w, view_h)
         } else {
             
-            self.watermark(content_w, body_h)
+            self.watermark(content_w, view_h)
         };
 
         let content = if split_on {
@@ -6570,23 +6740,23 @@ lane: 0.0,
                 id: ID_PANE_A,
                 child: boxed(Sized {
                     w: pane_a_w,
-                    h: body_h,
-                    child: self.pane(self.active.clone(), pane_a_w, body_h, 0),
+                    h: view_h,
+                    child: self.pane(self.active.clone(), pane_a_w, view_h, 0),
                 }),
             });
             let pane_b = boxed(Hit {
                 id: ID_PANE_B,
                 child: boxed(Sized {
                     w: pane_b_w,
-                    h: body_h,
-                    child: self.pane(self.pane_b.clone(), pane_b_w, body_h, 1),
+                    h: view_h,
+                    child: self.pane(self.pane_b.clone(), pane_b_w, view_h, 1),
                 }),
             });
             let divider = boxed(Hit {
                 id: ID_PANE_DIVIDER,
                 child: boxed(Sized {
                     w: 8.0,
-                    h: body_h,
+                    h: view_h,
                     child: boxed(Row {
                         spacing: 0.0,
                         rtl: self.flow(),
@@ -6595,7 +6765,7 @@ lane: 0.0,
                         children: vec![boxed(Fill {
                             
                             w: if self.divider_drag { 2.0 } else { 1.0 },
-                            h: body_h,
+                            h: view_h,
                             rgb: if self.divider_drag {
                                 rgb_of(theme::ACCENT_PRIMARY)
                             } else {
@@ -6608,28 +6778,45 @@ lane: 0.0,
                 }),
             });
             
-            boxed(Sized {
-                w: content_w,
-                h: body_h,
-                child: boxed(Row {
-                    spacing: 0.0,
-                    rtl: self.flow(),
-                    fill_w: true,
-                    center: false,
-                    children: vec![pane_a, divider, pane_b],
-                }),
+            boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![pane_a, divider, pane_b],
             })
         } else {
-            boxed(Sized {
-                w: content_w,
-                h: body_h,
-                child: content_inner,
-            })
+            content_inner
         };
         let _ = divider_x;
 
+        let content_column = boxed(Sized {
+            w: content_w,
+            h: body_h,
+            child: boxed(Column {
+                spacing: 0.0,
+                fill_w: true,
+                children: vec![
+                    boxed(Sized {
+                        w: content_w,
+                        h: bar_h,
+                        child: self.top_toolbar(content_w),
+                    }),
+                    boxed(Sized {
+                        w: content_w,
+                        h: view_h,
+                        child: content,
+                    }),
+                    boxed(Sized {
+                        w: content_w,
+                        h: status_h,
+                        child: self.status_line(content_w),
+                    }),
+                ],
+            }),
+        });
         let mut row: Vec<Box<dyn Widget>> = Vec::new();
-        row.push(content);
+        row.push(content_column);
         if sidebar_shown {
             
             row.push(boxed(Sized {
@@ -6656,11 +6843,13 @@ lane: 0.0,
                 }),
             }));
         }
-        row.push(boxed(Sized {
-            w: ACTIVITY_W,
-            h: body_h,
-            child: self.activity_bar(ACTIVITY_W, body_h),
-        }));
+        if !self.focus_mode {
+            row.push(boxed(Sized {
+                w: ACTIVITY_W,
+                h: body_h,
+                child: self.activity_bar(ACTIVITY_W, body_h),
+            }));
+        }
         let _ = revealed;
 
         boxed(Container {
@@ -6692,6 +6881,91 @@ lane: 0.0,
                         }),
                     }),
                 ],
+            }),
+        })
+    }
+
+    fn top_toolbar(&self, w: f32) -> Box<dyn Widget> {
+        if self.focus_mode {
+            return boxed(Gap(0.0));
+        }
+        let title = self
+            .active
+            .as_deref()
+            .map(|t| self.tab_title(t))
+            .unwrap_or_default();
+        let mut kids: Vec<Box<dyn Widget>> = vec![
+            boxed(Gap(16.0)),
+            boxed(MinBox {
+                w: (w - 140.0).max(80.0),
+                h: 24.0,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Text::ltr(
+                        &title,
+                        14.0,
+                        rgb_of(theme::TEXT_PRIMARY),
+                    ))],
+                }),
+            }),
+        ];
+        if self.split_enabled() {
+            kids.push(self.icon_button(ID_SPLIT, "split", true, self.split));
+            kids.push(boxed(Gap(12.0)));
+        }
+        boxed(Sized {
+            w,
+            h: TOOLBAR_H,
+            child: boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                children: kids,
+            }),
+        })
+    }
+
+    fn status_line(&self, w: f32) -> Box<dyn Widget> {
+        if self.focus_mode {
+            return boxed(Gap(0.0));
+        }
+        let mut parts: Vec<(String, [u8; 3])> = Vec::new();
+        if let Some(tab) = self.active.as_deref() {
+            let path = self.path_of(tab).to_string();
+            if let Some(ext) = std::path::Path::new(&path)
+                .extension()
+                .map(|e| e.to_string_lossy().to_uppercase())
+            {
+                if !ext.is_empty() {
+                    parts.push((ext, rgb_of(theme::TEXT_SECONDARY)));
+                }
+            }
+            if let Ok(m) = std::fs::metadata(&path) {
+                parts.push((size_word(m.len()), rgb_of(theme::TEXT_SECONDARY)));
+            }
+            let (word, rgb) = self.file_status(tab, true);
+            parts.push((word, rgb));
+        }
+        let mut kids: Vec<Box<dyn Widget>> = vec![boxed(Gap(16.0))];
+        for (n, (text, rgb)) in parts.iter().enumerate() {
+            if n > 0 {
+                kids.push(boxed(Text::ltr("  ·  ", 12.0, rgb_of(theme::TEXT_SECONDARY))));
+            }
+            kids.push(boxed(Text::new(text, 12.0, *rgb)));
+        }
+        boxed(Sized {
+            w,
+            h: STATUS_LINE_H,
+            child: boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                children: kids,
             }),
         })
     }
@@ -6789,13 +7063,17 @@ lane: 0.0,
             self.menu_anchor = *r;
         }
 
-        if self.compact && self.panel_revealed(size) {
+        if self.compact && !self.focus_mode && self.panel_revealed(size) {
             let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
             let body_h = (size.1 - top_h).max(0.0);
             let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
             
-            let x0 = if self.panel_left() { 0.0 } else { size.0 - sidebar_w - ACTIVITY_W };
+            let x0 = if self.panel_left() {
+                ACTIVITY_W
+            } else {
+                size.0 - sidebar_w - ACTIVITY_W
+            };
             let mut panel_hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
             {
                 let mut ctx = Ctx {
@@ -6808,30 +7086,16 @@ lane: 0.0,
                 };
                 let mut scmds = Vec::new();
                 
-                let bar = boxed(Sized {
-                    w: ACTIVITY_W,
-                    h: body_h,
-                    child: self.activity_bar(ACTIVITY_W, body_h),
-                });
                 let panel = boxed(Sized {
                     w: sidebar_w,
                     h: body_h,
                     child: self.sidebar(now_secs, sidebar_w, body_h),
                 });
-                
-                let (first, second) = (panel, bar);
-                let tree = boxed(Row {
-                    spacing: 0.0,
-                    rtl: self.flow(),
-                    fill_w: false,
-                    center: false,
-                    children: vec![first, second],
-                });
                 crate::wui::tree::render(
-                    tree.as_ref(),
+                    panel.as_ref(),
                     &mut ctx,
                     Constraints {
-                        max_w: sidebar_w + ACTIVITY_W,
+                        max_w: sidebar_w,
                         max_h: body_h,
                     },
                     &mut scmds,

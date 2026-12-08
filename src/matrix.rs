@@ -238,12 +238,23 @@ pub fn targets(ik: &str, src_ext: &str) -> Vec<&'static str> {
     if ik == "mesh" && !MESH_READS.contains(&src_ext) {
         return Vec::new();
     }
-    TARGET_EXTS
+    let mut out: Vec<&'static str> = TARGET_EXTS
         .iter()
         .copied()
         .filter(|t| *t != src)
         .filter(|t| !routes(ik, t).is_empty() || !routes(ik, output_kind(t)).is_empty())
-        .collect()
+        .collect();
+    // A file can be written back to its own format, and that row belongs last:
+    // it is the one target a person reaches for by accident, and the quick
+    // target at the top of the list should stay the one they meant.
+    if let Some(same) = TARGET_EXTS.iter().copied().find(|t| *t == src) {
+        if !routes(ik, same).is_empty() || !routes(ik, output_kind(same)).is_empty() {
+            if !out.contains(&same) {
+                out.push(same);
+            }
+        }
+    }
+    out
 }
 
 /// One cell of the matrix.
@@ -576,8 +587,8 @@ mod tests {
         let c = counts();
         assert_eq!(c.inputs, 100);
         assert_eq!(c.outputs, 22);
-        assert_eq!(c.routed, 433);
-        assert_eq!(c.direct, 183);
+        assert_eq!(c.routed, 454);
+        assert_eq!(c.direct, 203);
         assert_eq!(c.refused_listed, 154);
         assert_eq!(c.refused_unlisted, 107);
         assert_eq!(c.refused_no_reader, 151);
@@ -633,7 +644,9 @@ mod tests {
     #[test]
     fn a_video_frame_from_a_codec_we_decode_is_conditional() {
         assert_eq!(cell("mp4", "png").state, State::ByCodec);
-        assert!(!cell("mp4", "mp4").offered, "mp4 to mp4 is the file itself");
+        let row = targets("video", "mp4");
+        assert!(cell("mp4", "mp4").offered, "mp4 to mp4 is a remux, and it is offered");
+        assert_eq!(row.last().copied(), Some("mp4"), "and it is the last target");
         assert_eq!(cell("mkv", "mp4").state, State::ByCodecProgram);
         assert_eq!(cell("wmv", "mp4").state, State::NeedsProgram);
         assert_eq!(cell("wmv", "png").state, State::Refused(Why::NoDecoder));
@@ -656,7 +669,10 @@ mod tests {
     #[test]
     fn a_mesh_round_trip_is_in_tree() {
         assert_eq!(cell("stl", "obj").state, State::Direct);
-        assert!(!cell("stl", "stl").offered);
+        
+        let row = targets("mesh", "stl");
+        assert!(cell("stl", "stl").offered, "a mesh can be written back as a mesh");
+        assert_eq!(row.last().copied(), Some("stl"), "and it is the last target, not the quick one");
     }
 
     #[test]
