@@ -1,6 +1,6 @@
 //! `cargo xtask gates`: the merge gate as one verb.
 //!
-//! Four steps in order, each printed before it runs, stopping at the first
+//! Five steps in order, each printed before it runs, stopping at the first
 //! failure and returning its exit code. It is deliberately thin: it names what
 //! the gate is so that "run the gate" means the same thing to everyone, rather
 //! than four commands that live in one agent's memory.
@@ -128,6 +128,81 @@ fn harness_coverage() -> Vec<String> {
     problems
 }
 
+
+/// The workspace's warning count, pinned at the number the tree carries today.
+///
+/// Three rules make this number mean something, and all three were learned by
+/// getting it wrong:
+///
+///   a count is a triple of command, commit and tree;
+///   count distinct (file, line, message) tuples, never raw warning lines;
+///   and every command starts from its own empty target directory, because two
+///   commands sharing one report the cache rather than the tree.
+///
+/// So the step below compiles into a directory named after the tree, which is
+/// empty the first time that tree is gated, and the step does not run again on a
+/// tree that already has a passing record.
+///
+/// The pin is a count and not `-D warnings` on purpose. The root manifest sets
+/// `unfulfilled_lint_expectations = "deny"`, so denying warnings outright turns
+/// every future `#[expect]` that stops firing into a hard failure - a lint
+/// improvement that breaks a build for having improved. A count ratchet has no
+/// such property: it fails only when the total rises.
+const WARNING_PIN: usize = 0;
+
+/// The distinct (location, message) pairs a cargo diagnostic log contains. A
+/// warning that fires for both a library and its test target appears twice in
+/// the log and once here, which is the whole reason the count is a set.
+fn warning_tuples(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut pending: Option<String> = None;
+    for line in text.lines() {
+        if let Some(msg) = line.strip_prefix("warning: ") {
+            // "warning: `sigha` (lib) generated 1 warning" summarises warnings
+            // already counted, so it is not one of them.
+            pending = if msg.contains("generated ") {
+                None
+            } else {
+                Some(msg.trim().to_string())
+            };
+            continue;
+        }
+        if let Some(loc) = line.trim_start().strip_prefix("--> ") {
+            if let Some(msg) = pending.take() {
+                out.push((loc.trim().to_string(), msg));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(test)]
+mod warning_count_tests {
+    use super::warning_tuples;
+
+    const LOG: &str = "warning: unused import `std::fmt`\n  --> src/a.rs:12:5\n   |\n   = note: x\nwarning: unused import `std::fmt`\n  --> src/a.rs:12:5\n   |\nwarning: `sigha` (lib) generated 1 warning\nwarning: dead code\n  --> src/b.rs:3:1\n";
+
+    #[test]
+    fn a_warning_that_fires_twice_is_counted_once() {
+        let tuples = warning_tuples(LOG);
+        assert_eq!(tuples.len(), 2, "the same warning in two targets is one warning");
+    }
+
+    #[test]
+    fn a_summary_line_is_not_a_warning() {
+        let tuples = warning_tuples("warning: `sigha` (lib) generated 1 warning\n");
+        assert!(tuples.is_empty(), "a per-crate summary counts warnings already counted");
+    }
+
+    #[test]
+    fn the_location_is_part_of_the_identity() {
+        let log = "warning: unused import\n  --> src/a.rs:1:1\nwarning: unused import\n  --> src/a.rs:2:1\n";
+        assert_eq!(warning_tuples(log).len(), 2, "two sites are two warnings");
+    }
+}
+
 /// The tree the gate is being run against. A step's result is only reusable on
 /// the tree that produced it, so the tree is the key every record is filed
 /// under. When git cannot answer, the key is a literal no real tree equals,
@@ -197,12 +272,12 @@ impl Step<'_> {
     fn run(&self, body: impl FnOnce() -> i32) -> i32 {
         if let Some(secs) = recorded(self.tree, self.number) {
             println!(
-                "xtask gates: [{}/4] {}: recorded ok on this tree in {}s, not run again",
+                "xtask gates: [{}/5] {}: recorded ok on this tree in {}s, not run again",
                 self.number, self.label, secs
             );
             return 0;
         }
-        println!("xtask gates: [{}/4] {}", self.number, self.label);
+        println!("xtask gates: [{}/5] {}", self.number, self.label);
         let start = Instant::now();
         let code = body();
         let secs = start.elapsed().as_secs();
@@ -227,6 +302,52 @@ fn cargo_step(args: &[&str]) -> i32 {
             1
         }
     }
+}
+
+
+/// Step 5: the workspace's warning count, measured from an empty directory named
+/// after the tree, and compared with the pin.
+fn warning_step(tree: &str) -> i32 {
+    let dir = record_path()
+        .parent()
+        .map(|p| p.join(format!("warn-{tree}")))
+        .unwrap_or_else(|| PathBuf::from(format!("warn-{tree}")));
+    let out = match std::process::Command::new("cargo")
+        .args(["check", "--offline", "--all-targets"])
+        .env("CARGO_TARGET_DIR", &dir)
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask gates: could not run cargo check: {e}");
+            return 1;
+        }
+    };
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if !out.status.success() {
+        eprintln!("xtask gates: cargo check failed, so the warning count is not a measurement");
+        return out.status.code().unwrap_or(1);
+    }
+    let tuples = warning_tuples(&text);
+    println!(
+        "xtask gates: [5/5] {} distinct warnings, pinned at {WARNING_PIN}",
+        tuples.len()
+    );
+    if tuples.len() > WARNING_PIN {
+        for (loc, msg) in tuples.iter().take(20) {
+            eprintln!("xtask gates: warning: {msg} at {loc}");
+        }
+        eprintln!(
+            "xtask gates: {} warnings against a pin of {WARNING_PIN}; the count may only go down",
+            tuples.len()
+        );
+        return 1;
+    }
+    0
 }
 
 pub fn run() -> i32 {
@@ -257,6 +378,11 @@ pub fn run() -> i32 {
         Step {
             number: 4,
             label: "the harness checks",
+            tree: &tree,
+        },
+        Step {
+            number: 5,
+            label: "cargo check --all-targets, distinct warnings",
             tree: &tree,
         },
     ];
@@ -330,17 +456,21 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
+    let code = steps[4].run(|| warning_step(&tree));
+    if code != 0 {
+        return code;
+    }
     // Assembled from the file, not from what this run happened to execute: a
     // step that has no passing record on this tree is a step the gate cannot
     // claim, whether it was skipped by an interruption or never reached.
-    let missing: Vec<usize> = (1..=4).filter(|n| recorded(&tree, *n).is_none()).collect();
+    let missing: Vec<usize> = (1..=5).filter(|n| recorded(&tree, *n).is_none()).collect();
     if !missing.is_empty() {
         eprintln!(
             "xtask gates: no passing record on tree {tree} for step(s) {missing:?}; the gate is not complete"
         );
         return 1;
     }
-    let total: u64 = (1..=4).filter_map(|n| recorded(&tree, n)).sum();
-    println!("xtask gates: all 4 steps passed on tree {tree} ({total}s recorded)");
+    let total: u64 = (1..=5).filter_map(|n| recorded(&tree, n)).sum();
+    println!("xtask gates: all 5 steps passed on tree {tree} ({total}s recorded)");
     0
 }
