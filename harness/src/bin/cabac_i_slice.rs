@@ -15,9 +15,10 @@
 //!   the last of which was at bin 14946, so a regression anywhere in that work
 //!   turns this red.
 //! - slice 1 of the same picture, which begins in the middle of a row and so
-//!   starts with a neighbour in the previous slice. It is compared only to the
-//!   point where the two decoders part, which is bin 70 today; the trace stops
-//!   there rather than pretending the rest matches.
+//!   starts with a neighbour in the previous slice. Its first 18000 bins are
+//!   compared, the same window as slice 0. The whole slice agrees with the
+//!   reference trace today, all 137695 bins, so the window is a size choice and
+//!   not the point where agreement stops.
 //!
 //! A bypass bin is compared by its place in the sequence only. The reference
 //! prints its range and offset before reading the bin and this decoder records
