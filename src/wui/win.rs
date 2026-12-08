@@ -114,6 +114,24 @@ impl Win {
         }
     }
 
+    /// Hand the window the text the clipboard should serve. The request for
+    /// that text arrives on the connection whose socket this window's events
+    /// come down, so the window that owns the selection has to be a window of
+    /// that same connection. A connection of its own would take the selection
+    /// and never hear a request for it.
+    pub fn own_text(&mut self, text: &str) -> Option<u32> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Win::X11(w) => w.own_text(text),
+            #[cfg(target_os = "linux")]
+            Win::Wayland(_) => None,
+            #[cfg(windows)]
+            Win::Win32(_) => None,
+            #[cfg(target_os = "macos")]
+            Win::Mac(_) => None,
+        }
+    }
+
     pub fn is_visible(&self) -> bool {
         match self {
             #[cfg(target_os = "linux")]
@@ -297,6 +315,13 @@ pub struct X11Win {
 #[cfg(target_os = "linux")]
 impl X11Win {
     
+    /// Take the selection for a window on this connection and keep the text
+    /// beside it. The answer to a request is written from the pump in
+    /// `X11::pump`, which reads this same socket.
+    pub fn own_text(&mut self, text: &str) -> Option<u32> {
+        self.x.own_text(text).ok()
+    }
+
     pub fn output_px(&self) -> Option<(u32, u32)> {
         self.x.screen_px()
     }

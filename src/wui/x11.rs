@@ -28,6 +28,7 @@ const EV_CONFIGURE: u8 = 22;
 const EV_CLIENT_MESSAGE: u8 = 33;
 const EV_PROPERTY_NOTIFY: u8 = 28;
 
+const EV_SELECTION_CLEAR: u8 = 29;
 const EV_SELECTION_REQUEST: u8 = 30;
 const EV_SELECTION_NOTIFY: u8 = 31;
 
@@ -169,10 +170,42 @@ pub struct X11 {
     xi_opcode: Option<u8>,
     
     xi_minor: u16,
+
+    /// What the window is offering as the clipboard while it owns the selection:
+    /// the window that owns it and the text. The answer to a request for it comes
+    /// from the pump, which is already reading events; a second loop over the same
+    /// socket would take every key press that arrived while it ran and throw it
+    /// away, which is what this used to do.
+    clip: Option<(u32, String)>,
 }
 
 fn pad(n: usize) -> usize {
     (4 - (n % 4)) % 4
+}
+
+/// What to answer a request for the clipboard: the list of types on offer, the
+/// text itself, or nothing at all for a type this program does not serve. Kept
+/// apart from the connection so the answer can be checked without a server, and
+/// so the one place that decides what a copy hands out is a function rather than
+/// a branch inside an event handler.
+pub(crate) fn selection_reply(
+    targets: u32,
+    utf8: u32,
+    atom: u32,
+    target: u32,
+    text: &str,
+) -> (u32, Vec<u8>) {
+    if target == targets {
+        let mut d = Vec::with_capacity(8);
+        for a in [targets, utf8] {
+            d.extend_from_slice(&a.to_le_bytes());
+        }
+        (atom, d)
+    } else if target == utf8 {
+        (utf8, text.as_bytes().to_vec())
+    } else {
+        (0, Vec::new())
+    }
 }
 
 fn cookie_for(display: u16) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -309,6 +342,7 @@ impl X11 {
             next_id: 1,
             seq: 0,
             atoms: Atoms::default(),
+            clip: None,
             resource_manager: 0,
             scale: None,
             screen_px,
@@ -609,6 +643,21 @@ impl X11 {
             if p[0] == 0 || p[0] == 1 {
                 continue;
             }
+            // The clipboard is answered here, in the one loop that reads the
+            // socket. A request belongs to the requestor's own protocol and
+            // produces no window event; a clear is another program taking the
+            // selection, which is the one signal that says the text can go.
+            if p[0] & 0x7f == EV_SELECTION_REQUEST {
+                self.answer_selection(&p);
+                continue;
+            }
+            if p[0] & 0x7f == EV_SELECTION_CLEAR {
+                let owner = u32::from_le_bytes([p[8], p[9], p[10], p[11]]);
+                if matches!(self.clip.as_ref(), Some((w, _)) if *w == owner) {
+                    self.clip = None;
+                }
+                continue;
+            }
             if p[0] & 0x7f == EV_GENERIC {
                 if let Some(e) = decode_generic(&whole, self.xi_opcode) {
                     out.push(e);
@@ -755,7 +804,7 @@ impl X11 {
         req.extend_from_slice(&self.atoms.clipboard.to_le_bytes());
         req.extend_from_slice(&0u32.to_le_bytes());
         self.send(&req)?;
-        self.serve_one(win, text)?;
+        self.clip = Some((win, text.to_string()));
         Ok(win)
     }
 
@@ -794,56 +843,46 @@ impl X11 {
         Ok(())
     }
 
-    fn serve_one(&mut self, win: u32, text: &str) -> Result<(), X11Error> {
-        
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        loop {
-            if std::time::Instant::now() > deadline {
-                return Ok(());
-            }
-            let ev = match self.read_event() {
-                Ok(e) => e,
-                Err(_) => continue, 
-            };
-            if ev[0] & 0x7f != EV_SELECTION_REQUEST {
-                continue;
-            }
-            
-            let requestor = u32::from_le_bytes([ev[12], ev[13], ev[14], ev[15]]);
-            let target = u32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
-            let property = u32::from_le_bytes([ev[24], ev[25], ev[26], ev[27]]);
-            let (ty, data) = if target == self.atoms.targets {
-                let mut d = Vec::new();
-                for a in [self.atoms.targets, self.atoms.utf8_string] {
-                    d.extend_from_slice(&a.to_le_bytes());
-                }
-                (self.atoms.atom, d)
-            } else if target == self.atoms.utf8_string {
-                (self.atoms.utf8_string, text.as_bytes().to_vec())
-            } else {
-                (0, Vec::new())
-            };
-            if ty != 0 {
-                let format = if ty == self.atoms.atom { 32 } else { 8 };
-                self.change_property(requestor, property, ty, &data, format)?;
-            }
-            
-            let mut note = [0u8; 32];
-            note[0] = EV_SELECTION_NOTIFY;
-            note[4..8].copy_from_slice(&0u32.to_le_bytes());
-            note[8..12].copy_from_slice(&requestor.to_le_bytes());
-            note[12..16].copy_from_slice(&self.atoms.clipboard.to_le_bytes());
-            note[16..20].copy_from_slice(&target.to_le_bytes());
-            let prop = if ty == 0 { 0 } else { property };
-            note[20..24].copy_from_slice(&prop.to_le_bytes());
-            let mut req = vec![OP_SEND_EVENT, 0];
-            req.extend_from_slice(&11u16.to_le_bytes());
-            req.extend_from_slice(&requestor.to_le_bytes());
-            req.extend_from_slice(&0u32.to_le_bytes());
-            req.extend_from_slice(&note);
-            self.send(&req)?;
-            let _ = win;
+    /// Answer one SelectionRequest from the text the window is offering. The
+    /// requestor names a property on a window of its own; the answer is written
+    /// there and a SelectionNotify says it is ready. Nothing is read from the
+    /// socket here, because this runs inside the pump, which is the one reader.
+    fn answer_selection(&mut self, ev: &[u8]) {
+        let Some((owner, text)) = self.clip.clone() else { return };
+        if u32::from_le_bytes([ev[8], ev[9], ev[10], ev[11]]) != owner {
+            return;
         }
+        let requestor = u32::from_le_bytes([ev[12], ev[13], ev[14], ev[15]]);
+        let target = u32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+        let property = u32::from_le_bytes([ev[24], ev[25], ev[26], ev[27]]);
+        let (ty, data) = selection_reply(
+            self.atoms.targets,
+            self.atoms.utf8_string,
+            self.atoms.atom,
+            target,
+            &text,
+        );
+        if ty != 0 {
+            let format = if ty == self.atoms.atom { 32 } else { 8 };
+            if self.change_property(requestor, property, ty, &data, format).is_err() {
+                eprintln!("wui: selection property write failed");
+                return;
+            }
+        }
+        let mut note = [0u8; 32];
+        note[0] = EV_SELECTION_NOTIFY;
+        note[4..8].copy_from_slice(&0u32.to_le_bytes());
+        note[8..12].copy_from_slice(&requestor.to_le_bytes());
+        note[12..16].copy_from_slice(&self.atoms.clipboard.to_le_bytes());
+        note[16..20].copy_from_slice(&target.to_le_bytes());
+        let prop = if ty == 0 { 0 } else { property };
+        note[20..24].copy_from_slice(&prop.to_le_bytes());
+        let mut req = vec![OP_SEND_EVENT, 0];
+        req.extend_from_slice(&11u16.to_le_bytes());
+        req.extend_from_slice(&requestor.to_le_bytes());
+        req.extend_from_slice(&0u32.to_le_bytes());
+        req.extend_from_slice(&note);
+        let _ = self.send(&req);
     }
 }
 
