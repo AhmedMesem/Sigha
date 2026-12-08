@@ -6,3 +6,4 @@
 //! recompression path consumes.
 
 pub mod jpeg;
+pub mod jxl;
