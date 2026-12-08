@@ -15,8 +15,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::formats::inflate;
-use crate::formats::Error;
+use crate::inflate;
+use crate::Error;
 
 
 pub const MAX_OBJECTS: usize = 2_000_000;
@@ -443,12 +443,12 @@ pub struct Pdf<'a> {
     pub unfiltered_flate: std::cell::Cell<usize>,
     
     
-    decryptor: Option<crate::formats::pdf_crypt::Decryptor>,
+    decryptor: Option<crate::pdf_crypt::Decryptor>,
     
     encrypt_object: Option<u32>,
     
     
-    crypt_filters: Vec<(String, crate::formats::pdf_crypt::Method)>,
+    crypt_filters: Vec<(String, crate::pdf_crypt::Method)>,
 }
 
 impl<'a> Pdf<'a> {
@@ -744,7 +744,7 @@ impl<'a> Pdf<'a> {
     
     
     fn install_decryptor(&mut self) -> Result<(), Error> {
-        use crate::formats::pdf_crypt::{EncryptionParams, Method};
+        use crate::pdf_crypt::{EncryptionParams, Method};
 
         let encrypt = self.trailer.get("Encrypt").cloned().ok_or(Error::Encrypted)?;
         let (dict, encrypt_object) = match &encrypt {
@@ -879,8 +879,8 @@ impl<'a> Pdf<'a> {
     
     
     
-    fn crypt_method_for(&self, dict: &Dict, decryptor: &crate::formats::pdf_crypt::Decryptor) -> crate::formats::pdf_crypt::Method {
-        use crate::formats::pdf_crypt::Method;
+    fn crypt_method_for(&self, dict: &Dict, decryptor: &crate::pdf_crypt::Decryptor) -> crate::pdf_crypt::Method {
+        use crate::pdf_crypt::Method;
         let filters: Vec<&str> = match dict.get("Filter") {
             Some(Obj::Name(n)) => vec![n.as_str()],
             Some(Obj::Array(a)) => a.iter().filter_map(|o| if let Obj::Name(n) = o { Some(n.as_str()) } else { None }).collect(),
@@ -908,7 +908,7 @@ impl<'a> Pdf<'a> {
     
     
     
-    fn decrypt_strings(&self, decryptor: &crate::formats::pdf_crypt::Decryptor, id: (u32, u16), obj: &mut Obj) {
+    fn decrypt_strings(&self, decryptor: &crate::pdf_crypt::Decryptor, id: (u32, u16), obj: &mut Obj) {
         match obj {
             Obj::Str(bytes) => {
                 if let Ok(plain) = decryptor.decrypt_string(id, bytes) {
@@ -1374,7 +1374,7 @@ impl<'a> Pdf<'a> {
                 "LZWDecode" | "LZW" => {
                     let early_change =
                         parm_int(s.dict.get("DecodeParms").or_else(|| s.dict.get("DP")), "EarlyChange", 1) != 0;
-                    crate::base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
+                    sigha_base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
                         .map_err(|e| Error::Pdf(format!("an LZW stream is damaged: {e:?}")))?
                 }
                 "DCTDecode" | "JPXDecode" | "CCITTFaxDecode" | "JBIG2Decode" => data,
@@ -1547,7 +1547,7 @@ fn zlib_parts(data: &[u8]) -> (&[u8], Option<u32>) {
 pub(crate) fn adler32(data: &[u8]) -> u32 {
     
     
-    crate::base::deflate::inflate::adler32(data)
+    sigha_base::deflate::inflate::adler32(data)
 }
 
 

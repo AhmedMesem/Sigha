@@ -10,8 +10,8 @@
 
 use std::collections::HashMap;
 
-use crate::formats::Error;
-use crate::formats::pdf::{Dict, Obj, Page, Pdf};
+use crate::Error;
+use crate::pdf::{Dict, Obj, Page, Pdf};
 
 
 const MAX_FORM_DEPTH: usize = 8;
@@ -226,7 +226,7 @@ pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
 
 
 
-pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::formats::pdf_runs::Page>, Stats), Error> {
+pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::pdf_runs::Page>, Stats), Error> {
     let pdf = Pdf::open(bytes)?;
     let mut stats = Stats::default();
     let mut out = Vec::new();
@@ -238,7 +238,7 @@ pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::formats::pdf_runs::Page>, Stats
             .into_iter()
             .flat_map(|(line, _)| line)
             .chain(rotated)
-            .map(|run| crate::formats::pdf_runs::Run {
+            .map(|run| crate::pdf_runs::Run {
                 x: run.x as f32,
                 end_x: run.end as f32,
                 y: run.y as f32,
@@ -253,7 +253,7 @@ pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::formats::pdf_runs::Page>, Stats
         extractor.drop_hidden_duplicates();
         let rules = extractor.take_rules();
         let (width, height) = page_box(&page.dict);
-        out.push(crate::formats::pdf_runs::Page {
+        out.push(crate::pdf_runs::Page {
             number: page.index as u32 + 1,
             width,
             height,
@@ -503,7 +503,7 @@ impl Font {
                     && let Some(Obj::Stream(s)) = descriptor.get("FontFile2").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
                     && let Ok(bytes) = pdf.decode_stream(&s)
                 {
-                    gid_to_unicode = crate::formats::pdf_truetype::gid_to_unicode(&bytes);
+                    gid_to_unicode = crate::pdf_truetype::gid_to_unicode(&bytes);
                 }
             }
         }
@@ -588,7 +588,7 @@ impl Font {
         if !two_byte && widths.is_empty() {
             let named = dict.get("BaseFont").map(|o| pdf.resolve(o).unwrap_or(Obj::Null));
             if let Some(Obj::Name(base_font)) = named
-                && let Some(face) = crate::base::std14::face_for(&base_font)
+                && let Some(face) = sigha_base::std14::face_for(&base_font)
             {
                 for code in 0..256u32 {
                     
@@ -611,8 +611,8 @@ impl Font {
         if !two_byte
             && widths.is_empty()
             && let Some(data) = type1c_program
-            && let Some(table) = crate::formats::pdf_cff::simple_code_to_gid(pdf, dict, &data)
-            && let Some(parsed) = crate::base::cff::Program::parse(&data)
+            && let Some(table) = crate::pdf_cff::simple_code_to_gid(pdf, dict, &data)
+            && let Some(parsed) = sigha_base::cff::Program::parse(&data)
         {
             for (code, gid) in table.iter().enumerate() {
                 if let Some(gid) = gid
@@ -1191,8 +1191,8 @@ pub(crate) fn name_to_unicode(name: &str) -> String {
         _ => {
             
             
-            if let Ok(i) = crate::base::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
-                && let Some((_, code)) = crate::base::glyph_data::AGL.get(i)
+            if let Ok(i) = sigha_base::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
+                && let Some((_, code)) = sigha_base::glyph_data::AGL.get(i)
                 && let Some(c) = char::from_u32(*code)
             {
                 return c.to_string();
@@ -1566,10 +1566,10 @@ impl GState {
 
 
 fn push_glyph_text(s: &str) -> String {
-    let base = crate::base::script::presentation_to_base(s);
+    let base = sigha_base::script::presentation_to_base(s);
     let mut it = base.chars();
     if let (Some(first), Some(_)) = (it.next(), it.next()) {
-        if crate::base::script::is_rtl(first) {
+        if sigha_base::script::is_rtl(first) {
             return base.chars().rev().collect();
         }
     }
@@ -1615,7 +1615,7 @@ struct Extractor<'a, 'b> {
     rects: Vec<[(f64, f64); 4]>,
     current: Option<(f64, f64)>,
     
-    rules: Vec<crate::formats::pdf_runs::Rule>,
+    rules: Vec<crate::pdf_runs::Rule>,
 }
 
 impl<'a, 'b> Extractor<'a, 'b> {
@@ -1644,7 +1644,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
         }
         self.run_content(&page.contents, &page.resources, 0);
         
-        crate::formats::pdf_runs::merge_rules(&mut self.rules);
+        crate::pdf_runs::merge_rules(&mut self.rules);
     }
 
     
@@ -1669,17 +1669,17 @@ impl<'a, 'b> Extractor<'a, 'b> {
         if stroke && !self.gs.stroke_white {
             for (pts, closed) in &self.subpaths {
                 for pair in pts.windows(2) {
-                    crate::formats::pdf_runs::push_rule(&mut self.rules, (pair[0].0 as f32, pair[0].1 as f32), (pair[1].0 as f32, pair[1].1 as f32), width);
+                    crate::pdf_runs::push_rule(&mut self.rules, (pair[0].0 as f32, pair[0].1 as f32), (pair[1].0 as f32, pair[1].1 as f32), width);
                 }
                 if *closed && pts.len() > 2 {
                     let (a, b) = (pts[pts.len() - 1], pts[0]);
-                    crate::formats::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
+                    crate::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
                 }
             }
             for r in &self.rects {
                 for k in 0..4 {
                     let (a, b) = (r[k], r[(k + 1) % 4]);
-                    crate::formats::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
+                    crate::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
                 }
             }
         }
@@ -1689,13 +1689,13 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 let (bw, bh) = (x1 - x0, y1 - y0);
                 
                 
-                if bw.min(bh) <= f64::from(crate::formats::pdf_runs::BAR_MAX_THICKNESS) {
+                if bw.min(bh) <= f64::from(crate::pdf_runs::BAR_MAX_THICKNESS) {
                     if bw >= bh {
                         let mid = (y0 + y1) / 2.0;
-                        crate::formats::pdf_runs::push_rule(&mut self.rules, (x0 as f32, mid as f32), (x1 as f32, mid as f32), bh.max(0.3) as f32);
+                        crate::pdf_runs::push_rule(&mut self.rules, (x0 as f32, mid as f32), (x1 as f32, mid as f32), bh.max(0.3) as f32);
                     } else {
                         let mid = (x0 + x1) / 2.0;
-                        crate::formats::pdf_runs::push_rule(&mut self.rules, (mid as f32, y0 as f32), (mid as f32, y1 as f32), bw.max(0.3) as f32);
+                        crate::pdf_runs::push_rule(&mut self.rules, (mid as f32, y0 as f32), (mid as f32, y1 as f32), bw.max(0.3) as f32);
                     }
                 }
             }
@@ -1706,7 +1706,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
     }
 
     
-    fn take_rules(&mut self) -> Vec<crate::formats::pdf_runs::Rule> {
+    fn take_rules(&mut self) -> Vec<crate::pdf_runs::Rule> {
         std::mem::take(&mut self.rules)
     }
 
@@ -2042,7 +2042,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 let tol = (prev.size * 0.35).max(1.0);
                 let right_edge = bx + prev.size * 0.28;
                 let same_line = (by - prev.y).abs() <= prev.size * 0.1;
-                if (bx - prev.end).abs() <= tol || !same_line || !crate::base::script::is_rtl_text(&prev.text()) {
+                if (bx - prev.end).abs() <= tol || !same_line || !sigha_base::script::is_rtl_text(&prev.text()) {
                     prev.blank_after = true;
                 } else if (right_edge - prev.x).abs() <= tol && bx < prev.x {
                     prev.blank_before = true;
@@ -2260,7 +2260,7 @@ fn space_gap(prev_end: f64, prev_blank: bool, blank_before: bool, x: f64, size: 
 
 
 
-pub fn space_between(prev_end: f32, prev_blank: bool, c: &crate::formats::pdf_runs::Run) -> bool {
+pub fn space_between(prev_end: f32, prev_blank: bool, c: &crate::pdf_runs::Run) -> bool {
     space_gap(f64::from(prev_end), prev_blank, c.blank_before, f64::from(c.x), f64::from(c.size))
 }
 
@@ -2401,7 +2401,7 @@ fn layout_lines(runs: &[Run]) -> (Vec<(Vec<&Run>, LineBase)>, Vec<&Run>) {
                     if tie
                         && !rest.is_empty()
                         && matches!(last.text().trim(), "." | "?" | "\u{61f}")
-                        && crate::base::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
+                        && sigha_base::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
                 {
                     LineBase::Ltr
                 }
@@ -2423,7 +2423,7 @@ pub fn visual_to_logical(line: &str) -> String {
 }
 
 fn visual_to_logical_in(line: &str, base: LineBase) -> String {
-    let line = crate::base::script::presentation_to_base(line);
+    let line = sigha_base::script::presentation_to_base(line);
     if line.is_empty() {
         return line;
     }
@@ -2434,7 +2434,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     
     let mut tail = String::new();
     let mut body = line.clone();
-    if base == LineBase::Ltr && crate::base::script::is_rtl_text(&body) {
+    if base == LineBase::Ltr && sigha_base::script::is_rtl_text(&body) {
         let chars: Vec<char> = body.chars().collect();
         let cut = chars.iter().rposition(|c| c.is_alphanumeric()).map_or(0, |i| i + 1);
         if cut < chars.len() {
@@ -2444,7 +2444,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     }
     let out = visual_to_logical_rtl(&body);
     let out = format!("{}{}", out.trim_end(), tail);
-    crate::base::script::tidy_spaces(&out)
+    sigha_base::script::tidy_spaces(&out)
 }
 
 fn visual_to_logical_rtl(line: &str) -> String {
@@ -2454,12 +2454,12 @@ fn visual_to_logical_rtl(line: &str) -> String {
     
     
     
-    let dir = if crate::base::script::is_rtl_text(line) { crate::base::bidi::Dir::Rtl } else { crate::base::bidi::Dir::Ltr };
+    let dir = if sigha_base::script::is_rtl_text(line) { sigha_base::bidi::Dir::Rtl } else { sigha_base::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
-    let cls: Vec<crate::base::bidi::Class> = chars.iter().map(|&c| crate::base::bidi::class_of(c)).collect();
-    let br = vec![crate::base::bidi::Bracket::None; chars.len()];
-    let r = crate::base::bidi::resolve(&cls, &br, dir);
-    let order = crate::base::bidi::reorder(&r.levels);
+    let cls: Vec<sigha_base::bidi::Class> = chars.iter().map(|&c| sigha_base::bidi::class_of(c)).collect();
+    let br = vec![sigha_base::bidi::Bracket::None; chars.len()];
+    let r = sigha_base::bidi::resolve(&cls, &br, dir);
+    let order = sigha_base::bidi::reorder(&r.levels);
     
     
     let out: String = order
@@ -2467,12 +2467,12 @@ fn visual_to_logical_rtl(line: &str) -> String {
         .map(|i| {
             let c = chars.get(i).copied().unwrap_or(' ');
             match r.levels.get(i) {
-                Some(Some(l)) if l & 1 == 1 => crate::base::bidi::mirror(c).unwrap_or(c),
+                Some(Some(l)) if l & 1 == 1 => sigha_base::bidi::mirror(c).unwrap_or(c),
                 _ => c,
             }
         })
         .collect();
-    crate::base::script::tidy_spaces(&out)
+    sigha_base::script::tidy_spaces(&out)
 }
 
 fn last_string(operands: &[Tok]) -> Option<&[u8]> {
@@ -2498,8 +2498,8 @@ pub(crate) fn cff_program_data(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<u8>> {
 
 
 pub(crate) fn type1c_encoding_of(data: &[u8]) -> Option<HashMap<u8, String>> {
-    let cff = crate::formats::pdf_cff::parse(data)?;
-    let crate::formats::pdf_cff::Codes::Listed(codes) = cff.codes(data)? else {
+    let cff = crate::pdf_cff::parse(data)?;
+    let crate::pdf_cff::Codes::Listed(codes) = cff.codes(data)? else {
         return None;
     };
     let mut out = HashMap::new();

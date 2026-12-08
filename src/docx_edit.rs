@@ -21,7 +21,7 @@
 
 
 use crate::util::Res;
-use crate::formats::opc::{Limits, Package};
+use sigha_formats::opc::{Limits, Package};
 
 
 
@@ -409,7 +409,7 @@ fn unescape(s: &str) -> String {
 
 
 
-pub(crate) use crate::formats::zip::{read_directory, replace_part};
+pub(crate) use sigha_formats::zip::{read_directory, replace_part};
 
 
 

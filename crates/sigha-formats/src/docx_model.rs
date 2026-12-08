@@ -22,11 +22,11 @@
 
 use std::collections::HashMap;
 
-use crate::formats::images::{self, ImageBudget};
-use crate::formats::opc::{self, Package, Rels};
-use crate::formats::xml::El;
-use crate::formats::{Error, Parsed};
-use crate::base::model::{Block, Doc, Inline};
+use crate::images::{self, ImageBudget};
+use crate::opc::{self, Package, Rels};
+use crate::xml::El;
+use crate::{Error, Parsed};
+use sigha_base::model::{Block, Doc, Inline};
 
 const MAX_STYLE_CHAIN: usize = 16;
 
@@ -275,7 +275,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     rank_levels(&mut out, &lefts);
     warnings.extend(pkg.warnings().iter().cloned());
     if comments > 0 {
-        warnings.push(crate::formats::warn::Warning::CommentDropped { count: comments }.text());
+        warnings.push(crate::warn::Warning::CommentDropped { count: comments }.text());
     }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
 }
@@ -536,7 +536,7 @@ impl Reader<'_, '_, '_> {
                             self.notes.taken.push(t);
                             push_text(out, &format!("[{mark}]"), fmt);
                         }
-                        None => self.warn(crate::formats::warn::Warning::NoteMissing.text()),
+                        None => self.warn(crate::warn::Warning::NoteMissing.text()),
                     }
                 }
                 "drawing" | "pict" => {
@@ -626,9 +626,9 @@ impl Reader<'_, '_, '_> {
         let id = el.attr("embed").or_else(|| el.attr("id"));
         let Some(target) = id.and_then(|i| self.rels.by_id(i)).map(|r| r.target.clone()) else {
             if el.attr("link").is_some() {
-                self.warn(crate::formats::warn::Warning::PictureLinked.text());
+                self.warn(crate::warn::Warning::PictureLinked.text());
             } else {
-                self.warn(crate::formats::warn::Warning::DrawingEmpty.text());
+                self.warn(crate::warn::Warning::DrawingEmpty.text());
             }
             return Ok(None);
         };
@@ -637,16 +637,16 @@ impl Reader<'_, '_, '_> {
 
     fn picture(&mut self, part: &str, alt: &str, extent: Option<(u64, u64)>) -> Result<Option<Block>, Error> {
         let Some(declared) = self.pkg.declared_size(part) else {
-            self.warn(crate::formats::warn::Warning::PictureMissing { part: part.to_string() }.text());
+            self.warn(crate::warn::Warning::PictureMissing { part: part.to_string() }.text());
             return Ok(None);
         };
         self.budget.admit(declared)?;
         let Some(bytes) = self.pkg.get(part)? else {
-            self.warn(crate::formats::warn::Warning::PictureMissing { part: part.to_string() }.text());
+            self.warn(crate::warn::Warning::PictureMissing { part: part.to_string() }.text());
             return Ok(None);
         };
         if images::media_type(&bytes).is_none() {
-            self.warn(crate::formats::warn::Warning::NotAPicture { part: part.to_string() }.text());
+            self.warn(crate::warn::Warning::NotAPicture { part: part.to_string() }.text());
             return Ok(None);
         }
         self.budget.charge(bytes.len() as u64)?;

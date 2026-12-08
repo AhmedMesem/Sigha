@@ -4,7 +4,7 @@
 use crate::model::*;
 use crate::script;
 use crate::util::{ensure_parent, Res};
-use crate::formats::zip_write::ZipWriter;
+use sigha_formats::zip_write::ZipWriter;
 use std::io::Write;
 
 fn esc(s: &str) -> String {

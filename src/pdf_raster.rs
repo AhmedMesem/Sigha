@@ -69,7 +69,7 @@ use crate::pdf_text::{build_decoder, try_tokenize, Decoder, Tok};
 use crate::util::Res;
 use crate::wui::raster::{fill_edges, fill_edges_bbox, poly_edges};
 use crate::pdf_access::{self as acc, Oid};
-use crate::formats::pdf::{Obj, Page as RawPage, Pdf};
+use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
 
 
@@ -3148,7 +3148,7 @@ impl<'a> Interp<'a> {
     }
 
     
-    fn run_stream(&mut self, stream: &crate::formats::pdf::Stream, res: Option<&Obj>, ctm: [f32; 6]) -> Res<()> {
+    fn run_stream(&mut self, stream: &sigha_formats::pdf::Stream, res: Option<&Obj>, ctm: [f32; 6]) -> Res<()> {
         let bytes = self.doc.decode_stream(stream).map_err(|e| e.to_string())?;
         let res = resources_from(self.doc, res);
         self.run(&bytes, &res, ctm)
@@ -3156,7 +3156,7 @@ impl<'a> Interp<'a> {
 
     
     
-    fn clip_to_box(&mut self, d: &crate::formats::pdf::Dict, key: &str, ctm: [f32; 6]) {
+    fn clip_to_box(&mut self, d: &sigha_formats::pdf::Dict, key: &str, ctm: [f32; 6]) {
         let Some(b) = rect_of(d, key) else { return };
         let pts: Vec<(f32, f32)> = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
             .iter()
@@ -3737,7 +3737,7 @@ fn is_form(doc: &Pdf, oid: Oid) -> bool {
 
 
 
-fn rect_of_deref(doc: &Pdf, d: &crate::formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
+fn rect_of_deref(doc: &Pdf, d: &sigha_formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
     let arr = d.get(key)?;
     let Obj::Array(a) = acc::deref(doc, arr) else { return None };
     let v: Vec<f32> = a.iter().filter_map(|o| acc::num(&acc::deref(doc, o))).collect();
@@ -3747,7 +3747,7 @@ fn rect_of_deref(doc: &Pdf, d: &crate::formats::pdf::Dict, key: &str) -> Option<
     Some([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
 }
 
-fn rect_of(d: &crate::formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
+fn rect_of(d: &sigha_formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
     let Some(Obj::Array(a)) = d.get(key) else { return None };
     let v: Vec<f32> = a.iter().filter_map(num_of).collect();
     if v.len() != 4 {
@@ -3757,7 +3757,7 @@ fn rect_of(d: &crate::formats::pdf::Dict, key: &str) -> Option<[f32; 4]> {
 }
 
 
-fn matrix_of(d: &crate::formats::pdf::Dict) -> [f32; 6] {
+fn matrix_of(d: &sigha_formats::pdf::Dict) -> [f32; 6] {
     let Some(Obj::Array(a)) = d.get("Matrix") else { return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
     let v: Vec<f32> = a.iter().filter_map(num_of).collect();
     if v.len() == 6 {

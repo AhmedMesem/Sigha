@@ -11,11 +11,11 @@
 
 use std::collections::HashMap;
 
-use crate::formats::html::{self, Node};
-use crate::formats::images::{self, ImageBudget};
-use crate::formats::opc::{self, Package};
-use crate::formats::{Error, Parsed};
-use crate::base::model::{Block, Doc, Inline};
+use crate::html::{self, Node};
+use crate::images::{self, ImageBudget};
+use crate::opc::{self, Package};
+use crate::{Error, Parsed};
+use sigha_base::model::{Block, Doc, Inline};
 
 
 const EMU_PER_PX: u64 = 9_525;
@@ -42,7 +42,7 @@ struct Reader<'p, 'a> {
 pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> Result<Parsed, Error> {
     let mut pkg = Package::open(bytes, limits)?;
     if !pkg.get("mimetype")?.is_some_and(|m| m.starts_with(b"application/epub+zip")) {
-        return Err(Error::Unsupported(crate::formats::identify(bytes)));
+        return Err(Error::Unsupported(crate::identify(bytes)));
     }
     let container = pkg.xml("META-INF/container.xml")?.ok_or_else(|| opc::Error::Missing("META-INF/container.xml".into()))?;
     let opf_path = container

@@ -4,7 +4,7 @@
 
 
 
-use crate::formats::zip::{Archive, Error, Limits};
+use crate::zip::{Archive, Error, Limits};
 
 
 

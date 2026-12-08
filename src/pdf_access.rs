@@ -4,7 +4,7 @@
 
 
 
-use crate::formats::pdf::{Dict, Obj, Pdf, Stream};
+use sigha_formats::pdf::{Dict, Obj, Pdf, Stream};
 
 pub(crate) use crate::pdf_page_images::Oid;
 
@@ -90,9 +90,9 @@ pub(crate) fn int_or(o: &Obj, or: i64) -> i64 {
 
 
 
-pub(crate) fn open_error(path: &str, err: crate::formats::Error) -> String {
+pub(crate) fn open_error(path: &str, err: sigha_formats::Error) -> String {
     const PREFIX: &str = "no page tree could be found: ";
-    if let crate::formats::Error::Pdf(message) = &err {
+    if let sigha_formats::Error::Pdf(message) = &err {
         if let Some(why) = message.strip_prefix(PREFIX) {
             return format!("{path}: no pages could be read, the file is damaged: {why}");
         }
@@ -105,7 +105,7 @@ pub(crate) fn open_error(path: &str, err: crate::formats::Error) -> String {
 
 
 
-pub(crate) fn unreachable_pages(pdf: &Pdf, pages: &[crate::formats::pdf::Page]) -> Option<String> {
+pub(crate) fn unreachable_pages(pdf: &Pdf, pages: &[sigha_formats::pdf::Page]) -> Option<String> {
     if !pages.is_empty() || !pdf.rebuilt {
         return None;
     }

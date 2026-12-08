@@ -43,7 +43,7 @@
 
 use crate::docx_edit::{read_directory, replace_part};
 use crate::util::Res;
-use crate::formats::opc::{Limits, Package};
+use sigha_formats::opc::{Limits, Package};
 
 
 

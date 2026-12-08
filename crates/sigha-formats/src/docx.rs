@@ -5,8 +5,8 @@
 
 
 
-use crate::formats::opc::{self, Package};
-use crate::formats::xml::{El, Node};
+use crate::opc::{self, Package};
+use crate::xml::{El, Node};
 
 
 const CELL_SEP: char = '\t';

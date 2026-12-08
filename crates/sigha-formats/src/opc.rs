@@ -3,8 +3,8 @@
 
 
 
-use crate::formats::xml;
-use crate::formats::zip::{self, Archive};
+use crate::xml;
+use crate::zip::{self, Archive};
 
 pub const RT_OFFICE_DOCUMENT: &str = "officeDocument";
 

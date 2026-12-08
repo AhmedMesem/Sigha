@@ -8,12 +8,12 @@
 
 
 
-use crate::formats::Error;
-use crate::formats::crc::crc32;
-use crate::formats::deflate;
-use crate::formats::images::{ImageBudget, ImageLimits};
-use crate::formats::pdf::{Dict, Obj, Pdf, Stream};
-use crate::base::model::ImageData;
+use crate::Error;
+use crate::crc::crc32;
+use crate::deflate;
+use crate::images::{ImageBudget, ImageLimits};
+use crate::pdf::{Dict, Obj, Pdf, Stream};
+use sigha_base::model::ImageData;
 
 
 #[derive(Debug)]
@@ -217,7 +217,7 @@ fn png(width: u32, height: u32, colour: u8, palette: Option<&[u8]>, samples: &[u
     let mut zlib = Vec::with_capacity(raw.len() / 2 + 16);
     zlib.extend_from_slice(&[0x78, 0x9c]);
     zlib.extend_from_slice(&deflate::deflate(&raw));
-    zlib.extend_from_slice(&crate::formats::pdf::adler32(&raw).to_be_bytes());
+    zlib.extend_from_slice(&crate::pdf::adler32(&raw).to_be_bytes());
     chunk(&mut out, b"IDAT", &zlib);
     chunk(&mut out, b"IEND", &[]);
     out

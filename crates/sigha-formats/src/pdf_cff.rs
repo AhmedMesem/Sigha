@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 
 
-use crate::base::cff::{be16, dict, index, Index};
+use sigha_base::cff::{be16, dict, index, Index};
 
-use crate::formats::pdf::{Dict, Obj, Pdf};
+use crate::pdf::{Dict, Obj, Pdf};
 
 
 #[derive(Clone, Debug, Default)]
@@ -624,7 +624,7 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
     
     
     let mut by_code: HashMap<u8, String> =
-        crate::formats::pdf_text::type1c_encoding_of(data).unwrap_or_default();
+        crate::pdf_text::type1c_encoding_of(data).unwrap_or_default();
     if let Some(Obj::Dict(d)) = font.get("Encoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) {
         if let Some(Obj::Array(list)) =
             d.get("Differences").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
@@ -667,8 +667,8 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
             },
             _ => None,
         })
-        .and_then(|n| crate::formats::pdf_text::base_encoding(&n));
-    let table_chars = base.unwrap_or(&crate::formats::pdf_text::STANDARD);
+        .and_then(|n| crate::pdf_text::base_encoding(&n));
+    let table_chars = base.unwrap_or(&crate::pdf_text::STANDARD);
     for code in 0..256usize {
         if matches!(table.get(code), Some(Some(_))) {
             continue;
@@ -681,7 +681,7 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
         let mut hit: Option<u16> = None;
         let mut several = false;
         for (gid, name) in names.iter().enumerate() {
-            let mapped = crate::formats::pdf_text::name_to_unicode(name);
+            let mapped = crate::pdf_text::name_to_unicode(name);
             let mut it = mapped.chars();
             if !matches!((it.next(), it.next()), (Some(m), None) if m == c) {
                 continue;
