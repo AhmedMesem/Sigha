@@ -1,4 +1,3 @@
-mod base64;
 pub mod json;
 pub mod loss;
 mod model;
