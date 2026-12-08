@@ -450,6 +450,20 @@ fn packbits(src: &[u8], expected: usize) -> Vec<u8> {
     out
 }
 
+/// Bits inside a byte are stored high-to-low unless the fill order tag says
+/// otherwise. The fax arms of `decompress` already reverse the encoded bytes,
+/// because for those the order applies to the codes themselves; for every other
+/// compression it applies to the samples, and nothing reversed them, so a file
+/// that set the tag came back with each byte's bits mirrored.
+fn undo_fill_order(raw: &mut [u8], l: &Layout) {
+    if l.fill_order != 2 || l.bits >= 8 || matches!(l.compression, 2 | 3 | 4) {
+        return;
+    }
+    for b in raw.iter_mut() {
+        *b = b.reverse_bits();
+    }
+}
+
 fn undo_predictor(rows: &mut [u8], row_len: usize, l: &Layout) {
     if l.predictor != 2 {
         return;
@@ -576,6 +590,7 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
                 notes.push(Warning::ImageIncomplete);
             }
             raw.resize(expected, 0);
+            undo_fill_order(&mut raw, &l);
             undo_predictor(&mut raw, row_bytes, &l);
             let take = row_bytes * this_rows;
             rows.extend_from_slice(&raw[..take.min(raw.len())]);
@@ -680,6 +695,13 @@ fn decode_g3(
         let slice = data
             .get(*off..off.saturating_add(*count))
             .ok_or("tiff: strip runs past end of file")?;
+        let reversed;
+        let slice = if l.fill_order == 2 {
+            reversed = slice.iter().map(|b| b.reverse_bits()).collect::<Vec<u8>>();
+            &reversed[..]
+        } else {
+            slice
+        };
         let rows = l.rows_per_strip.min(l.height) as usize;
         let black_is_1 = l.photometric == 1;
         match crate::ccitt::decode_counted(slice, k, columns, rows, black_is_1, align) {
@@ -755,6 +777,7 @@ fn stitch_tiles(
             notes.push(Warning::ImageIncomplete);
         }
         raw.resize(expected, 0);
+        undo_fill_order(&mut raw, l);
         undo_predictor(&mut raw, tile_row_bytes, l);
         let tx = (i as u32 % across) * tw;
         let ty = (i as u32 / across) * tl;
