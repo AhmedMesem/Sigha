@@ -404,6 +404,9 @@ pub struct Entity {
     pub handle: Option<u64>,
     /// The identifier of the entity that owns this one, when the file states it.
     pub owner: Option<u64>,
+    /// The linetype the entity names, when it names one. `None` means it takes the
+    /// layer's, which is what DXF's ByLayer means and what most entities do.
+    pub linetype: Option<String>,
     /// The entity's own line weight, as the file stated it.
     ///
     /// DXF writes 370 as hundredths of a millimetre, and uses its negative values
@@ -445,6 +448,18 @@ pub struct TextStyle {
     pub oblique_deg: f64,
 }
 
+/// A linetype the file defines: its name and its dash pattern.
+///
+/// The elements are in drawing units, as the file writes them: a positive number
+/// is a dash, a negative one a gap, and zero a dot. A reader that kept only the
+/// name could say what a layer asked for and not what it looks like, which is the
+/// difference between recording a linetype and drawing one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineType {
+    pub name: String,
+    pub pattern: Vec<f64>,
+}
+
 /// A drawing as a reader found it.
 #[derive(Clone, Debug)]
 pub struct Drawing {
@@ -459,11 +474,47 @@ pub struct Drawing {
     pub blocks: Vec<Block>,
     /// The entities of the drawing's model space.
     pub entities: Vec<Entity>,
+    /// The linetypes the file defines, with their dash patterns.
+    pub linetypes: Vec<LineType>,
+    /// `$LTSCALE`: the factor the file's dash patterns are scaled by. A file that
+    /// does not state one is 1.0, which is what a reader assumes rather than
+    /// inventing a scale.
+    pub linetype_scale: f64,
 }
 
 impl Drawing {
     pub fn new(convention: Convention) -> Drawing {
-        Drawing { convention, extents: None, layers: vec![], styles: vec![], blocks: vec![], entities: vec![] }
+        Drawing {
+            convention,
+            extents: None,
+            layers: vec![],
+            styles: vec![],
+            blocks: vec![],
+            entities: vec![],
+            linetypes: vec![],
+            linetype_scale: 1.0,
+        }
+    }
+
+    /// The dash pattern an entity draws with, in drawing units, when it has one.
+    ///
+    /// The entity's own name wins over its layer's, which is DXF's rule. ByLayer,
+    /// ByBlock, Continuous and a name the file never defined all draw solid: a
+    /// name that resolves to nothing is not a pattern, and inventing one would be
+    /// the same mistake as inventing a weight.
+    pub fn dash_pattern(&self, entity: &Entity) -> Option<&[f64]> {
+        let name = match entity.linetype.as_deref() {
+            Some(n) if !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock") => n,
+            _ => self.layers.get(entity.layer as usize).and_then(|l| l.linetype.as_deref())?,
+        };
+        if name.eq_ignore_ascii_case("Continuous") || name.eq_ignore_ascii_case("ByBlock") || name.eq_ignore_ascii_case("ByLayer") {
+            return None;
+        }
+        let lt = self.linetypes.iter().find(|l| l.name.eq_ignore_ascii_case(name))?;
+        if lt.pattern.iter().all(|e| *e == 0.0) || lt.pattern.is_empty() {
+            return None;
+        }
+        Some(&lt.pattern)
     }
 
     /// The RGB an entity draws in, resolved through the layer it sits on.
@@ -1024,7 +1075,7 @@ mod tests {
     use super::*;
 
     fn ent(kind: Geometry) -> Entity {
-        Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None, lineweight: LineWeight::Default }
+        Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, lineweight: LineWeight::Default }
     }
 
     fn seg(a: Point2, b: Point2) -> Geometry {

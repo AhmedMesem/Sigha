@@ -517,3 +517,40 @@ fn a_block_placed_twice_resolves_its_weight_per_placement() {
     // two walks cannot disagree about what is drawn.
     assert_eq!(d.drawn_entities().len(), 2);
 }
+
+#[test]
+fn the_reader_keeps_the_dash_patterns_and_resolves_them_through_the_layer() {
+    // A linetype name is not a linetype. floorplan.dxf defines 26 LTYPE records
+    // and four layers name one that is not Continuous, so a reader that kept only
+    // the name could say what the layer asked for and not what it looks like.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/draw/floorplan.dxf");
+    let bytes = std::fs::read(path).expect("the fixture is in the tree");
+    let (d, _r) = dxf::read(&bytes).expect("the fixture reads");
+
+    assert_eq!(d.linetypes.len(), 26, "the file defines 26 linetypes");
+    let dashed = d
+        .linetypes
+        .iter()
+        .find(|l| l.name == "DASHED")
+        .expect("DASHED is defined");
+    assert_eq!(dashed.pattern, vec![0.5, -0.25], "DASHED is 0.5 on, 0.25 off");
+
+    // The layer names a namespaced copy of DASHED2, 0.25 on and 0.125 off, and an
+    // entity on it that names no linetype of its own resolves to that pattern.
+    let mut resolved = 0;
+    for e in &d.entities {
+        let layer = &d.layers[e.layer as usize];
+        let names_one = layer
+            .linetype
+            .as_deref()
+            .map(|n| !n.eq_ignore_ascii_case("Continuous"))
+            .unwrap_or(false);
+        if !names_one || e.linetype.is_some() {
+            continue;
+        }
+        let pattern = d.dash_pattern(e).expect("a layer linetype resolves to a pattern");
+        assert!(pattern.iter().any(|v| *v > 0.0), "a pattern has a dash: {pattern:?}");
+        resolved += 1;
+    }
+    assert!(resolved > 0, "the fixture has entities on a layer that names a linetype");
+}

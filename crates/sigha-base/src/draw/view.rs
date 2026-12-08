@@ -395,6 +395,7 @@ mod tests {
         Entity {
             layer: 0,
             color: Color::ByLayer,
+            linetype: None,
             kind: Geometry::Line { a, b },
             handle: None,
             owner: None,
@@ -410,7 +411,7 @@ mod tests {
 
     fn drawing_with(kind: Geometry) -> Drawing {
         let mut d = Drawing::new(drawing_convention(Unit::Millimetre));
-        d.entities.push(Entity { layer: 0, color: Color::ByLayer, kind, handle: None, owner: None, lineweight: crate::draw::LineWeight::Default });
+        d.entities.push(Entity { layer: 0, color: Color::ByLayer, linetype: None, kind, handle: None, owner: None, lineweight: crate::draw::LineWeight::Default });
         d
     }
 
@@ -492,6 +493,7 @@ mod tests {
         d.entities.push(Entity {
             layer: 0,
             color: Color::ByLayer,
+            linetype: None,
             kind: Geometry::Polyline {
                 points: vec![[0.0, 0.0], [10.0, 0.0]],
                 bulges: vec![1.0, 0.0],
