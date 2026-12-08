@@ -311,6 +311,35 @@ fn carried_audio(input: &str) -> Result<Option<Carried>, Ours> {
     }))
 }
 
+/// Decodes the clip's sound, cuts it to the same window the picture is cut to,
+/// and encodes it again, so a cut clip keeps its sound instead of being handed
+/// to the external tool.
+fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, Ours> {
+    use crate::codecs::media::audio::{aac, aac_stream, open_source, Source as AudioSource, TrimSource};
+    let src = open_source(input).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+    let mut src = TrimSource::new(src, Some(start), dur);
+    let channels = src.format().channels().max(1);
+    let bitrate = if channels > 1 { 128_000 } else { 96_000 };
+    let mut adts = Vec::new();
+    aac_stream::encode_source(&mut src, bitrate, &mut adts)
+        .map_err(|e| Ours::Failed(format!("audio encode: {e}")))?;
+    let frames = aac::adts_frames(&adts).map_err(|e| Ours::Failed(format!("audio frames: {e}")))?;
+    let Some(first) = frames.first() else {
+        return Err(Ours::Failed("the cut encoded to no audio at all".to_string()));
+    };
+    let (sample_rate, ch) = (first.sample_rate, first.channels);
+    let asc = aac::audio_specific_config(sample_rate, ch)
+        .map_err(|e| Ours::Failed(format!("audio config: {e}")))?;
+    let mut out = Vec::with_capacity(frames.len());
+    for f in &frames {
+        out.push((adts[f.start..f.end].to_vec(), 1024 * f.blocks as u32));
+    }
+    Ok(Carried {
+        frames: out,
+        spec: AudioSpec { sample_rate, channels: ch, asc, priming: 0 },
+    })
+}
+
 fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) -> Result<(), Ours> {
     let out_ext = ext_of(out);
     if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov") {
@@ -338,14 +367,10 @@ fn transcode_ours(input: &str, out: &str, start: Option<f64>, dur: Option<f64>) 
     } else {
         Cut { first: 0, count: times.len(), short_by: 0.0 }
     };
-    if cutting && audio.is_some() {
-        
-        return Err(Ours::NotOurs(
-            "cutting a clip that has sound needs an audio trimmer, and this build carries the \
-             track whole"
-                .to_string(),
-        ));
-    }
+    let audio = match audio {
+        Some(_) if cutting => Some(trimmed_audio(input, start_t, dur)?),
+        other => other,
+    };
     if cut.short_by > 0.0 && std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
         
         eprintln!(
