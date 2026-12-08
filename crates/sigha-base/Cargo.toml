@@ -1,0 +1,9 @@
+[package]
+name = "sigha-base"
+version = "0.1.0"
+edition = "2024"
+description = "The pieces every other part of Sigha stands on: buffers, endian, pixel and raster types, the error type, hashes, deflate, lzw, bidi, fonts, glyph metrics, the document model, meshes"
+license = "MIT"
+publish = false
+
+[dependencies]

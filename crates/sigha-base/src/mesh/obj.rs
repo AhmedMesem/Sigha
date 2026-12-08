@@ -1,6 +1,6 @@
 
 
-use crate::base::mesh::*;
+use crate::mesh::*;
 
 fn bad(ln: usize, m: impl Into<String>) -> Error {
     Error::malformed("OBJ", format!("line {}", ln), m)

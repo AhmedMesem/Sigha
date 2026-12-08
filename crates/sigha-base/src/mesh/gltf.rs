@@ -1,8 +1,8 @@
 
 
-use crate::base::mesh::json::{self, Value};
-use crate::base::mesh::base64;
-use crate::base::mesh::*;
+use crate::mesh::json::{self, Value};
+use crate::mesh::base64;
+use crate::mesh::*;
 use std::collections::HashMap;
 use std::path::Path;
 
