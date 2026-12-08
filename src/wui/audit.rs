@@ -162,6 +162,111 @@ fn walked() -> Vec<(String, String)> {
 /// Every string literal in a source file, with the line it starts on. Comments
 /// and character literals are skipped, escapes are decoded, and a raw string is
 /// reported as raw so a shader or a regex is not read as prose.
+/// Every rust source under a directory, as text, for the reach walk.
+fn sources_under(dir: &std::path::Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            sources_under(&p, out);
+        } else if p.extension().is_some_and(|e| e == "rs") {
+            if let Ok(t) = std::fs::read_to_string(&p) {
+                out.push(t);
+            }
+        }
+    }
+}
+
+/// The functions in one file whose signature says they hand back text.
+///
+/// A function in these sources that returns a string exists to be shown. The
+/// walk does not guess which of them a person ends up reading; it only asks
+/// whether anything in the tree names the function at all.
+fn text_builders(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = text[at..].find("fn ") {
+        let start = at + i + 3;
+        at = start;
+        let rest = &text[start..];
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let Some(open) = rest.find('(') else { continue };
+        let Some(brace) = rest[open..].find('{') else { continue };
+        let signature = &rest[open..open + brace];
+        let _ = bytes;
+        if signature.contains("-> String") || signature.contains("-> &'static str") {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn count_word(hay: &str, needle: &str) -> usize {
+    hay.match_indices(needle)
+        .filter(|(i, _)| {
+            let before = hay[..*i].chars().next_back();
+            let after = hay[*i + needle.len()..].chars().next();
+            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+        .count()
+}
+
+/// Every function in the interface sources that builds text is named somewhere.
+///
+/// The sentence walk above finds sentences that never reached the table. It
+/// cannot see a single word, and it cannot tell a sentence that is drawn from
+/// one that nothing calls: the queue's state words sat in two functions with no
+/// caller at all, and that walk never said a word about them.
+///
+/// This check is about reach, not language. A function in these sources that
+/// hands back text exists to be shown, so if nothing in the tree names it, then
+/// either a widget lost its caller and left its words behind, or the words were
+/// never wired to anything. Both are findings, and neither is fixed by
+/// translating.
+///
+/// Its limit, stated so nobody leans on it further than it goes: it counts a
+/// name mentioned anywhere, comments included, and a method whose name is also
+/// a field name can hide behind that name. It is a floor on reach, not a proof
+/// of it.
+#[test]
+fn every_function_that_builds_interface_text_is_reached() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut tree: Vec<String> = Vec::new();
+    for part in ["src", "crates", "harness"] {
+        sources_under(&root.join(part), &mut tree);
+    }
+    let everywhere = tree.join("\n");
+    let mut builders = 0usize;
+    let mut orphans: Vec<String> = Vec::new();
+    for (file, text) in walked() {
+        for name in text_builders(&text) {
+            builders += 1;
+            let defined = count_word(&everywhere, &format!("fn {name}"));
+            let named = count_word(&everywhere, &name);
+            if named <= defined {
+                orphans.push(format!("{file}: {name}"));
+            }
+        }
+    }
+    assert!(
+        builders > 20,
+        "the walk found {builders} functions that build text, so it is not reading the sources"
+    );
+    assert!(
+        orphans.is_empty(),
+        "these build interface text and nothing in the tree names them: {orphans:?}"
+    );
+}
+
 fn literals(text: &str) -> Vec<(usize, String, bool)> {
     let b: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
