@@ -6,7 +6,7 @@ use super::session::Session;
 use super::theme;
 use super::tree::{
     Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
-    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Sized, Text, TextSink, Widget,
+    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Shadow, Sized, Text, TextSink, Widget,
     Wrap,
 };
 use super::tree::{Dropdown, OptionRow};
@@ -195,7 +195,9 @@ fn picker_list_h(hh: f32) -> f32 {
 
 const PICK_W: f32 = 560.0;
 const PICK_H: f32 = 400.0;
-const PICK_HEAD: f32 = 40.0;
+// Two rows now: a title with the mode switch, and the location under it,
+// with a hairline under both.
+const PICK_HEAD: f32 = 76.0;
 
 const PANEL_GAP: f32 = 8.0;
 const PICK_FOOT: f32 = 32.0;
@@ -203,10 +205,9 @@ const PICK_ROW_H: f32 = 36.0;
 const PICK_PAD: f32 = 12.0;
 
 const PICK_ADD_W: f32 = 68.0;
-const PICK_HINT_W: f32 = 110.0;
+const PICK_HINT_W: f32 = 186.0;
 const PICK_SEG_W: f32 = 52.0;
 
-const UP_SLOT_MIN: f32 = 24.0;
 const ID_PICKER: u64 = 1961;
 const ID_PICK_FOOT: u64 = 1962;
 const FLOAT_ROW_CAP: u64 = 32;
@@ -3880,7 +3881,6 @@ impl Demo {
         up.down = self.pressed == Some(ID_BROWSE_UP);
 
         let path = self.browser.path.to_string_lossy().to_string();
-        let path_w = (inner - 12.0 - UP_SLOT_MIN - 8.0 - 8.0 - PICK_SEG_W * 2.0).max(80.0);
 
         let seg = |id: u64, label: &str, on: bool| -> Box<dyn Widget> {
             boxed(Hit {
@@ -3919,56 +3919,92 @@ impl Demo {
             })
         };
 
+        let title = boxed(Sized {
+            w: inner,
+            h: 24.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(MinBox {
+                        w: (inner - PICK_SEG_W * 2.0 - 8.0).max(80.0),
+                        h: 24.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::new(
+                                t.open_files,
+                                15.0,
+                                rgb_of(theme::TEXT_PRIMARY),
+                            ))],
+                        }),
+                    }),
+                    boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: false,
+                        center: false,
+                        children: vec![
+                            seg(ID_BROWSE_MODE_FILES, t.files_mode, !folders),
+                            seg(ID_BROWSE_MODE_FOLDERS, t.folders_mode, folders),
+                        ],
+                    }),
+                ],
+            }),
+        });
+        let location = boxed(Sized {
+            w: inner,
+            h: 28.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(MinBox {
+                        w: 24.0,
+                        h: 24.0,
+                        child: boxed(up),
+                    }),
+                    boxed(Sized {
+                        w: (inner - 24.0 - 8.0).max(80.0),
+                        h: 20.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed({
+                                let mut t = Text::ltr(&path, 13.0, rgb_of(theme::TEXT_SECONDARY));
+                                t.ellipsis = EllipsisSide::Start;
+                                t
+                            })],
+                        }),
+                    }),
+                ],
+            }),
+        });
         let header = boxed(Sized {
             w: inner,
             h: PICK_HEAD,
-            child: boxed(Container {
-                ring: None,
-                ring_alpha: 1.0,
-                color: solid(theme::BG_RAISED),
-                padding: 6.0,
-                fill_h: true,
-                radius: 0.0,
-                child: boxed(Row {
-                    spacing: 8.0,
-                    rtl: self.flow(),
-                    fill_w: true,
-                    center: false,
-                    children: vec![
-                        
-                        boxed(MinBox {
-                            w: 24.0,
-                            h: 24.0,
-                            child: boxed(up),
-                        }),
-                        boxed(Sized {
-                            w: path_w,
-                            h: 20.0,
-                            child: boxed(Row {
-                                spacing: 0.0,
-                                rtl: self.flow(),
-                                fill_w: true,
-                                center: false,
-                                
-                                children: vec![boxed({
-                                    let mut t = Text::ltr(&path, 14.0, rgb_of(theme::TEXT_PRIMARY));
-                                    t.ellipsis = EllipsisSide::Start;
-                                    t
-                                })],
-                            }),
-                        }),
-                        boxed(Row {
-                            spacing: 0.0,
-                            rtl: self.flow(),
-                            fill_w: false,
-                            center: false,
-                            children: vec![
-                                seg(ID_BROWSE_MODE_FILES, t.files_mode, !folders),
-                                seg(ID_BROWSE_MODE_FOLDERS, t.folders_mode, folders),
-                            ],
-                        }),
-                    ],
-                }),
+            child: boxed(Column {
+                spacing: 6.0,
+                fill_w: true,
+                children: vec![
+                    title,
+                    location,
+                    boxed(Fill {
+                        w: inner,
+                        h: 1.0,
+                        rgb: rgb_of(theme::BORDER_SUBTLE),
+                        alpha: 1.0,
+                        radius: 0.0,
+                    }),
+                ],
             }),
         });
 
@@ -3997,14 +4033,31 @@ impl Demo {
             let picked = self.browser.selected.contains(&i);
             let cursor = self.browser.cursor == i;
             let hovered = self.hot(ID_BROWSE_ROW0 + i as u64);
-            let mut fill = if picked {
-                rgb_of(theme::BG_SELECTED_RAISED)
-            } else {
-                rgb_of(theme::BG_RAISED)
-            };
+            // A row is a line in a list, not a button. It carries no fill of
+            // its own until the pointer, the cursor or the selection gives it
+            // one, so seven files read as seven lines rather than seven
+            // controls, and the panel's own surface stays the thing behind them.
+            let mut fill = rgb_of(theme::BG_RAISED);
+            let mut bare = true;
+            if picked {
+                fill = rgb_of(theme::BG_SELECTED_RAISED);
+                bare = false;
+            }
             if hovered {
                 fill = rgb_of(theme::BG_HOVER_RAISED);
+                bare = false;
             }
+            // The row you are about to act on is the one thing in the list that
+            // has to be unmistakable, and a hover fill is not it: the cursor
+            // carries the accent, at a tint rather than a fill, so the row still
+            // reads as a line and the accent says which line.
+            let tint = if cursor {
+                fill = rgb_of(theme::ACCENT_PRIMARY);
+                bare = false;
+                46u8
+            } else {
+                255u8
+            };
             rows.push(boxed(Hit {
                 id: ID_BROWSE_ROW0 + i as u64,
                 child: boxed(Sized {
@@ -4012,17 +4065,12 @@ impl Demo {
                     h: PICK_ROW_H,
                     child: boxed(Container {
                         ring_alpha: 1.0,
-                        ring: if cursor {
-                            Some(rgb_of(theme::hover_hairline([
-                                fill[0],
-                                fill[1],
-                                fill[2],
-                                0xFF,
-                            ])))
+                        ring: None,
+                        color: if bare {
+                            [0.0, 0.0, 0.0, 0.0]
                         } else {
-                            None
+                            rgba(fill[0], fill[1], fill[2], tint)
                         },
-                        color: rgba(fill[0], fill[1], fill[2], 255),
                         padding: 8.0,
                         fill_h: true,
                         radius: 12.0,
@@ -4122,8 +4170,8 @@ measured: None,
         };
         
         let mut add = Button::new(ID_BROWSE_ADD, t.add_word);
-        add.bg = rgb_of(theme::BG_SUNKEN);
-        add.fg = rgb_of(theme::TEXT_PRIMARY);
+        add.bg = rgb_of(theme::ACCENT_PRIMARY);
+        add.fg = rgb_of(theme::BG_BASE);
         add.px = crate::wui::tree::TEXT_MIN_PX;
         add.pad_x = 10.0;
         add.pad_y = 1.0;
@@ -4132,7 +4180,34 @@ measured: None,
         add.focus = self.focus == Some(ID_BROWSE_ADD);
         add.hot = self.hot(ID_BROWSE_ADD);
         add.down = self.pressed == Some(ID_BROWSE_ADD);
-        let hint = format!("Enter \u{b7} Esc: {}", t.cancel_word);
+        // Two bindings, drawn as two: a key cap for the key and the word for
+        // what it does. The key names are the same in every language, and the
+        // two words come from the table, so no translation is owed for this.
+        let key_cap = |label: &'static str| -> Box<dyn Widget> {
+            boxed(Sized {
+                w: 36.0,
+                h: 16.0,
+                child: boxed(Container {
+                    ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                    ring_alpha: 1.0,
+                    color: solid(theme::BG_FIELD),
+                    padding: 0.0,
+                    fill_h: true,
+                    radius: 4.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: false,
+                        fill_w: true,
+                        center: true,
+                        children: vec![boxed(Text::ltr(
+                            label,
+                            crate::wui::tree::TEXT_MIN_PX,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        ))],
+                    }),
+                }),
+            })
+        };
         let footer = boxed(Sized {
             w: inner,
             h: PICK_FOOT,
@@ -4179,15 +4254,24 @@ measured: None,
                             w: PICK_HINT_W,
                             h: 16.0,
                             child: boxed(Row {
-                                spacing: 0.0,
+                                spacing: 6.0,
                                 rtl: self.flow(),
                                 fill_w: true,
                                 center: false,
-                                children: vec![boxed(Text::new(
-                                    &hint,
-                                    crate::wui::tree::TEXT_MIN_PX,
-                                    rgb_of(theme::TEXT_SECONDARY),
-                                ))],
+                                children: vec![
+                                    key_cap("Enter"),
+                                    boxed(Text::new(
+                                        t.add_word,
+                                        crate::wui::tree::TEXT_MIN_PX,
+                                        rgb_of(theme::TEXT_SECONDARY),
+                                    )),
+                                    key_cap("Esc"),
+                                    boxed(Text::new(
+                                        t.cancel_word,
+                                        crate::wui::tree::TEXT_MIN_PX,
+                                        rgb_of(theme::TEXT_SECONDARY),
+                                    )),
+                                ],
                             }),
                         }),
                     ],
@@ -4196,7 +4280,10 @@ measured: None,
             }),
         });
 
-        boxed(Sized {
+        boxed(Shadow {
+            r: 12.0,
+            alpha: 0.6,
+            child: boxed(Sized {
             w: ww,
             h: hh,
             child: boxed(Hit {
@@ -4214,6 +4301,7 @@ measured: None,
                         children: vec![header, list, footer],
                     }),
                 }),
+            }),
             }),
         })
     }
@@ -8519,5 +8607,44 @@ mod open_files_shot {
         let path = "/downloads/shots/rail-panel.png";
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
+    }
+}
+
+#[cfg(test)]
+mod picker_shot {
+    use super::*;
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(crate::wui::text::Fonts {
+            mono: None,
+            arabic: crate::wui::text::Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: crate::wui::text::Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    /// The file picker over a window that has files in it, so the elevation can
+    /// be judged against content rather than against an empty background.
+    #[test]
+    #[ignore = "writes the picker frame; run with --ignored when you want one"]
+    fn write_the_picker_frame() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png", "d.mp4"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.browser.open(std::path::Path::new("/usr/share/fonts/truetype"));
+        d.browser_active = true;
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/picker-after.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
 }
