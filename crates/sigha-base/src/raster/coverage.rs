@@ -27,6 +27,12 @@
 /// Sub-scanlines per pixel row.
 pub const SS: u32 = 4;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    NonZero,
+    EvenOdd,
+}
+
 /// Horizontal positions per sub-scanline: the overlap of a span with a pixel is
 /// measured to a sixteenth of a pixel, which is four times finer than the
 /// vertical sub-scanline spacing and keeps a shallow edge from banding.
@@ -97,7 +103,12 @@ pub fn tri_edges(tris: &[super::Triangle]) -> Vec<Edge> {
 
 /// The same coverage, copied into a tile the size of the whole surface.
 pub fn fill_edges(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Vec<u8> {
-    let c = fill_edges_bbox(edges, w, h, dx, dy);
+    fill_edges_rule(edges, w, h, dx, dy, Rule::NonZero)
+}
+
+/// The same tile, with the fill rule chosen by the caller.
+pub fn fill_edges_rule(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32, rule: Rule) -> Vec<u8> {
+    let c = fill_edges_bbox_rule(edges, w, h, dx, dy, rule);
     let mut out = vec![0u8; (w * h) as usize];
     for row in 0..c.h as usize {
         let src = row * c.w as usize;
@@ -110,6 +121,20 @@ pub fn fill_edges(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Vec<u8> {
 /// Sweep a set of subsample-space edges into a coverage tile, clamped to a
 /// surface `w` by `h`, and offset by `(dx, dy)` subsamples.
 pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Coverage {
+    fill_edges_bbox_rule(edges, w, h, dx, dy, Rule::NonZero)
+}
+
+/// The same sweep, with the fill rule chosen by the caller. Nonzero keeps a
+/// span while the winding is not zero; even-odd keeps it while the winding is
+/// odd, which is what turns a second loop wound the same way into a hole.
+pub fn fill_edges_bbox_rule(
+    edges: &[Edge],
+    w: u32,
+    h: u32,
+    dx: f32,
+    dy: f32,
+    rule: Rule,
+) -> Coverage {
     if w == 0 || h == 0 || edges.is_empty() {
         return Coverage { x: 0, y: 0, w: 0, h: 0, data: Vec::new() };
     }
@@ -189,7 +214,11 @@ pub fn fill_edges_bbox(edges: &[Edge], w: u32, h: u32, dx: f32, dy: f32) -> Cove
         let mut wind = 0i32;
         let mut prev_x = crossings[0].0;
         for &(x, _, wnd) in &crossings {
-            if wind != 0 && x > prev_x {
+            let inside = match rule {
+                Rule::NonZero => wind != 0,
+                Rule::EvenOdd => wind & 1 != 0,
+            };
+            if inside && x > prev_x {
                 // The overlap of this span with each pixel it crosses, measured
                 // to a sixteenth of a pixel instead of snapped to the pixel.
                 let a0 = (prev_x as f64).max(sx0 as f64).min(sx1 as f64);
@@ -468,5 +497,21 @@ mod tests {
         }
         println!("absolute {ta:.3}  from the span origin {tb:.3}");
         assert!((ta - tb).abs() < 0.5, "the shift must not change the coverage");
+    }
+
+    #[test]
+    fn a_second_loop_the_same_way_round_is_a_hole_only_under_even_odd() {
+        let outer = [(0.0f32, 0.0f32), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)];
+        let inner = [(2.0f32, 2.0f32), (6.0, 2.0), (6.0, 6.0), (2.0, 6.0)];
+        let paths: [&[(f32, f32)]; 2] = [&outer, &inner];
+        let edges = poly_edges(&paths, 1.0, 0.0, 0.0);
+        let nz = fill_edges_rule(&edges, 8, 8, 0.0, 0.0, Rule::NonZero);
+        let eo = fill_edges_rule(&edges, 8, 8, 0.0, 0.0, Rule::EvenOdd);
+        // (4,4) is inside both loops: winding 2 keeps it filled, parity 2 makes it a hole.
+        assert_eq!(nz[4 * 8 + 4], 255, "nonzero fills the inner loop");
+        assert_eq!(eo[4 * 8 + 4], 0, "even-odd leaves it empty");
+        // (1,1) is inside the outer loop only: both rules fill it.
+        assert_eq!(nz[1 * 8 + 1], 255, "nonzero fills the ring");
+        assert_eq!(eo[1 * 8 + 1], 255, "even-odd fills the ring");
     }
 }
