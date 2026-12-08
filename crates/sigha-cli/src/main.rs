@@ -65,6 +65,7 @@ fn main() {
                 eprintln!("                                       with no --root it may touch no path at all, and without");
                 eprintln!("                                       --allow-direct-writes it will not replace a file that is there)");
                 eprintln!("       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]");
+                eprintln!("       --max-bytes N refuses a response larger than N bytes; it does not cut one short");
                 eprintln!("       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]");
                 eprintln!("       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole");
                 eprintln!("SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2");
