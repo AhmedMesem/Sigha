@@ -96,6 +96,7 @@ impl Ctx {
 }
 
 pub struct Cabac<'a> {
+    pub log: Option<Vec<(usize, u8, u8, u32, u32)>>,
     rbsp: Rbsp<'a>,
     
     range: u32,
@@ -107,7 +108,7 @@ impl<'a> Cabac<'a> {
     
     pub fn new(mut rbsp: Rbsp<'a>) -> Result<Cabac<'a>> {
         let offset = rbsp.u(9)?;
-        Ok(Cabac { rbsp, range: 510, offset })
+        Ok(Cabac { rbsp, range: 510, offset, log: None })
     }
 
     pub fn tell(&self) -> usize {
@@ -120,6 +121,20 @@ impl<'a> Cabac<'a> {
 
     pub fn offset(&self) -> u32 {
         self.offset
+    }
+
+    pub fn state(&self) -> (u32, u32) {
+        (self.offset, self.range)
+    }
+
+    pub fn log_ctx(&mut self, ctx: &mut Ctx, ctx_idx: usize) -> Result<u32> {
+        let bin = self.decision(ctx)?;
+        if let Some(ref mut log) = self.log {
+            if log.len() < 4096 {
+                log.push((ctx_idx, ctx.state, ctx.mps, bin, self.offset));
+            }
+        }
+        Ok(bin)
     }
 
     pub fn decision(&mut self, ctx: &mut Ctx) -> Result<u32> {

@@ -42,6 +42,10 @@ impl<'a> CabacI<'a> {
         Ok(CabacI { r: Reader::new(rbsp, sps, pps, header)?, out: Vec::new() })
     }
 
+    pub fn set_tuning(&mut self, t: super::cabac_res::Tuning) {
+        self.r.tuning = t;
+    }
+
     fn decision(&mut self, ctx_idx: usize) -> Result<u32> {
         self.r.decision(ctx_idx)
     }
@@ -238,6 +242,9 @@ impl<'a> CabacI<'a> {
             coeffs += count(&c);
             coded_blocks += any as u32;
             self.r.set_luma_cbf(mbx, mby, blk, any);
+            if self.r.tuning.dc {
+                eprintln!("  luma blk {blk} inc {inc} any {any}");
+            }
         }
         for plane in 0..2 {
             if chroma_cbp == 0 {
