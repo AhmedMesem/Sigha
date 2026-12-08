@@ -1,7 +1,7 @@
 use crate::wui::draw::{round_rect_outline, Cmd, TexId};
 
-/// A vertex is the position, the texture coordinate, the colour, and the four
-/// edge equations of the shape it belongs to: each `(a, b, c)` with
+/// A vertex is the position, the texture coordinate, the colour, the four edge
+/// equations of the shape it belongs to, and the depth of the corner: each `(a, b, c)` with
 /// `a*a + b*b = 1`, positive on the side the shape is on, so `a*x + b*y + c` is
 /// the distance in pixels from a point to the edge's line. A slot of zero is
 /// not an edge and bounds nothing.
@@ -10,7 +10,13 @@ use crate::wui::draw::{round_rect_outline, Cmd, TexId};
 /// on the host puts it: the fragment shader measures the part of its pixel that
 /// lies inside them, so both rasterisers are solving the same line instead of
 /// one of them asking which side the pixel's centre fell on.
-pub const VERTEX_BYTES: usize = 88;
+///
+/// The depth is the last four bytes, because it is the one attribute a shape
+/// without a depth of its own can leave at zero and the one a list of faces
+/// cannot: it is what says which face is in front where two of them reach the
+/// same pixel, and it is in the buffer rather than beside it because a device
+/// cannot read a host array.
+pub const VERTEX_BYTES: usize = 92;
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 const MAX_VERTS_PER_CMD: usize = 600;
@@ -43,12 +49,6 @@ pub struct Expanded {
     
     pub spans: Vec<Batch>,
     
-    /// The depth of each vertex, in the same order as the vertex buffer. A
-    /// command with no depth of its own puts every corner at zero, so a flat
-    /// shape's faces are all at the same depth and the first one to reach a
-    /// pixel carries it, as it did before there was a depth to compare.
-    pub depths: Vec<f32>,
-    
     pub quads: u32,
 }
 
@@ -57,8 +57,16 @@ impl Expanded {
         self.verts.len() / VERTEX_BYTES
     }
     
+    /// The depth of a corner, read from the vertex the device is given rather
+    /// than from an array beside it. A command with no depth of its own leaves
+    /// every corner at zero, so its faces tie and the first to reach a pixel
+    /// carries it.
     pub fn depth(&self, i: usize) -> f32 {
-        self.depths.get(i).copied().unwrap_or(0.0)
+        let at = i * VERTEX_BYTES + 88;
+        match self.verts.get(at..at + 4) {
+            Some(b) => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            None => 0.0,
+        }
     }
     
     pub fn vertex(&self, i: usize) -> ([f32; 2], [f32; 2], [f32; 4]) {
@@ -151,13 +159,11 @@ fn dilate(poly: &[(f32, f32)], e: &[[f32; 3]], d: f32) -> Vec<(f32, f32)> {
 fn push_vertex(
     buf: &mut Vec<u8>,
     z: f32,
-    depths: &mut Vec<f32>,
     pos: [f32; 2],
     uv: [f32; 2],
     col: [f32; 4],
     edges: &[[f32; 3]; 4],
 ) {
-    depths.push(z);
     for f in [pos[0], pos[1], uv[0], uv[1], col[0], col[1], col[2], col[3]] {
         buf.extend_from_slice(&f.to_le_bytes());
     }
@@ -168,6 +174,7 @@ fn push_vertex(
     }
     buf.extend_from_slice(&pos[0].to_le_bytes());
     buf.extend_from_slice(&pos[1].to_le_bytes());
+    buf.extend_from_slice(&z.to_le_bytes());
 }
 
 /// Push a vertex the device should draw at `drawn` while the host keeps
@@ -175,7 +182,6 @@ fn push_vertex(
 fn push_wide(
     buf: &mut Vec<u8>,
     z: f32,
-    depths: &mut Vec<f32>,
     pos: [f32; 2],
     drawn: (f32, f32),
     uv: [f32; 2],
@@ -183,7 +189,7 @@ fn push_wide(
     edges: &[[f32; 3]; 4],
 ) {
     let start = buf.len();
-    push_vertex(buf, z, depths, pos, uv, col, edges);
+    push_vertex(buf, z, pos, uv, col, edges);
     let b = &mut buf[start + 80..start + 88];
     b[0..4].copy_from_slice(&drawn.0.to_le_bytes());
     b[4..8].copy_from_slice(&drawn.1.to_le_bytes());
@@ -194,7 +200,6 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
     let mut verts: Vec<u8> = Vec::with_capacity(cmds.len() * 4 * VERTEX_BYTES);
     let mut indices: Vec<u16> = Vec::with_capacity(cmds.len() * 6);
     let mut batches: Vec<Batch> = Vec::new();
-    let mut depths: Vec<f32> = Vec::new();
     let mut spans: Vec<Batch> = Vec::new();
     
     let mut clip: Option<(f32, f32, f32, f32)> = None;
@@ -245,7 +250,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 .into_iter()
                 .enumerate()
                 {
-                    push_wide(&mut verts, 0.0, &mut depths, [px, py], dp[i], [u, v], *color, &e);
+                    push_wide(&mut verts, 0.0, [px, py], dp[i], [u, v], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -267,7 +272,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let dp = dilate(&poly, &e, 1.0);
                 for (i, (px, py)) in [(cx0, cy0), (cx1, cy0), (cx1, cy1), (cx0, cy1)].into_iter().enumerate() {
                     let (dx, dy) = dp[i];
-                    push_wide(&mut verts, 0.0, &mut depths, [px, py], (dx, dy), [ux(px), vy(py)], *color, &e);
+                    push_wide(&mut verts, 0.0, [px, py], (dx, dy), [ux(px), vy(py)], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -311,7 +316,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                     let voff = verts.len() / VERTEX_BYTES - chunk_start;
                     for tri in [[o0, o1, i1], [o0, i1, i0]] {
                         for q in tri {
-                            push_vertex(&mut verts, 0.0, &mut depths, [q.0, q.1], [uv[0], uv[1]], *color, &e);
+                            push_vertex(&mut verts, 0.0, [q.0, q.1], [uv[0], uv[1]], *color, &e);
                         }
                     }
                     for i in 0..6u16 {
@@ -332,7 +337,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let poly = round_rect_outline(x0, y0, x1 - x0, y1 - y0, r * scale, segs);
                 let cx: f32 = poly.iter().map(|q| q.0).sum::<f32>() / poly.len() as f32;
                 let cy: f32 = poly.iter().map(|q| q.1).sum::<f32>() / poly.len() as f32;
-                push_vertex(&mut verts, 0.0, &mut depths, [cx, cy], [uv[0], uv[1]], *color, &[NO_EDGE; 4]);
+                push_vertex(&mut verts, 0.0, [cx, cy], [uv[0], uv[1]], *color, &[NO_EDGE; 4]);
                 let rim: Vec<[f32; 3]> = (0..poly.len())
                     .map(|i| edge_eq(poly[i], poly[(i + 1) % poly.len()], (cx, cy)))
                     .collect();
@@ -346,7 +351,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                     let mut e = [NO_EDGE; 4];
                     e[0] = rim[i];
                     let q = poly[i];
-                    push_wide(&mut verts, 0.0, &mut depths, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
+                    push_wide(&mut verts, 0.0, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 for i in 0..poly.len() as u16 {
                     // The rim vertex goes first so a flat attribute reads the
@@ -366,7 +371,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let e = edges_of(&poly, centroid(&poly));
                 let dp = dilate(&poly, &e, 1.0);
                 for (i, q) in poly.into_iter().enumerate() {
-                    push_wide(&mut verts, 0.0, &mut depths, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
+                    push_wide(&mut verts, 0.0, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 indices.extend_from_slice(&[base, base + 1, base + 2]);
                 p.white_tex
@@ -420,7 +425,6 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                             push_wide(
                                 &mut verts,
                                 v.z,
-                                &mut depths,
                                 [q.0, q.1],
                                 dp[j],
                                 st,
@@ -463,7 +467,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 let e = edges_of(&poly, centroid(&poly));
                 let dp = dilate(&poly, &e, 1.0);
                 for (i, q) in poly.into_iter().enumerate() {
-                    push_wide(&mut verts, 0.0, &mut depths, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
+                    push_wide(&mut verts, 0.0, [q.0, q.1], dp[i], [uv[0], uv[1]], *color, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -481,7 +485,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                     .into_iter()
                     .enumerate()
                 {
-                    push_wide(&mut verts, 0.0, &mut depths, [px, py], dp[i], [uv[0], uv[1]], c, &e);
+                    push_wide(&mut verts, 0.0, [px, py], dp[i], [uv[0], uv[1]], c, &e);
                 }
                 for i in QUAD_INDICES {
                     indices.push(base + i);
@@ -520,5 +524,5 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
             }),
         }
     }
-    Expanded { verts, indices, batches, spans, depths, quads: cmds.len() as u32 }
+    Expanded { verts, indices, batches, spans, quads: cmds.len() as u32 }
 }

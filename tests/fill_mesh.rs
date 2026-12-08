@@ -276,3 +276,25 @@ fn a_list_reads_the_texture_its_corners_point_at() {
     let all_left = rgb(&left, 64, 44, 32);
     assert!(all_left.0 < 20, "the whole surface reads the left texel: {all_left:?}");
 }
+
+#[test]
+fn a_corner_carries_its_depth_in_the_vertex_the_device_is_given() {
+    // The depth is an attribute of the vertex and not an array beside it: a
+    // device reads the vertex buffer and nothing else, so a depth the host
+    // keeps to itself is a depth no depth test can use.
+    let p = ExpandParams { scale: 1.0, white_tex: 7, white_uv: [0.0, 0.0, 1.0, 1.0] };
+    let verts = vec![
+        MeshVert { x: 8.0, y: 8.0, z: 1.5, u: 0.0, v: 0.0, color: INK },
+        MeshVert { x: 40.0, y: 8.0, z: 2.5, u: 0.0, v: 0.0, color: INK },
+        MeshVert { x: 40.0, y: 40.0, z: 3.5, u: 0.0, v: 0.0, color: INK },
+    ];
+    let list = expand(&[Cmd::Mesh { verts, tris: vec![[0, 1, 2]], texture: None }], &p);
+    assert_eq!(list.depth(0), 1.5, "the first corner keeps its depth");
+    assert_eq!(list.depth(1), 2.5, "the second corner keeps its depth");
+    assert_eq!(list.depth(2), 3.5, "the third corner keeps its depth");
+    // A shape with no depth of its own is at zero everywhere, which is what
+    // makes its faces tie and the first to arrive carry the pixel.
+    let flat = expand(&[Cmd::Tri { p: [(0.0, 0.0), (8.0, 0.0), (0.0, 8.0)], color: INK }], &p);
+    assert_eq!(flat.depth(0), 0.0);
+    assert_eq!(flat.depth(2), 0.0);
+}
