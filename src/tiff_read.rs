@@ -468,6 +468,22 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
         }
     }
 
+    if l.photometric == 6 {
+        let (sx, sy) = (l.ycbcr_sub.0.max(1), l.ycbcr_sub.1.max(1));
+        if sx > 1 || sy > 1 {
+            if l.tile.is_some() {
+                return Err("tiff: tiled subsampled colour is not supported".into());
+            }
+            if l.planar != 1 {
+                return Err("tiff: separate-plane subsampled colour is not supported".into());
+            }
+            if l.predictor == 2 {
+                return Err("tiff: a predictor with subsampled colour is not supported".into());
+            }
+            return ycbcr_subsampled(data, &l, notes);
+        }
+    }
+
     if let Some((tw, tl)) = l.tile {
         return stitch_tiles(data, &ifd, &l, tw, tl, le, notes);
     }
@@ -873,6 +889,66 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
     }
 }
 
+/// A YCbCr picture whose chroma is subsampled and whose samples are
+/// interleaved is stored as data units, not as pixels: each unit holds the
+/// luma samples of one chroma block in reading order, then one Cb and one Cr
+/// sample, and the units run across the picture and then down it. A row of
+/// such a picture is not a whole number of bytes, so the strip cannot be
+/// walked a row at a time; the units are walked instead.
+fn ycbcr_subsampled(data: &[u8], l: &Layout, notes: &mut Vec<Warning>) -> Result<Pix, String> {
+    let (w, h) = (l.width as usize, l.height as usize);
+    let (sx, sy) = (
+        l.ycbcr_sub.0.max(1) as usize,
+        l.ycbcr_sub.1.max(1) as usize,
+    );
+    let unit_bytes = sx * sy + 2;
+    let units_across = w.div_ceil(sx);
+    let row_bytes = units_across * unit_bytes;
+    let mut buf = vec![0u8; w * h * 3];
+    let mut y = 0usize;
+    let mut chunk = 0usize;
+    while y < h {
+        let (off, count) = *l.chunks.get(chunk).ok_or("tiff: fewer chunks than rows")?;
+        let slice = data
+            .get(off..off.saturating_add(count))
+            .ok_or("tiff: strip runs past end of file")?;
+        let this_rows = (l.rows_per_strip as usize).min(h - y);
+        let unit_rows = this_rows.div_ceil(sy);
+        let expected = row_bytes * unit_rows;
+        let mut raw = decompress(slice, l.compression, expected, l)?;
+        if raw.len() < expected {
+            notes.push(Warning::ImageIncomplete);
+        }
+        raw.resize(expected, 0);
+        for uy in 0..unit_rows {
+            for ux in 0..units_across {
+                let base = uy * row_bytes + ux * unit_bytes;
+                let cb = raw.get(base + sx * sy).copied().unwrap_or(128);
+                let cr = raw.get(base + sx * sy + 1).copied().unwrap_or(128);
+                for dy in 0..sy {
+                    for dx in 0..sx {
+                        let (px, py) = (ux * sx + dx, y + uy * sy + dy);
+                        if px >= w || py >= h {
+                            continue;
+                        }
+                        let luma = raw.get(base + dy * sx + dx).copied().unwrap_or(0);
+                        let (r, g, b) = ycbcr_px(luma, cb, cr);
+                        let at = (py * w + px) * 3;
+                        buf[at] = r;
+                        buf[at + 1] = g;
+                        buf[at + 2] = b;
+                    }
+                }
+            }
+        }
+        y += this_rows;
+        chunk += 1;
+    }
+    Ok(Pix::Rgb8(
+        Rgb8::from_raw(l.width, l.height, buf).ok_or("tiff: buffer size")?,
+    ))
+}
+
 fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
     let (w, h) = (l.width as usize, l.height as usize);
     let (sx, sy) = l.ycbcr_sub;
@@ -925,4 +1001,216 @@ fn ycbcr_px(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
     let g = (y - 0.344136 * cb - 0.714136 * cr).round().clamp(0.0, 255.0) as u8;
     let b = (y + 1.772 * cb).round().clamp(0.0, 255.0) as u8;
     (r, g, b)
+}
+
+#[cfg(test)]
+mod subsampled_ycbcr_tests {
+    use super::*;
+
+    fn put16(v: &mut Vec<u8>, x: u16) {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    fn put32(v: &mut Vec<u8>, x: u32) {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+
+    /// An uncompressed TIFF: three eight-bit samples per pixel, one strip, the
+    /// given photometric reading and chroma subsampling, and the strip written
+    /// the way the format stores it, as data units: the luma samples of one
+    /// chroma block in reading order, then one Cb and one Cr sample, units
+    /// running across the picture and then down it. With no subsampling a data
+    /// unit is one pixel and the same order is Y, Cb, Cr per pixel.
+    fn tiff(w: u32, h: u32, photometric: u16, sub: Option<(u16, u16)>, data: &[u8]) -> Vec<u8> {
+        let entries = if sub.is_some() { 11u16 } else { 10 };
+        let ifd_end = 8 + 2 + entries as usize * 12 + 4;
+        let bits_off = ifd_end as u32;
+        let data_off = bits_off + 6;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"II");
+        put16(&mut out, 42);
+        put32(&mut out, 8);
+        put16(&mut out, entries);
+        let mut entry = |tag: u16, ty: u16, count: u32, val: u32, out: &mut Vec<u8>| {
+            put16(out, tag);
+            put16(out, ty);
+            put32(out, count);
+            if ty == 3 && count == 1 {
+                put16(out, val as u16);
+                put16(out, 0);
+            } else {
+                put32(out, val);
+            }
+        };
+        entry(256, 3, 1, w, &mut out);
+        entry(257, 3, 1, h, &mut out);
+        entry(258, 3, 3, bits_off, &mut out);
+        entry(259, 3, 1, 1, &mut out);
+        entry(262, 3, 1, photometric as u32, &mut out);
+        entry(273, 4, 1, data_off, &mut out);
+        entry(277, 3, 1, 3, &mut out);
+        entry(278, 3, 1, h, &mut out);
+        entry(279, 4, 1, data.len() as u32, &mut out);
+        entry(284, 3, 1, 1, &mut out);
+        if let Some((sx, sy)) = sub {
+            entry(530, 3, 2, sx as u32 | (sy as u32) << 16, &mut out);
+        }
+        put32(&mut out, 0);
+        for _ in 0..3 {
+            put16(&mut out, 8);
+        }
+        assert_eq!(out.len(), data_off as usize, "the strip starts where the tag says");
+        out.extend_from_slice(data);
+        out
+    }
+
+    /// Y, Cb, Cr as the format's own coefficients give them for an eight-bit
+    /// red, green, blue sample.
+    fn ycbcr(r: f32, g: f32, b: f32) -> (u8, u8, u8) {
+        let y = 0.299 * r + 0.587 * g + 0.114 * b;
+        let cb = 128.0 - 0.168_736 * r - 0.331_264 * g + 0.5 * b;
+        let cr = 128.0 + 0.5 * r - 0.418_688 * g - 0.081_312 * b;
+        (
+            y.round().clamp(0.0, 255.0) as u8,
+            cb.round().clamp(0.0, 255.0) as u8,
+            cr.round().clamp(0.0, 255.0) as u8,
+        )
+    }
+
+    fn rgb_pixels(file: &[u8]) -> Vec<(u8, u8, u8)> {
+        let (pix, notes) = decode_with_notes(file).expect("the picture reads");
+        assert!(
+            !notes.contains(&Warning::ImageIncomplete),
+            "a complete picture must not be reported as ending early, got {:?}",
+            notes
+        );
+        match pix {
+            Pix::Rgb8(b) => b.as_raw().chunks(3).map(|c| (c[0], c[1], c[2])).collect(),
+            other => panic!("expected eight-bit colour, got {:?}", other),
+        }
+    }
+
+    fn close(got: (u8, u8, u8), want: (u8, u8, u8)) -> bool {
+        (got.0 as i32 - want.0 as i32).abs() <= 2
+            && (got.1 as i32 - want.1 as i32).abs() <= 2
+            && (got.2 as i32 - want.2 as i32).abs() <= 2
+    }
+
+    /// Four blocks of one colour each: every chroma sample describes four
+    /// pixels of the same colour, so nothing is lost to the subsampling and the
+    /// picture must come back as the colours it holds.
+    #[test]
+    fn a_subsampled_picture_comes_back_as_the_colours_it_holds() {
+        let blocks = [(255.0, 0.0, 0.0), (0.0, 255.0, 0.0), (0.0, 0.0, 255.0), (200.0, 200.0, 0.0)];
+        let mut data = Vec::new();
+        for (r, g, b) in blocks {
+            let (y, cb, cr) = ycbcr(r, g, b);
+            data.extend_from_slice(&[y, y, y, y, cb, cr]);
+        }
+        let file = tiff(4, 4, 6, Some((2, 2)), &data);
+        let got = rgb_pixels(&file);
+        for (i, (r, g, b)) in blocks.iter().enumerate() {
+            let want = (*r as u8, *g as u8, *b as u8);
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let at = (i / 2 * 2 + dy) * 4 + i % 2 * 2 + dx;
+                    assert!(
+                        close(got[at], want),
+                        "block {} pixel {}: wanted {:?}, got {:?} (all {:?})",
+                        i,
+                        at,
+                        want,
+                        got[at],
+                        got
+                    );
+                }
+            }
+        }
+    }
+
+    /// The luma of each pixel sits in its own place inside the data unit, so a
+    /// grey ramp with no colour in it must keep its steps.
+    #[test]
+    fn a_subsampled_grey_ramp_keeps_a_step_per_pixel() {
+        let luma: Vec<u8> = (0..16u32).map(|i| (16 + 14 * i) as u8).collect();
+        let mut data = Vec::new();
+        for uy in 0..2 {
+            for ux in 0..2 {
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        data.push(luma[(uy * 2 + dy) * 4 + ux * 2 + dx]);
+                    }
+                }
+                data.push(128);
+                data.push(128);
+            }
+        }
+        let file = tiff(4, 4, 6, Some((2, 2)), &data);
+        let got = rgb_pixels(&file);
+        for (i, want) in luma.iter().enumerate() {
+            let want = (*want, *want, *want);
+            assert!(
+                close(got[i], want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                got[i],
+                got
+            );
+        }
+    }
+
+    /// A plain red-green-blue picture and a colour picture with no subsampling
+    /// take the read they took before: neither may be caught by the reroute
+    /// that now handles subsampled chroma.
+    #[test]
+    fn a_plain_colour_picture_is_still_read_the_way_it_was() {
+        let cols = [
+            (255u8, 0u8, 0u8),
+            (0, 255, 0),
+            (0, 0, 255),
+            (120, 120, 120),
+        ];
+        let mut plain = Vec::new();
+        let mut colour = Vec::new();
+        for (r, g, b) in cols {
+            plain.extend_from_slice(&[r, g, b]);
+            let (y, cb, cr) = ycbcr(r as f32, g as f32, b as f32);
+            colour.extend_from_slice(&[y, cb, cr]);
+        }
+        let got = rgb_pixels(&tiff(2, 2, 2, None, &plain));
+        assert_eq!(got, cols.to_vec(), "a plain colour picture must come back untouched");
+        let got = rgb_pixels(&tiff(2, 2, 6, Some((1, 1)), &colour));
+        for (i, want) in cols.iter().enumerate() {
+            assert!(
+                close(got[i], *want),
+                "pixel {}: wanted {:?}, got {:?} (all {:?})",
+                i,
+                want,
+                got[i],
+                got
+            );
+        }
+    }
+
+    /// A width and a height that the chroma blocks do not divide must not read
+    /// or write past the picture.
+    #[test]
+    fn a_subsampled_picture_of_odd_size_stays_inside_itself() {
+        let (y, cb, cr) = ycbcr(40.0, 90.0, 160.0);
+        let mut data = Vec::new();
+        for _ in 0..9 {
+            data.extend_from_slice(&[y, y, y, y, cb, cr]);
+        }
+        let file = tiff(5, 5, 6, Some((2, 2)), &data);
+        let got = rgb_pixels(&file);
+        assert_eq!(got.len(), 25);
+        for (i, px) in got.iter().enumerate() {
+            assert!(
+                close(*px, (40, 90, 160)),
+                "pixel {}: wanted (40, 90, 160), got {:?}",
+                i,
+                px
+            );
+        }
+    }
 }
