@@ -396,6 +396,7 @@ fn refusal_word(kind: &RefusalKind) -> &'static str {
         RefusalKind::Unreadable { .. } => "unreadable",
         RefusalKind::WriteFailed => "write_failed",
         RefusalKind::RepairFailed { .. } => "repair_failed",
+        RefusalKind::RepairNotWritten { .. } => "repair_not_written",
         RefusalKind::Failed => "failed",
         RefusalKind::ConverterStopped { .. } => "converter_stopped",
     }
