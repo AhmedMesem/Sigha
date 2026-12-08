@@ -953,6 +953,9 @@ pub struct Demo {
     notice: Option<std::borrow::Cow<'static, str>>,
     
     trace_input: bool,
+    /// The `--frames` flag. A timing that prints on every Ctrl+T in a release
+    /// build is a trace that ships, so it prints only when someone asked for it.
+    stats_on: bool,
     
     pending_scroll: Option<f32>,
     
@@ -1534,6 +1537,7 @@ impl Demo {
             dd_highlight: 0,
             notice: None,
             trace_input: std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1"),
+            stats_on: false,
             
             pending_scroll: std::env::var("SIGHA_SCROLL_ROWS")
                 .ok()
@@ -4266,6 +4270,11 @@ measured: None,
         }
     }
 
+            /// Ask for the terminal timings to print. Only `--frames` sets this.
+    pub fn set_stats(&mut self, on: bool) {
+        self.stats_on = on;
+    }
+
     pub fn toggle_compact(&mut self) {
         self.cycle_chrome();
     }
@@ -4290,10 +4299,12 @@ measured: None,
                 self.view = VIEW_TREE;
                 self.close_ctx();
                 self.save_session();
-                println!(
+                if self.stats_on {
+                    println!(
                     "term: ctrl+t spent {open_ms:.2} ms opening the child, {:.2} ms on the tab and session",
                     t_rest.elapsed().as_secs_f64() * 1000.0
-                );
+                    );
+                }
             }
             Err(why) => {
                 // No pty, or no shell: say so where the app already says things,

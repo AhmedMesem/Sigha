@@ -232,6 +232,7 @@ impl Shell {
     pub fn new(opts: DemoOpts, fonts: Fonts) -> Shell {
         
         let mut demo = Demo::new();
+        demo.set_stats(opts.frames);
         
         if opts.shot.is_none() && opts.bench.is_none() && std::env::var_os("SIGHA_DEMO").is_none() {
             demo.restore_session();
@@ -1062,7 +1063,8 @@ impl Shell {
                 .redraw_at
                 .map(|r| r.saturating_duration_since(t).as_secs_f64() * 1000.0)
                 .unwrap_or(0.0);
-            eprintln!(
+            if self.opts.frames {
+                eprintln!(
                 "wui: input to present {total:.2} ms = queue {queue:.2} + build {build_ms:.2} + acquire {:.2} + encode {:.2} + submit {:.2} + present {:.2} (render {render_ms:.2} ms, dirty {}x{} at {},{} of {}x{}, {} events / {} rounds since input)",
                 frame_stats.acquire_ms,
                 frame_stats.expand_ms,
@@ -1076,7 +1078,8 @@ impl Shell {
                 state.gfx.physical_size().1,
                 events,
                 rounds,
-            );
+                );
+            }
             if events > 1 {
                 println!(
                     "wui: input flight {events} events / {rounds} rounds: server span {server_span:.2} ms, loop span {loop_span:.2} ms, last event {last_total:.2} ms to present (the {total:.2} ms above is an upper bound for the group)"
