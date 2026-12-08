@@ -29,11 +29,20 @@
 use super::super::tcp::Buffered;
 use super::digest::Digest;
 use super::x509::{self, Key};
-use super::{aead, curve25519, hkdf, hmac, poly1305, random};
+use super::{aead, curve25519, gcm, hkdf, hmac, random};
 use crate::Error;
 
 /// TLS_CHACHA20_POLY1305_SHA256, the only suite this client offers.
 pub const SUITE_CHACHA20_POLY1305_SHA256: u16 = 0x1303;
+/// TLS_AES_128_GCM_SHA256, the suite RFC 8446 §9.1 makes mandatory: "A TLS
+/// implementation MUST implement TLS_AES_128_GCM_SHA256". It was the one this
+/// client did not have, which made a client that could not talk to a server that
+/// offers nothing else, and that is most of them.
+pub const SUITE_AES_128_GCM_SHA256: u16 = 0x1301;
+
+/// Both suites write a sixteen-byte tag, which is why the record layer can size a
+/// record before it knows which one was agreed.
+const TAG_LEN: usize = 16;
 
 const VERSION_1_3: u16 = 0x0304;
 const LEGACY_VERSION: u16 = 0x0303;
@@ -88,6 +97,12 @@ const CV_CONTEXT: &[u8] = b"TLS 1.3, server CertificateVerify";
 /// The keys for one direction of one phase.
 #[derive(Clone, Copy, Debug)]
 pub struct TrafficKeys {
+    /// Which suite these keys belong to. It is carried here because it is the one
+    /// thing the record layer needs to know that the handshake does not tell it
+    /// again: the same bytes are sealed two different ways.
+    pub suite: u16,
+    /// Thirty-two bytes of room, of which the suite uses the first sixteen or all
+    /// of them. One buffer rather than a union keeps every key the same shape.
     pub key: [u8; aead::KEY],
     pub iv: [u8; aead::NONCE],
 }
@@ -241,12 +256,58 @@ fn derive_secret(secret: &[u8], label: &str, transcript_hash: &[u8]) -> Result<[
     Ok(out)
 }
 
-pub fn traffic_keys(secret: &[u8]) -> Result<TrafficKeys, Error> {
+pub fn traffic_keys(secret: &[u8], suite: u16) -> Result<TrafficKeys, Error> {
     let mut key = [0u8; aead::KEY];
     let mut iv = [0u8; aead::NONCE];
-    expand_label(secret, "key", &[], &mut key)?;
+    // The key is as long as the suite's cipher takes: sixteen for AES-128 and
+    // thirty-two for chacha20. Deriving the wrong length is not a truncation here,
+    // it is a different secret, so the length comes from the suite and not from the
+    // buffer.
+    if let Some(dst) = key.get_mut(..suite_key_len(suite)?) {
+        expand_label(secret, "key", &[], dst)?;
+    }
     expand_label(secret, "iv", &[], &mut iv)?;
-    Ok(TrafficKeys { key, iv })
+    Ok(TrafficKeys { suite, key, iv })
+}
+
+/// How many bytes of key the suite's cipher takes.
+fn suite_key_len(suite: u16) -> Result<usize, Error> {
+    match suite {
+        SUITE_CHACHA20_POLY1305_SHA256 => Ok(aead::KEY),
+        SUITE_AES_128_GCM_SHA256 => Ok(gcm::KEY),
+        other => Err(handshake_refusal(format!("cipher suite {:#06x} is not one this client has keys for", other))),
+    }
+}
+
+/// Seals one record with the suite that was agreed. This and `open_record` are the
+/// only two places the two suites differ below the handshake: everything above them
+/// works on records.
+fn seal_record(keys: &TrafficKeys, seq: u64, header: &[u8; 5], plain: &[u8]) -> Result<Vec<u8>, Error> {
+    match keys.suite {
+        SUITE_CHACHA20_POLY1305_SHA256 => aead::seal(&keys.key, &nonce(&keys.iv, seq), header, plain),
+        SUITE_AES_128_GCM_SHA256 => {
+            let mut key = [0u8; gcm::KEY];
+            if let Some(first) = keys.key.get(..gcm::KEY) {
+                key.copy_from_slice(first);
+            }
+            gcm::seal(&key, &nonce(&keys.iv, seq), header, plain)
+        }
+        other => Err(handshake_refusal(format!("cipher suite {:#06x} has no record layer here", other))),
+    }
+}
+
+fn open_record(keys: &TrafficKeys, seq: u64, header: &[u8; 5], body: &[u8]) -> Result<Vec<u8>, Error> {
+    match keys.suite {
+        SUITE_CHACHA20_POLY1305_SHA256 => aead::open(&keys.key, &nonce(&keys.iv, seq), header, body),
+        SUITE_AES_128_GCM_SHA256 => {
+            let mut key = [0u8; gcm::KEY];
+            if let Some(first) = keys.key.get(..gcm::KEY) {
+                key.copy_from_slice(first);
+            }
+            gcm::open(&key, &nonce(&keys.iv, seq), header, body)
+        }
+        other => Err(handshake_refusal(format!("cipher suite {:#06x} has no record layer here", other))),
+    }
 }
 
 /// The next generation of an application traffic secret (RFC 8446 §4.6.3):
@@ -342,7 +403,7 @@ fn read_record(src: &mut dyn Source, keys: Option<&TrafficKeys>, seq: &mut u64) 
     match keys {
         None => Ok((kind, body)),
         Some(k) => {
-            let mut plain = aead::open(&k.key, &nonce(&k.iv, *seq), &header, &body)?;
+            let mut plain = open_record(k, *seq, &header, &body)?;
             *seq += 1;
             // The inner content type is the last non-zero byte; what follows it is
             // padding, which a server may add and which means nothing here.
@@ -371,10 +432,10 @@ fn write_record(sink: &mut dyn Sink, keys: Option<&TrafficKeys>, seq: &mut u64, 
         Some(k) => {
             let mut plain = payload.to_vec();
             plain.push(kind);
-            let len = plain.len() + poly1305::TAG;
+            let len = plain.len() + TAG_LEN;
             header[0] = CONTENT_APPLICATION_DATA;
             header[3..5].copy_from_slice(&(len as u16).to_be_bytes());
-            let sealed = aead::seal(&k.key, &nonce(&k.iv, *seq), &header, &plain)?;
+            let sealed = seal_record(k, *seq, &header, &plain)?;
             if sealed.len() != len {
                 return Err(handshake_refusal(format!("the seal returned {} bytes and the header said {}", sealed.len(), len)));
             }
@@ -541,7 +602,12 @@ fn client_hello(server_name: &str, public: &[u8; 32]) -> Result<Vec<u8>, Error> 
     let session = random::thirty_two()?;
     body.push(session.len() as u8);
     body.extend_from_slice(&session);
-    body.extend_from_slice(&2u16.to_be_bytes());
+    // Both suites, AES first. RFC 8446 §9.1 requires every client to implement
+    // TLS_AES_128_GCM_SHA256 and makes TLS_CHACHA20_POLY1305_SHA256 optional, and a
+    // server is free to have only one of them: offering one was a client that could
+    // not fetch from most of the web, and that is what this was until now.
+    body.extend_from_slice(&4u16.to_be_bytes());
+    body.extend_from_slice(&SUITE_AES_128_GCM_SHA256.to_be_bytes());
     body.extend_from_slice(&SUITE_CHACHA20_POLY1305_SHA256.to_be_bytes());
     body.push(1);
     body.push(0);
@@ -599,7 +665,7 @@ fn client_hello(server_name: &str, public: &[u8; 32]) -> Result<Vec<u8>, Error> 
 }
 
 /// The server's half of the key exchange, and the version it agreed to.
-fn parse_server_hello(body: &[u8]) -> Result<[u8; 32], Error> {
+fn parse_server_hello(body: &[u8]) -> Result<(u16, [u8; 32]), Error> {
     let mut r = Bytes::new(body);
     let legacy = r.u16()?;
     if legacy != LEGACY_VERSION {
@@ -608,10 +674,10 @@ fn parse_server_hello(body: &[u8]) -> Result<[u8; 32], Error> {
     let _random = r.take(32)?;
     let _session = r.vec8()?;
     let suite = r.u16()?;
-    if suite != SUITE_CHACHA20_POLY1305_SHA256 {
+    if suite != SUITE_CHACHA20_POLY1305_SHA256 && suite != SUITE_AES_128_GCM_SHA256 {
         return Err(handshake_refusal(format!(
-            "the server chose cipher suite {:#06x}, and this client offers only {:#06x}",
-            suite, SUITE_CHACHA20_POLY1305_SHA256
+            "the server chose cipher suite {:#06x}, and this client offers only {:#06x} and {:#06x}",
+            suite, SUITE_AES_128_GCM_SHA256, SUITE_CHACHA20_POLY1305_SHA256
         )));
     }
     let compression = r.u8()?;
@@ -662,7 +728,8 @@ fn parse_server_hello(body: &[u8]) -> Result<[u8; 32], Error> {
             ));
         }
     }
-    share.ok_or_else(|| handshake_refusal("the server sent no key_share, and a second hello is not something this client does".into()))
+    let share = share.ok_or_else(|| handshake_refusal("the server sent no key_share, and a second hello is not something this client does".into()))?;
+    Ok((suite, share))
 }
 
 /// The certificates the server sent, leaf first.
@@ -731,14 +798,14 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
             kind
         )));
     }
-    let peer = parse_server_hello(body)?;
+    let (suite, peer) = parse_server_hello(body)?;
     let shared = curve25519::shared(scalar, &peer)?;
     transcript.extend_from_slice(&server_hello);
 
     let through_hello = Digest::Sha256.hash(&transcript);
     let schedule = Schedule::new(&shared, &through_hello)?;
-    let server_hs_keys = traffic_keys(&schedule.server_hs)?;
-    let client_hs_keys = traffic_keys(&schedule.client_hs)?;
+    let server_hs_keys = traffic_keys(&schedule.server_hs, suite)?;
+    let client_hs_keys = traffic_keys(&schedule.client_hs, suite)?;
 
     let encrypted = messages.next(src, Some(&server_hs_keys), &mut read_seq)?;
     let (kind, _body) = split_message(&encrypted)?;
@@ -812,12 +879,12 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
 
     Ok(Handshaken {
         session: Session {
-            suite: SUITE_CHACHA20_POLY1305_SHA256,
+            suite,
             version: VERSION_1_3,
             server_name: server_name.to_string(),
             chain_links: links,
-            read: traffic_keys(&read_secret)?,
-            write: traffic_keys(&write_secret)?,
+            read: traffic_keys(&read_secret, suite)?,
+            write: traffic_keys(&write_secret, suite)?,
             read_secret,
             write_secret,
         },
@@ -952,7 +1019,7 @@ impl Application {
         // one sealed with the old key.
         write_record(sink, Some(&self.write), &mut self.write_seq, CONTENT_HANDSHAKE, &message(HS_KEY_UPDATE, &[request]))?;
         self.write_secret = next_secret(&self.write_secret)?;
-        self.write = traffic_keys(&self.write_secret)?;
+        self.write = traffic_keys(&self.write_secret, self.write.suite)?;
         self.write_seq = 0;
         Ok(())
     }
@@ -1002,7 +1069,7 @@ impl Application {
                         }
                     };
                     self.read_secret = next_secret(&self.read_secret)?;
-                    self.read = traffic_keys(&self.read_secret)?;
+                    self.read = traffic_keys(&self.read_secret, self.read.suite)?;
                     self.read_seq = 0;
                     if request == 1 {
                         // update_not_requested, and not the byte that arrived: a
