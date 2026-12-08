@@ -121,15 +121,23 @@ pub fn face(slot: Slot) -> Result<Face, String> {
     face_styled(slot, false)
 }
 
-pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
+/// Where a face would come from, without reading it. This is the search
+/// `face_styled` runs, so a caller that only needs to know whether the writer
+/// can draw a slot asks this and gets the writer's own answer, in the writer's
+/// own order, instead of a second copy of the order that agrees by accident.
+pub struct Found {
+    pub path: PathBuf,
+    pub from_system: bool,
+    pub bold_missing: bool,
+    pub weight: u16,
+    pub italic: bool,
+}
+
+pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
     let rel = if bold { slot.rel_bold() } else { slot.rel() };
     if let Some(path) = crate::util::asset(rel) {
-        let bytes = std::fs::read(&path)
-            .map_err(|e| format!("{}: {e}", path))?;
-        say(slot, bold, &path, false, false, 400, false);
-        return Ok(Face {
-            bytes,
-            origin: path,
+        return Ok(Found {
+            path: PathBuf::from(path),
             from_system: false,
             bold_missing: false,
             weight: 400,
@@ -139,11 +147,8 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     if bold {
         
         if let Some(path) = crate::util::asset(slot.rel()) {
-            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path))?;
-            say(slot, bold, &path, false, true, 400, false);
-            return Ok(Face {
-                bytes,
-                origin: path,
+            return Ok(Found {
+                path: PathBuf::from(path),
                 from_system: false,
                 bold_missing: true,
                 weight: 400,
@@ -174,16 +179,27 @@ pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     }
     pool.sort_by(|a, b| rank(slot, a, wanted).cmp(&rank(slot, b, wanted)));
     let chosen = pool[0];
-    let bytes = std::fs::read(&chosen.path).map_err(|e| format!("{}: {e}", chosen.path.display()))?;
-    let origin = chosen.path.display().to_string();
-    say(slot, bold, &origin, true, bold_missing, chosen.weight, chosen.italic);
-    Ok(Face {
-        bytes,
-        origin,
+    Ok(Found {
+        path: chosen.path.clone(),
         from_system: true,
         bold_missing,
         weight: chosen.weight,
         italic: chosen.italic,
+    })
+}
+
+pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
+    let found = find_styled(slot, bold)?;
+    let origin = found.path.display().to_string();
+    let bytes = std::fs::read(&found.path).map_err(|e| format!("{origin}: {e}"))?;
+    say(slot, bold, &origin, found.from_system, found.bold_missing, found.weight, found.italic);
+    Ok(Face {
+        bytes,
+        origin,
+        from_system: found.from_system,
+        bold_missing: found.bold_missing,
+        weight: found.weight,
+        italic: found.italic,
     })
 }
 
