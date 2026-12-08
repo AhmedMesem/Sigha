@@ -173,6 +173,7 @@ pub enum Units {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gradient {
+    pub id: String,
     pub linear: bool,
     pub x1: f32,
     pub y1: f32,
@@ -271,6 +272,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     let mut scene = Scene { view: Mat::ID, ..Scene::default() };
     let mut defs: HashMap<String, El> = HashMap::new();
     collect_defs(&root, &mut defs);
+    scene.gradients = gradients_of(&defs);
 
     let (w_attr, h_attr) = (root.attr("width"), root.attr("height"));
     let vb = root.attr("viewBox").and_then(parse_view_box);
@@ -351,6 +353,135 @@ fn collect_defs(el: &El, out: &mut HashMap<String, El>) {
     for c in el.elements() {
         collect_defs(c, out);
     }
+}
+
+fn attr_through_href(defs: &HashMap<String, El>, el: &El, name: &str) -> Option<String> {
+    let mut cur = el.clone();
+    for _ in 0..8 {
+        if let Some(v) = cur.attr(name) {
+            return Some(v.to_string());
+        }
+        let href = cur
+            .attr("href")
+            .or_else(|| cur.attr("xlink:href"))
+            .map(|s| s.to_string())?;
+        let id = href.trim().trim_start_matches('#');
+        cur = defs.get(id)?.clone();
+    }
+    None
+}
+
+fn fraction(v: &str) -> f32 {
+    let v = v.trim();
+    match v.strip_suffix('%') {
+        Some(n) => n.trim().parse::<f32>().map(|x| x / 100.0).unwrap_or(0.0),
+        None => v.parse::<f32>().unwrap_or(0.0),
+    }
+}
+
+fn style_field(style: &str, name: &str) -> Option<String> {
+    for part in style.split(';') {
+        let (k, v) = part.split_once(':')?;
+        if k.trim() == name {
+            return Some(v.trim().to_string());
+        }
+    }
+    None
+}
+
+fn stop_of(el: &El) -> Option<Stop> {
+    let style = el.attr("style").unwrap_or("");
+    let offset = match el.attr("offset") {
+        Some(v) => fraction(v),
+        None => return None,
+    };
+    let raw = el
+        .attr("stop-color")
+        .map(|s| s.to_string())
+        .or_else(|| style_field(style, "stop-color"))
+        .unwrap_or_else(|| "#000000".to_string());
+    let mut color = match paint_of(&raw) {
+        Some(Paint::Solid(c)) => c,
+        _ => [0.0, 0.0, 0.0, 1.0],
+    };
+    if let Some(op) = el
+        .attr("stop-opacity")
+        .map(|s| s.to_string())
+        .or_else(|| style_field(style, "stop-opacity"))
+    {
+        color[3] = op.trim().parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0);
+    }
+    Some(Stop { offset: offset.clamp(0.0, 1.0), color })
+}
+
+fn stops_through_href(defs: &HashMap<String, El>, el: &El) -> Vec<Stop> {
+    let mut cur = el.clone();
+    for _ in 0..8 {
+        let own: Vec<Stop> = cur.elements().filter_map(stop_of).collect();
+        if !own.is_empty() {
+            let mut stops = own;
+            stops.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
+            return stops;
+        }
+        let href = match cur.attr("href").or_else(|| cur.attr("xlink:href")) {
+            Some(h) => h.to_string(),
+            None => break,
+        };
+        match defs.get(href.trim().trim_start_matches('#')) {
+            Some(next) => cur = next.clone(),
+            None => break,
+        }
+    }
+    Vec::new()
+}
+
+fn gradients_of(defs: &HashMap<String, El>) -> Vec<Gradient> {
+    let mut out = Vec::new();
+    for (id, el) in defs {
+        let tag = el.local();
+        let linear = match tag {
+            "linearGradient" => true,
+            "radialGradient" => false,
+            _ => continue,
+        };
+        let stops = stops_through_href(defs, el);
+        if stops.is_empty() {
+            continue;
+        }
+        let units = match attr_through_href(defs, el, "gradientUnits").as_deref() {
+            Some("userSpaceOnUse") => Units::UserSpace,
+            _ => Units::BoundingBox,
+        };
+        let spread = match attr_through_href(defs, el, "spreadMethod").as_deref() {
+            Some("reflect") => Spread::Reflect,
+            Some("repeat") => Spread::Repeat,
+            _ => Spread::Pad,
+        };
+        let ctm = attr_through_href(defs, el, "gradientTransform")
+            .map(|s| parse_transform(&s))
+            .unwrap_or(Mat::ID);
+        let f = |name: &str, fallback: f32| -> f32 {
+            attr_through_href(defs, el, name)
+                .map(|v| fraction(&v))
+                .unwrap_or(fallback)
+        };
+        out.push(Gradient {
+            id: id.clone(),
+            linear,
+            x1: f("x1", 0.0),
+            y1: f("y1", 0.0),
+            x2: f("x2", 1.0),
+            y2: f("y2", 0.0),
+            cx: f("cx", 0.5),
+            cy: f("cy", 0.5),
+            r: f("r", 0.5),
+            stops,
+            spread,
+            units,
+            ctm,
+        });
+    }
+    out
 }
 
 fn parse_view_box(s: &str) -> Option<[f32; 4]> {
