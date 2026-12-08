@@ -188,6 +188,20 @@ fn pad(n: usize) -> usize {
 /// apart from the connection so the answer can be checked without a server, and
 /// so the one place that decides what a copy hands out is a function rather than
 /// a branch inside an event handler.
+/// The property a SelectionNotify names. A requestor reads its answer out of
+/// the property it asked for, so that is the name when the answer was written
+/// there; when there was nothing to write, or the write failed, the name is
+/// none, which is the protocol's way of saying there is nothing to read. The
+/// choice is its own function because it is the whole of what a failed write
+/// changes, and it can be checked without a server.
+pub(crate) fn notify_property(wrote: bool, property: u32) -> u32 {
+    if wrote {
+        property
+    } else {
+        0
+    }
+}
+
 pub(crate) fn selection_reply(
     targets: u32,
     utf8: u32,
@@ -878,7 +892,7 @@ impl X11 {
         note[8..12].copy_from_slice(&requestor.to_le_bytes());
         note[12..16].copy_from_slice(&self.atoms.clipboard.to_le_bytes());
         note[16..20].copy_from_slice(&target.to_le_bytes());
-        let prop = if ty == 0 || !wrote { 0 } else { property };
+        let prop = notify_property(wrote, property);
         note[20..24].copy_from_slice(&prop.to_le_bytes());
         let mut req = vec![OP_SEND_EVENT, 0];
         req.extend_from_slice(&11u16.to_le_bytes());
