@@ -237,10 +237,26 @@ impl Grid {
             }
         };
 
+        // The numbers a refused sequence carried, so the name it is counted
+        // under says what the program asked for and not only which letter it
+        // ended with.
+        let numbers = {
+            let mut out = String::new();
+            for i in 0..n {
+                if i > 0 {
+                    out.push(';');
+                }
+                out.push_str(&params[i].to_string());
+            }
+            out
+        };
+
         if inter != 0 {
             // Intermediate bytes carry the DEC private forms this slice does
             // not implement, such as the cursor style.
-            self.ignored_controls += 1;
+            let privch = if private == 0 { ' ' } else { private as char };
+            let key = format!("CSI {privch}{numbers}{}{}", inter as char, final_byte);
+            self.ignore(&key);
             return;
         }
 
@@ -326,14 +342,17 @@ impl Grid {
                     let c = self.cursor_col + 1;
                     self.reply(&format!("\u{1b}[{r};{c}R"));
                 }
-                _ => self.ignored_controls += 1,
+                _ => self.ignore(&format!("CSI {}n", p(0))),
             },
             // A primary device attributes request. Answered as a VT102, which
             // is what this emulator honestly is: colour, cursor addressing and
             // an alternate screen, with none of the later additions claimed.
             (0, 'c') => self.reply("\u{1b}[?6c"),
             (b'>', 'c') => self.reply("\u{1b}[>0;1;0c"),
-            _ => self.ignored_controls += 1,
+            _ => {
+                let privch = if private == 0 { ' ' } else { private as char };
+                self.ignore(&format!("CSI {privch}{numbers}{final_byte}"));
+            }
         }
     }
 
@@ -381,7 +400,7 @@ impl Grid {
             'H' | '=' | '>' | '\\' | 'N' | 'O' => self.parser.reset(),
             _ => {
                 self.parser.reset();
-                self.ignored_controls += 1;
+                self.ignore(&format!("ESC {c}"));
             }
         }
     }
@@ -415,7 +434,7 @@ impl Grid {
             // terminal called itself.
             "0" | "2" => self.osc_title = rest.to_string(),
             // A hyperlink or a colour report: consumed, so it cannot print.
-            _ => self.ignored_controls += 1,
+            _ => self.ignore(&format!("OSC {which}")),
         }
         self.parser.reset();
     }
@@ -664,14 +683,14 @@ impl Grid {
                     self.restore_cursor();
                 }
             }
-            _ => self.ignored_controls += 1,
+            _ => self.ignore(&format!("CSI ?{}{}", mode, if on { 'h' } else { 'l' })),
         }
     }
 
     fn ansi_mode(&mut self, mode: u16, on: bool) {
         match mode {
             4 => self.insert_mode = on,
-            _ => self.ignored_controls += 1,
+            _ => self.ignore(&format!("CSI {}{}", mode, if on { 'h' } else { 'l' })),
         }
     }
 
@@ -776,7 +795,7 @@ impl Grid {
                     i += used;
                 }
                 59 => {}
-                _ => self.ignored_controls += 1,
+                _ => self.ignore(&format!("SGR {v}")),
             }
             i += 1;
         }

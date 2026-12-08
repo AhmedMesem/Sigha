@@ -1326,6 +1326,17 @@ impl Shell {
                 s.drain_ms.len(),
             );
         }
+        if let Some((count, seen)) = self.demo.term_ignored() {
+            let names = if seen.is_empty() {
+                "none".to_string()
+            } else {
+                seen.join(", ")
+            };
+            println!(
+                "term: controls refused {count} ({} distinct: {names})",
+                seen.len()
+            );
+        }
     }
 }
 
