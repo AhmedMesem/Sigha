@@ -68,6 +68,20 @@ pub fn write(d: &Demux) -> Result<Written> {
                 s.number
             ));
         }
+        // A codec whose decoder config has nowhere else to live, with no config,
+        // is a track a player cannot start on. Writing it anyway writes a file
+        // that looks whole and plays nothing, so the stream is named instead.
+        let needs_config = match s.kind {
+            Kind::Video => &s.compression == b"avc1",
+            _ => s.format_tag == 0x00ff,
+        };
+        if needs_config && s.config.is_empty() {
+            return err(format!(
+                "avi: stream {} is {} and carries no decoder config, and this container is the \
+                 only place a player can find one",
+                s.number, s.label
+            ));
+        }
     }
     for p in &d.packets {
         if p.data.len() > MAX_CHUNK {
@@ -145,7 +159,15 @@ pub fn write(d: &Demux) -> Result<Written> {
         strl.extend_from_slice(b"strh");
         strl.extend_from_slice(&56u32.to_le_bytes());
         strl.extend_from_slice(&stream_header(s, biggest.get(i).copied().unwrap_or(0)));
-        let format = stream_format(s, biggest.get(i).copied().unwrap_or(0));
+        let mut format = stream_format(s, biggest.get(i).copied().unwrap_or(0));
+        // A format whose config is an odd number of bytes is padded inside the
+        // chunk, which is what the reference file does: the padding byte is part
+        // of what the chunk measures, and the length the config states is what
+        // tells a reader where the config ends. Left out, the byte shifts every
+        // chunk after it and the media list is no longer where the file says.
+        if format.len() % 2 == 1 {
+            format.push(0);
+        }
         strl.extend_from_slice(b"strf");
         strl.extend_from_slice(&(format.len() as u32).to_le_bytes());
         strl.extend_from_slice(&format);
@@ -258,6 +280,10 @@ fn stream_format(s: &avi::Stream, biggest: usize) -> Vec<u8> {
             for _ in 0..4 {
                 f.extend_from_slice(&0u32.to_le_bytes());
             }
+            // The config the format carries past the header, copied from what
+            // the reader found: the picture cannot be decoded without it, and a
+            // writer that invents one writes a config for a different stream.
+            f.extend_from_slice(&s.config);
         }
         _ => {
             f.extend_from_slice(&s.format_tag.to_le_bytes());
@@ -266,7 +292,12 @@ fn stream_format(s: &avi::Stream, biggest: usize) -> Vec<u8> {
             f.extend_from_slice(&s.avg_bytes_per_sec.to_le_bytes());
             f.extend_from_slice(&s.block_align.to_le_bytes());
             f.extend_from_slice(&s.bits.to_le_bytes());
-            f.extend_from_slice(&0u16.to_le_bytes()); // no extra format bytes
+            // The config the source carries, with its length in the field the
+            // format gives for exactly this. A writer that leaves it out leaves
+            // the sound undecodable: in AVI this chunk is the only place a
+            // player can find it.
+            f.extend_from_slice(&(s.config.len() as u16).to_le_bytes());
+            f.extend_from_slice(&s.config);
         }
     }
     f
@@ -311,6 +342,7 @@ mod tests {
             compression: *b"FMP4",
             format_tag: 0,
             channels: 0,
+            config: Vec::new(),
         }
     }
 
@@ -332,6 +364,7 @@ mod tests {
             compression: [0; 4],
             format_tag: 0x55,
             channels: 1,
+            config: Vec::new(),
         }
     }
 
@@ -505,4 +538,17 @@ mod tests {
         ]);
         assert_eq!(sample_size, 0, "compressed audio has no sample size");
     }
+    #[test]
+    fn a_format_carries_the_config_it_was_given() {
+        let mut a = audio_stream(1);
+        a.format_tag = 0x00ff;
+        a.label = "aac";
+        a.config = vec![0x12, 0x08, 0x56, 0xe5, 0x00];
+        let bytes = stream_format(&a, 0);
+        assert_eq!(bytes.len(), 23);
+        assert_eq!(&bytes[16..18], &[5, 0], "the config's length goes in the field the format gives it");
+        assert_eq!(&bytes[18..23], &[0x12, 0x08, 0x56, 0xe5, 0x00], "the config itself, as it was given");
+    }
+
+
 }
