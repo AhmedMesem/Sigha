@@ -21,6 +21,7 @@ pub mod pdf_image;
 pub mod pdf_runs;
 pub mod pdf_text;
 mod pdf_truetype;
+pub mod pe;
 pub mod pptx;
 pub mod rtf;
 pub mod sniff;
