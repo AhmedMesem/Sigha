@@ -159,6 +159,7 @@ struct Pending {
     sink: Sink,
     layer: u16,
     color: Color,
+    linetype: Option<String>,
     closed: bool,
     points: Vec<Point2>,
     bulges: Vec<f64>,
@@ -452,7 +453,7 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
         r.report.note(
             "dxf.tables_not_carried",
             format!(
-                "the tables hold {} linetype(s), {} dimension style(s) and {} viewport(s); linetypes are carried by name on the layer, and dimension styles and viewports are not carried",
+                "the tables hold {} linetype(s), {} dimension style(s) and {} viewport(s); linetypes are carried with their dash patterns and nothing draws them yet, and dimension styles and viewports are not carried",
                 r.ltype_count, r.dimstyle_count, r.viewport_count
             ),
         );
@@ -512,7 +513,18 @@ fn flush_record(
     match section {
         "TABLES" => match table {
             "LAYER" if k == "LAYER" => layer_row(r, rec),
-            "LTYPE" if k == "LTYPE" => r.ltype_count += 1,
+            "LTYPE" if k == "LTYPE" => {
+                r.ltype_count += 1;
+                let name = s_of(rec, 2).map(|b| text_of(trim(b), &mut r.non_utf8)).unwrap_or_default();
+                // The dash elements arrive as repeated 49 codes, in order. A record
+                // with none is a linetype that draws solid, which is what Continuous
+                // is, so an empty pattern is kept as an empty pattern rather than
+                // turned into a dash of length zero.
+                let pattern: Vec<f64> = rec.iter().filter(|(c, _)| *c == 49).filter_map(|(_, v)| f_of(&[(49, *v)], 49)).collect();
+                if !name.is_empty() {
+                    r.dwg.linetypes.push(LineType { name, pattern });
+                }
+            }
             "STYLE" if k == "STYLE" => {
                 let name = s_of(rec, 2).map(|b| text_of(trim(b), &mut r.non_utf8)).unwrap_or_default();
                 let font = s_of(rec, 3).map(|b| text_of(trim(b), &mut r.non_utf8)).unwrap_or_default();
@@ -647,10 +659,12 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
     if kind == "POLYLINE" {
         r.flush_pending();
         let layer = layer_of(r, rec);
+        let linetype = s_of(rec, 6).map(|b| text_of(trim(b), &mut r.non_utf8));
         r.pending = Some(Pending {
             sink,
             layer,
             color: color_of(rec),
+            linetype,
             closed: i_of(rec, 70).map(|f| f & 1 != 0).unwrap_or(false),
             points: Vec::new(),
             bulges: Vec::new(),
@@ -789,6 +803,7 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
     let mut entity = Entity {
         layer,
         color,
+        linetype: s_of(rec, 6).map(|b| text_of(trim(b), &mut r.non_utf8)),
         kind: geom,
         handle: None,
         owner: None,
@@ -855,6 +870,7 @@ impl Reader<'_> {
         self.target(p.sink).push(Entity {
             layer: p.layer,
             color: p.color,
+            linetype: p.linetype,
             kind: geom,
             handle: None,
             owner: None,
