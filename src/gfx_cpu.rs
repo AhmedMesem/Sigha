@@ -697,7 +697,17 @@ impl CpuBackend {
         Some((bx0 as u32, by0 as u32, bw, bh, m))
     }
 
-    fn render_offscreen_with_threads(
+    /// Renders a frame offscreen into a fresh buffer, on the caller's thread,
+    /// with the frame cut into row bands across `threads` workers.
+    ///
+    /// `None` is the count the renderer uses for itself, read from the
+    /// environment in one place. `Some(n)` forces n. A caller that wants a
+    /// known number of bands passes it here rather than setting the variable:
+    /// the variable is process wide, so a test that set it would change the
+    /// count for every other test running beside it in the same binary, and a
+    /// measurement that depends on which tests run beside it cannot be
+    /// repeated.
+    pub fn render_offscreen_with_threads(
         &mut self,
         cmds: &[Cmd],
         scale: f32,

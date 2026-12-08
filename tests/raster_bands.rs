@@ -17,18 +17,15 @@ const H: u32 = 1080;
 const CLEAR: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const HALF: [f32; 4] = [1.0, 1.0, 1.0, 0.5];
 
-/// The band count is the one the renderer reads for itself, so it is set the way
-/// a caller sets it. The lock keeps the tests in this file from writing it at
-/// the same time; they render one frame at a time and each frame reads it once.
-static BANDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+/// The band count reaches the renderer as a value and not through the process
+/// environment. A variable set here would be visible to every other test in
+/// this binary, so the number of bands would depend on which tests happened to
+/// run beside these. Nothing here reads that variable either, so these tests
+/// give the same answer whether or not the shell that runs them has it set.
 fn frame(cmds: &[Cmd], threads: usize, zoom: f32) -> Vec<u8> {
-    let _one_at_a_time = BANDS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the lock above is held for the whole call, and nothing else in
-    // this process sets this variable.
-    unsafe { std::env::set_var("SIGHA_CPU_THREADS", threads.to_string()) };
     let mut b = CpuBackend::headless(W, H);
-    b.render_offscreen(cmds, zoom, CLEAR).expect("cpu render")
+    b.render_offscreen_with_threads(cmds, zoom, CLEAR, Some(threads))
+        .expect("cpu render")
 }
 
 fn quad(p: [(f32, f32); 4], color: [f32; 4]) -> Cmd {
