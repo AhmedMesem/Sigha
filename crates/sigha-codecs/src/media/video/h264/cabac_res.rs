@@ -157,8 +157,16 @@ impl<'a> Reader<'a> {
         self.mbs.get(y * self.width_mbs + x)
     }
 
+    // 6.4.3 / 7.3.5.3.3: the luma 4x4 blocks are numbered by 8x8 group, then by
+    // position inside that group. blk / 4 is the group, blk % 4 the block within it.
+    fn luma_blk_xy(blk: usize) -> (usize, usize) {
+        let g = blk / 4;
+        let i = blk % 4;
+        (2 * (g % 2) + (i % 2), 2 * (g / 2) + (i / 2))
+    }
+
     pub fn set_luma_cbf(&mut self, mbx: usize, mby: usize, blk: usize, v: bool) {
-        let (bx, by) = (blk % 4, blk / 4);
+        let (bx, by) = Self::luma_blk_xy(blk);
         self.luma_cbf[(mby * 4 + by) * self.width_mbs * 4 + mbx * 4 + bx] = Some(v);
     }
 
@@ -271,6 +279,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    // 9.3.3.1.1.9 and Equation 9-19: condTermFlagN is 0 when the neighbour is
+    // unavailable in an Inter macroblock or when its transform block is not
+    // available, 1 when the neighbour is unavailable in an Intra macroblock or
+    // is I_PCM, and otherwise the neighbour's coded_block_flag itself.
+    // ctxIdxInc = condTermFlagA + 2*condTermFlagB.
     pub fn cbf_inc(&self, cat: usize, mbx: usize, mby: usize, blk: usize, plane: usize) -> usize {
         let a;
         let b;
@@ -290,7 +303,7 @@ impl<'a> Reader<'a> {
                 b = if mby == 0 { 1 } else { self.mb_at(mbx, mby - 1).map(f).unwrap_or(1) };
             }
             CAT_LUMA_AC | CAT_LUMA_4X4 => {
-                let (bx, by) = (blk % 4, blk / 4);
+                let (bx, by) = Self::luma_blk_xy(blk);
                 let (gx, gy) = (mbx * 4 + bx, mby * 4 + by);
                 a = if gx == 0 { 1 } else { self.luma_block_cbf(gx - 1, gy) };
                 b = if gy == 0 { 1 } else { self.luma_block_cbf(gx, gy - 1) };
