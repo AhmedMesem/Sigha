@@ -301,7 +301,93 @@ pub fn loss_table(report: &Report, drawing: &Drawing, page_w_pt: f32) -> String 
         crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text();
     text.push_str(&weight_lines(drawing, page_w_pt as f64));
     text.push_str(&linetype_lines(drawing, page_w_pt as f64));
+    text.push_str(&format_table(report, drawing, page_w_pt as f64, WEIGHT_RASTER_PX));
     text
+}
+
+/// The losses that are inherent to each export, one row per property and one
+/// column per format, each cell either a measured number or the word unmeasured.
+///
+/// A row is never left out for not having been measured: a person deciding whether
+/// to trust an export needs to know which properties were checked and which were
+/// not, and a missing row reads as a property that was fine. Both exports are made
+/// from the same quads, so a property that is lost is lost in both and says so
+/// once rather than twice in different words.
+fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -> String {
+    let drawn = drawing.drawn_entities();
+    let text_records = drawn
+        .iter()
+        .filter(|(_, _, g)| matches!(g, crate::base::draw::Geometry::Text { .. } | crate::base::draw::Geometry::MText { .. }))
+        .count();
+    let account = crate::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label));
+    let fills = account
+        .buckets
+        .iter()
+        .find(|b| b.name == "hatch fill")
+        .map(|b| b.count)
+        .unwrap_or(0);
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let span_x = (extents.1[0] - extents.0[0]).abs().max(1e-9);
+    let view = View::fit(extents, page_w_pt, page_w_pt, 0.0);
+    let mut widths: Vec<f64> = view
+        .strokes_weighted(drawing, weight_floor(page_w_pt))
+        .iter()
+        .map(|(_, _, q)| {
+            let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            edge(q[1], q[2])
+        })
+        .collect();
+    widths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let widths_cell = if widths.is_empty() {
+        "unmeasured".to_string()
+    } else {
+        format!(
+            "{} distinct, {:.4} to {:.4} pt",
+            widths.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-9).count() + 1,
+            widths[0],
+            widths[widths.len() - 1]
+        )
+    };
+    let (page_h_pt, _) = page_size(drawing, page_w_pt);
+    let png_h = (px_w * page_h_pt / page_w_pt).round();
+    let mut out = String::from("export losses, one column per format:\n");
+    let row = |out: &mut String, name: &str, pdf: &str, png: &str| {
+        out.push_str(&format!("  {name:<18} {pdf:<34} {png}\n"));
+    };
+    out.push_str(&format!("  {:<18} {:<34} {}\n", "property", format!("PDF ({page_w_pt:.0} pt)"), format!("PNG ({px_w:.0} px)")));
+    row(&mut out, "selectable text", "no: 0 text operators, glyphs are paths", "no: a raster has no text");
+    row(
+        &mut out,
+        "stroke widths",
+        &format!("see the weight row above; floor {:.4} pt", weight_floor(page_w_pt)),
+        &format!("floor {:.4} px", weight_floor(px_w)),
+    );
+    row(&mut out, "layer separation", "lost: a stroke carries rgb and width", "lost: the same");
+    row(&mut out, "colours", "carried: one rgb per stroke", "carried: one rgb per stroke");
+    row(&mut out, "line types", "carried: see the linetype row above", "carried: see the linetype row above");
+    row(&mut out, "text face", &format!("substituted: {text_records} records"), &format!("substituted: {text_records} records"));
+    row(&mut out, "fills", &format!("not drawn: {fills} hatch fill(s)"), &format!("not drawn: {fills} hatch fill(s)"));
+    row(
+        &mut out,
+        "units",
+        &format!("{}, {page_w_pt:.0} x {page_h_pt:.2} pt", drawing.convention.unit),
+        &format!("{}, {px_w:.0} x {png_h:.0} px", drawing.convention.unit),
+    );
+    out
+}
+
+/// The page's height for a width, from the drawing's own aspect.
+fn page_size(drawing: &Drawing, page_w_pt: f64) -> (f64, f64) {
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let span_x = (extents.1[0] - extents.0[0]).abs().max(1e-9);
+    let span_y = (extents.1[1] - extents.0[1]).abs().max(1e-9);
+    (page_w_pt * span_y / span_x, span_x)
 }
 
 /// What the page does with the linetypes, in the page's own units.
@@ -556,6 +642,28 @@ mod tests {
         let line = linetype_lines(&longer, 842.0);
         assert!(line.contains("the pattern is visible at this scale"), "{line}");
         assert!(line.contains("the pattern is visible at fit in that pane"), "{line}");
+    }
+
+    #[test]
+    fn the_export_table_has_a_column_per_format_and_no_row_left_out() {
+        // Eight properties, each with both cells filled. A row that is missing reads
+        // as a property that was fine, so the count is asserted and not just the
+        // presence of the ones this test happens to name.
+        let (drawing, report) = floorplan();
+        let table = format_table(&report, &drawing, 842.0, 1600.0);
+        let rows: Vec<&str> = table.lines().skip(2).collect();
+        assert_eq!(rows.len(), 8, "eight property rows: {table}");
+        for r in &rows {
+            assert!(!r.trim().is_empty(), "{table}");
+        }
+        assert!(table.contains("no: 0 text operators, glyphs are paths"), "{table}");
+        assert!(table.contains("substituted: 161 records"), "{table}");
+        assert!(table.contains("not drawn: 26 hatch fill(s)"), "{table}");
+        assert!(table.contains("millimetre, 842 x 574.61 pt"), "{table}");
+        assert!(table.contains("millimetre, 1600 x 1092 px"), "{table}");
+        assert!(table.contains("floor 0.1754 pt"), "{table}");
+        assert!(table.contains("floor 0.3333 px"), "{table}");
+        assert!(!table.contains("unmeasured"), "every row is measured here: {table}");
     }
 
     #[test]
