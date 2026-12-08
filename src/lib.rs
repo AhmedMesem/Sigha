@@ -425,7 +425,7 @@ fn plain_text_to_doc(text: &str) -> Doc {
 
 fn write_text(path: &str, s: &str) -> Res<()> {
     util::ensure_parent(path)?;
-    util::write_atomic(path, s.as_bytes())
+    util::write_new(path, s.as_bytes())
 }
 
 fn flags_report(flagged: &[ocr::FlaggedWord]) -> String {
@@ -1029,7 +1029,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
                 .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?
             };
-            util::write_atomic(&out, &written.bytes).map_err(Refusal::write_failed)?;
+            util::write_new(&out, &written.bytes).map_err(Refusal::write_failed)?;
             let mut line = format!("{} -> {}", a.input, out);
             for n in report.warnings() {
                 line.push_str(&format!("  [{}]", n.text));
@@ -1480,7 +1480,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 DocWriter::Xlsx => {
                     let bytes = xlsx_write::write(&doc).map_err(Refusal::write_failed)?;
                     util::ensure_parent(&out).map_err(Refusal::write_failed)?;
-                    util::write_atomic(&out, &bytes).map_err(Refusal::write_failed)?;
+                    util::write_new(&out, &bytes).map_err(Refusal::write_failed)?;
                 }
                 DocWriter::Md => {
                     write_text(&out, &render_text::to_md(&doc)).map_err(Refusal::write_failed)?

@@ -36,7 +36,7 @@ pub fn to_rtf(doc: &Doc) -> Vec<u8> {
 pub fn write(doc: &Doc, path: &str) -> Res<()> {
     let bytes = to_rtf(doc);
     crate::util::ensure_parent(path)?;
-    crate::util::write_atomic(path, &bytes)
+    crate::util::write_new(path, &bytes)
 }
 
 fn block_rtf(out: &mut String, block: &Block) {

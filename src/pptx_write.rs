@@ -151,7 +151,7 @@ fn pack(slides: &[Slide]) -> Res<Vec<u8>> {
 pub fn write(doc: &Doc, path: &str) -> Res<()> {
     let bytes = to_pptx(doc)?;
     crate::util::ensure_parent(path)?;
-    crate::util::write_atomic(path, &bytes)
+    crate::util::write_new(path, &bytes)
 }
 
 pub fn to_pptx(doc: &Doc) -> Res<Vec<u8>> {
