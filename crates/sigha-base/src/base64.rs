@@ -25,8 +25,13 @@ pub enum Error {
     Alphabet(u8),
     /// A base64 character after the padding started.
     AfterPadding(u8),
-    /// More than two padding characters.
-    Padding(usize),
+    /// Padding where no pad can go. A quantum that ended on a byte boundary owes
+    /// none, and one with a single character in it cannot be padded into anything;
+    /// the number is the bits left in the quantum when the pad arrived.
+    PaddingPosition(u32),
+    /// Padding that does not match what the body owes: more pads than the leftover
+    /// bits need, or fewer.
+    Padding { given: usize, owed: usize },
     /// Bits left over that do not fill a byte, so the body is not a whole number of
     /// quanta.
     Leftover(u32),
@@ -37,7 +42,14 @@ impl core::fmt::Display for Error {
         match self {
             Error::Alphabet(c) => write!(f, "0x{:02x} is not a base64 character", c),
             Error::AfterPadding(c) => write!(f, "0x{:02x} after the padding", c),
-            Error::Padding(n) => write!(f, "{} padding characters, and two is the most a quantum takes", n),
+            Error::PaddingPosition(bits) => write!(
+                f,
+                "padding where a pad cannot go: {} bits were left in the quantum, and a pad follows only two or four",
+                bits
+            ),
+            Error::Padding { given, owed } => {
+                write!(f, "{} padding characters, and the body owed {}", given, owed)
+            }
             Error::Leftover(bits) => write!(f, "{} bits left over, which is not a whole number of bytes", bits),
         }
     }
@@ -84,16 +96,35 @@ pub fn decode(s: &str) -> Result<Vec<u8>, Error> {
     let mut acc: u32 = 0;
     let mut bits = 0;
     let mut padding = 0;
+    // The bits left in the quantum when the first pad arrived, which is the whole
+    // story of how much padding this body owes: four bits owe two pads, two bits owe
+    // one, and anything else is a pad in a place where no pad can go. None until a
+    // pad shows up.
+    let mut owed: Option<u32> = None;
     for c in s.bytes() {
         match c {
             b'\n' | b'\r' | b' ' | b'\t' => continue,
             b'=' => {
+                if owed.is_none() {
+                    // A complete quantum owes nothing, so a pad after it is padding a
+                    // body that is already whole; and one character in a quantum is
+                    // six bits, which no number of pads turns into bytes.
+                    if bits != 2 && bits != 4 {
+                        return Err(Error::PaddingPosition(bits));
+                    }
+                    owed = Some(bits);
+                }
                 padding += 1;
+                // The count is checked as it grows, so that a body with too many pads
+                // is refused where the extra one is and not after the whole input.
+                if padding as u32 > owed.unwrap_or(0) / 2 {
+                    return Err(Error::Padding { given: padding, owed: owed.unwrap_or(0) as usize / 2 });
+                }
                 continue;
             }
             _ => {}
         }
-        if padding > 0 {
+        if owed.is_some() {
             return Err(Error::AfterPadding(c));
         }
         let v = match value(c) {
@@ -107,11 +138,76 @@ pub fn decode(s: &str) -> Result<Vec<u8>, Error> {
             out.push((acc >> bits) as u8);
         }
     }
-    if padding > 2 {
-        return Err(Error::Padding(padding));
+    // Too few pads: a body that owed two and got one leaves four bits that do not
+    // fill a byte, and the leftover check below would refuse it as if the input had
+    // simply stopped. It is padding that was cut short, and it says so.
+    if let Some(owed) = owed {
+        let owed = (owed / 2) as usize;
+        if padding != owed {
+            return Err(Error::Padding { given: padding, owed });
+        }
     }
     if bits >= 6 {
         return Err(Error::Leftover(bits));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Padding is a promise about the bits that were left, and the decoder now holds
+    /// the input to it. Every line is a body a lenient decoder takes: the refusals
+    /// name the variant, because a decoder that refuses for the wrong reason is a
+    /// decoder that will one day accept for the wrong reason.
+    #[test]
+    fn padding_must_match_the_bits_the_quantum_was_left_with() {
+        let cases: &[(&str, Result<&[u8], Error>)] = &[
+            // A pad after a whole quantum, or with nothing at all to pad.
+            ("TWFu=", Err(Error::PaddingPosition(0))),
+            ("=", Err(Error::PaddingPosition(0))),
+            ("====", Err(Error::PaddingPosition(0))),
+            // One character in the quantum is six bits, and no pad makes it bytes.
+            ("T=", Err(Error::PaddingPosition(6))),
+            // More pads than the body owed.
+            ("TQ===", Err(Error::Padding { given: 3, owed: 2 })),
+            ("TWE==", Err(Error::Padding { given: 2, owed: 1 })),
+            // Fewer pads than the body owed.
+            ("TQ=", Err(Error::Padding { given: 1, owed: 2 })),
+            ("TWE", Ok(b"Ma")),
+            // The four that were right before, and stay right.
+            ("TQ==", Ok(b"M")),
+            ("TWE=", Ok(b"Ma")),
+            ("TQ", Ok(b"M")),
+            ("TWFu", Ok(b"Man")),
+        ];
+        for (input, want) in cases {
+            let got = decode(input);
+            match (want, &got) {
+                (Ok(bytes), Ok(out)) => assert_eq!(out.as_slice(), *bytes, "decoding {:?}", input),
+                (Err(want), Err(got)) => assert_eq!(got, want, "refusing {:?}", input),
+                _ => panic!("{:?}: wanted {:?}, got {:?}", input, want, got),
+            }
+        }
+    }
+
+    /// Whitespace is skipped wherever it falls, which is deliberate: PEM wraps at 64
+    /// columns and a key that came through a mail client carries more of it than
+    /// that. The check is here so that tightening padding cannot quietly take the
+    /// leniency with it.
+    #[test]
+    fn whitespace_between_characters_is_still_read() {
+        assert_eq!(decode("TW Fu\r\n").ok().as_deref(), Some(&b"Man"[..]));
+        assert_eq!(decode("TQ = =").ok().as_deref(), Some(&b"M"[..]));
+    }
+
+    #[test]
+    fn what_the_encoder_writes_the_decoder_reads_back() {
+        for len in 0..=8usize {
+            let bytes: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
+            let encoded = encode(&bytes);
+            assert_eq!(decode(&encoded).ok().as_deref(), Some(bytes.as_slice()), "len {}", len);
+        }
+    }
 }
