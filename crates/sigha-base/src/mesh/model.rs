@@ -83,6 +83,7 @@ pub enum Level {
 pub const WARNING_CODES: &[&str] = &[
     "gltf.primitives_skipped",
     "gltf.materials",
+    "obj.elements_skipped",
     "normals.against_winding",
     "stl.mixed_conventions",
     "stl.part_names",
