@@ -14,6 +14,8 @@
 //! white on a dark one, which is the one colour in the index that depends on the
 //! page it is drawn on.
 
+use std::sync::Arc;
+
 use super::draw::Cmd;
 use super::tree::{Constraints, Ctx, Node, Size, Widget};
 use crate::base::draw::{Drawing, aci::Background, view::View};
@@ -23,7 +25,9 @@ pub const MARGIN_PX: f64 = 24.0;
 
 /// A drawing, the view onto it, and the page it is drawn on.
 pub struct CadPane {
-    pub drawing: Drawing,
+    /// The drawing itself. Shared rather than copied: a frame must not clone a
+    /// drawing of ten thousand entities to paint it.
+    pub drawing: Arc<Drawing>,
     /// The centre and the zoom. The width and height are the pane's, not this
     /// field's, because the pane is measured at layout time and this is not.
     pub view: View,
@@ -39,7 +43,7 @@ pub struct CadPane {
 
 impl CadPane {
     /// A pane showing the whole drawing, fitted to the size it is given.
-    pub fn new(drawing: Drawing, width: f64, height: f64, page: [f32; 4], background: Background) -> CadPane {
+    pub fn new(drawing: Arc<Drawing>, width: f64, height: f64, page: [f32; 4], background: Background) -> CadPane {
         // The drawn bound, not the definitions' bound: a block placed away from its
         // definition would otherwise be fitted to a rectangle it does not occupy.
         let extents = drawing.drawn_extents().or(drawing.extents).unwrap_or(([0.0, 0.0], [1.0, 1.0]));
@@ -134,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_real_drawing_becomes_two_triangles_per_quad_inside_the_pane() {
-        let pane = CadPane::new(floorplan(), 1600.0, 1000.0, PAGE, Background::Light);
+        let pane = CadPane::new(Arc::new(floorplan()), 1600.0, 1000.0, PAGE, Background::Light);
         let size = Size { w: 1600.0, h: 1000.0 };
         let quads = pane.quads_at(size);
         let cmds = pane.commands(size);
@@ -153,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_drawing_is_inked_in_its_layers_colour_and_not_in_one_colour() {
-        let pane = CadPane::new(floorplan(), 1600.0, 1000.0, PAGE, Background::Light);
+        let pane = CadPane::new(Arc::new(floorplan()), 1600.0, 1000.0, PAGE, Background::Light);
         let cmds = pane.commands(Size { w: 1600.0, h: 1000.0 });
         let mut inks: Vec<[u8; 4]> = Vec::new();
         for cmd in &cmds[1..] {
@@ -176,9 +180,9 @@ mod tests {
     fn zooming_in_draws_more_segments_and_keeps_the_centre_where_it_was() {
         let drawing = floorplan();
         let size = Size { w: 1600.0, h: 1000.0 };
-        let pane = CadPane::new(drawing, 1600.0, 1000.0, PAGE, Background::Light);
+        let pane = CadPane::new(Arc::new(drawing), 1600.0, 1000.0, PAGE, Background::Light);
         let before = pane.quads_at(size);
-        let mut zoomed = CadPane::new(floorplan(), 1600.0, 1000.0, PAGE, Background::Light);
+        let mut zoomed = CadPane::new(Arc::new(floorplan()), 1600.0, 1000.0, PAGE, Background::Light);
         zoomed.view.zoom_at(4.0, [800.0, 500.0]);
         let after = zoomed.quads_at(size);
         assert!(after > before, "curves get more segments when they are bigger: {before} then {after}");
