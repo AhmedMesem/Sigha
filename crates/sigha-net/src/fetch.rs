@@ -30,6 +30,9 @@ use std::time::Duration;
 
 use super::http;
 use super::tcp::{Buffered, Conn, Deadline};
+use super::crypto::tls;
+use super::tcp::Buf;
+use super::url::Scheme;
 use super::{Error, Url, dns};
 
 #[derive(Clone, Debug)]
@@ -171,7 +174,31 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
     let ips = dns::resolve(&url.host, deadline)?;
     let addrs: Vec<std::net::SocketAddr> = ips.iter().map(|ip| std::net::SocketAddr::new(*ip, url.port)).collect();
     let conn = Conn::open(&addrs, *deadline)?;
+    if url.scheme == Scheme::Https {
+        // The secure route: the handshake first, with the name the url asked for and
+        // not the name the certificate offers, and then the same reply reader the
+        // plain route uses. One reader is the point: two would drift.
+        let mut inner = Buffered::new(conn);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let handshaken = tls::connect(&mut inner, &url.host, now)?;
+        let mut conn = Buf::new(tls::Secure::new(&mut inner, &handshaken.session));
+        let attempt = exchange(&mut conn, url, opts)?;
+        // Said out loud, so that the server knows the reply arrived whole and not
+        // merely that this end stopped listening.
+        conn.inner_mut().close()?;
+        return Ok(attempt);
+    }
     let mut conn = Buffered::new(conn);
+    exchange(&mut conn, url, opts)
+}
+
+/// The request and the reply, over whichever stream got here: a socket, or a
+/// connection on the record layer. One implementation, because a second one is how
+/// two framings drift apart and then disagree about where a body ends.
+fn exchange<S: crate::tcp::Stream>(conn: &mut Buf<S>, url: &Url, opts: &Options) -> Result<Attempt, Error> {
     let mut extra: Vec<(&str, String)> = Vec::new();
     // A span is asked for whenever either end of it is named. `bytes=0-99` is a
     // range request too, and a server that answers it with the whole file has
@@ -184,8 +211,8 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
         };
         extra.push(("Range", format!("bytes={}{}", opts.resume_from, end)));
     }
-    http::send(&mut conn, url, &extra, &opts.user_agent)?;
-    let head = http::read_head(&mut conn)?;
+    http::send(conn, url, &extra, &opts.user_agent)?;
+    let head = http::read_head(conn)?;
     match head.status {
         200 | 203 | 206 => {
             let mut resumed_at = None;
@@ -235,7 +262,7 @@ fn once(url: &Url, opts: &Options, deadline: &Deadline) -> Result<Attempt, Error
                 total = http::content_length(&head)?;
             }
             let mut bytes = Vec::new();
-            let body = http::read_body(&mut conn, &head, opts.max_bytes, &mut bytes)?;
+            let body = http::read_body(conn, &head, opts.max_bytes, &mut bytes)?;
             Ok(Attempt::Body {
                 bytes,
                 status: head.status,

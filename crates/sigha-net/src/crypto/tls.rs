@@ -78,7 +78,7 @@ const MAX_HANDSHAKE: usize = 1 << 18;
 const CV_CONTEXT: &[u8] = b"TLS 1.3, server CertificateVerify";
 
 /// The keys for one direction of one phase.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct TrafficKeys {
     pub key: [u8; aead::KEY],
     pub iv: [u8; aead::NONCE],
@@ -110,7 +110,24 @@ pub struct Handshaken {
 /// Where a handshake's bytes come from: a socket in a real connection, a slice in
 /// a recorded one. The handshake itself does not know which.
 pub trait Source {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), Error>;
+    /// Fills `buf` from the stream. `Ok(false)` means the stream ended before the
+    /// buffer was full, which is not an error and is not the same as one: a stream
+    /// that ended leaves a prefix, and a stream that broke leaves a mystery. The
+    /// application layer has to tell those apart, so the answer is in the type.
+    fn fill(&mut self, buf: &mut [u8]) -> Result<bool, Error>;
+}
+
+/// The stream ended where a record was due. Its own error, so that the application
+/// layer can name a truncation as a truncation instead of reading it as a short body.
+fn ended(where_: &str) -> Error {
+    Error::Io {
+        at: "read past the end of the stream",
+        detail: format!("it ended in the middle of {}", where_),
+    }
+}
+
+fn is_ended(e: &Error) -> bool {
+    matches!(e, Error::Io { at: "read past the end of the stream", .. })
 }
 
 /// Where records go: a socket in a real handshake, a buffer in a recorded one.
@@ -132,11 +149,13 @@ impl Sink for Vec<u8> {
 }
 
 impl Source for Buffered {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), Error> {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<bool, Error> {
         let mut out = Vec::with_capacity(buf.len());
-        self.read_exact(buf.len(), &mut out)?;
+        if !self.read_exact_or_end(buf.len(), &mut out)? {
+            return Ok(false);
+        }
         buf.copy_from_slice(&out);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -147,15 +166,14 @@ struct Recorded<'a> {
 }
 
 impl Source for Recorded<'_> {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), Error> {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<bool, Error> {
         let end = self.at + buf.len();
-        let part = self.bytes.get(self.at..end).ok_or_else(|| Error::Crypto {
-            what: "the recorded handshake".into(),
-            detail: format!("it ended after {} bytes, and the handshake wanted more", self.bytes.len()),
-        })?;
+        let Some(part) = self.bytes.get(self.at..end) else {
+            return Ok(false);
+        };
         buf.copy_from_slice(part);
         self.at = end;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -271,7 +289,9 @@ fn nonce(iv: &[u8; aead::NONCE], seq: u64) -> [u8; aead::NONCE] {
 
 fn read_record(src: &mut dyn Source, keys: Option<&TrafficKeys>, seq: &mut u64) -> Result<(u8, Vec<u8>), Error> {
     let mut header = [0u8; 5];
-    src.fill(&mut header)?;
+    if !src.fill(&mut header)? {
+        return Err(ended("a record header"));
+    }
     let kind = header[0];
     // The record version is read and dropped. It is a legacy field that exists for
     // middleboxes, and RFC 8446 §5.1 lets a server write 0x0301 in its first flight
@@ -285,7 +305,9 @@ fn read_record(src: &mut dyn Source, keys: Option<&TrafficKeys>, seq: &mut u64) 
         return Err(handshake_refusal(format!("a record of {} bytes is longer than any record may be", len)));
     }
     let mut body = vec![0u8; len];
-    src.fill(&mut body)?;
+    if !src.fill(&mut body)? {
+        return Err(ended("a record body"));
+    }
     // The compatibility change_cipher_spec is the one record that is never
     // encrypted, in either direction, and the only thing to do with it is drop it:
     // it exists for middleboxes that cannot count to 1.3 and this client is not one.
@@ -777,6 +799,167 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
 }
 
 /// A whole handshake against a server, from the hello to the client's Finished.
+/// The most plaintext one record may carry: RFC 8446 §5.1 caps it at 2^14, and a
+/// caller that hands over more is refused rather than quietly split, because a
+/// caller that does not know its bytes were cut is the caller that reassembles
+/// them wrong.
+pub const MAX_APPLICATION: usize = 16_384;
+
+/// What one read from an established connection produced.
+pub enum Read {
+    Data(Vec<u8>),
+    /// close_notify. This is the only end of a stream that is an end: a stream
+    /// that stops without one is a truncation, and it says so instead.
+    Closed,
+}
+
+/// An established connection: the two application keys, the sequence numbers that
+/// go with them, and the one bit that says whether the server said goodbye.
+///
+/// Not implemented, and refused by name rather than ignored: a key update (RFC
+/// 8446 §4.6.3), which would need a new record key and a new sequence, and any
+/// other handshake message after the handshake. A client that ignored one would
+/// keep reading with a key the server had already retired, and the failure would
+/// surface as a bad tag somewhere else entirely.
+pub struct Application {
+    read: TrafficKeys,
+    write: TrafficKeys,
+    read_seq: u64,
+    write_seq: u64,
+    closed: bool,
+}
+
+impl Application {
+    pub fn new(session: &Session) -> Application {
+        Application { read: session.read, write: session.write, read_seq: 0, write_seq: 0, closed: false }
+    }
+
+    pub fn write(&mut self, sink: &mut dyn Sink, bytes: &[u8]) -> Result<(), Error> {
+        if bytes.len() > MAX_APPLICATION {
+            return Err(handshake_refusal(format!(
+                "{} bytes in one write, and one record carries at most {}",
+                bytes.len(),
+                MAX_APPLICATION
+            )));
+        }
+        write_record(sink, Some(&self.write), &mut self.write_seq, CONTENT_APPLICATION_DATA, bytes)
+    }
+
+    pub fn read(&mut self, src: &mut dyn Source) -> Result<Read, Error> {
+        if self.closed {
+            return Ok(Read::Closed);
+        }
+        loop {
+            let (kind, payload) = match read_record(src, Some(&self.read), &mut self.read_seq) {
+                Ok(got) => got,
+                Err(e) => return Err(if is_ended(&e) { truncation(&e) } else { e }),
+            };
+            match kind {
+                CONTENT_APPLICATION_DATA => return Ok(Read::Data(payload)),
+                CONTENT_CHANGE_CIPHER_SPEC => continue,
+                CONTENT_ALERT => {
+                    // close_notify is the one alert that is not a failure: it is
+                    // the server saying the stream ended on purpose.
+                    if payload.get(1).copied() == Some(0) {
+                        self.closed = true;
+                        return Ok(Read::Closed);
+                    }
+                    return Err(alert(&payload));
+                }
+                CONTENT_HANDSHAKE => {
+                    return Err(handshake_refusal(
+                        "the server sent a handshake message on an established connection, and this client implements none of them after the handshake: a key update would need a new record key, and reading on with the old one would fail somewhere else".into(),
+                    ));
+                }
+                other => {
+                    return Err(handshake_refusal(format!(
+                        "a record of type {} arrived on an established connection",
+                        other
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Says goodbye. A connection closed without this leaves the other side
+    /// unable to tell a finished reply from a cut one.
+    pub fn close(&mut self, sink: &mut dyn Sink) -> Result<(), Error> {
+        if self.closed {
+            return Ok(());
+        }
+        self.closed = true;
+        write_record(sink, Some(&self.write), &mut self.write_seq, CONTENT_ALERT, &[1, 0])
+    }
+}
+
+/// The record layer as a byte stream, so that the reply reader can run over a
+/// connection without knowing there is one. `more` is the whole of the contract:
+/// bytes as they arrive, and zero at the close the server announced.
+pub struct Secure<'a> {
+    conn: &'a mut Buffered,
+    app: Application,
+    pending: Vec<u8>,
+    at: usize,
+    closed: bool,
+}
+
+impl<'a> Secure<'a> {
+    pub fn new(conn: &'a mut Buffered, session: &Session) -> Secure<'a> {
+        Secure { conn, app: Application::new(session), pending: Vec::new(), at: 0, closed: false }
+    }
+
+    /// Says goodbye on the record layer. Dropping the connection without this is
+    /// how a client leaves a server unable to tell a finished reply from a cut one.
+    pub fn close(&mut self) -> Result<(), Error> {
+        self.app.close(self.conn)
+    }
+}
+
+impl crate::tcp::Stream for Secure<'_> {
+    fn more(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        if self.at >= self.pending.len() {
+            if self.closed {
+                return Ok(0);
+            }
+            match self.app.read(self.conn)? {
+                Read::Closed => {
+                    self.closed = true;
+                    return Ok(0);
+                }
+                Read::Data(bytes) => {
+                    self.pending = bytes;
+                    self.at = 0;
+                }
+            }
+        }
+        let take = out.len().min(self.pending.len() - self.at);
+        out[..take].copy_from_slice(&self.pending[self.at..self.at + take]);
+        self.at += take;
+        Ok(take)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let mut at = 0;
+        while at < bytes.len() {
+            let end = (at + MAX_APPLICATION).min(bytes.len());
+            self.app.write(self.conn, &bytes[at..end])?;
+            at = end;
+        }
+        Ok(())
+    }
+}
+
+/// The end of a stream that is not an end.
+fn truncation(cause: &Error) -> Error {
+    Error::Crypto {
+        what: "the connection".into(),
+        detail: format!(
+            "it ended with no close_notify, so what arrived is a prefix of the reply and not the reply ({}). The bytes read before this point are not the whole body, and nothing above should treat them as one",
+            cause
+        ),
+    }
+}
+
 /// The caller sends `client_finished` and then has a session it can write
 /// application data with.
 pub fn connect(conn: &mut Buffered, server_name: &str, now: i64) -> Result<Handshaken, Error> {
@@ -799,10 +982,12 @@ struct Tee<'a> {
 }
 
 impl Source for Tee<'_> {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), Error> {
-        self.inner.fill(buf)?;
-        self.log.extend_from_slice(buf);
-        Ok(())
+    fn fill(&mut self, buf: &mut [u8]) -> Result<bool, Error> {
+        let full = self.inner.fill(buf)?;
+        if full {
+            self.log.extend_from_slice(buf);
+        }
+        Ok(full)
     }
 }
 

@@ -105,20 +105,53 @@ impl Conn {
     }
 }
 
-pub struct Buffered {
-    conn: Conn,
+/// Where bytes come from, so that a reply can be read the same way over a socket
+/// and over a connection on the record layer. `more` puts up to `out.len()` bytes
+/// in `out` and returns how many; zero means the stream ended, which is the only
+/// end and the one thing the reader has to be able to tell from a short read.
+pub trait Stream {
+    fn more(&mut self, out: &mut [u8]) -> Result<usize, Error>;
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error>;
+}
+
+impl Stream for Conn {
+    fn more(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        self.read(out)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        Conn::write_all(self, bytes)
+    }
+}
+
+/// A reader over any Stream: the head, a line, an exact count, or everything up to
+/// the end. The algorithms live here once, because the second transport is the one
+/// that would otherwise have grown its own copy and then drifted from this one.
+pub struct Buf<S: Stream> {
+    inner: S,
     buf: Vec<u8>,
     at: usize,
     end: usize,
 }
 
-impl Buffered {
-    pub fn new(conn: Conn) -> Buffered {
-        Buffered { conn, buf: Vec::new(), at: 0, end: 0 }
+/// A socket with a buffer in front of it, which is what every caller of this
+/// module had before there was a second transport.
+pub type Buffered = Buf<Conn>;
+
+impl<S: Stream> Buf<S> {
+    pub fn new(inner: S) -> Buf<S> {
+        Buf { inner, buf: Vec::new(), at: 0, end: 0 }
     }
 
     pub fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.conn.write_all(bytes)
+        self.inner.write_all(bytes)
+    }
+
+    /// The transport underneath, for the one thing the reader cannot do for you:
+    /// say goodbye. A connection that is dropped without it leaves the other side
+    /// unable to tell a finished reply from a cut one.
+    pub fn inner_mut(&mut self) -> &mut S {
+        &mut self.inner
     }
 
     fn fill(&mut self) -> Result<bool, Error> {
@@ -126,7 +159,7 @@ impl Buffered {
         self.at = 0;
         self.end = 0;
         let mut tmp = [0u8; 8192];
-        let n = self.conn.read(&mut tmp)?;
+        let n = self.inner.more(&mut tmp)?;
         if n == 0 {
             return Ok(false);
         }
@@ -135,6 +168,32 @@ impl Buffered {
         };
         self.buf.extend_from_slice(got);
         self.end = self.buf.len();
+        Ok(true)
+    }
+
+    /// How many bytes are in hand and not yet read. Zero with nothing left in the
+    /// socket is the end of the stream, and the record layer asks exactly that.
+    pub fn buffered(&self) -> usize {
+        self.end.saturating_sub(self.at)
+    }
+
+    /// Reads exactly `n` bytes, and says whether the socket ended instead. A caller
+    /// that has to tell "the reply stopped" from "the reply is short" needs that
+    /// difference, and read_exact cannot give it without an error to read.
+    pub fn read_exact_or_end(&mut self, n: usize, out: &mut Vec<u8>) -> Result<bool, Error> {
+        let mut left = n;
+        while left > 0 {
+            if self.at >= self.end && !self.fill()? {
+                return Ok(false);
+            }
+            let take = left.min(self.end - self.at);
+            let Some(part) = self.buf.get(self.at..self.at + take) else {
+                return Err(Error::Protocol { at: "the body", detail: "the buffer ended before the body did".into() });
+            };
+            out.extend_from_slice(part);
+            self.at += take;
+            left -= take;
+        }
         Ok(true)
     }
 

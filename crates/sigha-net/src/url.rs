@@ -62,14 +62,7 @@ impl Url {
         };
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "http" => Scheme::Http,
-            // A route this program does not have yet, said as a route and not
-            // as a failure: the caller can show "not yet" instead of "broke".
-            "https" => {
-                return Err(Error::NoRoute {
-                    what: "https".into(),
-                    detail: "the secure layer is not written yet, so http is the only route today".into(),
-                });
-            }
+            "https" => Scheme::Https,
             other => {
                 return Err(Error::NoRoute {
                     what: format!("scheme {:?}", other),
