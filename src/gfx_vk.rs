@@ -299,7 +299,17 @@ impl VkBackend {
     fn atlas_grow(&mut self) -> Result<(), String> {
         let size = self.atlas.size * 2;
         let tex = self.vk.create_texture(size, size, FORMAT_R8, 1, &VkAtlas::white_pixels(size))?;
-        let set = self.vk.create_set(self.l1)?;
+        let set = match self.vk.create_set(self.l1) {
+            Ok(s) => s,
+            Err(e) => {
+                // The texture is made and the set that would have named it is
+                // not. end_frame asks for the grow again next frame, so a
+                // texture left to teardown here is one doubled atlas per frame
+                // on a driver that keeps failing at this call.
+                self.vk.retire_texture(tex, &[]);
+                return Err(e);
+            }
+        };
         self.vk.write_texture(set, 0, &tex);
         self.vk.write_sampler(set, 1, self.sampler);
         let old = std::mem::replace(
@@ -386,7 +396,15 @@ impl TextSink for VkBackend {
         let t0 = Instant::now();
         let bytes = &rgba[..(w as usize) * (h as usize) * 4];
         let tex = self.vk.create_texture(w, h, FORMAT_RGBA8, 4, bytes).ok()?;
-        let set = self.vk.create_set(self.l1).ok()?;
+        let set = match self.vk.create_set(self.l1) {
+            Ok(s) => s,
+            Err(_) => {
+                // The same picture is asked for again next frame, so a texture
+                // left behind on this path is one per attempt.
+                self.vk.retire_texture(tex, &[]);
+                return None;
+            }
+        };
         self.vk.write_texture(set, 0, &tex);
         self.vk.write_sampler(set, 1, self.sampler);
         let id = self.next_pic;
