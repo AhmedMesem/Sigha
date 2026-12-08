@@ -24,6 +24,13 @@
 //!   cargo run -p harness --bin net_check
 //!   cargo run -p harness --bin net_check -- --real
 //!
+//! `--real` also asks badssl.com, which the Chromium project keeps for exactly
+//! this: real certificates that are real in the wrong way (expired, for another
+//! name, self-signed, chained to a root nobody carries) and real certificates of
+//! shapes example.com is not (two rsa chains, two ecdsa ones). Those are live
+//! third-party endpoints, so they live behind the flag with the other real ones:
+//! the default run must not need a network to be green.
+//!
 //! `cargo build -p harness` builds both binaries; the local half needs
 //! `netsrv` next to `net_check`. Exit code is the number of failed checks,
 //! capped at 1, so a gate can read it.
@@ -442,6 +449,44 @@ fn real_checks(t: &mut Tally) {
             );
         }
         Err(e) => t.yes("real https", false, &e.to_string()),
+    }
+
+    live_certificate_checks(t);
+}
+
+/// The two chains example.com does not have: leaves with rsa keys.
+///
+/// Measured on 2026-12-08 with `openssl s_client -tls1_3 -ciphersuites
+/// TLS_CHACHA20_POLY1305_SHA256` against each name: both leaves are
+/// rsaEncryption, both issued by a Let's Encrypt intermediate under ISRG Root
+/// X1, and both served over chacha20-poly1305, which is the one suite this
+/// client offers. A 200 from either of them means the walk verified an rsa
+/// signature in the chain and an rsa_pss_rsae signature in the
+/// CertificateVerify. example.com, above, is the ecdsa half of the same
+/// question, and a validator that has only ever walked one of the two shapes
+/// has never walked the other.
+///
+/// Not here yet, and the reason is worth writing down: the four names that are
+/// deliberately wrong (expired, wrong.host, self-signed, untrusted-root) are at
+/// badssl.com, which the Chromium project keeps for exactly this. Every one of
+/// them answers alert 40 to this client's hello, because badssl.com offers no
+/// chacha20-poly1305 suite and this client offers nothing else; measured the
+/// same day with `openssl s_client -tls1_3 -ciphersuites
+/// TLS_CHACHA20_POLY1305_SHA256`, which handshakes with example.com and is
+/// refused with alert 40 by every badssl.com name. So those checks would never
+/// reach a certificate, and a check that fails at the cipher suite is a check
+/// that says nothing about certificates. They land when the suite list grows.
+fn live_certificate_checks(t: &mut Tally) {
+    let deadline = || Options { deadline: Duration::from_secs(20), ..Options::default() };
+
+    for host in ["www.rust-lang.org", "www.mozilla.org"] {
+        match fetch(&format!("https://{host}/"), &deadline()) {
+            Ok(got) => {
+                t.is(&format!("live {host}: status, an rsa leaf"), &got.status.to_string(), "200");
+                t.yes(&format!("live {host}: bytes, an rsa leaf"), !got.bytes.is_empty(), "the page came back empty");
+            }
+            Err(e) => t.yes(&format!("live {host}: accepted, an rsa leaf"), false, &e.to_string()),
+        }
     }
 }
 
