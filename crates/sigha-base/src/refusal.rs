@@ -35,6 +35,11 @@ pub enum RefusalKind {
     RepairFailed { what: RepairKind, inner: Box<RefusalKind> },
     
     Failed,
+
+    /// The converter itself stopped, rather than failing on the file. Carries
+    /// the input it was working on, because a sentence that says something
+    /// stopped without saying what it was working on is true and useless.
+    ConverterStopped { path: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
