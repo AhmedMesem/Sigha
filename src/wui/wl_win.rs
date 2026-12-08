@@ -990,10 +990,10 @@ unsafe extern "C" fn keyboard_key(
     let s = shared(data);
     let text = s.borrow().keys.as_ref().and_then(|k| k.text(evdev));
     let mut s = s.borrow_mut();
-    if let Some(named) = input::named_key(evdev) {
-        s.events.push(Event::Key { key: named, pressed });
+    match input::named_key(evdev) {
+        Some(named) => s.events.push(Event::Key { key: named, pressed }),
+        None => s.events.push(Event::KeyCode { code: evdev, pressed }),
     }
-    s.events.push(Event::KeyCode { code: evdev, pressed });
     if pressed {
         if let Some(c) = text {
             s.events.push(Event::Text(c));

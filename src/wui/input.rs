@@ -62,6 +62,13 @@ pub enum Event {
     Scroll { dx: f32, dy: f32 },
     Key { key: Key, pressed: bool },
     
+    /// A key that has no name in [`named_key`], carried by its physical code.
+    ///
+    /// The stream carries each keystroke once: a named key arrives only as
+    /// [`Event::Key`], a printable key arrives as `KeyCode` plus
+    /// [`Event::Text`], and `KeyCode` never carries a key that `Key` already
+    /// carried. A handler that matches both variants therefore acts once per
+    /// keystroke, without having to deduplicate.
     KeyCode { code: u16, pressed: bool },
     
     Text(char),
