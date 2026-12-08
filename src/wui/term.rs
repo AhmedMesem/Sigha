@@ -91,7 +91,17 @@ impl Term {
                 }
                 Ok(n) => {
                     let t0 = Instant::now();
-                    self.grid.borrow_mut().feed(&buf[..n]);
+                    let answer = {
+                        let mut grid = self.grid.borrow_mut();
+                        grid.feed(&buf[..n]);
+                        // A status report or a device attributes request is
+                        // answered from the same pass that read it, so the
+                        // program asking is never left waiting on a frame.
+                        grid.take_reply()
+                    };
+                    if !answer.is_empty() {
+                        self.write(&answer);
+                    }
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
                     self.parse_ms += ms;
                     if ms > self.max_pass_ms {

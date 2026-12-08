@@ -143,21 +143,30 @@ impl Widget for TermView {
 
 impl TermView {
     fn colours(&self, cell: Cell, fg_default: [f32; 4], bg_default: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-        let mut fg = if cell.attrs.fg == DEFAULT_FG {
-            fg_default
-        } else {
-            palette_rgba(cell.attrs.fg)
-        };
-        let mut bg = if cell.attrs.bg == DEFAULT_BG {
-            bg_default
-        } else {
-            palette_rgba(cell.attrs.bg)
-        };
+        let mut fg = colour_of(cell.attrs.fg, fg_default);
+        let mut bg = colour_of(cell.attrs.bg, bg_default);
         if cell.attrs.flags & FLAG_REVERSE != 0 {
             std::mem::swap(&mut fg, &mut bg);
         }
         (fg, bg)
     }
+}
+
+/// A cell's colour: the theme's own for the two defaults, the bytes themselves
+/// for a direct colour, and the palette for an index.
+fn colour_of(v: u32, default: [f32; 4]) -> [f32; 4] {
+    if v == DEFAULT_FG || v == DEFAULT_BG {
+        return default;
+    }
+    if crate::vt::is_rgb(v) {
+        return [
+            ((v >> 16) & 0xff) as f32 / 255.0,
+            ((v >> 8) & 0xff) as f32 / 255.0,
+            (v & 0xff) as f32 / 255.0,
+            1.0,
+        ];
+    }
+    palette_rgba(v)
 }
 
 fn draw_glyph(
