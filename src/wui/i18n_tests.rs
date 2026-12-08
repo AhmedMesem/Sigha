@@ -12,10 +12,10 @@ pub const HELD: &[&str] = &["home_tab", "actions", "open_files_header", "add_sel
 
 pub const LANGS: usize = 9;
 
-/// Fields that are correctly the same word in two languages. A word shared by
-/// two languages is not an untranslated field, and the alternative is a check
-/// loose enough to miss the ones that are.
-pub const SAME_IN_BOTH: &[(&str, Lang)] = &[("actions", Lang::Fr)];
+/// Fields that are correctly the same text in two languages, each with the
+/// reason it is. An entry with no written reason fails the check below: an
+/// unexplained exception list is a hole with a comment on it.
+pub const SAME_IN_BOTH: &[(&str, Lang, &str)] = &[];
 
 /// every field of the interface struct, with its value in every language, in
 /// the same order as the language list
@@ -128,6 +128,18 @@ mod tests {
     }
 
     #[test]
+    fn every_exception_carries_its_reason() {
+        for (field, lang, why) in SAME_IN_BOTH {
+            assert!(
+                !why.trim().is_empty(),
+                "{} in {:?} is excused with no reason written",
+                field,
+                lang
+            );
+        }
+    }
+
+    #[test]
     fn every_language_fills_every_field() {
         for (field, values) in surface() {
             for (i, v) in values.iter().enumerate() {
@@ -147,7 +159,10 @@ mod tests {
                 continue;
             }
             for (i, v) in values.iter().enumerate().skip(1) {
-                if SAME_IN_BOTH.contains(&(field, ALL[i].lang)) {
+                let excused = SAME_IN_BOTH
+                    .iter()
+                    .any(|(f, l, _)| *f == field && *l == ALL[i].lang);
+                if excused {
                     continue;
                 }
                 assert_ne!(*v, en, "{} is still the english one in {:?}", field, ALL[i].lang);
