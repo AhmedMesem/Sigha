@@ -28,6 +28,8 @@ pub const SINKS: &[(&str, &str)] = &[
     ("expect(", "read only when the program is broken"),
     ("debug_assert!(", "read only when a build invariant breaks"),
     ("assert!(", "read only when a build invariant breaks"),
+    ("assert_eq!(", "read only when a build invariant breaks"),
+    ("assert_ne!(", "read only when a build invariant breaks"),
     ("write!(", "formatted into a string that one of the sinks above prints"),
     ("writeln!(", "formatted into a string that one of the sinks above prints"),
 ];
@@ -93,11 +95,7 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("{name} \u{b7} {size}", JOINED),
     ("{cur} {word}", JOINED),
     ("الفاتورة 2026.pdf", SAMPLE),
-    ("- first item", SAMPLE),
-    ("first item", SAMPLE),
     ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", TEST_SAMPLE),
-    ("اتصل على +201000000000 اليوم.", TEST_SAMPLE),
-    ("a function pointer is the size of a data pointer on every target we build for", ASSERT),
     ("unknown error", FALLBACK),
     ("echo hi", SHELL_INPUT),
     ("stty size", SHELL_INPUT),
@@ -521,6 +519,31 @@ fn every_sentence_in_the_window_and_command_sources_is_registered_or_named() {
         })
         .sum::<usize>();
     assert!(checked > 100, "the walk only found {checked} sentences, so it is not reading the sources");
+}
+
+// A sentence written into an assert_eq! message is not text the window can
+// show. Until that call form was on the list the walk could not see it either:
+// the check stayed green while a message it exists to read went unread, and
+// every test that wanted a sentence there had to be rewritten around the hole.
+#[test]
+fn a_sentence_in_an_assert_eq_is_excused_and_the_hole_it_fell_through_is_closed() {
+    let near = format!(
+        "assert_eq!(a, b, \"{}\");",
+        ["a", "sentence", "nobody", "registered"].join(" ")
+    );
+    assert!(
+        excused_by(SINKS, &near),
+        "a message in an assert_eq! is reported as window text"
+    );
+    let without: Vec<(&str, &str)> = SINKS
+        .iter()
+        .copied()
+        .filter(|(m, _)| !m.starts_with("assert_"))
+        .collect();
+    assert!(
+        !excused_by(&without, &near),
+        "this sentence is excused with no entry for its call form: the hole is open again"
+    );
 }
 
 #[test]
