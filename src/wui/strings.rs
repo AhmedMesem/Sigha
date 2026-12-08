@@ -944,11 +944,6 @@ pub struct S {
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) home_tab: &'static str,
     pub(crate) terminal: &'static str,
-    /// Said in the tab from the first line that needs joining until the tab is
-    /// closed. The grid draws those lines in the order they arrived, which is
-    /// left to right, so the window says that where the text is. It said the
-    /// letters were unjoined too, until the paint learned to join them.
-    pub(crate) terminal_unjoined: &'static str,
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) actions: &'static str,
     pub(crate) open_files: &'static str,
@@ -1111,7 +1106,6 @@ pub struct S {
 pub static EN: S = S {
     home_tab: "Home",
     terminal: "Terminal",
-    terminal_unjoined: "Arabic here is laid left to right: right-to-left order comes later",
     actions: "Actions",
     open_files: "Open files",
     filter_hint: "Filter files",
@@ -1223,7 +1217,6 @@ pub static EN: S = S {
 pub static AR: S = S {
     home_tab: "الرئيسية",
     terminal: "الطرفية",
-    terminal_unjoined: "العربية هنا تُرسم من اليسار لليمين: ترتيب النص من اليمين إلى اليسار لاحقاً",
     actions: "الإجراءات",
     open_files: "افتح ملفات",
     filter_hint: "تصفية الملفات",
@@ -1335,7 +1328,6 @@ pub static AR: S = S {
 pub static FR: S = S {
     home_tab: "Accueil",
     terminal: "Terminal",
-    terminal_unjoined: "Ici l'arabe est disposé de gauche à droite : sens droite-gauche plus tard",
     actions: "Actions",
     open_files: "Ouvrir des fichiers",
     filter_hint: "Filtrer les fichiers",
@@ -1447,7 +1439,6 @@ pub static FR: S = S {
 pub static DE: S = S {
     home_tab: "Start",
     terminal: "Terminal",
-    terminal_unjoined: "Arabisch hier von links nach rechts: Rechts-nach-links folgt",
     actions: "Aktionen",
     open_files: "Dateien öffnen",
     filter_hint: "Dateien filtern",
@@ -1559,7 +1550,6 @@ pub static DE: S = S {
 pub static ES: S = S {
     home_tab: "Inicio",
     terminal: "Terminal",
-    terminal_unjoined: "Aquí el árabe va de izquierda a derecha: orden derecha-izquierda después",
     actions: "Acciones",
     open_files: "Abrir archivos",
     filter_hint: "Filtrar archivos",
@@ -1671,7 +1661,6 @@ pub static ES: S = S {
 pub static TR: S = S {
     home_tab: "Giriş",
     terminal: "Uçbirim",
-    terminal_unjoined: "Burada Arapça soldan sağa dizilir: sağdan sola sonra",
     actions: "Eylemler",
     open_files: "Dosya aç",
     filter_hint: "Dosyaları süz",
@@ -1783,7 +1772,6 @@ pub static TR: S = S {
 pub static RU: S = S {
     home_tab: "Главная",
     terminal: "Терминал",
-    terminal_unjoined: "Здесь арабский идёт слева направо: порядок справа налево позже",
     actions: "Действия",
     open_files: "Открыть файлы",
     filter_hint: "Фильтр файлов",
@@ -1895,7 +1883,6 @@ pub static RU: S = S {
 pub static UK: S = S {
     home_tab: "Головна",
     terminal: "Термінал",
-    terminal_unjoined: "Тут арабська йде зліва направо: порядок справа наліво пізніше",
     actions: "Дії",
     open_files: "Відкрити файли",
     filter_hint: "Фільтр файлів",
@@ -2007,7 +1994,6 @@ pub static UK: S = S {
 pub static FA: S = S {
     home_tab: "خانه",
     terminal: "پایانه",
-    terminal_unjoined: "فارسی اینجا از چپ به راست چیده می‌شود: ترتیب متن از راست به چپ بعداً",
     actions: "کنش‌ها",
     open_files: "باز کردن پرونده‌ها",
     filter_hint: "پالایش پرونده‌ها",
@@ -2119,7 +2105,6 @@ pub static FA: S = S {
 static PT: S = S {
     home_tab: "Início",
     terminal: "Terminal",
-    terminal_unjoined: "Aqui o árabe fica da esquerda para a direita: ordem direita-esquerda depois",
     actions: "Ações",
     open_files: "Abrir arquivos",
     filter_hint: "Filtrar arquivos",

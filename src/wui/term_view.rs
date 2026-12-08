@@ -91,13 +91,18 @@ impl Widget for TermView {
             // column index still names the glyph.
             let row_text: String = cells.iter().map(|c| c.ch).collect();
             let shaped: Vec<char> = crate::shape::shape_run_cells(&row_text).chars().collect();
+            // Visual cell v holds the logical column drawn there. A right-to-left
+            // run is laid right to left, which is the only place the order of the
+            // cells changes: the grid, the cursor and the wrap stay logical.
+            let order = crate::shape::visual_columns(&row_text);
             let y = origin.1 + row as f32 * line;
-            for col in 0..cols_visible.min(cells.len()) {
-                let cell = cells[col];
+            for vis in 0..cols_visible.min(cells.len()) {
+                let Some(&(col, rtl)) = order.get(vis) else { continue };
+                let Some(&cell) = cells.get(col) else { continue };
                 if cell.ch == WIDE_TAIL {
                     continue;
                 }
-                let x = origin.0 + col as f32 * adv;
+                let x = origin.0 + vis as f32 * adv;
                 let (fg, cell_bg) = self.colours(cell, fg_default, bg_default);
                 if cell_bg != bg_default {
                     out.push(Cmd::Rect { x, y, w: adv, h: line, color: cell_bg });
@@ -107,7 +112,10 @@ impl Widget for TermView {
                 }
                 let wide = crate::vt::char_width(cell.ch) == 2;
                 let cell_w = if wide { adv * 2.0 } else { adv };
-                let ch = shaped.get(col).copied().unwrap_or(cell.ch);
+                let mut ch = shaped.get(col).copied().unwrap_or(cell.ch);
+                if rtl {
+                    ch = crate::base::bidi::mirror(ch).unwrap_or(ch);
+                }
                 if ch != ' ' {
                     draw_glyph(ctx, out, ch, x, y + ascent, fg, cell.attrs.flags);
                 }
@@ -139,13 +147,25 @@ impl Widget for TermView {
         if self.focused && self.cursor_on && self.scroll == 0 {
             let (r, c) = (grid.cursor_row, grid.cursor_col);
             if r < rows_visible && c < cols_visible {
-                let x = origin.0 + c as f32 * adv;
+                // The cursor sits on a logical cell, so it is drawn wherever that
+                // cell was put: a reordered line must not move the cursor off the
+                // character it is on.
+                let cursor_row: String = grid
+                    .line(r)
+                    .map(|cells| cells.iter().map(|c| c.ch).collect())
+                    .unwrap_or_default();
+                let order = crate::shape::visual_columns(&cursor_row);
+                let vis = crate::shape::visual_cell_of(&order, c);
+                let x = origin.0 + vis as f32 * adv;
                 let y = origin.1 + r as f32 * line;
                 out.push(Cmd::Rect { x, y, w: adv, h: line, color: fg_default });
                 if let Some(cells) = grid.line(r) {
                     if let Some(cell) = cells.get(c) {
                         if cell.ch != ' ' && cell.ch != WIDE_TAIL {
-                            draw_glyph(ctx, out, cell.ch, x, y + ascent, bg_default, 0);
+                            let shaped: Vec<char> =
+                                crate::shape::shape_run_cells(&cursor_row).chars().collect();
+                            let ch = shaped.get(c).copied().unwrap_or(cell.ch);
+                            draw_glyph(ctx, out, ch, x, y + ascent, bg_default, 0);
                         }
                     }
                 }

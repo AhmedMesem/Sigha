@@ -236,9 +236,6 @@ const VIEW_SEARCH: u8 = 2;
 const VIEW_CONV: u8 = 3;
 const ID_SPLIT: u64 = 1903;
 const ID_TERM: u64 = 1920;
-/// The height of the line the terminal tab puts above the grid when a line
-/// that needs joining is on it. One line, and only while it is true.
-const JOINING_STRIP_H: f32 = 26.0;
 
 const ID_PREVIEW: u64 = 1912;
 
@@ -907,7 +904,6 @@ pub struct Demo {
     /// Latched the first time a line that needs joining reaches the grid, and
     /// cleared when the tab closes. A strip that came and went with the text
     /// would resize a full-screen program every time Arabic scrolled past.
-    term_notice: std::cell::Cell<bool>,
     /// Rows scrolled back in the terminal tab. Reset when the user types, so
     /// the next key always lands where they can see the cursor.
     term_scroll: std::cell::Cell<usize>,
@@ -1512,7 +1508,6 @@ impl Demo {
             focus: None,
             term: None,
             term_px: std::cell::Cell::new((0.0, 0.0)),
-            term_notice: std::cell::Cell::new(false),
             term_scroll: std::cell::Cell::new(0),
             shift: false,
             browser: crate::wui::browser::Browser::new(),
@@ -2701,9 +2696,6 @@ impl Demo {
             if let Some(mut t) = self.term.take() {
                 t.hang_up();
             }
-            // The strip is per tab: a new terminal says it again the first time
-            // it meets a line that needs joining.
-            self.term_notice.set(false);
         }
         self.tab_scroll.retain(|(p, _)| p != &path);
         if self.active.as_deref() == Some(path.as_str()) {
@@ -2762,8 +2754,6 @@ impl Demo {
                 let page_key = match event {
                     Event::Key { key: Key::PageUp, pressed: true } => Some(true),
                     Event::Key { key: Key::PageDown, pressed: true } => Some(false),
-                    Event::KeyCode { code: 0xFF55, pressed: true } => Some(true),
-                    Event::KeyCode { code: 0xFF56, pressed: true } => Some(false),
                     _ => None,
                 };
                 if let Some(up) = page_key {
@@ -4388,16 +4378,10 @@ measured: None,
         let Some(t) = self.term.as_ref() else {
             return self.watermark(w, h);
         };
-        if !t.grid.borrow().unjoined_rows().is_empty() {
-            self.term_notice.set(true);
-        }
-        let unjoined = self.term_notice.get();
-        let strip = if unjoined { JOINING_STRIP_H } else { 0.0 };
-        let pane_h = (h - strip).max(1.0);
-        self.term_px.set((w, pane_h));
-        let pane: Box<dyn Widget> = boxed(Sized {
+        self.term_px.set((w, h));
+        boxed(Sized {
             w,
-            h: pane_h,
+            h,
             child: boxed(crate::wui::term_view::TermView {
                 grid: std::rc::Rc::clone(&t.grid),
                 scroll: self.term_scroll.get(),
@@ -4405,54 +4389,6 @@ measured: None,
                 focused: self.active.as_deref() == Some(TERM_TAB),
                 cursor_on: t.exit.is_none(),
             }),
-        });
-        if !unjoined {
-            return pane;
-        }
-        // A line in the tab, not only in the dump: the grid draws a joining
-        // script unjoined, and whoever is reading the window has to be told
-        // where the text is, or it reads as a fault in the file instead of a
-        // limit of this version.
-        boxed(Column {
-            spacing: 0.0,
-            fill_w: true,
-            children: vec![
-                boxed(Sized {
-                    w,
-                    h: strip,
-                    child: boxed(Container {
-                        ring: None,
-                        ring_alpha: 1.0,
-                        color: solid(theme::BG_RAISED),
-                        padding: 0.0,
-                        fill_h: true,
-                        radius: 0.0,
-                        child: boxed(MinBox {
-                            w,
-                            h: strip,
-                            child: boxed(Row {
-                                spacing: 0.0,
-                                rtl: self.flow(),
-                                fill_w: true,
-                                center: false,
-                                children: vec![
-                                    boxed(Sized {
-                                        w: 10.0,
-                                        h: strip,
-                                        child: boxed(Gap(0.0)),
-                                    }),
-                                    boxed(Text::new(
-                                        self.t().terminal_unjoined,
-                                        12.0,
-                                        rgb_of(theme::STATE_WARNING),
-                                    )),
-                                ],
-                            }),
-                        }),
-                    }),
-                }),
-                pane,
-            ],
         })
     }
 
