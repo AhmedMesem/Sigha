@@ -8,6 +8,91 @@
 use super::strings::Lang;
 use sigha_formats::warn::{ContainerIssue as CI, Warning as W};
 
+/// The number forms a language distinguishes. Arabic has six, Russian three,
+/// Turkish one: a template per form, and the language says which counts take
+/// which form, so a language is never forced into singular and plural.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountForm {
+    Zero,
+    One,
+    Two,
+    Few,
+    Many,
+    Other,
+}
+
+/// A sentence per number form. A form the language does not distinguish holds
+/// the same sentence as the one it falls back to, so a count reads the way that
+/// language reads it rather than the way English does.
+pub struct CountWords {
+    pub zero: &'static str,
+    pub one: &'static str,
+    pub two: &'static str,
+    pub few: &'static str,
+    pub many: &'static str,
+    pub other: &'static str,
+}
+
+impl CountWords {
+    /// A language with two forms: one, and everything else.
+    pub const fn two(one: &'static str, other: &'static str) -> CountWords {
+        CountWords { zero: other, one, two: other, few: other, many: other, other }
+    }
+
+    pub const fn single(other: &'static str) -> CountWords {
+        CountWords { zero: other, one: other, two: other, few: other, many: other, other }
+    }
+
+    pub fn form(&self, f: CountForm) -> &'static str {
+        match f {
+            CountForm::Zero => self.zero,
+            CountForm::One => self.one,
+            CountForm::Two => self.two,
+            CountForm::Few => self.few,
+            CountForm::Many => self.many,
+            CountForm::Other => self.other,
+        }
+    }
+
+    pub fn all(&self) -> [&'static str; 6] {
+        [self.zero, self.one, self.two, self.few, self.many, self.other]
+    }
+}
+
+/// Which form a count takes in a language. Each rule is the language's own:
+/// Arabic counts 0, 1, 2, 3 to 10, 11 to 99 and the rest apart; Russian and
+/// Ukrainian take a singular for 1 and 21 but not 11, a paucal for 2 to 4 but
+/// not 12 to 14, and the plural otherwise; Turkish does not change its noun for
+/// a number at all.
+pub fn form_of(lang: Lang, n: usize) -> CountForm {
+    match lang {
+        Lang::Ar => match n {
+            0 => CountForm::Zero,
+            1 => CountForm::One,
+            2 => CountForm::Two,
+            3..=10 => CountForm::Few,
+            _ => CountForm::Many,
+        },
+        Lang::Ru | Lang::Uk => {
+            if n % 10 == 1 && n % 100 != 11 {
+                CountForm::One
+            } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+                CountForm::Few
+            } else {
+                CountForm::Many
+            }
+        }
+        Lang::Tr => CountForm::Other,
+        _ => {
+            if n == 1 {
+                CountForm::One
+            } else {
+                CountForm::Other
+            }
+        }
+    }
+}
+
 pub struct WarningWords {
     pub note_missing: &'static str,
     pub picture_linked: &'static str,
@@ -25,12 +110,12 @@ pub struct WarningWords {
     pub container_skipped_one: &'static str,
     pub container_skipped_many: &'static str,
     pub text_guessed: &'static str,
-    pub streams_over_limit: &'static str,
-    pub streams_damaged: &'static str,
+    pub streams_over_limit: CountWords,
+    pub streams_damaged: CountWords,
 }
 
 impl WarningWords {
-    pub const COUNT: usize = 18;
+    pub const COUNT: usize = 28;
 
     pub fn all(&self) -> [&'static str; Self::COUNT] {
         [
@@ -50,8 +135,18 @@ impl WarningWords {
             self.container_skipped_one,
             self.container_skipped_many,
             self.text_guessed,
-            self.streams_over_limit,
-            self.streams_damaged,
+            self.streams_over_limit.zero,
+            self.streams_over_limit.one,
+            self.streams_over_limit.two,
+            self.streams_over_limit.few,
+            self.streams_over_limit.many,
+            self.streams_over_limit.other,
+            self.streams_damaged.zero,
+            self.streams_damaged.one,
+            self.streams_damaged.two,
+            self.streams_damaged.few,
+            self.streams_damaged.many,
+            self.streams_damaged.other,
         ]
     }
 }
@@ -124,8 +219,14 @@ static EN: WarningWords = WarningWords {
     container_skipped_one: "One entry in this file's stream list was not read, so a stream in it may be missing.",
     container_skipped_many: "{count} entries in this file's stream list were not read, so a stream in it may be missing.",
     text_guessed: "Part of the text in this file was guessed: {guessed} of {total} characters are not the characters the font defines.",
-    streams_over_limit: "{count} content streams in this file ask for more bytes than this reader will decode, so the text on those pages may be missing.",
-    streams_damaged: "{count} content streams in this file are damaged and could not be decoded, so the text on those pages is lost.",
+    streams_over_limit: CountWords::two(
+        "{count} content stream in this file asks for more bytes than this reader will decode, so the text on that page may be missing.",
+        "{count} content streams in this file ask for more bytes than this reader will decode, so the text on those pages may be missing.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} content stream in this file is damaged and could not be decoded, so the text on that page is lost.",
+        "{count} content streams in this file are damaged and could not be decoded, so the text on those pages is lost.",
+    ),
 };
 
 static AR: WarningWords = WarningWords {
@@ -145,8 +246,22 @@ static AR: WarningWords = WarningWords {
     container_skipped_one: "لم يُقرأ مُدخل واحد في قائمة مسارات هذا الملف، لذا قد يكون أحد المسارات مفقودًا.",
     container_skipped_many: "لم تُقرأ {count} مُدخلات في قائمة مسارات هذا الملف، لذا قد تكون بعض المسارات مفقودة.",
     text_guessed: "جُزء من نص هذا الملف حُزر: {guessed} من {total} حرفًا ليست الأحرف التي يعرّفها الخط.",
-    streams_over_limit: "{count} من مجاري محتوى هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نص تلك الصفحات ناقصًا.",
-    streams_damaged: "{count} من مجاري محتوى هذا الملف تالفة ولم تُفكّ، لذا فُقد نص تلك الصفحات.",
+    streams_over_limit: CountWords {
+        zero: "لا مجاري محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ.",
+        one: "مجرى محتوى واحد في هذا الملف يطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاته ناقصًا.",
+        two: "مجرّيا محتوى في هذا الملف يطلبان بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتهما ناقصًا.",
+        few: "{count} مجاري محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
+        many: "{count} مجرى محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
+        other: "{count} مجرى محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
+    },
+    streams_damaged: CountWords {
+        zero: "لا مجاري محتوى في هذا الملف تالفة.",
+        one: "مجرى محتوى واحد في هذا الملف تالف ولم يُفكّ، لذا فُقد نصّ صفحاته.",
+        two: "مجرّيا محتوى في هذا الملف تالفان ولم يُفكّا، لذا فُقد نصّ صفحاتهما.",
+        few: "{count} مجاري محتوى في هذا الملف تالفة ولم تُفكّ، لذا فُقد نصّ صفحاتها.",
+        many: "{count} مجرى محتوى في هذا الملف تالف ولم يُفكّ، لذا فُقد نصّ صفحاتها.",
+        other: "{count} مجرى محتوى في هذا الملف تالف ولم يُفكّ، لذا فُقد نصّ صفحاتها.",
+    },
 };
 
 static DE: WarningWords = WarningWords {
@@ -166,8 +281,14 @@ static DE: WarningWords = WarningWords {
     container_skipped_one: "Ein Eintrag in der Stromliste dieser Datei wurde nicht gelesen, daher kann ein Strom fehlen.",
     container_skipped_many: "{count} Einträge in der Stromliste dieser Datei wurden nicht gelesen, daher können Ströme fehlen.",
     text_guessed: "Ein Teil des Textes in dieser Datei wurde geraten: {guessed} von {total} Zeichen sind nicht die Zeichen, die die Schrift definiert.",
-    streams_over_limit: "{count} Inhaltsströme in dieser Datei verlangen mehr Bytes, als dieser Leser dekodiert; der Text auf diesen Seiten kann daher fehlen.",
-    streams_damaged: "{count} Inhaltsströme in dieser Datei sind beschädigt und konnten nicht dekodiert werden; der Text auf diesen Seiten fehlt.",
+    streams_over_limit: CountWords::two(
+        "{count} Inhaltsstrom in dieser Datei verlangt mehr Bytes, als dieser Leser dekodiert; der Text auf diesen Seiten kann daher fehlen.",
+        "{count} Inhaltsströme in dieser Datei verlangen mehr Bytes, als dieser Leser dekodiert; der Text auf diesen Seiten kann daher fehlen.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} Inhaltsstrom in dieser Datei ist beschädigt und konnte nicht dekodiert werden; der Text auf diesen Seiten fehlt.",
+        "{count} Inhaltsströme in dieser Datei sind beschädigt und konnten nicht dekodiert werden; der Text auf diesen Seiten fehlt.",
+    ),
 };
 
 static ES: WarningWords = WarningWords {
@@ -187,8 +308,14 @@ static ES: WarningWords = WarningWords {
     container_skipped_one: "No se leyó una entrada de la lista de flujos de este archivo, así que puede faltar un flujo.",
     container_skipped_many: "No se leyeron {count} entradas de la lista de flujos de este archivo, así que pueden faltar flujos.",
     text_guessed: "Parte del texto de este archivo se adivinó: {guessed} de {total} caracteres no son los que define la fuente.",
-    streams_over_limit: "{count} flujos de contenido de este archivo piden más bytes de los que este lector decodifica, así que el texto de esas páginas puede faltar.",
-    streams_damaged: "{count} flujos de contenido de este archivo están dañados y no se pudieron decodificar, así que el texto de esas páginas se ha perdido.",
+    streams_over_limit: CountWords::two(
+        "{count} flujo de contenido de este archivo pide más bytes de los que este lector decodifica, así que el texto de esas páginas puede faltar.",
+        "{count} flujos de contenido de este archivo piden más bytes de los que este lector decodifica, así que el texto de esas páginas puede faltar.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} flujo de contenido de este archivo está dañado y no se pudo decodificar, así que el texto de esas páginas se ha perdido.",
+        "{count} flujos de contenido de este archivo están dañados y no se pudieron decodificar, así que el texto de esas páginas se ha perdido.",
+    ),
 };
 
 static FA: WarningWords = WarningWords {
@@ -208,8 +335,14 @@ static FA: WarningWords = WarningWords {
     container_skipped_one: "یک مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است یک جریان از دست رفته باشد.",
     container_skipped_many: "{count} مورد از فهرست جریان‌های این فایل خوانده نشد، پس ممکن است برخی جریان‌ها از دست رفته باشند.",
     text_guessed: "بخشی از متن این فایل حدس زده شد: {guessed} از {total} نویسه، نویسه‌هایی نیستند که قلم تعریف می‌کند.",
-    streams_over_limit: "{count} از جریان‌های محتوای این فایل بایت‌های بیشتری از آنچه این خواننده رمزگشایی می‌کند می‌خواهند، پس ممکن است متن آن صفحه‌ها ناقص باشد.",
-    streams_damaged: "{count} از جریان‌های محتوای این فایل آسیب دیده و رمزگشایی نشد، پس متن آن صفحه‌ها از دست رفت.",
+    streams_over_limit: CountWords::two(
+        "{count} جریان محتوای این فایل بایت‌های بیشتری از آنچه این خواننده رمزگشایی می‌کند می‌خواهد، پس ممکن است متن آن صفحه‌ها ناقص باشد.",
+        "{count} از جریان‌های محتوای این فایل بایت‌های بیشتری از آنچه این خواننده رمزگشایی می‌کند می‌خواهند، پس ممکن است متن آن صفحه‌ها ناقص باشد.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} جریان محتوای این فایل آسیب دیده و رمزگشایی نشد، پس متن آن صفحه‌ها از دست رفت.",
+        "{count} از جریان‌های محتوای این فایل آسیب دیده و رمزگشایی نشدند، پس متن آن صفحه‌ها از دست رفت.",
+    ),
 };
 
 static FR: WarningWords = WarningWords {
@@ -229,8 +362,14 @@ static FR: WarningWords = WarningWords {
     container_skipped_one: "Une entrée de la liste des flux de ce fichier n'a pas été lue, donc un flux peut manquer.",
     container_skipped_many: "{count} entrées de la liste des flux de ce fichier n'ont pas été lues, donc des flux peuvent manquer.",
     text_guessed: "Une partie du texte de ce fichier a été devinée : {guessed} caractères sur {total} ne sont pas ceux que la police définit.",
-    streams_over_limit: "{count} flux de contenu de ce fichier demandent plus d'octets que ce lecteur n'en décode ; le texte de ces pages peut donc manquer.",
-    streams_damaged: "{count} flux de contenu de ce fichier sont endommagés et n'ont pas pu être décodés ; le texte de ces pages est perdu.",
+    streams_over_limit: CountWords::two(
+        "{count} flux de contenu de ce fichier demande plus d'octets que ce lecteur n'en décode ; le texte de ces pages peut donc manquer.",
+        "{count} flux de contenu de ce fichier demandent plus d'octets que ce lecteur n'en décode ; le texte de ces pages peut donc manquer.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} flux de contenu de ce fichier est endommagé et n'a pas pu être décodé ; le texte de ces pages est perdu.",
+        "{count} flux de contenu de ce fichier sont endommagés et n'ont pas pu être décodés ; le texte de ces pages est perdu.",
+    ),
 };
 
 static RU: WarningWords = WarningWords {
@@ -250,8 +389,22 @@ static RU: WarningWords = WarningWords {
     container_skipped_one: "Одна запись в списке потоков этого файла не была прочитана, поэтому один поток может отсутствовать.",
     container_skipped_many: "{count} записей в списке потоков этого файла не были прочитаны, поэтому часть потоков может отсутствовать.",
     text_guessed: "Часть текста в этом файле угадана: {guessed} из {total} символов — не те, что определяет шрифт.",
-    streams_over_limit: "{count} потоков содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
-    streams_damaged: "{count} потоков содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+    streams_over_limit: CountWords {
+        zero: "{count} потоков содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+        one: "{count} поток содержимого в этом файле требует больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+        two: "{count} потока содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+        few: "{count} потока содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+        many: "{count} потоков содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+        other: "{count} потоков содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
+    },
+    streams_damaged: CountWords {
+        zero: "{count} потоков содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+        one: "{count} поток содержимого в этом файле повреждён и не декодирован, поэтому текст на этих страницах потерян.",
+        two: "{count} потока содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+        few: "{count} потока содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+        many: "{count} потоков содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+        other: "{count} потоков содержимого в этом файле повреждены и не декодированы, поэтому текст на этих страницах потерян.",
+    },
 };
 
 static TR: WarningWords = WarningWords {
@@ -271,8 +424,8 @@ static TR: WarningWords = WarningWords {
     container_skipped_one: "Bu dosyanın akış listesindeki bir girdi okunmadı, bu yüzden bir akış eksik olabilir.",
     container_skipped_many: "Bu dosyanın akış listesindeki {count} girdi okunmadı, bu yüzden bazı akışlar eksik olabilir.",
     text_guessed: "Bu dosyadaki metnin bir kısmı tahmin edildi: {total} karakterden {guessed} tanesi yazı tipinin tanımladığı karakterler değil.",
-    streams_over_limit: "Bu dosyadaki {count} içerik akışı bu okuyucunun çözeceğinden daha fazla bayt istiyor; bu sayfalardaki metin eksik olabilir.",
-    streams_damaged: "Bu dosyadaki {count} içerik akışı bozuk ve çözülemedi; bu sayfalardaki metin kayboldu.",
+    streams_over_limit: CountWords::single("Bu dosyadaki {count} içerik akışı bu okuyucunun çözeceğinden daha fazla bayt istiyor; bu sayfalardaki metin eksik olabilir."),
+    streams_damaged: CountWords::single("Bu dosyadaki {count} içerik akışı bozuk ve çözülemedi; bu sayfalardaki metin kayboldu."),
 };
 
 static UK: WarningWords = WarningWords {
@@ -292,8 +445,22 @@ static UK: WarningWords = WarningWords {
     container_skipped_one: "Один запис у списку потоків цього файлу не прочитано, тому один потік може бути відсутній.",
     container_skipped_many: "{count} записів у списку потоків цього файлу не прочитано, тому частина потоків може бути відсутня.",
     text_guessed: "Частину тексту в цьому файлі вгадано: {guessed} із {total} символів — не ті, що визначає шрифт.",
-    streams_over_limit: "{count} потоків вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
-    streams_damaged: "{count} потоків вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+    streams_over_limit: CountWords {
+        zero: "{count} потоків вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+        one: "{count} потік вмісту в цьому файлі вимагає більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+        two: "{count} потоки вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+        few: "{count} потоки вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+        many: "{count} потоків вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+        other: "{count} потоків вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
+    },
+    streams_damaged: CountWords {
+        zero: "{count} потоків вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+        one: "{count} потік вмісту в цьому файлі пошкоджений і не декодований, тому текст на цих сторінках втрачено.",
+        two: "{count} потоки вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+        few: "{count} потоки вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+        many: "{count} потоків вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+        other: "{count} потоків вмісту в цьому файлі пошкоджені й не декодовані, тому текст на цих сторінках втрачено.",
+    },
 };
 
 // how many languages this table holds. A row added to the settings list
@@ -318,8 +485,14 @@ static PT: WarningWords = WarningWords {
     container_skipped_one: "Uma entrada na lista de fluxos deste arquivo não foi lida, então um fluxo pode estar faltando.",
     container_skipped_many: "{count} entradas na lista de fluxos deste arquivo não foram lidas, então um fluxo pode estar faltando.",
     text_guessed: "Parte do texto deste arquivo foi adivinhada: {guessed} de {total} caracteres não são os caracteres que a fonte define.",
-    streams_over_limit: "{count} fluxos de conteúdo neste arquivo pedem mais bytes do que este leitor decodifica, então o texto dessas páginas pode estar faltando.",
-    streams_damaged: "{count} fluxos de conteúdo neste arquivo estão danificados e não puderam ser decodificados, então o texto dessas páginas foi perdido.",
+    streams_over_limit: CountWords::two(
+        "{count} fluxo de conteúdo neste arquivo pede mais bytes do que este leitor decodifica, então o texto dessas páginas pode estar faltando.",
+        "{count} fluxos de conteúdo neste arquivo pedem mais bytes do que este leitor decodifica, então o texto dessas páginas pode estar faltando.",
+    ),
+    streams_damaged: CountWords::two(
+        "{count} fluxo de conteúdo neste arquivo está danificado e não pôde ser decodificado, então o texto dessas páginas foi perdido.",
+        "{count} fluxos de conteúdo neste arquivo estão danificados e não puderam ser decodificados, então o texto dessas páginas foi perdido.",
+    ),
 };
 
 pub fn words(lang: Lang) -> &'static WarningWords {
@@ -356,8 +529,12 @@ pub fn render(lang: Lang, w: &W) -> String {
         W::ContainerNote { issue: CI::Skipped, count: 1 } => t.container_skipped_one.to_string(),
         W::ContainerNote { issue: CI::Skipped, count } => fill(t.container_skipped_many, &[("count", count.to_string())]),
         W::TextGuessed { guessed, total } => fill(t.text_guessed, &[("guessed", guessed.to_string()), ("total", total.to_string())]),
-        W::StreamsOverLimit { count } => fill(t.streams_over_limit, &[("count", count.to_string())]),
-        W::StreamsDamaged { count } => fill(t.streams_damaged, &[("count", count.to_string())]),
+        W::StreamsOverLimit { count } => {
+            fill(t.streams_over_limit.form(form_of(lang, *count)), &[("count", count.to_string())])
+        }
+        W::StreamsDamaged { count } => {
+            fill(t.streams_damaged.form(form_of(lang, *count)), &[("count", count.to_string())])
+        }
     }
 }
 
@@ -380,8 +557,8 @@ fn field_of(t: &WarningWords, name: &str) -> &'static str {
         "container_skipped_one" => t.container_skipped_one,
         "container_skipped_many" => t.container_skipped_many,
         "text_guessed" => t.text_guessed,
-        "streams_over_limit" => t.streams_over_limit,
-        "streams_damaged" => t.streams_damaged,
+        "streams_over_limit" => t.streams_over_limit.other,
+        "streams_damaged" => t.streams_damaged.other,
         _ => "",
     }
 }
@@ -507,4 +684,57 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_sentence_changes_exactly_where_the_language_changes_its_form() {
+        let counts = [0usize, 1, 2, 3, 11, 100];
+        for (lang, t) in tables() {
+            // Both counted warnings, so a table that fills one field per form and
+            // leaves the other on its default is caught too.
+            let fields = [("over the limit", &t.streams_over_limit), ("damaged", &t.streams_damaged)];
+            for (which, field) in fields {
+                for a in counts {
+                    for b in counts {
+                        let sa = field.form(form_of(lang, a));
+                        let sb = field.form(form_of(lang, b));
+                        assert_eq!(
+                            sa == sb,
+                            form_of(lang, a) == form_of(lang, b),
+                            "{lang:?} {which}: counts {a} and {b} take {:?} and {:?} but their sentences {}",
+                            form_of(lang, a),
+                            form_of(lang, b),
+                            if sa == sb { "match" } else { "differ" }
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_language_renders_all_six_counts_without_a_slot_left_over() {
+        for lang in ALL.iter().map(|l| l.lang) {
+            for n in [0usize, 1, 2, 3, 11, 100] {
+                for w in [W::StreamsOverLimit { count: n }, W::StreamsDamaged { count: n }] {
+                    let s = render(lang, &w);
+                    assert!(!s.contains('{') && !s.contains('}'), "{lang:?} left a slot at {n}: {s}");
+                    assert!(!s.trim().is_empty(), "{lang:?} rendered nothing at {n}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arabic_changes_the_counted_noun_with_the_number() {
+        // The counted noun itself changes form with the category, so a template
+        // that keeps one noun beside a changing number is wrong in four of the
+        // six and wrong the same way in all of them - which a test comparing the
+        // sentences to each other cannot see.
+        let want = [(1usize, "\u{648}\u{627}\u{62d}\u{62f}"), (2, "\u{645}\u{62c}\u{631}\u{651}\u{64a}\u{627}"), (3, "\u{645}\u{62c}\u{627}\u{631}\u{64a}"), (11, "\u{645}\u{62c}\u{631}\u{649}")];
+        for (n, noun) in want {
+            let s = render(Lang::Ar, &W::StreamsOverLimit { count: n });
+            assert!(s.contains(noun), "count {n} does not use its own noun {noun}: {s}");
+        }
+    }
+
 }
