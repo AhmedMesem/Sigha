@@ -1682,3 +1682,6 @@ mod typed_tests;
 
 #[cfg(test)]
 mod term_sel_tests;
+
+#[cfg(test)]
+mod clip_tests;

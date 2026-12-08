@@ -194,16 +194,25 @@ impl Clip {
         Some(Clip::Mac)
     }
 
-    #[allow(dead_code)]
-    fn write_text(&mut self, _text: &str) -> bool {
+    fn write_text(&mut self, text: &str) -> bool {
         match self {
             #[cfg(target_os = "linux")]
-            Clip::X11(_) | Clip::Wayland => {
-                eprintln!("wui: copy is not available on this session: the clipboard is read-only on Linux");
+            Clip::X11(x) => match x.own_text(text) {
+                Ok(_) => true,
+                Err(e) => {
+                    eprintln!("wui: taking the selection failed: {e:?}");
+                    false
+                }
+            },
+            #[cfg(target_os = "linux")]
+            Clip::Wayland => {
+                eprintln!(
+                    "wui: copy is not available on this session yet: the Wayland clipboard needs a data source and this build has none"
+                );
                 false
             }
             #[cfg(windows)]
-            Clip::Win32 => crate::wui::win_clip::write_text(_text),
+            Clip::Win32 => crate::wui::win_clip::write_text(text),
             #[cfg(target_os = "macos")]
             Clip::Mac => crate::wui::mac::clip_write_text(text),
         }
@@ -1464,6 +1473,23 @@ impl Shell {
             "select-all" => self.demo.select_all(),
             "toggle-hidden" => self.demo.toggle_hidden(),
             "toggle-terminal" => self.demo.toggle_terminal(),
+            "copy" => {
+                if let Some(text) = self.demo.term_selection_text() {
+                    // The window answers the request itself, from the pump that
+                    // reads its own socket, so it takes the selection. Anything
+                    // else on this platform is asked only when the window has no
+                    // selection to offer.
+                    let owned = match &mut self.state {
+                        Some(s) => s.window.own_text(&text),
+                        None => None,
+                    };
+                    if owned.is_none() {
+                        if let Some(clip) = self.clipboard.as_mut() {
+                            clip.write_text(&text);
+                        }
+                    }
+                }
+            }
             "paste" => {
                 self.demo.handle(&Event::PasteRequested);
                 
@@ -2077,6 +2103,7 @@ pub(crate) fn shortcut_action(
     // is what a terminal does for its own keys.
     if in_terminal {
         return match (shift, code) {
+            (true, Some(46)) => "copy",
             (true, Some(47)) => "paste",
             (true, Some(20)) => "toggle-terminal",
             _ => "none",
