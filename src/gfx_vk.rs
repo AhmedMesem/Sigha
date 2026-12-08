@@ -81,6 +81,12 @@ struct VkPic {
     id: TexId,
     
     seen: u64,
+
+    /// The frame this picture was uploaded for. A picture the frame being built
+    /// has already painted is not a candidate for eviction: taking it leaves a
+    /// hole where that frame has already asked for it, and the render then
+    /// reports success with a blank rectangle in the page.
+    frame: u64,
 }
 
 struct Planned {
@@ -134,6 +140,10 @@ pub struct VkBackend {
     
     pic_tick: u64,
     next_pic: TexId,
+    /// Frames rendered so far. An upload belongs to the frame after this one,
+    /// so the budgets can tell a picture this frame paints from one an earlier
+    /// frame left behind.
+    frame: u64,
     upload_ms: f32,
 }
 
@@ -197,8 +207,16 @@ impl VkBackend {
             pic_sets: HashMap::new(),
             pic_tick: 0,
             next_pic: 2,
+            frame: 0,
             upload_ms: 0.0,
         })
+    }
+
+    /// Called once a frame has been drawn. Every upload from here until the
+    /// next frame belongs to the frame after this one, so the budgets can tell
+    /// a picture this frame paints from one an earlier frame left behind.
+    fn end_frame(&mut self) {
+        self.frame += 1;
     }
 
     fn plan(&self, ex: &Expanded) -> Vec<Planned> {
@@ -302,23 +320,32 @@ impl TextSink for VkBackend {
         }
         self.pic_tick += 1;
         let now = self.pic_tick;
+        let frame = self.frame + 1;
         if let Some(p) = self.pictures.get_mut(&key) {
             if p.w == w && p.h == h {
                 p.seen = now;
+                p.frame = frame;
                 return Some(p.id);
             }
         }
-        if self.pictures.len() >= PICTURES_MAX && !self.pictures.contains_key(&key) {
+        // Only a picture that no frame has painted yet is a candidate: the frame
+        // being built has already asked for the others, and taking one leaves a
+        // hole where it asked, which the render then reports as success.
+        let here = self.frame;
+        let kept = self.pictures.values().filter(|p| p.frame <= here).count();
+        if kept >= PICTURES_MAX && !self.pictures.contains_key(&key) {
             
             let old = self
                 .pictures
                 .iter()
+                .filter(|(_, p)| p.frame <= here)
                 .min_by_key(|(_, p)| p.seen)
                 .map(|(k, _)| *k);
             if let Some(old) = old {
-                let p = self.pictures.remove(&old).unwrap();
-                self.pic_sets.remove(&p.id);
-                self.vk.retire_texture(p.tex, &[p.set]);
+                if let Some(p) = self.pictures.remove(&old) {
+                    self.pic_sets.remove(&p.id);
+                    self.vk.retire_texture(p.tex, &[p.set]);
+                }
             }
         }
         
@@ -335,7 +362,7 @@ impl TextSink for VkBackend {
         let id = self.next_pic;
         self.next_pic += 1;
         self.pic_sets.insert(id, set);
-        self.pictures.insert(key, VkPic { tex, set, w, h, id, seen: now });
+        self.pictures.insert(key, VkPic { tex, set, w, h, id, seen: now, frame });
         self.upload_ms += t0.elapsed().as_secs_f32() * 1000.0;
         Some(id)
     }
@@ -453,7 +480,9 @@ impl Backend for VkBackend {
             }
             Ok(())
         };
-        match self.vk.frame(clear, record) {
+        let res = self.vk.frame(clear, record);
+        self.end_frame();
+        match res {
             Ok(s) => {
                 if std::env::var_os("SIGHA_VK_SPLIT").is_some() {
                     eprintln!(
@@ -497,6 +526,8 @@ impl Backend for VkBackend {
             }
             Ok(())
         };
-        self.vk.render_shot(clear, record)
+        let out = self.vk.render_shot(clear, record);
+        self.end_frame();
+        out
     }
 }
