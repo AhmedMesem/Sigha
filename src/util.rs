@@ -987,6 +987,93 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // The reservation that keeps two conversions apart is one process's own set
+    // of names: another process has an empty set of its own and cannot see this
+    // one's. So two conversions into one folder both pick the same free name,
+    // the name is chosen when the work starts, and the file lands later. The
+    // landing replaces whatever is at the destination, so the conversion that
+    // lands second deletes the first one's finished file and says nothing: the
+    // survivor looks correct and nobody is told a file went missing.
+    //
+    // The child process below is a real second process doing what a conversion
+    // does, pick a name and then land a file, so the two claims really are two
+    // processes' claims rather than one process pretending. The order is fixed
+    // rather than raced, because a race that sometimes passes is not a witness.
+    #[test]
+    fn a_file_another_conversion_landed_under_our_name_is_not_lost() {
+        let dir = scratch("race");
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let out_s = out.to_str().unwrap().to_string();
+
+        // this conversion picks its name first, and nothing is at it yet
+        let ours = Names::process()
+            .resolve("page.png", &out_s, "pdf")
+            .expect("a free name in an empty folder");
+
+        // a second process picks a name from its own empty set and lands its file
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "util::tests::a_second_process_lands_a_file_where_it_is_told",
+                "--nocapture",
+            ])
+            .env("SIGHA_NAMES_RACE_DIR", &out_s)
+            .output()
+            .expect("the test binary runs as a second process");
+        assert!(
+            child.status.success(),
+            "the second process must land its file: {}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let theirs = String::from_utf8_lossy(
+            &std::fs::read(&ours).expect("the second process landed a file under the name it picked"),
+        )
+        .into_owned();
+        assert_eq!(
+            theirs, "the other conversion's finished file",
+            "the second process must have taken the same name, which is the defect"
+        );
+
+        // our conversion lands now, at the name it picked before theirs existed
+        let landed = write_new(&ours, b"this conversion's file");
+
+        assert_eq!(
+            String::from_utf8_lossy(&std::fs::read(&ours).unwrap_or_default()).into_owned(),
+            theirs,
+            "a file another conversion landed under this name must still be there: the landing replaced a finished file instead of taking another name or failing"
+        );
+        if landed.is_ok() {
+            let mut found = false;
+            for e in std::fs::read_dir(&out).unwrap() {
+                if std::fs::read(e.unwrap().path()).unwrap_or_default()
+                    == b"this conversion's file"
+                {
+                    found = true;
+                }
+            }
+            assert!(
+                found,
+                "a write that says it landed must leave its bytes somewhere in the folder"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The second process for the test above: it picks a free name in the folder
+    // it is given and lands a file there, the way a conversion does. Run by
+    // cargo like any other test, it does nothing unless it was told where.
+    #[test]
+    fn a_second_process_lands_a_file_where_it_is_told() {
+        let Ok(dir) = std::env::var("SIGHA_NAMES_RACE_DIR") else {
+            return;
+        };
+        let name = Names::process()
+            .resolve("page.png", &dir, "pdf")
+            .expect("a free name in an empty folder");
+        write_new(&name, b"the other conversion's finished file").expect("the child lands its file");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_save_keeps_the_mode_the_file_had() {
