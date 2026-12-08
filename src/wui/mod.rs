@@ -19,7 +19,7 @@ pub mod input;
 pub mod pty;
 pub mod work;
 pub mod lang;
-pub mod raster;
+
 pub mod session;
 pub mod settings;
 pub mod strings;

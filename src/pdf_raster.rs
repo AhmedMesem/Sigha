@@ -1,6 +1,6 @@
 use crate::pdf_text::{build_decoder, try_tokenize, Decoder, Tok};
 use crate::util::Res;
-use crate::wui::raster::{fill_edges, fill_edges_bbox, poly_edges};
+use crate::base::raster::{fill_edges, fill_edges_bbox, poly_edges};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
