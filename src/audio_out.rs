@@ -3,7 +3,7 @@ use crate::sniff;
 
 pub const NATIVE_OUT: &[&str] = &["wav", "flac", "aac", "m4a"];
 
-const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv", "ts"];
+const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv", "ts", "avi"];
 
 pub fn convert(
     input: &str,
@@ -48,7 +48,7 @@ pub fn convert(
             format!(
                 "not implemented: .{in_ext} -> .{out_ext}: this build has no {} decoder, so nothing \
                  was written. In Rust it decodes WAV, FLAC, MP3, MPEG-1 Layer II, Ogg Vorbis \
-                 and AAC-LC (ADTS, MP4/M4A/MKV, TS).",
+                 and AAC-LC (ADTS, MP4/M4A/MKV, TS, AVI).",
                 s.format
             ),
         ));
@@ -105,4 +105,71 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
         ));
     }
     Refusal::unreadable("audio", format!("{input}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An .avi whose sound is MP3, through the audio route rather than through
+    /// the reader: this is the gate that used to refuse the file before any
+    /// reader saw it, so the test is on the route, not on the demuxer.
+    ///
+    /// The counts are the external decoder's on this same file: 89,856 samples
+    /// at 44,100 Hz mono, peaking at 3,895. Compared sample by sample against
+    /// that decoder's wav, 90 of 89,856 differ and every one of them by one
+    /// step, which is the same last-bit spread the .mp2 fixture shows.
+    #[test]
+    fn an_avi_whose_sound_is_mp3_converts_to_wav() {
+        let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/p2/src_avi_mp3.avi");
+        let out = std::env::temp_dir().join("sigha-avi-mp3-gate.wav");
+        let out_s = out.to_string_lossy().into_owned();
+        convert(input, &out_s, "avi", "wav", "video", None, None).expect("an avi with mp3 sound converts");
+
+        let mut src = crate::codecs::media::audio::open_source(&out_s).expect("the wav reads back");
+        let mut got: Vec<i32> = Vec::new();
+        let mut block = Vec::new();
+        loop {
+            let n = src.read_block(&mut block, 4096).expect("reads");
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&block);
+        }
+        let ch = src.format().channels().max(1) as usize;
+        assert_eq!(src.format().sample_rate, 44_100, "the rate the file states");
+        assert_eq!(got.len() / ch, 89_856, "the sample count the external decoder gives");
+        assert_eq!(
+            got.iter().map(|v| v.abs()).max().unwrap_or(0),
+            3_895,
+            "and the peak it gives"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// The other sound codec an AVI can carry here: raw AAC frames that the
+    /// format chunk describes and the reader gives an ADTS header. The counts
+    /// are again the external decoder's on this file: 90,112 samples at
+    /// 44,100 Hz mono, peak 4,277, with 36 of 90,112 samples one step away.
+    #[test]
+    fn an_avi_whose_sound_is_aac_converts_to_wav() {
+        let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/p2/src_avi_aac.avi");
+        let out = std::env::temp_dir().join("sigha-avi-aac-gate.wav");
+        let out_s = out.to_string_lossy().into_owned();
+        convert(input, &out_s, "avi", "wav", "video", None, None).expect("an avi with aac sound converts");
+        let mut src = crate::codecs::media::audio::open_source(&out_s).expect("the wav reads back");
+        let mut got: Vec<i32> = Vec::new();
+        let mut block = Vec::new();
+        loop {
+            let n = src.read_block(&mut block, 4096).expect("reads");
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&block);
+        }
+        let ch = src.format().channels().max(1) as usize;
+        assert_eq!(got.len() / ch, 90_112, "the sample count the external decoder gives");
+        assert_eq!(got.iter().map(|v| v.abs()).max().unwrap_or(0), 4_277, "and the peak it gives");
+        let _ = std::fs::remove_file(&out);
+    }
 }
