@@ -253,16 +253,10 @@ impl Gate {
         if requested.exists() {
             return std::fs::canonicalize(requested).map_err(|_| "input_not_found");
         }
-        let parent = match requested.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent,
-            _ => Path::new("."),
-        };
-        let Some(leaf) = requested.file_name().and_then(|name| name.to_str()) else {
+        let spelled = requested.to_string_lossy();
+        let Some((parent, leaf)) = split_leaf(&spelled) else {
             return Err("bad_leaf");
         };
-        if leaf == "." || leaf == ".." || leaf.contains('/') || leaf.contains('\\') {
-            return Err("bad_leaf");
-        }
         let real_parent = std::fs::canonicalize(parent).map_err(|_| "input_not_found")?;
         Ok(real_parent.join(leaf))
     }
@@ -301,6 +295,37 @@ impl Gate {
     fn root_words(&self) -> String {
         self.roots.iter().map(|root| root.display().to_string()).collect::<Vec<_>>().join(", ")
     }
+}
+
+/// The parent and the last name of a path, splitting on either separator.
+///
+/// `Path` is the right tool almost everywhere and the wrong one here. A root the
+/// platform canonicalised starts with `\\?\`, and inside a verbatim path Rust does
+/// not treat `/` as a separator: `\\?\C:\tmp\new-folder/child.md` arrives as one
+/// file name containing a slash. The gate decides containment for a path another
+/// process wrote, so it cannot assume that process spelled the path the way this
+/// one parses it. Splitting on both separators asks the question the gate is
+/// there to ask - is this inside the folder - instead of the one it was asking -
+/// is this spelled the way I parse.
+fn split_leaf(requested: &str) -> Option<(&str, &str)> {
+    let trimmed = requested.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (parent, leaf) = match trimmed.rfind(['/', '\\']) {
+        None => (".", trimmed),
+        Some(at) => {
+            // A separator at the front is the whole parent: `/x` is inside `/`,
+            // and dropping it would make the path relative to the working
+            // directory, which is a looser answer than the one asked for.
+            let parent = if at == 0 { &trimmed[..1] } else { &trimmed[..at] };
+            (parent, trimmed[at..].trim_start_matches(['/', '\\']))
+        }
+    };
+    if leaf.is_empty() || leaf == "." || leaf == ".." || leaf.ends_with(':') {
+        return None;
+    }
+    Some((parent, leaf))
 }
 
 #[cfg(test)]
@@ -481,6 +506,38 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// A root the platform canonicalised starts with `\\?\`, and inside a verbatim
+    /// path Rust does not treat `/` as a separator. So a child joined onto such a
+    /// root with a slash arrives as one file name containing a slash, and the gate
+    /// used to refuse it as a bad leaf while it was plainly inside the folder. This
+    /// is the string the Windows job refused on run 48429334547.
+    #[test]
+    fn a_verbatim_root_and_a_slash_joined_child_has_a_parent_and_a_leaf() {
+        let requested = r"\\?\C:\Users\runneradmin\AppData\Local\Temp\sigha-gate-10004-write-new-folder/somewhere-else";
+        let (parent, leaf) = split_leaf(requested).expect("a parent and a leaf");
+        assert_eq!(
+            parent,
+            r"\\?\C:\Users\runneradmin\AppData\Local\Temp\sigha-gate-10004-write-new-folder"
+        );
+        assert_eq!(leaf, "somewhere-else");
+
+        // The ordinary spellings keep working.
+        assert_eq!(split_leaf("a/b.md"), Some(("a", "b.md")));
+        assert_eq!(split_leaf(r"a\b.md"), Some(("a", "b.md")));
+        assert_eq!(split_leaf("a/b.md/"), Some(("a", "b.md")));
+
+        // A name that can walk is not a name this gate will write, and a path that
+        // is only a separator has nothing to name.
+        assert!(split_leaf(r"\\?\C:\temp\root\..").is_none());
+        assert_eq!(split_leaf("/sigha-not-in-any-root.txt"), Some(("/", "sigha-not-in-any-root.txt")));
+        assert_eq!(split_leaf("note.md"), Some((".", "note.md")));
+
+        // Nothing to name.
+        assert!(split_leaf("C:\\").is_none());
+        assert!(split_leaf("").is_none());
+        assert!(split_leaf("/").is_none());
     }
 
     /// The name of a file that does not exist yet is still resolved through its
