@@ -117,6 +117,42 @@ struct Candidate {
     mono: bool,
 }
 
+/// The six faces compiled into this binary.
+///
+/// They are the files in `assets/fonts`, included at build time: the same six a package
+/// installs beside the program. A copy of the binary with nothing beside it - the bare
+/// `sigha.exe`, a file moved to a machine that never had the zip unpacked - draws its own
+/// text instead of whatever the machine happens to have.
+///
+/// A test compares every array here against the file on disk. A stale embed would ship an
+/// old face, and every other check in this file would still pass.
+mod embedded {
+    pub const ARABIC: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/NotoNaskhArabic-Regular.ttf"));
+    pub const ARABIC_BOLD: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/NotoNaskhArabic-Bold.ttf"));
+    pub const LATIN: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/LiberationSans-Regular.ttf"));
+    pub const LATIN_BOLD: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/LiberationSans-Bold.ttf"));
+    pub const MONO: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/DejaVuSansMono-Regular.ttf"));
+    pub const MONO_BOLD: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/DejaVuSansMono-Bold.ttf"));
+}
+
+/// The bytes of a face this binary carries, or `None` for a slot it does not.
+fn embedded_face(slot: Slot, bold: bool) -> Option<&'static [u8]> {
+    Some(match (slot, bold) {
+        (Slot::Arabic, false) => embedded::ARABIC,
+        (Slot::Arabic, true) => embedded::ARABIC_BOLD,
+        (Slot::Latin, false) => embedded::LATIN,
+        (Slot::Latin, true) => embedded::LATIN_BOLD,
+        (Slot::Mono, false) => embedded::MONO,
+        (Slot::Mono, true) => embedded::MONO_BOLD,
+    })
+}
+
 pub fn face(slot: Slot) -> Result<Face, String> {
     face_styled(slot, false)
 }
@@ -127,10 +163,28 @@ pub fn face(slot: Slot) -> Result<Face, String> {
 /// own order, instead of a second copy of the order that agrees by accident.
 pub struct Found {
     pub path: PathBuf,
+    /// Set when the face is one this binary carries, rather than a file on disk.
+    pub embedded: Option<&'static [u8]>,
     pub from_system: bool,
     pub bold_missing: bool,
     pub weight: u16,
     pub italic: bool,
+}
+
+impl Found {
+    /// Where this face came from, in the words the loader's line and the
+    /// doctor's line both use. One sentence, in one place, because two spellings
+    /// of "the binary" is how a reader ends up unable to tell a compiled-in face
+    /// from a file on disk.
+    pub fn place(&self) -> &'static str {
+        if self.embedded.is_some() {
+            "from the binary"
+        } else if self.from_system {
+            "from the system"
+        } else {
+            "from the tree"
+        }
+    }
 }
 
 pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
@@ -138,6 +192,7 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
     if let Some(path) = crate::util::asset(rel) {
         return Ok(Found {
             path: PathBuf::from(path),
+            embedded: None,
             from_system: false,
             bold_missing: false,
             weight: 400,
@@ -149,12 +204,28 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
         && let Some(path) = crate::util::asset(slot.rel()) {
             return Ok(Found {
                 path: PathBuf::from(path),
+                embedded: None,
                 from_system: false,
                 bold_missing: true,
                 weight: 400,
                 italic: false,
             });
         }
+    // A face on disk still wins over the one in the binary: replacing a file in
+    // assets/fonts, or pointing FILECONV_ASSETS at a folder, is how someone changes
+    // the face this program draws with, and a compiled-in copy must not override that.
+    // The binary's own face comes next, before the machine's, because a bare copy that
+    // quietly drew with a system font is the false pass this whole change is against.
+    if let Some(bytes) = embedded_face(slot, bold) {
+        return Ok(Found {
+            path: PathBuf::from(format!("embedded:{rel}")),
+            embedded: Some(bytes),
+            from_system: false,
+            bold_missing: false,
+            weight: if bold { 700 } else { 400 },
+            italic: false,
+        });
+    }
     let faces = system_faces();
     let wanted = if bold { 700 } else { 400 };
     let fits = |c: &Candidate| match slot {
@@ -180,6 +251,7 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
     let chosen = pool[0];
     Ok(Found {
         path: chosen.path.clone(),
+        embedded: None,
         from_system: true,
         bold_missing,
         weight: chosen.weight,
@@ -190,8 +262,14 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
 pub fn face_styled(slot: Slot, bold: bool) -> Result<Face, String> {
     let found = find_styled(slot, bold)?;
     let origin = found.path.display().to_string();
-    let bytes = std::fs::read(&found.path).map_err(|e| format!("{origin}: {e}"))?;
-    say(slot, bold, &origin, found.from_system, found.bold_missing, found.weight, found.italic);
+    let (bytes, place) = match found.embedded {
+        Some(b) => (b.to_vec(), found.place()),
+        None => (
+            std::fs::read(&found.path).map_err(|e| format!("{origin}: {e}"))?,
+            found.place(),
+        ),
+    };
+    say(slot, bold, &origin, place, found.bold_missing, found.weight, found.italic);
     Ok(Face {
         bytes,
         origin,
@@ -216,7 +294,7 @@ fn say(
     slot: Slot,
     bold: bool,
     origin: &str,
-    from_system: bool,
+    place: &str,
     bold_missing: bool,
     weight: u16,
     italic: bool,
@@ -231,7 +309,6 @@ fn say(
         said.push((slot, bold));
     }
     let asked = if bold { " bold" } else { "" };
-    let place = if from_system { "from the system" } else { "from the tree" };
     let mut line = format!(
         "sigha: {}{asked} face = {origin} ({place}; weight {weight}{})",
         slot.label(),
@@ -249,9 +326,10 @@ fn say(
 fn no_face_message(slot: Slot) -> String {
     let dirs: Vec<String> = font_dirs().iter().map(|d| d.display().to_string()).collect();
     format!(
-        "no {} face: the tree ships no fonts, and none of the system font directories has one \
-         that can draw this slot. Looked in: {}. Put a .ttf in assets/fonts beside the binary, \
-         or set FILECONV_ASSETS to a folder holding fonts/{}.",
+        "no {} face: this binary carries none for that slot, there is none beside it, and \
+         none of the system font directories has one that can draw it. Looked in: {}. Put a \
+         .ttf in assets/fonts beside the binary, or set FILECONV_ASSETS to a folder holding \
+         fonts/{}.",
         slot.label(),
         if dirs.is_empty() { "(no directory could be resolved)".to_string() } else { dirs.join(", ") },
         slot.rel().trim_start_matches("fonts/")
@@ -550,6 +628,60 @@ fn utf16be(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The compiled-in faces are the files in the tree, byte for byte.
+    ///
+    /// A stale embed would ship an old face and every other check in this file would still
+    /// pass: the array parses, it reports the right family, it draws. The only thing that
+    /// catches an embed that fell behind the tree is comparing it with the tree.
+    #[test]
+    fn the_embedded_faces_are_the_files_the_tree_ships() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+        let cases: [(&str, &[u8]); 6] = [
+            ("NotoNaskhArabic-Regular.ttf", embedded::ARABIC),
+            ("NotoNaskhArabic-Bold.ttf", embedded::ARABIC_BOLD),
+            ("LiberationSans-Regular.ttf", embedded::LATIN),
+            ("LiberationSans-Bold.ttf", embedded::LATIN_BOLD),
+            ("DejaVuSansMono-Regular.ttf", embedded::MONO),
+            ("DejaVuSansMono-Bold.ttf", embedded::MONO_BOLD),
+        ];
+        for (name, got) in cases {
+            let want = std::fs::read(dir.join(name))
+                .unwrap_or_else(|e| panic!("{name} is not in the tree: {e}"));
+            assert_eq!(
+                got.len(),
+                want.len(),
+                "{name}: the embedded copy is {} bytes where the file on disk is {}",
+                got.len(),
+                want.len()
+            );
+            assert!(got == &want[..], "{name}: the embedded copy differs from the file on disk");
+        }
+    }
+
+    /// Every slot a caller can ask for is answered from the binary, and the bytes parse as
+    /// the family the slot wants. A slot missing here is a bare copy that cannot draw.
+    #[test]
+    fn every_slot_is_answered_from_the_binary() {
+        for (slot, family) in [
+            (Slot::Arabic, "Noto Naskh Arabic"),
+            (Slot::Latin, "Liberation Sans"),
+            (Slot::Mono, "DejaVu Sans Mono"),
+        ] {
+            for bold in [false, true] {
+                let bytes = embedded_face(slot, bold)
+                    .unwrap_or_else(|| panic!("{:?} bold={bold} is not in the binary", slot));
+                let font = Font::parse(bytes)
+                    .unwrap_or_else(|e| panic!("{:?} bold={bold} does not parse: {e:?}", slot));
+                assert_eq!(
+                    family_name(&font).as_deref(),
+                    Some(family),
+                    "{:?} bold={bold} reports another family",
+                    slot
+                );
+            }
+        }
+    }
 
     /// The six faces the program ships in assets/fonts.
     ///

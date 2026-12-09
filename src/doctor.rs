@@ -297,6 +297,51 @@ pub fn gather(with_gpu: bool) -> Env {
     }
 }
 
+/// The two faces the PDF writer needs, resolved the way the writer resolves them.
+fn resolved_pdf_faces() -> Vec<(crate::font_source::Slot, Option<crate::font_source::Found>)> {
+    [crate::font_source::Slot::Latin, crate::font_source::Slot::Arabic]
+        .into_iter()
+        .map(|slot| (slot, crate::font_source::find_styled(slot, false).ok()))
+        .collect()
+}
+
+/// The PDF output line, built from the faces each slot resolved to.
+///
+/// The list is a parameter rather than a search inside this function so that the
+/// line can be asked what it says when a slot resolves to nothing. With the faces
+/// compiled in, no machine this binary runs on reaches that state any more, and a
+/// verdict that cannot say UNAVAILABLE is a verdict that cannot report a build
+/// with the faces stripped. `verdicts` passes what the writer's own search found.
+pub fn pdf_output_line(
+    faces: &[(crate::font_source::Slot, Option<crate::font_source::Found>)],
+) -> Line {
+    let mut pdf_faces: Vec<String> = Vec::new();
+    let mut pdf_missing: Vec<&str> = Vec::new();
+    for (slot, found) in faces {
+        match found {
+            Some(f) => {
+                let mut line = format!("{} {} ({})", slot.label(), f.place(), f.path.display());
+                if matches!(crate::font_source::find_styled(*slot, true), Ok(b) if b.bold_missing) {
+                    line.push_str(", and bold is drawn with the regular face");
+                }
+                pdf_faces.push(line);
+            }
+            None => pdf_missing.push(slot.label()),
+        }
+    }
+    if pdf_missing.is_empty() {
+        good("pdf_output", pdf_faces.join("; "))
+    } else {
+        let named: Vec<String> = pdf_missing.iter().map(|l| format!("no {l} face")).collect();
+        bad(
+            "pdf_output",
+            Verdict::Unavailable,
+            format!("{} on this machine or beside the program", named.join(" and ")),
+            &pdf_missing.join(" and "),
+        )
+    }
+}
+
 fn tool_found(env: &Env, name: &str) -> bool {
     env.tools.iter().any(|(n, p)| n == name && p.is_some())
 }
@@ -369,32 +414,7 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
     // answer names the file that will be used and where it came from. Asking only
     // about the bundled copy made this line say UNAVAILABLE on a machine that had
     // just written a PDF from the system's fonts.
-    let mut pdf_faces: Vec<String> = Vec::new();
-    let mut pdf_missing: Vec<&str> = Vec::new();
-    for slot in [crate::font_source::Slot::Latin, crate::font_source::Slot::Arabic] {
-        match crate::font_source::find_styled(slot, false) {
-            Ok(f) => {
-                let place = if f.from_system { "from the system" } else { "from the tree" };
-                let mut line = format!("{} {place} ({})", slot.label(), f.path.display());
-                if matches!(crate::font_source::find_styled(slot, true), Ok(b) if b.bold_missing) {
-                    line.push_str(", and bold is drawn with the regular face");
-                }
-                pdf_faces.push(line);
-            }
-            Err(_) => pdf_missing.push(slot.label()),
-        }
-    }
-    if pdf_missing.is_empty() {
-        out.push(good("pdf_output", pdf_faces.join("; ")));
-    } else {
-        let named: Vec<String> = pdf_missing.iter().map(|l| format!("no {l} face")).collect();
-        out.push(bad(
-            "pdf_output",
-            Verdict::Unavailable,
-            format!("{} on this machine or beside the program", named.join(" and ")),
-            &pdf_missing.join(" and "),
-        ));
-    }
+    out.push(pdf_output_line(&resolved_pdf_faces()));
 
     out.push(good("pdf_text", "this program's reader is the only one; no second reader".into()));
 
