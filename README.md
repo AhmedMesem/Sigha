@@ -31,9 +31,10 @@ short list.
 
 ## Build
 
-Requirements: rustc 1.100, and nothing else. Every manifest declares
-`rust-version = "1.100"`, so an older compiler is refused by name instead of
-failing somewhere inside the build.
+Requirements: a Rust compiler, and nothing else. Every manifest declares
+`rust-version = "1.100"`, so anything older is refused by name instead of failing
+somewhere inside the build: 1.100 is the minimum the manifests name, 1.100.1 is
+the version this tree is built and tested with, and the workflows pin 1.100.
 
 ```sh
 cargo build --release --offline --locked -p sigha-cli
@@ -112,10 +113,10 @@ sigha --help                 # the usage block; --version for the version
 sigha --licenses             # the third-party notices this binary carries
 ```
 
-Exit status: 0 when the work was done, 1 when a conversion refused or failed, 2
-for an argument it does not know, or a path that is not a file when the window
-was asked to open it. A refusal is a sentence saying what was not written, not a
-stack trace.
+Exit status: 0 when the work was done; 1 when a conversion refused or failed, or
+the window could not open, with no display for one; 2 for an argument it does not
+know, or a path that is not a file when the window was asked to open it. A
+refusal is a sentence saying what was not written, not a stack trace.
 
 Other entry points, all of them in `--help`:
 
@@ -254,9 +255,11 @@ cargo test --offline --workspace
 ```
 
 Forty-eight integration test files under `tests/`, seventeen more under the
-crates' own `tests/`, and unit tests inside the crates. The count that matters
-comes from one workspace run: passed, failed and ignored as three numbers, never a
-sum of per-package runs.
+crates' own `tests/`, and unit tests inside the crates. `cargo test --offline
+--workspace` runs all of it in one invocation. The gate runs the same suite as ten
+package shards (`cargo test --offline -p PACKAGE`), because the whole thing in one
+invocation does not fit a runner's ceiling; each shard is recorded on the tree it
+ran on, so a shard with no passing record is not assumed green.
 
 The gate is one command:
 

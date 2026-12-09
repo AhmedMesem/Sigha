@@ -78,3 +78,89 @@ in one line and says what was checked instead.
 
 One patch changes one thing. If a commit body needs the word "also", it is two
 commits. Every commit body states what it fixes and what it does not.
+
+## The rules a patch meets
+
+Seven rules, each one written because it was broken at least once. Every rule
+says what following it looks like and what skipping it looks like, so a reader
+can check the patch instead of agreeing with the person who wrote it. The gate
+above is the floor; these are the rest.
+
+## 1. Every claim carries the command that produces it
+
+A claim is a command and its output, or it is not in the patch.
+
+- Followed: "`cargo test -p sigha-formats odt` prints 12 passed, 0 failed."
+- Skipped: "the ODT writer is fine now."
+
+## 2. A test that has never been red proves nothing
+
+"A patch lands with a witness" above is the rule. This is the same rule stated as
+something a reader can check on a patch that claims a fix.
+
+- Followed: the commit quotes the failing run before the change, with the test
+  name and the line that failed; or, for behaviour that is new, it says so and
+  names the property the test would fail on.
+- Skipped: a test added beside a fix that has only ever passed, with nothing
+  saying what it would have caught.
+
+## 3. The writer is not the judge
+
+Every patch names a checker that is not its author, and the command the checker
+ran. The commit identity is the same for everyone (`.github/COMMIT-IDENTITY.md`),
+so the lane that wrote a patch and the lane that checked it are named in the
+message.
+
+- Followed: "checked by the formats lane: `cargo xtask gates` green on tree
+  0efbae6."
+- Skipped: a patch whose author and checker are the same lane.
+
+## 4. A commit message describes the patch, not the plan
+
+The message has to still be true when it is read beside `git show --stat`.
+
+- Followed: the first line names the change; the body describes what the diff
+  does, and every sentence in it can be found in the diff.
+- Skipped: "step 2 of the plan", "next we will", or a paragraph about work that
+  is not in this patch.
+
+## 5. One owner per path
+
+A path has one owner. A lane that needs a change to a path it does not own asks
+the owner, and the night's order is written down before the work starts.
+
+- Followed: the commit names the lane and the paths it changed; over one night,
+  `git log --name-only` shows one lane per path.
+- Skipped: two lanes editing the same file in the same night, and the second one
+  finding out at the rebase.
+
+## 6. Every patch names its base and its hash
+
+A patch without a base is a patch nobody can apply.
+
+- Followed: "base 8a22a49, sha256 f502a4a7..." in the handover, and `git am`
+  takes it clean.
+- Skipped: "patch attached" with no base, and the queue guessing where it goes.
+
+## 7. Prevent the class, not the instance
+
+A correction comes with the check that would have caught it.
+
+- Followed: the same commit adds the test, gate step or lint that fails on the
+  old state.
+- Skipped: a document corrected by hand, and the next reader free to write the
+  same wrong sentence.
+
+## Landing
+
+One lane pushes, and it pushes through the queue:
+
+```sh
+cargo xtask queue --order FILE [--batch N] [--dry-run] [--base SHA]
+```
+
+The queue applies each patch, runs the gate on the exact tree it is about to
+push, and refuses when the head is not a descendant of the main it fetched. A
+commit that is already on main is never rewritten. If the gate is red, the push
+does not happen and the failing test and its output go back to the lane that
+wrote the patch, not a summary of them.
