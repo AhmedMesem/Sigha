@@ -4033,10 +4033,17 @@ impl Demo {
                                 center: false,
                                 children: vec![boxed({
                                     
+                                    // On the accent the light text is 2.66:1;
+                                    // the accent's own ink is 4.88:1, so a
+                                    // selected row's word flips with the fill.
                                     let mut t = Text::new(
                                         name,
                                         14.0,
-                                        rgb_of(theme::TEXT_PRIMARY),
+                                        if selected {
+                                            rgb_of(theme::ACCENT_ON)
+                                        } else {
+                                            rgb_of(theme::TEXT_PRIMARY)
+                                        },
                                     );
                                     t.dir = if self.flow() {
                                         crate::base::bidi::Dir::Rtl
