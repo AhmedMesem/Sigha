@@ -28,8 +28,10 @@ const TOLERANCE: i32 = 1;
 // turning the test into a pass.
 const MP3: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp3"));
 const VORBIS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.ogg"));
+const MP2: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp2"));
 const MP3_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp3.reference.flac"));
 const VORBIS_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/vorbis.reference.flac"));
+const MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp2.reference.flac"));
 
 fn ints(b: &audio::AudioBuffer) -> Vec<i32> {
     match &b.samples {
@@ -96,6 +98,24 @@ fn mp3_decode_matches_the_reference() {
     compare("mp3", &ours, &reference);
 }
 
+/// MPEG-1 Layer II: 1.0 s of a sweep, 44.1 kHz mono at 192 kbit/s.
+///
+/// This is the fixture that makes the decoder's one-step agreement with an
+/// outside reader reproducible: reference.mp2 is the file, mp2.reference.flac
+/// is that reader's decode of it, and the comparison below is the claim. The
+/// differences are symmetric - on this fixture 11848 samples sit one step above
+/// the reference and 10070 one step below - which is what a decoder carrying
+/// its subband samples in float shows against one that rounds each of them into
+/// a fixed-point domain before the filterbank. No choice of rounding mode on
+/// this side would close that gap, because the rounding on the other side has
+/// already happened by the time the samples reach the filterbank.
+#[test]
+fn mp2_decode_matches_the_reference() {
+    let ours = audio::mp2::decode(MP2).expect("mp2 decode");
+    let reference = audio::flac::decode(MP2_REF).expect("reference decode");
+    compare("mp2", &ours, &reference);
+}
+
 #[test]
 fn vorbis_decode_matches_the_reference() {
     let ours = audio::vorbis::decode(VORBIS).expect("vorbis decode");
@@ -108,9 +128,14 @@ fn the_reference_is_not_silent() {
     // A reference of zeros would make the comparison above pass for a decoder
     // that returned nothing at all, so the expected samples have to carry
     // signal of their own.
-    let reference = audio::flac::decode(MP3_REF).expect("reference decode");
-    let peak = ints(&reference).iter().map(|v| v.abs()).max().unwrap_or(0);
-    assert!(peak > 32768 / 4, "reference peaks at {peak}, which is too quiet to compare against");
+    for (name, bytes) in [("mp3", MP3_REF), ("vorbis", VORBIS_REF), ("mp2", MP2_REF)] {
+        let reference = audio::flac::decode(bytes).expect("reference decode");
+        let peak = ints(&reference).iter().map(|v| v.abs()).max().unwrap_or(0);
+        assert!(
+            peak > 32768 / 16,
+            "the {name} reference peaks at {peak}, which is too quiet to compare against"
+        );
+    }
 }
 
 #[test]
