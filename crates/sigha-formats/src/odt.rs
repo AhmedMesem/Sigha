@@ -123,8 +123,10 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     }
     let content = pkg.xml("content.xml")?.ok_or_else(|| opc::Error::Missing("content.xml".into()))?;
     let mut styles = Styles::default();
+    let mut furniture = (0u32, 0u32);
     if let Some(s) = pkg.xml("styles.xml")? {
         styles.collect(&s);
+        furniture = furniture_lines(&s);
     }
     styles.collect(&content);
     let title = pkg.xml("meta.xml")?.and_then(|m| m.child("meta").and_then(|x| x.child("title")).map(|t| t.text().trim().to_string())).filter(|t| !t.is_empty());
@@ -135,7 +137,56 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     r.append_notes();
     let Reader { out, mut warnings, .. } = r;
     warnings.extend(pkg.warnings().iter().cloned());
+    if furniture.0 + furniture.1 > 0 {
+        warnings.push(
+            crate::warn::Warning::HeaderFooterDropped { header: furniture.0, footer: furniture.1 }.text(),
+        );
+    }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
+}
+
+/// Lines of text in the page headers and footers the body never holds.
+///
+/// An odt keeps them in `styles.xml`, inside each `master-page` as `header`,
+/// `footer` and their `-left` and `-first` variants. A variant that repeats the
+/// same lines as another is one part said twice, so identical ones count once.
+fn furniture_lines(styles: &El) -> (u32, u32) {
+    fn lines(e: &El, out: &mut Vec<String>) {
+        for c in e.elements() {
+            if matches!(c.local(), "p" | "h") {
+                let t = c.text();
+                if !t.trim().is_empty() {
+                    out.push(t.trim().to_string());
+                }
+            } else {
+                lines(c, out);
+            }
+        }
+    }
+    fn walk<'a>(e: &'a El, found: &mut Vec<(bool, &'a El)>) {
+        for c in e.elements() {
+            match c.local() {
+                "header" | "header-left" | "header-first" => found.push((true, c)),
+                "footer" | "footer-left" | "footer-first" => found.push((false, c)),
+                _ => walk(c, found),
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(styles, &mut found);
+    let mut seen: Vec<(bool, Vec<String>)> = Vec::new();
+    let mut counts = (0u32, 0u32);
+    for (is_header, e) in found {
+        let mut l = Vec::new();
+        lines(e, &mut l);
+        if l.is_empty() || seen.iter().any(|(h, x)| *h == is_header && *x == l) {
+            continue;
+        }
+        let n = u32::try_from(l.len()).unwrap_or(u32::MAX);
+        if is_header { counts.0 = counts.0.saturating_add(n) } else { counts.1 = counts.1.saturating_add(n) }
+        seen.push((is_header, l));
+    }
+    counts
 }
 
 impl Reader<'_, '_> {
