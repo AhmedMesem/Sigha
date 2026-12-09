@@ -1,0 +1,44 @@
+# chirp_opus.opus and chirp_opus.opus.reference.flac
+
+The Opus fixture, made before the decoder exists so the harness has something to
+be wrong about.
+
+Encoded with ffmpeg 8.1.3-instinct (libopus, the Opus codec, not a vendored
+build) from chirp.wav (mono, 44.1 kHz, 2.000 s, 88,200 samples):
+
+  ffmpeg -i chirp.wav -c:a libopus -b:a 64k -ar 48000 -f ogg chirp_opus.opus
+
+The source is 44.1 kHz and Opus decodes at 48 kHz, so the stream is two seconds
+at a rate the source did not have: 96,000 samples. The container states that:
+
+  OpusHead: version 1, 1 channel, pre_skip 312, input_rate 48,000, gain 0,
+            mapping family 0
+  OpusTags vendor: Lavf62.12.103
+  101 audio packets, 20 ms each, 96,960 samples before the last page's trim
+  last granule 96,312, so 648 samples of the final packet are trimmed
+  96,312 - 312 pre-skip = 96,000 samples out
+
+The fixture carries no third-party name. The encoder writes its own vendor string
+and an encoder comment into OpusTags; both are blanked in this file, because a
+shipped fixture is part of the tree and the provenance is where the tool belongs.
+What was changed, exactly: the OpusTags packet, which sat on the page at byte 47,
+was "OpusTags" + vendor_length 13 + "Lavf62.12.103" + comment count 1 + the comment
+"encoder=Lavf62.28.103 libopus", 62 bytes; it is now "OpusTags" + vendor_length 0 +
+comment count 0, 16 bytes, so that page is 44 bytes instead of 90 and its Ogg CRC
+is recomputed. No audio packet was touched: the file went from 16,125 to 16,079
+bytes, and ffmpeg's decode of the edited file is byte-identical to its decode of
+the original, 192,000 bytes of 16-bit mono at 48 kHz.
+
+The expected PCM is that reference decode, checked in so no test ever runs the
+tool:
+
+  ffmpeg -i chirp_opus.opus -c:a flac -sample_fmt s16 chirp_opus.opus.reference.flac
+
+-sample_fmt s16 is not optional: ffmpeg's FLAC encoder writes 24-bit from a
+float-decoding source by default, and every sample then differs by ~65,536. The
+file holds 96,000 mono samples at 48 kHz, which is the length the container
+states above, and that equality is asserted by a test.
+
+The decoder this oracle is for does not exist yet: the tree refuses Opus by name.
+The expected samples are here so the first block of a from-scratch decoder can be
+checked against a number nobody can move.
