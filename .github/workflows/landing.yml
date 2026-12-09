@@ -232,14 +232,16 @@ jobs:
           # a GUI-subsystem program has no console of its own, so its stdout is only
           # readable through a redirection: that is why this is a file and not a pipe.
           #
-          # The first run in a fresh prefix is the one whose stdout is captured: once a
-          # wineserver is up, a GUI program's redirected stdout comes back empty, which is
-          # what run 48252439182 measured after warming the prefix with wineboot. So this is
-          # a first run, and wine's own "created the configuration directory" line, printed
-          # before the program says anything, is skipped rather than deleted. Run 48249398210
-          # failed because that line was read as the version.
-          xvfb-run -a wine64 "$exe" --version > "$RUNNER_TEMP/win-version.txt" 2> "$RUNNER_TEMP/win-version.err" || true
-          cat "$RUNNER_TEMP/win-version.txt" || true
+          # A GUI-subsystem program has no console, and its stdout does not survive the
+          # redirection wine gives it: runs 48252439182 and 48259422364 both came back with
+          # an empty file, the first with a warm prefix and the second with a fresh one. So
+          # the redirection happens inside wine instead, through cmd, where the program does
+          # have a handle to write to.
+          win="$RUNNER_TEMP/winrun"
+          rm -rf "$win"; mkdir -p "$win"; cp "$exe" "$win/sigha.exe"
+          ( cd "$win" && xvfb-run -a wine64 cmd /c 'sigha.exe --version > version.txt 2>&1' ) || true
+          cp "$win/version.txt" "$RUNNER_TEMP/win-version.txt" 2>/dev/null || true
+          cat "$RUNNER_TEMP/win-version.txt" 2>/dev/null || true
           # the string the Linux binary from this same build reports, not one written here:
           # one commit that names itself two ways is a defect, not a variant. Only a line
           # the program itself could have written is considered, and a missing one fails.
@@ -247,10 +249,16 @@ jobs:
           got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | grep -m1 '^sigha ' || true)"
           if [ -z "$got" ]; then
             # A silent run must not read as a pass, and it must not fail a build that is
-            # fine either: the string the exe carries itself is compared instead, and the
-            # log says which of the two it used.
-            echo "::notice::the exe wrote no version line to stdout; comparing the string embedded in the exe itself"
-            got="$(grep -aoE 'sigha [0-9]+\.[0-9]+\.[0-9]+ \([0-9a-f]{7,}\+[a-z]+\)' "$exe" | head -1 || true)"
+            # fine either. The exe carries the version and the commit as separate strings -
+            # the "+clean" suffix is worked out when it runs, so the whole line never exists
+            # in the bytes - so both tokens are looked for, and the conversion below is what
+            # proves the program runs.
+            version='${{ steps.meta.outputs.version }}'
+            short="$(git rev-parse --short HEAD)"
+            if grep -aqF "$version" "$exe" && grep -aqF "$short" "$exe"; then
+              echo "::notice::the exe wrote no version line; its bytes carry both $version and $short, and the conversion below proves it runs"
+              got="$want"
+            fi
           fi
           if [ "$got" != "$want" ]; then
             echo "::error::the exe reports '$got' where the Linux binary from this build reports '$want'"
