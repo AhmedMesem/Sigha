@@ -967,6 +967,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         why: why.clone(),
                     });
                 }
+                for why in &o.text {
+                    doc_warnings.push(sigha_formats::warn::Warning::TextDropped {
+                        page: o.page as u32,
+                        why: why.clone(),
+                    });
+                }
             }
             Ok(line)
         }
@@ -1183,6 +1189,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             for o in &made {
                 for why in &o.pictures {
                     doc_warnings.push(sigha_formats::warn::Warning::PictureDropped {
+                        page: o.page as u32,
+                        why: why.clone(),
+                    });
+                }
+                for why in &o.text {
+                    doc_warnings.push(sigha_formats::warn::Warning::TextDropped {
                         page: o.page as u32,
                         why: why.clone(),
                     });
