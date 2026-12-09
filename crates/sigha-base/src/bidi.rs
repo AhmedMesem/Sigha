@@ -162,8 +162,15 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         ovr: Option<Class>,
         iso: bool,
     }
+    // The stack is never empty. The frame below is the paragraph's own state: it
+    // is pushed here, the unconditional pop further down is guarded by
+    // `stack.len() >= 2`, and the other pops stop at an iso frame that was
+    // pushed above it. That is the rule the nine reads of `stack.last()` below
+    // each rely on, and it was written down nowhere. Naming the frame makes the
+    // reads total instead of nine separate bets on the same unwritten habit.
+    let base = St { level: para, ovr: None, iso: false };
     let mut stack: Vec<St> = Vec::with_capacity(MAX_DEPTH + 2);
-    stack.push(St { level: para, ovr: None, iso: false });
+    stack.push(base);
     let (mut ov_iso, mut ov_emb, mut valid_iso) = (0usize, 0usize, 0usize);
     let next_level = |l: u8, rtl: bool| -> u8 {
         if rtl {
@@ -176,7 +183,7 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         let c = cls[i];
         match c {
             RLE | LRE | RLO | LRO => {
-                let top = *stack.last().unwrap();
+                let top = stack.last().copied().unwrap_or(base);
                 lvl[i] = top.level;
                 let nl = next_level(top.level, matches!(c, RLE | RLO));
                 if (nl as usize) <= MAX_DEPTH && ov_iso == 0 && ov_emb == 0 {
@@ -191,7 +198,7 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
                 }
             }
             RLI | LRI | FSI => {
-                let top = *stack.last().unwrap();
+                let top = stack.last().copied().unwrap_or(base);
                 lvl[i] = top.level;
                 if let Some(o) = top.ovr {
                     cur[i] = o;
@@ -217,20 +224,20 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
                     ov_iso -= 1;
                 } else if valid_iso > 0 {
                     ov_emb = 0;
-                    while !stack.last().unwrap().iso {
+                    while !stack.last().copied().unwrap_or(base).iso {
                         stack.pop();
                     }
                     stack.pop();
                     valid_iso -= 1;
                 }
-                let top = *stack.last().unwrap();
+                let top = stack.last().copied().unwrap_or(base);
                 lvl[i] = top.level;
                 if let Some(o) = top.ovr {
                     cur[i] = o;
                 }
             }
             PDF => {
-                let top = *stack.last().unwrap();
+                let top = stack.last().copied().unwrap_or(base);
                 lvl[i] = top.level;
                 if ov_iso > 0 {
                 } else if ov_emb > 0 {
@@ -240,9 +247,9 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
                 }
             }
             B => lvl[i] = para,
-            BN => lvl[i] = stack.last().unwrap().level,
+            BN => lvl[i] = stack.last().copied().unwrap_or(base).level,
             _ => {
-                let top = *stack.last().unwrap();
+                let top = stack.last().copied().unwrap_or(base);
                 lvl[i] = top.level;
                 if let Some(o) = top.ovr {
                     cur[i] = o;
@@ -285,7 +292,7 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         loop {
             let (ra, rb) = runs[r];
             seq.extend(kept[ra..rb].iter().copied());
-            let last = *seq.last().unwrap();
+            let last = seq.last().copied().unwrap_or(first);
             if is_isolate_init(cls[last])
                 && let Some(p) = pdi_of[last]
                     && run_starting_at[p] != usize::MAX && kpos[last] + 1 == rb {
@@ -297,7 +304,7 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
         let _ = b;
         let level = lvl[seq[0]];
         let before = if kpos[seq[0]] == 0 { para } else { lvl[kept[kpos[seq[0]] - 1]] };
-        let last = *seq.last().unwrap();
+        let last = seq.last().copied().unwrap_or(first);
         let after = if is_isolate_init(cls[last]) || kpos[last] + 1 >= kept.len() {
             para
         } else {
