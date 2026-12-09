@@ -1,4 +1,5 @@
 use crate::pix::{L16, L8, Pix, Rgb16, Rgb8, Rgba8};
+use sigha_base::buf::Reader;
 use sigha_formats::warn::Warning;
 
 const TAG_WIDTH: u16 = 256;
@@ -25,21 +26,15 @@ const TAG_YCBCR_COEFF: u16 = 529;
 const TAG_YCBCR_SUBSAMPLING: u16 = 530;
 
 fn u16_at(d: &[u8], off: usize, le: bool) -> Option<u16> {
-    let b = d.get(off..off + 2)?;
-    Some(if le {
-        u16::from_le_bytes([b[0], b[1]])
-    } else {
-        u16::from_be_bytes([b[0], b[1]])
-    })
+    let mut r = Reader::new(d);
+    r.seek(off).ok()?;
+    if le { r.read_le_u16() } else { r.read_be_u16() }.ok()
 }
 
 fn u32_at(d: &[u8], off: usize, le: bool) -> Option<u32> {
-    let b = d.get(off..off + 4)?;
-    Some(if le {
-        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
-    } else {
-        u32::from_be_bytes([b[0], b[1], b[2], b[3]])
-    })
+    let mut r = Reader::new(d);
+    r.seek(off).ok()?;
+    if le { r.read_le_u32() } else { r.read_be_u32() }.ok()
 }
 
 fn type_size(t: u16) -> Option<usize> {
@@ -148,28 +143,21 @@ impl Ifd {
 fn inline_value(d: &[u8], le: bool, val: u32, typ: u16, i: usize) -> Option<u64> {
     let bytes = val.to_le_bytes();
     let _ = d;
+    let mut r = Reader::new(&bytes);
     match typ {
-        1 | 2 | 6 | 7 => bytes.get(i).map(|b| *b as u64),
+        1 | 2 | 6 | 7 => {
+            r.seek(i).ok()?;
+            r.read_u8().ok().map(u64::from)
+        }
         3 | 8 => {
-            let b = [*bytes.get(i * 2)?, *bytes.get(i * 2 + 1)?];
-            Some(if le {
-                u16::from_le_bytes(b) as u64
-            } else {
-                u16::from_be_bytes(b) as u64
-            })
+            r.seek(i.checked_mul(2)?).ok()?;
+            let v = if le { r.read_le_u16() } else { r.read_be_u16() }.ok()?;
+            Some(u64::from(v))
         }
         4 | 9 | 11 => {
-            let b = [
-                *bytes.get(i * 4)?,
-                *bytes.get(i * 4 + 1)?,
-                *bytes.get(i * 4 + 2)?,
-                *bytes.get(i * 4 + 3)?,
-            ];
-            Some(if le {
-                u32::from_le_bytes(b) as u64
-            } else {
-                u32::from_be_bytes(b) as u64
-            })
+            r.seek(i.checked_mul(4)?).ok()?;
+            let v = if le { r.read_le_u32() } else { r.read_be_u32() }.ok()?;
+            Some(u64::from(v))
         }
         _ => None,
     }
