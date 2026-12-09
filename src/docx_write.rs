@@ -122,8 +122,38 @@ fn table_xml(header: &Option<Vec<String>>, rows: &[Vec<String>]) -> String {
     s
 }
 
-fn document_xml(doc: &Doc) -> String {
+/// An image the body references: its part name, relationship id and bytes.
+struct Media {
+    part: String,
+    rid: String,
+    ext: String,
+    bytes: Vec<u8>,
+}
+
+fn ext_of(media_type: &str) -> &'static str {
+    match media_type {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpeg",
+        "image/gif" => "gif",
+        "image/bmp" => "bmp",
+        "image/webp" => "webp",
+        "image/tiff" => "tiff",
+        _ => "png",
+    }
+}
+
+/// A `w:drawing` that shows `media` at its own size, or a sane default when the model has none.
+fn drawing_xml(rid: &str, ext: &str, width_emu: Option<u64>, height_emu: Option<u64>, n: usize) -> String {
+    let cx = width_emu.unwrap_or(1_905_000);
+    let cy = height_emu.unwrap_or(1_905_000);
+    format!(
+        "<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.{ext}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+    )
+}
+
+fn document_xml(doc: &Doc) -> (String, Vec<Media>) {
     let mut body = String::new();
+    let mut media: Vec<Media> = Vec::new();
     for b in &doc.blocks {
         match b {
             Block::Heading(level, i) => {
@@ -164,15 +194,37 @@ fn document_xml(doc: &Doc) -> String {
                 body.push_str(&table_xml(&h, &r))
             }
             Block::Rule => body.push_str("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"AAAAAA\"/></w:pBdr></w:pPr></w:p>"),
-            Block::Image { alt, src, .. } => {
-                body.push_str(&para_xml(&format!("[image: {}] {}", alt, src), Some("Quote"), false, 0))
-            }
+            Block::Image { alt, src, data } => match data {
+                Some(image) if !image.bytes.is_empty() => {
+                    let n = media.len() + 1;
+                    let ext = ext_of(&image.media_type);
+                    let part = format!("word/media/image{n}.{ext}");
+                    let rid = format!("rId{}", 100 + n);
+                    body.push_str(&drawing_xml(&rid, ext, image.width_emu, image.height_emu, n));
+                    media.push(Media { part, rid, ext: ext.to_string(), bytes: image.bytes.clone() });
+                }
+                // No bytes to embed, so the picture cannot be written. The paragraph says
+                // which picture it was and why it is gone, instead of vanishing quietly.
+                None => body.push_str(&para_xml(
+                    &format!("[image not kept: the model carries no bytes for it] {} ({})", alt, src),
+                    Some("Quote"),
+                    false,
+                    0,
+                )),
+                Some(_) => body.push_str(&para_xml(
+                    &format!("[image not kept: its bytes are empty] {} ({})", alt, src),
+                    Some("Quote"),
+                    false,
+                    0,
+                )),
+            },
         }
     }
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>",
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><w:body>{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>",
         body
-    )
+    );
+    (xml, media)
 }
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -217,24 +269,131 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     
     let mut zip = ZipWriter::new();
-    let parts: [(&str, &str); 5] = [
-        ("[Content_Types].xml", CONTENT_TYPES),
-        ("_rels/.rels", RELS),
-        ("word/_rels/document.xml.rels", DOC_RELS),
-        ("word/styles.xml", STYLES),
-        ("word/document.xml", ""),
-    ];
-    for (name, content) in parts {
-        let body = if name == "word/document.xml" {
-            document_xml(doc)
-        } else {
-            content.to_string()
+    let (doc_xml, media) = document_xml(doc);
+    // Each embedded picture needs a part, a relationship and a content-type default; with no
+    // pictures the package is exactly what it was before.
+    let mut defaults = String::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for m in &media {
+        if seen.contains(&m.ext.as_str()) {
+            continue;
+        }
+        seen.push(m.ext.as_str());
+        let ct = match m.ext.as_str() {
+            "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "bmp" => "image/bmp",
+            "webp" => "image/webp",
+            "tiff" => "image/tiff",
+            _ => "image/png",
         };
-        zip.add(name, body.as_bytes())
+        defaults.push_str(&format!(
+            "<Default Extension=\"{}\" ContentType=\"{}\"/>",
+            m.ext, ct
+        ));
+    }
+    let content_types = CONTENT_TYPES.replace(
+        "<Default Extension=\"xml\" ContentType=\"application/xml\"/>",
+        &format!("<Default Extension=\"xml\" ContentType=\"application/xml\"/>{defaults}"),
+    );
+    let mut doc_rels = String::from(DOC_RELS);
+    for m in &media {
+        doc_rels = doc_rels.replace(
+            "</Relationships>",
+            &format!(
+                "<Relationship Id=\"{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{}\"/></Relationships>",
+                m.rid,
+                m.part.trim_start_matches("word/media/")
+            ),
+        );
+    }
+    let parts: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", content_types.as_bytes()),
+        ("_rels/.rels", RELS.as_bytes()),
+        ("word/_rels/document.xml.rels", doc_rels.as_bytes()),
+        ("word/styles.xml", STYLES.as_bytes()),
+        ("word/document.xml", doc_xml.as_bytes()),
+    ];
+    for (name, body) in parts {
+        zip.add(name, body)
             .map_err(|e| format!("zip {}: {}", name, e))?;
+    }
+    for m in &media {
+        zip.add(&m.part, &m.bytes)
+            .map_err(|e| format!("zip {}: {}", m.part, e))?;
     }
     let bytes = zip.finish().map_err(|e| format!("zip finish: {}", e))?;
     f.write_all(&bytes)
         .map_err(|e| format!("zip write: {}", e))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Block, Doc, ImageData};
+
+    /// A 1x1 RGBA PNG, built here so the fixture is not an opaque blob in the source.
+    fn tiny_png() -> Vec<u8> {
+        vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+    }
+
+    #[test]
+    fn a_picture_the_model_carries_is_written_and_read_back_with_its_bytes_and_extent() {
+        let png = tiny_png();
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Image {
+                alt: "a dot".to_string(),
+                src: "word/media/image1.png".to_string(),
+                data: Some(ImageData {
+                    media_type: "image/png".to_string(),
+                    bytes: png.clone(),
+                    width_emu: Some(914_400),
+                    height_emu: Some(457_200),
+                }),
+            }],
+            date1904: false,
+        };
+        let out = std::env::temp_dir().join(format!("docx-write-image-{}.docx", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        write(&doc, &out.to_string_lossy()).expect("the writer accepted the document");
+        let written = std::fs::read(&out).expect("the writer produced a file");
+        let _ = std::fs::remove_file(&out);
+
+        let parsed = sigha_formats::docx_model::read(
+            &written,
+            sigha_formats::opc::Limits::DOCUMENT,
+            sigha_formats::images::ImageLimits::DEFAULT,
+        )
+        .expect("the written file opens");
+        let mut found = None;
+        for block in &parsed.doc.blocks {
+            if let Block::Image { data: Some(d), .. } = block {
+                found = Some(d.clone());
+            }
+        }
+        let image = found.expect("the picture survived the round trip");
+        assert_eq!(image.media_type, "image/png");
+        assert_eq!(image.bytes, png, "the bytes changed");
+        assert_eq!(image.width_emu, Some(914_400), "the extent was lost");
+        assert_eq!(image.height_emu, Some(457_200), "the extent was lost");
+    }
+
+    #[test]
+    fn a_picture_with_no_bytes_is_named_in_the_text_instead_of_vanishing() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Image {
+                alt: "chart".to_string(),
+                src: "word/media/image9.emf".to_string(),
+                data: None,
+            }],
+            date1904: false,
+        };
+        let (xml, media) = document_xml(&doc);
+        assert!(media.is_empty(), "nothing may be embedded for a picture with no bytes");
+        assert!(xml.contains("image not kept"), "the loss has to be visible in the output");
+        assert!(xml.contains("word/media/image9.emf"), "the reader has to know which picture went");
+    }
 }
