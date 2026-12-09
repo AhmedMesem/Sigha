@@ -468,6 +468,8 @@ impl Messages {
     fn next(&mut self, src: &mut dyn Source, keys: Option<&TrafficKeys>, seq: &mut u64) -> Result<Vec<u8>, Error> {
         loop {
             if self.pending.len() >= 4 {
+                // The `pending.len() >= 4` guard above is what makes these three in range.
+                #[allow(clippy::indexing_slicing)]
                 let len = u32::from_be_bytes([0, self.pending[1], self.pending[2], self.pending[3]]) as usize;
                 if len > MAX_HANDSHAKE {
                     return Err(handshake_refusal(format!("a handshake message of {} bytes is longer than this client buffers", len)));
@@ -544,17 +546,24 @@ impl<'a> Bytes<'a> {
     }
 
     fn u8(&mut self) -> Result<u8, Error> {
-        Ok(self.take(1)?[0])
+        let b = self.take(1)?;
+        b.first().copied().ok_or_else(|| handshake_refusal("a byte was asked for and none arrived".to_string()))
     }
 
     fn u16(&mut self) -> Result<u16, Error> {
         let b = self.take(2)?;
-        Ok(u16::from_be_bytes([b[0], b[1]]))
+        let [a, c] = b else {
+            return Err(handshake_refusal(format!("two bytes were asked for and {} arrived", b.len())));
+        };
+        Ok(u16::from_be_bytes([*a, *c]))
     }
 
     fn u24(&mut self) -> Result<usize, Error> {
         let b = self.take(3)?;
-        Ok(u32::from_be_bytes([0, b[0], b[1], b[2]]) as usize)
+        let [a, c, d] = b else {
+            return Err(handshake_refusal(format!("three bytes were asked for and {} arrived", b.len())));
+        };
+        Ok(u32::from_be_bytes([0, *a, *c, *d]) as usize)
     }
 
     fn vec8(&mut self) -> Result<&'a [u8], Error> {
@@ -583,7 +592,10 @@ fn split_message(msg: &[u8]) -> Result<(u8, &[u8]), Error> {
     if msg.len() < 4 {
         return Err(handshake_refusal(format!("a handshake message of {} bytes has no header", msg.len())));
     }
-    let len = u32::from_be_bytes([0, msg[1], msg[2], msg[3]]) as usize;
+    let [kind, a, b, c, body @ ..] = msg else {
+        return Err(handshake_refusal(format!("a handshake message of {} bytes has no header", msg.len())));
+    };
+    let len = u32::from_be_bytes([0, *a, *b, *c]) as usize;
     if msg.len() != 4 + len {
         return Err(handshake_refusal(format!(
             "a handshake message says it is {} bytes and {} arrived",
@@ -591,7 +603,7 @@ fn split_message(msg: &[u8]) -> Result<(u8, &[u8]), Error> {
             msg.len() - 4
         )));
     }
-    Ok((msg[0], &msg[4..]))
+    Ok((*kind, body))
 }
 
 /// The ClientHello this client sends. Every extension here is needed by a server
@@ -801,6 +813,28 @@ fn verify_certificate_verify(body: &[u8], leaf: &x509::Certificate, transcript_h
     checked.map_err(|e| handshake_refusal(format!("the server's CertificateVerify did not check out: {}", e)))
 }
 
+/// The leaf of the server's chain and how many links reached an anchor, once the
+/// chain has been walked and the name matched.
+///
+/// A server that sends a Certificate message with no certificate in it is refused
+/// by name here. Before this was a function the chain was indexed at zero with
+/// nothing checking that a chain had arrived, so an empty one panicked inside the
+/// handshake instead of being refused, and no test could reach the case without
+/// driving a whole handshake.
+fn verified_leaf<'c>(chain: &'c [x509::Certificate], server_name: &str, now: i64) -> Result<(&'c x509::Certificate, usize), Error> {
+    let Some(leaf) = chain.first() else {
+        return Err(handshake_refusal("the server sent an empty certificate chain".to_string()));
+    };
+    let links = x509::verify_chain_bundled(leaf, chain.get(1..).unwrap_or(&[]), now)?;
+    if !leaf.matches_name(server_name) {
+        return Err(handshake_refusal(format!(
+            "the server's certificate is not for {}: the names on it are {:?}",
+            server_name, leaf.names
+        )));
+    }
+    Ok((leaf, links))
+}
+
 /// The server's half of a handshake, from the hello already sent. Every message is
 /// appended to the transcript as it arrives, and every check is made against the
 /// hash of what came before it.
@@ -854,13 +888,7 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
     // The chain first: a certificate that does not reach the bundled set is not
     // made genuine by anything that follows it, and the three checks are reported
     // in the order they can be trusted.
-    let links = x509::verify_chain_bundled(&chain[0], &chain[1..], now)?;
-    if !chain[0].matches_name(server_name) {
-        return Err(handshake_refusal(format!(
-            "the server's certificate is not for {}: the names on it are {:?}",
-            server_name, chain[0].names
-        )));
-    }
+    let (leaf, links) = verified_leaf(&chain, server_name, now)?;
 
     let certificate_verify = messages.next(src, Some(&server_hs_keys), &mut read_seq)?;
     let (kind, body) = split_message(&certificate_verify)?;
@@ -870,7 +898,7 @@ fn server_side(src: &mut dyn Source, hello: &[u8], scalar: &[u8; 32], server_nam
     // The signature is over the transcript as it stood before this message, so the
     // hash is taken before it is appended.
     let before_verify = Digest::Sha256.hash(&transcript);
-    verify_certificate_verify(body, &chain[0], &before_verify)?;
+    verify_certificate_verify(body, leaf, &before_verify)?;
     transcript.extend_from_slice(&certificate_verify);
 
     let finished = messages.next(src, Some(&server_hs_keys), &mut read_seq)?;
@@ -1175,7 +1203,9 @@ impl crate::tcp::Stream for Secure<'_> {
             }
         }
         let take = out.len().min(self.pending.len() - self.at);
-        out[..take].copy_from_slice(&self.pending[self.at..self.at + take]);
+        if let (Some(dst), Some(src)) = (out.get_mut(..take), self.pending.get(self.at..self.at + take)) {
+            dst.copy_from_slice(src);
+        }
         self.at += take;
         Ok(take)
     }
@@ -1184,7 +1214,8 @@ impl crate::tcp::Stream for Secure<'_> {
         let mut at = 0;
         while at < bytes.len() {
             let end = (at + MAX_APPLICATION).min(bytes.len());
-            self.app.write(self.conn, &bytes[at..end])?;
+            let chunk = bytes.get(at..end).unwrap_or(&[]);
+            self.app.write(self.conn, chunk)?;
             at = end;
         }
         Ok(())
@@ -1312,4 +1343,26 @@ pub fn check_alpn(body: &[u8]) -> Result<Option<String>, Error> {
 
 pub fn hello_with(server_name: &str, scalar: &[u8; 32]) -> Result<Vec<u8>, Error> {
     client_hello(server_name, &curve25519::public(scalar))
+}
+
+#[cfg(test)]
+mod tests {
+    // A test turns a broken expectation into a failure with a message, which is
+    // what expect_used and panic are for here. indexing_slicing and unwrap_used
+    // stay denied: a test that indexes is a test that can pass on a panic.
+    #![allow(clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    /// A server that sends a Certificate message with nothing in it is refused,
+    /// not panicked on. This is the case that used to index an empty chain.
+    #[test]
+    fn a_server_that_sends_no_certificate_at_all_is_refused() {
+        let err = match verified_leaf(&[], "example.com", 0) {
+            Ok(_) => panic!("an empty chain produced a leaf"),
+            Err(e) => e,
+        };
+        let text = err.to_string();
+        assert!(text.contains("empty certificate chain"), "the refusal names the empty chain, and says: {text}");
+    }
 }
