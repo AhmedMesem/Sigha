@@ -14,7 +14,7 @@
 //! white on a dark one, which is the one colour in the index that depends on the
 //! page it is drawn on.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::draw::Cmd;
 use super::tree::{Constraints, Ctx, Node, Size, Widget};
@@ -39,11 +39,28 @@ pub struct CadPane {
     /// offsets each segment by, and it is a screen quantity: a hairline stays a
     /// hairline when the drawing is zoomed.
     pub line_px: f64,
+    /// What the last pass could not do exactly, if anything, for the window's own
+    /// status line. The paint takes `&self`, so it is written through a shared
+    /// handle rather than back into the pane: a note the drawing produced belongs
+    /// on screen, not in a comment.
+    pub note: Arc<Mutex<Option<String>>>,
 }
 
 impl CadPane {
     /// A pane showing the whole drawing, fitted to the size it is given.
     pub fn new(drawing: Arc<Drawing>, width: f64, height: f64, page: [f32; 4], background: Background) -> CadPane {
+        CadPane::new_noting(drawing, width, height, page, background, Arc::new(Mutex::new(None)))
+    }
+
+    /// The same pane, writing its note into a handle the caller already holds.
+    pub fn new_noting(
+        drawing: Arc<Drawing>,
+        width: f64,
+        height: f64,
+        page: [f32; 4],
+        background: Background,
+        note: Arc<Mutex<Option<String>>>,
+    ) -> CadPane {
         // The drawn bound, not the definitions' bound: a block placed away from its
         // definition would otherwise be fitted to a rectangle it does not occupy.
         // Measured with the face, so a title that runs past the last stroke is
@@ -54,7 +71,7 @@ impl CadPane {
             .or(drawing.extents)
             .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
         let view = View::fit(extents, width.max(1.0), height.max(1.0), MARGIN_PX);
-        CadPane { drawing, view, page, background, line_px: 1.0 }
+        CadPane { drawing, view, page, background, line_px: 1.0, note }
     }
 
     /// The stored view measured against the size the pane actually got.
@@ -79,7 +96,20 @@ impl CadPane {
     /// and no clip: what lands on the screen is a function of the drawing, the view
     /// and the pane's size, and a test can hold all three.
     pub fn commands(&self, size: Size) -> Vec<Cmd> {
-        page_commands(&self.drawing, &self.view_at(size), size, self.page, self.background, self.line_px)
+        let mut notes = Vec::new();
+        let cmds = page_commands_noting(
+            &self.drawing,
+            &self.view_at(size),
+            size,
+            self.page,
+            self.background,
+            self.line_px,
+            &mut notes,
+        );
+        if let Ok(mut slot) = self.note.lock() {
+            *slot = notes.into_iter().next();
+        }
+        cmds
     }
 }
 
@@ -96,9 +126,24 @@ pub fn page_commands(
     background: Background,
     line_px: f64,
 ) -> Vec<Cmd> {
+    page_commands_noting(drawing, view, size, page, background, line_px, &mut Vec::new())
+}
+
+/// The same commands, and a note in `notes` for what the pass could not do
+/// exactly: the dash walk's piece budget, when a drawing asks for more dashes than
+/// one pass may cut.
+pub fn page_commands_noting(
+    drawing: &Drawing,
+    view: &View,
+    size: Size,
+    page: [f32; 4],
+    background: Background,
+    line_px: f64,
+    notes: &mut Vec<String>,
+) -> Vec<Cmd> {
     let face = crate::draw_export::text_face().map(|t| &t.font);
     // Each span at the width the drawing states, floored at one device pixel.
-    let strokes = view.strokes_weighted(drawing, line_px);
+    let strokes = view.strokes_weighted_noting(drawing, line_px, notes);
     let rects = view.text_rects(drawing, face);
     let mut out = Vec::with_capacity(1 + strokes.len() + rects.len());
     out.push(Cmd::Rect { x: 0.0, y: 0.0, w: size.w, h: size.h, color: page });
@@ -214,6 +259,33 @@ mod tests {
                 assert!((-1.0..=1001.0).contains(&y), "y {y} outside the pane");
             }
         }
+    }
+
+    #[test]
+    fn a_dash_walk_that_runs_out_of_pieces_says_so_through_the_pane_note() {
+        // 200 lines of 10 units at 80 device units to the unit is 266,800 pieces of
+        // this pattern, over the pass budget of 262,144, so the pane has something
+        // to say and says it where the status line can read it.
+        let mut s = String::from(
+            "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$LTSCALE\n40\n0.01\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n70\n1\n0\nLTYPE\n2\nDASHED\n70\n0\n3\n__ __\n72\n65\n73\n2\n40\n0.75\n49\n0.5\n49\n-0.25\n0\nENDTAB\n0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\nA-DASH\n70\n0\n62\n1\n6\nDASHED\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+        );
+        for _ in 0..200 {
+            s += "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
+        }
+        s += "0\nENDSEC\n0\nEOF\n";
+        let (d, _r) = dxf::read(s.as_bytes()).expect("the file reads");
+        let pane = CadPane::new(Arc::new(d), 800.0, 800.0, PAGE, Background::Light);
+        let _ = pane.commands(Size { w: 800.0, h: 800.0 });
+        let said = pane.note.lock().expect("the note is not poisoned").clone();
+        assert!(said.as_deref().is_some_and(|n| n.contains("262144")), "{said:?}");
+    }
+
+    #[test]
+    fn an_ordinary_drawing_leaves_the_pane_note_empty() {
+        let pane = CadPane::new(Arc::new(floorplan()), 1600.0, 1000.0, PAGE, Background::Light);
+        let _ = pane.commands(Size { w: 1600.0, h: 1000.0 });
+        let said = pane.note.lock().expect("the note is not poisoned").clone();
+        assert!(said.is_none(), "a plan that fits says nothing: {said:?}");
     }
 
     #[test]

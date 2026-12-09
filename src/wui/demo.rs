@@ -415,6 +415,10 @@ enum Preview {
     /// of it.
     Cad {
         drawing: std::sync::Arc<crate::base::draw::Drawing>,
+        /// What the last paint of the pane could not do exactly, for the status
+        /// line. The pane paints with `&self`, so the note comes back through this
+        /// handle rather than through the pane's own state.
+        note: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     },
     
     Error(Fail, String),
@@ -561,6 +565,15 @@ impl PreviewStore {
             let _ = self.tx.send((key, path, kind));
         }
         Preview::Loading
+    }
+
+    /// The preview already held for a path, without asking for one.
+    ///
+    /// The status line asks this every frame, so it must not be what starts a
+    /// read: a line of text that opens files is a line of text that opens a file
+    /// per frame.
+    fn peek(&self, path: &str, kind: &str) -> Option<Preview> {
+        self.cache.get(&(path.to_string(), kind.to_string())).map(|(p, _, _)| p.clone())
     }
 
     fn fail_for(&mut self, path: &str) -> Option<Fail> {
@@ -746,6 +759,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
         "drawing" => match crate::base::draw::read_path(std::path::Path::new(path)) {
             Ok((drawing, _)) => Preview::Cad {
                 drawing: std::sync::Arc::new(drawing),
+                note: std::sync::Arc::new(std::sync::Mutex::new(None)),
             },
             // A DWG arrives here too, and what comes back is the refusal that
             // names its version rather than an attempt to read it.
@@ -7719,19 +7733,20 @@ measured: None,
                     ))],
                 }));
             }
-            Preview::Cad { drawing, .. } => {
+            Preview::Cad { drawing, note, .. } => {
                 // A sheet of paper: a drawing is drawn on white, and the palette
                 // resolves index 7 against that.
                 let pane_h = (h - 24.0).max(160.0);
                 kids.push(boxed(Sized {
                     w,
                     h: pane_h,
-                    child: boxed(crate::wui::cad::CadPane::new(
+                    child: boxed(crate::wui::cad::CadPane::new_noting(
                         drawing.clone(),
                         w as f64,
                         pane_h as f64,
                         [1.0, 1.0, 1.0, 1.0],
                         crate::base::draw::aci::Background::Light,
+                        note.clone(),
                     )),
                 }));
             }
@@ -9168,6 +9183,20 @@ measured: None,
         })
     }
 
+    /// The drawing's note for the status line, if its last paint left one.
+    ///
+    /// Its own method so that a test can hold the wire between the pane and the
+    /// status line: the pane writes the note while it paints, the store holds it,
+    /// and this is the read the status line makes. A path with no drawing, or a
+    /// drawing that had nothing to say, is `None`.
+    fn dash_note_part(&self, path: &str) -> Option<(String, [u8; 3], bool)> {
+        let Preview::Cad { note, .. } = self.previews.borrow().peek(path, "drawing")? else {
+            return None;
+        };
+        let said = note.lock().ok().and_then(|n| n.clone())?;
+        Some((said, rgb_of(theme::STATE_WARNING), false))
+    }
+
     fn status_line(&self, w: f32) -> Box<dyn Widget> {
         if self.focus_mode {
             return boxed(Gap(0.0));
@@ -9212,6 +9241,11 @@ measured: None,
                 && bad_path == &path {
                     parts.push((why.clone(), rgb_of(theme::STATE_ERROR_ON_SELECTED), false));
                 }
+            // What the drawing's last paint could not do exactly. It is one frame
+            // old by construction, which is what a status line is.
+            if let Some(part) = self.dash_note_part(&path) {
+                parts.push(part);
+            }
             if let Some(view) = self.docx_view.as_ref()
                 && view.path() == path {
                     let said = view.notice();
@@ -10634,6 +10668,57 @@ mod hit_id_tests {
     // The convert panel's rows are numbered from ID_FLOAT_ROW0 + 1 up to
     // ID_FLOAT_ROW0 + FLOAT_ROW_CAP, and the picker is drawn over that panel.
     // A row that reaches a picker id is a row that answers the picker's click.
+    #[test]
+    fn the_pane_note_reaches_the_status_lines_parts() {
+        // The pane writes the note while it paints, the store holds the preview, and
+        // the status line reads it: three pieces and a wire, and this holds the wire.
+        // A dashed drawing that spends the pass budget is the one that has something
+        // to say.
+        let mut s = String::from(
+            "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$LTSCALE\n40\n0.01\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n70\n1\n0\nLTYPE\n2\nDASHED\n70\n0\n3\n__ __\n72\n65\n73\n2\n40\n0.75\n49\n0.5\n49\n-0.25\n0\nENDTAB\n0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\nA-DASH\n70\n0\n62\n1\n6\nDASHED\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+        );
+        for _ in 0..200 {
+            s += "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
+        }
+        s += "0\nENDSEC\n0\nEOF\n";
+        let (drawing, _r) = crate::base::draw::dxf::read(s.as_bytes()).expect("the file reads");
+        let drawing = std::sync::Arc::new(drawing);
+        let note = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let pane = crate::wui::cad::CadPane::new_noting(
+            drawing.clone(),
+            800.0,
+            800.0,
+            [1.0, 1.0, 1.0, 1.0],
+            crate::base::draw::aci::Background::Light,
+            note.clone(),
+        );
+        let _ = pane.commands(crate::wui::tree::Size { w: 800.0, h: 800.0 });
+
+        let d = Demo::new();
+        let path = "probe.dxf".to_string();
+        d.previews.borrow_mut().cache.insert(
+            (path.clone(), "drawing".to_string()),
+            (Preview::Cad { drawing, note }, 0, None),
+        );
+        let part = d.dash_note_part(&path).expect("the status line finds the note the pane wrote");
+        assert!(part.0.contains("262144"), "{:?}", part);
+        // A path with no drawing is not a note, and a drawing that said nothing is
+        // not a note either: the status line stays quiet rather than inventing a line.
+        assert!(d.dash_note_part("nothing.dxf").is_none());
+        d.previews.borrow_mut().cache.insert(
+            ("quiet.dxf".to_string(), "drawing".to_string()),
+            (
+                Preview::Cad {
+                    drawing: std::sync::Arc::new(crate::base::draw::dxf::read(b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").expect("an empty drawing reads").0),
+                    note: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                },
+                0,
+                None,
+            ),
+        );
+        assert!(d.dash_note_part("quiet.dxf").is_none());
+    }
+
     #[test]
     fn the_convert_panels_rows_cannot_reach_the_pickers_ids() {
         let first = ID_FLOAT_ROW0 + 1;

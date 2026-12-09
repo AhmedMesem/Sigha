@@ -721,13 +721,14 @@ mod tests {
 
     #[test]
     fn the_export_table_has_a_column_per_format_and_no_row_left_out() {
-        // Nine properties, each with both cells filled. A row that is missing reads
+        // Ten properties, each with both cells filled. A row that is missing reads
         // as a property that was fine, so the count is asserted and not just the
         // presence of the ones this test happens to name.
         let (drawing, report) = floorplan();
         let table = format_table(&report, &drawing, 842.0, 1600.0);
         let rows: Vec<&str> = table.lines().skip(2).collect();
         assert_eq!(rows.len(), 10, "ten property rows: {table}");
+        assert!(table.contains("carried: under the piece budget"), "{table}");
         for r in &rows {
             assert!(!r.trim().is_empty(), "{table}");
         }
