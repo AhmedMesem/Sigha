@@ -200,6 +200,42 @@ const WARNING_PIN: usize = 0;
 /// because the pin has to be the tree it lands on.
 const CLIPPY_PIN: usize = 801;
 
+/// The crates whose own `lib.rs` denies the four lints below. A pin is measured
+/// over these and nothing else: a `unwrap` added to a crate that never denied
+/// anything is not a rule this file can hold anyone to, and failing a lane for
+/// it would teach people that the gate is noise. The workspace total below
+/// still covers every crate, so nothing escapes; it just does not pretend the
+/// rule is universal. The four lints are pinned where they are denied, and the
+/// total keeps covering everything else.
+const DENIED_IN: &[&str] = &[
+    "crates/sigha-base/",
+    "crates/sigha-formats/",
+    "crates/sigha-net/",
+];
+
+/// The four lints those crates deny, pinned where they are denied. That
+/// attribute cannot fail this gate: the run above caps every lint to warn, so a
+/// deny site arrives as one more entry in the workspace total, and a new
+/// `unwrap` can be paid for by deleting an unrelated style warning. The total is
+/// a ceiling with as many ways to pay for itself as it has lints; these four
+/// pins are not.
+///
+/// `None` is the state where a number has not been measured on this tree yet,
+/// and the step says so instead of reading the regression message, which would
+/// tell the reader that raising the pin is not the fix when here raising it is.
+/// Every pin below is `Some`: they are measurements of this tree, and two of them
+/// are not zero. `expect_used` is 6 and `panic` is 5, all in `sigha-formats`
+/// (`html.rs` and `epub.rs`), and `indexing_slicing` is 1, in
+/// `sigha-base/src/font_cache.rs`. Those are the sites the cap has been hiding; a
+/// pin records them so the patch that removes one lowers it and the patch that
+/// adds one fails by name.
+const LINT_PINS: [(&str, &[&str], Option<usize>); 4] = [
+    ("clippy::unwrap_used", DENIED_IN, Some(0)),
+    ("clippy::expect_used", DENIED_IN, Some(6)),
+    ("clippy::panic", DENIED_IN, Some(5)),
+    ("clippy::indexing_slicing", DENIED_IN, Some(1)),
+];
+
 /// The ratchet rule, in one place so that it can be tested: a count above the
 /// pin is a regression, and a count below it is a pin that nobody lowered. Both
 /// fail, and the messages say which one happened, because the two call for
@@ -262,6 +298,30 @@ fn clippy_step(tree: &str) -> i32 {
         "xtask gates: [5b] {} clippy sites, pinned at {CLIPPY_PIN}",
         sites.len()
     );
+    // Per lint before the total, over the crates that deny it. A total that
+    // holds still while one lint rises and another falls is the case these pins
+    // exist for, and the message has to name the lint that moved rather than the
+    // workspace.
+    for (lint, denied_in, pin) in LINT_PINS {
+        let blamed: Vec<&(String, u64, String, String)> = sites
+            .iter()
+            .filter(|s| s.2 == lint && denied_in.iter().any(|p| s.0.starts_with(p)))
+            .collect();
+        let count = blamed.len();
+        let Some(pin) = pin else {
+            eprintln!(
+                "xtask gates: [5b] {lint}: {count} sites measured in the crates that deny it, and LINT_PINS holds no number yet; write Some({count}) there"
+            );
+            return 1;
+        };
+        if let Err(msg) = pin_check(count, pin) {
+            for (file, line, _, body) in blamed.iter().take(10) {
+                eprintln!("xtask gates: clippy: {body} at {file}:{line} ({lint})");
+            }
+            eprintln!("xtask gates: [5b] {lint}: {msg}");
+            return 1;
+        }
+    }
     match pin_check(sites.len(), CLIPPY_PIN) {
         Ok(()) => 0,
         Err(msg) => {
