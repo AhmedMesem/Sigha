@@ -201,3 +201,41 @@ fn pe_pins() {
 }
 
 const EXPECTED: &[(&str, u64)] = &[("pe32+", 0x5d02ed6dc462044b), ("pe32", 0x6d2f3c76795e4987)];
+
+/// Descriptors that all point at one thunk table of 16,384 named-by-ordinal entries.
+fn shared_thunks(descriptors: usize) -> Vec<u8> {
+    let mut v = sample();
+    let second = 0x84 + 20 + 240 + 40;
+    put32(&mut v, second + 8, 0x40000);
+    put32(&mut v, second + 16, 0x40000);
+    let data = 0x600usize;
+    while v.len() < data + 0x40000 {
+        v.push(0);
+    }
+    for b in v.get_mut(data..data + 0x40000).unwrap_or(&mut []) {
+        *b = 0;
+    }
+    for d in 0..descriptors {
+        put32(&mut v, data + d * 20, 0x22000);
+        put32(&mut v, data + d * 20 + 12, 0x32000);
+        put32(&mut v, data + d * 20 + 16, 0x22000);
+    }
+    put_str(&mut v, data + 0x30000, "A.dll");
+    for n in 0..65535usize {
+        put64(&mut v, data + 0x20000 + n * 8, 0x8000_0000_0000_0001);
+    }
+    v
+}
+
+#[test]
+fn a_shared_thunk_table_stops_at_the_total_and_says_so() {
+    // 4 descriptors x 16,384 = 65,536 exactly: allowed.
+    let at_limit = pe::read(&shared_thunks(4)).expect("at the limit reads");
+    assert_eq!(at_limit.imported_functions(), pe::MAX_IMPORTED_FUNCTIONS);
+    // one more descriptor crosses it: refused, naming the limit and its value.
+    let over = pe::read(&shared_thunks(5)).expect_err("over the limit is refused");
+    let said = over.to_string();
+    assert!(said.contains("65536") && said.contains("limit"), "{said}");
+    // the old probe shape, 64 descriptors, no longer builds a million functions.
+    assert!(pe::read(&shared_thunks(64)).is_err());
+}
