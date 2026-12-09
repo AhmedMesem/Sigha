@@ -649,5 +649,3 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
-
-#[cfg(all(windows, test))]

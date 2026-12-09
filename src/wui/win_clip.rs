@@ -106,5 +106,3 @@ fn write_with(text: &str, calls: &Calls) -> bool {
         true
     }
 }
-
-#[cfg(all(windows, test))]
