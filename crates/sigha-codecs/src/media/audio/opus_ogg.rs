@@ -235,6 +235,50 @@ mod tests {
         assert_eq!(t.samples_out().expect("the length reads"), 96_000, "96,312 less the 312-sample pre-skip");
     }
 
+    /// The first packet, and what the decoder has to produce from it.
+    ///
+    /// This is the target the CELT work starts against: packet 1 is CELT-only,
+    /// fullband, one 20 ms frame, mono, and the oracle's first samples are its
+    /// output after the pre-skip. Nothing here decodes anything - it pins the
+    /// facts a decode is measured against, so a wrong frame size, a wrong mode or a
+    /// moved oracle fails before the decoder exists to blame.
+    #[test]
+    fn the_first_packet_is_pinned_against_the_oracle() {
+        let d = fixture("chirp_opus.opus");
+        let t = read(&d).expect("the fixture reads");
+        let p1 = &t.packets[0];
+        assert_eq!(p1.len(), 295, "the first packet's bytes");
+        assert_eq!(p1[0], 0xf8, "its TOC byte");
+        let parsed = super::super::opus_packet::parse(p1).expect("the packet parses");
+        assert_eq!(parsed.toc.mode(), super::super::opus_packet::Mode::Celt, "CELT-only, no SILK layer");
+        assert_eq!(parsed.toc.bandwidth(), super::super::opus_packet::Bandwidth::Full, "fullband, 20 kHz");
+        assert_eq!(parsed.toc.frame_micros(), 20_000, "one 20 ms frame");
+        assert_eq!(parsed.toc.channels(), 1, "one stream per channel");
+        assert_eq!(parsed.duration_micros(), 20_000, "and the packet holds exactly that frame");
+
+        // The first five packets are the same shape, so the first block of the
+        // decoder is not a special case in the file: it is CELT fullband 20 ms.
+        for (i, pk) in t.packets.iter().take(5).enumerate() {
+            let q = super::super::opus_packet::parse(pk).expect("the packet parses");
+            assert_eq!(
+                (q.toc.mode(), q.toc.bandwidth()),
+                (super::super::opus_packet::Mode::Celt, super::super::opus_packet::Bandwidth::Full),
+                "packet {}", i + 1
+            );
+        }
+
+        // 960 samples come out of the frame and the head's 312-sample pre-skip is
+        // dropped from the front, so the oracle's sample 0 is decoded sample 312 of
+        // this packet: the first 648 oracle samples are packet 1's output and the
+        // rest come from packet 2.
+        let exp = super::super::opus_oracle::expected("chirp_opus.opus.reference.flac")
+            .expect("the oracle is in the tree");
+        let frame = &exp[..648];
+        assert_eq!(frame.len(), 960 - 312, "what packet 1 contributes to the oracle");
+        assert_eq!(frame[..8], [-780, -572, -323, -115, 125, 348, 574, 805], "the oracle's first eight samples");
+        assert_eq!(frame.iter().map(|s| s.abs()).max(), Some(17_035), "and the peak of the first frame's share");
+    }
+
     /// The expected PCM is checked in beside the fixture and is exactly the length
     /// the container states. If these disagree, the oracle is wrong and no decoder
     /// comparison means anything, so it is checked before the decoder exists.
