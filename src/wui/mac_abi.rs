@@ -243,18 +243,22 @@ macro_rules! msg {
 pub unsafe fn msg_rect(obj: Id, s: Sel) -> NSRect {
     #[cfg(target_arch = "x86_64")]
     {
-        let f: unsafe extern "C" fn(*mut NSRect, Id, Sel) = std::mem::transmute(objc_msgSend_stret as *const ());
-        let mut out = NSRect::default();
-        f(&mut out, obj, s);
-        out
+        unsafe {
+            let f: unsafe extern "C" fn(*mut NSRect, Id, Sel) = std::mem::transmute(objc_msgSend_stret as *const ());
+            let mut out = NSRect::default();
+            f(&mut out, obj, s);
+            out
+        }
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        let f: unsafe extern "C" fn(Id, Sel) -> NSRect = std::mem::transmute(objc_msgSend as *const ());
-        f(obj, s)
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel) -> NSRect = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, s)
+        }
     }
 }
 
 pub unsafe fn nsstring(s: &CStr) -> Id {
-    msg!(Id; cls::NSString(), sels::stringWithUTF8String(), *const c_char = s.as_ptr())
+    unsafe { msg!(Id; cls::NSString(), sels::stringWithUTF8String(), *const c_char = s.as_ptr()) }
 }

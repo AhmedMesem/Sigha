@@ -74,12 +74,12 @@ impl MacWin {
     }
 
     unsafe fn read_scale(&self) -> f64 {
-        let s = msg!(f64; self.window, sels::backingScaleFactor());
+        let s = unsafe { msg!(f64; self.window, sels::backingScaleFactor()) };
         if s >= 1.0 { s } else { 1.0 }
     }
 
     unsafe fn read_size(&self) -> (u32, u32) {
-        let r = msg_rect(self.view, sels::bounds());
+        let r = unsafe { msg_rect(self.view, sels::bounds()) };
         let w = (r.size.width * self.scale).round().max(1.0) as u32;
         let h = (r.size.height * self.scale).round().max(1.0) as u32;
         (w, h)
@@ -176,8 +176,8 @@ impl MacWin {
     }
 
     unsafe fn point(&self, ev: Id) -> (f32, f32) {
-        let p = msg!(NSPoint; ev, sels::locationInWindow());
-        let r = msg_rect(self.view, sels::bounds());
+        let p = unsafe { msg!(NSPoint; ev, sels::locationInWindow()) };
+        let r = unsafe { msg_rect(self.view, sels::bounds()) };
         let x = p.x * self.scale;
         let y = (r.size.height - p.y) * self.scale;
         (x as f32, y as f32)
@@ -185,23 +185,23 @@ impl MacWin {
 
     unsafe fn decode(&mut self, ev: Id, out: &mut Vec<InputEvent>) {
         
-        let w = msg!(Id; ev, sels::window());
-        let ty = msg!(usize; ev, sels::type_());
+        let w = unsafe { msg!(Id; ev, sels::window()) };
+        let ty = unsafe { msg!(usize; ev, sels::type_()) };
         if !w.is_null() && w != self.window && ty != EV_FLAGS_CHANGED {
             return;
         }
         match ty {
             EV_MOUSE_MOVED | EV_LEFT_DRAGGED | EV_RIGHT_DRAGGED | EV_OTHER_DRAGGED => {
-                let (x, y) = self.point(ev);
+                let (x, y) = unsafe { self.point(ev) };
                 out.push(InputEvent::PointerMove { x, y });
                 self.apply_cursor();
             }
             EV_LEFT_DOWN | EV_LEFT_UP | EV_RIGHT_DOWN | EV_RIGHT_UP | EV_OTHER_DOWN | EV_OTHER_UP => {
-                let (x, y) = self.point(ev);
+                let (x, y) = unsafe { self.point(ev) };
                 let button = match ty {
                     EV_LEFT_DOWN | EV_LEFT_UP => MouseButton::Left,
                     EV_RIGHT_DOWN | EV_RIGHT_UP => MouseButton::Right,
-                    _ => match msg!(isize; ev, sels::buttonNumber()) {
+                    _ => match unsafe { msg!(isize; ev, sels::buttonNumber()) } {
                         2 => MouseButton::Middle,
                         n => MouseButton::Other(n.clamp(0, u16::MAX as isize) as u16),
                     },
@@ -213,16 +213,16 @@ impl MacWin {
                 }
             }
             EV_SCROLL => {
-                let dx = msg!(f64; ev, sels::scrollingDeltaX());
-                let dy = msg!(f64; ev, sels::scrollingDeltaY());
+                let dx = unsafe { msg!(f64; ev, sels::scrollingDeltaX()) };
+                let dy = unsafe { msg!(f64; ev, sels::scrollingDeltaY()) };
                 
-                let precise = msg!(i8; ev, sels::hasPreciseScrollingDeltas()) != 0;
+                let precise = unsafe { msg!(i8; ev, sels::hasPreciseScrollingDeltas()) } != 0;
                 let k = if precise { self.scale } else { 10.0 * self.scale };
                 
                 out.push(InputEvent::Scroll { dx: (dx * k) as f32, dy: (-dy * k) as f32 });
             }
             EV_FLAGS_CHANGED => {
-                let f = msg!(usize; ev, sels::modifierFlags());
+                let f = unsafe { msg!(usize; ev, sels::modifierFlags()) };
                 if f & (MOD_SHIFT | MOD_CONTROL | MOD_OPTION | MOD_COMMAND)
                     != self.mods & (MOD_SHIFT | MOD_CONTROL | MOD_OPTION | MOD_COMMAND)
                 {
@@ -237,8 +237,8 @@ impl MacWin {
             }
             EV_KEY_DOWN | EV_KEY_UP => {
                 let pressed = ty == EV_KEY_DOWN;
-                let vk = msg!(u16; ev, sels::keyCode());
-                let flags = msg!(usize; ev, sels::modifierFlags());
+                let vk = unsafe { msg!(u16; ev, sels::keyCode()) };
+                let flags = unsafe { msg!(usize; ev, sels::modifierFlags()) };
                 if let Some(code) = evdev_of(vk) {
                     match super::input::named_key(code) {
                         Some(k) => out.push(InputEvent::Key { key: k, pressed }),
@@ -254,11 +254,11 @@ impl MacWin {
                 }
                 
                 if pressed && flags & (MOD_COMMAND | MOD_CONTROL) == 0 {
-                    let s = msg!(Id; ev, sels::characters());
+                    let s = unsafe { msg!(Id; ev, sels::characters()) };
                     if !s.is_null() {
-                        let p = msg!(*const c_char; s, sels::UTF8String());
+                        let p = unsafe { msg!(*const c_char; s, sels::UTF8String()) };
                         if !p.is_null() {
-                            let text = CStr::from_ptr(p).to_string_lossy();
+                            let text = unsafe { CStr::from_ptr(p) }.to_string_lossy();
                             for c in text.chars() {
                                 let u = c as u32;
                                 if u >= 0x20 && u != 0x7f && !(0xF700..=0xF8FF).contains(&u) {
@@ -331,7 +331,7 @@ pub struct LayerPresent {
 
 unsafe extern "C" fn release_frame(info: *mut c_void, _data: *const c_void, _size: usize) {
     
-    drop(Box::from_raw(info as *mut Vec<u8>));
+    drop(unsafe { Box::from_raw(info as *mut Vec<u8>) });
 }
 
 impl LayerPresent {

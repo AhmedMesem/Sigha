@@ -1,7 +1,13 @@
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
 
-use super::input::{self, Event as InputEvent, MouseButton};
+#[cfg(target_os = "linux")]
+use super::input;
+use super::input::Event as InputEvent;
+#[cfg(target_os = "linux")]
+use super::input::MouseButton;
 #[cfg(target_os = "linux")]
 use super::x11::{self, Event as X11Event, X11};
 #[cfg(target_os = "linux")]
@@ -18,6 +24,7 @@ pub struct Pump {
 }
 
 impl Pump {
+    #[cfg(target_os = "linux")]
     fn empty() -> Pump {
         Pump { events: Vec::new(), destroyed: false }
     }
@@ -62,6 +69,7 @@ impl Win {
         }
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     pub fn set_maximized(&self, on: bool) {
         match self {
             #[cfg(target_os = "linux")]
@@ -127,6 +135,7 @@ impl Win {
     /// come down, so the window that owns the selection has to be a window of
     /// that same connection. A connection of its own would take the selection
     /// and never hear a request for it.
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     pub fn own_text(&mut self, text: &str) -> Option<u32> {
         match self {
             #[cfg(target_os = "linux")]
@@ -199,9 +208,10 @@ impl Win {
     pub fn raw_handles(
         &self,
     ) -> Option<(crate::raw_handle::RawDisplayHandle, crate::raw_handle::RawWindowHandle)> {
-        use crate::raw_handle::{
-            RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle,
-        };
+        #[cfg(target_os = "linux")]
+        use crate::raw_handle::{RawDisplayHandle, RawWindowHandle};
+        #[cfg(target_os = "linux")]
+        use crate::raw_handle::{XcbDisplayHandle, XcbWindowHandle};
         match self {
             #[cfg(target_os = "linux")]
             Win::X11(w) => {
@@ -534,20 +544,28 @@ impl X11Win {
     }
 }
 
+#[cfg(target_os = "linux")]
 const MOD_SHIFT: u16 = 1 << 0;
+#[cfg(target_os = "linux")]
 const MOD_CONTROL: u16 = 1 << 2;
+#[cfg(target_os = "linux")]
 const MOD_CAPS: u16 = 1 << 1; 
+#[cfg(target_os = "linux")]
 const MOD_ALT: u16 = 1 << 3; 
+#[cfg(target_os = "linux")]
 const MOD_LOGO: u16 = 1 << 6; 
 
+#[cfg(target_os = "linux")]
 fn group_of(state: u16) -> u32 {
     ((state >> 13) & 0x3) as u32
 }
 
+#[cfg(target_os = "linux")]
 fn evdev_code(keycode: u8) -> u16 {
     (keycode as u16).saturating_sub(8)
 }
 
+#[cfg(target_os = "linux")]
 fn mouse_button(button: u8) -> MouseButton {
     match button {
         1 => MouseButton::Left,
