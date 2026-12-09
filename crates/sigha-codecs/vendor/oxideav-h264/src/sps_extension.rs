@@ -31,9 +31,9 @@
 //! so this parser only *surfaces* the fields; no auxiliary reconstruction is
 //! wired. The parser takes an already-de-emulated RBSP (the NAL header byte
 //! peeled off, `emulation_prevention_three_byte` stripped by
-//! [`crate::nal::parse_nal_unit`]).
+//! [`crate::media::video::h264_vendor::nal::parse_nal_unit`]).
 
-use crate::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SpsExtensionError {

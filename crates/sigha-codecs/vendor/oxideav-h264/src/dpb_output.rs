@@ -23,7 +23,7 @@
 //! [`OutputEntry`] is generic over the picture payload `P` so this
 //! module compiles independently of the still-in-flight `picture::Picture`
 //! rewrite. Once `picture.rs` is filled in, callers parameterise this
-//! queue with `OutputEntry<crate::picture::Picture>` (or the type alias
+//! queue with `OutputEntry<crate::media::video::h264_vendor::picture::Picture>` (or the type alias
 //! [`DefaultDpbOutput`]) and nothing else changes — ordering decisions
 //! use the explicit `pic_order_cnt` + `frame_num` carried alongside.
 
@@ -228,7 +228,7 @@ mod tests {
     use super::*;
 
     /// Picture placeholder for ordering-logic unit tests. The real
-    /// `crate::picture::Picture` is still a stub at the time of writing;
+    /// `crate::media::video::h264_vendor::picture::Picture` is still a stub at the time of writing;
     /// `DpbOutput` is generic over picture payload, so here we just
     /// use a `u32` id to uniquely identify pushed pictures.
     type TestPic = u32;

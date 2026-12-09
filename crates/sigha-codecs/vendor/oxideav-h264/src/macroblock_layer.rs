@@ -15,7 +15,7 @@
 //! * Table 7-17 / 7-18 (sub_mb_type in P and B).
 //! * §9.1.2 `me(v)` + Tables 9-4(a)/(b) for coded_block_pattern in CAVLC.
 //! * §7.3.5.3 residual (plus §7.3.5.3.1 residual_block_cavlc — handled
-//!   via [`crate::cavlc`] helpers).
+//!   via [`crate::media::video::h264_vendor::cavlc`] helpers).
 //!
 //! What is NOT covered and the justified shortcuts:
 //!
@@ -38,9 +38,9 @@
 #![allow(dead_code)]
 #![allow(clippy::too_many_arguments)]
 
-use crate::bitstream::{BitError, BitReader};
-use crate::cabac::{CabacDecoder, CabacError};
-use crate::cabac_ctx::{
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::cabac::{CabacDecoder, CabacError};
+use crate::media::video::h264_vendor::cabac_ctx::{
     BlockType, CabacContexts, MvdComponent, NeighbourCtx, SliceKind, decode_coded_block_flag,
     decode_coded_block_pattern, decode_coeff_abs_level_minus1, decode_coeff_sign_flag,
     decode_intra_chroma_pred_mode, decode_last_significant_coeff_flag, decode_mb_qp_delta,
@@ -48,11 +48,11 @@ use crate::cabac_ctx::{
     decode_prev_intra_pred_mode_flag, decode_ref_idx_lx, decode_rem_intra_pred_mode,
     decode_significant_coeff_flag, decode_transform_size_8x8_flag,
 };
-use crate::cavlc::{CavlcError, CoeffTokenContext, parse_residual_block_cavlc};
-use crate::mv_deriv::{NeighbourSource, neighbour_4x4_map};
-use crate::pps::Pps;
-use crate::slice_header::{SliceHeader, SliceType};
-use crate::sps::Sps;
+use crate::media::video::h264_vendor::cavlc::{CavlcError, CoeffTokenContext, parse_residual_block_cavlc};
+use crate::media::video::h264_vendor::mv_deriv::{NeighbourSource, neighbour_4x4_map};
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::slice_header::{SliceHeader, SliceType};
+use crate::media::video::h264_vendor::sps::Sps;
 
 // ---------------------------------------------------------------------------
 // Cached debug env-var lookups
@@ -1064,14 +1064,14 @@ impl CavlcNcGrid {
                 .get(mb_addr as usize)
                 .map(|m| m.mb_field_decoding_flag)
                 .unwrap_or(false);
-            let pair = crate::mb_address::mbaff_pair_neighbour_addrs(mb_addr, w);
+            let pair = crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs(mb_addr, w);
             let frame_flag_of = |addr: u32| -> bool {
                 self.mbs
                     .get(addr as usize)
                     .map(|m| !m.mb_field_decoding_flag)
                     .unwrap_or(true)
             };
-            return crate::mb_address::mbaff_neigh_location(
+            return crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
                 xn,
                 yn,
                 max_w,
@@ -1737,14 +1737,14 @@ impl CabacNeighbourGrid {
             .unwrap_or(false);
         let curr_frame = !curr_field;
         let mb_is_top = mb_addr.is_multiple_of(2);
-        let pair = crate::mb_address::mbaff_pair_neighbour_addrs(mb_addr, self.width_in_mbs);
+        let pair = crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs(mb_addr, self.width_in_mbs);
         let frame_flag_of = |addr: u32| -> bool {
             self.mbs
                 .get(addr as usize)
                 .map(|m| !m.mb_field_decoding_flag)
                 .unwrap_or(true)
         };
-        let a = crate::mb_address::mbaff_neigh_location(
+        let a = crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
             -1,
             0,
             16,
@@ -1756,7 +1756,7 @@ impl CabacNeighbourGrid {
             frame_flag_of,
         )
         .map(|(addr, _, _)| addr);
-        let b = crate::mb_address::mbaff_neigh_location(
+        let b = crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
             0,
             -1,
             16,
@@ -1804,14 +1804,14 @@ impl CabacNeighbourGrid {
                 .get(mb_addr as usize)
                 .map(|m| m.mb_field_decoding_flag)
                 .unwrap_or(false);
-            let pair = crate::mb_address::mbaff_pair_neighbour_addrs(mb_addr, w);
+            let pair = crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs(mb_addr, w);
             let frame_flag_of = |addr: u32| -> bool {
                 self.mbs
                     .get(addr as usize)
                     .map(|m| !m.mb_field_decoding_flag)
                     .unwrap_or(true)
             };
-            return crate::mb_address::mbaff_neigh_location(
+            return crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
                 xn,
                 yn,
                 max_w,
@@ -3626,14 +3626,14 @@ fn parse_sub_mb_pred(
     for (i, sub_mb_type) in out.sub_mb_type.iter_mut().enumerate() {
         let raw = if let Some((dec, ctxs)) = entropy.cabac.as_mut() {
             match entropy.slice_kind {
-                crate::cabac_ctx::SliceKind::B => {
-                    crate::cabac_ctx::decode_sub_mb_type_b(dec, ctxs)?
+                crate::media::video::h264_vendor::cabac_ctx::SliceKind::B => {
+                    crate::media::video::h264_vendor::cabac_ctx::decode_sub_mb_type_b(dec, ctxs)?
                 }
                 // P / SP slices use the P/SP binarisation per Table 9-37.
                 // I / SI slices never reach sub_mb_pred (sub_mb_pred is
                 // only called for P_8x8 / P_8x8ref0 / B_8x8 macroblocks),
                 // so defaulting them to the P decoder is safe.
-                _ => crate::cabac_ctx::decode_sub_mb_type_p(dec, ctxs)?,
+                _ => crate::media::video::h264_vendor::cabac_ctx::decode_sub_mb_type_p(dec, ctxs)?,
             }
         } else {
             r.ue()?
@@ -5183,7 +5183,7 @@ fn parse_residual_cabac_only(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nal::{NalHeader, NalUnitType};
+    use crate::media::video::h264_vendor::nal::{NalHeader, NalUnitType};
 
     /// Hand-rolled MSB-first bit writer (mirrors the helpers in sps.rs
     /// / slice_header.rs tests).
@@ -5294,7 +5294,7 @@ mod tests {
     }
 
     pub(super) fn dummy_slice_header(slice_type: SliceType) -> SliceHeader {
-        use crate::slice_header::{DecRefPicMarking, RefPicListModification};
+        use crate::media::video::h264_vendor::slice_header::{DecRefPicMarking, RefPicListModification};
         SliceHeader {
             first_mb_in_slice: 0,
             slice_type_raw: match slice_type {
@@ -5520,7 +5520,7 @@ mod tests {
         // §7.3.5 requires transform_8x8_mode_flag == 1 to exercise the
         // new code path. Our dummy PPS has no transform_8x8 control by
         // default; patch via the accessor our tests rely on.
-        pps.extension = Some(crate::pps::PpsExtension {
+        pps.extension = Some(crate::media::video::h264_vendor::pps::PpsExtension {
             transform_8x8_mode_flag: true,
             pic_scaling_matrix_present_flag: false,
             pic_scaling_lists: None,
@@ -5555,12 +5555,12 @@ mod tests {
     /// 8x8-transform chroma residual.
     #[test]
     fn cavlc_444_i8x8_plane_residual_is_interleaved() {
-        use crate::encoder::cavlc::encode_residual_block_cavlc;
+        use crate::media::video::h264_vendor::encoder::cavlc::encode_residual_block_cavlc;
 
         // codeNum 10 → cbp_luma = 1 (quadrant 0) per Table 9-4(b) intra.
         assert_eq!(ME_INTRA_0_3[10], 1);
 
-        let mut w = crate::encoder::bitstream::BitWriter::new();
+        let mut w = crate::media::video::h264_vendor::encoder::bitstream::BitWriter::new();
         w.ue(0); // mb_type = I_NxN
         w.u(1, 1); // transform_size_8x8_flag = 1
         for _ in 0..4 {
@@ -5572,7 +5572,7 @@ mod tests {
 
         // With `cavlc_nc: None` the parse derives nC = 0 for every
         // block, so encode with Numeric(0) throughout.
-        let ctx = crate::cavlc::CoeffTokenContext::Numeric(0);
+        let ctx = crate::media::video::h264_vendor::cavlc::CoeffTokenContext::Numeric(0);
         // Luma quadrant 0 — sub 0 carries +1 at scan pos 0; subs 1..3 zero.
         let mut y_sub0 = [0i32; 16];
         y_sub0[0] = 1;
@@ -5601,7 +5601,7 @@ mod tests {
 
         let sps = dummy_sps();
         let mut pps = dummy_pps();
-        pps.extension = Some(crate::pps::PpsExtension {
+        pps.extension = Some(crate::media::video::h264_vendor::pps::PpsExtension {
             transform_8x8_mode_flag: true,
             pic_scaling_matrix_present_flag: false,
             pic_scaling_lists: None,
@@ -7321,7 +7321,7 @@ mod tests {
         let mut ctxs = CabacContexts::init(SliceKind::P, Some(0), 26).unwrap();
         let mut expected_raws = [0u32; 4];
         for r in expected_raws.iter_mut() {
-            *r = crate::cabac_ctx::decode_sub_mb_type_p(&mut dec, &mut ctxs).unwrap();
+            *r = crate::media::video::h264_vendor::cabac_ctx::decode_sub_mb_type_p(&mut dec, &mut ctxs).unwrap();
         }
         // Map raw to SubMbType via from_p (§7.3.5.2).
         for (i, &raw) in expected_raws.iter().enumerate() {
@@ -7354,7 +7354,7 @@ mod tests {
         let mut ctxs = CabacContexts::init(SliceKind::B, Some(0), 26).unwrap();
         let mut expected_raws = [0u32; 4];
         for r in expected_raws.iter_mut() {
-            *r = crate::cabac_ctx::decode_sub_mb_type_b(&mut dec, &mut ctxs).unwrap();
+            *r = crate::media::video::h264_vendor::cabac_ctx::decode_sub_mb_type_b(&mut dec, &mut ctxs).unwrap();
         }
         for (i, &raw) in expected_raws.iter().enumerate() {
             let expected = SubMbType::from_b(raw).unwrap();

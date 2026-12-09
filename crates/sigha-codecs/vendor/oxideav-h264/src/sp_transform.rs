@@ -455,7 +455,7 @@ mod tests {
         }
         let qs_y = 24;
         let c = sp_luma_switching(&pred, &[0i32; 16], qs_y);
-        let r = crate::transform::inverse_transform_4x4(&c, qs_y, &FLAT, 8).unwrap();
+        let r = crate::media::video::h264_vendor::transform::inverse_transform_4x4(&c, qs_y, &FLAT, 8).unwrap();
         for k in 0..16 {
             let err = (r[k] - pred[k]).abs();
             assert!(
@@ -478,7 +478,7 @@ mod tests {
         let qp_y = 28;
         let qs_y = 28;
         let c = sp_luma_non_switching(&pred, &[0i32; 16], qp_y, qs_y, &FLAT);
-        let r = crate::transform::inverse_transform_4x4(&c, qs_y, &FLAT, 8).unwrap();
+        let r = crate::media::video::h264_vendor::transform::inverse_transform_4x4(&c, qs_y, &FLAT, 8).unwrap();
         // The output is the QS-quantised prediction, not the original.
         let max_err = (0..16).map(|k| (r[k] - pred[k]).abs()).max().unwrap();
         assert!(max_err > 0, "QS=28 must not be lossless on this block");

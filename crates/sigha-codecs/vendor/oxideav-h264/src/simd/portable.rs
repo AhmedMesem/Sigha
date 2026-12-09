@@ -3,7 +3,7 @@
 //! This module is only compiled when the `nightly` cargo feature is
 //! enabled. The default (stable) build path goes through `chunked`.
 
-use crate::inter_pred::InterPredResult;
+use crate::media::video::h264_vendor::inter_pred::InterPredResult;
 
 /// §8.4.2.2.1 — luma fractional-sample interpolation (portable path).
 #[inline]

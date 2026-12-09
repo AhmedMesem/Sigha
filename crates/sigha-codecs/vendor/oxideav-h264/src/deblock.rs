@@ -17,7 +17,7 @@
 
 #![allow(dead_code)]
 
-use crate::sample_plane::Sample;
+use crate::media::video::h264_vendor::sample_plane::Sample;
 
 // --------------------------------------------------------------------
 // Public types

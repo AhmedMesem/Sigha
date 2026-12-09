@@ -30,10 +30,10 @@ pub mod scalar;
 #[cfg(feature = "nightly")]
 pub mod portable;
 
-use crate::inter_pred::InterPredResult;
+use crate::media::video::h264_vendor::inter_pred::InterPredResult;
 
 /// §8.4.2.2.1 — luma fractional-sample interpolation. See
-/// [`crate::inter_pred::interpolate_luma`] for the parameter contract.
+/// [`crate::media::video::h264_vendor::inter_pred::interpolate_luma`] for the parameter contract.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn interpolate_luma(
@@ -68,7 +68,7 @@ pub fn interpolate_luma(
 }
 
 /// §8.4.2.2.2 — chroma bilinear sample interpolation. See
-/// [`crate::inter_pred::interpolate_chroma`] for the parameter contract.
+/// [`crate::media::video::h264_vendor::inter_pred::interpolate_chroma`] for the parameter contract.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn interpolate_chroma(

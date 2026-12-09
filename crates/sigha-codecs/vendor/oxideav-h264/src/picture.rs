@@ -13,7 +13,7 @@
 //!
 //! Clean-room: derived only from ITU-T Rec. H.264 (08/2024).
 
-pub use crate::sample_plane::Samples;
+pub use crate::media::video::h264_vendor::sample_plane::Samples;
 
 /// §8.4.1.2.1 Table 8-7 — `PicCodingStruct( X )` of a decoded picture:
 /// FLD (coded with `field_pic_flag` = 1), FRM (frame,
@@ -429,7 +429,7 @@ pub struct MotionGrids {
 
 impl MotionGrids {
     /// Snapshot the motion a picture's macroblock grid holds.
-    pub fn from_grid(grid: &crate::mb_grid::MbGrid) -> Self {
+    pub fn from_grid(grid: &crate::media::video::h264_vendor::mb_grid::MbGrid) -> Self {
         let nmb = grid.info.len();
         let mut m = MotionGrids {
             mb_width_in_picture: grid.width_in_mbs,

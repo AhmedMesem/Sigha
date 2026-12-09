@@ -60,7 +60,7 @@
 // written). Silence dead-code while the rest of the CABAC pipeline is
 // still empty.
 
-use crate::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
 
 /// `OXIDEAV_H264_BIN_TRACE` — when set (any value), every call to
 /// `decode_decision`, `decode_bypass`, and `decode_terminate` emits a

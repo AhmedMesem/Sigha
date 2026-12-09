@@ -8,7 +8,7 @@
 //! 1. **CABAC bootstrap**: when `entropy_coding_mode_flag == 1`, parse
 //!    `cabac_alignment_one_bit`s until byte aligned, then instantiate
 //!    the CABAC engine and per-slice contexts
-//!    ([`crate::cabac::CabacDecoder::new`] + [`CabacContexts::init`]).
+//!    ([`crate::media::video::h264_vendor::cabac::CabacDecoder::new`] + [`CabacContexts::init`]).
 //!
 //! 2. **`CurrMbAddr` seeding**: starts at
 //!    `first_mb_in_slice * (1 + MbaffFrameFlag)`
@@ -21,39 +21,39 @@
 //!    - `mb_skip_run` (CAVLC, non-I/SI slices): a `ue(v)` counting how
 //!      many MBs to skip before the next coded MB.
 //!    - `mb_skip_flag` (CABAC, non-I/SI slices): decoded via
-//!      [`crate::cabac_ctx::decode_mb_skip_flag`].
+//!      [`crate::media::video::h264_vendor::cabac_ctx::decode_mb_skip_flag`].
 //!    - `mb_field_decoding_flag`: read per §7.3.4 when
 //!      `MbaffFrameFlag == 1` and
 //!      `(CurrMbAddr % 2 == 0 || (CurrMbAddr % 2 == 1 && prevMbSkipped))`.
 //!      Phase-1 parsing only: the flag is captured per MB pair (both
 //!      MBs of a pair record the same value) but MBAFF reconstruction
 //!      is still out of scope.
-//!    - [`crate::macroblock_layer::parse_macroblock`] for non-skipped
+//!    - [`crate::media::video::h264_vendor::macroblock_layer::parse_macroblock`] for non-skipped
 //!      MBs.
 //!
 //! 4. **Termination**:
 //!    - CAVLC: loop while `more_rbsp_data()`.
 //!    - CABAC: decode `end_of_slice_flag` via
-//!      [`crate::cabac_ctx::decode_end_of_slice_flag`] after each MB.
+//!      [`crate::media::video::h264_vendor::cabac_ctx::decode_end_of_slice_flag`] after each MB.
 //!      In MBAFF, `end_of_slice_flag` is only decoded when
 //!      `CurrMbAddr % 2 == 1` (top-of-pair always continues to bottom,
 //!      per §7.3.4).
 
 #![allow(dead_code)]
 
-use crate::bitstream::{BitError, BitReader};
-use crate::cabac::{CabacDecoder, CabacError};
-use crate::cabac_ctx::{
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::cabac::{CabacDecoder, CabacError};
+use crate::media::video::h264_vendor::cabac_ctx::{
     CabacContexts, NeighbourCtx, SliceKind, decode_end_of_slice_flag, decode_mb_skip_flag,
 };
-use crate::macroblock_layer::{
+use crate::media::video::h264_vendor::macroblock_layer::{
     CabacNeighbourGrid, CavlcNcGrid, DpResidualReaders, EntropyState, Macroblock,
     MacroblockLayerError, MbType, PcmSamples, parse_macroblock, parse_macroblock_dp,
 };
-use crate::mb_address::mbaff_pair_neighbour_addrs;
-use crate::pps::Pps;
-use crate::slice_header::{SliceHeader, SliceType};
-use crate::sps::Sps;
+use crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs;
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::slice_header::{SliceHeader, SliceType};
+use crate::media::video::h264_vendor::sps::Sps;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SliceDataError {
@@ -300,7 +300,7 @@ fn parse_slice_data_impl(
     let mut curr_mb_addr: u32 = slice_header.first_mb_in_slice * (1 + u32::from(mbaff_frame_flag));
     // §8.2.2 / §7.3.4 — FMO slice group map (round-453): NextMbAddress
     // walks the current slice group instead of the raster successor.
-    let mb_map = crate::mb_address::slice_mb_to_slice_group_map(sps, pps, slice_header);
+    let mb_map = crate::media::video::h264_vendor::mb_address::slice_mb_to_slice_group_map(sps, pps, slice_header);
 
     // §9.2.1.1 — CAVLC nC neighbour grid, allocated per picture. The
     // grid is only consulted in the CAVLC path but we allocate it for
@@ -543,7 +543,7 @@ fn parse_slice_data_impl(
                         pending_pair_flag = None;
                     }
                     curr_mb_addr =
-                        crate::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
+                        crate::media::video::h264_vendor::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
                     skipped = true;
                 }
             }
@@ -636,12 +636,12 @@ fn parse_slice_data_impl(
                     // above of each 8x8 luma block's corner: A probes
                     // (-1, 0) and (-1, 8) for bins 0/2, B probes
                     // (0, -1) and (8, -1) for bins 0/1.
-                    let probe = |xn: i32, yn: i32| -> crate::cabac_ctx::CbpMbaffProbe {
+                    let probe = |xn: i32, yn: i32| -> crate::media::video::h264_vendor::cabac_ctx::CbpMbaffProbe {
                         match cabac_nb.neighbour_block_loc(curr_mb_addr, xn, yn, 16, 16) {
                             Some((addr, wx, wy)) => match cabac_nb.mbs.get(addr as usize) {
                                 Some(info) if info.available => {
                                     let blk8n = ((wy / 8) * 2 + (wx / 8)) as u8;
-                                    crate::cabac_ctx::CbpMbaffProbe {
+                                    crate::media::video::h264_vendor::cabac_ctx::CbpMbaffProbe {
                                         available: true,
                                         is_i_pcm: info.is_i_pcm,
                                         is_skip: info.is_skip,
@@ -649,12 +649,12 @@ fn parse_slice_data_impl(
                                             != 0,
                                     }
                                 }
-                                _ => crate::cabac_ctx::CbpMbaffProbe::default(),
+                                _ => crate::media::video::h264_vendor::cabac_ctx::CbpMbaffProbe::default(),
                             },
-                            None => crate::cabac_ctx::CbpMbaffProbe::default(),
+                            None => crate::media::video::h264_vendor::cabac_ctx::CbpMbaffProbe::default(),
                         }
                     };
-                    let d = crate::cabac_ctx::CbpMbaffProbe::default();
+                    let d = crate::media::video::h264_vendor::cabac_ctx::CbpMbaffProbe::default();
                     let a = [probe(-1, 0), d, probe(-1, 8), d];
                     let b = [probe(0, -1), probe(8, -1), d, d];
                     nctx.cbp_luma_mbaff = Some([a, b]);
@@ -867,7 +867,7 @@ fn parse_slice_data_impl(
                 if mbaff_frame_flag && curr_mb_addr % 2 == 1 {
                     pending_pair_flag = None;
                 }
-                curr_mb_addr = crate::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
+                curr_mb_addr = crate::media::video::h264_vendor::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
             }
             // §7.3.4 — in the CABAC path, update prevMbSkipped with
             // the most recent mb_skip_flag (only when read at all).
@@ -981,7 +981,7 @@ fn parse_slice_data_impl(
                         pending_pair_flag = None;
                     }
                     curr_mb_addr =
-                        crate::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
+                        crate::media::video::h264_vendor::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
                 }
                 // After advancing the skip run, the CAVLC spec says:
                 //   if( mb_skip_run > 0 ) moreDataFlag = more_rbsp_data()
@@ -1071,7 +1071,7 @@ fn parse_slice_data_impl(
                 pending_pair_flag = None;
             }
             prev_mb_skipped = false;
-            curr_mb_addr = crate::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
+            curr_mb_addr = crate::media::video::h264_vendor::mb_address::advance_mb_addr(curr_mb_addr, mb_map.as_deref());
             pending_skip = 0;
             if !r.more_rbsp_data() {
                 break;
@@ -1150,7 +1150,7 @@ pub(crate) fn infer_pair_field_flag(
 /// per-slice CAVLC nC grid (its `is_available` likewise means "decoded
 /// earlier in this same slice").
 fn infer_pair_field_flag_cavlc(
-    grid: &crate::macroblock_layer::CavlcNcGrid,
+    grid: &crate::media::video::h264_vendor::macroblock_layer::CavlcNcGrid,
     curr_mb_addr: u32,
     pic_width_in_mbs: u32,
 ) -> bool {
@@ -1219,7 +1219,7 @@ fn position_reader(rbsp: &[u8], byte: usize, bit: u8) -> SliceDataResult<BitRead
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::macroblock_layer::MbType;
+    use crate::media::video::h264_vendor::macroblock_layer::MbType;
 
     // Re-use the fixture helpers via a local copy (slightly redundant
     // but keeps this module test-self-contained).
@@ -1331,7 +1331,7 @@ mod tests {
     }
 
     fn dummy_slice_header(slice_type: SliceType) -> SliceHeader {
-        use crate::slice_header::{DecRefPicMarking, RefPicListModification};
+        use crate::media::video::h264_vendor::slice_header::{DecRefPicMarking, RefPicListModification};
         SliceHeader {
             first_mb_in_slice: 0,
             slice_type_raw: match slice_type {

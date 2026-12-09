@@ -10,7 +10,7 @@
 //! * §7.3.3.3 — `dec_ref_pic_marking()`
 //!
 //! The parser takes an already-de-emulated RBSP body (emulation
-//! prevention bytes stripped by [`crate::nal::parse_nal_unit`]), plus
+//! prevention bytes stripped by [`crate::media::video::h264_vendor::nal::parse_nal_unit`]), plus
 //! references to the active SPS, active PPS, and the NAL header. The
 //! PPS is referenced by `pic_parameter_set_id` inside the slice header;
 //! callers resolve the PPS from their parameter-set table before the
@@ -22,10 +22,10 @@
 //! `ref_pic_list_mvc_modification()` instead of the plain
 //! `ref_pic_list_modification()` — we reject those NAL types.
 
-use crate::bitstream::{BitError, BitReader};
-use crate::nal::{NalHeader, NalUnitType};
-use crate::pps::Pps;
-use crate::sps::Sps;
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::nal::{NalHeader, NalUnitType};
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::sps::Sps;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SliceHeaderError {
@@ -335,7 +335,7 @@ impl SliceHeader {
     /// at which the slice_data() payload begins. The cursor is
     /// `(byte_index, bit_index)` where `bit_index ∈ 0..=7` is the
     /// offset of the next bit to consume within `rbsp[byte_index]`
-    /// (0 = MSB, same convention as [`crate::bitstream::BitReader`]).
+    /// (0 = MSB, same convention as [`crate::media::video::h264_vendor::bitstream::BitReader`]).
     pub fn parse_and_tell(
         rbsp: &[u8],
         sps: &Sps,
@@ -893,7 +893,7 @@ fn parse_dec_ref_pic_marking(
 fn is_changing_map_type(pps: &Pps) -> bool {
     matches!(
         pps.slice_group_map,
-        Some(crate::pps::SliceGroupMap::Changing { .. })
+        Some(crate::media::video::h264_vendor::pps::SliceGroupMap::Changing { .. })
     )
 }
 
@@ -903,7 +903,7 @@ fn is_changing_map_type(pps: &Pps) -> bool {
 /// callers only invoke this when `is_changing_map_type` is true).
 fn slice_group_change_rate(pps: &Pps) -> u32 {
     match &pps.slice_group_map {
-        Some(crate::pps::SliceGroupMap::Changing {
+        Some(crate::media::video::h264_vendor::pps::SliceGroupMap::Changing {
             change_rate_minus1, ..
         }) => *change_rate_minus1 + 1,
         _ => 1,
@@ -923,7 +923,7 @@ fn ceil_log2(n: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nal::{NalHeader, NalUnitType};
+    use crate::media::video::h264_vendor::nal::{NalHeader, NalUnitType};
 
     /// Hand-rolled MSB-first bit writer for fixtures.
     struct BitWriter {
@@ -1568,7 +1568,7 @@ mod tests {
         let sps = dummy_sps();
         let mut pps = dummy_pps();
         pps.num_slice_groups_minus1 = 1;
-        pps.slice_group_map = Some(crate::pps::SliceGroupMap::Changing {
+        pps.slice_group_map = Some(crate::media::video::h264_vendor::pps::SliceGroupMap::Changing {
             slice_group_map_type: 3,
             change_direction_flag: false,
             change_rate_minus1: 0, // SliceGroupChangeRate = 1

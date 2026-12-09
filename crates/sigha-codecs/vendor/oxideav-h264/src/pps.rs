@@ -4,10 +4,10 @@
 //! Rec. H.264 (08/2024). Flexible Macroblock Ordering (FMO) fields are
 //! parsed in full — the `slice_group_map_type` branching is bounded.
 //! The `scaling_list()` body (§7.3.2.1.1.1) is also parsed in full; it
-//! delegates to [`crate::scaling_list::parse_scaling_list`].
+//! delegates to [`crate::media::video::h264_vendor::scaling_list::parse_scaling_list`].
 //!
 //! The parser takes an already-de-emulated RBSP (`emulation_prevention_three_byte`
-//! stripped by [`crate::nal::parse_nal_unit`]). The caller peels off the
+//! stripped by [`crate::media::video::h264_vendor::nal::parse_nal_unit`]). The caller peels off the
 //! NAL header byte before handing us the slice.
 //!
 //! Because the PPS scaling-matrix loop length depends on
@@ -17,9 +17,9 @@
 //! `pic_scaling_matrix_present_flag == 0` (the common case) the value
 //! is ignored.
 
-use crate::bitstream::{BitError, BitReader};
-use crate::scaling_list::{ScalingListError, parse_scaling_list};
-use crate::sps::ScalingListEntry;
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::scaling_list::{ScalingListError, parse_scaling_list};
+use crate::media::video::h264_vendor::sps::ScalingListEntry;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum PpsError {
@@ -183,7 +183,7 @@ impl Pps {
     /// §7.3.2.2 — parse a `pic_parameter_set_rbsp()` from a slice that
     /// holds the RBSP body (the bytes *after* the NAL header byte,
     /// emulation-prevention stripped — typically from
-    /// [`crate::nal::parse_nal_unit`]).
+    /// [`crate::media::video::h264_vendor::nal::parse_nal_unit`]).
     /// Parse with a default `chroma_format_idc == 1` (4:2:0). Equivalent
     /// to [`Pps::parse_with_chroma_format(rbsp, 1)`]. Safe for the common
     /// case; for 4:4:4 streams where `pic_scaling_matrix_present_flag`

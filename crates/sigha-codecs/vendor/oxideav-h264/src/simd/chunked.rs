@@ -23,7 +23,7 @@
 // module-level `#![allow]` below.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
-use crate::inter_pred::{InterPredError, InterPredResult};
+use crate::media::video::h264_vendor::inter_pred::{InterPredError, InterPredResult};
 
 // ---------------------------------------------------------------------------
 // Helpers

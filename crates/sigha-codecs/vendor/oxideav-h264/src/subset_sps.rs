@@ -2,7 +2,7 @@
 //!
 //! A subset SPS (NAL unit type 15) wraps an ordinary
 //! `seq_parameter_set_data()` body (§7.3.2.1.1, shared with
-//! [`crate::sps::Sps`]) followed by a per-profile extension structure:
+//! [`crate::media::video::h264_vendor::sps::Sps`]) followed by a per-profile extension structure:
 //!
 //! * `profile_idc ∈ {83, 86}` — `seq_parameter_set_svc_extension()`
 //!   (§F.7.3.2.1.4) and the optional `svc_vui_parameters_extension()`
@@ -23,7 +23,7 @@
 //!
 //! Per §7.4.1.2.1, subset sequence parameter sets use a
 //! `seq_parameter_set_id` value space *separate* from that of ordinary
-//! sequence parameter sets — [`crate::decoder::Decoder`] stores them in
+//! sequence parameter sets — [`crate::media::video::h264_vendor::decoder::Decoder`] stores them in
 //! their own table.
 //!
 //! Semantics references used for range checks:
@@ -37,9 +37,9 @@
 //!   * §G.14.2 — MVC VUI extension semantics (`0..=1023` bounds on
 //!     operation-point counts and view ids).
 
-use crate::bitstream::{BitError, BitReader};
-use crate::sps::{Sps, SpsError};
-use crate::vui::{HrdParameters, VuiError};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::sps::{Sps, SpsError};
+use crate::media::video::h264_vendor::vui::{HrdParameters, VuiError};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SubsetSpsError {
@@ -1288,7 +1288,7 @@ impl SubsetSps {
     /// §7.3.2.1.3 — parse a `subset_seq_parameter_set_rbsp()` from a
     /// slice that holds the RBSP body (NAL header byte stripped,
     /// emulation prevention bytes removed — normally obtained from
-    /// [`crate::nal::parse_nal_unit`] on a NAL unit of type 15).
+    /// [`crate::media::video::h264_vendor::nal::parse_nal_unit`] on a NAL unit of type 15).
     pub fn parse(rbsp: &[u8]) -> Result<Self, SubsetSpsError> {
         let mut r = BitReader::new(rbsp);
         let sps = Sps::parse_seq_parameter_set_data(&mut r)?;
@@ -1405,7 +1405,7 @@ impl SubsetSps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoder::{Decoder, Event};
+    use crate::media::video::h264_vendor::decoder::{Decoder, Event};
 
     /// Tiny MSB-first bit writer — only for constructing test fixtures.
     /// Not part of the crate API (mirrors the helper in `sps::tests`).
@@ -2399,7 +2399,7 @@ mod tests {
         assert!(matches!(subset.extension, SubsetSpsExtension::Mvc { .. }));
     }
 
-    /// End-to-end through [`crate::decoder::Decoder`]: a NAL unit of
+    /// End-to-end through [`crate::media::video::h264_vendor::decoder::Decoder`]: a NAL unit of
     /// type 15 produces [`Event::SubsetSpsStored`] and lands in the
     /// subset-SPS table — NOT the ordinary SPS table (§7.4.1.2.1
     /// separate value spaces).

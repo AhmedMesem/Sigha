@@ -9,12 +9,12 @@
 //! Spec references follow ITU-T Rec. H.264 (08/2024):
 //! - §8.2.4 reference picture list construction — this module is the
 //!   bridge between per-slice RefPicList0 / RefPicList1 (produced by
-//!   [`crate::ref_list`]) and the decoded-picture samples (a
+//!   [`crate::media::video::h264_vendor::ref_list`]) and the decoded-picture samples (a
 //!   [`Picture`]) used by §8.4.2 inter prediction.
 //!
 //! Clean-room: derived only from ITU-T Rec. H.264 (08/2024).
 
-use crate::picture::Picture;
+use crate::media::video::h264_vendor::picture::Picture;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ use std::sync::Arc;
 ///
 /// Returns `None` when the requested slot is out of bounds or carries
 /// no picture — the caller surfaces this as
-/// [`crate::reconstruct::ReconstructError::MissingRefPic`].
+/// [`crate::media::video::h264_vendor::reconstruct::ReconstructError::MissingRefPic`].
 pub trait RefPicProvider {
     fn ref_pic(&self, list: u8, idx: u32) -> Option<&Picture>;
 
@@ -113,7 +113,7 @@ pub trait RefPicProvider {
     /// thread (its [`Self::ref_pic`] then carries no samples). `None`
     /// for an ordinary, fully reconstructed reference.
     #[doc(hidden)] // internal — frame-threading plumbing
-    fn ref_planes(&self, _list: u8, _idx: u32) -> Option<&crate::frame_thread::SharedPlanes> {
+    fn ref_planes(&self, _list: u8, _idx: u32) -> Option<&crate::media::video::h264_vendor::frame_thread::SharedPlanes> {
         None
     }
 }
@@ -123,8 +123,8 @@ pub trait RefPicProvider {
 /// Usage:
 ///   1. `insert(key, picture)` for each decoded reference picture.
 ///   2. `set_list_0(keys)` / `set_list_1(keys)` with the per-slice
-///      ref-picture-list key arrays (produced by [`crate::ref_list`]).
-///   3. Pass `&store` into [`crate::reconstruct::reconstruct_slice`].
+///      ref-picture-list key arrays (produced by [`crate::media::video::h264_vendor::ref_list`]).
+///   3. Pass `&store` into [`crate::media::video::h264_vendor::reconstruct::reconstruct_slice`].
 ///
 /// `pictures` maps caller-supplied numeric keys to stored pictures.
 /// Keys may be minted monotonically without bounding memory: callers

@@ -3,7 +3,7 @@
 //! AUD, SEI envelope, filler, and the end-of-sequence/stream markers.
 //! SEI payload parsing is deferred (Annex D — many payload types).
 
-use crate::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum NonVclError {

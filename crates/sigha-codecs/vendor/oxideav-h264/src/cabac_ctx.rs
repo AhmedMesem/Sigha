@@ -1,6 +1,6 @@
 //! §9.3 — CABAC per-element binarisations and context-index derivation.
 //!
-//! This module wraps the low-level CABAC engine in [`crate::cabac`] with
+//! This module wraps the low-level CABAC engine in [`crate::media::video::h264_vendor::cabac`] with
 //! the per-syntax-element tables and ctxIdx derivation procedures from
 //! ITU-T Rec. H.264 (08/2024), clauses 9.3.1.1 .. 9.3.3.1.
 //!
@@ -28,7 +28,7 @@
 
 #![allow(dead_code)]
 
-use crate::cabac::{CabacDecoder, CabacError, CabacResult, CtxState};
+use crate::media::video::h264_vendor::cabac::{CabacDecoder, CabacError, CabacResult, CtxState};
 
 #[inline]
 fn dbg_enabled() -> bool {
@@ -3718,7 +3718,7 @@ pub fn decode_sub_mb_type_b(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bitstream::BitReader;
+    use crate::media::video::h264_vendor::bitstream::BitReader;
 
     // ---------------------------------------------------------------
     // §9.3.1.1 — context init spot-checks.
@@ -4364,9 +4364,9 @@ mod tests {
 
         /// §9.3.4.2 Figure 9-7 — EncodeDecision. Mirrors
         /// `CabacDecoder::decode_decision` state transitions.
-        fn encode_decision(&mut self, ctx: &mut crate::cabac::CtxState, bin: u8) {
+        fn encode_decision(&mut self, ctx: &mut crate::media::video::h264_vendor::cabac::CtxState, bin: u8) {
             let q_idx = ((self.cod_i_range >> 6) & 0b11) as usize;
-            let cod_i_range_lps = crate::cabac::RANGE_TAB_LPS[ctx.state_idx as usize][q_idx] as u32;
+            let cod_i_range_lps = crate::media::video::h264_vendor::cabac::RANGE_TAB_LPS[ctx.state_idx as usize][q_idx] as u32;
             self.cod_i_range -= cod_i_range_lps;
             if bin != ctx.val_mps {
                 // LPS branch.
@@ -4375,10 +4375,10 @@ mod tests {
                 if ctx.state_idx == 0 {
                     ctx.val_mps = 1 - ctx.val_mps;
                 }
-                ctx.state_idx = crate::cabac::TRANS_IDX_LPS[ctx.state_idx as usize];
+                ctx.state_idx = crate::media::video::h264_vendor::cabac::TRANS_IDX_LPS[ctx.state_idx as usize];
             } else {
                 // MPS branch.
-                ctx.state_idx = crate::cabac::TRANS_IDX_MPS[ctx.state_idx as usize];
+                ctx.state_idx = crate::media::video::h264_vendor::cabac::TRANS_IDX_MPS[ctx.state_idx as usize];
             }
             self.renorm_e();
         }
