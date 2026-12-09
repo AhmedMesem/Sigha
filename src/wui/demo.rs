@@ -9925,6 +9925,32 @@ mod open_files_shot {
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
     }
+
+    /// Two files open with one selected in the sidebar list and nothing over the
+    /// window, so a selected row's label can be looked at at its own contrast
+    /// instead of through a scrim.
+    #[test]
+    #[ignore = "writes the selected row frame; run with --ignored when you want one"]
+    fn write_the_selected_row_frame() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.view = VIEW_SEARCH;
+        d.selected = vec![0];
+        d.active = Some("a.pdf".to_string());
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/selected-row.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
 }
 
 #[cfg(test)]
