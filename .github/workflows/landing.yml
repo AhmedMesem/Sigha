@@ -74,6 +74,13 @@ env:
   CARGO_TERM_COLOR: always
   # The manifests declare rust-version = "1.100", so an older compiler is refused by name.
   RUST_VERSION: '1.100'
+  # The identity any git write in this workflow commits or tags under, so a runner that
+  # has no identity of its own cannot fall back to a placeholder. Commits made outside CI
+  # use the same one; .github/COMMIT-IDENTITY says why.
+  GIT_AUTHOR_NAME: ahmed mesem
+  GIT_AUTHOR_EMAIL: ahmedabdulrasul777@gmail.com
+  GIT_COMMITTER_NAME: ahmed mesem
+  GIT_COMMITTER_EMAIL: ahmedabdulrasul777@gmail.com
 
 jobs:
   build:
