@@ -9920,3 +9920,46 @@ mod icon_sheet_tests {
         assert!(!plain.ui_icon_sheet, "and nothing else does");
     }
 }
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    // The divider follows the pointer while it is held. The rect is supplied
+    // rather than laid out, because the point here is the arithmetic and the
+    // wiring from a pointer move to the ratio, not the layout that produced the
+    // rect: a ratio that never moves is a divider that does not drag.
+    #[test]
+    fn the_divider_follows_the_pointer_while_it_is_held() {
+        let mut d = Demo::assemble(Some("split".to_string()), false);
+        assert!(d.split, "the seed leaves the window split");
+        assert_eq!(d.split_ratio, 0.5, "and the panes start at half");
+        d.content_rect.set((300.0, 40.0, 900.0, 700.0));
+        d.divider_drag = true;
+        let x = 300.0 + (900.0 - 8.0) * 0.35;
+        d.handle(&Event::PointerMove { x, y: 400.0 });
+        assert!(
+            (d.split_ratio - 0.35).abs() < 0.01,
+            "the divider sits where the pointer is, not at half: {}",
+            d.split_ratio
+        );
+        d.handle(&Event::PointerUp { x, y: 400.0, button: MouseButton::Left });
+        assert!(!d.divider_drag, "releasing ends the drag");
+        d.handle(&Event::PointerMove { x: 400.0, y: 400.0 });
+        assert!((d.split_ratio - 0.35).abs() < 0.01, "and the ratio stays put afterwards");
+    }
+
+    // A tab chosen while the second pane has focus goes into that pane, which is
+    // the only thing focus decides here. Everything that acts on "the file"
+    // still acts on the selected row or the document in the first pane, so a
+    // conversion does not follow the focus.
+    #[test]
+    fn choosing_a_tab_with_the_second_pane_focused_fills_that_pane() {
+        let mut d = Demo::assemble(Some("split".to_string()), false);
+        assert_eq!(d.focus_pane, 1, "the seed focuses the second pane");
+        let other = d.tabs.iter().find(|t| Some(t.as_str()) != d.active.as_deref()).cloned();
+        let Some(other) = other else { return };
+        d.activate_tab(&other);
+        assert_eq!(d.pane_b.as_deref(), Some(other.as_str()), "the second pane takes the tab");
+    }
+}
