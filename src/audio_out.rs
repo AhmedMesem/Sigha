@@ -122,6 +122,14 @@ mod tests {
     /// would have named are kept. That difference is the row in
     /// fixtures/audio/mp3.reference.table, and it is stated here rather than
     /// absorbed so a change in either number is visible.
+    ///
+    /// Where the 529 goes, measured: this build's output is the external
+    /// decoder's samples 529 to 89,856, so the difference is at the head and
+    /// the two ends coincide. Aligned that way, 90 of the 89,327 samples differ
+    /// and every one of them by a single step, which is the same last-bit spread
+    /// the .mp2 fixture shows. So the untagged decision costs the first 529
+    /// samples of the external decoder's output, about 12 ms at 44.1 kHz, which
+    /// is that decoder's own warm-up, and costs nothing at the tail.
     #[test]
     fn an_avi_whose_sound_is_mp3_converts_to_wav() {
         let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/p2/src_avi_mp3.avi");
