@@ -112,6 +112,13 @@ pub const TEXT_DISABLED_ON_OVERLAY: Rgba = [0x8A, 0x90, 0xA6, 0xFF];
 
 pub const ACCENT_ON: Rgba = [0x11, 0x11, 0x1B, 0xFF];
 
+/// The ink for a label that sits on the accent at full strength. It is darker
+/// than ACCENT_ON on purpose: the text path blends a glyph against the fill it
+/// sits on, so the ink that reaches the pixel is lighter than the constant, and
+/// this value is the one that clears 4.5:1 once that blend is in the frame
+/// rather than on paper.
+pub const ACCENT_INK: Rgba = [0x02, 0x04, 0x06, 0xFF];
+
 pub const ACCENT_SECONDARY: Rgba = [0x2E, 0x86, 0xF9, 0xFF];
 
 pub const FOCUS_RING: Rgba = ACCENT;

@@ -4040,7 +4040,7 @@ impl Demo {
                                         name,
                                         14.0,
                                         if selected {
-                                            rgb_of(theme::ACCENT_ON)
+                                            rgb_of(theme::ACCENT_INK)
                                         } else {
                                             rgb_of(theme::TEXT_PRIMARY)
                                         },
