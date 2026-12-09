@@ -591,8 +591,11 @@ fn load_preview(path: &str, kind: &str) -> Preview {
     p
 }
 
+// The document is opened once by the caller and handed in. Opening it here would
+// re-read and re-parse the whole file on every page the preview draws, which is
+// the cost this function used to pay.
 fn preview_page(
-    path: &str,
+    doc: Option<&crate::pdf_raster::Doc>,
     page: usize,
     dpi: u32,
     fallback: &dyn Fn(usize, u32) -> Option<crate::pix::Rgba8>,
@@ -600,12 +603,7 @@ fn preview_page(
     partial: &mut std::collections::HashSet<usize>,
 ) -> Option<crate::pix::Rgba8> {
     if !needs_fallback.contains(&page) {
-        let drawn = match std::fs::read(path) {
-            Ok(bytes) => crate::pdf_raster::Doc::open(path, &bytes)
-                .ok()
-                .and_then(|doc| doc.render(page, dpi, None).ok()),
-            Err(_) => None,
-        };
+        let drawn = doc.and_then(|d| d.render(page, dpi, None).ok());
         if let Some((r, st)) = drawn {
             if st.first_risk().is_none() && r.w > 0 && r.h > 0 {
                 let mut rgba = Vec::with_capacity((r.w as usize) * (r.h as usize) * 4);
@@ -661,10 +659,17 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                     .into_owned()
             };
             
+            // read and opened once for the whole preview: the loop below asks for
+            // up to twelve pages and re-asks for any page that comes back narrower
+            // than PAGE_PX, and every one of those used to re-read and re-parse the
+            // document.
+            let bytes = std::fs::read(path).ok();
+            let doc = bytes
+                .as_deref()
+                .and_then(|b| crate::pdf_raster::Doc::open(path, b).ok());
             let fallback = |page: usize, dpi: u32| -> Option<crate::pix::Rgba8> {
-                let bytes = std::fs::read(path).ok()?;
-                let doc = crate::pdf_raster::Doc::open(path, &bytes).ok()?;
-                crate::pdf_read::page_to_image(&doc, page, dpi, &scratch)
+                let doc = doc.as_ref()?;
+                crate::pdf_read::page_to_image(doc, page, dpi, &scratch)
                     .ok()
                     .and_then(|f| crate::imgconv::read_picture(&f).ok())
                     .map(|p| {
@@ -678,12 +683,12 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             for i in 1..=n.min(12) {
                 
                 let dpi0 = if i == 1 { 48 } else { 96 };
-                let Some(first) = preview_page(path, i, dpi0, &fallback, &mut needs_fallback, &mut partial) else { continue };
+                let Some(first) = preview_page(doc.as_ref(), i, dpi0, &fallback, &mut needs_fallback, &mut partial) else { continue };
                 
                 let rgba = if first.width() < PAGE_PX {
                     
                     let dpi = (dpi0 as f32 * PAGE_PX as f32 / first.width() as f32).ceil() as u32;
-                    preview_page(path, i, dpi.max(dpi0), &fallback, &mut needs_fallback, &mut partial).unwrap_or(first)
+                    preview_page(doc.as_ref(), i, dpi.max(dpi0), &fallback, &mut needs_fallback, &mut partial).unwrap_or(first)
                 } else {
                     first
                 };
