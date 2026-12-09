@@ -22,6 +22,9 @@ autobins = false
 name = "fileconv"
 path = "src/lib.rs"
 
+[features]
+devtools = ["sigha-codecs/devtools"]
+
 [dependencies]
 sigha-base = { path = "crates/sigha-base" }
 sigha-codecs = { path = "crates/sigha-codecs" }

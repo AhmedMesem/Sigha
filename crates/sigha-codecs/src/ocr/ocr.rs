@@ -108,6 +108,7 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             let resized = if (rw, rh) == (img.w, img.h) { img } else { vlimg::resize_bicubic(&img, rw, rh) };
             let norm = vlimg::to_f32_norm(&resized, mean, std);
 
+            #[cfg(feature = "devtools")]
             if let Ok(prefix) = std::env::var("RUTRIX_VIT_DUMP") {
                 let mut b = Vec::with_capacity(norm.len() * 4);
                 for v in &norm {

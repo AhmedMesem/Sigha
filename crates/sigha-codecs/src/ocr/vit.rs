@@ -243,6 +243,7 @@ impl Vit {
             add_bias_rows(&mut obuf, &layer.b_down, pool);
             add_rows(&mut x, &obuf, pool);
             t_oth += tl0.elapsed().as_secs_f64();
+            #[cfg(feature = "devtools")]
             if std::env::var("RUTRIX_VIT_DUMP").is_ok() && std::ptr::eq(layer, &self.layers[0]) {
                 dump("l0", &x);
             }
@@ -442,6 +443,10 @@ fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &
 }
 
 fn dump(tag: &str, x: &[f32]) {
+    // The switch that names the output prefix is compiled in only with the
+    // feature; without it this is a call that does nothing, so the call sites
+    // stay readable and the name stays out of the shipped binary.
+    #[cfg(feature = "devtools")]
     if let Ok(prefix) = std::env::var("RUTRIX_VIT_DUMP") {
         let path = format!("{prefix}.{tag}");
         let mut bytes = Vec::with_capacity(x.len() * 4);
@@ -449,6 +454,10 @@ fn dump(tag: &str, x: &[f32]) {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         let _ = std::fs::write(&path, &bytes);
+    }
+    #[cfg(not(feature = "devtools"))]
+    {
+        let _ = (tag, x);
     }
 }
 
