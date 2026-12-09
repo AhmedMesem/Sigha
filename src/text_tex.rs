@@ -106,13 +106,14 @@ fn refusal_key(r: crate::base::font::FontRefusal) -> &'static str {
     }
 }
 
-thread_local! {
-    
-    static REFUSED: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
-}
-
+/// The faces this process refused, in the order they were met. The record lives
+/// beside the parse cache because a refusal is a fact about the face: the parse
+/// can happen on a raster worker thread while the sentence is written by whoever
+/// asked for the page, on another thread. A face that loads later clears its
+/// entry, so the record cannot go on saying a script cannot be drawn after the
+/// font was installed.
 pub fn refused_fonts() -> Vec<(&'static str, &'static str)> {
-    REFUSED.with(|r| r.borrow().clone())
+    crate::base::font_cache::refused_faces()
 }
 
 pub(crate) struct Face {
@@ -125,14 +126,12 @@ impl Face {
     
     pub(crate) fn load(rel: &'static str, bytes: &'static [u8]) -> Option<Face> {
         let face = Face::parse(bytes);
-        if face.is_none() {
-            let key = refusal_key(crate::base::font::refusal_of(bytes));
-            REFUSED.with(|r| {
-                let mut r = r.borrow_mut();
-                if !r.iter().any(|&(f, _)| f == rel) {
-                    r.push((rel, key));
-                }
-            });
+        match face.is_some() {
+            true => crate::base::font_cache::note_loaded(rel),
+            false => crate::base::font_cache::note_refusal(
+                rel,
+                refusal_key(crate::base::font::refusal_of(bytes)),
+            ),
         }
         face
     }
@@ -207,10 +206,12 @@ pub(crate) fn font_bytes(rel: &'static str) -> Option<&'static [u8]> {
 }
 
 fn faces_for(shown: &str) -> Option<Vec<Face>> {
+    // Through `load`, not `parse`: a fallback face that fails has a name, and a
+    // failure with no name is a failure nobody can report.
     let mut faces: Vec<Face> = always_faces()
         .ok()?
         .into_iter()
-        .map(|(_, b)| Face::parse(b))
+        .map(|(name, b)| Face::load(name, b))
         .collect::<Option<_>>()?;
     let uncovered = |faces: &[Face]| {
         shown
@@ -632,5 +633,51 @@ mod bidi_tests {
     fn the_bidi_step_hands_the_shaper_the_logical_text() {
         let runs = shown_runs("أ (ب) ج", crate::base::bidi::Dir::Auto);
         assert_eq!(runs, vec![(true, "أ (ب) ج".to_string())]);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    fn latin_bytes() -> &'static [u8] {
+        let bytes = std::fs::read("assets/fonts/LiberationSans-Regular.ttf")
+            .expect("the Latin face is in the tree");
+        Vec::leak(bytes)
+    }
+
+    // The refusal is recorded where the parse happened and read where the
+    // sentence is written, and those are different threads when the raster
+    // paints in bands. Twice on the worker is still one entry here.
+    #[test]
+    fn a_refusal_on_a_worker_thread_is_seen_by_the_caller() {
+        std::thread::spawn(|| {
+            assert!(Face::load("probe-face.ttf", b"not a font".as_slice()).is_none());
+            assert!(Face::load("probe-face.ttf", b"not a font".as_slice()).is_none());
+        })
+        .join()
+        .expect("the thread ran");
+        let seen: Vec<_> = refused_fonts()
+            .into_iter()
+            .filter(|(f, _)| *f == "probe-face.ttf")
+            .collect();
+        assert_eq!(
+            seen.len(),
+            1,
+            "a face refused twice on another thread is one entry here: {seen:?}"
+        );
+    }
+
+    // The record does not only grow: the same face loading afterwards takes its
+    // refusal with it, so a font installed mid-session stops being reported.
+    #[test]
+    fn a_face_that_loads_afterwards_is_no_longer_refused() {
+        assert!(Face::load("probe-later.ttf", b"not a font".as_slice()).is_none());
+        assert!(refused_fonts().iter().any(|(f, _)| *f == "probe-later.ttf"));
+        assert!(Face::load("probe-later.ttf", latin_bytes()).is_some());
+        assert!(
+            !refused_fonts().iter().any(|(f, _)| *f == "probe-later.ttf"),
+            "a face that loaded is still reported as refused"
+        );
     }
 }

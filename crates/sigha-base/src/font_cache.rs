@@ -53,6 +53,43 @@ pub fn reset_counters() {
     LOOKUPS.store(0, Ordering::Relaxed);
 }
 
+/// The faces that would not parse, by name and reason, one entry per face.
+///
+/// A refusal is a fact about the face, not about the call that met it, so it is
+/// kept beside the cache rather than in a thread-local. The parse that fails can
+/// happen on a worker thread while the caller that has to say something about it
+/// runs on another, and a per-thread list leaves that caller with nothing to say.
+/// One face refused two hundred times is one entry, carrying the first reason.
+fn refused() -> &'static Mutex<Vec<(&'static str, &'static str)>> {
+    static REFUSED: OnceLock<Mutex<Vec<(&'static str, &'static str)>>> = OnceLock::new();
+    REFUSED.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Record that a face was refused. The first refusal of a name is the one kept.
+pub fn note_refusal(face: &'static str, reason: &'static str) {
+    let mut list = refused().lock().unwrap_or_else(|e| e.into_inner());
+    if !list.iter().any(|&(f, _)| f == face) {
+        list.push((face, reason));
+    }
+}
+
+/// The face loaded, so whatever was refused under that name is no longer true.
+///
+/// A font installed while the window is open, or a file replaced by a good copy,
+/// is a face that fails once and then loads. Without this the window would keep
+/// saying a script cannot be drawn long after it can.
+pub fn note_loaded(face: &'static str) {
+    refused()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|&(f, _)| f != face);
+}
+
+/// Every face refused so far in this process, in the order they were met.
+pub fn refused_faces() -> Vec<(&'static str, &'static str)> {
+    refused().lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// FNV-1a over the bytes. Two faces of the same length colliding on 64 bits
 /// would be two files that both have to be fonts, and the cost of being wrong
 /// is a document drawn in the wrong face, so the length is part of the key too.
@@ -87,7 +124,38 @@ pub fn parsed(data: &[u8]) -> Result<Arc<Font>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::hash;
+    use super::{hash, note_loaded, note_refusal, refused_faces};
+
+    // A refusal is process-wide, not per thread: the parse that fails can happen
+    // on a worker thread and the sentence is written by the caller. One face
+    // refused twice is one entry, because two hundred pages are one sentence.
+    #[test]
+    fn a_face_is_refused_once_and_seen_from_another_thread() {
+        std::thread::spawn(|| {
+            note_refusal("probe-face.ttf", "font_unreadable");
+            note_refusal("probe-face.ttf", "font_unreadable");
+        })
+        .join()
+        .expect("the thread ran");
+        let seen: Vec<_> = refused_faces()
+            .into_iter()
+            .filter(|(f, _)| *f == "probe-face.ttf")
+            .collect();
+        assert_eq!(seen.len(), 1, "one face, one entry: {seen:?}");
+    }
+
+    // The record is not a place that only grows: the same name loading later
+    // takes its refusal with it.
+    #[test]
+    fn a_face_that_loads_afterwards_is_no_longer_refused() {
+        note_refusal("probe-later.ttf", "font_cff_unsupported");
+        assert!(refused_faces().iter().any(|(f, _)| *f == "probe-later.ttf"));
+        note_loaded("probe-later.ttf");
+        assert!(
+            !refused_faces().iter().any(|(f, _)| *f == "probe-later.ttf"),
+            "a face that loaded is still reported as refused"
+        );
+    }
 
     #[test]
     fn the_same_bytes_hash_the_same_and_different_bytes_do_not() {
