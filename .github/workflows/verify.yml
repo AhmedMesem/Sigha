@@ -59,11 +59,37 @@ jobs:
             exit 1
           fi
 
-      - name: type-check the macOS window layer (types only)
+      # The window layer's macOS arm is compiled here for x86_64 darwin, which is the one
+      # darwin target this tree can type-check: sigha-codecs refuses every non-x86_64 target
+      # on purpose (crates/sigha-codecs/src/ocr.rs:3 - "the fast kernels are AVX2/FMA
+      # intrinsics"), and the sigha lib depends on that crate unconditionally, so an aarch64
+      # check stops there and the window layer is never reached.
+      #
+      # The aarch64 line is an assertion, not a check: it must fail, and it must fail for
+      # that documented reason and for nothing else. If the refusal ever goes away this step
+      # goes red and asks for the whole workspace to be checked for arm64 instead, which is
+      # the change that would make a native Apple Silicon build possible.
+      - name: type-check the macOS window layer for x86_64 darwin, and assert the arm64 boundary
         run: |
+          set -euo pipefail
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           cargo check --locked --target x86_64-apple-darwin
-          cargo check --locked --target aarch64-apple-darwin
+          if cargo check --locked --target aarch64-apple-darwin > "$RUNNER_TEMP/arm64.log" 2>&1; then
+            echo "::error::aarch64-apple-darwin compiles now, so sigha-codecs no longer refuses it. Replace this assertion with a whole-workspace cargo check for aarch64-apple-darwin."
+            exit 1
+          fi
+          if ! grep -q 'sigha-ocr targets x86_64 only' "$RUNNER_TEMP/arm64.log"; then
+            echo "::error::the aarch64-apple-darwin check failed for a reason other than the documented refusal at crates/sigha-codecs/src/ocr.rs:3:"
+            sed -n '1,80p' "$RUNNER_TEMP/arm64.log"
+            exit 1
+          fi
+          others="$(grep 'could not compile' "$RUNNER_TEMP/arm64.log" | grep -v 'sigha-codecs' || true)"
+          if [ -n "$others" ]; then
+            echo "::error::another crate fails to compile for aarch64-apple-darwin, so the documented refusal is not the only thing there:"
+            echo "$others"
+            exit 1
+          fi
+          echo "aarch64-apple-darwin: refused by sigha-codecs at crates/sigha-codecs/src/ocr.rs:3, and nothing else failed"
 
       - name: what this job proved
         if: always()
@@ -78,7 +104,8 @@ jobs:
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the workspace suite (cargo test --offline --workspace): $suite"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
-            echo "- type-checked only: the macOS window layer for x86_64 and aarch64 darwin (cargo check, no link, no SDK, nothing run)"
+            echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
+            echo "- asserted, not checked: aarch64 darwin is refused by sigha-codecs at crates/sigha-codecs/src/ocr.rs:3, and the step fails if the refusal disappears or if anything else breaks for arm64. The window layer itself is not type-checked for arm64, because the sigha lib depends on that crate"
             echo "- skipped: the Vulkan rows, because a hosted runner has no DRM device and no Vulkan driver that llvmpipe is pinned to here"
             echo "- not covered: anything about Windows or macOS"
           } >> "$GITHUB_STEP_SUMMARY"
