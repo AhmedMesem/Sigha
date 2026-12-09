@@ -417,6 +417,61 @@ mod tests {
         }
     }
 
+    /// The numbering rule, proved at the stream numbers that can go wrong. An AVI
+    /// numbers a stream by its place in the header list, counting from zero, and
+    /// a chunk id carries that number in its first two characters ("01wb" is the
+    /// sound of stream 1). Three streams, so a writer that always emits 0 or a
+    /// reader that ignores the number cannot pass: each stream's packets have to
+    /// come back on that stream and no other.
+    #[test]
+    fn streams_numbered_0_1_and_2_each_come_back_on_their_own_number() {
+        let mut source = sample();
+        source.streams.push(audio_stream(2));
+        source.packets.push(packet(2, 0, true, 209, 7));
+        source.packets.push(packet(2, 1, true, 209, 8));
+        source.chunks = 8;
+        let written = write(&source).expect("three streams write");
+        let back = avi::read(&written.bytes).expect("and read back");
+        assert_eq!(back.streams.len(), 3, "three headers, three streams");
+        for (stream, number) in back.streams.iter().map(|s| s.number).enumerate() {
+            assert_eq!(number, stream, "stream {stream} keeps its place as its number");
+            let was = source.packets.iter().filter(|p| p.stream == stream).count();
+            let now = back.packets.iter().filter(|p| p.stream == stream).count();
+            assert!(was > 0, "the sample has packets for stream {stream}");
+            assert_eq!(now, was, "stream {number} carries its own {} packet(s)", was);
+        }
+    }
+
+    /// A file whose chunks use a numbering the header does not declare. This is
+    /// what a one-based writer produces, and it used to be returned as a file
+    /// with its sound silently missing: zero audio packets and no error. It is
+    /// refused by name now, naming the number the chunks use.
+    #[test]
+    fn a_chunk_number_the_header_does_not_declare_is_refused_by_name() {
+        let written = write(&sample()).expect("the sample writes");
+        let mut bytes = written.bytes.clone();
+        let mut patched = 0;
+        for at in 0..bytes.len().saturating_sub(4) {
+            if &bytes[at..at + 4] == b"01wb" {
+                bytes[at..at + 4].copy_from_slice(b"07wb");
+                patched += 1;
+            }
+        }
+        assert!(patched > 0, "the sample has sound chunks to rename");
+        let why = match avi::read(&bytes) {
+            Ok(d) => panic!(
+                "this file reads as {} stream(s) and {} packet(s); a chunk naming a stream the \
+                 header does not declare has to be refused",
+                d.streams.len(),
+                d.packets.len()
+            ),
+            Err(e) => e.0,
+        };
+        assert!(why.contains("names stream 7"), "{why}");
+        assert!(why.contains("numbered from 0"), "{why}");
+        assert!(why.contains("dropped without a word"), "{why}");
+    }
+
     #[test]
     fn what_goes_in_comes_back_out() {
         let source = sample();

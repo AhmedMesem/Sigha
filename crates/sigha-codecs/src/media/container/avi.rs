@@ -302,6 +302,22 @@ pub fn read(d: &[u8]) -> Result<Demux> {
         };
         packets.push(Packet { stream, pts, dts: pts, duration, key, data: body.to_vec() });
     }
+    // A chunk whose number no stream header declares is not a chunk to skip. An
+    // AVI numbers a stream by its place in the header list, counting from zero,
+    // and a file whose chunks use some other numbering - one-based, which some
+    // writers emit - opens with its sound missing and nothing says so: the
+    // reader used to return the file with zero audio packets and no error.
+    // Silent loss is the one outcome worth refusing the whole file over.
+    if !unknown.is_empty() {
+        let first = unknown[0];
+        return err(format!(
+            "avi: a chunk names stream {first}, and this file's header declares {} stream(s), \
+             numbered from 0 by their place in the header list; the chunks of this file use a \
+             numbering the header does not declare, so its sound or picture would be dropped \
+             without a word. Refusing the file rather than returning it with a stream missing",
+            streams.len()
+        ));
+    }
     Ok(Demux {
         streams,
         packets,
