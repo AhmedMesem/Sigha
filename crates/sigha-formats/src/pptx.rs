@@ -406,3 +406,79 @@ pub fn read_doc(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLi
     }
     Ok(Parsed { doc, warnings })
 }
+
+/// A deck written as bytes in the test, because the reader had no fixture and
+/// no committed .pptx anywhere in the tree.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#[cfg(test)]
+mod pptx_fixture {
+    use super::*;
+
+    const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+</Types>"#;
+
+    const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>"#;
+
+    const PRESENTATION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>
+</p:presentation>"#;
+
+    const PRESENTATION_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+</Relationships>"#;
+
+    /// One slide, one shape, one run of text: the smallest deck that carries a
+    /// fact a test can assert.
+    const SLIDE1: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+ xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+<p:cSld><p:spTree>
+<p:sp><p:txBody><a:p><a:r><a:t>first slide text</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld>
+</p:sld>"#;
+
+    fn deck() -> Vec<u8> {
+        crate::zip_write::zip(&[
+            ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+            ("_rels/.rels", ROOT_RELS.as_bytes()),
+            ("ppt/presentation.xml", PRESENTATION.as_bytes()),
+            ("ppt/_rels/presentation.xml.rels", PRESENTATION_RELS.as_bytes()),
+            ("ppt/slides/slide1.xml", SLIDE1.as_bytes()),
+        ])
+        .expect("the package writes")
+    }
+
+    #[test]
+    fn a_one_slide_deck_is_read_with_its_slide_and_its_text() {
+        let d = read(&deck(), opc::Limits::DOCUMENT, images::ImageLimits::DEFAULT).expect("the deck parses");
+        assert_eq!(d.slides.len(), 1, "one slide listed, one slide read: {:?}", d.warnings);
+        assert_eq!(d.slides[0].number, 1);
+        let text = format!("{:?}", d.slides[0]);
+        assert!(text.contains("first slide text"), "the run of text is carried: {text}");
+    }
+
+    #[test]
+    fn a_package_with_no_slides_at_all_is_refused() {
+        // A deck that names no slide and holds none is refused rather than read
+        // as a deck with nothing in it, which would report success for a file
+        // this build cannot show.
+        let bytes = crate::zip_write::zip(&[
+            ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+            ("_rels/.rels", ROOT_RELS.as_bytes()),
+            ("ppt/presentation.xml", PRESENTATION.as_bytes()),
+        ])
+        .expect("the package writes");
+        let got = read(&bytes, opc::Limits::DOCUMENT, images::ImageLimits::DEFAULT);
+        assert!(got.is_err(), "a package with no slides is refused");
+    }
+}
