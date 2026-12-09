@@ -178,7 +178,8 @@ impl Reader<'_> {
             Dest::FieldInst => {
                 
                 if !self.field_text.trim().is_empty() {
-                    self.field = parse_hyperlink(&self.field_text);
+                    self.field = crate::link::hyperlink_target(&self.field_text)
+                        .filter(|u| crate::link::is_safe_href(u));
                 }
                 self.field_text.clear();
             }
@@ -607,15 +608,6 @@ fn heading_of(name: Option<&str>) -> Option<u8> {
     let name = name?.trim().to_ascii_lowercase().replace("_20_", " ");
     let rest = name.strip_prefix("heading")?.trim();
     rest.parse::<u8>().ok().filter(|l| (1..=9).contains(l))
-}
-
-fn parse_hyperlink(inst: &str) -> Option<String> {
-    let t = inst.trim();
-    let rest = t.get(..9).filter(|h| h.eq_ignore_ascii_case("hyperlink")).map(|_| &t[9..])?;
-    let start = rest.find('"')? + 1;
-    let end = rest[start..].find('"')? + start;
-    let url = rest.get(start..end)?.trim();
-    (!url.is_empty()).then(|| url.to_string())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

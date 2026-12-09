@@ -202,6 +202,9 @@ struct Fmt {
     bold: bool,
     italic: bool,
     link: Option<String>,
+    /// The run's font family, kept so a symbol font's codes can be read as the characters
+    /// the font draws. `None` means the run carries no family of its own.
+    font: Option<String>,
 }
 
 pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> Result<Parsed, Error> {
@@ -400,6 +403,7 @@ impl Reader<'_, '_, '_> {
             bold: style_id.and_then(|s| self.styles.bold(s)).unwrap_or(false),
             italic: style_id.and_then(|s| self.styles.italic(s)).unwrap_or(false),
             link: None,
+            font: None,
         };
         let mut inl = Vec::new();
         let mut after: Vec<Block> = Vec::new();
@@ -472,7 +476,15 @@ impl Reader<'_, '_, '_> {
     fn inline(&mut self, e: &El, fmt: &Fmt, out: &mut Vec<Inline>, after: &mut Vec<Block>) -> Result<(), Error> {
         for c in e.elements() {
             match c.local() {
-                "t" => push_text(out, &c.text(), fmt),
+                "t" => {
+                    // A run in a symbol font stores its characters as that font's codes, so the
+                    // text has to be read through the font before anything downstream sees it.
+                    let text = c.text();
+                    match fmt.font.as_deref().filter(|fam| crate::symbol_fonts::is_symbol_font(fam)) {
+                        Some(family) => push_text(out, &crate::symbol_fonts::map_text(family, &text), fmt),
+                        None => push_text(out, &text, fmt),
+                    }
+                }
                 "tab" | "ptab" => push_text(out, "\t", fmt),
                 "br" | "cr" => push_text(out, "\n", fmt),
                 "noBreakHyphen" => push_text(out, "\u{2011}", fmt),
@@ -494,6 +506,12 @@ impl Reader<'_, '_, '_> {
                     if let Some(i) = rpr.and_then(|x| flag(x, "i")) {
                         f.italic = i;
                     }
+                    if let Some(fam) = rpr
+                        .and_then(|x| x.child("rFonts"))
+                        .and_then(|x| x.attr("ascii").or_else(|| x.attr("hAnsi")))
+                    {
+                        f.font = Some(fam.to_string());
+                    }
                     self.inline(c, &f, out, after)?;
                 }
                 "hyperlink" => {
@@ -501,12 +519,16 @@ impl Reader<'_, '_, '_> {
                         .attr("id")
                         .and_then(|id| self.rels.by_id(id))
                         .map(|r| r.target.clone())
-                        .or_else(|| c.attr("anchor").map(|a| format!("#{a}")));
+                        .or_else(|| c.attr("anchor").map(|a| format!("#{a}")))
+                        .filter(|u| crate::link::is_safe_href(u));
                     let f = Fmt { link, ..fmt.clone() };
                     self.inline(c, &f, out, after)?;
                 }
                 "fldSimple" => {
-                    let link = c.attr("instr").and_then(hyperlink_instr);
+                    let link = c
+                        .attr("instr")
+                        .and_then(crate::link::hyperlink_target)
+                        .filter(|u| crate::link::is_safe_href(u));
                     let f = Fmt { link, ..fmt.clone() };
                     self.inline(c, &f, out, after)?;
                 }
@@ -724,15 +746,6 @@ fn blocks_text(e: &El) -> String {
         }
     }
     s
-}
-
-fn hyperlink_instr(instr: &str) -> Option<String> {
-    let t = instr.trim();
-    let rest = t.get(..9).filter(|h| h.eq_ignore_ascii_case("hyperlink")).map(|_| &t[9..])?;
-    let start = rest.find('"')? + 1;
-    let end = rest[start..].find('"')? + start;
-    let url = rest.get(start..end)?.trim();
-    (!url.is_empty()).then(|| url.to_string())
 }
 
 fn trim(inl: &mut Vec<Inline>) {

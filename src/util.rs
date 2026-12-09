@@ -769,7 +769,9 @@ pub fn xml_esc(s: &str) -> String {
 }
 
 pub fn check_pixels(what: &str, w: u32, h: u32) -> Res<()> {
-    let n = (w as u64) * (h as u64);
+    // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
+    // the allocation it guards cannot drift apart.
+    let n = crate::pixels::rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
     if n > MAX_PIXELS {
         return Err(format!(
             "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
