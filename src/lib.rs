@@ -1935,6 +1935,9 @@ mod pdf_table_tests;
 mod docx_break_tests;
 
 #[cfg(test)]
+mod docx_heading_tests;
+
+#[cfg(test)]
 mod route_tests;
 
 #[cfg(test)]

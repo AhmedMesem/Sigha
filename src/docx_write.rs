@@ -10,13 +10,18 @@ fn esc(s: &str) -> String {
 }
 
 fn run_xml(text: &str, bold: bool, rtl: bool) -> String {
-    run_fmt(text, bold, false, false, rtl)
+    run_fmt(text, bold, false, false, false, rtl)
 }
 
-fn run_fmt(text: &str, bold: bool, italic: bool, code: bool, rtl: bool) -> String {
+fn run_fmt(text: &str, bold: bool, bold_off: bool, italic: bool, code: bool, rtl: bool) -> String {
     let mut rpr = String::new();
     if bold {
         rpr.push_str("<w:b/>");
+    } else if bold_off {
+        // Said out loud, because the paragraph style already says bold: a run
+        // in a heading that is not bold has to say so or it inherits the
+        // heading's bold and comes back bolder than it was written.
+        rpr.push_str("<w:b w:val=\"0\"/>");
     }
     if italic {
         rpr.push_str("<w:i/>");
@@ -80,7 +85,7 @@ fn hyperlink_open(target: &str, links: &mut Links) -> String {
 
 /// The runs of `inl`, with each stretch that shares a link wrapped in a `w:hyperlink`. A target
 /// that may not leave the document is written as plain text: its text stays, the link does not.
-fn inline_runs_xml(inl: &[Inline], bold: bool, links: &mut Links) -> String {
+fn inline_runs_xml(inl: &[Inline], bold: bool, heading: bool, links: &mut Links) -> String {
     if inl.is_empty() {
         return run_xml("", bold, false);
     }
@@ -97,7 +102,15 @@ fn inline_runs_xml(inl: &[Inline], bold: bool, links: &mut Links) -> String {
             }
             open = target;
         }
-        s.push_str(&run_fmt(&i.text, bold || i.bold, i.italic, i.code, script::is_rtl_text(&i.text)));
+        let b = bold || i.bold;
+        s.push_str(&run_fmt(
+            &i.text,
+            b,
+            heading && !b,
+            i.italic,
+            i.code,
+            script::is_rtl_text(&i.text),
+        ));
     }
     if open.is_some() {
         s.push_str("</w:hyperlink>");
@@ -129,11 +142,12 @@ fn para_xml(text: &str, style: Option<&str>, bold: bool, indent: i32) -> String 
 }
 
 fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32, links: &mut Links) -> String {
+    let heading = style.is_some_and(|s| s.starts_with("Heading"));
     let rtl = script::is_rtl_text(&inline_text(inl));
     format!(
         "<w:p><w:pPr>{}</w:pPr>{}</w:p>",
         ppr_xml(rtl, style, indent),
-        inline_runs_xml(inl, bold, links)
+        inline_runs_xml(inl, bold, heading, links)
     )
 }
 
@@ -149,7 +163,7 @@ fn list_para_xml(inl: &[Inline], num_id: usize, level: u8, links: &mut Links) ->
         "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"{num_id}\"/></w:numPr>",
         level.min(8)
     ));
-    format!("<w:p><w:pPr>{ppr}</w:pPr>{}</w:p>", inline_runs_xml(inl, false, links))
+    format!("<w:p><w:pPr>{ppr}</w:pPr>{}</w:p>", inline_runs_xml(inl, false, false, links))
 }
 
 /// The numbering definitions the body refers to: one `w:num` per list, pointing at the bullet or
@@ -297,10 +311,14 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links, Vec<(usize, bool)>) {
     for b in &doc.blocks {
         match b {
             Block::Heading(level, i) => {
+                // The Heading style carries the bold. Pushing it into every run
+                // as well made a heading read back bolder than it was written,
+                // and it would have flattened a genuinely bold run inside the
+                // heading into the same explicit bold as its neighbours.
                 body.push_str(&para_runs_xml(
                     i,
                     Some(&format!("Heading{}", (*level).clamp(1, 6))),
-                    true,
+                    false,
                     0,
                     &mut links,
                 ));
