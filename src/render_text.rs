@@ -83,7 +83,13 @@ pub fn to_txt(doc: &Doc) -> String {
             }
         }
     }
-    let mut s = out.trim_end().to_string();
+    // A document with nothing in it writes nothing: a single newline is still a byte the file
+    // did not have, and it made an empty text file grow on every pass.
+    let body = out.trim_end();
+    if body.is_empty() {
+        return String::new();
+    }
+    let mut s = body.to_string();
     s.push('\n');
     s
 }
