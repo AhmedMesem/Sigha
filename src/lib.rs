@@ -738,6 +738,11 @@ impl Outcome {
     }
 }
 
+/// The clause a report opens with when the external tool did the conversion.
+/// The window finds it by this text to draw it as its own rows, so it is one
+/// constant and not two copies of a sentence.
+pub const TOOL_RAN: &str = "the external ffmpeg tool converted this file, not this build";
+
 pub fn convert(a: &Args) -> Res<String> {
     convert_detailed(a).map_err(|r| r.text).map(|o| {
         let mut s = match &o.repaired {
@@ -1194,7 +1199,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 .unwrap_or_else(|| std::ffi::OsString::from("out"));
             let made = scratch.path().join(leaf);
             let made_s = made.to_string_lossy().into_owned();
-            video::transcode(
+            let did = video::transcode(
                 &a.input,
                 &made_s,
                 a.start,
@@ -1212,7 +1217,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ))
             })?;
             crate::progress::set(1.0, crate::progress::Stage::Encoding);
-            Ok(format!("{} -> {}", a.input, out))
+            Ok(match did {
+                video::Did::Ours => format!("{} -> {}", a.input, out),
+                // A run the external tool did is not a run this build did, and
+                // the report is the only place a person can see the difference,
+                // so it says which path ran and the reason our path stepped
+                // aside rather than a generic line both runs would share.
+                video::Did::Tool { why } => format!(
+                    "{} -> {}  [{TOOL_RAN}: {why}]",
+                    a.input, out
+                ),
+            })
         }
         
         ("pdf", "image") => {

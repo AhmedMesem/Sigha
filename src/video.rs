@@ -328,6 +328,22 @@ enum Ours {
     Failed(String),
 }
 
+/// Which path converted the file, and, when our own path declined it, the
+/// refusal it gave.
+///
+/// The answer comes back to the caller as a value because the run report is
+/// built from it. A fallback announced only on a stream is invisible to anyone
+/// running the window, which is how "the external tool is not on PATH" and
+/// "/usr/bin/ffmpeg did the work" came out as the same report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Did {
+    /// This build read the file, encoded it and wrote it itself.
+    Ours,
+    /// Our own path declined the file by name and the external tool converted
+    /// it. Carries the refusal our own path gave, in its own words.
+    Tool { why: String },
+}
+
 struct Carried {
     frames: Vec<(Vec<u8>, u32)>,
     spec: AudioSpec,
@@ -1122,24 +1138,22 @@ pub fn transcode(
     dur: Option<f64>,
     limit: Option<std::time::Duration>,
     mut report: Option<Box<dyn FnMut(f32)>>,
-) -> Res<()> {
+) -> Res<Did> {
     ensure_parent(out)?;
     let mut relay = |p: f32| {
         if let Some(r) = report.as_mut() {
             (*r)(p);
         }
     };
-    match transcode_ours(input, out, start, dur, &mut relay) {
-        Ok(()) => return Ok(()),
+    let declined = match transcode_ours(input, out, start, dur, &mut relay) {
+        Ok(()) => return Ok(Did::Ours),
         Err(Ours::Failed(m)) => return Err(m),
-        Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => {
-            
-            // A fallback that happens silently makes "this build converted it"
-            // and "the external tool converted it" produce the same report, so
-            // the line is printed every time rather than behind a switch.
-            eprintln!("sigha: this file is being converted by the external tool, not by this build: {why}");
-        }
-    }
+        
+        // Our own path said why, by name, and that reason is the one the report
+        // repeats. A generic "the tool converted it" would hide the single fact
+        // that says how close this build is to doing the file itself.
+        Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => why,
+    };
     let bin = ffmpeg()?;
     let mut cmd = std::process::Command::new(&bin);
     cmd.args(["-y", "-loglevel", "error"]);
@@ -1173,7 +1187,7 @@ pub fn transcode(
     }
     cmd.args(["-c:a", "copy"]);
     cmd.arg(out);
-    run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT))
+    run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT)).map(|()| Did::Tool { why: declined })
 }
 
 #[cfg(test)]
