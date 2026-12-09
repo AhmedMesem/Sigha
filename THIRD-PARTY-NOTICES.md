@@ -61,3 +61,23 @@ Notes on the three families:
   openfontlicense.org. `LICENSES/NotoNaskhArabic-OFL.txt` is the `OFL.txt` published by
   notofonts/arabic, whose copyright line, "Copyright 2022 The Noto Project Authors", is the one
   embedded in both bundled files. The OFL 1.1 text itself does not change between releases.
+
+## Linux Libertine (test fixture)
+
+One font file, `fixtures/font/LinLibertine_R.otf` (505,280 bytes, sha256
+`057bbfa1ac76133c8ae596eff0baf1fd662b2b60e830e6d45cfec5d21489eda3`), is in the tree as a test
+fixture. It is the Linux Libertine Regular face, unmodified, and it is used only by
+`crates/sigha-base/tests/cff_oracle.rs`. It is an OpenType face with CFF outlines, which no
+other file here is, so it is the only input that runs the charstring interpreter. It is **not
+bundled into the program** and is not part of `assets/fonts`.
+
+Licence: the font's authors offer it under the GNU General Public License version 2 or later
+with the font exception, **and** under the SIL Open Font License 1.1. We use it under the SIL
+Open Font License 1.1. The Debian copyright file for the package, which carries the OFL-1.1
+text and the copyright line (© 2003-2009 Philipp H. Poll), is kept beside the font as
+`fixtures/font/LinLibertine-copyright.txt` (7,091 bytes, sha256
+`d1596e5ce3a19be004ca1882be66da33a121189bd18b62586bc8869327a61701`), unchanged. "Linux
+Libertine" is a Reserved Font Name of that font; the file is not modified and keeps its name.
+
+`fixtures/font/LinLibertine_R.oracle.txt` is ours: outlines taken from the font by a separate
+decoder so the test has an answer the reader did not give itself.
