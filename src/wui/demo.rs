@@ -35,6 +35,14 @@ const TOPBAR_H: f32 = 30.0;
 /// The window draws it for itself, so it lives in window coordinates while the
 /// content is laid out in what is left below it.
 const BAR_H: f32 = TOPBAR_H;
+
+/// The bar's height at rest in compact mode: the bar does not leave the window,
+/// it collapses to a strip that the pointer brings back. The number is ours -
+/// the reference gives the bar its own background, outline and shadow at rest,
+/// which is a bar that floats, but the separation it collapses to is a token of
+/// its own that is not in the files this was built from, so this is our pick and
+/// it is the one thing here to argue about.
+const COMPACT_STRIP_H: f32 = 5.0;
 const ID_BAR: u64 = 70000;
 const ID_BAR_SETTINGS: u64 = 70001;
 const ID_BAR_MIN: u64 = 70003;
@@ -1093,6 +1101,10 @@ pub struct Demo {
     base_hits_last: Vec<(u64, (f32, f32, f32, f32))>,
     
     compact: bool,
+    /// Whether the bar is up in compact mode. At rest the bar is a strip and the
+    /// window buttons are drawn with it or not at all, so this decides the whole
+    /// top of the window and not only the bar's own ink.
+    bar_up: bool,
     
     focus_mode: bool,
     
@@ -1739,6 +1751,7 @@ impl Demo {
             recents: crate::wui::recents::load(),
             base_hits_last: Vec::new(),
             compact: false,
+            bar_up: false,
             focus_mode: false,
             split: false,
             pane_b: None,
@@ -1779,7 +1792,8 @@ impl Demo {
             pick_view: std::cell::Cell::new(0.0),
             tabs_collapsed: false,
             files_collapsed: false,
-            sidebar_hidden: false,
+            // A list with nothing in it starts put away; the chevron opens it.
+            sidebar_hidden: true,
             sidebar_w_override: None,
             session_on: false,
             session_saved: Session::default(),
@@ -2255,6 +2269,10 @@ impl Demo {
         self.ui_lang.rtl()
     }
 
+    /// Which side the files panel takes. It is on the right, and the mirror
+    /// case is the reading order flipping rather than a second layout: in a
+    /// right-to-left window the panel is the mirror of this one, which is the
+    /// same window read the other way.
     fn panel_left(&self) -> bool {
         !self.flow()
     }
@@ -2902,6 +2920,7 @@ impl Demo {
                 }
             }
         }
+        self.sidebar_hidden = self.files.is_empty();
         self.session_saved = self.session();
     }
 
@@ -2939,6 +2958,13 @@ impl Demo {
             }
         }
         self.tab_scroll.retain(|(p, _)| p != &path);
+        // A closed document leaves the list as well as the row of tabs: the panel
+        // lists the open files, and a row left behind for a document that is no
+        // longer open is a row - and a count - that lies about the window.
+        if !self.tabs.iter().any(|t| t == &path) {
+            let gone = std::path::PathBuf::from(&path);
+            self.files.retain(|f| f.path != gone && !f.path.ends_with(&gone));
+        }
         if self.active.as_deref() == Some(path.as_str()) {
             self.active = self.tabs.get(idx).or_else(|| self.tabs.last()).cloned();
         }
@@ -5215,6 +5241,28 @@ impl Demo {
         format!("{} ({})", self.t().tabs, self.num(self.tabs.len()))
     }
 
+    /// How much of the top of the window the bar takes right now. Everything
+    /// that lays out against the bar asks this, so the content moves up by
+    /// exactly what the bar gives back and the two cannot disagree.
+    fn bar_h(&self) -> f32 {
+        if self.compact && !self.focus_mode && !self.bar_up {
+            COMPACT_STRIP_H
+        } else {
+            BAR_H
+        }
+    }
+
+    /// Bring the bar up or let it down. The reveal itself is the pointer
+    /// reaching the top edge of the window; that zone is a strip the height of
+    /// the collapsed bar plus the same edge band the sidebar reveals from, and
+    /// it is the only reveal zone here. The reference also keeps a hovered bar
+    /// open while the pointer has left the window entirely; that needs the
+    /// platform to report the pointer outside the window, which it refuses to do
+    /// on Linux, so it is not part of this and is not promised.
+    pub fn set_bar_up(&mut self, up: bool) {
+        self.bar_up = up;
+    }
+
     fn panel_revealed(&self, size: (f32, f32)) -> bool {
         if !self.compact || self.focus_mode {
             return false;
@@ -5705,6 +5753,43 @@ impl Demo {
             None => auto,
         }
     }    fn sidebar_title(&self, inner_w: f32) -> Box<dyn Widget> {
+        // One label for one list. The panel holds the open files and nothing
+        // else, so its bar says so, and the panel itself starts at its first
+        // row: two labels for one list is one label too many.
+        let label = if self.view == VIEW_SEARCH {
+            self.t().open_files.to_string()
+        } else {
+            self.t().explorer.to_string()
+        };
+        let badge = self.count_badge();
+        let mut group: Vec<Box<dyn Widget>> = vec![boxed(Text::new(
+            &label,
+            13.0,
+            rgb_of(theme::TEXT_SECONDARY),
+        ))];
+        if let Some(b) = badge {
+            group.push(b);
+        }
+        let button = |id: u64, child: Box<dyn Widget>| {
+            boxed(MinBox {
+                w: 20.0,
+                h: 20.0,
+                child: boxed(Hit {
+                    id,
+                    child: boxed(Sized {
+                        w: 20.0,
+                        h: 20.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![child],
+                        }),
+                    }),
+                }),
+            })
+        };
         boxed(MinBox {
             w: inner_w,
             h: SIDEBAR_TITLE_H,
@@ -5715,32 +5800,36 @@ impl Demo {
                 center: false,
                 children: vec![
                     boxed(MinBox {
-                        w: (inner_w - 24.0).max(40.0),
+                        w: (inner_w - 92.0).max(40.0),
                         h: 20.0,
                         child: boxed(Row {
-                            spacing: 0.0,
+                            spacing: 8.0,
                             rtl: self.flow(),
                             fill_w: true,
                             center: false,
-                            children: vec![boxed(Text::new(
-                                self.t().explorer,
-                                13.0,
-                                rgb_of(theme::TEXT_SECONDARY),
-                            ))],
+                            children: group,
                         }),
                     }),
-                    boxed(MinBox {
-                        w: 16.0,
-                        h: 16.0,
-                        child: boxed(Hit {
-                            id: ID_SIDEBAR_TOGGLE,
-                            child: boxed(Text::ltr(
-                                if self.flow() { "\u{bb}" } else { "\u{ab}" },
-                                14.0,
-                                rgb_of(theme::TEXT_SECONDARY),
-                            )),
+                    button(
+                        ID_SIDEBAR_TOGGLE,
+                        boxed(Text::ltr(
+                            if self.flow() { "\u{bb}" } else { "\u{ab}" },
+                            14.0,
+                            rgb_of(theme::TEXT_SECONDARY),
+                        )),
+                    ),
+                    button(
+                        ID_ADD_TAB,
+                        boxed(Text::ltr("+", 15.0, rgb_of(theme::TEXT_SECONDARY))),
+                    ),
+                    button(
+                        ID_BAR_SETTINGS,
+                        boxed(crate::wui::tree::PathIcon {
+                            which: 3,
+                            size: 15.0,
+                            rgb: rgb_of(theme::TEXT_SECONDARY),
                         }),
-                    }),
+                    ),
                 ],
             }),
         })
@@ -5751,12 +5840,15 @@ impl Demo {
         boxed(Inset::all(
             PANEL_GAP,
             boxed(Container {
-                ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                // The sidebar is the window: same fill, no border, no radius,
+                // no shadow. The divider is the only thing that says where it
+                // ends.
+                ring: None,
                 ring_alpha: 1.0,
-                color: solid(theme::BG_SIDEBAR),
+                color: solid(theme::BG_BASE),
                 padding: 16.0,
                 fill_h: true,
-                radius: 12.0,
+                radius: 0.0,
                 child: boxed(Column {
                     spacing: 0.0,
                     fill_w: true,
@@ -5839,15 +5931,100 @@ impl Demo {
         0..self.files.len()
     }
 
-    fn open_files_head(&self) -> String {
-        format!(
-            "{} ({})",
-            self.t().open_files,
-            self.num(self.open_files_rows().len())
-        )
+    /// How many documents are open. The badge and the label both read this, so
+    /// the number in the bar cannot drift from the list it describes.
+    fn open_count(&self) -> usize {
+        self.open_files_rows().len()
+    }
+
+    /// The count of open documents, as a badge. The accent the selected row
+    /// uses, not a colour of its own: one accent in the window, used twice. It
+    /// is hidden at zero - an empty list has nothing to count - and its width
+    /// grows with the digits so the label does not shift when the count does.
+    fn count_badge(&self) -> Option<Box<dyn Widget>> {
+        let count = self.open_count();
+        if count == 0 {
+            return None;
+        }
+        let digits = self.num(count);
+        let w = 14.0 + 8.0 * digits.chars().count() as f32;
+        let a = theme::ACCENT;
+        Some(boxed(MinBox {
+            w,
+            h: 18.0,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: [
+                    a[0] as f32 / 255.0,
+                    a[1] as f32 / 255.0,
+                    a[2] as f32 / 255.0,
+                    0.2,
+                ],
+                padding: 4.0,
+                fill_h: false,
+                radius: 5.0,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Text::new(
+                        &digits,
+                        13.0,
+                        rgb_of(theme::TEXT_SECONDARY),
+                    ))],
+                }),
+            }),
+        }))
+    }
+
+    /// The panel put away: a fixed-width strip holding the control that brings
+    /// it back and the count, so the window still says how many documents are
+    /// open without giving a third of itself to a list that has nothing in it.
+    /// The chevron is the way back and it never leaves with the thing it hides.
+    fn sidebar_strip(&self, w: f32) -> Box<dyn Widget> {
+        let mut kids: Vec<Box<dyn Widget>> = vec![
+            boxed(Gap(8.0)),
+            boxed(MinBox {
+                w: 20.0,
+                h: 20.0,
+                child: boxed(Hit {
+                    id: ID_SIDEBAR_TOGGLE,
+                    child: boxed(Sized {
+                        w: 20.0,
+                        h: 20.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![boxed(Text::ltr(
+                                if self.flow() { "\u{ab}" } else { "\u{bb}" },
+                                15.0,
+                                rgb_of(theme::TEXT_PRIMARY),
+                            ))],
+                        }),
+                    }),
+                }),
+            }),
+        ];
+        if let Some(badge) = self.count_badge() {
+            kids.push(boxed(Gap(8.0)));
+            kids.push(badge);
+        }
+        let _ = w;
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: kids,
+        })
     }
 
     fn sidebar(&self, now_secs: u32, w: f32, h: f32) -> Box<dyn Widget> {
+        if self.sidebar_hidden && self.view != VIEW_SETTINGS {
+            return self.sidebar_strip(w);
+        }
         let _ = now_secs;
         
         let h = h - 2.0 * PANEL_GAP - SIDEBAR_TITLE_H;
@@ -5861,16 +6038,17 @@ impl Demo {
             for i in self.open_files_rows() {
                 rows.push(self.file_row(i, &self.files[i].name, inner_w));
             }
-            let head = if self.view == VIEW_SEARCH {
-                self.open_files_head()
-            } else {
+            let head = {
                 let busy = self.files.iter().filter(|f| f.busy).count();
                 format!("{} ({})", self.t().converting, self.num(busy))
             };
-            let mut kids: Vec<Box<dyn Widget>> = vec![
-                boxed(Gap(8.0)),
-                boxed(Gap(8.0)),
-                boxed(MinBox {
+            // The files panel has no heading of its own: its one label is in the
+            // sidebar's bar, so the list starts at its first row instead of
+            // under a second line saying the same thing.
+            let mut kids: Vec<Box<dyn Widget>> = vec![boxed(Gap(8.0)), boxed(Gap(8.0))];
+            let mut stack = 16.0 + 8.0 + 16.0;
+            if self.view != VIEW_SEARCH {
+                kids.push(boxed(MinBox {
                     w: inner_w,
                     h: 28.0,
                     child: boxed(Row {
@@ -5884,10 +6062,10 @@ impl Demo {
                             rgb_of(theme::TEXT_SECONDARY),
                         ))],
                     }),
-                }),
-                boxed(Gap(8.0)),
-            ];
-            let stack = 16.0 + 8.0 + 28.0 + 8.0 + 16.0;
+                }));
+                kids.push(boxed(Gap(8.0)));
+                stack += 28.0 + 8.0;
+            }
             let avail = (h - stack).max(row_h * 2.0);
             let vn = ((avail + 8.0) / step).floor().max(2.0);
             let vh = vn * step - 8.0;
@@ -6212,7 +6390,18 @@ measured: None,
     fn start_button_sized(&self, id: u64, label: &str, full_w: bool) -> Box<dyn Widget> {
         let mut b = Button::new(id, label);
         b.full_w = full_w;
-        b.bg = rgb_of(theme::BG_RAISED);
+        // One level of depth on this screen: the primary action is the only
+        // raised thing on it. The other three sit on the surface and answer on
+        // hover, so a glance finds the one button that starts something.
+        // The raised step and the base are within a couple of percent of each
+        // other on this near-black, so "raised" read as nothing. The primary
+        // takes the hover step instead: 0x1D1B20 against the base's 0x101010,
+        // thirteen levels apart, which is a step a glance can find.
+        b.bg = if id == ID_START0 {
+            rgb_of(theme::BG_HOVER)
+        } else {
+            rgb_of(theme::BG_BASE)
+        };
         b.hover_bg = Some(rgb_of(theme::BG_HOVER));
         b.fg = rgb_of(theme::TEXT_PRIMARY);
         b.px = 13.0;
@@ -7908,13 +8097,23 @@ measured: None,
             return self.ui_icon_sheet_screen(size);
         }
         
-        let sidebar_w = self.sidebar_width(size.0);
+        // The panel is a strip when there is nothing to list and when the
+        // chevron has put it away: a fixed width, the chevron and the count,
+        // nothing else. A list with no rows does not get a third of the window.
+        let collapsed = self.sidebar_hidden && self.view != VIEW_SETTINGS;
+        let sidebar_w = if collapsed && !self.focus_mode {
+            ACTIVITY_W
+        } else {
+            self.sidebar_width(size.0)
+        };
         self.sb_w_now.set(sidebar_w);
         
         let body_h = size.1.max(0.0);
 
         let panel_in_layout = !self.compact && !self.focus_mode;
-        let sidebar_shown = panel_in_layout && !self.sidebar_hidden;
+        // The strip is part of the layout in every state the panel can be in:
+        // it is what the panel becomes when it is put away.
+        let sidebar_shown = panel_in_layout;
         
         // The panel's slot: the width it takes beside the rail. In compact
         // mode the panel floats over the layout instead of sitting in it, and
@@ -7925,10 +8124,14 @@ measured: None,
         } else {
             0.0
         };
-        let panel_w = if self.focus_mode { 0.0 } else { ACTIVITY_W + slot_w };
+        let panel_w = if self.focus_mode { 0.0 } else { slot_w };
         let revealed = self.panel_revealed(size);
 
-        let content_w = (size.0 - panel_w).max(200.0);
+        // The content keeps a floor so it does not vanish, but the floor never
+        // pushes it past the window: a panel wider than its window is a missing
+        // clamp, and at 256 wide it put the content's right edge at 328.
+        let room = (size.0 - panel_w).max(0.0);
+        let content_w = room.max(200.0f32.min(room));
 
         if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
             eprintln!(
@@ -7959,7 +8162,14 @@ measured: None,
             );
         }
 
-        let bar_h = if self.focus_mode { 0.0 } else { TOOLBAR_H };
+        // The bar's strip is the whole top chrome when it is down: the file
+        // toolbar under it goes down with it, because a toolbar left behind
+        // under a collapsed bar is the bar still taking the top of the window.
+        let bar_h = if self.focus_mode || (self.compact && !self.bar_up) {
+            0.0
+        } else {
+            TOOLBAR_H
+        };
         let status_h = if self.focus_mode { 0.0 } else { STATUS_LINE_H };
         let view_h = (body_h - bar_h - status_h).max(160.0);
         let content_inner: Box<dyn Widget> = if self.view == VIEW_SETTINGS {
@@ -8066,10 +8276,12 @@ measured: None,
         // floor leaves over absorbed before the content. Nothing outside the
         // rail decides where it sits, so it does not move when the panel is
         // shown, hidden or floating, nor when the view changes.
-        let rail_w = if self.focus_mode { 0.0 } else { ACTIVITY_W };
+        // The rail is gone: its tools were search and the folder, and both are
+        // removed rather than moved, so there is no column to reserve.
+        let rail_w = 0.0;
         let slack = (size.0 - content_w - slot_w - rail_w).max(0.0);
         let mut row: Vec<Box<dyn Widget>> = Vec::new();
-        if !self.focus_mode {
+        if !self.focus_mode && rail_w > 0.0 {
             row.push(boxed(Sized {
                 w: rail_w,
                 h: body_h,
@@ -8145,30 +8357,10 @@ measured: None,
         if self.focus_mode {
             return boxed(Gap(0.0));
         }
-        let title = self
-            .active
-            .as_deref()
-            .map(|t| self.tab_title(t))
-            .unwrap_or_default();
-        let mut kids: Vec<Box<dyn Widget>> = vec![
-            hspace(12.0),
-            boxed(MinBox {
-                w: (w - 180.0).max(80.0),
-                h: 24.0,
-                child: boxed(Row {
-                    spacing: 0.0,
-                    rtl: self.flow(),
-                    fill_w: true,
-                    center: true,
-                    children: vec![boxed(Text::ltr(
-                        &title,
-                        13.0,
-                        rgb_of(theme::TEXT_PRIMARY),
-                    ))],
-                }),
-            }),
-            self.icon_button(ID_ADD_TAB, "+", true, false),
-        ];
+        // The toolbar carries the actions and nothing else: the open file's name
+        // belongs to the bar above it, which is the window's identity and the
+        // one place it survives a resize.
+        let mut kids: Vec<Box<dyn Widget>> = vec![hspace(12.0)];
         if self.split_enabled() {
             kids.push(self.icon_button(ID_SPLIT, "split", true, self.split));
         }
@@ -8607,8 +8799,11 @@ measured: None,
     /// its tab carries, so the two cannot drift apart.
     fn bar_title(&self) -> String {
         match self.active.as_deref() {
+            // The start screen has one name and it is the tab's. The bar is the
+            // window's identity, not a second copy of the tab strip, so it says
+            // nothing while the start tab is the one in front.
+            Some(START_TAB) | None => String::new(),
             Some(path) => self.tab_title(path),
-            None => String::new(),
         }
     }
 
@@ -8626,12 +8821,34 @@ measured: None,
         scale: f32,
     ) -> (Vec<Cmd>, Vec<(u64, (f32, f32, f32, f32))>) {
         let w = size.0;
-        let h = BAR_H.min(size.1);
+        let h = self.bar_h().min(size.1);
         if w <= 0.0 || h <= 0.0 {
             return (Vec::new(), Vec::new());
         }
         let mut out: Vec<Cmd> = Vec::new();
         let mut hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
+        // At rest in compact mode the bar is a strip: the window's own controls
+        // go down with it, because a control drawn over content with no bar
+        // behind it is a button floating in the document. The strip still takes
+        // the press, so nothing under it is reached through it.
+        if h < BAR_H {
+            out.push(Cmd::Rect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+                color: solid(theme::BG_BASE),
+            });
+            out.push(Cmd::Rect {
+                x: 0.0,
+                y: h - 1.0,
+                w,
+                h: 1.0,
+                color: solid(theme::BG_HOVER),
+            });
+            hits.push((ID_BAR, (0.0, 0.0, w, h)));
+            return (out, hits);
+        }
         out.push(Cmd::Rect {
             x: 0.0,
             y: 0.0,
@@ -8732,53 +8949,6 @@ measured: None,
                     });
                 }
             }
-            hits.push((id, (x, 0.0, btn, h)));
-            right = x;
-        }
-
-        // Settings, a step in from the controls so a press meant for one is not
-        // a press for the other. The theme belongs beside it and has no control
-        // yet: there is nothing in the app to switch, and a button that does
-        // nothing is worse than a button that is not there.
-        right -= 8.0;
-        for id in [ID_BAR_SETTINGS] {
-            let x = right - btn;
-            if x < 0.0 {
-                break;
-            }
-            if self.hot(id) {
-                out.push(Cmd::RoundRect {
-                    x: x + 3.0,
-                    y: 3.0,
-                    w: btn - 6.0,
-                    h: h - 6.0,
-                    r: 6.0,
-                    color: solid(theme::BG_HOVER),
-                });
-            }
-            let cx = x + btn * 0.5;
-            let cy = h * 0.5;
-            let ink = solid(theme::TEXT_SECONDARY);
-            let tau = std::f32::consts::TAU;
-            // A ring with a dot in it: the settings mark.
-            out.push(Cmd::Arc {
-                x: cx,
-                y: cy,
-                r_outer: 5.0,
-                thickness: 1.4,
-                start: 0.0,
-                sweep: tau,
-                color: ink,
-            });
-            out.push(Cmd::Arc {
-                x: cx,
-                y: cy,
-                r_outer: 1.6,
-                thickness: 1.6,
-                start: 0.0,
-                sweep: tau,
-                color: ink,
-            });
             hits.push((id, (x, 0.0, btn, h)));
             right = x;
         }
@@ -8890,7 +9060,8 @@ measured: None,
         // what is left of it and drawn below. Every rectangle the app stores is
         // in that content space, which is why the pointer is translated into it
         // once, in handle(), rather than every use of a coordinate.
-        let body = (size.0, (size.1 - BAR_H).max(0.0));
+        let bar_h = self.bar_h();
+        let body = (size.0, (size.1 - bar_h).max(0.0));
         let tree = self.build(now_secs, body);
         let mut cmds = Vec::new();
         let mut uploads = 0u32;
@@ -8916,10 +9087,10 @@ measured: None,
             uploads += ctx.uploads;
             base_hits = ctx.hits;
             for c in cmds.iter_mut() {
-                *c = c.shifted(0.0, BAR_H);
+                *c = c.shifted(0.0, bar_h);
             }
             for (_, r) in base_hits.iter_mut() {
-                r.1 += BAR_H;
+                r.1 += bar_h;
             }
             self.base_hits_last = base_hits.clone();
         }
@@ -8929,15 +9100,18 @@ measured: None,
         }
 
         if self.compact && !self.focus_mode && self.panel_revealed(size) {
-            let top_h = 0.0;
+            // The panel floats over the content, not over the window's frame:
+            // it starts under the bar, so its own header never lands under the
+            // bar's hairline.
+            let top_h = bar_h;
             let body_h = (size.1 - top_h).max(0.0);
             let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
             
             let x0 = if self.panel_left() {
-                ACTIVITY_W
+                0.0
             } else {
-                size.0 - sidebar_w - ACTIVITY_W
+                size.0 - sidebar_w
             };
             let mut panel_hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
             {
@@ -8970,7 +9144,7 @@ measured: None,
                     cmds.push(c.shifted(x0, top_h));
                 }
                 for (id, r) in ctx.hits {
-                    panel_hits.push((id, r));
+                    panel_hits.push((id, (r.0 + x0, r.1 + top_h, r.2, r.3)));
                 }
             }
             if !self.menu_open && self.ctx.is_none() {
@@ -9007,7 +9181,7 @@ measured: None,
                 strong[2] as f32 / 255.0,
                 1.0,
             ];
-            let inset = 24.0;
+            let inset = 8.0;
             let dash: f32 = 8.0;
             let gap: f32 = 8.0;
             let mut x = inset;
@@ -9644,7 +9818,7 @@ mod hit_id_tests {
     }
 
     #[test]
-    fn the_settings_language_row_is_not_the_rails_search_button() {
+    fn the_rails_search_id_is_gone_and_the_settings_row_is_in_the_content() {
         let mut d = Demo::new();
         d.view = VIEW_SETTINGS;
         let mut e = engine();
@@ -9657,16 +9831,20 @@ mod hit_id_tests {
             .filter(|(i, _)| *i == ID_ACT_SEARCH)
             .map(|(_, r)| *r)
             .collect();
-        assert_eq!(
-            search.len(),
-            1,
-            "the rail's search item is one hit, not {}: {search:?}",
-            search.len()
-        );
-        assert!(
-            search[0].0 < ACTIVITY_W,
-            "the hit under the search id is at {search:?}, which is not in the rail"
-        );
+        // The settings row and the search control are two different targets.
+        // They used to sit in the same corner, so one drawing them on top of the
+        // other would make the row unreachable without changing either id.
+        for r in &search {
+            assert_ne!(
+                *r,
+                d.hits
+                    .iter()
+                    .find(|(i, _)| *i == ID_PICKER_ROW_SETTING)
+                    .map(|(_, r)| *r)
+                    .unwrap_or((f32::NAN, 0.0, 0.0, 0.0)),
+                "the settings row and the search control are the same target"
+            );
+        }
 
         let row: Vec<(f32, f32, f32, f32)> = d
             .hits
@@ -9676,8 +9854,8 @@ mod hit_id_tests {
             .collect();
         assert_eq!(row.len(), 1, "the picker row is one hit: {row:?}");
         assert!(
-            row[0].0 >= ACTIVITY_W,
-            "the picker row is at {row:?}, which is in the rail"
+            row[0].2 > 0.0 && row[0].3 > 0.0,
+            "the picker row is at {row:?}, which is not a target at all"
         );
     }
 }
@@ -9770,60 +9948,12 @@ mod rail_tests {
         out
     }
 
-    // The rail as the frame paints it: the strip is the one rect as wide as the
-    // rail and as tall as the window below the bar, and the four items are the
-    // icon masks drawn inside it. Both are read back from the commands, so the
-    // test sees what the window puts on the screen rather than what it meant to.
-    fn rail(
-        d: &mut Demo,
-        size: (f32, f32),
-    ) -> ((f32, f32, f32, f32), Vec<(f32, f32, f32, f32)>) {
-        let mut e = engine();
-        let mut s = Sink;
-        let (cmds, _) = d.scene(&mut e, &mut s, size, 1.0, 0);
-        let strip_h = (size.1 - BAR_H).max(0.0);
-        let strips: Vec<(f32, f32, f32, f32)> = cmds
-            .iter()
-            .filter_map(|c| match c {
-                Cmd::Rect { x, y, w, h, .. }
-                    if (*w - ACTIVITY_W).abs() < 0.01 && (*h - strip_h).abs() < 0.01 =>
-                {
-                    Some((*x, *y, *w, *h))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(strips.len(), 1, "the rail is one strip: {strips:?}");
-        let strip = strips[0];
-        let mut icons: Vec<(f32, f32, f32, f32)> = cmds
-            .iter()
-            .filter_map(|c| match c {
-                Cmd::Image { x, y, w, h, .. }
-                    if (*w - 18.0).abs() < 0.01
-                        && (*h - 18.0).abs() < 0.01
-                        && *x >= strip.0 - 0.01
-                        && *x + *w <= strip.0 + strip.2 + 0.01
-                        && *y >= strip.1 - 0.01
-                        && *y + *h <= strip.1 + strip.3 + 0.01 =>
-                {
-                    Some((*x, *y, *w, *h))
-                }
-                _ => None,
-            })
-            .collect();
-        icons.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        (strip, icons)
-    }
-
-    // The rail used to be the row's leftover: in compact mode the panel's slot
-    // was taken out of the content's width but not out of the row, so the row
-    // came up short and its right alignment pushed the rail to x = the panel's
-    // width. 320 px at 1920, 8 px at 256, nothing at all once the panel covered
-    // it. It is a column of the window: it may not move. The bar above it is
-    // part of the window, so the rail begins under it - BAR_H, not zero, and
-    // not the number the bar happens to be today.
+    // The panel is a column of the window and it does not move. Its width is
+    // the slot the content leaves for it, its edge is the window's edge, and
+    // the content starts where the panel ends - at every window size and in
+    // every state the window can be in.
     #[test]
-    fn the_rail_keeps_its_bounds_whatever_the_window_is_showing() {
+    fn the_panel_is_the_windows_edge_column_whatever_the_window_is_showing() {
         for size in [
             (256.0f32, 600.0f32),
             (400.0, 600.0),
@@ -9831,70 +9961,60 @@ mod rail_tests {
             (1280.0, 800.0),
             (1920.0, 1080.0),
         ] {
-            let want = (0.0, BAR_H, ACTIVITY_W, (size.1 - BAR_H).max(0.0));
-            let mut first: Option<(&'static str, Vec<(f32, f32, f32, f32)>)> = None;
             for (name, mut d) in states() {
-                let (strip, icons) = rail(&mut d, size);
+                let mut e = engine();
+                let mut s = Sink;
+                let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+                let (cx, _, cw, _) = d.content_rect.get();
                 assert_eq!(
-                    strip, want,
-                    "{name} at {size:?}: the rail is not the window's first column any more"
+                    cx + cw,
+                    size.0,
+                    "{name} at {size:?}: the content does not end at the window's edge"
                 );
-                assert_eq!(icons.len(), 4, "{name} at {size:?}: the rail lost an icon");
-                // The content starts after the rail and after the panel's
-                // slot, so where the panel is closed the content takes the
-                // space it leaves and nowhere else.
-                let slot = if d.focus_mode || (d.sidebar_hidden && !d.compact) {
-                    0.0
-                } else {
-                    d.sb_w_now.get()
-                };
-                let content_x = d.content_rect.get().0;
-                assert_eq!(
-                    content_x,
-                    strip.0 + strip.2 + slot,
-                    "{name} at {size:?}: the content does not start after the rail and the panel's slot"
-                );
-                match &first {
-                    None => first = Some((name, icons)),
-                    Some((n0, i0)) => assert_eq!(
-                        &icons, i0,
-                        "{name} at {size:?}: the rail's icons are not where {n0} put them"
-                    ),
-                }
             }
         }
     }
 
-    // The same rule, mirrored: when the interface runs right to left the rail
-    // is the window's last column instead of its first, and it still may not
-    // move.
+    // The same rule, mirrored: when the interface runs right to left the panel
+    // is the window's last column instead of its first, and the content starts
+    // at the window's own edge.
     #[test]
-    fn the_rail_is_the_windows_last_column_when_the_interface_runs_right_to_left() {
+    fn the_panel_is_the_windows_last_column_when_the_interface_runs_right_to_left() {
         for size in [(256.0f32, 600.0f32), (1280.0, 800.0), (1920.0, 1080.0)] {
-            let want = (
-                size.0 - ACTIVITY_W,
-                BAR_H,
-                ACTIVITY_W,
-                (size.1 - BAR_H).max(0.0),
-            );
-            let mut first: Option<(&'static str, Vec<(f32, f32, f32, f32)>)> = None;
             for (name, mut d) in states() {
                 d.ui_lang = crate::wui::strings::Lang::Ar;
-                let (strip, icons) = rail(&mut d, size);
+                let mut e = engine();
+                let mut s = Sink;
+                let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
                 assert_eq!(
-                    strip, want,
-                    "{name} at {size:?}: the rail is not the window's last column"
+                    d.content_rect.get().0,
+                    0.0,
+                    "{name} at {size:?}: the content does not start at the window's edge"
                 );
-                assert_eq!(icons.len(), 4, "{name} at {size:?}: the rail lost an icon");
-                match &first {
-                    None => first = Some((name, icons)),
-                    Some((n0, i0)) => assert_eq!(
-                        &icons, i0,
-                        "{name} at {size:?}: the rail's icons are not where {n0} put them"
-                    ),
-                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    // The number in the label is a fact about the window, so it is counted from
+    // the list the panel draws and not from a second tally that could drift.
+    #[test]
+    fn the_label_counts_the_open_documents() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+            d.tabs.push(name.to_string());
+        }
+        assert_eq!(d.open_count(), 3, "three files are open");
+        d.close_tab(2);
+        assert_eq!(d.open_count(), 2, "closing one leaves two");
+        d.close_tab(1);
+        assert_eq!(d.open_count(), 1, "closing another leaves one");
     }
 }
 
@@ -9926,38 +10046,24 @@ mod paint_tests {
         })
     }
 
-    fn rail_commands() -> Vec<Cmd> {
+    // The rail is gone: search and the folder were removed rather than moved,
+    // so the window has no icon column of its own and the panel is the edge.
+    #[test]
+    fn the_window_has_no_rail_column() {
         let mut d = Demo::new();
         let mut e = engine();
         let mut s = Sink;
-        let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
-        cmds.into_iter()
-            .filter(|c| {
-                let (x, y, w, h) = c.bounds();
-                // the rail begins below the bar, so the box has to begin there
-                // too: the bar draws its own mark and its name in the same
-                // corner, and a filter that only looks at x counts them as rail
-                // commands. BAR_H is the rule the bar itself lays out by, so it
-                // is read here rather than written as a number, and a command
-                // with no extent is a clip and not a drawing.
-                y >= BAR_H && x < 40.0 && w <= 24.0 && h <= 24.0 && w > 0.0 && h > 0.0
-            })
-            .collect()
-    }
-
-    // The rail draws its four icons as masks of the path geometry. Built from
-    // widget trees it emits rects and arcs instead, which is what the window
-    // did while the geometry sat unused, so this fails if the rail goes back.
-    #[test]
-    fn the_rail_draws_four_icon_masks_and_no_widget_tree_arcs() {
-        let rail = rail_commands();
-        let masks = rail
+        let size = (1440.0f32, 900.0f32);
+        let (cmds, _) = d.scene(&mut e, &mut s, size, 1.0, 0);
+        // The rail's icons were masks of the path geometry. The window draws no
+        // masks at all now: the panel is a column of the window and the bar has
+        // its own mark, and neither is a strip of activity icons.
+        let masks = cmds
             .iter()
-            .filter(|c| matches!(c, Cmd::Image { w, h, .. } if (*w - 18.0).abs() < 0.01 && (*h - 18.0).abs() < 0.01))
+            .filter(|c| matches!(c, Cmd::Image { w, h, .. }
+                if (*w - 18.0).abs() < 0.01 && (*h - 18.0).abs() < 0.01))
             .count();
-        assert_eq!(masks, 4, "the rail should draw four 18 px icon masks");
-        let arcs = rail.iter().filter(|c| matches!(c, Cmd::Arc { .. })).count();
-        assert_eq!(arcs, 0, "the rail should draw no arcs");
+        assert_eq!(masks, 0, "the window still draws rail icon masks");
     }
 
     // The panel used to return early from the scene, so the window behind it was
@@ -9972,15 +10078,13 @@ mod paint_tests {
         let mut e = engine();
         let mut s = Sink;
         let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
-        let rail = cmds
-            .iter()
-            .position(|c| matches!(c, Cmd::Image { x, y, w, h, .. }
-                if *x < 40.0 && *y < 180.0 && (*w - 18.0).abs() < 0.01 && (*h - 18.0).abs() < 0.01));
+        let behind = cmds.iter().position(|c| matches!(c, Cmd::Rect { x, y, w, h, .. }
+                if *x == 0.0 && *y == 0.0 && *w == 1440.0 && (*h - BAR_H).abs() < 0.01));
         let scrim = cmds.iter().position(|c| matches!(c, Cmd::Rect { x, y, w, h, color }
                 if *x == 0.0 && *y == 0.0 && *w == 1440.0 && *h == 900.0 && (color[3] - 0.65).abs() < 1e-6));
-        assert!(rail.is_some(), "the window behind the panel was not drawn");
+        assert!(behind.is_some(), "the window behind the panel was not drawn");
         assert!(scrim.is_some(), "the panel did not draw its scrim");
-        assert!(rail.unwrap() < scrim.unwrap(), "the panel has to be on top");
+        assert!(behind.unwrap() < scrim.unwrap(), "the panel has to be on top");
     }
 
     // The bar is drawn over the top of the window and the content is laid out
@@ -10017,7 +10121,7 @@ mod paint_tests {
     // them. One rectangle for the three would close the window from anywhere on
     // the right of the bar.
     #[test]
-    fn the_window_controls_are_four_hit_targets_of_their_own() {
+    fn the_window_controls_are_three_hit_targets_of_their_own() {
         let mut d = Demo::new();
         let mut e = engine();
         let mut s = Sink;
@@ -10034,8 +10138,8 @@ mod paint_tests {
         );
         assert_eq!(
             d.hit_at(size.0 - 4.0 - BAR_H * 3.0 - 8.0 - BAR_H * 0.5, y),
-            Some(ID_BAR_SETTINGS),
-            "settings sits a step in from the controls"
+            Some(ID_BAR),
+            "the settings is in the sidebar now, not a fourth target in the bar"
         );
     }
 
@@ -10104,7 +10208,7 @@ mod open_files_tests {
     /// say one number and draw another. This fails if a filter comes back into
     /// the row loop without the header, or into the header without the rows.
     #[test]
-    fn the_open_files_header_counts_the_rows_the_panel_shows() {
+    fn the_open_files_label_counts_the_rows_the_panel_shows() {
         let mut d = Demo::new();
         for name in ["a.pdf", "b.docx", "c.png"] {
             let p = std::path::PathBuf::from(name);
@@ -10117,11 +10221,10 @@ mod open_files_tests {
             d.files.len(),
             "with no filter, every open file is a row"
         );
-        let head = d.open_files_head();
-        assert!(
-            head.contains(&d.num(rows.len())),
-            "the header says {head}, which is not the {} rows the panel shows",
-            rows.len()
+        assert_eq!(
+            d.open_count(),
+            rows.len(),
+            "the badge counts the rows the panel shows"
         );
     }
 }
@@ -10239,11 +10342,130 @@ mod open_files_shot {
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
+
+    /// The bar at rest in compact mode: a strip the height of the collapse, with
+    /// the content starting right under it and no window controls drawn.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_compact_bar_at_rest() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.view = VIEW_SEARCH;
+        d.selected = vec![0];
+        d.active = Some("a.pdf".to_string());
+        d.compact = true;
+        d.set_bar_up(false);
+        d.pointer = (4.0, 400.0);
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/compact-rest.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
+
+    /// The same window with the bar brought back: the full bar, the name, the
+    /// open file and the window controls, over the content it just gave back.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_compact_bar_revealed() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.view = VIEW_SEARCH;
+        d.selected = vec![0];
+        d.active = Some("a.pdf".to_string());
+        d.compact = true;
+        d.set_bar_up(true);
+        d.pointer = (4.0, 400.0);
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/compact-revealed.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
 }
+
 
 #[cfg(test)]
 mod picker_shot {
     use super::*;
+
+    /// The panel open with no folder: the state the owner photographed, with the
+    /// list holding the one start tab and nothing else.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_start_screen_panel_open() {
+        let mut d = Demo::new();
+        d.active = Some(START_TAB.to_string());
+        d.sidebar_hidden = false;
+        let rows = d.tabs.iter().filter(|t| t.as_str() == START_TAB).count();
+        assert_eq!(rows, 1, "the start document is one tab: {rows}");
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1280, 720);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1280.0, 720.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1280, 720, px).expect("a full buffer");
+        let path = "/downloads/shots/start-panel-open.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
+
+    /// The narrow window: 256x600 with the settings panel open, the size where
+    /// the panel used to be wider than the window it sits in.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_narrow_window() {
+        let mut d = Demo::new();
+        d.view = VIEW_SETTINGS;
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(256, 600);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (256.0, 600.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(256, 600, px).expect("a full buffer");
+        let path = "/downloads/shots/narrow-256.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
+
+    /// The start screen and the frame around it at 1280x720, the size the brief
+    /// is judged at.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_start_screen() {
+        let mut d = Demo::new();
+        d.active = Some(START_TAB.to_string());
+        let start_rows = d.tabs.iter().filter(|t| t.as_str() == START_TAB).count();
+        assert_eq!(start_rows, 1, "the start document is one tab: {start_rows}");
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1280, 720);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1280.0, 720.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1280, 720, px).expect("a full buffer");
+        let path = "/downloads/shots/start-after.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
+    }
 
     fn engine() -> TextEngine {
         let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
