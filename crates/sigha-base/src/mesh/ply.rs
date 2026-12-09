@@ -47,6 +47,8 @@ impl Ty {
             Ty::F64 => 8,
         }
     }
+    // Body::number cuts b to exactly ty.size() bytes, so every index below is in bounds.
+    #[allow(clippy::indexing_slicing)]
     fn value(self, b: &[u8], big_endian: bool) -> f64 {
         let four = |b: &[u8]| -> [u8; 4] { [b[0], b[1], b[2], b[3]] };
         let eight = |b: &[u8]| -> [u8; 8] { [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]] };
@@ -120,6 +122,9 @@ enum Encoding {
 }
 
 /// The header, and the offset of the first byte of the body.
+// nl comes from position() on rest, and lines holds at least the "ply" line checked above,
+// so every slice end here is one the search already proved.
+#[allow(clippy::indexing_slicing)]
 fn header(bytes: &[u8]) -> Result<(Encoding, Vec<Element>, usize), Error> {
     let mut at = 0usize;
     let mut lines: Vec<String> = vec![];

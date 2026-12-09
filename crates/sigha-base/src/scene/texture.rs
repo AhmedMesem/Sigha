@@ -94,6 +94,8 @@ impl Texture {
         self.texel(x.min(self.width - 1), y.min(self.height - 1))
     }
 
+    // k is the 0..4 loop index and every texel in this file is four bytes wide.
+    #[allow(clippy::indexing_slicing)]
     pub fn sample_bilinear(&self, uv: [f64; 2]) -> [u8; 3] {
         if self.width == 0 || self.height == 0 {
             return [0, 0, 0];
@@ -127,6 +129,8 @@ impl Texture {
 
 /// A texel over a shaded surface: the light's colour and the texture's, each
 /// scaled by the other in sixteenths of a byte.
+// k is the 0..4 loop index and both colours are three bytes wide.
+#[allow(clippy::indexing_slicing)]
 pub fn modulate(base: [u8; 3], texel: [u8; 3]) -> [u8; 3] {
     let mut out = [0u8; 3];
     for k in 0..3 {

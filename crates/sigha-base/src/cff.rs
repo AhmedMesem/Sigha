@@ -511,6 +511,8 @@ impl Program {
         self.gid_for_name(name, data)
     }
 
+    // g is drawn from 1..self.sids.len().
+    #[allow(clippy::indexing_slicing)]
     pub fn gid_for_name(&self, name: &str, data: &[u8]) -> Option<usize> {
         if self.cid {
             return None;
