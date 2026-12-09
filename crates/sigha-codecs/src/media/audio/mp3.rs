@@ -418,8 +418,15 @@ pub fn decode_f32(d: &[u8], gapless: bool) -> Result<Mp3Decoded> {
     }
     if nch == 0 { return err("mp3: no frames found"); }
     let (mut skipped, mut trimmed) = (0usize, 0usize);
-    if gapless && have_tag {
-        let start = (delay + 528 + 1).min(out.len() / nch);
+    if gapless {
+        // This decoder's own synthesis delay is 528 + 1 samples, and every MP3
+        // decoder has it, so it is skipped whether or not the file states
+        // anything: that is the decoder's arithmetic, not a guess about the
+        // encoder. What a tag may state on top is the encoder's own delay, and
+        // only a LAME-style tag states it - without one the encoder's delay is
+        // unknown, so it is left in and the file is marked as carrying no tag
+        // rather than guessed at.
+        let start = (if have_tag { delay } else { 0 } + 528 + 1).min(out.len() / nch);
         let total = if xing_frames > 0 { xing_frames * spf } else { out.len() / nch };
         let end = (total + 528 + 1).saturating_sub(padding).min(out.len() / nch).max(start);
         trimmed = out.len() / nch - end; skipped = start;
@@ -432,4 +439,63 @@ pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
     let m = decode_f32(d, true)?;
     let s: Vec<i32> = m.samples.iter().map(|&x| { let v = (x * 32768.0).round_ties_even(); v.clamp(-32768.0, 32767.0) as i32 }).collect();
     super::int_block(m.sample_rate, m.channels, 16, s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frames of an MP3-in-AVI fixture: bare MPEG frames with no Xing or
+    /// LAME frame in front of them, which is what a container stores.
+    fn avi_frames() -> Vec<u8> {
+        let avi = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/p2/src_avi_mp3.avi"
+        ))
+        .expect("the fixture is in the tree");
+        let m = crate::media::container::avi::read(&avi).expect("the avi reads");
+        let at = m
+            .streams
+            .iter()
+            .position(|s| s.kind == crate::media::container::avi::Kind::Audio)
+            .expect("the fixture has sound");
+        let mut all = Vec::new();
+        for p in m.packets.iter().filter(|p| p.stream == at) {
+            all.extend_from_slice(&p.data);
+        }
+        all
+    }
+
+    /// A file that states its delay keeps the delay it states: 576 from the
+    /// LAME tag plus this decoder's own 528 + 1. This is the path that already
+    /// landed on the source, and it must not move.
+    ///
+    /// Measured against the source it was encoded from (88,200 samples, 441 Hz
+    /// mono): offset 0, mean absolute difference 0.002 against another decoder's
+    /// decode of the same file.
+    #[test]
+    fn a_tagged_file_skips_the_delay_its_tag_states() {
+        let d = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp3"))
+            .expect("the fixture is in the tree");
+        let out = decode_f32(&d, true).expect("a tagged mp3 decodes");
+        assert!(out.gapless_tag, "this fixture carries a LAME tag");
+        assert_eq!(out.skipped_start, 1_105, "576 from the tag plus the decoder's 529");
+        assert_eq!(out.samples.len(), 88_200, "and it lands on the source's length");
+    }
+
+    /// A file with no tag trims only what the decoder knows about. The encoder's
+    /// own delay is unknown without a tag - 576 is a LAME convention, not
+    /// something the format guarantees - so it is left in rather than guessed,
+    /// and `gapless_tag` is false so a caller can say so.
+    ///
+    /// Measured against the source: before this change the AVI's sound led by
+    /// 1,105 samples; after it, by 576, which is the encoder's delay and nothing
+    /// else. The sample count falls from 89,856 to 89,327, the 529.
+    #[test]
+    fn a_file_with_no_tag_skips_only_the_decoders_own_delay() {
+        let out = decode_f32(&avi_frames(), true).expect("bare frames decode");
+        assert!(!out.gapless_tag, "bare frames carry no tag");
+        assert_eq!(out.skipped_start, 529, "528 + 1, the decoder's own synthesis delay");
+        assert_eq!(out.samples.len(), 89_327, "the frame count less that delay");
+    }
 }
