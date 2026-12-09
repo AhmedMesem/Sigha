@@ -11,9 +11,12 @@
 
 use sigha_base::font::{Font, OutlineSink};
 
+type Ops = Vec<(char, Vec<f32>)>;
+type Group = (u32, u16, Ops);
+
 #[derive(Default)]
 struct Rec {
-    ops: Vec<(char, Vec<f32>)>,
+    ops: Ops,
 }
 
 impl OutlineSink for Rec {
@@ -60,8 +63,8 @@ fn eight_glyphs_draw_the_outline_the_independent_decoder_drew() {
     let f = font();
     let text = std::fs::read_to_string(root().join("LinLibertine_R.oracle.txt")).expect("oracle");
     let mut seen = 0;
-    let mut cur: Option<(u32, u16, Vec<(char, Vec<f32>)>)> = None;
-    let mut groups = Vec::new();
+    let mut cur: Option<Group> = None;
+    let mut groups: Vec<Group> = Vec::new();
     for line in text.lines().filter(|l| !l.starts_with('#') && !l.starts_with("sweep")) {
         let mut it = line.split_whitespace();
         let head = it.next().unwrap_or("");
