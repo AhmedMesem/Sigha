@@ -1364,21 +1364,35 @@ mod asset_order_tests {
             Some("/custom"),
         );
         let s: Vec<String> = c.iter().map(|p| p.to_string_lossy().to_string()).collect();
-        assert_eq!(s[0], "/custom/fonts/NotoNaskhArabic-Regular.ttf", "the environment override comes first");
-        assert_eq!(s[1], "/opt/sigha/bin/assets/fonts/NotoNaskhArabic-Regular.ttf", "the copy beside the binary comes second");
+        // Expectations are built with Path::join rather than written with a
+        // separator, because these are paths and Windows joins them with a
+        // backslash. The order and the names are what this test is about.
+        let want = |parts: &[&str]| -> String {
+            parts.iter().fold(std::path::PathBuf::new(), |p, part| p.join(part)).to_string_lossy().to_string()
+        };
+        assert_eq!(s[0], want(&["/custom", "fonts/NotoNaskhArabic-Regular.ttf"]), "the environment override comes first");
+        assert_eq!(
+            s[1],
+            want(&["/opt/sigha/bin", "assets/fonts/NotoNaskhArabic-Regular.ttf"]),
+            "the copy beside the binary comes second"
+        );
         let share = s
             .iter()
-            .position(|p| p == "/usr/share/sigha/assets/fonts/NotoNaskhArabic-Regular.ttf")
+            .position(|p| *p == want(&["/usr/share/sigha", "assets/fonts/NotoNaskhArabic-Regular.ttf"]))
             .expect("the installed share directory must be searched");
         assert!(
-            s.contains(&"/usr/local/share/sigha/assets/fonts/NotoNaskhArabic-Regular.ttf".to_string()),
+            s.contains(&want(&["/usr/local/share/sigha", "assets/fonts/NotoNaskhArabic-Regular.ttf"])),
             "a local install must be searched: {s:?}"
         );
         let cwd = s
             .iter()
-            .position(|p| p == "assets/fonts/NotoNaskhArabic-Regular.ttf")
+            .position(|p| *p == want(&["assets/fonts/NotoNaskhArabic-Regular.ttf"]))
             .expect("the working directory is still searched, last");
         assert!(share < cwd, "the share directory is looked in before the working directory: {s:?}");
-        assert_eq!(s.last().unwrap(), "assets/fonts/NotoNaskhArabic-Regular.ttf", "the working directory is last");
+        assert_eq!(
+            s.last().unwrap(),
+            &want(&["assets/fonts/NotoNaskhArabic-Regular.ttf"]),
+            "the working directory is last"
+        );
     }
 }

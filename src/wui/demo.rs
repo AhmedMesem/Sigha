@@ -12009,7 +12009,11 @@ mod picker_panel_tests {
     /// The picker owns the keyboard while it is open. A terminal underneath it
     /// used to take the arrows, Enter and Esc before the picker saw them, so a
     /// picker over a running shell answered no key at all.
+    ///
+    /// It needs a live child behind the tab, and this tree has a pty on unix
+    /// only, so on Windows there is nothing here to test.
     #[test]
+    #[cfg(unix)]
     fn the_picker_answers_the_arrows_with_a_terminal_behind_it() {
         let dir = scratch("term");
         for i in 0..3 {

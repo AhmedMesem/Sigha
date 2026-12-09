@@ -307,6 +307,11 @@ fn ctrl_byte(evdev: u16) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
+    // Every test here opens a real shell on a pty, so they run where there is
+    // one. Windows has no pty in this tree yet - `open` answers with the reason
+    // instead of starting a child - and a test that cannot start a shell would
+    // fail there for a reason that says nothing about the code under test.
+    #![cfg(unix)]
     use super::*;
     use std::time::{Duration, Instant};
 
@@ -408,8 +413,10 @@ mod tests {
 mod non_unix_pty {
     use std::process::ExitStatus;
 
-    const WHY: &str = "the terminal needs a pseudo console, which this tree does not have on \
-                       this platform yet";
+    // One line on purpose: the window audit reads string literals out of the
+    // source, and a continuation makes the literal it sees differ from the
+    // sentence registered in the words table by a run of spaces.
+    const WHY: &str = "the terminal needs a pseudo console, which this tree does not have on this platform yet";
 
     pub struct Pty;
 
