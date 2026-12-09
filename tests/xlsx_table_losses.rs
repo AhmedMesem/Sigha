@@ -120,3 +120,28 @@ fn a_merged_range_whose_anchor_is_not_in_the_sheet_is_named() {
         "the merged range that had no anchor was dropped without a word: {line}"
     );
 }
+
+const NUMBER_FORMATS: &[u8] = include_bytes!("../fixtures/xlsx/number-formats.xlsx");
+
+#[test]
+fn a_percent_or_currency_format_is_counted_and_the_kinds_are_named() {
+    let (line, md) = run(NUMBER_FORMATS, "book.md", "number-formats-md");
+    // Two cells carry a format a table cannot hold: 0.5 shown as 0.0% and
+    // 1234.5 shown as a currency amount. The plain decimal and the date are not
+    // counted, the date because it is carried as a date and the decimal because
+    // its number is the same number.
+    assert!(
+        line.contains(
+            "2 cells carry number formats this conversion does not carry (percent, currency)"
+        ),
+        "the line does not count and name the formats that were dropped: {line}"
+    );
+    assert!(
+        line.contains("read as stored rather than as the sheet shows"),
+        "the line does not say what the reader will see instead: {line}"
+    );
+    // The stored value is kept, and the date is carried as a date: that is what
+    // makes the count of two true rather than an assumption.
+    assert!(md.contains("| 0.5 |"), "the percent cell's stored value was lost: {md}");
+    assert!(md.contains("| 2026-01-02 |"), "the date was not carried as a date: {md}");
+}
