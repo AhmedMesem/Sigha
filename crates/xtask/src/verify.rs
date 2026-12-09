@@ -11,6 +11,10 @@
 //! and why. "Green" from this command is a claim about the closure, never about
 //! the tree, and the last line says so.
 //!
+//! `--list` prints that closure and what it leaves out, one package per line, and
+//! builds nothing: it is the command a lane reads before deciding whether this is
+//! enough or it needs the full gate.
+//!
 //! Several packages in one call run the union of their closures, built once, so a
 //! batch of patches that touch different crates pays for one build instead of one
 //! per crate. The total wall time printed at the end is the whole thing: build plus
@@ -30,6 +34,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
     // lanes can name their crates in one call.
     let mut wanted: Vec<String> = Vec::new();
     let mut dry_run = false;
+    let mut list = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -48,12 +53,18 @@ pub(crate) fn run(args: &[String]) -> i32 {
                 dry_run = true;
                 i += 1;
             }
+            "--list" => {
+                list = true;
+                i += 1;
+            }
             "--root" => i += 2,
             _ => i += 1,
         }
     }
     if wanted.is_empty() {
-        eprintln!("usage: cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--dry-run] [--root DIR]");
+        eprintln!(
+            "usage: cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--list] [--dry-run] [--root DIR]"
+        );
         return 2;
     }
     let root = map::root_of(args);
@@ -91,6 +102,40 @@ pub(crate) fn run(args: &[String]) -> i32 {
         .map(|p| p.name.as_str())
         .filter(|n| !depth.contains_key(*n))
         .collect();
+
+    if list {
+        // A listing, not a run: nothing is built, nothing is executed, so the
+        // only cost is the scan that read the manifests.
+        out!(
+            "verify: {seeds} - {} of {} packages are in the closure of a change here",
+            plan.len(),
+            tree.packages.len()
+        );
+        out!();
+        out!("in the closure ({}):", plan.len());
+        for (name, d) in &plan {
+            out!("  depth {d}  {name}");
+        }
+        out!();
+        out!("not in the closure ({}):", skipped.len());
+        if skipped.is_empty() {
+            out!("  none: the closure is the whole workspace");
+        } else {
+            for name in &skipped {
+                out!("  {name}");
+            }
+        }
+        out!();
+        out!(
+            "the {} package{} not in the closure cannot be reached by a change to {}: {} tests are not run by this command.",
+            skipped.len(),
+            if skipped.len() == 1 { "" } else { "s" },
+            if wanted.len() == 1 { "it" } else { "any of them" },
+            if skipped.len() == 1 { "its" } else { "their" }
+        );
+        out!("nothing was built and nothing was run to produce this list.");
+        return 0;
+    }
 
     out!(
         "verify: {seeds} - {} package{} can be affected by a change to {}",
