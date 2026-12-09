@@ -1075,6 +1075,11 @@ pub struct Demo {
     /// What the last frame drew without its script, so the status line can say
     /// which one. Taken from the text engine once a frame.
     text_lost: Vec<String>,
+    /// Which document `text_lost` belongs to. The engine drains its losses once a
+    /// frame, so a set replaced by the drain said the script name for a single
+    /// frame and then forgot it - a notice nobody can read. The set is kept while
+    /// the same document is open and cleared only when the document changes.
+    lost_for: Option<String>,
     
     preview: Option<String>,
     
@@ -1877,6 +1882,7 @@ impl Demo {
         let mut d = Demo {
             frames_rendered: 0,
             text_lost: Vec::new(),
+            lost_for: None,
             last_secs: 0,
             pointer: (0.0, 0.0),
             pressed: None,
@@ -7490,22 +7496,12 @@ measured: None,
         let preview_h = (card_h - 48.0 - facts_h - 24.0).max(48.0);
         let _failed = matches!(preview, Preview::Error(..));
         
-        let (word, word_rgb) = self.file_status(tab, false);
-        let (status, status_rgb) = if word == self.t().ready {
-            
-            let line = match std::fs::metadata(path) {
-                Ok(m) => self
-                    .t()
-                    .size_ready
-                    .replace("{size}", &crate::wui::strings::size_text(self.ui_lang, m.len())),
-                Err(_) => word.clone(),
-            };
-            (line, word_rgb)
-        } else {
-            (word, word_rgb)
-        };
-        
-        let _ = (&status, status_rgb);
+        // This view used to build the file's status line and then throw it away
+        // (`let _ = (&status, status_rgb)`), which is why a card could show a
+        // document whose text was missing and say nothing at all. The line it
+        // built is gone; what a card says now comes from `card_state_notes`, the
+        // same place the status bar reads.
+        notes.extend(self.card_state_notes());
         let mut facts: Vec<Box<dyn Widget>> = vec![
             boxed(Row {
                 spacing: 0.0,
@@ -9197,11 +9193,20 @@ measured: None,
         Some((said, rgb_of(theme::STATE_WARNING), false))
     }
 
-    fn status_line(&self, w: f32) -> Box<dyn Widget> {
-        if self.focus_mode {
-            return boxed(Gap(0.0));
+    /// The scripts this document's text could not be drawn in, said once and in
+    /// one place. Every builder that reports a file's state reads this, so a view
+    /// cannot lose the notice by building its line somewhere else.
+    fn text_not_drawn_notice(&self) -> Option<String> {
+        if self.text_lost.is_empty() {
+            return None;
         }
-        // (text, colour, clickable)
+        Some(format!("{}: {}", self.t().text_not_drawn, self.text_lost.join(", ")))
+    }
+
+    /// (text, colour, clickable) for the status bar, in the order it says them.
+    /// Split out from the drawing so a test can read what the bar would say, and so
+    /// a builder cannot lose the notice by never asking for it.
+    fn status_parts(&self) -> Vec<(String, [u8; 3], bool)> {
         let mut parts: Vec<(String, [u8; 3], bool)> = Vec::new();
         if let Some(tab) = self.active.as_deref() {
             let path = self.path_of(tab).to_string();
@@ -9267,13 +9272,27 @@ measured: None,
         // A line drawn without its script is not a clean line, and the person
         // looking at the window is the one who has to know: the status bar is
         // where this window already says a file could not be read.
-        if !self.text_lost.is_empty() {
-            parts.push((
-                format!("{}: {}", self.t().text_not_drawn, self.text_lost.join(", ")),
-                rgb_of(theme::STATE_ERROR_ON_SELECTED),
-                false,
-            ));
+        if let Some(notice) = self.text_not_drawn_notice() {
+            parts.push((notice, rgb_of(theme::STATE_ERROR_ON_SELECTED), false));
         }
+        parts
+    }
+
+    /// What a file card says about the document beyond its preview. One entry per
+    /// thing a person has to know, from the same formatter the status bar uses.
+    fn card_state_notes(&self) -> Vec<(String, [u8; 3], EllipsisSide)> {
+        let mut out = Vec::new();
+        if let Some(notice) = self.text_not_drawn_notice() {
+            out.push((notice, rgb_of(theme::STATE_ERROR_ON_SELECTED), EllipsisSide::End));
+        }
+        out
+    }
+
+    fn status_line(&self, w: f32) -> Box<dyn Widget> {
+        if self.focus_mode {
+            return boxed(Gap(0.0));
+        }
+        let parts = self.status_parts();
         let mut kids: Vec<Box<dyn Widget>> = vec![hspace(16.0)];
         for (n, (text, rgb, clickable)) in parts.iter().enumerate() {
             if n > 0 {
@@ -9354,7 +9373,15 @@ measured: None,
         scale: f32,
         now_secs: u32,
     ) -> (Vec<Cmd>, u32) {
-        self.text_lost = engine.take_lost();
+        if self.lost_for != self.active {
+            self.lost_for = self.active.clone();
+            self.text_lost.clear();
+        }
+        for name in engine.take_lost() {
+            if !self.text_lost.contains(&name) {
+                self.text_lost.push(name);
+            }
+        }
         let (mut cmds, uploads) = self.scene_inner(engine, sink, size, scale, now_secs);
         // The frame of the window is drawn after its content and hit-tested
         // before it, so nothing in the content sits on top of the bar.
@@ -12340,5 +12367,91 @@ mod picker_panel_tests {
             "a press outside the dialog did not close it"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod lost_script_tests {
+    use super::*;
+    use crate::base::bidi::Dir;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(
+            &mut self,
+            _key: u64,
+            _r: &GlyphRaster,
+        ) -> (crate::wui::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    /// A real file on disk, because the document is opened the way a person opens
+    /// one: through the tab, from a path, not by setting the field the test wants.
+    fn write_doc(name: &str, body: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("sigha-lost-{}-{}", std::process::id(), name));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(name);
+        std::fs::write(&path, body).expect("the fixture is written");
+        path.to_string_lossy().into_owned()
+    }
+
+    // The notice is about the document on screen, so it has to outlive the frame
+    // that produced it. It did not: the engine drains its losses once a frame, and
+    // the bar was handed an empty set from the next frame on, which on a real
+    // window is a notice nobody can read. This is the assertion that would have
+    // caught that, and it is the reason the set is kept per document.
+    #[test]
+    fn the_notice_is_still_said_on_the_frame_after_the_document_was_drawn() {
+        let doc = write_doc("cjk.txt", "\u{4E2D}\u{6587}\u{6D4B}\u{8BD5}\nlatin line\n");
+        let mut d = Demo::new();
+        let mut e = engine();
+        let mut s = Sink;
+        d.open_tab_inner(&doc, false);
+
+        // The frame that draws the text: the engine records what it could not draw.
+        e.shape_run("\u{4E2D}\u{6587}\u{6D4B}\u{8BD5}", Dir::Ltr, 14.0, 1.0);
+        let _ = d.scene(&mut e, &mut s, (1280.0, 800.0), 1.0, 0);
+        let said = d.text_not_drawn_notice().expect("the frame that drew the text says what it lost");
+        assert!(said.contains("Han"), "{said}");
+
+        // The frame after it shapes nothing again, and the notice must not vanish.
+        let _ = d.scene(&mut e, &mut s, (1280.0, 800.0), 1.0, 0);
+        assert_eq!(
+            d.text_not_drawn_notice().as_deref(),
+            Some(said.as_str()),
+            "the notice was said once and then forgotten"
+        );
+
+        // Every builder that reports the file's state carries it, not just one.
+        assert!(
+            d.status_parts().iter().any(|(t, _, _)| *t == said),
+            "the status bar does not carry the notice"
+        );
+        assert!(
+            d.card_state_notes().iter().any(|(t, _, _)| *t == said),
+            "the file card does not carry the notice"
+        );
+
+        // A second document, opened the way a person opens one, replaces the first:
+        // the notice belongs to the document on screen and to no other.
+        let plain = write_doc("plain.txt", "nothing was lost here\n");
+        d.open_tab_inner(&plain, false);
+        let _ = d.scene(&mut e, &mut s, (1280.0, 800.0), 1.0, 0);
+        assert!(
+            d.text_not_drawn_notice().is_none(),
+            "the notice outlived the document that lost the text"
+        );
     }
 }

@@ -66,10 +66,10 @@ pub const FEATURES: &[FeatureSpec] = &[
         id: "scripts_no_font",
         title: "text in Chinese, Japanese or Korean",
         requires: "the CJK font file; it is not in the tree",
-        when_missing: "silent: the text is not drawn, nothing is reported",
-        kind: "SILENT",
-        en: "Text in {x} is not drawn on this machine: the font for that script was not found. The rest of the page is unchanged, and nothing is reported when it happens.",
-        ar: "لا يُرسم النص {x} على هذا الجهاز: لم يُعثر على خط هذا النص. بقية الصفحة كما هي، ولا يُبلَّغ عن ذلك عند حدوثه.",
+        when_missing: "the text in that script is not drawn, and the window names the script in its status line for as long as the document is open; a conversion that would need that script is refused by name and nothing is written",
+        kind: "DEGRADED / NAMED",
+        en: "Text in {x} is not drawn on this machine: the font for that script was not found. The window names the script while the document is open, and a conversion that would need that script is refused by name rather than written without it.",
+        ar: "لا يُرسم النص {x} على هذا الجهاز: لم يُعثر على خط هذا النص. تُسمّي النافذة النص في شريط الحالة ما دام المستند مفتوحًا، والتحويل الذي يحتاج هذا النص يُرفض بالاسم ولا يُكتب شيء.",
     },
     FeatureSpec {
         id: "ocr_tesseract",
@@ -429,8 +429,11 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         let sp = spec("scripts_no_font");
         out.push(Line {
             spec: sp,
-            verdict: Verdict::Silent,
-            detail: format!("{}: no font file in the tree or beside the program", missing_scripts.join(", ")),
+            verdict: Verdict::Degraded,
+            detail: format!(
+                "{}: no font file in the tree or beside the program; the window names the script, and a conversion that needs it is refused",
+                missing_scripts.join(", ")
+            ),
             en: Some(fill(sp.en, &missing_scripts.join(" and "))),
             ar: Some(fill(sp.ar, &missing_scripts.join(" و"))),
         });
