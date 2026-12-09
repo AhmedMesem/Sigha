@@ -36,6 +36,11 @@ name: release
 # and the app bundle, and beside the binary in the tar. The nightly exe job attaches the
 # notice as its own asset next to the exe, which cannot carry a text file itself.
 
+# The five Linux artifacts are not built here. This workflow calls
+# .github/workflows/landing.yml, the same recipe a push to main runs, and attaches what
+# it returns. One recipe, so the files on a tagged release are the files the landing
+# built from that commit.
+
 on:
   push:
     tags:
@@ -173,221 +178,53 @@ jobs:
           ls -l "$RUNNER_TEMP/backend-diff"
 
   linux:
-    name: linux x86_64 (.tar.gz, .deb, .rpm, .AppImage)
+    name: linux x86_64 (.tar.gz, .deb, .rpm, .AppImage), from the one recipe
     needs: [meta, test]
-    runs-on: ubuntu-22.04   # glibc 2.35, which is the floor the .deb declares in Depends
+    # The recipe is not repeated here. A copy of it lived in this file until it drifted:
+    # this file's version shipped no fonts in any of its four packages, while the
+    # landing's shipped the six bundled faces in all of them. Calling the same workflow
+    # makes a tagged release the artifact the landing built, not a second build of the
+    # same commit by a copy that has quietly diverged.
+    uses: ./.github/workflows/landing.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+
+  attach:
+    name: put those five files on the tagged release
+    needs: [meta, linux]
+    runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.meta.outputs.tag }}
+          name: sigha-linux-x86_64
+          path: dist
 
-      - name: toolchain
+      - name: checksums over what came back
         run: |
           set -euo pipefail
-          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
-          rustup default "$RUST_VERSION"
-          rustc --version
-          cargo --version
-
-      - name: build
-        run: cargo build --release --offline --locked -p sigha-cli
-
-      - name: the binary is the program, not a stub
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          ./target/release/sigha --version
-          if [ "$(./target/release/sigha --version)" != "sigha $version" ]; then
-            echo "::error::the binary reports a different version than the tag; the release would be labelled wrong"
-            exit 1
-          fi
-          ./target/release/sigha --matrix | head -3
-          ./target/release/sigha assets/icons/hicolor/256x256/apps/sigha.png "$RUNNER_TEMP/smoke.jpg"
-          test -s "$RUNNER_TEMP/smoke.jpg"
-
-      - name: stage the payload once, so the four packages cannot disagree
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          mkdir -p dist
-          install -m 755 target/release/sigha "dist/sigha"
-          # every artifact carries NOTICE: item 1 of it is data compiled into this binary
-          install -m 644 NOTICE dist/NOTICE
-          install -m 644 LICENSE dist/LICENSE
-          cat > dist/sigha.desktop <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=Sigha
-          Comment=Offline file converter: pictures, documents, PDF, OCR, meshes, audio and video
-          Exec=sigha
-          Icon=sigha
-          # the window sets WM_CLASS and the Wayland app_id to "sigha" (src/wui/x11.rs:521,
-          # src/wui/window.rs:1769), so this is the line that lets a taskbar or dock match
-          # the running window to this entry and draw the icon on it
-          StartupWMClass=sigha
-          Terminal=false
-          Categories=Graphics;Utility;
-          EOF
-          sed -i 's/^          //' dist/sigha.desktop
-
-      - name: tar.gz with the binary at the root of the archive
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          # -C into the staging directory so the archive holds `sigha`, not `sigha/sigha`.
-          # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
-          # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
-          # own working files are not part of it.
-          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE
-          tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
-
-      - name: .deb
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          root="$RUNNER_TEMP/debroot"
-          mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/sigha"
-          install -m 755 dist/sigha "$root/usr/bin/sigha"
-          install -m 644 dist/sigha.desktop "$root/usr/share/applications/sigha.desktop"
-          install -m 644 LICENSE "$root/usr/share/doc/sigha/copyright"
-          install -m 644 NOTICE "$root/usr/share/doc/sigha/NOTICE"
-          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
-            install -d "$root/usr/share/icons/hicolor/$s/apps"
-            install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$root/usr/share/icons/hicolor/$s/apps/sigha.png"
-          done
-          size="$(du -sk --exclude=DEBIAN "$root" | cut -f1)"
-          cat > "$root/DEBIAN/control" <<EOF
-          Package: sigha
-          Version: $version
-          Architecture: amd64
-          Maintainer: ahmed mesem <54547158+AhmedMesem@users.noreply.github.com>
-          Installed-Size: $size
-          Section: graphics
-          Priority: optional
-          Depends: libc6 (>= 2.35), libgcc-s1
-          Description: offline file converter with Arabic support
-           Sigha converts pictures, documents, PDF, meshes, audio and video on the
-           machine it runs on, with Arabic as a first-class language. The window needs
-           a Wayland or X11 session; the command line works without one.
-          EOF
-          sed -i 's/^          //' "$root/DEBIAN/control"
-          dpkg-deb --root-owner-group --build "$root" "dist/sigha_${version}_amd64.deb"
-          dpkg-deb --info "dist/sigha_${version}_amd64.deb"
-          dpkg-deb --contents "dist/sigha_${version}_amd64.deb"
-
-      - name: .rpm
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq rpm
-          top="$PWD/rpmtop"
-          mkdir -p "$top/SPECS"
-          cat > "$top/SPECS/sigha.spec" <<EOF
-          Name:           sigha
-          Version:        $version
-          Release:        1
-          Summary:        Offline file converter with Arabic support
-          License:        MIT
-          BuildArch:      x86_64
-          # No AutoReqProv line: requirements are computed from the ELF, not written here,
-          # so they stay true when the toolchain moves. A hand-written glibc floor would be
-          # a number that quietly stops being true the next time the compiler changes.
-          %define _build_id_links none
-          %define debug_package %{nil}
-          # no post-install pass: cargo already stripped the binary, and the brp scripts
-          # are the one part of a build that reaches outside the buildroot
-          %define __os_install_post %{nil}
-          %description
-          Sigha converts pictures, documents, PDF, meshes, audio and video on the
-          machine it runs on, with Arabic as a first-class language. The window needs
-          a Wayland or X11 session; the command line works without one.
-          %prep
-          %install
-          install -d %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/doc/sigha
-          install -m 755 $PWD/dist/sigha %{buildroot}/usr/bin/sigha
-          install -m 644 $PWD/dist/sigha.desktop %{buildroot}/usr/share/applications/sigha.desktop
-          install -m 644 $PWD/LICENSE %{buildroot}/usr/share/doc/sigha/copyright
-          install -m 644 $PWD/NOTICE %{buildroot}/usr/share/doc/sigha/NOTICE
-          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
-            install -d %{buildroot}/usr/share/icons/hicolor/\$s/apps
-            install -m 644 $PWD/assets/icons/hicolor/\$s/apps/sigha.png %{buildroot}/usr/share/icons/hicolor/\$s/apps/sigha.png
-          done
-          %files
-          /usr/bin/sigha
-          /usr/share/applications/sigha.desktop
-          /usr/share/icons/hicolor/*/apps/sigha.png
-          /usr/share/doc/sigha/copyright
-          /usr/share/doc/sigha/NOTICE
-          EOF
-          sed -i 's/^          //' "$top/SPECS/sigha.spec"
-          rpmbuild -bb --define "_topdir $top" "$top/SPECS/sigha.spec"
-          cp "$top"/RPMS/x86_64/sigha-"$version"-1.x86_64.rpm dist/
-          rpm -qplv "dist/sigha-$version-1.x86_64.rpm"
-          # the payload must be the binary that was smoke-tested, not something else.
-          # --dump prints: path size mtime digest mode owner group ..., so the digest is $4
-          rpm -qp --dump "dist/sigha-$version-1.x86_64.rpm" | awk '$1=="/usr/bin/sigha"{print $4}' > "$RUNNER_TEMP/rpm.sha"
-          sha256sum dist/sigha | cut -d' ' -f1 > "$RUNNER_TEMP/dist.sha"
-          if ! cmp -s "$RUNNER_TEMP/rpm.sha" "$RUNNER_TEMP/dist.sha"; then
-            echo "::error::the binary inside the rpm is not the binary that was tested"
-            exit 1
-          fi
-          # AutoReqProv is on, so the header must carry the ELF's own requirements. If some
-          # future toolchain or rpm build stops computing them, this fails here instead of
-          # shipping a package that installs on a machine whose glibc cannot run it.
-          if ! rpm -qp --queryformat '[%{REQUIRENAME}\n]' "dist/sigha-$version-1.x86_64.rpm" | grep -q 'libc\.so\.6(GLIBC_2'; then
-            echo "::error::the rpm carries no computed glibc requirement; a machine with an older glibc would install it and then fail at startup"
-            rpm -qp --queryformat '[%{REQUIRENAME} %{REQUIREVERSION}\n]' "dist/sigha-$version-1.x86_64.rpm"
-            exit 1
-          fi
-
-      - name: .AppImage
-        run: |
-          set -euo pipefail
-          version='${{ needs.meta.outputs.version }}'
-          # appimagetool is a public download and needs no token. --appimage-extract-and-run
-          # avoids depending on libfuse2 being installed on the runner.
-          curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x "$RUNNER_TEMP/appimagetool"
-          appdir="$RUNNER_TEMP/AppDir"
-          rm -rf "$appdir"
-          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
-          install -m 755 dist/sigha "$appdir/usr/bin/sigha"
-          install -d "$appdir/usr/share/doc/sigha"
-          install -m 644 LICENSE "$appdir/usr/share/doc/sigha/LICENSE"
-          install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
-          install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
-          install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
-          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
-            install -d "$appdir/usr/share/icons/hicolor/$s/apps"
-            install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$appdir/usr/share/icons/hicolor/$s/apps/sigha.png"
-          done
-          install -m 644 assets/icons/hicolor/256x256/apps/sigha.png "$appdir/sigha.png"
-          ln -s usr/bin/sigha "$appdir/AppRun"
-          # the runner image ships no desktop-file-utils (checked against the image's own
-          # manifest for 22.04); landing.yml installs the same package for the same reason
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq desktop-file-utils
-          desktop-file-validate "$appdir/sigha.desktop"
-          ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run --no-appstream \
-            "$appdir" "dist/sigha-$version-x86_64.AppImage"
-          # a package that was written but does not start is worse than none: run it
-          "./dist/sigha-$version-x86_64.AppImage" --appimage-extract-and-run --version
-
-      - name: checksums
-        run: |
           cd dist
-          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage > SHA256SUMS
+          ls -l
+          sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
 
-      - name: attach to the release
+      - name: attach them
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          tag='${{ needs.meta.outputs.tag }}'
-          gh release upload "$tag" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
+          # the release exists already: the meta job creates it when the tag has none
+          gh release upload "$TAG" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
+          gh release view "$TAG" --json tagName,isPrerelease,assets --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
+          {
+            echo "### tagged release $TAG"
+            echo
+            echo "| asset | bytes |"
+            echo "| --- | --- |"
+            gh release view "$TAG" --json assets --jq '.assets[] | "| \(.name) | \(.size) |"'
+            echo
+            echo "built by .github/workflows/landing.yml, the same recipe a landing uses"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   macos:
     name: macos (.dmg) - unmeasured, see the comment at the top of this file
