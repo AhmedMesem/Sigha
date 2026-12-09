@@ -13,6 +13,7 @@ pub mod xlsx_edit;
 pub mod doctor;
 pub mod fetch;
 pub mod enhance;
+pub mod gif_read;
 pub mod gif_write;
 pub mod docx_write;
 pub mod lang;
