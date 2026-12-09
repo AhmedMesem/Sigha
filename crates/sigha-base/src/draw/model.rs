@@ -1112,6 +1112,10 @@ pub fn drawing_convention(unit: Unit) -> Convention {
     Convention::new(unit, UpAxis::PlusZ)
 }
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1235,7 +1239,7 @@ mod tests {
         let d = placed_drawing([10.0, 5.0], [1.0, 1.0], 0.0);
         let drawn = d.drawn_entities();
         assert_eq!(drawn.len(), 1, "one insert draws one line");
-        assert_eq!(drawn[0].2, Geometry::Line { a: [10.0, 5.0], b: [11.0, 5.0] });
+        assert_eq!(drawn.first().expect("one block is drawn").2, Geometry::Line { a: [10.0, 5.0], b: [11.0, 5.0] });
         // The bound of what is drawn is the bound of the placement, which is what
         // a page has to fit.
         assert_eq!(d.drawn_extents(), Some(([10.0, 5.0], [11.0, 5.0])));
@@ -1245,7 +1249,7 @@ mod tests {
     fn a_placed_block_turns_and_scales_with_its_insert() {
         let d = placed_drawing([10.0, 5.0], [2.0, 2.0], 90.0);
         let drawn = d.drawn_entities();
-        let Geometry::Line { a, b } = drawn[0].2 else { panic!("a line") };
+        let Geometry::Line { a, b } = drawn.first().expect("one block is drawn").2 else { panic!("a line") };
         assert!((a[0] - 10.0).abs() < 1e-9 && (a[1] - 5.0).abs() < 1e-9, "{a:?}");
         assert!((b[0] - 10.0).abs() < 1e-9 && (b[1] - 7.0).abs() < 1e-9, "{b:?}");
     }
@@ -1266,6 +1270,6 @@ mod tests {
         });
         d.entities.push(ent(Geometry::Insert { block: 1, at: [10.0, 0.0], scale: [1.0, 1.0], rotation_deg: 0.0 }));
         let drawn = d.drawn_entities();
-        assert_eq!(drawn[0].2, Geometry::Line { a: [11.0, 0.0], b: [12.0, 0.0] });
+        assert_eq!(drawn.first().expect("one block is drawn").2, Geometry::Line { a: [11.0, 0.0], b: [12.0, 0.0] });
     }
 }

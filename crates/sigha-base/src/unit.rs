@@ -262,6 +262,10 @@ impl fmt::Display for UnitError {
 
 impl std::error::Error for UnitError {}
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod tests {
     use super::*;

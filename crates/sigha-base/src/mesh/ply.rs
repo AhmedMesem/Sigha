@@ -529,6 +529,10 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
     Ok(Written { bytes: out, report })
 }
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,14 +574,14 @@ mod tests {
         let (mesh, _) = read(TRIANGLE.as_bytes()).expect("a three-vertex ascii triangle must read");
         assert_eq!(mesh.positions.len(), 3);
         assert_eq!(mesh.triangles.len(), 1);
-        assert_eq!(mesh.positions[2], [0.0, 1.0, 0.0]);
+        assert_eq!(mesh.positions.get(2), Some(&[0.0, 1.0, 0.0]));
     }
 
     #[test]
     fn a_binary_little_endian_file_reads() {
         let bytes = binary(BINARY_HEADER, &VERTS, &FACES, false);
         let (mesh, _) = read(&bytes).expect("a little-endian binary triangle must read");
-        assert_eq!(mesh.positions[2], [0.0, 2.0, 0.0]);
+        assert_eq!(mesh.positions.get(2), Some(&[0.0, 2.0, 0.0]));
         assert_eq!(mesh.triangles, vec![[0, 1, 2]]);
     }
 
@@ -585,7 +589,7 @@ mod tests {
     fn a_binary_big_endian_file_reads() {
         let bytes = binary(BIG_HEADER, &VERTS, &FACES, true);
         let (mesh, _) = read(&bytes).expect("a big-endian binary triangle must read");
-        assert_eq!(mesh.positions[2], [0.0, 2.0, 0.0]);
+        assert_eq!(mesh.positions.get(2), Some(&[0.0, 2.0, 0.0]));
         assert_eq!(mesh.triangles, vec![[0, 1, 2]]);
     }
 
@@ -634,9 +638,9 @@ mod tests {
         assert_eq!(written.report.lost(Kind::Precision), None, "precision carries no count");
         let (back, _) = read(&written.bytes).expect("what we write must read");
         assert_eq!(back.triangles.len(), 1);
-        assert_eq!(back.positions[1], [1.0, 0.0, 0.0]);
+        assert_eq!(back.positions.get(1), Some(&[1.0, 0.0, 0.0]));
         let n = back.corner_normals.expect("normals survive a round trip");
-        assert_eq!(n[0][2], [0.0, 0.0, 1.0]);
+        assert_eq!(n.first().and_then(|c| c.get(2)), Some(&[0.0, 0.0, 1.0]));
     }
 
     #[test]

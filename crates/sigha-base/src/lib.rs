@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+// The rule for these four lints, everywhere they are denied: expect_used and panic
+// may be allowed in test code, but only where the failure already says what failed;
+// unwrap_used and indexing_slicing are never allowed in tests, and a site that has
+// one gets a check or a message instead of an exception.
 
 pub mod audio;
 pub mod base64;

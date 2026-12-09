@@ -42,6 +42,10 @@ pub fn write_path(mesh: &Mesh, path: &Path) -> Result<Report, Error> {
     Ok(w.report)
 }
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod roundtrip {
     //! Every format goes out and comes back, and the report is checked in both
@@ -69,7 +73,8 @@ mod roundtrip {
         let normals: Vec<[Vec3; 3]> = triangles
             .iter()
             .map(|t| {
-                let (a, b, c) = (positions[t[0] as usize], positions[t[1] as usize], positions[t[2] as usize]);
+                let at = |i: u32| *positions.get(i as usize).expect("a triangle index names a position");
+                let (a, b, c) = (at(t[0]), at(t[1]), at(t[2]));
                 let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
                 let n = [
@@ -126,9 +131,9 @@ mod roundtrip {
         let mut lo = [f64::MAX; 3];
         let mut hi = [f64::MIN; 3];
         for p in &m.positions {
-            for i in 0..3 {
-                lo[i] = lo[i].min(p[i]);
-                hi[i] = hi[i].max(p[i]);
+            for ((lo, hi), p) in lo.iter_mut().zip(hi.iter_mut()).zip(p.iter()) {
+                *lo = lo.min(*p);
+                *hi = hi.max(*p);
             }
         }
         (lo, hi)
@@ -313,9 +318,9 @@ mod roundtrip {
         let (mesh, _) = read_path(&src).expect("a blank header still reads");
         assert_eq!(mesh.parts.len(), 1, "the triangles are still one part");
         assert!(
-            mesh.parts[0].name.is_empty(),
+            mesh.parts.first().expect("the file has one part").name.is_empty(),
             "the header is blank, so the part has no name, got {:?}",
-            mesh.parts[0].name
+            mesh.parts.first().expect("the file has one part").name
         );
         let (_, wn, _) = convert(&mesh, "ply");
         assert!(
@@ -646,7 +651,7 @@ mod roundtrip {
         let wrapped: String = payload
             .as_bytes()
             .chunks(8)
-            .map(|c| std::str::from_utf8(c).unwrap())
+            .map(|c| std::str::from_utf8(c).expect("a part name is text"))
             .collect::<Vec<_>>()
             .join("\\r\\n");
         let broken = format!("{}{}{}", head, wrapped, &rest[end..]);
