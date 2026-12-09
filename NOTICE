@@ -188,22 +188,10 @@ generated from.
    beside the font as fixtures/font/LinLibertine-copyright.txt, unchanged.
 
 7. Fixtures that are other people's files
-   Two groups, each with what it is and where it came from. Neither is code and
-   neither is compiled into the program; both are read by a test.
+   One group: it is not code and is not compiled into the program, and it is read
+   by a test.
 
-   a. Five documents from pdf.js
-      Files:   fixtures/pdf-tables/issue20489.pdf
-      Date added: 2026-12-09, in 09e9a3a
-      Source:  https://github.com/mozilla/pdf.js, test/pdfs at commit
-               9d95b376813783755dee7c8ead636352f2b88b53
-      Licence: Apache License 2.0, reproduced in Licence texts below. The
-               documents carry no notice of their own and were not modified; the
-               truth beside each one (fixtures/pdf-tables/truth/*.tsv) was read
-               off the rendered page here, not taken from that repository.
-      Read by: tests/harness/src/bin/pdf_tables_truth.rs, which scores the table
-               reader against them.
-
-   b. The H.264 conformance slices
+   The H.264 conformance slices
       Files:   fixtures/cabac/vss-slice0.264
                fixtures/cabac/vss-slice1.264
                fixtures/cabac/vss-slice0.bins
@@ -330,7 +318,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-B. Apache License 2.0, for item 3 and item 7a
+B. Apache License 2.0, for item 3
 ---------------------------------------------
 
                                  Apache License
