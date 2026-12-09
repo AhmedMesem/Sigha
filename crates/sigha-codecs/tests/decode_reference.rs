@@ -34,6 +34,10 @@ const VORBIS_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/.
 const MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp2.reference.flac"));
 const MKV_MP2: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mkv_mp2.mkv"));
 const MKV_MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mkv_mp2.reference.flac"));
+const TS_MP2: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/ts_mp2.ts"));
+const TS_MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/ts_mp2.reference.flac"));
+const TS_AAC: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/ts_aac.ts"));
+const TS_AAC_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/ts_aac.reference.flac"));
 
 fn ints(b: &audio::AudioBuffer) -> Vec<i32> {
     match &b.samples {
@@ -69,8 +73,11 @@ fn gap(ours: &audio::AudioBuffer, reference: &audio::AudioBuffer) -> Gap {
 /// Decode a container through the same entry the converter uses, which takes a
 /// path: the bytes go to a file named after this process, are read back as a
 /// source, and the source is drained into one buffer.
-fn drain_container(bytes: &[u8], ext: &str) -> audio::AudioBuffer {
-    let p = std::env::temp_dir().join(format!("sigha-ref-{}-{ext}.{ext}", std::process::id()));
+fn drain_container(bytes: &[u8], name: &str, ext: &str) -> audio::AudioBuffer {
+    // The name carries the fixture as well as the process: the tests in this
+    // file run in parallel threads of one process, and two that shared a path
+    // would read each other's bytes.
+    let p = std::env::temp_dir().join(format!("sigha-ref-{}-{name}.{ext}", std::process::id()));
     std::fs::write(&p, bytes).expect("write the fixture out");
     let mut src = audio::open_source(&p.to_string_lossy()).expect("open the container");
     let f = src.format();
@@ -154,9 +161,37 @@ fn mp2_decode_matches_the_reference() {
 /// last-bit spread the bare .mp2 fixture shows against the same reader.
 #[test]
 fn mkv_mp2_decodes_through_its_container() {
-    let ours = drain_container(MKV_MP2, "mkv");
+    let ours = drain_container(MKV_MP2, "mkv-mp2", "mkv");
     let reference = audio::flac::decode(MKV_MP2_REF).expect("reference decode");
     compare("mkv mp2", &ours, &reference);
+}
+
+/// MPEG-1 Layer II inside an MPEG transport stream.
+///
+/// The demuxer hands back one packet per frame, so what this pins is the join:
+/// the frames of one stream, taken out of a file where they are interleaved
+/// with video, put back in order, and handed to the Layer II decoder. A branch
+/// that picked the wrong stream, or lost the last partial packet, would still
+/// decode and still play. Measured: 89856 samples on both sides, 22254 of them
+/// one step from the reference (12143 above, 10111 below).
+#[test]
+fn ts_mp2_decodes_through_its_container() {
+    let ours = drain_container(TS_MP2, "ts-mp2", "ts");
+    let reference = audio::flac::decode(TS_MP2_REF).expect("reference decode");
+    compare("ts mp2", &ours, &reference);
+}
+
+/// ADTS AAC inside an MPEG transport stream: the same join, with frames that
+/// carry their own headers rather than a fixed-width code.
+///
+/// Measured: 90112 samples on both sides and 36 of them one step out (19 above,
+/// 17 below), which is the AAC decoder agreeing with the reference decoder
+/// rather than anything the container did.
+#[test]
+fn ts_aac_decodes_through_its_container() {
+    let ours = drain_container(TS_AAC, "ts-aac", "ts");
+    let reference = audio::flac::decode(TS_AAC_REF).expect("reference decode");
+    compare("ts aac", &ours, &reference);
 }
 
 #[test]
@@ -176,6 +211,8 @@ fn the_reference_is_not_silent() {
         ("vorbis", VORBIS_REF),
         ("mp2", MP2_REF),
         ("mkv mp2", MKV_MP2_REF),
+        ("ts mp2", TS_MP2_REF),
+        ("ts aac", TS_AAC_REF),
     ] {
         let reference = audio::flac::decode(bytes).expect("reference decode");
         let peak = ints(&reference).iter().map(|v| v.abs()).max().unwrap_or(0);

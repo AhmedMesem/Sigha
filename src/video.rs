@@ -524,6 +524,13 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
             // guessed, because each one carries the length of the frame after it,
             // and the config is built from the values they state so it cannot
             // describe a different track from the frames it is written beside.
+            // MPEG audio in a transport stream is the case MP3 in an AVI is:
+            // this build decodes it, so it is decoded and encoded again into
+            // the AAC every output container here carries, rather than refused
+            // by name.
+            if a.stream_type == 0x03 || a.stream_type == 0x04 {
+                return Ok(Sound::Reencode);
+            }
             let mut all: Vec<u8> = Vec::new();
             for p in demux.packets.iter().filter(|p| p.stream == index) {
                 all.extend_from_slice(&p.data);
