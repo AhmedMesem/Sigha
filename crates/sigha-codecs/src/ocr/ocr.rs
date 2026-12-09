@@ -310,14 +310,6 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
                 break;
             }
         }
-        let page_cap: usize = std::env::var("RUTRIX_PAGE_CAP")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1024);
-        if n_gen >= page_cap {
-            eprintln!("decode      : stopped at page cap ({page_cap} tokens)");
-            break;
-        }
         let t_f = std::time::Instant::now();
         logits = model.forward(next, pos).to_vec();
         crate::ocr::model::prof_add(12, t_f.elapsed());
