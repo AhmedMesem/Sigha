@@ -270,7 +270,10 @@ fn page_box(dict: &Dict) -> (f32, f32) {
     if n.len() < 4 {
         return (0.0, 0.0);
     }
-    ((n[2] - n[0]).abs(), (n[3] - n[1]).abs())
+    match n.as_slice() {
+        [x0, y0, x1, y1, ..] => ((x1 - x0).abs(), (y1 - y0).abs()),
+        _ => (0.0, 0.0),
+    }
 }
 
 fn page_rotate(dict: &Dict) -> i32 {
@@ -574,7 +577,8 @@ impl Font {
                     if i + len > bytes.len() {
                         break;
                     }
-                    let code = be(&bytes[i..i + len]);
+                    let Some(chunk) = bytes.get(i..i + len) else { break };
+                    let code = be(chunk);
                     if self.codespace.iter().any(|&(l, lo, hi)| l == len && code >= lo && code <= hi) {
                         return len;
                     }
@@ -642,7 +646,7 @@ impl Font {
                     let mapped = name_to_unicode(name);
                     if !mapped.is_empty() {
                         
-                        let std = STANDARD[usize::from(byte)];
+                        let std = STANDARD.get(usize::from(byte)).copied().unwrap_or(0);
                         if let Some(c) = char::from_u32(std) {
                             let plain = expand_ligature(c);
                             if plain.len() == 1
@@ -657,7 +661,7 @@ impl Font {
                 }
             }
             Some(Base::Table(table)) => {
-                let v = table[usize::from(byte)];
+                let v = table.get(usize::from(byte)).copied().unwrap_or(0);
                 if v != 0
                     && let Some(c) = char::from_u32(v)
                 {
@@ -665,7 +669,7 @@ impl Font {
                 }
             }
             None => {
-                let v = STANDARD[usize::from(byte)];
+                let v = STANDARD.get(usize::from(byte)).copied().unwrap_or(0);
                 if v != 0
                     && let Some(c) = char::from_u32(v)
                 {
@@ -685,7 +689,7 @@ fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<(u8, String)
     let Obj::Stream(stream) = file else { return None };
     let data = pdf.decode_stream(&stream).ok()?;
     let head_len = data.windows(5).position(|w| w == b"eexec").unwrap_or(data.len().min(65536));
-    let head = String::from_utf8_lossy(&data[..head_len]).to_string();
+    let head = String::from_utf8_lossy(data.get(..head_len).unwrap_or(&data)).to_string();
     let at = head.find("/Encoding")?;
     let rest = &head[at + 9..];
     if rest.trim_start().starts_with("StandardEncoding") {
@@ -1509,16 +1513,17 @@ impl<'a, 'b> Extractor<'a, 'b> {
         if stroke && !self.gs.stroke_white {
             for (pts, closed) in &self.subpaths {
                 for pair in pts.windows(2) {
-                    crate::pdf_runs::push_rule(&mut self.rules, (pair[0].0 as f32, pair[0].1 as f32), (pair[1].0 as f32, pair[1].1 as f32), width);
+                    let [p, q] = pair else { continue };
+                    crate::pdf_runs::push_rule(&mut self.rules, (p.0 as f32, p.1 as f32), (q.0 as f32, q.1 as f32), width);
                 }
                 if *closed && pts.len() > 2 {
-                    let (a, b) = (pts[pts.len() - 1], pts[0]);
+                    let (Some(a), Some(b)) = (pts.last().copied(), pts.first().copied()) else { continue };
                     crate::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
                 }
             }
             for r in &self.rects {
-                for k in 0..4 {
-                    let (a, b) = (r[k], r[(k + 1) % 4]);
+                for (k, a) in r.iter().enumerate() {
+                    let Some(b) = r.get((k + 1) % 4) else { continue };
                     crate::pdf_runs::push_rule(&mut self.rules, (a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32), width);
                 }
             }
@@ -1589,8 +1594,8 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         Tok::Num(v) => Some(*v),
                         _ => None,
                     }).collect();
-                    if n.len() == 6 {
-                        let m = [n[5], n[4], n[3], n[2], n[1], n[0]];
+                    if let Ok(a) = <[f64; 6]>::try_from(n.as_slice()) {
+                        let m = [a[5], a[4], a[3], a[2], a[1], a[0]];
                         
                         self.gs.ctm = mul(m, self.gs.ctm);
                     }
@@ -1610,11 +1615,11 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 }
                 "K" => {
                     let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
-                    self.gs.stroke_white = v.len() >= 4 && v[0].abs() < 1e-6 && v[1].abs() < 1e-6 && v[2].abs() < 1e-6 && (v[3] - 1.0).abs() < 1e-6;
+                    self.gs.stroke_white = matches!(v.as_slice(), [a, b, c, d, ..] if a.abs() < 1e-6 && b.abs() < 1e-6 && c.abs() < 1e-6 && (d - 1.0).abs() < 1e-6);
                 }
                 "k" => {
                     let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
-                    self.gs.fill_white = v.len() >= 4 && v[0].abs() < 1e-6 && v[1].abs() < 1e-6 && v[2].abs() < 1e-6 && (v[3] - 1.0).abs() < 1e-6;
+                    self.gs.fill_white = matches!(v.as_slice(), [a, b, c, d, ..] if a.abs() < 1e-6 && b.abs() < 1e-6 && c.abs() < 1e-6 && (d - 1.0).abs() < 1e-6);
                 }
                 "m" => {
                     if let (Some(Tok::Num(x)), Some(Tok::Num(y))) = (operands.first(), operands.get(1)) {
@@ -1654,8 +1659,8 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 }
                 "re" => {
                     let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
-                    if v.len() >= 4 {
-                        let (x, y, w, h) = (v[0], v[1], v[2], v[3]);
+                    if let [x, y, w, h, ..] = v.as_slice() {
+                        let (x, y, w, h) = (*x, *y, *w, *h);
                         let corners = [self.point(x, y), self.point(x + w, y), self.point(x + w, y + h), self.point(x, y + h)];
                         self.rects.push(corners);
                         self.current = Some(corners[0]);
@@ -1823,8 +1828,8 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 Obj::Int(i) => Some(i as f64),
                 _ => None,
             }).collect();
-            if nums.len() == 6 {
-                m = [nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]];
+            if let Ok(a) = <[f64; 6]>::try_from(nums.as_slice()) {
+                m = a;
             }
         }
         let saved_fonts = std::mem::take(&mut self.fonts);
@@ -1945,8 +1950,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                     // document saying it cannot name that character, so it is
                     // counted with the ones the document declares empty.
                     let dropped = s.len() == 1
-                        && (s.as_bytes()[0] < 0x20 || s.as_bytes()[0] == 0x7F)
-                        && !matches!(s.as_bytes()[0], b'\t' | b'\n' | b'\r');
+                        && matches!(s.as_bytes().first(), Some(&b) if (b < 0x20 || b == 0x7F) && !matches!(b, b'\t' | b'\n' | b'\r'));
                     if !dropped {
                         if s.contains('\u{FFFD}') {
                             self.stats.declared_empty += 1;

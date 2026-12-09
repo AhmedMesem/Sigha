@@ -213,9 +213,10 @@ impl Warning {
             Warning::HeaderFooterDropped { header, footer } => {
                 header_footer_text(*header, *footer).unwrap_or_default()
             }
-            Warning::PictureReplaced { pictures } if pictures.len() == 1 => {
-                format!("a picture could not be read and is a line of text: {}", pictures[0].text())
-            }
+            Warning::PictureReplaced { pictures } if pictures.len() == 1 => pictures
+                .first()
+                .map(|p| format!("a picture could not be read and is a line of text: {}", p.text()))
+                .unwrap_or_default(),
             Warning::PictureReplaced { pictures } => format!(
                 "{} pictures could not be read and are lines of text: {}",
                 pictures.len(),

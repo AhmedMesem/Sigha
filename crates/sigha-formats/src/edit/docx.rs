@@ -592,7 +592,7 @@ fn run_flag(bytes: &[u8], within: Span, name: &str) -> bool {
 }
 
 fn attr_value(bytes: &[u8], elem: Elem, name: &str) -> Option<String> {
-    let tag = String::from_utf8_lossy(&bytes[elem.span.start..elem.content.start]).to_string();
+    let tag = String::from_utf8_lossy(bytes.get(elem.span.start..elem.content.start)?).to_string();
     let needle = format!("{name}=\"");
     let at = tag.find(&needle)? + needle.len();
     let rest = tag.get(at..)?;
@@ -648,4 +648,43 @@ mod modelled_part_tests {
         );
         assert!(ledger.unacknowledged(&[]).is_empty(), "nothing about this document blocks a save");
     }
+    #[test]
+    fn the_scanner_never_puts_an_elements_content_before_its_tag() {
+        // attr_value slices span.start..content.start to read a tag's
+        // attributes, so an element whose content began before its tag would
+        // make that slice panic. direct_children builds both from the same
+        // forward scan and cannot produce one; this test is what would catch a
+        // change to the scanner that broke that ordering.
+        let inputs: [&[u8]; 6] = [
+            b"<a><b></b></a>",
+            b"<a><b></a>",
+            b"</a>",
+            b"<a/>",
+            b"<a><b/><c></c></a>",
+            b"<a",
+        ];
+        for bytes in inputs {
+            for (_, elem) in direct_children(bytes, Span::new(0, bytes.len())) {
+                assert!(
+                    elem.content.start >= elem.span.start,
+                    "content starts at {} but the tag starts at {} in {:?}",
+                    elem.content.start,
+                    elem.span.start,
+                    String::from_utf8_lossy(bytes)
+                );
+                assert!(elem.content.start <= bytes.len(), "content starts past the end of the buffer");
+            }
+        }
+    }
+
+    #[test]
+    fn an_attribute_read_from_an_inverted_element_is_missing_and_not_a_panic() {
+        // Not reachable through the scanner, which the test above pins down.
+        // If it ever were, the reader should see a missing attribute rather
+        // than a panic, and that is what the get() in attr_value buys.
+        let bytes = b"<w:p w:val=\"x\"></w:p>";
+        let elem = Elem { span: Span::new(10, 20), content: Span::new(3, 20) };
+        assert_eq!(attr_value(bytes, elem, "w:val"), None);
+    }
+
 }

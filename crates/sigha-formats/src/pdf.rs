@@ -1214,8 +1214,8 @@ impl<'a> Pdf<'a> {
         
         if filters.is_empty()
             && data.len() > 2
-            && data[0] == 0x78
-            && (u16::from(data[0]) * 256 + u16::from(data[1])) % 31 == 0
+            && data.first() == Some(&0x78)
+            && (u16::from(*data.first().unwrap_or(&0)) * 256 + u16::from(*data.get(1).unwrap_or(&0))) % 31 == 0
         {
             let (body, adler) = zlib_parts(&data);
             if let Ok(out) = inflate::inflate(body, MAX_STREAM) {
@@ -1438,7 +1438,7 @@ fn run_length(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
     let mut out: Vec<u8> = Vec::with_capacity(data.len().saturating_mul(2).min(limit));
     let mut i = 0usize;
     while i < data.len() {
-        let n = data[i];
+        let Some(&n) = data.get(i) else { break };
         i += 1;
         match n {
             128 => break,
@@ -1448,7 +1448,8 @@ fn run_length(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
                 if out.len().saturating_add(end - i) > limit {
                     return Err(Error::Limit { what: "bytes in a decoded stream", limit: limit as u64 });
                 }
-                out.extend_from_slice(&data[i..end]);
+                let Some(chunk) = data.get(i..end) else { break };
+                out.extend_from_slice(chunk);
                 i = end;
             }
             _ => {
