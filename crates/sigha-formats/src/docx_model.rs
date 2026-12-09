@@ -284,7 +284,8 @@ fn furniture_lines(pkg: &mut Package<'_>, rels: &Rels) -> Result<(u32, u32), opc
             let Some(part) = pkg.xml(&rel.target)? else { continue };
             let text = blocks_text(&part);
             let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
-            counts[i] = counts[i].saturating_add(u32::try_from(lines).unwrap_or(u32::MAX));
+            let Some(slot) = counts.get_mut(i) else { continue };
+            *slot = slot.saturating_add(u32::try_from(lines).unwrap_or(u32::MAX));
         }
     }
     Ok((counts[0], counts[1]))
