@@ -1392,75 +1392,9 @@ fn tie_dir(chars: impl Iterator<Item = char>, paragraph_rtl: bool) -> &'static s
     ""
 }
 
-fn is_joiner(c: char) -> bool {
-    crate::shape::is_mark(c)
-        || matches!(
-            c,
-            '\u{200D}'
-                | '\u{FE00}'..='\u{FE0F}'
-                | '\u{FE20}'..='\u{FE2F}'
-                | '\u{20E3}'
-                | '\u{E0020}'..='\u{E007F}'
-                | '\u{1F3FB}'..='\u{1F3FF}'
-        )
-}
-
-fn is_regional(c: char) -> bool {
-    matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
-}
-
-fn hangul(c: char) -> u8 {
-    match c as u32 {
-        0x1100..=0x115F | 0xA960..=0xA97C => 1,
-        0x1160..=0x11A7 | 0xD7B0..=0xD7C6 => 2,
-        0x11A8..=0x11FF | 0xD7CB..=0xD7FB => 3,
-        0xAC00..=0xD7A3 => {
-            if (c as u32 - 0xAC00) % 28 == 0 {
-                4
-            } else {
-                5
-            }
-        }
-        _ => 0,
-    }
-}
-
-fn joins(prev: char, c: char, regional: usize) -> bool {
-    if is_joiner(c) || prev == '\u{200D}' {
-        return true;
-    }
-    // a lam and the alef after it are one ligature, so cutting between them
-    // changes the letter rather than shortening the word
-    if prev == '\u{0644}' && crate::shape::lam_alef(c).is_some() {
-        return true;
-    }
-    if is_regional(c) && is_regional(prev) {
-        return regional % 2 == 1;
-    }
-    matches!(
-        (hangul(prev), hangul(c)),
-        (1, 1) | (1, 2) | (2, 2) | (2, 3) | (3, 3) | (4, 2) | (4, 3) | (5, 2) | (5, 3)
-    )
-}
-
-// the byte offsets a cut may land on: the start of every grapheme cluster
-pub fn cluster_starts(s: &str) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut prev: Option<char> = None;
-    let mut regional = 0usize;
-    for (i, c) in s.char_indices() {
-        let starts = match prev {
-            None => true,
-            Some(p) => !joins(p, c, regional),
-        };
-        regional = if is_regional(c) { regional + 1 } else { 0 };
-        if starts {
-            out.push(i);
-        }
-        prev = Some(c);
-    }
-    out
-}
+// The one table lives in sigha-base: the editor and the line breaker used to
+// carry separate copies and disagreed on 24 pairs out of 391,039 offsets.
+pub use crate::base::cluster::cluster_starts;
 
 fn is_word_break(c: char) -> bool {
     matches!(
@@ -1476,7 +1410,17 @@ fn is_word_break(c: char) -> bool {
 // wrapped choose from the same list, and a cut never falls inside a cluster or
 // between the two letters of a lam and the alef after it.
 fn cut_candidates(body: &str, side: EllipsisSide) -> Vec<usize> {
-    let starts = cluster_starts(body);
+    // A lam and the alef after it are one ligature, so a line must not be cut
+    // between them. That is line-break policy, not a cluster boundary: the caret
+    // may sit there, so the shared table says start and this takes it back.
+    let starts: Vec<usize> = cluster_starts(body)
+        .into_iter()
+        .filter(|i| {
+            let prev = body[..*i].chars().next_back();
+            let here = body[*i..].chars().next();
+            !matches!((prev, here), (Some('\u{0644}'), Some(c)) if crate::shape::lam_alef(c).is_some())
+        })
+        .collect();
     let mut words: Vec<usize> = starts
         .iter()
         .copied()

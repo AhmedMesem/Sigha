@@ -882,28 +882,7 @@ pub fn save(model: &DocModel) -> Res<String> {
 }
 
 pub fn is_cluster_start(text: &str, char_off: usize) -> bool {
-    let chars: Vec<char> = text.chars().collect();
-    if char_off == 0 || char_off >= chars.len() {
-        return true;
-    }
-    let prev = chars[char_off - 1];
-    let here = chars[char_off];
-    if prev == '\u{200d}' {
-        return false;
-    }
-    !is_extender(here)
-}
-
-fn is_extender(c: char) -> bool {
-    let u = c as u32;
-    matches!(u,
-        0x0300..=0x036f | 0x0483..=0x0489 | 0x0591..=0x05bd | 0x05bf | 0x05c1..=0x05c2 | 0x05c4..=0x05c5
-        | 0x0610..=0x061a | 0x064b..=0x065f | 0x0670 | 0x06d6..=0x06dc | 0x06df..=0x06e4
-        | 0x06e7..=0x06e8 | 0x06ea..=0x06ed | 0x0711 | 0x0730..=0x074a | 0x07a6..=0x07b0
-        | 0x0900..=0x0903 | 0x093a..=0x094f | 0x0951..=0x0957 | 0x0962..=0x0963
-        | 0x0e31 | 0x0e34..=0x0e3a | 0x0e47..=0x0e4e
-        | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff | 0x20d0..=0x20ff | 0xfe00..=0xfe0f | 0xfe20..=0xfe2f
-        | 0x1f3fb..=0x1f3ff | 0xe0100..=0xe01ef)
+    crate::base::cluster::is_cluster_start(text, char_off)
 }
 
 fn check_cluster(para: &Para, char_off: usize) -> Res<()> {
