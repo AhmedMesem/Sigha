@@ -186,7 +186,7 @@ fn convert_data(
         }
     }
 
-    write_pix_meta(&img, output, quality, &meta)?;
+    write_pix_meta(&img, output, quality, &meta, crate::util::Stop::NONE)?;
     let mut dropped = Vec::new();
     if meta.icc.is_some() && !CARRIES_ICC.contains(&ext.as_str()) {
         dropped.push(Dropped::Icc);
@@ -294,7 +294,13 @@ pub fn save_pix(img: &crate::pix::Pix, path: &str) -> Res<()> {
 }
 
 pub fn write_pix(img: &crate::pix::Pix, output: &str, quality: u8) -> Res<()> {
-    write_pix_meta(img, output, quality, &crate::meta::Meta::default())
+    write_pix_meta(img, output, quality, &crate::meta::Meta::default(), crate::util::Stop::NONE)
+}
+
+/// The same write, stopped where the caller says, so that a test can prove what
+/// an interrupted picture write leaves behind by driving the write this tool uses.
+pub fn write_pix_stopped(img: &crate::pix::Pix, output: &str, quality: u8, stop: crate::util::Stop) -> Res<()> {
+    write_pix_meta(img, output, quality, &crate::meta::Meta::default(), stop)
 }
 
 pub fn write_pix_meta(
@@ -302,6 +308,7 @@ pub fn write_pix_meta(
     output: &str,
     quality: u8,
     meta: &crate::meta::Meta,
+    stop: crate::util::Stop,
 ) -> Res<()> {
     let ext = crate::util::ext_of(output);
     ensure_parent(output)?;
@@ -366,7 +373,7 @@ pub fn write_pix_meta(
     }
     })();
     let data = data?;
-    crate::util::write_new(output, &data)
+    crate::util::write_new_stopped(output, &data, stop)
 }
 
 #[cfg(test)]
@@ -453,6 +460,10 @@ mod write_tests {
     fn a_picture_that_is_stopped_part_way() {
         let Ok(dir) = std::env::var("SIGHA_PIX_DIR") else { return };
         let out = std::path::PathBuf::from(dir).join("out.png").to_string_lossy().to_string();
-        let _ = write_pix(&square(), &out, 90);
+        let stop = match std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok()) {
+            Some(after) => crate::util::Stop::part_way(after),
+            None => return,
+        };
+        let _ = write_pix_stopped(&square(), &out, 90, stop);
     }
 }

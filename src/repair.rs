@@ -107,6 +107,18 @@ fn target_in(dest: &Path, path: &Path, suffix: &str) -> PathBuf {
 /// whose text blames the file leaves them believing it is unfixable and deleting
 /// something that has already been repaired.
 fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    write_into_stopped(dest, path, suffix, bytes, crate::util::Stop::NONE)
+}
+
+/// The same write, stopped where the caller says, so that a test can prove what
+/// an interrupted repair leaves behind by driving the write this repair uses.
+fn write_into_stopped(
+    dest: &Path,
+    path: &Path,
+    suffix: &str,
+    bytes: &[u8],
+    stop: crate::util::Stop,
+) -> Result<PathBuf, String> {
     use std::io::Write;
     crate::util::sweep_once(dest);
     for n in 1..1000u32 {
@@ -148,14 +160,15 @@ fn write_into(dest: &Path, path: &Path, suffix: &str, bytes: &[u8]) -> Result<Pa
             }
             None => return Err(why),
         };
-        let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
-        let body = match stop {
+        let body = match stop.after {
             Some(k) if k < bytes.len() => &bytes[..k],
             _ => bytes,
         };
         let written = f.write_all(body).and_then(|_| f.sync_all());
         drop(f);
-        crate::util::crash_point_before_rename();
+        if stop.exit_before_rename {
+            std::process::exit(70);
+        }
         if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.to_string());
@@ -963,6 +976,10 @@ mod write_tests {
         let Ok(dir) = std::env::var("SIGHA_REPAIR_DIR") else { return };
         let dir = std::path::PathBuf::from(dir);
         let src = dir.join("book.pdf");
-        let _ = write_into(&dir, &src, ".repaired", b"repaired bytes");
+        let stop = match std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok()) {
+            Some(after) => crate::util::Stop::part_way(after),
+            None => return,
+        };
+        let _ = write_into_stopped(&dir, &src, ".repaired", b"repaired bytes", stop);
     }
 }
