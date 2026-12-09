@@ -6,7 +6,16 @@
 //! source while the cli package still produced its own. Nothing in a build shows
 //! that, and it is one manifest edit away from coming back.
 
-use std::path::PathBuf;
+mod common;
+
+use std::path::{Path, PathBuf};
+
+/// How a manifest path is written when it is compared against the value expected
+/// below. Every path this test compares goes through here, so the Windows spelling
+/// and the slash spelling are the same manifest before anything is compared.
+fn shown(path: &Path) -> String {
+    common::as_slash(path)
+}
 
 fn manifest_paths() -> Vec<PathBuf> {
     let mut out = vec![PathBuf::from("Cargo.toml")];
@@ -46,7 +55,7 @@ fn exactly_one_package_declares_a_binary_named_sigha() {
     for path in manifest_paths() {
         let text = std::fs::read_to_string(&path).expect("a manifest reads");
         if bin_names(&text).iter().any(|n| n == "sigha") {
-            holders.push(path.display().to_string());
+            holders.push(shown(&path));
         }
     }
     assert_eq!(
@@ -55,5 +64,30 @@ fn exactly_one_package_declares_a_binary_named_sigha() {
         "more than one manifest declares a binary called `sigha`, or the one that does has moved. \
          Two packages producing one name is how `cargo run` stopped being able to choose at the \
          root, and it does not show up in a build"
+    );
+}
+
+/// The comparison above is between a path found by walking the tree and a path
+/// written with slashes in this file. On Windows the walk hands back backslashes,
+/// so the two spellings have to be the same path before they are compared: the
+/// suite went red there on run 48425066539 with `crates\\sigha-cli\\Cargo.toml`
+/// against `crates/sigha-cli/Cargo.toml`, and nothing about the manifest was wrong.
+///
+/// The case is synthetic on purpose: it is the Windows spelling, written here, so
+/// that a Linux run of this suite can watch the comparison fail.
+#[test]
+fn a_manifest_path_written_the_way_windows_hands_it_back_is_the_same_manifest() {
+    assert_eq!(
+        shown(Path::new("crates\\sigha-cli\\Cargo.toml")),
+        "crates/sigha-cli/Cargo.toml"
+    );
+    assert_eq!(
+        shown(Path::new("crates/sigha-cli/Cargo.toml")),
+        "crates/sigha-cli/Cargo.toml"
+    );
+    // The normalisation must not make two different manifests the same manifest.
+    assert_ne!(
+        shown(Path::new("crates\\other\\Cargo.toml")),
+        "crates/sigha-cli/Cargo.toml"
     );
 }
