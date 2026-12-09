@@ -1269,6 +1269,9 @@ mod reference_tables {
         align: usize,
         tolerance: i32,
         first_diff: usize,
+        /// How many samples the comparison covers, when a row cannot be
+        /// compared to the end. Absent means all of them.
+        compare: Option<usize>,
     }
 
     fn rows(table: &str) -> Vec<Row> {
@@ -1282,7 +1285,10 @@ mod reference_tables {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') { continue; }
             let f: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(f.len(), 6, "a table row is six columns: {line}");
+            assert!(
+                f.len() == 6 || f.len() == 7,
+                "a table row is six columns, or seven with a compare limit: {line}"
+            );
             out.push(Row {
                 file: f[0].to_string(),
                 ours: f[1].parse().expect("ours is a number"),
@@ -1290,6 +1296,7 @@ mod reference_tables {
                 align: f[3].parse().expect("align is a number"),
                 tolerance: f[4].parse().expect("tolerance is a number"),
                 first_diff: f[5].parse().expect("first_diff is a number"),
+                compare: if f.len() == 7 { Some(f[6].parse().expect("compare is a number")) } else { None },
             });
         }
         assert!(!out.is_empty(), "the table has rows");
@@ -1364,7 +1371,14 @@ mod reference_tables {
             assert_eq!(reference.len(), row.reference, "{}: reference sample count", row.file);
             let mut worst = 0i32;
             let mut first = None;
-            let compared = ours.len().min(reference.len().saturating_sub(row.align));
+            let compared = row
+                .compare
+                .unwrap_or_else(|| ours.len().min(reference.len().saturating_sub(row.align)));
+            assert!(
+                compared <= ours.len() && compared <= reference.len().saturating_sub(row.align),
+                "{}: the row compares {compared} samples, past the shorter of the two decodes",
+                row.file
+            );
             for i in 0..compared {
                 let d = (ours[i] - reference[i + row.align]).abs();
                 if d > 0 && first.is_none() { first = Some(i); }

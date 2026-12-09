@@ -492,6 +492,22 @@ mod tests {
             "which is 568 samples of the encoder's tail at this rate");
     }
 
+    /// Padding stated on more than one block, which is what a joined stream
+    /// produces: the reader has to keep every stated value, because a route that
+    /// took only the last block's would end the sound late by the others.
+    #[test]
+    fn reads_padding_stated_on_more_than_one_block() {
+        let p = format!("{}/../../fixtures/audio/chirp_vorbis_concat.mkv", env!("CARGO_MANIFEST_DIR"));
+        let d = std::fs::read(&p).expect("the fixture is in the tree");
+        let audio = audio_tracks(&d).expect("the fixture reads")
+            .into_iter().next().expect("it has a sound track");
+        let stated: Vec<i64> = audio.discard_pad_ns.iter().copied().filter(|n| *n > 0).collect();
+        assert_eq!(stated, vec![1_904_762, 22_585_034], "both stated trims, in block order");
+        assert_eq!(stated.iter().sum::<i64>(), 24_489_796, "and their sum, which is what a decode drops");
+        assert_eq!((stated.iter().sum::<i64>() as f64 * 44_100.0 / 1e9).round() as u64, 1_080,
+            "84 samples on the first, 996 on the second, 1,080 together");
+    }
+
     /// The element is a signed integer: a negative value means padding at the
     /// start of the block, and reading it unsigned would turn -1 ns into a trim
     /// of about 584 years.
