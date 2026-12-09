@@ -174,7 +174,7 @@ impl Writer {
             let second = tail.first().copied().unwrap_or(0);
             let head = first.saturating_mul(40).saturating_add(second);
             put_base128(&mut body, head);
-            rest = if tail.is_empty() { tail } else { &tail[1..] };
+            rest = tail.get(1..).unwrap_or(tail);
         }
         for part in rest {
             put_base128(&mut body, *part);
