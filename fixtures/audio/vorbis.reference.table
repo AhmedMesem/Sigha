@@ -26,6 +26,23 @@
 # samples late, because the block timestamps already place the first block where
 # the sound starts.
 #
-# file               ours    reference  align  tolerance  first_diff
-chirp_vorbis.ogg     88200   88200      0      1          2558
-chirp_vorbis.mkv     88200   88200      0      1          2558
+# The third row is the case a single-block file cannot show: padding stated on
+# more than one block. It is a real encoder's output - two libvorbis streams made
+# by ffmpeg and joined with a stream copy, so the file states DiscardPadding on
+# the last block of each, 1,904,762 ns and 22,585,034 ns, which is 84 and 996
+# samples at 44.1 kHz, 1,080 together. Every block is decoded and both stated
+# trims are dropped: 89,280 samples decoded, 88,200 out. A reader that summed
+# only the last block would come back 84 samples long.
+#
+# Its comparison stops at 61,740 samples, the splice, and the seventh column says
+# so. Two independent Vorbis streams joined in the middle of a block have no one
+# right continuation: our decoder carries the overlap state across the splice and
+# ffmpeg's restarts, so from there on the two outputs are different sounds, not
+# different roundings of one sound. Up to the splice they agree to one step, 91
+# samples of 61,740, the first at 1,862 - which is what this row is for. The
+# sample count covers the whole file.
+#
+# file                     ours    reference  align  tolerance  first_diff  compare
+chirp_vorbis.ogg           88200   88200      0      1          2558
+chirp_vorbis.mkv           88200   88200      0      1          2558
+chirp_vorbis_concat.mkv    88200   88200      0      1          1862       61740
