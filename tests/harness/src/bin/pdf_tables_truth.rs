@@ -42,7 +42,11 @@
 //!                    does not join it: the two rows stay apart, so "m2" and
 //!                    "n2" arrive in one cell ("m2 n2") and the same for the
 //!                    next row. Nothing is misplaced; the merge is not made.
-//!   issue20489.pdf   0 exact, 1 wrong, 4 missed, 3 invented, 0 of 1 merge.
+//!   grid-4-title-span-three-empty-rows.pdf
+//!                    0 exact, 1 wrong, 4 missed, 3 invented, 0 of 1 merge: the
+//!                    numbers the pdf.js page scored before the document was replaced
+//!                    by one this tree generates. The page has the same shape and the
+//!                    number is remeasured with the rest of the set.
 //!                    A title cell spans four columns over a header row and
 //!                    three empty rows. Without the span the reader puts the
 //!                    title in one cell, invents cells for the columns it
@@ -286,7 +290,7 @@ pub const BASELINE: &[(&str, usize, usize, usize, usize, (usize, usize))] = &[
     ("grid-2x4-one-empty-cell.pdf", 7, 0, 0, 0, (0, 0)),
     ("form-6x2-two-empty-rows.pdf", 6, 2, 0, 1, (0, 0)),
     ("grid-6x3-empty-header-cell.pdf", 17, 0, 0, 0, (0, 0)),
-    ("issue20489.pdf", 0, 1, 4, 3, (0, 1)),
+    ("grid-4-title-span-three-empty-rows.pdf", 0, 1, 4, 3, (0, 1)),
 ];
 
 #[cfg(not(test))]

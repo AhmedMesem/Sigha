@@ -293,10 +293,61 @@ fn grid_6x3_empty_header_cell() -> (Pdf, Cells) {
     (p, cells)
 }
 
+/// A revision record: a title cell spanning all four columns, a header row of four
+/// labels, and three rows drawn empty. The property is the span and the empty rows
+/// under it: a reader that cannot join the title to one cell invents a cell for each
+/// column it thinks the row has and misses the rest of the block. The outer verticals
+/// run the full height so the grid closes on every side, and the inner ones stop at
+/// the title's bottom edge, which is what makes the span a span rather than four
+/// cells with the lines painted over.
+fn grid_4_title_span_three_empty_rows() -> (Pdf, Cells) {
+    let mut p = Pdf::new();
+    let (x0, y0) = (72.0, 620.0);
+    let (cw, ch) = (110.0, 24.0);
+    let (cols, rows): (usize, usize) = (4, 5);
+    p.line(x0, y0, x0, y0 + rows as f64 * ch, 0.6);
+    p.line(
+        x0 + cols as f64 * cw,
+        y0,
+        x0 + cols as f64 * cw,
+        y0 + rows as f64 * ch,
+        0.6,
+    );
+    for c in 1..cols {
+        p.line(
+            x0 + c as f64 * cw,
+            y0,
+            x0 + c as f64 * cw,
+            y0 + (rows - 1) as f64 * ch,
+            0.6,
+        );
+    }
+    for r in 0..=rows {
+        p.line(x0, y0 + r as f64 * ch, x0 + cols as f64 * cw, y0 + r as f64 * ch, 0.6);
+    }
+    let cells: Cells = vec![
+        (0, 0, "REVISION RECORD"),
+        (1, 0, "LTR"),
+        (1, 1, "ECO NO."),
+        (1, 2, "APPROVED"),
+        (1, 3, "DATE"),
+    ];
+    for (r, c, s) in &cells {
+        p.text(
+            x0 + *c as f64 * cw + 4.0,
+            y0 + (rows - 1 - *r) as f64 * ch + 8.0,
+            s,
+            10.0,
+        );
+    }
+    (p, cells)
+}
+
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf-tables");
-    let docs: [(&str, fn() -> (Pdf, Cells)); 4] = [
+    let docs: [(&str, fn() -> (Pdf, Cells)); 5] = [
         ("form-6x2-two-empty-rows.pdf", form_6x2_two_empty_rows),
+        ("grid-4-title-span-three-empty-rows.pdf", grid_4_title_span_three_empty_rows),
         ("grid-6x3-empty-header-cell.pdf", grid_6x3_empty_header_cell),
         ("grid-2x4-one-empty-cell.pdf", grid_2x4_one_empty_cell),
         ("grid-12x8-one-date.pdf", grid_12x8_one_date),

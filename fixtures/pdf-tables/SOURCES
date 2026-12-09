@@ -52,6 +52,10 @@ their truth are, and they are what the instrument reads.
                    three cells, the header row's first cell drawn empty, five
                    weekday rows of temperatures, and a title and a sentence above
                    the grid that are page text and not part of it
+  grid-4-title-span-three-empty-rows.pdf
+                   generated the same way and by the same binary: four columns, a
+                   title cell spanning all four in row 0, a header row of four
+                   labels, and three rows drawn empty below it
   borderless.pdf   the same table with no rules drawn: columns only by position,
                    which the reader infers and warns about
   mergedrows.pdf   a cell spanning two rows: the merge model and the seam
@@ -63,22 +67,23 @@ their truth are, and they are what the instrument reads.
 
 Documents from pdf.js
 ---------------------
-issue20489.pdf comes from `mozilla/pdf.js`, `test/pdfs` at commit
-9d95b376813783755dee7c8ead636352f2b88b53 (2026-12-04), under the licence that
-repository carries. It was chosen because its page draws a grid the reader has to
-get right and a generic one does not: a revision record whose title cell spans
-four columns over three empty rows. Its truth file was read from the rendered
-page at 130 dpi, as the file's header says.
+No document from `mozilla/pdf.js` is left in this directory. All five were
+replaced on 2026-12-09 by documents generated here, each keeping the property the
+pdf.js page was chosen for: a 12x8 spreadsheet export with one date in the corner
+(issue1249), a 2x4 grid with one cell drawn empty (issue20324), a 6x2 form whose
+rows 3 and 6 are empty on both sides and whose third row holds a checkbox
+(issue16500), a 6x3 grid whose header row starts with an empty cell
+(bug2014080), and a revision record whose title cell spans four columns over
+three empty rows (issue20489). The reason for each is the same: the page draws a
+grid the reader has to get right and a generic one does not.
 
-Four documents have been replaced rather than kept, each by one generated here
-with the property the pdf.js document was chosen for: issue20324.pdf, a 2x4 grid
-with one cell drawn empty, is now grid-2x4-one-empty-cell.pdf; issue1249.pdf, a
-12x8 spreadsheet export whose only text is one date in the corner, is now
-grid-12x8-one-date.pdf; issue16500.pdf, a 6x2 form whose rows 3 and 6 are empty
-on both sides and whose third row holds a checkbox, is now
-form-6x2-two-empty-rows.pdf; bug2014080.pdf, a 6x3 grid whose header row starts
-with an empty cell, is now grid-6x3-empty-header-cell.pdf. All four are drawn by
-the harness binary named above.
+The five replacements, by the name each pdf.js document had: issue1249.pdf is
+now grid-12x8-one-date.pdf; issue20324.pdf is now
+grid-2x4-one-empty-cell.pdf; issue16500.pdf is now
+form-6x2-two-empty-rows.pdf; bug2014080.pdf is now
+grid-6x3-empty-header-cell.pdf; issue20489.pdf is now
+grid-4-title-span-three-empty-rows.pdf. All five are drawn by the harness binary
+named above.
 
 The rest of the PDFs here
 -------------------------
