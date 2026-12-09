@@ -18,3 +18,16 @@ Two of the AVIs carry a chunk of no length in their movi list (the slot the
 writer reserved and never filled), which is what the empty-chunk fix in the AVI
 reader is about; all three have 20 VOPs, `I P*11 I P*7`, with the second intra
 picture at 1.3 s.
+
+## What these tests can and cannot pin
+
+The tests here pin what the tree can check without the external tool: the picture
+count coming in, the time of the second intra picture, and, in
+`crates/sigha-codecs/src/enc/mkv_write.rs`, the element-level rule that a body of
+exactly 127 bytes states its size as 0x40 0x7F rather than 0xFF.
+
+They cannot pin how another reader reads our output, and they must not try: a
+gate that shells out to ffmpeg would depend on the tool this build exists to
+replace, and would rot the day the tool is gone from a machine. The outside
+reading is a measurement made by hand with the tool present, reported with the
+command and the result, and the tree keeps pinning the part it can.
