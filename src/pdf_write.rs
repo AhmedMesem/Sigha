@@ -289,41 +289,6 @@ impl Pdf {
         self.word_w_dir(fonts, " ", size, bold, rtl)
     }
 
-    fn break_long(
-        &mut self,
-        fonts: &mut Fonts,
-        words: &[(String, Style)],
-        size: f32,
-        max_w: f32,
-    ) -> Vec<(String, Style)> {
-        let mut out: Vec<(String, Style)> = Vec::with_capacity(words.len());
-        for (word, st) in words {
-            // A number is one thing. Splitting `0.93827160493827155` into
-            // `0.938271604938271` and `55` across two lines turns one value
-            // into two, and a reader has no way to see that it happened.
-            if word.chars().count() < 2
-                || is_number_word(word)
-                || self.word_w(fonts, word, size, st.bold) <= max_w
-            {
-                out.push((word.clone(), *st));
-                continue;
-            }
-            let mut piece = String::new();
-            for ch in word.chars() {
-                let mut trial = piece.clone();
-                trial.push(ch);
-                if !piece.is_empty() && self.word_w(fonts, &trial, size, st.bold) > max_w {
-                    out.push((std::mem::take(&mut piece), *st));
-                }
-                piece.push(ch);
-            }
-            if !piece.is_empty() {
-                out.push((piece, *st));
-            }
-        }
-        out
-    }
-
     fn wrap_words(
         &mut self,
         fonts: &mut Fonts,
@@ -337,12 +302,13 @@ impl Pdf {
         let mut w = 0.0f32;
         
         let mut pieces: Vec<(String, Style, bool)> = Vec::new();
+        // A single token is never cut. Cutting `Percent` gives `Percen` and `t`,
+        // and cutting a number gives two numbers; a reader has no way to see that
+        // either happened. A token too wide for its column is drawn whole, and
+        // the table says so underneath, so nothing here measures the token.
         for (word, st) in words {
             for (pi, piece) in crate::linebreak::pieces(word).into_iter().enumerate() {
-                let chunks = self.break_long(fonts, &[(piece.to_string(), *st)], size, max_w);
-                for (ci, (chunk, cst)) in chunks.into_iter().enumerate() {
-                    pieces.push((chunk, cst, pi > 0 || ci > 0));
-                }
+                pieces.push((piece.to_string(), *st, pi > 0));
             }
         }
         for (piece, st, glue) in &pieces {
@@ -807,10 +773,43 @@ impl Ctx {
         }
         let table_w: f32 = widths.iter().sum();
 
+        // A column narrower than its widest token sets that column's text
+        // smaller, down to a floor, rather than cutting the token. If the token
+        // still does not fit at the floor it is drawn whole and named under the
+        // table, because a silently overflowing cell is its own kind of lie.
+        const SIZE_FLOOR: f32 = 0.65;
+        let mut scale = vec![1.0f32; cols];
+        let mut overflow: Vec<String> = Vec::new();
+        for (ci, col_w) in widths.iter().enumerate() {
+            let mut widest = 0.0f32;
+            let mut word = String::new();
+            for (ri, r) in all.iter().enumerate() {
+                let bold = header.is_some() && ri == 0;
+                if let Some(c) = r.get(ci) {
+                    for t in c.split_whitespace() {
+                        let w = self.pdf.word_w(&mut self.fonts, t, size, bold);
+                        if w > widest {
+                            widest = w;
+                            word = t.to_string();
+                        }
+                    }
+                }
+            }
+            let room = (col_w - 2.0 * CELL_INSET).max(1.0);
+            if widest > room {
+                scale[ci] = (room / widest).clamp(SIZE_FLOOR, 1.0);
+                if widest * SIZE_FLOOR > room && !overflow.contains(&word) {
+                    overflow.push(word);
+                }
+            }
+        }
+
         let emit_row = |ctx: &mut Ctx, cells: &[String], bold: bool| {
             let mut cell_lines: Vec<Vec<Vec<(String, Style)>>> = Vec::new();
-            let mut max_lines = 1usize;
+            let mut tallest = leading;
             for (ci, col_w) in widths.iter().enumerate().take(cols) {
+                let col_size = size * scale[ci];
+                let col_leading = leading * scale[ci];
                 let txt = cells.get(ci).cloned().unwrap_or_default();
                 let words: Vec<(String, Style)> = txt
                     .split_whitespace()
@@ -820,18 +819,25 @@ impl Ctx {
                     vec![Vec::new()]
                 } else {
                     let cell_rtl = script::is_rtl_text(&txt);
-                    ctx.pdf
-                        .wrap_words(&mut ctx.fonts, &words, size, col_w - 2.0 * CELL_INSET, cell_rtl)
+                    ctx.pdf.wrap_words(
+                        &mut ctx.fonts,
+                        &words,
+                        col_size,
+                        col_w - 2.0 * CELL_INSET,
+                        cell_rtl,
+                    )
                 };
-                max_lines = max_lines.max(lines.len());
+                tallest = tallest.max(lines.len() as f32 * col_leading);
                 cell_lines.push(lines);
             }
-            let h = max_lines as f32 * leading + 6.0;
+            let h = tallest + 6.0;
             ctx.pdf.ensure(h + 2.0);
             let top = ctx.pdf.y;
             for (ci, col_w) in widths.iter().enumerate().take(cols) {
                 let x = MARGIN + widths[..ci].iter().sum::<f32>();
-                let mut y = top - leading + 3.0;
+                let col_size = size * scale[ci];
+                let col_leading = leading * scale[ci];
+                let mut y = top - col_leading + 3.0;
                 for line in &cell_lines[ci] {
                     if !line.is_empty() {
                         let rtl = line
@@ -842,13 +848,13 @@ impl Ctx {
                         ctx.pdf.draw_line(
                             &mut ctx.fonts,
                             line,
-                            size,
+                            col_size,
                             x + CELL_INSET,
                             col_w - 2.0 * CELL_INSET,
                             rtl,
                         );
                     }
-                    y -= leading;
+                    y -= col_leading;
                 }
                 ctx.pdf.vrule(x, top, top - h, 0.3);
             }
@@ -866,6 +872,13 @@ impl Ctx {
             emit_row(self, r, false);
             self.pdf.rule(MARGIN, MARGIN + table_w, self.pdf.y + 3.0, 0.35);
             self.pdf.y -= 2.0;
+        }
+        if !overflow.is_empty() {
+            let msg = format!(
+                "{} does not fit its column at the smallest size this table sets, so it is shown whole rather than cut in two.",
+                overflow.join(", ")
+            );
+            self.para(&crate::model::plain(&msg), 8.5, 11.0, false, 0.0, None);
         }
         self.pdf.y -= 6.0;
     }
@@ -2223,18 +2236,4 @@ mod tests {
         let (p, _) = crate::progress::get();
         assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
     }
-}
-
-/// True for a token that is one number and must stay whole: digits, a decimal
-/// point, a sign, a thousands separator, a percent sign or an exponent.
-fn is_number_word(w: &str) -> bool {
-    let mut digit = false;
-    for ch in w.chars() {
-        match ch {
-            '0'..='9' => digit = true,
-            '.' | ',' | '-' | '+' | '%' | 'E' | 'e' => {}
-            _ => return false,
-        }
-    }
-    digit
 }
