@@ -40,7 +40,10 @@ fn main() {
                 std::process::exit(0);
             }
             "--version" | "-V" => {
-                println!("sigha {}", fileconv::VERSION);
+                // the commit, not only compiled in: an installed package whose file name
+                // has been lost is identified by the binary or by nothing, and the file
+                // names carry it only for the artifact somebody still has a name for
+                println!("sigha {} ({})", fileconv::VERSION, fileconv::build_stamp());
                 std::process::exit(0);
             }
             "--doctor" => std::process::exit(fileconv::doctor::run()),
