@@ -191,9 +191,59 @@ fn grid_12x8_one_date() -> (Pdf, Cells) {
     (p, vec![(0, 0, "1/10/2012")])
 }
 
+/// A 6 by 2 ruled form. Rows 3 and 6 are drawn empty on both sides, and the right
+/// cell of row 3 holds a small square drawn with four lines rather than a glyph,
+/// which is what a checkbox widget looks like on a page like this: the property is
+/// that a cell whose only content is a drawn box is left empty rather than filled
+/// with an invented character. The one-column panel on the right is page text and
+/// not part of the grid, and the truth beside the page leaves it out.
+fn form_6x2_two_empty_rows() -> (Pdf, Cells) {
+    let mut p = Pdf::new();
+    let (x0, y0) = (72.0, 600.0);
+    let ch = 24.0;
+    let rows: usize = 6;
+    let edges = [x0, x0 + 100.0, x0 + 320.0];
+    for x in edges {
+        p.line(x, y0, x, y0 + rows as f64 * ch, 0.6);
+    }
+    for r in 0..=rows {
+        p.line(x0, y0 + r as f64 * ch, edges[2], y0 + r as f64 * ch, 0.6);
+    }
+    let cells: Cells = vec![
+        (0, 0, "Name"),
+        (0, 1, "Click or tap here to enter text."),
+        (1, 0, "Id"),
+        (1, 1, "Click or tap here to enter text."),
+        (2, 0, "Age"),
+        (3, 1, "Click or tap here to enter a date."),
+        (4, 0, "Organization"),
+        (4, 1, "Click or tap here to enter a date."),
+    ];
+    for (r, c, s) in &cells {
+        p.text(edges[*c] + 4.0, y0 + (rows - 1 - *r) as f64 * ch + 8.0, s, 10.0);
+    }
+    let bx = edges[1] + 4.0;
+    let by = y0 + (rows - 1 - 2) as f64 * ch + 7.0;
+    p.line(bx, by, bx + 9.0, by, 0.6);
+    p.line(bx, by + 9.0, bx + 9.0, by + 9.0, 0.6);
+    p.line(bx, by, bx, by + 9.0, 0.6);
+    p.line(bx + 9.0, by, bx + 9.0, by + 9.0, 0.6);
+    let (px, pw) = (420.0, 120.0);
+    for r in 0..=rows {
+        p.line(px, y0 + r as f64 * ch, px + pw, y0 + r as f64 * ch, 0.6);
+    }
+    p.line(px, y0, px, y0 + rows as f64 * ch, 0.6);
+    p.line(px + pw, y0, px + pw, y0 + rows as f64 * ch, 0.6);
+    for (i, label) in ["One", "Two", "Three", "Four", "Five"].iter().enumerate() {
+        p.text(px + 4.0, y0 + (rows - 1 - i) as f64 * ch + 8.0, label, 10.0);
+    }
+    (p, cells)
+}
+
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf-tables");
-    let docs: [(&str, fn() -> (Pdf, Cells)); 2] = [
+    let docs: [(&str, fn() -> (Pdf, Cells)); 3] = [
+        ("form-6x2-two-empty-rows.pdf", form_6x2_two_empty_rows),
         ("grid-2x4-one-empty-cell.pdf", grid_2x4_one_empty_cell),
         ("grid-12x8-one-date.pdf", grid_12x8_one_date),
     ];

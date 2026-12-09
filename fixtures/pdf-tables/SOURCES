@@ -41,6 +41,12 @@ their truth are, and they are what the instrument reads.
                    generated the same way and by the same binary: twelve rows of
                    eight cells, every cell ruled, and the only text on the page
                    is one date in the top-left cell
+  form-6x2-two-empty-rows.pdf
+                   generated the same way and by the same binary: six rows of two
+                   cells, rows 3 and 6 drawn empty on both sides, a small square
+                   drawn with four lines in row 3's right cell, and a separate
+                   one-column panel of page text on the right that is not part of
+                   the grid
   borderless.pdf   the same table with no rules drawn: columns only by position,
                    which the reader infers and warns about
   mergedrows.pdf   a cell spanning two rows: the merge model and the seam
@@ -52,20 +58,22 @@ their truth are, and they are what the instrument reads.
 
 Documents from pdf.js
 ---------------------
-issue16500.pdf, bug2014080.pdf and issue20489.pdf come from `mozilla/pdf.js`,
-`test/pdfs` at commit 9d95b376813783755dee7c8ead636352f2b88b53 (2026-12-04),
-under the licence that repository carries. Each was chosen because its page
-draws a grid the reader has to get right and a generic one does not: a 6x2 form
-whose rows 3 and 6 are empty on both sides (issue16500), a 6x3 grid whose header
-row starts with an empty cell (bug2014080), and a revision record whose title
-cell spans four columns over three empty rows (issue20489). Their truth files
-were read from the rendered page at 130 or 200 dpi, as each file's header says.
+bug2014080.pdf and issue20489.pdf come from `mozilla/pdf.js`, `test/pdfs` at
+commit 9d95b376813783755dee7c8ead636352f2b88b53 (2026-12-04), under the licence
+that repository carries. Each was chosen because its page draws a grid the
+reader has to get right and a generic one does not: a 6x3 grid whose header row
+starts with an empty cell (bug2014080), and a revision record whose title cell
+spans four columns over three empty rows (issue20489). Their truth files were
+read from the rendered page at 130 or 200 dpi, as each file's header says.
 
-Two documents have been replaced rather than kept, each by one generated here
+Three documents have been replaced rather than kept, each by one generated here
 with the property the pdf.js document was chosen for: issue20324.pdf, a 2x4 grid
 with one cell drawn empty, is now grid-2x4-one-empty-cell.pdf; issue1249.pdf, a
 12x8 spreadsheet export whose only text is one date in the corner, is now
-grid-12x8-one-date.pdf. Both are drawn by the harness binary named above.
+grid-12x8-one-date.pdf; issue16500.pdf, a 6x2 form whose rows 3 and 6 are empty
+on both sides and whose third row holds a checkbox, is now
+form-6x2-two-empty-rows.pdf. All three are drawn by the harness binary named
+above.
 
 The rest of the PDFs here
 -------------------------
