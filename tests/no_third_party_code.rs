@@ -414,6 +414,32 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
         copies.iter().map(|d| d.display().to_string()).collect::<Vec<_>>()
     );
 
+    // The other direction, which nothing read before this. The assert above
+    // fails when a vendor directory exists; nothing looked at the entries, so an
+    // entry listing a directory that is not here kept reading as a copy that
+    // ships. It is not: the entry outlives the source, and no patch has to touch
+    // it to make that so.
+    let here: Vec<String> = vendor_dirs()
+        .iter()
+        .map(|d| d.display().to_string())
+        .collect();
+    let mut phantom = Vec::new();
+    for (line, entry) in &entries {
+        for named in vendor_dirs_listed(entry) {
+            if !here.contains(&named) {
+                phantom.push(format!(
+                    "NOTICE line {line} names {named}, and there is no such directory in the tree"
+                ));
+            }
+        }
+    }
+    assert!(
+        phantom.is_empty(),
+        "these NOTICE entries name a vendored copy that is not here: {phantom:?}. Either the \
+         directory comes back or the entry goes with it; a notice for absent source is a claim \
+         about the tree that is not true."
+    );
+
     let mut unaccounted = Vec::new();
     let mut orphaned = Vec::new();
     for path in shipped_sources() {
@@ -450,9 +476,76 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
     );
 }
 
-/// Every directory holding code copied in from another project: one per upstream,
-/// under a `vendor` directory beside the code that uses it. These are the only
-/// places a copy may land.
+/// Every vendor directory a NOTICE entry lists, as the path up to and including
+/// the directory under `vendor/`. Only the `File:` and `Files:` block counts. An
+/// entry that says a copy was removed names the old path in its prose, and that
+/// is provenance rather than a listing of something that ships: item 8 names the
+/// vendored `cavlc.rs` to say where the CAVLC tables came from.
+fn vendor_dirs_listed(entry: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_files = false;
+    for line in entry.lines() {
+        let t = line.trim_start();
+        let rest = if let Some(r) = t.strip_prefix("Files:") {
+            in_files = true;
+            r
+        } else if let Some(r) = t.strip_prefix("File:") {
+            in_files = true;
+            r
+        } else if opens_another_field(t) {
+            in_files = false;
+            continue;
+        } else {
+            t
+        };
+        if !in_files {
+            continue;
+        }
+        for token in rest.split(|c: char| {
+            c.is_whitespace() || c == ',' || c == '(' || c == ')' || c == '"' || c == '`'
+        }) {
+            let Some(at) = token.find("vendor/") else { continue };
+            let head = &token[..at];
+            if !(at == 0 || head.ends_with('/')) {
+                continue;
+            }
+            let name: String = token[at + "vendor/".len()..]
+                .chars()
+                .take_while(|c| *c != '/')
+                .collect();
+            if name.is_empty() {
+                continue;
+            }
+            let dir = format!("{head}vendor/{name}");
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
+}
+
+/// Whether a NOTICE line opens a field other than the file list, which ends the
+/// list above it.
+fn opens_another_field(t: &str) -> bool {
+    const FIELDS: [&str; 7] = [
+        "Date added:",
+        "Source:",
+        "Material:",
+        "Licence:",
+        "License:",
+        "Copyright",
+        "sha256:",
+    ];
+    if FIELDS.iter().any(|f| t.starts_with(f)) {
+        return true;
+    }
+    match t.split_once(". ") {
+        Some((n, _)) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+        None => false,
+    }
+}
+
 fn vendor_dirs() -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("src/vendor"), PathBuf::from("vendor")];
     if let Ok(entries) = std::fs::read_dir("crates") {
