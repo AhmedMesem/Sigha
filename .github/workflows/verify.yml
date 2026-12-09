@@ -86,7 +86,7 @@ jobs:
   windows:
     name: windows (build, window shot attempted)
     runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
