@@ -36,7 +36,7 @@ name: release
 # and the app bundle, and beside the binary in the tar. The nightly exe job attaches the
 # notice as its own asset next to the exe, which cannot carry a text file itself.
 
-# The five Linux artifacts are not built here. This workflow calls
+# The Linux artifacts and the Windows exe are not built here. This workflow calls
 # .github/workflows/landing.yml, the same recipe a push to main runs, and attaches what
 # it returns. One recipe, so the files on a tagged release are the files the landing
 # built from that commit.
@@ -53,9 +53,9 @@ name: release
 #        rebuilding it.
 #   2. Push the tag: git push origin v0.2.0
 #   3. The meta job finds the release already there and only adds assets to it; the
-#      linux job builds the five files through landing.yml and the attach job attaches
+#      linux job builds the six files through landing.yml and the attach job attaches
 #      them with checksums; the macOS job attaches its dmg.
-#   4. Read the five digests out of the run summary and compare them with the release's
+#   4. Read the six digests out of the run summary and compare them with the release's
 #      SHA256SUMS.
 #
 # The order matters and it is a human step, not a guard: the meta job creates a release
@@ -199,7 +199,7 @@ jobs:
           ls -l "$RUNNER_TEMP/backend-diff"
 
   linux:
-    name: linux x86_64 (.tar.gz, .deb, .rpm, .AppImage), from the one recipe
+    name: linux x86_64 and the windows exe (.tar.gz, .deb, .rpm, .AppImage, .zip), from the one recipe
     needs: [meta, test]
     # The recipe is not repeated here. A copy of it lived in this file until it drifted:
     # this file's version shipped no fonts in any of its four packages, while the
@@ -211,7 +211,7 @@ jobs:
       version: ${{ needs.meta.outputs.version }}
 
   attach:
-    name: put those five files on the tagged release
+    name: put those six files on the tagged release
     needs: [meta, linux]
     runs-on: ubuntu-22.04
     steps:
@@ -235,7 +235,7 @@ jobs:
         run: |
           set -euo pipefail
           # the release exists already: the meta job creates it when the tag has none
-          gh release upload "$TAG" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
+          gh release upload "$TAG" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/sigha-*-windows-x86_64.zip dist/SHA256SUMS --clobber
           gh release view "$TAG" --json tagName,isPrerelease,assets --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
           {
             echo "### tagged release $TAG"
