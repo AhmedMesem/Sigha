@@ -18,11 +18,10 @@ name: release
 #                      and signs a dmg when the build produced an app, and fails with the
 #                      reason when it did not.
 #
-# The repository is private. Nothing here assumes a public repository: the release is
-# created and filled with the job's own token, and the only outside download is
-# appimagetool, which is a public URL and needs no token. Two consequences worth knowing:
-# release assets can only be downloaded by someone signed in with access to this
-# repository, and these runner minutes are billed to the account.
+# The repository is public, so its release assets are downloadable by anyone with the
+# link, signed in or not. The rest of this holds whether the repository is public or
+# private: the release is created and filled with the job's own token, and the only
+# outside download is appimagetool, which is a public URL and needs no token.
 #
 # NOTICE is a licence obligation of every artifact, not a repository nicety: item 1 in it
 # is data compiled into the binary (crates/sigha-base/src/std14_widths.rs), and items 2
@@ -118,7 +117,7 @@ jobs:
       - name: build every target in the tree
         run: cargo build --release --offline --locked --workspace --all-targets
 
-      # Nothing under tests/ needs a device. Checked on 77f3d89 with
+      # Nothing under tests/ needs a device. Checked on 837b1d8 with
       # `rg -n 'SIGHA_BACKEND|vulkan' tests/`, which finds nothing; tests/vk_free_list.rs
       # tests the allocator's free list against a bitmap and says in its own header that
       # it needs no device and no driver. So the suite runs here in full, with no filter
@@ -150,7 +149,7 @@ jobs:
       # examples, so the suite neither runs it nor needs a device for it.
       #
       # Off by default, because a hosted runner has no GPU. It does run on a software
-      # Vulkan implementation: measured on 77f3d89 on a machine with Mesa 23.2.1 llvmpipe
+      # Vulkan implementation: measured on 837b1d8 on a machine with Mesa 23.2.1 llvmpipe
       # (the mesa-vulkan-drivers package) it finished in 7 s with exit 0 - cpu 3548 partial
       # pixels in 222 levels against vulkan 3582, 2588 of 540000 pixels differing. The
       # example starts its own Xvfb when there is no display, so a runner needs xvfb and
