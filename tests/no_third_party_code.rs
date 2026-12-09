@@ -3,12 +3,19 @@
 //!
 //! The tree reached zero registry crates on 2026-12-09 and none comes back: one
 //! `cargo add` puts a registry package in the lock, and nothing in a build says
-//! so. Code copied in from another project is a different thing, and since
-//! 2026-12-09 it is allowed: it has to be Rust, it has to be MIT, Apache-2.0 or
-//! BSD, and it lives in a vendor directory, one per upstream project, with the
-//! licence text beside it and an entry in NOTICE naming that directory and the
-//! commit it was taken at. The copy keeps upstream's names and layout, so a
-//! diff against that commit shows what was changed here.
+//! so. Code copied in from another project is a different thing and it does
+//! not arrive at all. The owner's rule, stated 2026-12-09: any learning method
+//! is allowed as long as the product comes out better and competitive, and
+//! reading a public implementation to understand a format is fine - no code is
+//! taken and no third-party name appears in the tree. Vendored code is their
+//! code, not ours, and 44a2555 removed the last copy on that reading.
+//!
+//! This file used to permit a copy under four conditions. Those conditions read
+//! as permission for exactly what the rule refuses, so they are gone and a
+//! vendor directory now fails by name. What stays is the accounting for
+//! third-party text that ships as data rather than as code - a generated table,
+//! a notice that has to travel with it - which is a different category and is
+//! checked at the bottom of this file.
 //!
 //! The second half is the program the build starts. OCR needs `tesseract`
 //! installed, and that name is allowed because a person has to be told what to
@@ -311,12 +318,10 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
     // to say so in words, because a header in it would be ours on someone else's
     // data.
     //
-    // A copy lives in a vendor directory, one per upstream project. That
-    // directory has to be named in a NOTICE entry, the licence text has to sit
-    // in it beside the source, and the entry has to record the commit the copy
-    // was taken at. Each of those is a fact about the tree rather than a phrase
-    // somebody can paste into an entry to get past this test, and a vendor
-    // directory with no licence or no entry fails on its own.
+    // A copy does not arrive at all, so there is nothing here to describe. The
+    // conditions that used to sit in this place - Rust, a permissive licence, a
+    // vendor directory, a NOTICE entry naming the commit - are what a lane
+    // would have cited as permission. The refusal below is the rule instead.
     //
     // The licences that oblige something of our own code rather than of the
     // copy. A candidate under one of these is a question for the owner, not a
@@ -341,33 +346,14 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
         }
     }
 
-    let mut untraceable = Vec::new();
-    for dir in vendor_dirs() {
-        let shown = dir.display().to_string();
-        if !listed_path(&notice, &shown) {
-            untraceable.push(format!("{shown}: no NOTICE entry names this directory"));
-        }
-        if !has_licence_text(&dir) {
-            untraceable.push(format!(
-                "{shown}: no licence text in the directory beside the source"
-            ));
-        }
-        if rust_under(&dir).is_empty() {
-            untraceable.push(format!("{shown}: a vendor directory with no Rust in it"));
-        }
-        if let Some((line, entry)) = entries.iter().find(|(_, e)| names_path(e, &shown))
-            && !names_a_commit(entry) {
-                untraceable.push(format!(
-                    "{shown}: the entry at NOTICE line {line} records no upstream commit, so \
-                     a diff against the version this came from is a claim rather than a \
-                     measurement"
-                ));
-            }
-    }
+    let copies = vendor_dirs();
     assert!(
-        untraceable.is_empty(),
-        "these vendored copies cannot be traced: {untraceable:?}. A copy is allowed; a copy \
-         nobody can follow back is not."
+        copies.is_empty(),
+        "these are copies of somebody else's code: {:?}. No third-party code ships \
+         in this tree (owner's rule, 2026-12-09): any learning method is allowed and \
+         reading a public implementation to understand a format is fine, but no code \
+         is taken and no third-party name appears in the build. Write it here instead.",
+        copies.iter().map(|d| d.display().to_string()).collect::<Vec<_>>()
     );
 
     let mut unaccounted = Vec::new();
@@ -450,16 +436,6 @@ fn all_shipped_rust() -> Vec<PathBuf> {
     out
 }
 
-/// Whether a licence text sits in this directory, which is what makes the copy's
-/// terms travel with it.
-fn has_licence_text(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    entries.flatten().any(|e| {
-        let name = e.file_name().to_string_lossy().to_ascii_uppercase();
-        e.path().is_file() && (name.starts_with("LICENSE") || name.starts_with("LICENCE"))
-    })
-}
-
 /// Whether NOTICE lists this path rather than merely mentioning it. A path in a
 /// sentence is not a listing: item 6 says the encoder modules are deleted from
 /// the vendored `src/lib.rs`, and a plain search would read that as naming our
@@ -508,17 +484,6 @@ fn names_path(text: &str, path: &str) -> bool {
         at = start + 1;
     }
     false
-}
-
-/// Whether a NOTICE entry records an upstream commit. A hex string of seven or
-/// more characters with a digit in it, which is what a commit looks like and a
-/// word does not.
-fn names_a_commit(text: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| {
-        (7..=64).contains(&tok.len())
-            && tok.bytes().all(|b| b.is_ascii_hexdigit())
-            && tok.bytes().any(|b| b.is_ascii_digit())
-    })
 }
 
 /// NOTICE split into its numbered entries, each with the line it starts on. The
