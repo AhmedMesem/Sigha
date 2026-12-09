@@ -26,6 +26,12 @@ name: landing
 # it is toolchain, not code in the tree, so the binary keeps its zero-dependency rule. The
 # exe is run on a real Windows runner rather than under wine, which cannot load it.
 #
+# The exe goes up twice: inside the zip, which is the complete download because NOTICE and
+# the six bundled faces travel beside it, and on its own as `sigha.exe` for anyone who does
+# not need those beside it. The bare exe carries no fonts of its own - none of the six
+# files' bytes are in it - so it draws with the machine's own fonts, and says so when none
+# of them can draw a script.
+#
 # A moving tag is the one thing immutable releases cannot be switched on with: such a tag
 # can never be moved or reused. This shape chooses the clean page over that option, and says
 # so here so nobody turns immutability on later without knowing what it would break.
@@ -249,6 +255,11 @@ jobs:
           ( cd "$w" && zip -qrX "$out" . )
           ls -l "$out"
           unzip -l "$out"
+          # The same exe again, on its own. The zip is the complete download; this one is the
+          # convenience one, and it keeps one name across landings so a saved link survives
+          # them, the way every other file here does.
+          install -m 755 target/x86_64-pc-windows-gnu/release/sigha.exe "dist/sigha.exe"
+          ls -l dist/sigha.exe
 
       - name: stage the payload once, so the four packages cannot disagree
         run: |
@@ -463,13 +474,13 @@ jobs:
       - name: checksums
         run: |
           cd dist
-          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip > SHA256SUMS
+          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip sigha.exe > SHA256SUMS
           cat SHA256SUMS
 
       # Written here rather than in the publish job so a build that publishes nothing - a
-      # tagged run, which release.yml publishes - still prints the six names and digests.
+      # tagged run, which release.yml publishes - still prints the seven names and digests.
       # That is the map a second build is compared against.
-      - name: the six files this build produced
+      - name: the seven files this build produced
         run: |
           set -euo pipefail
           {
@@ -478,12 +489,12 @@ jobs:
             echo "| file | bytes | sha256 |"
             echo "| --- | --- | --- |"
             cd dist
-            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip; do
+            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip sigha.exe; do
               printf '| %s | %s | %s |\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: hand the six files to whoever called this workflow
+      - name: hand the seven files to whoever called this workflow
         uses: actions/upload-artifact@v7
         with:
           name: sigha-linux-x86_64
@@ -493,6 +504,7 @@ jobs:
             dist/sigha-*.rpm
             dist/sigha-*.AppImage
             dist/sigha-*-windows-x86_64.zip
+            dist/sigha.exe
             dist/SHA256SUMS
           retention-days: 7
 
@@ -641,6 +653,7 @@ jobs:
           cp "dist/sigha-$VERSION-1.x86_64.rpm" upload/
           cp "dist/sigha-$VERSION-x86_64.AppImage" upload/
           cp "dist/sigha-$VERSION-windows-x86_64.zip" upload/
+          cp "dist/sigha.exe" upload/
           cd upload
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
