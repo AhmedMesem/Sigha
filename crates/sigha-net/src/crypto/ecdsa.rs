@@ -59,9 +59,6 @@ fn bad(what: &str, detail: String) -> Error {
     Error::Crypto { what: what.into(), detail }
 }
 
-// A const fn: the iterator forms that would replace these indexes are not
-// available in a const context, and the loop bound is W, which is out.len().
-#[allow(clippy::indexing_slicing)]
 fn der_bad(e: der::Error) -> Error {
     Error::Crypto { what: "ecdsa signature".into(), detail: e.to_string() }
 }
@@ -79,6 +76,9 @@ const fn nibble(c: u8) -> u8 {
 }
 
 /// A curve's constant as bytes, at compile time, for a width the caller names.
+// A const fn: the iterator forms that would replace these indexes are not
+// available in a const context, and the loop bound is W, which is out.len().
+#[allow(clippy::indexing_slicing)]
 const fn hexn<const W: usize>(s: &str) -> [u8; W] {
     let b = s.as_bytes();
     assert!(b.len() == W * 2, "a field element is twice its width in hex digits");
