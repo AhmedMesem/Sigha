@@ -5,15 +5,15 @@ pub type Rgba = [u8; 4];
 /// large surface stays neutral and only the things the user acts on carry
 /// colour.
 pub const SURFACE_HEX: [u32; 9] = [
-    0x0B0C0D, // sunken, under the canvas
-    0x0E0F11, // base, the window itself
-    0x131417, // sidebar
-    0x16181A, // canvas
-    0x1C1E21, // row
-    0x23262A, // hover
-    0x26292D, // hover, raised
-    0x2B2F34, // selected, raised
-    0x121316, // field
+    0x0B0B0B, // sunken, below the branding layer
+    0x101010, // base: the branding layer itself
+    0x111112, // sidebar: branding mixed 1% with the accent
+    0x161418, // canvas: branding mixed 4%
+    0x101010, // row: a line, not a fill; only a selected row is filled
+    0x1D1B20, // hover
+    0x1D1B20, // hover, raised
+    0x2C2238, // selected: branding mixed 20%
+    0x111112, // field: branding mixed 1%
 ];
 
 pub const STEP_SUNKEN: usize = 0;
@@ -49,7 +49,9 @@ pub const fn wash(over: Rgba, tint: Rgba) -> Rgba {
     ]
 }
 
-pub const BG_SIDEBAR: Rgba = wash(surface(STEP_BASE), ACCENT_WASH);
+/// The sidebar is the branding layer mixed 1% with the accent, like every other
+/// large surface: the accent is in it, it is not a wash of it.
+pub const BG_SIDEBAR: Rgba = surface(STEP_SIDEBAR);
 
 pub const BG_CANVAS: Rgba = surface(STEP_CANVAS);
 
@@ -74,13 +76,13 @@ pub const BG_HOVER: Rgba = surface(STEP_HOVER);
 
 pub const BG_HOVER_RAISED: Rgba = surface(STEP_HOVER_RAISED);
 
-pub const BG_SELECTED: Rgba = ACCENT;
+pub const BG_SELECTED: Rgba = surface(STEP_SELECTED_RAISED);
 
-pub const BG_SELECTED_RAISED: Rgba = ACCENT;
+pub const BG_SELECTED_RAISED: Rgba = surface(STEP_SELECTED_RAISED);
 
-pub const BORDER_SUBTLE: Rgba = [0x29, 0x2A, 0x3A, 0xFF];
+pub const BORDER_SUBTLE: Rgba = [0x4B, 0x48, 0x4E, 0xFF];
 
-pub const BORDER_STRONG: Rgba = [0x58, 0x5B, 0x70, 0xFF];
+pub const BORDER_STRONG: Rgba = [0xEC, 0xEA, 0xEE, 0xFF];
 
 pub const TEXT_PRIMARY: Rgba = [0xCD, 0xD6, 0xF4, 0xFF];
 
@@ -102,11 +104,11 @@ pub const ACCENT_PRIMARY: Rgba = [0x0B, 0xCC, 0xFB, 0xFF];
 
 pub const ACCENT_PRIMARY_HOVER: Rgba = [0x81, 0xD8, 0xED, 0xFF];
 
-pub const BG_OVERLAY: Rgba = [0x1A, 0x1C, 0x1F, 0xFF];
+pub const BG_OVERLAY: Rgba = [0x16, 0x14, 0x18, 0xFF];
 
-pub const BG_OVERLAY_HOVER: Rgba = [0x24, 0x26, 0x2B, 0xFF];
+pub const BG_OVERLAY_HOVER: Rgba = [0x1D, 0x1B, 0x20, 0xFF];
 
-pub const BORDER_DIVIDER: Rgba = [0x2E, 0x32, 0x38, 0xFF];
+pub const BORDER_DIVIDER: Rgba = [0x4B, 0x48, 0x4E, 0xFF];
 
 pub const TEXT_DISABLED_ON_OVERLAY: Rgba = [0x8A, 0x90, 0xA6, 0xFF];
 
