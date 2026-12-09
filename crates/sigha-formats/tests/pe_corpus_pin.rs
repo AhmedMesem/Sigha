@@ -239,3 +239,44 @@ fn a_shared_thunk_table_stops_at_the_total_and_says_so() {
     // the old probe shape, 64 descriptors, no longer builds a million functions.
     assert!(pe::read(&shared_thunks(64)).is_err());
 }
+
+/// `sections` sections that map consecutive RVA pages onto the same 4096 raw bytes, which
+/// hold repeated 8-byte block headers: each page backs 512 empty relocation blocks.
+fn aliased(sections: usize) -> Vec<u8> {
+    let mut v = sample();
+    let opt = 0x84 + 20;
+    put16(&mut v, 0x84 + 2, sections as u16);
+    for at in [opt + 112, opt + 116, opt + 120, opt + 124] {
+        put32(&mut v, at, 0);
+    }
+    put32(&mut v, opt + 152, 0x1000);
+    put32(&mut v, opt + 156, (sections * 4096) as u32);
+    let table = opt + 240;
+    let raw = (table + sections * 40 + 0xfff) & !0xfff;
+    for k in 0..sections {
+        let at = table + k * 40;
+        put_bytes(&mut v, at, b".r\0\0\0\0\0\0");
+        put32(&mut v, at + 8, 0x1000);
+        put32(&mut v, at + 12, 0x1000 + (k as u32) * 0x1000);
+        put32(&mut v, at + 16, 0x1000);
+        put32(&mut v, at + 20, raw as u32);
+    }
+    while v.len() < raw + 0x1000 {
+        v.push(0);
+    }
+    for i in 0..(0x1000 / 8) {
+        put32(&mut v, raw + i * 8, 0x1000);
+        put32(&mut v, raw + i * 8 + 4, 8);
+    }
+    v
+}
+
+#[test]
+fn aliased_sections_cannot_back_more_than_the_block_total() {
+    // 128 pages x 512 blocks = 65,536 exactly: allowed.
+    let at_limit = pe::read(&aliased(128)).expect("at the limit reads");
+    assert_eq!(at_limit.relocations.len(), pe::MAX_RELOC_BLOCKS);
+    // one more page crosses it: refused, naming the limit and its value.
+    let said = pe::read(&aliased(129)).expect_err("over the limit is refused").to_string();
+    assert!(said.contains("65536") && said.contains("limit"), "{said}");
+}

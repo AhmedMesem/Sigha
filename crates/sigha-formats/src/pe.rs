@@ -659,6 +659,9 @@ fn count_import(total: usize) -> Result<usize, PeError> {
     Ok(total.saturating_add(1))
 }
 
+/// The most base-relocation blocks one image may hold. A real binary has a few hundred.
+pub const MAX_RELOC_BLOCKS: usize = 65_536;
+
 fn read_relocations(bytes: &[u8], pe: &Pe, rva: u32, size: u32) -> Result<Vec<RelocBlock>, PeError> {
     let mut out: Vec<RelocBlock> = Vec::new();
     let mut at_rva = rva;
@@ -672,6 +675,11 @@ fn read_relocations(bytes: &[u8], pe: &Pe, rva: u32, size: u32) -> Result<Vec<Re
         let block_size = u32_at(bytes, at.saturating_add(4))?;
         if block_size < 8 {
             break;
+        }
+        if out.len() >= MAX_RELOC_BLOCKS {
+            return Err(PeError::Malformed(format!(
+                "the relocation table holds more than {MAX_RELOC_BLOCKS} blocks, which is the most this reader will build (limit {MAX_RELOC_BLOCKS})"
+            )));
         }
         let mut entries: Vec<(u16, u16)> = Vec::new();
         let count = (block_size - 8) / 2;
