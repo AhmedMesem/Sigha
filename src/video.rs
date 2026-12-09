@@ -1134,9 +1134,10 @@ pub fn transcode(
         Err(Ours::Failed(m)) => return Err(m),
         Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => {
             
-            if std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
-                eprintln!("sigha: own transcode declined this file: {why}");
-            }
+            // A fallback that happens silently makes "this build converted it"
+            // and "the external tool converted it" produce the same report, so
+            // the line is printed every time rather than behind a switch.
+            eprintln!("sigha: this file is being converted by the external tool, not by this build: {why}");
         }
     }
     let bin = ffmpeg()?;
