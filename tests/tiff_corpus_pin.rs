@@ -241,16 +241,20 @@ fn a_big_endian_tiff_with_inline_values_reads_to_the_pixels_it_holds() {
     }
 }
 
-// Taken before the inline-value fix: only the fifth (big-endian grey) file
-// moved with that fix, from 0xabd5_f92f_ca9f_3e09 to the value below. The
-// other six are unchanged. It moved because that file was refused as empty and
-// now reads, and every cut or changed copy of it moved with it.
+// Taken before the inline-value fix, then again before the SamplesPerPixel fix.
+// The fifth (big-endian grey) file moved both times and the other six have not
+// moved at all. With the inline-value fix it moved from 0xabd5_f92f_ca9f_3e09
+// because that file was refused as empty and now reads. With the SamplesPerPixel
+// fix it moved from 0x529d_5884_4a17_6448 for one reason, measured: a mutation of
+// it sets SamplesPerPixel to 0, and that input used to read as a 3 by 2 picture,
+// which is a picture with no channels, and is now refused. Every cut or changed
+// copy of the file moves with it, which is why one file's hash carries the change.
 const PINNED: [u64; 7] = [
     0x9528_607f_9900_7768,
     0xcc60_42aa_3d7e_a7dd,
     0x1fa4_1ba7_15f2_10ae,
     0x5ae7_0659_acd4_3548,
-    0x529d_5884_4a17_6448,
+    0xd13f_964f_a741_8dfb,
     0xdb98_193f_7560_6068,
     0xc320_a043_d35d_b331,
 ];
