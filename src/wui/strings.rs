@@ -987,7 +987,6 @@ pub struct S {
     
     pub(crate) save_word: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) new_folder_word: &'static str,
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) rename_word: &'static str,
