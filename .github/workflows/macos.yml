@@ -169,10 +169,14 @@ jobs:
           hash="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
           echo "dmg $dmg sha256 $hash, $(stat -f%z "$dmg") bytes"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            # nothing to put it in yet: the first landing creates the release. Say so and
-            # pass, rather than failing a check for a release that does not exist.
-            echo "no '$tag' release yet, so the dmg is not published this time; it is on the run's artifacts"
-            exit 0
+            # No landing has made the release yet. Make it here rather than skipping, so a
+            # green macOS run never leaves the preview page with nothing on it. A landing
+            # that comes later moves the tag and uploads its five files into this same
+            # release; --clobber below replaces this dmg once there is a newer one.
+            gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+              --title "preview $SHORT (macOS dmg first)" \
+              --notes "The macOS dmg, published by the macos workflow before a landing had made this release."
+            echo "created the '$tag' release so the dmg is not lost"
           fi
           gh release upload "$tag" "$dmg" --clobber
           # one line naming the file and its hash, so the hash is published by the job that
