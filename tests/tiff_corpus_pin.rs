@@ -7,6 +7,13 @@
 //! into one hash, along with `dimensions` and `page_count`. The constant below
 //! was taken from the reader before its byte reads moved to the shared reader.
 
+//! Where the files come from: `grey(true)`, `grey(false)` and `tiled` are hand-built in this
+//! file from the TIFF 6.0 format description, not taken from a real encoder, and nothing
+//! else in the tree is a TIFF. The little-endian and big-endian arms of `header` are both
+//! read here, and the two byte orders must give the same pixels. A hand-built fixture is
+//! only as good as the reading of the spec behind it: a mistake made when building one is a
+//! mistake the reader would agree with. Real files from other writers are still missing.
+
 use fileconv::pix::{L8, Pix, Rgb8, Rgba8};
 use fileconv::tiff_read;
 
