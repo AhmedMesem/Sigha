@@ -60,14 +60,17 @@ was not written, not a stack trace.
 
 ## What works today
 
-Every line here was run on commit `8d3d0c0`, tree `33007005`; the matrix figures were re-run on the commit this file lands with.
+Every line here was checked against commit `a63f149`, tree `82d7b410`. The matrix
+figures are from a run of `sigha --matrix` at that commit, and the format lists
+and the test count are read from the files themselves. The sentences about what a
+conversion does to a file are the program's own, and were not re-run here.
 
 - **Pictures.** png, jpg, webp, bmp and tiff read; png, jpg, webp, bmp, tiff and
   gif write. `sigha photo.png photo.jpg` works, and a png to bmp conversion comes
   back pixel for pixel identical.
-- **Documents.** pdf, docx, odt, epub, md, html, txt, rtf, xlsx, csv and tsv read;
-  pdf, docx, odt, epub, md, html, txt, rtf and xlsx write. A markdown page with a
-  heading, bold text and a table converts to docx, html, txt and pdf.
+- **Documents.** pdf, docx, odt, epub, md, html, txt, rtf, xlsx, pptx, csv and
+  tsv read; pdf, docx, odt, epub, md, html, txt, rtf and xlsx write. A markdown
+  page with a heading, bold text and a table converts to docx, html, txt and pdf.
 - **Meshes.** stl, obj, gltf and glb, in and out.
 - **Audio.** wav and flac, in and out.
 - **Video.** mp4, mkv, mov, avi and others, in-tree for the codecs this build
@@ -76,7 +79,9 @@ Every line here was run on commit `8d3d0c0`, tree `33007005`; the matrix figures
   sentences in Arabic as well as English.
 
 From `sigha --matrix` on this build: 102 input formats, 22 output formats, 454
-routed pairs, and 203 of those handled inside the build with nothing external.
+routed pairs. 193 of those are handled inside the build with nothing external,
+and 56 more are handled inside the build for the codecs this build decodes and
+refused for the rest.
 
 ## What is not done yet
 
@@ -100,7 +105,7 @@ These are today's behaviour, not a plan.
 - **A .pptx file cannot be written.** The deck this program would produce has no
   slide master, layout or theme, so it refuses rather than let a viewer offer to
   repair the file.
-- **Much of the matrix is empty.** 154 routed pairs are always refused, 40 work
+- **Much of the matrix is empty.** 156 routed pairs are always refused, 40 work
   only through a program outside the build, and 1681 input and output pairs have
   no route at all. `sigha --matrix` prints which is which.
 - **Some losses are not stated.** A picture with transparency converted to jpg
@@ -146,14 +151,14 @@ person would see if it is missing.
 | `src/` | the application: the window, the command line, the conversion routes |
 | `crates/sigha-base` | the pieces everything stands on: buffers, endian, pixels, rasters, the error type, hashes, deflate, lzw, bidi, fonts, the document model, meshes |
 | `crates/sigha-codecs` | the media codecs and the OCR engine |
-| `crates/sigha-formats` | readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, PPTX, HTML, Markdown, CSV, and the document model they share |
+| `crates/sigha-formats` | readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, HTML, Markdown and CSV, a reader for PPTX, and the document model they share |
 | `crates/sigha-net` | the transport: names, sockets, the request protocol |
 | `crates/sigha-ipc` | the interface between the window and an agent: transport, gate, stages, tools |
 | `crates/sigha-ocr` | the OCR model runner |
 | `crates/sigha-cli` | the binary: subcommands and flags |
 | `harness/` | development instruments and fixtures, not part of the application |
 | `tests/` | integration tests, one file per subject |
-| `shaders/` | the shaders the window draws with |
+| `shaders/` | the shader sources; the window ships them built, and `cargo xtask regen-shaders` rebuilds them |
 
 ## Tests
 
@@ -161,11 +166,23 @@ person would see if it is missing.
 cargo test --workspace
 ```
 
-Twenty-eight integration test files under `tests/`, plus unit tests inside each
-crate. The rule in `AGENTS.md` is that a suite count comes from one workspace run,
-never from a sum of per-package runs, and that passed, failed and skipped are
-reported as three numbers.
+Thirty integration test files under `tests/`, plus unit tests inside each crate.
+A suite count comes from one workspace run, never from a sum of per-package runs,
+and passed, failed and skipped are reported as three numbers.
 
 ## Licence
 
-MIT. Copyright (c) 2026 ahmed mesem. See `LICENSE`.
+MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
+
+Third-party material is listed in `NOTICE`. Three items, one line each:
+
+- `crates/sigha-base/src/std14_widths.rs`, advance widths of the fourteen PDF core
+  fonts generated from Adobe's AFM files, under Adobe's AFM permission notice.
+- `harness/fixtures/draw/floorplan.dxf`, an architectural floor plan used as test
+  input, MIT, copyright Ben Nortier.
+- `harness/fixtures/pdf/wikipedia-ar-article-page1.pdf`, page 1 of the Arabic
+  Wikipedia article on Egypt, CC BY-SA 4.0.
+
+The third is the only item whose licence differs from MIT. Redistributing this
+repository carries that licence's attribution and share-alike terms for that one
+file.
