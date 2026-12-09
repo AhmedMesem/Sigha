@@ -14,11 +14,28 @@
 # rounding in the last bit, which is what two independent implementations of the
 # same integer transform differ by. Anything larger is a defect, not a rounding.
 #
-# Why the alignment column: an AVI states no LAME tag, so this build skips only
-# the decoder's own 529-sample synthesis delay and keeps the encoder's 576. The
-# reference keeps both. That is a deliberate difference in where the sound sits,
-# not in what the samples are, so the row states it rather than hiding it in a
-# correlation.
+# Why the alignment column, and which drop is the right one:
+#
+#   T is every sample the frames decode to. For chirp_tagged.mp3, T = 90,180: we
+#   drop 1,105 and trim 875, both stated by the LAME tag, and output 88,200, which
+#   is what the reference outputs too. Alignment 0.
+#
+#   For chirp_mp3.avi, T = 89,856. We drop 529 and trim nothing, outputting 89,327.
+#   The reference drops nothing and outputs 89,856. Alignment 529.
+#
+#   The 529 is this decoder's synthesis delay - the filterbank's warm-up, the same
+#   constant in every MP3 decoder, and not a field of any file. Dropping it is
+#   justified by what it is: those samples are the decoder's own state, produced
+#   before the encoder's signal reaches the output. The reference keeps them,
+#   which carries 529 samples of its own warm-up into the sound; that is the
+#   unjustified choice of the two, and the reason this row is not "we match the
+#   reference" but "we drop the decoder delay, the reference keeps it, and here is
+#   why dropping is right".
+#
+#   The 576 is the encoder's delay and an AVI cannot state it, because it lives in
+#   a LAME tag the container does not carry. Keeping it is the only choice that
+#   does not invent a number, and it is why the two files differ by exactly 576 in
+#   where their sound starts.
 #
 # file              ours    reference  align  tolerance  first_diff
 chirp_tagged.mp3    88200   88200      0      1          81

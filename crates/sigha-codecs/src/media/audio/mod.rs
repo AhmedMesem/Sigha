@@ -618,11 +618,11 @@ fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
 /// Ogg page - which is why this cannot go through `ogg::logical`, the path a
 /// bare .ogg takes.
 ///
-/// Limit: Matroska states a block's granule only in the track's own index, not
-/// on each block, so the last block is decoded whole. A Vorbis file trims its
-/// final block to the granule, so a file whose last block is longer than its
-/// sound comes back with up to one block of silence on the end. The length is
-/// checked against the reference decoder in the commit message.
+/// The end of the sound comes from the file: a Matroska writer states the trim
+/// on the last block as DiscardPadding, in nanoseconds, and this reader drops
+/// that many samples after decoding every block. The segment duration is not
+/// used for this - it is stated in milliseconds and truncating to it would be a
+/// short count chosen by a field that cannot express the boundary.
 fn vorbis_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
     let (tracks, seconds) = mkv::tracks(d)?;
     let t = tracks
@@ -658,24 +658,31 @@ fn vorbis_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
     let (skip, take) = track::first_track_edit(d)?;
     // Nothing comes off the front. Matroska's block timestamps already place the
     // first block where the sound starts, so dropping the container's CodecDelay
-    // again cuts 128 samples of real sound. Measured against the chirp: dropping
-    // CodecDelay puts the decode 128 samples late, and the decoder's own first
-    // output is already aligned with the source.
+    // again cuts real sound. This fixture states CodecDelay 2,902,494 ns, which is
+    // 128 samples at 44.1 kHz; measured against the chirp, dropping it puts the
+    // decode 128 samples late, and the decoder's own first output is already
+    // aligned with the source.
     if let Some(n) = take {
         s.truncate((n as usize).saturating_mul(nch).min(s.len()));
     }
-    // The end is where the segment says it is. Matroska states it in
-    // milliseconds, so this is exact when the duration is a whole number of
-    // milliseconds and can be up to 44 samples out at 44.1 kHz when it is not;
-    // that granularity is the container's. Without it the last block runs out to
-    // the end of its window, which on the fixture was 312 samples of tail.
-    if seconds > 0.0 {
-        // The stated duration covers the sound plus the container's codec
-        // delay; the ramp is not part of either, so it is not subtracted here.
-        let stated = (seconds * rate as f64).round().max(0.0) as usize;
-        let end = stated.saturating_sub(skip as usize).min(s.len() / nch);
-        s.truncate(end * nch);
+    // Every block in the file is decoded and counted. The end is NOT taken from
+    // the segment duration: Matroska states that in milliseconds, and stopping at
+    // a rounded duration is truncation, not decoding. A count that is short
+    // because the container rounded is a bug no tolerance covers.
+    //
+    // Where the sound ends inside the last block IS stated, by DiscardPadding on
+    // that block, and a reader that decodes every block has to honour it. This
+    // fixture states 12,879,819 ns, which is 568 samples at 44.1 kHz; before this
+    // was read the decode carried those 568 samples of the encoder's tail, so the
+    // Matroska row was 568 longer than the Ogg row of the same sound. Ignoring a
+    // stated trim is a defect of this reader, not a property of the container.
+    let pad_ns: i64 = t.discard_pad_ns.iter().filter(|n| **n > 0).sum();
+    if pad_ns > 0 && rate > 0 {
+        let pad = (pad_ns as f64 * rate as f64 / 1e9).round().max(0.0) as usize;
+        let keep = s.len().saturating_sub(pad.saturating_mul(nch));
+        s.truncate(keep);
     }
+    let _ = (seconds, skip);
     let frames = (s.len() / nch) as u64;
     let f = stream_int(rate, nch as u16, 16)?.with_total_frames(frames);
     Ok(Box::new(OwnedSource { f, s, pos: 0, nch }))
@@ -1343,6 +1350,31 @@ mod reference_tables {
             );
         }
     }
+
+    /// Vorbis: the same samples as the reference, within the same tolerance, at
+    /// the same alignment. The Matroska row carries the last block's padding
+    /// because the container states no granule - the row says so rather than
+    /// hiding it - and the .ogg row, which does state a granule, ends exactly.
+    #[test]
+    fn vorbis_matches_the_reference_within_the_stated_tolerance() {
+        for row in rows("vorbis.reference.table") {
+            let ours = decode(&row.file);
+            let reference = samples(&format!("{}.reference.flac", row.file));
+            assert_eq!(ours.len(), row.ours, "{}: sample count", row.file);
+            assert_eq!(reference.len(), row.reference, "{}: reference sample count", row.file);
+            let mut worst = 0i32;
+            let mut first = None;
+            let compared = ours.len().min(reference.len().saturating_sub(row.align));
+            for i in 0..compared {
+                let d = (ours[i] - reference[i + row.align]).abs();
+                if d > 0 && first.is_none() { first = Some(i); }
+                worst = worst.max(d);
+            }
+            assert!(compared > 0, "{}: nothing was compared", row.file);
+            assert!(worst <= row.tolerance, "{}: a sample differs by {worst}, tolerance {}", row.file, row.tolerance);
+            assert_eq!(first.unwrap_or(compared), row.first_diff, "{}: the first differing sample moved", row.file);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1437,34 +1469,24 @@ mod chirp_offsets {
         assert_eq!(best_offset(&out, &src, 3_000), -576, "the encoder's delay, kept: no LAME tag in AVI");
     }
 
-    /// A Vorbis track in Matroska, which is the one place a container stores
-    /// neither a granule on each block nor an edit list. Two things follow and
-    /// both are the container's, not the decoder's: the first block's output is
-    /// the window's ramp (the reference decoder discards it), and the end is
-    /// where the segment says it is rather than where the last block happens to
-    /// run out.
+    /// A Vorbis track in Matroska lands on its source to the sample, and it does
+    /// so because the file says where the sound ends: DiscardPadding on the last
+    /// block, 12,879,819 ns here, which is 568 samples. Before that element was
+    /// read the decode carried the encoder's tail and came back 88,768.
     ///
-    /// The segment duration is stated in milliseconds, so the end this gives is
-    /// exact only when the duration is; a duration that is not a whole number of
-    /// milliseconds can be up to 44 samples out at 44.1 kHz. That is the
-    /// container's granularity, not a rounding choice here, and the chirp fixture
-    /// states 2.000 s so it lands on the source's 88,200 exactly.
+    /// The segment duration is not what ends this: it is stated in milliseconds,
+    /// so truncating to it would be a short count chosen by a field that cannot
+    /// express the boundary, and a duration that is not a whole number of
+    /// milliseconds can be up to 44 samples out at 44.1 kHz.
+    ///
+    /// The front is not trimmed either. The file states CodecDelay 2,902,494 ns,
+    /// 128 samples, and dropping it puts the decode 128 samples late, because
+    /// the block timestamps already place the first block where the sound starts.
     #[test]
     fn a_vorbis_track_in_matroska_lands_on_its_source() {
         let src = wav_samples("chirp.wav");
         let out = decode("chirp_vorbis.mkv");
-        // The count is asserted to the container's own granularity and not to
-        // the sample: Matroska states the segment duration in milliseconds, so
-        // the end this reader can know is within half a millisecond of the true
-        // one. On this fixture it lands 4 samples long out of 88,200, which is
-        // the rounding in the file, not in the decoder. The offset is asserted
-        // exactly, because the front has nothing to do with the duration.
-        let slack = 44; // half a millisecond at 44.1 kHz
-        assert!(
-            out.len().abs_diff(88_200) <= slack,
-            "sample count {} is more than {slack} from the source's 88,200",
-            out.len()
-        );
+        assert_eq!(out.len(), 88_200, "every block decoded, less the 568 the file says are padding");
         assert_eq!(best_offset(&out, &src, 3_000), 0, "offset against the source");
     }
 
@@ -1484,5 +1506,6 @@ mod chirp_offsets {
         }
     }
 }
+
 
 
