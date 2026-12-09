@@ -6,6 +6,7 @@ in the tree is third-party.
 
 1. Adobe core-font metrics
    File:    crates/sigha-base/src/std14_widths.rs
+   Date added: 2026-12-08, in 321b1ff
    Material: advance widths of the fourteen PDF core fonts, generated with
              fontTools 4.65.0 from Adobe's core-font AFM files.
 
@@ -30,6 +31,7 @@ in the tree is third-party.
 
 2. Architectural floor plan used as test input
    File:    harness/fixtures/draw/floorplan.dxf
+   Date added: 2026-12-08, in 4abc13c
    Source:  https://raw.githubusercontent.com/bjnortier/dxf/master/test/resources/floorplan.dxf
 
    Copyright (c) 2014-2018 Ben Nortier
@@ -58,6 +60,7 @@ in the tree is third-party.
 
 3. Fonts embedded in the PDF test fixtures
    Files:   harness/fixtures/pdf/*-prose-cid-font-page1.pdf
+   Date added: 2026-12-09, in 4760e68
    Material: each of those fixtures embeds a subset of one or two of the fonts
              named below. The subsets are inside the fixture PDFs and nowhere
              else: no font file of the ones the fixtures subset is in the tree,
@@ -95,6 +98,7 @@ in the tree is third-party.
             assets/fonts/LiberationSans-Bold.ttf
             assets/fonts/DejaVuSansMono-Regular.ttf
             assets/fonts/DejaVuSansMono-Bold.ttf
+   Date added: 2026-12-09, in f394bb3
    Material: the faces the window and the document path draw with when the
              machine has none of its own. A tar, AppImage or exe carries them in
              assets/fonts beside the binary; a deb or rpm installs them to
@@ -131,6 +135,7 @@ in the tree is third-party.
 
 5. Unicode character data
    Files:   src/shaping_data.rs, src/linebreak.rs
+   Date added: 2026-12-09, in ebb62bc
    Material: joining types, canonical combining classes, the composition and
              decomposition pairs, line-break classes, East Asian widths and the
              extended-pictographic set, generated from the Unicode Character
