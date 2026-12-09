@@ -316,3 +316,58 @@ pub fn write_ascii(mesh: &Mesh) -> Result<Written, Error> {
     }
     Ok(Written { bytes: s.into_bytes(), report })
 }
+
+/// The STL reader, which had no fixture at all: a file in each of the two
+/// encodings the format defines, built here rather than committed.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#[cfg(test)]
+mod stl_fixture {
+    use super::*;
+
+    /// One triangle: the eighty byte header, the facet count, then fifty bytes
+    /// per facet holding a normal, three vertices and an attribute word.
+    fn binary_one_triangle() -> Vec<u8> {
+        let mut b = vec![0u8; 80];
+        b[..5].copy_from_slice(b"fixtu");
+        b.extend_from_slice(&1u32.to_le_bytes());
+        for v in [0.0f32, 0.0, 1.0] {
+            b.extend_from_slice(&v.to_le_bytes()); // normal
+        }
+        for v in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            b.extend_from_slice(&v.to_le_bytes()); // three vertices
+        }
+        b.extend_from_slice(&0u16.to_le_bytes()); // attribute byte count
+        assert_eq!(b.len(), 134, "eighty header bytes, a count, and one facet");
+        b
+    }
+
+    #[test]
+    fn a_binary_stl_carries_its_one_triangle() {
+        let (mesh, report) = read(&binary_one_triangle()).expect("the file parses");
+        assert_eq!(mesh.triangles.len(), 1, "one facet, one triangle");
+        assert_eq!(mesh.positions.len(), 3, "three distinct vertices");
+        let want = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)];
+        for (p, w) in mesh.positions.iter().zip(want) {
+            assert_eq!((p[0], p[1], p[2]), w, "the vertices are the ones the file states");
+        }
+        assert!(report.warnings().is_empty(), "nothing to warn about: {:?}", report.warnings());
+    }
+
+    #[test]
+    fn an_ascii_stl_carries_the_same_triangle() {
+        let text = "solid fixture\n  facet normal 0 0 1\n    outer loop\n      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid fixture\n";
+        let (mesh, _report) = read(text.as_bytes()).expect("the file parses");
+        assert_eq!(mesh.triangles.len(), 1, "one facet, one triangle");
+        assert_eq!(mesh.positions.len(), 3, "three distinct vertices");
+    }
+
+    #[test]
+    fn a_facet_count_that_does_not_match_the_length_is_refused() {
+        // The count and the length are the two facts the binary form carries
+        // about its own size, and a file where they disagree is refused rather
+        // than read as far as it goes.
+        let mut b = binary_one_triangle();
+        b[80..84].copy_from_slice(&2u32.to_le_bytes());
+        assert!(read(&b).is_err(), "a count of two for one facet is refused");
+    }
+}
