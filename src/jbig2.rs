@@ -1816,6 +1816,61 @@ mod jbig2_fixture {
         assert_eq!(&out[1..], &[0xFFu8; 7], "the rest packs to white");
     }
 
+    /// A stream whose segments are the ones a scanned page uses and this
+    /// fixture does not decode: a symbol dictionary, a text region and a
+    /// refinement region, each with a header and the shortest body that names
+    /// its own fields.
+    ///
+    /// The bodies are not coded pictures. What this walks is the segment header
+    /// and the field reads that follow it, at every truncation, because those
+    /// run before any arithmetic decoder is built and a header that reads past
+    /// the end is a panic rather than a refusal.
+    fn segments_without_coded_bodies() -> Vec<u8> {
+        let mut stream = segment(0, 48, 1, &page_info(8, 8));
+        let mut sd = Vec::new();
+        sd.extend_from_slice(&0u16.to_be_bytes()); // flags: arithmetic, no aggregation
+        sd.extend_from_slice(&0u32.to_be_bytes()); // exported symbols
+        sd.extend_from_slice(&0u32.to_be_bytes()); // new symbols
+        stream.extend_from_slice(&segment(1, 0, 1, &sd));
+        let mut tr = Vec::new();
+        tr.extend_from_slice(&8u32.to_be_bytes());
+        tr.extend_from_slice(&8u32.to_be_bytes());
+        tr.extend_from_slice(&0u32.to_be_bytes());
+        tr.extend_from_slice(&0u32.to_be_bytes());
+        tr.push(0); // combination operator
+        tr.extend_from_slice(&0u16.to_be_bytes()); // text region flags
+        stream.extend_from_slice(&segment(2, 4, 1, &tr));
+        let mut rr = Vec::new();
+        rr.extend_from_slice(&8u32.to_be_bytes());
+        rr.extend_from_slice(&8u32.to_be_bytes());
+        rr.extend_from_slice(&0u32.to_be_bytes());
+        rr.extend_from_slice(&0u32.to_be_bytes());
+        rr.push(0);
+        rr.push(0); // refinement flags: template 0
+        stream.extend_from_slice(&segment(3, 40, 1, &rr));
+        stream
+    }
+
+    #[test]
+    fn a_stream_with_symbol_text_and_refinement_segments_is_refused_at_every_cut() {
+        let stream = segments_without_coded_bodies();
+        for cut in 0..stream.len() {
+            let got = std::panic::catch_unwind(|| decode_bitmap(&stream[..cut], None, 0, 0));
+            assert!(
+                got.is_ok(),
+                "a stream cut at {cut} of {} panicked in a segment header",
+                stream.len()
+            );
+        }
+        // The whole stream has no coded symbol, so it must be refused rather
+        // than answered with a blank page: a decoder that returned an empty
+        // bitmap here would report success for a page it never drew.
+        assert!(
+            decode_bitmap(&stream, None, 0, 0).is_none(),
+            "a stream whose symbols are never coded is refused"
+        );
+    }
+
     /// Every prefix of the stream, which is a proof about every truncation rather
     /// than a sample of them: a hand-built stream is the only place where every
     /// boundary is under the test's control.
