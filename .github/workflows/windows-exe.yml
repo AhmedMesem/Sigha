@@ -3,20 +3,28 @@ name: windows-exe
 # The exe job, out of the release workflow so a release tag is red only for reasons that
 # belong to the release. The job body is the one that was in release.yml: it builds, and
 # when the Windows arm does not compile it fails with the reason instead of keeping a
-# broken artifact. The day the platform layer is gated, this goes green on its own.
+# broken artifact.
 #
-# The twelve errors below are the measured state of the tree at b7eab10, with the file
-# and line for each group, so a reader three weeks from now can tell whether it improved
-# or only changed:
-#   2 x "expected item after attributes", a #[cfg(all(windows, test))] with nothing after
-#       it: src/wui/win32.rs:653, src/wui/win_clip.rs:110
-#   6 x "extern blocks must be unsafe" (edition 2024): src/util.rs:932, src/vk/ffi.rs:731,
-#       src/gfx_cpu.rs:194 and :201, src/wui/wake.rs:115 and :124
-#   3 x Unix-only code reached on Windows: unresolved `super::pty` at src/wui/term.rs:11,
-#       `std::os::unix` at src/wui/demo.rs:4460 and src/wui/term.rs:64, and `wui::x11`
-#       in src/wui/demo.rs
-# Measured with: cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu
-# (12 errors in the `sigha` lib; the first one rustc reports is src/wui/win32.rs:653).
+# STATE, measured 2026-12-09. Two numbers, because the first is the one people quote:
+#
+#   at b7eab10    12 errors in the `sigha` lib, in three groups: two dangling
+#                 #[cfg(all(windows, test))] attributes with no item under them, six extern
+#                 blocks that edition 2024 wants marked unsafe, and Unix-only code reached
+#                 on Windows (super::pty, std::os::unix, wui::x11).
+#   at 391221d    the same 12, with the lines moved: src/wui/win32.rs:653 and
+#                 src/wui/win_clip.rs:110 (attributes); src/util.rs:979, src/vk/ffi.rs:731,
+#                 src/gfx_cpu.rs:194 and :201, src/wui/wake.rs:115 and :124 (extern);
+#                 src/wui/term.rs:11 and :64, src/wui/demo.rs:4544, and wui::x11 from
+#                 src/wui/window.rs:1433 (Unix-only).
+#   fixed         seven commits on 391221d, head tree 23d7a61670ba8bdc9af2bbc48b0accdca03bfb5d.
+#                 `cargo check --release -p sigha-cli --target x86_64-pc-windows-gnu` is
+#                 clean on that stack, and the Linux host check is still clean, so the arm
+#                 is not gated at the cost of the one that runs.
+#
+# A clean check is not a working program. Nothing has linked this exe, nothing has run it on
+# Windows, and the resource compiler search, the link step and the window arm are unproven
+# until this job says otherwise. Measured with:
+#   cargo check --release -p sigha-cli --target x86_64-pc-windows-gnu
 
 on:
   schedule:
@@ -37,7 +45,7 @@ env:
 
 jobs:
   windows:
-    name: windows (.exe) - not ready, see the comment at the top of this file
+    name: windows (.exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,10 +58,9 @@ jobs:
           rustc --version
           cargo --version
 
-      # This step is expected to fail today, and that is the point: it is the measurement
-      # the comment at the top of this file records. continue-on-error keeps the failure
-      # readable and lets the step below say what is missing in one sentence.
-      - name: build the exe (expected to fail until the Windows arm compiles)
+      # continue-on-error keeps the refusal step below in charge of the message, so a
+      # failure reads as one sentence and a pointer, not a wall of linker output.
+      - name: build the exe
         id: build
         continue-on-error: true
         shell: pwsh
@@ -63,7 +70,7 @@ jobs:
         if: steps.build.outcome != 'success'
         shell: pwsh
         run: |
-          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of this file. Fix the arm, then this job builds and smoke-tests sigha.exe."
+          Write-Output "::error::no .exe was attached. Read the first error in the step above. The arm compiles clean on a Linux host at tree 23d7a61 (cargo check --release -p sigha-cli --target x86_64-pc-windows-gnu), so a failure here is one of three things: a regression in the arm, the resource compiler search (rc.exe under the Windows SDK), or the link step, which no Linux check reaches. The smoke steps below have never run either."
           exit 1
 
       - name: the exe starts and converts without a window
