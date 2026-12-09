@@ -79,20 +79,17 @@ fn bin_trace_enabled() -> bool {
     *CACHED.get_or_init(|| std::env::var_os("OXIDEAV_H264_BIN_TRACE").is_some())
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum CabacError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("invalid cabac_init_idc {0} (must be 0..=2 or absent for I-slice)")]
-    InvalidInitIdc(u32),
+        Bitstream(BitError),
+        InvalidInitIdc(u32),
     /// §9.3.1.1 eq. 9-5 — `SliceQPY` outside the spec range
     /// `−QpBdOffsetY..=+51`. The CABAC engine accepts the full range
     /// (the equation Clip3(0, 51, SliceQPY) handles the lower clip
     /// internally) but values that cannot occur even at 14-bit
     /// (QpBdOffsetY = 36, so SliceQPY ≥ -36) are rejected as bitstream
     /// errors.
-    #[error("invalid SliceQPY {0} (must be -36..=+51)")]
-    InvalidSliceQp(i32),
+        InvalidSliceQp(i32),
     /// §9.3.3.2.3 — the bypass-coded Exp-Golomb escape suffix used by
     /// `coeff_abs_level_minus1` reads ones until a zero appears, then
     /// uses that count as a left-shift exponent. A malicious / corrupt
@@ -100,9 +97,35 @@ pub enum CabacError {
     /// width of `u32` (UB; panics in debug builds with `attempt to
     /// shift left with overflow`). Bound the suffix length and reject
     /// streams that exceed it.
-    #[error("CABAC EG escape suffix exceeded 31 leading-one bits")]
-    EgEscapeSuffixOverflow,
+        EgEscapeSuffixOverflow,
 }
+
+impl std::fmt::Display for CabacError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::InvalidInitIdc(v0) => write!(f, "invalid cabac_init_idc {} (must be 0..=2 or absent for I-slice)", v0),
+            Self::InvalidSliceQp(v0) => write!(f, "invalid SliceQPY {} (must be -36..=+51)", v0),
+            Self::EgEscapeSuffixOverflow => f.write_str("CABAC EG escape suffix exceeded 31 leading-one bits"),
+        }
+    }
+}
+
+impl std::error::Error for CabacError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for CabacError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 pub type CabacResult<T> = Result<T, CabacError>;
 

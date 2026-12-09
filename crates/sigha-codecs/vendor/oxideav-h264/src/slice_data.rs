@@ -55,51 +55,88 @@ use crate::pps::Pps;
 use crate::slice_header::{SliceHeader, SliceType};
 use crate::sps::Sps;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SliceDataError {
     /// §7.3.2.9 / A.2.3 — data-partitioned slices are CAVLC-only.
-    #[error("slice data partitioning with CABAC entropy coding is not supported")]
-    DataPartitioningCabacUnsupported,
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("CABAC engine failed: {0}")]
-    Cabac(#[from] CabacError),
-    #[error("macroblock_layer: {0}")]
-    Macroblock(#[from] MacroblockLayerError),
+        DataPartitioningCabacUnsupported,
+        Bitstream(BitError),
+        Cabac(CabacError),
+        Macroblock(MacroblockLayerError),
     /// A macroblock failed to parse; carries the MB address + bit
     /// offset at MB entry for diagnostic purposes.
-    #[error("macroblock #{mb_addr} at byte {byte}:bit {bit}: {source}")]
-    MacroblockAt {
+        MacroblockAt {
         mb_addr: u32,
         byte: usize,
         bit: u8,
-        #[source]
         source: MacroblockLayerError,
     },
     /// §7.3.4 — MBAFF reconstruction is not wired in this walker. Phase
     /// 1 parses the MB-pair + `mb_field_decoding_flag` structure but
     /// downstream layers may still reject MBAFF streams with this.
-    #[error("MBAFF macroblock layer is not supported in this walker")]
-    MbaffNotSupported,
+        MbaffNotSupported,
     /// §7.4.3 — `slice_qp_y` (from slice_header + pps) out of valid range
     /// `-QpBdOffsetY..=+51` (= 0..=51 for 8-bit luma).
-    #[error("derived SliceQPY {0} out of range")]
-    SliceQpOutOfRange(i32),
+        SliceQpOutOfRange(i32),
     /// §7.4.4 — `mb_skip_run` shall be in the range
     /// `0..=PicSizeInMbs - 1`. A malformed CAVLC stream that encodes a
     /// huge `mb_skip_run` would otherwise drive the macroblock vector
     /// to a multi-gigabyte allocation while the decoder dutifully
     /// pushes inferred-skip MBs.
-    #[error("mb_skip_run {0} would overflow picture (PicSizeInMbs = {1})")]
-    MbSkipRunOverflow(u32, u32),
+        MbSkipRunOverflow(u32, u32),
     /// The macroblock walker advanced past the end of the picture.
     /// Either an `mb_skip_run` (CAVLC) or a non-end-of-slice signal
     /// (CABAC) tried to push more MBs than the SPS geometry allows.
     /// This is malformed input — every legitimate stream terminates
     /// the slice loop before exceeding `PicSizeInMbs`.
-    #[error("macroblock walker exceeded PicSizeInMbs ({0}); slice malformed")]
-    MbAddrOverflow(u32),
+        MbAddrOverflow(u32),
 }
+
+impl std::fmt::Display for SliceDataError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DataPartitioningCabacUnsupported => f.write_str("slice data partitioning with CABAC entropy coding is not supported"),
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::Cabac(v0) => write!(f, "CABAC engine failed: {}", v0),
+            Self::Macroblock(v0) => write!(f, "macroblock_layer: {}", v0),
+            Self::MacroblockAt { mb_addr, byte, bit, source } => write!(f, "macroblock #{} at byte {}:bit {}: {}", mb_addr, byte, bit, source),
+            Self::MbaffNotSupported => f.write_str("MBAFF macroblock layer is not supported in this walker"),
+            Self::SliceQpOutOfRange(v0) => write!(f, "derived SliceQPY {} out of range", v0),
+            Self::MbSkipRunOverflow(v0, v1) => write!(f, "mb_skip_run {} would overflow picture (PicSizeInMbs = {})", v0, v1),
+            Self::MbAddrOverflow(v0) => write!(f, "macroblock walker exceeded PicSizeInMbs ({}); slice malformed", v0),
+        }
+    }
+}
+
+impl std::error::Error for SliceDataError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::Cabac(e) => Some(e),
+            Self::Macroblock(e) => Some(e),
+            Self::MacroblockAt { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SliceDataError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<CabacError> for SliceDataError {
+    fn from(e: CabacError) -> Self {
+        Self::Cabac(e)
+    }
+}
+
+impl From<MacroblockLayerError> for SliceDataError {
+    fn from(e: MacroblockLayerError) -> Self {
+        Self::Macroblock(e)
+    }
+}
+
 
 pub type SliceDataResult<T> = Result<T, SliceDataError>;
 

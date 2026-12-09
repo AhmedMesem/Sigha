@@ -5,17 +5,40 @@
 
 use crate::bitstream::{BitError, BitReader};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum NonVclError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("AUD primary_pic_type {0} exceeds 7 (must be 0..=7)")]
-    AudPicTypeOutOfRange(u32),
-    #[error("SEI RBSP is truncated (ff_byte run did not terminate)")]
-    SeiTruncated,
-    #[error("filler RBSP contains a byte that is not 0xFF (got 0x{0:02X})")]
-    FillerNonFfByte(u8),
+        Bitstream(BitError),
+        AudPicTypeOutOfRange(u32),
+        SeiTruncated,
+        FillerNonFfByte(u8),
 }
+
+impl std::fmt::Display for NonVclError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::AudPicTypeOutOfRange(v0) => write!(f, "AUD primary_pic_type {} exceeds 7 (must be 0..=7)", v0),
+            Self::SeiTruncated => f.write_str("SEI RBSP is truncated (ff_byte run did not terminate)"),
+            Self::FillerNonFfByte(v0) => write!(f, "filler RBSP contains a byte that is not 0xFF (got 0x{:02X})", v0),
+        }
+    }
+}
+
+impl std::error::Error for NonVclError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for NonVclError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 /// §7.4.2.4 — Table 7-5 primary_pic_type.
 /// Values 0..=7 where each row is the set of slice_type values allowed

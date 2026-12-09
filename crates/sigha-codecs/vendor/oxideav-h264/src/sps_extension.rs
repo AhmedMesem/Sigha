@@ -35,23 +35,46 @@
 
 use crate::bitstream::{BitError, BitReader};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SpsExtensionError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
+        Bitstream(BitError),
     /// §7.4.2.1.1 — `seq_parameter_set_id` range 0..=31.
-    #[error("seq_parameter_set_id out of range (got {0}, max 31)")]
-    SpsIdOutOfRange(u32),
+        SpsIdOutOfRange(u32),
     /// §7.4.2.1.2 — `aux_format_idc` shall be in the range 0..=3. Values
     /// greater than 3 are "reserved to indicate the presence of exactly one
     /// auxiliary coded picture … for purposes to be specified in the future".
     /// Reject them rather than mis-derive the auxiliary plane's bit depth.
-    #[error("aux_format_idc out of range (got {0}, max 3)")]
-    AuxFormatIdcOutOfRange(u32),
+        AuxFormatIdcOutOfRange(u32),
     /// §7.4.2.1.2 — `bit_depth_aux_minus8` shall be in the range 0..=4.
-    #[error("bit_depth_aux_minus8 out of range (got {0}, max 4)")]
-    BitDepthAuxOutOfRange(u32),
+        BitDepthAuxOutOfRange(u32),
 }
+
+impl std::fmt::Display for SpsExtensionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::SpsIdOutOfRange(v0) => write!(f, "seq_parameter_set_id out of range (got {}, max 31)", v0),
+            Self::AuxFormatIdcOutOfRange(v0) => write!(f, "aux_format_idc out of range (got {}, max 3)", v0),
+            Self::BitDepthAuxOutOfRange(v0) => write!(f, "bit_depth_aux_minus8 out of range (got {}, max 4)", v0),
+        }
+    }
+}
+
+impl std::error::Error for SpsExtensionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SpsExtensionError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 pub type SpsExtensionResult<T> = Result<T, SpsExtensionError>;
 

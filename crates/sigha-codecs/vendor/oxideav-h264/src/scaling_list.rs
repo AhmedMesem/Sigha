@@ -25,17 +25,40 @@
 
 use crate::bitstream::{BitError, BitReader};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ScalingListError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("scaling_list size must be 16 or 64 (got {0})")]
-    InvalidSize(u32),
+        Bitstream(BitError),
+        InvalidSize(u32),
     /// §7.4.2.1.1.1: "The value of `delta_scale` shall be in the range
     /// of −128 to +127, inclusive."
-    #[error("delta_scale out of range (got {0}, must be in -128..=127)")]
-    DeltaScaleOutOfRange(i32),
+        DeltaScaleOutOfRange(i32),
 }
+
+impl std::fmt::Display for ScalingListError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::InvalidSize(v0) => write!(f, "scaling_list size must be 16 or 64 (got {})", v0),
+            Self::DeltaScaleOutOfRange(v0) => write!(f, "delta_scale out of range (got {}, must be in -128..=127)", v0),
+        }
+    }
+}
+
+impl std::error::Error for ScalingListError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for ScalingListError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 /// Result of parsing a single `scaling_list()` syntax structure
 /// (§7.3.2.1.1.1). When `use_default` is `true` the caller should

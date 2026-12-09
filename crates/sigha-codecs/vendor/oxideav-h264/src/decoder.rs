@@ -30,33 +30,23 @@ use crate::sps::{Sps, SpsError};
 use crate::sps_extension::{SeqParameterSetExtension, SpsExtensionError};
 use crate::subset_sps::{SubsetSps, SubsetSpsError};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum DecoderError {
-    #[error("NAL parse: {0}")]
-    Nal(#[from] nal::NalError),
-    #[error("SPS parse: {0}")]
-    Sps(#[from] SpsError),
-    #[error("subset SPS parse: {0}")]
-    SubsetSps(#[from] SubsetSpsError),
-    #[error("SPS extension parse: {0}")]
-    SpsExtension(#[from] SpsExtensionError),
-    #[error("PPS parse: {0}")]
-    Pps(#[from] PpsError),
-    #[error("slice header parse: {0}")]
-    SliceHeader(#[from] SliceHeaderError),
-    #[error("non-VCL parse: {0}")]
-    NonVcl(#[from] non_vcl::NonVclError),
+        Nal(nal::NalError),
+        Sps(SpsError),
+        SubsetSps(SubsetSpsError),
+        SpsExtension(SpsExtensionError),
+        Pps(PpsError),
+        SliceHeader(SliceHeaderError),
+        NonVcl(non_vcl::NonVclError),
     /// §7.4.1.2.1 — slice references a PPS id we have not stored.
-    #[error("slice references unknown PPS id {0}")]
-    UnknownPps(u32),
+        UnknownPps(u32),
     /// §7.4.1.2.1 — the PPS being activated references an SPS id we have
     /// not stored.
-    #[error("active PPS references unknown SPS id {0}")]
-    UnknownSps(u32),
+        UnknownSps(u32),
     /// §7.4.1.2.1 — a slice NAL arrived before any PPS activation was
     /// possible (no PPS stored at all).
-    #[error("slice NAL received before any SPS/PPS activation")]
-    NoActiveParameterSets,
+        NoActiveParameterSets,
     /// §A.2 — Flexible Macroblock Ordering (FMO,
     /// `num_slice_groups_minus1 > 0`) is constrained to the Baseline
     /// (§A.2.1, profile_idc=66) and Extended (§A.2.3, profile_idc=88)
@@ -71,28 +61,101 @@ pub enum DecoderError {
     /// time so we match the common-decoder convention of "FMO is not implemented"
     /// rejection rather than emitting a wrong-pixels frame for streams
     /// the reference decoder refuses.
-    #[error("FMO (num_slice_groups_minus1={0} > 0) is not supported in this decoder build")]
-    FmoNotSupported(u32),
+        FmoNotSupported(u32),
     /// §7.3.2.9 — a data-partitioned slice combines with a tool shape
     /// this decoder does not model (e.g. separate colour planes).
-    #[error("slice data partitioning unsupported shape: {0}")]
-    DataPartitionUnsupportedShape(&'static str),
+        DataPartitionUnsupportedShape(&'static str),
     /// §G.7.4.1.2.1 — a coded slice MVC extension NAL (type 20)
     /// activated a PPS whose referenced `seq_parameter_set_id` has no
     /// subset SPS (NAL 15) stored. Per the activation rule a type-20
     /// slice's PPS must reference a *subset* SPS, not an ordinary one.
-    #[error("MVC slice extension PPS references unknown subset SPS id {0}")]
-    UnknownSubsetSps(u32),
+        UnknownSubsetSps(u32),
     /// §G.7.3.2.13 — the coded slice extension NAL (type 20/21) carries
     /// an SVC (`svc_extension_flag == 1`) or 3D-AVC
     /// (`avc_3d_extension_flag == 1`) body. Only the MVC branch
     /// (`slice_header()` + `slice_data()`) is parsed; the Annex F SVC
     /// and Annex J 3D-AVC slice bodies are not modelled yet.
-    #[error(
-        "coded slice extension body is not MVC (svc_extension_flag/avc_3d_extension_flag set); not supported"
-    )]
-    SliceExtensionBodyNotMvc,
+        SliceExtensionBodyNotMvc,
 }
+
+impl std::fmt::Display for DecoderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nal(v0) => write!(f, "NAL parse: {}", v0),
+            Self::Sps(v0) => write!(f, "SPS parse: {}", v0),
+            Self::SubsetSps(v0) => write!(f, "subset SPS parse: {}", v0),
+            Self::SpsExtension(v0) => write!(f, "SPS extension parse: {}", v0),
+            Self::Pps(v0) => write!(f, "PPS parse: {}", v0),
+            Self::SliceHeader(v0) => write!(f, "slice header parse: {}", v0),
+            Self::NonVcl(v0) => write!(f, "non-VCL parse: {}", v0),
+            Self::UnknownPps(v0) => write!(f, "slice references unknown PPS id {}", v0),
+            Self::UnknownSps(v0) => write!(f, "active PPS references unknown SPS id {}", v0),
+            Self::NoActiveParameterSets => f.write_str("slice NAL received before any SPS/PPS activation"),
+            Self::FmoNotSupported(v0) => write!(f, "FMO (num_slice_groups_minus1={} > 0) is not supported in this decoder build", v0),
+            Self::DataPartitionUnsupportedShape(v0) => write!(f, "slice data partitioning unsupported shape: {}", v0),
+            Self::UnknownSubsetSps(v0) => write!(f, "MVC slice extension PPS references unknown subset SPS id {}", v0),
+            Self::SliceExtensionBodyNotMvc => f.write_str("coded slice extension body is not MVC (svc_extension_flag/avc_3d_extension_flag set); not supported"),
+        }
+    }
+}
+
+impl std::error::Error for DecoderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Nal(e) => Some(e),
+            Self::Sps(e) => Some(e),
+            Self::SubsetSps(e) => Some(e),
+            Self::SpsExtension(e) => Some(e),
+            Self::Pps(e) => Some(e),
+            Self::SliceHeader(e) => Some(e),
+            Self::NonVcl(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<nal::NalError> for DecoderError {
+    fn from(e: nal::NalError) -> Self {
+        Self::Nal(e)
+    }
+}
+
+impl From<SpsError> for DecoderError {
+    fn from(e: SpsError) -> Self {
+        Self::Sps(e)
+    }
+}
+
+impl From<SubsetSpsError> for DecoderError {
+    fn from(e: SubsetSpsError) -> Self {
+        Self::SubsetSps(e)
+    }
+}
+
+impl From<SpsExtensionError> for DecoderError {
+    fn from(e: SpsExtensionError) -> Self {
+        Self::SpsExtension(e)
+    }
+}
+
+impl From<PpsError> for DecoderError {
+    fn from(e: PpsError) -> Self {
+        Self::Pps(e)
+    }
+}
+
+impl From<SliceHeaderError> for DecoderError {
+    fn from(e: SliceHeaderError) -> Self {
+        Self::SliceHeader(e)
+    }
+}
+
+impl From<non_vcl::NonVclError> for DecoderError {
+    fn from(e: non_vcl::NonVclError) -> Self {
+        Self::NonVcl(e)
+    }
+}
+
 
 pub type DecoderResult<T> = Result<T, DecoderError>;
 

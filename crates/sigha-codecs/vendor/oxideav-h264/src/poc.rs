@@ -16,16 +16,12 @@
 
 #![allow(dead_code)]
 
-use thiserror::Error;
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum PocError {
-    #[error("pic_order_cnt_type {0} is out of range (must be 0..=2)")]
-    InvalidType(u32),
-    #[error("log2_max_pic_order_cnt_lsb_minus4 {0} exceeds 12")]
-    LsbWidthOutOfRange(u32),
-    #[error("log2_max_frame_num_minus4 {0} exceeds 12")]
-    FrameNumWidthOutOfRange(u32),
+        InvalidType(u32),
+        LsbWidthOutOfRange(u32),
+        FrameNumWidthOutOfRange(u32),
     /// One of the §8.2.1.* equations produced a `PicOrderCnt` value or
     /// intermediate accumulator that does not fit in the i32 range
     /// `Annex C` mandates for the output side. Encountered on
@@ -34,9 +30,22 @@ pub enum PocError {
     /// (eq. 8-5) past its representable range, and on a §8.2.1.2 /
     /// §8.2.1.3 `FrameNumOffset` accumulation that the i32 cast at
     /// the tail would have silently truncated.
-    #[error("POC derivation overflowed i32 representable range (clause §8.2.1)")]
-    Overflow,
+        Overflow,
 }
+
+impl std::fmt::Display for PocError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidType(v0) => write!(f, "pic_order_cnt_type {} is out of range (must be 0..=2)", v0),
+            Self::LsbWidthOutOfRange(v0) => write!(f, "log2_max_pic_order_cnt_lsb_minus4 {} exceeds 12", v0),
+            Self::FrameNumWidthOutOfRange(v0) => write!(f, "log2_max_frame_num_minus4 {} exceeds 12", v0),
+            Self::Overflow => f.write_str("POC derivation overflowed i32 representable range (clause §8.2.1)"),
+        }
+    }
+}
+
+impl std::error::Error for PocError {}
+
 
 /// Subset of SPS syntax elements that feed into §8.2.1 POC derivation.
 #[derive(Debug, Clone)]

@@ -15,29 +15,39 @@
 use crate::pps::{Pps, SliceGroupMap};
 
 /// §8.2.2 — errors surfaced while deriving the FMO maps.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum FmoError {
     /// §7.3.3 — `slice_group_change_cycle` is required for map types
     /// 3/4/5 but was not supplied.
-    #[error("slice_group_change_cycle not supplied but slice_group_map_type is {0}")]
-    MissingChangeCycle(u32),
+        MissingChangeCycle(u32),
     /// §7.4.2.1.1 eq. (7-17) — `PicSizeInMapUnits == 0` would make the
     /// derivation ill-defined.
-    #[error("PicSizeInMapUnits is 0 (degenerate stream)")]
-    EmptyPicture,
+        EmptyPicture,
     /// §7.4.2.2 — `slice_group_id[i]` array length mismatches
     /// `pic_size_in_map_units_minus1 + 1` vs. `PicSizeInMapUnits`
     /// derived from the SPS.
-    #[error("explicit slice_group_id length {got} != PicSizeInMapUnits {expected}")]
-    ExplicitMapSizeMismatch { got: usize, expected: u32 },
+        ExplicitMapSizeMismatch { got: usize, expected: u32 },
     /// §8.2.2.3 — a foreground rectangle index exceeds
     /// `PicSizeInMapUnits`.
-    #[error("foreground rectangle corner {0} out of range for PicSizeInMapUnits {1}")]
-    ForegroundOutOfRange(u32, u32),
+        ForegroundOutOfRange(u32, u32),
     /// Eq. (8-17) — a zero-length run would loop forever.
-    #[error("interleaved run_length_minus1 array is empty")]
-    EmptyRunLengths,
+        EmptyRunLengths,
 }
+
+impl std::fmt::Display for FmoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingChangeCycle(v0) => write!(f, "slice_group_change_cycle not supplied but slice_group_map_type is {}", v0),
+            Self::EmptyPicture => f.write_str("PicSizeInMapUnits is 0 (degenerate stream)"),
+            Self::ExplicitMapSizeMismatch { got, expected } => write!(f, "explicit slice_group_id length {} != PicSizeInMapUnits {}", got, expected),
+            Self::ForegroundOutOfRange(v0, v1) => write!(f, "foreground rectangle corner {} out of range for PicSizeInMapUnits {}", v0, v1),
+            Self::EmptyRunLengths => f.write_str("interleaved run_length_minus1 array is empty"),
+        }
+    }
+}
+
+impl std::error::Error for FmoError {}
+
 
 /// §8.2.2 — derive `MapUnitToSliceGroupMap[ 0..PicSizeInMapUnits-1 ]`.
 ///

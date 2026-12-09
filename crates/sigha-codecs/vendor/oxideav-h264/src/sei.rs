@@ -75,332 +75,236 @@ use crate::bitstream::{BitError, BitReader};
 use crate::slice_header::{DecRefPicMarking, MmcoOp};
 use crate::vui::{HrdParameters, VuiError};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SeiError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("hrd_parameters() parse failed: {0}")]
-    Hrd(#[from] VuiError),
-    #[error("SEI payload type {0} is not implemented — caller should keep the raw bytes")]
-    UnsupportedPayloadType(u32),
-    #[error("user_data_unregistered payload must be at least 16 bytes for the UUID (got {0})")]
-    UserDataTooShort(usize),
-    #[error("filler_payload contains a byte that is not 0xFF at position {0}")]
-    FillerNonFfAt(usize),
-    #[error("user_data_registered_itu_t_t35 payload must contain at least the country code byte")]
-    RegisteredUserDataMissingCountryCode,
-    #[error("pan_scan_rect_cnt_minus1 must be < 32 per §D.2.4 (got {0})")]
-    PanScanCountTooLarge(u32),
-    #[error(
-        "film_grain num_model_values_minus1 must be in 0..=5 per §D.2.21 (got {got} for component {component})"
-    )]
-    FilmGrainNumModelValuesOutOfRange { component: usize, got: u8 },
-    #[error(
-        "post_filter_hint filter_hint_size_x / filter_hint_size_y must be in 1..=15 per §D.2.24 (got x={x}, y={y})"
-    )]
-    PostFilterHintSizeOutOfRange { x: u32, y: u32 },
-    #[error("post_filter_hint filter_hint_type 3 is reserved per §D.2.24")]
-    PostFilterHintTypeReserved,
-    #[error(
-        "post_filter_hint filter_hint_type 1 (two 1D FIRs) requires filter_hint_size_y == 2 per §D.2.24 (got {0})"
-    )]
-    PostFilterHintType1WrongHeight(u32),
-    #[error("ambient_viewing_environment ambient_illuminance shall not be 0 per §D.2.34")]
-    AmbientIlluminanceZero,
-    #[error(
-        "ambient_viewing_environment ambient_light_x / ambient_light_y shall be in 0..=50000 per §D.2.34 (got x={x}, y={y})"
-    )]
-    AmbientLightOutOfRange { x: u32, y: u32 },
-    #[error(
-        "sphere_rotation yaw_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {0})"
-    )]
-    SphereRotationYawOutOfRange(i32),
-    #[error(
-        "sphere_rotation pitch_rotation shall be in [-90*2^16, 90*2^16] per §D.2.35.3 (got {0})"
-    )]
-    SphereRotationPitchOutOfRange(i32),
-    #[error(
-        "sphere_rotation roll_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {0})"
-    )]
-    SphereRotationRollOutOfRange(i32),
-    #[error(
-        "omni_viewport azimuth_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {0})"
-    )]
-    OmniViewportAzimuthOutOfRange(i32),
-    #[error(
-        "omni_viewport elevation_centre shall be in [-90*2^16, 90*2^16] per §D.2.35.5 (got {0})"
-    )]
-    OmniViewportElevationOutOfRange(i32),
-    #[error(
-        "omni_viewport tilt_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {0})"
-    )]
-    OmniViewportTiltOutOfRange(i32),
-    #[error("omni_viewport hor_range shall be in 1..=360*2^16 per §D.2.35.5 (got {0})")]
-    OmniViewportHorRangeOutOfRange(u32),
-    #[error("omni_viewport ver_range shall be in 1..=180*2^16 per §D.2.35.5 (got {0})")]
-    OmniViewportVerRangeOutOfRange(u32),
-    #[error("shutter_interval_info sii_time_scale shall not be 0 per §D.2.38")]
-    ShutterIntervalTimeScaleZero,
-    #[error("sub-sequence sub_seq_layer_num shall be less than 256 (got {0})")]
-    SubSeqLayerNumTooLarge(u32),
-    #[error("sub-sequence sub_seq_id shall be less than 65536 (got {0})")]
-    SubSeqIdTooLarge(u32),
-    #[error("sub_seq_layer_characteristics num_sub_seq_layers_minus1 shall be <= 255 (got {0})")]
-    SubSeqLayersTooLarge(u32),
-    #[error("sub_seq_characteristics num_referenced_subseqs shall be less than 256 (got {0})")]
-    SubSeqReferencedTooLarge(u32),
-    #[error("spare_pic num_spare_pics_minus1 shall be in 0..=15 per §D.2.10 (got {0})")]
-    SparePicCountTooLarge(u32),
-    #[error(
-        "motion_constrained_slice_group_set num_slice_groups_in_set_minus1 shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got count {count}, num_slice_groups {num_slice_groups})"
-    )]
-    MotionConstrainedSliceGroupCountTooLarge { count: u32, num_slice_groups: u32 },
-    #[error(
-        "motion_constrained_slice_group_set slice_group_id[{i}] shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got {id}, num_slice_groups {num_slice_groups})"
-    )]
-    MotionConstrainedSliceGroupIdOutOfRange {
+        Bitstream(BitError),
+        Hrd(VuiError),
+        UnsupportedPayloadType(u32),
+        UserDataTooShort(usize),
+        FillerNonFfAt(usize),
+        RegisteredUserDataMissingCountryCode,
+        PanScanCountTooLarge(u32),
+        FilmGrainNumModelValuesOutOfRange { component: usize, got: u8 },
+        PostFilterHintSizeOutOfRange { x: u32, y: u32 },
+        PostFilterHintTypeReserved,
+        PostFilterHintType1WrongHeight(u32),
+        AmbientIlluminanceZero,
+        AmbientLightOutOfRange { x: u32, y: u32 },
+        SphereRotationYawOutOfRange(i32),
+        SphereRotationPitchOutOfRange(i32),
+        SphereRotationRollOutOfRange(i32),
+        OmniViewportAzimuthOutOfRange(i32),
+        OmniViewportElevationOutOfRange(i32),
+        OmniViewportTiltOutOfRange(i32),
+        OmniViewportHorRangeOutOfRange(u32),
+        OmniViewportVerRangeOutOfRange(u32),
+        ShutterIntervalTimeScaleZero,
+        SubSeqLayerNumTooLarge(u32),
+        SubSeqIdTooLarge(u32),
+        SubSeqLayersTooLarge(u32),
+        SubSeqReferencedTooLarge(u32),
+        SparePicCountTooLarge(u32),
+        MotionConstrainedSliceGroupCountTooLarge { count: u32, num_slice_groups: u32 },
+        MotionConstrainedSliceGroupIdOutOfRange {
         i: usize,
         id: u32,
         num_slice_groups: u32,
     },
-    #[error(
-        "spare_pic spare_area_idc shall be in 0..=2 per §D.2.10 (got {idc} for spare picture {i})"
-    )]
-    SparePicAreaIdcOutOfRange { i: usize, idc: u32 },
-    #[error(
-        "spare_pic spare_area_idc {idc} (spare picture {i}) needs PicSizeInMapUnits from the active SPS, but the SeiContext carried 0 — wire pic_size_in_map_units in"
-    )]
-    SparePicMapUnitsUnknown { i: usize, idc: u32 },
-    #[error(
-        "content_colour_volume requires at least one of the four present flags (primaries / min / max / avg) to be set per §D.2.33"
-    )]
-    ContentColourVolumeNoComponents,
-    #[error(
-        "content_colour_volume ccv_primaries_x/y[{c}] shall be in [-5000000, 5000000] per §D.2.33 (got x={x}, y={y})"
-    )]
-    ContentColourVolumePrimaryOutOfRange { c: usize, x: i32, y: i32 },
-    #[error(
-        "content_colour_volume luminance ordering violated per §D.2.33: ccv_min_luminance_value ({min}) <= ccv_avg_luminance_value ({avg}) <= ccv_max_luminance_value ({max}) must hold for whichever values are present"
-    )]
-    ContentColourVolumeLuminanceOrder { min: u64, avg: u64, max: u64 },
-    #[error(
-        "dec_ref_pic_marking_repetition memory_management_control_operation shall be in 0..=6 per §7.4.3.3 / Table 7-9 (got {0})"
-    )]
-    DecRefPicMarkingRepetitionMmcoOutOfRange(u32),
-    #[error("regionwise_packing num_packed_regions shall be greater than 0 per §D.2.35.4")]
-    RegionWisePackingNoRegions,
-    #[error(
-        "regionwise_packing proj_picture_width / proj_picture_height shall both be greater than 0 per §D.2.35.4 (got w={w}, h={h})"
-    )]
-    RegionWisePackingProjPictureZero { w: u32, h: u32 },
-    #[error(
-        "regionwise_packing packed_picture_width / packed_picture_height shall both be greater than 0 per §D.2.35.4 (got w={w}, h={h})"
-    )]
-    RegionWisePackingPackedPictureZero { w: u32, h: u32 },
-    #[error(
-        "regionwise_packing packed region {0} sets guard_band_flag but all four guard-band dimensions are 0 — at least one shall be greater than 0 per §D.2.35.4"
-    )]
-    RegionWisePackingGuardBandAllZero(usize),
-    #[error(
-        "colour_remapping_info colour_remap_repetition_period shall be in 0..=16384 per §D.2.30 (got {0})"
-    )]
-    ColourRemapRepetitionPeriodOutOfRange(u32),
-    #[error(
-        "colour_remapping_info colour_remap_{which}_bit_depth shall be in 8..=16 per §D.2.30 (got {got})"
-    )]
-    ColourRemapBitDepthOutOfRange { which: &'static str, got: u8 },
-    #[error(
-        "colour_remapping_info {which}_lut_num_val_minus1[{c}] shall be in 0..=32 per §D.2.30 (got {got})"
-    )]
-    ColourRemapLutCountOutOfRange {
+        SparePicAreaIdcOutOfRange { i: usize, idc: u32 },
+        SparePicMapUnitsUnknown { i: usize, idc: u32 },
+        ContentColourVolumeNoComponents,
+        ContentColourVolumePrimaryOutOfRange { c: usize, x: i32, y: i32 },
+        ContentColourVolumeLuminanceOrder { min: u64, avg: u64, max: u64 },
+        DecRefPicMarkingRepetitionMmcoOutOfRange(u32),
+        RegionWisePackingNoRegions,
+        RegionWisePackingProjPictureZero { w: u32, h: u32 },
+        RegionWisePackingPackedPictureZero { w: u32, h: u32 },
+        RegionWisePackingGuardBandAllZero(usize),
+        ColourRemapRepetitionPeriodOutOfRange(u32),
+        ColourRemapBitDepthOutOfRange { which: &'static str, got: u8 },
+        ColourRemapLutCountOutOfRange {
         which: &'static str,
         c: usize,
         got: u8,
     },
-    #[error(
-        "colour_remapping_info colour_remap_coeffs shall be in [-32768, 32767] per §D.2.30 (got {0})"
-    )]
-    ColourRemapCoeffOutOfRange(i32),
-    #[error(
-        "sei_manifest manifest_sei_payload_type values shall be unique per §D.2.36 (got duplicate {payload_type} at indices {first} and {second})"
-    )]
-    SeiManifestDuplicatePayloadType {
+        ColourRemapCoeffOutOfRange(i32),
+        SeiManifestDuplicatePayloadType {
         payload_type: u16,
         first: usize,
         second: usize,
     },
-    #[error(
-        "sei_prefix_indication num_bits_in_prefix_indication_minus1[{i}] plus 1 = {bits} bits exceeds the remaining payload (only {available} bits left) per §D.1.37"
-    )]
-    SeiPrefixIndicationOverflow {
+        SeiPrefixIndicationOverflow {
         i: usize,
         bits: u32,
         available: usize,
     },
-    #[error(
-        "ATSC1 envelope requires at least 6 bytes (2 provider_code + 4 user_identifier) per ATSC A/53 Part 4 §6.2.3 (got {0})"
-    )]
-    Atsc1EnvelopeTooShort(usize),
-    #[error(
-        "ATSC1 envelope provider_code shall be 0x0031 (ATSC) per ATSC A/53 Part 4 §6.2.3 / SMPTE-RA T.35 registration (got 0x{0:04X})"
-    )]
-    Atsc1ProviderCodeMismatch(u16),
-    #[error(
-        "ATSC1 envelope user_identifier 0x{0:08X} is not a registered ATSC value per ATSC A/53 Part 4 §6.2.3 Table 6.7 (expected 'GA94' 0x47413934 or 'DTG1' 0x44544731)"
-    )]
-    Atsc1UnknownUserIdentifier(u32),
-    #[error(
-        "ATSC1 ATSC_user_data() requires at least 1 byte for user_data_type_code per A/53 Part 4 §6.2.3 Table 6.8 (got empty payload)"
-    )]
-    Atsc1AtscUserDataEmpty,
-    #[error(
-        "ATSC1 bar_data reserved field must be '1111' per A/53 Part 4 Table 6.11 (got 0b{0:04b})"
-    )]
-    Atsc1BarDataReservedMismatch(u8),
-    #[error(
-        "ATSC1 bar_data {which}_bar one_bits field must be '11' per A/53 Part 4 Table 6.11 (got 0b{got:02b})"
-    )]
-    Atsc1BarDataOneBitsMismatch { which: &'static str, got: u8 },
-    #[error(
-        "ATSC1 bar_data top_bar_flag and bottom_bar_flag must match per A/53 Part 4 §6.2.3.2 (top={top}, bottom={bottom})"
-    )]
-    Atsc1BarDataTopBottomMismatch { top: bool, bottom: bool },
-    #[error(
-        "ATSC1 bar_data left_bar_flag and right_bar_flag must match per A/53 Part 4 §6.2.3.2 (left={left}, right={right})"
-    )]
-    Atsc1BarDataLeftRightMismatch { left: bool, right: bool },
-    #[error(
-        "ATSC1 bar_data may not signal both letterbox (top/bottom) and pillarbox (left/right) at once per A/53 Part 4 §6.2.3.2"
-    )]
-    Atsc1BarDataLetterboxPillarboxBoth,
-    #[error("ATSC1 bar_data payload truncated — needed {needed} bytes, got {got}")]
-    Atsc1BarDataTruncated { needed: usize, got: usize },
-    #[error(
-        "multiview_view_position num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.10 (got {0})"
-    )]
-    MultiviewViewPositionNumViewsOutOfRange(u32),
-    #[error(
-        "multiview_view_position view_position[{i}] shall be in 0..=1023 per Annex G §G.13.2.10 (got {got})"
-    )]
-    MultiviewViewPositionViewPositionOutOfRange { i: usize, got: u32 },
-    #[error(
-        "multiview_scene_info max_disparity shall be in 0..=1023 per Annex G §G.13.2.4 (got {0})"
-    )]
-    MultiviewSceneInfoMaxDisparityOutOfRange(u32),
-    #[error(
-        "operation_point_not_present num_operation_points shall be in 0..=65536 per Annex G §G.13.2.8 (got {0})"
-    )]
-    OperationPointNotPresentCountOutOfRange(u32),
-    #[error(
-        "operation_point_not_present operation_point_not_present_id[{i}] shall be in 0..=65535 per Annex G §G.13.2.8 (got {got})"
-    )]
-    OperationPointNotPresentIdOutOfRange { i: usize, got: u32 },
-    #[error(
-        "base_view_temporal_hrd num_of_temporal_layers_in_base_view_minus1 shall be in 0..=7 per Annex G §G.13.2.9 (got {0})"
-    )]
-    BaseViewTemporalHrdLayerCountOutOfRange(u32),
-    #[error(
-        "non_required_view_component num_info_entries_minus1 shall be in 0..=1022 per Annex G §G.13.2.6 (num_views_minus1 - 1, with num_views_minus1 bounded at 1023) (got {0})"
-    )]
-    NonRequiredViewComponentNumInfoEntriesOutOfRange(u32),
-    #[error(
-        "non_required_view_component view_order_index[{i}] shall be in 1..=1023 per Annex G §G.13.2.6 (got {got})"
-    )]
-    NonRequiredViewComponentViewOrderIndexOutOfRange { i: usize, got: u32 },
-    #[error(
-        "non_required_view_component num_non_required_view_components_minus1[{i}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {got}, view_order_index={view_order_index})"
-    )]
-    NonRequiredViewComponentCountOutOfRange {
+        Atsc1EnvelopeTooShort(usize),
+        Atsc1ProviderCodeMismatch(u16),
+        Atsc1UnknownUserIdentifier(u32),
+        Atsc1AtscUserDataEmpty,
+        Atsc1BarDataReservedMismatch(u8),
+        Atsc1BarDataOneBitsMismatch { which: &'static str, got: u8 },
+        Atsc1BarDataTopBottomMismatch { top: bool, bottom: bool },
+        Atsc1BarDataLeftRightMismatch { left: bool, right: bool },
+        Atsc1BarDataLetterboxPillarboxBoth,
+        Atsc1BarDataTruncated { needed: usize, got: usize },
+        MultiviewViewPositionNumViewsOutOfRange(u32),
+        MultiviewViewPositionViewPositionOutOfRange { i: usize, got: u32 },
+        MultiviewSceneInfoMaxDisparityOutOfRange(u32),
+        OperationPointNotPresentCountOutOfRange(u32),
+        OperationPointNotPresentIdOutOfRange { i: usize, got: u32 },
+        BaseViewTemporalHrdLayerCountOutOfRange(u32),
+        NonRequiredViewComponentNumInfoEntriesOutOfRange(u32),
+        NonRequiredViewComponentViewOrderIndexOutOfRange { i: usize, got: u32 },
+        NonRequiredViewComponentCountOutOfRange {
         i: usize,
         got: u32,
         view_order_index: u32,
     },
-    #[error(
-        "non_required_view_component index_delta_minus1[{i}][{j}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {got}, view_order_index={view_order_index})"
-    )]
-    NonRequiredViewComponentIndexDeltaOutOfRange {
+        NonRequiredViewComponentIndexDeltaOutOfRange {
         i: usize,
         j: usize,
         got: u32,
         view_order_index: u32,
     },
-    #[error(
-        "multiview_acquisition_info num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.5 (got {0})"
-    )]
-    MultiviewAcquisitionInfoNumViewsOutOfRange(u32),
-    #[error(
-        "multiview_acquisition_info {field} shall be in 0..=31 per Annex G §G.13.2.5 (got {got})"
-    )]
-    MultiviewAcquisitionInfoPrecOutOfRange { field: &'static str, got: u32 },
-    #[error(
-        "three_dimensional_reference_displays_info {field} shall be in 0..=31 per Annex H §H.13.2.4 (got {got})"
-    )]
-    ThreeDimensionalReferenceDisplaysInfoPrecOutOfRange { field: &'static str, got: u32 },
-    #[error(
-        "three_dimensional_reference_displays_info num_ref_displays_minus1 shall be in 0..=31 per Annex H §H.13.2.4 (got {0})"
-    )]
-    ThreeDimensionalReferenceDisplaysInfoNumRefDisplaysOutOfRange(u32),
-    #[error(
-        "depth_representation_info num_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.3 (got {0})"
-    )]
-    DepthRepresentationInfoNumViewsOutOfRange(u32),
-    #[error(
-        "depth_representation_info {field} shall be in 0..=1023 per Annex H §H.13.2.3 (got {got})"
-    )]
-    DepthRepresentationInfoViewIdOutOfRange { field: &'static str, got: u32 },
-    #[error(
-        "depth_representation_info depth_nonlinear_representation_num_minus1 shall be in 0..=62 per Annex H §H.13.2.3 (got {0})"
-    )]
-    DepthRepresentationInfoNonlinearNumOutOfRange(u32),
-    #[error(
-        "depth_representation_info depth_nonlinear_representation_model[{i}] shall be in 0..=65535 per Annex H §H.13.2.3 (got {got})"
-    )]
-    DepthRepresentationInfoNonlinearModelOutOfRange { i: usize, got: u32 },
-    #[error(
-        "constrained_depth_parameter_set_identifier max_dps_id shall be in 0..=62 per Annex I §I.13.2.1 (depth_parameter_set_id range 1..=63 caps max_dps_id + 1 ≤ 63) (got {0})"
-    )]
-    ConstrainedDepthParameterSetIdentifierMaxDpsIdOutOfRange(u32),
-    #[error(
-        "constrained_depth_parameter_set_identifier max_dps_id_diff * 2 shall be less than max_dps_id per Annex I §I.13.2.1 (got max_dps_id_diff = {max_dps_id_diff}, max_dps_id = {max_dps_id})"
-    )]
-    ConstrainedDepthParameterSetIdentifierDiffViolatesBound {
+        MultiviewAcquisitionInfoNumViewsOutOfRange(u32),
+        MultiviewAcquisitionInfoPrecOutOfRange { field: &'static str, got: u32 },
+        ThreeDimensionalReferenceDisplaysInfoPrecOutOfRange { field: &'static str, got: u32 },
+        ThreeDimensionalReferenceDisplaysInfoNumRefDisplaysOutOfRange(u32),
+        DepthRepresentationInfoNumViewsOutOfRange(u32),
+        DepthRepresentationInfoViewIdOutOfRange { field: &'static str, got: u32 },
+        DepthRepresentationInfoNonlinearNumOutOfRange(u32),
+        DepthRepresentationInfoNonlinearModelOutOfRange { i: usize, got: u32 },
+        ConstrainedDepthParameterSetIdentifierMaxDpsIdOutOfRange(u32),
+        ConstrainedDepthParameterSetIdentifierDiffViolatesBound {
         max_dps_id_diff: u32,
         max_dps_id: u32,
     },
-    #[error("depth_sampling_info dttsr_{axis}_mul = 0 is reserved per Annex H §H.13.2.7")]
-    DepthSamplingInfoDttsrMulReserved { axis: &'static str },
-    #[error(
-        "depth_sampling_info num_video_plus_depth_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.7 (num_views_minus1 absolute upper bound from Annex G/H) (got {0})"
-    )]
-    DepthSamplingInfoNumViewsOutOfRange(u32),
-    #[error(
-        "depth_sampling_info depth_grid_view_id[{i}] shall be in 0..=1023 per Annex H §H.13.2.7 (view_id range) (got {got})"
-    )]
-    DepthSamplingInfoViewIdOutOfRange { i: usize, got: u32 },
-    #[error(
-        "depth_timing per_view_depth_timing_flag = 1 needs NumDepthViews from the active subset SPS MVCD extension (§H.7.3.2.1.5) to bound the per-view loop per Annex H §H.13.1.5, but SeiContext.num_depth_views is 0 (unknown)"
-    )]
-    DepthTimingNumDepthViewsUnknown,
-    #[error(
-        "depth_timing NumDepthViews shall be in 1..=1024 per Annex H (§H.7.3.2.1.5 num_views_minus1 ≤ 1023 caps the depth-view count) (got {0})"
-    )]
-    DepthTimingNumDepthViewsOutOfRange(u32),
-    #[error(
-        "alternative_depth_info num_constituent_views_gvd_minus1 shall be in 0..=3 per Annex H §H.13.2.6 (got {0})"
-    )]
-    AlternativeDepthInfoNumConstituentViewsOutOfRange(u32),
-    #[error("alternative_depth_info {field} shall be in 0..=31 per Annex H §H.13.2.6 (got {got})")]
-    AlternativeDepthInfoPrecOutOfRange { field: &'static str, got: u32 },
-    #[error(
-        "view_dependency_change with anchor_update_flag / non_anchor_update_flag set needs the per-view inter-view reference counts from the active MVC subset SPS (§G.7.3.2.1.4) to bound the anchor_ref / non_anchor_ref flag loops per Annex G §G.13.1.7, but SeiContext.mvc_view_ref_counts is empty (unknown)"
-    )]
-    ViewDependencyChangeRefCountsUnknown,
-    #[error(
-        "view_dependency_change seq_parameter_set_id shall be in 0..=31 per Annex G §G.13.2.7 (got {0})"
-    )]
-    ViewDependencyChangeSpsIdOutOfRange(u32),
+        DepthSamplingInfoDttsrMulReserved { axis: &'static str },
+        DepthSamplingInfoNumViewsOutOfRange(u32),
+        DepthSamplingInfoViewIdOutOfRange { i: usize, got: u32 },
+        DepthTimingNumDepthViewsUnknown,
+        DepthTimingNumDepthViewsOutOfRange(u32),
+        AlternativeDepthInfoNumConstituentViewsOutOfRange(u32),
+        AlternativeDepthInfoPrecOutOfRange { field: &'static str, got: u32 },
+        ViewDependencyChangeRefCountsUnknown,
+        ViewDependencyChangeSpsIdOutOfRange(u32),
 }
+
+impl std::fmt::Display for SeiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::Hrd(v0) => write!(f, "hrd_parameters() parse failed: {}", v0),
+            Self::UnsupportedPayloadType(v0) => write!(f, "SEI payload type {} is not implemented — caller should keep the raw bytes", v0),
+            Self::UserDataTooShort(v0) => write!(f, "user_data_unregistered payload must be at least 16 bytes for the UUID (got {})", v0),
+            Self::FillerNonFfAt(v0) => write!(f, "filler_payload contains a byte that is not 0xFF at position {}", v0),
+            Self::RegisteredUserDataMissingCountryCode => f.write_str("user_data_registered_itu_t_t35 payload must contain at least the country code byte"),
+            Self::PanScanCountTooLarge(v0) => write!(f, "pan_scan_rect_cnt_minus1 must be < 32 per §D.2.4 (got {})", v0),
+            Self::FilmGrainNumModelValuesOutOfRange { got, component } => write!(f, "film_grain num_model_values_minus1 must be in 0..=5 per §D.2.21 (got {} for component {})", got, component),
+            Self::PostFilterHintSizeOutOfRange { x, y } => write!(f, "post_filter_hint filter_hint_size_x / filter_hint_size_y must be in 1..=15 per §D.2.24 (got x={}, y={})", x, y),
+            Self::PostFilterHintTypeReserved => f.write_str("post_filter_hint filter_hint_type 3 is reserved per §D.2.24"),
+            Self::PostFilterHintType1WrongHeight(v0) => write!(f, "post_filter_hint filter_hint_type 1 (two 1D FIRs) requires filter_hint_size_y == 2 per §D.2.24 (got {})", v0),
+            Self::AmbientIlluminanceZero => f.write_str("ambient_viewing_environment ambient_illuminance shall not be 0 per §D.2.34"),
+            Self::AmbientLightOutOfRange { x, y } => write!(f, "ambient_viewing_environment ambient_light_x / ambient_light_y shall be in 0..=50000 per §D.2.34 (got x={}, y={})", x, y),
+            Self::SphereRotationYawOutOfRange(v0) => write!(f, "sphere_rotation yaw_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {})", v0),
+            Self::SphereRotationPitchOutOfRange(v0) => write!(f, "sphere_rotation pitch_rotation shall be in [-90*2^16, 90*2^16] per §D.2.35.3 (got {})", v0),
+            Self::SphereRotationRollOutOfRange(v0) => write!(f, "sphere_rotation roll_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {})", v0),
+            Self::OmniViewportAzimuthOutOfRange(v0) => write!(f, "omni_viewport azimuth_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {})", v0),
+            Self::OmniViewportElevationOutOfRange(v0) => write!(f, "omni_viewport elevation_centre shall be in [-90*2^16, 90*2^16] per §D.2.35.5 (got {})", v0),
+            Self::OmniViewportTiltOutOfRange(v0) => write!(f, "omni_viewport tilt_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {})", v0),
+            Self::OmniViewportHorRangeOutOfRange(v0) => write!(f, "omni_viewport hor_range shall be in 1..=360*2^16 per §D.2.35.5 (got {})", v0),
+            Self::OmniViewportVerRangeOutOfRange(v0) => write!(f, "omni_viewport ver_range shall be in 1..=180*2^16 per §D.2.35.5 (got {})", v0),
+            Self::ShutterIntervalTimeScaleZero => f.write_str("shutter_interval_info sii_time_scale shall not be 0 per §D.2.38"),
+            Self::SubSeqLayerNumTooLarge(v0) => write!(f, "sub-sequence sub_seq_layer_num shall be less than 256 (got {})", v0),
+            Self::SubSeqIdTooLarge(v0) => write!(f, "sub-sequence sub_seq_id shall be less than 65536 (got {})", v0),
+            Self::SubSeqLayersTooLarge(v0) => write!(f, "sub_seq_layer_characteristics num_sub_seq_layers_minus1 shall be <= 255 (got {})", v0),
+            Self::SubSeqReferencedTooLarge(v0) => write!(f, "sub_seq_characteristics num_referenced_subseqs shall be less than 256 (got {})", v0),
+            Self::SparePicCountTooLarge(v0) => write!(f, "spare_pic num_spare_pics_minus1 shall be in 0..=15 per §D.2.10 (got {})", v0),
+            Self::MotionConstrainedSliceGroupCountTooLarge { count, num_slice_groups } => write!(f, "motion_constrained_slice_group_set num_slice_groups_in_set_minus1 shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got count {}, num_slice_groups {})", count, num_slice_groups),
+            Self::MotionConstrainedSliceGroupIdOutOfRange { i, id, num_slice_groups } => write!(f, "motion_constrained_slice_group_set slice_group_id[{}] shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got {}, num_slice_groups {})", i, id, num_slice_groups),
+            Self::SparePicAreaIdcOutOfRange { idc, i } => write!(f, "spare_pic spare_area_idc shall be in 0..=2 per §D.2.10 (got {} for spare picture {})", idc, i),
+            Self::SparePicMapUnitsUnknown { idc, i } => write!(f, "spare_pic spare_area_idc {} (spare picture {}) needs PicSizeInMapUnits from the active SPS, but the SeiContext carried 0 — wire pic_size_in_map_units in", idc, i),
+            Self::ContentColourVolumeNoComponents => f.write_str("content_colour_volume requires at least one of the four present flags (primaries / min / max / avg) to be set per §D.2.33"),
+            Self::ContentColourVolumePrimaryOutOfRange { c, x, y } => write!(f, "content_colour_volume ccv_primaries_x/y[{}] shall be in [-5000000, 5000000] per §D.2.33 (got x={}, y={})", c, x, y),
+            Self::ContentColourVolumeLuminanceOrder { min, avg, max } => write!(f, "content_colour_volume luminance ordering violated per §D.2.33: ccv_min_luminance_value ({}) <= ccv_avg_luminance_value ({}) <= ccv_max_luminance_value ({}) must hold for whichever values are present", min, avg, max),
+            Self::DecRefPicMarkingRepetitionMmcoOutOfRange(v0) => write!(f, "dec_ref_pic_marking_repetition memory_management_control_operation shall be in 0..=6 per §7.4.3.3 / Table 7-9 (got {})", v0),
+            Self::RegionWisePackingNoRegions => f.write_str("regionwise_packing num_packed_regions shall be greater than 0 per §D.2.35.4"),
+            Self::RegionWisePackingProjPictureZero { w, h } => write!(f, "regionwise_packing proj_picture_width / proj_picture_height shall both be greater than 0 per §D.2.35.4 (got w={}, h={})", w, h),
+            Self::RegionWisePackingPackedPictureZero { w, h } => write!(f, "regionwise_packing packed_picture_width / packed_picture_height shall both be greater than 0 per §D.2.35.4 (got w={}, h={})", w, h),
+            Self::RegionWisePackingGuardBandAllZero(v0) => write!(f, "regionwise_packing packed region {} sets guard_band_flag but all four guard-band dimensions are 0 — at least one shall be greater than 0 per §D.2.35.4", v0),
+            Self::ColourRemapRepetitionPeriodOutOfRange(v0) => write!(f, "colour_remapping_info colour_remap_repetition_period shall be in 0..=16384 per §D.2.30 (got {})", v0),
+            Self::ColourRemapBitDepthOutOfRange { which, got } => write!(f, "colour_remapping_info colour_remap_{}_bit_depth shall be in 8..=16 per §D.2.30 (got {})", which, got),
+            Self::ColourRemapLutCountOutOfRange { which, c, got } => write!(f, "colour_remapping_info {}_lut_num_val_minus1[{}] shall be in 0..=32 per §D.2.30 (got {})", which, c, got),
+            Self::ColourRemapCoeffOutOfRange(v0) => write!(f, "colour_remapping_info colour_remap_coeffs shall be in [-32768, 32767] per §D.2.30 (got {})", v0),
+            Self::SeiManifestDuplicatePayloadType { payload_type, first, second } => write!(f, "sei_manifest manifest_sei_payload_type values shall be unique per §D.2.36 (got duplicate {} at indices {} and {})", payload_type, first, second),
+            Self::SeiPrefixIndicationOverflow { i, bits, available } => write!(f, "sei_prefix_indication num_bits_in_prefix_indication_minus1[{}] plus 1 = {} bits exceeds the remaining payload (only {} bits left) per §D.1.37", i, bits, available),
+            Self::Atsc1EnvelopeTooShort(v0) => write!(f, "ATSC1 envelope requires at least 6 bytes (2 provider_code + 4 user_identifier) per ATSC A/53 Part 4 §6.2.3 (got {})", v0),
+            Self::Atsc1ProviderCodeMismatch(v0) => write!(f, "ATSC1 envelope provider_code shall be 0x0031 (ATSC) per ATSC A/53 Part 4 §6.2.3 / SMPTE-RA T.35 registration (got 0x{:04X})", v0),
+            Self::Atsc1UnknownUserIdentifier(v0) => write!(f, "ATSC1 envelope user_identifier 0x{:08X} is not a registered ATSC value per ATSC A/53 Part 4 §6.2.3 Table 6.7 (expected 'GA94' 0x47413934 or 'DTG1' 0x44544731)", v0),
+            Self::Atsc1AtscUserDataEmpty => f.write_str("ATSC1 ATSC_user_data() requires at least 1 byte for user_data_type_code per A/53 Part 4 §6.2.3 Table 6.8 (got empty payload)"),
+            Self::Atsc1BarDataReservedMismatch(v0) => write!(f, "ATSC1 bar_data reserved field must be '1111' per A/53 Part 4 Table 6.11 (got 0b{:04b})", v0),
+            Self::Atsc1BarDataOneBitsMismatch { which, got } => write!(f, "ATSC1 bar_data {}_bar one_bits field must be '11' per A/53 Part 4 Table 6.11 (got 0b{:02b})", which, got),
+            Self::Atsc1BarDataTopBottomMismatch { top, bottom } => write!(f, "ATSC1 bar_data top_bar_flag and bottom_bar_flag must match per A/53 Part 4 §6.2.3.2 (top={}, bottom={})", top, bottom),
+            Self::Atsc1BarDataLeftRightMismatch { left, right } => write!(f, "ATSC1 bar_data left_bar_flag and right_bar_flag must match per A/53 Part 4 §6.2.3.2 (left={}, right={})", left, right),
+            Self::Atsc1BarDataLetterboxPillarboxBoth => f.write_str("ATSC1 bar_data may not signal both letterbox (top/bottom) and pillarbox (left/right) at once per A/53 Part 4 §6.2.3.2"),
+            Self::Atsc1BarDataTruncated { needed, got } => write!(f, "ATSC1 bar_data payload truncated — needed {} bytes, got {}", needed, got),
+            Self::MultiviewViewPositionNumViewsOutOfRange(v0) => write!(f, "multiview_view_position num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.10 (got {})", v0),
+            Self::MultiviewViewPositionViewPositionOutOfRange { i, got } => write!(f, "multiview_view_position view_position[{}] shall be in 0..=1023 per Annex G §G.13.2.10 (got {})", i, got),
+            Self::MultiviewSceneInfoMaxDisparityOutOfRange(v0) => write!(f, "multiview_scene_info max_disparity shall be in 0..=1023 per Annex G §G.13.2.4 (got {})", v0),
+            Self::OperationPointNotPresentCountOutOfRange(v0) => write!(f, "operation_point_not_present num_operation_points shall be in 0..=65536 per Annex G §G.13.2.8 (got {})", v0),
+            Self::OperationPointNotPresentIdOutOfRange { i, got } => write!(f, "operation_point_not_present operation_point_not_present_id[{}] shall be in 0..=65535 per Annex G §G.13.2.8 (got {})", i, got),
+            Self::BaseViewTemporalHrdLayerCountOutOfRange(v0) => write!(f, "base_view_temporal_hrd num_of_temporal_layers_in_base_view_minus1 shall be in 0..=7 per Annex G §G.13.2.9 (got {})", v0),
+            Self::NonRequiredViewComponentNumInfoEntriesOutOfRange(v0) => write!(f, "non_required_view_component num_info_entries_minus1 shall be in 0..=1022 per Annex G §G.13.2.6 (num_views_minus1 - 1, with num_views_minus1 bounded at 1023) (got {})", v0),
+            Self::NonRequiredViewComponentViewOrderIndexOutOfRange { i, got } => write!(f, "non_required_view_component view_order_index[{}] shall be in 1..=1023 per Annex G §G.13.2.6 (got {})", i, got),
+            Self::NonRequiredViewComponentCountOutOfRange { i, got, view_order_index } => write!(f, "non_required_view_component num_non_required_view_components_minus1[{}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {}, view_order_index={})", i, got, view_order_index),
+            Self::NonRequiredViewComponentIndexDeltaOutOfRange { i, j, got, view_order_index } => write!(f, "non_required_view_component index_delta_minus1[{}][{}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {}, view_order_index={})", i, j, got, view_order_index),
+            Self::MultiviewAcquisitionInfoNumViewsOutOfRange(v0) => write!(f, "multiview_acquisition_info num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.5 (got {})", v0),
+            Self::MultiviewAcquisitionInfoPrecOutOfRange { field, got } => write!(f, "multiview_acquisition_info {} shall be in 0..=31 per Annex G §G.13.2.5 (got {})", field, got),
+            Self::ThreeDimensionalReferenceDisplaysInfoPrecOutOfRange { field, got } => write!(f, "three_dimensional_reference_displays_info {} shall be in 0..=31 per Annex H §H.13.2.4 (got {})", field, got),
+            Self::ThreeDimensionalReferenceDisplaysInfoNumRefDisplaysOutOfRange(v0) => write!(f, "three_dimensional_reference_displays_info num_ref_displays_minus1 shall be in 0..=31 per Annex H §H.13.2.4 (got {})", v0),
+            Self::DepthRepresentationInfoNumViewsOutOfRange(v0) => write!(f, "depth_representation_info num_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.3 (got {})", v0),
+            Self::DepthRepresentationInfoViewIdOutOfRange { field, got } => write!(f, "depth_representation_info {} shall be in 0..=1023 per Annex H §H.13.2.3 (got {})", field, got),
+            Self::DepthRepresentationInfoNonlinearNumOutOfRange(v0) => write!(f, "depth_representation_info depth_nonlinear_representation_num_minus1 shall be in 0..=62 per Annex H §H.13.2.3 (got {})", v0),
+            Self::DepthRepresentationInfoNonlinearModelOutOfRange { i, got } => write!(f, "depth_representation_info depth_nonlinear_representation_model[{}] shall be in 0..=65535 per Annex H §H.13.2.3 (got {})", i, got),
+            Self::ConstrainedDepthParameterSetIdentifierMaxDpsIdOutOfRange(v0) => write!(f, "constrained_depth_parameter_set_identifier max_dps_id shall be in 0..=62 per Annex I §I.13.2.1 (depth_parameter_set_id range 1..=63 caps max_dps_id + 1 ≤ 63) (got {})", v0),
+            Self::ConstrainedDepthParameterSetIdentifierDiffViolatesBound { max_dps_id_diff, max_dps_id } => write!(f, "constrained_depth_parameter_set_identifier max_dps_id_diff * 2 shall be less than max_dps_id per Annex I §I.13.2.1 (got max_dps_id_diff = {}, max_dps_id = {})", max_dps_id_diff, max_dps_id),
+            Self::DepthSamplingInfoDttsrMulReserved { axis } => write!(f, "depth_sampling_info dttsr_{}_mul = 0 is reserved per Annex H §H.13.2.7", axis),
+            Self::DepthSamplingInfoNumViewsOutOfRange(v0) => write!(f, "depth_sampling_info num_video_plus_depth_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.7 (num_views_minus1 absolute upper bound from Annex G/H) (got {})", v0),
+            Self::DepthSamplingInfoViewIdOutOfRange { i, got } => write!(f, "depth_sampling_info depth_grid_view_id[{}] shall be in 0..=1023 per Annex H §H.13.2.7 (view_id range) (got {})", i, got),
+            Self::DepthTimingNumDepthViewsUnknown => f.write_str("depth_timing per_view_depth_timing_flag = 1 needs NumDepthViews from the active subset SPS MVCD extension (§H.7.3.2.1.5) to bound the per-view loop per Annex H §H.13.1.5, but SeiContext.num_depth_views is 0 (unknown)"),
+            Self::DepthTimingNumDepthViewsOutOfRange(v0) => write!(f, "depth_timing NumDepthViews shall be in 1..=1024 per Annex H (§H.7.3.2.1.5 num_views_minus1 ≤ 1023 caps the depth-view count) (got {})", v0),
+            Self::AlternativeDepthInfoNumConstituentViewsOutOfRange(v0) => write!(f, "alternative_depth_info num_constituent_views_gvd_minus1 shall be in 0..=3 per Annex H §H.13.2.6 (got {})", v0),
+            Self::AlternativeDepthInfoPrecOutOfRange { field, got } => write!(f, "alternative_depth_info {} shall be in 0..=31 per Annex H §H.13.2.6 (got {})", field, got),
+            Self::ViewDependencyChangeRefCountsUnknown => f.write_str("view_dependency_change with anchor_update_flag / non_anchor_update_flag set needs the per-view inter-view reference counts from the active MVC subset SPS (§G.7.3.2.1.4) to bound the anchor_ref / non_anchor_ref flag loops per Annex G §G.13.1.7, but SeiContext.mvc_view_ref_counts is empty (unknown)"),
+            Self::ViewDependencyChangeSpsIdOutOfRange(v0) => write!(f, "view_dependency_change seq_parameter_set_id shall be in 0..=31 per Annex G §G.13.2.7 (got {})", v0),
+        }
+    }
+}
+
+impl std::error::Error for SeiError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::Hrd(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SeiError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<VuiError> for SeiError {
+    fn from(e: VuiError) -> Self {
+        Self::Hrd(e)
+    }
+}
+
 
 /// §D.2.2 — buffering_period.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3008,9 +2912,8 @@ pub fn parse_motion_constrained_slice_group_set(
     // allocating the per-id loop: the inner read is `u(width)` bits, and at
     // `width == 0` (single-slice-group PPS) the loop reads zero bits per
     // iteration, so an unbounded `ue(v)` count would drive an unbounded
-    // `Vec::push(0)` and OOM the decoder. Fuzz crash from
-    // OxideAV/oxideav-h264#1044 reached this path via path-2 of the
-    // `sei_payload` target.
+    // `Vec::push(0)` and OOM the decoder. A fuzz crash reached this path
+    // through the second path of the SEI payload parser.
     if num_slice_groups_in_set_minus1 >= num_slice_groups {
         return Err(SeiError::MotionConstrainedSliceGroupCountTooLarge {
             count: num_slice_groups_in_set_minus1.saturating_add(1),

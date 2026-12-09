@@ -93,45 +93,34 @@ fn dbg_mb_trace_target() -> Option<u32> {
 // Errors
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum MacroblockLayerError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("CABAC decoding failed: {0}")]
-    Cabac(#[from] CabacError),
-    #[error("CAVLC residual block decode failed: {0}")]
-    Cavlc(#[from] CavlcError),
+        Bitstream(BitError),
+        Cabac(CabacError),
+        Cavlc(CavlcError),
     /// §7.4.5 — mb_type raw value out of Table 7-11/7-13/7-14 range.
-    #[error("mb_type raw value {0} out of range for slice type")]
-    MbTypeOutOfRange(u32),
+        MbTypeOutOfRange(u32),
     /// §7.3.5 — `coded_block_pattern` only carries values ≤ 47 for
     /// ChromaArrayType ∈ {1,2} and ≤ 15 for ChromaArrayType ∈ {0,3}.
-    #[error("coded_block_pattern value {0} out of range")]
-    CbpOutOfRange(u32),
+        CbpOutOfRange(u32),
     /// §7.4.5 — `mb_qp_delta` ∈ [-(26 + QpBdOffsetY/2), +25 + QpBdOffsetY/2].
-    #[error("mb_qp_delta value {0} out of range")]
-    MbQpDeltaOutOfRange(i32),
+        MbQpDeltaOutOfRange(i32),
     /// §7.3.5 — `sub_mb_type` raw value out of Table 7-17/7-18 range.
-    #[error("sub_mb_type raw value {0} out of range")]
-    SubMbTypeOutOfRange(u32),
+        SubMbTypeOutOfRange(u32),
     /// Unsupported ChromaArrayType for the residual walker.
-    #[error("ChromaArrayType {0} not supported in residual walker")]
-    UnsupportedChromaArrayType(u32),
+        UnsupportedChromaArrayType(u32),
     /// §9.3.2.5 — SI-slice mb_type CABAC binarisation is not modelled;
     /// SP/SI slices only occur in the CAVLC-only Extended profile
     /// (A.2.3).
-    #[error("CABAC entropy coding in an SI slice is not supported")]
-    CabacSiSliceUnsupported,
+        CabacSiSliceUnsupported,
     /// §7.3.2.9 — slice data partitioning is a CAVLC-only Extended
     /// profile tool (A.2.3); a partitioned slice under
     /// `entropy_coding_mode_flag == 1` is rejected.
-    #[error("slice data partitioning with CABAC entropy coding is not supported")]
-    DataPartitioningCabacUnsupported,
+        DataPartitioningCabacUnsupported,
     /// §7.4.2.9.2 / §7.4.2.9.3 — the category-2 syntax elements
     /// indicate residual data of this category, but the corresponding
     /// slice data partition RBSP was not supplied.
-    #[error("slice data partition {0} required by the slice data is missing")]
-    MissingDataPartition(char),
+        MissingDataPartition(char),
     /// §7.3.5 / §9.3.1.2 — I_PCM macroblock encountered in CABAC mode.
     /// Reading the `pcm_sample_*` bits and re-initialising the CABAC
     /// engine (codIRange = 510, codIOffset = read_bits(9)) cannot happen
@@ -144,14 +133,60 @@ pub enum MacroblockLayerError {
     /// plus 2 * MbWidthC * MbHeightC chroma samples), then rebuild the
     /// `CabacDecoder` with `CabacDecoder::new(BitReader::new(...))`
     /// positioned after the PCM payload.
-    #[error(
-        "I_PCM macroblock in CABAC mode requires slice-level reinit at byte {cabac_byte_pos} bit {cabac_bit_pos}"
-    )]
-    IPcmNeedsCabacReinit {
+        IPcmNeedsCabacReinit {
         cabac_byte_pos: usize,
         cabac_bit_pos: u8,
     },
 }
+
+impl std::fmt::Display for MacroblockLayerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::Cabac(v0) => write!(f, "CABAC decoding failed: {}", v0),
+            Self::Cavlc(v0) => write!(f, "CAVLC residual block decode failed: {}", v0),
+            Self::MbTypeOutOfRange(v0) => write!(f, "mb_type raw value {} out of range for slice type", v0),
+            Self::CbpOutOfRange(v0) => write!(f, "coded_block_pattern value {} out of range", v0),
+            Self::MbQpDeltaOutOfRange(v0) => write!(f, "mb_qp_delta value {} out of range", v0),
+            Self::SubMbTypeOutOfRange(v0) => write!(f, "sub_mb_type raw value {} out of range", v0),
+            Self::UnsupportedChromaArrayType(v0) => write!(f, "ChromaArrayType {} not supported in residual walker", v0),
+            Self::CabacSiSliceUnsupported => f.write_str("CABAC entropy coding in an SI slice is not supported"),
+            Self::DataPartitioningCabacUnsupported => f.write_str("slice data partitioning with CABAC entropy coding is not supported"),
+            Self::MissingDataPartition(v0) => write!(f, "slice data partition {} required by the slice data is missing", v0),
+            Self::IPcmNeedsCabacReinit { cabac_byte_pos, cabac_bit_pos } => write!(f, "I_PCM macroblock in CABAC mode requires slice-level reinit at byte {} bit {}", cabac_byte_pos, cabac_bit_pos),
+        }
+    }
+}
+
+impl std::error::Error for MacroblockLayerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::Cabac(e) => Some(e),
+            Self::Cavlc(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for MacroblockLayerError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<CabacError> for MacroblockLayerError {
+    fn from(e: CabacError) -> Self {
+        Self::Cabac(e)
+    }
+}
+
+impl From<CavlcError> for MacroblockLayerError {
+    fn from(e: CavlcError) -> Self {
+        Self::Cavlc(e)
+    }
+}
+
 
 pub type McblResult<T> = Result<T, MacroblockLayerError>;
 

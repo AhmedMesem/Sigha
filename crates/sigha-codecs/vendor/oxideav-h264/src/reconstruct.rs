@@ -68,31 +68,22 @@ use crate::transform::{
     qp_y_to_qp_c_with_bd_offset, select_scaling_list_4x4, select_scaling_list_8x8,
 };
 
-use thiserror::Error;
 
 /// Errors surfaced by the reconstruction layer.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum ReconstructError {
-    #[error("unsupported mb_type: {0:?}")]
-    UnsupportedMbType(String),
-    #[error("unsupported ChromaArrayType: {0}")]
-    UnsupportedChromaArrayType(u32),
+        UnsupportedMbType(String),
+        UnsupportedChromaArrayType(u32),
     /// §8.6 / A.2.3 — an SP or SI slice with a configuration outside
     /// the Extended-profile envelope the §8.6 paths model (non-4:2:0
     /// chroma, >8-bit depth, lossless transform bypass, or an 8x8
     /// transform inter MB).
-    #[error("SP/SI slice unsupported configuration: {0}")]
-    SpSiUnsupported(String),
-    #[error("field / MBAFF pictures are not supported in this reconstruction pass")]
-    FieldOrMbaffNotSupported,
-    #[error("transform error: {0}")]
-    Transform(#[from] TransformError),
-    #[error("intra pred error: (internal — out of bounds)")]
-    IntraPredOutOfBounds,
-    #[error("reference picture {list}:{idx} not available in the ref store")]
-    MissingRefPic { list: u8, idx: u32 },
-    #[error("unsupported inter mb_type for this scope: {0}")]
-    UnsupportedInterMbType(String),
+        SpSiUnsupported(String),
+        FieldOrMbaffNotSupported,
+        Transform(TransformError),
+        IntraPredOutOfBounds,
+        MissingRefPic { list: u8, idx: u32 },
+        UnsupportedInterMbType(String),
     /// §8.4.2 motion compensation is defined only for reference pictures
     /// with strictly positive luma + chroma dimensions. A zero-dim ref
     /// pic in the active list triggers a `clip3(0, -1, _)` underflow in
@@ -101,15 +92,13 @@ pub enum ReconstructError {
     /// zero-length source slice). Returning early at the MC entry keeps
     /// the decoder panic-free on malformed bitstreams whose reference
     /// list resolves to an uninitialised DPB slot.
-    #[error("inter MC against zero-dim reference picture (width={width}, height={height})")]
-    InvalidRefDims { width: u32, height: u32 },
+        InvalidRefDims { width: u32, height: u32 },
     /// §8.2.5.2 — the resolved reference is a synthesised "non-existing"
     /// frame (frame_num-gap placeholder). Its samples are "not available
     /// for prediction of other pictures"; a bitstream whose inter
     /// prediction samples one is non-conforming, and reconstructing from
     /// the placeholder would silently fabricate picture content.
-    #[error("inter MC against a non-existing (frame_num-gap) reference picture (§8.2.5.2)")]
-    NonExistingRef,
+        NonExistingRef,
     /// §8.3.1.2 / §8.3.2.2 / §8.3.3 / §8.3.4 — the bitstream requested
     /// an intra prediction mode whose required neighbour samples are
     /// marked "not available for Intra prediction". Every non-DC mode
@@ -118,12 +107,45 @@ pub enum ReconstructError {
     /// mode that violates it, and prediction from unavailable samples
     /// is undefined, so the slice is refused rather than reconstructed
     /// from invented values.
-    #[error("intra mode {mode} requires unavailable neighbour samples (§{clause})")]
-    IntraModeNeighboursUnavailable {
+        IntraModeNeighboursUnavailable {
         mode: &'static str,
         clause: &'static str,
     },
 }
+
+impl std::fmt::Display for ReconstructError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedMbType(v0) => write!(f, "unsupported mb_type: {:?}", v0),
+            Self::UnsupportedChromaArrayType(v0) => write!(f, "unsupported ChromaArrayType: {}", v0),
+            Self::SpSiUnsupported(v0) => write!(f, "SP/SI slice unsupported configuration: {}", v0),
+            Self::FieldOrMbaffNotSupported => f.write_str("field / MBAFF pictures are not supported in this reconstruction pass"),
+            Self::Transform(v0) => write!(f, "transform error: {}", v0),
+            Self::IntraPredOutOfBounds => f.write_str("intra pred error: (internal — out of bounds)"),
+            Self::MissingRefPic { list, idx } => write!(f, "reference picture {}:{} not available in the ref store", list, idx),
+            Self::UnsupportedInterMbType(v0) => write!(f, "unsupported inter mb_type for this scope: {}", v0),
+            Self::InvalidRefDims { width, height } => write!(f, "inter MC against zero-dim reference picture (width={}, height={})", width, height),
+            Self::NonExistingRef => f.write_str("inter MC against a non-existing (frame_num-gap) reference picture (§8.2.5.2)"),
+            Self::IntraModeNeighboursUnavailable { mode, clause } => write!(f, "intra mode {} requires unavailable neighbour samples (§{})", mode, clause),
+        }
+    }
+}
+
+impl std::error::Error for ReconstructError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transform(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<TransformError> for ReconstructError {
+    fn from(e: TransformError) -> Self {
+        Self::Transform(e)
+    }
+}
+
 
 // -------------------------------------------------------------------------
 // §8.3.x intra-mode availability enforcement (see

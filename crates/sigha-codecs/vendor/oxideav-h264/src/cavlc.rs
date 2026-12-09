@@ -24,40 +24,63 @@
 
 use crate::bitstream::{BitError, BitReader};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum CavlcError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("no matching coeff_token codeword (nC={nc})")]
-    UnknownCoeffToken { nc: i32 },
-    #[error("level_prefix exceeded 32 leading zeros")]
-    LevelPrefixOverflow,
-    #[error("no matching total_zeros codeword (total_coeff={tc})")]
-    UnknownTotalZeros { tc: u32 },
-    #[error("no matching run_before codeword (zeros_left={zl})")]
-    UnknownRunBefore { zl: u32 },
-    #[error("invalid total_coeff={tc} for CAVLC (max {max})")]
-    InvalidTotalCoeff { tc: u32, max: u32 },
-    #[error("invalid trailing_ones={t1} for total_coeff={tc}")]
-    InvalidTrailingOnes { t1: u32, tc: u32 },
+        Bitstream(BitError),
+        UnknownCoeffToken { nc: i32 },
+        LevelPrefixOverflow,
+        UnknownTotalZeros { tc: u32 },
+        UnknownRunBefore { zl: u32 },
+        InvalidTotalCoeff { tc: u32, max: u32 },
+        InvalidTrailingOnes { t1: u32, tc: u32 },
     /// §7.3.5.3.1 — the call-contract for `residual_block_cavlc()` requires
     /// `startIdx <= endIdx`; an inverted span would underflow the
     /// `endIdx - startIdx + 1` coeffLevel sizing and is rejected up-front.
-    #[error("invalid CAVLC block span start_idx={start_idx} > end_idx={end_idx}")]
-    InvalidBlockSpan { start_idx: u32, end_idx: u32 },
+        InvalidBlockSpan { start_idx: u32, end_idx: u32 },
     /// §7.3.5.3.1 — `maxNumCoeff` is invoked at exactly four legal values:
     /// 4 (Chroma DC 4:2:0), 8 (Chroma DC 4:2:2), 15 (Intra16x16 AC / luma
     /// AC starting at index 1), and 16 (luma 4x4 / chroma AC / ChromaDC at
     /// 4:4:4). Any other value is a caller bug and the block aborts before
     /// reading bits.
-    #[error("invalid CAVLC max_num_coeff={max} (legal: 4, 8, 15, 16)")]
-    InvalidMaxNumCoeff { max: u32 },
+        InvalidMaxNumCoeff { max: u32 },
     /// §7.3.5.3.1 — the index span `(endIdx - startIdx + 1)` cannot exceed
     /// `maxNumCoeff`: every coefficient written to `coeffLevel[startIdx +
     /// coeffNum]` is implicitly bounded by `maxNumCoeff`.
-    #[error("CAVLC block span {span} exceeds max_num_coeff={max}")]
-    BlockSpanExceedsMax { span: u32, max: u32 },
+        BlockSpanExceedsMax { span: u32, max: u32 },
 }
+
+impl std::fmt::Display for CavlcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::UnknownCoeffToken { nc } => write!(f, "no matching coeff_token codeword (nC={})", nc),
+            Self::LevelPrefixOverflow => f.write_str("level_prefix exceeded 32 leading zeros"),
+            Self::UnknownTotalZeros { tc } => write!(f, "no matching total_zeros codeword (total_coeff={})", tc),
+            Self::UnknownRunBefore { zl } => write!(f, "no matching run_before codeword (zeros_left={})", zl),
+            Self::InvalidTotalCoeff { tc, max } => write!(f, "invalid total_coeff={} for CAVLC (max {})", tc, max),
+            Self::InvalidTrailingOnes { t1, tc } => write!(f, "invalid trailing_ones={} for total_coeff={}", t1, tc),
+            Self::InvalidBlockSpan { start_idx, end_idx } => write!(f, "invalid CAVLC block span start_idx={} > end_idx={}", start_idx, end_idx),
+            Self::InvalidMaxNumCoeff { max } => write!(f, "invalid CAVLC max_num_coeff={} (legal: 4, 8, 15, 16)", max),
+            Self::BlockSpanExceedsMax { span, max } => write!(f, "CAVLC block span {} exceeds max_num_coeff={}", span, max),
+        }
+    }
+}
+
+impl std::error::Error for CavlcError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for CavlcError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 pub type CavlcResult<T> = Result<T, CavlcError>;
 

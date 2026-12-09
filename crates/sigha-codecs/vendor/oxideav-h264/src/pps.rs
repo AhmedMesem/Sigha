@@ -21,32 +21,24 @@ use crate::bitstream::{BitError, BitReader};
 use crate::scaling_list::{ScalingListError, parse_scaling_list};
 use crate::sps::ScalingListEntry;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum PpsError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
+        Bitstream(BitError),
     /// §7.4.2.2 — `pic_parameter_set_id` in range 0..=255.
-    #[error("pic_parameter_set_id out of range (got {0}, max 255)")]
-    PpsIdOutOfRange(u32),
+        PpsIdOutOfRange(u32),
     /// §7.4.2.2 — `seq_parameter_set_id` in range 0..=31.
-    #[error("seq_parameter_set_id out of range (got {0}, max 31)")]
-    SpsIdOutOfRange(u32),
+        SpsIdOutOfRange(u32),
     /// §7.4.2.2 — `num_slice_groups_minus1` bounded by Annex A level
     /// limits. We accept up to 7 here (max across all levels is 7).
-    #[error("num_slice_groups_minus1 out of range (got {0}, max 7)")]
-    NumSliceGroupsOutOfRange(u32),
+        NumSliceGroupsOutOfRange(u32),
     /// §7.4.2.2 — `slice_group_map_type` in range 0..=6.
-    #[error("slice_group_map_type out of range (got {0}, max 6)")]
-    SliceGroupMapTypeOutOfRange(u32),
+        SliceGroupMapTypeOutOfRange(u32),
     /// §7.4.2.2 — `weighted_bipred_idc` in range 0..=2.
-    #[error("weighted_bipred_idc out of range (got {0}, max 2)")]
-    WeightedBipredIdcOutOfRange(u32),
+        WeightedBipredIdcOutOfRange(u32),
     /// §7.4.2.2 — `chroma_qp_index_offset` in range -12..=12.
-    #[error("chroma_qp_index_offset out of range (got {0}, must be -12..=12)")]
-    ChromaQpIndexOffsetOutOfRange(i32),
+        ChromaQpIndexOffsetOutOfRange(i32),
     /// §7.4.2.2 — `second_chroma_qp_index_offset` in range -12..=12.
-    #[error("second_chroma_qp_index_offset out of range (got {0}, must be -12..=12)")]
-    SecondChromaQpIndexOffsetOutOfRange(i32),
+        SecondChromaQpIndexOffsetOutOfRange(i32),
     /// §7.4.2.2 — `pic_size_in_map_units_minus1` is bounded by the
     /// active SPS picture geometry (PicWidthInMbs * PicHeightInMapUnits
     /// minus one). The PPS parser doesn't know which SPS will be active
@@ -54,12 +46,50 @@ pub enum PpsError {
     /// the same `MAX_PIC_DIM_IN_MBS_MINUS1` ceiling used for SPS — well
     /// above any real Annex A level, but small enough that the caller
     /// can't be coerced into a multi-gigabyte allocation.
-    #[error("pic_size_in_map_units_minus1 out of range (got {0}, max {1})")]
-    PicSizeInMapUnitsOutOfRange(u32, u32),
+        PicSizeInMapUnitsOutOfRange(u32, u32),
     /// §7.3.2.1.1.1 — scaling_list body parse error.
-    #[error("scaling_list: {0}")]
-    ScalingList(#[from] ScalingListError),
+        ScalingList(ScalingListError),
 }
+
+impl std::fmt::Display for PpsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::PpsIdOutOfRange(v0) => write!(f, "pic_parameter_set_id out of range (got {}, max 255)", v0),
+            Self::SpsIdOutOfRange(v0) => write!(f, "seq_parameter_set_id out of range (got {}, max 31)", v0),
+            Self::NumSliceGroupsOutOfRange(v0) => write!(f, "num_slice_groups_minus1 out of range (got {}, max 7)", v0),
+            Self::SliceGroupMapTypeOutOfRange(v0) => write!(f, "slice_group_map_type out of range (got {}, max 6)", v0),
+            Self::WeightedBipredIdcOutOfRange(v0) => write!(f, "weighted_bipred_idc out of range (got {}, max 2)", v0),
+            Self::ChromaQpIndexOffsetOutOfRange(v0) => write!(f, "chroma_qp_index_offset out of range (got {}, must be -12..=12)", v0),
+            Self::SecondChromaQpIndexOffsetOutOfRange(v0) => write!(f, "second_chroma_qp_index_offset out of range (got {}, must be -12..=12)", v0),
+            Self::PicSizeInMapUnitsOutOfRange(v0, v1) => write!(f, "pic_size_in_map_units_minus1 out of range (got {}, max {})", v0, v1),
+            Self::ScalingList(v0) => write!(f, "scaling_list: {}", v0),
+        }
+    }
+}
+
+impl std::error::Error for PpsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::ScalingList(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for PpsError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<ScalingListError> for PpsError {
+    fn from(e: ScalingListError) -> Self {
+        Self::ScalingList(e)
+    }
+}
+
 
 /// Defensive cap on `pic_size_in_map_units_minus1` (FMO type 6). Set to
 /// (2^15 − 1)² so a fully-malformed PPS can at most allocate ~4 GB; in

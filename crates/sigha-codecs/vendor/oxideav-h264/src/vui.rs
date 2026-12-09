@@ -18,19 +18,40 @@ use crate::bitstream::{BitError, BitReader};
 /// Table E-1.
 pub const EXTENDED_SAR: u8 = 255;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum VuiError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error(
-        "aspect_ratio_idc=255 (Extended_SAR) requires 16+16 trailing bits — got truncated input"
-    )]
-    ExtendedSarTruncated,
-    #[error("invalid HRD cpb_cnt_minus1 (got {0}, max 31)")]
-    HrdCpbCountOutOfRange(u32),
+        Bitstream(BitError),
+        ExtendedSarTruncated,
+        HrdCpbCountOutOfRange(u32),
 }
 
-// `thiserror`'s `#[from]` above generates `impl From<BitError> for VuiError`
+impl std::fmt::Display for VuiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::ExtendedSarTruncated => f.write_str("aspect_ratio_idc=255 (Extended_SAR) requires 16+16 trailing bits — got truncated input"),
+            Self::HrdCpbCountOutOfRange(v0) => write!(f, "invalid HRD cpb_cnt_minus1 (got {}, max 31)", v0),
+        }
+    }
+}
+
+impl std::error::Error for VuiError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for VuiError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+
+// The `#[from]` conversion above generates `impl From<BitError> for VuiError`
 // automatically — no manual impl is needed.
 
 /// §E.2.1 aspect_ratio_info — conditional block starting at

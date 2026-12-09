@@ -35,17 +35,27 @@
 // from the NAL/SPS/PPS parsers as they land — silence dead-code while
 // the rest of the crate is still empty.
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum BitError {
-    #[error("attempted to read past end of bitstream")]
-    Eof,
-    #[error("Exp-Golomb leading-zero run exceeded 31 bits")]
-    ExpGolombOverflow,
-    #[error("u(n)/i(n) requested {0} bits, max supported is 32")]
-    TooManyBits(u32),
-    #[error("malformed rbsp_trailing_bits(): expected stop_one_bit then zeros")]
-    BadTrailingBits,
+        Eof,
+        ExpGolombOverflow,
+        TooManyBits(u32),
+        BadTrailingBits,
 }
+
+impl std::fmt::Display for BitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Eof => f.write_str("attempted to read past end of bitstream"),
+            Self::ExpGolombOverflow => f.write_str("Exp-Golomb leading-zero run exceeded 31 bits"),
+            Self::TooManyBits(v0) => write!(f, "u(n)/i(n) requested {} bits, max supported is 32", v0),
+            Self::BadTrailingBits => f.write_str("malformed rbsp_trailing_bits(): expected stop_one_bit then zeros"),
+        }
+    }
+}
+
+impl std::error::Error for BitError {}
+
 
 pub type BitResult<T> = Result<T, BitError>;
 

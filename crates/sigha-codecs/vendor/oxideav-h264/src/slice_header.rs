@@ -27,69 +27,51 @@ use crate::nal::{NalHeader, NalUnitType};
 use crate::pps::Pps;
 use crate::sps::Sps;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SliceHeaderError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
+        Bitstream(BitError),
     /// §7.4.3 Table 7-6 — `slice_type` is in the range 0..=9.
-    #[error("slice_type out of range (got {0}, max 9)")]
-    SliceTypeOutOfRange(u32),
+        SliceTypeOutOfRange(u32),
     /// §7.4.3 — `pic_parameter_set_id` range 0..=255.
-    #[error("pic_parameter_set_id out of range (got {0}, max 255)")]
-    PpsIdOutOfRange(u32),
+        PpsIdOutOfRange(u32),
     /// §7.4.3 — slice_type shall be 2,4,7,9 (I/SI) when nal_unit_type==5 (IDR).
-    #[error("IDR slice must have slice_type I or SI (got raw {0})")]
-    IdrSliceTypeNotI(u32),
+        IdrSliceTypeNotI(u32),
     /// §7.4.3 — `colour_plane_id` in range 0..=2.
-    #[error("colour_plane_id out of range (got {0}, max 2)")]
-    ColourPlaneIdOutOfRange(u32),
+        ColourPlaneIdOutOfRange(u32),
     /// §7.4.3 — `idr_pic_id` in range 0..=65535.
-    #[error("idr_pic_id out of range (got {0}, max 65535)")]
-    IdrPicIdOutOfRange(u32),
+        IdrPicIdOutOfRange(u32),
     /// §7.4.3 — `redundant_pic_cnt` in range 0..=127.
-    #[error("redundant_pic_cnt out of range (got {0}, max 127)")]
-    RedundantPicCntOutOfRange(u32),
+        RedundantPicCntOutOfRange(u32),
     /// §7.4.3 — `cabac_init_idc` in range 0..=2.
-    #[error("cabac_init_idc out of range (got {0}, max 2)")]
-    CabacInitIdcOutOfRange(u32),
+        CabacInitIdcOutOfRange(u32),
     /// §7.4.3 — `disable_deblocking_filter_idc` in range 0..=2.
-    #[error("disable_deblocking_filter_idc out of range (got {0}, max 2)")]
-    DisableDeblockingFilterIdcOutOfRange(u32),
+        DisableDeblockingFilterIdcOutOfRange(u32),
     /// §7.4.3 — `slice_alpha_c0_offset_div2` in range -6..=6.
-    #[error("slice_alpha_c0_offset_div2 out of range (got {0}, must be -6..=6)")]
-    SliceAlphaC0OffsetDiv2OutOfRange(i32),
+        SliceAlphaC0OffsetDiv2OutOfRange(i32),
     /// §7.4.3 — `slice_beta_offset_div2` in range -6..=6.
-    #[error("slice_beta_offset_div2 out of range (got {0}, must be -6..=6)")]
-    SliceBetaOffsetDiv2OutOfRange(i32),
+        SliceBetaOffsetDiv2OutOfRange(i32),
     /// §7.4.3.2 — `luma_log2_weight_denom` in range 0..=7.
-    #[error("luma_log2_weight_denom out of range (got {0}, max 7)")]
-    LumaLog2WeightDenomOutOfRange(u32),
+        LumaLog2WeightDenomOutOfRange(u32),
     /// §7.4.3.2 — `chroma_log2_weight_denom` in range 0..=7.
-    #[error("chroma_log2_weight_denom out of range (got {0}, max 7)")]
-    ChromaLog2WeightDenomOutOfRange(u32),
+        ChromaLog2WeightDenomOutOfRange(u32),
     /// §7.4.3.3 — `memory_management_control_operation` in range 0..=6.
-    #[error("memory_management_control_operation out of range (got {0}, max 6)")]
-    MmcoOutOfRange(u32),
+        MmcoOutOfRange(u32),
     /// §7.3.3.1 — `modification_of_pic_nums_idc` in range 0..=3 in the
     /// base spec (4/5 are MVC-only, Annex G); we reject those values
     /// because this module doesn't target Annex G.
-    #[error("modification_of_pic_nums_idc out of range (got {0}, max 3)")]
-    ModOfPicNumsIdcOutOfRange(u32),
+        ModOfPicNumsIdcOutOfRange(u32),
     /// §7.3.3 — PPS lookup failed. The slice named a PPS id the caller
     /// does not have stored.
-    #[error("referenced PPS id {0} not available")]
-    PpsLookupFailed(u32),
+        PpsLookupFailed(u32),
     /// §7.3.3 — MVC/SVC/3D-AVC slice extension NAL types are not
     /// handled by this parser.
-    #[error("slice layer extension (nal_unit_type {0}) not supported")]
-    SliceExtensionNotSupported(u8),
+        SliceExtensionNotSupported(u8),
     /// §7.4.3 — `num_ref_idx_lX_active_minus1` shall be in 0..=31 for
     /// frame slices and 0..=63 for field slices. We accept up to 63 to
     /// cover both, anything past that is malformed and would let an
     /// attacker drive a multi-gigabyte allocation in
     /// `parse_pred_weight_table` / `parse_ref_pic_list_modification`.
-    #[error("num_ref_idx_lX_active_minus1 out of range (got {0}, max 63)")]
-    NumRefIdxActiveMinus1OutOfRange(u32),
+        NumRefIdxActiveMinus1OutOfRange(u32),
     /// §7.4.3 — `first_mb_in_slice` shall be in the range
     /// `0 .. PicSizeInMbs - 1` (non-MBAFF) or `0 .. PicSizeInMbs/2 - 1`
     /// (MBAFF, where the value is in pair units and the underlying raw
@@ -97,16 +79,55 @@ pub enum SliceHeaderError {
     /// range turn the per-MB `(addr % width, addr / width) * 16`
     /// origin maths into an i32 multiply overflow inside the
     /// reconstructor (`reconstruct::mb_sample_origin`).
-    #[error(
-        "first_mb_in_slice out of range (got {got}, max {max} for PicSizeInMbs={pic_size_in_mbs}, mbaff={mbaff})"
-    )]
-    FirstMbInSliceOutOfRange {
+        FirstMbInSliceOutOfRange {
         got: u32,
         max: u32,
         pic_size_in_mbs: u32,
         mbaff: bool,
     },
 }
+
+impl std::fmt::Display for SliceHeaderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::SliceTypeOutOfRange(v0) => write!(f, "slice_type out of range (got {}, max 9)", v0),
+            Self::PpsIdOutOfRange(v0) => write!(f, "pic_parameter_set_id out of range (got {}, max 255)", v0),
+            Self::IdrSliceTypeNotI(v0) => write!(f, "IDR slice must have slice_type I or SI (got raw {})", v0),
+            Self::ColourPlaneIdOutOfRange(v0) => write!(f, "colour_plane_id out of range (got {}, max 2)", v0),
+            Self::IdrPicIdOutOfRange(v0) => write!(f, "idr_pic_id out of range (got {}, max 65535)", v0),
+            Self::RedundantPicCntOutOfRange(v0) => write!(f, "redundant_pic_cnt out of range (got {}, max 127)", v0),
+            Self::CabacInitIdcOutOfRange(v0) => write!(f, "cabac_init_idc out of range (got {}, max 2)", v0),
+            Self::DisableDeblockingFilterIdcOutOfRange(v0) => write!(f, "disable_deblocking_filter_idc out of range (got {}, max 2)", v0),
+            Self::SliceAlphaC0OffsetDiv2OutOfRange(v0) => write!(f, "slice_alpha_c0_offset_div2 out of range (got {}, must be -6..=6)", v0),
+            Self::SliceBetaOffsetDiv2OutOfRange(v0) => write!(f, "slice_beta_offset_div2 out of range (got {}, must be -6..=6)", v0),
+            Self::LumaLog2WeightDenomOutOfRange(v0) => write!(f, "luma_log2_weight_denom out of range (got {}, max 7)", v0),
+            Self::ChromaLog2WeightDenomOutOfRange(v0) => write!(f, "chroma_log2_weight_denom out of range (got {}, max 7)", v0),
+            Self::MmcoOutOfRange(v0) => write!(f, "memory_management_control_operation out of range (got {}, max 6)", v0),
+            Self::ModOfPicNumsIdcOutOfRange(v0) => write!(f, "modification_of_pic_nums_idc out of range (got {}, max 3)", v0),
+            Self::PpsLookupFailed(v0) => write!(f, "referenced PPS id {} not available", v0),
+            Self::SliceExtensionNotSupported(v0) => write!(f, "slice layer extension (nal_unit_type {}) not supported", v0),
+            Self::NumRefIdxActiveMinus1OutOfRange(v0) => write!(f, "num_ref_idx_lX_active_minus1 out of range (got {}, max 63)", v0),
+            Self::FirstMbInSliceOutOfRange { got, max, pic_size_in_mbs, mbaff } => write!(f, "first_mb_in_slice out of range (got {}, max {} for PicSizeInMbs={}, mbaff={})", got, max, pic_size_in_mbs, mbaff),
+        }
+    }
+}
+
+impl std::error::Error for SliceHeaderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SliceHeaderError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
 
 /// §7.4.3 Table 7-6 — decoded slice type. `slice_type` values 5..=9
 /// indicate "all slices of the picture have this type"; we track that

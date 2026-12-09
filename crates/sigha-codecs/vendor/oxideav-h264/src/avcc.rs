@@ -31,45 +31,51 @@ use crate::nal::{AnnexBSplitter, parse_nal_unit};
 use crate::sps::Sps;
 
 /// Errors from building or parsing an `avcC` record.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AvccError {
     /// No SPS NAL unit to derive the profile / level / layout from.
-    #[error("avcC: no sequence parameter set")]
-    NoSps,
+        NoSps,
     /// A parameter-set NAL unit failed to parse.
-    #[error("avcC: {0}")]
-    ParameterSet(String),
+        ParameterSet(String),
     /// §5.3.2.1.3 — `bit_depth_*_minus8` shall be in 0..=4.
-    #[error(
-        "avcC: bit_depth_minus8 = {0} exceeds the §5.3.2.1.3 range 0..=4 (no conforming record for >12-bit streams)"
-    )]
-    BitDepthUnrepresentable(u32),
+        BitDepthUnrepresentable(u32),
     /// §5.3.2.1.1 — chroma format / bit depths differ between SPSs.
-    #[error(
-        "avcC: sequence parameter sets disagree on chroma_format_idc / bit depth (§5.3.2.1.1 needs one record per layout)"
-    )]
-    MismatchedSps,
+        MismatchedSps,
     /// `numOfSequenceParameterSets` is a 5-bit field.
-    #[error("avcC: {0} SPS entries exceed the 5-bit count")]
-    TooManySps(usize),
+        TooManySps(usize),
     /// `numOfPictureParameterSets` / `numOfSequenceParameterSetExt` are 8-bit fields.
-    #[error("avcC: {0} parameter-set entries exceed the 8-bit count")]
-    TooManyEntries(usize),
+        TooManyEntries(usize),
     /// A NAL unit longer than the 16-bit length field (or the sample
     /// length prefix) can carry.
-    #[error("avcC: NAL unit of {0} bytes exceeds the length field")]
-    NalTooLong(usize),
+        NalTooLong(usize),
     /// The record ended inside a field.
-    #[error("avcC: truncated at {0}")]
-    Truncated(&'static str),
+        Truncated(&'static str),
     /// `configurationVersion` other than 1.
-    #[error("avcC: configurationVersion {0} (only 1 is defined)")]
-    BadVersion(u8),
+        BadVersion(u8),
     /// `lengthSizeMinusOne == 2` (3-byte prefixes) is forbidden.
-    #[error("avcC: lengthSizeMinusOne = 2 (3-byte NAL length prefix) is forbidden by §5.3.2.1.3")]
-    BadLengthSize,
+        BadLengthSize,
 }
+
+impl std::fmt::Display for AvccError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSps => f.write_str("avcC: no sequence parameter set"),
+            Self::ParameterSet(v0) => write!(f, "avcC: {}", v0),
+            Self::BitDepthUnrepresentable(v0) => write!(f, "avcC: bit_depth_minus8 = {} exceeds the §5.3.2.1.3 range 0..=4 (no conforming record for >12-bit streams)", v0),
+            Self::MismatchedSps => f.write_str("avcC: sequence parameter sets disagree on chroma_format_idc / bit depth (§5.3.2.1.1 needs one record per layout)"),
+            Self::TooManySps(v0) => write!(f, "avcC: {} SPS entries exceed the 5-bit count", v0),
+            Self::TooManyEntries(v0) => write!(f, "avcC: {} parameter-set entries exceed the 8-bit count", v0),
+            Self::NalTooLong(v0) => write!(f, "avcC: NAL unit of {} bytes exceeds the length field", v0),
+            Self::Truncated(v0) => write!(f, "avcC: truncated at {}", v0),
+            Self::BadVersion(v0) => write!(f, "avcC: configurationVersion {} (only 1 is defined)", v0),
+            Self::BadLengthSize => f.write_str("avcC: lengthSizeMinusOne = 2 (3-byte NAL length prefix) is forbidden by §5.3.2.1.3"),
+        }
+    }
+}
+
+impl std::error::Error for AvccError {}
+
 
 /// A parsed / buildable `AVCDecoderConfigurationRecord`. NAL units are
 /// stored raw (header byte + emulation-prevented payload, no start
