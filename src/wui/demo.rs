@@ -6,8 +6,8 @@ use super::session::Session;
 use super::theme;
 use super::tree::{
     Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, FileIcon, Fill,
-    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Shadow, Sized, Text, TextSink, Widget,
-    Wrap,
+    Gap, Hit, Inset, MinBox, Row, ScrollColumn, Shadow, Sized, Text, TextField, TextSink,
+    Widget, Wrap,
 };
 use super::tree::{Dropdown, OptionRow};
 
@@ -172,6 +172,11 @@ fn id_name(id: u64) -> &'static str {
         ID_BROWSE_LIST => "browse-list",
         ID_PICK_CLOSE => "picker-close",
         ID_PICK_NEW => "picker-new",
+        ID_NEWFILE => "newfile",
+        ID_NEWFILE_NAME => "newfile-name",
+        ID_NEWFILE_CREATE => "newfile-create",
+        ID_NEWFILE_CANCEL => "newfile-cancel",
+        ID_NEWFILE_CLOSE => "newfile-close",
         ID_BACK => "back",
         ID_DOC_VIEW => "doc-view",
         ID_LANG_AUTO => "lang-auto",
@@ -286,6 +291,21 @@ const PICK_FOOT: f32 = 48.0;
 const PICK_ROW_H: f32 = 36.0;
 const PICK_PAD: f32 = 12.0;
 
+/// The New file dialog: one name field, the line under it that says why a name
+/// was not taken, and two buttons. It is small on purpose, because the picker
+/// is where a file is chosen and this is the one thing a person cannot pick.
+const NEW_FILE_W: f32 = 420.0;
+/// The height of what it draws: the panel's padding, the title row, the name
+/// row, the line under it and the buttons, which is 12 + 24 + 30 + 10 + 18 + 34
+/// + 12.
+const NEW_FILE_H: f32 = 140.0;
+const NEW_FILE_LABEL_W: f32 = 88.0;
+const NEW_FILE_BTN_W: f32 = 120.0;
+/// The name the dialog offers. It is a file name rather than a sentence, so it
+/// is not in the string table: the person types over it, and what they type is
+/// theirs and not the interface's.
+const NEW_FILE_NAME: &str = "untitled-1";
+
 const PICK_PRIMARY_W: f32 = 128.0;
 const PICK_CANCEL_W: f32 = 104.0;
 const PICK_NEW_W: f32 = 96.0;
@@ -308,6 +328,11 @@ const ID_PICK_FOOT: u64 = 1971;
 const ID_PICK_CLOSE: u64 = 1972;
 const ID_PICK_NEW: u64 = 1973;
 const ID_PICK_CANCEL: u64 = 1974;
+const ID_NEWFILE: u64 = 1975;
+const ID_NEWFILE_NAME: u64 = 1976;
+const ID_NEWFILE_CREATE: u64 = 1977;
+const ID_NEWFILE_CANCEL: u64 = 1978;
+const ID_NEWFILE_CLOSE: u64 = 1979;
 const ID_THEME: u64 = 1980;
 const ID_THEME_AUTO: u64 = 1981;
 const ID_THEME_LIGHT: u64 = 1982;
@@ -1154,6 +1179,9 @@ pub struct Demo {
     ctx: Option<CtxMenu>,
     
     float_open: Option<u8>,
+    /// The New file dialog, when it is open: the name being typed and where the
+    /// file will land.
+    new_file: Option<NewFile>,
     
     docx_para: Option<crate::wui::docx_para::Editor>,
     
@@ -1586,6 +1614,10 @@ enum CtxItem {
     Save,
     
     Paragraph,
+    /// Make a file in the folder new files land in. It is a folder's item
+    /// rather than a file's: a folder is where a new file belongs, and the
+    /// menu on a file is about the file it is on.
+    NewFile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1612,13 +1644,128 @@ const CTX_LISTS: &[(CtxTarget, bool, &[CtxItem])] = &[
         ],
     ),
     
-    (CtxTarget::Folder, false, &[CtxItem::Info]),
+    (CtxTarget::Folder, false, &[CtxItem::NewFile, CtxItem::Info]),
 ];
 
 struct CtxMenu {
     target: CtxTarget,
     idx: usize,
     at: (f32, f32),
+}
+
+/// Why the New file dialog is still open. A refusal is a line under the field,
+/// not a closed dialog: a name that is taken is a reason to type another name,
+/// not a reason to lose the one that was typed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum NewFileErr {
+    /// Something is already at that name in the folder the file would land in.
+    Taken,
+    /// The write did not happen, for a reason the dialog does not name.
+    Failed,
+}
+
+/// The name being typed in the New file dialog, and the part of it the next
+/// keystroke replaces.
+struct NewFile {
+    field: String,
+    caret: usize,
+    /// The characters a keystroke replaces, when the dialog opened with part of
+    /// the name selected. The stem is selected so that typing a name does not
+    /// begin with a delete.
+    sel: Option<(usize, usize)>,
+    /// Where the file lands, decided when the dialog opens: a folder read again
+    /// at the moment of writing could be a different folder from the one the
+    /// person was looking at.
+    dir: std::path::PathBuf,
+    why: Option<NewFileErr>,
+}
+
+impl NewFile {
+    /// The dialog as it opens over `dir`: `untitled-1`, with its stem selected.
+    /// The whole name is the stem, because the name it offers has no extension.
+    fn new(dir: std::path::PathBuf) -> NewFile {
+        let field = NEW_FILE_NAME.to_string();
+        let n = field.chars().count();
+        NewFile {
+            field,
+            caret: n,
+            sel: Some((0, n)),
+            dir,
+            why: None,
+        }
+    }
+
+    fn chars(&self) -> Vec<char> {
+        self.field.chars().collect()
+    }
+
+    /// Take out the selected characters, if there are any, and say where the
+    /// caret sits afterwards.
+    fn cut(&mut self) -> usize {
+        match self.sel.take() {
+            Some((a, b)) => {
+                let mut v = self.chars();
+                let lo = a.min(b).min(v.len());
+                let hi = a.max(b).min(v.len());
+                v.drain(lo..hi);
+                self.field = v.into_iter().collect();
+                self.caret = lo;
+                lo
+            }
+            None => self.caret.min(self.chars().len()),
+        }
+    }
+
+    fn type_char(&mut self, c: char) {
+        let at = self.cut();
+        let mut v = self.chars();
+        v.insert(at.min(v.len()), c);
+        self.field = v.into_iter().collect();
+        self.caret = at + 1;
+        self.why = None;
+    }
+
+    fn backspace(&mut self) {
+        if self.sel.is_some() {
+            self.cut();
+        } else {
+            let mut v = self.chars();
+            if self.caret > 0 && self.caret <= v.len() {
+                v.remove(self.caret - 1);
+                self.field = v.into_iter().collect();
+                self.caret -= 1;
+            }
+        }
+        self.why = None;
+    }
+
+    fn move_caret(&mut self, by: i32) {
+        let n = self.chars().len() as i32;
+        self.caret = (self.caret as i32 + by).clamp(0, n) as usize;
+        self.sel = None;
+    }
+
+    /// The name the file gets: what was typed, with `.txt` after it when the
+    /// name has no extension of its own.
+    fn file_name(&self) -> String {
+        let typed = self.field.trim().to_string();
+        let named = std::path::Path::new(&typed)
+            .extension()
+            .is_some_and(|e| !e.is_empty());
+        if named {
+            typed
+        } else {
+            format!("{typed}.txt")
+        }
+    }
+}
+
+/// The folder a new file lands in: `~/sigha`. The folder is made at the moment
+/// the file is written, not here, so opening the dialog and closing it again
+/// leaves the home folder as it was.
+fn new_file_dir() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    Some(home.join("sigha"))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1785,6 +1932,7 @@ impl Demo {
             selected: Vec::new(),
             ctx: None,
             float_open: None,
+            new_file: None,
             docx_para: None,
             float_scroll: 0.0,
             float_fh: std::cell::Cell::new(FLOAT_H),
@@ -1870,6 +2018,13 @@ impl Demo {
                 "hover_row" => d.pointer = (880.0, 320.0),
                 "focus_row" => d.focus = Some(ID_TREE + 100),
                 
+                "newfile" => d.open_new_file(),
+                "newfile_taken" => {
+                    d.open_new_file();
+                    if let Some(nf) = d.new_file.as_mut() {
+                        nf.why = Some(NewFileErr::Taken);
+                    }
+                }
                 "browse" => d.open_browser(),
                 
                 "browse_folders" => {
@@ -2935,6 +3090,93 @@ impl Demo {
         }
     }
 
+    /// Open the New file dialog on the folder new files land in.
+    fn open_new_file(&mut self) {
+        if let Some(dir) = new_file_dir() {
+            self.open_new_file_in(dir);
+        }
+    }
+
+    /// The same dialog over a folder the caller names. The folder is read once,
+    /// here, so what the dialog promises and where the file lands cannot come
+    /// apart while it is open.
+    fn open_new_file_in(&mut self, dir: std::path::PathBuf) {
+        self.menu_open = false;
+        self.menu_idx = None;
+        self.float_open = None;
+        self.close_ctx();
+        self.browser_active = false;
+        self.theme_open = false;
+        self.hover_file = None;
+        self.new_file = Some(NewFile::new(dir));
+        self.focus = Some(ID_NEWFILE_NAME);
+    }
+
+    /// Make the file the dialog names, and open it. A name that is already
+    /// there is refused on the line under the field, and the dialog stays open
+    /// with the name still in it.
+    fn new_file_commit(&mut self) {
+        let (typed, name, dir) = match self.new_file.as_ref() {
+            Some(nf) => (nf.field.trim().to_string(), nf.file_name(), nf.dir.clone()),
+            None => return,
+        };
+        // Nothing to make: a name with nothing in it, or one that would be a
+        // path rather than a name in the folder the file lands in. The dialog
+        // stays as it is, because a file made somewhere else is not the file
+        // that was asked for.
+        if typed.is_empty()
+            || typed == "."
+            || typed == ".."
+            || typed.contains('/')
+            || typed.contains('\\')
+        {
+            return;
+        }
+        if !dir.is_dir() && std::fs::create_dir_all(&dir).is_err() {
+            self.new_file_refused(NewFileErr::Failed);
+            return;
+        }
+        let path = dir.join(&name);
+        // The claim on the name is exclusive, so a name taken in the moment
+        // between reading it and writing it is refused rather than written
+        // over: the file at that name is somebody's work.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                self.new_file_refused(NewFileErr::Taken);
+                return;
+            }
+            Err(_) => {
+                self.new_file_refused(NewFileErr::Failed);
+                return;
+            }
+        }
+        // The list and the tab both find a file by its name, so a name that is
+        // already open is qualified by the folder it came from rather than
+        // shared with the file that has it.
+        let entry = self.entry(&path);
+        let tab = entry.name.clone();
+        self.files.insert(0, entry);
+        self.selected = vec![0];
+        self.sidebar_hidden = false;
+        self.new_file = None;
+        self.open_tab(&tab);
+        // Edit mode is the request the Edit action makes, and the tree answers
+        // it per format: a format with no editor carries the line that says so
+        // instead of a mode with nothing to type in.
+        self.begin_edit(&path);
+    }
+
+    fn new_file_refused(&mut self, why: NewFileErr) {
+        if let Some(nf) = self.new_file.as_mut() {
+            nf.why = Some(why);
+        }
+    }
+
     fn new_tab(&mut self) {
         if let Some(i) = self.tabs.iter().position(|t| t == START_TAB) {
             self.active = self.tabs.get(i).cloned();
@@ -3062,6 +3304,63 @@ impl Demo {
             return;
         }
         
+        // The New file dialog owns the keyboard while it is open, the way the
+        // picker does: Escape closes it, Enter makes the file, and nothing
+        // behind it sees the key.
+        if self.new_file.is_some() {
+            match event {
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                } => {
+                    self.new_file = None;
+                    return;
+                }
+                Event::Key {
+                    key: Key::Enter,
+                    pressed: true,
+                } => {
+                    self.new_file_commit();
+                    return;
+                }
+                Event::Key {
+                    key: Key::Backspace,
+                    pressed: true,
+                } => {
+                    if let Some(nf) = self.new_file.as_mut() {
+                        nf.backspace();
+                    }
+                    return;
+                }
+                Event::Key {
+                    key: Key::Left,
+                    pressed: true,
+                } => {
+                    if let Some(nf) = self.new_file.as_mut() {
+                        nf.move_caret(-1);
+                    }
+                    return;
+                }
+                Event::Key {
+                    key: Key::Right,
+                    pressed: true,
+                } => {
+                    if let Some(nf) = self.new_file.as_mut() {
+                        nf.move_caret(1);
+                    }
+                    return;
+                }
+                Event::Text(c) => {
+                    if !c.is_control() {
+                        if let Some(nf) = self.new_file.as_mut() {
+                            nf.type_char(*c);
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Event::Key { key, pressed: true } = event {
             if self.dd_key(*key) {
                 return;
@@ -3731,7 +4030,9 @@ impl Demo {
             }
             
             ID_BACK => {
-                if self.browser_active {
+                if self.new_file.is_some() {
+                    self.new_file = None;
+                } else if self.browser_active {
                     self.close_browser();
                 } else if self.docx_para.is_some() {
                     self.docx_para = None;
@@ -3794,6 +4095,9 @@ impl Demo {
             }
             ID_PICK_CLOSE => self.close_browser(),
             ID_PICK_CANCEL => self.close_browser(),
+            ID_NEWFILE_NAME => self.focus = Some(ID_NEWFILE_NAME),
+            ID_NEWFILE_CREATE => self.new_file_commit(),
+            ID_NEWFILE_CANCEL | ID_NEWFILE_CLOSE => self.new_file = None,
             ID_THEME_AUTO => self.theme_mode = 0,
             ID_THEME_LIGHT => self.theme_mode = 1,
             ID_THEME_DARK => self.theme_mode = 2,
@@ -4857,6 +5161,216 @@ impl Demo {
             None,
             Some(header),
             list,
+            Some(footer),
+        )
+    }
+
+    /// The New file dialog. One field, one line under it and two buttons, on
+    /// the same floating surface the picker uses: one shadow, one radius, one
+    /// padding, and every colour from the theme.
+    fn new_file_window(&self, nf: &NewFile, w: f32, h: f32) -> Box<dyn Widget> {
+        let t = self.t();
+        let ww = NEW_FILE_W.min(w - crate::wui::tree::SHADOW_MARGIN_X);
+        let hh = NEW_FILE_H.min(h - crate::wui::tree::SHADOW_MARGIN_Y);
+        let inner = (ww - FLOAT_PANEL_PAD * 2.0).max(80.0);
+
+        let close = boxed(MinBox {
+            w: 24.0,
+            h: 24.0,
+            child: boxed(Hit {
+                id: ID_NEWFILE_CLOSE,
+                child: boxed(Text::ltr("\u{d7}", 16.0, rgb_of(theme::TEXT_SECONDARY))),
+            }),
+        });
+        let title = boxed(Sized {
+            w: inner,
+            h: 24.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(MinBox {
+                        w: (inner - 24.0 - 8.0).max(60.0),
+                        h: 24.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: false,
+                            children: vec![boxed(Text::new(
+                                t.new_file_word,
+                                16.0,
+                                rgb_of(theme::TEXT_PRIMARY),
+                            ))],
+                        }),
+                    }),
+                    close,
+                ],
+            }),
+        });
+
+        let mut field = TextField::new(
+            ID_NEWFILE_NAME,
+            (inner - NEW_FILE_LABEL_W - 8.0).max(80.0),
+            30.0,
+        );
+        field.value = nf.field.clone();
+        field.caret = nf.caret;
+        field.sel = nf.sel;
+        field.focused = true;
+        field.px = 14.0;
+        field.dir = if self.flow() {
+            crate::base::bidi::Dir::Rtl
+        } else {
+            crate::base::bidi::Dir::Ltr
+        };
+        field.bg = rgb_of(theme::BG_SUNKEN);
+        field.border = rgb_of(theme::BORDER_SUBTLE);
+        field.fg = rgb_of(theme::TEXT_PRIMARY);
+        field.dim = rgb_of(theme::TEXT_SECONDARY);
+        field.ring = rgb_of(theme::FOCUS_RING);
+
+        let name_row = boxed(Sized {
+            w: inner,
+            h: 30.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: true,
+                children: vec![
+                    boxed(Sized {
+                        w: NEW_FILE_LABEL_W,
+                        h: 30.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: vec![boxed(Text::new(
+                                t.name_word,
+                                13.0,
+                                rgb_of(theme::TEXT_SECONDARY),
+                            ))],
+                        }),
+                    }),
+                    boxed(field),
+                ],
+            }),
+        });
+
+        // The line under the field is the dialog's answer to a name it did not
+        // take. It is empty until there is something to say, and its room is
+        // held either way so the panel does not jump when it speaks.
+        let (line, line_rgb) = match nf.why {
+            Some(NewFileErr::Taken) => {
+                (t.name_taken_word, rgb_of(theme::STATE_ERROR_ON_SELECTED))
+            }
+            Some(NewFileErr::Failed) => (t.failed, rgb_of(theme::STATE_ERROR_ON_SELECTED)),
+            None => ("", rgb_of(theme::TEXT_SECONDARY)),
+        };
+        let why = boxed(Sized {
+            w: inner,
+            h: 18.0,
+            child: boxed(Row {
+                spacing: 0.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    // The line belongs to the field it is about, so it starts
+                    // where the field starts rather than at the panel's edge.
+                    boxed(MinBox {
+                        w: NEW_FILE_LABEL_W + 8.0,
+                        h: 18.0,
+                        child: boxed(Text::new("", 13.0, rgb_of(theme::TEXT_SECONDARY))),
+                    }),
+                    boxed(Text::new(line, 13.0, line_rgb)),
+                ],
+            }),
+        });
+
+        let mut cancel = Button::new(ID_NEWFILE_CANCEL, t.cancel_word);
+        cancel.bg = rgb_of(theme::BG_FIELD);
+        cancel.hover_bg = Some(rgb_of(theme::BG_HOVER));
+        cancel.fg = rgb_of(theme::TEXT_PRIMARY);
+        cancel.px = 14.0;
+        cancel.pad_x = 18.0;
+        cancel.pad_y = 8.0;
+        cancel.full_w = true;
+        cancel.radius = 8.0;
+        cancel.ring = rgb_of(theme::FOCUS_RING);
+        cancel.dir = if self.flow() {
+            crate::base::bidi::Dir::Rtl
+        } else {
+            crate::base::bidi::Dir::Ltr
+        };
+        cancel.focus = self.focus == Some(ID_NEWFILE_CANCEL);
+        cancel.hot = self.hot(ID_NEWFILE_CANCEL);
+        cancel.down = self.pressed == Some(ID_NEWFILE_CANCEL);
+
+        // The action is the accent and the way out is the quiet field colour,
+        // the way the picker's footer is: one thing to do, and one way back.
+        let mut create = Button::new(ID_NEWFILE_CREATE, t.create_word);
+        create.bg = rgb_of(theme::ACCENT_PRIMARY);
+        create.hover_bg = Some(rgb_of(theme::ACCENT_PRIMARY_HOVER));
+        create.fg = rgb_of(theme::ACCENT_ON);
+        create.px = 14.0;
+        create.pad_x = 18.0;
+        create.pad_y = 8.0;
+        create.full_w = true;
+        create.radius = 8.0;
+        create.ring = rgb_of(theme::FOCUS_RING);
+        create.dir = cancel.dir;
+        create.focus = self.focus == Some(ID_NEWFILE_CREATE);
+        create.hot = self.hot(ID_NEWFILE_CREATE);
+        create.down = self.pressed == Some(ID_NEWFILE_CREATE);
+
+        // The buttons sit where a dialog's buttons sit, at the end of the row:
+        // the way out first, the act second, in the order the picker uses.
+        let footer = boxed(Sized {
+            w: inner,
+            h: 34.0,
+            child: boxed(Row {
+                spacing: 8.0,
+                rtl: self.flow(),
+                fill_w: true,
+                center: false,
+                children: vec![
+                    boxed(MinBox {
+                        w: (inner - 2.0 * NEW_FILE_BTN_W - 16.0).max(0.0),
+                        h: 34.0,
+                        child: boxed(Text::new("", 13.0, rgb_of(theme::TEXT_SECONDARY))),
+                    }),
+                    boxed(Sized {
+                        w: NEW_FILE_BTN_W,
+                        h: 34.0,
+                        child: boxed(cancel),
+                    }),
+                    boxed(Sized {
+                        w: NEW_FILE_BTN_W,
+                        h: 34.0,
+                        child: boxed(create),
+                    }),
+                ],
+            }),
+        });
+
+        let body = boxed(Column {
+            spacing: 10.0,
+            fill_w: true,
+            children: vec![name_row, why],
+        });
+
+        Self::float_panel(
+            ID_NEWFILE,
+            ww + crate::wui::tree::SHADOW_MARGIN_X,
+            hh + crate::wui::tree::SHADOW_MARGIN_Y,
+            None,
+            Some(title),
+            body,
             Some(footer),
         )
     }
@@ -7376,6 +7890,10 @@ measured: None,
             
             CtxItem::Save => self.close_ctx(),
             
+            CtxItem::NewFile => {
+                self.close_ctx();
+                self.open_new_file();
+            }
             CtxItem::Paragraph => {
                 self.close_ctx();
                 let path = self
@@ -7398,6 +7916,7 @@ measured: None,
             CtxItem::View => t.view_word.to_string(),
             CtxItem::Save => t.save_word.to_string(),
             CtxItem::Paragraph => crate::wui::docx_para::title(self.ui_lang).to_string(),
+            CtxItem::NewFile => t.new_file_word.to_string(),
         }
     }
 
@@ -8544,6 +9063,13 @@ measured: None,
         // The panel is an overlay: the content is built first and the panel is
         // drawn on top of it, so the window behind it exists while it is
         // arriving and while it is leaving.
+        // A dialog a person is typing in cannot be behind anything, so it is
+        // drawn after the bar and before the picker.
+        if self.new_file.is_some() {
+            let (ncmds, nuploads) = self.scene_new_file(engine, sink, size, scale, now_secs);
+            cmds.extend(ncmds);
+            return (cmds, uploads + nuploads);
+        }
         if self.browser_active {
             let (ocmds, ouploads) = self.scene_panel(engine, sink, size, scale, now_secs);
             cmds.extend(ocmds);
@@ -8790,6 +9316,65 @@ measured: None,
         self.last_secs = now_secs;
         (cmds, uploads)
     }
+    /// The New file dialog over the window, drawn the way the picker is drawn:
+    /// the content first, the dialog on top of it, and the window's own
+    /// rectangles under the dialog's.
+    fn scene_new_file(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+        now_secs: u32,
+    ) -> (Vec<Cmd>, u32) {
+        let mut cmds = Vec::new();
+        cmds.push(Cmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.0,
+            h: size.1,
+            color: [0.0, 0.0, 0.0, 0.65],
+        });
+        let pw = (NEW_FILE_W + crate::wui::tree::SHADOW_MARGIN_X).min(size.0 - 32.0);
+        let ph = (NEW_FILE_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
+        let win = {
+            let nf = self.new_file.as_ref().expect("the caller checked");
+            self.new_file_window(nf, pw, ph)
+        };
+        let mut rows: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
+        let mut ctx = Ctx {
+            engine,
+            sink,
+            scale,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut wcmds = Vec::new();
+        crate::wui::tree::render(
+            win.as_ref(),
+            &mut ctx,
+            Constraints {
+                max_w: pw,
+                max_h: ph,
+            },
+            &mut wcmds,
+        );
+        let uploads = ctx.uploads;
+        let fx = (size.0 - pw) / 2.0;
+        let fy = (size.1 - ph) / 2.0;
+        for c in wcmds {
+            cmds.push(c.shifted(fx, fy));
+        }
+        for (id, (x, y, w2, h2)) in ctx.hits.iter() {
+            rows.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+        }
+        self.hits = overlay_hits(self.base_hits_last.clone(), rows, size);
+        self.frames_rendered += 1;
+        self.last_secs = now_secs;
+        (cmds, uploads)
+    }
+
     /// Take the window action a press on the bar asked for, if there was one.
     pub fn take_win_action(&mut self) -> Option<WinAction> {
         self.pending_win.take()
@@ -11170,6 +11755,179 @@ mod picker_panel_tests {
         let after = std::fs::read_dir(&dir).expect("the scratch dir").count();
         assert_eq!(before, after, "the file mode made a folder");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The dialog opens with a name in it and the stem selected, so a person
+    /// types over the offer instead of deleting it first. The name it offers has
+    /// no extension, so its stem is the whole name.
+    #[test]
+    fn the_new_file_dialog_offers_a_name_with_its_stem_selected() {
+        let dir = scratch("newfile-open");
+        let mut d = Demo::new();
+        d.open_new_file_in(dir.clone());
+        {
+            let nf = d.new_file.as_ref().expect("the dialog is open");
+            assert_eq!(nf.field, NEW_FILE_NAME);
+            assert_eq!(nf.caret, NEW_FILE_NAME.chars().count());
+            assert_eq!(
+                nf.sel,
+                Some((0, NEW_FILE_NAME.chars().count())),
+                "the stem of the offered name is not selected"
+            );
+        }
+        // The first keystroke replaces the offer rather than landing after it.
+        d.handle(&Event::Text('n'));
+        let nf = d.new_file.as_ref().expect("the dialog is still open");
+        assert_eq!(
+            nf.field, "n",
+            "the keystroke did not replace the selected stem"
+        );
+        assert_eq!(nf.sel, None, "the selection outlived the keystroke that used it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A name that is already there is refused on the line under the field, and
+    /// the dialog stays open with the name in it: the answer to a taken name is
+    /// another name, not a retyped one. Nothing is written over.
+    #[test]
+    fn a_name_that_is_taken_is_refused_and_the_dialog_stays_open() {
+        let dir = scratch("newfile-taken");
+        let taken = dir.join("untitled-1.txt");
+        std::fs::write(&taken, b"keep me").expect("the file that has the name");
+        let mut d = Demo::new();
+        d.open_new_file_in(dir.clone());
+        d.handle(&Event::Key {
+            key: Key::Enter,
+            pressed: true,
+        });
+
+        {
+            let nf = d.new_file.as_ref().expect("a taken name closed the dialog");
+            assert_eq!(
+                nf.why,
+                Some(NewFileErr::Taken),
+                "the dialog did not say the name is taken"
+            );
+            assert_eq!(
+                nf.field, NEW_FILE_NAME,
+                "the refused name was taken out of the field"
+            );
+        }
+        assert_eq!(
+            std::fs::read(&taken).expect("the file that had the name is still there"),
+            b"keep me",
+            "the file that had the name was written over"
+        );
+
+        // Another name, and the same Enter, makes the file.
+        d.handle(&Event::Text('n'));
+        d.handle(&Event::Text('o'));
+        d.handle(&Event::Key {
+            key: Key::Enter,
+            pressed: true,
+        });
+        assert!(
+            d.new_file.is_none(),
+            "the dialog stayed open after the file was made"
+        );
+        assert!(dir.join("no.txt").is_file(), "no file landed in the folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A name with no extension lands as `.txt`, in the folder the dialog was
+    /// opened on, and the file opens in a tab. Edit mode is the request the Edit
+    /// action makes, and a format with no editor carries the line that says so.
+    #[test]
+    fn a_name_with_no_extension_lands_as_txt_and_opens_in_a_tab() {
+        let dir = scratch("newfile-make");
+        let mut d = Demo::new();
+        d.open_new_file_in(dir.clone());
+        for c in "notes".chars() {
+            d.handle(&Event::Text(c));
+        }
+        d.handle(&Event::Key {
+            key: Key::Enter,
+            pressed: true,
+        });
+
+        let path = dir.join("notes.txt");
+        assert!(
+            path.is_file(),
+            "the file did not land as notes.txt in {dir:?}"
+        );
+        assert_eq!(
+            std::fs::metadata(&path).expect("the new file").len(),
+            0,
+            "a new file is empty"
+        );
+        assert!(d.new_file.is_none(), "the dialog is still open");
+        let tab = d.active.clone().expect("a tab is in front");
+        assert_eq!(
+            d.path_of(&tab).to_string(),
+            path.to_string_lossy(),
+            "the tab in front is not the new file"
+        );
+        let shown = path.to_string_lossy().to_string();
+        let f = d.entry_for(&shown).expect("the list has the new file");
+        assert!(
+            f.no_editor,
+            "this tree has no editor for a .txt, so the row carries the line that says so"
+        );
+        assert!(!f.editing, "no editor for the format means no edit mode");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Escape closes the dialog and writes nothing.
+    #[test]
+    fn escape_closes_the_new_file_dialog_and_writes_nothing() {
+        let dir = scratch("newfile-escape");
+        let mut d = Demo::new();
+        d.open_new_file_in(dir.clone());
+        d.handle(&Event::Key {
+            key: Key::Escape,
+            pressed: true,
+        });
+        assert!(d.new_file.is_none(), "the escape did not close the dialog");
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("the scratch dir").count(),
+            0,
+            "the dialog wrote something on its way out"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The dialog draws its field, both buttons and the panel, and a press
+    /// outside it is the cancel that Escape is.
+    #[test]
+    fn the_new_file_dialog_draws_its_field_and_both_buttons() {
+        let dir = scratch("newfile-draw");
+        let mut d = Demo::new();
+        d.open_new_file_in(dir.clone());
+        let mut e = engine();
+        let mut s = Sink;
+        let _ = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+        for id in [
+            ID_NEWFILE,
+            ID_NEWFILE_NAME,
+            ID_NEWFILE_CREATE,
+            ID_NEWFILE_CANCEL,
+        ] {
+            let r = d
+                .hit_rect(id)
+                .unwrap_or_else(|| panic!("the dialog does not draw {id}"));
+            assert!(r.2 > 0.0 && r.3 > 0.0, "{id} has no area: {r:?}");
+        }
+        assert_eq!(
+            d.hit_at(4.0, 4.0),
+            Some(ID_BACK),
+            "the corner of the window is not the scrim while the dialog is up"
+        );
+        d.click(ID_BACK);
+        assert!(
+            d.new_file.is_none(),
+            "a press outside the dialog did not close it"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
