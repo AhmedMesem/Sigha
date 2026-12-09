@@ -645,25 +645,114 @@ fn sheet_merges(xml: &El, name: &str, warnings: &mut Vec<String>) -> Vec<Merge> 
     out
 }
 
+/// A cell as the model carries it. The workbook's own kind survives, and an
+/// inferred kind stays marked as inferred so the writer does not turn a guess
+/// into a fact.
+fn model_cell(c: &Cell) -> sigha_base::model::Cell {
+    use sigha_base::model::CellKind as K;
+    let kind = match c.kind {
+        CellKind::Empty => K::Empty,
+        CellKind::Number => K::Number,
+        CellKind::Date => K::Date,
+        CellKind::Bool => K::Bool,
+        CellKind::Text | CellKind::Error => K::Text,
+    };
+    sigha_base::model::Cell { text: c.text.clone(), kind, inferred: c.inferred, merge: None }
+}
+
+fn sheet_label(name: &str) -> String {
+    if name.trim().is_empty() { "sheet with no name".to_string() } else { format!("sheet {name}") }
+}
+
+/// A cell address as a person reads it, `B3`, from the row and column the
+/// reader counts in.
+fn address(row: u32, col: u32) -> String {
+    let mut n = col as usize + 1;
+    let mut letters = String::new();
+    while n > 0 {
+        let r = (n - 1) % 26;
+        letters.insert(0, (b'A' + r as u8) as char);
+        n = (n - 1) / 26;
+    }
+    format!("{}{}", letters, row + 1)
+}
+
 pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
     let wb = read(bytes, limits)?;
     let mut doc = Doc::new();
+    doc.date1904 = wb.date1904;
     let mut warnings = wb.warnings.clone();
     for sheet in &wb.sheets {
-        if sheet.rows.is_empty() {
-            warnings.push(format!("sheet {} has no cells, left out", sheet.name));
+        let label = sheet_label(&sheet.name);
+        // A hidden sheet is the one case where the output shows something the
+        // file was hiding rather than losing something it had. Left unsaid it is
+        // the worst kind of quiet: content the author kept out of sight travels
+        // as ordinary text. Said per sheet, with its name, so a person can go
+        // and look at the tab the workbook kept closed.
+        if sheet.hidden {
+            warnings.push(format!("{label}: hidden in the file, and read like any other sheet"));
+        }
+
+        let mut rows: Vec<Vec<sigha_base::model::Cell>> =
+            sheet.rows.iter().map(|r| r.iter().map(model_cell).collect()).collect();
+        // Only a cell with nothing at all in it is trimmed away. A cell holding
+        // a space is a value the file had, and dropping it would lose it.
+        for r in rows.iter_mut() {
+            while r.last().map(|c| c.text.is_empty()).unwrap_or(false) {
+                r.pop();
+            }
+        }
+        while rows.last().map(|r| r.is_empty()).unwrap_or(false) {
+            rows.pop();
+        }
+        if rows.is_empty() {
+            // A sheet that is in the workbook and not in the output is a tab a
+            // person will look for and not find, so it is named here.
+            warnings
+                .push(format!("{label}: no cell in it holds a value, so it is not in the output"));
             continue;
         }
-        if sheet.hidden {
-            warnings.push(format!("sheet {} is hidden in the file but read", sheet.name));
+
+        for m in &sheet.merges {
+            let anchor =
+                rows.get_mut(m.first_row as usize).and_then(|r| r.get_mut(m.first_col as usize));
+            match anchor {
+                Some(cell) => {
+                    cell.merge = Some(sigha_base::model::Merge {
+                        first_row: m.first_row,
+                        first_col: m.first_col,
+                        last_row: m.last_row,
+                        last_col: m.last_col,
+                    })
+                }
+                // The merge lives on its top-left cell, so a merge whose anchor
+                // is not in the sheet has nowhere to go. Said out loud rather
+                // than dropped, because the range is gone from every output
+                // including a workbook written back out.
+                None => warnings.push(format!(
+                    "{label}: merged range {}:{} has no cell at its top left, so it was not carried",
+                    address(m.first_row, m.first_col),
+                    address(m.last_row, m.last_col)
+                )),
+            }
         }
-        doc.push(Block::Heading(2, plain(&sheet.name)));
-        let mut rows = sheet.text_rows();
-        let header = if rows.len() > 1 { Some(rows.remove(0)) } else { None };
-        doc.push(Block::table(header, rows));
+
+        let rtl = sheet.direction == Direction::Rtl;
+        let name = if sheet.name.trim().is_empty() { None } else { Some(sheet.name.clone()) };
+        // The heading is what carries the sheet name into every renderer,
+        // including the PDF one, which draws a table but never a table's name.
+        // The name also rides on the block so a workbook written back out keeps
+        // its tabs, and the text renderers skip a name their own heading has
+        // already said.
+        if let Some(n) = name.as_deref() {
+            doc.push(Block::Heading(2, plain(n)));
+        }
+        doc.push(Block::Table { header: None, rows, rtl, name, hidden: sheet.hidden });
     }
     if doc.blocks.is_empty() {
-        return Err(Error::Package(opc::Error::Missing("cell data".into())));
+        // An empty workbook is a workbook, not a broken package: it opens as an
+        // empty document and says so, instead of refusing the file.
+        warnings.push("no cell in any sheet of the workbook holds a value".to_string());
     }
     Ok(Parsed { doc, warnings })
 }

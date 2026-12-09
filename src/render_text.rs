@@ -11,6 +11,18 @@ fn names_as_headings(doc: &Doc) -> bool {
     doc.blocks.iter().filter(|b| matches!(b, Block::Table { name: Some(_), .. })).count() > 1
 }
 
+/// True when the document already says this name in a heading of its own, as a
+/// workbook does for every sheet. Saying it again above the table would put the
+/// same line twice in the reader's face.
+fn name_already_a_heading(doc: &Doc, name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty()
+        && doc
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Heading(_, i) if text_of(i).trim() == n))
+}
+
 pub fn to_txt(doc: &Doc) -> String {
     let mut out = String::new();
     if let Some(t) = doc.title.as_ref().filter(|_| !title_is_duplicate(doc)) {
@@ -60,7 +72,10 @@ pub fn to_txt(doc: &Doc) -> String {
                 out.push('\n');
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(n.trim());
                     out.push_str("\n\n");
                 }
@@ -143,7 +158,10 @@ pub fn to_md(doc: &Doc) -> String {
                 out.push_str("\n\n");
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(&format!("## {}\n\n", n.trim()));
                 }
                 let cols = header
@@ -277,7 +295,10 @@ pub fn to_html(doc: &Doc) -> String {
                 out.push_str(&format!("<blockquote>{}</blockquote>\n", html_inline(i)));
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(&format!("<h2>{}</h2>\n", crate::util::xml_esc(n.trim())));
                 }
                 let (header, rows) = Block::table_text(header, rows);
