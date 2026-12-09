@@ -1858,6 +1858,18 @@ fn owes_frame(woke: bool, jobs_running: bool) -> bool {
     woke || jobs_running
 }
 
+/// Whether the loop stops after the input it has just taken.
+///
+/// A press on the bar asks the window to do something the app cannot do for
+/// itself, and one of those answers is to leave: the reason it leaves behind is
+/// the only flag that ends a run from the bar. The read lives here, in one
+/// named place the loop calls and a test can call, because the defect this
+/// replaces was exactly that gap: the press recorded a reason and nothing read
+/// it, so the window stayed open and the program ran on.
+pub(crate) fn leaves_now(exit_reason: Option<&'static str>) -> bool {
+    exit_reason.is_some()
+}
+
 fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
     let mut shell = Shell::new(opts, fonts);
     let waker = std::sync::Arc::new(Waker::new()?);
@@ -1962,6 +1974,9 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
         }
         shell.input_flight.round();
         if quit {
+            break;
+        }
+        if leaves_now(shell.exit_reason) {
             break;
         }
         if pumped.destroyed {

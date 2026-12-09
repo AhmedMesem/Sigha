@@ -9325,6 +9325,46 @@ mod paint_tests {
     // request until the run loop takes it: the app has no handle to the window,
     // so nothing else can carry it out, and a request that stays behind would be
     // an action taken twice.
+    // The whole way a press on the close button travels, from the pointer event
+    // the loop feeds in to the answer the loop gives it. The press used to be
+    // recorded and never read, so the window stayed open; the two ends are
+    // pinned here, and the run that proves the loop reads them is the one that
+    // clicks the button on a live window.
+    #[test]
+    fn a_press_on_the_close_button_ends_the_run() {
+        let mut d = Demo::new();
+        let mut e = engine();
+        let mut s = Sink;
+        let size = (1440.0f32, 900.0f32);
+        let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+        let x = size.0 - 4.0 - BAR_H * 0.5;
+        let y = BAR_H * 0.5;
+        d.handle(&Event::PointerMove { x, y });
+        d.handle(&Event::PointerDown {
+            x,
+            y,
+            button: MouseButton::Left,
+        });
+        d.handle(&Event::PointerUp {
+            x,
+            y,
+            button: MouseButton::Left,
+        });
+        assert_eq!(
+            d.take_win_action(),
+            Some(WinAction::Close),
+            "a press at the close button's own place asks the window to close"
+        );
+        assert!(
+            crate::wui::window::leaves_now(Some("the bar's close button was pressed")),
+            "the loop stops for a reason a press left behind"
+        );
+        assert!(
+            !crate::wui::window::leaves_now(None),
+            "and keeps running when nothing asked it to stop"
+        );
+    }
+
     #[test]
     fn the_bar_records_what_the_window_should_do() {
         let mut d = Demo::new();
