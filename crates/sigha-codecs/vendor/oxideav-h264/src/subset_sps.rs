@@ -41,34 +41,25 @@ use crate::bitstream::{BitError, BitReader};
 use crate::sps::{Sps, SpsError};
 use crate::vui::{HrdParameters, VuiError};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SubsetSpsError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
-    #[error("seq_parameter_set_data parse failed: {0}")]
-    Sps(#[from] SpsError),
+        Bitstream(BitError),
+        Sps(SpsError),
     /// §G.14.1 — the embedded `hrd_parameters()` structures reuse the
     /// §E.1.2 parser.
-    #[error("embedded hrd_parameters parse failed: {0}")]
-    Hrd(#[from] VuiError),
+        Hrd(VuiError),
     /// §7.4.2.1.3 — "bit_equal_to_one shall be equal to 1".
-    #[error("bit_equal_to_one is 0")]
-    BitEqualToOneViolated,
+        BitEqualToOneViolated,
     /// §G.7.4.2.1.4 — `num_views_minus1` in 0..=1023. Checked before
     /// allocating any per-view storage (anti-OOM gate).
-    #[error("num_views_minus1 out of range (got {0}, max 1023)")]
-    NumViewsOutOfRange(u32),
+        NumViewsOutOfRange(u32),
     /// §G.7.4.2.1.4 — `view_id[i]` in 0..=1023.
-    #[error("view_id[{i}] out of range (got {value}, max 1023)")]
-    ViewIdOutOfRange { i: usize, value: u32 },
+        ViewIdOutOfRange { i: usize, value: u32 },
     /// §G.7.4.2.1.4 — `num_anchor_refs_lX[i]` /
     /// `num_non_anchor_refs_lX[i]` "shall not be greater than
     /// Min( 15, num_views_minus1 )". Checked before allocating the
     /// reference list.
-    #[error(
-        "num_{kind}_refs_l{list}[{i}] out of range (got {value}, max {max} = Min(15, num_views_minus1))"
-    )]
-    NumInterViewRefsOutOfRange {
+        NumInterViewRefsOutOfRange {
         /// `"anchor"` or `"non_anchor"`.
         kind: &'static str,
         list: u8,
@@ -78,8 +69,7 @@ pub enum SubsetSpsError {
     },
     /// §G.7.4.2.1.4 — `anchor_ref_lX[i][j]` / `non_anchor_ref_lX[i][j]`
     /// in 0..=1023.
-    #[error("{kind}_ref_l{list}[{i}][{j}] out of range (got {value}, max 1023)")]
-    InterViewRefOutOfRange {
+        InterViewRefOutOfRange {
         /// `"anchor"` or `"non_anchor"`.
         kind: &'static str,
         list: u8,
@@ -88,50 +78,39 @@ pub enum SubsetSpsError {
         value: u32,
     },
     /// §G.7.4.2.1.4 — `num_level_values_signalled_minus1` in 0..=63.
-    #[error("num_level_values_signalled_minus1 out of range (got {0}, max 63)")]
-    NumLevelValuesOutOfRange(u32),
+        NumLevelValuesOutOfRange(u32),
     /// §G.7.4.2.1.4 — `num_applicable_ops_minus1[i]` in 0..=1023.
-    #[error("num_applicable_ops_minus1[{i}] out of range (got {value}, max 1023)")]
-    NumApplicableOpsOutOfRange { i: usize, value: u32 },
+        NumApplicableOpsOutOfRange { i: usize, value: u32 },
     /// §G.7.4.2.1.4 — `applicable_op_num_target_views_minus1[i][j]` in
     /// 0..=1023.
-    #[error("applicable_op_num_target_views_minus1[{i}][{j}] out of range (got {value}, max 1023)")]
-    NumTargetViewsOutOfRange { i: usize, j: usize, value: u32 },
+        NumTargetViewsOutOfRange { i: usize, j: usize, value: u32 },
     /// §G.7.4.2.1.4 — `applicable_op_target_view_id[i][j][k]` in
     /// 0..=1023.
-    #[error("applicable_op_target_view_id[{i}][{j}][{k}] out of range (got {value}, max 1023)")]
-    TargetViewIdOutOfRange {
+        TargetViewIdOutOfRange {
         i: usize,
         j: usize,
         k: usize,
         value: u32,
     },
     /// §G.7.4.2.1.4 — `applicable_op_num_views_minus1[i][j]` in 0..=1023.
-    #[error("applicable_op_num_views_minus1[{i}][{j}] out of range (got {value}, max 1023)")]
-    OpNumViewsOutOfRange { i: usize, j: usize, value: u32 },
+        OpNumViewsOutOfRange { i: usize, j: usize, value: u32 },
     /// §G.7.4.2.1.4 — each of `view0_grid_position_x` /
     /// `view0_grid_position_y` / `view1_grid_position_x` /
     /// `view1_grid_position_y` "shall be equal to 4, 8 or 12".
-    #[error("{field} must be 4, 8 or 12 (got {value})")]
-    GridPositionInvalid { field: &'static str, value: u8 },
+        GridPositionInvalid { field: &'static str, value: u8 },
     /// §G.14.2 — `vui_mvc_num_ops_minus1` in 0..=1023.
-    #[error("vui_mvc_num_ops_minus1 out of range (got {0}, max 1023)")]
-    VuiNumOpsOutOfRange(u32),
+        VuiNumOpsOutOfRange(u32),
     /// §G.14.2 — `vui_mvc_num_target_output_views_minus1[i]` in 0..=1023.
-    #[error("vui_mvc_num_target_output_views_minus1[{i}] out of range (got {value}, max 1023)")]
-    VuiNumTargetOutputViewsOutOfRange { i: usize, value: u32 },
+        VuiNumTargetOutputViewsOutOfRange { i: usize, value: u32 },
     /// §G.14.2 — `vui_mvc_view_id[i][j]` in 0..=1023.
-    #[error("vui_mvc_view_id[{i}][{j}] out of range (got {value}, max 1023)")]
-    VuiViewIdOutOfRange { i: usize, j: usize, value: u32 },
+        VuiViewIdOutOfRange { i: usize, j: usize, value: u32 },
     /// §F.7.4.2.1.4 — `extended_spatial_scalability_idc` "shall be in the
     /// range of 0 to 2, inclusive". The u(2) read can yield 3.
-    #[error("extended_spatial_scalability_idc out of range (got {0}, max 2)")]
-    ExtendedSpatialScalabilityIdcOutOfRange(u32),
+        ExtendedSpatialScalabilityIdcOutOfRange(u32),
     /// §F.7.4.2.1.4 — `chroma_phase_y_plus1` /
     /// `seq_ref_layer_chroma_phase_y_plus1` "shall be in the range of 0
     /// to 2, inclusive". The u(2) read can yield 3.
-    #[error("{field} out of range (got {value}, max 2)")]
-    ChromaPhaseYOutOfRange {
+        ChromaPhaseYOutOfRange {
         /// `"chroma_phase_y_plus1"` or
         /// `"seq_ref_layer_chroma_phase_y_plus1"`.
         field: &'static str,
@@ -139,30 +118,84 @@ pub enum SubsetSpsError {
     },
     /// §F.14.2 — `vui_ext_num_entries_minus1` in 0..=1023. Checked
     /// before allocating any per-entry storage (anti-OOM gate).
-    #[error("vui_ext_num_entries_minus1 out of range (got {0}, max 1023)")]
-    VuiExtNumEntriesOutOfRange(u32),
+        VuiExtNumEntriesOutOfRange(u32),
     /// §H.7.4.2.1.4 — `applicable_op_num_texture_views_minus1[i][j]` in
     /// 0..=1023.
-    #[error(
-        "applicable_op_num_texture_views_minus1[{i}][{j}] out of range (got {value}, max 1023)"
-    )]
-    OpNumTextureViewsOutOfRange { i: usize, j: usize, value: u32 },
+        OpNumTextureViewsOutOfRange { i: usize, j: usize, value: u32 },
     /// §H.7.4.2.1.4 — `applicable_op_num_depth_views[i][j]` in 0..=1023
     /// (the semantics name it `applicable_op_num_depth_views_minus1`, but
     /// the §H.7.3.2.1.4 syntax reads `applicable_op_num_depth_views`
     /// directly as `ue(v)`).
-    #[error("applicable_op_num_depth_views[{i}][{j}] out of range (got {value}, max 1023)")]
-    OpNumDepthViewsOutOfRange { i: usize, j: usize, value: u32 },
+        OpNumDepthViewsOutOfRange { i: usize, j: usize, value: u32 },
     /// §H.14.2 — `vui_mvcd_num_ops_minus1` in 0..=1023.
-    #[error("vui_mvcd_num_ops_minus1 out of range (got {0}, max 1023)")]
-    VuiMvcdNumOpsOutOfRange(u32),
+        VuiMvcdNumOpsOutOfRange(u32),
     /// §H.14.2 — `vui_mvcd_num_target_output_views_minus1[i]` in 0..=1023.
-    #[error("vui_mvcd_num_target_output_views_minus1[{i}] out of range (got {value}, max 1023)")]
-    VuiMvcdNumTargetOutputViewsOutOfRange { i: usize, value: u32 },
+        VuiMvcdNumTargetOutputViewsOutOfRange { i: usize, value: u32 },
     /// §H.14.2 — `vui_mvcd_view_id[i][j]` in 0..=1023.
-    #[error("vui_mvcd_view_id[{i}][{j}] out of range (got {value}, max 1023)")]
-    VuiMvcdViewIdOutOfRange { i: usize, j: usize, value: u32 },
+        VuiMvcdViewIdOutOfRange { i: usize, j: usize, value: u32 },
 }
+
+impl std::fmt::Display for SubsetSpsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::Sps(v0) => write!(f, "seq_parameter_set_data parse failed: {}", v0),
+            Self::Hrd(v0) => write!(f, "embedded hrd_parameters parse failed: {}", v0),
+            Self::BitEqualToOneViolated => f.write_str("bit_equal_to_one is 0"),
+            Self::NumViewsOutOfRange(v0) => write!(f, "num_views_minus1 out of range (got {}, max 1023)", v0),
+            Self::ViewIdOutOfRange { i, value } => write!(f, "view_id[{}] out of range (got {}, max 1023)", i, value),
+            Self::NumInterViewRefsOutOfRange { kind, list, i, value, max } => write!(f, "num_{}_refs_l{}[{}] out of range (got {}, max {} = Min(15, num_views_minus1))", kind, list, i, value, max),
+            Self::InterViewRefOutOfRange { kind, list, i, j, value } => write!(f, "{}_ref_l{}[{}][{}] out of range (got {}, max 1023)", kind, list, i, j, value),
+            Self::NumLevelValuesOutOfRange(v0) => write!(f, "num_level_values_signalled_minus1 out of range (got {}, max 63)", v0),
+            Self::NumApplicableOpsOutOfRange { i, value } => write!(f, "num_applicable_ops_minus1[{}] out of range (got {}, max 1023)", i, value),
+            Self::NumTargetViewsOutOfRange { i, j, value } => write!(f, "applicable_op_num_target_views_minus1[{}][{}] out of range (got {}, max 1023)", i, j, value),
+            Self::TargetViewIdOutOfRange { i, j, k, value } => write!(f, "applicable_op_target_view_id[{}][{}][{}] out of range (got {}, max 1023)", i, j, k, value),
+            Self::OpNumViewsOutOfRange { i, j, value } => write!(f, "applicable_op_num_views_minus1[{}][{}] out of range (got {}, max 1023)", i, j, value),
+            Self::GridPositionInvalid { field, value } => write!(f, "{} must be 4, 8 or 12 (got {})", field, value),
+            Self::VuiNumOpsOutOfRange(v0) => write!(f, "vui_mvc_num_ops_minus1 out of range (got {}, max 1023)", v0),
+            Self::VuiNumTargetOutputViewsOutOfRange { i, value } => write!(f, "vui_mvc_num_target_output_views_minus1[{}] out of range (got {}, max 1023)", i, value),
+            Self::VuiViewIdOutOfRange { i, j, value } => write!(f, "vui_mvc_view_id[{}][{}] out of range (got {}, max 1023)", i, j, value),
+            Self::ExtendedSpatialScalabilityIdcOutOfRange(v0) => write!(f, "extended_spatial_scalability_idc out of range (got {}, max 2)", v0),
+            Self::ChromaPhaseYOutOfRange { field, value } => write!(f, "{} out of range (got {}, max 2)", field, value),
+            Self::VuiExtNumEntriesOutOfRange(v0) => write!(f, "vui_ext_num_entries_minus1 out of range (got {}, max 1023)", v0),
+            Self::OpNumTextureViewsOutOfRange { i, j, value } => write!(f, "applicable_op_num_texture_views_minus1[{}][{}] out of range (got {}, max 1023)", i, j, value),
+            Self::OpNumDepthViewsOutOfRange { i, j, value } => write!(f, "applicable_op_num_depth_views[{}][{}] out of range (got {}, max 1023)", i, j, value),
+            Self::VuiMvcdNumOpsOutOfRange(v0) => write!(f, "vui_mvcd_num_ops_minus1 out of range (got {}, max 1023)", v0),
+            Self::VuiMvcdNumTargetOutputViewsOutOfRange { i, value } => write!(f, "vui_mvcd_num_target_output_views_minus1[{}] out of range (got {}, max 1023)", i, value),
+            Self::VuiMvcdViewIdOutOfRange { i, j, value } => write!(f, "vui_mvcd_view_id[{}][{}] out of range (got {}, max 1023)", i, j, value),
+        }
+    }
+}
+
+impl std::error::Error for SubsetSpsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::Sps(e) => Some(e),
+            Self::Hrd(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SubsetSpsError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<SpsError> for SubsetSpsError {
+    fn from(e: SpsError) -> Self {
+        Self::Sps(e)
+    }
+}
+
+impl From<VuiError> for SubsetSpsError {
+    fn from(e: VuiError) -> Self {
+        Self::Hrd(e)
+    }
+}
+
 
 /// §G.7.3.2.1.4 — the per-view inter-view dependency lists, indexed by
 /// view order index (VOIdx). The syntax only signals entries for

@@ -11,7 +11,7 @@
 //! * [`inverse_transform_4x4`] — 4×4 integer DCT + dequant (§8.5.12).
 //! * [`inverse_transform_8x8`] — 8×8 integer DCT + dequant (§8.5.13).
 //!
-//! Layout (matches `oxideav-mpeg4video`):
+//! Layout:
 //!
 //! * [`scalar`] — reference implementations, always compiled, used as
 //!   the oracle for the bit-exactness tests.

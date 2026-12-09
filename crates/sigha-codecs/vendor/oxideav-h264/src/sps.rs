@@ -13,13 +13,11 @@ use crate::bitstream::{BitError, BitReader};
 use crate::scaling_list::{ScalingListError, ScalingListResult, parse_scaling_list};
 use crate::vui::{VuiError, VuiParameters};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SpsError {
-    #[error("bitstream read failed: {0}")]
-    Bitstream(#[from] BitError),
+        Bitstream(BitError),
     /// §7.3.2.1.1 — `reserved_zero_2bits` shall be equal to 0.
-    #[error("reserved_zero_2bits is not 0 (got {0})")]
-    ReservedNotZero(u32),
+        ReservedNotZero(u32),
     /// §A.1 / §A.2 — profile_idc must be one of the values enumerated
     /// in clause A.2 (66 Baseline, 77 Main, 88 Extended, 100 High,
     /// 110 High 10, 122 High 4:2:2, 244 High 4:4:4 Predictive, 44
@@ -30,32 +28,23 @@ pub enum SpsError {
     /// | ISO/IEC" and the decoder cannot honour them — reject early
     /// (matching the strictness of common H.264 decoders) instead of
     /// silently mis-decoding.
-    #[error("profile_idc {0} is reserved (not enumerated in §A.2)")]
-    ProfileIdcReserved(u8),
+        ProfileIdcReserved(u8),
     /// §7.4.2.1.1 — `chroma_format_idc` in range 0..=3.
-    #[error("chroma_format_idc out of range (got {0}, max 3)")]
-    ChromaFormatIdcOutOfRange(u32),
+        ChromaFormatIdcOutOfRange(u32),
     /// §7.4.2.1.1 — `bit_depth_luma_minus8` in range 0..=6.
-    #[error("bit_depth_luma_minus8 out of range (got {0}, max 6)")]
-    BitDepthLumaOutOfRange(u32),
+        BitDepthLumaOutOfRange(u32),
     /// §7.4.2.1.1 — `bit_depth_chroma_minus8` in range 0..=6.
-    #[error("bit_depth_chroma_minus8 out of range (got {0}, max 6)")]
-    BitDepthChromaOutOfRange(u32),
+        BitDepthChromaOutOfRange(u32),
     /// §7.4.2.1.1 — `log2_max_frame_num_minus4` in range 0..=12.
-    #[error("log2_max_frame_num_minus4 out of range (got {0}, max 12)")]
-    Log2MaxFrameNumOutOfRange(u32),
+        Log2MaxFrameNumOutOfRange(u32),
     /// §7.4.2.1.1 — `pic_order_cnt_type` in range 0..=2.
-    #[error("pic_order_cnt_type out of range (got {0}, max 2)")]
-    PicOrderCntTypeOutOfRange(u32),
+        PicOrderCntTypeOutOfRange(u32),
     /// §7.4.2.1.1 — `log2_max_pic_order_cnt_lsb_minus4` in range 0..=12.
-    #[error("log2_max_pic_order_cnt_lsb_minus4 out of range (got {0}, max 12)")]
-    Log2MaxPocLsbOutOfRange(u32),
+        Log2MaxPocLsbOutOfRange(u32),
     /// §7.4.2.1.1 — `num_ref_frames_in_pic_order_cnt_cycle` in range 0..=255.
-    #[error("num_ref_frames_in_pic_order_cnt_cycle out of range (got {0}, max 255)")]
-    NumRefFramesInPocCycleOutOfRange(u32),
+        NumRefFramesInPocCycleOutOfRange(u32),
     /// §7.3.2.1.1 — `seq_parameter_set_id` range 0..=31.
-    #[error("seq_parameter_set_id out of range (got {0}, max 31)")]
-    SpsIdOutOfRange(u32),
+        SpsIdOutOfRange(u32),
     /// §A.3 — picture dimensions are bounded by Annex A level limits.
     /// `pic_width_in_mbs_minus1` is capped at 510 here so the derived
     /// `Picture::new` allocation (luma + 2× chroma at 4:4:4 = 3 ×
@@ -64,24 +53,19 @@ pub enum SpsError {
     /// streams sit far below this — Level 6.2's MaxFS = 139264 implies
     /// a per-axis upper bound of ~1056 mbs (and 4K-class streams need
     /// only ~240 mbs / axis).
-    #[error("pic_width_in_mbs_minus1 out of range (got {0}, max 510)")]
-    PicWidthInMbsOutOfRange(u32),
+        PicWidthInMbsOutOfRange(u32),
     /// §A.3 — see `PicWidthInMbsOutOfRange`. Same rationale.
-    #[error("pic_height_in_map_units_minus1 out of range (got {0}, max 510)")]
-    PicHeightInMapUnitsOutOfRange(u32),
+        PicHeightInMapUnitsOutOfRange(u32),
     /// §7.3.2.1.1.1 — scaling_list body parse error.
-    #[error("scaling_list: {0}")]
-    ScalingList(#[from] ScalingListError),
+        ScalingList(ScalingListError),
     /// §E.1 — VUI parameters body parse error.
-    #[error("vui_parameters: {0}")]
-    Vui(#[from] VuiError),
+        Vui(VuiError),
     /// §7.4.2.1.1 — `max_num_ref_frames` shall be in the range of 0 to
     /// MaxDpbFrames (clause A.3), which is itself capped at 16 by the
     /// Min(...) expression in A.3.1 step a regardless of level. Any
     /// value above 16 is malformed (common H.264 decoders reject with
     /// a "too many reference frames" diagnostic).
-    #[error("max_num_ref_frames out of range (got {0}, max 16)")]
-    MaxNumRefFramesOutOfRange(u32),
+        MaxNumRefFramesOutOfRange(u32),
     /// §7.4.2.1.1 — frame-cropping rectangle leaves the coded picture
     /// boundary. The spec says:
     ///
@@ -98,10 +82,7 @@ pub enum SpsError {
     /// slices then dangle with no activated SPS. Caught by the
     /// `ffmpeg_oracle_decode` fuzz oracle on `crash-8e8b38ae…`
     /// (round 91).
-    #[error(
-        "frame_cropping invalid: CropUnitX={cux}*(left={left}+right={right}+1) > PicWidthInSamplesL={width}, or CropUnitY={cuy}*(top={top}+bottom={bottom}+1) > FrameHeightInSamplesL={height}"
-    )]
-    FrameCroppingOutOfRange {
+        FrameCroppingOutOfRange {
         cux: u32,
         cuy: u32,
         left: u32,
@@ -112,6 +93,60 @@ pub enum SpsError {
         height: u32,
     },
 }
+
+impl std::fmt::Display for SpsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bitstream(v0) => write!(f, "bitstream read failed: {}", v0),
+            Self::ReservedNotZero(v0) => write!(f, "reserved_zero_2bits is not 0 (got {})", v0),
+            Self::ProfileIdcReserved(v0) => write!(f, "profile_idc {} is reserved (not enumerated in §A.2)", v0),
+            Self::ChromaFormatIdcOutOfRange(v0) => write!(f, "chroma_format_idc out of range (got {}, max 3)", v0),
+            Self::BitDepthLumaOutOfRange(v0) => write!(f, "bit_depth_luma_minus8 out of range (got {}, max 6)", v0),
+            Self::BitDepthChromaOutOfRange(v0) => write!(f, "bit_depth_chroma_minus8 out of range (got {}, max 6)", v0),
+            Self::Log2MaxFrameNumOutOfRange(v0) => write!(f, "log2_max_frame_num_minus4 out of range (got {}, max 12)", v0),
+            Self::PicOrderCntTypeOutOfRange(v0) => write!(f, "pic_order_cnt_type out of range (got {}, max 2)", v0),
+            Self::Log2MaxPocLsbOutOfRange(v0) => write!(f, "log2_max_pic_order_cnt_lsb_minus4 out of range (got {}, max 12)", v0),
+            Self::NumRefFramesInPocCycleOutOfRange(v0) => write!(f, "num_ref_frames_in_pic_order_cnt_cycle out of range (got {}, max 255)", v0),
+            Self::SpsIdOutOfRange(v0) => write!(f, "seq_parameter_set_id out of range (got {}, max 31)", v0),
+            Self::PicWidthInMbsOutOfRange(v0) => write!(f, "pic_width_in_mbs_minus1 out of range (got {}, max 510)", v0),
+            Self::PicHeightInMapUnitsOutOfRange(v0) => write!(f, "pic_height_in_map_units_minus1 out of range (got {}, max 510)", v0),
+            Self::ScalingList(v0) => write!(f, "scaling_list: {}", v0),
+            Self::Vui(v0) => write!(f, "vui_parameters: {}", v0),
+            Self::MaxNumRefFramesOutOfRange(v0) => write!(f, "max_num_ref_frames out of range (got {}, max 16)", v0),
+            Self::FrameCroppingOutOfRange { cux, left, right, width, cuy, top, bottom, height } => write!(f, "frame_cropping invalid: CropUnitX={}*(left={}+right={}+1) > PicWidthInSamplesL={}, or CropUnitY={}*(top={}+bottom={}+1) > FrameHeightInSamplesL={}", cux, left, right, width, cuy, top, bottom, height),
+        }
+    }
+}
+
+impl std::error::Error for SpsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bitstream(e) => Some(e),
+            Self::ScalingList(e) => Some(e),
+            Self::Vui(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<BitError> for SpsError {
+    fn from(e: BitError) -> Self {
+        Self::Bitstream(e)
+    }
+}
+
+impl From<ScalingListError> for SpsError {
+    fn from(e: ScalingListError) -> Self {
+        Self::ScalingList(e)
+    }
+}
+
+impl From<VuiError> for SpsError {
+    fn from(e: VuiError) -> Self {
+        Self::Vui(e)
+    }
+}
+
 
 /// §A.3 derived ceiling — the maximum representable
 /// `pic_width_in_mbs_minus1` / `pic_height_in_map_units_minus1` after

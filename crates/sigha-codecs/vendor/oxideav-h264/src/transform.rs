@@ -21,7 +21,6 @@
 
 #![allow(dead_code)]
 
-use thiserror::Error;
 
 use crate::pps::Pps;
 use crate::sps::{ScalingListEntry, Sps};
@@ -30,7 +29,7 @@ use crate::sps::{ScalingListEntry, Sps};
 // Errors.
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum TransformError {
     /// qP outside the valid range for the given bit depth.
     /// §8.5.9 — the qP fed to the scaling formulas is qP'Y / qP'C, which
@@ -38,12 +37,22 @@ pub enum TransformError {
     /// range is `0..=51 + QpBdOffset`. For 8-bit coding QpBdOffset is 0
     /// and the range is 0..=51; at 10-bit luma it is 0..=63; at 14-bit
     /// luma 0..=87. The error carries the offending qP for diagnostics.
-    #[error("QP out of range (got {0}, must be 0..=51+QpBdOffset for the bit depth)")]
-    QpOutOfRange(i32),
+        QpOutOfRange(i32),
     /// bit_depth outside the supported 8..=14 range.
-    #[error("bit_depth out of range (got {0}, must be 8..=14)")]
-    BitDepthOutOfRange(u32),
+        BitDepthOutOfRange(u32),
 }
+
+impl std::fmt::Display for TransformError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::QpOutOfRange(v0) => write!(f, "QP out of range (got {}, must be 0..=51+QpBdOffset for the bit depth)", v0),
+            Self::BitDepthOutOfRange(v0) => write!(f, "bit_depth out of range (got {}, must be 8..=14)", v0),
+        }
+    }
+}
+
+impl std::error::Error for TransformError {}
+
 
 /// §7.4.2.1.1 Eq. 7-4 / 7-6 — `QpBdOffsetY = 6 * bit_depth_luma_minus8`
 /// (the same shape applies to `QpBdOffsetC`). Caller passes

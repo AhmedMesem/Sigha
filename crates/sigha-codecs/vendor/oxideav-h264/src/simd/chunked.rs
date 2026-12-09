@@ -19,8 +19,8 @@
 // be touched at the same index — clippy::needless_range_loop wants
 // `iter_mut().enumerate()` instead, but that gets in the way of LLVM's
 // auto-vectoriser because the resulting iterator pattern isn't loop-
-// hoistable to a flat AVX2 / NEON SIMD body. Same rationale as
-// `oxideav-mpeg4video::simd::chunked` (mod-level `#![allow]`).
+// hoistable to a flat AVX2 / NEON SIMD body. Same rationale as the
+// module-level `#![allow]` below.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
 use crate::inter_pred::{InterPredError, InterPredResult};

@@ -20,21 +20,31 @@
 
 use std::borrow::Cow;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum NalError {
-    #[error("NAL unit is empty (no header byte)")]
-    EmptyNal,
-    #[error("forbidden_zero_bit is not 0 (got {0})")]
-    ForbiddenZeroBitNotZero(u8),
-    #[error("AVCC length prefix is truncated")]
-    TruncatedAvccLength,
-    #[error("AVCC NAL payload is shorter than the declared length")]
-    TruncatedAvccPayload,
-    #[error("AVCC nalu_length_size must be 1, 2, or 4 (got {0})")]
-    InvalidAvccLengthSize(u8),
-    #[error("NAL extension header is truncated (need {need} bytes after type {nut}, got {got})")]
-    TruncatedExtensionHeader { nut: u8, need: usize, got: usize },
+        EmptyNal,
+        ForbiddenZeroBitNotZero(u8),
+        TruncatedAvccLength,
+        TruncatedAvccPayload,
+        InvalidAvccLengthSize(u8),
+        TruncatedExtensionHeader { nut: u8, need: usize, got: usize },
 }
+
+impl std::fmt::Display for NalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyNal => f.write_str("NAL unit is empty (no header byte)"),
+            Self::ForbiddenZeroBitNotZero(v0) => write!(f, "forbidden_zero_bit is not 0 (got {})", v0),
+            Self::TruncatedAvccLength => f.write_str("AVCC length prefix is truncated"),
+            Self::TruncatedAvccPayload => f.write_str("AVCC NAL payload is shorter than the declared length"),
+            Self::InvalidAvccLengthSize(v0) => write!(f, "AVCC nalu_length_size must be 1, 2, or 4 (got {})", v0),
+            Self::TruncatedExtensionHeader { need, nut, got } => write!(f, "NAL extension header is truncated (need {} bytes after type {}, got {})", need, nut, got),
+        }
+    }
+}
+
+impl std::error::Error for NalError {}
+
 
 /// Per §7.4.1 + Table 7-1. The variants cover every value in the spec
 /// table; the `Reserved`/`Unspecified` variants carry the raw 5-bit
