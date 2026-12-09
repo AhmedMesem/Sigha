@@ -274,8 +274,11 @@ const FLOAT_PANEL_PAD: f32 = 12.0;
 const FLOAT_TITLE_GAP: f32 = 10.0;
 const PICK_SEG_W: f32 = 52.0;
 
-const ID_PICKER: u64 = 1961;
-const ID_PICK_FOOT: u64 = 1962;
+// The float rows take ID_FLOAT_ROW0 + 1 ..= ID_FLOAT_ROW0 + FLOAT_ROW_CAP, so
+// the picker's ids sit above that range: 1961 and 1962 are the last two rows a
+// full convert panel draws, and the picker is drawn over that panel.
+const ID_PICKER: u64 = 1970;
+const ID_PICK_FOOT: u64 = 1971;
 const FLOAT_ROW_CAP: u64 = 32;
 const FLOAT_ROW_H: f32 = 32.0;
 const FLOAT_ROW_STEP: f32 = 36.0;
@@ -781,7 +784,11 @@ fn pic_key(path: &str, i: usize) -> u64 {
 const ID_LANG_ROW_SETTING: u64 = 1904;
 
 const ID_ENGINE_ROW_SETTING: u64 = 1913;
-const ID_PICKER_ROW_SETTING: u64 = 1914;
+// 1914 is the rail's search item. A hit id names one widget: the settings rows
+// live in the panel, beside the rail, so they take numbers the rail does not
+// use. With 1914 here, clicking the row that chooses a language was also a
+// click on the rail's search button and opened the search view.
+const ID_PICKER_ROW_SETTING: u64 = 1918;
 
 fn line_label_language(s: &crate::wui::strings::S) -> &'static str {
     s.interface_language
@@ -8841,6 +8848,91 @@ mod name_tests {
                 f.name
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod hit_id_tests {
+    use super::*;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(
+            &mut self,
+            _key: u64,
+            _r: &GlyphRaster,
+        ) -> (crate::wui::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    // The rail is on screen in every view, the settings rows are in the panel
+    // beside it, and both are drawn in the settings view. Two widgets under one
+    // id there means one of them answers a click meant for the other: the
+    // language row carried the rail's search id, so choosing a language opened
+    // the search view.
+    // The convert panel's rows are numbered from ID_FLOAT_ROW0 + 1 up to
+    // ID_FLOAT_ROW0 + FLOAT_ROW_CAP, and the picker is drawn over that panel.
+    // A row that reaches a picker id is a row that answers the picker's click.
+    #[test]
+    fn the_convert_panels_rows_cannot_reach_the_pickers_ids() {
+        let first = ID_FLOAT_ROW0 + 1;
+        let last = ID_FLOAT_ROW0 + FLOAT_ROW_CAP;
+        for id in [ID_PICKER, ID_PICK_FOOT] {
+            assert!(
+                !(first..=last).contains(&id),
+                "a full convert panel numbers a row {id}, which is the picker's"
+            );
+        }
+    }
+
+    #[test]
+    fn the_settings_language_row_is_not_the_rails_search_button() {
+        let mut d = Demo::new();
+        d.view = VIEW_SETTINGS;
+        let mut e = engine();
+        let mut s = Sink;
+        let _ = d.scene(&mut e, &mut s, (1280.0, 800.0), 1.0, 0);
+
+        let search: Vec<(f32, f32, f32, f32)> = d
+            .hits
+            .iter()
+            .filter(|(i, _)| *i == ID_ACT_SEARCH)
+            .map(|(_, r)| *r)
+            .collect();
+        assert_eq!(
+            search.len(),
+            1,
+            "the rail's search item is one hit, not {}: {search:?}",
+            search.len()
+        );
+        assert!(
+            search[0].0 < ACTIVITY_W,
+            "the hit under the search id is at {search:?}, which is not in the rail"
+        );
+
+        let row: Vec<(f32, f32, f32, f32)> = d
+            .hits
+            .iter()
+            .filter(|(i, _)| *i == ID_PICKER_ROW_SETTING)
+            .map(|(_, r)| *r)
+            .collect();
+        assert_eq!(row.len(), 1, "the picker row is one hit: {row:?}");
+        assert!(
+            row[0].0 >= ACTIVITY_W,
+            "the picker row is at {row:?}, which is in the rail"
+        );
     }
 }
 
