@@ -7,9 +7,6 @@ Written in Rust with no external crates, so it builds and converts with nothing
 from the network. What it can convert is a table it prints for you, pair by pair,
 rather than a promise in a list.
 
-**Version 0.1.0, early.** Read "What works today" and "What is not done yet"
-below before you rely on it for anything you cannot check.
-
 ## Build
 
 ```sh
@@ -57,62 +54,6 @@ Other entry points:
 Exit status: 0 when the work was done, 1 when it was refused or the input was not
 found, 2 for an argument it does not know. A refusal is a sentence that says what
 was not written, not a stack trace.
-
-## What works today
-
-Every line here was checked against commit `a63f149`, tree `82d7b410`. The matrix
-figures are from a run of `sigha --matrix` at that commit, and the format lists
-and the test count are read from the files themselves. The sentences about what a
-conversion does to a file are the program's own, and were not re-run here.
-
-- **Pictures.** png, jpg, webp, bmp and tiff read; png, jpg, webp, bmp, tiff and
-  gif write. `sigha photo.png photo.jpg` works, and a png to bmp conversion comes
-  back pixel for pixel identical.
-- **Documents.** pdf, docx, odt, epub, md, html, txt, rtf, xlsx, pptx, csv and
-  tsv read; pdf, docx, odt, epub, md, html, txt, rtf and xlsx write. A markdown
-  page with a heading, bold text and a table converts to docx, html, txt and pdf.
-- **Meshes.** stl, obj, gltf and glb, in and out.
-- **Audio.** wav and flac, in and out.
-- **Video.** mp4, mkv, mov, avi and others, in-tree for the codecs this build
-  decodes.
-- **Arabic.** Bidirectional text, letter shaping, right-to-left layout, and error
-  sentences in Arabic as well as English.
-
-From `sigha --matrix` on this build: 102 input formats, 22 output formats, 454
-routed pairs. 193 of those are handled inside the build with nothing external,
-and 56 more are handled inside the build for the codecs this build decodes and
-refused for the rest.
-
-## What is not done yet
-
-These are today's behaviour, not a plan.
-
-- **GIF is write-only.** This program writes a GIF and refuses to read one, by
-  name. The commonest picture in a chat thread cannot be converted.
-- **Video entropy coding.** An h264 stream coded with CABAC is refused by name;
-  this build decodes the CAVLC syntax only. That is most phone video and most
-  video taken from the web. When the conversion falls back to a program outside
-  the build, that program's default is CABAC, so the file it produces can be one
-  this build cannot reopen.
-- **PDF output needs a font.** Liberation Sans and Noto Naskh Arabic, taken from
-  the system font directories, from `assets/fonts` beside the binary, or from the
-  folder named by `FILECONV_ASSETS`. On the machine this file was checked on they
-  came from the system.
-- **The window needs a session.** Wayland or X11; with neither it prints one line
-  and exits 1. `sigha --doctor` says which of these a machine is missing.
-- **OCR needs the OCR program.** It is a separate program a person installs; when
-  it is absent the message says so and names the package for the platform.
-- **A .pptx file cannot be written.** The deck this program would produce has no
-  slide master, layout or theme, so it refuses rather than let a viewer offer to
-  repair the file.
-- **Much of the matrix is empty.** 156 routed pairs are always refused, 40 work
-  only through a program outside the build, and 1681 input and output pairs have
-  no route at all. `sigha --matrix` prints which is which.
-- **Some losses are not stated.** A picture with transparency converted to jpg
-  loses its alpha channel and the transparent area is painted white, without a
-  note. A 16-bit sample is narrowed to 8 bits, without a note. A merged cell in a
-  spreadsheet is flattened and a formula cell with no stored result comes out
-  empty, without a note.
 
 ## The support matrix
 
