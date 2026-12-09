@@ -1,13 +1,14 @@
-# doc: issue16500.pdf
+# doc: form-6x2-two-empty-rows.pdf
 # class: ruled-clean
 # page: 1
 # table: 0
 # read from the rendered page at 130 dpi, not from the reader's output
 # A 6x2 ruled form. Rows 3 and 6 are drawn empty on both sides. The box in row 3's
-# right cell is a checkbox widget, not text: the page draws a small empty square there
-# and no glyph, so truth leaves that cell empty rather than inventing a character for it.
-# The grey panel on the right ("One", "Two", "Three", "Four", "Five") is a separate
-# one-column box and is not part of this grid.
+# right cell is a drawn square, not text: the page puts a small empty square there
+# and no glyph, so truth leaves that cell empty rather than inventing a character
+# for it. The panel on the right ("One", "Two", "Three", "Four", "Five") is a
+# separate one-column box and is not part of this grid.
+# Written by hand from truth/rendered/form-6x2-two-empty-rows-1.png.
 C	0	0	Name
 C	0	1	Click or tap here to enter text.
 C	1	0	Id

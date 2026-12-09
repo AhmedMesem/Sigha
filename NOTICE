@@ -192,8 +192,7 @@ generated from.
    neither is compiled into the program; both are read by a test.
 
    a. Five documents from pdf.js
-      Files:   fixtures/pdf-tables/issue16500.pdf
-               fixtures/pdf-tables/bug2014080.pdf
+      Files:   fixtures/pdf-tables/bug2014080.pdf
                fixtures/pdf-tables/issue20489.pdf
       Date added: 2026-12-09, in 09e9a3a
       Source:  https://github.com/mozilla/pdf.js, test/pdfs at commit
