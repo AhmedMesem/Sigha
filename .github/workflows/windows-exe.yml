@@ -80,8 +80,14 @@ jobs:
           $ErrorActionPreference = "Stop"
           .\target\release\sigha.exe --version
           .\target\release\sigha.exe --matrix | Select-Object -First 3
-          .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
-          if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
+          # A release exe is a Windows GUI program (subsystem 2) and PowerShell does not
+          # wait for one, so a conversion started with `&` is still running when the next
+          # line asks about its output. Start-Process -Wait is the form that waits.
+          $smoke = "$env:RUNNER_TEMP\smoke.jpg"
+          $p = Start-Process -FilePath '.\target\release\sigha.exe' -ArgumentList 'assets\icons\hicolor\256x256\apps\sigha.png', $smoke -NoNewWindow -PassThru -Wait
+          Write-Host "the exe exited $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "the exe exited $($p.ExitCode)" }
+          if (-not (Test-Path $smoke)) { throw "no smoke.jpg was written" }
 
       # The window and the document path draw with a face they find. This artifact lands
       # on machines that may have none of the six, so they travel beside the exe, the

@@ -531,7 +531,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $png = 'assets/icons/hicolor/256x256/apps/sigha.png'
           if (-not (Test-Path $png)) { throw "no png at $png" }
-          & .\exe\sigha.exe $png out.jpg
+          # The release exe is a Windows GUI program, which the build step asserts by
+          # name (subsystem 2), and PowerShell does not wait for one: `& .\exe\sigha.exe`
+          # hands the shell back as soon as the process starts, so the check that used to
+          # follow it was asking about a file the program had not made yet, and the line
+          # it prints appeared in the log after the failure. Start-Process -Wait is the
+          # form that waits, and -PassThru returns the exit code so this log records what
+          # the exe said instead of what the shell guessed.
+          $p = Start-Process -FilePath '.\exe\sigha.exe' -ArgumentList $png, 'out.jpg' -NoNewWindow -PassThru -Wait
+          Write-Host "the exe exited $($p.ExitCode)"
+          Write-Host 'the folder it was run in, after the conversion:'
+          Get-ChildItem | Format-Table Name, Length | Out-String | Write-Host
+          if ($p.ExitCode -ne 0) { throw "the exe exited $($p.ExitCode)" }
           if (-not (Test-Path out.jpg)) { throw 'the exe wrote no jpeg' }
           $len = (Get-Item out.jpg).Length
           if ($len -le 0) { throw 'the jpeg is empty' }
