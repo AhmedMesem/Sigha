@@ -292,3 +292,66 @@ fn a_jpeg_keeps_a_flat_block_within_its_dc_step() {
 fn fmt_table(t: &[u16; 64]) -> String {
     t.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")
 }
+
+/// Six colours, chosen so a picture built from them has nothing to quantise:
+/// a gif's palette can hold them all exactly, so any difference afterwards is
+/// a defect rather than a loss the format imposed.
+const SWATCHES: [[u8; 3]; 6] = [
+    [0, 0, 0],
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+    [0, 255, 255],
+];
+
+/// Which swatch a pixel takes, from its coordinates: 3 by 2 blocks, so every
+/// colour lands in more than one place and no run of one colour hides another.
+fn swatch(x: u32, y: u32) -> [u8; 3] {
+    SWATCHES[((x / 3 + 2 * (y / 2)) % 6) as usize]
+}
+
+/// The colours the file itself declares, when it declares a global table.
+fn gif_palette(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
+    if bytes.len() < 13 || bytes[10] & 0x80 == 0 {
+        return None;
+    }
+    let entries = 2usize << (bytes[10] & 0x07);
+    let table = bytes.get(13..13 + 3 * entries)?;
+    Some(table.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect())
+}
+
+#[test]
+fn a_gif_keeps_a_picture_with_few_colours() {
+    let picture = Rgb8::from_fn(18, 12, swatch);
+    let bytes = fileconv::gif_write::encode(&Pix::Rgb8(picture)).expect("the gif writer refused the picture");
+    let read = fileconv::gif_read::decode(&bytes).expect("the gif this tree wrote does not read back");
+
+    // Which side is at fault is the first question a mismatch asks, so the
+    // palette is checked before the pixels: if the colours the file declares
+    // are the six that went in, the pixels are the reader's business; if they
+    // are not, the quantiser chose them.
+    let mut declared = gif_palette(&bytes).unwrap_or_default();
+    declared.sort_unstable();
+    declared.dedup();
+    let mut wanted: Vec<[u8; 3]> = SWATCHES.to_vec();
+    wanted.sort_unstable();
+    let palette_right = declared == wanted;
+
+    assert_eq!(read.pix.dimensions(), (18, 12), "the picture came back a different size");
+    let got = read.pix.to_rgba8();
+    for y in 0..12u32 {
+        for x in 0..18u32 {
+            let want = swatch(x, y);
+            let p = got.get_pixel(x, y);
+            let have = [p[0], p[1], p[2]];
+            assert_eq!(
+                have, want,
+                "pixel ({x},{y}) came back as {have:?}, not {want:?}; the file's palette is \
+                 {declared:?}, so the {} is at fault",
+                if palette_right { "reader" } else { "quantiser" }
+            );
+        }
+    }
+    assert!(palette_right, "the palette is not the six colours that went in, though every pixel matched");
+}
