@@ -1,0 +1,66 @@
+Sigha - third-party notices
+
+This repository is MIT licensed; see LICENSE. The items below are third-party
+material it contains, each with the notice its licence requires. Nothing else
+in the tree is third-party.
+
+1. Adobe core-font metrics
+   File:    crates/sigha-base/src/std14_widths.rs
+   Material: advance widths of the fourteen PDF core fonts, generated with
+             fontTools 4.65.0 from Adobe's core-font AFM files.
+
+   Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.
+   All Rights Reserved.
+
+   The AFM files may be used, copied and distributed for any purpose and
+   without charge, with or without modification, provided that all copyright
+   notices are retained.
+
+   The file is derived data and keeps this notice in its header.
+
+2. Architectural floor plan used as test input
+   File:    harness/fixtures/draw/floorplan.dxf
+   Source:  https://raw.githubusercontent.com/bjnortier/dxf/master/test/resources/floorplan.dxf
+
+   Copyright (c) 2014-2018 Ben Nortier
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+   It is test input only; no code from that project is in this tree. One change
+   was made: the $LASTSAVEDBY header value was replaced so the file does not
+   carry the name of the person who drew it. The file's size is unchanged.
+
+3. Arabic Wikipedia article, exported to PDF
+   File:    harness/fixtures/pdf/wikipedia-ar-article-page1.pdf
+   Source:  https://ar.wikipedia.org/api/rest_v1/page/pdf/مصر
+            (page 1 of the exported article, extracted with qpdf --empty --pages)
+   Licence: Creative Commons Attribution-ShareAlike 4.0 International
+            https://creativecommons.org/licenses/by-sa/4.0/
+
+   Attribution: the text is from the Arabic Wikipedia article "مصر". Its
+   contributors are listed at
+   https://ar.wikipedia.org/w/index.php?title=مصر&action=history
+
+   Changes: the article was exported to PDF by a web browser's print pipeline,
+   and page 1 was extracted from that export. No other change was made.
+
+   This file is distributed under CC BY-SA 4.0 and not under the MIT licence
+   that covers the rest of this repository. Redistributing it, or the repository
+   as a whole, carries that licence's attribution and share-alike terms for this
+   file.
