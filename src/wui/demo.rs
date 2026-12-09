@@ -4167,7 +4167,12 @@ impl Demo {
                     child: boxed(Container {
                         ring: Some(rgb_of(theme::BORDER_STRONG)),
                         ring_alpha: 1.0,
-                        color: solid(theme::BG_RAISED),
+                        // A floating surface sits on the overlay step, not on
+                        // the row step: the row step is what the list rows
+                        // inside it are made of, and a panel filled with it
+                        // reads as one more raised row rather than a thing on
+                        // top of the window.
+                        color: solid(theme::BG_OVERLAY),
                         padding: FLOAT_PANEL_PAD,
                         fill_h: true,
                         radius: FLOAT_RADIUS,
@@ -4635,7 +4640,7 @@ impl Demo {
                 viewport_h: view_h,
                 width: inner,
                 content_h,
-                fade_rgb: Some(rgb_of(theme::BG_RAISED)),
+                fade_rgb: Some(rgb_of(theme::BG_OVERLAY)),
                 bar_w: 4.0,
                 bar_inset: 0.0,
                 bar_rgb: [62, 67, 80],
@@ -4713,7 +4718,7 @@ impl Demo {
                     None
                 },
                 ring_alpha: 1.0,
-                color: solid(theme::BG_RAISED),
+                color: solid(theme::BG_OVERLAY),
                 padding: 8.0,
                 fill_h: true,
                 radius: 0.0,
@@ -7387,7 +7392,7 @@ measured: None,
             child: boxed(Container {
                 ring: Some(rgb_of(theme::BORDER_SUBTLE)),
                 ring_alpha: 1.0,
-                color: solid(theme::BG_RAISED),
+                color: solid(theme::BG_OVERLAY),
                 padding: MENU_PAD,
                 fill_h: false,
                 radius: 10.0,
@@ -10457,6 +10462,42 @@ mod picker_panel_tests {
         assert_eq!(buttons[0].1, ID_PICK_CANCEL, "and it closes");
         assert_eq!(buttons[1].0, d.t().open_folder, "the action says what it does");
         assert_eq!(buttons[1].1, ID_BROWSE_ADD, "and it opens the folder");
+    }
+
+    /// A floating surface is drawn on the overlay step. It used to be drawn on
+    /// the row step, the same colour as the rows inside it, so the panel read as
+    /// one more raised row on top of the window instead of a thing above it.
+    /// The palette had defined an overlay step for exactly this and nothing read
+    /// it.
+    #[test]
+    fn the_panel_is_drawn_on_the_overlay_step() {
+        let dir = scratch("overlay");
+        for i in 0..3 {
+            std::fs::write(dir.join(format!("o{i}.txt")), b"x").expect("a file");
+        }
+        let mut d = open_on(&dir);
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        let mut e = TextEngine::new(crate::wui::text::Fonts {
+            mono: None,
+            arabic: crate::wui::text::Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: crate::wui::text::Font::from_bytes(la.bytes).expect("latin font"),
+        });
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(900, 600);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (900.0, 600.0), 1.0, 0);
+        let o = theme::BG_OVERLAY;
+        let want = [
+            o[0] as f32 / 255.0,
+            o[1] as f32 / 255.0,
+            o[2] as f32 / 255.0,
+            o[3] as f32 / 255.0,
+        ];
+        let n = cmds
+            .iter()
+            .filter(|c| matches!(c, Cmd::Rect { color, .. } if *color == want))
+            .count();
+        assert!(n >= 1, "a floating surface is on the overlay step, found {n}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The picker owns the keyboard while it is open. A terminal underneath it
