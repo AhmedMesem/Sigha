@@ -259,6 +259,23 @@ pub fn read(d: &[u8]) -> Result<Demux> {
             }
             continue;
         };
+        // A writer that reserves a slot in the movi list and never fills it
+        // leaves a chunk of no length behind. It carries nothing, so it is not
+        // a packet, and counting it as one makes the file claim a frame it does
+        // not have: a file of twenty pictures and one empty chunk was refused
+        // with "the decoder returned 20 pictures for 21 coded pictures". The
+        // frame it was holding a place for still counts, so the pictures after
+        // it keep the timestamps the file gave them.
+        if body.is_empty() {
+            if matches!(code, [b'd', b'c'] | [b'd', b'b']) {
+                frames[stream] += 1;
+            }
+            if !odd.contains(&id) {
+                odd.push(id);
+                skipped.push(Skipped { number: usize::MAX, id, why: "a chunk of no length, which carries nothing" });
+            }
+            continue;
+        }
         let key = flags.binary_search_by_key(at, |e| e.0).ok().map(|i| flags[i].1 & 0x10 != 0).unwrap_or(false);
         let (pts, duration) = match code {
 
