@@ -570,7 +570,14 @@ jobs:
           rustc --version
           cargo --version
 
+      # Fat LTO segfaults this toolchain's LLVM on arm64: rustc dies inside
+      # FunctionSpecializer while IPSCCP runs in the LTO pass manager, which is a
+      # compiler crash and not a diagnostic about this code. Building the macOS app
+      # without LTO is the difference between shipping one and shipping nothing; the
+      # Linux and Windows artifacts keep fat LTO.
       - name: build the app
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
         run: cargo build --release --offline --locked -p sigha-cli
 
       - name: the binary names the version and the commit this build was made from
