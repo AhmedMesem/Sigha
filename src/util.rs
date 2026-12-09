@@ -1363,12 +1363,16 @@ mod asset_order_tests {
             Some(std::path::Path::new("/opt/sigha/bin/sigha")),
             Some("/custom"),
         );
-        let s: Vec<String> = c.iter().map(|p| p.to_string_lossy().to_string()).collect();
-        // Expectations are built with Path::join rather than written with a
-        // separator, because these are paths and Windows joins them with a
-        // backslash. The order and the names are what this test is about.
+        // This test is about the order the candidates come in, not about the separator
+        // between them: the candidates are built by joining parts, so on Windows a single
+        // path can legitimately carry both kinds of separator and no expected string
+        // written by hand survives that. Both sides are normalised to '/' and the
+        // assertions are made on the normalised forms, so a change of order still fails
+        // and a change of separator does not.
+        let norm = |p: &str| p.replace('\\', "/");
+        let s: Vec<String> = c.iter().map(|p| norm(&p.to_string_lossy())).collect();
         let want = |parts: &[&str]| -> String {
-            parts.iter().fold(std::path::PathBuf::new(), |p, part| p.join(part)).to_string_lossy().to_string()
+            norm(&parts.iter().fold(std::path::PathBuf::new(), |p, part| p.join(part)).to_string_lossy())
         };
         assert_eq!(s[0], want(&["/custom", "fonts", "NotoNaskhArabic-Regular.ttf"]), "the environment override comes first");
         assert_eq!(
