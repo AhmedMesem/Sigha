@@ -12,6 +12,11 @@ pub const CARRIES_EXIF: &[&str] = &["jpg", "jpeg", "webp"];
 /// intact.
 pub const CARRIES_ALPHA: &[&str] = &["png", "webp", "tif", "tiff", "bmp"];
 
+/// The formats whose writer here keeps a 16-bit sample as it is. Measured: a
+/// 16-bit grey picture converted to each of these reads back with the exact
+/// values it went in with, and every other target reads back rounded to 8 bits.
+pub const KEEPS_SIXTEEN_BIT: &[&str] = &["png", "tif", "tiff"];
+
 pub fn reads_ext(ext: &str) -> bool {
     READ_EXTS.contains(&ext)
 }
@@ -104,6 +109,9 @@ pub enum Dropped {
     /// The target format has no alpha channel, so the see-through areas were
     /// composited onto white. Carries how many pixels that touched.
     Transparency { pixels: usize },
+    /// The target format writes 8-bit samples, so a deeper picture was narrowed.
+    /// Carries how many bits the source samples were, once for the conversion.
+    Narrowed { from: u8 },
 }
 
 impl Dropped {
@@ -121,6 +129,9 @@ impl Dropped {
             }
             Dropped::Transparency { pixels } => format!(
                 "transparent areas became white: {pixels} pixel(s) were not opaque, and .{out_ext} has no transparency"
+            ),
+            Dropped::Narrowed { from } => format!(
+                "{from}-bit samples were narrowed to 8 bits: .{out_ext} has no room for the finer steps"
             ),
         }
     }
@@ -232,6 +243,11 @@ fn what_was_lost(img: &crate::pix::Pix, ext: &str, meta: &crate::meta::Meta) -> 
         if pixels > 0 {
             dropped.push(Dropped::Transparency { pixels });
         }
+    }
+    // Once for the conversion, not once per sample: every sample is affected, so
+    // a count of them would be the pixel count wearing a different hat.
+    if img.bits_per_sample() > 8 && !KEEPS_SIXTEEN_BIT.contains(&ext) {
+        dropped.push(Dropped::Narrowed { from: img.bits_per_sample() });
     }
     dropped
 }
@@ -518,6 +534,46 @@ mod loss_tests {
         assert!(text.contains("no transparency"), "{text}");
     }
 
+    /// Four grey samples: the two ends of the scale and two values that land on
+    /// a fractional 8-bit step, so a floor and a round disagree about them.
+    fn sixteen_bit() -> Pix {
+        Pix::L16(crate::pix::L16::from_raw(4, 1, vec![0, 4000, 8000, 12000]).expect("4x1"))
+    }
+
+    #[test]
+    fn a_format_that_writes_eight_bit_samples_says_the_deeper_picture_was_narrowed() {
+        for ext in ["jpg", "jpeg", "bmp", "webp", "gif"] {
+            let lost = what_was_lost(&sixteen_bit(), ext, &crate::meta::Meta::default());
+            assert_eq!(lost, vec![Dropped::Narrowed { from: 16 }], "{ext}");
+            let text = lost[0].text(ext);
+            assert!(text.contains("16-bit samples were narrowed to 8 bits"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_format_that_holds_sixteen_bits_says_nothing_and_so_does_an_eight_bit_picture() {
+        for ext in KEEPS_SIXTEEN_BIT {
+            assert!(
+                what_was_lost(&sixteen_bit(), ext, &crate::meta::Meta::default()).is_empty(),
+                "{ext}"
+            );
+        }
+        for ext in ["png", "jpg", "bmp", "tif"] {
+            let lost = what_was_lost(&see_through(), ext, &crate::meta::Meta::default());
+            assert!(
+                lost.iter().all(|d| !matches!(d, Dropped::Narrowed { .. })),
+                "{ext} said {lost:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_narrowing_is_said_once_for_the_conversion_and_not_once_per_sample() {
+        let wide = Pix::L16(crate::pix::L16::from_raw(100, 40, vec![12000; 4000]).expect("100x40"));
+        let lost = what_was_lost(&wide, "bmp", &crate::meta::Meta::default());
+        assert_eq!(lost, vec![Dropped::Narrowed { from: 16 }]);
+    }
+
     #[test]
     fn a_format_that_keeps_the_alpha_says_nothing_about_it() {
         for ext in CARRIES_ALPHA {
@@ -575,5 +631,80 @@ mod transparency_tests {
         let (written, _) =
             convert_read(src.to_str().unwrap(), out.to_str().unwrap(), 90, None).expect("converts");
         assert!(!written.line().contains("transparent"), "{}", written.line());
+    }
+}
+
+#[cfg(test)]
+mod narrow_tests {
+    use super::*;
+    use crate::pix::{L16, Pix};
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-narrow-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 0, 4000, 8000 and 12000 of 65535: the two ends and two values that land
+    /// on a fractional 8-bit step, where rounding and truncation disagree.
+    fn sixteen_bit() -> Pix {
+        Pix::L16(L16::from_raw(4, 1, vec![0, 4000, 8000, 12000]).expect("4x1"))
+    }
+
+    fn convert(tag: &str, ext: &str) -> (String, Vec<u8>) {
+        let dir = scratch(tag);
+        let src = dir.join("in16.png");
+        let out = dir.join(format!("out.{ext}"));
+        write_pix_meta(
+            &sixteen_bit(),
+            src.to_str().unwrap(),
+            90,
+            &crate::meta::Meta::default(),
+            crate::util::Stop::NONE,
+        )
+        .expect("the 16-bit png writes");
+        let (written, _) = convert_read(src.to_str().unwrap(), out.to_str().unwrap(), 90, None)
+            .expect("the conversion runs");
+        let bytes = std::fs::read(&out).expect("the output is there");
+        (written.line(), bytes)
+    }
+
+    #[test]
+    fn a_sixteen_bit_picture_written_to_bmp_rounds_to_the_nearest_step_and_says_so() {
+        let (line, bytes) = convert("bmp", "bmp");
+        assert!(line.contains("16-bit samples were narrowed to 8 bits"), "{line}");
+        let back = crate::bmp_read::decode(&bytes).expect("the bmp reads back");
+        let values: Vec<u8> = back.to_rgb8().pixels().map(|p| p[0]).collect();
+        assert_eq!(values, vec![0, 16, 31, 47], "the narrowing rounds rather than floors");
+    }
+
+    #[test]
+    fn the_same_picture_written_to_jpeg_says_the_same_and_lands_within_one_step() {
+        // JPEG is lossy, so the value is not pinned. 12000 rounds to 47 and the
+        // encoder lands on 46 here; pinning 46 would teach a later reader that a
+        // codec artefact is the right answer and would fail the day it improves.
+        let (line, bytes) = convert("jpg", "jpg");
+        assert!(line.contains("16-bit samples were narrowed to 8 bits"), "{line}");
+        let back = crate::jpeg_read::decode(&bytes).expect("the jpeg reads back");
+        let values: Vec<u8> = back.to_rgb8().pixels().map(|p| p[0]).collect();
+        for (got, want) in values.iter().zip([0u8, 16, 31, 47]) {
+            assert!(
+                (*got as i32 - want as i32).abs() <= 1,
+                "{values:?} against [0, 16, 31, 47]"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sixteen_bit_picture_written_to_png_keeps_its_samples_and_says_nothing() {
+        let (line, bytes) = convert("png", "png");
+        assert!(!line.contains("narrowed"), "{line}");
+        let back = crate::png_read::decode(&bytes).expect("the png reads back");
+        let values: Vec<u16> = match back {
+            Pix::L16(b) => b.as_raw().to_vec(),
+            other => panic!("a 16-bit grey png came back as {other:?}"),
+        };
+        assert_eq!(values, vec![0, 4000, 8000, 12000]);
     }
 }

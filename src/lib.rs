@@ -571,6 +571,9 @@ pub enum Detail {
     /// The target format has no alpha channel, so see-through areas were
     /// composited onto white. Carries how many pixels that touched.
     TransparencyFlattened { pixels: usize },
+    /// The target format writes 8-bit samples, so a deeper picture was narrowed.
+    /// Carries how many bits the source samples were.
+    Narrowed { from: u8 },
 }
 
 impl Done {
@@ -621,6 +624,7 @@ impl Detail {
             Detail::TransparencyFlattened { pixels } => {
                 imgconv::Dropped::Transparency { pixels: *pixels }.text(out_ext)
             }
+            Detail::Narrowed { from } => imgconv::Dropped::Narrowed { from: *from }.text(out_ext),
         }
     }
 }
@@ -639,6 +643,7 @@ fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
             imgconv::Dropped::Transparency { pixels } => {
                 Detail::TransparencyFlattened { pixels: *pixels }
             }
+            imgconv::Dropped::Narrowed { from } => Detail::Narrowed { from: *from },
         });
     }
     Done { input: input.to_string(), output: output.to_string(), details }
