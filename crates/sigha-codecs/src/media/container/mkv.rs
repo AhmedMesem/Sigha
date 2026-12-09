@@ -366,3 +366,75 @@ pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
 pub fn is_mkv(d: &[u8]) -> bool {
     d.len() >= 4 && d[0] == 0x1A && d[1] == 0x45 && d[2] == 0xDF && d[3] == 0xA3
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn regression(name: &str) -> Vec<u8> {
+        let p = format!("{}/../../tests/fuzz/regressions/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read(&p).unwrap_or_else(|e| panic!("the regression file {name} is in the tree: {e}"))
+    }
+
+    fn refusal(d: &[u8]) -> String {
+        match tracks(d) {
+            Ok((ts, secs)) => panic!("this file is read as {} track(s) and {secs} s; it has to be refused", ts.len()),
+            Err(e) => e.0,
+        }
+    }
+
+    /// A Duration element whose declared end sits behind its own body. This used
+    /// to panic on the subtraction; a crash on a file a person has is a defect,
+    /// and the refusal has to say which element and where.
+    #[test]
+    fn refuses_a_float_element_that_ends_behind_its_body() {
+        let m = refusal(&regression("container--923.bin"));
+        assert!(m.contains("float element 0x4489 at 285"), "{m}");
+        assert!(m.contains("declares its end at 283"), "{m}");
+        assert!(m.contains("behind its body at 285"), "{m}");
+    }
+
+    /// A cluster timestamp times the timecode scale that overflows a nanosecond
+    /// count. Two of the three crashing inputs land here, so both are checked:
+    /// one is enough to prove the fix, and two are enough to notice if a later
+    /// change makes the refusal path reachable from only one shape.
+    #[test]
+    fn refuses_a_timestamp_that_overflows_a_nanosecond_count() {
+        for name in ["container--1679.bin", "container--2915.bin"] {
+            let m = refusal(&regression(name));
+            assert!(m.contains("overflows a nanosecond count"), "{name}: {m}");
+            assert!(m.contains("timecode scale"), "{name}: {m}");
+            assert!(m.contains("cluster at"), "{name}: {m}");
+        }
+    }
+
+    /// The quiet half of the same defect: a float element of a length this
+    /// reader does not know used to answer 0.0, so a Duration of five bytes
+    /// became a file of zero seconds rather than an error. Nothing downstream
+    /// could see it. Five bytes is refused by name now.
+    #[test]
+    fn refuses_a_float_element_of_a_length_it_does_not_know() {
+        let d = [0u8; 16];
+        let e = El { id: ID_DURATION, body: 0, end: 5, unknown: false, truncated: false };
+        let m = match f64_of(&d, &e) {
+            Ok(v) => panic!("a five-byte Duration was read as {v}; it has to be refused"),
+            Err(e) => e.0,
+        };
+        assert!(m.contains("is 5 bytes"), "{m}");
+        assert!(m.contains("a float element is 4 or 8"), "{m}");
+    }
+
+    /// And the other direction, which a refusal test cannot give: a real file
+    /// with a four-byte Duration still reads its value, so the new length check
+    /// has not started refusing files that are fine.
+    #[test]
+    fn reads_a_four_byte_duration_on_a_real_file() {
+        let p = format!("{}/../../fixtures/audio/mkv_mp2.mkv", env!("CARGO_MANIFEST_DIR"));
+        let d = std::fs::read(&p).expect("the fixture is in the tree");
+        let (ts, secs) = tracks(&d).expect("a well-formed mkv still reads");
+        assert_eq!(ts.len(), 2, "a video track and a sound track");
+        assert!((secs - 2.021).abs() < 0.001, "the file states 2.021 s, read {secs}");
+        let audio = ts.iter().find(|t| t.is_audio()).expect("the fixture has sound");
+        assert_eq!(audio.sample_rate, 44_100.0, "and a four-byte float sampling frequency reads");
+    }
+}
