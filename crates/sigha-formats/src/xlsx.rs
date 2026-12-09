@@ -355,6 +355,8 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     let mut next_row = 0usize;
     let mut over_rows = false;
     let mut over_cols = false;
+    let mut formulas = 0usize;
+    let mut without_result = 0usize;
     for row in data.elements().filter(|e| e.local() == "row") {
         let r = row.attr("r").and_then(|v| v.trim().parse::<usize>().ok()).map_or(next_row, |n| n.saturating_sub(1));
         if r >= MAX_ROWS {
@@ -373,6 +375,16 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
                 continue;
             }
             let cell = read_cell(c, shared, styles, date1904, name, warnings);
+            // A formula cell whose result was never stored reads as an empty
+            // cell, and an empty cell is a value a person will believe. Counted
+            // here, while the element is still in hand, so the reader can say
+            // how many holes it left instead of leaving them to be found.
+            if c.child("f").is_some() {
+                formulas += 1;
+                if cell.is_empty() {
+                    without_result += 1;
+                }
+            }
             while cells.len() < col {
                 cells.push(Cell::empty());
             }
@@ -402,7 +414,40 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     if over_cols {
         warnings.push(format!("sheet {name}: columns past {MAX_COLS} left out"));
     }
+    if without_result > 0 {
+        warnings.push(format!("sheet {name}: {}", formula_without_result(without_result)));
+    }
+    let stored = formulas - without_result;
+    if stored > 0 {
+        warnings.push(format!("sheet {name}: {}", formula_result_only(stored)));
+    }
     rows
+}
+
+/// A cell that carries a formula and no stored result is empty on every route,
+/// because this program does not calculate formulas. Said once per sheet with
+/// the count, so the hole in the table has a sentence beside it.
+fn formula_without_result(n: usize) -> String {
+    match n {
+        1 => "a cell holds a formula with no stored result, so it is empty; this program does not calculate formulas"
+            .to_string(),
+        n => format!(
+            "{n} cells hold formulas with no stored result, so they are empty; this program does not calculate formulas"
+        ),
+    }
+}
+
+/// A formula cell whose result *is* stored keeps the result and loses the
+/// formula: the number that comes out is the one the file was last calculated
+/// with, which is not the same claim as the number the formula would give now.
+fn formula_result_only(n: usize) -> String {
+    match n {
+        1 => "a cell holds a formula; the result stored in the file was carried, not the formula"
+            .to_string(),
+        n => format!(
+            "{n} cells hold formulas; the results stored in the file were carried, not the formulas"
+        ),
+    }
 }
 
 fn read_cell(c: &El, shared: &[String], styles: &Styles, date1904: bool, name: &str, warnings: &mut Vec<String>) -> Cell {

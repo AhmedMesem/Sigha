@@ -5,7 +5,7 @@ fn esc(s: &str) -> String {
     crate::util::xml_esc(s)
 }
 
-fn col_name(mut i: usize) -> String {
+pub(crate) fn col_name(mut i: usize) -> String {
     let mut s = String::new();
     loop {
         s.insert(0, (b'A' + (i % 26) as u8) as char);
