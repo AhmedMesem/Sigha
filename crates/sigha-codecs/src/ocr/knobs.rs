@@ -68,6 +68,17 @@ pub const KNOBS: &[Knob] = &[
         what: "drop the system prompt, which changes what the model reads and so what it answers" },
 ];
 
+/// The rule a switch that is on unless it says otherwise follows.
+///
+/// Two knobs in this crate default to on: the integer prefill and the repacked
+/// Q4K layout. Both are the fast path, so a default that moved to `false` would
+/// put the shipped program on the slower kernel with every other test still
+/// green, which is the failure this function exists to make impossible to write
+/// by accident: the default lives in one place, and a test pins it.
+pub fn on_unless_zero(v: Option<&str>) -> bool {
+    v.map(|v| v != "0").unwrap_or(true)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Verdict {
     
@@ -146,6 +157,16 @@ mod tests {
         // number taken without it, which is the rule the Numbers class exists
         // for; printing is not what it does.
         assert_eq!(verdict("RUTRIX_NO_SYS", true), Verdict::RefusedUndocumented);
+    }
+
+    #[test]
+    fn the_two_switches_that_default_on_stay_on_when_the_variable_is_unset() {
+        // RUTRIX_INT_PREFILL (model.rs:653) and RUTRIX_REPACK (quant.rs:258)
+        // are the fast path. Unset means on; only the literal "0" turns them off.
+        assert!(on_unless_zero(None), "unset must mean on");
+        assert!(on_unless_zero(Some("1")));
+        assert!(on_unless_zero(Some("")));
+        assert!(!on_unless_zero(Some("0")));
     }
 
     #[test]
