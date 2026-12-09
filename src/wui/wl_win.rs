@@ -32,6 +32,22 @@ static XDG_TOPLEVEL: Interface = Interface {
     events: XDG_TOPLEVEL_EVENTS.as_ptr(),
 };
 
+static XDG_DECORATION_MANAGER: Interface = Interface {
+    name: c"xdg_decoration_manager_v1".as_ptr(),
+    version: 1,
+    method_count: 2,
+    methods: XDG_DECORATION_MANAGER_REQUESTS.as_ptr(),
+    event_count: 0,
+    events: std::ptr::null(),
+};
+static XDG_TOPLEVEL_DECORATION: Interface = Interface {
+    name: c"xdg_toplevel_decoration_v1".as_ptr(),
+    version: 1,
+    method_count: 3,
+    methods: XDG_TOPLEVEL_DECORATION_REQUESTS.as_ptr(),
+    event_count: 1,
+    events: XDG_TOPLEVEL_DECORATION_EVENTS.as_ptr(),
+};
 const fn msg(name: &'static CStr, signature: &'static CStr) -> Message {
     Message { name: name.as_ptr(), signature: signature.as_ptr(), types: std::ptr::null() }
 }
@@ -52,6 +68,17 @@ unsafe impl<const N: usize> Sync for Types<N> {}
 static XDG_GET_SURFACE_TYPES: Types<2> = Types([&XDG_SURFACE, std::ptr::null()]);
 static XDG_GET_TOPLEVEL_TYPES: Types<2> = Types([&XDG_TOPLEVEL, std::ptr::null()]);
 
+static XDG_DECORATION_MANAGER_REQUESTS: [Message; 2] = [
+    msg(c"destroy", c""),
+    msg_t(c"get_toplevel_decoration", c"no", XDG_GET_DECORATION_TYPES.0.as_ptr()),
+];
+static XDG_GET_DECORATION_TYPES: Types<2> = Types([&XDG_TOPLEVEL_DECORATION, std::ptr::null()]);
+static XDG_TOPLEVEL_DECORATION_REQUESTS: [Message; 3] = [
+    msg(c"destroy", c""),
+    msg(c"set_mode", c"u"),
+    msg(c"unset_mode", c""),
+];
+static XDG_TOPLEVEL_DECORATION_EVENTS: [Message; 1] = [msg(c"configure", c"u")];
 static XDG_WM_BASE_REQUESTS: [Message; 4] = [
     msg(c"destroy", c""),
     msg(c"create_positioner", c"n"),
@@ -113,6 +140,15 @@ struct Shared {
     
     output_scale: i32,
 
+    /// The decoration object, and the mode the compositor settled on: 0 while
+    /// nothing has been asked for, 1 client_side, 2 server_side. The window
+    /// draws its own bar only when this reads 1.
+    decoration: *mut Proxy,
+    decorations: i32,
+
+    /// The serial of the last button event, which a move or a popup grab needs.
+    last_button_serial: u32,
+
     /// The outputs the surface has been told it is on, and every output's last
     /// reported scale. A surface takes the scale of the screen it is actually
     /// showing on, not of whichever output happened to speak last.
@@ -154,6 +190,9 @@ impl Shared {
             axis_notches: 0.0,
             axis_value: 0.0,
             output_scale: 1,
+            decoration: std::ptr::null_mut(),
+            decorations: 0,
+            last_button_serial: 0,
             surface_outputs: Vec::new(),
             output_scales: Vec::new(),
             scale_known: false,
@@ -256,6 +295,7 @@ impl Window {
             let (base_name, base_ver) = want("xdg_wm_base")?;
             let seat = want("wl_seat").ok();
             let output = want("wl_output").ok();
+            let decoration_mgr = want("xdg_decoration_manager_v1").ok();
 
             let compositor = bind(lib, registry, comp_name, lib.wl_compositor_interface, c"wl_compositor", comp_ver.min(WANT_WL_COMPOSITOR))?;
             let shm = bind(lib, registry, shm_name, lib.wl_shm_interface, c"wl_shm", shm_ver.min(WANT_WL_SHM))?;
@@ -336,6 +376,37 @@ impl Window {
                 data,
             ) != 0 {
                 return Err("xdg_toplevel listener refused".to_string());
+            }
+            // The bar is ours only if the compositor agrees to it, and asking for
+            // it is a change the window shows: a compositor that grants the
+            // request stops drawing its own frame. So this only binds and listens.
+            // The request itself is sent by the code that draws the bar, because
+            // asking before there is a bar to replace the frame with would leave a
+            // window with no frame at all.
+            if let Some((dec_name, dec_ver)) = decoration_mgr {
+                let manager = bind(
+                    lib,
+                    registry,
+                    dec_name,
+                    &XDG_DECORATION_MANAGER,
+                    c"xdg_decoration_manager_v1",
+                    dec_ver.min(WANT_DECORATION),
+                )?;
+                let decoration = new_id_with(lib, manager, 1, &XDG_TOPLEVEL_DECORATION, toplevel)?;
+                if (lib.proxy_add_listener)(
+                    decoration,
+                    std::ptr::addr_of!((*listeners).decoration) as *const *const c_void,
+                    data,
+                ) != 0
+                {
+                    eprintln!("wui: decorations: listener refused, the compositor keeps its frame");
+                } else {
+                    let mut s = shared.borrow_mut();
+                    s.decoration = decoration;
+                    eprintln!("wui: decorations: manager bound, mode not requested, the compositor draws the frame");
+                }
+            } else {
+                eprintln!("wui: decorations: no xdg_decoration_manager_v1, the compositor keeps its frame");
             }
             let t = wl_ffi::cstring(title)?;
             let a = wl_ffi::cstring(app_id)?;
@@ -454,6 +525,20 @@ impl Window {
             let _ = (self.lib.display_flush)(self.display);
         }
         self.shared.borrow_mut().maximized = on;
+    }
+
+    pub fn set_minimized(&self) {
+        let (toplevel, version) = {
+            let s = self.shared.borrow();
+            if s.toplevel.is_null() {
+                return;
+            }
+            (s.toplevel, unsafe { (self.lib.proxy_get_version)(s.toplevel) })
+        };
+        unsafe {
+            (self.lib.proxy_marshal_flags)(toplevel, 13, std::ptr::null(), version, 0);
+            let _ = (self.lib.display_flush)(self.display);
+        }
     }
 
     pub fn focused(&self) -> bool {
@@ -818,6 +903,16 @@ unsafe extern "C" fn surface_leave(data: *mut c_void, _surface: *mut Proxy, outp
 unsafe extern "C" fn noop_preferred_scale(_d: *mut c_void, _s: *mut Proxy, _factor: i32) {}
 unsafe extern "C" fn noop_preferred_transform(_d: *mut c_void, _s: *mut Proxy, _t: u32) {}
 
+unsafe extern "C" fn decoration_configure(data: *mut c_void, _decoration: *mut Proxy, mode: u32) { unsafe {
+    let s = shared(data);
+    s.borrow_mut().decorations = mode as i32;
+    if mode == 1 {
+        eprintln!("wui: decorations: client_side");
+    } else {
+        eprintln!("wui: decorations: server_side (the compositor draws the frame)");
+    }
+}}
+
 unsafe extern "C" fn toplevel_close(data: *mut c_void, _toplevel: *mut Proxy) { unsafe {
     let s = shared(data);
     s.borrow_mut().closed = true;
@@ -897,6 +992,7 @@ pub const WANT_WL_COMPOSITOR: u32 = 4;
 pub const WANT_WL_SHM: u32 = 1;
 pub const WANT_WL_OUTPUT: u32 = 2;
 pub const WANT_WL_SEAT: u32 = 5;
+pub const WANT_DECORATION: u32 = 1;
 
 pub const WANT_XDG_WM_BASE: u32 = 6;
 
@@ -906,6 +1002,7 @@ struct WindowListeners {
     seat: wl_ffi::SeatListener,
     output: wl_ffi::OutputListener,
     surface: wl_ffi::SurfaceListener,
+    decoration: wl_ffi::ToplevelDecorationListener,
     xdg_surface: wl_ffi::XdgSurfaceListener,
     toplevel: wl_ffi::ToplevelListener,
 }
@@ -952,6 +1049,7 @@ fn build_listeners() -> WindowListeners {
             preferred_buffer_scale: Some(noop_preferred_scale),
             preferred_buffer_transform: Some(noop_preferred_transform),
         },
+        decoration: wl_ffi::ToplevelDecorationListener { configure: Some(decoration_configure) },
         xdg_surface: wl_ffi::XdgSurfaceListener { configure: Some(xdg_surface_configure) },
         
         toplevel: wl_ffi::ToplevelListener {
@@ -1217,12 +1315,15 @@ unsafe extern "C" fn pointer_motion(data: *mut c_void, _pointer: *mut Proxy, _ti
 unsafe extern "C" fn pointer_button(
     data: *mut c_void,
     _pointer: *mut Proxy,
-    _serial: u32,
+    serial: u32,
     _time: u32,
     button: u32,
     state: u32,
 ) { unsafe {
     let s = shared(data);
+    // A move or a popup grab needs the serial of the press that started it, so
+    // every button records it, not only the one that begins a drag.
+    s.borrow_mut().last_button_serial = serial;
     let b = match button {
         0x110 => MouseButton::Left,
         0x111 => MouseButton::Right,
