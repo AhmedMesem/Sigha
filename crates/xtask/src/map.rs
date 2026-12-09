@@ -35,78 +35,89 @@ use std::path::{Path, PathBuf};
 thread_local! {
     /// One buffered writer for the whole run: a page of text is a few thousand
     /// lines, and a line at a time is a syscall at a time.
-    static OUT: RefCell<std::io::BufWriter<std::io::Stdout>> =
+    pub(crate) static OUT: RefCell<std::io::BufWriter<std::io::Stdout>> =
         RefCell::new(std::io::BufWriter::new(std::io::stdout()));
 }
 
 /// Print one line. A closed pipe is not an error - `map | head` is how this is
 /// meant to be read - so the first failed write ends the run quietly.
 macro_rules! out {
-    ($($arg:tt)*) => {{
-        let written = OUT.with(|o| writeln!(o.borrow_mut(), $($arg)*));
-        if written.is_err() {
-            std::process::exit(0);
-        }
-    }};
+    () => {
+        crate::map::emit(format_args!(""))
+    };
+    ($($arg:tt)*) => {
+        crate::map::emit(format_args!($($arg)*))
+    };
 }
+
+/// The one place a line is written, so the macro works from any module without
+/// the caller importing `Write`.
+pub(crate) fn emit(args: std::fmt::Arguments<'_>) {
+    let written = OUT.with(|o| writeln!(&mut *o.borrow_mut(), "{args}"));
+    if written.is_err() {
+        std::process::exit(0);
+    }
+}
+
+pub(crate) use out;
 
 /// One package, as its manifest declares it.
-struct Package {
-    name: String,
-    dir: PathBuf,
-    lib: Option<PathBuf>,
-    bins: Vec<PathBuf>,
-    deps: Vec<Dep>,
+pub(crate) struct Package {
+    pub(crate) name: String,
+    pub(crate) dir: PathBuf,
+    pub(crate) lib: Option<PathBuf>,
+    pub(crate) bins: Vec<PathBuf>,
+    pub(crate) deps: Vec<Dep>,
 }
 
-struct Dep {
-    alias: String,
-    path: Option<String>,
-    section: String,
+pub(crate) struct Dep {
+    pub(crate) alias: String,
+    pub(crate) path: Option<String>,
+    pub(crate) section: String,
 }
 
 /// One module in the tree the compiler sees.
-struct ModNode {
-    name: String,
-    path: String,
-    file: PathBuf,
-    start: usize,
-    end: usize,
-    inline: bool,
-    cfg: Option<String>,
-    children: Vec<ModNode>,
+pub(crate) struct ModNode {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) file: PathBuf,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) inline: bool,
+    pub(crate) cfg: Option<String>,
+    pub(crate) children: Vec<ModNode>,
     /// Lines of this module itself, excluding inline modules nested in it.
-    own: usize,
+    pub(crate) own: usize,
     /// Lines of this module and everything under it.
-    sub: usize,
+    pub(crate) sub: usize,
 }
 
 /// A public item found on one line.
-struct Sym {
-    file: PathBuf,
-    line: usize,
-    kind: &'static str,
-    name: String,
-    vis: String,
-    module: String,
-    test: bool,
+pub(crate) struct Sym {
+    pub(crate) file: PathBuf,
+    pub(crate) line: usize,
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
+    pub(crate) vis: String,
+    pub(crate) module: String,
+    pub(crate) test: bool,
 }
 
 /// One file, read and masked once. Every reading below shares this, so the tree
 /// is read from disk once per run however many sections are printed.
-struct Source {
-    text: String,
-    masked: String,
-    lines: usize,
+pub(crate) struct Source {
+    pub(crate) text: String,
+    pub(crate) masked: String,
+    pub(crate) lines: usize,
 }
 
 #[derive(Default)]
-struct Sources {
-    map: HashMap<PathBuf, Source>,
+pub(crate) struct Sources {
+    pub(crate) map: HashMap<PathBuf, Source>,
 }
 
 impl Sources {
-    fn get(&mut self, path: &Path) -> &Source {
+    pub(crate) fn get(&mut self, path: &Path) -> &Source {
         if !self.map.contains_key(path) {
             let text = fs::read_to_string(path).unwrap_or_default();
             let masked = mask(&text);
@@ -117,15 +128,15 @@ impl Sources {
     }
 }
 
-struct Tree {
-    root: PathBuf,
-    packages: Vec<Package>,
+pub(crate) struct Tree {
+    pub(crate) root: PathBuf,
+    pub(crate) packages: Vec<Package>,
     /// (from, to, manifest section, the name it is imported under)
-    edges: Vec<(String, String, String, String)>,
+    pub(crate) edges: Vec<(String, String, String, String)>,
     /// One entry per tree root: (package, lib or binary target).
-    modules: Vec<(String, ModNode)>,
+    pub(crate) modules: Vec<(String, ModNode)>,
     /// Module regions per file, so a line can be named by the module holding it.
-    by_file: HashMap<PathBuf, Vec<(usize, usize, String, bool)>>,
+    pub(crate) by_file: HashMap<PathBuf, Vec<(usize, usize, String, bool)>>,
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -149,7 +160,7 @@ fn usage() {
     eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
 }
 
-fn root_of(args: &[String]) -> PathBuf {
+pub(crate) fn root_of(args: &[String]) -> PathBuf {
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--root" {
@@ -162,7 +173,7 @@ fn root_of(args: &[String]) -> PathBuf {
     crate::repo_root().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
 
-fn rel(root: &Path, p: &Path) -> String {
+pub(crate) fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
 
@@ -607,7 +618,7 @@ fn record_regions(node: &ModNode, test: bool, out: &mut HashMap<PathBuf, Vec<(us
     }
 }
 
-fn module_at(tree: &Tree, file: &Path, line: usize) -> (String, bool) {
+pub(crate) fn module_at(tree: &Tree, file: &Path, line: usize) -> (String, bool) {
     let Some(list) = tree.by_file.get(file) else { return (String::new(), false) };
     let mut best: Option<(usize, &str, bool)> = None;
     for (start, end, path, test) in list {
@@ -692,7 +703,7 @@ fn impl_target(header: &str) -> Option<String> {
     Some(name.rsplit("::").next().unwrap_or(&name).to_string())
 }
 
-fn symbols_in(tree: &Tree, src: &mut Sources, file: &Path, out: &mut Vec<Sym>) {
+pub(crate) fn symbols_in(tree: &Tree, src: &mut Sources, file: &Path, out: &mut Vec<Sym>) {
     let source = src.get(file);
     let mut depth: i32 = 0;
     let mut impls: Vec<(i32, String)> = Vec::new();
@@ -732,7 +743,7 @@ fn symbols_in(tree: &Tree, src: &mut Sources, file: &Path, out: &mut Vec<Sym>) {
 
 // ---------------------------------------------------------------- reading
 
-fn read_tree(root: &Path) -> (Tree, Sources) {
+pub(crate) fn read_tree(root: &Path) -> (Tree, Sources) {
     let mut src = Sources::default();
     let mut packages = Vec::new();
     for path in manifests(root) {
@@ -809,7 +820,7 @@ fn read_tree(root: &Path) -> (Tree, Sources) {
 
 /// Every file a tree reaches, plus every `.rs` under a package's `src` that no
 /// `mod` reaches, so a dead file's items are still findable.
-fn tree_files(tree: &Tree, src: &mut Sources) -> Vec<PathBuf> {
+pub(crate) fn tree_files(tree: &Tree, src: &mut Sources) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     fn collect(node: &ModNode, out: &mut Vec<PathBuf>) {
         if !out.contains(&node.file) {
@@ -1023,7 +1034,7 @@ fn find(args: &[String]) -> i32 {
 
 /// Whether `name` appears in `line` as a whole word, so `path` does not match
 /// `paths` or `normalize_path`.
-fn mentions(line: &str, name: &str) -> bool {
+pub(crate) fn mentions(line: &str, name: &str) -> bool {
     let b = line.as_bytes();
     let n = name.as_bytes();
     if n.is_empty() || b.len() < n.len() {
