@@ -358,6 +358,10 @@ jobs:
           done
           install -m 644 assets/icons/hicolor/256x256/apps/sigha.png "$appdir/sigha.png"
           ln -s usr/bin/sigha "$appdir/AppRun"
+          # the runner image ships no desktop-file-utils (checked against the image's own
+          # manifest for 22.04); landing.yml installs the same package for the same reason
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq desktop-file-utils
           desktop-file-validate "$appdir/sigha.desktop"
           ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run --no-appstream \
             "$appdir" "dist/sigha-$version-x86_64.AppImage"

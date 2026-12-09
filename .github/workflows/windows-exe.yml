@@ -36,28 +36,8 @@ env:
   RUST_VERSION: '1.100'
 
 jobs:
-  meta:
-    name: version, from the manifests
-    runs-on: ubuntu-22.04
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: the version this night is building
-        id: version
-        run: |
-          set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
-          if [ -z "$version" ]; then
-            echo "::error::no version line in Cargo.toml"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
   windows:
     name: windows (.exe) - not ready, see the comment at the top of this file
-    needs: meta
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
