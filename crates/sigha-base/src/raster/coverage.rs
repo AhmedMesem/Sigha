@@ -346,6 +346,10 @@ pub fn fill_edges_bbox_rule(
     Coverage { x: px0, y: py0, w: bw, h: bh, data: cov }
 }
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,7 +360,8 @@ mod tests {
     }
 
     fn at(c: &Coverage, x: u32, y: u32) -> u8 {
-        c.data[(y - c.y) as usize * c.w as usize + (x - c.x) as usize]
+        let ix = (y - c.y) as usize * c.w as usize + (x - c.x) as usize;
+        *c.data.get(ix).expect("the sample point is inside the tile")
     }
 
     /// A rectangle on the pixel grid covers whole pixels and nothing else: the
@@ -395,7 +400,8 @@ mod tests {
         let edges = poly_edges(&[&pts[..]], 1.0, 0.0, 0.0);
         let c = fill_edges_bbox(&edges, 32, 32, 0.0, 0.0);
         let mass = |y: u32| -> u32 {
-            (0..c.w).map(|i| c.data[(y - c.y) as usize * c.w as usize + i as usize] as u32).sum()
+            let row = (y - c.y) as usize * c.w as usize;
+        (0..c.w).map(|i| *c.data.get(row + i as usize).expect("the row is inside the tile") as u32).sum()
         };
         let first = mass(8);
         for y in 9..19 {
@@ -470,7 +476,8 @@ mod tests {
                 .collect();
             let tris: Vec<Triangle> = (0..n)
                 .map(|i| {
-                    let (p, q) = (ring[i], ring[(i + 1) % n]);
+                    let p = ring.get(i).copied().expect("the ring point");
+                    let q = ring.get((i + 1) % n).copied().expect("the next ring point");
                     Triangle::new(Pt::new(p.0, p.1), Pt::new(cx, cy), Pt::new(q.0, q.1)).expect("a triangle").0
                 })
                 .collect();
@@ -580,7 +587,7 @@ mod tests {
     fn a_quad_blended_per_triangle_loses_its_diagonal() {
         let (x0, y0) = (8.0f32, 8.0f32);
         let (x1, y1) = (28.0f32, 28.0f32);
-        let (nx, ny) = (-0.70711f32, 0.70711f32);
+        let (nx, ny) = (-std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
         let a = (x0 + nx * 0.5, y0 + ny * 0.5);
         let b = (x0 - nx * 0.5, y0 - ny * 0.5);
         let c = (x1 - nx * 0.5, y1 - ny * 0.5);
@@ -603,7 +610,7 @@ mod tests {
             if x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h {
                 0.0
             } else {
-                c.data[((y - c.y) * c.w + (x - c.x)) as usize] as f32 / 255.0
+                *c.data.get(((y - c.y) * c.w + (x - c.x)) as usize).expect("the sample point is inside the tile") as f32 / 255.0
             }
         };
         for y in [12u32, 20, 24] {
@@ -627,7 +634,7 @@ mod tests {
     fn a_tile_built_from_the_span_origin_holds_what_the_absolute_one_holds() {
         let (x0, y0) = (8.0f32, 8.0f32);
         let (x1, y1) = (28.0f32, 28.0f32);
-        let (nx, ny) = (-0.70711f32, 0.70711f32);
+        let (nx, ny) = (-std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
         let mk = |p: (f32, f32)| crate::raster::Pt::new(p.0, p.1);
         let t = crate::raster::Triangle::new(
             mk((x0 + nx * 0.5, y0 + ny * 0.5)),
@@ -650,7 +657,7 @@ mod tests {
             if x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h {
                 0.0
             } else {
-                c.data[((y - c.y) * c.w + (x - c.x)) as usize] as f32 / 255.0
+                *c.data.get(((y - c.y) * c.w + (x - c.x)) as usize).expect("the sample point is inside the tile") as f32 / 255.0
             }
         };
         let (mut ta, mut tb) = (0.0f32, 0.0f32);
@@ -677,10 +684,10 @@ mod tests {
         let nz = fill_edges_rule(&edges, 8, 8, 0.0, 0.0, Rule::NonZero);
         let eo = fill_edges_rule(&edges, 8, 8, 0.0, 0.0, Rule::EvenOdd);
         // (4,4) is inside both loops: winding 2 keeps it filled, parity 2 makes it a hole.
-        assert_eq!(nz[4 * 8 + 4], 255, "nonzero fills the inner loop");
-        assert_eq!(eo[4 * 8 + 4], 0, "even-odd leaves it empty");
+        assert_eq!(nz.get(4 * 8 + 4).copied(), Some(255), "nonzero fills the inner loop");
+        assert_eq!(eo.get(4 * 8 + 4).copied(), Some(0), "even-odd leaves it empty");
         // (1,1) is inside the outer loop only: both rules fill it.
-        assert_eq!(nz[1 * 8 + 1], 255, "nonzero fills the ring");
-        assert_eq!(eo[1 * 8 + 1], 255, "even-odd fills the ring");
+        assert_eq!(nz.get(1 * 8 + 1).copied(), Some(255), "nonzero fills the ring");
+        assert_eq!(eo.get(1 * 8 + 1).copied(), Some(255), "even-odd fills the ring");
     }
 }

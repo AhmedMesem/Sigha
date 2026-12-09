@@ -394,6 +394,10 @@ impl Scene {
     }
 }
 
+// expect_used and panic are allowed in this module's tests because each one
+// carries a message that says what failed; unwrap_used and indexing_slicing are
+// not allowed here, and the sites that had them check instead.
+#[allow(clippy::expect_used, clippy::panic)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,7 +599,7 @@ mod tests {
         };
         let world = scene.world_positions(0.0);
         assert_eq!(world.len(), 2, "one list per object");
-        assert_eq!(world[0].len(), 4);
-        assert_eq!(world[1][0].z, -2.0);
+        assert_eq!(world.first().expect("one list per object").len(), 4);
+        assert_eq!(world.get(1).and_then(|o| o.first()).expect("a second object").z, -2.0);
     }
 }
