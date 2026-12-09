@@ -83,6 +83,12 @@ fn is_bmp(b: &[u8], total: Option<usize>) -> bool {
     }
 }
 
+/// The one-line constructor for a `Sniff`, so a rule reads as a name and three
+/// facts rather than a struct literal.
+fn sn(kind: &'static str, format: &'static str, ext: &'static str) -> Sniff {
+    Sniff { kind, format, ext }
+}
+
 fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     let s = |kind, format, ext| Some(Sniff { kind, format, ext });
     if b.starts_with(b"%PDF-") {
@@ -143,8 +149,8 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.len() >= 9 && b.starts_with(b"FLV") && b[3] == 1 {
         return s("video", "FLV", "flv");
     }
-    if b.len() >= 12 && &b[4..8] == b"ftyp" {
-        return s("video", "MP4", "mp4");
+    if b.len() >= 12 && b.get(4..8) == Some(&b"ftyp"[..]) {
+        return Some(iso_bmff(b));
     }
     
     if let Some(layout) = crate::codecs::media::container::mpegts::detect(b) {
@@ -228,6 +234,118 @@ fn is_hevc_unit(b0: u8, b1: u8) -> bool {
     matches!(b0, 0x40 | 0x42 | 0x44) && b1 & 0x07 == 1
 }
 
+/// The brand a `ftyp` box declares, which is what tells a HEIF photo or an AVIF
+/// from an MP4.
+///
+/// Every `ftyp` file used to be named MP4, and that was wrong in a way a person
+/// can see: a HEIF photo went to the MP4 reader and the answer named MP4 back at
+/// them. The major brand decides; the compatible-brand list is consulted only
+/// when the major brand is one of the generic ones, because a file that says
+/// `mif1` and lists `heic` among its brands is a HEIF.
+fn iso_bmff(b: &[u8]) -> Sniff {
+    let major = b.get(8..12).unwrap_or(b"????");
+    let mut brands: Vec<&[u8]> = vec![major];
+    {
+        let size = le32(b, 0);
+        let end = (size as usize).min(b.len());
+        let mut i = 16usize;
+        while i + 4 <= end {
+            match b.get(i..i + 4) {
+                Some(x) => brands.push(x),
+                None => break,
+            }
+            i += 4;
+        }
+    }
+    const HEIF: [&[u8]; 10] = [b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"msf1"];
+    const AVIF: [&[u8]; 2] = [b"avif", b"avis"];
+    const MP4A: [&[u8]; 4] = [b"M4A ", b"M4B ", b"M4P ", b"F4A "];
+    const THREE: [&[u8]; 17] = [
+        b"3gp1", b"3gp2", b"3gp3", b"3gp4", b"3gp5", b"3gp6", b"3gp7", b"3gp8",
+        b"3gp9", b"3ge6", b"3ge7", b"3gg6", b"3gr6", b"3gs6", b"3g2a", b"3g2b",
+        b"3g2c",
+    ];
+    const QT: [&[u8]; 1] = [b"qt  "];
+    const MP4: [&[u8]; 12] = [
+        b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"iso8", b"mp41", b"mp42",
+        b"avc1", b"dash", b"M4V ", b"f4v ",
+    ];
+    // The major brand decides. A real AVIF lists `mif1` among its compatible
+    // brands, so reading the compatible list first would call every AVIF a
+    // HEIF; the compatible list is only for a major brand this build cannot
+    // place.
+    let place = |brand: &[u8]| -> Option<Sniff> {
+        if AVIF.contains(&brand) {
+            return Some(sn("image", "AVIF", "avif"));
+        }
+        if HEIF.contains(&brand) {
+            return Some(sn("image", "HEIF", "heic"));
+        }
+        if MP4A.contains(&brand) {
+            return Some(sn("audio", "MP4 audio", "m4a"));
+        }
+        if THREE.contains(&brand) {
+            return Some(sn("video", "3GPP", "3gp"));
+        }
+        if QT.contains(&brand) {
+            return Some(sn("video", "QuickTime", "mov"));
+        }
+        if MP4.contains(&brand) {
+            return Some(sn("video", "MP4", "mp4"));
+        }
+        None
+    };
+    if let Some(found) = place(major) {
+        return found;
+    }
+    for brand in brands.iter().skip(1) {
+        if let Some(found) = place(brand) {
+            return found;
+        }
+    }
+    // A brand this build does not know is an ISO base media file and nothing
+    // more specific: naming it MP4 would be the same guess that started this.
+    sn("video", "ISO base media", "mp4")
+}
+
+/// Formats whose first bytes this build can name and cannot read.
+///
+/// The sentence a person used to get for these said the name was not a format
+/// this build knows, which is a claim about the world. The truth is a claim
+/// about this build, and only a reader that recognised the bytes can make it.
+/// Recognition is not reading: nothing here decodes a byte of any of them.
+pub fn unreadable_format(b: &[u8]) -> Option<&'static str> {
+    let starts = |p: &[u8]| b.len() >= p.len() && b.get(..p.len()) == Some(p);
+    if starts(b"8BPS") {
+        return Some("Photoshop document");
+    }
+    if b.len() >= 2 && b.get(0) == Some(&0xFF) && b.get(1) == Some(&0x0A) {
+        return Some("JPEG XL");
+    }
+    if starts(b"MThd") {
+        return Some("MIDI");
+    }
+    if starts(b"7z\xBC\xAF\x27\x1C") {
+        return Some("7-Zip archive");
+    }
+    if starts(b"Rar!\x1A\x07") {
+        return Some("RAR archive");
+    }
+    if starts(b"\xFD7zXZ\x00") {
+        return Some("XZ stream");
+    }
+    if starts(b"\x28\xB5\x2F\xFD") {
+        return Some("Zstandard stream");
+    }
+    if starts(b"BZh") && b.get(3).is_some_and(|c| (b'1'..=b'9').contains(c)) {
+        return Some("bzip2 stream");
+    }
+    if starts(b"SQLite format 3\x00") {
+        return Some("SQLite database");
+    }
+    None
+}
+
 fn looks_like_text(b: &[u8]) -> bool {
     if b.is_empty() {
         return false;
@@ -253,6 +371,18 @@ pub struct Identified {
 }
 
 impl Identified {
+    /// The format these bytes are, when this build can name it and not read it.
+    ///
+    /// Only asked when nothing else was identified: a file that is a real
+    /// format with a reader never reaches this, and the answer is a name, not a
+    /// route.
+    pub fn unreadable(&self) -> Option<&'static str> {
+        if self.sniff.is_some() {
+            return None;
+        }
+        unreadable_format(&self.head)
+    }
+
     
     pub fn kind(&self, hint: &str) -> Option<&'static str> {
         
@@ -394,6 +524,78 @@ fn looks_utf16(b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `ftyp` box: size, tag, major brand, minor version, compatible brands.
+    fn ftyp(major: &[u8; 4], compat: &[&[u8; 4]]) -> Vec<u8> {
+        let mut b = Vec::new();
+        let size = 16 + 4 * compat.len() as u32;
+        b.extend_from_slice(&size.to_be_bytes());
+        b.extend_from_slice(b"ftyp");
+        b.extend_from_slice(major);
+        b.extend_from_slice(&0u32.to_be_bytes());
+        for c in compat {
+            b.extend_from_slice(*c);
+        }
+        b
+    }
+
+    #[test]
+    fn a_heif_photo_is_named_heif_and_not_mp4() {
+        let b = ftyp(b"heic", &[b"mif1", b"heic"]);
+        let got = sniff_bytes(&b).expect("it is recognised");
+        assert_eq!(got.format, "HEIF", "the brand says HEIF");
+        assert_eq!(got.ext, "heic");
+        assert_eq!(got.kind, "image", "a photo is an image, not a video");
+    }
+
+    #[test]
+    fn an_avif_is_named_avif_and_a_generic_brand_is_not_called_mp4() {
+        let avif = sniff_bytes(&ftyp(b"avif", &[b"mif1", b"avif"])).expect("recognised");
+        assert_eq!(avif.format, "AVIF");
+        assert_eq!(avif.kind, "image");
+        // A brand this build does not know is an ISO base media file. Naming it
+        // MP4 would be the guess that put a HEIF photo through the MP4 reader.
+        let odd = sniff_bytes(&ftyp(b"zzzz", &[])).expect("recognised");
+        assert_eq!(odd.format, "ISO base media");
+        assert_ne!(odd.format, "MP4");
+        // And a real MP4 brand is still MP4, so the fix did not cost the name.
+        assert_eq!(sniff_bytes(&ftyp(b"isom", &[b"isom"])).expect("recognised").format, "MP4");
+    }
+
+    #[test]
+    fn mp4_audio_and_3gpp_are_named_by_their_brands() {
+        assert_eq!(sniff_bytes(&ftyp(b"M4A ", &[])).expect("recognised").ext, "m4a");
+        assert_eq!(sniff_bytes(&ftyp(b"M4A ", &[])).expect("recognised").kind, "audio");
+        let three = sniff_bytes(&ftyp(b"3gp4", &[])).expect("recognised");
+        assert_eq!(three.format, "3GPP");
+        assert_eq!(three.ext, "3gp");
+    }
+
+    #[test]
+    fn a_format_this_build_cannot_read_is_recognised_by_name() {
+        // Each of these used to answer that the name was not a format this
+        // build knows, which is a claim about the world rather than about the
+        // build. The bytes say which format it is; only the reader is missing.
+        let cases: [(&[u8], &str); 9] = [
+            (b"8BPS\x00\x01", "Photoshop document"),
+            (b"\xFF\x0A\x00\x00", "JPEG XL"),
+            (b"MThd\x00\x00\x00\x06", "MIDI"),
+            (b"7z\xBC\xAF\x27\x1C\x00", "7-Zip archive"),
+            (b"Rar!\x1A\x07\x00", "RAR archive"),
+            (b"\xFD7zXZ\x00\x00", "XZ stream"),
+            (b"\x28\xB5\x2F\xFD\x00", "Zstandard stream"),
+            (b"BZh9\x00", "bzip2 stream"),
+            (b"SQLite format 3\x00", "SQLite database"),
+        ];
+        for (bytes, name) in cases {
+            assert_eq!(unreadable_format(bytes), Some(name), "{name} is named from its bytes");
+            assert!(
+                sniff_bytes(bytes).is_none(),
+                "{name} has no reader, so nothing may claim a route for it"
+            );
+        }
+        assert_eq!(unreadable_format(b"\x89PNG\r\n\x1a\n"), None, "a readable format is not on this list");
+    }
 
     #[test]
     fn an_ac3_file_is_named_as_ac3() {

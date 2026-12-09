@@ -19,6 +19,16 @@ pub enum RefusalKind {
     Unidentified { name_ext: String },
     
     NotImplemented { from_ext: String, from_kind: String, to_ext: String },
+
+    /// The bytes are a format this build recognises and has no reader for.
+    ///
+    /// This is not `Unidentified`: the file was identified, and saying the name
+    /// is not a format this build knows is a claim about the world when the
+    /// truth is a claim about this build. It is not `Unreadable` either: that
+    /// one says the file may be damaged or not what its name says, and here the
+    /// file is exactly what it says it is. Recognition is not reading: nothing
+    /// in this build decodes these bytes.
+    RecognisedNotCarried { format: String, name_ext: String },
     
     EmptyDocument,
     

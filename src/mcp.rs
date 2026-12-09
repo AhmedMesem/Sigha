@@ -389,6 +389,7 @@ fn refusal_word(kind: &RefusalKind) -> &'static str {
         RefusalKind::InputNotFound => "input_not_found",
         RefusalKind::Unidentified { .. } => "unidentified",
         RefusalKind::NotImplemented { .. } => "not_implemented",
+        RefusalKind::RecognisedNotCarried { .. } => "recognised_not_carried",
         RefusalKind::EmptyDocument => "empty_document",
         RefusalKind::NoTextFound => "no_text_found",
         RefusalKind::ToolMissing { .. } => "tool_missing",

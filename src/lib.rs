@@ -892,6 +892,21 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             (k, note)
         }
         None => {
+            // Recognised and not carried is not the same sentence as not
+            // recognised. The bytes say what the file is; only the reader is
+            // missing, and the refusal says which half is missing.
+            if let Some(name) = id.unreadable() {
+                return Err(Refusal::new(
+                    RefusalKind::RecognisedNotCarried {
+                        format: name.to_string(),
+                        name_ext: in_ext.clone(),
+                    },
+                    format!(
+                        "{}: this build recognised this file as {} by its first bytes, and has no reader for it, so nothing was written.",
+                        a.input, name
+                    ),
+                ));
+            }
             if hint == "unknown" {
                 return Err(Refusal::new(
                     RefusalKind::Unidentified { name_ext: in_ext.clone() },

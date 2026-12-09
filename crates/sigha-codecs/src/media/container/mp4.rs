@@ -274,7 +274,7 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
 
 pub fn tracks(d: &[u8]) -> Result<Vec<Track>> {
     let top = boxes(d, 0, d.len())?;
-    let moov = top.iter().find(|b| &b.ty == b"moov").ok_or_else(|| MediaError("mp4: no moov box".into()))?;
+    let moov = top.iter().find(|b| &b.ty == b"moov").ok_or_else(|| MediaError("ISO base media: no moov box, so the file has no movie header".into()))?;
     let mvhd = need(d, moov, b"mvhd")?;
     let movie_timescale = if d[mvhd.body] == 1 {
         u32be(d, mvhd.body + 20)?

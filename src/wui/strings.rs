@@ -759,6 +759,36 @@ pub fn refusal_words(lang: Lang, kind: &crate::RefusalKind) -> String {
         (Lang::Fa, R::LanguageDataMissing { lang }) => format!(
             "داده‌های زبان {lang} برای تشخیص متن نصب نیست و چیزی خوانده نشد."
         ),
+        (Lang::En, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "The bytes are {format}, which this build recognises and does not read yet. Nothing was written."
+        ),
+        (Lang::Ar, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "البايتات تدل على {format}، وهذه النسخة تتعرف عليه ولا تقرأه بعد. لم يُكتب شيء."
+        ),
+        (Lang::Fr, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Les octets sont du {format}, que cette version reconnaît et ne lit pas encore. Rien n'a été écrit."
+        ),
+        (Lang::De, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Die Bytes sind {format}, das dieser Build erkennt und noch nicht liest. Es wurde nichts geschrieben."
+        ),
+        (Lang::Es, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Los bytes son {format}, que esta compilación reconoce y todavía no lee. No se escribió nada."
+        ),
+        (Lang::Tr, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Baytlar {format}; bu derleme onu tanıyor ama henüz okumuyor. Hiçbir şey yazılmadı."
+        ),
+        (Lang::Ru, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Байты — это {format}; эта сборка распознаёт его, но пока не читает. Ничего не записано."
+        ),
+        (Lang::Uk, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Байти — це {format}; ця збірка розпізнає його, але поки не читає. Нічого не записано."
+        ),
+        (Lang::Fa, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "بایت‌ها {format} هستند؛ این نسخه آن را می‌شناسد ولی هنوز نمی‌خواند. چیزی نوشته نشد."
+        ),
+        (Lang::Pt, R::RecognisedNotCarried { format, name_ext: _ }) => format!(
+            "Os bytes são {format}, que esta versão reconhece e ainda não lê. Nada foi escrito."
+        ),
         (Lang::En, R::Unreadable { kind }) => format!(
             "The file could not be read as {}. It may be damaged, or not what its name says.",
             format_name(lang, kind)
