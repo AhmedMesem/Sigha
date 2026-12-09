@@ -522,7 +522,17 @@ pub fn read(d: &[u8]) -> Result<Demux> {
                 }
             }
             match refusal(eff.stream_type) {
-                Some(why) => skipped.push(Skipped { pid: eff.pid, stream_type: eff.stream_type, why }),
+                Some(why) => {
+                    skipped.push(Skipped { pid: eff.pid, stream_type: eff.stream_type, why });
+                    // A sound stream this reader cannot parse still has to
+                    // appear in the list. Leaving it out made a file with an
+                    // AC-3 track look like a file with no sound at all, and the
+                    // conversion wrote a silent output and reported success. In
+                    // the list it is refused by name instead.
+                    if eff.kind == Kind::Audio {
+                        streams.push(eff);
+                    }
+                }
                 None => streams.push(eff),
             }
         }
