@@ -1,3 +1,6 @@
+// One exception for this file, which is the whole module: every index here is
+// bounded by the algorithm's own sizes (64 rounds, 16 words per block, and the
+// 4 or 8 state words), and no index comes from the input.
 #![allow(clippy::indexing_slicing)]
 
 const K256: [u32; 64] = [

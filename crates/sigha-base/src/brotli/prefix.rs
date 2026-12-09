@@ -11,7 +11,6 @@
 //! the next piece, and this module is proved against the reference decoder when
 //! that loop can decode a real stream, not by agreeing with itself.
 
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(dead_code)]
 
 use super::BrotliError;
