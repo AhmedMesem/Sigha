@@ -31,6 +31,10 @@ pub struct DemoOpts {
 
     /// The terminal instruments. Idle unless the command line asks for one.
     pub term: term_probe::ProbeOpts,
+
+    /// The file the command line named, opened as the tab in front once the
+    /// session is restored. None when the window was asked for on its own.
+    pub open: Option<String>,
 }
 
 impl Default for DemoOpts {
@@ -45,6 +49,7 @@ impl Default for DemoOpts {
             size_set: false,
             tick: None,
             term: term_probe::ProbeOpts::default(),
+            open: None,
         }
     }
 }
@@ -245,6 +250,12 @@ impl Shell {
         
         if opts.shot.is_none() && opts.bench.is_none() && std::env::var_os("SIGHA_DEMO").is_none() {
             demo.restore_session();
+        }
+        // A file named on the command line is the tab in front, so it goes after
+        // the restore: the restore puts the last session's tabs up, and the file
+        // the person asked for now must not be one of the ones behind them.
+        if let Some(path) = opts.open.clone() {
+            demo.open_tab(&path);
         }
         
         let clipboard = Clip::open();

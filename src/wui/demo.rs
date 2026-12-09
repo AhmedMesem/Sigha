@@ -2698,7 +2698,7 @@ impl Demo {
         );
     }
 
-    fn open_tab(&mut self, path: &str) {
+    pub(crate) fn open_tab(&mut self, path: &str) {
         self.open_tab_inner(path, true);
         self.save_session();
     }
