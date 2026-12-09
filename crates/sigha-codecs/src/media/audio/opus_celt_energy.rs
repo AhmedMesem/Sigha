@@ -100,6 +100,117 @@ pub const BAND_MEAN_Q4: [i8; 25] = [
     103, 100, 92, 85, 81, 77, 72, 70, 78, 75, 73, 71, 78, 74, 69, 72, 70, 74, 76, 71, 60, 60, 60, 60, 60,
 ];
 
+/// The three-entry code the format uses for a coarse energy symbol when the frame
+/// has two or more bits left but not the fifteen a Laplace value needs.
+pub const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
+
+/// The distribution the coarse energy symbols come from, as RFC 6716 section
+/// 4.3.2.1 defines it: "a Laplace distribution with separate parameters for each
+/// frame size in intra- and inter-frame modes". The section fixes the shape and
+/// the table fixes the two parameters per band; the decoder below is derived from
+/// those two facts and our own range decoder, not copied from anyone's procedure.
+///
+/// The distribution in words. `fs` is the probability that the value is zero, in
+/// units of one part in 32768. What is left, `32768 - fs`, is split evenly between
+/// the two tails, and each step further from zero multiplies the probability by
+/// `decay / 32768`:
+///
+///   P(0)  = fs / 32768
+///   P(+k) = P(-k) = (32768 - fs) / 32768 * (1 - decay / 32768) / 2 * (decay / 32768) ** (k - 1)
+///
+/// One thing this definition does not fix: the order in which the two tails are
+/// interleaved in the code space. This decoder alternates +1, -1, +2, -2, and the
+/// oracle comparison is what will confirm or refute that choice. UNVERIFIED: no
+/// frame decodes yet, so nothing in this module has been compared against real
+/// audio.
+pub const LAPLACE_TOTAL: u32 = 1 << 15;
+
+/// The symbol and the interval it occupies in the code space, for a value drawn
+/// uniformly from that space. Splitting this out from the range decoder is what
+/// makes the distribution testable by counting.
+pub fn laplace_symbol(value: u32, fs: u32, decay: u32) -> (i32, u32, u32) {
+    debug_assert!(value < LAPLACE_TOTAL);
+    debug_assert!(fs < LAPLACE_TOTAL);
+    debug_assert!(decay < LAPLACE_TOTAL);
+    if value < fs {
+        return (0, 0, fs);
+    }
+    let tail = LAPLACE_TOTAL - fs;
+    // One magnitude on one side: half the remaining mass, scaled by one step of
+    // the decay, which is what P(+1) above works out to.
+    let mut width = ((u64::from(tail) * u64::from(LAPLACE_TOTAL - decay)) >> 16) as u32;
+    let mut low = fs;
+    let mut magnitude: i32 = 1;
+    loop {
+        let high = (low + width).min(LAPLACE_TOTAL);
+        if value < high {
+            return (magnitude, low, high);
+        }
+        low = high;
+        let high = (low + width).min(LAPLACE_TOTAL);
+        if value < high {
+            return (-magnitude, low, high);
+        }
+        low = high;
+        if width == 0 || low >= LAPLACE_TOTAL {
+            // Rounding leaves a few values at the far end with no interval of
+            // their own; they belong to the last symbol rather than to nothing.
+            return (-magnitude, low.min(LAPLACE_TOTAL - 1), LAPLACE_TOTAL);
+        }
+        width = ((u64::from(width) * u64::from(decay)) >> 15) as u32;
+        magnitude += 1;
+    }
+}
+
+/// A frame's range decoder, seen as the source of coarse energy symbols.
+pub struct FrameSymbols<'a> {
+    decoder: crate::media::audio::opus_range::RangeDecoder<'a>,
+    budget_bits: u32,
+}
+
+impl<'a> FrameSymbols<'a> {
+    /// The budget is every bit the frame's own bytes could hold, which is what the
+    /// format counts against when it decides which of the three fallbacks applies.
+    pub fn new(buf: &'a [u8]) -> FrameSymbols<'a> {
+        FrameSymbols {
+            decoder: crate::media::audio::opus_range::RangeDecoder::new(buf),
+            budget_bits: (buf.len() as u32) * 8,
+        }
+    }
+
+    pub fn tell(&self) -> u32 {
+        self.decoder.tell()
+    }
+}
+
+impl EnergySymbols for FrameSymbols<'_> {
+    fn bits_left(&self) -> u32 {
+        self.budget_bits.saturating_sub(self.decoder.tell())
+    }
+
+    fn laplace(&mut self, fs: u32, decay: u32) -> i32 {
+        decode_laplace(&mut self.decoder, fs, decay)
+    }
+
+    fn small_energy(&mut self) -> i32 {
+        let k = self.decoder.icdf(&SMALL_ENERGY_ICDF, 2) as i32;
+        // The format's own mapping from the three-entry code to a value: 0, -1, +1.
+        (k >> 1) ^ -(k & 1)
+    }
+
+    fn one_bit(&mut self) -> bool {
+        self.decoder.bit_logp(1)
+    }
+}
+
+/// One coarse energy symbol, read through our range decoder.
+pub fn decode_laplace(decoder: &mut crate::media::audio::opus_range::RangeDecoder<'_>, fs: u32, decay: u32) -> i32 {
+    let value = decoder.decode(LAPLACE_TOTAL);
+    let (symbol, low, high) = laplace_symbol(value, fs, decay);
+    decoder.update(low, high, LAPLACE_TOTAL);
+    symbol
+}
+
 /// The time-domain prediction coefficient per frame size, in Q15: how much of the
 /// previous frame's energy for the same band carries into this one. Zero for an
 /// intra frame, which predicts from nothing in time.
@@ -229,6 +340,105 @@ mod tests {
         let means: Vec<u8> = BAND_MEAN_Q4.iter().map(|&mean| mean as u8).collect();
         assert_eq!(means.len(), 25, "one mean per band of the layout table plus padding");
         assert_eq!(fnv1a(means), 0x44bb_2b36_c745_91a6);
+    }
+
+    /// A whole frame's worth of coarse energy read out of real bytes: this says the
+    /// pieces fit together and that the decoder consumes what it reads. It says
+    /// nothing about whether the numbers are right, which is the oracle's job and
+    /// has not happened.
+    #[test]
+    fn a_frame_of_bytes_yields_one_energy_per_band() {
+        let bytes: Vec<u8> = (0..96u32).map(|i| (i * 37 % 251) as u8).collect();
+        let mut symbols = FrameSymbols::new(&bytes);
+        let mut energy = [0i32; 21];
+        decode_coarse_energy(&mut symbols, 3, true, 1, 21, &mut energy);
+        assert!(symbols.tell() > 9, "the decoder read past its first window");
+        for (band, value) in energy.iter().enumerate() {
+            assert!(
+                *value >= -(ENERGY_CEILING << ENERGY_FRACTION_BITS)
+                    && *value <= ENERGY_CEILING << ENERGY_FRACTION_BITS,
+                "band {band} left the clamp: {value}"
+            );
+        }
+    }
+
+    /// How many values of the code space each symbol gets, for a parameter pair.
+    fn counts(fs: u32, decay: u32) -> Vec<(i32, u32)> {
+        let mut out: Vec<(i32, u32)> = Vec::new();
+        for value in 0..LAPLACE_TOTAL {
+            let (symbol, _, _) = laplace_symbol(value, fs, decay);
+            match out.last_mut() {
+                Some((last, count)) if *last == symbol => *count += 1,
+                _ => out.push((symbol, 1)),
+            }
+        }
+        out
+    }
+
+    /// The distribution, checked by counting the code space rather than by
+    /// reading the formula back out of the code. With a zero probability of one
+    /// half and a decay of one half, the section's distribution gives exactly:
+    /// 16,384 values for zero, 4,096 for each of plus and minus one, 2,048 for
+    /// each of plus and minus two, 1,024 for three and 512 for four. Every one of
+    /// those is a hand calculation: 32,768 * 1/2, then 16,384 * 1/4, then halving
+    /// again at each step.
+    #[test]
+    fn the_symbol_probabilities_are_the_ones_the_section_states() {
+        let got = counts(16_384, 16_384);
+        let expected = [
+            (0, 16_384u32),
+            (1, 4_096),
+            (-1, 4_096),
+            (2, 2_048),
+            (-2, 2_048),
+            (3, 1_024),
+            (-3, 1_024),
+            (4, 512),
+            (-4, 512),
+        ];
+        for (symbol, count) in expected {
+            let found = got.iter().find(|(s, _)| *s == symbol).map(|(_, c)| *c).unwrap_or(0);
+            assert_eq!(found, count, "symbol {symbol}");
+        }
+        assert_eq!(got.iter().map(|(_, c)| *c).sum::<u32>(), LAPLACE_TOTAL, "the code space is covered exactly once");
+    }
+
+    /// A zero probability of one in 256 with the same decay: the zero symbol takes
+    /// 128 values, which is 32,768 / 256 by hand, and the first magnitude takes
+    /// 32,640 * 1/4 = 8,160 on each side.
+    #[test]
+    fn a_small_zero_probability_leaves_most_of_the_space_to_the_tails() {
+        let got = counts(128, 16_384);
+        assert_eq!(got.iter().find(|(s, _)| *s == 0).map(|(_, c)| *c), Some(128));
+        assert_eq!(got.iter().find(|(s, _)| *s == 1).map(|(_, c)| *c), Some(8_160));
+        assert_eq!(got.iter().find(|(s, _)| *s == -1).map(|(_, c)| *c), Some(8_160));
+        assert_eq!(got.iter().map(|(_, c)| *c).sum::<u32>(), LAPLACE_TOTAL);
+    }
+
+    /// The symbols' intervals have to tile the code space without a gap or an
+    /// overlap, or the range decoder's update would be given an interval that does
+    /// not contain the value it read.
+    #[test]
+    fn the_intervals_tile_the_code_space() {
+        for (fs, decay) in [(16_384u32, 16_384u32), (128, 16_384), (9_216, 4_160)] {
+            let (mut symbol, mut low, mut high) = laplace_symbol(0, fs, decay);
+            assert_eq!(low, 0, "the first interval starts at zero");
+            for value in 1..LAPLACE_TOTAL {
+                let (next_symbol, next_low, next_high) = laplace_symbol(value, fs, decay);
+                assert!(
+                    next_low <= value && value < next_high,
+                    "value {value} outside {next_low}..{next_high}"
+                );
+                if next_symbol != symbol {
+                    assert_eq!(next_low, high, "gap or overlap where the symbol changes at {value}");
+                }
+                assert!(next_low >= low, "the intervals move backwards at {value}");
+                symbol = next_symbol;
+                low = next_low;
+                high = next_high;
+            }
+            assert_eq!(high, LAPLACE_TOTAL, "the last interval ends at the top");
+        }
     }
 
     /// A scripted symbol source: it hands out the values it was given and counts
