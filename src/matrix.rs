@@ -697,14 +697,17 @@ mod tests {
         // no reader now route, six of them with nothing outside the build and
         // three through a program, and the pictures it reads are the ones this
         // build already writes.
-        assert_eq!(c.routed, 463);
+        // PDF to xlsx is one more offered cell, and it is in-tree: the table
+        // reader was in the library with no route to it until it was wired to
+        // the workbook writer, so the cell it adds is counted in both.
+        assert_eq!(c.routed, 464);
         // Audio used to answer yes or no, so ogg (Vorbis decoded, Opus not),
         // m4a, m4b and mka (AAC and MP3 decoded, PCM and FLAC copied, the rest
         // refused by name) were counted as unconditional: 8 cells leave
         // `direct` for `by_codec`. Opus itself decodes nothing, so its two
         // offered cells (wav, flac) leave `direct` for a listed refusal. That
         // is 10 out of `direct`, and the two that leave the in-tree total.
-        assert_eq!(c.direct, 199);
+        assert_eq!(c.direct, 200);
         assert_eq!(c.by_codec, 56);
         assert_eq!(c.refused_listed, 156);
         assert_eq!(c.refused_unlisted, 100);
@@ -827,7 +830,7 @@ mod tests {
         // 2244 cells, 454 routed, 109 refused and never listed, so 1681 have
         // no route at all. 396 of those are marked nonsense and 1285 are pairs
         // worth closing.
-        assert_eq!(c.gaps, 1285);
+        assert_eq!(c.gaps, 1284);
         assert_eq!(c.nonsense, 396);
     }
 

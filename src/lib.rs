@@ -355,6 +355,12 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         }
         ("pdf", "png") | ("pdf", "jpg") => vec![r("render pages", &[Rasterised])],
         ("pdf", "docx") | ("pdf", "odt") | ("pdf", "epub") | ("pdf", "rtf") | ("pdf", "pdf") => vec![doc()],
+        // A PDF becomes a workbook through its tables and nothing else: a cell
+        // is the one thing an xlsx can hold, so prose outside a grid, pictures
+        // and the page's own layout are left behind. The grid itself is
+        // reconstructed from painted lines, which is why this route costs both
+        // the text-only loss and the rebuilt structure.
+        ("pdf", "xlsx") => vec![r("tables", &[TextOnly, StructureRebuilt])],
         ("image", "txt") | ("image", "md") | ("image", "html") => {
             vec![r("OCR", &[TextOnly, RecognisedText])]
         }
@@ -1399,6 +1405,42 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             Ok(format!("{} -> {}  [{}{}{}]", a.input, out, note, flags, digits))
         }
         
+        // A table is the only thing on a PDF page this target can carry, so the
+        // tables are what is read: the reader refuses rather than guess when the
+        // rules do not close, and that refusal is the answer here too, because a
+        // workbook of cells placed by a guess is worse than no workbook.
+        ("pdf", "xlsx") => {
+            // The reader's own sentence is the refusal: it names which page had
+            // no text layer, or that the rules did not close. The kind is the
+            // general one and not `Unreadable` on purpose, because the repair
+            // path exists for files that did not parse, and a file whose grid
+            // did not close parsed perfectly well.
+            let tables = pdf_tables::read(&a.input)
+                .map_err(|e| Refusal::new(RefusalKind::Failed, format!("{}: {e}", a.input)))?;
+            let out = names.resolve(&a.input, &a.target, &out_ext)?;
+            let mut doc = Doc::new();
+            let mut cells = 0usize;
+            let notes: Vec<String> = tables.warnings.clone();
+            for t in tables.tables {
+                cells += t.rows().iter().map(|r| r.len()).sum::<usize>();
+                let mut block = t.block;
+                if let Block::Table { name, .. } = &mut block {
+                    // The sheet a table becomes is named for the table, so a
+                    // workbook of three tables has three tabs a reader can
+                    // recognise rather than Sheet1 to Sheet3.
+                    *name = Some(t.name);
+                }
+                doc.blocks.push(block);
+            }
+            let bytes = xlsx_write::write(&doc).map_err(Refusal::write_failed)?;
+            util::ensure_parent(&out).map_err(Refusal::write_failed)?;
+            util::write_new(&out, &bytes).map_err(Refusal::write_failed)?;
+            let mut note = format!("{} table(s), {cells} cells", doc.blocks.len());
+            if !notes.is_empty() {
+                note.push_str(&format!("; {}", notes.join("; ")));
+            }
+            Ok(format!("{} -> {}  [{note}]", a.input, out))
+        }
         ("docx", "pdf") | ("docx", "md") | ("docx", "html") | ("docx", "txt") | ("odt", "pdf")
         | ("docx", "odt") | ("odt", "odt") | ("epub", "odt") | ("rtf", "odt") | ("xlsx", "odt")
         | ("docx", "epub") | ("odt", "epub") | ("epub", "epub") | ("rtf", "epub") | ("xlsx", "epub")
