@@ -171,7 +171,23 @@ pub fn first_track_edit(d: &[u8]) -> Result<(u64, Option<u64>)> {
         return Ok((skip, take));
     }
     if mkv::is_mkv(d) {
-        return Ok((0, None));
+        // A Matroska file states its encoder delay in CodecDelay, in
+        // nanoseconds, and a decoder needs it in samples. It was read and
+        // thrown away here, which is why a Matroska file whose sound is MP3
+        // came back 1105 samples (25 ms) early: the MP3 frames carry no LAME
+        // tag of their own, so the container is the only place the number
+        // exists. A file that states no delay leaves it at zero rather than
+        // taking a constant from somewhere else.
+        let t = mkv::audio_tracks(d)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| MediaError("audio: the container has no audio track".into()))?;
+        let skip = if t.codec_delay_ns > 0 && t.sample_rate > 0.0 {
+            (t.codec_delay_ns as f64 * t.sample_rate / 1e9).round() as u64
+        } else {
+            0
+        };
+        return Ok((skip, None));
     }
     err("audio: a packed audio track is read from MP4 or MKV only")
 }
