@@ -184,10 +184,8 @@ fn cswap(swap: u8, a: Fe, b: Fe) -> (Fe, Fe) {
 
 fn from_bytes(bytes: &[u8; KEY]) -> Fe {
     let mut words = [0u64; 4];
-    for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
-        let mut eight = [0u8; 8];
-        eight.copy_from_slice(chunk);
-        *word = u64::from_le_bytes(eight);
+    for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *word = u64::from_le_bytes(*chunk);
     }
     let [w0, w1, w2, w3] = words;
     // §5: the top bit of the last byte is not part of the coordinate. Dropping
@@ -246,8 +244,8 @@ fn to_bytes(f: Fe) -> [u8; KEY] {
         (l3 >> 39) | (l4 << 12),
     ];
     let mut out = [0u8; KEY];
-    for (chunk, word) in out.chunks_exact_mut(8).zip(words.iter()) {
-        chunk.copy_from_slice(&word.to_le_bytes());
+    for (chunk, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(words.iter()) {
+        *chunk = word.to_le_bytes();
     }
     out
 }

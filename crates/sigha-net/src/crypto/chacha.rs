@@ -76,8 +76,8 @@ pub fn block(key: &[u8; KEY], counter: u32, nonce: &[u8; NONCE]) -> [u8; BLOCK] 
     }
     let mixed: [u32; 16] = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15];
     let mut out = [0u8; BLOCK];
-    for (chunk, (sum, start)) in out.chunks_exact_mut(4).zip(mixed.iter().zip(state.iter())) {
-        chunk.copy_from_slice(&sum.wrapping_add(*start).to_le_bytes());
+    for (chunk, (sum, start)) in out.as_chunks_mut::<4>().0.iter_mut().zip(mixed.iter().zip(state.iter())) {
+        *chunk = sum.wrapping_add(*start).to_le_bytes();
     }
     out
 }

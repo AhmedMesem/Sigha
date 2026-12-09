@@ -354,9 +354,13 @@ fn mul_point(g: &Group, k: &[u8], base: &Jacobian) -> Result<Jacobian, Error> {
     Ok(acc)
 }
 
+/// An affine point as its two coordinates, each a field element of the curve's
+/// width in big-endian bytes.
+type Affine = (Vec<u8>, Vec<u8>);
+
 /// The affine point a Jacobian one names, or None for the point at infinity. This
 /// is where the one inversion of a scalar multiplication is spent.
-fn to_affine(g: &Group, a: &Jacobian) -> Result<Option<(Vec<u8>, Vec<u8>)>, Error> {
+fn to_affine(g: &Group, a: &Jacobian) -> Result<Option<Affine>, Error> {
     if a.is_infinity() {
         return Ok(None);
     }
