@@ -634,3 +634,109 @@ mod tests {
         assert!(e.to_string().contains("Matroska"), "{}", e);
     }
 }
+
+/// The sound of an AVI, read.
+///
+/// An AVI keeps its sound as bare frames with the config in the format chunk,
+/// so nothing here could open one at all: cutting a clip out of an .avi failed
+/// with "unrecognized audio format" even when the sound was AAC. The fixture is
+/// built here rather than checked in: the AVI writer takes a reader's own
+/// description of a file, and the sound comes from the MP3 the tree already
+/// keeps for its decoder tests.
+#[cfg(test)]
+mod avi_sound_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+    use crate::media::container::avi::{Demux, Kind, Packet};
+
+    fn mp3_bytes() -> Vec<u8> {
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp3");
+        std::fs::read(p).expect("the reference mp3 the decoder tests use")
+    }
+
+    fn avi_with_mp3(bytes: &[u8]) -> Vec<u8> {
+        let stream = crate::media::container::avi::Stream {
+            number: 1,
+            kind: Kind::Audio,
+            label: "mp3",
+            handler: [0x55, 0, 0, 0],
+            time_base: (1, 25),
+            start: 0,
+            length: 1,
+            sample_rate: 44100,
+            block_align: 0,
+            bits: 0,
+            width: 0,
+            height: 0,
+            avg_bytes_per_sec: 16000,
+            compression: [0; 4],
+            format_tag: 0x55,
+            channels: 1,
+            config: Vec::new(),
+        };
+        let video = crate::media::container::avi::Stream {
+            number: 0,
+            kind: Kind::Video,
+            label: "mpeg4",
+            handler: *b"FMP4",
+            time_base: (1, 25),
+            start: 0,
+            length: 1,
+            sample_rate: 0,
+            block_align: 0,
+            bits: 0,
+            width: 64,
+            height: 48,
+            avg_bytes_per_sec: 0,
+            compression: *b"FMP4",
+            format_tag: 0,
+            channels: 0,
+            config: Vec::new(),
+        };
+        let d = Demux {
+            streams: vec![video, stream],
+            packets: vec![
+                Packet { stream: 0, pts: 0, dts: 0, duration: None, key: true, data: vec![0, 0, 1, 0xb6, 0x11] },
+                Packet { stream: 1, pts: 0, dts: 0, duration: None, key: true, data: bytes.to_vec() },
+            ],
+            skipped: Vec::new(),
+            frame_micros: 40_000,
+            width: 0,
+            height: 0,
+            indexed: true,
+            chunks: 1,
+            padding: 0,
+            containers: 1,
+        };
+        crate::media::container::avi_mux::write(&d).expect("writes an avi").bytes
+    }
+
+    /// The frames a decoder gets out of the AVI are the frames the MP3 decoder
+    /// gets out of the same bytes, so the container neither drops nor duplicates
+    /// sound on the way through.
+    #[test]
+    fn the_sound_of_an_avi_is_the_sound_of_its_mp3() {
+        let mp3 = mp3_bytes();
+        let file = avi_with_mp3(&mp3);
+        let path = std::env::temp_dir()
+            .join(format!("sigha-avi-sound-{}.avi", std::process::id()));
+        std::fs::write(&path, &file).expect("writes the fixture");
+        let path_s = path.to_string_lossy().into_owned();
+
+        let want = mp3::decode(&mp3).expect("the reference decodes");
+        let mut src = open_source(&path_s).expect("an avi with mp3 sound is a file this build reads");
+        assert_eq!(src.format().sample_rate, want.stream.sample_rate);
+        assert_eq!(src.format().channels(), want.stream.channels());
+        let mut got: Vec<i32> = Vec::new();
+        loop {
+            let mut block = Vec::new();
+            let n = src.read_block(&mut block, 4096).expect("reads");
+            if n == 0 { break; }
+            got.extend_from_slice(&block);
+        }
+        let nch = want.stream.channels().max(1) as usize;
+        assert_eq!(got.len() / nch, want.frames(), "same number of frames, none lost");
+        assert_eq!(got, int_samples(&want).unwrap().to_vec(), "the same samples in the same order");
+        let _ = std::fs::remove_file(&path);
+    }
+}
