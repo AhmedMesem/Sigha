@@ -835,11 +835,17 @@ pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
 pub struct TextReport {
     pub rebuilt: bool,
     pub warnings: Vec<sigha_formats::warn::Warning>,
+    /// Characters the reader was asked to read and could not, and how many it
+    /// was asked for. Carried out of the read so that a page whose text is a
+    /// fraction of what was drawn is said to be that much shorter: a count, not
+    /// a threshold, because a cut-off would turn a fact into a verdict.
+    pub dropped: usize,
+    pub total: usize,
 }
 
 impl TextReport {
     fn nothing() -> TextReport {
-        TextReport { rebuilt: false, warnings: Vec::new() }
+        TextReport { rebuilt: false, warnings: Vec::new(), dropped: 0, total: 0 }
     }
 }
 
@@ -848,7 +854,15 @@ pub fn page_texts(path: &str) -> (Vec<TextPageOutcome>, TextReport) {
         return (Vec::new(), TextReport::nothing());
     };
     match sigha_formats::pdf_text::extract_pages(&bytes) {
-        Ok((p, stats)) => (p, TextReport { rebuilt: stats.rebuilt, warnings: stats.warnings() }),
+        Ok((p, stats)) => (
+            p,
+            TextReport {
+                rebuilt: stats.rebuilt,
+                warnings: stats.warnings(),
+                dropped: stats.dropped(),
+                total: stats.codes,
+            },
+        ),
         Err(_) => (Vec::new(), TextReport::nothing()),
     }
 }
@@ -942,6 +956,42 @@ mod text_report_tests {
             "the guesses are reported rather than dropped: {:?}",
             report.warnings
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same page with a font that defines its three characters: a clean
+    /// read, which has no loss to report.
+    fn clean_pdf() -> Vec<u8> {
+        let content = "BT /F1 12 Tf 1 0 0 1 72 700 Tm (ABC) Tj ET";
+        let mut out = String::new();
+        out.push_str("%PDF-1.4\n");
+        out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
+        out.push_str("2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n");
+        out.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n");
+        out.push_str("4 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n");
+        out.push_str(&format!(
+            "5 0 obj\n<</Length {}>>\nstream\n{}\nendstream\nendobj\n",
+            content.len(),
+            content
+        ));
+        out.push_str("trailer\n<</Root 1 0 R>>\n%%EOF\n");
+        out.into_bytes()
+    }
+
+    #[test]
+    fn the_report_carries_how_much_of_the_text_could_not_be_read() {
+        let dir = std::env::temp_dir().join(format!("sigha-text-loss-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp directory");
+        let lost = dir.join("guessed.pdf");
+        std::fs::write(&lost, guessed_pdf()).expect("the fixture is written");
+        let (_pages, report) = page_texts(&lost.to_string_lossy());
+        assert_eq!(report.total, 3, "three codes are drawn: {:?}", report.total);
+        assert_eq!(report.dropped, 3, "and all three were guessed: {:?}", report.dropped);
+        let clean = dir.join("clean.pdf");
+        std::fs::write(&clean, clean_pdf()).expect("the fixture is written");
+        let (_pages, report) = page_texts(&clean.to_string_lossy());
+        assert_eq!(report.total, 3, "three codes are drawn here too: {:?}", report.total);
+        assert_eq!(report.dropped, 0, "and none of them was lost: {:?}", report.dropped);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

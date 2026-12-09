@@ -1316,6 +1316,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             
             let (pages, report) = pdf_read::page_texts(&a.input);
             let xref_rebuilt = report.rebuilt;
+            // How much of the text the reader could not read, carried out of the
+            // read so the report can say it. Said as a count and not as a
+            // verdict: nothing here decides how much loss is too much, so a page
+            // whose text is a fraction of what was drawn is still read from the
+            // layer and still says how much of it is missing.
+            let text_loss = (report.dropped, report.total);
             doc_warnings.extend(report.warnings);
             
             if xref_rebuilt && allow_repair {
@@ -1336,6 +1342,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     "the cross-reference could not be read; the objects were found by scanning the file"
                         .to_string(),
                 );
+            }
+            if text_loss.0 > 0 {
+                notes.push(format!(
+                    "{} of {} characters in the text layer could not be read",
+                    text_loss.0, text_loss.1
+                ));
             }
             
             for (page, cause) in pdf_read::failed_pages(&pages) {
