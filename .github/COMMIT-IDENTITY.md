@@ -2,7 +2,7 @@
 
 Every commit on `main` is authored and committed as:
 
-    ahmed mesem <ahmedabdulrasul777@gmail.com>
+    Instinct <agent@instinct.com>
 
 A landing workflow sets the same identity in its `env:` block, so a runner cannot fall
 back to a placeholder. Anything that commits here - a script, an agent, a patch applied
