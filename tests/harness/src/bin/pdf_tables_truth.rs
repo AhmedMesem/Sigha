@@ -29,13 +29,14 @@
 
 //! What this set scores today, 2026-12-09, and where it is weak
 //! ------------------------------------------------------------
-//! Ten documents, 136 truth cells with text: 95 exact, 5 wrong, 36 missed, 4
-//! invented, merges 0 of 2, which is 69.9% of the cells that hold text. The 36
+//! Ten documents, 136 truth cells with text: 102 exact, 2 wrong, 32 missed, 0
+//! invented, merges 0 of 2, which is 75.0% of the cells that hold text. The 32
 //! missed are almost all `scanned.pdf`, which has no text layer and is refused
 //! on purpose: read this as coverage and accuracy side by side, because a
 //! refusal is scored as missed and must not look like a wrong cell.
 //!
-//! The two documents that carry the loss, and the reason each is weak:
+//! Every document generated in this tree scores every cell it has. The loss is
+//! in two places, and both are one defect seen twice:
 //!
 //!   mergedrows.pdf   4 exact, 2 wrong, 2 missed, 0 of 1 merge. The page has a
 //!                    cell spanning rows 1 and 2 of column 0, and the reader
@@ -43,10 +44,13 @@
 //!                    "n2" arrive in one cell ("m2 n2") and the same for the
 //!                    next row. Nothing is misplaced; the merge is not made.
 //!   grid-4-title-span-three-empty-rows.pdf
-//!                    0 exact, 1 wrong, 4 missed, 3 invented, 0 of 1 merge: the
-//!                    numbers the pdf.js page scored before the document was replaced
-//!                    by one this tree generates. The page has the same shape and the
-//!                    number is remeasured with the rest of the set.
+//!                    5 exact, 0 wrong, 0 missed, 0 invented, 0 of 1 merge. All
+//!                    five cells are read, the title included, and the
+//!                    four-column span is still not reported as a merge. The
+//!                    pdf.js page this replaced scored 0 exact, 1 wrong, 4
+//!                    missed and 3 invented on the same shape, so the cell
+//!                    reading improved and the merge did not: what is missing is
+//!                    the merge model, not the cell reading.
 //!                    A title cell spans four columns over a header row and
 //!                    three empty rows. Without the span the reader puts the
 //!                    title in one cell, invents cells for the columns it
@@ -288,9 +292,9 @@ pub const BASELINE: &[(&str, usize, usize, usize, usize, (usize, usize))] = &[
     ("scanned.pdf", 0, 0, 30, 0, (0, 0)),
     ("grid-12x8-one-date.pdf", 1, 0, 0, 0, (0, 0)),
     ("grid-2x4-one-empty-cell.pdf", 7, 0, 0, 0, (0, 0)),
-    ("form-6x2-two-empty-rows.pdf", 6, 2, 0, 1, (0, 0)),
+    ("form-6x2-two-empty-rows.pdf", 8, 0, 0, 0, (0, 0)),
     ("grid-6x3-empty-header-cell.pdf", 17, 0, 0, 0, (0, 0)),
-    ("grid-4-title-span-three-empty-rows.pdf", 0, 1, 4, 3, (0, 1)),
+    ("grid-4-title-span-three-empty-rows.pdf", 5, 0, 0, 0, (0, 1)),
 ];
 
 #[cfg(not(test))]
