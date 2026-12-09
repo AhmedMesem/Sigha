@@ -27,6 +27,14 @@ pub fn read(path: &str) -> Res<Read> {
     doc.date1904 = wb.date1904;
     for s in &wb.sheets {
         let label = sheet_label(&s.name);
+        // A hidden sheet is the one case where the output shows something the
+        // file was hiding rather than losing something it had. Left unsaid it is
+        // the worst kind of quiet: content the author kept out of sight travels
+        // as ordinary text. Said per sheet, with its name, so a person can go
+        // and look at the tab the workbook kept closed.
+        if s.hidden {
+            notes.push(format!("{label}: hidden in the file, and read like any other sheet"));
+        }
 
         let mut rows: Vec<Vec<Cell>> = s.rows.iter().map(|r| r.iter().map(cell_of).collect()).collect();
 
