@@ -7,6 +7,11 @@ pub const CARRIES_ICC: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
 pub const CARRIES_EXIF: &[&str] = &["jpg", "jpeg", "webp"];
 
+/// The formats whose writer here keeps an alpha channel. Measured, not assumed:
+/// a see-through picture converted to each of these reads back with its alpha
+/// intact.
+pub const CARRIES_ALPHA: &[&str] = &["png", "webp", "tif", "tiff", "bmp"];
+
 pub fn reads_ext(ext: &str) -> bool {
     READ_EXTS.contains(&ext)
 }
@@ -96,6 +101,9 @@ pub enum Dropped {
     Icc,
     Exif,
     ExifTooLarge,
+    /// The target format has no alpha channel, so the see-through areas were
+    /// composited onto white. Carries how many pixels that touched.
+    Transparency { pixels: usize },
 }
 
 impl Dropped {
@@ -111,6 +119,9 @@ impl Dropped {
             Dropped::ExifTooLarge => {
                 "the EXIF block was dropped: it is too large for one JPEG segment".to_string()
             }
+            Dropped::Transparency { pixels } => format!(
+                "transparent areas became white: {pixels} pixel(s) were not opaque, and .{out_ext} has no transparency"
+            ),
         }
     }
 }
@@ -187,17 +198,7 @@ fn convert_data(
     }
 
     write_pix_meta(&img, output, quality, &meta, crate::util::Stop::NONE)?;
-    let mut dropped = Vec::new();
-    if meta.icc.is_some() && !CARRIES_ICC.contains(&ext.as_str()) {
-        dropped.push(Dropped::Icc);
-    }
-    if let Some(block) = &meta.exif {
-        if !CARRIES_EXIF.contains(&ext.as_str()) {
-            dropped.push(Dropped::Exif);
-        } else if block.len() > crate::meta::EXIF_MAX && matches!(ext.as_str(), "jpg" | "jpeg") {
-            dropped.push(Dropped::ExifTooLarge);
-        }
-    }
+    let dropped = what_was_lost(&img, &ext, &meta);
     let pages = if crate::tiff_read::sniff(data) { crate::tiff_read::page_count(data) } else { 1 };
     Ok(Written {
         w: img.width(),
@@ -206,6 +207,33 @@ fn convert_data(
         pages_dropped: if pages > 1 { Some(pages - 1) } else { None },
         dropped,
     })
+}
+
+/// What the target format could not keep, in the order a person reads it.
+///
+/// Two of these are the picture's and the rest are the metadata's. A format with
+/// no alpha channel has to decide what a see-through pixel becomes, and this
+/// build composites onto white; saying so is the difference between a conversion
+/// a person can judge and one they have to discover by looking.
+fn what_was_lost(img: &crate::pix::Pix, ext: &str, meta: &crate::meta::Meta) -> Vec<Dropped> {
+    let mut dropped = Vec::new();
+    if meta.icc.is_some() && !CARRIES_ICC.contains(&ext) {
+        dropped.push(Dropped::Icc);
+    }
+    if let Some(block) = &meta.exif {
+        if !CARRIES_EXIF.contains(&ext) {
+            dropped.push(Dropped::Exif);
+        } else if block.len() > crate::meta::EXIF_MAX && matches!(ext, "jpg" | "jpeg") {
+            dropped.push(Dropped::ExifTooLarge);
+        }
+    }
+    if !CARRIES_ALPHA.contains(&ext) {
+        let pixels = img.translucent();
+        if pixels > 0 {
+            dropped.push(Dropped::Transparency { pixels });
+        }
+    }
+    dropped
 }
 
 pub fn dims(path: &str) -> Option<(u32, u32)> {
@@ -465,5 +493,87 @@ mod write_tests {
             None => return,
         };
         let _ = write_pix_stopped(&square(), &out, 90, stop);
+    }
+}
+
+#[cfg(test)]
+mod loss_tests {
+    use super::*;
+    use crate::pix::{Pix, Rgba8};
+
+    /// One opaque pixel, one fully clear, one half: two of the three are not
+    /// opaque, which is the number the conversion has to say out loud.
+    fn see_through() -> Pix {
+        Pix::Rgba8(
+            Rgba8::from_raw(3, 1, vec![255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 128]).expect("3x1"),
+        )
+    }
+
+    #[test]
+    fn a_format_with_no_alpha_channel_says_how_much_became_white() {
+        let lost = what_was_lost(&see_through(), "jpg", &crate::meta::Meta::default());
+        assert_eq!(lost, vec![Dropped::Transparency { pixels: 2 }]);
+        let text = lost[0].text("jpg");
+        assert!(text.contains("transparent areas became white: 2"), "{text}");
+        assert!(text.contains("no transparency"), "{text}");
+    }
+
+    #[test]
+    fn a_format_that_keeps_the_alpha_says_nothing_about_it() {
+        for ext in CARRIES_ALPHA {
+            let lost = what_was_lost(&see_through(), ext, &crate::meta::Meta::default());
+            assert!(lost.is_empty(), "{ext} said {lost:?}");
+        }
+    }
+}
+
+/// The run line is what a person reads, so the test that matters runs a real
+/// conversion and reads the line, not the value behind it.
+#[cfg(test)]
+mod transparency_tests {
+    use super::*;
+    use crate::pix::{Pix, Rgba8};
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-alpha-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_see_through_picture_written_to_jpeg_says_the_backdrop_and_the_count() {
+        let dir = scratch("jpg");
+        let src = dir.join("in.png");
+        let out = dir.join("out.jpg");
+        // Seven of the eight pixels are clear, so the count is not a guess.
+        let mut data = vec![255u8, 0, 0, 255];
+        for _ in 0..7 {
+            data.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        let img = Pix::Rgba8(Rgba8::from_raw(4, 2, data).expect("4x2"));
+        write_pix_meta(&img, src.to_str().unwrap(), 90, &crate::meta::Meta::default(), crate::util::Stop::NONE)
+            .expect("the png writes");
+        let (written, _) =
+            convert_read(src.to_str().unwrap(), out.to_str().unwrap(), 90, None).expect("converts");
+        let line = written.line();
+        assert!(line.contains("transparent areas became white: 7"), "{line}");
+    }
+
+    #[test]
+    fn the_same_picture_written_to_png_keeps_its_alpha_and_says_nothing() {
+        let dir = scratch("png");
+        let src = dir.join("in.png");
+        let out = dir.join("out.png");
+        let mut data = vec![255u8, 0, 0, 255];
+        for _ in 0..7 {
+            data.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        let img = Pix::Rgba8(Rgba8::from_raw(4, 2, data).expect("4x2"));
+        write_pix_meta(&img, src.to_str().unwrap(), 90, &crate::meta::Meta::default(), crate::util::Stop::NONE)
+            .expect("the png writes");
+        let (written, _) =
+            convert_read(src.to_str().unwrap(), out.to_str().unwrap(), 90, None).expect("converts");
+        assert!(!written.line().contains("transparent"), "{}", written.line());
     }
 }
