@@ -326,6 +326,14 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         .find(|b| b.name == "hatch fill")
         .map(|b| b.count)
         .unwrap_or(0);
+    let extents = drawing
+        .drawn_extents_with_face(text_face().map(|t| &t.font))
+        .or(drawing.extents)
+        .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+    let view = View::fit(extents, page_w_pt, page_w_pt, 0.0);
+    let widths_pt = width_range(&view, drawing, weight_floor(page_w_pt), "pt");
+    let px_view = View::fit(extents, px_w, px_w, 0.0);
+    let widths_px = width_range(&px_view, drawing, weight_floor(px_w), "px");
     let (page_h_pt, _) = page_size(drawing, page_w_pt);
     let png_h = (px_w * page_h_pt / page_w_pt).round();
     let mut out = String::from("export losses, one column per format:\n");
@@ -340,6 +348,7 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         &format!("see the weight row above; floor {:.4} pt", weight_floor(page_w_pt)),
         &format!("floor {:.4} px", weight_floor(px_w)),
     );
+    row(&mut out, "width range", &widths_pt, &widths_px);
     row(&mut out, "layer separation", "lost: a stroke carries rgb and width", "lost: the same");
     row(&mut out, "colours", "carried: one rgb per stroke", "carried: one rgb per stroke");
     row(&mut out, "line types", "carried: see the linetype row above", "carried: see the linetype row above");
@@ -352,6 +361,33 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         &format!("{}, {px_w:.0} x {png_h:.0} px", drawing.convention.unit),
     );
     out
+}
+
+/// How many widths survive the export and how far apart they are, in the
+/// column's own unit.
+///
+/// The table used to compute this and print a pointer to another row instead,
+/// so the one number a person needs to judge a drawing whose widths matter, how
+/// much of the range is still there, never reached the page.
+fn width_range(view: &View, drawing: &Drawing, floor: f64, unit: &str) -> String {
+    let mut widths: Vec<f64> = view
+        .strokes_weighted(drawing, floor)
+        .iter()
+        .map(|(_, _, q)| {
+            let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            edge(q[1], q[2])
+        })
+        .collect();
+    if widths.is_empty() {
+        return "unmeasured".to_string();
+    }
+    widths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    format!(
+        "{} distinct, {:.4} to {:.4} {unit}",
+        widths.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-9).count() + 1,
+        widths[0],
+        widths[widths.len() - 1]
+    )
 }
 
 /// The page's height for a width, from the drawing's own aspect.
@@ -621,13 +657,13 @@ mod tests {
 
     #[test]
     fn the_export_table_has_a_column_per_format_and_no_row_left_out() {
-        // Eight properties, each with both cells filled. A row that is missing reads
+        // Nine properties, each with both cells filled. A row that is missing reads
         // as a property that was fine, so the count is asserted and not just the
         // presence of the ones this test happens to name.
         let (drawing, report) = floorplan();
         let table = format_table(&report, &drawing, 842.0, 1600.0);
         let rows: Vec<&str> = table.lines().skip(2).collect();
-        assert_eq!(rows.len(), 8, "eight property rows: {table}");
+        assert_eq!(rows.len(), 9, "nine property rows: {table}");
         for r in &rows {
             assert!(!r.trim().is_empty(), "{table}");
         }
@@ -637,6 +673,7 @@ mod tests {
         assert!(table.contains("millimetre, 842 x 574.61 pt"), "{table}");
         assert!(table.contains("millimetre, 1600 x 1092 px"), "{table}");
         assert!(table.contains("floor 0.1754 pt"), "{table}");
+        assert!(table.contains("width range"), "{table}");
         assert!(table.contains("floor 0.3333 px"), "{table}");
         assert!(!table.contains("unmeasured"), "every row is measured here: {table}");
     }
@@ -849,5 +886,24 @@ mod tests {
         assert!(text.contains("every stated weight is below the floor at this size"), "{text}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_width_range_reaches_the_export() {
+        // The table computed this and then printed a pointer to another row, so the
+        // numbers were measured, formatted and dropped. The test is on the text a
+        // person reads, not on the value being computed: a computation that never
+        // reaches the page is what went wrong the first time.
+        let s = synthetic_weighted_dxf();
+        let (drawing, report) = dxf::read(s.as_bytes()).expect("the synthetic file reads");
+        let text = loss_table(&report, &drawing, 842.0);
+        let line = text
+            .lines()
+            .find(|l| l.contains("width range"))
+            .unwrap_or_else(|| panic!("no width range row in:\n{text}"));
+        assert!(line.contains("distinct"), "{line}");
+        assert!(!line.contains("unmeasured"), "{line}");
+        assert!(line.contains(" pt"), "{line}");
+        assert!(line.contains(" px"), "{line}");
     }
 }
