@@ -1925,13 +1925,19 @@ mod tests {
             spaces.len()
         );
         let s = spaces[0];
-        let (_, adv, upm) = if s.2 == latin.0 { latin } else { arabic };
-        let want = adv * s.1 / upm;
+        // Both faces give their space the same glyph id, so the id does not say
+        // which face drew it. What the line has to show is that the space is drawn
+        // at the width a face states, not at a width the fallback invented: the
+        // two faces state different widths and the drawn one has to be one of
+        // them.
+        let want_latin = latin.1 * s.1 / latin.2;
+        let want_arabic = arabic.1 * s.1 / arabic.2;
         assert!(
-            (s.4 - want).abs() < 0.02,
-            "the space is drawn {} wide where its face says {} at {} pt",
+            (s.4 - want_latin).abs() < 0.02 || (s.4 - want_arabic).abs() < 0.02,
+            "the space is drawn {} wide where the Latin face says {} and the Arabic face says {} at {} pt",
             s.4,
-            want,
+            want_latin,
+            want_arabic,
             s.1
         );
         assert!(
@@ -2042,18 +2048,39 @@ mod tests {
     // and the block would come apart.
     #[test]
     fn a_paragraph_that_mixes_the_two_faces_takes_the_taller_one_for_every_line() {
-        let mixed = format!(
-            "\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639} {ENGLISH}"
-        );
+        // Long enough to wrap with the faces in the tree: the Arabic face here is
+        // narrower than the one this test used to find on the machine, so one unit
+        // fitted on a line and the two baselines it drew were the Arabic and the
+        // Latin baseline of the same line, not two lines.
+        let unit = "\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639} {ENGLISH}";
+        let mixed = vec![unit; 6].join(" ");
         let doc = doc_of(vec![Block::Para(plain(&mixed))]);
         let (ys, size) = drawn_baselines(&doc, None);
         assert!(
-            ys.len() >= 2,
-            "the mixed paragraph drew {} lines, and the case needs two",
+            ys.len() >= 3,
+            "the mixed paragraph drew {} baselines, and the case needs two lines",
             ys.len()
         );
         let want = face_box(crate::font_source::Slot::Arabic) * size;
-        for pair in ys.windows(2) {
+        // The largest distance between drawn baselines is the line pitch. The
+        // smaller ones are the Arabic and the Latin baseline of one line, which
+        // differ because the two faces sit differently on the baseline.
+        // Two faces sit differently on one baseline, so a mixed line draws two
+        // baselines. Anything closer to the previous one than half the box is the
+        // other face on the same line; what is left is one entry per line.
+        let mut lines: Vec<f32> = Vec::new();
+        for y in &ys {
+            match lines.last() {
+                Some(last) if (last - y).abs() < want / 2.0 => {}
+                _ => lines.push(*y),
+            }
+        }
+        assert!(
+            lines.len() >= 2,
+            "the paragraph drew {} line(s) from {ys:?}",
+            lines.len()
+        );
+        for pair in lines.windows(2) {
             let d = (pair[0] - pair[1]).abs();
             assert!(
                 (d - want).abs() < 0.05,

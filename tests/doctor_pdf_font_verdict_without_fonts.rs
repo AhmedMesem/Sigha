@@ -16,6 +16,12 @@ fn the_verdict_is_unavailable_when_no_face_can_be_found() {
         std::env::set_var("FILECONV_FONT_DIRS", &empty);
         std::env::set_var("FILECONV_ASSETS", &empty);
     }
+    // The third way in: the working directory, where a checkout keeps
+    // assets/fonts beside the sources. The resolver looks there last, so a test
+    // that runs from the repository root finds the faces this tree ships and
+    // would be asserting a machine state that no longer exists. Run from the
+    // empty directory instead, which is also what a stranger's machine is.
+    std::env::set_current_dir(&empty).expect("move to the empty directory");
     let env = doctor::gather(false);
     let line = doctor::verdicts(&env)
         .into_iter()
