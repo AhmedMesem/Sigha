@@ -160,6 +160,10 @@ fn format_12(font: &[u8], off: usize, glyphs: u32, out: &mut HashMap<u32, u32>) 
 
 #[cfg(test)]
 mod tests {
+    // A test fails by assertion, so an expect that carries a message and a panic
+    // that names the case are allowed here. unwrap_used and indexing_slicing stay
+    // denied: a test that indexes or unwraps can pass on a panic.
+    #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -168,7 +172,10 @@ mod tests {
     /// declaring `glyphs` when one is given. Both are hand-built here rather
     /// than taken from the reader, so the numbers in them are the file's.
     fn font_with(sub: &[u8], glyphs: Option<u16>) -> Vec<u8> {
-        let format = u16::from_be_bytes([sub[0], sub[1]]);
+        let format = u16::from_be_bytes([
+            *sub.first().expect("a cmap subtable starts with its format"),
+            *sub.get(1).expect("a cmap subtable has a two-byte format"),
+        ]);
         let (platform, encoding) = if format == 4 { (3u16, 1u16) } else { (3u16, 10u16) };
         let mut cmap = Vec::new();
         cmap.extend_from_slice(&0u16.to_be_bytes());
