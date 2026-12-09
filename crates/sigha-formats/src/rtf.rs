@@ -12,6 +12,8 @@ const MAX_BIN: u64 = 32 << 20;
 
 const EMU_PER_TWIP: u64 = 635;
 
+const HEX: [u8; 16] = *b"0123456789abcdef";
+
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Fmt {
     bold: bool,
@@ -289,7 +291,15 @@ impl Reader<'_> {
                 if u64::try_from(n).unwrap_or(0) > MAX_BIN {
                     self.warn("a binary run was longer than the limit and was cut");
                 }
-                self.i = (self.i + take).min(self.b.len());
+                let end = (self.i + take).min(self.b.len());
+                if self.st.dest == Dest::Pict {
+                    let bytes = self.b;
+                    for &byte in &bytes[self.i..end] {
+                        self.pic_hex.push(HEX[(byte >> 4) as usize]);
+                        self.pic_hex.push(HEX[(byte & 0x0f) as usize]);
+                    }
+                }
+                self.i = end;
             }
             "uc" => self.st.uc = n.clamp(0, 16) as usize,
             "u" => {
@@ -532,6 +542,7 @@ impl Reader<'_> {
         let hex = std::mem::take(&mut self.pic_hex);
         let bytes = hex_decode(&hex);
         if bytes.is_empty() {
+            self.warn("a picture in the document held no picture data and was dropped");
             return Ok(());
         }
         self.budget.admit(bytes.len() as u64)?;
@@ -724,5 +735,41 @@ mod tests {
     fn a_character_inside_the_basic_plane_still_reads() {
         let rtf = b"{\\rtf1\\ansi\\uc1 euro \\u8364? after\\par}";
         assert_eq!(text_of(rtf), "euro \u{20ac} after");
+    }
+
+    const TINY_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 0, 0,
+        3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+
+    fn picture_bytes_rtf() -> Vec<u8> {
+        let mut rtf = b"{\\rtf1\\ansi text {\\pict\\pngblip\\bin".to_vec();
+        rtf.extend_from_slice(TINY_PNG.len().to_string().as_bytes());
+        rtf.push(b' ');
+        rtf.extend_from_slice(TINY_PNG);
+        rtf.extend_from_slice(b"} after\\par}");
+        rtf
+    }
+
+    #[test]
+    fn a_picture_written_as_bytes_is_kept() {
+        let parsed = read(&picture_bytes_rtf(), images::ImageLimits::DEFAULT).expect("reads");
+        assert!(
+            parsed.doc.blocks.iter().any(|b| matches!(b, Block::Image { .. })),
+            "blocks: {:?}",
+            parsed.doc.blocks.len()
+        );
+    }
+
+    #[test]
+    fn a_picture_group_with_no_picture_says_so() {
+        let rtf = b"{\\rtf1\\ansi text {\\pict\\pngblip} after\\par}";
+        let parsed = read(rtf, images::ImageLimits::DEFAULT).expect("reads");
+        assert!(
+            parsed.warnings.iter().any(|w| w.contains("picture")),
+            "warnings: {:?}",
+            parsed.warnings
+        );
     }
 }
