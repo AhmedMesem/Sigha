@@ -11,6 +11,7 @@
 //! an image with no export directory has no exports, and one whose section table
 //! points outside the file is malformed rather than empty.
 
+use sigha_base::buf;
 use std::fmt;
 
 const DOS_MAGIC: u16 = 0x5a4d;
@@ -393,33 +394,15 @@ fn reloc_name(kind: u16) -> &'static str {
 // Reading, byte by byte, with every read checked.
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16, PeError> {
-    let two = b
-        .get(at..at.saturating_add(2))
-        .ok_or(PeError::Truncated { at, need: 2, len: b.len() })?;
-    match <[u8; 2]>::try_from(two) {
-        Ok(a) => Ok(u16::from_le_bytes(a)),
-        Err(_) => Err(PeError::Truncated { at, need: 2, len: b.len() }),
-    }
+    buf::le16_at(b, at).ok_or(PeError::Truncated { at, need: 2, len: b.len() })
 }
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, PeError> {
-    let four = b
-        .get(at..at.saturating_add(4))
-        .ok_or(PeError::Truncated { at, need: 4, len: b.len() })?;
-    match <[u8; 4]>::try_from(four) {
-        Ok(a) => Ok(u32::from_le_bytes(a)),
-        Err(_) => Err(PeError::Truncated { at, need: 4, len: b.len() }),
-    }
+    buf::le32_at(b, at).ok_or(PeError::Truncated { at, need: 4, len: b.len() })
 }
 
 fn u64_at(b: &[u8], at: usize) -> Result<u64, PeError> {
-    let eight = b
-        .get(at..at.saturating_add(8))
-        .ok_or(PeError::Truncated { at, need: 8, len: b.len() })?;
-    match <[u8; 8]>::try_from(eight) {
-        Ok(a) => Ok(u64::from_le_bytes(a)),
-        Err(_) => Err(PeError::Truncated { at, need: 8, len: b.len() }),
-    }
+    buf::le64_at(b, at).ok_or(PeError::Truncated { at, need: 8, len: b.len() })
 }
 
 /// A NUL-terminated string at an offset, read as UTF-8 with anything that is not
