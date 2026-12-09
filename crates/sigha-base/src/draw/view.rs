@@ -301,6 +301,9 @@ fn push_run(
 /// crosses a pattern boundary is cut there rather than moved to it: the dashes
 /// stay on the line, which is the difference between a dashed line and a line of
 /// dashes near the line.
+// elements.len() equals the pattern's length, which the arm above proved non-empty, and
+// state.idx is only ever moved by a modulo of that same length.
+#[allow(clippy::indexing_slicing)]
 fn push_segment(
     out: &mut Vec<[Point2; 4]>,
     a: Point2,

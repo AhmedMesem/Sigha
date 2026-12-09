@@ -190,6 +190,8 @@ pub fn place(
 /// outer contour of an O runs one way and its hole runs the other, so the hole is
 /// covered by winding 0 and stays open. Even-odd would also open the hole here,
 /// and would close it again wherever two contours of one glyph overlap.
+// i and (i + 1) % c.len() stay inside c, whose length the loop bound keeps non-zero.
+#[allow(clippy::indexing_slicing)]
 fn spans(contours: &[Vec<Point2>], y: f64) -> Vec<(f64, f64)> {
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     for c in contours {

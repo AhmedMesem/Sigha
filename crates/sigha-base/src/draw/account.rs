@@ -355,6 +355,8 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
         }
     }
 
+    // family_ix returns 0..4 and the array it indexes has four entries.
+    #[allow(clippy::indexing_slicing)]
     fn family_ix(f: Family) -> usize {
         match f {
             Family::Drawn => 0,
@@ -370,7 +372,12 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
         if count == 0 {
             return;
         }
-        by_kind.entry(name).or_insert([0; 4])[family_ix(family)] += count;
+        // family_ix returns 0..4 and the bucket holds four entries, so the get_mut
+        // below always lands; it is written this way so the compiler, not the
+        // reader, carries that fact.
+        if let Some(slot) = by_kind.entry(name).or_insert([0; 4]).get_mut(family_ix(family)) {
+            *slot += count;
+        }
         match buckets.iter_mut().find(|b| b.family == family && b.name == name) {
             Some(b) => b.count += count,
             None => buckets.push(Bucket { family, name, count, reason }),
