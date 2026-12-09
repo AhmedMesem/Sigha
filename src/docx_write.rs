@@ -1,5 +1,6 @@
 use crate::model::*;
 use crate::script;
+use sigha_formats::link::is_safe_href;
 use crate::util::{ensure_parent, Res};
 use sigha_formats::zip_write::ZipWriter;
 use std::io::Write;
@@ -36,13 +37,66 @@ fn run_fmt(text: &str, bold: bool, italic: bool, code: bool, rtl: bool) -> Strin
     )
 }
 
-fn inline_runs_xml(inl: &[Inline], bold: bool) -> String {
+/// The external targets the body links to, each with the relationship id that names it in
+/// `word/_rels/document.xml.rels`. One relationship per distinct address, as Word does it.
+#[derive(Default)]
+struct Links {
+    rels: Vec<(String, String)>,
+}
+
+impl Links {
+    /// The relationship id for `address`, adding the relationship the first time it is seen.
+    fn rid(&mut self, address: &str) -> String {
+        if let Some((rid, _)) = self.rels.iter().find(|(_, known)| known == address) {
+            return rid.clone();
+        }
+        let rid = format!("rId{}", 200 + self.rels.len());
+        self.rels.push((rid.clone(), address.to_string()));
+        rid
+    }
+}
+
+/// A `w:hyperlink` opening tag around `target`: an address becomes a relationship to an external
+/// file, a bookmark becomes `w:anchor`, and `address#bookmark` gets both.
+fn hyperlink_open(target: &str, links: &mut Links) -> String {
+    let (address, anchor) = match target.split_once('#') {
+        Some((address, anchor)) => (address, Some(anchor)),
+        None => (target, None),
+    };
+    let mut s = String::from("<w:hyperlink w:history=\"1\"");
+    if !address.is_empty() {
+        s.push_str(&format!(" r:id=\"{}\"", links.rid(address)));
+    }
+    if let Some(anchor) = anchor.filter(|a| !a.is_empty()) {
+        s.push_str(&format!(" w:anchor=\"{}\"", esc(anchor)));
+    }
+    s.push('>');
+    s
+}
+
+/// The runs of `inl`, with each stretch that shares a link wrapped in a `w:hyperlink`. A target
+/// that may not leave the document is written as plain text: its text stays, the link does not.
+fn inline_runs_xml(inl: &[Inline], bold: bool, links: &mut Links) -> String {
     if inl.is_empty() {
         return run_xml("", bold, false);
     }
     let mut s = String::new();
+    let mut open: Option<&str> = None;
     for i in inl {
+        let target = i.link.as_deref().filter(|t| is_safe_href(t));
+        if target != open {
+            if open.is_some() {
+                s.push_str("</w:hyperlink>");
+            }
+            if let Some(target) = target {
+                s.push_str(&hyperlink_open(target, links));
+            }
+            open = target;
+        }
         s.push_str(&run_fmt(&i.text, bold || i.bold, i.italic, i.code, script::is_rtl_text(&i.text)));
+    }
+    if open.is_some() {
+        s.push_str("</w:hyperlink>");
     }
     s
 }
@@ -70,12 +124,12 @@ fn para_xml(text: &str, style: Option<&str>, bold: bool, indent: i32) -> String 
     )
 }
 
-fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32) -> String {
+fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32, links: &mut Links) -> String {
     let rtl = script::is_rtl_text(&inline_text(inl));
     format!(
         "<w:p><w:pPr>{}</w:pPr>{}</w:p>",
         ppr_xml(rtl, style, indent),
-        inline_runs_xml(inl, bold)
+        inline_runs_xml(inl, bold, links)
     )
 }
 
@@ -151,9 +205,10 @@ fn drawing_xml(rid: &str, ext: &str, width_emu: Option<u64>, height_emu: Option<
     )
 }
 
-fn document_xml(doc: &Doc) -> (String, Vec<Media>) {
+fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links) {
     let mut body = String::new();
     let mut media: Vec<Media> = Vec::new();
+    let mut links = Links::default();
     for b in &doc.blocks {
         match b {
             Block::Heading(level, i) => {
@@ -162,9 +217,10 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>) {
                     Some(&format!("Heading{}", (*level).clamp(1, 6))),
                     true,
                     0,
+                    &mut links,
                 ));
             }
-            Block::Para(i) => body.push_str(&para_runs_xml(i, None, false, 0)),
+            Block::Para(i) => body.push_str(&para_runs_xml(i, None, false, 0, &mut links)),
             Block::List { ordered, items } => {
                 let mut n = 0;
                 for (level, i) in items {
@@ -188,7 +244,7 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>) {
                     body.push_str(&para_xml(line, Some("CodeBlock"), false, 360));
                 }
             }
-            Block::Quote(i) => body.push_str(&para_runs_xml(i, Some("Quote"), false, 360)),
+            Block::Quote(i) => body.push_str(&para_runs_xml(i, Some("Quote"), false, 360, &mut links)),
             Block::Table { header, rows, .. } => {
                 let (h, r) = Block::table_text(header, rows);
                 body.push_str(&table_xml(&h, &r))
@@ -224,7 +280,7 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>) {
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><w:body>{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>",
         body
     );
-    (xml, media)
+    (xml, media, links)
 }
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -269,7 +325,7 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     
     let mut zip = ZipWriter::new();
-    let (doc_xml, media) = document_xml(doc);
+    let (doc_xml, media, links) = document_xml(doc);
     // Each embedded picture needs a part, a relationship and a content-type default; with no
     // pictures the package is exactly what it was before.
     let mut defaults = String::new();
@@ -304,6 +360,17 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
                 "<Relationship Id=\"{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{}\"/></Relationships>",
                 m.rid,
                 m.part.trim_start_matches("word/media/")
+            ),
+        );
+    }
+    // A link to anywhere outside the package needs its relationship, marked External so Word
+    // does not look for a part that was never written.
+    for (rid, address) in &links.rels {
+        doc_rels = doc_rels.replace(
+            "</Relationships>",
+            &format!(
+                "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{}\" TargetMode=\"External\"/></Relationships>",
+                esc(address)
             ),
         );
     }
@@ -380,6 +447,102 @@ mod tests {
         assert_eq!(image.height_emu, Some(457_200), "the extent was lost");
     }
 
+    /// Write `doc`, read it back, and hand back the parsed document and the raw package.
+    fn round_trip(tag: &str, doc: &Doc) -> (Doc, Vec<u8>) {
+        let out = std::env::temp_dir().join(format!("docx-write-{tag}-{}.docx", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        write(doc, &out.to_string_lossy()).expect("the writer accepted the document");
+        let written = std::fs::read(&out).expect("the writer produced a file");
+        let _ = std::fs::remove_file(&out);
+        let parsed = sigha_formats::docx_model::read(
+            &written,
+            sigha_formats::opc::Limits::DOCUMENT,
+            sigha_formats::images::ImageLimits::DEFAULT,
+        )
+        .expect("the written file opens");
+        (parsed.doc, written)
+    }
+
+    fn para_with(link: Option<&str>) -> Doc {
+        Doc {
+            title: None,
+            blocks: vec![Block::Para(vec![Inline {
+                text: "the link text".to_string(),
+                bold: false,
+                italic: false,
+                code: false,
+                link: link.map(str::to_string),
+            }])],
+            date1904: false,
+        }
+    }
+
+    /// A link to the web comes back as the same link, carried by an external relationship.
+    #[test]
+    fn a_web_link_survives_the_round_trip_as_an_external_relationship() {
+        let (doc, written) = round_trip("link-web", &para_with(Some("https://example.com/a?b=c&d=e")));
+        let link = first_link(&doc).expect("the link survived the round trip");
+        assert_eq!(link, "https://example.com/a?b=c&d=e", "the address changed");
+        let rels = package_part(&written, "word/_rels/document.xml.rels").expect("the package has relationships");
+        assert!(rels.contains("relationships/hyperlink"), "the link needs a hyperlink relationship");
+        assert!(rels.contains("TargetMode=\"External\""), "a link must not be looked for inside the package");
+        assert!(rels.contains("a?b=c&amp;d=e"), "the address has to be escaped for XML");
+    }
+
+    /// A bookmark link is an anchor in the same document, so it needs no relationship.
+    #[test]
+    fn a_bookmark_link_is_written_as_an_anchor_without_a_relationship() {
+        let (doc, written) = round_trip("link-anchor", &para_with(Some("#section-2")));
+        assert_eq!(first_link(&doc).as_deref(), Some("#section-2"), "the anchor changed");
+        let rels = package_part(&written, "word/_rels/document.xml.rels").expect("the package has relationships");
+        assert!(!rels.contains("relationships/hyperlink"), "an anchor is not an external target");
+    }
+
+    /// A target that may not leave the document keeps its text and loses its link.
+    #[test]
+    fn an_unsafe_target_is_written_as_plain_text() {
+        let (doc, written) = round_trip("link-unsafe", &para_with(Some("javascript:alert(1)")));
+        assert_eq!(first_link(&doc), None, "a script must not come back as a link");
+        let rels = package_part(&written, "word/_rels/document.xml.rels").expect("the package has relationships");
+        assert!(!rels.contains("javascript"), "the script must not reach the package at all");
+        assert!(crate::model::text_of(&para_inlines(&doc)).contains("the link text"), "the text stays");
+    }
+
+    /// Two runs of the same address share one relationship; two addresses get one each.
+    #[test]
+    fn one_relationship_is_written_per_distinct_address() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Para(vec![
+                Inline { text: "a".to_string(), bold: false, italic: false, code: false, link: Some("https://example.com/".to_string()) },
+                Inline { text: " b".to_string(), bold: false, italic: false, code: false, link: Some("https://example.com/".to_string()) },
+                Inline { text: " c".to_string(), bold: false, italic: false, code: false, link: Some("https://other.example/".to_string()) },
+            ])],
+            date1904: false,
+        };
+        let (_, written) = round_trip("link-two", &doc);
+        let rels = package_part(&written, "word/_rels/document.xml.rels").expect("the package has relationships");
+        assert_eq!(rels.matches("relationships/hyperlink").count(), 2, "one relationship per address, not per run");
+    }
+
+    fn para_inlines(doc: &Doc) -> &[Inline] {
+        match doc.blocks.first() {
+            Some(Block::Para(i)) => i,
+            _ => &[],
+        }
+    }
+
+    fn first_link(doc: &Doc) -> Option<String> {
+        para_inlines(doc).iter().find_map(|i| i.link.clone())
+    }
+
+    /// One part of the written package, as text.
+    fn package_part(bytes: &[u8], name: &str) -> Option<String> {
+        let limits = sigha_formats::zip::Limits { max_entries: 64, max_entry_bytes: 1 << 20, max_total_bytes: 1 << 24 };
+        let mut archive = sigha_formats::zip::Archive::open(bytes, limits).ok()?;
+        String::from_utf8(archive.read_by_name(name).ok()??).ok()
+    }
+
     #[test]
     fn a_picture_with_no_bytes_is_named_in_the_text_instead_of_vanishing() {
         let doc = Doc {
@@ -391,7 +554,7 @@ mod tests {
             }],
             date1904: false,
         };
-        let (xml, media) = document_xml(&doc);
+        let (xml, media, _links) = document_xml(&doc);
         assert!(media.is_empty(), "nothing may be embedded for a picture with no bytes");
         assert!(xml.contains("image not kept"), "the loss has to be visible in the output");
         assert!(xml.contains("word/media/image9.emf"), "the reader has to know which picture went");
