@@ -12,7 +12,7 @@ use sigha_formats::warn::Warning;
 #[test]
 fn a_page_that_declares_no_character_for_a_glyph_says_the_text_is_short() {
     let path = format!(
-        "{}/harness/fixtures/pdf/bengali-prose-cid-font-page1.pdf",
+        "{}/fixtures/pdf/bengali-prose-cid-font-page1.pdf",
         env!("CARGO_MANIFEST_DIR")
     );
     let bytes = std::fs::read(&path).expect("the fixture is in the tree");

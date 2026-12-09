@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn a_file_that_declares_its_colour_is_told_nothing() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures/colour/tagged-720p-bt709.mp4");
+            .join("../../fixtures/colour/tagged-720p-bt709.mp4");
         let src = Source::open(&path.to_string_lossy()).expect("the pinned fixture opens");
         let c = src.color_choice();
         assert_eq!(c.matrix, color::Matrix::Bt709);
@@ -180,7 +180,7 @@ mod tests {
     /// their bytes move, the numbers were measured on something else.
     #[test]
     fn the_pinned_fixtures_are_the_bytes_the_numbers_came_from() {
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/colour");
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/colour");
         let pinned = [
             ("untagged-720p.mp4", "7bd7206dba550dc0d8ddc87544a825a830f74e20d67d260439e74db7b1b8cdaf"),
             ("untagged-480p.mp4", "dff42be1a802f055e0a21cb14a709fb22d3e849cdc2546cdec79d008ca72bd20"),

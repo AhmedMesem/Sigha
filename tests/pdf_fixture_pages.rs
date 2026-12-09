@@ -2,9 +2,9 @@
 //! what this tree must do with each of them.
 //!
 //! Each fixture is `<script>-prose-cid-font-page1.pdf` in
-//! `harness/fixtures/pdf/`. They are prose written for this test and printed to
+//! `fixtures/pdf/`. They are prose written for this test and printed to
 //! PDF by a browser's print pipeline; where each came from, which face it
-//! carries and why it is here is in `harness/fixtures/pdf/SOURCES`.
+//! carries and why it is here is in `fixtures/pdf/SOURCES`.
 //!
 //! Each fixture is its own test rather than one test over the table. One test
 //! over fourteen fixtures says only that "the PDF tests fail" and lets one broken
@@ -301,7 +301,7 @@ fn stripped(s: &str) -> String {
 }
 
 fn read(file: &str) -> Vec<u8> {
-    let path = format!("harness/fixtures/pdf/{file}");
+    let path = format!("fixtures/pdf/{file}");
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path} is in the tree: {e}"))
 }
 
@@ -446,7 +446,7 @@ struct Region {
 /// the lower group.
 fn check_regions(file: &str, regions: &[Region], rule: (u32, u32, u32, u32)) {
     let bytes = read(file);
-    let path = format!("harness/fixtures/pdf/{file}");
+    let path = format!("fixtures/pdf/{file}");
     let doc = fileconv::pdf_raster::Doc::open(&path, &bytes).expect("the fixture opens");
     let (r, _) = doc.render(1, 96, None).expect("the page renders");
     assert_eq!(

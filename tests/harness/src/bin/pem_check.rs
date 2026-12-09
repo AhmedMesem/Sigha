@@ -89,7 +89,7 @@ fn main() {
     r.refuses("a PEM body that is not DER inside", pem::certificates("-----BEGIN CERTIFICATE-----\nZm9vYmFy\n-----END CERTIFICATE-----\n"));
 
     // And the one file in the tree that uses it.
-    let set = pem::certificates(include_str!("../../../crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem"));
+    let set = pem::certificates(include_str!("../../../../crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem"));
     match set {
         Ok(set) => {
             r.ok("the bundled set holds 113 certificates", set.len() == 113);

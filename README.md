@@ -109,8 +109,8 @@ MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
 Third-party material is listed in `NOTICE`: five items. The Adobe core-font
 advance widths in `crates/sigha-base/src/std14_widths.rs`, under Adobe's AFM
 permission notice; the floor plan used as test input at
-`harness/fixtures/draw/floorplan.dxf`, MIT; the fonts embedded in the PDF test
-fixtures in `harness/fixtures/pdf/` - seven faces under the SIL Open Font License
+`fixtures/draw/floorplan.dxf`, MIT; the fonts embedded in the PDF test
+fixtures in `fixtures/pdf/` - seven faces under the SIL Open Font License
 1.1 and one under Apache 2.0, present only as subsets inside those fixtures, so
 the program uses no font from them and ships none; the six faces it does ship, in
 `assets/fonts/`; and the Unicode character data in `src/shaping_data.rs` and

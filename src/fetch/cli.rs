@@ -702,7 +702,7 @@ mod tests {
     use crate::fetch::end::EndState;
 
     fn root() -> String {
-        format!("{}/data/fetch", env!("CARGO_MANIFEST_DIR"))
+        format!("{}/fixtures/fetch", env!("CARGO_MANIFEST_DIR"))
     }
 
     fn out(name: &str) -> String {

@@ -59,7 +59,7 @@ fn literal(s: &str) -> Option<String> {
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../crates/sigha-codecs/vendor/oxideav-h264/src");
+        .join("../../crates/sigha-codecs/vendor/oxideav-h264/src");
     let mut files = Vec::new();
     walk(&root, &mut files);
     files.sort();
@@ -97,7 +97,7 @@ fn main() {
         }
     }
 
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/h264_vendor_messages.txt");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/h264_vendor_messages.txt");
     let expected: Vec<String> = fs::read_to_string(&fixture)
         .expect("the frozen message list is readable")
         .lines()

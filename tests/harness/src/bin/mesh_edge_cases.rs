@@ -6,7 +6,7 @@
 //! program owns, checked against an answer stated here rather than against
 //! whatever the reader happens to do.
 //!
-//! The files are pinned under `harness/fixtures/mesh/`, with a `.gitattributes`
+//! The files are pinned under `fixtures/mesh/`, with a `.gitattributes`
 //! beside them that marks them not-text so nothing in the toolchain rewrites
 //! their line endings. Run this program with `--write` to regenerate them; run it with
 //! no argument to check them, which also fails if a pinned file has drifted from
@@ -576,7 +576,7 @@ fn all_files() -> Vec<(&'static str, String)> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let write = args.iter().any(|a| a == "--write");
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/mesh");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/mesh");
 
     let mut report = String::new();
     let mut failures: Vec<String> = Vec::new();
@@ -687,7 +687,7 @@ mod tests {
     use super::*;
 
     fn fixture_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/mesh")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/mesh")
     }
 
     #[test]

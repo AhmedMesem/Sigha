@@ -282,7 +282,7 @@ fn count_word(hay: &str, needle: &str) -> usize {
 fn every_function_that_builds_interface_text_is_reached() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut tree: Vec<String> = Vec::new();
-    for part in ["src", "crates", "harness"] {
+    for part in ["src", "crates", "tests"] {
         sources_under(&root.join(part), &mut tree);
     }
     let everywhere = tree.join("\n");

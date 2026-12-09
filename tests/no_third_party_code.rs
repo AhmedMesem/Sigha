@@ -60,7 +60,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 fn workspace_packages() -> Vec<String> {
     let mut names = Vec::new();
     let mut manifests = vec![PathBuf::from("Cargo.toml")];
-    for dir in ["crates", "harness"] {
+    for dir in ["crates", "tests"] {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         for entry in entries.flatten() {
             let p = if entry.file_name() == "Cargo.toml" {

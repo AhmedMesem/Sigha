@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 fn manifest_paths() -> Vec<PathBuf> {
     let mut out = vec![PathBuf::from("Cargo.toml")];
-    for dir in ["crates", "harness"] {
+    for dir in ["crates", "tests"] {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         for entry in entries.flatten() {
             let p = entry.path().join("Cargo.toml");
