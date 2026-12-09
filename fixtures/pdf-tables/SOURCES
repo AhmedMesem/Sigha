@@ -47,6 +47,11 @@ their truth are, and they are what the instrument reads.
                    drawn with four lines in row 3's right cell, and a separate
                    one-column panel of page text on the right that is not part of
                    the grid
+  grid-6x3-empty-header-cell.pdf
+                   generated the same way and by the same binary: six rows of
+                   three cells, the header row's first cell drawn empty, five
+                   weekday rows of temperatures, and a title and a sentence above
+                   the grid that are page text and not part of it
   borderless.pdf   the same table with no rules drawn: columns only by position,
                    which the reader infers and warns about
   mergedrows.pdf   a cell spanning two rows: the merge model and the seam
@@ -58,22 +63,22 @@ their truth are, and they are what the instrument reads.
 
 Documents from pdf.js
 ---------------------
-bug2014080.pdf and issue20489.pdf come from `mozilla/pdf.js`, `test/pdfs` at
-commit 9d95b376813783755dee7c8ead636352f2b88b53 (2026-12-04), under the licence
-that repository carries. Each was chosen because its page draws a grid the
-reader has to get right and a generic one does not: a 6x3 grid whose header row
-starts with an empty cell (bug2014080), and a revision record whose title cell
-spans four columns over three empty rows (issue20489). Their truth files were
-read from the rendered page at 130 or 200 dpi, as each file's header says.
+issue20489.pdf comes from `mozilla/pdf.js`, `test/pdfs` at commit
+9d95b376813783755dee7c8ead636352f2b88b53 (2026-12-04), under the licence that
+repository carries. It was chosen because its page draws a grid the reader has to
+get right and a generic one does not: a revision record whose title cell spans
+four columns over three empty rows. Its truth file was read from the rendered
+page at 130 dpi, as the file's header says.
 
-Three documents have been replaced rather than kept, each by one generated here
+Four documents have been replaced rather than kept, each by one generated here
 with the property the pdf.js document was chosen for: issue20324.pdf, a 2x4 grid
 with one cell drawn empty, is now grid-2x4-one-empty-cell.pdf; issue1249.pdf, a
 12x8 spreadsheet export whose only text is one date in the corner, is now
 grid-12x8-one-date.pdf; issue16500.pdf, a 6x2 form whose rows 3 and 6 are empty
 on both sides and whose third row holds a checkbox, is now
-form-6x2-two-empty-rows.pdf. All three are drawn by the harness binary named
-above.
+form-6x2-two-empty-rows.pdf; bug2014080.pdf, a 6x3 grid whose header row starts
+with an empty cell, is now grid-6x3-empty-header-cell.pdf. All four are drawn by
+the harness binary named above.
 
 The rest of the PDFs here
 -------------------------

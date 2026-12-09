@@ -9,5 +9,5 @@ scanned.pdf	truth/scanned.tsv	scan-no-text-layer	a raster with no text layer: th
 grid-12x8-one-date.pdf	truth/grid-12x8-one-date-p1.tsv	grid-shape	a 12x8 ruled grid from a spreadsheet export, one date cell and 95 empty cells: the shape has to be exact and the one value has to land in the corner
 grid-2x4-one-empty-cell.pdf	truth/grid-2x4-one-empty-cell-p1.tsv	ruled-clean	a 2x4 grid with one cell drawn empty: the empty cell is not invented and not dropped
 form-6x2-two-empty-rows.pdf	truth/form-6x2-two-empty-rows-p1.tsv	ruled-clean	a 6x2 ruled form: rows 3 and 6 empty on both sides, and a checkbox that is a drawn square and not text
-bug2014080.pdf	truth/bug2014080-p1.tsv	ruled-clean	a 6x3 grid whose header row starts with an empty cell
+grid-6x3-empty-header-cell.pdf	truth/grid-6x3-empty-header-cell-p1.tsv	ruled-clean	a 6x3 grid whose header row starts with an empty cell
 issue20489.pdf	truth/issue20489-p1.tsv	grid-shape	the revision record: a title cell spanning four columns over a header row and three empty rows
