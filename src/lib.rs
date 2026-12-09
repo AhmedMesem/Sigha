@@ -1474,7 +1474,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         let w = sigha_formats::warn::Warning::PictureReplaced {
                             pictures: report.pictures_replaced,
                         };
-                        warnings.push(w.text());
                         doc_warnings.push(w);
                     }
                 }
