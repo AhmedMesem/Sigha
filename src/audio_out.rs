@@ -115,10 +115,13 @@ mod tests {
     /// the reader: this is the gate that used to refuse the file before any
     /// reader saw it, so the test is on the route, not on the demuxer.
     ///
-    /// The counts are the external decoder's on this same file: 89,856 samples
-    /// at 44,100 Hz mono, peaking at 3,895. Compared sample by sample against
-    /// that decoder's wav, 90 of 89,856 differ and every one of them by one
-    /// step, which is the same last-bit spread the .mp2 fixture shows.
+    /// The external decoder gives 89,856 samples on this file at 44,100 Hz
+    /// mono. This build gives 89,327, which is the same sound 529 samples
+    /// shorter: the file states no encoder delay, so only this decoder's own
+    /// 528 + 1 sample synthesis delay is skipped and the 576 samples a LAME tag
+    /// would have named are kept. That difference is the row in
+    /// fixtures/audio/mp3.reference.table, and it is stated here rather than
+    /// absorbed so a change in either number is visible.
     #[test]
     fn an_avi_whose_sound_is_mp3_converts_to_wav() {
         let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/p2/src_avi_mp3.avi");
@@ -138,7 +141,11 @@ mod tests {
         }
         let ch = src.format().channels().max(1) as usize;
         assert_eq!(src.format().sample_rate, 44_100, "the rate the file states");
-        assert_eq!(got.len() / ch, 89_856, "the sample count the external decoder gives");
+        assert_eq!(
+            got.len() / ch,
+            89_327,
+            "the external decoder's 89,856 less the 529 this decoder does not skip without a tag"
+        );
         assert_eq!(
             got.iter().map(|v| v.abs()).max().unwrap_or(0),
             3_895,
