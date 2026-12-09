@@ -72,6 +72,22 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: cargo build --release --offline --locked -p sigha-cli
 
+      # The scalar half of the numbers. On this machine there is no vector path at all:
+      # `cfg(sigha_simd)` is x86_64 only, so what runs here is the code Apple Silicon gets.
+      # This test compares that code against a reference written out from the kernels' own
+      # arithmetic, and prints every number bit for bit; the same test runs on Linux twice,
+      # with the kernels compiled and with `--features scalar-simd`, and the two printouts
+      # are diffed. Running it here as well is what makes "the same numbers on both
+      # architectures" a run rather than a reading of the cfg.
+      #
+      # LTO is off for the same reason it is off for the build above: fat LTO crashes this
+      # toolchain's LLVM on arm64, and a compiler crash in this step would look like a
+      # failing test.
+      - name: the scalar kernels give the numbers the reference gives
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+        run: cargo test --release --offline --locked -p sigha-codecs --test scalar_path -- --nocapture
+
       - name: the binary names the version and the commit this build was made from
         env:
           VERSION: ${{ steps.meta.outputs.version }}
