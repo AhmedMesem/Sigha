@@ -107,6 +107,17 @@ fn overlay_hits(
     h
 }
 
+/// The hit table for the floating menu: the window's own hits, then the scrim,
+/// then the menu's own nodes. Named rather than inlined so the test resolves a
+/// point against the same table the menu builds.
+fn float_hits(
+    base: Vec<(u64, (f32, f32, f32, f32))>,
+    rows: Vec<(u64, (f32, f32, f32, f32))>,
+    size: (f32, f32),
+) -> Vec<(u64, (f32, f32, f32, f32))> {
+    overlay_hits(base, rows, size)
+}
+
 const ID_BACK: u64 = 10;
 const ID_REMOVE0: u64 = 6000;
 const ID_TAB0: u64 = 10000;
@@ -8013,7 +8024,7 @@ measured: None,
             let fh = (FLOAT_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
             self.float_fh.set(fh - crate::wui::tree::SHADOW_MARGIN_Y);
             let win = self.float_window(fw, fh);
-            let mut h = base_hits;
+            let mut rows: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
             let mut ctx = Ctx {
                 engine,
                 sink,
@@ -8039,11 +8050,10 @@ measured: None,
                 cmds.push(c.shifted(fx, fy));
             }
             for (id, (x, y, w2, h2)) in ctx.hits.iter() {
-                h.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+                rows.push((*id, (*x + fx, *y + fy, *w2, *h2)));
             }
             
-            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
-            self.hits = h;
+            self.hits = float_hits(base_hits, rows, size);
             self.frames_rendered += 1;
             self.last_secs = now_secs;
             return (cmds, uploads);
@@ -8754,6 +8764,44 @@ mod overlay_hit_tests {
 
     #[test]
     fn the_scrim_takes_what_the_panel_does_not() {
+        assert_eq!(hit_in(&table(), 50.0, 50.0), Some(ID_BACK));
+    }
+}
+
+#[cfg(test)]
+mod float_hit_tests {
+    use super::{float_hits, hit_in, ID_BACK};
+
+    const MENU: u64 = 1915;
+    const ROW: u64 = 1930;
+    const WINDOW: u64 = 42;
+
+    fn table() -> Vec<(u64, (f32, f32, f32, f32))> {
+        let base = vec![(WINDOW, (0.0, 0.0, 800.0, 600.0))];
+        let rows = vec![
+            (MENU, (250.0, 200.0, 300.0, 220.0)),
+            (ROW, (270.0, 260.0, 260.0, 24.0)),
+        ];
+        float_hits(base, rows, (800.0, 600.0))
+    }
+
+    #[test]
+    fn a_float_row_takes_the_press() {
+        assert_eq!(hit_in(&table(), 300.0, 270.0), Some(ROW));
+    }
+
+    #[test]
+    fn the_float_body_takes_the_press_where_the_window_is_behind_it() {
+        assert_eq!(hit_in(&table(), 300.0, 380.0), Some(MENU));
+    }
+
+    #[test]
+    fn the_float_body_takes_the_press_between_its_rows() {
+        assert_eq!(hit_in(&table(), 300.0, 320.0), Some(MENU));
+    }
+
+    #[test]
+    fn the_scrim_takes_what_the_float_does_not() {
         assert_eq!(hit_in(&table(), 50.0, 50.0), Some(ID_BACK));
     }
 }
