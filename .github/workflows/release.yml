@@ -244,7 +244,7 @@ jobs:
           install -m 644 dist/sigha.desktop "$root/usr/share/applications/sigha.desktop"
           install -m 644 LICENSE "$root/usr/share/doc/sigha/copyright"
           install -m 644 NOTICE "$root/usr/share/doc/sigha/NOTICE"
-          for s in 16x16 32x32 64x64 128x128 256x256; do
+          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$root/usr/share/icons/hicolor/$s/apps"
             install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$root/usr/share/icons/hicolor/$s/apps/sigha.png"
           done
@@ -302,7 +302,7 @@ jobs:
           install -m 644 $PWD/dist/sigha.desktop %{buildroot}/usr/share/applications/sigha.desktop
           install -m 644 $PWD/LICENSE %{buildroot}/usr/share/doc/sigha/copyright
           install -m 644 $PWD/NOTICE %{buildroot}/usr/share/doc/sigha/NOTICE
-          for s in 16x16 32x32 64x64 128x128 256x256; do
+          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d %{buildroot}/usr/share/icons/hicolor/\$s/apps
             install -m 644 $PWD/assets/icons/hicolor/\$s/apps/sigha.png %{buildroot}/usr/share/icons/hicolor/\$s/apps/sigha.png
           done
@@ -351,7 +351,7 @@ jobs:
           install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
           install -d "$appdir/usr/share/doc/sigha"
           install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
-          for s in 16x16 32x32 64x64 128x128 256x256; do
+          for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$appdir/usr/share/icons/hicolor/$s/apps"
             install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$appdir/usr/share/icons/hicolor/$s/apps/sigha.png"
           done
