@@ -1,4 +1,5 @@
 mod build;
+mod clippy_sites;
 mod gates;
 mod graph;
 mod git_identity;
@@ -33,6 +34,7 @@ fn main() {
     match args.first().map(|s| s.as_str()) {
         Some("build") => std::process::exit(build::run(&args[1..])),
         Some("gates") => std::process::exit(gates::run()),
+        Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),
         Some("ra-baseline") => std::process::exit(ra_baseline::run(&args[1..])),
         Some("ra-real") => std::process::exit(ra_real::run(&args[1..])),
@@ -67,6 +69,7 @@ fn main() {
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
         eprintln!("       cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--list] [--dry-run]");
+            eprintln!("       cargo xtask clippy-sites [--by-file] [--exclude PATH]... [--log FILE]");
             std::process::exit(2);
         }
     }

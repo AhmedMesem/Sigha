@@ -169,6 +169,111 @@ fn harness_coverage() -> Vec<String> {
 /// such property: it fails only when the total rises.
 const WARNING_PIN: usize = 0;
 
+/// The clippy count the workspace is pinned to: distinct (file, line, lint,
+/// message) diagnostics from
+///
+/// ```text
+/// cargo clippy --offline --workspace --all-targets --message-format=json -- --cap-lints warn
+/// ```
+///
+/// deduped on primary spans, which is the same counter `cargo xtask clippy-sites`
+/// prints. The same three rules that make WARNING_PIN mean something apply here:
+/// a count is a triple of command, commit and tree; count distinct tuples, never
+/// raw diagnostic lines; and every run starts from its own empty target
+/// directory, which is why the step below names one after the tree.
+///
+/// The value is measured cold, on the commit that writes it, with the command
+/// above, and a warm run on the same commit has to agree with it. The step fails
+/// in both directions: a count above the pin is a regression, and a count below
+/// it is a pin nobody lowered. A ratchet whose pin is never lowered is a
+/// ceiling, and the tree drifts away from it.
+///
+/// Numbers from other rules and other trees do not belong on this line. The
+/// 855 / 947 / 1106 figures that circulated before this counter existed were
+/// taken on different commits, by a rule that includes lints the tree allows in
+/// config, and they are not comparable with this constant. The defensible pair
+/// for this row is 800 sites on b4d514b clean and 744 with every patch the row
+/// has cut, both fetched and measured on 9 December 2026 at 21:07 EET, and this
+/// constant is 801, the count of 7f7ac80 with this step and this tool in it,
+/// fetched at 22:25 EET the same evening and measured cold in an empty target
+/// directory. Three commits and one command; the pin is the third number
+/// because the pin has to be the tree it lands on.
+const CLIPPY_PIN: usize = 801;
+
+/// The ratchet rule, in one place so that it can be tested: a count above the
+/// pin is a regression, and a count below it is a pin that nobody lowered. Both
+/// fail, and the messages say which one happened, because the two call for
+/// opposite work.
+fn pin_check(count: usize, pin: usize) -> Result<(), String> {
+    if count > pin {
+        return Err(format!(
+            "{count} clippy sites against a pin of {pin}: the tree got worse, and raising the pin is not the fix"
+        ));
+    }
+    if count < pin {
+        return Err(format!(
+            "{count} clippy sites against a pin of {pin}: the pin is stale, so lower CLIPPY_PIN to {count} in the commit that removed the sites"
+        ));
+    }
+    Ok(())
+}
+
+/// Step 5b: the workspace's clippy count, measured the same way step 5 measures
+/// rustc's warnings - from a directory named after the tree, so the run cannot
+/// report a cache - and compared with CLIPPY_PIN in both directions.
+fn clippy_step(tree: &str) -> i32 {
+    let dir = record_path()
+        .parent()
+        .map(|p| p.join(format!("clippy-{tree}")))
+        .unwrap_or_else(|| PathBuf::from(format!("clippy-{tree}")));
+    // --cap-lints warn, so that one deny-level site does not stop the
+    // measurement at the first crate that has one. A count that covers only the
+    // crates that happen to compile moves for reasons that have nothing to do
+    // with the code.
+    let out = match std::process::Command::new("cargo")
+        .args([
+            "clippy",
+            "--offline",
+            "--workspace",
+            "--all-targets",
+            "--message-format=json",
+            "--",
+            "--cap-lints",
+            "warn",
+        ])
+        .env("CARGO_TARGET_DIR", &dir)
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask gates: could not run cargo clippy: {e}");
+            return 1;
+        }
+    };
+    if !out.status.success() {
+        eprintln!("xtask gates: cargo clippy failed, so the count is not a measurement");
+        return out.status.code().unwrap_or(1);
+    }
+    // Diagnostics are JSON on stdout. cargo's own progress lines are on stderr
+    // and are not diagnostics, so they are not read.
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let sites = crate::clippy_sites::collect(&text, &[]);
+    println!(
+        "xtask gates: [5b] {} clippy sites, pinned at {CLIPPY_PIN}",
+        sites.len()
+    );
+    match pin_check(sites.len(), CLIPPY_PIN) {
+        Ok(()) => 0,
+        Err(msg) => {
+            for (file, line, lint, body) in sites.iter().take(20) {
+                eprintln!("xtask gates: clippy: {body} at {file}:{line} ({lint})");
+            }
+            eprintln!("xtask gates: {msg}");
+            1
+        }
+    }
+}
+
 /// The distinct (location, message) pairs a cargo diagnostic log contains. A
 /// warning that fires for both a library and its test target appears twice in
 /// the log and once here, which is the whole reason the count is a set.
@@ -610,7 +715,13 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
-    let code = steps[4].run(|| warning_step(&tree));
+    let code = steps[4].run(|| {
+        let code = warning_step(&tree);
+        if code != 0 {
+            return code;
+        }
+        clippy_step(&tree)
+    });
     if code != 0 {
         return code;
     }
@@ -639,4 +750,16 @@ pub fn run() -> i32 {
         .sum();
     println!("xtask gates: all {STEP_COUNT} steps passed on tree {tree} ({total}s recorded)");
     0
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::pin_check;
+
+    #[test]
+    fn the_pin_fails_in_both_directions() {
+        assert!(pin_check(801, 801).is_ok(), "a count equal to the pin passes");
+        assert!(pin_check(802, 801).is_err(), "one more site than the pin is a regression");
+        assert!(pin_check(800, 801).is_err(), "one fewer site than the pin is a stale pin");
+    }
 }
