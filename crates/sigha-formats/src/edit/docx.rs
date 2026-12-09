@@ -602,6 +602,10 @@ fn attr_value(bytes: &[u8], elem: Elem, name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod modelled_part_tests {
+    // A test fails by assertion, so an expect that carries a message and a panic
+    // that names the case are allowed here. unwrap_used and indexing_slicing stay
+    // denied: a test that indexes or unwraps can pass on a panic.
+    #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
     use crate::edit::ledger::Feature;
 
@@ -618,9 +622,9 @@ mod modelled_part_tests {
             ("word/document.xml", DOC.as_bytes()),
             ("word/stylesWithEffects.xml", STYLES.as_bytes()),
         ])
-        .unwrap();
-        let source = source_from_bytes(&bytes).unwrap();
-        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).unwrap();
+        .expect("the zip is built from the parts the test names");
+        let source = source_from_bytes(&bytes).expect("the bytes are a zip");
+        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).expect("the document opens for edit");
         let ledger = Docx.losses(&doc);
         assert!(
             ledger.get(Feature::UnknownParts).is_none(),
@@ -637,9 +641,9 @@ mod modelled_part_tests {
             ("word/document.xml", DOC.as_bytes()),
             ("word/vbaProject.bin", macro_part),
         ])
-        .unwrap();
-        let source = source_from_bytes(&bytes).unwrap();
-        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).unwrap();
+        .expect("the zip is built from the parts the test names");
+        let source = source_from_bytes(&bytes).expect("the bytes are a zip");
+        let doc = Docx.open_for_edit(source, Limits::DOCUMENT).expect("the document opens for edit");
         let ledger = Docx.losses(&doc);
         assert_eq!(
             ledger.fidelity(Feature::Macros),

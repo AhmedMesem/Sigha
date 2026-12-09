@@ -2050,6 +2050,10 @@ fn space_gap(prev_end: f64, prev_blank: bool, blank_before: bool, x: f64, size: 
 
 #[cfg(test)]
 mod text_operator_tests {
+    // A test fails by assertion, so an expect that carries a message and a panic
+    // that names the case are allowed here. unwrap_used and indexing_slicing stay
+    // denied: a test that indexes or unwraps can pass on a panic.
+    #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
 
     fn pdf(content: &str) -> Vec<u8> {
@@ -2117,6 +2121,10 @@ mod text_operator_tests {
 
 #[cfg(test)]
 mod guessed_character_tests {
+    // A test fails by assertion, so an expect that carries a message and a panic
+    // that names the case are allowed here. unwrap_used and indexing_slicing stay
+    // denied: a test that indexes or unwraps can pass on a panic.
+    #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
 
     fn pdf(content: &str) -> Vec<u8> {
