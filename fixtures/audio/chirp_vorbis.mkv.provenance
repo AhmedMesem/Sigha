@@ -1,0 +1,25 @@
+# chirp_vorbis.mkv
+
+The Matroska Vorbis fixture. Same sound as chirp_vorbis.ogg, written into a
+container that states the boundary differently: CodecDelay for the start and
+DiscardPadding on the last block for the end, rather than a granule per page.
+
+Made with ffmpeg 8.1.3-instinct on this machine from chirp.wav (mono, 44.1 kHz,
+2.000 s, 88,200 samples):
+
+  ffmpeg -i chirp.wav -c:a libvorbis -q:a 5 -f matroska chirp_vorbis.mkv
+
+The elements it carries, read out of the file:
+
+  CodecDelay 0x56AA     = 2,902,494 ns = 127.9999854 samples, i.e. 128 at 44.1 kHz
+  DiscardPadding 0x75A2 = 12,879,819 ns = 568.0000179 samples, on the last block
+  Duration              = 2003.0 ms, which is where the container's millisecond
+                          granularity sits and is not used to end the decode
+
+Re-encoding with the same command gives a file of the same size (9,112 bytes) with
+the same element values and the same audio, differing in 42 bytes: the segment
+UID, the track UID and the writing date, which are random per encode.
+
+chirp_vorbis.mkv.reference.flac is the reference decode of it, made with:
+
+  ffmpeg -i chirp_vorbis.mkv -c:a flac -sample_fmt s16 chirp_vorbis.mkv.reference.flac

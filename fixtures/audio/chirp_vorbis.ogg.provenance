@@ -1,0 +1,25 @@
+# chirp_vorbis.ogg
+
+The bare Ogg Vorbis fixture: the chirp source encoded with ffmpeg's libvorbis, so
+the row that ends on the source to the sample has a file whose granule states
+where the sound ends.
+
+Made with ffmpeg 8.1.3-instinct on this machine from chirp.wav (mono, 44.1 kHz,
+2.000 s, 88,200 samples):
+
+  ffmpeg -i chirp.wav -c:a libvorbis -q:a 5 -f ogg chirp_vorbis.ogg
+
+-q:a 5 is the setting: at 0 through 10 the file sizes are 6669, 6672, 7002, 7425,
+7488, 8180, 8766, 8931, 9530, 11473, 14878 bytes, and 5 is the one that gives this
+fixture's 8,180. Re-encoding with it today gives a file of the same size whose
+audio payload is identical, differing in 32 bytes: the two Ogg page serial numbers
+at offsets 14-17 and 22-25, and the corresponding serial in the comment header.
+Those are random per encode, so the bytes are not reproducible and everything that
+matters is.
+
+chirp_vorbis.ogg.reference.flac is the reference decode of it, made with:
+
+  ffmpeg -i chirp_vorbis.ogg -c:a flac -sample_fmt s16 chirp_vorbis.ogg.reference.flac
+
+-sample_fmt s16 is not optional: ffmpeg's FLAC encoder writes 24-bit from a
+float-decoding source by default, and every sample then differs by ~65,536.

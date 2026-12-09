@@ -35,7 +35,12 @@
 # only the last block would come back 84 samples long.
 #
 # Its comparison stops at 61,740 samples, the splice, and the seventh column says
-# so. Two independent Vorbis streams joined in the middle of a block have no one
+# so. Our decoder decodes a track's whole packet sequence through one state, so its
+# overlap carries across the join; ffmpeg restarts there. Nobody decided that: it
+# falls out of the route building one decoder for the track, and this note is the
+# first place it is written down. If a position is wanted - restart, carry, or
+# refuse a stream whose splice cannot be detected - it has to be chosen, and until
+# then the row says what each decoder does rather than which is right. Two independent Vorbis streams joined in the middle of a block have no one
 # right continuation: our decoder carries the overlap state across the splice and
 # ffmpeg's restarts, so from there on the two outputs are different sounds, not
 # different roundings of one sound. Up to the splice they agree to one step, 91

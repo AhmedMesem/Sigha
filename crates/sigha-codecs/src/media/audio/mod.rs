@@ -636,6 +636,13 @@ fn vorbis_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
             headers.len()
         ));
     }
+    // One decoder for the whole track, which means the overlap state carries
+    // across a join: a file made by splicing two independent Vorbis streams is
+    // decoded as one continuous stream, while ffmpeg's decoder restarts at the
+    // splice. That is not a decision anyone made here, it is what one decoder for
+    // the track does. A stream that has been spliced cannot be detected from the
+    // blocks, so nothing in this route could choose differently without a rule;
+    // the reference table's compare limit is where the difference is stated.
     let mut dec = vorbis::Vorbis::parse(&headers[0], &headers[1], &headers[2])?;
     let rate = dec.rate();
     let nch = dec.channels().max(1);
