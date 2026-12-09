@@ -797,13 +797,12 @@ impl Drawing {
         };
         for (_, _, g) in self.drawn_entities() {
             let text = matches!(g, Geometry::Text { .. } | Geometry::MText { .. });
-            if text {
-                if let Some((lo, hi)) = super::face::text_box(face, self, &g) {
+            if text
+                && let Some((lo, hi)) = super::face::text_box(face, self, &g) {
                     put(lo, &mut min, &mut max, &mut any);
                     put(hi, &mut min, &mut max, &mut any);
                     continue;
                 }
-            }
             for p in g.bound_points() {
                 put(p, &mut min, &mut max, &mut any);
             }

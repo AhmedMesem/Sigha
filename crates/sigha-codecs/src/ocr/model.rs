@@ -1434,11 +1434,10 @@ fn count_q8(m: &Model) -> usize {
     if matches!(m.embd, QTensor::Q8 { .. }) {
         n += 1;
     }
-    if let Some(o) = &m.out {
-        if matches!(o, QTensor::Q8 { .. }) {
+    if let Some(o) = &m.out
+        && matches!(o, QTensor::Q8 { .. }) {
             n += 1;
         }
-    }
     n
 }
 

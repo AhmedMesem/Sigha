@@ -485,11 +485,9 @@ impl<'f> Shaper<'f> {
             
             if crate::shaper_gpos::kern_lookups(gpos, &self.script_tag).is_empty()
                 && crate::shaper_gpos::kern_lookups(gpos, b"DFLT").is_empty()
-            {
-                if let Some(legacy) = self.font.table(b"kern") {
+                && let Some(legacy) = self.font.table(b"kern") {
                     crate::shaper_gpos::apply_kern_fallback(legacy, buf);
                 }
-            }
             if rtl {
                 buf.reverse();
             }
@@ -517,14 +515,13 @@ impl<'f> Shaper<'f> {
 
     fn rotate_chars(&self, buf: &mut [GlyphInfo]) {
         for info in buf.iter_mut() {
-            if let Some(m) = mirror_of(info.cp) {
-                if self.glyph(m).is_some() {
+            if let Some(m) = mirror_of(info.cp)
+                && self.glyph(m).is_some() {
                     info.cp = m;
                     info.gc = gc_of(m);
                     info.ccc = ccc_of(m);
                     continue;
                 }
-            }
             info.mask |= MASK_RTLM;
         }
     }
@@ -609,11 +606,10 @@ impl<'f> Shaper<'f> {
     fn decompose_current(&self, shortest: bool, info: &GlyphInfo, out: &mut Vec<GlyphInfo>) {
         let u = info.cp;
         let glyph = self.glyph(u);
-        if !shortest || glyph.is_none() {
-            if self.decompose(shortest, u, info.cluster, out) > 0 {
+        if (!shortest || glyph.is_none())
+            && self.decompose(shortest, u, info.cluster, out) > 0 {
                 return;
             }
-        }
         if let Some(g) = glyph {
             let mut m = info.clone();
             m.gid = g;
@@ -622,25 +618,23 @@ impl<'f> Shaper<'f> {
             return;
         }
         
-        if info.gc == gc::SPACE_SEPARATOR {
-            if let Some(g) = self.glyph(0x20) {
+        if info.gc == gc::SPACE_SEPARATOR
+            && let Some(g) = self.glyph(0x20) {
                 let mut m = info.clone();
                 m.gid = g;
                 m.mapped = true;
                 out.push(m);
                 return;
             }
-        }
         
-        if u == 0x2011 {
-            if let Some(g) = self.glyph(0x2010) {
+        if u == 0x2011
+            && let Some(g) = self.glyph(0x2010) {
                 let mut m = info.clone();
                 m.gid = g;
                 m.mapped = true;
                 out.push(m);
                 return;
             }
-        }
         let mut m = info.clone();
         m.gid = 0;
         m.mapped = true;
@@ -738,9 +732,9 @@ impl<'f> Shaper<'f> {
         let mut starter = 0;
         for cur in &buf[1..] {
             let last_ccc = out[out.len() - 1].ccc;
-            if is_mark(cur.gc) && (starter == out.len() - 1 || last_ccc < cur.ccc) {
-                if let Some(composed) = compose_of(out[starter].cp, cur.cp) {
-                    if let Some(g) = self.glyph(composed) {
+            if is_mark(cur.gc) && (starter == out.len() - 1 || last_ccc < cur.ccc)
+                && let Some(composed) = compose_of(out[starter].cp, cur.cp)
+                    && let Some(g) = self.glyph(composed) {
                         let s = &mut out[starter];
                         s.cp = composed;
                         s.gid = g;
@@ -749,8 +743,6 @@ impl<'f> Shaper<'f> {
                         s.ccc = ccc_of(composed);
                         continue;
                     }
-                }
-            }
             out.push(cur.clone());
             if cur.ccc == 0 {
                 starter = out.len() - 1;
@@ -769,11 +761,10 @@ impl<'f> Shaper<'f> {
                 continue;
             }
             let entry = STATE_TABLE[state][t as usize];
-            if entry.0 != action::NONE {
-                if let Some(p) = prev {
+            if entry.0 != action::NONE
+                && let Some(p) = prev {
                     buf[p].action = entry.0;
                 }
-            }
             buf[i].action = entry.1;
             prev = Some(i);
             state = entry.2 as usize;

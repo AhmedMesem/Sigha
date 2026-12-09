@@ -589,8 +589,8 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
     
     let mut by_code: HashMap<u8, String> =
         crate::pdf_text::type1c_encoding_of(data).unwrap_or_default();
-    if let Some(Obj::Dict(d)) = font.get("Encoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) {
-        if let Some(Obj::Array(list)) =
+    if let Some(Obj::Dict(d)) = font.get("Encoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
+        && let Some(Obj::Array(list)) =
             d.get("Differences").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
         {
             let mut code: i64 = 0;
@@ -607,7 +607,6 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
                 }
             }
         }
-    }
     let mut table: Vec<Option<u16>> = vec![None; 256];
     for (code, name) in by_code {
         if let Some(slot) = table.get_mut(usize::from(code)) {
@@ -651,11 +650,10 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
                 Err(_) => {}
             }
         }
-        if !several {
-            if let Some(slot) = table.get_mut(code) {
+        if !several
+            && let Some(slot) = table.get_mut(code) {
                 *slot = hit;
             }
-        }
     }
     Some(table)
 }

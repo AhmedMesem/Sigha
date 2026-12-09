@@ -1701,8 +1701,8 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         line.push_str(&format!(" [{} was taken, so a new name was used]", taken));
     }
 
-    if allow_repair {
-        if let Err(first) = &result {
+    if allow_repair
+        && let Err(first) = &result {
             
             let read_failed = match &first.kind {
                 RefusalKind::Unreadable { .. } => true,
@@ -1835,7 +1835,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ));
             }
         }
-    }
     crate::prof::report();
     result.map(|line| Outcome { line, typed: typed_out, repaired: text_note, warnings: doc_warnings })
 }

@@ -1192,11 +1192,10 @@ unsafe extern "C" fn keyboard_key(
         Some(named) => s.events.push(Event::Key { key: named, pressed }),
         None => s.events.push(Event::KeyCode { code: evdev, pressed }),
     }
-    if pressed {
-        if let Some(c) = text {
+    if pressed
+        && let Some(c) = text {
             s.events.push(Event::Text(c));
         }
-    }
 }}
 
 pub const START_MAXIMIZED: bool = true;

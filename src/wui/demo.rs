@@ -583,12 +583,11 @@ impl PreviewStore {
 
 fn load_preview(path: &str, kind: &str) -> Preview {
     let p = load_preview_inner(path, kind);
-    if let Preview::Error(f, why) = &p {
+    if let Preview::Error(f, why) = &p
         
-        if std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1") {
+        && std::env::var("SIGHA_TRACE_INPUT").ok().as_deref() == Some("1") {
             eprintln!("wui: preview failed path={path} kind={kind} class={f:?} cause={why}");
         }
-    }
     p
 }
 
@@ -2527,12 +2526,11 @@ impl Demo {
         // The terminal takes text, not paths. Without this branch a paste with
         // the terminal in front is read as a list of file paths and nothing
         // reaches the child at all.
-        if self.active.as_deref() == Some(TERM_TAB) {
-            if let Some(term) = self.term.as_mut() {
+        if self.active.as_deref() == Some(TERM_TAB)
+            && let Some(term) = self.term.as_mut() {
                 term.paste(&s);
                 return;
             }
-        }
         
         if self.browser_active && self.browser.editing {
             for c in s.trim().trim_matches('"').chars() {
@@ -2815,11 +2813,10 @@ impl Demo {
     /// the active tab's otherwise. Without this the focused pane is decoration
     /// and every action quietly acts on the first pane.
     fn subject_tab(&self) -> Option<&str> {
-        if self.split && self.focus_pane == 1 {
-            if let Some(b) = self.pane_b.as_deref() {
+        if self.split && self.focus_pane == 1
+            && let Some(b) = self.pane_b.as_deref() {
                 return Some(b);
             }
-        }
         self.active.as_deref()
     }
 
@@ -2986,11 +2983,10 @@ impl Demo {
                 self.close_ctx();
             }
             _ => {
-                if let Some(active) = self.active.clone() {
-                    if let Some(pos) = self.tabs.iter().position(|p| *p == active) {
+                if let Some(active) = self.active.clone()
+                    && let Some(pos) = self.tabs.iter().position(|p| *p == active) {
                         self.close_tab(pos);
                     }
-                }
             }
         }
     }
@@ -3169,11 +3165,10 @@ impl Demo {
             self.sidebar_w_override = Some(w.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
         }
         for p in &s.files {
-            if p.is_file() {
-                if let Some(t) = p.to_str() {
+            if p.is_file()
+                && let Some(t) = p.to_str() {
                     self.restore_tab(t);
                 }
-            }
         }
         self.sidebar_hidden = self.files.is_empty();
         self.session_saved = self.session();
@@ -3347,8 +3342,8 @@ impl Demo {
         // opened by the key that types one, so a layout where comma sits
         // elsewhere still works and the key that is comma on ANSI does nothing
         // there.
-        if self.ctrl {
-            if let Event::Text(',') = event {
+        if self.ctrl
+            && let Event::Text(',') = event {
                 self.theme_open = !self.theme_open;
                 if self.theme_open {
                     self.browser_active = false;
@@ -3356,15 +3351,13 @@ impl Demo {
                 }
                 return;
             }
-        }
         // The panel takes the keyboard while it is open, the way the picker
         // does: Escape closes it and nothing behind it sees the key.
-        if self.theme_open {
-            if let Event::Key { key: Key::Escape, pressed: true } = event {
+        if self.theme_open
+            && let Event::Key { key: Key::Escape, pressed: true } = event {
                 self.theme_open = false;
                 return;
             }
-        }
         // The bar is the window's own frame. A press that lands on it belongs to
         // the window and stops here: it never becomes a press on whatever the
         // content happens to have under it, which is the defect a bar laid over
@@ -3374,8 +3367,8 @@ impl Demo {
             Event::PointerDown { x, y, .. } => Some((*x, *y)),
             Event::PointerUp { x, y, .. } => Some((*x, *y)),
             _ => None,
-        } {
-            if y < BAR_H {
+        }
+            && y < BAR_H {
                 self.pointer = (x, y);
                 match event {
                     Event::PointerDown {
@@ -3387,18 +3380,16 @@ impl Demo {
                         ..
                     } => {
                         let up = self.hit_at(x, y);
-                        if let (Some(d), Some(u)) = (self.bar_down, up) {
-                            if d == u {
+                        if let (Some(d), Some(u)) = (self.bar_down, up)
+                            && d == u {
                                 self.click(u);
                             }
-                        }
                         self.bar_down = None;
                     }
                     _ => {}
                 }
                 return;
             }
-        }
         if self.dd_open.is_some() && matches!(event, Event::Key { key: Key::Escape, pressed: true }) {
             self.dd_open = None;
             return;
@@ -3451,21 +3442,19 @@ impl Demo {
                     return;
                 }
                 Event::Text(c) => {
-                    if !c.is_control() {
-                        if let Some(nf) = self.new_file.as_mut() {
+                    if !c.is_control()
+                        && let Some(nf) = self.new_file.as_mut() {
                             nf.type_char(*c);
                         }
-                    }
                     return;
                 }
                 _ => {}
             }
         }
-        if let Event::Key { key, pressed: true } = event {
-            if self.dd_key(*key) {
+        if let Event::Key { key, pressed: true } = event
+            && self.dd_key(*key) {
                 return;
             }
-        }
         // A focused terminal takes the keyboard first: every printable key and
         // every non-printable one belongs to the child, not to the file browser
         // behind it. Ctrl+T never reaches here, because the window layer takes
@@ -3506,8 +3495,8 @@ impl Demo {
             }
             // A key means the user is working at the prompt again, so the view
             // goes back to the bottom where the cursor is.
-            if let Some(t) = self.term.as_mut() {
-                if t.key(event) {
+            if let Some(t) = self.term.as_mut()
+                && t.key(event) {
                     // The child took the key, so the user is typing at the
                     // prompt and the view belongs at the bottom where the
                     // cursor is. Anything the terminal did not take - a scroll
@@ -3515,7 +3504,6 @@ impl Demo {
                     self.term_scroll.set(0);
                     return;
                 }
-            }
         }
         let same_drop = self.in_drop_batch;
         self.in_drop_batch = matches!(event, Event::FileDrop { .. });
@@ -3753,11 +3741,10 @@ impl Demo {
                 // A press in the document being edited puts the caret where the
                 // pointer is. It is a press on the document and not on the
                 // window, so it does not promote the preview or move the focus.
-                if let Some(view) = self.edit_view() {
-                    if view.over(*x, *y) && view.press(*x, *y, self.shift) {
+                if let Some(view) = self.edit_view()
+                    && view.over(*x, *y) && view.press(*x, *y, self.shift) {
                         return;
                     }
-                }
                 let id = self.hit_at(*x, *y);
                 if id == Some(ID_PANE_DIVIDER) {
                     self.divider_drag = true;
@@ -3793,11 +3780,10 @@ impl Demo {
                 } else {
                     self.grip_drag = None;
                 }
-                if let (Some(p), Some(u)) = (self.pressed, self.hit_at(*x, *y)) {
-                    if p == u {
+                if let (Some(p), Some(u)) = (self.pressed, self.hit_at(*x, *y))
+                    && p == u {
                         self.click(p);
                     }
-                }
                 self.pressed = None;
             }
             Event::Scroll { dy, .. } => {
@@ -3838,11 +3824,10 @@ impl Demo {
                     self.scroll_picker(*dy * PICK_ROW_STEP);
                     return;
                 }
-                if let Some(view) = self.edit_view() {
-                    if view.over(self.pointer.0, self.pointer.1) && view.wheel(*dy) {
+                if let Some(view) = self.edit_view()
+                    && view.over(self.pointer.0, self.pointer.1) && view.wheel(*dy) {
                         return;
                     }
-                }
                 if hit == Some(ID_PREVIEW) || hit == Some(ID_PREVIEW_B) {
                     
                     let pane = if hit == Some(ID_PREVIEW) { 0 } else { 1 };
@@ -4281,13 +4266,12 @@ impl Demo {
             id if (ID_UI_LANG_ROW0..ID_UI_LANG_ROW0 + UI_LANG_ROW_CAP).contains(&id) => {
                 let i = (id - ID_UI_LANG_ROW0) as usize;
                 
-                if let Some(r) = crate::wui::strings::SETTINGS.get(i) {
-                    if let Ok(lang) = r.state(self.ui_lang_cover.get(i).copied().unwrap_or(false)) {
+                if let Some(r) = crate::wui::strings::SETTINGS.get(i)
+                    && let Ok(lang) = r.state(self.ui_lang_cover.get(i).copied().unwrap_or(false)) {
                         self.ui_lang = lang;
                         self.dd_open = None;
                         self.remember_ui_lang(lang);
                     }
-                }
             }
             id if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => {
                 
@@ -5630,11 +5614,10 @@ impl Demo {
         let Some((cols, rows)) = crate::wui::term_view::TermView::fit(engine, w, h) else {
             return;
         };
-        if let Some(t) = self.term.as_mut() {
-            if let Err(why) = t.fit(rows, cols) {
+        if let Some(t) = self.term.as_mut()
+            && let Err(why) = t.fit(rows, cols) {
                 eprintln!("wui: terminal resize: {why}");
             }
-        }
     }
 
     /// Tell the child the size the frame just laid out.
@@ -7326,11 +7309,10 @@ measured: None,
             
             let running = self.files.iter().filter(|f| f.busy).count();
             let mut line = self.t().converting.to_string();
-            if running == 1 {
-                if let Some(st) = crate::wui::strings::stage_line(self.ui_lang, crate::progress::get().1) {
+            if running == 1
+                && let Some(st) = crate::wui::strings::stage_line(self.ui_lang, crate::progress::get().1) {
                     line = format!("{} · {}", line, st);
                 }
-            }
             return (line, rgb_of(theme::ACCENT_PRIMARY));
         }
         if let Some(fail) = self.read_failed(name) {
@@ -7373,8 +7355,8 @@ measured: None,
         // A document open for editing is drawn by its own surface, in the place
         // the document was: the text is the document, the caret is in it, and
         // the preview's card belongs to the reader, not to the editor.
-        if let Some(view) = self.docx_view.as_ref() {
-            if view.path() == path && self.is_editing(path) {
+        if let Some(view) = self.docx_view.as_ref()
+            && view.path() == path && self.is_editing(path) {
                 return boxed(Sized {
                     w,
                     h,
@@ -7384,7 +7366,6 @@ measured: None,
                     }),
                 });
             }
-        }
         let card_w = (w - 48.0).min(720.0);
         
         let card_h = (h - 48.0).max(240.0);
@@ -7438,17 +7419,15 @@ measured: None,
             }
         }
         let claimed = crate::util::ext_of(path);
-        if let Some(id) = self.identity_of(path) {
-            if id.disagrees(crate::kind_of(&claimed), &claimed) {
-                if let Some(sn) = id.sniff.as_ref() {
+        if let Some(id) = self.identity_of(path)
+            && id.disagrees(crate::kind_of(&claimed), &claimed)
+                && let Some(sn) = id.sniff.as_ref() {
                     notes.push((
                         fill2(self.t().content_is_not, sn.format, &claimed),
                         rgb_of(theme::STATE_WARNING),
                         EllipsisSide::End,
                     ));
                 }
-            }
-        }
         if let Some(rep) = self
             .entry_for(path)
             .and_then(|f| f.report.as_ref())
@@ -7464,14 +7443,13 @@ measured: None,
 
         notes.extend(fail_note(&preview));
         
-        if let Preview::Pages { unread, .. } = &preview {
-            if *unread > 0 {
+        if let Preview::Pages { unread, .. } = &preview
+            && *unread > 0 {
                 let line = unread_note(self.t(), *unread, |n| self.num(n));
                 for l in note_lines(&line) {
                     notes.push((l, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
                 }
             }
-        }
         if let Some(line) = pages_shown_note(self.ui_lang, &preview, |n| self.num(n)) {
             for l in note_lines(&line) {
                 notes.push((l, rgb_of(theme::TEXT_SECONDARY), EllipsisSide::End));
@@ -9196,11 +9174,9 @@ measured: None,
             if let Some(ext) = std::path::Path::new(&path)
                 .extension()
                 .map(|e| e.to_string_lossy().to_uppercase())
-            {
-                if !ext.is_empty() {
+                && !ext.is_empty() {
                     parts.push((ext, rgb_of(theme::TEXT_SECONDARY), false));
                 }
-            }
             match self.output_of(tab) {
                 // a conversion that finished: say what it wrote, and let a
                 // click open it. The size belongs to the file it wrote, not
@@ -9227,13 +9203,12 @@ measured: None,
             }
             let (word, rgb) = self.file_status(tab, true);
             parts.push((word, rgb, false));
-            if let Some((bad_path, why)) = self.edit_error.as_ref() {
-                if bad_path == &path {
+            if let Some((bad_path, why)) = self.edit_error.as_ref()
+                && bad_path == &path {
                     parts.push((why.clone(), rgb_of(theme::STATE_ERROR_ON_SELECTED), false));
                 }
-            }
-            if let Some(view) = self.docx_view.as_ref() {
-                if view.path() == path {
+            if let Some(view) = self.docx_view.as_ref()
+                && view.path() == path {
                     let said = view.notice();
                     let line = if said.is_empty() && view.dirty() {
                         self.t().edit_unsaved.to_string()
@@ -9249,7 +9224,6 @@ measured: None,
                         parts.push((line, rgb, false));
                     }
                 }
-            }
         }
         // A line drawn without its script is not a clean line, and the person
         // looking at the window is the one who has to know: the status bar is

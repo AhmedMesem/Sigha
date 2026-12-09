@@ -561,11 +561,10 @@ pub fn bit_string<'a>(tlv: &Tlv<'a>) -> Result<(&'a [u8], u8), Error> {
     if bits.is_empty() && unused != 0 {
         return Err(Error::Structure { at: tlv.at, detail: "a bit string with no bytes and unused bits".into() });
     }
-    if let Some(last) = bits.last() {
-        if unused != 0 && last & ((1u8 << unused) - 1) != 0 {
+    if let Some(last) = bits.last()
+        && unused != 0 && last & ((1u8 << unused) - 1) != 0 {
             return Err(Error::Structure { at: tlv.at, detail: "a bit string whose unused bits are not zero".into() });
         }
-    }
     Ok((bits, unused))
 }
 

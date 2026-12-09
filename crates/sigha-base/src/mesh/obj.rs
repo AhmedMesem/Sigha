@@ -187,11 +187,10 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
         }
     }
     
-    if let Some(first) = mesh.parts.first().map(|p| p.first_triangle) {
-        if first > 0 {
+    if let Some(first) = mesh.parts.first().map(|p| p.first_triangle)
+        && first > 0 {
             mesh.parts.insert(0, Part { name: String::new(), first_triangle: 0, triangle_count: first });
         }
-    }
     if dropped_vt > 0 {
         report.loss(
             "obj.vt",

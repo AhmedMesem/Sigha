@@ -66,9 +66,8 @@ pub fn write_to<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std
     if nch == 0 { return err("zero channels"); }
     let ext = cb > 16 || a.channels() > 2;
     let fmt_len: u32 = if ext { 40 } else { 16 };
-    if let Some(tf) = a.total_frames {
-        if tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err("data too large for plain WAV"); }
-    }
+    if let Some(tf) = a.total_frames
+        && tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err("data too large for plain WAV"); }
     let mut h: Vec<u8> = Vec::with_capacity(64);
     h.extend_from_slice(b"RIFF");
     h.extend_from_slice(&0u32.to_le_bytes()); 

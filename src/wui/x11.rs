@@ -682,16 +682,14 @@ impl X11 {
                 
                 let window = u32::from_le_bytes([p[4], p[5], p[6], p[7]]);
                 let atom = u32::from_le_bytes([p[8], p[9], p[10], p[11]]);
-                if window == self.root && atom == self.resource_manager {
-                    if let Ok(scale) = self.read_xft_scale() {
-                        if scale != self.scale {
+                if window == self.root && atom == self.resource_manager
+                    && let Ok(scale) = self.read_xft_scale()
+                        && scale != self.scale {
                             self.scale = scale;
                             if let Some(s) = scale {
                                 out.push(Event::Scale(s));
                             }
                         }
-                    }
-                }
                 continue;
             }
             if let Some(e) = decode(&p, self.atoms.wm_protocols, self.atoms.wm_delete_window) {
@@ -1038,11 +1036,10 @@ fn dpi_from_resources(text: &str) -> Option<f64> {
         let line = line.strip_prefix('*').unwrap_or(line);
         let Some(rest) = line.strip_prefix("Xft.dpi:") else { continue };
         let value = rest.trim();
-        if let Ok(dpi) = value.parse::<f64>() {
-            if dpi > 0.0 {
+        if let Ok(dpi) = value.parse::<f64>()
+            && dpi > 0.0 {
                 return Some(dpi);
             }
-        }
     }
     None
 }

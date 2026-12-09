@@ -228,11 +228,10 @@ fn main_part_name(raw: &[u8]) -> Res<String> {
 
 fn main_part_of(doc: &EditDoc) -> Res<PartId> {
     for id in doc.tree.roots() {
-        if let Some(node) = doc.tree.get(*id) {
-            if let Address::Part { part, .. } = node.addr {
+        if let Some(node) = doc.tree.get(*id)
+            && let Address::Part { part, .. } = node.addr {
                 return Ok(part);
             }
-        }
     }
     Err("this document has no body, so there is nothing to save".to_string())
 }
@@ -555,13 +554,11 @@ pub(crate) fn direct_children(bytes: &[u8], within: Span) -> Vec<(String, Elem)>
         let Some(tag) = next_tag(bytes, at, within.end) else { break };
         let name = bytes.get(tag.name_start..tag.name_end).map(|b| String::from_utf8_lossy(b).to_string()).unwrap_or_default();
         if tag.close {
-            if depth == 1 {
-                if let Some((open_name, start, content_start)) = open.take() {
-                    if open_name == name {
+            if depth == 1
+                && let Some((open_name, start, content_start)) = open.take()
+                    && open_name == name {
                         out.push((open_name, Elem { span: Span::new(start, tag.end), content: Span::new(content_start, tag.start) }));
                     }
-                }
-            }
             depth = depth.saturating_sub(1);
         } else if tag.self_closing {
             if depth == 0 {

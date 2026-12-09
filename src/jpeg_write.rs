@@ -612,11 +612,10 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     app0.extend_from_slice(&[1, 1, 0, 0, 1, 0, 1, 0, 0]);
     segment(&mut out, 0xe0, &app0);
 
-    if let Some(block) = &opt.exif {
-        if let Some(body) = crate::meta::jpeg_app1(block) {
+    if let Some(block) = &opt.exif
+        && let Some(body) = crate::meta::jpeg_app1(block) {
             segment(&mut out, 0xe1, &body);
         }
-    }
 
     if let Some(profile) = &opt.icc {
         for body in crate::meta::jpeg_icc_segments(profile) {

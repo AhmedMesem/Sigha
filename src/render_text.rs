@@ -250,11 +250,10 @@ pub fn to_html(doc: &Doc) -> String {
                         
                         let ind = "  ".repeat(2 * lists.len());
                         out.push_str(&format!("{ind}<{tag}>\n"));
-                        if let Some(l) = lists.last_mut() {
-                            if l.li_open == Some(LiOpen::AfterText) {
+                        if let Some(l) = lists.last_mut()
+                            && l.li_open == Some(LiOpen::AfterText) {
                                 l.li_open = Some(LiOpen::AfterList);
                             }
-                        }
                         lists.push(OpenList { tag, li_open: None });
                     }
                     close_item(&mut lists, &mut out);

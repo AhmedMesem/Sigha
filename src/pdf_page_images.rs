@@ -180,8 +180,8 @@ fn walk(
                         Obj::Ref(n, g) => Some((*n, *g)),
                         _ => None,
                     });
-                    if let Some(id) = id {
-                        if let Some(Obj::Stream(stream)) = pdf.object(id.0, id.1).ok().flatten() {
+                    if let Some(id) = id
+                        && let Some(Obj::Stream(stream)) = pdf.object(id.0, id.1).ok().flatten() {
                             match stream.dict.name("Subtype") {
                                 Some("Image") => out.push((id, ctm)),
                                 Some("Form") if depth < 8 => {
@@ -199,7 +199,6 @@ fn walk(
                                 _ => {}
                             }
                         }
-                    }
                 }
             }
             _ => {}

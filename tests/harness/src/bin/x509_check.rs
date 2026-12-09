@@ -450,12 +450,11 @@ fn main() {
     let oid_sha256 = hex("06092a864886f70d01010b");
     let mut disagreeing = leaf_bytes.clone();
     let mut mutated = false;
-    if let Some(at) = find(&disagreeing, &oid_sha256) {
-        if let Some(b) = disagreeing.get_mut(at + 10) {
+    if let Some(at) = find(&disagreeing, &oid_sha256)
+        && let Some(b) = disagreeing.get_mut(at + 10) {
             *b = 0x0c;
             mutated = true;
         }
-    }
     r.ok("the signature algorithm inside the tbs was found and changed", mutated);
     r.refuses(
         "a certificate whose two algorithm identifiers disagree is refused",

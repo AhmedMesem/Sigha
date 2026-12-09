@@ -316,8 +316,8 @@ pub fn write(doc: &Doc) -> Res<Vec<u8>> {
             let mut merges: Vec<(u32, u32, u32, u32)> = Vec::new();
             
             let mut shift = 0u32;
-            if let Some(h) = header {
-                if !h.is_empty() {
+            if let Some(h) = header
+                && !h.is_empty() {
                     out.push(h.iter().map(|s| (s.text.clone(), kind_of(s))).collect());
                     for c in h.iter() {
                         if let Some(m) = c.merge {
@@ -326,7 +326,6 @@ pub fn write(doc: &Doc) -> Res<Vec<u8>> {
                     }
                     shift = 1;
                 }
-            }
             for r in rows {
                 out.push(r.iter().map(|s| (s.text.clone(), kind_of(s))).collect());
                 for c in r.iter() {

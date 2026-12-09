@@ -214,11 +214,10 @@ fn sources_under(dir: &std::path::Path, out: &mut Vec<String>) {
     for p in entries {
         if p.is_dir() {
             sources_under(&p, out);
-        } else if p.extension().is_some_and(|e| e == "rs") {
-            if let Ok(t) = std::fs::read_to_string(&p) {
+        } else if p.extension().is_some_and(|e| e == "rs")
+            && let Ok(t) = std::fs::read_to_string(&p) {
                 out.push(t);
             }
-        }
     }
 }
 
@@ -418,11 +417,10 @@ fn literals(text: &str) -> Vec<(usize, String, bool)> {
                                     hex.push(b[k]);
                                     k += 1;
                                 }
-                                if let Ok(v) = u32::from_str_radix(&hex, 16) {
-                                    if let Some(ch) = char::from_u32(v) {
+                                if let Ok(v) = u32::from_str_radix(&hex, 16)
+                                    && let Some(ch) = char::from_u32(v) {
                                         buf.push(ch);
                                     }
-                                }
                                 j = k + 1;
                                 continue;
                             }

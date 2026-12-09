@@ -4424,13 +4424,11 @@ impl Ctx<'_> {
             return true;
         }
         
-        if l == Class::VI {
-            if let Some(bi) = self.base_at(li.wrapping_sub(1)) {
-                if self.ak_as_or_circle(bi) && (matches!(r, Class::AK) || self.is_dotted_circle(i)) {
+        if l == Class::VI
+            && let Some(bi) = self.base_at(li.wrapping_sub(1))
+                && self.ak_as_or_circle(bi) && (matches!(r, Class::AK) || self.is_dotted_circle(i)) {
                     return true;
                 }
-            }
-        }
         
         if self.ak_as_or_circle(li)
             && self.ak_as_or_circle(i)
@@ -4472,11 +4470,10 @@ impl Ctx<'_> {
         if matches!(r, Class::SP | Class::ZW) {
             return no(Rule::LB7);
         }
-        if let Some(j) = self.before_spaces(i) {
-            if self.cls[j] == Class::ZW {
+        if let Some(j) = self.before_spaces(i)
+            && self.cls[j] == Class::ZW {
                 return yes(Rule::LB8);
             }
-        }
         if self.zwj[i - 1] {
             return no(Rule::LB8a);
         }
@@ -4496,13 +4493,12 @@ impl Ctx<'_> {
         if matches!(r, Class::CL | Class::CP | Class::EX | Class::SY) {
             return no(Rule::LB13);
         }
-        if let Some(j) = self.before_spaces(i) {
-            if self.cls[j] == Class::OP {
+        if let Some(j) = self.before_spaces(i)
+            && self.cls[j] == Class::OP {
                 return no(Rule::LB14);
             }
-        }
-        if let Some(j) = self.before_spaces(i) {
-            if self.cls[j] == Class::QU && is_initial_quote(self.chars[j]) {
+        if let Some(j) = self.before_spaces(i)
+            && self.cls[j] == Class::QU && is_initial_quote(self.chars[j]) {
                 let after_break_class = j == 0
                     || matches!(
                         self.cls[j - 1],
@@ -4520,7 +4516,6 @@ impl Ctx<'_> {
                     return no(Rule::LB15a);
                 }
             }
-        }
         if r == Class::QU && is_final_quote(self.chars[i]) {
             let next = self.after_marks(i + 1);
             let before_break_class = next.is_none()
@@ -4551,20 +4546,16 @@ impl Ctx<'_> {
         if r == Class::IS {
             return no(Rule::LB15d);
         }
-        if r == Class::NS {
-            if let Some(j) = self.before_spaces(i) {
-                if matches!(self.cls[j], Class::CL | Class::CP) {
+        if r == Class::NS
+            && let Some(j) = self.before_spaces(i)
+                && matches!(self.cls[j], Class::CL | Class::CP) {
                     return no(Rule::LB16);
                 }
-            }
-        }
-        if r == Class::B2 {
-            if let Some(j) = self.before_spaces(i) {
-                if self.cls[j] == Class::B2 {
+        if r == Class::B2
+            && let Some(j) = self.before_spaces(i)
+                && self.cls[j] == Class::B2 {
                     return no(Rule::LB17);
                 }
-            }
-        }
         if l == Class::SP {
             return yes(Rule::LB18);
         }
@@ -4589,9 +4580,9 @@ impl Ctx<'_> {
         if r == Class::CB || l == Class::CB {
             return yes(Rule::LB20);
         }
-        if matches!(r, Class::AL | Class::HL) {
-            if let Some(li) = self.base_at(i - 1) {
-                if matches!(self.cls[li], Class::HY | Class::HH) {
+        if matches!(r, Class::AL | Class::HL)
+            && let Some(li) = self.base_at(i - 1)
+                && matches!(self.cls[li], Class::HY | Class::HH) {
                     let at_start = match self.base_at(li.wrapping_sub(1)) {
                         None => true,
                         Some(bi) => matches!(
@@ -4610,18 +4601,14 @@ impl Ctx<'_> {
                         return no(Rule::LB20a);
                     }
                 }
-            }
-        }
         if matches!(r, Class::BA | Class::HH | Class::HY | Class::NS) || l == Class::BB {
             return no(Rule::LB21);
         }
-        if matches!(l, Class::HY | Class::HH) && r != Class::HL {
-            if let Some(li) = self.base_at(i - 1) {
-                if matches!(self.base_at(li.wrapping_sub(1)), Some(bi) if self.cls[bi] == Class::HL) {
+        if matches!(l, Class::HY | Class::HH) && r != Class::HL
+            && let Some(li) = self.base_at(i - 1)
+                && matches!(self.base_at(li.wrapping_sub(1)), Some(bi) if self.cls[bi] == Class::HL) {
                     return no(Rule::LB21a);
                 }
-            }
-        }
         if l == Class::SY && r == Class::HL {
             return no(Rule::LB21b);
         }
@@ -4711,15 +4698,14 @@ impl Ctx<'_> {
         {
             return no(Rule::LB30);
         }
-        if r == Class::EM {
+        if r == Class::EM
             
-            if let Some(li) = self.base_at(i - 1) {
+            && let Some(li) = self.base_at(i - 1) {
                 let base = self.chars[li];
                 if is_extended_pictographic(base) && is_unassigned(base) {
                     return no(Rule::LB30b);
                 }
             }
-        }
         if l == Class::EB && r == Class::EM {
             return no(Rule::LB30b);
         }

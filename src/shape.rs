@@ -127,9 +127,9 @@ pub fn shape_run(s: &str) -> String {
         }
         let next = chars.get(j).copied();
 
-        if c == '\u{0644}' {
-            if let Some(alef) = next {
-                if let Some((iso, fin)) = lam_alef(alef) {
+        if c == '\u{0644}'
+            && let Some(alef) = next
+                && let Some((iso, fin)) = lam_alef(alef) {
                     out.push(if prev_joins { fin } else { iso });
                     
                     out.extend(chars[i + 1..j].iter());
@@ -142,8 +142,6 @@ pub fn shape_run(s: &str) -> String {
                     i = k;
                     continue;
                 }
-            }
-        }
 
         let next_joins = next.map(joins_backward).unwrap_or(false);
         let glyph = match (prev_joins, next_joins) {

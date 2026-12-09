@@ -163,22 +163,18 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
         }
         let rotate = page_rotation(&pdf, &page.dict);
         
-        if placements.len() == 1 && rotate == 0 && (fmt == "jpg" || fmt == "jpeg") {
-            if let Some(stream) = stream_at(&pdf, placements[0].0) {
-                if filter_name(&stream) == "DCTDecode" {
-                    if let Ok(data) = pdf.decode_stream(&stream) {
-                        if std::fs::write(&file, &data).is_ok() {
+        if placements.len() == 1 && rotate == 0 && (fmt == "jpg" || fmt == "jpeg")
+            && let Some(stream) = stream_at(&pdf, placements[0].0)
+                && filter_name(&stream) == "DCTDecode"
+                    && let Ok(data) = pdf.decode_stream(&stream)
+                        && std::fs::write(&file, &data).is_ok() {
                             out.push(file_s);
                             continue;
                         }
-                    }
-                }
-            }
-        }
         
-        if from_annotations && placements.len() == 1 {
-            if let Some(stream) = stream_at(&pdf, placements[0].0) {
-                if let Some(img) = decode_image(&pdf, &stream) {
+        if from_annotations && placements.len() == 1
+            && let Some(stream) = stream_at(&pdf, placements[0].0)
+                && let Some(img) = decode_image(&pdf, &stream) {
                     let turned = match rotate {
                         90 => img.orient(6),
                         180 => img.orient(3),
@@ -190,8 +186,6 @@ pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<
                     out.push(file_s);
                     continue;
                 }
-            }
-        }
         let cap = if from_annotations { MAX_CANVAS_PIXELS as f32 } else { f32::INFINITY };
         match compose_page_image(&pdf, &page.dict, &placements, rotate, cap) {
             Ok(Some(img)) => {
@@ -259,15 +253,14 @@ fn compose_page_image(
     let boxv = pdf_page_images::inherited(pdf, page, "CropBox")
         .or_else(|| pdf_page_images::inherited(pdf, page, "MediaBox"));
     let mut bx = [0.0f32, 0.0, 612.0, 792.0];
-    if let Some(Obj::Array(a)) = boxv {
-        if a.len() == 4 {
+    if let Some(Obj::Array(a)) = boxv
+        && a.len() == 4 {
             for (k, v) in a.iter().enumerate() {
                 if let Some(f) = float_of(v) {
                     bx[k] = f;
                 }
             }
         }
-    }
     let (x0, x1) = (bx[0].min(bx[2]), bx[0].max(bx[2]));
     let (y0, y1) = (bx[1].min(bx[3]), bx[1].max(bx[3]));
     let (pw, ph) = (x1 - x0, y1 - y0);
@@ -900,13 +893,12 @@ pub fn layer_verdict(text: &str, lang: &str) -> LayerVerdict {
     if !text_ok_over(text, PAGE_MIN_CHARS) {
         return LayerVerdict::Garbage;
     }
-    if let Some((in_script, name)) = wanted_script(lang) {
-        if !text.chars().any(in_script) {
+    if let Some((in_script, name)) = wanted_script(lang)
+        && !text.chars().any(in_script) {
             return LayerVerdict::WrongScript {
                 wanted: name.to_string(),
             };
         }
-    }
     LayerVerdict::Good
 }
 

@@ -40,20 +40,18 @@ fn edit_cell(path: &str, sheet: &str, cell: &str, write: Write, must_contain: Op
         ));
     }
     let current = cell_display(element, kind.as_deref(), &sst)?;
-    if let Some(want) = must_contain {
-        if !current.contains(want) {
+    if let Some(want) = must_contain
+        && !current.contains(want) {
             return Err(format!(
                 "{path}: cell {cell} on {sheet} holds \"{current}\", which does not contain \"{want}\" (refused: edit_refusal_text_mismatch)"
             ));
         }
-    }
-    if let Some(style) = style.as_deref() {
-        if date_styles.iter().any(|s| s == style) {
+    if let Some(style) = style.as_deref()
+        && date_styles.iter().any(|s| s == style) {
             return Err(format!(
                 "{path}: cell {cell} on {sheet} is a date, and this editor does not compute date serials (refused: xlsx_date_cell)"
             ));
         }
-    }
     for (name, _) in &attrs {
         if name != "r" && name != "s" && name != "t" {
             return Err(format!(
@@ -229,11 +227,10 @@ fn date_style_indexes(pkg: &mut Package) -> Vec<String> {
     while let Some(found) = find_tag(&xml, "<numFmt", at) {
         let Some(gt) = xml[found..].find('>').map(|i| found + i + 1) else { break };
         let tag = &xml[found..gt];
-        if let (Some(id), Some(code)) = (attr(tag, "numFmtId"), attr(tag, "formatCode")) {
-            if looks_like_date(&code) {
+        if let (Some(id), Some(code)) = (attr(tag, "numFmtId"), attr(tag, "formatCode"))
+            && looks_like_date(&code) {
                 custom_dates.push(id);
             }
-        }
         at = gt;
     }
     let mut out = Vec::new();
@@ -400,15 +397,14 @@ fn merge_covering(xml: &str, cell: &str) -> Option<String> {
     let mut at = 0;
     while let Some(found) = find_tag(block, "<mergeCell", at) {
         let gt = block[found..].find('>').map(|i| found + i + 1)?;
-        if let Some(range) = attr(&block[found..gt], "ref") {
-            if let Some((c1, r1, c2, r2)) = range_bounds(&range) {
+        if let Some(range) = attr(&block[found..gt], "ref")
+            && let Some((c1, r1, c2, r2)) = range_bounds(&range) {
                 let inside = col >= c1 && col <= c2 && row >= r1 && row <= r2;
                 let anchor = col == c1 && row == r1;
                 if inside && !anchor {
                     return Some(range);
                 }
             }
-        }
         at = gt;
     }
     None

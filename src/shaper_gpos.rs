@@ -26,11 +26,10 @@ fn feature_lookups(gpos: &Layout, script_tag: &[u8; 4], tags: &[[u8; 4]]) -> Vec
     };
     let mut out = Vec::new();
     let push = |idx: u16, out: &mut Vec<u16>| {
-        if let Some(f) = gpos.features.get(idx as usize) {
-            if tags.iter().any(|t| &f.tag == t) {
+        if let Some(f) = gpos.features.get(idx as usize)
+            && tags.iter().any(|t| &f.tag == t) {
                 out.extend_from_slice(&f.lookups);
             }
-        }
     };
     if let Some(req) = langsys.required {
         push(req, &mut out);

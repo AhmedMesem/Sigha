@@ -397,8 +397,8 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
         return;
     }
     
-    if let Some(pool) = pool {
-        if pool.threads() >= threads {
+    if let Some(pool) = pool
+        && pool.threads() >= threads {
             pool.run(&|t: usize| {
                 if t < threads {
                     let j0 = t * cols_per;
@@ -410,7 +410,6 @@ fn gemm_packed_bq(micro: Micro, a: &[f32], c: &mut [f32], m: usize, k: usize, n:
             });
             return;
         }
-    }
     std::thread::scope(|s| {
         for t in 0..threads {
             let j0 = t * cols_per;

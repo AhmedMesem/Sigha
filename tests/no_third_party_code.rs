@@ -82,12 +82,11 @@ fn workspace_packages() -> Vec<String> {
                 in_package = t == "[package]";
                 continue;
             }
-            if in_package {
-                if let Some(rest) = t.strip_prefix("name = ") {
+            if in_package
+                && let Some(rest) = t.strip_prefix("name = ") {
                     names.push(rest.trim().trim_matches('"').to_string());
                     break;
                 }
-            }
         }
     }
     names
@@ -140,8 +139,8 @@ fn program_names(src: &str) -> Vec<String> {
         while let Some(found) = src[at..].find(call) {
             let after = at + found + call.len();
             let rest = src[after..].trim_start();
-            if let Some(rest) = rest.strip_prefix('"') {
-                if let Some(end) = rest.find('"') {
+            if let Some(rest) = rest.strip_prefix('"')
+                && let Some(end) = rest.find('"') {
                     let name = &rest[..end];
                     if !name.is_empty()
                         && name.bytes().all(|b| {
@@ -151,7 +150,6 @@ fn program_names(src: &str) -> Vec<String> {
                         out.push(name.to_string());
                     }
                 }
-            }
             at = after;
         }
     }
@@ -325,15 +323,14 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
         if rust_under(&dir).is_empty() {
             untraceable.push(format!("{shown}: a vendor directory with no Rust in it"));
         }
-        if let Some((line, entry)) = entries.iter().find(|(_, e)| names_path(e, &shown)) {
-            if !names_a_commit(entry) {
+        if let Some((line, entry)) = entries.iter().find(|(_, e)| names_path(e, &shown))
+            && !names_a_commit(entry) {
                 untraceable.push(format!(
                     "{shown}: the entry at NOTICE line {line} records no upstream commit, so \
                      a diff against the version this came from is a claim rather than a \
                      measurement"
                 ));
             }
-        }
     }
     assert!(
         untraceable.is_empty(),

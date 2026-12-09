@@ -514,13 +514,12 @@ pub fn read(d: &[u8]) -> Result<Demux> {
                 return err(format!("mpegts: PID {} is in more than one program's map", s.pid));
             }
             let mut eff = s.clone();
-            if eff.stream_type == 0x06 {
+            if eff.stream_type == 0x06
                 
-                if let Some(t) = probe_private(d, layout, eff.pid) {
+                && let Some(t) = probe_private(d, layout, eff.pid) {
                     eff.stream_type = t;
                     eff.kind = kind_of(t);
                 }
-            }
             match refusal(eff.stream_type) {
                 Some(why) => {
                     skipped.push(Skipped { pid: eff.pid, stream_type: eff.stream_type, why });
@@ -568,11 +567,10 @@ pub fn read(d: &[u8]) -> Result<Demux> {
             
             let cc = h.continuity;
             let expects_payload = !a.payload.is_empty();
-            if let Some(prev) = last_cc[si] {
-                if expects_payload && cc != (prev + 1) & 0x0f {
+            if let Some(prev) = last_cc[si]
+                && expects_payload && cc != (prev + 1) & 0x0f {
                     gaps += 1;
                 }
-            }
             if expects_payload {
                 last_cc[si] = Some(cc);
             }
@@ -596,14 +594,13 @@ pub fn read(d: &[u8]) -> Result<Demux> {
     for i in (0..packets.len()).rev() {
         let si = packets[i].stream;
         if streams[si].kind == Kind::Video {
-            if packets[i].duration.is_none() {
-                if let (Some(dts), Some(next)) = (packets[i].dts, next_dts[si]) {
+            if packets[i].duration.is_none()
+                && let (Some(dts), Some(next)) = (packets[i].dts, next_dts[si]) {
                     let dur = next - dts;
                     if dur > 0 && dur <= 90000 {
                         packets[i].duration = Some(dur as u32);
                     }
                 }
-            }
             next_dts[si] = packets[i].dts.or(next_dts[si]);
         }
     }

@@ -13,15 +13,14 @@ pub fn package_warnings(path: &str) -> Res<Vec<String>> {
         if !lower.ends_with(".rels") {
             continue;
         }
-        if let Ok(Some(bytes)) = pkg.get(&entry.name) {
-            if let Ok(text) = std::str::from_utf8(&bytes) {
+        if let Ok(Some(bytes)) = pkg.get(&entry.name)
+            && let Ok(text) = std::str::from_utf8(&bytes) {
                 let n = text.matches("TargetMode=\"External\"").count();
                 if n > 0 {
                     links += n;
                     where_.push(entry.name.clone());
                 }
             }
-        }
     }
     if links > 0 {
         out.push(format!(
@@ -53,13 +52,11 @@ pub fn set_paragraph_text(path: &str, index: usize, text: &str, must_contain: Op
         if lower.ends_with("vbaproject.bin") {
             macro_part = Some(entry.name.clone());
         }
-        if lower.ends_with(".rels") {
-            if let Ok(Some(bytes)) = pkg.get(&entry.name) {
-                if let Ok(text) = std::str::from_utf8(&bytes) {
+        if lower.ends_with(".rels")
+            && let Ok(Some(bytes)) = pkg.get(&entry.name)
+                && let Ok(text) = std::str::from_utf8(&bytes) {
                     external_links += text.matches("TargetMode=\"External\"").count();
                 }
-            }
-        }
     }
     let edited = rewrite_paragraph(&xml, index, text, must_contain).map_err(|e| format!("{path}: {e}"))?;
     let entry = entries.iter().position(|e| e.name == main).ok_or_else(|| format!("{path}: {main} is not a part of the archive"))?;
@@ -617,13 +614,12 @@ fn insert_text_edit(model: &mut DocModel, at: Pos, text: &str) -> Res<()> {
     let at_end = at.char_off == run.char_start + run.text.chars().count();
     if at_end {
         let next = para.runs.iter().find(|r| r.char_start == at.char_off);
-        if let Some(next) = next {
-            if next.style != run.style {
+        if let Some(next) = next
+            && next.style != run.style {
                 return Err(format!(
                     "the caret is between two runs with different formatting, and Phase 1 does not choose one of them (refused: edit_refusal_cross_run)"
                 ));
             }
-        }
     }
     let (rs, re) = run_span_in(model, at.para, run.run_index)?;
     let element = &model.xml[rs..re];

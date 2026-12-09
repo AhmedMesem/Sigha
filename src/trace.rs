@@ -36,11 +36,10 @@ pub fn format_line(secs: u64, component: &str, msg: &str) -> String {
 }
 
 pub fn append_to(file: &Path, line: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        if !dir.as_os_str().is_empty() {
+    if let Some(dir) = file.parent()
+        && !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir)?;
         }
-    }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(file)?;
     f.write_all(line.as_bytes())
 }

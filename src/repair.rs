@@ -128,11 +128,10 @@ fn write_into_stopped(
         // so repairing the same file again replaces it instead of leaving a
         // numbered one behind. A copy that holds anything else is not ours, and
         // is never written over: the next name is taken instead.
-        if let Ok(existing) = std::fs::read(&target) {
-            if existing != bytes {
+        if let Ok(existing) = std::fs::read(&target)
+            && existing != bytes {
                 continue;
             }
-        }
         let name = match target.file_name() {
             Some(s) => s.to_string_lossy().into_owned(),
             None => return Err(format!("{} has no file name", target.display())),
@@ -228,11 +227,10 @@ fn repair_pdf(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
     while let Some(pos) = find(&bytes[i..], b"obj") {
         let at = i + pos;
         
-        if let Some((num, r#gen, start)) = header_before(&bytes, at) {
-            if r#gen < 65536 {
+        if let Some((num, r#gen, start)) = header_before(&bytes, at)
+            && r#gen < 65536 {
                 offsets.entry(num).or_insert(start);
             }
-        }
         i = at + 3;
     }
     if offsets.is_empty() {
@@ -338,11 +336,10 @@ fn find_root(bytes: &[u8], offsets: &BTreeMap<u32, usize>) -> Option<u32> {
             .chars()
             .take_while(|c| c.is_ascii_digit())
             .collect();
-        if let Ok(n) = num.parse::<u32>() {
-            if offsets.contains_key(&n) {
+        if let Ok(n) = num.parse::<u32>()
+            && offsets.contains_key(&n) {
                 return Some(n);
             }
-        }
     }
     for (num, off) in offsets {
         let end = bytes.len().min(off + 4096);
@@ -485,12 +482,11 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Option<(String, RepairKind, String)> 
             .as_chunks::<2>().0.iter()
             .map(|p| if le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) })
             .collect();
-        if let Ok(t) = String::from_utf16(&units) {
-            if !t.is_empty() && !t.contains('\u{FFFD}') {
+        if let Ok(t) = String::from_utf16(&units)
+            && !t.is_empty() && !t.contains('\u{FFFD}') {
                 let n = t.chars().count();
                 return Some((t, RepairKind::Utf16 { chars: n }, format!("read as UTF-16 ({} read)", count(n, "character", "characters"))));
             }
-        }
     }
     
     let high: Vec<u8> = bytes.iter().copied().filter(|b| *b >= 0x80).collect();
@@ -763,11 +759,10 @@ mod tests {
             while start > 0 && bytes[start - 1].is_ascii_digit() {
                 start -= 1;
             }
-            if start < at {
-                if let Ok(n) = std::str::from_utf8(&bytes[start..at]).unwrap_or("").parse::<u32>() {
+            if start < at
+                && let Ok(n) = std::str::from_utf8(&bytes[start..at]).unwrap_or("").parse::<u32>() {
                     found.push((n, start));
                 }
-            }
             i = at + 6;
         }
         found

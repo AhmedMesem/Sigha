@@ -239,11 +239,10 @@ fn read_complex(b: &mut Bits<'_>, alphabet_size: usize, hskip: usize) -> Result<
             }
             // A repeat that replaces an earlier run of the same kind undoes what
             // that run took out of the space, at the length it actually wrote.
-            if let Some((prev_total, prev_value)) = replaced {
-                if prev_value != 0 {
+            if let Some((prev_total, prev_value)) = replaced
+                && prev_value != 0 {
                     space += (prev_total as i64) * (32768 >> prev_value);
                 }
-            }
             for k in start..start + total {
                 lengths[k] = value;
             }

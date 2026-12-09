@@ -299,19 +299,17 @@ impl Wl {
                 }
                 continue;
             }
-            if let Some(o) = offers.iter_mut().find(|(id, _)| *id == obj) {
-                if op == EV_DATA_OFFER_OFFER {
+            if let Some(o) = offers.iter_mut().find(|(id, _)| *id == obj)
+                && op == EV_DATA_OFFER_OFFER {
                     let mut a = Args::new(&body);
                     if let Some(m) = a.string() {
                         o.1.push(m);
                     }
                 }
-            }
-            if let Some(id) = chosen {
-                if offers.iter().any(|(i, m)| *i == id && !m.is_empty()) {
+            if let Some(id) = chosen
+                && offers.iter().any(|(i, m)| *i == id && !m.is_empty()) {
                     break;
                 }
-            }
         }
 
         let id = chosen?;

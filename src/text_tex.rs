@@ -247,12 +247,11 @@ fn faces_and_bytes(
         if !uncovered(&faces) {
             break;
         }
-        if let Some(b) = font_bytes(rel) {
-            if let Some(f) = Face::load(rel, b) {
+        if let Some(b) = font_bytes(rel)
+            && let Some(f) = Face::load(rel, b) {
                 faces.push(f);
                 blobs.push(b);
             }
-        }
     }
     Some((blobs, faces))
 }

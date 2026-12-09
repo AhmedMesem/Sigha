@@ -551,11 +551,10 @@ impl Source for TrimSource {
                 self.left = Some(l - frames as u64);
             }
             self.done += frames as u64;
-            if let (Some(t), Some(r)) = (self.expected, self.report.as_mut()) {
-                if t > 0 {
+            if let (Some(t), Some(r)) = (self.expected, self.report.as_mut())
+                && t > 0 {
                     (*r)((self.done as f32 / t as f32).clamp(0.0, 1.0));
                 }
-            }
             return Ok(frames);
         }
     }

@@ -277,11 +277,10 @@ impl Queue {
                 if let Ok(send) = tx.lock() {
                     let _ = send.send(e);
                 }
-                if let Ok(w) = woken.wake.lock() {
-                    if let Some(w) = w.as_ref() {
+                if let Ok(w) = woken.wake.lock()
+                    && let Some(w) = w.as_ref() {
                         w.wake();
                     }
-                }
             });
         });
         rx

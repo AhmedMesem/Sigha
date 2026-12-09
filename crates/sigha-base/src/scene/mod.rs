@@ -564,11 +564,10 @@ mod tests {
         let mut shades: Vec<[u8; 3]> = Vec::new();
         for y in 0..64 {
             for x in 0..64 {
-                if let Some(px) = nearest.pixel(x, y) {
-                    if px != [0, 0, 0] && !shades.contains(&px) {
+                if let Some(px) = nearest.pixel(x, y)
+                    && px != [0, 0, 0] && !shades.contains(&px) {
                         shades.push(px);
                     }
-                }
             }
         }
         assert!(shades.len() > 1, "a board of two colours reaches the frame: {}", shades.len());

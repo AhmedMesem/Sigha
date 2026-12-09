@@ -433,15 +433,14 @@ where
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        if let Some(mode) = kept_mode.clone() {
-            if let Err(e) = std::fs::set_permissions(&tmp, mode) {
+        if let Some(mode) = kept_mode.clone()
+            && let Err(e) = std::fs::set_permissions(&tmp, mode) {
                 drop(f);
                 let _ = std::fs::remove_file(&tmp);
                 return Err(format!(
                     "{path}: nothing was written, the original is untouched, because the new copy could not be given the original's permissions ({e})"
                 ));
             }
-        }
         if let Err(e) = f.sync_all() {
             drop(f);
             let _ = std::fs::remove_file(&tmp);
@@ -586,12 +585,11 @@ pub fn human_size(n: u64) -> String {
 }
 
 pub fn ensure_parent(path: &str) -> Res<()> {
-    if let Some(parent) = std::path::Path::new(path).parent() {
-        if !parent.as_os_str().is_empty() && !parent.exists() {
+    if let Some(parent) = std::path::Path::new(path).parent()
+        && !parent.as_os_str().is_empty() && !parent.exists() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("cannot create directory {}: {}", parent.display(), e))?;
         }
-    }
     Ok(())
 }
 
@@ -611,11 +609,10 @@ pub struct WhichTrace {
 
 pub fn search_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = exe.parent() {
             dirs.push(d.to_path_buf());
         }
-    }
     let path = std::env::var_os("PATH").unwrap_or_default();
     dirs.extend(std::env::split_paths(&path));
     dirs
@@ -674,8 +671,8 @@ pub fn find_in(
 
 pub fn asset_dir(rel: &str) -> Option<String> {
     let mut cands: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = exe.parent() {
             cands.push(d.join("assets").join(rel));
             let mut cur = Some(d);
             for _ in 0..5 {
@@ -688,7 +685,6 @@ pub fn asset_dir(rel: &str) -> Option<String> {
                 }
             }
         }
-    }
     cands.push(std::path::PathBuf::from("assets").join(rel));
     if let Ok(md) = std::env::var("FILECONV_ASSETS") {
         cands.insert(0, std::path::PathBuf::from(md).join(rel));
@@ -726,8 +722,8 @@ pub(crate) fn asset_candidates(
     if let Some(md) = env {
         cands.push(std::path::PathBuf::from(md).join(rel));
     }
-    if let Some(exe) = exe {
-        if let Some(d) = exe.parent() {
+    if let Some(exe) = exe
+        && let Some(d) = exe.parent() {
             cands.push(d.join("assets").join(rel));
             let mut cur = Some(d);
             for _ in 0..5 {
@@ -740,7 +736,6 @@ pub(crate) fn asset_candidates(
                 }
             }
         }
-    }
     cands.push(std::path::PathBuf::from("/usr/share/sigha/assets").join(rel));
     cands.push(std::path::PathBuf::from("/usr/local/share/sigha/assets").join(rel));
     cands.push(std::path::PathBuf::from("assets").join(rel));

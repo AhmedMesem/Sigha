@@ -96,13 +96,11 @@ fn newer_source(root: &Path, bin: &Path) -> Option<PathBuf> {
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
     for dir in ["src", "crates"] {
         walk(&root.join(dir), &mut |path: &Path| {
-            if path.extension().map(|e| e == "rs").unwrap_or(false) {
-                if let Ok(t) = std::fs::metadata(path).and_then(|m| m.modified()) {
-                    if t > built && newest.as_ref().map(|(n, _)| t > *n).unwrap_or(true) {
+            if path.extension().map(|e| e == "rs").unwrap_or(false)
+                && let Ok(t) = std::fs::metadata(path).and_then(|m| m.modified())
+                    && t > built && newest.as_ref().map(|(n, _)| t > *n).unwrap_or(true) {
                         newest = Some((t, path.to_path_buf()));
                     }
-                }
-            }
         });
     }
     newest.map(|(_, p)| p)

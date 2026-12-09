@@ -36,11 +36,10 @@ impl Unavailable {
 
 pub fn discover() -> Result<Models, Unavailable> {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = exe.parent() {
             dirs.push(d.join("qari"));
         }
-    }
     if let Some(d) = crate::util::asset_dir("qari") {
         dirs.push(PathBuf::from(d));
     }

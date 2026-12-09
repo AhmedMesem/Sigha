@@ -1241,16 +1241,14 @@ pub fn transcode(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if let Ok(bytes) = std::fs::read(input) {
-        if let Ok(Some(codec)) = crate::codecs::media::audio::track::first_track(&bytes) {
-            if !carries_audio(&out_ext, &codec) {
+    if let Ok(bytes) = std::fs::read(input)
+        && let Ok(Some(codec)) = crate::codecs::media::audio::track::first_track(&bytes)
+            && !carries_audio(&out_ext, &codec) {
                 return Err(format!(
                     "the sound in {input} is {} and a .{out_ext} file does not carry it as it stands; this build will not hand the file to the external tool to re-encode the sound into another codec",
                     codec.name()
                 ));
             }
-        }
-    }
     cmd.args(["-c:a", "copy"]);
     cmd.arg(out);
     run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT)).map(|()| Did::Tool { why: declined })

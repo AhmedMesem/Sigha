@@ -149,8 +149,8 @@ impl Allocator {
         let dedicated = req.size > DEDICATED_ABOVE;
         if !dedicated {
             for (bi, b) in self.blocks.iter_mut().enumerate() {
-                if b.live && !b.dedicated && b.kind == kind && b.type_index == ti && b.optimal == optimal {
-                    if let Some(off) = b.free.alloc(req.size, req.alignment) {
+                if b.live && !b.dedicated && b.kind == kind && b.type_index == ti && b.optimal == optimal
+                    && let Some(off) = b.free.alloc(req.size, req.alignment) {
                         return Ok(Alloc {
                             memory: b.mem,
                             offset: off,
@@ -159,7 +159,6 @@ impl Allocator {
                             block: bi,
                         });
                     }
-                }
             }
         }
         let bsize = if dedicated { req.size } else { BLOCK_SIZE };

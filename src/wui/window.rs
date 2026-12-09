@@ -927,14 +927,13 @@ impl Shell {
             (cmds, 0u32)
         } else {
             
-            if self.opts.bench.is_some() {
-                if let Some(dy) = std::env::var("SIGHA_SCROLL_PER_FRAME")
+            if self.opts.bench.is_some()
+                && let Some(dy) = std::env::var("SIGHA_SCROLL_PER_FRAME")
                     .ok()
                     .and_then(|v| v.parse::<f32>().ok())
                 {
                     self.demo.bench_scroll(dy);
                 }
-            }
             self.demo
                 .scene(&mut self.engine, &mut state.gfx, size_log, scale, now_secs)
         };
@@ -1147,15 +1146,13 @@ impl Shell {
             crate::prof::report();
         }
         
-        if self.stats.rendered == 1 {
-            if let Ok(n) = std::env::var("SIGHA_LAYOUT_BENCH") {
-                if let Ok(n) = n.parse::<usize>() {
+        if self.stats.rendered == 1
+            && let Ok(n) = std::env::var("SIGHA_LAYOUT_BENCH")
+                && let Ok(n) = n.parse::<usize>() {
                     state.gfx.bench_vertex_layout(n);
                     *quit = true;
                     return;
                 }
-            }
-        }
         let area = (dirty_log.2 * dirty_log.3) / (size_log.0 * size_log.1) * 100.0;
         self.stats.dirty_area_pct.push(area);
         self.stats
@@ -1361,11 +1358,10 @@ fn peak_rss_mb() -> u64 {
         return 0;
     };
     for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmHWM:") {
-            if let Some(kb) = rest.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
+        if let Some(rest) = line.strip_prefix("VmHWM:")
+            && let Some(kb) = rest.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
                 return kb / 1024;
             }
-        }
     }
     0
 }
@@ -1469,8 +1465,8 @@ impl Shell {
                 return false;
             }
         }
-        if self.trace {
-            if let Event::PointerDown { x, y, .. } | Event::PointerUp { x, y, .. } = &ev {
+        if self.trace
+            && let Event::PointerDown { x, y, .. } | Event::PointerUp { x, y, .. } = &ev {
                 println!(
                     "wui: trace {} logical=({:.1},{:.1}) hit={}",
                     if matches!(ev, Event::PointerDown { .. }) {
@@ -1486,7 +1482,6 @@ impl Shell {
                     }
                 );
             }
-        }
         self.demo.handle(&ev);
         // A press on the bar asks the window to do something the app cannot do
         // for itself. It is taken here, where the handle to the window lives,
@@ -1533,11 +1528,10 @@ impl Shell {
                         Some(s) => s.window.own_text(&text),
                         None => None,
                     };
-                    if owned.is_none() {
-                        if let Some(clip) = self.clipboard.as_mut() {
+                    if owned.is_none()
+                        && let Some(clip) = self.clipboard.as_mut() {
                             clip.write_text(&text);
                         }
-                    }
                 }
             }
             "paste" => {
@@ -1561,11 +1555,10 @@ impl Shell {
     }
 
     fn on_expose(&mut self) {
-        if let Some(s) = &mut self.state {
-            if Self::exposed(&mut s.prev_cmds) {
+        if let Some(s) = &mut self.state
+            && Self::exposed(&mut s.prev_cmds) {
                 s.window.request_redraw();
             }
-        }
     }
 
     fn on_resize(&mut self, width: u32, height: u32) {
@@ -1923,11 +1916,10 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
             (_, t) => t,
         };
         let mut fds = vec![waker.fd()];
-        if let Some(s) = &shell.state {
-            if let Some(fd) = s.window.fd() {
+        if let Some(s) = &shell.state
+            && let Some(fd) = s.window.fd() {
                 fds.push(fd);
             }
-        }
         // The terminal's pty is one more thing that can wake this loop. It is
         // read here, not on a thread of its own, so the bytes that reach the
         // grid are the bytes the loop saw and nothing has to be locked.
@@ -1983,12 +1975,11 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
             shell.leaving("the window was destroyed");
             break;
         }
-        if let Some(dl) = shell.idle_deadline {
-            if Instant::now() >= dl {
+        if let Some(dl) = shell.idle_deadline
+            && Instant::now() >= dl {
                 shell.leaving("idle finished");
                 break;
             }
-        }
         let redraw = match &shell.state {
             Some(s) => s.window.take_redraw(),
             None => false,
@@ -2031,18 +2022,16 @@ fn run_own_loop(opts: DemoOpts, fonts: Fonts, win: Win) -> Res<()> {
                     break;
                 }
             }
-            if let Some(max) = shell.opts.bench {
-                if shell.frames >= max {
+            if let Some(max) = shell.opts.bench
+                && shell.frames >= max {
                     shell.print_summary();
                     shell.leaving("bench finished");
                     break;
                 }
-            }
-            if busy {
-                if let Some(s) = &shell.state {
+            if busy
+                && let Some(s) = &shell.state {
                     s.window.request_redraw();
                 }
-            }
         }
     }
     if shell.opts.bench.is_some() || shell.opts.idle.is_some() {

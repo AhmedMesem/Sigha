@@ -614,14 +614,12 @@ fn symbol_dict(data: &[u8], input: &[&Bitmap], reuse: Option<&(Vec<u8>, Vec<u8>)
     let mut ar = Arith::new(data.get(pos..)?);
     let mut gb_cx = vec![0u8; generic_ctx_size(template)];
     let mut gr_cx = vec![0u8; refine_ctx_size(r_template)];
-    if flags & 0x100 != 0 {
-        if let Some((g, r)) = reuse {
-            if g.len() == gb_cx.len() && r.len() == gr_cx.len() {
+    if flags & 0x100 != 0
+        && let Some((g, r)) = reuse
+            && g.len() == gb_cx.len() && r.len() == gr_cx.len() {
                 gb_cx = g.clone();
                 gr_cx = r.clone();
             }
-        }
-    }
     let (mut iadh, mut iadw, mut iaex, mut iaai) = (IntCtx::new(), IntCtx::new(), IntCtx::new(), IntCtx::new());
     let code_len = ceil_log2(input.len() + num_new);
     let mut tc = TextCtx::new(code_len);
@@ -1080,14 +1078,12 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
         }
     }
     let _ = (page_op, fallback_w);
-    if unknown_h {
-        if let Some(pg) = page.as_mut() {
-            if stripe_end > 0 {
+    if unknown_h
+        && let Some(pg) = page.as_mut()
+            && stripe_end > 0 {
                 pg.h = stripe_end;
                 pg.d.resize(pg.w * pg.h, page_def);
             }
-        }
-    }
     page
 }
 

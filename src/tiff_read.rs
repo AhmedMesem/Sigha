@@ -516,16 +516,15 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     if l.photometric == 8 {
         return Err("tiff: CIELab is not supported".into());
     }
-    if l.compression == 3 {
+    if l.compression == 3
         
-        if let Some(v) = ifd.int(data, 292) {
+        && let Some(v) = ifd.int(data, 292) {
             let two_d = v & 1 != 0;
             let align = v & 4 != 0;
             if two_d || align {
                 return decode_g3(data, &ifd, &l, two_d, align, notes);
             }
         }
-    }
 
     if l.photometric == 6 {
         let (sx, sy) = (l.ycbcr_sub.0.max(1), l.ycbcr_sub.1.max(1));

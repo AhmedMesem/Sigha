@@ -372,13 +372,12 @@ impl TextSink for VkBackend {
         self.pic_tick += 1;
         let now = self.pic_tick;
         let frame = self.frame + 1;
-        if let Some(p) = self.pictures.get_mut(&key) {
-            if p.w == w && p.h == h {
+        if let Some(p) = self.pictures.get_mut(&key)
+            && p.w == w && p.h == h {
                 p.seen = now;
                 p.frame = frame;
                 return Some(p.id);
             }
-        }
         // Only a picture that no frame has painted yet is a candidate: the frame
         // being built has already asked for the others, and taking one leaves a
         // hole where it asked, which the render then reports as success.
@@ -392,12 +391,11 @@ impl TextSink for VkBackend {
                 .filter(|(_, p)| p.frame <= here)
                 .min_by_key(|(_, p)| p.seen)
                 .map(|(k, _)| *k);
-            if let Some(old) = old {
-                if let Some(p) = self.pictures.remove(&old) {
+            if let Some(old) = old
+                && let Some(p) = self.pictures.remove(&old) {
                     self.pic_sets.remove(&p.id);
                     self.vk.retire_texture(p.tex, &[p.set]);
                 }
-            }
         }
         
         if let Some(p) = self.pictures.remove(&key) {

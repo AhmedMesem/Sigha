@@ -69,11 +69,10 @@ pub(crate) fn int_or(o: &Obj, or: i64) -> i64 {
 
 pub(crate) fn open_error(path: &str, err: sigha_formats::Error) -> String {
     const PREFIX: &str = "no page tree could be found: ";
-    if let sigha_formats::Error::Pdf(message) = &err {
-        if let Some(why) = message.strip_prefix(PREFIX) {
+    if let sigha_formats::Error::Pdf(message) = &err
+        && let Some(why) = message.strip_prefix(PREFIX) {
             return format!("{path}: no pages could be read, the file is damaged: {why}");
         }
-    }
     format!("{path}: {err}")
 }
 

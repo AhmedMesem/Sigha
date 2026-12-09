@@ -512,11 +512,10 @@ fn clip_mask(clips: &[Clip], device_view: Mat, w: u32, h: u32, tol: f32) -> Vec<
                         continue;
                     }
                     let i = (y * w + cov.x + col) as usize;
-                    if let Some(slot) = piece.get_mut(i) {
-                        if *slot < c {
+                    if let Some(slot) = piece.get_mut(i)
+                        && *slot < c {
                             *slot = c;
                         }
-                    }
                 }
             }
         }
@@ -1195,11 +1194,10 @@ pub fn render(scene: &Scene, scale: f32) -> Target {
                         }
                         let x = cov.x + col;
                         let i = (y * w + x) as usize;
-                        if let Some(slot) = mask.get_mut(i) {
-                            if *slot < c {
+                        if let Some(slot) = mask.get_mut(i)
+                            && *slot < c {
                                 *slot = c;
                             }
-                        }
                         lo = (lo.0.min(x), lo.1.min(y));
                         hi = (hi.0.max(x), hi.1.max(y));
                     }

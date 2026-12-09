@@ -376,24 +376,22 @@ pub fn key(p: Vec3) -> [u64; 3] {
 pub fn finish(mesh: Mesh, mut report: Report, format: &'static str) -> Result<(Mesh, Report), Error> {
     mesh.validate(format)?;
     report.normal_check = mesh.check_normals();
-    if let Some(c) = report.normal_check {
-        if c.reversed > 0 {
+    if let Some(c) = report.normal_check
+        && c.reversed > 0 {
             let mut t = format!("{} of {} stored normals point against the triangle winding", c.reversed, c.checked);
             if c.reversed * 2 > c.checked {
                 t.push_str("; most of the file is reversed, so its winding or normal convention is likely the opposite of counter-clockwise-outward. Normals were kept as stored");
             }
             report.note("normals.against_winding", t);
-            if c.reversed * 2 <= c.checked {
+            if c.reversed * 2 <= c.checked
                 
-                if let Some(n) = report.notes.iter_mut().find(|n| n.code == "normals.against_winding") {
+                && let Some(n) = report.notes.iter_mut().find(|n| n.code == "normals.against_winding") {
                     n.level = Level::Info;
                 }
-            }
             if c.reversed * 2 > c.checked && report.has("stl.zero_normals") {
                 report.note("stl.mixed_conventions", "zero normals were computed from counter-clockwise winding, which is the opposite of the convention of the stored normals in this file; the computed ones disagree with the rest".into());
             }
         }
-    }
     // No loss here, and the reason is the type: Mesh has a convention field, so the
     // convention the file stated is carried, not dropped. A row that fires on every
     // file read cannot distinguish the files that lost something from the ones that
