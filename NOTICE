@@ -163,7 +163,7 @@ and its entry says what it was generated from.
    Unicode License V3: https://www.unicode.org/license.txt
 
 6. H.264 decoder from oxideav-h264
-   Files:   crates/sigha-codecs/vendor/oxideav-h264/ (44 files)
+   Files:   crates/sigha-codecs/vendor/oxideav-h264/ (41 files: 40 .rs and LICENSE)
    Date added: 2026-12-09
    Material: the decoder, taken at upstream commit a777d0f (release v0.2.0),
              https://github.com/OxideAV/oxideav-h264. The encoder modules
