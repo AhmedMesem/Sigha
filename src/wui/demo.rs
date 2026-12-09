@@ -1159,6 +1159,9 @@ pub struct Demo {
     folder: Option<FsTree>,
     
     glyphs: bool,
+    /// The icon specimen sheet: every icon the window draws, at the three sizes
+    /// it is asked for, so one capture can be judged as a set.
+    ui_icon_sheet: bool,
     
     icon_sheet: bool,
     
@@ -1771,6 +1774,7 @@ impl Demo {
             preview_content: std::rc::Rc::new(std::cell::Cell::new(0.0)),
             folder: None,
             glyphs: seeds.iter().any(|t| *t == "glyphs"),
+            ui_icon_sheet: seeds.iter().any(|t| *t == "uicons"),
             icon_sheet: seeds.iter().any(|t| *t == "icons"),
             fams: seeds.iter().any(|t| *t == "fams"),
             pair: seeds.iter().any(|t| *t == "pair"),
@@ -7468,6 +7472,58 @@ measured: None,
         })
     }
 
+    /// Every icon the window draws, at the three sizes it asks for, in one
+    /// sheet. The point is to look at them as a set: one grid, one stroke, and
+    /// whether the smallest size still reads.
+    fn ui_icon_sheet_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
+        let sizes = [12.0f32, 16.0, 24.0];
+        let names = ["bars", "search", "tabs", "ring"];
+        let mut rows: Vec<Box<dyn Widget>> = Vec::new();
+        for (which, name) in names.iter().enumerate() {
+            let mut cells: Vec<Box<dyn Widget>> = Vec::new();
+            for s in sizes {
+                cells.push(boxed(Column {
+                    spacing: 6.0,
+                    fill_w: false,
+                    children: vec![
+                        boxed(crate::wui::tree::PathIcon {
+                            which: which as u8,
+                            size: s,
+                            rgb: rgb_of(theme::TEXT_PRIMARY),
+                        }),
+                        boxed(Text::ltr(&format!("{} {}", name, s as u32), 12.0, rgb_of(theme::TEXT_SECONDARY))),
+                    ],
+                }));
+            }
+            rows.push(boxed(Row { spacing: 28.0, rtl: false, fill_w: true, center: false, children: cells }));
+        }
+        let mut mark_cells: Vec<Box<dyn Widget>> = Vec::new();
+        for s in sizes {
+            mark_cells.push(boxed(Column {
+                spacing: 6.0,
+                fill_w: false,
+                children: vec![
+                    boxed(Mark::new(s, rgb_of(crate::wui::uiicon::mark_fill(theme::BG_BASE)))),
+                    boxed(Text::ltr(&format!("mark {}", s as u32), 12.0, rgb_of(theme::TEXT_SECONDARY))),
+                ],
+            }));
+        }
+        rows.push(boxed(Row { spacing: 28.0, rtl: false, fill_w: true, center: false, children: mark_cells }));
+        boxed(Sized {
+            w: size.0,
+            h: size.1,
+            child: boxed(Container {
+                ring: None,
+                ring_alpha: 1.0,
+                color: solid(theme::BG_BASE),
+                padding: 24.0,
+                fill_h: true,
+                radius: 0.0,
+                child: boxed(Column { spacing: 18.0, fill_w: true, children: rows }),
+            }),
+        })
+    }
+
     fn icon_sheet_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
         use crate::wui::fileicon::{converted, family_of_name};
         
@@ -7538,6 +7594,9 @@ measured: None,
         }
         if self.icon_sheet {
             return self.icon_sheet_screen(size);
+        }
+        if self.ui_icon_sheet {
+            return self.ui_icon_sheet_screen(size);
         }
         
         let sidebar_w = self.sidebar_width(size.0);
@@ -9843,5 +9902,21 @@ mod start_screen_tests {
         assert_eq!(d.pick_intent, PickIntent::View, "the intent is spent by the pick it belonged to");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod icon_sheet_tests {
+    use super::*;
+
+    // The specimen sheet is a developer surface, and the one thing worth
+    // pinning is that the seed reaches it: a sheet nobody can open is a sheet
+    // that gets judged from memory.
+    #[test]
+    fn the_uicons_seed_builds_the_icon_sheet() {
+        let d = Demo::assemble(Some("uicons".to_string()), false);
+        assert!(d.ui_icon_sheet, "the seed selects the sheet");
+        let plain = Demo::assemble(Some(String::new()), false);
+        assert!(!plain.ui_icon_sheet, "and nothing else does");
     }
 }
