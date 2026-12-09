@@ -654,6 +654,45 @@ mod avi_sound_tests {
         std::fs::read(p).expect("the reference mp3 the decoder tests use")
     }
 
+    /// The sound alone, in the first position, which is how an AVI numbers it.
+    fn demux_with_mp3_only(bytes: &[u8]) -> Demux {
+        let stream = crate::media::container::avi::Stream {
+            number: 0,
+            kind: Kind::Audio,
+            label: "mp3",
+            handler: [0x55, 0, 0, 0],
+            time_base: (1, 25),
+            start: 0,
+            length: 1,
+            sample_rate: 44100,
+            block_align: 0,
+            bits: 0,
+            width: 0,
+            height: 0,
+            avg_bytes_per_sec: 16000,
+            compression: [0; 4],
+            format_tag: 0x55,
+            channels: 1,
+            config: Vec::new(),
+        };
+        Demux {
+            streams: vec![stream],
+            packets: vec![Packet { stream: 0, pts: 0, dts: 0, duration: None, key: true, data: bytes.to_vec() }],
+            skipped: Vec::new(),
+            frame_micros: 40_000,
+            width: 0,
+            height: 0,
+            indexed: true,
+            chunks: 1,
+            padding: 0,
+            containers: 1,
+        }
+    }
+
+    fn avi_with_mp3_only(bytes: &[u8]) -> Vec<u8> {
+        crate::media::container::avi_mux::write(&demux_with_mp3_only(bytes)).expect("writes an avi").bytes
+    }
+
     fn avi_with_mp3(bytes: &[u8]) -> Vec<u8> {
         let stream = crate::media::container::avi::Stream {
             number: 1,
@@ -738,5 +777,34 @@ mod avi_sound_tests {
         assert_eq!(got.len() / nch, want.frames(), "same number of frames, none lost");
         assert_eq!(got, int_samples(&want).unwrap().to_vec(), "the same samples in the same order");
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// A file whose only stream is the sound is written and read back with its
+    /// sound in it, which is the case a caller gets by numbering the one stream
+    /// it has as 0.
+    #[test]
+    fn an_avi_whose_only_stream_is_sound_keeps_its_sound() {
+        let mp3 = mp3_bytes();
+        let file = avi_with_mp3_only(&mp3);
+        let back = crate::media::container::avi::read(&file).expect("reads back");
+        assert_eq!(back.streams.len(), 1, "one stream in, one stream out");
+        assert_eq!(back.packets.len(), 1, "the sound chunk comes back");
+        assert!(back.skipped.is_empty(), "nothing dropped");
+    }
+
+    /// A stream numbered 1 in the first position is refused rather than written
+    /// into a file whose chunks name a stream the header does not declare.
+    ///
+    /// This is the defect the test above cannot see: an AVI has no stream
+    /// number in its header at all, so a stream is numbered by its position.
+    /// Written the other way the file reads back with no packets and no
+    /// complaint, which is silence with nothing said about it.
+    #[test]
+    fn a_stream_numbered_away_from_its_position_is_refused() {
+        let mp3 = mp3_bytes();
+        let mut d = demux_with_mp3_only(&mp3);
+        d.streams[0].number = 1;
+        let e = crate::media::container::avi_mux::write(&d).err().expect("refused").to_string();
+        assert!(e.contains("position"), "the refusal names the rule: {e}");
     }
 }
