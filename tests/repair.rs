@@ -284,3 +284,46 @@ fn repairing_the_same_file_three_times_leaves_one_copy() {
         "three repairs leave one copy, not three"
     );
 }
+
+#[test]
+fn a_file_this_build_recognises_and_does_not_carry_is_not_repaired() {
+    // A PSD is a file its own first bytes name, and this build has no reader
+    // for it. The repair gate has to answer no: a file that is exactly what it
+    // says it is, is not a damaged file, so repairing it would be work done to
+    // the wrong question. The kind is named in the assertion and not only the
+    // answer, so a wildcard that happens to answer false for another reason
+    // cannot pass this test.
+    let dir = scratch("recognised-not-carried");
+    let input = dir.join("scan.psd");
+    std::fs::write(&input, b"8BPS\x00\x01").expect("the file the bytes name");
+    let target = dir.join("out.png");
+
+    let refused = match convert_detailed(&args(&input, &target)) {
+        Ok(o) => panic!("this build has no reader for a PSD: {}", o.sentence()),
+        Err(r) => r,
+    };
+
+    match &refused.kind {
+        RefusalKind::RecognisedNotCarried { format, name_ext } => {
+            assert_eq!(format, "Photoshop document", "the kind names what the bytes say");
+            assert_eq!(name_ext, "psd", "and the name the person gave it");
+        }
+        other => panic!(
+            "a recognised file this build does not carry has to stay \
+             RecognisedNotCarried, which is the answer that says no repair was \
+             offered: {other:?}"
+        ),
+    }
+
+    // Nothing was written, and no repair was attempted or reported.
+    assert_eq!(
+        files(&dir),
+        vec!["scan.psd".to_string()],
+        "a refused file leaves the directory as it was"
+    );
+    assert!(!target.exists(), "a refused conversion must not leave a target");
+    // The sentence does not claim a repair either. The word to look for is the
+    // one a repair sentence uses about its copy, not the bare word: the scratch
+    // directory is called fileconv-repair-*, and it is printed in the path.
+    assert!(!refused.text.contains("repaired"), "no repair is offered: {}", refused.text);
+}
