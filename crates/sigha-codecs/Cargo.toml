@@ -13,6 +13,10 @@ autobins = false
 
 [features]
 devtools = []
+# Build the scalar path and no vector kernel on a machine that has both, so the
+# fallback can be run and compared against the kernels it stands in for. That is
+# how the numbers an Apple Silicon build runs are proved on an x86_64 machine.
+scalar-simd = []
 
 [dependencies]
 sigha-base = { path = "../sigha-base" }

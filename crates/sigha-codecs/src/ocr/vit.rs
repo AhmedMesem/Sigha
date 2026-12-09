@@ -375,6 +375,21 @@ fn vision_rope(v: &mut [f32], pos_y: &[i32], pos_x: &[i32], inv40: &[f32], pool:
     });
 }
 
+/// The blocked GEMM this build has: the vector kernel where it was compiled and
+/// the CPU has it, and the scalar one that takes the same product everywhere
+/// else. Both block the same way, so the only difference is how one 6x16 tile
+/// is accumulated.
+fn gemm_blocked(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize) {
+    #[cfg(sigha_simd)]
+    {
+        if gemm::avx2_available() {
+            gemm::sgemm_blocked_avx2(a, b, c, m, k, n, threads);
+            return;
+        }
+    }
+    gemm::sgemm_blocked_scalar(a, b, c, m, k, n, threads);
+}
+
 fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &Pool) {
     const QC: usize = 512; 
     let inv_sqrt_hd = 1.0 / (HD as f32).sqrt();
@@ -414,7 +429,7 @@ fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &
             let mut r0 = 0;
             while r0 < n {
                 let m = QC.min(n - r0);
-                gemm::sgemm_blocked_avx2(
+                gemm_blocked(
                     &qh[r0 * HD..(r0 + m) * HD],
                     &kht,
                     &mut scores[..m * n],
@@ -427,7 +442,7 @@ fn attention(q: &[f32], k: &[f32], v: &[f32], n: usize, out: &mut [f32], pool: &
                     let row = &mut scores[r * n..(r + 1) * n];
                     softmax_row(row, inv_sqrt_hd);
                 }
-                gemm::sgemm_blocked_avx2(&scores[..m * n], &vh, &mut oc[..m * HD], m, n, HD, 1);
+                gemm_blocked(&scores[..m * n], &vh, &mut oc[..m * HD], m, n, HD, 1);
                 for r in 0..m {
                     
                     let orow = unsafe {
@@ -462,6 +477,7 @@ fn dump(tag: &str, x: &[f32]) {
 }
 
 fn softmax_row(row: &mut [f32], scale: f32) {
+    #[cfg(sigha_simd)]
     if crate::ocr::gemm::avx2_available() && !scalar_softmax() {
         
         unsafe { softmax_row_avx2(row, scale) };
@@ -484,13 +500,14 @@ fn softmax_row(row: &mut [f32], scale: f32) {
     }
 }
 
+#[cfg(sigha_simd)]
 fn scalar_softmax() -> bool {
     use std::sync::OnceLock;
     static F: OnceLock<bool> = OnceLock::new();
     *F.get_or_init(|| std::env::var("RUTRIX_SCALAR_SOFTMAX").is_ok())
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn exp256(x: std::arch::x86_64::__m256) -> std::arch::x86_64::__m256 {
     use std::arch::x86_64::*;
@@ -511,7 +528,7 @@ unsafe fn exp256(x: std::arch::x86_64::__m256) -> std::arch::x86_64::__m256 {
     _mm256_mul_ps(y, _mm256_castsi256_ps(e))
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn softmax_row_avx2(row: &mut [f32], scale: f32) { unsafe {
     use std::arch::x86_64::*;

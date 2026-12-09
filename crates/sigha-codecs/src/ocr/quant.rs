@@ -1,3 +1,4 @@
+#[cfg(sigha_simd)]
 use std::arch::x86_64::*;
 
 use crate::ocr::f16::{f16_from_f32, f16_from_le, f16_to_f32};
@@ -105,13 +106,17 @@ pub fn dot_q4k_xq8_scalar(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f3
 }
 
 pub fn dot_q4k_xq8(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 {
-    if crate::ocr::gemm::avx2_available() {
-        unsafe { dot_q4k_xq8_avx2(blocks, xq, xsum) }
-    } else {
-        dot_q4k_xq8_scalar(blocks, xq, xsum)
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            // SAFETY: the features dot_q4k_xq8_avx2 is compiled for were just checked.
+            return unsafe { dot_q4k_xq8_avx2(blocks, xq, xsum) };
+        }
     }
+    dot_q4k_xq8_scalar(blocks, xq, xsum)
 }
 
+#[cfg(sigha_simd)]
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn hsum_i32(v: __m256i) -> i32 {
@@ -121,6 +126,7 @@ unsafe fn hsum_i32(v: __m256i) -> i32 {
     _mm_cvtsi128_si32(c)
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4k_xq8_avx2(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
@@ -401,22 +407,31 @@ impl QTensor {
             let r = self.row_f32(row);
             return r.iter().zip(x).map(|(a, b)| a * b).sum();
         }
-        if !crate::ocr::gemm::avx2_available() {
+        #[cfg(not(sigha_simd))]
+        {
             return self.row_dot_scalar(row, x);
         }
-        match self {
-            QTensor::Q4K { .. } => unreachable!("Q4_K is dequantized before this match"),
-            QTensor::F32 { data, .. } => {
-                let w = &data[row * cols..(row + 1) * cols];
-                unsafe { dot_f32_avx2(w, x) }
+        #[cfg(sigha_simd)]
+        {
+            if !crate::ocr::gemm::avx2_available() {
+                return self.row_dot_scalar(row, x);
             }
-            QTensor::Q4 { blocks, .. } => {
-                let bpr = cols / Q4_BLOCK;
-                q4::dot_avx2(&blocks[row * bpr..(row + 1) * bpr], x)
-            }
-            QTensor::Q8 { blocks, .. } => {
-                let bpr = cols / Q8_BLOCK;
-                unsafe { q8_dot_avx2(&blocks[row * bpr..(row + 1) * bpr], x) }
+            match self {
+                QTensor::Q4K { .. } => unreachable!("Q4_K is dequantized before this match"),
+                QTensor::F32 { data, .. } => {
+                    let w = &data[row * cols..(row + 1) * cols];
+                    // SAFETY: dot_f32_avx2's features were checked above.
+                    unsafe { dot_f32_avx2(w, x) }
+                }
+                QTensor::Q4 { blocks, .. } => {
+                    let bpr = cols / Q4_BLOCK;
+                    q4::dot_avx2(&blocks[row * bpr..(row + 1) * bpr], x)
+                }
+                QTensor::Q8 { blocks, .. } => {
+                    let bpr = cols / Q8_BLOCK;
+                    // SAFETY: q8_dot_avx2's features were checked above.
+                    unsafe { q8_dot_avx2(&blocks[row * bpr..(row + 1) * bpr], x) }
+                }
             }
         }
     }
@@ -510,18 +525,26 @@ impl QTensor {
         if m == 0 || n == 0 {
             return;
         }
+        // Exactly one of the two calls in each arm below runs: the vector one
+        // only exists in a build that compiled it, and `has_avx2` is false on a
+        // machine that cannot run it. A build without the kernels has the
+        // scalar call alone, which is why the pool is not read there.
         let has_avx2 = crate::ocr::gemm::avx2_available();
+        #[cfg(not(sigha_simd))]
+        let _ = pool;
         match self {
             QTensor::F32 { data, .. } => {
                 let pack = move |pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]| {
                     pack_b_f32(data, k, pc, kc, jc, nc, n, buf);
                 };
+                #[cfg(sigha_simd)]
                 if has_avx2 {
                     match pool {
                         Some(p) => crate::ocr::gemm::sgemm_packed_bq_avx2_pool(a, c, m, k, n, p, &pack),
                         None => crate::ocr::gemm::sgemm_packed_bq_avx2(a, c, m, k, n, threads, &pack),
                     }
-                } else {
+                }
+                if !has_avx2 {
                     crate::ocr::gemm::sgemm_packed_bq_scalar(a, c, m, k, n, threads, &pack);
                 }
             }
@@ -530,12 +553,14 @@ impl QTensor {
                 let pack = move |pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]| {
                     pack_b_q4(blocks, bpr, pc, kc, jc, nc, n, buf);
                 };
+                #[cfg(sigha_simd)]
                 if has_avx2 {
                     match pool {
                         Some(p) => crate::ocr::gemm::sgemm_packed_bq_avx2_pool(a, c, m, k, n, p, &pack),
                         None => crate::ocr::gemm::sgemm_packed_bq_avx2(a, c, m, k, n, threads, &pack),
                     }
-                } else {
+                }
+                if !has_avx2 {
                     crate::ocr::gemm::sgemm_packed_bq_scalar(a, c, m, k, n, threads, &pack);
                 }
             }
@@ -544,12 +569,14 @@ impl QTensor {
                 let pack = move |pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]| {
                     pack_b_q4k(blocks, bpr, pc, kc, jc, nc, n, buf);
                 };
+                #[cfg(sigha_simd)]
                 if has_avx2 {
                     match pool {
                         Some(p) => crate::ocr::gemm::sgemm_packed_bq_avx2_pool(a, c, m, k, n, p, &pack),
                         None => crate::ocr::gemm::sgemm_packed_bq_avx2(a, c, m, k, n, threads, &pack),
                     }
-                } else {
+                }
+                if !has_avx2 {
                     crate::ocr::gemm::sgemm_packed_bq_scalar(a, c, m, k, n, threads, &pack);
                 }
             }
@@ -558,12 +585,14 @@ impl QTensor {
                 let pack = move |pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]| {
                     pack_b_q8(blocks, bpr, pc, kc, jc, nc, n, buf);
                 };
+                #[cfg(sigha_simd)]
                 if has_avx2 {
                     match pool {
                         Some(p) => crate::ocr::gemm::sgemm_packed_bq_avx2_pool(a, c, m, k, n, p, &pack),
                         None => crate::ocr::gemm::sgemm_packed_bq_avx2(a, c, m, k, n, threads, &pack),
                     }
-                } else {
+                }
+                if !has_avx2 {
                     crate::ocr::gemm::sgemm_packed_bq_scalar(a, c, m, k, n, threads, &pack);
                 }
             }
@@ -578,48 +607,58 @@ impl QTensor {
         if n % 4 != 0 || m == 0 || !crate::ocr::gemm::avx2_available() {
             return false;
         }
-        assert_eq!(a.len(), m * k, "matmul_prefill_int: a must be m x cols");
-        assert_eq!(c.len(), m * n, "matmul_prefill_int: c must be m x rows");
-        let nb = k / Q4_BLOCK;
-        
-        let mut act = q4::ActQ8 { m, k, qs: vec![0i8; m * k], scales: vec![0.0; m * nb], corr: vec![[0; 4]; m * nb] };
+        #[cfg(not(sigha_simd))]
         {
-            let (qp, sp, cp) = (act.qs.as_mut_ptr() as usize, act.scales.as_mut_ptr() as usize, act.corr.as_mut_ptr() as usize);
-            let t = pool.threads().min(m).max(1);
-            let per = m.div_ceil(t);
-            pool.run(&move |i: usize| {
-                let (r0, r1) = ((i * per).min(m), ((i + 1) * per).min(m));
-                let mut x = q4::XQ8::new();
-                for r in r0..r1 {
-                    q4::quantize_x_into(&a[r * k..(r + 1) * k], &mut x);
+            // A build without the vector kernels has no integer prefill: the
+            // caller keeps the packed scalar product it already did.
+            let _ = (a, c, pool, rep, k);
+            return false;
+        }
+        #[cfg(sigha_simd)]
+        {
+            assert_eq!(a.len(), m * k, "matmul_prefill_int: a must be m x cols");
+            assert_eq!(c.len(), m * n, "matmul_prefill_int: c must be m x rows");
+            let nb = k / Q4_BLOCK;
+        
+            let mut act = q4::ActQ8 { m, k, qs: vec![0i8; m * k], scales: vec![0.0; m * nb], corr: vec![[0; 4]; m * nb] };
+            {
+                let (qp, sp, cp) = (act.qs.as_mut_ptr() as usize, act.scales.as_mut_ptr() as usize, act.corr.as_mut_ptr() as usize);
+                let t = pool.threads().min(m).max(1);
+                let per = m.div_ceil(t);
+                pool.run(&move |i: usize| {
+                    let (r0, r1) = ((i * per).min(m), ((i + 1) * per).min(m));
+                    let mut x = q4::XQ8::new();
+                    for r in r0..r1 {
+                        q4::quantize_x_into(&a[r * k..(r + 1) * k], &mut x);
                     
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(x.qs.as_ptr(), (qp as *mut i8).add(r * k), k);
-                        std::ptr::copy_nonoverlapping(x.scales.as_ptr(), (sp as *mut f32).add(r * nb), nb);
-                        for b in 0..nb {
-                            let sum: i32 = x.qs[b * Q4_BLOCK..(b + 1) * Q4_BLOCK].iter().map(|&v| v as i32).sum();
-                            *(cp as *mut [i32; 4]).add(r * nb + b) = [8 * sum, 0, 0, 0];
+                        unsafe {
+                            std::ptr::copy_nonoverlapping(x.qs.as_ptr(), (qp as *mut i8).add(r * k), k);
+                            std::ptr::copy_nonoverlapping(x.scales.as_ptr(), (sp as *mut f32).add(r * nb), nb);
+                            for b in 0..nb {
+                                let sum: i32 = x.qs[b * Q4_BLOCK..(b + 1) * Q4_BLOCK].iter().map(|&v| v as i32).sum();
+                                *(cp as *mut [i32; 4]).add(r * nb + b) = [8 * sum, 0, 0, 0];
+                            }
                         }
                     }
+                });
+            }
+            let groups = rep.groups;
+            let t = pool.threads().min(groups).max(1);
+            let per = groups.div_ceil(t);
+            let c_addr = c.as_mut_ptr() as usize;
+            let act_ref = &act;
+            pool.run(&move |i: usize| {
+                let (g0, g1) = ((i * per).min(groups), ((i + 1) * per).min(groups));
+                if g0 < g1 {
+                    for r in 0..m {
+                    
+                        unsafe { std::ptr::write_bytes((c_addr as *mut f32).add(r * n + g0 * 4), 0, (g1 - g0) * 4) };
+                    }
+                    q4::gemm_rep4_int_groups(rep, act_ref, c_addr, n, g0, g1);
                 }
             });
+            true
         }
-        let groups = rep.groups;
-        let t = pool.threads().min(groups).max(1);
-        let per = groups.div_ceil(t);
-        let c_addr = c.as_mut_ptr() as usize;
-        let act_ref = &act;
-        pool.run(&move |i: usize| {
-            let (g0, g1) = ((i * per).min(groups), ((i + 1) * per).min(groups));
-            if g0 < g1 {
-                for r in 0..m {
-                    
-                    unsafe { std::ptr::write_bytes((c_addr as *mut f32).add(r * n + g0 * 4), 0, (g1 - g0) * 4) };
-                }
-                q4::gemm_rep4_int_groups(rep, act_ref, c_addr, n, g0, g1);
-            }
-        });
-        true
     }
 
     pub fn matmul_int(&self, a: &[f32], m: usize, c: &mut [f32], pool: &Pool) {
@@ -681,6 +720,7 @@ impl QTensor {
                 let x = xq.dequantize();
                 self.matvec_rows(pool, out, &|t, r| t.row_dot(r, &x));
             }
+            #[cfg(sigha_simd)]
             QTensor::Q4 { rep: Some(rep), .. } => {
                 
                 let groups = rep.groups;
@@ -708,6 +748,7 @@ impl QTensor {
                 let xs = xsum32(xq);
                 self.matvec_rows(pool, out, &|_t, r| dot_q4k_xq8(&blocks[r * bpr..(r + 1) * bpr], xq, &xs));
             }
+            #[cfg(sigha_simd)]
             QTensor::Q8 { blocks, cols } if std::env::var("RUTRIX_Q8_SCALAR").is_err() => {
                 let bpr = cols / Q8_BLOCK;
                 let groups = rows / 4;
@@ -879,9 +920,13 @@ fn pack_b_f32(data: &[f32], k: usize, pc: usize, kc: usize, jc: usize, nc: usize
 
 pub fn q8_dequant_blocks_into(blocks: &[Q8Block], out: &mut [f32]) {
     assert_eq!(out.len(), blocks.len() * Q8_BLOCK, "q8_dequant_blocks_into: out length");
+    #[cfg(sigha_simd)]
     if crate::ocr::gemm::avx2_available() {
-        unsafe { q8_dequant_blocks_avx2(blocks, out) }
-    } else {
+        // SAFETY: the features q8_dequant_blocks_avx2 is compiled for were just checked.
+        unsafe { q8_dequant_blocks_avx2(blocks, out) };
+        return;
+    }
+    {
         for (bi, blk) in blocks.iter().enumerate() {
             let s = blk.scale_f32();
             let o = &mut out[bi * Q8_BLOCK..(bi + 1) * Q8_BLOCK];
@@ -892,6 +937,7 @@ pub fn q8_dequant_blocks_into(blocks: &[Q8Block], out: &mut [f32]) {
     }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) { unsafe {
     for (bi, blk) in blocks.iter().enumerate() {
@@ -909,9 +955,14 @@ unsafe fn q8_dequant_blocks_avx2(blocks: &[Q8Block], out: &mut [f32]) { unsafe {
 
 pub fn q8_dot_xq8(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
     assert_eq!(xq.scales.len(), blocks.len(), "q8_dot_xq8: block count mismatch");
-    if crate::ocr::gemm::avx2_available() {
-        unsafe { q8_dot_xq8_avx2(blocks, xq) }
-    } else {
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            // SAFETY: the features q8_dot_xq8_avx2 is compiled for were just checked.
+            return unsafe { q8_dot_xq8_avx2(blocks, xq) };
+        }
+    }
+    {
         let mut acc = 0.0f32;
         for (bi, blk) in blocks.iter().enumerate() {
             let xb = &xq.qs[bi * Q8_BLOCK..(bi + 1) * Q8_BLOCK];
@@ -925,6 +976,7 @@ pub fn q8_dot_xq8(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 {
     }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 { unsafe {
     let mut acc = 0.0f32;
@@ -950,9 +1002,13 @@ unsafe fn q8_dot_xq8_avx2(blocks: &[Q8Block], xq: &q4::XQ8) -> f32 { unsafe {
 }}
 
 pub fn q8_dot4_rows(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) {
+    #[cfg(sigha_simd)]
     if crate::ocr::gemm::avx2_available() {
-        unsafe { q8_dot4_avx2(blocks, bpr, g0, g1, xq, out) }
-    } else {
+        // SAFETY: the features q8_dot4_avx2 is compiled for were just checked.
+        unsafe { q8_dot4_avx2(blocks, bpr, g0, g1, xq, out) };
+        return;
+    }
+    {
         for g in g0..g1 {
             for r in 0..4 {
                 let b = &blocks[(g * 4 + r) * bpr..(g * 4 + r + 1) * bpr];
@@ -962,6 +1018,7 @@ pub fn q8_dot4_rows(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q
     }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn q8_dot4_avx2(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq: &q4::XQ8, out: &mut [f32]) { unsafe {
     let ones16 = _mm256_set1_epi16(1);
@@ -1003,6 +1060,7 @@ unsafe fn q8_dot4_avx2(blocks: &[Q8Block], bpr: usize, g0: usize, g1: usize, xq:
     }
 }}
 
+#[cfg(sigha_simd)]
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
@@ -1011,6 +1069,7 @@ unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
     t.iter().sum()
 }}
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     
@@ -1036,6 +1095,7 @@ unsafe fn dot_f32_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     s
 }}
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn q8_dot_avx2(blocks: &[Q8Block], x: &[f32]) -> f32 { unsafe {
     let mut acc0 = _mm256_setzero_ps();

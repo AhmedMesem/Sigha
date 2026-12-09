@@ -19,7 +19,7 @@ pub fn f16_to_f32(h: u16) -> f32 {
     f32::from_bits(bits)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(sigha_simd)]
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
 pub unsafe fn hw(h: u16) -> f32 {

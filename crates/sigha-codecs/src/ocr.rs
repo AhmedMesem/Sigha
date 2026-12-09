@@ -1,6 +1,11 @@
 #![allow(unsafe_code)]
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("sigha-ocr targets x86_64 only: the fast kernels are AVX2/FMA intrinsics.");
+// The fast kernels here are AVX2/FMA/F16C intrinsics, which exist on x86_64 and
+// nowhere else. Each of them is behind `cfg(sigha_simd)` (set in this crate's
+// build.rs), and beside each is the scalar code that computes the same thing
+// without an intrinsic. On a target that is not x86_64 only that scalar code is
+// compiled, which is why this module builds on Apple Silicon: the vector path
+// is not stubbed out, it is absent, and every dispatcher takes the scalar
+// branch because `avx2_available()` is false there.
 
 pub mod f16;
 pub mod gemm;

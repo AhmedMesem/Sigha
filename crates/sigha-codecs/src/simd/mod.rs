@@ -16,7 +16,7 @@ pub fn butterfly_scalar(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi
 pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) {
     let n = lo_r.len();
     assert!(lo_i.len() == n && hi_r.len() == n && hi_i.len() == n && wr.len() == n && wi.len() == n);
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(sigha_simd)]
     {
         if n % 8 == 0 && std::is_x86_feature_detected!("avx") {
             
@@ -45,7 +45,7 @@ pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mu
 /// from a different struct. From the first two, every access covers
 /// `[k, k + 8)` with `k` stepping by eight while `k < n`, so no access reaches
 /// past the end of any slice.
-#[cfg(target_arch = "x86_64")]
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx")]
 #[allow(unsafe_code)]
 unsafe fn butterfly_avx(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mut [f32], wr: &[f32], wi: &[f32]) { unsafe {

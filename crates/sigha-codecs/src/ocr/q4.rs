@@ -1,3 +1,4 @@
+#[cfg(sigha_simd)]
 use std::arch::x86_64::*;
 
 pub const Q4_BLOCK: usize = 32;
@@ -89,6 +90,7 @@ pub fn dot_scalar(blocks: &[Q4Block], x: &[f32]) -> f32 {
     acc
 }
 
+#[cfg(sigha_simd)]
 #[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
@@ -97,12 +99,14 @@ unsafe fn hsum_ps(v: __m256) -> f32 { unsafe {
     t.iter().sum()
 }}
 
+#[cfg(sigha_simd)]
 pub fn dot_avx2(blocks: &[Q4Block], x: &[f32]) -> f32 {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
     assert_eq!(x.len(), blocks.len() * Q4_BLOCK, "dot: x length must match blocks");
     unsafe { dot_avx2_unchecked(blocks, x) }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 { unsafe {
     let nib = _mm_set1_epi8(0x0F);
@@ -134,11 +138,13 @@ unsafe fn dot_avx2_unchecked(blocks: &[Q4Block], x: &[f32]) -> f32 { unsafe {
 }}
 
 pub fn dot(blocks: &[Q4Block], x: &[f32]) -> f32 {
-    if crate::ocr::gemm::avx2_available() {
-        dot_avx2(blocks, x)
-    } else {
-        dot_scalar(blocks, x)
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            return dot_avx2(blocks, x);
+        }
     }
+    dot_scalar(blocks, x)
 }
 
 pub fn blocks_per_row(ncols: usize) -> usize {
@@ -148,9 +154,13 @@ pub fn blocks_per_row(ncols: usize) -> usize {
 
 pub fn dequant_blocks_into(blocks: &[Q4Block], out: &mut [f32]) {
     assert_eq!(out.len(), blocks.len() * Q4_BLOCK, "dequant_blocks_into: out length");
+    #[cfg(sigha_simd)]
     if crate::ocr::gemm::avx2_available() {
-        unsafe { dequant_blocks_avx2(blocks, out) }
-    } else {
+        // SAFETY: the features dequant_blocks_avx2 is compiled for were just checked.
+        unsafe { dequant_blocks_avx2(blocks, out) };
+        return;
+    }
+    {
         for (bi, blk) in blocks.iter().enumerate() {
             let scale = blk.scale_f32();
             let o = &mut out[bi * Q4_BLOCK..(bi + 1) * Q4_BLOCK];
@@ -162,6 +172,7 @@ pub fn dequant_blocks_into(blocks: &[Q4Block], out: &mut [f32]) {
     }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dequant_blocks_avx2(blocks: &[Q4Block], out: &mut [f32]) { unsafe {
     let nib = _mm_set1_epi8(0x0F);
@@ -227,11 +238,13 @@ pub fn quantize_x_into(x: &[f32], out: &mut XQ8) {
     out.qs.resize(x.len(), 0i8);
     out.scales.resize(nb, 0.0f32);
     out.corr.resize(nb, 0.0f32);
+    #[cfg(sigha_simd)]
     if crate::ocr::gemm::avx2_available() {
-        unsafe { quantize_x_avx2(x, out) }
-    } else {
-        quantize_x_scalar(x, out);
+        // SAFETY: the features quantize_x_avx2 is compiled for were just checked.
+        unsafe { quantize_x_avx2(x, out) };
+        return;
     }
+    quantize_x_scalar(x, out);
 }
 
 fn quantize_x_scalar(x: &[f32], out: &mut XQ8) {
@@ -252,6 +265,7 @@ fn quantize_x_scalar(x: &[f32], out: &mut XQ8) {
     }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) { unsafe {
     let sign = _mm256_set1_ps(-0.0);
@@ -347,6 +361,7 @@ pub fn dot_q4xq8_scalar(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     acc
 }
 
+#[cfg(sigha_simd)]
 pub fn dot_q4xq8_avx2(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
     assert_eq!(xq.scales.len(), blocks.len(), "dot_q4xq8: block count mismatch");
@@ -355,6 +370,7 @@ pub fn dot_q4xq8_avx2(blocks: &[Q4Block], xq: &XQ8) -> f32 {
     unsafe { dot_q4xq8_avx2_unchecked(blocks, xq) }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 { unsafe {
     
@@ -404,6 +420,7 @@ unsafe fn dot_q4xq8_avx2_unchecked(blocks: &[Q4Block], xq: &XQ8) -> f32 { unsafe
     hsum_ps(_mm256_add_ps(acc0, acc1))
 }}
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
     rows: *const Q4Block,
@@ -441,12 +458,23 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
 
 pub fn dot_rows_q4xq8(weights: &[Q4Block], bpr: usize, xq: &XQ8, out: &mut [f32], group: usize, prefetch: bool) {
     assert_eq!(weights.len(), out.len() * bpr);
-    if !crate::ocr::gemm::avx2_available() {
-        for (r, o) in out.iter_mut().enumerate() {
-            *o = dot_q4xq8_scalar(&weights[r * bpr..(r + 1) * bpr], xq);
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            dot_rows_q4xq8_simd(weights, bpr, xq, out, group, prefetch);
+            return;
         }
-        return;
     }
+    let _ = (group, prefetch);
+    for (r, o) in out.iter_mut().enumerate() {
+        *o = dot_q4xq8_scalar(&weights[r * bpr..(r + 1) * bpr], xq);
+    }
+}
+
+/// The vector half of [`dot_rows_q4xq8`], which has already established that
+/// this build and this CPU have the kernels it uses.
+#[cfg(sigha_simd)]
+fn dot_rows_q4xq8_simd(weights: &[Q4Block], bpr: usize, xq: &XQ8, out: &mut [f32], group: usize, prefetch: bool) {
     assert!(xq.qs.len() >= bpr * Q4_BLOCK && xq.scales.len() >= bpr);
     let n = out.len();
     let mut r = 0;
@@ -510,6 +538,7 @@ pub fn repack4(blocks: &[Q4Block], bpr: usize) -> Q4Rep4 {
     Q4Rep4 { lines, scales, groups, bpr }
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 4]) { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
@@ -562,6 +591,7 @@ unsafe fn dot_group_rep4_avx2(rep: &Q4Rep4, g: usize, xq: &XQ8, out: &mut [f32; 
     out[3] = _mm_cvtss_f32(_mm_shuffle_ps(hi, hi, 0x55));
 }}
 
+#[cfg(sigha_simd)]
 pub fn dot_rep4(rep: &Q4Rep4, g0: usize, g1: usize, xq: &XQ8, out: &mut [f32]) {
     assert!(g0 <= g1 && g1 <= rep.groups);
     assert_eq!(out.len(), 4 * (g1 - g0));
@@ -600,6 +630,7 @@ pub fn quantize_acts(a: &[f32], m: usize, k: usize) -> ActQ8 {
     out
 }
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j0: usize, i0: usize, i1: usize, out: &mut [[f32; 4]; R]) { unsafe {
     let nib = _mm256_set1_epi8(0x0F);
@@ -651,6 +682,7 @@ unsafe fn gemm_group_rep4<const R: usize>(rep: &Q4Rep4, g: usize, act: &ActQ8, j
     }
 }}
 
+#[cfg(sigha_simd)]
 pub fn gemm_rep4_int(rep: &Q4Rep4, act: &ActQ8, c: &mut [f32], r_tile: usize) {
     let n = rep.groups * 4;
     assert_eq!(c.len(), act.m * n);
@@ -687,6 +719,7 @@ pub fn gemm_rep4_int(rep: &Q4Rep4, act: &ActQ8, c: &mut [f32], r_tile: usize) {
     }
 }
 
+#[cfg(sigha_simd)]
 pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize, g0: usize, g1: usize) {
     const MB: usize = 64;
     const KB: usize = 32;
@@ -731,17 +764,20 @@ pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize
 pub const ROWS_GROUP: usize = 1;
 
 pub fn dot_q4xq8(blocks: &[Q4Block], xq: &XQ8) -> f32 {
-    if crate::ocr::gemm::avx2_available() {
-        dot_q4xq8_avx2(blocks, xq)
-    } else {
-        dot_q4xq8_scalar(blocks, xq)
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            return dot_q4xq8_avx2(blocks, xq);
+        }
     }
+    dot_q4xq8_scalar(blocks, xq)
 }
 
 pub fn matvec_scalar(weights: &[Q4Block], ncols: usize, x: &[f32], out: &mut [f32], threads: usize) {
     matvec_with(dot_scalar, weights, ncols, x, out, threads)
 }
 
+#[cfg(sigha_simd)]
 pub fn matvec_avx2(weights: &[Q4Block], ncols: usize, x: &[f32], out: &mut [f32], threads: usize) {
     assert!(crate::ocr::gemm::avx2_available(), "AVX2+FMA not available on this CPU");
     matvec_with(dot_avx2, weights, ncols, x, out, threads)
@@ -819,8 +855,11 @@ pub fn matvec_pool(
     x: &[f32],
     out: &mut [f32],
 ) {
+    #[cfg(sigha_simd)]
     let f: fn(&[Q4Block], &[f32]) -> f32 =
         if crate::ocr::gemm::avx2_available() { dot_avx2 } else { dot_scalar };
+    #[cfg(not(sigha_simd))]
+    let f: fn(&[Q4Block], &[f32]) -> f32 = dot_scalar;
     let bpr = blocks_per_row(ncols);
     assert_eq!(x.len(), ncols, "matvec: x length must equal ncols");
     assert_eq!(weights.len(), out.len() * bpr, "matvec: weights length must be rows * blocks_per_row");

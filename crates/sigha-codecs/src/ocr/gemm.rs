@@ -1,3 +1,4 @@
+#[cfg(sigha_simd)]
 use std::arch::x86_64::*;
 
 pub const MR: usize = 6;
@@ -10,8 +11,19 @@ pub const KC: usize = 256;
 
 pub const NC: usize = 512;
 
+/// Whether this build has the vector kernels and this CPU can run them.
+///
+/// On a target that is not x86_64 they were never compiled, so the answer is
+/// false and every dispatcher in this module takes the scalar branch.
 pub fn avx2_available() -> bool {
-    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c")
+    #[cfg(sigha_simd)]
+    {
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c")
+    }
+    #[cfg(not(sigha_simd))]
+    {
+        false
+    }
 }
 
 fn par_rows<F>(c: &mut [f32], m: usize, n: usize, threads: usize, f: F)
@@ -163,6 +175,7 @@ unsafe fn micro_scalar(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc
     }
 }}
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, mr: usize, nr: usize) { unsafe {
     let mut acc = [[_mm256_setzero_ps(); 2]; MR];
@@ -268,11 +281,13 @@ pub fn sgemm_blocked_scalar(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: us
     gemm_packed(micro_scalar, a, b, c, m, k, n, threads);
 }
 
+#[cfg(sigha_simd)]
 pub fn sgemm_blocked_avx2(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");
     gemm_packed(micro_avx2, a, b, c, m, k, n, threads);
 }
 
+#[cfg(sigha_simd)]
 pub fn sgemm_square_avx2(a: &[f32], b: &[f32], c: &mut [f32], n: usize, threads: usize) {
     sgemm_blocked_avx2(a, b, c, n, n, n, threads);
 }
@@ -426,6 +441,7 @@ pub fn sgemm_packed_bq_scalar(a: &[f32], c: &mut [f32], m: usize, k: usize, n: u
     gemm_packed_bq(micro_scalar, a, c, m, k, n, threads, pack_b, None);
 }
 
+#[cfg(sigha_simd)]
 pub fn sgemm_packed_bq_avx2(a: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, threads: usize, pack_b: PackB) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");
     gemm_packed_bq(micro_avx2, a, c, m, k, n, threads, pack_b, None);
@@ -435,6 +451,7 @@ pub fn sgemm_square_scalar(a: &[f32], b: &[f32], c: &mut [f32], n: usize, thread
     sgemm_blocked_scalar(a, b, c, n, n, n, threads);
 }
 
+#[cfg(sigha_simd)]
 pub fn sgemm_packed_bq_avx2_pool(a: &[f32], c: &mut [f32], m: usize, k: usize, n: usize, pool: &crate::ocr::pool::Pool, pack_b: PackB) {
     assert!(avx2_available(), "AVX2+FMA not available on this CPU");
     gemm_packed_bq(micro_avx2, a, c, m, k, n, pool.threads(), pack_b, Some(pool));
