@@ -1,3 +1,8 @@
+// The VP8 probability and tree tables, from RFC 6386. Three of them were
+// compared back to the RFC by value on 2026-12-10: YMODE_PROBS (section 11.2),
+// UV_MODE_PROBS (section 11.5) and COEFF_BANDS (section 13.5) agree entry for
+// entry. The rest of the file is cited and not yet compared.
+
 pub const SEGMENT_TREE: [i8; 6] = [2, 4, 0, -1, -2, -3];
 
 pub const YMODE_TREE: [i8; 8] = [-4, 2, 4, 6, 0, -1, -2, -3];

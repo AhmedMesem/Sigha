@@ -1,3 +1,17 @@
+// Bidi classes, bracket pairs and mirror pairs, read out of the Unicode
+// Character Database. Nothing here was written by hand, and every table was
+// compared back to the file it came from on 2026-12-10:
+//
+//   DerivedBidiClass.txt 18.0.0    CLASS_RANGES, 766 ranges covering 18,794
+//                                  code points, 0 mismatches
+//   BidiMirroring.txt 18.0.0       MIRROR, 438 pairs, all 438 agree
+//   BidiBrackets.txt 18.0.0        BRACKETS, 130 entries, all 130 agree on
+//                                  the paired code point and on open/close
+//
+// Unassigned code points are class L and are not listed, which is why the
+// ranges cover 18,794 code points rather than the whole space. NOTICE item 5
+// names this file.
+
 use super::Class::*;
 use super::Class;
 

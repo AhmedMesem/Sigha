@@ -1,3 +1,7 @@
+// The Vorbis I floor and residue tables, from the Vorbis I specification
+// (Xiph.Org). NOT COMPARED: the specification has not been opened against these
+// values, so this is a citation and not a check.
+
 pub static FLOOR1_DB: [f32; 256] = [
     1.0649863e-07, 1.1341951e-07, 1.2079015e-07, 1.2863978e-07,
     1.3699951e-07, 1.4590251e-07, 1.5538408e-07, 1.6548181e-07,

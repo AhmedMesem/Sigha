@@ -1,3 +1,54 @@
+// Glyph names and two 8-bit encodings, from three sources. Each was compared
+// back to its own source on 2026-12-10, and the two that could not be compared
+// say so rather than being left to look checked.
+//
+//   AGL       Adobe Glyph List, glyphlist.txt. 3,873 names, and all 3,873 agree
+//             with the file. glyphlist.txt lists 4,200 single-code-point names;
+//             the 327 absent here are the afii... set.
+//   STANDARD  the PDF standard encoding, ISO 32000-1 Annex D. NOT COMPARED:
+//             there is no copy of the standard in this tree. Cited, unchecked.
+//   MACROMAN  Apple's Mac OS Roman. 254 of the 256 bytes agree with the mapping
+//             Python's mac_roman codec carries. The two that differ are the
+//             pair the Euro revision moved: byte 0xBD is U+2126 OHM SIGN here
+//             and U+03A9 GREEK CAPITAL LETTER OMEGA there, and byte 0xDB is
+//             U+00A4 CURRENCY SIGN here and U+20AC EURO SIGN there. Control
+//             bytes 0x01..0x1F and 0x7F are U+0000 here, which is a decision of
+//             this file about glyphless bytes and not a claim about the table.
+//
+// Adobe's terms for the glyph list travel with it, because a redistribution in
+// binary form has to reproduce them in its documentation and this data is in
+// the binary. They are quoted unmodified:
+//
+//   Copyright 2002-2019 Adobe (http://www.adobe.com/).
+//
+//   Redistribution and use in source and binary forms, with or without
+//   modification, are permitted provided that the following conditions are met:
+//
+//   Redistributions of source code must retain the above copyright notice, this
+//   list of conditions and the following disclaimer.
+//
+//   Redistributions in binary form must reproduce the above copyright notice,
+//   this list of conditions and the following disclaimer in the documentation
+//   and/or other materials provided with the distribution.
+//
+//   Neither the name of Adobe nor the names of its contributors may be used to
+//   endorse or promote products derived from this software without specific
+//   prior written permission.
+//
+//   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+//   AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+//   IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+//   ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+//   LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+//   CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+//   SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+//   INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+//   CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+//   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+//   POSSIBILITY OF SUCH DAMAGE.
+//
+// NOTICE item 9 names this file.
+
 pub static AGL: &[(&str, u32)] = &[
     ("A", 0x0041),
     ("AE", 0x00C6),

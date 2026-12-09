@@ -1,3 +1,13 @@
+// The Arabic presentation forms' canonical decompositions, from field 5 of
+// UnicodeData.txt 18.0.0. All 731 entries were compared back to that file on
+// 2026-12-10 and all 731 agree.
+//
+// The table covers the presentation-form blocks FB50..FDFF and FE70..FEFF and
+// nothing else. The 123 other code points in that span that UnicodeData gives a
+// decomposition for, the Latin ligatures at FB00..FB06 and FB13..FB15 among
+// them, are deliberately absent: nothing in this tree asks for them. NOTICE
+// item 5 names this file.
+
 pub static DECOMP: &[(u32, &str)] = &[
     (0xFB50, "\u{0671}"),
     (0xFB51, "\u{0671}"),

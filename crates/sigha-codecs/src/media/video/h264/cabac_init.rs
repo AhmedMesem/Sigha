@@ -1,3 +1,9 @@
+// The H.264 context-model initialisation tables, Tables 9-11 to 9-33 of
+// ITU-T Rec. H.264. NOT COMPARED: 4,608 entries, cited from the standard and
+// not yet checked against it row by row. The tables' own boundaries were
+// checked: 9-21 ends at ctxIdx 275 and 9-22 begins at 277, which is why 276 is
+// refused rather than guessed.
+
 use crate::media::util::{MediaError, Result};
 
 pub const INIT_I: [Option<(i8, i16)>; 1024] = [

@@ -1,3 +1,7 @@
+// The CCITT group 3 and 4 white and black run codes, from ITU-T Rec. T.4. NOT
+// COMPARED: the recommendation is free to obtain and has not been opened here,
+// so this is a citation and not a check.
+
 use std::sync::OnceLock;
 
 static WHITE_CODES: &[(u16, &str)] = &[

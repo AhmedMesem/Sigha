@@ -1,3 +1,8 @@
+// The simple-font encoding tables and the glyph-name mapping used to read text
+// out of a PDF, from ISO 32000-1 Annex D. NOT COMPARED: no copy of the standard
+// is in this tree, so the encodings are cited and unchecked. The extraction
+// logic around them is ours.
+
 use std::collections::HashMap;
 
 use crate::Error;

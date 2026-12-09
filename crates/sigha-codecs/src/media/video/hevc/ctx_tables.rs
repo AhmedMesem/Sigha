@@ -1,3 +1,7 @@
+// The HEVC context-model initialisation tables, from ITU-T Rec. H.265. NOT
+// COMPARED: the recommendation is free to obtain and has not been opened here,
+// so this is a citation and not a check.
+
 pub static SAO_MERGE: [&[u8]; 3] = [
     &[153],
     &[153],
