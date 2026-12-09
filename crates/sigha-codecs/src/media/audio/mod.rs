@@ -1358,6 +1358,42 @@ mod reference_tables {
         }
     }
 
+    /// Layer II against the reference, in the same shape as the other two
+    /// tables: the count on both sides, the alignment, the tolerance and the
+    /// first sample where the two disagree. The bare file and the same sound
+    /// reached through Matroska, so a container that stopped applying the stated
+    /// delay would fail here as a moved first_diff rather than as a silent shift.
+    #[test]
+    fn mp2_matches_the_reference_within_the_stated_tolerance() {
+        for row in rows("mp2.reference.table") {
+            let ours = decode(&row.file);
+            // The reference decodes are named after the sound they hold, not after
+            // the file: the bare fixture's is mp2.reference.flac, and the container
+            // one's is named after itself.
+            let refname = if row.file == "reference.mp2" {
+                "mp2.reference.flac".to_string()
+            } else {
+                format!("{}.reference.flac", row.file.trim_end_matches(".mkv"))
+            };
+            let reference = samples(&refname);
+            assert_eq!(ours.len(), row.ours, "{}: sample count", row.file);
+            assert_eq!(reference.len(), row.reference, "{}: reference sample count", row.file);
+            let mut worst = 0i32;
+            let mut first = None;
+            let compared = row
+                .compare
+                .unwrap_or_else(|| ours.len().min(reference.len().saturating_sub(row.align)));
+            for i in 0..compared {
+                let d = (ours[i] - reference[i + row.align]).abs();
+                if d > 0 && first.is_none() { first = Some(i); }
+                worst = worst.max(d);
+            }
+            assert!(compared > 0, "{}: nothing was compared", row.file);
+            assert!(worst <= row.tolerance, "{}: a sample differs by {worst}, tolerance {}", row.file, row.tolerance);
+            assert_eq!(first.unwrap_or(compared), row.first_diff, "{}: the first differing sample moved", row.file);
+        }
+    }
+
     /// Vorbis: the same samples as the reference, within the same tolerance, at
     /// the same alignment. The Matroska row carries the last block's padding
     /// because the container states no granule - the row says so rather than
