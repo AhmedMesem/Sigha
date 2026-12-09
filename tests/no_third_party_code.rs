@@ -6,10 +6,13 @@
 //! back, as code pasted in with a licence header on it, which the lock cannot
 //! see at all.
 //!
-//! The second half is the program the build starts: OCR needs `tesseract`
-//! installed, and that is the one name allowed to appear because a person has to
-//! be told what to install. Every other external program is either gone or on
-//! its way out, and a new one has to fail here rather than arrive quietly.
+//! The second half is the program the build starts. OCR needs `tesseract`
+//! installed, and that name is allowed because a person has to be told what to
+//! install. The external media tool is still started from `src/video.rs`, and
+//! that is the one exception this file carries: it is a named constant, it is
+//! allowed exactly one site, and the test fails when it grows and fails again
+//! when it is gone, so the exception cannot outlive the reason for it. Every
+//! other program has to fail here rather than arrive quietly.
 //!
 //! The scan covers what ships: `src/` and every `crates/*/src/`. Tests, the
 //! harness, xtask and build scripts are developer tooling and are not compiled
@@ -120,27 +123,50 @@ fn shipped_part(src: &str) -> String {
     out
 }
 
-/// The first argument of every `Command::new(...)` that is a string literal.
-/// A call whose argument is a path, a variable or a lookup is not a name the
-/// build chose, so it is not collected here.
-fn program_literals(src: &str) -> Vec<String> {
+/// The name a `Command::new(...)` or `which(...)` call gives as a string
+/// literal. Both are read because a program looked up by name and started from
+/// the result is the same dependency as one named at the spawn, and the one we
+/// are trying to remove is spelled the second way: `which("ffmpeg")` at
+/// `src/video.rs:25`, then `Command::new(&bin)` at `:1142`. A call whose
+/// argument is a path, a variable or a computed value names no program here.
+fn program_names(src: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut at = 0usize;
-    while let Some(found) = src[at..].find("Command::new(") {
-        let after = at + found + "Command::new(".len();
-        let rest = src[after..].trim_start();
-        if let Some(rest) = rest.strip_prefix('"') {
-            if let Some(end) = rest.find('"') {
-                let name = &rest[..end];
-                if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'/') {
-                    out.push(name.to_string());
+    for call in ["Command::new(", "which("] {
+        let mut at = 0usize;
+        while let Some(found) = src[at..].find(call) {
+            let after = at + found + call.len();
+            let rest = src[after..].trim_start();
+            if let Some(rest) = rest.strip_prefix('"') {
+                if let Some(end) = rest.find('"') {
+                    let name = &rest[..end];
+                    if !name.is_empty()
+                        && name.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'/'
+                        })
+                    {
+                        out.push(name.to_string());
+                    }
                 }
             }
+            at = after;
         }
-        at = after;
     }
     out
 }
+
+/// Every shipped file that starts a process at all, whatever it names, so a
+/// program whose name is computed is still covered by where it is started.
+/// Each one is here for a reason: `video.rs` the media tool, `ocr.rs`
+/// `tesseract`, `pty.rs` the terminal program the person typed, and `repair.rs`,
+/// `imgconv.rs` and `util.rs` restart this same binary for one file.
+const FILES_THAT_START_A_PROCESS: &[&str] = &[
+    "src/video.rs",
+    "src/ocr.rs",
+    "src/repair.rs",
+    "src/imgconv.rs",
+    "src/util.rs",
+    "src/wui/pty.rs",
+];
 
 #[test]
 fn every_package_in_the_lock_is_one_of_ours() {
@@ -171,28 +197,73 @@ fn every_package_in_the_lock_is_one_of_ours() {
 
 #[test]
 fn the_shipped_code_starts_no_program_it_was_not_given() {
-    // OCR is the one external program the build may start. It is named so the
-    // person can install it; every other name here would be a dependency that
-    // ships without being one.
+    // OCR is an external program the build may start. It is named so the person
+    // can install it; every other name here would be a dependency that ships
+    // without being one.
     const ALLOWED: &[&str] = &["tesseract"];
+    // The external media tool, on its way out. One site, no more, and the test
+    // fails when the site is gone so this constant is deleted with it.
+    const GRANDFATHERED: &str = "ffmpeg";
+
     let mut found: Vec<(String, String)> = Vec::new();
+    let mut spawns_in: Vec<String> = Vec::new();
     for path in shipped_sources() {
-        let text = std::fs::read_to_string(&path).expect("source read");
-        for name in program_literals(&shipped_part(&text)) {
-            found.push((name, path.display().to_string()));
+        let shown = path.display().to_string();
+        let text = shipped_part(&std::fs::read_to_string(&path).expect("source read"));
+        for name in program_names(&text) {
+            found.push((name, shown.clone()));
+        }
+        if text.contains("Command::new(") {
+            spawns_in.push(shown);
         }
     }
-    let unexpected: Vec<&(String, String)> =
-        found.iter().filter(|(n, _)| !ALLOWED.contains(&n.as_str())).collect();
+
+    let unexpected: Vec<&(String, String)> = found
+        .iter()
+        .filter(|(n, _)| !ALLOWED.contains(&n.as_str()) && n != GRANDFATHERED)
+        .collect();
     assert!(
         unexpected.is_empty(),
         "shipped code starts a program the build was not given: {unexpected:?}. \
          The rule is our own code or a tool a person installs by name."
     );
+
     assert!(
         found.iter().any(|(n, _)| n == "tesseract"),
         "tesseract is not started anywhere in the shipped code any more; \
          if OCR no longer shells out, remove it from ALLOWED so the exception does not outlive it"
+    );
+
+    let grandfathered: Vec<&(String, String)> =
+        found.iter().filter(|(n, _)| n == GRANDFATHERED).collect();
+    assert!(
+        grandfathered.len() <= 1,
+        "{GRANDFATHERED} is reached from {} places: {grandfathered:?}. \
+         The allowance is one site and it only shrinks; a second way to reach it is a \
+         second dependency to remove.",
+        grandfathered.len()
+    );
+    assert!(
+        !grandfathered.is_empty(),
+        "{GRANDFATHERED} is no longer reached from the shipped code: the fallback is gone, \
+         so delete GRANDFATHERED from this test in the same commit. An allowance left behind \
+         reads as a dependency that is still there."
+    );
+    assert_eq!(
+        grandfathered[0].1, "src/video.rs",
+        "the {GRANDFATHERED} allowance has moved out of src/video.rs, to {}; \
+         the constant names one site and this is not it",
+        grandfathered[0].1
+    );
+
+    let strangers: Vec<&String> = spawns_in
+        .iter()
+        .filter(|f| !FILES_THAT_START_A_PROCESS.contains(&f.as_str()))
+        .collect();
+    assert!(
+        strangers.is_empty(),
+        "a shipped file that was not known to start a process does now: {strangers:?}. \
+         Add it here with what it starts and why, or keep the spawn out of the build."
     );
 }
 
