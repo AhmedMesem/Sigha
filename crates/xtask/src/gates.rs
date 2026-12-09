@@ -64,7 +64,7 @@ const HARNESS_CHECKS: [&str; 21] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 19] = [
+const HARNESS_NOT_RUN: [(&str, &str); 20] = [
     (
         "fuzz",
         "run by gate step 6, with its own record and its own ceiling, not inside this list's loop",
@@ -84,6 +84,10 @@ const HARNESS_NOT_RUN: [(&str, &str); 19] = [
     ("color_probe", "takes an input file and measures rather than checks"),
     ("dec_dump", "takes an input file and dumps rather than checks"),
     ("enc", "takes a raw stream and writes an encode"),
+    (
+        "make_pdf_fixtures",
+        "writes the table fixtures rather than checking anything, and a run has to leave the tree unchanged; run by hand when a page changes",
+    ),
     ("mesh_edge_cases", "takes file paths"),
     ("probe", "takes an input file and reports rather than checks"),
     ("psnr", "takes two raw streams"),

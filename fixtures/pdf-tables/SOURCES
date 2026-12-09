@@ -31,11 +31,12 @@ their truth are, and they are what the instrument reads.
                    decimal column: the base case, and the one whose cell types
                    (number, date) have to survive into the workbook
   grid-2x4-one-empty-cell.pdf
-                   generated on 2026-12-09 by fixtures/pdf-tables/make/grids.py,
-                   which is in this tree because the file has to be regenerable
-                   by anyone and it imports nothing outside the standard
-                   library; two rows of four cells, the body row's second cell
-                   drawn and empty
+                   generated on 2026-12-09 by the harness binary
+                   `cargo run -p harness --bin make_pdf_fixtures`, which is in
+                   this tree because a fixture nobody can regenerate is a
+                   fixture nobody can trust, and which uses nothing outside the
+                   standard library; two rows of four cells, the body row's
+                   second cell drawn and empty
   borderless.pdf   the same table with no rules drawn: columns only by position,
                    which the reader infers and warns about
   mergedrows.pdf   a cell spanning two rows: the merge model and the seam
@@ -58,9 +59,9 @@ cell spans four columns over three empty rows (issue20489). Their truth files
 were read from the rendered page at 130 or 200 dpi, as each file's header says.
 
 A fifth document was replaced rather than kept: issue20324.pdf, a 2x4 grid with
-one cell drawn empty, is now grid-2x4-one-empty-cell.pdf, generated here. The
-property it tests is the same one, the empty cell is neither invented nor
-dropped, and the file is ours.
+one cell drawn empty, is now grid-2x4-one-empty-cell.pdf, generated here by the
+harness binary named above. The property it tests is the same one, the empty cell
+is neither invented nor dropped, and the file is ours.
 
 The rest of the PDFs here
 -------------------------
