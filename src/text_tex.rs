@@ -272,13 +272,26 @@ pub struct GlyphRun {
     pub glyphs: Vec<Glyph>,
 }
 
+/// What a shaped string came to: the runs, and every segment of it that could
+/// not be drawn, with the reason.
+pub struct Shaped {
+    pub runs: Vec<(bool, Vec<Glyph>)>,
+
+    /// One entry per segment that could not be drawn: the shaper's own sentence
+    /// when it refused the script, or the character no face covers. Carried out
+    /// rather than dropped, because a line that is missing its text is a loss
+    /// the person converting the document is owed, not a detail of the layout.
+    pub lost: Vec<String>,
+}
+
 pub fn shaped_runs(
     text: &str,
     size_dev: f32,
     dir: crate::base::bidi::Dir,
     faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
-) -> Vec<(bool, Vec<Glyph>)> {
+) -> Shaped {
     let mut runs: Vec<(bool, Vec<Glyph>)> = Vec::new();
+    let mut lost: Vec<String> = Vec::new();
     for (rtl, shown) in shown_runs(text, dir) {
         let mut glyphs: Vec<Glyph> = Vec::new();
         let segments = face_segments(&shown, faces);
@@ -290,43 +303,77 @@ pub fn shaped_runs(
         };
         for si in order {
             let (face, seg) = &segments[si];
-            let Some(fi) = *face else {
-                
-                let Some(gid) = faces[0].0.glyph_index(' ' as u32) else { continue };
-                for _ in seg.chars() {
-                    glyphs.push(Glyph {
-                        font: 0,
-                        gid,
-                        advance: size_dev * 0.25,
-                        offset: 0.0,
-                        y_off: 0.0,
-                    });
+            let drawn: Vec<Glyph> = match *face {
+                Some(fi) => {
+                    let (f, layout) = faces[fi];
+                    let scale = size_dev / f.units_per_em() as f32;
+                    match shape_segment(f, Some(layout), seg, rtl) {
+                        Ok(shaped) => shaped
+                            .into_iter()
+                            .map(|(gid, adv, xo, yo)| Glyph {
+                                font: fi,
+                                gid,
+                                advance: adv as f32 * scale,
+                                offset: xo as f32 * scale,
+                                y_off: yo as f32 * scale,
+                            })
+                            .collect(),
+                        Err(why) => {
+                            // A segment the shaper refuses keeps its width as
+                            // blank space, the same as a segment no face covers.
+                            // Dropping it closed up the line around it, which
+                            // moves everything beside it: a gap is the smaller
+                            // wrong, and the reason travels with the run.
+                            lost.push(why);
+                            blank_glyphs(faces, fi, seg, size_dev)
+                        }
+                    }
                 }
-                continue;
+                None => {
+                    lost.push(uncovered(seg));
+                    blank_glyphs(faces, 0, seg, size_dev)
+                }
             };
-            let (f, layout) = faces[fi];
-            let scale = size_dev / f.units_per_em() as f32;
-            let Some(shaped) = shape_segment(f, Some(layout), seg, rtl) else { continue };
-            for (gid, adv, xo, yo) in shaped {
-                glyphs.push(Glyph {
-                    font: fi,
-                    gid,
-                    advance: adv as f32 * scale,
-                    offset: xo as f32 * scale,
-                    y_off: yo as f32 * scale,
-                });
-            }
+            glyphs.extend(drawn);
         }
         runs.push((rtl, glyphs));
     }
-    runs
+    Shaped { runs, lost }
+}
+
+/// Blank space with the width of a segment: one space glyph per character, from
+/// the face that was assigned to the segment when there is one.
+fn blank_glyphs(
+    faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
+    fi: usize,
+    seg: &str,
+    size_dev: f32,
+) -> Vec<Glyph> {
+    let Some(first) = faces.first() else { return Vec::new() };
+    let face = faces.get(fi).unwrap_or(first);
+    let Some(gid) = face.0.glyph_index(' ' as u32).or_else(|| first.0.glyph_index(' ' as u32)) else {
+        return Vec::new();
+    };
+    seg.chars()
+        .map(|_| Glyph { font: fi, gid, advance: size_dev * 0.25, offset: 0.0, y_off: 0.0 })
+        .collect()
+}
+
+/// Why a segment was not drawn when no face covers it: the first character it
+/// holds that no face has a glyph for, named by its code point, because that is
+/// the one fact a person can act on.
+fn uncovered(seg: &str) -> String {
+    match seg.chars().next() {
+        Some(c) => format!("no font covers the text (first character U+{:04X})", c as u32),
+        None => "no font covers the text".to_string(),
+    }
 }
 
 pub fn glyph_runs(
     text: &str,
     px: f32,
     dir: crate::base::bidi::Dir,
-) -> Option<(Vec<GlyphRun>, Vec<&'static [u8]>)> {
+) -> Option<(Vec<GlyphRun>, Vec<&'static [u8]>, Vec<String>)> {
     let shown_runs = shown_runs(text, dir);
     if shown_runs.is_empty() {
         return None;
@@ -335,11 +382,13 @@ pub fn glyph_runs(
     let (blobs, faces) = faces_and_bytes(&all)?;
     let parsed: Vec<(&crate::font_parse::Font, &crate::font_layout::FontLayout)> =
         faces.iter().map(|f| (&f.font, &f.layout)).collect();
-    let runs: Vec<GlyphRun> = shaped_runs(text, px * SUPER, dir, &parsed)
+    let shaped = shaped_runs(text, px * SUPER, dir, &parsed);
+    let runs: Vec<GlyphRun> = shaped
+        .runs
         .into_iter()
         .map(|(rtl, glyphs)| GlyphRun { rtl, glyphs })
         .collect();
-    Some((runs, blobs))
+    Some((runs, blobs, shaped.lost))
 }
 
 pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)> {
@@ -362,23 +411,22 @@ pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)
     out
 }
 
+/// Shape one segment, and hand back the shaper's own sentence when it refuses.
 pub fn shape_segment(
     font: &crate::font_parse::Font,
     layout: Option<&crate::font_layout::FontLayout>,
     seg: &str,
     rtl: bool,
-) -> Option<Vec<(u16, i32, i32, i32)>> {
+) -> Result<Vec<(u16, i32, i32, i32)>, String> {
     let shaper = match layout {
         Some(l) => crate::shaper::Shaper::with_layout(font, seg, rtl, l),
         None => crate::shaper::Shaper::new(font, seg, rtl),
     };
-    let shaped = shaper.shape_positioned_text(seg).ok()?;
-    Some(
-        shaped
-            .into_iter()
-            .map(|(gid, adv, xo, yo, _src)| (gid, adv, xo, yo))
-            .collect(),
-    )
+    let shaped = shaper.shape_positioned_text(seg)?;
+    Ok(shaped
+        .into_iter()
+        .map(|(gid, adv, xo, yo, _src)| (gid, adv, xo, yo))
+        .collect())
 }
 
 pub fn face_segments(
@@ -420,7 +468,7 @@ pub fn render(text: &str, px: f32, rgb: [u8; 3]) -> Option<Rendered> {
 }
 
 pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir) -> Option<Rendered> {
-    let (runs, blobs) = glyph_runs(text, px, dir)?;
+    let (runs, blobs, _lost) = glyph_runs(text, px, dir)?;
     if runs.iter().all(|r| r.glyphs.is_empty()) {
         return None;
     }

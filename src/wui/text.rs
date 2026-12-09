@@ -340,7 +340,7 @@ impl TextEngine {
         let mut glyphs: Vec<ShapedGlyph> = Vec::new();
         let mut runs: Vec<RunSpan> = Vec::new();
         let mut pen = 0.0f32;
-        for (rtl, run) in crate::text_tex::shaped_runs(text, size_dev, dir, &faces) {
+        for (rtl, run) in crate::text_tex::shaped_runs(text, size_dev, dir, &faces).runs {
             let first = glyphs.len();
             let start = pen;
             for g in run {

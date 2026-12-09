@@ -56,7 +56,7 @@ fn a_character_only_the_latin_face_has_does_not_take_the_arabic_run_with_it() {
         ("\u{628}\u{646}\u{62F}\u{2190}\u{628}\u{646}\u{62F}", "an arrow"),
         ("\u{628}\u{646}\u{62F}\u{2014}\u{628}\u{646}\u{62F}", "an em dash"),
     ] {
-        let runs = shaped_runs(text, 14.0, Dir::Ltr, &faces);
+        let runs = shaped_runs(text, 14.0, Dir::Ltr, &faces).runs;
         let glyphs: Vec<_> = runs.iter().flat_map(|(_, g)| g.iter()).collect();
         assert!(
             glyphs.len() > 1,
