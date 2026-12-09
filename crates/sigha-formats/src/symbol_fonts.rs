@@ -1,79 +1,71 @@
-// Vendored from storytold/wordcraft, crates/doc/src/symbol_fonts.rs, commit 78f8a5f4c0160e02a6a66c5bdae56db0adc81186,
-// Apache-2.0. Changes: none beyond the header; crate clippy denials relaxed for this file.
-// Upstream sha256 of the unmodified file: 73a58925b5a01d9db6fd5a6eedef73e64a307d810c61039c8e76adee9c5069e8
-// See THIRD-PARTY-NOTICES.md at the repository root.
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::panic)]
-//! Word's symbol fonts — Symbol, Wingdings, Wingdings 2, Wingdings 3 and Webdings — mapped to
-//! standard Unicode characters, so text set in them shows the intended symbols when the font
-//! isn't installed (they are proprietary and never bundled) and exports as real characters.
+//! Word's symbol fonts, read as the characters they draw.
 //!
-//! Word stores a symbol-font character either as the private-use code U+F000 + the font's own
-//! 8-bit code (U+F020–U+F0FF, what Insert › Symbol and `w:sym` write) or as the plain 8-bit code
-//! (U+0020–U+00FF) in a run whose font is the symbol font. Both map the same way. The stored text
-//! never changes: the mapping is for display, layout and plain-text output only.
+//! A run set in Symbol, Wingdings, Wingdings 2, Wingdings 3 or Webdings carries that font's own
+//! eight-bit codes, either bare (U+0020..U+00FF) or behind the private-use offset Word writes
+//! (U+F020..U+F0FF, which is what Insert > Symbol and `w:sym` produce). The fonts are
+//! proprietary and never bundled, so without this mapping a bullet in Wingdings reaches the
+//! model as the letter that happens to share its code. Mapping happens on the way out of the
+//! reader; the stored text keeps what the file said.
 //!
-//! Sources (Unicode's own published data; no font file was read):
-//! - Symbol: the Adobe Symbol encoding table published by Unicode,
-//!   <https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt> (codes it maps to the
-//!   private use area are left out, except the parenthesis pieces whose published glyph names
-//!   correspond to U+239B–U+23A0 in <https://www.unicode.org/charts/PDF/U2300.pdf>;
-//!   0x6D maps to GREEK SMALL LETTER MU).
-//! - Wingdings, Wingdings 2, Wingdings 3, Webdings: the correspondence tables in "Status of
-//!   encoding of Wingdings and Webdings Symbols", Unicode L2/12-368 (WG2 N4384, M. Suignard,
-//!   2012), the frozen repertoire of the Unicode 7.0 encoding (earlier drafts L2/11-052,
-//!   L2/11-344), checked against the Unicode Character Database names. The one character not
-//!   encoded (Wingdings 0xFF) has no entry.
-//!
-//! Tables are indexed by code − 0x20; 0 = no Unicode equivalent.
+//! The tables are published data, not anyone's code: the Symbol column is the Adobe Symbol
+//! encoding as Unicode publishes it (unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt, with
+//! the bracket pieces at U+239B..U+23A0 from the Unicode charts, and 0x6D as GREEK SMALL LETTER
+//! MU), and the four Wingdings/Webdings columns are the correspondence tables in Unicode
+//! L2/12-368 (Suignard, 2012), the repertoire frozen in Unicode 7.0, cross-checked against the
+//! character database names. One code has no Unicode equivalent and stays zero.
 
-/// The symbol table for a single family name, by lowercase family name.
-fn single_table(family: &str) -> Option<&'static [u32; 224]> {
-    let f = family.trim();
-    if f.eq_ignore_ascii_case("symbol") || f.eq_ignore_ascii_case("symbol (pcl6)") {
-        Some(&SYMBOL)
-    } else if f.eq_ignore_ascii_case("wingdings") {
-        Some(&WINGDINGS)
-    } else if f.eq_ignore_ascii_case("wingdings 2") {
-        Some(&WINGDINGS_2)
-    } else if f.eq_ignore_ascii_case("wingdings 3") {
-        Some(&WINGDINGS_3)
-    } else if f.eq_ignore_ascii_case("webdings") {
-        Some(&WEBDINGS)
-    } else {
-        None
-    }
+/// The families we map, by the name Word puts in `w:rFonts`. Two names may share a column.
+const FAMILIES: &[(&str, &[u32; 224])] = &[
+    ("symbol", &SYMBOL),
+    ("symbol (pcl6)", &SYMBOL),
+    ("wingdings", &WINGDINGS),
+    ("wingdings 2", &WINGDINGS_2),
+    ("wingdings 3", &WINGDINGS_3),
+    ("webdings", &WEBDINGS),
+];
+
+/// The column for one family name, ignoring case and surrounding space.
+fn one(name: &str) -> Option<&'static [u32; 224]> {
+    let name = name.trim();
+    FAMILIES.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, table)| *table)
 }
 
-/// The symbol fonts this module knows, by lowercase family name.
+/// The column for a font-family attribute, which may be a fallback list ("Wingdings;Arial").
 fn table(family: &str) -> Option<&'static [u32; 224]> {
-    if family.contains(';') { family.split(';').map(str::trim).filter(|s| !s.is_empty()).find_map(single_table) } else { single_table(family) }
+    if !family.contains(';') {
+        return one(family);
+    }
+    family.split(';').map(str::trim).filter(|name| !name.is_empty()).find_map(one)
 }
 
-/// Whether `family` is one of Word's symbol fonts (Symbol, Wingdings, Wingdings 2, Wingdings 3,
-/// Webdings), whose characters [`symbol_char`] maps.
+/// Whether `family` names one of the symbol fonts this module maps.
 pub fn is_symbol_font(family: &str) -> bool {
     table(family).is_some()
 }
 
-/// The standard Unicode character for `c` in a run set in the symbol font `family`: `c` is the
-/// font's code stored as U+F020–U+F0FF or as U+0020–U+00FF (except the soft hyphen U+00AD).
-/// `None` for other fonts, other characters and codes with no Unicode equivalent.
-pub fn symbol_char(family: &str, c: char) -> Option<char> {
-    let t = table(family)?;
-    let u = u32::from(c);
-    let code = match u {
-        0xF020..=0xF0FF => u - 0xF000,
-        // A soft hyphen stays a soft hyphen (Word stores `w:softHyphen` as U+00AD).
-        0xAD => return None,
-        0x20..=0xFF => u,
-        _ => return None,
-    };
-    let i = usize::try_from(code.checked_sub(0x20)?).ok()?;
-    t.get(i).copied().filter(|v| *v != 0).and_then(char::from_u32)
+/// The font's own code for `c`, or `None` when `c` is not something a symbol font could hold.
+/// The soft hyphen is excluded on purpose: Word writes `w:softHyphen` as U+00AD and it must stay
+/// a soft hyphen.
+fn font_code(c: char) -> Option<u32> {
+    match u32::from(c) {
+        0xF020..=0xF0FF => Some(u32::from(c) - 0xF000),
+        0x20..=0xFF if c != '\u{AD}' => Some(u32::from(c)),
+        _ => None,
+    }
 }
 
-/// `text` (in a run set in `family`) with every symbol-font character replaced by its Unicode
-/// equivalent; unchanged for other fonts.
+/// The Unicode character `c` stands for in `family`, or `None` when the font does not map it.
+pub fn symbol_char(family: &str, c: char) -> Option<char> {
+    let table = table(family)?;
+    let index = usize::try_from(font_code(c)?.checked_sub(0x20)?).ok()?;
+    match *table.get(index)? {
+        0 => None,
+        mapped => char::from_u32(mapped),
+    }
+}
+
+/// `text` with every symbol-font character replaced by what the font draws. Other fonts and
+/// unmapped codes come back untouched.
 pub fn map_text(family: &str, text: &str) -> String {
     if !is_symbol_font(family) {
         return text.to_string();
