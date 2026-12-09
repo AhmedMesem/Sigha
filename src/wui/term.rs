@@ -8,7 +8,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use super::input::{Event, Key};
+#[cfg(unix)]
 use super::pty::Pty;
+#[cfg(not(unix))]
+use self::non_unix_pty::Pty;
 use crate::vt::Grid;
 
 /// How much output one pass will parse before handing the frame back. A flood
@@ -395,4 +398,45 @@ mod tests {
         );
     }
 
+}
+
+/// The pseudo console is a separate layer and is not in this tree yet: the note
+/// at the top of `wui/pty.rs` says so, and it lands after the Linux proof. On a
+/// platform without it the terminal stays compiled and reports the missing
+/// layer where a session would start, instead of the whole build failing on an
+/// import. Nothing here pretends a child was started: `open` is the only way to
+/// get one, and it always answers with the reason.
+#[cfg(not(unix))]
+mod non_unix_pty {
+    use std::process::ExitStatus;
+
+    const WHY: &str = "the terminal needs a pseudo console, which this tree does not have on \
+                       this platform yet";
+
+    pub struct Pty;
+
+    impl Pty {
+        pub fn open(_rows: u16, _cols: u16) -> Result<Pty, String> {
+            Err(WHY.to_string())
+        }
+        pub fn fd(&self) -> crate::wui::wake::Fd {
+            std::ptr::null_mut()
+        }
+        pub fn pid(&self) -> u32 {
+            0
+        }
+        pub fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Ok(0)
+        }
+        pub fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+        pub fn resize(&mut self, _rows: u16, _cols: u16) -> Result<(), String> {
+            Err(WHY.to_string())
+        }
+        pub fn try_wait(&mut self) -> Option<ExitStatus> {
+            None
+        }
+        pub fn hang_up(&mut self) {}
+    }
 }
