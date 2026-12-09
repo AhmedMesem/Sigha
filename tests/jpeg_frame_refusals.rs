@@ -75,3 +75,23 @@ fn a_grey_frame_that_names_a_sampling_factor_of_zero_is_refused_by_name() {
         "the refusal was {message:?}, and it has to name the sampling factor: the frame header is what the file got wrong"
     );
 }
+
+#[test]
+fn a_frame_with_a_legal_horizontal_factor_and_a_vertical_factor_of_zero_is_refused_by_name() {
+    // 0x20 is a sampling factor of two across and zero down. The two witnesses
+    // above set the whole byte to zero, so the first half of the guard refuses
+    // and the second half is never evaluated; this is the only test that
+    // reaches it, and without it a refactor that dropped the vertical check
+    // would leave every other test green.
+    let rgba = Rgba8::from_fn(17, 9, |x, y| [(x * 5) as u8, (y * 3) as u8, 64, 255]);
+    let mut jpg = fileconv::jpeg_write::encode_image(&Pix::Rgba8(rgba), &Default::default())
+        .expect("the encoder writes a picture");
+    let body = frame_header(&jpg) + 4;
+    assert_eq!(jpg[body + 5], 3, "the encoder writes three components");
+    jpg[body + 7] = 0x20;
+    let message = refusal(&jpg);
+    assert!(
+        message.contains("sampling factor"),
+        "the refusal was {message:?}, and it has to name the sampling factor: the frame header is what the file got wrong"
+    );
+}
