@@ -1,4 +1,5 @@
 use super::mp3_tables::*;
+use super::synth::Synth;
 use super::AudioBuffer;
 use crate::media::util::{err, Result};
 
@@ -115,9 +116,9 @@ pub struct Mp3Decoded { pub sample_rate: u32, pub channels: u16, pub samples: Ve
                         pub skipped_start: usize, pub trimmed_end: usize, pub gapless_tag: bool }
 
 struct Dec {
-    reservoir: Vec<u8>, prev: [[f32; 576]; 2], v: Vec<f32> ,
-    cos36: Vec<f32>, cos12: Vec<f32>, win: [[f32; 36]; 4], win12: [f32; 12], nmat: Vec<f32>, pow43: Vec<f32>,
-    vrot: [usize; 2], pmap: [(u8, f32); 64], hfast: Vec<Vec<u16>>,
+    reservoir: Vec<u8>, prev: [[f32; 576]; 2], syn: Synth,
+    cos36: Vec<f32>, cos12: Vec<f32>, win: [[f32; 36]; 4], win12: [f32; 12], pow43: Vec<f32>,
+    hfast: Vec<Vec<u16>>,
     sf_long: [[[usize; 22]; 2]; 2], sf_short: [[[[usize; 3]; 13]; 2]; 2],
 }
 impl Dec {
@@ -138,10 +139,8 @@ impl Dec {
         let mut win12 = [0f32; 12];
         for i in 0..12 { win12[i] = (pi / 12.0 * (i as f64 + 0.5)).sin() as f32; }
         
-        let mut nmat = vec![0f32; 32 * 32];
-        for m in 0..32 { for k in 0..32 { nmat[m * 32 + k] = ((m * (2 * k + 1)) as f64 * pi / 64.0).cos() as f32; } }
         let pow43: Vec<f32> = (0..8207).map(|i| (i as f64).powf(4.0 / 3.0) as f32).collect();
-        Dec { reservoir: Vec::new(), prev: [[0.0; 576]; 2], v: vec![0.0; 2048], cos36, cos12, win, win12, nmat, pow43, vrot: [0, 0], pmap: build_pmap(), hfast: build_hfast(),
+        Dec { reservoir: Vec::new(), prev: [[0.0; 576]; 2], syn: Synth::new(), cos36, cos12, win, win12, pow43, hfast: build_hfast(),
               sf_long: [[[0; 22]; 2]; 2], sf_short: [[[[0; 3]; 13]; 2]; 2] }
     }
 
@@ -233,7 +232,7 @@ impl Dec {
                         x[18 * sb - 1 - k] = a * cs - bb * ca; x[18 * sb + k] = bb * cs + a * ca;
                     } }
                 }
-                let mut sbs = [[0f32; 18]; 32];
+                let mut sbs = [0f32; 32 * 18];
                 for sb in 0..32 {
                     let xin = &x[sb * 18..sb * 18 + 18];
                     let mut z = [0f32; 36];
@@ -247,43 +246,10 @@ impl Dec {
                             for i in 0..36 { let mut s = 0f32; let row = &self.cos36[i * 18..i * 18 + 18]; for k in 0..18 { s += xin[k] * row[k]; } z[i] = s * self.win[bt as usize][i]; }
                         }
                     }
-                    for i in 0..18 { sbs[sb][i] = z[i] + self.prev[c][sb * 18 + i]; self.prev[c][sb * 18 + i] = z[18 + i]; }
-                    if sb & 1 == 1 { for i in (1..18).step_by(2) { sbs[sb][i] = -sbs[sb][i]; } }
+                    for i in 0..18 { sbs[sb * 18 + i] = z[i] + self.prev[c][sb * 18 + i]; self.prev[c][sb * 18 + i] = z[18 + i]; }
+                    if sb & 1 == 1 { for i in (1..18).step_by(2) { sbs[sb * 18 + i] = -sbs[sb * 18 + i]; } }
                 }
-                
-                let mut rot = self.vrot[c];
-                let vb = &mut self.v[c * 1024..c * 1024 + 1024];
-                let mut xt = [0f32; 32];
-                for t in 0..18 {
-                    
-                    rot = (rot + 15) & 15;
-                    let wbase = rot * 64;
-                    for k in 0..32 { xt[k] = sbs[k][t]; }
-                    let mut cm = [0f32; 32];
-                    for m in 0..32 {
-                        let row = &self.nmat[m * 32..m * 32 + 32];
-                        
-                        let mut s = [0f32; 8];
-                        for k in (0..32).step_by(8) {
-                            for u in 0..8 { s[u] += row[k + u] * xt[k + u]; }
-                        }
-                        cm[m] = ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
-                    }
-                    for i in 0..64 {
-                        let (m, sg) = self.pmap[i];
-                        vb[wbase + i] = if m == 32 { 0.0 } else { cm[m as usize] * sg };
-                    }
-                    for j in 0..32 {
-                        let mut s = 0f32;
-                        for i in 0..8 {
-                            let b0 = (((rot + 2 * i) & 15) * 64) + j;
-                            let b1 = (((rot + 2 * i + 1) & 15) * 64) + j + 32;
-                            s += SYNTH_DTBL[j + 64 * i] * vb[b0] + SYNTH_DTBL[j + 32 * (2 * i + 1)] * vb[b1];
-                        }
-                        pcm[c][t * 32 + j] = s;
-                    }
-                }
-                self.vrot[c] = rot;
+                self.syn.run(c, &sbs, 18, &mut pcm[c]);
                 outg[g][c] = pcm[c];
             }
         }
@@ -376,17 +342,6 @@ fn pow2_q4(k: i32) -> f32 {
     let f = (k & 3) as usize;
     let base = if n >= -126 && n <= 127 { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };
     base * POW2_FRAC[f]
-}
-
-fn build_pmap() -> [(u8, f32); 64] {
-    let mut p = [(0u8, 1.0f32); 64];
-    for i in 0..64 {
-        let mut m = 16 + i; let mut sg = 1.0f32;
-        if m >= 64 { m -= 64; sg = -sg; }
-        if m > 32 { m = 64 - m; sg = -sg; }
-        p[i] = (m as u8, sg);
-    }
-    p
 }
 
 fn build_hfast() -> Vec<Vec<u16>> {

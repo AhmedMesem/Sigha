@@ -13,6 +13,7 @@ pub mod flac;
 pub mod mdct;
 pub mod mp3;
 mod mp3_tables;
+mod synth;
 pub mod ogg;
 pub mod opus;
 pub mod opus_packet;
