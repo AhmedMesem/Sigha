@@ -59,6 +59,9 @@ fn bad(what: &str, detail: String) -> Error {
     Error::Crypto { what: what.into(), detail }
 }
 
+// A const fn: the iterator forms that would replace these indexes are not
+// available in a const context, and the loop bound is W, which is out.len().
+#[allow(clippy::indexing_slicing)]
 fn der_bad(e: der::Error) -> Error {
     Error::Crypto { what: "ecdsa signature".into(), detail: e.to_string() }
 }

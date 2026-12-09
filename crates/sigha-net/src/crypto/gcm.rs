@@ -125,7 +125,7 @@ fn authenticated(aad: &[u8], ciphertext: &[u8]) -> Vec<u8> {
         data.extend_from_slice(part);
         let rem = part.len() % 16;
         if rem != 0 {
-            data.extend_from_slice(&[0u8; 16][..16 - rem]);
+            data.resize(data.len() + (16 - rem), 0);
         }
     }
     data.extend_from_slice(&((aad.len() as u64) * 8).to_be_bytes());

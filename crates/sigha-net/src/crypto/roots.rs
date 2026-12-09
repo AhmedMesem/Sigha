@@ -66,10 +66,8 @@ pub fn header_date() -> Option<String> {
         };
         // "Thu Dec  3 04:12:02 2026 GMT" to "2026-12-03".
         let parts: Vec<&str> = rest.split_whitespace().collect();
-        if parts.len() < 5 {
-            return None;
-        }
-        let month = match parts[1] {
+        let [_, mon, day, _time, year, ..] = parts.as_slice() else { return None };
+        let month = match *mon {
             "Jan" => 1,
             "Feb" => 2,
             "Mar" => 3,
@@ -84,11 +82,11 @@ pub fn header_date() -> Option<String> {
             "Dec" => 12,
             _ => return None,
         };
-        let day: u32 = parts[2].parse().ok()?;
+        let day: u32 = day.parse().ok()?;
         // "Thu Dec  3 04:12:02 2026 GMT": the weekday, the month, the day, the
         // time, then the year. The time is skipped rather than parsed because the
         // date is the only part the refusals quote.
-        let year: i32 = parts[4].parse().ok()?;
+        let year: i32 = year.parse().ok()?;
         return Some(format!("{:04}-{:02}-{:02}", year, month, day));
     }
     None
