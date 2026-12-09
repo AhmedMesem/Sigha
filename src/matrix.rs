@@ -693,18 +693,22 @@ mod tests {
         // and nothing can produce yet.
         assert_eq!(c.inputs, 102);
         assert_eq!(c.outputs, 22);
-        assert_eq!(c.routed, 454);
+        // The gif row is what a reader does to these numbers: nine cells that said
+        // no reader now route, six of them with nothing outside the build and
+        // three through a program, and the pictures it reads are the ones this
+        // build already writes.
+        assert_eq!(c.routed, 463);
         // Audio used to answer yes or no, so ogg (Vorbis decoded, Opus not),
         // m4a, m4b and mka (AAC and MP3 decoded, PCM and FLAC copied, the rest
         // refused by name) were counted as unconditional: 8 cells leave
         // `direct` for `by_codec`. Opus itself decodes nothing, so its two
         // offered cells (wav, flac) leave `direct` for a listed refusal. That
         // is 10 out of `direct`, and the two that leave the in-tree total.
-        assert_eq!(c.direct, 193);
+        assert_eq!(c.direct, 199);
         assert_eq!(c.by_codec, 56);
         assert_eq!(c.refused_listed, 156);
-        assert_eq!(c.refused_unlisted, 109);
-        assert_eq!(c.refused_no_reader, 153);
+        assert_eq!(c.refused_unlisted, 100);
+        assert_eq!(c.refused_no_reader, 144);
         assert_eq!(c.refused_no_decoder, 112);
     }
 

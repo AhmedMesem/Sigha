@@ -1,7 +1,7 @@
 use crate::util::{ensure_parent, Res};
 use sigha_formats::warn::Warning;
 
-pub const READ_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
+pub const READ_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"];
 
 pub const CARRIES_ICC: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
@@ -56,6 +56,10 @@ pub fn decode_bytes_notes(name: &str, data: &[u8], notes: &mut Vec<Warning>) -> 
             crate::util::check_pixels(name, w, h)?;
         }
         return webp_pixels(name, data);
+    }
+    if crate::gif_read::is_gif(data) {
+        let gif = crate::gif_read::decode(data).map_err(|e| format!("{}: {}", name, e))?;
+        return Ok(gif.pix);
     }
     Err(not_a_picture(name, data))
 }
