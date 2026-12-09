@@ -61,7 +61,7 @@ impl Term {
         })
     }
 
-    pub fn fd(&self) -> std::os::unix::io::RawFd {
+    pub fn fd(&self) -> crate::wui::wake::Fd {
         self.pty.fd()
     }
 

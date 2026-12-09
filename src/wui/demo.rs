@@ -4541,7 +4541,7 @@ measured: None,
     }
 
     /// The pty's master, for the event loop's poll set.
-    pub fn term_fd(&self) -> Option<std::os::unix::io::RawFd> {
+    pub fn term_fd(&self) -> Option<crate::wui::wake::Fd> {
         self.term.as_ref().map(|t| t.fd())
     }
 
