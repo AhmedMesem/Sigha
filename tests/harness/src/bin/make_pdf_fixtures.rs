@@ -240,10 +240,64 @@ fn form_6x2_two_empty_rows() -> (Pdf, Cells) {
     (p, cells)
 }
 
+/// A 6 by 3 ruled grid whose header row starts with a cell drawn empty, then five
+/// weekday rows of temperatures. The title and the sentence above the grid are page
+/// text and not part of it, and the truth beside the page leaves them out. The
+/// property is that an empty first cell in a header row does not shift the row: the
+/// two city names stay in their own columns and the five rows keep three cells each.
+fn grid_6x3_empty_header_cell() -> (Pdf, Cells) {
+    let mut p = Pdf::new();
+    let (x0, y0) = (72.0, 600.0);
+    let (cw, ch) = (120.0, 24.0);
+    let (cols, rows): (usize, usize) = (3, 6);
+    p.text(x0, y0 + rows as f64 * ch + 40.0, "Table sample", 14.0);
+    p.text(
+        x0,
+        y0 + rows as f64 * ch + 20.0,
+        "Temperatures in two cities, in degrees.",
+        10.0,
+    );
+    for c in 0..=cols {
+        p.line(x0 + c as f64 * cw, y0, x0 + c as f64 * cw, y0 + rows as f64 * ch, 0.6);
+    }
+    for r in 0..=rows {
+        p.line(x0, y0 + r as f64 * ch, x0 + cols as f64 * cw, y0 + r as f64 * ch, 0.6);
+    }
+    let cells: Cells = vec![
+        (0, 1, "Sydney"),
+        (0, 2, "Melbourne"),
+        (1, 0, "Monday"),
+        (1, 1, "23"),
+        (1, 2, "15"),
+        (2, 0, "Tuesday"),
+        (2, 1, "28"),
+        (2, 2, "13"),
+        (3, 0, "Wednesday"),
+        (3, 1, "18"),
+        (3, 2, "20"),
+        (4, 0, "Thursday"),
+        (4, 1, "30"),
+        (4, 2, "22"),
+        (5, 0, "Friday"),
+        (5, 1, "17"),
+        (5, 2, "19"),
+    ];
+    for (r, c, s) in &cells {
+        p.text(
+            x0 + *c as f64 * cw + 4.0,
+            y0 + (rows - 1 - *r) as f64 * ch + 8.0,
+            s,
+            10.0,
+        );
+    }
+    (p, cells)
+}
+
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf-tables");
-    let docs: [(&str, fn() -> (Pdf, Cells)); 3] = [
+    let docs: [(&str, fn() -> (Pdf, Cells)); 4] = [
         ("form-6x2-two-empty-rows.pdf", form_6x2_two_empty_rows),
+        ("grid-6x3-empty-header-cell.pdf", grid_6x3_empty_header_cell),
         ("grid-2x4-one-empty-cell.pdf", grid_2x4_one_empty_cell),
         ("grid-12x8-one-date.pdf", grid_12x8_one_date),
     ];

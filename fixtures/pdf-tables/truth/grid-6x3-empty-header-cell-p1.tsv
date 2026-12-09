@@ -1,4 +1,4 @@
-# doc: bug2014080.pdf
+# doc: grid-6x3-empty-header-cell.pdf
 # class: ruled-clean
 # page: 1
 # table: 0
@@ -6,6 +6,7 @@
 # A 6x3 grid: a header row whose first cell is drawn empty, then five weekday rows of
 # temperatures. The title "Table sample" and the sentence under it are page text above
 # the grid, not part of it.
+# Written by hand from truth/rendered/grid-6x3-empty-header-cell-1.png.
 C	0	1	Sydney
 C	0	2	Melbourne
 C	1	0	Monday
