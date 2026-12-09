@@ -1,20 +1,22 @@
 name: verify
 
 on:
-  schedule:
-    - cron: '7 7 * * *'     # daily, 09:07 Cairo: linux and windows
-    - cron: '7 19 * * 1'    # Monday, 21:07 Cairo: macOS alone
+  push:
+    branches: [main]
   workflow_dispatch:
 
+# Concurrency groups are repository-wide in GitHub Actions, so the workflow name is in the
+# group as well as the ref: successive pushes to main cancel the older run, and nothing
+# here can cancel another workflow's run on the same ref.
 concurrency:
-  group: ${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   linux:
-    name: linux-gnu (build, analyzer, capture settles)
+    name: linux-gnu (build, analyzer, suite, capture settles)
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 7 * * *'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +33,14 @@ jobs:
           rustup component add rust-analyzer
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
+
+      # The bar above proves the tree compiles; this is the only step that proves it
+      # works. A push to main lands here, so the suite a landing was measured by is the
+      # suite the runner runs. The log is kept for the summary below to count.
+      - name: the workspace suite
+        run: |
+          set -euo pipefail
+          cargo test --offline --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
       - name: the capture settles, across two processes
         run: |
@@ -58,9 +68,15 @@ jobs:
       - name: what this job proved
         if: always()
         run: |
+          if [ -f "$RUNNER_TEMP/suite.log" ]; then
+            suite="$(awk '/^test result:/ {p+=$4; f+=$6; s+=$8} END {printf "%d passed, %d failed, %d skipped", p, f, s}' "$RUNNER_TEMP/suite.log")"
+          else
+            suite="did not run"
+          fi
           {
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
+            echo "- ran: the workspace suite (cargo test --offline --workspace): $suite"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 and aarch64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- skipped: the Vulkan rows, because a hosted runner has no DRM device and no Vulkan driver that llvmpipe is pinned to here"
@@ -70,7 +86,7 @@ jobs:
   windows:
     name: windows (build, window shot attempted)
     runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 7 * * *'
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
@@ -110,7 +126,7 @@ jobs:
   macos:
     name: macos (portable crates, app check)
     runs-on: macos-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 19 * * 1'
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
