@@ -185,12 +185,18 @@ fn inline_text(inl: &[Inline]) -> String {
     text_of(inl)
 }
 
-fn table_xml(header: &Option<Vec<String>>, rows: &[Vec<String>]) -> String {
+/// A table as the model has it: one `w:tc` per cell, no padding, and the merges the model
+/// carries written back as `w:gridSpan` and `w:vMerge`. A row with fewer cells than the widest
+/// row is a row of merged cells, not a row with cells missing, and padding it out is what used
+/// to turn one merged cell into eleven.
+fn table_xml(header: &Option<Vec<Cell>>, rows: &[Vec<Cell>]) -> String {
+    // The grid is as wide as the widest row in columns, counting the span of each merged cell.
     let cols = header
-        .as_ref()
-        .map(|h| h.len())
-        .unwrap_or(0)
-        .max(rows.iter().map(|r| r.len()).max().unwrap_or(1))
+        .iter()
+        .chain(rows.iter())
+        .map(|r| row_columns(r))
+        .max()
+        .unwrap_or(1)
         .max(1);
     let width = 9000 / cols as i32;
     let mut s = String::new();
@@ -202,26 +208,52 @@ fn table_xml(header: &Option<Vec<String>>, rows: &[Vec<String>]) -> String {
         ));
     }
     s.push_str("</w:tblBorders></w:tblPr>");
-    let mut emit = |cells: &[String], bold: bool| {
-        s.push_str("<w:tr>");
-        for c in 0..cols {
-            let txt = cells.get(c).cloned().unwrap_or_default();
-            s.push_str(&format!(
-                "<w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc>",
-                width,
-                para_xml(&txt, None, bold, 0)
-            ));
-        }
-        s.push_str("</w:tr>");
-    };
+    let mut row = 0u32;
     if let Some(h) = header {
-        emit(h, true);
+        table_row_xml(&mut s, h, true, row, width);
+        row += 1;
     }
     for r in rows {
-        emit(r, false);
+        table_row_xml(&mut s, r, false, row, width);
+        row += 1;
     }
     s.push_str("</w:tbl>");
     s
+}
+
+/// How many columns a row covers, spans included.
+fn row_columns(cells: &[Cell]) -> usize {
+    cells
+        .iter()
+        .map(|c| c.merge.map_or(1, |m| (m.last_col.saturating_sub(m.first_col) + 1) as usize))
+        .sum::<usize>()
+        .max(1)
+}
+
+fn table_row_xml(s: &mut String, cells: &[Cell], bold: bool, row: u32, width: i32) {
+    s.push_str("<w:tr>");
+    if cells.is_empty() {
+        s.push_str(&format!(
+            "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc>",
+            para_xml("", None, bold, 0)
+        ));
+    }
+    for cell in cells {
+        let span = cell.merge.map_or(1, |m| (m.last_col.saturating_sub(m.first_col) + 1).max(1) as i32);
+        let mut tcpr = format!("<w:tcW w:w=\"{}\" w:type=\"dxa\"/>", width * span);
+        if span > 1 {
+            tcpr.push_str(&format!("<w:gridSpan w:val=\"{span}\"/>"));
+        }
+        if let Some(merge) = cell.merge.filter(|m| m.last_row > m.first_row) {
+            let val = if row == merge.first_row { "restart" } else { "continue" };
+            tcpr.push_str(&format!("<w:vMerge w:val=\"{val}\"/>"));
+        }
+        s.push_str(&format!(
+            "<w:tc><w:tcPr>{tcpr}</w:tcPr>{}</w:tc>",
+            para_xml(&cell.text, None, bold, 0)
+        ));
+    }
+    s.push_str("</w:tr>");
 }
 
 /// An image the body references: its part name, relationship id and bytes.
@@ -285,10 +317,7 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links, Vec<(usize, bool)>) {
                 }
             }
             Block::Quote(i) => body.push_str(&para_runs_xml(i, Some("Quote"), false, 360, &mut links)),
-            Block::Table { header, rows, .. } => {
-                let (h, r) = Block::table_text(header, rows);
-                body.push_str(&table_xml(&h, &r))
-            }
+            Block::Table { header, rows, .. } => body.push_str(&table_xml(header, rows)),
             Block::Rule => body.push_str("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"AAAAAA\"/></w:pBdr></w:pPr></w:p>"),
             Block::Image { alt, src, data } => match data {
                 Some(image) if !image.bytes.is_empty() => {
@@ -457,7 +486,7 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Block, Doc, ImageData};
+    use crate::model::{Block, Cell, Doc, ImageData, Merge};
 
     /// A 1x1 RGBA PNG, built here so the fixture is not an opaque blob in the source.
     fn tiny_png() -> Vec<u8> {
@@ -663,6 +692,146 @@ mod tests {
             vec![(false, vec![(0, "outer".to_string()), (1, "inner".to_string())])],
             "the level was lost"
         );
+    }
+
+    /// The cells of every table, row by row, as text.
+    fn table_texts(doc: &Doc) -> Vec<Vec<Vec<String>>> {
+        let mut out = Vec::new();
+        for block in &doc.blocks {
+            if let Block::Table { header, rows, .. } = block {
+                let mut t: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(|c| c.text.clone()).collect()).collect();
+                if let Some(h) = header {
+                    t.insert(0, h.iter().map(|c| c.text.clone()).collect());
+                }
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    /// The merge rectangles of every table, row by row.
+    fn table_merges(doc: &Doc) -> Vec<Vec<Vec<Option<Merge>>>> {
+        let mut out = Vec::new();
+        for block in &doc.blocks {
+            if let Block::Table { header, rows, .. } = block {
+                let mut t: Vec<Vec<Option<Merge>>> = rows.iter().map(|r| r.iter().map(|c| c.merge).collect()).collect();
+                if let Some(h) = header {
+                    t.insert(0, h.iter().map(|c| c.merge).collect());
+                }
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    fn cell(text: &str) -> Cell {
+        Cell::text(text)
+    }
+
+    fn merged(text: &str, first_row: u32, first_col: u32, last_row: u32, last_col: u32) -> Cell {
+        Cell {
+            text: text.to_string(),
+            merge: Some(Merge { first_row, first_col, last_row, last_col }),
+            ..Default::default()
+        }
+    }
+
+    /// A row of merged cells is written as the cells it has, not padded out to the widest row.
+    #[test]
+    fn a_row_of_merged_cells_is_not_padded_out() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Table {
+                header: Some(vec![merged("head", 0, 0, 0, 2)]),
+                rows: vec![
+                    vec![cell("one"), cell("two"), cell("three")],
+                    vec![merged("spanning", 2, 0, 2, 2)],
+                ],
+                rtl: false,
+                name: None,
+                hidden: false,
+            }],
+            date1904: false,
+        };
+        let (doc, written) = round_trip("table-merge-row", &doc);
+        assert_eq!(
+            table_texts(&doc),
+            vec![vec![
+                vec!["head".to_string()],
+                vec!["one".to_string(), "two".to_string(), "three".to_string()],
+                vec!["spanning".to_string()],
+            ]],
+            "the rows were padded out to the widest row"
+        );
+        let xml = package_part(&written, "word/document.xml").expect("the package has a document");
+        assert_eq!(xml.matches("<w:tc>").count(), 5, "five cells in, five cells out");
+        assert_eq!(xml.matches("w:gridSpan").count(), 2, "each merged row needs its span");
+    }
+
+    /// A horizontal merge survives as a rectangle, so a reader can tell what the cell covers.
+    #[test]
+    fn a_horizontal_merge_comes_back_as_a_rectangle() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Table {
+                header: Some(vec![cell("a"), cell("b"), cell("c")]),
+                rows: vec![vec![merged("across", 1, 0, 1, 2)]],
+                rtl: false,
+                name: None,
+                hidden: false,
+            }],
+            date1904: false,
+        };
+        let (doc, _) = round_trip("table-merge-across", &doc);
+        assert_eq!(
+            table_merges(&doc),
+            vec![vec![
+                vec![None, None, None],
+                vec![Some(Merge { first_row: 1, first_col: 0, last_row: 1, last_col: 2 })],
+            ]],
+            "the horizontal merge was lost"
+        );
+    }
+
+    /// A vertical merge survives too, and the continuation cell stays a cell.
+    #[test]
+    fn a_vertical_merge_comes_back_as_a_rectangle() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Table {
+                header: Some(vec![cell("h1"), cell("h2")]),
+                rows: vec![
+                    vec![merged("down", 1, 0, 2, 0), cell("x")],
+                    vec![merged("down", 1, 0, 2, 0), cell("y")],
+                ],
+                rtl: false,
+                name: None,
+                hidden: false,
+            }],
+            date1904: false,
+        };
+        let (doc, written) = round_trip("table-merge-down", &doc);
+        assert_eq!(
+            table_texts(&doc),
+            vec![vec![
+                vec!["h1".to_string(), "h2".to_string()],
+                vec!["down".to_string(), "x".to_string()],
+                vec!["down".to_string(), "y".to_string()],
+            ]],
+            "the continuation cell was dropped"
+        );
+        assert_eq!(
+            table_merges(&doc),
+            vec![vec![
+                vec![None, None],
+                vec![Some(Merge { first_row: 1, first_col: 0, last_row: 2, last_col: 0 }), None],
+                vec![Some(Merge { first_row: 1, first_col: 0, last_row: 2, last_col: 0 }), None],
+            ]],
+            "the vertical merge was lost"
+        );
+        let xml = package_part(&written, "word/document.xml").expect("the package has a document");
+        assert_eq!(xml.matches("w:vMerge w:val=\"restart\"").count(), 1, "one merge starts");
+        assert_eq!(xml.matches("w:vMerge w:val=\"continue\"").count(), 1, "one continues it");
     }
 
     fn para_inlines(doc: &Doc) -> &[Inline] {
