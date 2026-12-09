@@ -6,6 +6,7 @@
 //! order, and a face is a list of any length. Everything the model has no field
 //! for is counted and announced through the loss table.
 
+use crate::buf::Reader;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
 
@@ -47,57 +48,28 @@ impl Ty {
             Ty::F64 => 8,
         }
     }
-    // Body::number cuts b to exactly ty.size() bytes, so every index below is in bounds.
-    #[allow(clippy::indexing_slicing)]
-    fn value(self, b: &[u8], big_endian: bool) -> f64 {
-        let four = |b: &[u8]| -> [u8; 4] { [b[0], b[1], b[2], b[3]] };
-        let eight = |b: &[u8]| -> [u8; 8] { [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]] };
-        match self {
-            Ty::I8 => b[0] as i8 as f64,
-            Ty::U8 => b[0] as f64,
-            Ty::I16 => {
-                if big_endian {
-                    i16::from_be_bytes([b[0], b[1]]) as f64
-                } else {
-                    i16::from_le_bytes([b[0], b[1]]) as f64
-                }
-            }
-            Ty::U16 => {
-                if big_endian {
-                    u16::from_be_bytes([b[0], b[1]]) as f64
-                } else {
-                    u16::from_le_bytes([b[0], b[1]]) as f64
-                }
-            }
-            Ty::I32 => {
-                if big_endian {
-                    i32::from_be_bytes(four(b)) as f64
-                } else {
-                    i32::from_le_bytes(four(b)) as f64
-                }
-            }
-            Ty::U32 => {
-                if big_endian {
-                    u32::from_be_bytes(four(b)) as f64
-                } else {
-                    u32::from_le_bytes(four(b)) as f64
-                }
-            }
-            Ty::F32 => {
-                if big_endian {
-                    f32::from_be_bytes(four(b)) as f64
-                } else {
-                    f32::from_le_bytes(four(b)) as f64
-                }
-            }
-            Ty::F64 => {
-                if big_endian {
-                    f64::from_be_bytes(eight(b))
-                } else {
-                    f64::from_le_bytes(eight(b))
-                }
-            }
-        }
+    /// One value from exactly its own bytes. None when `b` is shorter than the
+    /// type, which the caller has already ruled out; it is still a refusal and
+    /// not an index panic.
+    fn value(self, b: &[u8], big_endian: bool) -> Option<f64> {
+        let mut r = Reader::new(b);
+        let v = match (self, big_endian) {
+            (Ty::I8, _) => f64::from(r.read_i8().ok()?),
+            (Ty::U8, _) => f64::from(r.read_u8().ok()?),
+            (Ty::I16, true) => f64::from(r.read_be_i16().ok()?),
+            (Ty::I16, false) => f64::from(r.read_le_i16().ok()?),
+            (Ty::U16, true) => f64::from(r.read_be_u16().ok()?),
+            (Ty::U16, false) => f64::from(r.read_le_u16().ok()?),
+            (Ty::I32, true) => f64::from(r.read_be_i32().ok()?),
+            (Ty::I32, false) => f64::from(r.read_le_i32().ok()?),
+            (Ty::U32, true) => f64::from(r.read_be_u32().ok()?),
+            (Ty::U32, false) => f64::from(r.read_le_u32().ok()?),
+            (Ty::F32, true) => f64::from(f32::from_bits(r.read_be_u32().ok()?)),
+            (Ty::F32, false) => f64::from(f32::from_bits(r.read_le_u32().ok()?)),
+            (Ty::F64, true) => f64::from_bits(r.read_be_u64().ok()?),
+            (Ty::F64, false) => f64::from_bits(r.read_le_u64().ok()?),
+        };
+        Some(v)
     }
 }
 
@@ -131,9 +103,9 @@ fn header(bytes: &[u8]) -> Result<(Encoding, Vec<Element>, usize), Error> {
     loop {
         let rest = bytes.get(at..).ok_or_else(|| mal("header", "file ends before end_header"))?;
         let nl = rest.iter().position(|b| *b == b'\n').ok_or_else(|| mal("header", "no end_header before end of file"))?;
-        let mut line = &rest[..nl];
-        if line.last() == Some(&b'\r') {
-            line = &line[..line.len() - 1];
+        let mut line = rest.get(..nl).unwrap_or(&[]);
+        if let Some(stripped) = line.strip_suffix(b"\r") {
+            line = stripped;
         }
         let text = std::str::from_utf8(line).map_err(|_| mal("header", "the header is not text"))?;
         at += nl + 1;
@@ -150,7 +122,7 @@ fn header(bytes: &[u8]) -> Result<(Encoding, Vec<Element>, usize), Error> {
     }
     let mut encoding: Option<Encoding> = None;
     let mut els: Vec<Element> = vec![];
-    for line in &lines[1..] {
+    for line in lines.iter().skip(1) {
         let toks: Vec<&str> = line.split_whitespace().collect();
         match toks.as_slice() {
             ["comment", ..] | ["obj_info", ..] | [] => {}
@@ -205,7 +177,7 @@ impl Body<'_> {
                 let end = self.at.checked_add(ty.size()).ok_or_else(|| mal(what, "offset overflow"))?;
                 let b = self.bin.get(self.at..end).ok_or_else(|| mal(what, "the file ends before the data does"))?;
                 self.at = end;
-                Ok(ty.value(b, self.big_endian))
+                ty.value(b, self.big_endian).ok_or_else(|| mal(what, "the file ends before the data does"))
             }
         }
     }
