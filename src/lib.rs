@@ -751,9 +751,17 @@ pub fn convert(a: &Args) -> Res<String> {
         // The window draws each warning as its own row in the reader's
         // language. The command line has no rows, so what the sentence no
         // longer repeats is printed here instead of being lost.
-        if !o.warnings.is_empty() {
-            let why = o.warnings.iter().map(|w| w.text()).collect::<Vec<_>>().join("; ");
-            s.push_str(&format!("  [{why}]"));
+        // A reader note that already reached the sentence is not repeated here.
+        // The same words twice on one line teaches a person to skip the line,
+        // and then the warnings that only appear once get skipped with it.
+        let why: Vec<String> = o
+            .warnings
+            .iter()
+            .map(|w| w.text())
+            .filter(|t| !s.contains(t.as_str()))
+            .collect();
+        if !why.is_empty() {
+            s.push_str(&format!("  [{}]", why.join("; ")));
         }
         s
     })
