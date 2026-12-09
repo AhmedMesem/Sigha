@@ -145,3 +145,26 @@ fn a_percent_or_currency_format_is_counted_and_the_kinds_are_named() {
     assert!(md.contains("| 0.5 |"), "the percent cell's stored value was lost: {md}");
     assert!(md.contains("| 2026-01-02 |"), "the date was not carried as a date: {md}");
 }
+
+const HIDDEN_SHEET: &[u8] = include_bytes!("../fixtures/xlsx/hidden-sheet.xlsx");
+
+#[test]
+fn a_hidden_sheet_is_named_in_the_line() {
+    let (line, md) = run(HIDDEN_SHEET, "book.md", "hidden-md");
+    assert!(
+        line.contains("sheet Hidden: hidden in the file, and read like any other sheet"),
+        "a sheet the workbook hides was written out with no word that it was hidden: {line}"
+    );
+    // The content does travel, and that is exactly why the sentence is needed:
+    // what the author hid is in the output as ordinary text.
+    assert!(md.contains("secret"), "the hidden sheet's content did not travel: {md}");
+}
+
+#[test]
+fn a_workbook_with_no_hidden_sheet_says_nothing_about_hidden_sheets() {
+    let (line, _) = run(NUMBER_FORMATS, "book.md", "no-hidden-md");
+    assert!(
+        !line.contains("hidden in the file"),
+        "every sheet in this workbook is visible, so the note must not appear: {line}"
+    );
+}
