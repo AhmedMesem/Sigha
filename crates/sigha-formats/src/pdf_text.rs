@@ -24,10 +24,6 @@ pub struct Stats {
     
     pub fonts_without_cmap: usize,
     
-    pub replacement: usize,
-    
-    pub control: usize,
-    
     pub chars: usize,
     
     pub ligature: usize,
@@ -1937,14 +1933,18 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         self.stats.ligature += 1;
                     }
                     
+                    // A control byte is not text, so dropping it is what a
+                    // reader should do and it is not counted as a loss. A
+                    // mapping that produced the replacement character is the
+                    // document saying it cannot name that character, so it is
+                    // counted with the ones the document declares empty.
                     let dropped = s.len() == 1
                         && (s.as_bytes()[0] < 0x20 || s.as_bytes()[0] == 0x7F)
                         && !matches!(s.as_bytes()[0], b'\t' | b'\n' | b'\r');
-                    if dropped {
-                        self.stats.control += 1;
-                    } else {
-                        
-                        self.stats.replacement += s.chars().filter(|c| *c == '\u{FFFD}').count();
+                    if !dropped {
+                        if s.contains('\u{FFFD}') {
+                            self.stats.declared_empty += 1;
+                        }
                         out.push(push_glyph_text(&s));
                     }
                 }
