@@ -2,7 +2,7 @@ name: landing
 
 # The only recipe that builds Sigha's five Linux artifacts. Two things call it:
 #
-#   a push to main      this workflow publishes the rolling dev pre-release itself
+#   a push to main      this workflow publishes the dev pre-release itself
 #   a v* tag            release.yml calls this workflow and puts the files it returns
 #                       on the tagged release
 #
@@ -11,19 +11,27 @@ name: landing
 # real: until this change release.yml's copy shipped no fonts in any of its four
 # packages, while this one ships the six bundled faces in all of them.
 #
-# What a landing publishes: one rolling pre-release tagged `dev`, replaced on every
-# push. The assets carry the commit in their names, the old assets are deleted before
-# the new ones are uploaded, and the title names the commit. The previous built commit
-# lives in a second tag, `dev-base`, which is not a release, so the notes can say what
-# changed since the last landing without keeping a release per push on the page.
+# What a landing publishes: one dev pre-release, and only one visible at a time. Each
+# push creates its own release, dev-<YYYYMMDD>-<short sha>, with the commit in the title
+# and in every asset name, and the step after it deletes the dev release it replaced.
+# The new one is published before the old one goes, so a failed publish leaves the
+# previous build on the page rather than an empty one.
+#
+# A fresh tag name for every build is also what would let immutable releases be switched
+# on later: such a tag can never be moved or reused. So a re-run for a commit that
+# already has its release leaves that release alone and says so in the log - a rebuild of
+# a published release is a manual decision, not an automatic clobber.
+#
+# `dev-base` is a tag, not a release: it holds the commit of the previous landing, so the
+# notes can say what changed without a release per push staying on the page.
 #
 # Release assets on a public repository are free to download and do not draw on the
 # plan's artifact storage allowance, which is why a landing publishes a release rather
 # than a workflow artifact people fetch. The build job does upload one workflow
 # artifact, because that is how release.yml gets the files it publishes.
 #
-# release.yml triggers on `push: tags: ['v*']`. `dev` and `dev-base` are not v*, so
-# the two paths cannot publish to the same release.
+# release.yml triggers on `push: tags: ['v*']`. A `dev-` tag and `dev-base` are not v*,
+# so the two paths cannot publish to the same release.
 
 on:
   push:
@@ -354,6 +362,30 @@ jobs:
           sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage > SHA256SUMS
           cat SHA256SUMS
 
+      # The rule that a v* release is never deleted is checked here, on every landing,
+      # against a fabricated list. It cannot be proved against the repository: there is no
+      # stable release to point at, and a throwaway one would be a real release on the
+      # real page.
+      - name: the release filter drops what it must not touch
+        run: bash .github/scripts/dev-releases.sh --self-test
+
+      # Written here rather than in the publish job so a run that publishes nothing - a
+      # re-run for a commit that already has its release - still prints the five names and
+      # digests. That is the map a second build is compared against.
+      - name: the five files this build produced
+        run: |
+          set -euo pipefail
+          {
+            echo "### ${{ steps.meta.outputs.version }} from $(git rev-parse --short HEAD)"
+            echo
+            echo "| file | bytes | sha256 |"
+            echo "| --- | --- | --- |"
+            cd dist
+            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage; do
+              printf '| %s | %s | %s |\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: hand the five files to whoever called this workflow
         uses: actions/upload-artifact@v4
         with:
@@ -421,7 +453,7 @@ jobs:
           {
             echo "Built from \`$SHORT\`: $subject"
             echo
-            echo "Version $VERSION, replaced on every push to main. This entry is the current build, not a copy of an older one; there is exactly one dev pre-release at a time."
+            echo "Version $VERSION. This is the only dev pre-release on the page: the build it replaced has been deleted."
             echo
             echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
             echo
@@ -449,33 +481,73 @@ jobs:
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
 
-      - name: replace the assets of the one dev pre-release
+      - name: the release list before this publish
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "releases before: $(gh release list --limit 100 --json tagName --jq 'length')"
+          gh release list --limit 100 --json tagName,isPrerelease \
+            --jq '.[] | "\(.tagName) prerelease=\(.isPrerelease)"'
+
+      - name: publish this build as its own dev pre-release
+        id: publish
         if: steps.guard.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHORT: ${{ needs.build.outputs.short }}
         run: |
           set -euo pipefail
+          # the commit's own date, not today's: a re-run a week later must produce the same
+          # name, or it would publish a second release for a commit that already has one
+          stamp="$(git log -1 --format=%cd --date=format:%Y%m%d)"
+          tag="dev-$stamp-$SHORT"
           title="dev $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
-          # the tag moves to this commit, so the release's tag names the code it holds
-          git tag -f dev "$GITHUB_SHA"
-          git push --force origin refs/tags/dev
-          if gh release view dev >/dev/null 2>&1; then
-            gh release edit dev --prerelease --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
-            # delete by name, then upload: the names carry the commit, so nothing can be
-            # clobbered in place, and a publish that dies halfway leaves names that
-            # visibly differ instead of two builds under one name
-            gh release view dev --json assets --jq '.assets[].name' | while read -r name; do
-              [ -n "$name" ] && gh release delete-asset dev "$name" --yes
-            done
-          else
-            gh release create dev --prerelease --target "$GITHUB_SHA" \
-              --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A re-run of this workflow for the same commit finds its own release already
+            # there, whatever day it runs on, because the name comes from the commit. It is
+            # left alone: a published build is not rebuilt automatically, and under
+            # immutable releases it could not be touched at all.
+            echo "::notice::release $tag already exists for this commit; leaving it alone. A rebuild is a manual decision, not an automatic clobber."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          gh release upload dev upload/*
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload "$tag" upload/*
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          gh release view "$tag" --json tagName,isPrerelease,assets \
+            --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
+
+      - name: the dev release this one replaces goes
+        if: steps.guard.outputs.publish == 'true' && steps.publish.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ steps.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          list() {
+            echo "releases ${1}: $(gh release list --limit 100 --json tagName --jq 'length')"
+            gh release list --limit 100 --json tagName,isPrerelease \
+              --jq '.[] | "\(.tagName) prerelease=\(.isPrerelease)"'
+          }
+          list before
+          # The selection is a script with a self-test that ran in the build job, so the
+          # rule that a v* release is never deleted is checked on every landing rather
+          # than asserted here. Scoped twice: pre-releases only, and dev- tags only.
+          gh release list --limit 100 --json tagName,isPrerelease \
+            | .github/scripts/dev-releases.sh "$KEEP" \
+            | while read -r tag; do
+                if [ -z "$tag" ]; then continue; fi
+                echo "deleting $tag"
+                gh release delete "$tag" --yes --cleanup-tag
+              done
+          list after
 
       - name: remember this commit as the last landing
-        if: steps.guard.outputs.publish == 'true'
+        if: steps.guard.outputs.publish == 'true' && steps.publish.outputs.created == 'true'
         run: |
           set -euo pipefail
           # a tag, not the release body: a body is for people, and the moment someone
@@ -490,16 +562,18 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "### dev pre-release, replaced"
+            echo "### ${{ steps.publish.outputs.tag }}"
             echo
             echo "- commit: \`$GITHUB_SHA\` (${{ needs.build.outputs.short }})"
             echo "- run: $GITHUB_RUN_ID"
             echo "- version: ${{ needs.build.outputs.version }}"
+            echo "- published by this run: ${{ steps.publish.outputs.created }}"
             echo "- reproducible: .tar.gz, .deb and .AppImage across two builds of one commit; .rpm not measured"
             echo
             echo "| asset | bytes |"
             echo "| --- | --- |"
-            gh release view dev --json assets --jq '.assets[] | "| \(.name) | \(.size) |"'
+            gh release view "${{ steps.publish.outputs.tag }}" --json assets \
+              --jq '.assets[] | "| \(.name) | \(.size) |"'
             echo
             echo "sha256, as uploaded:"
             echo
