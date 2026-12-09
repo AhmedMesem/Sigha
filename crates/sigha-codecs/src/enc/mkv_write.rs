@@ -314,10 +314,19 @@ fn id_bytes(id: u64) -> Vec<u8> {
     (0..n).rev().map(|i| ((id >> (i * 8)) & 0xFF) as u8).collect()
 }
 
+/// The size of an element, as a variable-length integer.
+///
+/// The all-ones value of every length is reserved by EBML for "unknown size",
+/// so a size that would land on it takes the next length up: a body of 127
+/// bytes is written as 0x40 0x7F, not as 0xFF, because 0xFF says the element's
+/// size is not stated at all. A block of exactly 127 bytes used to be written
+/// that way, and a reader that honours the format then has to hunt for the end
+/// of the element; ffmpeg's demuxer reports it as "unknown-sized element inside
+/// parent with finite size" and loses the picture it holds.
 fn size_bytes(n: u64) -> Vec<u8> {
     for len in 1..=8usize {
         let bits = 7 * len;
-        if bits >= 64 || n < (1u64 << bits) {
+        if bits >= 64 || n < (1u64 << bits) - 1 {
             let marker = 1u64 << bits;
             let v = marker | n;
             return (0..len).rev().map(|i| ((v >> (i * 8)) & 0xFF) as u8).collect();
@@ -412,6 +421,18 @@ fn simple_block(track: u64, rel: i16, key: bool, bytes: &[u8]) -> Vec<u8> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
+
+    #[test]
+    fn a_size_that_would_read_as_unknown_takes_a_longer_one() {
+        assert_eq!(size_bytes(126), vec![0xFE], "the largest size one byte can state");
+        assert_eq!(size_bytes(127), vec![0x40, 0x7F], "0xFF would say the size is not stated");
+        assert_eq!(size_bytes(16382), vec![0x7F, 0xFE]);
+        assert_eq!(size_bytes(16383), vec![0x20, 0x3F, 0xFF]);
+        // And an element of that body length is written with the longer size.
+        let body = vec![0u8; 127];
+        let e = el(ID_SIMPLE_BLOCK, &body);
+        assert_eq!(&e[1..3], &[0x40, 0x7F], "{:02x?}", &e[..8]);
+    }
 
     fn video() -> VideoTrack {
         VideoTrack {
