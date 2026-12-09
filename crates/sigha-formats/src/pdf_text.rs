@@ -77,6 +77,18 @@ impl Stats {
     }
 
     
+    /// How many characters the reader was asked to read and could not: a code
+    /// the font gives no glyph for, a character it had to guess from the
+    /// fallback table, or a glyph the document itself declares carries no
+    /// character. A count, so a report can say how much of the text was lost;
+    /// it is not a judgement, and nothing here decides that a number is too
+    /// many.
+    pub fn dropped(&self) -> usize {
+        self.unmapped
+            .saturating_add(self.fallback)
+            .saturating_add(self.declared_empty)
+    }
+
     /// How much of the text the reader actually read, as a fraction. A
     /// character it guessed from the fallback table counts against it: a guess
     /// can be wrong, so it is not a character that was read.
@@ -84,11 +96,7 @@ impl Stats {
         if self.codes == 0 {
             0.0
         } else {
-            let guessed = self
-                .unmapped
-                .saturating_add(self.fallback)
-                .saturating_add(self.declared_empty);
-            self.codes.saturating_sub(guessed) as f64 / self.codes as f64
+            self.codes.saturating_sub(self.dropped()) as f64 / self.codes as f64
         }
     }
 }
@@ -2170,6 +2178,22 @@ mod guessed_character_tests {
             0.0,
             "every character here was guessed, so none of it was read"
         );
+    }
+
+    #[test]
+    fn the_characters_that_were_not_read_are_offered_as_a_count() {
+        // readable() is a fraction, and a fraction cannot be said in a report
+        // without choosing a cut-off for what counts as too little. The count
+        // it is built from can be said as it stands.
+        let data = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm <818283> Tj ET");
+        let (_text, stats) = extract_with_stats(&data).expect("the page reads");
+        assert_eq!(stats.codes, 3, "three codes are drawn on this page");
+        assert_eq!(stats.dropped(), 3, "all three were guessed");
+        let clean = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm (ABC) Tj ET");
+        let (_text, clean_stats) = extract_with_stats(&clean).expect("the page reads");
+        assert_eq!(clean_stats.codes, 3, "three codes are drawn on this page too");
+        assert_eq!(clean_stats.dropped(), 0, "nothing was lost here");
+        assert_eq!(clean_stats.readable(), 1.0, "and all of it was read");
     }
     #[test]
     fn a_mapping_to_u_0000_is_the_producer_saying_it_has_no_character() {
