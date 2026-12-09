@@ -1,6 +1,7 @@
 name: landing
 
-# The only recipe that builds Sigha's five Linux artifacts. Two things call it:
+# The only recipe that builds Sigha's artifacts: the five Linux files and the Windows
+# exe. Two things call it:
 #
 #   a push to main      this workflow publishes the dev pre-release itself
 #   a v* tag            release.yml calls this workflow and puts the files it returns
@@ -16,6 +17,11 @@ name: landing
 # and in every asset name, and the step after it deletes the dev release it replaced.
 # The new one is published before the old one goes, so a failed publish leaves the
 # previous build on the page rather than an empty one.
+#
+# The Windows exe is cross-built in this same job, so a landing publishes it with the rest
+# instead of a second job on a second schedule. mingw-w64 is the linker for the target and
+# wine is what runs the result; both are toolchain, not code in the tree, so the binary
+# keeps its zero-dependency rule and nothing here is linked into it.
 #
 # A fresh tag name for every build is also what would let immutable releases be switched
 # on later: such a tag can never be moved or reused. So a re-run for a commit that
@@ -68,7 +74,7 @@ env:
 
 jobs:
   build:
-    name: linux x86_64, the five artifacts
+    name: linux x86_64 and the windows exe
     outputs:
       version: ${{ steps.meta.outputs.version }}
       short: ${{ steps.meta.outputs.short }}
@@ -114,8 +120,29 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
           rustup default "$RUST_VERSION"
+          # the Windows exe is built by this same job, so its std has to be installed too
+          rustup target add x86_64-pc-windows-gnu
           rustc --version
           cargo --version
+
+      # mingw-w64 is the linker and the resource compiler for the Windows target, wine is
+      # what runs the exe afterwards, and xvfb gives wine the display a GUI-subsystem
+      # program expects. Each one is installed on its own line and answers for itself: a
+      # package that silently did not install still lets this job produce an exe, and an
+      # exe nobody could run is worse than none.
+      - name: the windows toolchain, and the runtime that can run the exe
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+          sudo apt-get install -y -qq wine64
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y -qq zip unzip
+          x86_64-w64-mingw32-gcc --version | head -1
+          x86_64-w64-mingw32-windres --version | head -1
+          wine64 --version
+          command -v xvfb-run
+          zip --version | head -2
       # No SIGHA_VERSION here on purpose. It used to be set to 0.1.0-dev.<sha> for a
       # landing and left alone for a tagged release, which meant the same commit produced
       # two different binaries. The commit is still inside the binary (build.rs bakes
@@ -145,6 +172,82 @@ jobs:
           ./target/release/sigha --matrix | head -3
           ./target/release/sigha assets/icons/hicolor/256x256/apps/sigha.png "$RUNNER_TEMP/smoke.jpg"
           test -s "$RUNNER_TEMP/smoke.jpg"
+
+      # The exe cannot be run the way the Linux binary above is run, so it gets three checks
+      # instead of one: the PE it has to be and the DLLs it must not need, a real conversion
+      # under wine, and the version string the Linux binary from this same build reports.
+      # That last one is read out of the binary rather than assembled here, so two artifacts
+      # of one commit that disagree fail this instead of shipping.
+      - name: build the exe
+        run: |
+          set -euo pipefail
+          cargo build --release --offline --locked -p sigha-cli --target x86_64-pc-windows-gnu
+          exe="target/x86_64-pc-windows-gnu/release/sigha.exe"
+          test -s "$exe"
+          x86_64-w64-mingw32-objdump -p "$exe" > "$RUNNER_TEMP/pe.txt"
+          grep -q 'file format pei-x86-64' "$RUNNER_TEMP/pe.txt"
+          # subsystem 2 is Windows GUI: the release exe is the windowed program, which is
+          # also why its version has to be read back from a redirected file below
+          grep -qE 'Subsystem +00000002' "$RUNNER_TEMP/pe.txt"
+          grep -E 'DLL Name:' "$RUNNER_TEMP/pe.txt" | sed 's/.*DLL Name: *//' | sort -u > "$RUNNER_TEMP/dlls.txt"
+          cat "$RUNNER_TEMP/dlls.txt"
+          # an exe that imports a DLL Windows does not ship is dead on a clean machine, and
+          # that is the one packaging failure a link on Linux cannot see
+          if grep -viE '^(kernel32|user32|gdi32|shell32|advapi32|ole32|oleaut32|ntdll|msvcrt|userenv|ws2_32|dbghelp|synchronization|comctl32|comdlg32|shlwapi|dwmapi|uxtheme|imm32|winmm|bcrypt|secur32|iphlpapi|api-ms-win-[a-z0-9-]*|ext-ms-[a-z0-9-]*)\.dll$' "$RUNNER_TEMP/dlls.txt"; then
+            echo "::error::the exe imports a DLL that Windows does not ship, so it would not start on a machine that never had a toolchain on it"
+            exit 1
+          fi
+
+      - name: the exe runs and converts a file
+        env:
+          WINEDEBUG: '-all'
+          WINEPREFIX: ${{ runner.temp }}/wine
+        run: |
+          set -euo pipefail
+          exe="$PWD/target/x86_64-pc-windows-gnu/release/sigha.exe"
+          # a GUI-subsystem program has no console of its own, so its stdout is only
+          # readable through a redirection: that is why this is a file and not a pipe. The
+          # first run is also what creates the wine prefix, so a non-zero exit here is not
+          # the verdict on its own: the string below is.
+          xvfb-run -a wine64 "$exe" --version > "$RUNNER_TEMP/win-version.txt" 2> "$RUNNER_TEMP/win-version.err" || true
+          cat "$RUNNER_TEMP/win-version.txt" || true
+          # the string the Linux binary from this same build reports, not one written here:
+          # one commit that names itself two ways is a defect, not a variant
+          want="$(./target/release/sigha --version)"
+          got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | head -1)"
+          if [ "$got" != "$want" ]; then
+            echo "::error::the exe reports '$got' where the Linux binary from this build reports '$want'"
+            cat "$RUNNER_TEMP/win-version.err" || true
+            exit 1
+          fi
+          # the same conversion the Linux binary is smoke-tested with, because "it runs" has
+          # to mean it decoded an image and wrote a jpeg, not that it printed a string
+          xvfb-run -a wine64 "$exe" "$PWD/assets/icons/hicolor/256x256/apps/sigha.png" "$RUNNER_TEMP/win-smoke.jpg"
+          test -s "$RUNNER_TEMP/win-smoke.jpg"
+          head -c 3 "$RUNNER_TEMP/win-smoke.jpg" | od -An -tx1 | tr -d ' \n' | grep -q '^ffd8ff'
+
+      - name: windows zip with the exe and the faces beside it
+        run: |
+          set -euo pipefail
+          version='${{ steps.meta.outputs.version }}'
+          out="$PWD/dist/sigha-$version-windows-x86_64.zip"
+          w="$RUNNER_TEMP/winpayload"
+          rm -rf "$w"
+          rm -f "$out"
+          mkdir -p "$w/assets/fonts/LICENSES" dist
+          install -m 755 target/x86_64-pc-windows-gnu/release/sigha.exe "$w/sigha.exe"
+          install -m 644 NOTICE "$w/NOTICE"
+          install -m 644 LICENSE "$w/LICENSE"
+          # the faces are files beside the binary, not compiled in, so they travel with it
+          install -m 644 assets/fonts/*.ttf "$w/assets/fonts/"
+          install -m 644 assets/fonts/LICENSES/*.txt "$w/assets/fonts/LICENSES/"
+          # a zip records each member's mtime, so they are pinned to the commit's own
+          # timestamp the way the tar's --mtime pins its own. Not measured across two builds
+          # the way the tar was: the digest identifies this build, and nothing more is claimed
+          find "$w" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
+          ( cd "$w" && zip -qrX "$out" . )
+          ls -l "$out"
+          unzip -l "$out"
 
       - name: stage the payload once, so the four packages cannot disagree
         run: |
@@ -359,7 +462,7 @@ jobs:
       - name: checksums
         run: |
           cd dist
-          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage > SHA256SUMS
+          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip > SHA256SUMS
           cat SHA256SUMS
 
       # The rule that a v* release is never deleted is checked here, on every landing,
@@ -370,9 +473,9 @@ jobs:
         run: bash .github/scripts/dev-releases.sh --self-test
 
       # Written here rather than in the publish job so a run that publishes nothing - a
-      # re-run for a commit that already has its release - still prints the five names and
+      # re-run for a commit that already has its release - still prints the six names and
       # digests. That is the map a second build is compared against.
-      - name: the five files this build produced
+      - name: the six files this build produced
         run: |
           set -euo pipefail
           {
@@ -381,12 +484,12 @@ jobs:
             echo "| file | bytes | sha256 |"
             echo "| --- | --- | --- |"
             cd dist
-            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage; do
+            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip; do
               printf '| %s | %s | %s |\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: hand the five files to whoever called this workflow
+      - name: hand the six files to whoever called this workflow
         uses: actions/upload-artifact@v4
         with:
           name: sigha-linux-x86_64
@@ -395,6 +498,7 @@ jobs:
             dist/sigha_*.deb
             dist/sigha-*.rpm
             dist/sigha-*.AppImage
+            dist/sigha-*-windows-x86_64.zip
             dist/SHA256SUMS
           retention-days: 7
 
@@ -477,6 +581,7 @@ jobs:
           cp "dist/sigha_${VERSION}_amd64.deb"          "upload/sigha_${VERSION}_amd64-dev$SHORT.deb"
           cp "dist/sigha-$VERSION-1.x86_64.rpm"         "upload/sigha-$VERSION-1.x86_64-dev$SHORT.rpm"
           cp "dist/sigha-$VERSION-x86_64.AppImage"      "upload/sigha-$VERSION-x86_64-dev$SHORT.AppImage"
+          cp "dist/sigha-$VERSION-windows-x86_64.zip"   "upload/sigha-$VERSION-windows-x86_64-dev$SHORT.zip"
           cd upload
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
