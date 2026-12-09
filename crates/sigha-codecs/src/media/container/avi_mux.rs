@@ -444,6 +444,61 @@ mod tests {
         assert!(back.skipped.is_empty(), "{:?}", back.skipped);
     }
 
+    /// A chunk of no length is a slot a writer reserved and never filled. It
+    /// carries nothing, so it is not a packet: counting it made a file of
+    /// twenty pictures and one empty chunk claim twenty-one coded pictures, and
+    /// the reader refused it as a stream that does not decode as one sequence.
+    ///
+    /// This writer never writes one, so the fixture is a file it wrote with an
+    /// empty chunk put into the movi list by hand, which is the shape a file
+    /// from another writer arrives in.
+    #[test]
+    fn an_empty_chunk_is_not_a_packet() {
+        let mut source = sample();
+        source.streams.truncate(1);
+        source.packets.retain(|p| p.stream == 0);
+        source.chunks = source.packets.len();
+        let written = write(&source).expect("a video-only file writes");
+        let bytes = put_an_empty_chunk_in(&written.bytes);
+        let back = avi::read(&bytes).expect("a file with an empty chunk reads");
+        assert_eq!(back.packets.len(), 3, "the empty chunk is not one of the packets");
+        assert!(
+            back.skipped.iter().any(|s| s.why.contains("no length")),
+            "the empty chunk is counted as skipped, not dropped in silence: {:?}",
+            back.skipped
+        );
+        let video: Vec<i64> = back.packets.iter().filter(|p| p.stream == 0).map(|p| p.pts).collect();
+        assert_eq!(video, vec![0, 1, 2], "the empty slot still holds its place in the count");
+    }
+
+    /// The same bytes with one chunk of no length appended to the movi list,
+    /// and the two sizes that contain it made bigger by the eight bytes it
+    /// takes.
+    fn put_an_empty_chunk_in(d: &[u8]) -> Vec<u8> {
+        let mut out = d.to_vec();
+        // Past the RIFF header, which is not a chunk inside the file.
+        let mut at = 12usize;
+        let mut movi_at = None;
+        while at + 12 <= out.len() {
+            let id = &out[at..at + 4];
+            let size = u32::from_le_bytes([out[at + 4], out[at + 5], out[at + 6], out[at + 7]]) as usize;
+            if id == b"LIST" && &out[at + 8..at + 12] == b"movi" {
+                movi_at = Some(at);
+                break;
+            }
+            at += 8 + size + (size & 1);
+        }
+        let movi = movi_at.expect("the file has a movi list");
+        let size = u32::from_le_bytes([out[movi + 4], out[movi + 5], out[movi + 6], out[movi + 7]]) as usize;
+        let end = movi + 8 + size;
+        out.splice(end..end, [b'0', b'0', b'd', b'c', 0, 0, 0, 0]);
+        let bigger = (size + 8) as u32;
+        out[movi + 4..movi + 8].copy_from_slice(&bigger.to_le_bytes());
+        let riff = u32::from_le_bytes([out[4], out[5], out[6], out[7]]) as usize;
+        out[4..8].copy_from_slice(&((riff + 8) as u32).to_le_bytes());
+        out
+    }
+
     #[test]
     fn the_index_points_at_the_chunks_it_names() {
         let written = write(&sample()).expect("writes");
