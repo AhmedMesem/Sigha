@@ -945,6 +945,8 @@ pub struct S {
     pub(crate) home_tab: &'static str,
     pub(crate) terminal: &'static str,
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
+    pub(crate) no_pty_console: &'static str,
+    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) actions: &'static str,
     pub(crate) open_files: &'static str,
     
@@ -1105,6 +1107,7 @@ pub struct S {
 pub static EN: S = S {
     home_tab: "Home",
     terminal: "Terminal",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Actions",
     open_files: "Open files",
     open_files_header: "Open files",
@@ -1215,6 +1218,7 @@ pub static EN: S = S {
 pub static AR: S = S {
     home_tab: "الرئيسية",
     terminal: "الطرفية",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "الإجراءات",
     open_files: "افتح ملفات",
     open_files_header: "الملفات المفتوحة",
@@ -1325,6 +1329,7 @@ pub static AR: S = S {
 pub static FR: S = S {
     home_tab: "Accueil",
     terminal: "Terminal",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Actions",
     open_files: "Ouvrir des fichiers",
     open_files_header: "Fichiers ouverts",
@@ -1435,6 +1440,7 @@ pub static FR: S = S {
 pub static DE: S = S {
     home_tab: "Start",
     terminal: "Terminal",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Aktionen",
     open_files: "Dateien öffnen",
     open_files_header: "Offene Dateien",
@@ -1545,6 +1551,7 @@ pub static DE: S = S {
 pub static ES: S = S {
     home_tab: "Inicio",
     terminal: "Terminal",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Acciones",
     open_files: "Abrir archivos",
     open_files_header: "Archivos abiertos",
@@ -1655,6 +1662,7 @@ pub static ES: S = S {
 pub static TR: S = S {
     home_tab: "Giriş",
     terminal: "Uçbirim",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Eylemler",
     open_files: "Dosya aç",
     open_files_header: "Açık dosyalar",
@@ -1765,6 +1773,7 @@ pub static TR: S = S {
 pub static RU: S = S {
     home_tab: "Главная",
     terminal: "Терминал",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Действия",
     open_files: "Открыть файлы",
     open_files_header: "Открытые файлы",
@@ -1875,6 +1884,7 @@ pub static RU: S = S {
 pub static UK: S = S {
     home_tab: "Головна",
     terminal: "Термінал",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Дії",
     open_files: "Відкрити файли",
     open_files_header: "Відкриті файли",
@@ -1985,6 +1995,7 @@ pub static UK: S = S {
 pub static FA: S = S {
     home_tab: "خانه",
     terminal: "پایانه",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "کنش‌ها",
     open_files: "باز کردن پرونده‌ها",
     open_files_header: "پرونده‌های باز",
@@ -2095,6 +2106,7 @@ pub static FA: S = S {
 static PT: S = S {
     home_tab: "Início",
     terminal: "Terminal",
+    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
     actions: "Ações",
     open_files: "Abrir arquivos",
     open_files_header: "Arquivos abertos",
