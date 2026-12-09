@@ -5,7 +5,7 @@ use super::h264::p_slice::{decode_stream, LoopFilter};
 use super::h264::sps;
 use super::mpeg4_decode::Frame;
 use super::sequence::VideoSource;
-use crate::media::container::{avi, mkv, mp4, mpegts};
+use crate::media::container::{avi, flv, mkv, mp4, mpegts};
 use crate::media::util::{container_notes, MediaError, TrackNote};
 
 pub use super::sequence::OpenError;
@@ -57,6 +57,16 @@ impl Source {
         }
         if is_avi(&data) {
             return Self::from_avi(data);
+        }
+        // An FLV keeps its H.264 as length-prefixed access units with the
+        // parameter sets in a tag of their own, ahead of the first picture, so
+        // nothing can be decoded until the tags are walked. The Part 2 reader
+        // below reads MP4 and Matroska and answered every FLV with "not an MP4
+        // or MKV container, so there is no video track to read", which named
+        // the wrong thing: the file has a video track and this build had not
+        // looked at it.
+        if flv::detect(&data) {
+            return Self::from_flv(data);
         }
         if is_annex_b(&data) {
             return H264Track::from_annex_b(data, Vec::new(), "h264".to_string(), 0.0, 0, Vec::new())
@@ -129,6 +139,74 @@ impl Source {
                  Part 2 video from an AVI"
             ))),
         }
+    }
+
+    fn from_flv(data: Vec<u8>) -> Result<Source, OpenError> {
+        let demux = flv::read(&data).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let Some(index) = demux.streams.iter().position(|s| s.kind == flv::Kind::Video) else {
+            return Err(OpenError::Broken(
+                "flv: this file carries no video stream, so there is no picture to read".into(),
+            ));
+        };
+        let v = &demux.streams[index];
+        if v.codec_id != 7 {
+            return Err(OpenError::NotOurs(format!(
+                "flv: the video here is {}, and this build decodes H.264 video from an FLV",
+                v.label
+            )));
+        }
+        if v.config.is_empty() {
+            return Err(OpenError::Broken(
+                "flv: the video carries no AVC sequence header, so its parameter sets are not in \
+                 the file and nothing can be decoded from it"
+                    .into(),
+            ));
+        }
+        let cfg = avcc::parse(&v.config).map_err(|e| OpenError::Broken(e.to_string()))?;
+        let mut stream: Vec<u8> = Vec::new();
+        for set in &cfg.sps {
+            stream.extend_from_slice(&[0, 0, 1]);
+            stream.extend_from_slice(set);
+        }
+        for set in &cfg.pps {
+            stream.extend_from_slice(&[0, 0, 1]);
+            stream.extend_from_slice(set);
+        }
+        let mut times: Vec<f64> = Vec::new();
+        for p in demux.packets.iter().filter(|p| p.stream == index) {
+            let units = nal::split_avcc(&p.data, cfg.length_size)
+                .map_err(|e| OpenError::Broken(e.to_string()))?;
+            for n in units {
+                stream.extend_from_slice(&[0, 0, 1, (n.nal_ref_idc << 5) | n.kind]);
+                stream.extend_from_slice(n.payload);
+            }
+            // A tag states when its picture is decoded and, in a field of its
+            // own, how far it is shown from that moment; the reader wants the
+            // moment the picture is shown.
+            times.push((f64::from(p.ms) + f64::from(p.composition_ms)) / 1000.0);
+        }
+        if times.is_empty() {
+            return Err(OpenError::Broken("flv: the video stream carries no pictures".into()));
+        }
+        // The metadata tag states the duration when the file has one, and the
+        // last picture's own time is what is left when it does not.
+        let seconds = match demux.meta.duration {
+            Some(d) if d > 0.0 => d,
+            _ => times.last().copied().unwrap_or(0.0),
+        };
+        // No picture count is passed: a tag is a chunk and a chunk is not
+        // always one whole access unit, the same reason the AVI reader above
+        // passes none, so the decoder's own sequence error is what catches a
+        // truncated stream.
+        H264Track::from_annex_b(
+            stream,
+            times,
+            "h264 (flv)".to_string(),
+            seconds,
+            0,
+            container_notes(demux.skipped, demux.trailing),
+        )
+        .map(Source::H264)
     }
 
     pub fn width(&self) -> usize {
@@ -522,5 +600,82 @@ fn append_h264_chunk(out: &mut Vec<u8>, chunk: &[u8]) {
         out.extend_from_slice(&[0, 0, 1]);
         out.extend_from_slice(&chunk[at..at + len]);
         at += len;
+    }
+}
+
+#[cfg(test)]
+mod flv_source_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    fn tag(kind: u8, body: &[u8]) -> Vec<u8> {
+        let mut v = vec![kind];
+        let n = body.len() as u32;
+        v.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        v.extend_from_slice(&[0, 0, 0, 0]);
+        v.extend_from_slice(&[0, 0, 0]);
+        v.extend_from_slice(body);
+        v.extend_from_slice(&(11 + n).to_be_bytes());
+        v
+    }
+
+    fn header() -> Vec<u8> {
+        let mut v = vec![b'F', b'L', b'V', 1, 0x05];
+        v.extend_from_slice(&9u32.to_be_bytes());
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v
+    }
+
+    fn opened(d: &[u8]) -> Result<Source, OpenError> {
+        let path = std::env::temp_dir()
+            .join(format!("sigha-flv-source-{}-{}.flv", std::process::id(), d.len()));
+        std::fs::write(&path, d).unwrap();
+        let r = Source::open(&path.to_string_lossy());
+        let _ = std::fs::remove_file(&path);
+        r
+    }
+
+    /// An FLV whose picture is a codec this build does not decode is refused by
+    /// the name of that codec, not as a file that is not an MP4.
+    #[test]
+    fn an_flv_whose_video_is_not_h264_is_refused_by_its_codec() {
+        let mut d = header();
+        // Frame type 1, codec 2: a Sorenson H.263 picture.
+        d.extend_from_slice(&tag(9, &[0x12, 0x00, 0x01, 0x02]));
+        match opened(&d) {
+            Err(OpenError::NotOurs(m)) => {
+                assert!(m.contains("Sorenson H.263"), "{m}");
+                assert!(m.contains("decodes H.264 video from an FLV"), "{m}");
+            }
+            other => panic!("a file whose video is H.263 must be refused by name: {:?}", other.map(|_| ())),
+        }
+    }
+
+    /// An FLV with no video tag has no picture to read, and that is said as
+    /// itself.
+    #[test]
+    fn an_flv_with_no_video_stream_says_so() {
+        let mut d = header();
+        d.extend_from_slice(&tag(8, &[0xaf, 0, 0x12, 0x08]));
+        match opened(&d) {
+            Err(OpenError::Broken(m)) => assert!(m.contains("carries no video stream"), "{m}"),
+            other => panic!("an flv with no video stream must say so: {:?}", other.map(|_| ())),
+        }
+    }
+
+    /// An FLV that carries H.264 pictures but no sequence header has its
+    /// parameter sets nowhere in the file, so nothing can be decoded from it and
+    /// the file says why.
+    #[test]
+    fn an_flv_with_no_sequence_header_says_what_is_missing() {
+        let mut d = header();
+        d.extend_from_slice(&tag(9, &[0x17, 1, 0, 0, 0, 0, 0, 0, 2, 0x09, 0xf0]));
+        match opened(&d) {
+            Err(OpenError::Broken(m)) => {
+                assert!(m.contains("no AVC sequence header"), "{m}");
+                assert!(m.contains("parameter sets"), "{m}");
+            }
+            other => panic!("an flv with no sequence header must say so: {:?}", other.map(|_| ())),
+        }
     }
 }

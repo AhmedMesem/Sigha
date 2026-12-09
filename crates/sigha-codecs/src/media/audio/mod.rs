@@ -331,6 +331,14 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
         return avi_source(&d);
     }
+    // An FLV keeps its sound the same way an AVI does: the frames are bare
+    // inside tags, with the AAC configuration in a tag of its own, so no
+    // decoder can start on the file as it stands.
+    if crate::media::container::flv::detect(&head[..n]) {
+        let d = std::fs::read(path)
+            .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
+        return flv_source(&d);
+    }
     if looks_like_ogg(&head[..n]) {
         let d = std::fs::read(path)
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
@@ -394,6 +402,66 @@ fn avi_source(d: &[u8]) -> Result<Box<dyn Source>> {
         }
         tag => err(format!(
             "avi: the sound in this file is format 0x{tag:04x}, and this build decodes AAC and MP3 out of an AVI"
+        )),
+    }
+}
+
+/// The sound track of an FLV, decoded.
+///
+/// An FLV states its sound format in each audio tag and stores the frames bare
+/// after it, with the AAC configuration arriving as a tag of its own, so the
+/// bytes in the file are not a stream any decoder here can start on: MP3 frames
+/// describe themselves and are handed over as they are, and raw AAC frames are
+/// given the ADTS header the configuration describes.
+fn flv_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let demux = crate::media::container::flv::read(d)?;
+    let Some(index) = demux
+        .streams
+        .iter()
+        .position(|s| s.kind == crate::media::container::flv::Kind::Audio)
+    else {
+        return err("flv: this file has no sound track, so there is nothing to cut");
+    };
+    let a = &demux.streams[index];
+    let frames = || demux.packets.iter().filter(move |p| p.stream == index);
+    match a.codec_id {
+        2 | 14 => {
+            let mut all = Vec::new();
+            for p in frames() {
+                all.extend_from_slice(&p.data);
+            }
+            if all.is_empty() {
+                return err("flv: the sound track carries no frames");
+            }
+            let b = mp3::decode(&all)?;
+            let n = b.frames();
+            let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
+                .with_total_frames(n as u64);
+            let nch = b.stream.channels().max(1) as usize;
+            Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch }))
+        }
+        10 => {
+            if a.sample_rate == 0 || a.channels == 0 {
+                return err("flv: the AAC configuration states no sample rate or no channels");
+            }
+            let mut adts = Vec::new();
+            for p in frames() {
+                adts.extend(aac_enc::adts_frame(&p.data, 2, a.sample_rate, a.channels)?);
+            }
+            if adts.is_empty() {
+                return err("flv: the sound track carries no frames");
+            }
+            let pcm = aac_dec::decode_to_pcm16(&adts)?;
+            let ints: Vec<i32> = pcm.samples.iter().map(|&s| s as i32).collect();
+            let b = int_block(pcm.sample_rate, pcm.channels, 16, ints)?;
+            let n = b.frames();
+            let f2 = b.stream.with_total_frames(n as u64);
+            let nch = b.stream.channels().max(1) as usize;
+            Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch }))
+        }
+        other => err(format!(
+            "flv: the sound in this file is {}, and this build decodes AAC and MP3 out of an FLV",
+            crate::media::container::flv::audio_label(other)
         )),
     }
 }
