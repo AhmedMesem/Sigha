@@ -1,0 +1,54 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 835 >>
+stream
+0.6 w 72.00 640.00 m 72.00 692.00 l S
+0.6 w 180.00 640.00 m 180.00 692.00 l S
+0.6 w 288.00 640.00 m 288.00 692.00 l S
+0.6 w 396.00 640.00 m 396.00 692.00 l S
+0.6 w 504.00 640.00 m 504.00 692.00 l S
+0.6 w 72.00 640.00 m 504.00 640.00 l S
+0.6 w 72.00 666.00 m 504.00 666.00 l S
+0.6 w 72.00 692.00 m 504.00 692.00 l S
+BT /F1 10 Tf 76.00 675.00 Td (HEAD 1) Tj ET
+BT /F1 10 Tf 184.00 675.00 Td (HEAD 2) Tj ET
+BT /F1 10 Tf 292.00 675.00 Td (HEAD 3) Tj ET
+BT /F1 10 Tf 400.00 675.00 Td (HEAD 4) Tj ET
+BT /F1 10 Tf 76.00 649.00 Td (BODY 1) Tj ET
+BT /F1 10 Tf 292.00 649.00 Td (BODY 3) Tj ET
+BT /F1 10 Tf 400.00 649.00 Td (BODY 4) Tj ET
+BT /F1 10 Tf 72.00 600.00 Td (1. list item 1) Tj ET
+BT /F1 10 Tf 72.00 584.00 Td (2. list item 2) Tj ET
+BT /F1 10 Tf 72.00 568.00 Td (3. list item 3) Tj ET
+BT /F1 10 Tf 72.00 552.00 Td (4. list item 4) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000001137 00000 n 
+0000001234 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1333
+%%EOF

@@ -193,7 +193,6 @@ generated from.
 
    a. Five documents from pdf.js
       Files:   fixtures/pdf-tables/issue1249.pdf
-               fixtures/pdf-tables/issue20324.pdf
                fixtures/pdf-tables/issue16500.pdf
                fixtures/pdf-tables/bug2014080.pdf
                fixtures/pdf-tables/issue20489.pdf
