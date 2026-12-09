@@ -1183,7 +1183,14 @@ pub struct Demo {
     /// file will land.
     new_file: Option<NewFile>,
     
-    docx_para: Option<crate::wui::docx_para::Editor>,
+    /// The docx edit surface, when a document is open for editing: the
+    /// document itself, with the caret in it and the format's tools in the
+    /// toolbar. One surface at a time, because there is one keyboard.
+    docx_view: Option<crate::wui::docx_view::DocxView>,
+    /// Why the last Edit press could not open a document, with the path it
+    /// was pressed on. The status line says it; a row that says "no editor"
+    /// for a format that has one would be the window lying about itself.
+    edit_error: Option<(String, String)>,
     
     float_scroll: f32,
     
@@ -1613,7 +1620,6 @@ enum CtxItem {
     View,
     Save,
     
-    Paragraph,
     /// Make a file in the folder new files land in. It is a folder's item
     /// rather than a file's: a folder is where a new file belongs, and the
     /// menu on a file is about the file it is on.
@@ -1635,13 +1641,7 @@ const CTX_LISTS: &[(CtxTarget, bool, &[CtxItem])] = &[
     (
         CtxTarget::File,
         true,
-        &[
-            CtxItem::Convert,
-            CtxItem::Info,
-            CtxItem::View,
-            CtxItem::Save,
-            CtxItem::Paragraph,
-        ],
+        &[CtxItem::Convert, CtxItem::Info, CtxItem::View, CtxItem::Save],
     ),
     
     (CtxTarget::Folder, false, &[CtxItem::NewFile, CtxItem::Info]),
@@ -1933,7 +1933,8 @@ impl Demo {
             ctx: None,
             float_open: None,
             new_file: None,
-            docx_para: None,
+            docx_view: None,
+            edit_error: None,
             float_scroll: 0.0,
             float_fh: std::cell::Cell::new(FLOAT_H),
             pick_scroll: std::cell::Cell::new(0.0),
@@ -2173,15 +2174,52 @@ impl Demo {
                     d.open_ctx_at(900.0, 430.0, CtxTarget::File, file);
                 }
                 
-                "para" => {
+                // The document itself as the editor, with the caret in it and
+                // the docx tools in the toolbar: the frame a person sees when
+                // they press Edit.
+                "edit" => {
                     let demo_dir = demo_dir();
                     let _ = std::fs::create_dir_all(&demo_dir);
                     seed_demo_files(&demo_dir);
-                    let path = demo_dir.join(DEMO_NAMES[0]);
-                    d.files.push(d.entry(&path));
+                    // A document named on the command line is the one to edit,
+                    // which is what a frame of a real file needs.
+                    let path = demo_doc().unwrap_or_else(|| demo_dir.join(DEMO_NAMES[0]));
+                    if !d.files.iter().any(|f| f.path == path) {
+                        d.files.push(d.entry(&path));
+                    }
                     d.selected = vec![d.files.len() - 1];
-                    d.set_editing(true);
-                    d.open_paragraph_editor(&path.to_string_lossy());
+                    d.begin_edit(&path);
+                }
+                
+                // The same editor after a person has typed in it: a frame of a
+                // caret sitting still proves the document is on screen, not that
+                // a keystroke reaches it. The word in the middle is bold because
+                // it was typed with the bold button on, which is the toolbar
+                // acting on the run under the caret.
+                "edit_typed" => {
+                    let demo_dir = demo_dir();
+                    let _ = std::fs::create_dir_all(&demo_dir);
+                    seed_demo_files(&demo_dir);
+                    let path = demo_doc().unwrap_or_else(|| demo_dir.join(DEMO_NAMES[0]));
+                    if !d.files.iter().any(|f| f.path == path) {
+                        d.files.push(d.entry(&path));
+                    }
+                    d.selected = vec![d.files.len() - 1];
+                    d.begin_edit(&path);
+                    if let Some(view) = d.edit_view() {
+                        for ch in "Q4 numbers ".chars() {
+                            view.handle(&Event::Text(ch), false, false);
+                        }
+                        // Bold is a property of a run, so the word is selected
+                        // first and the toolbar's B is what changes it: the
+                        // frame then shows a typed word, a bold word and the
+                        // button lit because the caret is inside it.
+                        for _ in 0..7 {
+                            view.handle(&Event::Key { key: Key::Left, pressed: true }, false, true);
+                        }
+                        view.handle(&Event::Text('b'), true, false);
+                        view.handle(&Event::Key { key: Key::Right, pressed: true }, false, false);
+                    }
                 }
                 
                 "folderlist" => {
@@ -2576,22 +2614,84 @@ impl Demo {
         }
     }
 
-    /// Edit is only real where an editor exists, which today is the paragraph
-    /// editor over a docx. Any other format opens in view mode and carries the
-    /// list's own "not available" line, so the action never claims an editor it
-    /// does not have.
+    /// Edit is only real where an editor exists, which today is a docx. It opens
+    /// in place: the document itself is the editor, the caret is in it, and the
+    /// format's tools are in the toolbar. Any other format opens in view mode
+    /// and carries the list's own "not available" line, so the action never
+    /// claims an editor it does not have.
     fn begin_edit(&mut self, path: &std::path::Path) {
         let docx = crate::util::ext_of(&path.to_string_lossy()).eq_ignore_ascii_case("docx");
         let Some(i) = self.files.iter().position(|f| f.path == path) else {
             return;
         };
-        if docx {
-            self.files[i].editing = true;
-            self.files[i].no_editor = false;
-            let p = path.to_string_lossy().into_owned();
-            self.open_paragraph_editor(&p);
-        } else {
+        if !docx {
             self.files[i].no_editor = true;
+            return;
+        }
+        let p = path.to_string_lossy().into_owned();
+        // A document already open keeps the surface it has, unsaved edits and
+        // all: leaving the editor and coming back to it is not a reason to
+        // throw away what was typed.
+        let reopen = self.docx_view.as_ref().map(|v| v.path() != p).unwrap_or(true);
+        if reopen {
+            match crate::wui::docx_view::DocxView::open(&p, self.ui_lang, self.flow()) {
+                Ok(view) => {
+                    self.docx_view = Some(view);
+                    self.edit_error = None;
+                }
+                Err(why) => {
+                    self.files[i].editing = false;
+                    self.files[i].no_editor = false;
+                    self.edit_error = Some((p.clone(), why));
+                    return;
+                }
+            }
+        }
+        self.files[i].editing = true;
+        self.files[i].no_editor = false;
+        self.open_tab(&p);
+    }
+
+    /// Whether this path is the document being edited.
+    fn is_editing(&self, path: &str) -> bool {
+        self.files
+            .iter()
+            .any(|f| f.editing && f.path.to_string_lossy() == path)
+    }
+
+    /// The surface that has the keyboard: the one whose document is the one on
+    /// screen. A document left for the list keeps its edits and gives up the
+    /// keys.
+    fn edit_view(&self) -> Option<crate::wui::docx_view::DocxView> {
+        let view = self.docx_view.clone()?;
+        if Some(view.path()) == self.shown_document().as_deref() && self.is_editing(view.path()) {
+            Some(view)
+        } else {
+            None
+        }
+    }
+
+    /// Write the document being edited, and forget what the window knew about
+    /// the file so the next look at it is a look at what was just written.
+    fn save_docx(&mut self, view: &crate::wui::docx_view::DocxView) {
+        if view.save().is_ok() {
+            let path = view.path().to_string();
+            self.previews.borrow_mut().forget(&path);
+        }
+    }
+
+    /// Leave the document without writing it. The surface keeps the edits it
+    /// has and the status line keeps saying they are unsaved: nothing is lost
+    /// by looking at the list, and nothing is written behind the person's back.
+    fn leave_edit(&mut self) {
+        if let Some(view) = self.docx_view.as_ref() {
+            view.stay();
+            let path = view.path().to_string();
+            for f in self.files.iter_mut() {
+                if f.path.to_string_lossy() == path {
+                    f.editing = false;
+                }
+            }
         }
     }
 
@@ -3420,13 +3520,18 @@ impl Demo {
         let same_drop = self.in_drop_batch;
         self.in_drop_batch = matches!(event, Event::FileDrop { .. });
         
-        if self.docx_para.is_some() {
-            let mut ed = self.docx_para.take().expect("just checked");
-            let used = ed.handle(event);
-            if !ed.wants_close() {
-                self.docx_para = Some(ed);
+        // A document being edited takes the keyboard before the list does: the
+        // caret is in the document, so every printable key and every editing
+        // key belongs to it. The surface answers whether it took the event, so
+        // a key it does not know still reaches the window.
+        if let Some(view) = self.edit_view() {
+            let used = view.handle(event, self.ctrl, self.shift);
+            if view.take_save_request() {
+                self.save_docx(&view);
             }
-            
+            if view.wants_close() {
+                self.leave_edit();
+            }
             if used {
                 return;
             }
@@ -3645,6 +3750,14 @@ impl Demo {
                     self.grip_drag = Some((*x, self.sb_w_now.get()));
                     return;
                 }
+                // A press in the document being edited puts the caret where the
+                // pointer is. It is a press on the document and not on the
+                // window, so it does not promote the preview or move the focus.
+                if let Some(view) = self.edit_view() {
+                    if view.over(*x, *y) && view.press(*x, *y, self.shift) {
+                        return;
+                    }
+                }
                 let id = self.hit_at(*x, *y);
                 if id == Some(ID_PANE_DIVIDER) {
                     self.divider_drag = true;
@@ -3724,6 +3837,11 @@ impl Demo {
                 if self.picker_list_at(self.pointer) {
                     self.scroll_picker(*dy * PICK_ROW_STEP);
                     return;
+                }
+                if let Some(view) = self.edit_view() {
+                    if view.over(self.pointer.0, self.pointer.1) && view.wheel(*dy) {
+                        return;
+                    }
                 }
                 if hit == Some(ID_PREVIEW) || hit == Some(ID_PREVIEW_B) {
                     
@@ -3940,15 +4058,19 @@ impl Demo {
     fn click(&mut self, id: u64) {
         let was_open = self.dd_open.take();
         
-        if self.docx_para.is_some() {
-            let mut ed = self.docx_para.take().expect("just checked");
-            if !ed.click(id) && id == ID_BACK {
-                ed.close();
+        // The docx toolbar is the format's own, so its buttons are answered by
+        // the surface before the window's match below sees the id.
+        if let Some(view) = self.docx_view.clone() {
+            if id == crate::wui::docx_view::ID_LEAVE {
+                self.leave_edit();
+                return;
             }
-            if !ed.wants_close() {
-                self.docx_para = Some(ed);
+            if view.press_button(id) {
+                if view.take_save_request() {
+                    self.save_docx(&view);
+                }
+                return;
             }
-            return;
         }
         match id {
             ID_DD_SCRIM => {}
@@ -4034,8 +4156,6 @@ impl Demo {
                     self.new_file = None;
                 } else if self.browser_active {
                     self.close_browser();
-                } else if self.docx_para.is_some() {
-                    self.docx_para = None;
                 } else if self.float_open.is_some() {
                     self.float_open = None;
                 } else {
@@ -5955,6 +6075,42 @@ impl Demo {
         })
     }
 
+    /// A toolbar button whose face is a widget rather than a letter: the same
+    /// box, the same focus ring and the same hover the letter buttons get.
+    fn tool_button(&self, id: u64, enabled: bool, on: bool, face: Box<dyn Widget>) -> Box<dyn Widget> {
+        let face_rgb = icon_face(icon_state(enabled, on, self.hot(id)));
+        let fill = match face_rgb.fill {
+            Some(c) => solid(c),
+            None => [0.0, 0.0, 0.0, 0.0],
+        };
+        boxed(Hit {
+            id,
+            child: boxed(Sized {
+                w: 24.0,
+                h: 24.0,
+                child: boxed(Container {
+                    ring_alpha: 1.0,
+                    ring: if enabled && self.focus == Some(id) {
+                        Some(rgb_of(theme::FOCUS_RING))
+                    } else {
+                        None
+                    },
+                    color: fill,
+                    padding: 0.0,
+                    fill_h: true,
+                    radius: 8.0,
+                    child: boxed(Row {
+                        spacing: 0.0,
+                        rtl: self.flow(),
+                        fill_w: true,
+                        center: true,
+                        children: vec![face],
+                    }),
+                }),
+            }),
+        })
+    }
+
     fn tab_section(&self, w: f32, small: bool) -> Box<dyn Widget> {
         if self.tabs.is_empty() {
             return boxed(Gap(0.0));
@@ -7214,6 +7370,21 @@ measured: None,
         }
         
         let path: &str = self.path_of(tab);
+        // A document open for editing is drawn by its own surface, in the place
+        // the document was: the text is the document, the caret is in it, and
+        // the preview's card belongs to the reader, not to the editor.
+        if let Some(view) = self.docx_view.as_ref() {
+            if view.path() == path && self.is_editing(path) {
+                return boxed(Sized {
+                    w,
+                    h,
+                    child: boxed(Hit {
+                        id: crate::wui::docx_view::ID_AREA,
+                        child: boxed(view.clone()),
+                    }),
+                });
+            }
+        }
         let card_w = (w - 48.0).min(720.0);
         
         let card_h = (h - 48.0).max(240.0);
@@ -7876,33 +8047,34 @@ measured: None,
                 self.float_scroll = 0.0;
             }
             CtxItem::Edit => {
-                self.set_editing(true);
                 self.close_ctx();
+                let path = self
+                    .subject_file()
+                    .and_then(|i| self.files.get(i))
+                    .map(|f| f.path.clone());
+                if let Some(path) = path {
+                    self.begin_edit(&path);
+                }
             }
             CtxItem::Info => {
                 self.close_ctx();
                 self.float_open = Some(2);
             }
             CtxItem::View => {
-                self.set_editing(false);
                 self.close_ctx();
+                self.leave_edit();
             }
             
-            CtxItem::Save => self.close_ctx(),
+            CtxItem::Save => {
+                self.close_ctx();
+                if let Some(view) = self.docx_view.clone() {
+                    self.save_docx(&view);
+                }
+            }
             
             CtxItem::NewFile => {
                 self.close_ctx();
                 self.open_new_file();
-            }
-            CtxItem::Paragraph => {
-                self.close_ctx();
-                let path = self
-                    .subject_file()
-                    .and_then(|i| self.files.get(i))
-                    .map(|f| f.path.to_string_lossy().into_owned());
-                if let Some(path) = path {
-                    self.open_paragraph_editor(&path);
-                }
             }
         }
     }
@@ -7915,7 +8087,6 @@ measured: None,
             CtxItem::Info => t.details_word.to_string(),
             CtxItem::View => t.view_word.to_string(),
             CtxItem::Save => t.save_word.to_string(),
-            CtxItem::Paragraph => crate::wui::docx_para::title(self.ui_lang).to_string(),
             CtxItem::NewFile => t.new_file_word.to_string(),
         }
     }
@@ -7923,18 +8094,6 @@ measured: None,
     fn editing_now(&self) -> bool {
         self.subject_file()
             .map_or(false, |i| self.files.get(i).map_or(false, |f| f.editing))
-    }
-
-    pub(crate) fn open_paragraph_editor(&mut self, path: &str) {
-        self.docx_para = Some(crate::wui::docx_para::Editor::open(path, self.ui_lang, self.flow()));
-    }
-
-    fn set_editing(&mut self, on: bool) {
-        if let Some(i) = self.subject_file() {
-            if let Some(f) = self.files.get_mut(i) {
-                f.editing = on;
-            }
-        }
     }
 
     fn float_viewport(&self, fh: f32, pad: f32) -> f32 {
@@ -8876,6 +9035,11 @@ measured: None,
         if self.focus_mode {
             return boxed(Gap(0.0));
         }
+        // The toolbar belongs to the format that is open. A docx being edited
+        // gets the docx tools; everything else keeps the window's own.
+        if let Some(view) = self.edit_view() {
+            return self.docx_toolbar(w, &view);
+        }
         // The toolbar carries the actions and nothing else: the open file's name
         // belongs to the bar above it, which is the window's identity and the
         // one place it survives a resize.
@@ -8884,6 +9048,92 @@ measured: None,
             kids.push(self.icon_button(ID_SPLIT, "split", true, self.split));
         }
         kids.push(hspace(12.0));
+        boxed(Column {
+            spacing: 0.0,
+            fill_w: true,
+            children: vec![
+                boxed(Sized {
+                    w,
+                    h: TOOLBAR_H - 1.0,
+                    child: boxed(Inset {
+                        left: 0.0,
+                        top: 8.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                        child: boxed(Row {
+                            spacing: 0.0,
+                            rtl: self.flow(),
+                            fill_w: true,
+                            center: true,
+                            children: kids,
+                        }),
+                    }),
+                }),
+                boxed(Sized {
+                    w,
+                    h: 1.0,
+                    child: boxed(Fill {
+                        w,
+                        h: 1.0,
+                        rgb: rgb_of(theme::BORDER_SUBTLE),
+                        alpha: 0.45,
+                        radius: 0.0,
+                    }),
+                }),
+            ],
+        })
+    }
+
+    /// The docx toolbar: the tools of the format that is open, and nothing
+    /// else. Bold, italic and underline are lit from the style at the caret, so
+    /// the bar says what the next letter will look like rather than what the
+    /// last button pressed was.
+    fn docx_toolbar(&self, w: f32, view: &crate::wui::docx_view::DocxView) -> Box<dyn Widget> {
+        use crate::wui::docx_view as dv;
+        let style = view.caret_style();
+        let mut kids: Vec<Box<dyn Widget>> = vec![hspace(12.0)];
+        kids.push(boxed(Text::new(self.t().edit_word, 12.0, rgb_of(theme::TEXT_SECONDARY))));
+        kids.push(hspace(12.0));
+        kids.push(self.icon_button(dv::ID_BOLD, "B", true, style.bold));
+        kids.push(hspace(4.0));
+        kids.push(self.icon_button(dv::ID_ITALIC, "I", true, style.italic));
+        kids.push(hspace(4.0));
+        kids.push(self.icon_button(dv::ID_UNDERLINE, "U", true, style.underline));
+        kids.push(hspace(12.0));
+        kids.push(self.tool_button(dv::ID_UNDO, true, false, boxed(crate::wui::docx_view::UndoIcon {
+            rgb: rgb_of(theme::TEXT_SECONDARY),
+        })));
+        kids.push(hspace(4.0));
+        let mut save = Button::new(dv::ID_SAVE, self.t().save_word);
+        save.bg = rgb_of(theme::ACCENT_PRIMARY);
+        save.fg = [255, 255, 255];
+        save.px = 12.0;
+        kids.push(boxed(save));
+        kids.push(hspace(4.0));
+        let mut leave = Button::new(dv::ID_LEAVE, self.t().view_word);
+        leave.bg = rgb_of(theme::BG_SUNKEN);
+        leave.fg = rgb_of(theme::TEXT_PRIMARY);
+        leave.px = 12.0;
+        kids.push(boxed(leave));
+        // What the document has to say about the last thing that happened to
+        // it: saved, unsaved, or why an edit was refused.
+        let notice = {
+            let said = view.notice();
+            if said.is_empty() && view.dirty() {
+                self.t().edit_unsaved.to_string()
+            } else {
+                said
+            }
+        };
+        if !notice.is_empty() {
+            let rgb = if view.notice_is_error() {
+                rgb_of(theme::STATE_ERROR_ON_SELECTED)
+            } else {
+                rgb_of(theme::TEXT_SECONDARY)
+            };
+            kids.push(hspace(12.0));
+            kids.push(boxed(Text::new(&notice, 12.0, rgb)));
+        }
         boxed(Column {
             spacing: 0.0,
             fill_w: true,
@@ -8962,6 +9212,29 @@ measured: None,
             }
             let (word, rgb) = self.file_status(tab, true);
             parts.push((word, rgb, false));
+            if let Some((bad_path, why)) = self.edit_error.as_ref() {
+                if bad_path == &path {
+                    parts.push((why.clone(), rgb_of(theme::STATE_ERROR_ON_SELECTED), false));
+                }
+            }
+            if let Some(view) = self.docx_view.as_ref() {
+                if view.path() == path {
+                    let said = view.notice();
+                    let line = if said.is_empty() && view.dirty() {
+                        self.t().edit_unsaved.to_string()
+                    } else {
+                        said
+                    };
+                    if !line.is_empty() {
+                        let rgb = if view.notice_is_error() {
+                            rgb_of(theme::STATE_ERROR_ON_SELECTED)
+                        } else {
+                            rgb_of(theme::TEXT_SECONDARY)
+                        };
+                        parts.push((line, rgb, false));
+                    }
+                }
+            }
         }
         // A line drawn without its script is not a clean line, and the person
         // looking at the window is the one who has to know: the status bar is
@@ -9612,13 +9885,6 @@ measured: None,
         self.fit_term(engine);
         self.frames_seen = self.frames_seen.saturating_add(1);
         
-        if let Some(ed) = self.docx_para.as_mut() {
-            if ed.take_dirty() {
-                let path = ed.path().to_string();
-                self.previews.borrow_mut().forget(&path);
-            }
-        }
-        
         if let Some(rows) = self.pending_scroll {
             if self.trace_input {
                 println!(
@@ -9836,22 +10102,6 @@ measured: None,
         }
 
         
-        if self.docx_para.is_some() {
-            let (ecmds, ehits, euploads) = {
-                let ed = self.docx_para.as_ref().expect("just checked");
-                ed.render(engine, sink, scale, size)
-            };
-            cmds.extend(ecmds);
-            uploads += euploads;
-            
-            let mut h = base_hits;
-            h.push((ID_BACK, (0.0, 0.0, size.0, size.1)));
-            h.extend(ehits);
-            self.hits = h;
-            self.frames_rendered += 1;
-            self.last_secs = now_secs;
-            return (cmds, uploads);
-        }
         if self.float_open.is_some() {
             cmds.push(Cmd::Rect {
                 x: 0.0,
@@ -11284,16 +11534,34 @@ mod start_screen_tests {
         assert_ne!(recent_label(a), recent_label(b));
     }
 
-    // Edit is only real where an editor exists. A docx opens the paragraph
-    // editor and enters edit mode; anything else opens in view mode and carries
-    // the list's own "not available" line instead of an editor that cannot edit.
+    // A docx, written the way the window would write one: the three parts a
+    // WordprocessingML package needs and nothing else.
+    fn write_docx(path: &std::path::Path, body: &str) {
+        const CT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+        const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+        );
+        let bytes = sigha_formats::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+        ])
+        .unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    // Edit is only real where an editor exists. A docx opens in place, with the
+    // document itself as the editor; anything else opens in view mode and
+    // carries the list's own "not available" line instead of an editor that
+    // cannot edit.
     #[test]
     fn edit_is_real_for_docx_and_says_so_for_anything_else() {
         let dir = std::env::temp_dir().join(format!("sigha-edit-intent-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let docx = dir.join("a.docx");
         let other = dir.join("b.txt");
-        std::fs::write(&docx, b"PK\x03\x04fixture").unwrap();
+        write_docx(&docx, "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
         std::fs::write(&other, b"text").unwrap();
 
         let mut d = Demo::new();
@@ -11301,13 +11569,73 @@ mod start_screen_tests {
         d.begin_edit(&docx);
         let i = d.files.iter().position(|f| f.path == docx).expect("the docx is in the list");
         assert!(d.files[i].editing, "a docx enters edit mode");
-        assert!(d.docx_para.is_some(), "and the paragraph editor opens over it");
+        let view = d.docx_view.as_ref().expect("and the document itself is the editor");
+        assert_eq!(view.text(), "alpha", "the editor holds the document's own text");
+        assert_eq!(d.edit_view().as_ref().map(|v| v.path().to_string()), Some(docx.to_string_lossy().into_owned()), "and it is the surface that has the keyboard");
 
         in_list(&mut d, &other);
         d.begin_edit(&other);
         let j = d.files.iter().position(|f| f.path == other).expect("the text file is in the list");
         assert!(!d.files[j].editing, "no editor for the format means no edit mode");
         assert!(d.files[j].no_editor, "and the row carries the line that says so");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A keystroke in the document is a change to the document. This is the
+    // whole point of the surface, so it is checked through the window's own
+    // handle rather than by calling the model: the key has to reach the editor
+    // from the window, and Ctrl+S has to write the file.
+    #[test]
+    fn a_key_typed_in_the_document_reaches_the_model_and_ctrl_s_writes_it() {
+        let dir = std::env::temp_dir().join(format!("sigha-edit-keys-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let docx = dir.join("keys.docx");
+        write_docx(&docx, "<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p>");
+        let path = docx.to_string_lossy().into_owned();
+
+        let mut d = Demo::new();
+        in_list(&mut d, &docx);
+        d.begin_edit(&docx);
+        d.handle(&Event::Text('X'));
+        let view = d.docx_view.as_ref().expect("the editor is open");
+        assert_eq!(view.text(), "Xalpha\nbeta", "the letter landed where the caret was");
+        assert_eq!(view.caret(), crate::docx_edit::Pos { para: 0, char_off: 1 });
+        assert!(view.dirty(), "and the document knows it is not written yet");
+
+        d.ctrl = true;
+        d.handle(&Event::Text('s'));
+        d.ctrl = false;
+        assert!(!d.docx_view.as_ref().expect("still open").dirty(), "Ctrl+S wrote the document");
+        let on_disk = crate::docx_edit::paragraph_text(&path, 0).expect("the file still reads");
+        assert_eq!(on_disk, "Xalpha", "and what is on disk is what was typed");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Escape leaves the document without writing it, and the text that was
+    // typed is still there when the editor is opened again: leaving a document
+    // is not the same as throwing the edit away.
+    #[test]
+    fn escape_leaves_the_document_and_keeps_what_was_typed() {
+        let dir = std::env::temp_dir().join(format!("sigha-edit-escape-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let docx = dir.join("esc.docx");
+        write_docx(&docx, "<w:p><w:r><w:t>alpha</w:t></w:r></w:p>");
+        let path = docx.to_string_lossy().into_owned();
+
+        let mut d = Demo::new();
+        in_list(&mut d, &docx);
+        d.begin_edit(&docx);
+        d.handle(&Event::Text('Y'));
+        d.handle(&Event::Key { key: Key::Escape, pressed: true });
+        assert!(d.edit_view().is_none(), "the keyboard is back with the window");
+        assert_eq!(crate::docx_edit::paragraph_text(&path, 0).unwrap(), "alpha", "and nothing was written behind the person's back");
+
+        d.begin_edit(&docx);
+        let view = d.docx_view.as_ref().expect("the editor is open again");
+        assert_eq!(view.text(), "Yalpha", "the unsaved edit is still there");
+        assert!(view.dirty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

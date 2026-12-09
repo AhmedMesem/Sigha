@@ -148,6 +148,9 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("{qualified} ({n})", NAMED),
     ("{cur} {word}", JOINED),
     ("الفاتورة 2026.pdf", SAMPLE),
+    // The demo's edit scene types this into the document it opens, so the words
+    // on screen are the file's, not the window's.
+    ("Q4 numbers ", SAMPLE),
     ("unknown error", FALLBACK),
     ("echo hello from the terminal", SHELL_INPUT),
     ("# term grid {rows}x{cols}\n", CONSOLE),

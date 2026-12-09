@@ -9,7 +9,7 @@ mod audit;
 mod i18n_tests;
 pub mod recents;
 pub mod demo;
-pub mod docx_para;
+pub mod docx_view;
 pub mod fileicon;
 pub mod fileicon_data;
 pub mod fs_tree;

@@ -346,8 +346,10 @@ impl Widget for Text {
 
 // One run of text on one line, shaped and drawn from its top left corner. A
 // paragraph on several lines and a single line both come through here, so a
-// line is drawn the same way whichever widget it came from.
-fn paint_run(
+// line is drawn the same way whichever widget it came from. The docx edit
+// surface draws its own lines and comes through here too, which is why it is
+// reachable from the module next door rather than private to this one.
+pub(crate) fn paint_run(
     ctx: &mut Ctx,
     text: &str,
     dir: crate::base::bidi::Dir,
