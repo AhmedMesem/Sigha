@@ -7,7 +7,7 @@ pub fn sad_16x16(
     b_stride: usize,
     cap: i64,
 ) -> i64 {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(sigha_simd)]
     {
         if std::arch::is_x86_feature_detected!("sse2") {
             
@@ -49,7 +49,7 @@ pub fn scalar(
     sad
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(sigha_simd)]
 mod x86 {
     use std::arch::x86_64::*;
 
@@ -97,7 +97,7 @@ mod neon {
         b_off: usize,
         b_stride: usize,
         cap: i64,
-    ) -> i64 {
+    ) -> i64 { unsafe {
         let mut sad = 0i64;
         for y in 0..16 {
             let pa = a.as_ptr().add(a_off + y * a_stride);
@@ -116,5 +116,5 @@ mod neon {
             }
         }
         sad
-    }
+    }}
 }

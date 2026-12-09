@@ -1866,7 +1866,10 @@ mod typed_tests;
 #[cfg(test)]
 mod term_sel_tests;
 
-#[cfg(test)]
+// The clipboard reply these cases drive is the X11 one, so the module is only
+// there where that reply is: on macOS the import below names a module that was
+// configured out, and `--all-targets` is part of the gate on every platform.
+#[cfg(all(test, target_os = "linux"))]
 mod clip_tests;
 
 #[cfg(test)]

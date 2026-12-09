@@ -284,22 +284,9 @@ fn attn_row(
     ab: &mut [f32],
 ) {
     let sc = &mut scores[..=pos];
-    if crate::ocr::gemm::avx2_available() {
-        unsafe {
-            for (t, s) in sc.iter_mut().enumerate() {
-                let kb = &kc[t * kv_dim + kvh * hd..t * kv_dim + kvh * hd + hd];
-                *s = dot4_avx2(qh, kb) * inv_sqrt_hd;
-            }
-        }
-    } else {
-        for (t, s) in sc.iter_mut().enumerate() {
-            let kb = &kc[t * kv_dim + kvh * hd..t * kv_dim + kvh * hd + hd];
-            let mut acc = 0.0f32;
-            for d in 0..hd {
-                acc += qh[d] * kb[d];
-            }
-            *s = acc * inv_sqrt_hd;
-        }
+    for (t, s) in sc.iter_mut().enumerate() {
+        let kb = &kc[t * kv_dim + kvh * hd..t * kv_dim + kvh * hd + hd];
+        *s = dot_hd(qh, kb) * inv_sqrt_hd;
     }
     softmax_inplace(sc);
     for a in ab.iter_mut() {
@@ -307,16 +294,52 @@ fn attn_row(
     }
     for (t, &p) in sc.iter().enumerate() {
         let vb = &vc[t * kv_dim + kvh * hd..t * kv_dim + kvh * hd + hd];
-        if crate::ocr::gemm::avx2_available() {
-            unsafe { axpy_avx2(p, vb, ab) }
-        } else {
-            for d in 0..hd {
-                ab[d] += p * vb[d];
-            }
-        }
+        axpy_hd(p, vb, ab);
     }
 }
 
+/// One attention score: the vector kernel where this build has it, and the same
+/// sum taken in order where it does not.
+///
+/// The two are not equal to the last bit and cannot be: the vector kernel
+/// multiplies and adds in one instruction, so it rounds once where the loop
+/// rounds twice. That is the difference the vector path has always had against
+/// the scalar one, and it is why the scalar loop is the reference the tests
+/// compare to rather than a second opinion.
+fn dot_hd(qh: &[f32], kb: &[f32]) -> f32 {
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            // SAFETY: the two features dot4_avx2 is compiled for were just
+            // checked, and both slices are one head's width by construction.
+            return unsafe { dot4_avx2(qh, kb) };
+        }
+    }
+    let mut acc = 0.0f32;
+    for d in 0..qh.len() {
+        acc += qh[d] * kb[d];
+    }
+    acc
+}
+
+/// `y += p * x` over one head, the vector kernel where this build has it and the
+/// loop where it does not.
+fn axpy_hd(p: f32, x: &[f32], y: &mut [f32]) {
+    #[cfg(sigha_simd)]
+    {
+        if crate::ocr::gemm::avx2_available() {
+            // SAFETY: the two features axpy_avx2 is compiled for were just
+            // checked, and both slices are one head's width by construction.
+            unsafe { axpy_avx2(p, x, y) };
+            return;
+        }
+    }
+    for d in 0..x.len() {
+        y[d] += p * x[d];
+    }
+}
+
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     use std::arch::x86_64::*;
@@ -350,6 +373,7 @@ unsafe fn dot4_avx2(a: &[f32], b: &[f32]) -> f32 { unsafe {
     r
 }}
 
+#[cfg(sigha_simd)]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn axpy_avx2(p: f32, x: &[f32], y: &mut [f32]) { unsafe {
     use std::arch::x86_64::*;
