@@ -1,0 +1,10 @@
+chirp_aac.avi: the same chirp source encoded to AAC and muxed into AVI, which
+has no edit list and no encoder-delay field. Made 2026-12-09 by the external
+tool (ffmpeg):
+
+  cargo run -p harness --bin make_chirp -- /tmp/chirp.wav
+  ffmpeg -i /tmp/chirp.wav -c:a aac -b:a 128k chirp_aac.avi
+
+Expected, measured: 90,112 samples at offset -1024 against the source. The
+1,024 is the AAC encoder's delay, kept because the container states nothing;
+the reference decoder keeps the same 1,024 on the same file.

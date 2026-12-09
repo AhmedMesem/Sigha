@@ -1,0 +1,10 @@
+chirp_mp3.avi: the same chirp source encoded to MP3 and muxed into AVI, which
+stores bare MPEG frames and no LAME tag, so nothing in the file states the
+encoder's delay. Made 2026-12-09 by the external tool (ffmpeg):
+
+  cargo run -p harness --bin make_chirp -- /tmp/chirp.wav
+  ffmpeg -i /tmp/chirp.wav -c:a libmp3lame -b:a 128k chirp_mp3.avi
+
+Expected, measured: 89,327 samples at offset -576 against the source. The 576
+is the encoder's one-frame delay, kept because no tag states it; the decoder's
+own 529 is skipped and is why the count is 88,798 + 529 rather than 89,856.
