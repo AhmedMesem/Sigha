@@ -991,6 +991,12 @@ mod tests {
     /// error from inside a decoder that should never have seen the file. A false
     /// sync that parsed far enough could have decoded bytes into sound instead
     /// of failing.
+    /// What this test does not guard: the samples. Shifting every Layer II
+    /// sample by one leaves it green, because it asks whether the route reaches
+    /// the decoder and whether a Layer I file is refused by name, not what comes
+    /// out. The values are guarded by the reference row in
+    /// fixtures/audio/mp2.reference.table, which is where a decode that drifts
+    /// has to fail.
     #[test]
     fn a_layer_two_file_reaches_the_layer_two_decoder_and_a_layer_one_file_is_refused() {
         let dir = std::env::temp_dir();
