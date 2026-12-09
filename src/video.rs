@@ -565,6 +565,68 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 codec_delay_ns: 0,
             }));
         }
+        // An FLV states its sound format in each audio tag: AAC frames with the
+        // configuration in a tag of their own, or MP3 frames bare. A file with no
+        // audio tag needs nothing carried, and refusing it here would send the
+        // whole conversion to the external tool over a track that does not
+        // exist.
+        if crate::codecs::media::container::flv::detect(&bytes) {
+            let demux = crate::codecs::media::container::flv::read(&bytes)
+                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            let Some(index) = demux
+                .streams
+                .iter()
+                .position(|s| s.kind == crate::codecs::media::container::flv::Kind::Audio)
+            else {
+                return Ok(Sound::None);
+            };
+            let a = &demux.streams[index];
+            // MP3 in an FLV is the same case as MP3 in an AVI: this build
+            // decodes it, so it is decoded and encoded again into AAC.
+            if a.codec_id == 2 || a.codec_id == 14 {
+                return Ok(Sound::Reencode);
+            }
+            if a.codec_id != 10 {
+                return Err(Ours::NotOurs(format!(
+                    "the sound in {input} is {} and this build carries AAC only",
+                    a.label
+                )));
+            }
+            if a.config.is_empty() {
+                return Err(Ours::Failed(format!(
+                    "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
+                )));
+            }
+            if a.sample_rate == 0 || a.channels == 0 {
+                return Err(Ours::Failed(format!(
+                    "{input}: the AAC configuration states no sample rate or no channels"
+                )));
+            }
+            let frames: Vec<(Vec<u8>, u32)> = demux
+                .packets
+                .iter()
+                .filter(|p| p.stream == index)
+                .map(|p| (p.data.clone(), 1024u32))
+                .collect();
+            if frames.is_empty() {
+                return Err(Ours::Failed(format!("{input}: the AAC track carries no frames")));
+            }
+            return Ok(Sound::Carry(Carried {
+                frames,
+                spec: AudioSpec {
+                    sample_rate: a.sample_rate,
+                    channels: a.channels,
+                    asc: a.config.clone(),
+                    priming: 0,
+                },
+                // An FLV states no encoder delay anywhere in the file, so the
+                // stream is taken to start on its first frame. This is the one
+                // limit of the FLV path: a file whose AAC encoder primed the
+                // stream has that priming dropped, because the format has
+                // nowhere to state it and guessing one would move the sound.
+                codec_delay_ns: 0,
+            }));
+        }
         return Err(Ours::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
         )));
@@ -1448,6 +1510,76 @@ mod carried_sound_tests {
             "a .ts with no sound track must carry nothing"
         );
         let _ = std::fs::remove_file(&ts_path);
+    }
+
+    /// One FLV tag: its type, its timestamp in milliseconds, and its body,
+    /// with the size written before the body and again after it, which is the
+    /// shape every tag in a file has.
+    fn flv_tag(kind: u8, ms: u32, body: &[u8]) -> Vec<u8> {
+        let mut v = vec![kind];
+        let n = body.len() as u32;
+        v.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        v.extend_from_slice(&[(ms >> 16) as u8, (ms >> 8) as u8, ms as u8, (ms >> 24) as u8]);
+        v.extend_from_slice(&[0, 0, 0]);
+        v.extend_from_slice(body);
+        v.extend_from_slice(&(11 + n).to_be_bytes());
+        v
+    }
+
+    fn flv_header() -> Vec<u8> {
+        let mut v = vec![b'F', b'L', b'V', 1, 0x05];
+        v.extend_from_slice(&9u32.to_be_bytes());
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v
+    }
+
+    /// The sound of an FLV is carried the way the sound of an AVI and a
+    /// transport stream is: the configuration tag is the config, and the frame
+    /// tags are the frames. The defect this pins: an .flv was refused with
+    /// "not an MP4", so a conversion out of one went to the external tool over
+    /// a sound track this build can read.
+    #[test]
+    fn the_sound_in_an_flv_is_carried_with_its_configuration() {
+        // AAC-LC, 44100 Hz, one channel.
+        let asc = vec![0x12u8, 0x08];
+        let mut d = flv_header();
+        let mut config = vec![0xaf, 0];
+        config.extend_from_slice(&asc);
+        d.extend_from_slice(&flv_tag(8, 0, &config));
+        for ms in [0u32, 23] {
+            d.extend_from_slice(&flv_tag(8, ms, &[0xaf, 1, 0x21, ms as u8, 0x00]));
+        }
+        let path = written("sound.flv", &d);
+        match carried_audio(&path).expect("an flv this build wrote is readable") {
+            Sound::Carry(c) => {
+                assert_eq!(c.spec.asc, asc, "the config carried is the one the file states");
+                assert_eq!(c.spec.sample_rate, 44100);
+                assert_eq!(c.spec.channels, 1);
+                assert_eq!(c.frames.len(), 2, "one frame tag in, one frame out");
+                assert_eq!(c.frames[0].0, vec![0x21, 0x00, 0x00], "the tag header is not part of the frame");
+                assert_eq!(c.frames[1].0, vec![0x21, 0x17, 0x00]);
+                // An FLV states no encoder delay anywhere, so nothing is
+                // claimed about one.
+                assert_eq!(c.codec_delay_ns, 0);
+            }
+            _ => panic!("a file with an AAC track must have its sound carried"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// An FLV with no audio tag has no sound, and a conversion of it must not
+    /// be sent to the external tool over a track that does not exist.
+    #[test]
+    fn an_flv_with_no_sound_tag_carries_nothing() {
+        let mut d = flv_header();
+        // A video tag holding an H.264 picture, and nothing else.
+        d.extend_from_slice(&flv_tag(9, 0, &[0x17, 1, 0, 0, 0, 0, 0, 0, 2, 0x09, 0xf0]));
+        let path = written("silent.flv", &d);
+        assert!(
+            matches!(carried_audio(&path).expect("an flv with no sound is readable"), Sound::None),
+            "an .flv with no audio tag must carry nothing"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 }
 

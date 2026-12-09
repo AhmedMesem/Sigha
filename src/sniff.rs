@@ -136,6 +136,13 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return s("video", "Matroska", "mkv");
     }
+    // An FLV is the three signature bytes, a version and a header length. The
+    // version is part of the test: a file that says version 2 is not a file
+    // this build reads, and it should be refused as an FLV it cannot read
+    // rather than sniffed as something else.
+    if b.len() >= 9 && b.starts_with(b"FLV") && b[3] == 1 {
+        return s("video", "FLV", "flv");
+    }
     if b.len() >= 12 && &b[4..8] == b"ftyp" {
         return s("video", "MP4", "mp4");
     }
