@@ -20,6 +20,7 @@ const USAGE: &str = concat!(
     "       a live stream is refused by name: it has no last frame to check, and a file this program cannot check is not one it will call whole\n",
     "SIGHA_BACKEND=vulkan|cpu pins a renderer; any other value, or a pinned backend that cannot start or is not the one drawing, exits 2\n",
     "       sigha --help prints this and exits 0; sigha --version prints the version and exits 0\n",
+    "       sigha --licenses prints the third-party notices this program carries and exits 0\n",
 );
 
 fn main() {
@@ -47,6 +48,12 @@ fn main() {
                 std::process::exit(0);
             }
             "--doctor" => std::process::exit(fileconv::doctor::run()),
+            // A bare exe carries no NOTICE beside it, so it has to be able to produce
+            // its own: the licence obligation travels with the binary, not with a zip.
+            "--licenses" => {
+                print!("{}", fileconv::notice::TEXT);
+                std::process::exit(0);
+            }
             "--mcp" => mcp = true,
             "--allow-direct-writes" => allow_direct_writes = true,
             "--root" => match args.next() {

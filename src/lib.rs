@@ -35,6 +35,7 @@ pub mod csv_read;
 pub mod md_read;
 pub mod matrix;
 pub mod mcp;
+pub mod notice;
 pub mod meta;
 pub mod model;
 pub mod ocr;
