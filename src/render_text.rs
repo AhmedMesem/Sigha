@@ -170,18 +170,25 @@ pub fn to_md(doc: &Doc) -> String {
                     .unwrap_or_else(|| rows.iter().map(|r| r.len()).max().unwrap_or(1))
                     .max(1);
                 
-                out.push_str("| ");
-                for c in 0..cols {
-                    let cell = header.as_ref().and_then(|h| h.get(c)).map(|s| s.text.as_str()).unwrap_or("");
-                    out.push_str(&esc_cell(cell));
-                    out.push_str(" | ");
+                // A sheet has no header row of its own, and inventing one
+                // says something about the data that the file never said. With
+                // no header the rows are written as they are, no separator
+                // row above them.
+                if header.is_some() {
+                    out.push_str("| ");
+                    for c in 0..cols {
+                        let cell =
+                            header.as_ref().and_then(|h| h.get(c)).map(|s| s.text.as_str()).unwrap_or("");
+                        out.push_str(&esc_cell(cell));
+                        out.push_str(" | ");
+                    }
+                    out.push('\n');
+                    out.push('|');
+                    for _ in 0..cols {
+                        out.push_str(" --- |");
+                    }
+                    out.push('\n');
                 }
-                out.push('\n');
-                out.push('|');
-                for _ in 0..cols {
-                    out.push_str(" --- |");
-                }
-                out.push('\n');
                 for r in rows {
                     out.push_str("| ");
                     for c in 0..cols {

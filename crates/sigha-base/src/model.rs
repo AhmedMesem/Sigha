@@ -164,10 +164,12 @@ impl Block {
         header: &Option<Vec<Cell>>,
         rows: &[Vec<Cell>],
     ) -> (Option<Vec<String>>, Vec<Vec<String>>) {
-        let head = header.as_ref().map(|h| h.iter().map(|c| c.text.clone()).collect());
+        let head = header
+            .as_ref()
+            .map(|h| h.iter().map(|c| shown_number(&c.text)).collect());
         let body = rows
             .iter()
-            .map(|r| r.iter().map(|c| c.text.clone()).collect())
+            .map(|r| r.iter().map(|c| shown_number(&c.text)).collect())
             .collect();
         (head, body)
     }
@@ -263,4 +265,34 @@ impl Doc {
         }
         n
     }
+}
+
+/// A number a person can read. A stored double printed to its last bit is not a
+/// value anybody wrote on purpose: `0.93827160493827155` is 93.8% in the sheet,
+/// and six significant digits is as much of it as a table needs. Anything that
+/// is not a plain decimal number comes back untouched.
+pub fn shown_number(s: &str) -> String {
+    let t = s.trim();
+    if t.len() < 8 {
+        return s.to_string();
+    }
+    let Ok(v) = t.parse::<f64>() else { return s.to_string() };
+    if !v.is_finite() {
+        return s.to_string();
+    }
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    let magnitude = v.abs().log10().floor() as i32;
+    let decimals = (6 - 1 - magnitude).clamp(0, 12) as usize;
+    let mut out = format!("{:.*}", decimals, v);
+    if out.contains('.') {
+        while out.ends_with('0') {
+            out.pop();
+        }
+        if out.ends_with('.') {
+            out.pop();
+        }
+    }
+    out
 }
