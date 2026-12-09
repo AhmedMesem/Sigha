@@ -7495,9 +7495,12 @@ measured: None,
 
     /// Every icon the window draws, at the three sizes it asks for, in one
     /// sheet. The point is to look at them as a set: one grid, one stroke, and
-    /// whether the smallest size still reads.
+    /// whether each size still reads.
     fn ui_icon_sheet_screen(&self, size: (f32, f32)) -> Box<dyn Widget> {
-        let sizes = [12.0f32, 16.0, 24.0];
+        // The sizes the window actually asks for: 16 in the file rows, 18 on
+        // the rail, 48 for the no-preview glyph. The ladder's 12 is a text
+        // step and no icon is drawn at it, so the sheet does not show one.
+        let sizes = [16.0f32, 18.0, 48.0];
         let names = ["bars", "search", "tabs", "ring"];
         let mut rows: Vec<Box<dyn Widget>> = Vec::new();
         for (which, name) in names.iter().enumerate() {
