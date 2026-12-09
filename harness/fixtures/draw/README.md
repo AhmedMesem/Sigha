@@ -7,7 +7,7 @@ contains, and a generated file would be a test of our own assumptions.
 | what | value |
 | --- | --- |
 | size | 1,117,143 bytes |
-| sha256 | `6d761ecb1ab59664425eb1dcc6837a12611536c8e03e3f7855951a76786d159c` |
+| sha256 | `45aba519f19e3e4a14c2f03b65c741c6750d91c9594b76df466949e085d56d4a` |
 | source | `https://raw.githubusercontent.com/bjnortier/dxf/master/test/resources/floorplan.dxf` |
 | licence | MIT, from the `dxf` JavaScript parser's test resources (Copyright (c) 2014-2018 Ben Nortier). The file is used as test input only; nothing from that project's code is in this tree. |
 | written by | DXF version `AC1018` (AutoCAD 2004), `$INSUNITS` 4 (millimetres), `$DWGCODEPAGE` ANSI_1252 |
