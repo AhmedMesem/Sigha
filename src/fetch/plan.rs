@@ -326,7 +326,7 @@ mod tests {
     use super::*;
 
     fn caps() -> Caps {
-        Caps { video: &["h264", "mpeg4"], audio: &["aac", "mp3", "opus", "vorbis", "flac"] }
+        Caps { video: &["h264", "mpeg4"], audio: &["aac", "mp3", "vorbis", "flac"] }
     }
 
     fn f(id: &str, codec: &str, w: u32, h: u32, vbits: u64, abits: u64) -> Format {
@@ -397,6 +397,26 @@ mod tests {
         let table = vec![f("h", "hevc", 1920, 1080, 2_000_000, 128_000)];
         let e = choose(&table, &caps(), 1080).unwrap_err();
         assert!(e.message().contains("no decoder for hevc"), "{}", e.message());
+    }
+
+    #[test]
+    fn an_opus_representation_is_dropped_by_the_capability_list_this_program_has() {
+        let mut opus = f("opus-audio", "h264", 1920, 1080, 3_000_000, 160_000);
+        opus.audio = Some(Audio {
+            codec: "opus".to_string(),
+            channels: Some(2),
+            sample_rate: Some(48000),
+            bitrate: Some(160_000),
+            lang: None,
+        });
+        let aac = f("aac-audio", "h264", 1920, 1080, 3_000_000, 128_000);
+        let c = choose(&[opus, aac], &Caps::here(), 1080).expect("a choice");
+        assert_eq!(
+            c.format.id, "aac-audio",
+            "the representation this build can decode is the one to fetch: {}",
+            c.reason
+        );
+        assert!(c.reason.contains("no decoder for the audio: opus"), "{}", c.reason);
     }
 
     #[test]

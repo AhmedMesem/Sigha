@@ -18,6 +18,6 @@ pub struct Decoders {
 pub fn decoders() -> Decoders {
     Decoders {
         video: &["h264", "mpeg4"],
-        audio: &["aac", "mp3", "opus", "vorbis", "flac", "pcm"],
+        audio: &["aac", "mp3", "vorbis", "flac", "pcm"],
     }
 }
