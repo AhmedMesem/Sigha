@@ -17,10 +17,14 @@
 //    for Linux on x86-64 and aarch64, which is what this tree builds for today.
 
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::{AsRawFd, RawFd};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(target_os = "linux")]
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::vt::Grid;
@@ -51,6 +55,7 @@ struct Winsize {
 
 unsafe extern "C" {
     fn ioctl(fd: i32, request: u64, arg: *mut std::ffi::c_void) -> i32;
+    #[cfg(target_os = "linux")]
     fn setsid() -> i32;
 }
 

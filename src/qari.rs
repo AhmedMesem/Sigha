@@ -5,6 +5,7 @@ use crate::util::Res;
 
 pub const PAGE_TOKENS: usize = 1024;
 
+#[cfg(target_arch = "x86_64")]
 const CTX: usize = 8192;
 
 #[derive(Clone, Debug, PartialEq)]
