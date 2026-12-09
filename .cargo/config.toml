@@ -1,4 +1,7 @@
-[build]
+# The cpu baseline is an x86_64 statement. On any other target rustc only warns
+# "not a recognized processor for this target (ignoring processor)" on every
+# invocation, so it is scoped to the architecture it names.
+[target.'cfg(target_arch = "x86_64")']
 rustflags = ["-C", "target-cpu=x86-64-v2"]
 
 [env]
