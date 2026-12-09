@@ -269,10 +269,19 @@ jobs:
             exit 1
           fi
           # the same conversion the Linux binary is smoke-tested with, because "it runs" has
-          # to mean it decoded an image and wrote a jpeg, not that it printed a string
-          xvfb-run -a wine64 "$exe" "$PWD/assets/icons/hicolor/256x256/apps/sigha.png" "$RUNNER_TEMP/win-smoke.jpg"
-          test -s "$RUNNER_TEMP/win-smoke.jpg"
-          head -c 3 "$RUNNER_TEMP/win-smoke.jpg" | od -An -tx1 | tr -d ' \n' | grep -q '^ffd8ff'
+          # to mean it decoded an image and wrote a jpeg, not that it printed a string. It
+          # runs through cmd for two reasons: a Unix path handed to a Windows program is not
+          # a path it can open, and the program's own words about a failure only reach a file
+          # when wine does the redirecting. Both are relative names inside the same directory
+          # for the same reason.
+          cp "$PWD/assets/icons/hicolor/256x256/apps/sigha.png" "$win/in.png"
+          ( cd "$win" && xvfb-run -a wine64 cmd /c 'sigha.exe in.png out.jpg > conv.txt 2>&1' ) || true
+          cat "$win/conv.txt" 2>/dev/null || true
+          if [ ! -s "$win/out.jpg" ]; then
+            echo "::error::the exe wrote no jpeg from in.png; whatever it said about that is above"
+            exit 1
+          fi
+          head -c 3 "$win/out.jpg" | od -An -tx1 | tr -d ' \n' | grep -q '^ffd8ff'
 
       - name: windows zip with the exe and the faces beside it
         run: |
