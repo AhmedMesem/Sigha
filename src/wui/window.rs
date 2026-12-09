@@ -2130,6 +2130,18 @@ pub fn headless_shot(opts: DemoOpts, fonts: Fonts) -> Res<()> {
 fn write_shot(path: &str, w: u32, h: u32, rgba: Vec<u8>) -> Res<()> {
     let pix = crate::pix::Rgba8::from_raw(w, h, rgba)
         .ok_or_else(|| "shot buffer size mismatch".to_string())?;
+    // A capture lands where it was asked, or it fails. Every other write in
+    // this program refuses to replace a file, which is right for a conversion:
+    // the file at that name is somebody's work. A capture is the opposite, its
+    // name is the argument and the picture at it is what a person opens, so a
+    // write that quietly took a numbered name left the old picture standing
+    // under the name it reported. Clearing the name first is what makes the
+    // landing at that name possible.
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {}", path, e)),
+    }
     crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(pix), path)
         .map_err(|e| format!("save {path}: {e}"))?;
     Ok(())
@@ -2283,5 +2295,40 @@ mod fallback_tests {
     #[test]
     fn a_failed_x11_window_does_not_fall_through_to_itself() {
         assert_eq!(after_failed_open("x11", true), None);
+    }
+}
+
+#[cfg(test)]
+mod shot_tests {
+    use super::*;
+
+    // A capture lands where it was asked. Writing over a name that already had
+    // a picture used to leave that picture in place and put the new one at a
+    // numbered name, while the program reported the name it was given.
+    #[test]
+    fn a_second_capture_replaces_the_first_at_the_same_name() {
+        let dir = std::env::temp_dir().join(format!("sigha-shot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("shot.png");
+        let p = path.to_string_lossy().into_owned();
+
+        let red = [255u8, 0, 0, 255].repeat(4);
+        write_shot(&p, 2, 2, red).expect("first capture");
+        let first = std::fs::read(&p).expect("file there");
+
+        let blue = [0u8, 0, 255, 255].repeat(4);
+        write_shot(&p, 2, 2, blue).expect("second capture");
+        let second = std::fs::read(&p).expect("file there");
+        assert_ne!(first, second, "the picture at the name is the new one");
+
+        let mut beside: Vec<String> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        beside.sort();
+        assert_eq!(beside, vec!["shot.png".to_string()], "one name, no numbered copy");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
