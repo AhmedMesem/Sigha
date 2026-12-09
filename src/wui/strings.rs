@@ -959,8 +959,10 @@ pub struct S {
     
     pub(crate) menu: [&'static str; 8],
     
+    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) start_title: &'static str,
     pub(crate) drop_here: &'static str,
+    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) paste_hint: &'static str,
     
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
@@ -999,7 +1001,6 @@ pub struct S {
     pub(crate) rep_png: &'static str,
     pub(crate) rep_png_dropped: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) not_available: &'static str,
     
     #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
@@ -1081,7 +1082,6 @@ pub struct S {
     
     pub(crate) files_mode: &'static str,
     pub(crate) folders_mode: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
     pub(crate) open_folder: &'static str,
     pub(crate) empty_folder: &'static str,
     
