@@ -79,11 +79,11 @@ jobs:
         shell: pwsh
         run: cargo build --release --offline --locked -p sigha-cli
 
-      - name: refuse to attach an exe that does not exist
+      - name: refuse to pass when the exe does not exist
         if: steps.build.outcome != 'success'
         shell: pwsh
         run: |
-          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of this file. Fix the arm, then this job publishes sigha.exe."
+          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of this file. Fix the arm, then this job builds and smoke-tests sigha.exe."
           exit 1
 
       - name: the exe starts and converts without a window
@@ -95,16 +95,3 @@ jobs:
           .\target\release\sigha.exe --matrix | Select-Object -First 3
           .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
           if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
-
-      # No release on a nightly: the exe is kept as a run artifact for seven days, which is
-      # enough to look at the build a red night refers to.
-      - name: keep the exe from a green night
-        if: steps.build.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: sigha-${{ needs.meta.outputs.version }}-windows-x86_64
-          path: |
-            target/release/sigha.exe
-            NOTICE
-            LICENSE
-          retention-days: 7
