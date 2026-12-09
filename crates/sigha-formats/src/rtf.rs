@@ -65,6 +65,7 @@ pub fn read(bytes: &[u8], limits: images::ImageLimits) -> Result<Parsed, Error> 
         stack: Vec::new(),
         skip: 0,
         cp: Codepage::Cp1252,
+        pending_high: None,
         styles: HashMap::new(),
         pending_style: None,
         style_buf: String::new(),
@@ -104,6 +105,8 @@ struct Reader<'a> {
     
     skip: usize,
     cp: Codepage,
+    
+    pending_high: Option<u16>,
     
     styles: HashMap<u32, String>,
     
@@ -292,8 +295,10 @@ impl Reader<'_> {
             "u" => {
                 
                 let code = if n < 0 { n + 65536 } else { n };
-                if let Some(c) = u32::try_from(code).ok().and_then(char::from_u32) {
-                    self.char(c);
+                match u16::try_from(code) {
+                    Ok(unit) => self.code_unit(unit),
+                    Err(_) => self
+                        .warn("a character was written as a number that is not a code unit and was dropped"),
                 }
                 self.skip = self.st.uc;
             }
@@ -427,6 +432,26 @@ impl Reader<'_> {
             }
         }
         self.style_buf.clear();
+    }
+
+    fn code_unit(&mut self, unit: u16) {
+        if let Some(high) = self.pending_high.take() {
+            if (0xDC00..=0xDFFF).contains(&unit) {
+                let code = 0x1_0000 + (((high as u32) - 0xD800) << 10) + ((unit as u32) - 0xDC00);
+                if let Some(c) = char::from_u32(code) {
+                    self.char(c);
+                }
+                return;
+            }
+            self.warn("half of a character was left without its other half and dropped");
+        }
+        if (0xD800..=0xDBFF).contains(&unit) {
+            self.pending_high = Some(unit);
+        } else if let Some(c) = char::from_u32(unit as u32) {
+            self.char(c);
+        } else {
+            self.warn("half of a character was left without its other half and dropped");
+        }
     }
 
     fn push_text(&mut self, s: &str) {
@@ -671,3 +696,33 @@ static CP1256: [char; 256] = {
     }
     t
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_of(rtf: &[u8]) -> String {
+        let parsed = read(rtf, images::ImageLimits::DEFAULT).expect("reads");
+        let mut out = String::new();
+        for b in &parsed.doc.blocks {
+            if let Block::Para(inl) = b {
+                for i in inl {
+                    out.push_str(&i.text);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_character_outside_the_basic_plane_keeps_both_halves() {
+        let rtf = b"{\\rtf1\\ansi\\uc1 emoji \\u-10179?\\u-8704? after\\par}";
+        assert_eq!(text_of(rtf), "emoji \u{1f600} after");
+    }
+
+    #[test]
+    fn a_character_inside_the_basic_plane_still_reads() {
+        let rtf = b"{\\rtf1\\ansi\\uc1 euro \\u8364? after\\par}";
+        assert_eq!(text_of(rtf), "euro \u{20ac} after");
+    }
+}
