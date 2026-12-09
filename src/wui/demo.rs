@@ -5,7 +5,7 @@ use super::text::TextEngine;
 use super::session::Session;
 use super::theme;
 use super::tree::{
-    Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, DropZone, FileIcon, Fill,
+    Button, Column, EllipsisSide, Mark, Constraints, Container, Ctx, FileIcon, Fill,
     Gap, Hit, Inset, MinBox, Row, ScrollColumn, Shadow, Sized, Text, TextSink, Widget,
     Wrap,
 };
@@ -192,7 +192,17 @@ fn id_name(id: u64) -> &'static str {
         ID_PANE_A => "pane-a",
         ID_PANE_B => "pane-b",
         _ if (ID_FILEREMOVE0..ID_FILEREMOVE0 + FILEREMOVE_CAP).contains(&id) => "file-remove",
-        _ if (ID_START0..ID_START0 + 8).contains(&id) => "start-row",
+        _ if (ID_START0..ID_START0 + START_ACTIONS as u64).contains(&id) => match id - ID_START0 {
+            0 => "start-open",
+            1 => "start-folder",
+            2 => "start-convert",
+            _ => "start-edit",
+        },
+        _ if (ID_START0 + START_ACTIONS as u64..ID_START0 + START_ACTIONS as u64 + START_RECENTS as u64)
+            .contains(&id) =>
+        {
+            "start-recent"
+        }
         _ if (ID_FILE_ROW0..ID_FILE_ROW0 + FILE_ROW_CAP).contains(&id) => "file-row",
         _ if (ID_REMOVE0..ID_REMOVE0 + REMOVE_CAP).contains(&id) => "remove",
         _ if (ID_TAB0..ID_TAB0 + TAB_CAP).contains(&id) => "tab",
@@ -840,6 +850,24 @@ const ID_FILEREMOVE0: u64 = 61000;
 const FILEREMOVE_CAP: u64 = 200;
 
 const ID_START0: u64 = 50000;
+/// The four actions the start screen shows, in the order it draws them.
+const START_ACTIONS: usize = 4;
+/// How many of the last opened files the start screen shows, newest first.
+const START_RECENTS: usize = 3;
+/// The start screen's recent rows: one width for all of them, tall enough for
+/// the 13 px label inside the button's own padding.
+const RECENT_ROW_W: f32 = 360.0;
+const RECENT_ROW_H: f32 = 34.0;
+
+/// What the start screen asked the picker for. There is one picker, not four:
+/// the intent rides along until a file is chosen and the same add path then
+/// does what that action means.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PickIntent {
+    View,
+    Convert,
+    Edit,
+}
 const MENU_W: f32 = 216.0;
 
 const MENU_PAD: f32 = 8.0;
@@ -1023,6 +1051,12 @@ pub struct Demo {
     /// is a click and one that drifts off it is not.
     bar_down: Option<u64>,
     browser_active: bool,
+    /// What the picker is picking for, put back to View as soon as a pick lands.
+    pick_intent: PickIntent,
+    /// The last opened files, newest first. Read once when the window is built
+    /// and refreshed when a file opens, so the start screen never reads the
+    /// disk on a frame.
+    recents: Vec<crate::wui::recents::Recent>,
     /// The chrome hit boxes from the last scene, kept because the panel is an
     /// overlay drawn after the content and it still needs them.
     base_hits_last: Vec<(u64, (f32, f32, f32, f32))>,
@@ -1151,6 +1185,10 @@ struct FileEntry {
     refusal: Option<crate::Refusal>,
     
     editing: bool,
+    /// Edit was asked for this file and no editor exists for its format, so the
+    /// pane says so in the list's own words instead of opening an editor that
+    /// could not edit it.
+    no_editor: bool,
     
     /// The job that last wrote a file for this entry. It outlives the job,
     /// because the queue is the only place that knows which name the output
@@ -1207,8 +1245,24 @@ impl FileEntry {
             report: None,
             refusal: None,
             editing: false,
+            no_editor: false,
             job: None,
         }
+    }
+}
+
+/// A recent file's label: the name first, then the folder it is in as the
+/// context that tells two files of the same name apart. The name leads so the
+/// row reads as a file rather than as a path, and the dot is the same separator
+/// the status line already uses between facts.
+fn recent_label(p: &std::path::Path) -> String {
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.to_string_lossy().into_owned());
+    match p.parent().and_then(|d| d.file_name()) {
+        Some(dir) => format!("{}  \u{00b7}  {}", name, dir.to_string_lossy()),
+        None => name,
     }
 }
 
@@ -1640,6 +1694,8 @@ impl Demo {
             pending_win: None,
             bar_down: None,
             browser_active: false,
+            pick_intent: PickIntent::View,
+            recents: crate::wui::recents::load(),
             base_hits_last: Vec::new(),
             compact: false,
             focus_mode: false,
@@ -2291,6 +2347,35 @@ impl Demo {
         // Selecting a file shows the file. Convert is on the context menu, so
         // nothing opens over the window because a file arrived.
         self.browser_active = false;
+        let intent = std::mem::replace(&mut self.pick_intent, PickIntent::View);
+        if added == 0 {
+            return;
+        }
+        let first = self.files[0].path.clone();
+        match intent {
+            PickIntent::View => {}
+            PickIntent::Convert => self.choose_view(VIEW_CONV),
+            PickIntent::Edit => self.begin_edit(&first),
+        }
+    }
+
+    /// Edit is only real where an editor exists, which today is the paragraph
+    /// editor over a docx. Any other format opens in view mode and carries the
+    /// list's own "not available" line, so the action never claims an editor it
+    /// does not have.
+    fn begin_edit(&mut self, path: &std::path::Path) {
+        let docx = crate::util::ext_of(&path.to_string_lossy()).eq_ignore_ascii_case("docx");
+        let Some(i) = self.files.iter().position(|f| f.path == path) else {
+            return;
+        };
+        if docx {
+            self.files[i].editing = true;
+            self.files[i].no_editor = false;
+            let p = path.to_string_lossy().into_owned();
+            self.open_paragraph_editor(&p);
+        } else {
+            self.files[i].no_editor = true;
+        }
     }
 
     fn open_folder(&mut self, path: std::path::PathBuf) {
@@ -2716,7 +2801,7 @@ impl Demo {
         let seed_dir = demo_dir();
         let p = std::path::Path::new(path);
         if note_recent && self.persist && !p.starts_with(&seed_dir) && p.is_file() {
-            crate::wui::recents::add(p);
+            self.recents = crate::wui::recents::add(p);
         }
         if !self.tabs.iter().any(|t| t == path) {
             self.tabs.push(path.to_string());
@@ -5713,16 +5798,81 @@ measured: None,
         self.panel_frame(inner_w, children)
     }
 
-    fn home_screen(&self, w: f32, h: f32) -> Box<dyn Widget> {
-        let zone_w = (w - 160.0).clamp(120.0, 760.0);
-        let zone_h = 180.0;
-        let content_h = 56.0 + 18.0 + 36.0 + 22.0 + zone_h + 28.0 + 40.0;
-        let mut zone = DropZone::new(zone_w, zone_h, self.t().drop_here);
-        zone.hint = Some(self.t().paste_hint.to_string());
-        zone.px = 15.0;
-        zone.hint_px = 12.0;
-        let dash = theme::mix(theme::BORDER_STRONG, theme::ACCENT_PRIMARY, 0.22);
-        zone.rgb = [dash[0], dash[1], dash[2]];
+    /// The start screen: the mark, the last three files opened, and the four
+    /// actions. Nothing here draws a box to drop onto; dropping on the window
+    /// still works, it is just not advertised with a target.
+    fn home_screen(&self, _w: f32, h: f32) -> Box<dyn Widget> {
+        let mut kids: Vec<Box<dyn Widget>> = Vec::new();
+        kids.push(boxed(Row {
+            spacing: 0.0,
+            rtl: self.flow(),
+            fill_w: true,
+            center: true,
+            children: vec![boxed(Mark::new(
+                56.0,
+                rgb_of(crate::wui::uiicon::mark_fill(theme::BG_BASE)),
+            ))],
+        }));
+
+        let recent: Vec<&crate::wui::recents::Recent> = self
+            .recents
+            .iter()
+            .filter(|r| r.path.is_file())
+            .take(START_RECENTS)
+            .collect();
+        if !recent.is_empty() {
+            kids.push(boxed(Gap(26.0)));
+            for (i, r) in recent.iter().enumerate() {
+                kids.push(boxed(Gap(6.0)));
+                // One width for every recent, so three of them read as a list
+                // rather than three pills of three lengths.
+                let b = self.start_button_sized(
+                    ID_START0 + START_ACTIONS as u64 + i as u64,
+                    &recent_label(&r.path),
+                    true,
+                );
+                kids.push(boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: true,
+                    children: vec![boxed(Sized {
+                        w: RECENT_ROW_W,
+                        h: RECENT_ROW_H,
+                        child: b,
+                    })],
+                }));
+            }
+        }
+
+        kids.push(boxed(Gap(30.0)));
+        let labels = [
+            self.t().open_files,
+            self.t().open_folder,
+            self.t().convert_word,
+            self.t().edit_word,
+        ];
+        let mut buttons: Vec<Box<dyn Widget>> = Vec::new();
+        for (i, label) in labels.iter().enumerate() {
+            if i > 0 {
+                buttons.push(hspace(10.0));
+            }
+            buttons.push(self.start_button(ID_START0 + i as u64, label));
+        }
+        kids.push(boxed(Row {
+            spacing: 0.0,
+            rtl: self.flow(),
+            fill_w: true,
+            center: true,
+            children: buttons,
+        }));
+
+        let recent_h = if recent.is_empty() {
+            0.0
+        } else {
+            26.0 + recent.len() as f32 * (RECENT_ROW_H + 6.0)
+        };
+        let content_h = 56.0 + recent_h + 30.0 + 38.0;
         boxed(Container {
             ring: None,
             ring_alpha: 1.0,
@@ -5735,69 +5885,67 @@ measured: None,
                 fill_w: true,
                 children: vec![
                     boxed(Gap(((h - 48.0 - content_h) * 0.5).max(8.0))),
-                    boxed(Row {
+                    boxed(Column {
                         spacing: 0.0,
-                        rtl: self.flow(),
                         fill_w: true,
-                        center: true,
-                        children: vec![boxed(Mark::new(
-                            56.0,
-                            rgb_of(theme::ACCENT_PRIMARY),
-                        ))],
-                    }),
-                    boxed(Gap(18.0)),
-                    boxed(Row {
-                        spacing: 0.0,
-                        rtl: self.flow(),
-                        fill_w: true,
-                        center: true,
-                        children: vec![boxed(Text::new(
-                            self.t().start_title,
-                            28.0,
-                            rgb_of(theme::TEXT_PRIMARY),
-                        ))],
-                    }),
-                    boxed(Gap(22.0)),
-                    boxed(Row {
-                        spacing: 0.0,
-                        rtl: self.flow(),
-                        fill_w: true,
-                        center: true,
-                        children: vec![boxed(zone)],
-                    }),
-                    boxed(Gap(28.0)),
-                    boxed(Row {
-                        spacing: 0.0,
-                        rtl: self.flow(),
-                        fill_w: true,
-                        center: true,
-                        children: vec![boxed({
-                            let mut b = Button::new(ID_BROWSE, self.t().open_files);
-                            b.bg = rgb_of(theme::ACCENT_PRIMARY);
-                            b.hover_bg = Some(rgb_of(theme::ACCENT_PRIMARY_HOVER));
-                            b.fg = rgb_of(theme::ACCENT_ON);
-                            b.px = 14.0;
-                            b.pad_x = 22.0;
-                            b.pad_y = 10.0;
-                            b.radius = 10.0;
-                            b.ring = rgb_of(theme::FOCUS_RING);
-                            b.focus = self.focus == Some(ID_BROWSE);
-                            b.hot = self.hot(ID_BROWSE);
-                            b.down = self.pressed == Some(ID_BROWSE);
-                            b
-                        })],
+                        children: kids,
                     }),
                 ],
             }),
         })
     }
 
+    fn start_button(&self, id: u64, label: &str) -> Box<dyn Widget> {
+        self.start_button_sized(id, label, false)
+    }
+
+    fn start_button_sized(&self, id: u64, label: &str, full_w: bool) -> Box<dyn Widget> {
+        let mut b = Button::new(id, label);
+        b.full_w = full_w;
+        b.bg = rgb_of(theme::BG_RAISED);
+        b.hover_bg = Some(rgb_of(theme::BG_HOVER));
+        b.fg = rgb_of(theme::TEXT_PRIMARY);
+        b.px = 13.0;
+        b.pad_x = 16.0;
+        b.pad_y = 9.0;
+        b.radius = 9.0;
+        b.ring = rgb_of(theme::FOCUS_RING);
+        b.focus = self.focus == Some(id);
+        b.hot = self.hot(id);
+        b.down = self.pressed == Some(id);
+        boxed(b)
+    }
+
     fn start_action(&mut self, i: usize) {
-        match i {
-            0 => self.open_files(),
-            1 => self.handle(&Event::PasteRequested),
-            _ => {}
+        if i < START_ACTIONS {
+            match i {
+                0 => self.pick(PickIntent::View),
+                1 => self.pick_folder(),
+                2 => self.pick(PickIntent::Convert),
+                _ => self.pick(PickIntent::Edit),
+            }
+            return;
         }
+        let n = i - START_ACTIONS;
+        if let Some(r) = self.recents.iter().filter(|r| r.path.is_file()).nth(n) {
+            let p = r.path.clone();
+            self.open_from_tree(&p);
+        }
+    }
+
+    /// The four actions differ in what happens once a file is chosen, not in
+    /// how it is chosen, so they share the one picker.
+    fn pick(&mut self, intent: PickIntent) {
+        self.pick_intent = intent;
+        self.open_browser();
+        self.browser.mode = crate::wui::browser::Mode::Files;
+    }
+
+    fn pick_folder(&mut self) {
+        self.pick_intent = PickIntent::View;
+        self.open_browser();
+        self.browser.mode = crate::wui::browser::Mode::Folders;
+        self.browser.reload();
     }
 
     fn pane(&self, doc: Option<String>, w: f32, h: f32, pane: usize) -> Box<dyn Widget> {
@@ -6081,6 +6229,13 @@ measured: None,
                 for line in note_lines(&crate::wui::strings::refusal_words(self.ui_lang, &why.kind)) {
                     notes.push((line, rgb_of(theme::STATE_ERROR_ON_SELECTED), EllipsisSide::End));
                 }
+            }
+            if f.no_editor {
+                notes.push((
+                    self.t().not_available.to_string(),
+                    rgb_of(theme::TEXT_SECONDARY),
+                    EllipsisSide::End,
+                ));
             }
         }
         let claimed = crate::util::ext_of(path);
@@ -9600,5 +9755,93 @@ mod float_hit_tests {
     #[test]
     fn the_scrim_takes_what_the_float_does_not() {
         assert_eq!(hit_in(&table(), 50.0, 50.0), Some(ID_BACK));
+    }
+}
+
+#[cfg(test)]
+mod start_screen_tests {
+    use super::*;
+
+    fn in_list(d: &mut Demo, p: &std::path::Path) {
+        let e = d.entry(p);
+        d.files.insert(0, e);
+    }
+
+    // The four actions are four destinations, and the picker is told which one
+    // before it opens. One picker with an intent, not four copies of a picker.
+    #[test]
+    fn the_four_actions_ask_the_picker_for_four_things() {
+        let mut d = Demo::new();
+        d.click(ID_START0);
+        assert_eq!(d.pick_intent, PickIntent::View, "open file views the file");
+        assert!(d.browser_active, "and it opens the one picker");
+        assert_eq!(d.browser.mode, crate::wui::browser::Mode::Files);
+
+        d.click(ID_START0 + 1);
+        assert_eq!(d.browser.mode, crate::wui::browser::Mode::Folders, "open folder picks a folder");
+
+        d.click(ID_START0 + 2);
+        assert_eq!(d.pick_intent, PickIntent::Convert, "convert carries its intent to the pick");
+        assert_eq!(d.browser.mode, crate::wui::browser::Mode::Files);
+
+        d.click(ID_START0 + 3);
+        assert_eq!(d.pick_intent, PickIntent::Edit, "edit carries its intent to the pick");
+    }
+
+    // A recent is named with the folder above it, so two files that share a
+    // name are still told apart in a row that shows only the label.
+    #[test]
+    fn a_recent_is_named_with_the_folder_that_tells_it_apart() {
+        let a = std::path::Path::new("/home/me/work/report.docx");
+        let b = std::path::Path::new("/home/me/2025/report.docx");
+        assert_eq!(recent_label(a), "report.docx  \u{00b7}  work");
+        assert_eq!(recent_label(b), "report.docx  \u{00b7}  2025");
+        assert_ne!(recent_label(a), recent_label(b));
+    }
+
+    // Edit is only real where an editor exists. A docx opens the paragraph
+    // editor and enters edit mode; anything else opens in view mode and carries
+    // the list's own "not available" line instead of an editor that cannot edit.
+    #[test]
+    fn edit_is_real_for_docx_and_says_so_for_anything_else() {
+        let dir = std::env::temp_dir().join(format!("sigha-edit-intent-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let docx = dir.join("a.docx");
+        let other = dir.join("b.txt");
+        std::fs::write(&docx, b"PK\x03\x04fixture").unwrap();
+        std::fs::write(&other, b"text").unwrap();
+
+        let mut d = Demo::new();
+        in_list(&mut d, &docx);
+        d.begin_edit(&docx);
+        let i = d.files.iter().position(|f| f.path == docx).expect("the docx is in the list");
+        assert!(d.files[i].editing, "a docx enters edit mode");
+        assert!(d.docx_para.is_some(), "and the paragraph editor opens over it");
+
+        in_list(&mut d, &other);
+        d.begin_edit(&other);
+        let j = d.files.iter().position(|f| f.path == other).expect("the text file is in the list");
+        assert!(!d.files[j].editing, "no editor for the format means no edit mode");
+        assert!(d.files[j].no_editor, "and the row carries the line that says so");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A pick lands on the action that asked for it: convert switches to the
+    // convert view, and the intent is spent so the next pick is a plain one.
+    #[test]
+    fn a_convert_pick_lands_in_the_convert_view_and_spends_its_intent() {
+        let dir = std::env::temp_dir().join(format!("sigha-pick-intent-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let a = dir.join("a.txt");
+        std::fs::write(&a, b"text").unwrap();
+
+        let mut d = Demo::new();
+        d.pick_intent = PickIntent::Convert;
+        d.add_paths(&[a.clone()]);
+        assert_eq!(d.view, VIEW_CONV, "the convert action ends in the convert view");
+        assert_eq!(d.pick_intent, PickIntent::View, "the intent is spent by the pick it belonged to");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
