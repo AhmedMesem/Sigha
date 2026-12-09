@@ -54,6 +54,7 @@ pub fn decode(d: &[u8]) -> Result<Gif, String> {
     if width == 0 || height == 0 {
         return Err(format!("a {}x{} gif has no pixels", width, height));
     }
+    crate::util::check_pixels("gif", u32::try_from(width).unwrap_or(u32::MAX), u32::try_from(height).unwrap_or(u32::MAX))?;
     let packed = d[10];
     let mut at = 13;
     let mut global: Option<Vec<[u8; 3]>> = None;
@@ -212,6 +213,15 @@ mod tests {
     /// it agrees with the writer by construction, including where both are
     /// wrong, so this file is the half of the check that can disagree.
     const OUTSIDE: &[u8] = &[0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x03, 0x00, 0xf0, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0x21, 0xf9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00, 0x02, 0x04, 0x44, 0x7c, 0x67, 0x56, 0x00, 0x3b];
+
+    #[test]
+    fn a_gif_that_claims_more_pixels_than_the_limit_is_refused_before_anything_is_allocated() {
+        let mut d = OUTSIDE[..13].to_vec();
+        d[6..8].copy_from_slice(&60_000u16.to_le_bytes());
+        d[8..10].copy_from_slice(&60_000u16.to_le_bytes());
+        let e = err_of(&d);
+        assert!(e.contains("too large"), "unexpected message: {e}");
+    }
 
     fn err_of(d: &[u8]) -> String {
         match decode(d) {
