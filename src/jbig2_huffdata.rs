@@ -1,6 +1,9 @@
-// The JBIG2 standard Huffman tables, from ITU-T Rec. T.88. NOT COMPARED: the
-// recommendation is free to obtain and has not been opened here, so this is a
-// citation and not a check.
+// The JBIG2 standard Huffman tables, from ITU-T Rec. T.88 (08/2018), Annex B,
+// Tables B.1 to B.15. The recommendation was obtained on 2026-12-10 and its
+// tables are readable in the extracted text, but the comparison has not been
+// finished: the tables mix ASCII and typographic minus signs and Table B.15 runs
+// to 273 rows across columns, so a parser has to handle both before any value
+// here can be called checked. Until then this is a citation and not a check.
 
 pub(super) static STANDARD: [(bool, &[(u8, u8, i32)]); 15] = [
     (false, &[
