@@ -440,8 +440,10 @@ mod write_tests {
         dir
     }
 
+    #[cfg(unix)]
     struct Locked(std::path::PathBuf);
 
+    #[cfg(unix)]
     impl Drop for Locked {
         fn drop(&mut self) {
             use std::os::unix::fs::PermissionsExt;
@@ -461,6 +463,7 @@ mod write_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_picture_write_that_cannot_finish_leaves_the_old_file_alone() {
         use std::os::unix::fs::PermissionsExt;

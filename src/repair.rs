@@ -921,6 +921,7 @@ mod write_tests {
     /// that refused the copy produced the file's own refusal, unamended, so a
     /// person was told their file could not be read when the file had already
     /// been repaired and the folder had refused it.
+    #[cfg(unix)]
     #[test]
     fn a_folder_that_refuses_the_copy_is_reported_as_the_folder() {
         use std::os::unix::fs::PermissionsExt;

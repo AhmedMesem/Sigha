@@ -13,6 +13,8 @@
 //! route is gone. A test that only timed the call could not tell a stopped child
 //! from a fast one, so both of these assert the message and the clock.
 
+#![cfg(unix)]
+
 use std::time::{Duration, Instant};
 
 /// A directory holding a program called `tesseract` that answers the two probes
