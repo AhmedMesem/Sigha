@@ -214,6 +214,10 @@ jobs:
           Comment=Offline file converter: pictures, documents, PDF, OCR, meshes, audio and video
           Exec=sigha
           Icon=sigha
+          # the window sets WM_CLASS and the Wayland app_id to "sigha" (src/wui/x11.rs:521,
+          # src/wui/window.rs:1769), so this is the line that lets a taskbar or dock match
+          # the running window to this entry and draw the icon on it
+          StartupWMClass=sigha
           Terminal=false
           Categories=Graphics;Utility;
           EOF
