@@ -162,6 +162,8 @@ fn id_name(id: u64) -> &'static str {
         ID_BROWSE_ADD => "browse-add",
         ID_BROWSE_UP => "browse-up",
         ID_BROWSE_LIST => "browse-list",
+        ID_PICK_CLOSE => "picker-close",
+        ID_PICK_NEW => "picker-new",
         ID_BACK => "back",
         ID_DOC_VIEW => "doc-view",
         ID_LANG_AUTO => "lang-auto",
@@ -265,17 +267,23 @@ fn picker_list_h(hh: f32) -> f32 {
 
 const PICK_W: f32 = 560.0;
 const PICK_H: f32 = 400.0;
-// Two rows now: a title with the mode switch, and the location under it,
-// with a hairline under both.
-const PICK_HEAD: f32 = 76.0;
+// Two rows: a title with the mode switch and the close, and the location under
+// it, with a hairline under both. The box is the height of what it draws, 24 +
+// 6 + 28 + 6 + 1, because a box that reserves more than it draws leaves a hole
+// between the hairline and the first row, and that hole was 11 px.
+const PICK_HEAD: f32 = 65.0;
 
 const PANEL_GAP: f32 = 8.0;
-const PICK_FOOT: f32 = 32.0;
+const PICK_FOOT: f32 = 48.0;
 const PICK_ROW_H: f32 = 36.0;
 const PICK_PAD: f32 = 12.0;
 
-const PICK_ADD_W: f32 = 68.0;
-const PICK_HINT_W: f32 = 96.0;
+const PICK_PRIMARY_W: f32 = 128.0;
+const PICK_CANCEL_W: f32 = 104.0;
+const PICK_NEW_W: f32 = 96.0;
+/// One row and the gap under it. The list's content height counts the gaps, so
+/// the last row can be scrolled to.
+const PICK_ROW_STEP: f32 = PICK_ROW_H + 8.0;
 /// The frame every floating panel shares: one shadow, one radius, one padding.
 const FLOAT_RADIUS: f32 = 12.0;
 const FLOAT_SHADOW_ALPHA: f32 = 0.85;
@@ -289,6 +297,9 @@ const PICK_SEG_W: f32 = 52.0;
 // full convert panel draws, and the picker is drawn over that panel.
 const ID_PICKER: u64 = 1970;
 const ID_PICK_FOOT: u64 = 1971;
+const ID_PICK_CLOSE: u64 = 1972;
+const ID_PICK_NEW: u64 = 1973;
+const ID_PICK_CANCEL: u64 = 1974;
 const FLOAT_ROW_CAP: u64 = 32;
 const FLOAT_ROW_H: f32 = 32.0;
 const FLOAT_ROW_STEP: f32 = 36.0;
@@ -1117,6 +1128,8 @@ pub struct Demo {
     float_scroll: f32,
     
     float_fh: std::cell::Cell<f32>,
+    pick_scroll: std::cell::Cell<f32>,
+    pick_view: std::cell::Cell<f32>,
     
     
     tabs_collapsed: bool,
@@ -1737,6 +1750,8 @@ impl Demo {
             docx_para: None,
             float_scroll: 0.0,
             float_fh: std::cell::Cell::new(FLOAT_H),
+            pick_scroll: std::cell::Cell::new(0.0),
+            pick_view: std::cell::Cell::new(0.0),
             tabs_collapsed: false,
             files_collapsed: false,
             sidebar_hidden: false,
@@ -2981,7 +2996,10 @@ impl Demo {
         // every non-printable one belongs to the child, not to the file browser
         // behind it. Ctrl+T never reaches here, because the window layer takes
         // its own bindings before the app sees the event.
-        if self.active.as_deref() == Some(TERM_TAB) {
+        // The picker owns the keyboard while it is open. A terminal underneath
+        // it took Enter, Esc and the arrows first, so a picker over a running
+        // shell never saw the keys it prints.
+        if self.active.as_deref() == Some(TERM_TAB) && !self.browser_active {
             // Shift+PageUp and Shift+PageDown walk the scrollback the way the
             // wheel does, for a keyboard with no wheel in reach. The child never
             // sees these two: every other key is its own.
@@ -3058,6 +3076,7 @@ impl Demo {
                     pressed: true,
                 } => {
                     self.browser.move_cursor(-1);
+                    self.follow_picker_cursor();
                     return;
                 }
                 Event::Key {
@@ -3065,6 +3084,7 @@ impl Demo {
                     pressed: true,
                 } => {
                     self.browser.move_cursor(1);
+                    self.follow_picker_cursor();
                     return;
                 }
                 Event::Key {
@@ -3112,6 +3132,7 @@ impl Demo {
                     pressed: true,
                 } => {
                     self.browser.up();
+                    self.pick_scroll.set(0.0);
                     return;
                 }
                 
@@ -3326,6 +3347,10 @@ impl Demo {
                 }
                 let hit = self.hit_at(self.pointer.0, self.pointer.1);
                 
+                if self.picker_list_at(self.pointer) {
+                    self.scroll_picker(*dy * PICK_ROW_STEP);
+                    return;
+                }
                 if hit == Some(ID_PREVIEW) || hit == Some(ID_PREVIEW_B) {
                     
                     let pane = if hit == Some(ID_PREVIEW) { 0 } else { 1 };
@@ -3631,7 +3656,9 @@ impl Demo {
             }
             
             ID_BACK => {
-                if self.docx_para.is_some() {
+                if self.browser_active {
+                    self.close_browser();
+                } else if self.docx_para.is_some() {
                     self.docx_para = None;
                 } else if self.float_open.is_some() {
                     self.float_open = None;
@@ -3656,10 +3683,12 @@ impl Demo {
             ID_BROWSE_MODE_FILES => {
                 self.browser.mode = crate::wui::browser::Mode::Files;
                 self.browser.reload();
+                self.pick_scroll.set(0.0);
             }
             ID_BROWSE_MODE_FOLDERS => {
                 self.browser.mode = crate::wui::browser::Mode::Folders;
                 self.browser.reload();
+                self.pick_scroll.set(0.0);
             }
             id if (ID_TREE_ROW0..ID_TREE_ROW0 + TREE_ROW_CAP).contains(&id) => {
                 let i = (id - ID_TREE_ROW0) as usize;
@@ -3684,7 +3713,13 @@ impl Demo {
                 self.browser.editing = true;
                 self.browser.caret = self.browser.field.chars().count();
             }
-            ID_BROWSE_UP => self.browser.up(),
+            ID_BROWSE_UP => {
+                self.browser.up();
+                self.pick_scroll.set(0.0);
+            }
+            ID_PICK_CLOSE => self.close_browser(),
+            ID_PICK_CANCEL => self.close_browser(),
+            ID_PICK_NEW => self.new_folder_in_picker(),
             ID_BROWSE_ADD => {
                 
                 if self.browser.mode == crate::wui::browser::Mode::Folders {
@@ -3699,9 +3734,24 @@ impl Demo {
                 if dir {
                     if let Some(p) = self.browser.entries.get(i).map(|e| e.path.clone()) {
                         self.browser.open(&p);
+                        self.pick_scroll.set(0.0);
                     }
                 } else {
-                    self.browser.toggle(i);
+                    self.browser.cursor = i;
+                    if !self.browser.selected.contains(&i) {
+                        self.browser.toggle(i);
+                    }
+                    // A click on a file is the whole gesture: it opens the file
+                    // and the panel closes behind it. There is no Add to press
+                    // again, and with it no way to select a file without opening
+                    // it; a selection model, if one comes back, comes back as a
+                    // modifier click.
+                    if let Some(paths) = self.browser.enter() {
+                        self.add_paths(&paths);
+                        if self.browser_active {
+                            self.close_browser();
+                        }
+                    }
                 }
             }
             ID_OCR => self.ocr_idx = (self.ocr_idx + 1) % OCR_STATES,
@@ -4132,6 +4182,146 @@ impl Demo {
         })
     }
 
+    /// What the panel is picking for. One window serves an open, a convert and
+    /// an edit, and a title that says "Open files" for all three never tells a
+    /// person what the pick is going to do.
+    fn picker_title(&self) -> &'static str {
+        let t = self.t();
+        if self.browser.mode == crate::wui::browser::Mode::Folders {
+            return t.open_folder;
+        }
+        match self.pick_intent {
+            PickIntent::Convert => t.convert_word,
+            PickIntent::Edit => t.edit_word,
+            PickIntent::View => t.open_files,
+        }
+    }
+
+    /// The word on the panel's one button, which is the act the Enter key does.
+    fn picker_primary_word(&self) -> &'static str {
+        let t = self.t();
+        if self.browser.mode == crate::wui::browser::Mode::Folders {
+            t.open_folder
+        } else {
+            t.add_word
+        }
+    }
+
+    /// The two buttons in the footer, each with the id it answers on: the way
+    /// out on the left, the action on the right. The keys still do both, and
+    /// they are no longer what the footer shows.
+    fn picker_buttons(&self) -> [(&'static str, u64); 2] {
+        [
+            (self.t().cancel_word, ID_PICK_CANCEL),
+            (self.picker_primary_word(), ID_BROWSE_ADD),
+        ]
+    }
+
+    /// Files open on the click that picks them, so the footer has nothing left
+    /// to confirm and is the way out alone. A folder is entered by clicking it,
+    /// and choosing the folder you are standing in still needs a control.
+    fn picker_primary_shown(&self) -> bool {
+        self.browser.mode == crate::wui::browser::Mode::Folders
+    }
+
+    /// The rows the panel draws, in the order it draws them: the folders, then
+    /// the files it accepts, each sorted by name. The rows, the scroll range and
+    /// the cursor all read this one list, so they cannot disagree about where a
+    /// row is.
+    fn picker_order(&self) -> Vec<usize> {
+        let folders = self.browser.mode == crate::wui::browser::Mode::Folders;
+        let mut dirs: Vec<usize> = Vec::new();
+        let mut files: Vec<usize> = Vec::new();
+        for (i, e) in self.browser.entries.iter().enumerate() {
+            if e.dir {
+                dirs.push(i);
+            } else if e.accepted {
+                files.push(i);
+            }
+        }
+        dirs.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
+        files.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
+        let mut idx = dirs;
+        if !folders {
+            idx.extend(files);
+        }
+        idx
+    }
+
+    /// The height the list's content really is: a row and a gap each, with no
+    /// gap after the last row. Counting rows alone left the scroll range short
+    /// by the gaps, so the last rows could never be reached.
+    fn picker_content_h(&self) -> f32 {
+        (PICK_ROW_STEP * self.picker_order().len() as f32 - (PICK_ROW_STEP - PICK_ROW_H)).max(0.0)
+    }
+
+    fn picker_max_scroll(&self) -> f32 {
+        (self.picker_content_h() - self.pick_view.get()).max(0.0)
+    }
+
+    /// Whether a point is inside the picker's list. The rows cover the list, so
+    /// a wheel over it finds a row id rather than the list's own, and the test
+    /// for the wheel is the rectangle, not the id.
+    fn picker_list_at(&self, at: (f32, f32)) -> bool {
+        if !self.browser_active {
+            return false;
+        }
+        self.hit_rect(ID_BROWSE_LIST).map_or(false, |(x, y, w, h)| {
+            at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h
+        })
+    }
+
+    fn scroll_picker(&mut self, dy: f32) {
+        let max = self.picker_max_scroll();
+        let before = self.pick_scroll.get();
+        self.pick_scroll.set((before - dy).clamp(0.0, max));
+        let moved = self.pick_scroll.get() - before;
+        self.scroll_hint = self.hit_rect(ID_BROWSE_LIST).map(|r| (r, moved));
+    }
+
+    /// Keep the row the keyboard is on inside the view. Without this the cursor
+    /// walks off the bottom of the list and nothing follows it.
+    fn follow_picker_cursor(&mut self) {
+        let order = self.picker_order();
+        let Some(pos) = order.iter().position(|i| *i == self.browser.cursor) else {
+            return;
+        };
+        let top = pos as f32 * PICK_ROW_STEP;
+        let bottom = top + PICK_ROW_H;
+        let view = self.pick_view.get();
+        let mut want = self.pick_scroll.get();
+        if top < want {
+            want = top;
+        } else if bottom > want + view {
+            want = bottom - view;
+        }
+        let max = self.picker_max_scroll();
+        self.pick_scroll.set(want.clamp(0.0, max));
+    }
+
+    /// Make a folder beside the ones the panel is showing. The name is the
+    /// table's word, numbered when that name is taken, so the action never asks
+    /// for a name and never overwrites one.
+    fn new_folder_in_picker(&mut self) {
+        if !self.browser_active || self.browser.mode != crate::wui::browser::Mode::Folders {
+            return;
+        }
+        let base = self.t().new_folder_word;
+        let mut name = base.to_string();
+        let mut n = 2;
+        while self.browser.path.join(&name).exists() {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        if std::fs::create_dir(self.browser.path.join(&name)).is_ok() {
+            self.browser.reload();
+            if let Some(i) = self.browser.entries.iter().position(|e| e.name == name) {
+                self.browser.cursor = i;
+            }
+            self.pick_scroll.set(0.0);
+        }
+    }
+
     fn picker_window(&self, w: f32, h: f32) -> Box<dyn Widget> {
         let t = self.t();
         // The box the panel is given includes its shadow, so the content is
@@ -4191,6 +4381,21 @@ impl Demo {
             })
         };
 
+        // The close is the same act the Esc key and a press on the scrim do, so
+        // it sits where a panel's close belongs, in the header, and it is a
+        // target rather than a drawing.
+        let close = boxed(MinBox {
+            w: 24.0,
+            h: 24.0,
+            child: boxed(Hit {
+                id: ID_PICK_CLOSE,
+                child: boxed(Text::ltr(
+                    "\u{d7}",
+                    16.0,
+                    rgb_of(theme::TEXT_SECONDARY),
+                )),
+            }),
+        });
         let title = boxed(Sized {
             w: inner,
             h: 24.0,
@@ -4201,7 +4406,7 @@ impl Demo {
                 center: false,
                 children: vec![
                     boxed(MinBox {
-                        w: (inner - PICK_SEG_W * 2.0 - 8.0).max(80.0),
+                        w: (inner - PICK_SEG_W * 2.0 - 8.0 - 24.0 - 8.0).max(80.0),
                         h: 24.0,
                         child: boxed(Row {
                             spacing: 0.0,
@@ -4209,7 +4414,7 @@ impl Demo {
                             fill_w: true,
                             center: false,
                             children: vec![boxed(Text::new(
-                                t.open_files,
+                                self.picker_title(),
                                 15.0,
                                 rgb_of(theme::TEXT_PRIMARY),
                             ))],
@@ -4225,9 +4430,53 @@ impl Demo {
                             seg(ID_BROWSE_MODE_FOLDERS, t.folders_mode, folders),
                         ],
                     }),
+                    close,
                 ],
             }),
         });
+        let mut loc_kids: Vec<Box<dyn Widget>> = vec![
+            boxed(MinBox {
+                w: 24.0,
+                h: 24.0,
+                child: boxed(up),
+            }),
+            boxed(Sized {
+                w: (inner - 24.0 - 8.0 - if folders { 8.0 + PICK_NEW_W } else { 0.0 }).max(80.0),
+                h: 20.0,
+                child: boxed(Row {
+                    spacing: 0.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: vec![boxed({
+                        let mut t = Text::ltr(&path, 13.0, rgb_of(theme::TEXT_SECONDARY));
+                        t.ellipsis = EllipsisSide::Start;
+                        t
+                    })],
+                }),
+            }),
+        ];
+        // Making a folder belongs where the folder is being chosen, and only
+        // there: the file mode has no folder to make.
+        if folders {
+            let mut mk = Button::new(ID_PICK_NEW, t.new_folder_word);
+            mk.bg = rgb_of(theme::BG_FIELD);
+            mk.hover_bg = Some(rgb_of(theme::BG_HOVER));
+            mk.fg = rgb_of(theme::TEXT_PRIMARY);
+            mk.px = crate::wui::tree::TEXT_MIN_PX;
+            mk.pad_x = 8.0;
+            mk.pad_y = 1.0;
+            mk.full_w = true;
+            mk.ring = rgb_of(theme::FOCUS_RING);
+            mk.focus = self.focus == Some(ID_PICK_NEW);
+            mk.hot = self.hot(ID_PICK_NEW);
+            mk.down = self.pressed == Some(ID_PICK_NEW);
+            loc_kids.push(boxed(MinBox {
+                w: PICK_NEW_W,
+                h: 20.0,
+                child: boxed(mk),
+            }));
+        }
         let location = boxed(Sized {
             w: inner,
             h: 28.0,
@@ -4236,28 +4485,7 @@ impl Demo {
                 rtl: self.flow(),
                 fill_w: true,
                 center: false,
-                children: vec![
-                    boxed(MinBox {
-                        w: 24.0,
-                        h: 24.0,
-                        child: boxed(up),
-                    }),
-                    boxed(Sized {
-                        w: (inner - 24.0 - 8.0).max(80.0),
-                        h: 20.0,
-                        child: boxed(Row {
-                            spacing: 0.0,
-                            rtl: self.flow(),
-                            fill_w: true,
-                            center: false,
-                            children: vec![boxed({
-                                let mut t = Text::ltr(&path, 13.0, rgb_of(theme::TEXT_SECONDARY));
-                                t.ellipsis = EllipsisSide::Start;
-                                t
-                            })],
-                        }),
-                    }),
-                ],
+                children: loc_kids,
             }),
         });
         let header = boxed(Sized {
@@ -4280,25 +4508,15 @@ impl Demo {
             }),
         });
 
-        let mut dirs: Vec<usize> = Vec::new();
-        let mut files: Vec<usize> = Vec::new();
         let mut hidden_count = 0usize;
-        for (i, e) in self.browser.entries.iter().enumerate() {
-            if e.dir {
-                dirs.push(i);
-            } else if e.accepted {
-                files.push(i);
-            } else if !folders {
-                hidden_count += 1;
+        if !folders {
+            for e in self.browser.entries.iter() {
+                if !e.dir && !e.accepted {
+                    hidden_count += 1;
+                }
             }
         }
-        dirs.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
-        files.sort_by_key(|i| self.browser.entries[*i].name.to_lowercase());
-        let mut idx = dirs;
-        if !folders {
-            idx.extend(files);
-        }
-
+        let idx = self.picker_order();
         let mut rows: Vec<Box<dyn Widget>> = Vec::new();
         for &i in &idx {
             let e = &self.browser.entries[i];
@@ -4391,6 +4609,13 @@ impl Demo {
             Some(crate::wui::browser::PathErr::Unreadable) => self.t().err_path_unreadable,
             None => "",
         };
+        let view_h = picker_list_h(hh);
+        self.pick_view.set(view_h);
+        let content_h = self.picker_content_h();
+        let max = (content_h - view_h).max(0.0);
+        if self.pick_scroll.get() > max {
+            self.pick_scroll.set(max);
+        }
         let list: Box<dyn Widget> = match self.browser.error {
             Some(_) => boxed(MinBox {
                 w: inner,
@@ -4405,27 +4630,26 @@ impl Demo {
             }),
             None => boxed(ScrollColumn {
                 id: ID_BROWSE_LIST,
-                spacing: 8.0,
-                offset: 0.0,
-                
-                viewport_h: (hh - PICK_HEAD - PICK_FOOT).max(PICK_ROW_H),
+                spacing: PICK_ROW_STEP - PICK_ROW_H,
+                offset: self.pick_scroll.get(),
+                viewport_h: view_h,
                 width: inner,
-                content_h: PICK_ROW_H * idx.len() as f32,
+                content_h,
                 fade_rgb: Some(rgb_of(theme::BG_RAISED)),
                 bar_w: 4.0,
                 bar_inset: 0.0,
                 bar_rgb: [62, 67, 80],
                 bar_alpha: 0.4,
-bar_rtl: self.flow(),
-lane: 0.0,
-measured: None,
+                bar_rtl: self.flow(),
+                lane: 0.0,
+                measured: None,
                 children: rows,
             }),
         };
 
         let list = boxed(Sized {
             w: inner,
-            h: picker_list_h(hh),
+            h: view_h,
             child: list,
         });
 
@@ -4441,45 +4665,42 @@ measured: None,
             String::new()
         };
         
-        let mut add = Button::new(ID_BROWSE_ADD, t.add_word);
-        add.bg = rgb_of(theme::ACCENT_PRIMARY);
-        add.fg = rgb_of(theme::BG_BASE);
-        add.px = crate::wui::tree::TEXT_MIN_PX;
-        add.pad_x = 10.0;
-        add.pad_y = 1.0;
-        add.full_w = true;
-        add.ring = rgb_of(theme::FOCUS_RING);
-        add.focus = self.focus == Some(ID_BROWSE_ADD);
-        add.hot = self.hot(ID_BROWSE_ADD);
-        add.down = self.pressed == Some(ID_BROWSE_ADD);
-        // Two bindings, drawn as two: a key cap for the key and the word for
-        // what it does. The key names are the same in every language, and the
-        // two words come from the table, so no translation is owed for this.
-        let key_cap = |label: &'static str| -> Box<dyn Widget> {
-            boxed(Sized {
-                w: 42.0,
-                h: 16.0,
-                child: boxed(Container {
-                    ring: Some(rgb_of(theme::BORDER_SUBTLE)),
-                    ring_alpha: 1.0,
-                    color: solid(theme::BG_FIELD),
-                    padding: 0.0,
-                    fill_h: true,
-                    radius: 4.0,
-                    child: boxed(Row {
-                        spacing: 0.0,
-                        rtl: false,
-                        fill_w: true,
-                        center: true,
-                        children: vec![boxed(Text::ltr(
-                            label,
-                            crate::wui::tree::TEXT_MIN_PX,
-                            rgb_of(theme::TEXT_SECONDARY),
-                        ))],
-                    }),
-                }),
-            })
-        };
+        // Two buttons, not two caps: the action on the right in the accent, the
+        // way out on its left quieter but still a control, both 32 px tall so
+        // the target is a target. At 1x a cap and a word read as a label and the
+        // thing a person clicks read as a word, which is what the footer used to
+        // do the wrong way round.
+        let buttons = self.picker_buttons();
+        let mut cancel = Button::new(buttons[0].1, buttons[0].0);
+        cancel.bg = rgb_of(theme::BG_FIELD);
+        cancel.hover_bg = Some(rgb_of(theme::BG_HOVER));
+        cancel.fg = rgb_of(theme::TEXT_PRIMARY);
+        cancel.px = 14.0;
+        cancel.pad_x = 18.0;
+        cancel.pad_y = 8.0;
+        cancel.full_w = true;
+        cancel.radius = 8.0;
+        cancel.ring = rgb_of(theme::FOCUS_RING);
+        cancel.focus = self.focus == Some(ID_PICK_CANCEL);
+        cancel.hot = self.hot(ID_PICK_CANCEL);
+        cancel.down = self.pressed == Some(ID_PICK_CANCEL);
+
+        let shown = self.picker_primary_shown();
+        let prim_w = if shown { PICK_PRIMARY_W } else { 0.0 };
+        let mut primary = Button::new(buttons[1].1, if shown { buttons[1].0 } else { "" });
+        primary.bg = rgb_of(theme::ACCENT_PRIMARY);
+        primary.hover_bg = Some(rgb_of(theme::ACCENT_PRIMARY_HOVER));
+        primary.fg = rgb_of(theme::ACCENT_ON);
+        primary.px = 14.0;
+        primary.pad_x = 18.0;
+        primary.pad_y = 8.0;
+        primary.full_w = true;
+        primary.radius = 8.0;
+        primary.ring = rgb_of(theme::FOCUS_RING);
+        primary.focus = self.focus == Some(ID_BROWSE_ADD);
+        primary.hot = self.hot(ID_BROWSE_ADD);
+        primary.down = self.pressed == Some(ID_BROWSE_ADD);
+
         let footer = boxed(Sized {
             w: inner,
             h: PICK_FOOT,
@@ -4497,14 +4718,14 @@ measured: None,
                 fill_h: true,
                 radius: 0.0,
                 child: boxed(Row {
-                    spacing: 8.0,
+                    spacing: 12.0,
                     rtl: self.flow(),
                     fill_w: true,
                     center: false,
                     children: vec![
                         boxed(MinBox {
-                            w: (inner - 16.0 - 8.0 - PICK_ADD_W - 8.0 - PICK_HINT_W).max(40.0),
-                            h: 16.0,
+                            w: (inner - 16.0 - 12.0 - PICK_CANCEL_W - 12.0 - prim_w).max(40.0),
+                            h: 32.0,
                             child: boxed(Row {
                                 spacing: 0.0,
                                 rtl: self.flow(),
@@ -4518,20 +4739,14 @@ measured: None,
                             }),
                         }),
                         boxed(Sized {
-                            w: PICK_ADD_W,
-                            h: 16.0,
-                            child: boxed(add),
+                            w: PICK_CANCEL_W,
+                            h: 32.0,
+                            child: boxed(cancel),
                         }),
-                        boxed(MinBox {
-                            w: PICK_HINT_W,
-                            h: 16.0,
-                            child: boxed(Row {
-                                spacing: 6.0,
-                                rtl: self.flow(),
-                                fill_w: true,
-                                center: false,
-                                children: vec![key_cap("Enter"), key_cap("Esc")],
-                            }),
+                        boxed(Sized {
+                            w: prim_w,
+                            h: 32.0,
+                            child: boxed(primary),
                         }),
                     ],
                 }),
@@ -9740,28 +9955,56 @@ mod picker_shot {
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
 
-    /// The file picker over a window that has files in it, so the elevation can
-    /// be judged against content rather than against an empty background.
+    /// The picker in its three states: the file pick over a window that has
+    /// files in it, the folder pick with the action that makes a folder, and the
+    /// list scrolled away from its first row. Drawn by the window's own paint
+    /// code into a buffer, not onto a display.
     #[test]
     #[ignore = "writes the picker frame; run with --ignored when you want one"]
-    fn write_the_picker_frame() {
-        let mut d = Demo::new();
-        for name in ["a.pdf", "b.docx", "c.png", "d.mp4"] {
-            let p = std::path::PathBuf::from(name);
-            d.files.push(FileEntry::new(&p, &[]));
+    fn write_the_picker_frames() {
+        for (name, mode, many, scrolled) in [
+            ("picker-files.png", crate::wui::browser::Mode::Files, 6usize, false),
+            ("picker-folders.png", crate::wui::browser::Mode::Folders, 0, false),
+            ("picker-scrolled.png", crate::wui::browser::Mode::Files, 24, true),
+        ] {
+            let dir =
+                std::env::temp_dir().join(format!("sigha-picker-shot-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("a scratch dir");
+            if many == 0 {
+                for d in ["alpha", "beta", "gamma"] {
+                    std::fs::create_dir_all(dir.join(d)).expect("a folder");
+                }
+            } else {
+                for i in 0..many {
+                    std::fs::write(dir.join(format!("file-{i:02}.txt")), b"x").expect("a file");
+                }
+            }
+            let mut d = Demo::new();
+            for n in ["a.pdf", "b.docx", "c.png", "d.mp4"] {
+                let p = std::path::PathBuf::from(n);
+                d.files.push(FileEntry::new(&p, &[]));
+            }
+            d.browser.mode = mode;
+            d.browser.open(&dir);
+            d.browser_active = true;
+            let mut e = engine();
+            let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+            let (mut cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+            if scrolled {
+                d.scroll_picker(-4.0 * PICK_ROW_STEP);
+                let (c, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+                cmds = c;
+            }
+            let px = gfx
+                .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+                .expect("a frame");
+            let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+            let path = format!("/downloads/shots/{name}");
+            let _ = std::fs::remove_file(&path);
+            crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), &path).expect("frame written");
+            let _ = std::fs::remove_dir_all(&dir);
         }
-        d.browser.open(std::path::Path::new("/usr/share/fonts/truetype"));
-        d.browser_active = true;
-        let mut e = engine();
-        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
-        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
-        let px = gfx
-            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
-            .expect("a frame");
-        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
-        let path = "/downloads/shots/picker-after.png";
-        let _ = std::fs::remove_file(path);
-        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
 }
 
@@ -10034,5 +10277,259 @@ mod split_keeps_its_documents {
         d.focus_pane = 0;
         d.activate_tab(&b);
         assert_eq!(d.active.as_deref(), Some(a.as_str()), "and the first pane keeps its own");
+    }
+}
+
+#[cfg(test)]
+mod picker_panel_tests {
+    use super::*;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    // A sink that hands back one texture for everything: the frame is built to
+    // be measured, not drawn.
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(
+            &mut self,
+            _key: u64,
+            _r: &GlyphRaster,
+        ) -> (crate::wui::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sigha-pick-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+        dir
+    }
+
+    fn open_on(dir: &std::path::Path) -> Demo {
+        let mut d = Demo::new();
+        d.browser.open(dir);
+        d.browser_active = true;
+        d
+    }
+
+    /// The panel has to be closable with the mouse. The close in the header and
+    /// a press on the scrim both end in the same close the Esc key uses, and
+    /// neither did before: there was no close at all, and the scrim's press went
+    /// to the context menu.
+    #[test]
+    fn the_panel_closes_from_its_x_and_from_the_scrim() {
+        let mut d = Demo::new();
+        d.browser_active = true;
+        let mut e = engine();
+        let mut s = Sink;
+        let _ = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+
+        let close = d
+            .hits
+            .iter()
+            .filter(|(i, _)| *i == ID_PICK_CLOSE)
+            .map(|(_, r)| *r)
+            .collect::<Vec<_>>();
+        assert_eq!(close.len(), 1, "the header draws one close, not {}: {close:?}", close.len());
+        assert!(close[0].2 > 0.0 && close[0].3 > 0.0, "the close has no area: {:?}", close[0]);
+
+        d.click(ID_PICK_CLOSE);
+        assert!(!d.browser_active, "the close does not close the panel");
+
+        d.browser_active = true;
+        let _ = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+        assert_eq!(
+            d.hit_at(4.0, 4.0),
+            Some(ID_BACK),
+            "the corner of the window is not the scrim while the panel is up"
+        );
+        d.click(ID_BACK);
+        assert!(!d.browser_active, "a press on the scrim does not close the panel");
+    }
+
+    /// The list scrolls. The wheel over it moves the view, the content height
+    /// counts the gap under each row, and the keyboard keeps the row it is on
+    /// inside the view. All three were missing: the offset was written as 0.0,
+    /// the wheel did not know the list, and the height counted rows alone.
+    #[test]
+    fn the_picker_list_scrolls_to_its_last_row() {
+        let dir = scratch("scroll");
+        for i in 0..20 {
+            std::fs::write(dir.join(format!("f{i:02}.txt")), b"x").expect("a file");
+        }
+        let mut d = open_on(&dir);
+        let mut e = engine();
+        let mut s = Sink;
+        let _ = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+
+        assert_eq!(d.picker_order().len(), 20, "the fixture has to reach the list");
+        assert_eq!(
+            d.picker_content_h(),
+            PICK_ROW_STEP * 20.0 - (PICK_ROW_STEP - PICK_ROW_H),
+            "the content height has to count the gap under every row but the last"
+        );
+        let max = d.picker_max_scroll();
+        assert!(max > 0.0, "twenty rows have to be more than the view: max scroll is {max}");
+
+        let list = d.hit_rect(ID_BROWSE_LIST).expect("the panel draws a list");
+        d.pointer = (list.0 + 8.0, list.1 + 8.0);
+        d.handle(&Event::Scroll { dx: 0.0, dy: -3.0 });
+        assert!(d.pick_scroll.get() > 0.0, "the wheel over the list does not move it");
+
+        d.pick_scroll.set(0.0);
+        d.browser.cursor = d.picker_order()[19];
+        d.follow_picker_cursor();
+        assert!(
+            d.pick_scroll.get() + d.pick_view.get() >= d.picker_content_h() - 0.01,
+            "the last row is not reachable: offset {} plus view {} against content {}",
+            d.pick_scroll.get(),
+            d.pick_view.get(),
+            d.picker_content_h()
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The header is as tall as what it draws, so the hairline sits on the list
+    /// instead of 11 px above it. The box reserved 76 for 65 px of rows.
+    #[test]
+    fn the_picker_header_is_as_tall_as_what_it_draws() {
+        assert_eq!(
+            PICK_HEAD,
+            24.0 + 6.0 + 28.0 + 6.0 + 1.0,
+            "the header box is not the two rows, the two gaps and the hairline"
+        );
+        let dir = scratch("head");
+        std::fs::write(dir.join("a.txt"), b"x").expect("a file");
+        let mut d = open_on(&dir);
+        let mut e = engine();
+        let mut s = Sink;
+        let _ = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
+        let panel = d.hit_rect(ID_PICKER).expect("the panel");
+        let list = d.hit_rect(ID_BROWSE_LIST).expect("the list");
+        assert_eq!(
+            list.1 - panel.1,
+            PICK_PAD + PICK_HEAD,
+            "the list does not start where the header ends: panel {panel:?}, list {list:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The panel says what the pick is for, and both keys it prints carry a word
+    /// for what they do. It used to say "Open files" for an open, a convert and
+    /// an edit, and print two bare key caps.
+    #[test]
+    fn the_panel_says_what_it_is_for_and_what_its_buttons_do() {
+        let mut d = Demo::new();
+        assert_eq!(d.picker_title(), d.t().open_files, "a plain pick is the open");
+        assert_eq!(d.picker_primary_word(), d.t().add_word, "and its button adds");
+
+        d.pick_intent = PickIntent::Convert;
+        assert_eq!(d.picker_title(), d.t().convert_word, "a convert pick says convert");
+        d.pick_intent = PickIntent::Edit;
+        assert_eq!(d.picker_title(), d.t().edit_word, "an edit pick says edit");
+
+        assert!(
+            !d.picker_primary_shown(),
+            "a file opens on the click that picks it, so the footer offers no second press"
+        );
+
+        d.browser.mode = crate::wui::browser::Mode::Folders;
+        assert_eq!(d.picker_title(), d.t().open_folder, "the folder pick says folder");
+        assert!(
+            d.picker_primary_shown(),
+            "a folder is chosen with a control, since a click on it enters it"
+        );
+        assert_eq!(d.picker_primary_word(), d.t().open_folder, "and its button opens");
+
+        let buttons = d.picker_buttons();
+        assert_eq!(buttons[0].0, d.t().cancel_word, "the way out is the cancel word");
+        assert_eq!(buttons[0].1, ID_PICK_CANCEL, "and it closes");
+        assert_eq!(buttons[1].0, d.t().open_folder, "the action says what it does");
+        assert_eq!(buttons[1].1, ID_BROWSE_ADD, "and it opens the folder");
+    }
+
+    /// The picker owns the keyboard while it is open. A terminal underneath it
+    /// used to take the arrows, Enter and Esc before the picker saw them, so a
+    /// picker over a running shell answered no key at all.
+    #[test]
+    fn the_picker_answers_the_arrows_with_a_terminal_behind_it() {
+        let dir = scratch("term");
+        for i in 0..3 {
+            std::fs::write(dir.join(format!("g{i}.txt")), b"x").expect("a file");
+        }
+        let mut d = open_on(&dir);
+        // A live child, not just the tab name: with no pty behind the tab the
+        // terminal branch does nothing and the test would pass with the guard
+        // removed.
+        d.toggle_terminal();
+        assert!(d.term.is_some(), "a shell was opened");
+        d.browser_active = true;
+        d.browser.cursor = 0;
+        d.handle(&Event::Key {
+            key: Key::Down,
+            pressed: true,
+        });
+        assert_eq!(d.browser.cursor, 1, "the picker did not see the down arrow");
+        d.handle(&Event::Key {
+            key: Key::Up,
+            pressed: true,
+        });
+        assert_eq!(d.browser.cursor, 0, "the picker did not see the up arrow");
+        d.handle(&Event::Key {
+            key: Key::Enter,
+            pressed: true,
+        });
+        assert!(!d.browser_active, "the picker did not see enter");
+        assert!(
+            d.files.iter().any(|f| f.path.ends_with("g0.txt")),
+            "enter picked the row under the cursor and it opened"
+        );
+        d.browser_active = true;
+        d.browser.cursor = 0;
+        d.handle(&Event::Key {
+            key: Key::Escape,
+            pressed: true,
+        });
+        assert!(!d.browser_active, "the picker did not see the escape");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// New folder makes a folder, once, and only in the folder mode. The name is
+    /// the table's, numbered when it is taken, so the action never asks for one
+    /// and never overwrites one.
+    #[test]
+    fn new_folder_makes_a_folder_in_the_folder_mode_only() {
+        let dir = scratch("newdir");
+        let mut d = open_on(&dir);
+        d.browser.mode = crate::wui::browser::Mode::Folders;
+        d.browser.reload();
+
+        d.click(ID_PICK_NEW);
+        let first = dir.join(d.t().new_folder_word);
+        assert!(first.is_dir(), "new folder made nothing at {first:?}");
+
+        d.click(ID_PICK_NEW);
+        let second = dir.join(format!("{} 2", d.t().new_folder_word));
+        assert!(second.is_dir(), "the second new folder did not take a number");
+
+        d.browser.mode = crate::wui::browser::Mode::Files;
+        d.browser.reload();
+        let before = std::fs::read_dir(&dir).expect("the scratch dir").count();
+        d.click(ID_PICK_NEW);
+        let after = std::fs::read_dir(&dir).expect("the scratch dir").count();
+        assert_eq!(before, after, "the file mode made a folder");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
