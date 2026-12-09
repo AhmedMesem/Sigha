@@ -1926,6 +1926,9 @@ pub fn build_stamp() -> String {
 mod text_roundtrip_tests;
 
 #[cfg(test)]
+mod xlsx_roundtrip_tests;
+
+#[cfg(test)]
 mod route_tests;
 
 #[cfg(test)]
