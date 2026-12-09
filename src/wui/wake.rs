@@ -17,13 +17,9 @@ struct PollFd {
 const POLLIN: i16 = 0x001;
 
 #[cfg(unix)]
-const EFD_NONBLOCK: i32 = 0x0000_0800;
-#[cfg(unix)]
-const EFD_CLOEXEC: i32 = 0x0008_0000;
-
-#[cfg(unix)]
 unsafe extern "C" {
-    fn eventfd(initval: u32, flags: i32) -> i32;
+    fn pipe(fds: *mut i32) -> i32;
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
     fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
     fn read(fd: i32, buf: *mut c_void, count: usize) -> isize;
     fn write(fd: i32, buf: *const c_void, count: usize) -> isize;
@@ -31,41 +27,74 @@ unsafe extern "C" {
 }
 
 #[cfg(unix)]
+const F_SETFD: i32 = 2;
+#[cfg(unix)]
+const F_SETFL: i32 = 4;
+#[cfg(unix)]
+const FD_CLOEXEC: i32 = 1;
+
+#[cfg(target_os = "linux")]
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(not(target_os = "linux"))]
+const O_NONBLOCK: i32 = 0x0004;
+
+/// A pipe, one byte per wake, read end polled and write end written to.
+///
+/// It was an eventfd, which exists on Linux and nowhere else: on macOS the app
+/// failed to link at all with `Undefined symbols for architecture arm64:
+/// "_eventfd"`. A pipe is the same thing everywhere unix is - a file descriptor
+/// that turns readable when something writes to it and stays readable until the
+/// reader drains it - which is exactly what the loop below asks for.
+#[cfg(unix)]
 pub struct Waker {
-    fd: Fd,
+    read: Fd,
+    write: Fd,
 }
 
 #[cfg(unix)]
 impl Waker {
     pub fn new() -> Result<Waker, String> {
-        
-        let fd = unsafe { eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(format!(
-                "eventfd: {}",
-                std::io::Error::last_os_error()
-            ));
+        let mut fds = [0i32; 2];
+        if unsafe { pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(format!("pipe: {}", std::io::Error::last_os_error()));
         }
-        Ok(Waker { fd })
+        let (read, write) = (fds[0], fds[1]);
+        for fd in [read, write] {
+            // Close on exec, and non-blocking so a wake never waits for a reader
+            // and a drain never waits for a writer.
+            unsafe {
+                fcntl(fd, F_SETFD, FD_CLOEXEC);
+                let flags = fcntl(fd, F_SETFL, O_NONBLOCK);
+                if flags < 0 {
+                    let e = std::io::Error::last_os_error();
+                    close(read);
+                    close(write);
+                    return Err(format!("fcntl(O_NONBLOCK): {e}"));
+                }
+            }
+        }
+        Ok(Waker { read, write })
     }
 
     pub fn fd(&self) -> Fd {
-        self.fd
+        self.read
     }
 
     pub fn wake(&self) {
-        let one: u64 = 1;
+        let one: u8 = 1;
+        // A full pipe means a wake is already pending and undrained, which is
+        // the same state this call was asking for, so a refusal is not an error.
         unsafe {
-            write(self.fd, &one as *const u64 as *const c_void, 8);
+            write(self.write, &one as *const u8 as *const c_void, 1);
         }
     }
 
     pub fn drain(&self) {
+        let mut buf = [0u8; 64];
         loop {
-            let mut buf: u64 = 0;
-            let n = unsafe { read(self.fd, &mut buf as *mut u64 as *mut c_void, 8) };
-            if n != 8 {
-                return; 
+            let n = unsafe { read(self.read, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+            if n <= 0 {
+                return;
             }
         }
     }
@@ -75,7 +104,8 @@ impl Waker {
 impl Drop for Waker {
     fn drop(&mut self) {
         unsafe {
-            close(self.fd);
+            close(self.read);
+            close(self.write);
         }
     }
 }
@@ -206,4 +236,37 @@ pub fn wait(fds: &[Fd], timeout: Option<std::time::Duration>) -> Result<Vec<Fd>,
         return Ok(vec![fds[(r - WAIT_OBJECT_0) as usize]]);
     }
     Err(format!("MsgWaitForMultipleObjects: {}", std::io::Error::last_os_error()))
+}
+
+#[cfg(all(test, unix))]
+mod waker_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// The wake has to actually arrive: a waker that never fires would hang the
+    /// window with no error anywhere, which is worse than the link failure the
+    /// pipe replaced.
+    #[test]
+    fn a_wake_turns_the_fd_readable_until_it_is_drained() {
+        let w = Waker::new().expect("a waker");
+        let quiet = wait(&[w.fd()], Some(Duration::from_millis(20))).expect("poll");
+        assert!(quiet.is_empty(), "nothing has woken it yet");
+
+        w.wake();
+        let woke = wait(&[w.fd()], Some(Duration::from_millis(500))).expect("poll");
+        assert_eq!(woke, vec![w.fd()], "a wake makes the fd readable");
+
+        w.drain();
+        let quiet = wait(&[w.fd()], Some(Duration::from_millis(20))).expect("poll");
+        assert!(quiet.is_empty(), "draining clears it, so the loop sleeps again");
+
+        // Several wakes before one drain still read as one wake and then clear.
+        w.wake();
+        w.wake();
+        let woke = wait(&[w.fd()], Some(Duration::from_millis(500))).expect("poll");
+        assert_eq!(woke, vec![w.fd()]);
+        w.drain();
+        let quiet = wait(&[w.fd()], Some(Duration::from_millis(20))).expect("poll");
+        assert!(quiet.is_empty());
+    }
 }
