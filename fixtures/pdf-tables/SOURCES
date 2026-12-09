@@ -56,12 +56,21 @@ page at 130 or 200 dpi, as each file's header says.
 The rest of the PDFs here
 -------------------------
 beside-text, borderless-glyph-runs, borderless-title, doubled, one-cell,
-page-frame, prefilled_f1040, ruled-columns, spaced, stubs and twopage are kept
-from the same work as documents a person can run the reader over by hand. They
-are not in the manifest and the instrument does not score them: their truth was
-written in the generator's own format, was never re-read off the page, and is
-not in this tree, and a number scored against a generator's spec measures the
-generator.
+page-frame, ruled-columns, spaced, stubs and twopage are kept from the same work
+as documents a person can run the reader over by hand. They are not in the
+manifest and the instrument does not score them: their truth was written in the
+generator's own format, was never re-read off the page, and is not in this tree,
+and a number scored against a generator's spec measures the generator.
+
+prefilled_f1040.pdf was in this directory and is not. It was the published 2010
+IRS Form 1040 in its fillable release, carrying thirteen subsets of commercial
+fonts (HelveticaNeueLTStd, ITCFranklinGothicStd, TimesLTStd, KozGoProVI,
+UniversalStd, AdobePiStd, ZapfDingbatsStd) that no licence here accounts for,
+and no test in this tree reads it: it was in the list above, which nothing
+scores. It was removed rather than replaced, because a replacement would be a
+lookalike of a form nothing asks for. A document of that shape is worth having
+only when the instrument scores it, and then it is generated here with its truth
+read off the rendered page, the way the documents above are.
 
 The Arabic form is owed
 -----------------------
