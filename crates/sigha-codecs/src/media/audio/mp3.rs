@@ -26,14 +26,15 @@ fn parse_hdr(d: &[u8]) -> Option<Hdr> {
     Some(Hdr { lsf, ver_group, sr_idx, sample_rate, mode, mode_ext, frame_len, side_len, crc, nch })
 }
 
-struct Br<'a> { d: &'a [u8], pos: usize }
+pub(super) struct Br<'a> { d: &'a [u8], pos: usize }
 impl<'a> Br<'a> {
-    #[inline] fn read(&mut self, n: u32) -> u32 {
+    pub(super) fn new(d: &'a [u8]) -> Br<'a> { Br { d, pos: 0 } }
+    #[inline] pub(super) fn read(&mut self, n: u32) -> u32 {
         let mut v = 0u32;
         for _ in 0..n { let byte = self.pos >> 3; let bit = if byte < self.d.len() { (self.d[byte] >> (7 - (self.pos & 7))) & 1 } else { 0 }; v = (v << 1) | bit as u32; self.pos += 1; }
         v
     }
-    #[inline] fn bit(&mut self) -> u32 { self.read(1) }
+    #[inline] pub(super) fn bit(&mut self) -> u32 { self.read(1) }
 }
 
 #[derive(Clone, Default)]

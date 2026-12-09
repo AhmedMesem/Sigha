@@ -11,6 +11,7 @@ mod aac_tables;
 pub mod fft_mixed;
 pub mod flac;
 pub mod mdct;
+pub mod mp2;
 pub mod mp3;
 mod mp3_tables;
 mod synth;
@@ -89,7 +90,20 @@ pub fn read_bytes(d: &[u8]) -> Result<AudioBuffer> {
         return int_block(p.sample_rate, p.channels, 16, ints);
     }
     if looks_like_ogg(d) { return ogg_audio(d); }
-    if looks_like_mp3(d) { return mp3::decode(d); }
+    if looks_like_mp3(d) {
+        // A Layer II file is decoded by the Layer II decoder. A Layer I file is
+        // MPEG audio this build does not decode, and it is refused by the layer
+        // it states rather than handed to a decoder that would hunt for its own
+        // sync word inside it.
+        match mpeg_audio_layer(d) {
+            Some(2) => return mp2::decode(d),
+            Some(1) => {
+                return err("mp3: this file's frames are MPEG audio Layer 1, and this build decodes \
+                           Layer III and Layer II; nothing was written")
+            }
+            _ => return mp3::decode(d),
+        }
+    }
     err("unrecognized audio format")
 }
 fn looks_like_ogg(d: &[u8]) -> bool {
@@ -382,15 +396,14 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         return ogg_source(&d);
     }
     if looks_like_mp3(&head[..n]) {
-        // A Layer I or Layer II file is MPEG audio this build does not decode,
-        // and it is refused by the layer it states rather than handed to the
-        // Layer III decoder, which would hunt for its own sync word inside it.
+        // A Layer I file is MPEG audio this build does not decode, and it is
+        // refused by the layer it states rather than handed to the Layer III
+        // decoder, which would hunt for its own sync word inside it. A Layer II
+        // file is read by read_file, which routes it to the Layer II decoder.
         if let Some(layer) = mpeg_audio_layer(&head[..n]) {
-            if layer != 3 {
-                return err(format!(
-                    "mp3: this file's frames are MPEG audio Layer {layer}, and this build decodes \
-                     Layer III; nothing was written"
-                ));
+            if layer == 1 {
+                return err("mp3: this file's frames are MPEG audio Layer 1, and this build decodes \
+                           Layer III and Layer II; nothing was written");
             }
         }
         let b = read_file(path)?;
@@ -735,26 +748,45 @@ mod tests {
         assert_eq!(mpeg_audio_layer(&[0xFF, 0xFD, 0xF4, 0x40]), None, "the reserved bitrate");
     }
 
-    /// A Layer II file is refused by the layer it states, and never reaches the
-    /// Layer III decoder.
+    /// A Layer I file is refused by the layer it states, and a Layer II file is
+    /// answered by the Layer II decoder and not by the Layer III one.
     ///
-    /// The defect this pins: the file was handed to that decoder, which scans
-    /// for its own sync word, found a false one inside the Layer II payload and
-    /// failed with "window switching with block_type 0" - an error from inside
-    /// a decoder that should never have seen the file. A false sync that parsed
-    /// far enough could have decoded bytes into sound instead of failing.
+    /// The defect the Layer I refusal pins: such a file was handed to the Layer
+    /// III decoder, which scans for its own sync word, found a false one inside
+    /// the payload and failed with "window switching with block_type 0" - an
+    /// error from inside a decoder that should never have seen the file. A false
+    /// sync that parsed far enough could have decoded bytes into sound instead
+    /// of failing.
     #[test]
-    fn a_layer_two_file_is_refused_by_its_layer_and_not_decoded() {
-        let mut d = vec![0xFFu8, 0xFD, 0xA4, 0x40];
+    fn a_layer_two_file_reaches_the_layer_two_decoder_and_a_layer_one_file_is_refused() {
+        let dir = std::env::temp_dir();
+        // Layer I: refused by the layer it states, before any decoder runs.
+        let mut d = vec![0xFFu8, 0xFF, 0xA4, 0x40];
         d.resize(4000, 0x55);
-        let p = std::env::temp_dir().join(format!("sigha-mp2-{}.mp2", std::process::id()));
+        let p = dir.join(format!("sigha-mp1-{}.mp1", std::process::id()));
         std::fs::write(&p, &d).unwrap();
         match open_source(&p.to_string_lossy()) {
-            Ok(_) => panic!("a Layer II file is not decoded here"),
+            Ok(_) => panic!("a Layer I file is not decoded here"),
             Err(e) => {
                 let m = e.to_string();
-                assert!(m.contains("Layer 2"), "{m}");
-                assert!(m.contains("Layer III"), "{m}");
+                assert!(m.contains("Layer 1"), "{m}");
+                assert!(m.contains("Layer II"), "{m}");
+            }
+        }
+        let _ = std::fs::remove_file(&p);
+
+        // Layer II: the Layer II decoder is the one that answers. This file
+        // states MPEG-2 Layer II, which only that decoder can refuse by name.
+        let mut d = vec![0xFFu8, 0xF5, 0xA4, 0x40];
+        d.resize(4000, 0x55);
+        let p = dir.join(format!("sigha-mp2-{}.mp2", std::process::id()));
+        std::fs::write(&p, &d).unwrap();
+        match open_source(&p.to_string_lossy()) {
+            Ok(_) => panic!("MPEG-2 Layer II is not decoded here"),
+            Err(e) => {
+                let m = e.to_string();
+                assert!(m.contains("MPEG-2"), "{m}");
+                assert!(m.contains("MPEG-1 Layer II"), "{m}");
             }
         }
         let _ = std::fs::remove_file(&p);
