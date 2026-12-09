@@ -6,17 +6,24 @@ name: release
 #   .deb      linux    /usr/bin/sigha, icons, desktop entry           works
 #   .rpm      linux    the same payload, written by rpmbuild          works
 #   .AppImage linux    the same payload, written by appimagetool      works
-#   .exe      windows  NOT READY, and not built here. The tree does not compile for a
-#                      Windows target: 12 errors in the Windows arm, measured with
-#                      `cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu`.
-#                      The exe is built by .github/workflows/windows-exe.yml on a nightly
-#                      instead, so a release tag is red only for reasons that belong to
-#                      the release. That workflow carries the twelve errors by file and line.
-#   .dmg      macos    UNMEASURED. Nothing on the Linux side can build for macOS, and the
-#                      app is not known to link there either: verify.yml marks its macOS
-#                      `cargo check -p sigha-cli` continue-on-error. The job below bundles
-#                      and signs a dmg when the build produced an app, and fails with the
-#                      reason when it did not.
+#   .exe      windows  not built here, and it now compiles: seven commits on 391221d take
+#                      `cargo check --release -p sigha-cli --target x86_64-pc-windows-gnu`
+#                      from 12 errors to clean (head tree 23d7a61). The exe is still built by
+#                      .github/workflows/windows-exe.yml on a nightly, so a release tag is
+#                      red only for reasons that belong to the release. That workflow says
+#                      what is still unproven: the link step and anything only a Windows
+#                      host does.
+#   .dmg      macos    PARTLY MEASURED. `cargo check --release -p sigha-cli --target
+#                      x86_64-apple-darwin` is clean after two fixes (a super::input::
+#                      named_key that did not resolve, and a set_winsize arm for Darwin's
+#                      TIOCSWINSZ). The arm64 target is not: it stops in sigha-codecs with
+#                      63 errors, because the OCR kernels are AVX2/FMA intrinsics behind a
+#                      guard reading "sigha-ocr targets x86_64 only". This job runs on
+#                      macos-14, which is arm64, and builds with no --target, so it builds
+#                      arm64 and fails in that crate before it ever reaches the bundle step.
+#                      An Intel dmg is one --target away; a native arm64 one needs the OCR
+#                      kernels ported. The job below bundles and signs a dmg when the build
+#                      produced an app, and fails with the reason when it did not.
 #
 # The repository is public, so its release assets are downloadable by anyone with the
 # link, signed in or not. The rest of this holds whether the repository is public or
