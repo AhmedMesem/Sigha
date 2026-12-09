@@ -69,8 +69,8 @@ jobs:
       # before the window layer was reached. The kernels are behind a build-time cfg now and
       # the whole workspace is checked for aarch64, window layer included.
       #
-      # Still a type-check: no link, no SDK, nothing run. The macos-check job in landing.yml
-      # is the one that builds and runs the app on an Apple machine.
+      # Still a type-check: no link, no SDK, nothing run. The macos workflow is the one that
+      # builds and runs the app on an Apple machine.
       - name: type-check the macOS window layer for both darwin targets
         run: |
           set -euo pipefail
