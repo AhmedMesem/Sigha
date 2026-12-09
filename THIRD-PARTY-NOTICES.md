@@ -30,3 +30,34 @@ that mount does not exist, so no build compiles a line of it and no binary in a 
 contains it. It is here to be read and modified as a working copy, which is also why the
 notices file records it: it is source in the tree under someone else's licence, and the
 obligation follows the copy, not the build.
+
+## Bundled fonts
+
+`assets/fonts` ships six font files, 2,024,676 bytes in total, under their upstream names. Each
+was added in `0f08fa3` and has not been modified since. The family, version and licence below
+were read from the name table inside each file, not from the file name, and the licence text for
+each family is in `assets/fonts/LICENSES`.
+
+| File | Family | Version | Upstream | Licence | Licence text |
+|---|---|---|---|---|---|
+| `DejaVuSansMono-Regular.ttf` | DejaVu Sans Mono | 2.37 | DejaVu fonts (dejavu.sourceforge.net) | Bitstream Vera Fonts licence; DejaVu changes public domain | `LICENSES/DejaVu.txt` |
+| `DejaVuSansMono-Bold.ttf` | DejaVu Sans Mono | 2.37 | DejaVu fonts | same | `LICENSES/DejaVu.txt` |
+| `LiberationSans-Regular.ttf` | Liberation Sans | 2.1.5 | liberation-fonts 2.1.5, digitized data (c) 2010 Google, (c) 2012 Red Hat | SIL Open Font License 1.1, with Reserved Font Name "Liberation" | `LICENSES/LiberationSans-OFL.txt` |
+| `LiberationSans-Bold.ttf` | Liberation Sans | 2.1.5 | same | same | `LICENSES/LiberationSans-OFL.txt` |
+| `NotoNaskhArabic-Regular.ttf` | Noto Naskh Arabic | 2.021 | notofonts/arabic (github.com/notofonts/arabic) | SIL Open Font License 1.1, no Reserved Font Name | `LICENSES/NotoNaskhArabic-OFL.txt` |
+| `NotoNaskhArabic-Bold.ttf` | Noto Naskh Arabic | 2.021 | same | same | `LICENSES/NotoNaskhArabic-OFL.txt` |
+
+Notes on the three families:
+
+- DejaVu Sans Mono 2.37 carries the Bitstream Vera Fonts licence in its own name table, with the
+  DejaVu changes in the public domain. `LICENSES/DejaVu.txt` is the DejaVu project's licence file:
+  the same Bitstream Vera terms, plus the Arev notice for the glyphs imported from that project.
+  The copy inside the font is the same terms reflowed and without the Arev section.
+- Liberation Sans 2.1.5 is SIL OFL 1.1 with Reserved Font Name "Liberation". We ship the files
+  unmodified and under that name, which the licence allows; a modified copy would have to be
+  renamed. The copyright lines in `LICENSES/LiberationSans-OFL.txt` are the ones embedded in both
+  files.
+- Noto Naskh Arabic 2.021 is SIL OFL 1.1 with no Reserved Font Name; the name table points at
+  openfontlicense.org. `LICENSES/NotoNaskhArabic-OFL.txt` is the `OFL.txt` published by
+  notofonts/arabic, whose copyright line, "Copyright 2022 The Noto Project Authors", is the one
+  embedded in both bundled files. The OFL 1.1 text itself does not change between releases.
