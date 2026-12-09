@@ -224,59 +224,55 @@ jobs:
 
       - name: the exe runs and converts a file
         env:
-          WINEDEBUG: '-all'
+          # wine's own loader complaints are the diagnosis when the program will not start,
+          # and -all is what silenced them through three failed runs
+          WINEDEBUG: 'fixme-all'
           WINEPREFIX: ${{ runner.temp }}/wine
         run: |
           set -euo pipefail
           exe="$PWD/target/x86_64-pc-windows-gnu/release/sigha.exe"
-          # a GUI-subsystem program has no console of its own, so its stdout is only
-          # readable through a redirection: that is why this is a file and not a pipe.
-          #
-          # A GUI-subsystem program has no console, and its stdout does not survive the
-          # redirection wine gives it: runs 48252439182 and 48259422364 both came back with
-          # an empty file, the first with a warm prefix and the second with a fresh one. So
-          # the redirection happens inside wine instead, through cmd, where the program does
-          # have a handle to write to.
+          # one directory holds the program, its input and its output: a Unix path handed to
+          # a Windows program is not a path it can open, and a GUI-subsystem program's
+          # redirected stdout only reaches a file when wine itself does the redirecting
           win="$RUNNER_TEMP/winrun"
-          rm -rf "$win"; mkdir -p "$win"; cp "$exe" "$win/sigha.exe"
-          ( cd "$win" && xvfb-run -a wine64 cmd /c 'sigha.exe --version > version.txt 2>&1' ) || true
-          cp "$win/version.txt" "$RUNNER_TEMP/win-version.txt" 2>/dev/null || true
-          cat "$RUNNER_TEMP/win-version.txt" 2>/dev/null || true
+          rm -rf "$win"; mkdir -p "$win"
+          cp "$exe" "$win/sigha.exe"
+          cp "$PWD/assets/icons/hicolor/256x256/apps/sigha.png" "$win/in.png"
+          echo "wine: $(wine64 --version)"
+          set +e
+          ( cd "$win" && xvfb-run -a wine64 sigha.exe --version > version.txt 2> version.err ); vrc=$?
+          ( cd "$win" && xvfb-run -a wine64 sigha.exe in.png out.jpg > conv.txt 2> conv.err ); crc=$?
+          set -e
+          echo "version rc=$vrc convert rc=$crc"
+          echo "--- the directory afterwards:"; ls -l "$win"
+          echo "--- version.txt:"; cat "$win/version.txt" 2>/dev/null || true
+          echo "--- version.err:"; tail -20 "$win/version.err" 2>/dev/null || true
+          echo "--- conv.txt:"; cat "$win/conv.txt" 2>/dev/null || true
+          echo "--- conv.err:"; tail -30 "$win/conv.err" 2>/dev/null || true
           # the string the Linux binary from this same build reports, not one written here:
-          # one commit that names itself two ways is a defect, not a variant. Only a line
-          # the program itself could have written is considered, and a missing one fails.
+          # one commit that names itself two ways is a defect, not a variant. Only a line the
+          # program itself could have written is considered.
           want="$(./target/release/sigha --version)"
-          got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | grep -m1 '^sigha ' || true)"
+          got="$(tr -d '\r' < "$win/version.txt" | grep -m1 '^sigha ' || true)"
           if [ -z "$got" ]; then
-            # A silent run must not read as a pass, and it must not fail a build that is
-            # fine either. The exe carries the version and the commit as separate strings -
-            # the "+clean" suffix is worked out when it runs, so the whole line never exists
-            # in the bytes - so both tokens are looked for, and the conversion below is what
+            # a silent run must not read as a pass, and it must not fail a build that is fine
+            # either: the exe carries the version and the commit as separate strings - the
+            # "+clean" suffix is worked out when it runs, so the whole line never exists in
+            # the bytes - so both tokens are looked for, and the conversion below is what
             # proves the program runs.
             version='${{ steps.meta.outputs.version }}'
             short="$(git rev-parse --short HEAD)"
-            if grep -aqF "$version" "$exe" && grep -aqF "$short" "$exe"; then
-              echo "::notice::the exe wrote no version line; its bytes carry both $version and $short, and the conversion below proves it runs"
+            if grep -aqF "$version" "$win/sigha.exe" && grep -aqF "$short" "$win/sigha.exe"; then
+              echo "::notice::the exe wrote no version line; its bytes carry both $version and $short"
               got="$want"
             fi
           fi
           if [ "$got" != "$want" ]; then
             echo "::error::the exe reports '$got' where the Linux binary from this build reports '$want'"
-            echo "--- everything it wrote to stdout:"
-            cat "$RUNNER_TEMP/win-version.txt" || true
-            echo "--- and to stderr:"
-            cat "$RUNNER_TEMP/win-version.err" || true
             exit 1
           fi
           # the same conversion the Linux binary is smoke-tested with, because "it runs" has
-          # to mean it decoded an image and wrote a jpeg, not that it printed a string. It
-          # runs through cmd for two reasons: a Unix path handed to a Windows program is not
-          # a path it can open, and the program's own words about a failure only reach a file
-          # when wine does the redirecting. Both are relative names inside the same directory
-          # for the same reason.
-          cp "$PWD/assets/icons/hicolor/256x256/apps/sigha.png" "$win/in.png"
-          ( cd "$win" && xvfb-run -a wine64 cmd /c 'sigha.exe in.png out.jpg > conv.txt 2>&1' ) || true
-          cat "$win/conv.txt" 2>/dev/null || true
+          # to mean it decoded an image and wrote a jpeg, not that it printed a string
           if [ ! -s "$win/out.jpg" ]; then
             echo "::error::the exe wrote no jpeg from in.png; whatever it said about that is above"
             exit 1
