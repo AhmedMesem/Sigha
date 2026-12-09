@@ -259,6 +259,18 @@ impl Drop for Pty {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn set_winsize(fd: i32, rows: u16, cols: u16) -> Result<(), String> {
+    // Darwin's TIOCSWINSZ is _IOW('t', 103, struct winsize): the same request
+    // with a different number, because the encoding packs the size in.
+    const TIOCSWINSZ: u64 = 0x8008_7467;
+    let mut ws = Winsize { rows, cols, xpix: 0, ypix: 0 };
+    if unsafe { ioctl(fd, TIOCSWINSZ, &mut ws as *mut Winsize as *mut _) } != 0 {
+        return Err(format!("set the pty window size: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn set_winsize(fd: i32, rows: u16, cols: u16) -> Result<(), String> {
     let mut ws = Winsize { rows, cols, xpix: 0, ypix: 0 };

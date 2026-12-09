@@ -240,7 +240,7 @@ impl MacWin {
                 let vk = msg!(u16; ev, sels::keyCode());
                 let flags = msg!(usize; ev, sels::modifierFlags());
                 if let Some(code) = evdev_of(vk) {
-                    match input::named_key(code) {
+                    match super::input::named_key(code) {
                         Some(k) => out.push(InputEvent::Key { key: k, pressed }),
                         None => out.push(InputEvent::KeyCode { code, pressed }),
                     }
