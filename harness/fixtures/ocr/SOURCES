@@ -1,0 +1,16 @@
+Fixtures in this directory: what each one is, where it came from, and why it is
+here.
+
+percent-lines.png
+-----------------
+Three lines of Arabic printed for this test, at 300 dpi, by a browser's print
+pipeline (HTML -> PDF -> raster). Each line holds one number with a percent
+sign, because the Arabic traineddata reads that sign as two ASCII digits and the
+number comes back wrong:
+
+    بنسبة 12% من إجمالي الدخل
+    نسبة النمو 12% في الربع الثالث 2026
+    الزيادة 3.5% فقط
+
+Nothing here is a document: the lines were written for the test and the only
+thing they measure is whether a percent number survives the Arabic model.

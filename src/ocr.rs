@@ -66,20 +66,31 @@ pub struct Flag {
     pub low_confidence: bool,
     
     pub missing_characters: bool,
+
+    /// A number the Arabic model read in a way the picture does not support:
+    /// one glyph came back as two digits, and the Latin model could not settle
+    /// what the number is. The number is left as read and flagged here, because
+    /// a guessed number is worse than one someone checks.
+    pub unreadable_number: bool,
 }
 
 impl Flag {
     pub fn any(&self) -> bool {
-        self.low_confidence || self.missing_characters
+        self.low_confidence || self.missing_characters || self.unreadable_number
     }
 
-    pub fn label(&self) -> &'static str {
-        match (self.low_confidence, self.missing_characters) {
-            (true, true) => "low confidence, missing characters",
-            (true, false) => "low confidence",
-            (false, true) => "missing characters",
-            (false, false) => "",
+    pub fn label(&self) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if self.low_confidence {
+            parts.push("low confidence");
         }
+        if self.missing_characters {
+            parts.push("missing characters");
+        }
+        if self.unreadable_number {
+            parts.push("unreadable number");
+        }
+        parts.join(", ")
     }
 }
 
@@ -107,6 +118,9 @@ struct Word {
     block: i32,
     par: i32,
     line: i32,
+    /// Set when the number in this word could not be settled and is being
+    /// carried as read, so the flag travels with the word to the report.
+    suspect: bool,
 }
 
 pub fn tesseract_bin() -> Option<String> {
@@ -368,11 +382,21 @@ pub fn wants_reread(word: &str) -> bool {
 }
 
 fn run_tesseract_line(img_path: &str, o: &OcrOpts, tessdata: &Option<String>, psm: u32) -> Res<String> {
+    run_tesseract_lang(img_path, &o.lang, o, tessdata, psm)
+}
+
+fn run_tesseract_lang(
+    img_path: &str,
+    lang: &str,
+    o: &OcrOpts,
+    tessdata: &Option<String>,
+    psm: u32,
+) -> Res<String> {
     let mut cmd = std::process::Command::new("tesseract");
     cmd.arg(img_path)
         .arg("stdout")
         .arg("-l")
-        .arg(&o.lang)
+        .arg(lang)
         .arg("--oem")
         .arg("1")
         .arg("--psm")
@@ -547,6 +571,160 @@ fn reread_digits(
         }
     }
     r
+}
+
+/// The Arabic traineddata reads the percent sign as two ASCII digits: the sign
+/// is not in its character set as a sign, so "12%" comes back as "9612" and the
+/// number is wrong before anything downstream can see a percent at all. What
+/// comes back is shaped like a number rather than like a mistake, so no
+/// confidence floor and no shape check catches it on its own.
+///
+/// So every number on a page with Arabic on it is put to the Latin model, which
+/// reads the sign correctly, and taken only when it comes back as exactly the
+/// digits the Arabic model produced with a percent sign beside them. Where the
+/// picture holds no percent the number stands as read. Where it holds one and
+/// the digits do not line up, the word is flagged, never guessed: a number
+/// someone checks is worth more than a number that looks fine.
+pub const PERCENT_LANG: &str = "eng";
+
+/// The most words this pass will put to the Latin model on one page, so a page
+/// full of numbers costs a bounded amount of time. Past it a word stands as
+/// read: it was a number worth asking about, not a number known to be wrong.
+pub const PERCENT_CAP: usize = 40;
+
+/// What the Latin model made of a word the Arabic model read as digits.
+enum PercentVerdict {
+    /// The sign was the two leading characters: the digits line up.
+    Fixed,
+    /// There is a percent sign in the picture but the reading does not line up
+    /// with it, or there is no Latin model installed to ask.
+    Unclear,
+    /// Nothing percent-shaped here; the word is a number as read.
+    Quiet,
+}
+
+fn percent_reading(arabic: &str, again: &str) -> PercentVerdict {
+    let tail: String = arabic.chars().skip(2).collect();
+    // The crop is read in visual order, where the sign sits to the left of the
+    // digits; the text is written in logical order, where it sits to the right.
+    let ordered = percent_at_the_end(again.trim());
+    let body = ordered.as_str();
+    match body.strip_suffix('%') {
+        Some(head) => {
+            if !head.is_empty() && head == tail {
+                PercentVerdict::Fixed
+            } else {
+                PercentVerdict::Unclear
+            }
+        }
+        None => {
+            if body.contains('%') || body.contains('\u{066a}') {
+                PercentVerdict::Unclear
+            } else {
+                PercentVerdict::Quiet
+            }
+        }
+    }
+}
+
+/// A word that is only a number. Any such word is worth putting to the Latin
+/// model on a page the Arabic model read, because the two digits it invents for
+/// a percent sign look exactly like a number: "9612" is not shaped like a
+/// mistake, it is shaped like a year.
+fn number_token(w: &Word) -> bool {
+    let digits = w.text.chars().filter(|c| c.is_numeric()).count();
+    digits >= 3
+        && w.text
+            .chars()
+            .all(|c| c.is_numeric() || matches!(c, '.' | ','))
+}
+
+/// Whether the Latin model can be asked. The job's own tessdata folder is a
+/// fact about this run and is checked first; past that the answer comes from the
+/// languages the caller says are installed, never from a second look at the
+/// machine, so a caller can say "none" and mean it.
+fn latin_installed(tessdata: &Option<String>, langs: &[String]) -> bool {
+    if let Some(d) = tessdata {
+        let p = std::path::Path::new(d).join(format!("{PERCENT_LANG}.traineddata"));
+        if p.is_file() {
+            return true;
+        }
+    }
+    langs.iter().any(|x| x == PERCENT_LANG)
+}
+
+fn percent_pass(
+    words: &mut [Word],
+    page: &L8,
+    orig: &L8,
+    map: PrepMap,
+    o: &OcrOpts,
+    tmp: &str,
+    tessdata: &Option<String>,
+    langs: &[String],
+) {
+    // The defect belongs to the Arabic model, so a page with no Arabic on it is
+    // left alone rather than sent through a second pass for nothing.
+    if !words
+        .iter()
+        .any(|w| w.text.chars().any(script::is_arabic_letter))
+    {
+        return;
+    }
+    let mut todo: Vec<usize> = words
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| number_token(w))
+        .map(|(i, _)| i)
+        .collect();
+    if todo.is_empty() {
+        return;
+    }
+    if !latin_installed(tessdata, langs) {
+        // Without the Latin model there is no safe read of a percent number:
+        // the Arabic model turns the sign into two digits at ordinary
+        // confidence, so any number on the page could be one. Every one of them
+        // is flagged and none is rewritten. Nothing here tries to guess which
+        // numbers held a sign from the ink, because a guess dressed as a check
+        // is how a wrong number gets through.
+        for &i in &todo {
+            words[i].suspect = true;
+        }
+        return;
+    }
+    if todo.len() > PERCENT_CAP {
+        todo.truncate(PERCENT_CAP);
+    }
+    let started = std::time::Instant::now();
+    for (n, &i) in todo.iter().enumerate() {
+        if started.elapsed().as_millis() >= REREAD_BUDGET_MS {
+            // Past the budget the rest are left exactly as read: they were
+            // numbers worth asking about, not numbers known to be wrong, and a
+            // flag that fires on a machine being slow is not a flag.
+            break;
+        }
+        let crop = crop_box(&words[i], page, orig, map);
+        let p = std::path::Path::new(tmp).join(format!("percent-{n}.png"));
+        if crate::imgconv::save_pix(&Pix::L8(crop), &p.to_string_lossy()).is_err() {
+            // The picture could not be handed over. That says nothing about the
+            // number, so it stands as read rather than being flagged.
+            continue;
+        }
+        let psm = if map.exact { 8 } else { 7 };
+        let again = match run_tesseract_lang(&p.to_string_lossy(), PERCENT_LANG, o, tessdata, psm) {
+            Ok(s) => s,
+            // A model that did not answer is not evidence about the number.
+            Err(_) => continue,
+        };
+        match percent_reading(&words[i].text, &again) {
+            PercentVerdict::Fixed => {
+                let tail: String = words[i].text.chars().skip(2).collect();
+                words[i].text = format!("{tail}%");
+            }
+            PercentVerdict::Unclear => words[i].suspect = true,
+            PercentVerdict::Quiet => {}
+        }
+    }
 }
 
 pub fn digits_warning(
@@ -1011,6 +1189,7 @@ fn parse_tsv(s: &str) -> Vec<Word> {
             block: f[2].parse().unwrap_or(0),
             par: f[3].parse().unwrap_or(0),
             line: f[4].parse().unwrap_or(0),
+            suspect: false,
         });
     }
     words
@@ -1058,6 +1237,7 @@ fn word_flag(w: &Word, runs: usize) -> Flag {
         low_confidence: w.conf < CONF_FLOOR,
         
         missing_characters: chars > 0 && runs > chars,
+        unreadable_number: w.suspect,
     }
 }
 
@@ -1263,6 +1443,15 @@ pub(crate) fn scratch_for(o: &OcrOpts) -> Res<(String, Option<crate::util::Scrat
 }
 
 pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
+    let langs = system_langs_probed().unwrap_or_default();
+    ocr_image_file_with_langs(path, o, &langs)
+}
+
+/// The same read, told which languages are installed rather than asking. The
+/// percent pass has to know whether the Latin model is there before it can say
+/// whether a number can be trusted, and a caller that already asked should not
+/// make the program ask twice.
+pub fn ocr_image_file_with_langs(path: &str, o: &OcrOpts, langs: &[String]) -> Res<OcrOut> {
     if o.engine == OcrEngine::Qari {
         return crate::qari::ocr_image_file(path, o);
     }
@@ -1299,6 +1488,7 @@ pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
     crate::progress::set(0.9, crate::progress::Stage::Assembling);
     percents_at_the_end(&mut words);
     let reread = reread_digits(&mut words, &used, &gray, map, o, &tmp, &tessdata);
+    percent_pass(&mut words, &used, &gray, map, o, &tmp, &tessdata, langs);
     let (text, conf, flagged) = assemble(&words, o, &|w| ink_runs(&used, w));
     let tables = if o.tables {
         detect_table(&words).into_iter().collect()
@@ -1329,6 +1519,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
     let to = last.unwrap_or(total).min(total);
     let (tmp, _own) = scratch_for(o)?;
     let tessdata = tessdata_dir(&split_langs(&o.lang), o.tessdata.as_deref(), &tmp)?;
+    let langs = system_langs_probed().unwrap_or_default();
     let mut out = String::new();
     let mut conf_sum = 0.0f32;
     let mut conf_n = 0usize;
@@ -1367,6 +1558,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         }
         percents_at_the_end(&mut words);
         let page_reread = reread_digits(&mut words, &used, &gray, map, o, &tmp, &tessdata);
+        percent_pass(&mut words, &used, &gray, map, o, &tmp, &tessdata, &langs);
         reread.tried += page_reread.tried;
         reread.accepted += page_reread.accepted;
         reread.capped |= page_reread.capped;
