@@ -3,7 +3,7 @@ name: landing
 # The only recipe that builds Sigha's artifacts: the five Linux files and the Windows
 # exe. Two things call it:
 #
-#   a push to main      this workflow publishes the dev pre-release itself
+#   a push to main      this workflow publishes the preview prerelease itself
 #   a v* tag            release.yml calls this workflow and puts the files it returns
 #                       on the tagged release
 #
@@ -12,32 +12,35 @@ name: landing
 # real: until this change release.yml's copy shipped no fonts in any of its four
 # packages, while this one ships the six bundled faces in all of them.
 #
-# What a landing publishes: one dev pre-release, and only one visible at a time. Each
-# push creates its own release, dev-<YYYYMMDD>-<short sha>, with the commit in the title
-# and in every asset name, and the step after it deletes the dev release it replaced.
-# The new one is published before the old one goes, so a failed publish leaves the
-# previous build on the page rather than an empty one.
+# What a landing publishes: one prerelease named `preview`, and one tag, and every landing
+# moves both. The tag is fixed and so is the release that carries it: each push replaces the
+# files behind that one address and moves the tag to the new head, so a commit leaves no
+# release and no tag of its own behind. The files keep their names for the same reason, and
+# the commit a download came from is in the title, in the notes and in the SHA256SUMS.
+#
+# The files are replaced in place rather than deleted first, so the page is never empty
+# while a landing is happening.
 #
 # The Windows exe is cross-built in this same job, so a landing publishes it with the rest
 # instead of a second job on a second schedule. mingw-w64 is the linker for the target and
 # wine is what runs the result; both are toolchain, not code in the tree, so the binary
 # keeps its zero-dependency rule and nothing here is linked into it.
 #
-# A fresh tag name for every build is also what would let immutable releases be switched
-# on later: such a tag can never be moved or reused. So a re-run for a commit that
-# already has its release leaves that release alone and says so in the log - a rebuild of
-# a published release is a manual decision, not an automatic clobber.
+# A moving tag is the one thing immutable releases cannot be switched on with: such a tag
+# can never be moved or reused. This shape chooses the clean page over that option, and says
+# so here so nobody turns immutability on later without knowing what it would break.
 #
-# `dev-base` is a tag, not a release: it holds the commit of the previous landing, so the
-# notes can say what changed without a release per push staying on the page.
+# The `preview` tag is also the memory of the previous landing: the notes diff against it
+# before it is moved, so the changelog needs no second tag.
 #
 # Release assets on a public repository are free to download and do not draw on the
 # plan's artifact storage allowance, which is why a landing publishes a release rather
 # than a workflow artifact people fetch. The build job does upload one workflow
 # artifact, because that is how release.yml gets the files it publishes.
 #
-# release.yml triggers on `push: tags: ['v*']`. A `dev-` tag and `dev-base` are not v*,
-# so the two paths cannot publish to the same release.
+# release.yml triggers on `push: tags: ['v*']`. `preview` is not v*, so a landing and a
+# version tag cannot publish to the same release, and a version tag still gets a release of
+# its own beside the preview.
 
 on:
   push:
@@ -84,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # the notes list the commits since the previous dev tag, which needs the history
+          # the notes list the commits since the preview tag, which needs the history
           fetch-depth: 0
 
       - name: the version these artifacts are built under, and the commit they come from
@@ -220,17 +223,26 @@ jobs:
           set -euo pipefail
           exe="$PWD/target/x86_64-pc-windows-gnu/release/sigha.exe"
           # a GUI-subsystem program has no console of its own, so its stdout is only
-          # readable through a redirection: that is why this is a file and not a pipe. The
-          # first run is also what creates the wine prefix, so a non-zero exit here is not
-          # the verdict on its own: the string below is.
+          # readable through a redirection: that is why this is a file and not a pipe.
+          #
+          # The first wine run in a fresh prefix prints "wine: created the configuration
+          # directory ..." on stdout before the program says anything. That line is wine's,
+          # not the program's, and it is not a defect: so the prefix is created here, on
+          # purpose, and the run whose output is read is a second run. Reading the first
+          # run's output is what failed a build that was fine (run 48249398210).
+          xvfb-run -a wine64 wineboot --init > "$RUNNER_TEMP/wineboot.out" 2>&1 || true
           xvfb-run -a wine64 "$exe" --version > "$RUNNER_TEMP/win-version.txt" 2> "$RUNNER_TEMP/win-version.err" || true
           cat "$RUNNER_TEMP/win-version.txt" || true
           # the string the Linux binary from this same build reports, not one written here:
-          # one commit that names itself two ways is a defect, not a variant
+          # one commit that names itself two ways is a defect, not a variant. Only a line
+          # the program itself could have written is considered, and a missing one fails.
           want="$(./target/release/sigha --version)"
-          got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | head -1)"
+          got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | grep -m1 '^sigha ' || true)"
           if [ "$got" != "$want" ]; then
             echo "::error::the exe reports '$got' where the Linux binary from this build reports '$want'"
+            echo "--- everything it wrote to stdout:"
+            cat "$RUNNER_TEMP/win-version.txt" || true
+            echo "--- and to stderr:"
             cat "$RUNNER_TEMP/win-version.err" || true
             exit 1
           fi
@@ -479,16 +491,9 @@ jobs:
           sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip > SHA256SUMS
           cat SHA256SUMS
 
-      # The rule that a v* release is never deleted is checked here, on every landing,
-      # against a fabricated list. It cannot be proved against the repository: there is no
-      # stable release to point at, and a throwaway one would be a real release on the
-      # real page.
-      - name: the release filter drops what it must not touch
-        run: bash .github/scripts/dev-releases.sh --self-test
-
-      # Written here rather than in the publish job so a run that publishes nothing - a
-      # re-run for a commit that already has its release - still prints the six names and
-      # digests. That is the map a second build is compared against.
+      # Written here rather than in the publish job so a build that publishes nothing - a
+      # tagged run, which release.yml publishes - still prints the six names and digests.
+      # That is the map a second build is compared against.
       - name: the six files this build produced
         run: |
           set -euo pipefail
@@ -517,18 +522,19 @@ jobs:
           retention-days: 7
 
   publish-dev:
-    name: the rolling dev pre-release
+    name: the preview pre-release
     needs: build
     # a landing publishes; a tagged run only builds, and release.yml publishes that one.
     # github.ref is the discriminator because a called workflow keeps the caller's event.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     permissions:
-      contents: write   # move the dev and dev-base tags, and replace the release's assets
+      contents: write   # move the preview tag, and replace the release's assets
     steps:
       - uses: actions/checkout@v4
         with:
-          # all history and every tag: the notes diff against dev-base, the previous landing
+          # every tag, because the notes diff against the preview tag: it is the previous
+          # landing, and this job is the only thing that moves it
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
@@ -561,17 +567,17 @@ jobs:
         run: |
           set -euo pipefail
           subject="$(git log -1 --format=%s)"
-          if git rev-parse -q --verify refs/tags/dev-base >/dev/null; then
-            changes="$(git log --format='- %h %s' dev-base..HEAD)"
-            since="since the previous landing, $(git rev-parse --short dev-base)"
+          if git rev-parse -q --verify refs/tags/preview >/dev/null; then
+            changes="$(git log --format='- %h %s' preview..HEAD)"
+            since="since the previous landing, $(git rev-parse --short preview)"
           else
             changes="$(git log --format='- %h %s' -10 HEAD)"
-            since="in the last ten commits, because no previous landing tag exists yet"
+            since="in the last ten commits, because there is no preview tag yet"
           fi
           {
             echo "Built from \`$SHORT\`: $subject"
             echo
-            echo "Version $VERSION. This is the only dev pre-release on the page: the build it replaced has been deleted."
+            echo "Version $VERSION. This is the preview of main: every landing moves the \`preview\` tag to the new head and replaces the files here, so the page holds one prerelease and one tag rather than one of each per commit. A version tag (\`v*\`) still gets a release of its own."
             echo
             echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
             echo
@@ -581,21 +587,23 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
-      - name: give every asset the commit in its name
+      - name: the assets, under the names they keep
         if: steps.guard.outputs.publish == 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
-          SHORT: ${{ needs.build.outputs.short }}
         run: |
           set -euo pipefail
-          # the name says which build this file is, without claiming a package version the
-          # control file and the spec do not have
+          # The release is one fixed address now, so the file names are fixed too: a link to
+          # sigha-<version>-windows-x86_64.zip keeps pointing at the current build after the
+          # next landing replaces the bytes behind it. Which commit a download is, is in the
+          # title, in the notes, and in the SHA256SUMS beside the files - not in the name,
+          # which would change with every landing and break every saved link.
           mkdir -p upload
-          cp "dist/sigha-$VERSION-linux-x86_64.tar.gz" "upload/sigha-$VERSION-linux-x86_64-dev$SHORT.tar.gz"
-          cp "dist/sigha_${VERSION}_amd64.deb"          "upload/sigha_${VERSION}_amd64-dev$SHORT.deb"
-          cp "dist/sigha-$VERSION-1.x86_64.rpm"         "upload/sigha-$VERSION-1.x86_64-dev$SHORT.rpm"
-          cp "dist/sigha-$VERSION-x86_64.AppImage"      "upload/sigha-$VERSION-x86_64-dev$SHORT.AppImage"
-          cp "dist/sigha-$VERSION-windows-x86_64.zip"   "upload/sigha-$VERSION-windows-x86_64-dev$SHORT.zip"
+          cp "dist/sigha-$VERSION-linux-x86_64.tar.gz" upload/
+          cp "dist/sigha_${VERSION}_amd64.deb" upload/
+          cp "dist/sigha-$VERSION-1.x86_64.rpm" upload/
+          cp "dist/sigha-$VERSION-x86_64.AppImage" upload/
+          cp "dist/sigha-$VERSION-windows-x86_64.zip" upload/
           cd upload
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
@@ -610,7 +618,7 @@ jobs:
           gh release list --limit 100 --json tagName,isPrerelease \
             --jq '.[] | "\(.tagName) prerelease=\(.isPrerelease)"'
 
-      - name: publish this build as its own dev pre-release
+      - name: move the preview tag, and put this build behind it
         id: publish
         if: steps.guard.outputs.publish == 'true'
         env:
@@ -618,61 +626,37 @@ jobs:
           SHORT: ${{ needs.build.outputs.short }}
         run: |
           set -euo pipefail
-          # the commit's own date, not today's: a re-run a week later must produce the same
-          # name, or it would publish a second release for a commit that already has one
-          stamp="$(git log -1 --format=%cd --date=format:%Y%m%d)"
-          tag="dev-$stamp-$SHORT"
-          title="dev $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          tag=preview
+          title="preview $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The tag moves first, by git, and the release is then edited to follow it.
+          # `gh release edit --target` cannot do this: GitHub reads target_commitish only
+          # when it creates a tag, so editing the target of a release whose tag already
+          # exists leaves the tag where it was. A forced tag push is what actually moves it,
+          # and the check below reads the tag back from the remote rather than assuming.
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$tag"
           if gh release view "$tag" >/dev/null 2>&1; then
-            # A re-run of this workflow for the same commit finds its own release already
-            # there, whatever day it runs on, because the name comes from the commit. It is
-            # left alone: a published build is not rebuilt automatically, and under
-            # immutable releases it could not be touched at all.
-            echo "::notice::release $tag already exists for this commit; leaving it alone. A rebuild is a manual decision, not an automatic clobber."
+            # --clobber replaces each file in place, so the release is never empty while a
+            # landing is happening: the old bytes stay readable until the new ones are there
+            gh release upload "$tag" upload/* --clobber
+            gh release edit "$tag" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
             echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          else
+            gh release create "$tag" --prerelease --verify-tag \
+              --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release upload "$tag" upload/*
+            echo "created=true" >> "$GITHUB_OUTPUT"
           fi
-          gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-            --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
-          gh release upload "$tag" upload/*
-          echo "created=true" >> "$GITHUB_OUTPUT"
+          # the tag as the remote holds it, which is what the release is attached to
+          remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+          echo "tag $tag -> $remote, this build -> $GITHUB_SHA"
+          if [ "$remote" != "$GITHUB_SHA" ]; then
+            echo "::error::the preview tag points at $remote, not at this build ($GITHUB_SHA)"
+            exit 1
+          fi
           gh release view "$tag" --json tagName,isPrerelease,assets \
-            --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
-
-      - name: the dev release this one replaces goes
-        if: steps.guard.outputs.publish == 'true' && steps.publish.outputs.created == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP: ${{ steps.publish.outputs.tag }}
-        run: |
-          set -euo pipefail
-          list() {
-            echo "releases ${1}: $(gh release list --limit 100 --json tagName --jq 'length')"
-            gh release list --limit 100 --json tagName,isPrerelease \
-              --jq '.[] | "\(.tagName) prerelease=\(.isPrerelease)"'
-          }
-          list before
-          # The selection is a script with a self-test that ran in the build job, so the
-          # rule that a v* release is never deleted is checked on every landing rather
-          # than asserted here. Scoped twice: pre-releases only, and dev- tags only.
-          gh release list --limit 100 --json tagName,isPrerelease \
-            | .github/scripts/dev-releases.sh "$KEEP" \
-            | while read -r tag; do
-                if [ -z "$tag" ]; then continue; fi
-                echo "deleting $tag"
-                gh release delete "$tag" --yes --cleanup-tag
-              done
-          list after
-
-      - name: remember this commit as the last landing
-        if: steps.guard.outputs.publish == 'true' && steps.publish.outputs.created == 'true'
-        run: |
-          set -euo pipefail
-          # a tag, not the release body: a body is for people, and the moment someone
-          # edits it the next landing's changelog would be wrong
-          git tag -f dev-base "$GITHUB_SHA"
-          git push --force origin refs/tags/dev-base
+            --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[] | {name, size}]}'
 
       - name: say what is on the page now
         if: steps.guard.outputs.publish == 'true'
@@ -681,17 +665,17 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "### ${{ steps.publish.outputs.tag }}"
+            echo "### preview"
             echo
             echo "- commit: \`$GITHUB_SHA\` (${{ needs.build.outputs.short }})"
             echo "- run: $GITHUB_RUN_ID"
             echo "- version: ${{ needs.build.outputs.version }}"
-            echo "- published by this run: ${{ steps.publish.outputs.created }}"
+            echo "- release created by this run: ${{ steps.publish.outputs.created }}"
             echo "- reproducible: .tar.gz, .deb and .AppImage across two builds of one commit; .rpm not measured"
             echo
             echo "| asset | bytes |"
             echo "| --- | --- |"
-            gh release view "${{ steps.publish.outputs.tag }}" --json assets \
+            gh release view preview --json assets \
               --jq '.assets[] | "| \(.name) | \(.size) |"'
             echo
             echo "sha256, as uploaded:"
