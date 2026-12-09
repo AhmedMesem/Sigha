@@ -1,0 +1,220 @@
+//! Pins what the tiff reader returns, so a change to how it reads bytes
+//! cannot change what it returns without this test saying so.
+//!
+//! A fixed set of tiffs (the crate's own writer, a tiled one, a big-endian one
+//! with inline values) is read whole, cut at every length, and changed at
+//! seeded bytes. Every outcome (pixels, size, notes, or the refusal text) goes
+//! into one hash, along with `dimensions` and `page_count`. The constant below
+//! was taken from the reader before its byte reads moved to the shared reader.
+
+use fileconv::pix::{L8, Pix, Rgb8, Rgba8};
+use fileconv::tiff_read;
+
+fn fnv(h: &mut u64, bytes: &[u8]) {
+    for b in bytes {
+        *h ^= u64::from(*b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+fn outcome(h: &mut u64, data: &[u8]) {
+    match tiff_read::decode_with_notes(data) {
+        Ok((pix, notes)) => {
+            fnv(h, b"ok");
+            let (w, hh) = pix.dimensions();
+            fnv(h, &w.to_le_bytes());
+            fnv(h, &hh.to_le_bytes());
+            fnv(h, pix.to_rgba8().as_raw());
+            fnv(h, format!("{notes:?}").as_bytes());
+        }
+        Err(e) => {
+            fnv(h, b"err");
+            fnv(h, e.as_bytes());
+        }
+    }
+    fnv(h, format!("{:?}", tiff_read::dimensions(data)).as_bytes());
+    fnv(h, &tiff_read::page_count(data).to_le_bytes());
+}
+
+fn entry(le: bool, tag: u16, kind: u16, count: u32, value: u32, short_inline: bool) -> Vec<u8> {
+    let mut e = Vec::with_capacity(12);
+    let p16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let p32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    e.extend_from_slice(&p16(tag));
+    e.extend_from_slice(&p16(kind));
+    e.extend_from_slice(&p32(count));
+    if short_inline {
+        e.extend_from_slice(&p16(value as u16));
+        e.extend_from_slice(&[0, 0]);
+    } else {
+        e.extend_from_slice(&p32(value));
+    }
+    e
+}
+
+/// A 3x2 grey 8-bit tiff in either byte order, one strip, values held inline.
+fn grey(le: bool) -> Vec<u8> {
+    let tags = 9u16;
+    let ifd = 8usize;
+    let data_at = ifd + 2 + tags as usize * 12 + 4;
+    let mut out = Vec::new();
+    out.extend_from_slice(if le { b"II" } else { b"MM" });
+    out.extend_from_slice(&if le { 42u16.to_le_bytes() } else { 42u16.to_be_bytes() });
+    out.extend_from_slice(&if le { (ifd as u32).to_le_bytes() } else { (ifd as u32).to_be_bytes() });
+    out.extend_from_slice(&if le { tags.to_le_bytes() } else { tags.to_be_bytes() });
+    out.extend(entry(le, 256, 3, 1, 3, true));
+    out.extend(entry(le, 257, 3, 1, 2, true));
+    out.extend(entry(le, 258, 3, 1, 8, true));
+    out.extend(entry(le, 259, 3, 1, 1, true));
+    out.extend(entry(le, 262, 3, 1, 1, true));
+    out.extend(entry(le, 273, 4, 1, data_at as u32, false));
+    out.extend(entry(le, 277, 3, 1, 1, true));
+    out.extend(entry(le, 278, 3, 1, 2, true));
+    out.extend(entry(le, 279, 4, 1, 6, false));
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out.extend_from_slice(&[10, 20, 30, 40, 50, 60]);
+    out
+}
+
+fn tiled(side: u32, compress: bool) -> Vec<u8> {
+    const TILE: u32 = 16;
+    let tags: usize = 12;
+    let ifd = 8usize;
+    let bits_at = ifd + 2 + tags * 12 + 4;
+    let src = Pix::Rgba8(Rgba8::from_fn(side, side, |x, y| {
+        [(x * 7) as u8, (y * 5) as u8, ((x + y) * 3) as u8, 255]
+    }))
+    .to_rgba8()
+    .as_raw()
+    .to_vec();
+    let across = side.div_ceil(TILE);
+    let total = (across * across) as usize;
+    let offsets_at = bits_at + 8;
+    let counts_at = offsets_at + 4 * total;
+    let tiles_at = counts_at + 4 * total;
+    let mut tiles: Vec<Vec<u8>> = Vec::new();
+    for ty in 0..across {
+        for tx in 0..across {
+            let mut t: Vec<u8> = Vec::new();
+            for y in 0..TILE {
+                for x in 0..TILE {
+                    let (sx, sy) = (tx * TILE + x, ty * TILE + y);
+                    if sx < side && sy < side {
+                        let at = ((sy * side + sx) * 4) as usize;
+                        t.extend_from_slice(src.get(at..at + 4).unwrap_or(&[0, 0, 0, 0]));
+                    } else {
+                        t.extend_from_slice(&[0, 0, 0, 0]);
+                    }
+                }
+            }
+            if compress {
+                t = sigha_base::deflate::zlib::compress(&t);
+            }
+            tiles.push(t);
+        }
+    }
+    let mut offs = Vec::new();
+    let mut cnts = Vec::new();
+    let mut at = tiles_at;
+    for t in &tiles {
+        offs.push(at as u32);
+        cnts.push(t.len() as u32);
+        at += t.len();
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"II");
+    out.extend_from_slice(&42u16.to_le_bytes());
+    out.extend_from_slice(&(ifd as u32).to_le_bytes());
+    out.extend_from_slice(&(tags as u16).to_le_bytes());
+    for (tag, kind, count, v) in [
+        (256u16, 3u16, 1u32, side),
+        (257, 3, 1, side),
+        (258, 3, 4, bits_at as u32),
+        (259, 3, 1, if compress { 8 } else { 1 }),
+        (262, 3, 1, 2),
+        (277, 3, 1, 4),
+        (284, 3, 1, 1),
+        (322, 3, 1, TILE),
+        (323, 3, 1, TILE),
+        (324, 4, total as u32, offsets_at as u32),
+        (325, 4, total as u32, counts_at as u32),
+        (338, 3, 1, 2),
+    ] {
+        out.extend(entry(true, tag, kind, count, v, kind == 3 && count == 1));
+    }
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for _ in 0..4 {
+        out.extend_from_slice(&8u16.to_le_bytes());
+    }
+    for o in &offs {
+        out.extend_from_slice(&o.to_le_bytes());
+    }
+    for c in &cnts {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    for t in &tiles {
+        out.extend_from_slice(t);
+    }
+    out
+}
+
+fn corpus() -> Vec<Vec<u8>> {
+    let rgba = Pix::Rgba8(Rgba8::from_fn(9, 7, |x, y| [(x * 20) as u8, (y * 30) as u8, (x * y) as u8, 255]));
+    let rgb = Pix::Rgb8(Rgb8::from_fn(5, 5, |x, y| [(x * 40) as u8, (y * 40) as u8, 7]));
+    let l8 = Pix::L8(L8::from_fn(6, 4, |x, y| [(x * 30 + y * 5) as u8]));
+    vec![
+        fileconv::tiff_write::encode(&rgba),
+        fileconv::tiff_write::encode(&rgb),
+        fileconv::tiff_write::encode(&l8),
+        grey(true),
+        grey(false),
+        tiled(32, false),
+        tiled(30, true),
+    ]
+}
+
+#[test]
+fn the_tiff_reader_returns_what_it_returned_before_its_reads_moved() {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut reads = 0usize;
+    let mut panics = 0usize;
+    for (n, good) in corpus().iter().enumerate() {
+        outcome(&mut h, good);
+        reads += 1;
+        for len in (0..good.len()).step_by(if good.len() > 400 { 9 } else { 1 }) {
+            outcome(&mut h, good.get(..len).unwrap_or(&[]));
+            reads += 1;
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ (n as u64);
+        for _ in 0..60 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let at = (seed % good.len() as u64) as usize;
+            for v in [0x00u8, 0xff, 0x7f] {
+                let mut bad = good.clone();
+                if let Some(b) = bad.get_mut(at) {
+                    *b = v;
+                }
+                // Hostile files may panic in code this step does not touch;
+                // a panic is part of the pinned outcome only as the word.
+                match std::panic::catch_unwind(|| {
+                    let mut hh = 0u64;
+                    outcome(&mut hh, &bad);
+                    hh
+                }) {
+                    Ok(x) => fnv(&mut h, &x.to_le_bytes()),
+                    Err(_) => {
+                        panics += 1;
+                        fnv(&mut h, b"panic")
+                    }
+                }
+                reads += 1;
+            }
+        }
+    }
+    eprintln!("tiff corpus: {reads} reads, {panics} panics, hash {h:016x}");
+    assert_eq!(h, PINNED, "{reads} reads, hash {h:016x}");
+}
+
+const PINNED: u64 = 0x6a33_cfad_c06b_8bf1;
