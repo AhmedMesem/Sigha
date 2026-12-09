@@ -151,6 +151,9 @@ pub struct TextEngine {
     rasters: HashMap<GlyphKey, Rc<GlyphRaster>>,
     
     pub stats: EngineStats,
+    /// The scripts a line asked for that no face could draw, so the window can
+    /// say which one instead of showing a gap in silence.
+    lost: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -167,6 +170,7 @@ impl TextEngine {
     pub fn new(fonts: Fonts) -> TextEngine {
         TextEngine {
             fonts,
+            lost: std::cell::RefCell::new(std::collections::BTreeSet::new()),
             runs: HashMap::new(),
             edges: HashMap::new(),
             rasters: HashMap::new(),
@@ -330,6 +334,15 @@ impl TextEngine {
         run
     }
 
+    /// What the last frame could not draw, named by script, and forget it: the
+    /// window asks once a frame and says it in the status line.
+    pub fn take_lost(&self) -> Vec<String> {
+        let mut lost = self.lost.borrow_mut();
+        let out: Vec<String> = lost.iter().cloned().collect();
+        lost.clear();
+        out
+    }
+
     fn shape_uncached(&self, text: &str, dir: crate::base::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
         
         let size_dev = px * scale;
@@ -340,7 +353,16 @@ impl TextEngine {
         let mut glyphs: Vec<ShapedGlyph> = Vec::new();
         let mut runs: Vec<RunSpan> = Vec::new();
         let mut pen = 0.0f32;
-        for (rtl, run) in crate::text_tex::shaped_runs(text, size_dev, dir, &faces).runs {
+        let shaped = crate::text_tex::shaped_runs(text, size_dev, dir, &faces);
+        if !shaped.lost.is_empty() {
+            // The script's name, not the shaper's whole sentence: the status bar
+            // has room for a name and a person can act on a name.
+            let name = crate::shaper::unsupported_script(text)
+                .map(str::to_string)
+                .unwrap_or_else(|| shaped.lost[0].clone());
+            self.lost.borrow_mut().insert(name);
+        }
+        for (rtl, run) in shaped.runs {
             let first = glyphs.len();
             let start = pen;
             for g in run {
@@ -563,6 +585,19 @@ mod run_tests {
     }
 
     const MIXED: &str = "PDF 2026 — البند المختلط";
+
+    // A line the window cannot draw is named, so the status bar can say which
+    // script was not drawn. Twice in a frame is still one name, and taking it
+    // empties it: the sentence belongs to the frame, not to the session.
+    #[test]
+    fn a_line_missing_its_script_is_named_once_for_the_window() {
+        let mut e = engine();
+        assert!(e.take_lost().is_empty(), "nothing lost before anything is shaped");
+        e.shape_run("\u{0E81}\u{0E82}", Dir::Ltr, 14.0, 1.0);
+        e.shape_run("\u{0E81}\u{0E82}", Dir::Ltr, 14.0, 1.0);
+        assert_eq!(e.take_lost(), vec!["Lao".to_string()]);
+        assert!(e.take_lost().is_empty(), "the name was taken, not just read");
+    }
 
     // A run whose glyphs need two faces stays one run. The face split happens
     // inside a run, at face_segments, and the run list is the bidi pass's alone.
