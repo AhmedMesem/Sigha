@@ -81,7 +81,7 @@ commits. Every commit body states what it fixes and what it does not.
 
 ## The rules a patch meets
 
-Seven rules, each one written because it was broken at least once. Every rule
+The rules below, each one written because it was broken at least once. Every rule
 says what following it looks like and what skipping it looks like, so a reader
 can check the patch instead of agreeing with the person who wrote it. The gate
 above is the floor; these are the rest.
@@ -92,6 +92,9 @@ A claim is a command and its output, or it is not in the patch.
 
 - Followed: "`cargo test -p sigha-formats odt` prints 12 passed, 0 failed."
 - Skipped: "the ODT writer is fine now."
+
+A number is a claim too, and a timing is a claim about a build rather than about
+the code: see rule 8.
 
 ## 2. A test that has never been red proves nothing
 
@@ -175,6 +178,26 @@ A correction comes with the check that would have caught it.
   old state.
 - Skipped: a document corrected by hand, and the next reader free to write the
   same wrong sentence.
+
+## 8. A number names the profile it was measured in
+
+`cargo test` builds the test profile: unoptimised, debuginfo on. It answers what
+a test asserts and it cannot time anything. A lane profiled the drawing backend
+through `cargo test` and came back with a tidy set of numbers - a solid rectangle
+at 255 ns a pixel, a ratio between three paths that held so neatly that none of
+them looked wrong - and every one of them came from the test profile, twenty to
+thirty-five times slower than the build that ships. The giveaway was the line
+nobody read: ``Finished `test` profile [unoptimized + debuginfo]``.
+
+- Followed: "`cargo build --release`, then the demo: 1.2 GB/s", or a number from
+  a debug build with "unoptimised, so this compares shapes and not speeds"
+  beside it.
+- Skipped: a throughput or a per-pixel time with no profile named, or two
+  implementations compared when one was measured under `cargo test` and the
+  other in a release build.
+
+Nothing checks this one: the profile is in the build's own last line, printed for
+free, and reading it is the whole of the rule.
 
 ## Landing
 
