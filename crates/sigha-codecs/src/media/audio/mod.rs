@@ -1243,6 +1243,108 @@ mod fuzz_regression_audio_97 {
     }
 }
 
+/// The MP3 reference table: what this build's decode of each fixture produces,
+/// what the reference decoder's decode holds beside it, how far apart the two sit
+/// and how much a single sample may differ.
+///
+/// The table is checked in rather than produced by running the external tool, so
+/// the test says what was measured on the night it was measured, and a change in
+/// either decoder shows up as a failing row instead of silently moving the
+/// expectation with it.
+#[cfg(test)]
+mod reference_tables {
+    use super::*;
+
+    struct Row {
+        file: String,
+        ours: usize,
+        reference: usize,
+        align: usize,
+        tolerance: i32,
+        first_diff: usize,
+    }
+
+    fn rows(table: &str) -> Vec<Row> {
+        let text = std::fs::read_to_string(format!(
+            "{}/../../fixtures/audio/{table}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("the table is in the tree");
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') { continue; }
+            let f: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(f.len(), 6, "a table row is six columns: {line}");
+            out.push(Row {
+                file: f[0].to_string(),
+                ours: f[1].parse().expect("ours is a number"),
+                reference: f[2].parse().expect("reference is a number"),
+                align: f[3].parse().expect("align is a number"),
+                tolerance: f[4].parse().expect("tolerance is a number"),
+                first_diff: f[5].parse().expect("first_diff is a number"),
+            });
+        }
+        assert!(!out.is_empty(), "the table has rows");
+        out
+    }
+
+    fn samples(name: &str) -> Vec<i32> {
+        let p = format!("{}/../../fixtures/audio/{name}", env!("CARGO_MANIFEST_DIR"));
+        let b = read_file(&p).unwrap_or_else(|e| panic!("{name} reads: {e}"));
+        int_samples(&b).unwrap_or_else(|e| panic!("{name} is integer PCM: {e}")).to_vec()
+    }
+
+    fn decode(name: &str) -> Vec<i32> {
+        let p = format!("{}/../../fixtures/audio/{name}", env!("CARGO_MANIFEST_DIR"));
+        let mut s = open_source(&p).unwrap_or_else(|e| panic!("{name} converts: {e}"));
+        let mut out = Vec::new();
+        let mut buf: Vec<i32> = Vec::new();
+        loop {
+            let n = s.read_block(&mut buf, 4096).expect("it reads");
+            if n == 0 { break; }
+            out.extend_from_slice(&buf);
+        }
+        out
+    }
+
+    /// MP3: the same samples as the reference, within the stated tolerance, at
+    /// the stated alignment. The count and the first differing sample are both
+    /// asserted, so a decode that shifts or that loses a block cannot pass on the
+    /// maximum difference alone.
+    #[test]
+    fn mp3_matches_the_reference_within_the_stated_tolerance() {
+        for row in rows("mp3.reference.table") {
+            let ours = decode(&row.file);
+            let reference = samples(&format!("{}.reference.flac", row.file));
+            assert_eq!(ours.len(), row.ours, "{}: sample count", row.file);
+            assert_eq!(reference.len(), row.reference, "{}: reference sample count", row.file);
+            let mut worst = 0i32;
+            let mut first = None;
+            let mut compared = 0usize;
+            for i in 0..ours.len().min(reference.len().saturating_sub(row.align)) {
+                let d = (ours[i] - reference[i + row.align]).abs();
+                if d > 0 && first.is_none() { first = Some(i); }
+                worst = worst.max(d);
+                compared += 1;
+            }
+            assert!(compared > 0, "{}: nothing was compared", row.file);
+            assert!(
+                worst <= row.tolerance,
+                "{}: a sample differs by {worst}, and the tolerance is {}",
+                row.file, row.tolerance
+            );
+            assert_eq!(
+                first.unwrap_or(compared),
+                row.first_diff,
+                "{}: the first differing sample moved, so the two decodes are not aligned the way \
+                 the table says",
+                row.file
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod chirp_offsets {
     use super::*;
@@ -1382,4 +1484,5 @@ mod chirp_offsets {
         }
     }
 }
+
 

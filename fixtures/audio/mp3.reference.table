@@ -1,0 +1,25 @@
+# MP3 against the reference decoder: one row per file, checked in so a test never
+# runs the external tool.
+#
+# Columns, space separated:
+#   file            the fixture, beside this table
+#   ours            samples this build's decode produces
+#   reference       samples the reference decoder's decode holds (its .reference.flac)
+#   align           how many samples of the reference our sample 0 corresponds to
+#                   (positive: the reference has that many more at the front)
+#   tolerance       the largest difference allowed on any one sample, in 16-bit steps
+#   first_diff      the first sample index (after alignment) where the two differ
+#
+# Tolerance is 1: our decode is sample-exact against the reference except for
+# rounding in the last bit, which is what two independent implementations of the
+# same integer transform differ by. Anything larger is a defect, not a rounding.
+#
+# Why the alignment column: an AVI states no LAME tag, so this build skips only
+# the decoder's own 529-sample synthesis delay and keeps the encoder's 576. The
+# reference keeps both. That is a deliberate difference in where the sound sits,
+# not in what the samples are, so the row states it rather than hiding it in a
+# correlation.
+#
+# file              ours    reference  align  tolerance  first_diff
+chirp_tagged.mp3    88200   88200      0      1          81
+chirp_mp3.avi       89327   89856      529    1          657
