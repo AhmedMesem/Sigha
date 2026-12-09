@@ -141,7 +141,11 @@ impl Ifd {
 }
 
 fn inline_value(d: &[u8], le: bool, val: u32, typ: u16, i: usize) -> Option<u64> {
-    let bytes = val.to_le_bytes();
+    // The four bytes of the value field as they lie in the file. `val` was read
+    // in the file's byte order, so put it back in that order; before this it was
+    // always put back little endian, which turned every inline value of a
+    // big-endian file into the wrong bytes.
+    let bytes = if le { val.to_le_bytes() } else { val.to_be_bytes() };
     let _ = d;
     let mut r = Reader::new(&bytes);
     match typ {
@@ -800,7 +804,7 @@ fn bits_to_gray(
 ) -> Result<Vec<u8>, String> {
     let mut out = vec![0u8; width * height];
     for y in 0..height {
-        let row = &raw[y * (width * bits as usize).div_ceil(8)..];
+        let row = raw.get(y * (width * bits as usize).div_ceil(8)..).unwrap_or(&[]);
         let vals = unpack_bits(row, width, bits, false)?;
         let scale = match bits {
             1 => 255,
@@ -828,7 +832,7 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             if l.bits == 16 {
                 let mut buf: Vec<u16> = Vec::with_capacity(w * h);
                 for y in 0..h {
-                    let row = &raw[y * row_bytes..];
+                    let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                     for x in 0..w {
                         let b = [
                             row.get(x * 2).copied().unwrap_or(0),
@@ -854,7 +858,7 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             if l.bits == 16 {
                 let mut buf: Vec<u16> = Vec::with_capacity(w * h * 3);
                 for y in 0..h {
-                    let row = &raw[y * row_bytes..];
+                    let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                     for i in 0..w * 3 {
                         let b = [
                             row.get(i * 2).copied().unwrap_or(0),
@@ -870,7 +874,7 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             if l.samples >= 4 && l.extra_samples > 0 {
                 let mut buf = Vec::with_capacity(w * h * 4);
                 for y in 0..h {
-                    let row = &raw[y * row_bytes..];
+                    let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                     for x in 0..w {
                         
                         let start = (x * 4).min(row.len());
@@ -889,7 +893,7 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             }
             let mut buf = Vec::with_capacity(w * h * 3);
             for y in 0..h {
-                let row = &raw[y * row_bytes..];
+                let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                 for x in 0..w {
                     
                     let start = (x * 3).min(row.len());
@@ -912,7 +916,7 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             }
             let mut buf = Vec::with_capacity(w * h * 3);
             for y in 0..h {
-                let row = &raw[y * row_bytes..];
+                let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                 let vals = unpack_bits(row, w, l.bits, false)?;
                 for x in 0..w {
                     let i = (*vals.get(x).unwrap_or(&0) as usize).min(entries - 1);
@@ -931,9 +935,10 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             if l.bits == 16 {
                 let mut buf: Vec<u16> = Vec::with_capacity(w * h * 3);
                 for y in 0..h {
-                    let row = &raw[y * row_bytes..];
+                    let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                     for x in 0..w {
-                        let p = &row[x * 8..(x * 8 + 8).min(row.len())];
+                        let start = (x * 8).min(row.len());
+                    let p = &row[start..(x * 8 + 8).min(row.len())];
                         let mut v = [0u16; 4];
                         for i in 0..4 {
                             let b = [
@@ -954,9 +959,10 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
             }
             let mut buf = Vec::with_capacity(w * h * 3);
             for y in 0..h {
-                let row = &raw[y * row_bytes..];
+                let row = raw.get(y * row_bytes..).unwrap_or(&[]);
                 for x in 0..w {
-                    let p = &row[x * 4..(x * 4 + 4).min(row.len())];
+                    let start = (x * 4).min(row.len());
+                    let p = &row[start..(x * 4 + 4).min(row.len())];
                     let kf = 1.0 - p.get(3).copied().unwrap_or(0) as f32 / 255.0;
                     for i in 0..3 {
                         buf.push(((255.0 - p.get(i).copied().unwrap_or(0) as f32) * kf) as u8);
@@ -1039,9 +1045,10 @@ fn ycbcr_to_rgb(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String>
     let mut buf = Vec::with_capacity(w * h * 3);
     if sx == 1 && sy == 1 {
         for y in 0..h {
-            let row = &raw[y * row_bytes..];
+            let row = raw.get(y * row_bytes..).unwrap_or(&[]);
             for x in 0..w {
-                let p = &row[x * 3..(x * 3 + 3).min(row.len())];
+                let start = (x * 3).min(row.len());
+                    let p = &row[start..(x * 3 + 3).min(row.len())];
                 let (r, g, b) = ycbcr_px(
                     p.first().copied().unwrap_or(0),
                     p.get(1).copied().unwrap_or(128),
@@ -1515,4 +1522,18 @@ mod subsampled_ycbcr_tests {
             );
         }
     }
+
+    /// Photometric 5 (separated) reads four samples a pixel, but a file that
+    /// declares three samples has only three bytes a pixel on disk. On the last
+    /// row the reader asked for bytes past the end and panicked.
+    #[test]
+    fn a_separated_picture_that_declares_too_few_samples_does_not_panic() {
+        for w in [2u32, 5, 8, 13] {
+            let data = vec![0x55u8; (w * 3) as usize];
+            let file = tiff(w, 1, 5, None, &data);
+            let got = std::panic::catch_unwind(|| decode_with_notes(&file).map(|_| ()));
+            assert!(got.is_ok(), "photometric 5, {w}x1, three declared samples panicked");
+        }
+    }
+
 }

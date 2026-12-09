@@ -175,10 +175,13 @@ fn corpus() -> Vec<Vec<u8>> {
 
 #[test]
 fn the_tiff_reader_returns_what_it_returned_before_its_reads_moved() {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    // One hash per file, in corpus order: three from the writer, little-endian
+    // grey, big-endian grey, tiled raw, tiled deflated.
+    let mut got: Vec<u64> = Vec::new();
     let mut reads = 0usize;
     let mut panics = 0usize;
     for (n, good) in corpus().iter().enumerate() {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         outcome(&mut h, good);
         reads += 1;
         for len in (0..good.len()).step_by(if good.len() > 400 { 9 } else { 1 }) {
@@ -196,8 +199,6 @@ fn the_tiff_reader_returns_what_it_returned_before_its_reads_moved() {
                 if let Some(b) = bad.get_mut(at) {
                     *b = v;
                 }
-                // Hostile files may panic in code this step does not touch;
-                // a panic is part of the pinned outcome only as the word.
                 match std::panic::catch_unwind(|| {
                     let mut hh = 0u64;
                     outcome(&mut hh, &bad);
@@ -212,9 +213,37 @@ fn the_tiff_reader_returns_what_it_returned_before_its_reads_moved() {
                 reads += 1;
             }
         }
+        got.push(h);
     }
-    eprintln!("tiff corpus: {reads} reads, {panics} panics, hash {h:016x}");
-    assert_eq!(h, PINNED, "{reads} reads, hash {h:016x}");
+    eprintln!("tiff corpus: {reads} reads, {panics} panics, hashes {got:016x?}");
+    assert_eq!(panics, 0, "a changed or cut tiff panicked");
+    assert_eq!(got, PINNED, "{reads} reads");
 }
 
-const PINNED: u64 = 0x6a33_cfad_c06b_8bf1;
+#[test]
+fn a_big_endian_tiff_with_inline_values_reads_to_the_pixels_it_holds() {
+    // The same picture in both byte orders must read as the same six pixels.
+    // Before the inline-value fix the big-endian one was refused as empty.
+    let want: Vec<u8> = [10u8, 20, 30, 40, 50, 60].iter().flat_map(|g| [*g, *g, *g, 255]).collect();
+    for le in [true, false] {
+        let file = grey(le);
+        let pix = tiff_read::decode(&file).unwrap_or_else(|e| panic!("le={le}: {e}"));
+        assert_eq!(pix.dimensions(), (3, 2), "le={le}");
+        assert_eq!(pix.to_rgba8().as_raw(), &want[..], "le={le}");
+        assert_eq!(tiff_read::dimensions(&file), Some((3, 2)), "le={le}");
+    }
+}
+
+// Taken before the inline-value fix: only the fifth (big-endian grey) file
+// moved with that fix, from 0xabd5_f92f_ca9f_3e09 to the value below. The
+// other six are unchanged. It moved because that file was refused as empty and
+// now reads, and every cut or changed copy of it moved with it.
+const PINNED: [u64; 7] = [
+    0x9528_607f_9900_7768,
+    0xcc60_42aa_3d7e_a7dd,
+    0x1fa4_1ba7_15f2_10ae,
+    0x5ae7_0659_acd4_3548,
+    0x529d_5884_4a17_6448,
+    0xdb98_193f_7560_6068,
+    0xc320_a043_d35d_b331,
+];
