@@ -3,7 +3,7 @@ use crate::sniff;
 
 pub const NATIVE_OUT: &[&str] = &["wav", "flac", "aac", "m4a"];
 
-const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv"];
+const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv", "ts"];
 
 pub fn convert(
     input: &str,
@@ -48,7 +48,7 @@ pub fn convert(
             format!(
                 "not implemented: .{in_ext} -> .{out_ext}: this build has no {} decoder, so nothing \
                  was written. In Rust it decodes WAV, FLAC, MP3, MPEG-1 Layer II, Ogg Vorbis \
-                 and AAC-LC (ADTS, MP4/M4A/MKV).",
+                 and AAC-LC (ADTS, MP4/M4A/MKV, TS).",
                 s.format
             ),
         ));
@@ -87,7 +87,8 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
         return gap(format!(
             "not implemented: .{in_ext} -> .{out_ext}: this build has no decoder for the {codec} \
              audio track in this file, so nothing was written. It decodes AAC-LC, MP3 and \
-             MPEG-1 Layer II in MP4/M4A/MKV, and copies PCM and FLAC tracks in MKV."
+             MPEG-1 Layer II in MP4/M4A/MKV and in a transport stream, and copies PCM and FLAC \
+             tracks in MKV."
         ));
     }
     if low.contains("no audio track") {
@@ -99,8 +100,8 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
     if low.contains("is not aac") || low.contains("unrecognized") {
         return gap(format!(
             "not implemented: .{in_ext} -> .{out_ext}: this build decodes AAC-LC, MP3 and MPEG-1 \
-             Layer II inside MP4/M4A/MKV and has no decoder for this track, so nothing was \
-             written ({e})."
+             Layer II inside MP4/M4A/MKV and transport streams and has no decoder for this \
+             track, so nothing was written ({e})."
         ));
     }
     Refusal::unreadable("audio", format!("{input}: {e}"))

@@ -351,7 +351,9 @@ impl<'a> Source for BufferSource<'a> {
 pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
-    let mut head = [0u8; 12];
+    // 1024 bytes rather than 12: a transport stream is recognised by its
+    // packet grid, and two packets of 188 bytes are the least that shows one.
+    let mut head = [0u8; 1024];
     let n = f.read(&mut head).map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
     f.seek(SeekFrom::Start(0)).map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
     if n >= 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"WAVE" {
@@ -390,6 +392,15 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
         return flv_source(&d);
     }
+    // A transport stream interleaves its streams in 188-byte packets, so its
+    // sound is neither a bare file nor a track any decoder can start on: the
+    // packets have to be put back into one run of frames first. MPEG audio and
+    // ADTS are both self-framing once that is done.
+    if crate::media::container::mpegts::detect(&head[..n]).is_some() {
+        let d = std::fs::read(path)
+            .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
+        return ts_source(&d);
+    }
     if looks_like_ogg(&head[..n]) {
         let d = std::fs::read(path)
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
@@ -412,6 +423,53 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         return Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch: b.stream.channels().max(1) as usize }));
     }
     err("unrecognized audio format")
+}
+
+/// The sound track of an MPEG transport stream, decoded.
+///
+/// The demuxer hands back one packet per audio frame, because it reads each
+/// frame's own length out of the elementary stream, so the frames only have to
+/// be put back in order. What comes out is the same bytes a bare .mp2 or .adts
+/// file holds, and it is handed to the reader that would read such a file: a
+/// Layer II track inside a transport stream is then treated exactly like a
+/// Layer II file, by the same decoder and with the same refusal by version.
+fn ts_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    use crate::media::container::mpegts;
+    let demux = mpegts::read(d)?;
+    let Some((index, a)) = demux
+        .streams
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s.kind == mpegts::Kind::Audio)
+    else {
+        return err("mpegts: this file has no sound track, so there is nothing to cut");
+    };
+    match a.stream_type {
+        // MPEG-1 and MPEG-2 audio (Layer I, II or III, as the frames state)
+        // and ADTS AAC. Everything else the map can name is refused by name
+        // rather than decoded as something it is not.
+        0x03 | 0x04 | 0x0f => {}
+        t => {
+            return err(format!(
+                "audio: the first audio track is {} (stream type 0x{t:02X}); this build does not \
+                 decode it",
+                mpegts::codec_label(t)
+            ))
+        }
+    }
+    let mut es: Vec<u8> = Vec::new();
+    for p in demux.packets.iter().filter(|p| p.stream == index) {
+        es.extend_from_slice(&p.data);
+    }
+    if es.is_empty() {
+        return err("mpegts: the sound track carries no frames");
+    }
+    let b = read_bytes(&es)?;
+    let frames = b.frames();
+    let f = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
+        .with_total_frames(frames as u64);
+    let nch = b.stream.channels().max(1) as usize;
+    Ok(Box::new(OwnedSource { f, s: int_samples(&b)?.to_vec(), pos: 0, nch }))
 }
 
 /// The sound track of an AVI, decoded.
