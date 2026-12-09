@@ -19,7 +19,12 @@
 //! failed" will tell the person in front of it the wrong thing. And a host
 //! name is converted to its ascii form exactly once, in [`url::Url::parse`],
 //! so the resolver, the request and the report all see the same name.
-#![forbid(unsafe_code)]
+// The Windows random source is the one place in this crate that steps outside Rust: there
+// is no generator here to write (see `crypto::random`), and this tree takes no dependency.
+// `deny` rather than `forbid` so that exception can be granted to that one module by name;
+// every other line of this crate is still checked, and a second one would not compile
+// without a visible `allow` beside it.
+#![deny(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod crypto;

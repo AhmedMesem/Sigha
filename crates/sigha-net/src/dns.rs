@@ -338,14 +338,16 @@ fn rcode_name(code: u16) -> &'static str {
 }
 
 /// The query id is the only thing standing between a udp reply and a forged
-/// one, so it comes from the system's random source when there is one.
+/// one, so it comes from the system's random source.
+///
+/// It used to open `/dev/urandom` itself, which on Windows is a path that does not
+/// exist: every query there went out with an id made of the clock and the process
+/// id, which is a guess an attacker can make. The source is `crypto::random` now,
+/// which knows the platform, and the clock below is reachable only if the operating
+/// system refuses to give bytes at all - the case the handshake treats as fatal.
 fn random_id() -> u16 {
-    use std::io::Read;
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        let mut b = [0u8; 2];
-        if f.read_exact(&mut b).is_ok() {
-            return u16::from_be_bytes(b);
-        }
+    if let Ok(b) = crate::crypto::random::two() {
+        return u16::from_be_bytes(b);
     }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
