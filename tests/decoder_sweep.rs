@@ -129,11 +129,11 @@ fn corpus() -> Vec<Fixture> {
             bytes: std::fs::read("assets/icons/hicolor/256x256/apps/sigha.png")
                 .expect("the icon is in the tree"),
             size: (256, 256),
-            // Every 32nd length is 8203 reads, and the whole sweep is then
-            // under half a minute. The icon is a quarter of a megabyte and a decode of it costs
-            // milliseconds, so every length would take minutes. Every 8th
-            // is 32812 reads
-            // and the whole sweep runs in under three seconds.
+            // Every 32nd length is 179 reads, and the whole sweep is then under
+            // half a minute. The icon is 5,727 bytes, and a decode of it costs
+            // about six milliseconds in a debug build, so every length would be
+            // 5,728 decodes and over half a minute. Every 8th is 716 reads and
+            // runs in about five seconds.
             stride: 32,
             mutations: 64,
         },
