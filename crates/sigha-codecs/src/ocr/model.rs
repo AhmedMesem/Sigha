@@ -650,7 +650,7 @@ impl Model {
             out_norm,
             out,
             pool: Pool::new(threads),
-            int_prefill: std::env::var("RUTRIX_INT_PREFILL").map(|v| v != "0").unwrap_or(true),
+            int_prefill: crate::ocr::knobs::on_unless_zero(std::env::var("RUTRIX_INT_PREFILL").ok().as_deref()),
             buf,
             kcache,
             vcache,

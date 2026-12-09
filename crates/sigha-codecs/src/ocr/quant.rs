@@ -255,7 +255,7 @@ impl QTensor {
                     blocks.push(Q4Block { scale: u16::from_le_bytes([b[0], b[1]]), qs });
                 }
                 let rep = if crate::ocr::gemm::avx2_available()
-                    && std::env::var("RUTRIX_REPACK").map(|v| v != "0").unwrap_or(true)
+                    && crate::ocr::knobs::on_unless_zero(std::env::var("RUTRIX_REPACK").ok().as_deref())
                 {
                     Some(std::sync::Arc::new(q4::repack4(&blocks, cols / Q4_BLOCK)))
                 } else {
