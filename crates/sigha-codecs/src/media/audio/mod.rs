@@ -1570,3 +1570,56 @@ mod chirp_offsets {
 
 
 
+
+/// Every corrupted file the fuzzer has found, replayed.
+///
+/// A file lands here once it has crashed or hung a reader, and it stays: the
+/// point of a regression corpus is that the same bytes are tried again on every
+/// run, so a fix is not a fix the next refactor quietly undoes. Each one must
+/// come back as an answer, either the sound or a refusal, and never as a panic.
+/// A panic in a debug build is a wrapped number in a release one, and a file
+/// that plays quietly wrong is the worse half of the same defect.
+#[cfg(test)]
+mod fuzz_regressions_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    fn corpus() -> Vec<(String, Vec<u8>)> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fuzz/regressions");
+        let mut out = Vec::new();
+        let Ok(entries) = std::fs::read_dir(dir) else { return out };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("bin") {
+                continue;
+            }
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            out.push((name, std::fs::read(&p).expect("a corpus file this tree carries")));
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// The corpus as it stands: audio--97 (a FLAC the LPC predictor overflowed
+    /// on), audio--332 (the same site, kept as the case that stays), and the
+    /// three Matroska files whose sizes used to overflow or crash the walker.
+    /// A file is allowed to decode or to be refused; what it is not allowed to
+    /// do is panic.
+    #[test]
+    fn every_corrupted_file_comes_back_as_an_answer() {
+        let files = corpus();
+        assert!(!files.is_empty(), "the regression corpus is in the tree");
+        for (name, bytes) in files {
+            let decoded = read_bytes(&bytes);
+            let probed = probe(&bytes);
+            // What matters is that each call returned at all: a panic fails the
+            // test by itself. A damaged file is allowed to decode, but a
+            // refusal has to say something rather than come back empty.
+            for (what, r) in [("read_bytes", decoded.map(|_| ())), ("probe", probed.map(|_| ()))] {
+                if let Err(e) = r {
+                    assert!(!e.to_string().is_empty(), "{name}: {what} refused with no sentence");
+                }
+            }
+        }
+    }
+}
