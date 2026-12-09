@@ -54,6 +54,23 @@ pub fn write(d: &Demux) -> Result<Written> {
     if d.packets.is_empty() {
         return err("avi: nothing to write, the file has no packets");
     }
+    // An AVI states no stream number anywhere in its header: a stream is
+    // numbered by its place in the list of stream headers, and every chunk
+    // names its stream by that number. A caller that hands over a stream
+    // numbered 1 in the first position would get a file whose chunks name a
+    // stream the header never declares, and this tree's own reader drops every
+    // one of those chunks as "a chunk for a stream the header does not name" -
+    // silently, with the file playing nothing. Refusing here says which rule
+    // the caller broke instead.
+    for (at, s) in d.streams.iter().enumerate() {
+        if s.number != at {
+            return err(format!(
+                "avi: stream {} is in position {at}, and an AVI numbers a stream by its position in \
+                 the header list, so its chunks would name a stream the header does not declare",
+                s.number
+            ));
+        }
+    }
     for s in &d.streams {
         if !matches!(s.kind, Kind::Video | Kind::Audio) {
             return err(format!(
