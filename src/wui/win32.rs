@@ -73,7 +73,7 @@ struct MsgPoint {
 }
 
 #[link(name = "kernel32")]
-extern "system" {
+unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Hmodule;
     fn GetLastError() -> u32;
     fn LoadLibraryW(name: *const u16) -> *mut c_void;
@@ -81,7 +81,7 @@ extern "system" {
 }
 
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn RegisterClassW(class: *const WndClassW) -> u16;
     fn CreateWindowExW(
         ex_style: u32,
@@ -133,7 +133,7 @@ extern "system" {
 }
 
 #[link(name = "shell32")]
-extern "system" {
+unsafe extern "system" {
     
     fn DragAcceptFiles(hwnd: Hwnd, accept: i32);
     

@@ -191,14 +191,14 @@ struct BitmapInfoHeader {
 
 #[cfg(windows)]
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn GetDC(hwnd: isize) -> isize;
     fn ReleaseDC(hwnd: isize, hdc: isize) -> i32;
 }
 
 #[cfg(windows)]
 #[link(name = "gdi32")]
-extern "system" {
+unsafe extern "system" {
     fn StretchDIBits(
         hdc: isize,
         x_dest: i32,

@@ -4,7 +4,7 @@ const CF_UNICODETEXT: u32 = 13;
 const GMEM_MOVEABLE: u32 = 0x0002;
 
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn OpenClipboard(owner: *mut c_void) -> i32;
     fn CloseClipboard() -> i32;
     fn EmptyClipboard() -> i32;
@@ -13,7 +13,7 @@ extern "system" {
 }
 
 #[link(name = "kernel32")]
-extern "system" {
+unsafe extern "system" {
     fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
     fn GlobalFree(mem: *mut c_void) -> *mut c_void;
     fn GlobalLock(mem: *mut c_void) -> *mut c_void;
