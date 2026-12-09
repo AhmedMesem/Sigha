@@ -1756,6 +1756,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let read_failed = match &first.kind {
                 RefusalKind::Unreadable { .. } => true,
                 RefusalKind::NotImplemented { from_kind, .. } => from_kind == "zip",
+                // A file this build recognised and does not carry is not a
+                // damaged file, so repairing it would be work done to a file
+                // that is exactly what it says it is. Named here rather than
+                // left to the wildcard, because the wildcard would answer the
+                // same way for the wrong reason.
+                RefusalKind::RecognisedNotCarried { .. } => false,
                 _ => false,
             };
             if !read_failed {
