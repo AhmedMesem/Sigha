@@ -438,3 +438,4 @@ mod tests {
         assert_eq!(audio.sample_rate, 44_100.0, "and a four-byte float sampling frequency reads");
     }
 }
+
