@@ -230,6 +230,9 @@ const WINGDINGS_3: [u32; 224] = [
 
 #[cfg(test)]
 mod tests {
+    // A test fails by assertion, so panic is allowed here where the message names the
+    // case it names; unwrap_used and indexing_slicing stay denied in this module.
+    #![allow(clippy::panic)]
     use super::*;
 
     #[test]
@@ -269,9 +272,13 @@ mod tests {
         for family in ["Symbol (PCL6)", " symbol (pcl6) "] {
             assert!(is_symbol_font(family));
             for code in 0x20..=0xFF {
-                let c = char::from_u32(code).unwrap();
+                let Some(c) = char::from_u32(code) else {
+                    panic!("a scalar in 0x20..=0xFF that is not a character: {code:#x}");
+                };
                 assert_eq!(symbol_char(family, c), symbol_char("Symbol", c));
-                let pua = char::from_u32(0xF000 + code).unwrap();
+                let Some(pua) = char::from_u32(0xF000 + code) else {
+                    panic!("a private-use scalar that is not a character: {:#x}", 0xF000 + code);
+                };
                 assert_eq!(symbol_char(family, pua), symbol_char("Symbol", pua));
             }
             assert_eq!(symbol_char(family, '\u{F0B3}'), Some('≥'));
