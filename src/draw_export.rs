@@ -348,9 +348,9 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         .or(drawing.extents)
         .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
     let view = View::fit(extents, page_w_pt, page_w_pt, 0.0);
-    let widths_pt = width_range(&view, drawing, weight_floor(page_w_pt), "pt");
+    let (widths_pt, dash_pt) = width_range(&view, drawing, weight_floor(page_w_pt), "pt");
     let px_view = View::fit(extents, px_w, px_w, 0.0);
-    let widths_px = width_range(&px_view, drawing, weight_floor(px_w), "px");
+    let (widths_px, dash_px) = width_range(&px_view, drawing, weight_floor(px_w), "px");
     let (page_h_pt, _) = page_size(drawing, page_w_pt);
     let png_h = (px_w * page_h_pt / page_w_pt).round();
     let mut out = String::from("export losses, one column per format:\n");
@@ -366,6 +366,15 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
         &format!("floor {:.4} px", weight_floor(px_w)),
     );
     row(&mut out, "width range", &widths_pt, &widths_px);
+    // A dash walk that ran out of pieces still draws the rest of the line, as one
+    // solid quad, so nothing is lost from the page; the note says where the page
+    // stopped cutting, which is what a reader needs to judge the dashes they see.
+    row(
+        &mut out,
+        "dash pieces",
+        dash_pt.as_deref().unwrap_or("carried: under the piece budget"),
+        dash_px.as_deref().unwrap_or("carried: under the piece budget"),
+    );
     row(&mut out, "layer separation", "lost: a stroke carries rgb and width", "lost: the same");
     row(&mut out, "colours", "carried: one rgb per stroke", "carried: one rgb per stroke");
     row(&mut out, "line types", "carried: see the linetype row above", "carried: see the linetype row above");
@@ -386,24 +395,29 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
 /// The table used to compute this and print a pointer to another row instead,
 /// so the one number a person needs to judge a drawing whose widths matter, how
 /// much of the range is still there, never reached the page.
-fn width_range(view: &View, drawing: &Drawing, floor: f64, unit: &str) -> String {
+fn width_range(view: &View, drawing: &Drawing, floor: f64, unit: &str) -> (String, Option<String>) {
+    let mut notes = Vec::new();
     let mut widths: Vec<f64> = view
-        .strokes_weighted(drawing, floor)
+        .strokes_weighted_noting(drawing, floor, &mut notes)
         .iter()
         .map(|(_, _, q)| {
             let edge = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
             edge(q[1], q[2])
         })
         .collect();
+    let note = notes.into_iter().next();
     if widths.is_empty() {
-        return "unmeasured".to_string();
+        return ("unmeasured".to_string(), note);
     }
     widths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    format!(
-        "{} distinct, {:.4} to {:.4} {unit}",
-        widths.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-9).count() + 1,
-        widths[0],
-        widths[widths.len() - 1]
+    (
+        format!(
+            "{} distinct, {:.4} to {:.4} {unit}",
+            widths.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-9).count() + 1,
+            widths[0],
+            widths[widths.len() - 1]
+        ),
+        note,
     )
 }
 
@@ -713,7 +727,7 @@ mod tests {
         let (drawing, report) = floorplan();
         let table = format_table(&report, &drawing, 842.0, 1600.0);
         let rows: Vec<&str> = table.lines().skip(2).collect();
-        assert_eq!(rows.len(), 9, "nine property rows: {table}");
+        assert_eq!(rows.len(), 10, "ten property rows: {table}");
         for r in &rows {
             assert!(!r.trim().is_empty(), "{table}");
         }
