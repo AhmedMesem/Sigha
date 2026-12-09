@@ -1275,7 +1275,7 @@ struct TextCaches {
     decoders: HashMap<Oid, Decoder>,
     
     cid_fonts: HashMap<Oid, Option<CidFont>>,
-    programs: HashMap<Oid, Option<crate::base::font::Font>>,
+    programs: HashMap<Oid, Option<std::sync::Arc<crate::base::font::Font>>>,
     
     simple_cff: HashMap<Oid, Option<crate::pdf_text::SimpleCff>>,
     /// A Type 3 font read once, keyed by its dictionary; `None` for a font that is not Type 3.

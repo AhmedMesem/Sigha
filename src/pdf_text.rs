@@ -647,7 +647,7 @@ pub(crate) fn has_embedded_program(doc: &Pdf, id: Oid) -> bool {
     fd.get("FontFile2").is_some() || fd.get("FontFile3").is_some() || fd.get("FontFile").is_some()
 }
 
-pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::base::font::Font> {
+pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<std::sync::Arc<crate::base::font::Font>> {
     let d = acc::dict_at(doc, id)?;
     let subtype = d.name("Subtype")?;
     
@@ -661,14 +661,14 @@ pub(crate) fn embedded_simple_face(doc: &Pdf, id: Oid) -> Option<crate::base::fo
     };
     if let Some(ff) = fd.get("FontFile2") {
         let st = acc::stream_at(doc, acc::oid(ff)?)?;
-        return crate::base::font::Font::parse(&acc::data_or_raw(doc, &st)).ok();
+        return crate::base::font_cache::parsed(&acc::data_or_raw(doc, &st)).ok();
     }
     let ff = fd.get("FontFile3")?;
     let st = acc::stream_at(doc, acc::oid(ff)?)?;
     if st.dict.name("Subtype")? != "OpenType" {
         return None;
     }
-    crate::base::font::Font::parse(&acc::data_or_raw(doc, &st)).ok()
+    crate::base::font_cache::parsed(&acc::data_or_raw(doc, &st)).ok()
 }
 
 pub(crate) struct SimpleCff {
