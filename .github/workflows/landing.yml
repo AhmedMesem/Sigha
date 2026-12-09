@@ -77,10 +77,10 @@ env:
   # The identity any git write in this workflow commits or tags under, so a runner that
   # has no identity of its own cannot fall back to a placeholder. Commits made outside CI
   # use the same one; .github/COMMIT-IDENTITY says why.
-  GIT_AUTHOR_NAME: ahmed mesem
-  GIT_AUTHOR_EMAIL: ahmedabdulrasul777@gmail.com
-  GIT_COMMITTER_NAME: ahmed mesem
-  GIT_COMMITTER_EMAIL: ahmedabdulrasul777@gmail.com
+  GIT_AUTHOR_NAME: Instinct
+  GIT_AUTHOR_EMAIL: agent@instinct.com
+  GIT_COMMITTER_NAME: Instinct
+  GIT_COMMITTER_EMAIL: agent@instinct.com
 
 jobs:
   build:
