@@ -628,9 +628,9 @@ fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, O
             sample_rate,
             channels: ch,
             asc,
-            priming: 0,
+            priming: crate::codecs::media::audio::ENCODER_PRIMING,
         },
-        codec_delay_ns: 0,
+        codec_delay_ns: priming_ns(crate::codecs::media::audio::ENCODER_PRIMING, sample_rate),
     })
 }
 
