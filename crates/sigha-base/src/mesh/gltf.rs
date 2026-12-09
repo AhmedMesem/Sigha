@@ -3,6 +3,7 @@ use crate::base64;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 fn mal(loc: impl Into<String>, m: impl Into<String>) -> Error {
@@ -144,6 +145,13 @@ const MAX_INSTANCED_TRIANGLES: usize = 4_000_000;
 /// Vertices summed over every instance of every mesh: a mesh with many vertices
 /// and few indices, instanced many times, passes the triangle limit unseen.
 const MAX_INSTANCED_VERTICES: usize = 16_777_216;
+/// Primitives read, counted once per instance. Every instance reads every
+/// primitive of its mesh, and a primitive that emits no triangle - a strip of one
+/// vertex - never reaches the triangle or vertex limit, so this product had no
+/// bound of its own: 16 KB of file took 34.5 s and 840 MB. Measured on this
+/// machine, 262,144 primitive-instances is refused after 0.65 s having built
+/// 29 MB, so the limit is where the worst case stays under a second.
+const MAX_PRIMITIVE_INSTANCES: usize = 262_144;
 
 fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str) -> Result<(Vec<f64>, usize, usize), Error> {
     let acc = list(&doc.j, "accessors").get(ai).ok_or_else(|| mal(loc, format!("accessor {} does not exist", ai)))?;
@@ -491,11 +499,27 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     let mut ignored: Vec<String> = vec![];
     let mut skipped: Vec<(String, usize)> = vec![];
     let mut converted: Vec<(&str, usize)> = vec![];
+    let mut primitive_instances = 0usize;
     for (mi, node, world) in instances {
         let m = meshes.get(mi).ok_or_else(|| mal("meshes", format!("mesh {} does not exist", mi)))?;
         let prims = list(m, "primitives");
+        primitive_instances = primitive_instances.saturating_add(prims.len());
+        if primitive_instances > MAX_PRIMITIVE_INSTANCES {
+            return Err(mal(
+                "meshes",
+                format!("the instanced meshes pass {} primitives (limit {}); every instance of a mesh reads every one of its primitives, and a primitive that draws no triangle never reaches the triangle or vertex limit", primitive_instances, MAX_PRIMITIVE_INSTANCES),
+            ));
+        }
+        // The location text is the same for every primitive of this instance but the
+        // index, and formatting it whole per primitive was most of what the
+        // measurement spent: it is built once here and only the index appended.
+        let mut loc = String::with_capacity(40);
+        loc.push_str("meshes[");
+        let _ = write!(loc, "{}", mi);
+        loc.push_str("].primitives[");
         for (pi, p) in prims.iter().enumerate() {
-            let loc = format!("meshes[{}].primitives[{}]", mi, pi);
+            let loc_base = loc.len();
+            let _ = write!(loc, "{}]", pi);
             if p.get("extensions").and_then(|e| e.get("KHR_draco_mesh_compression")).is_some() {
                 return Err(Error::unsupported("KHR_draco_mesh_compression", format!("{} is Draco-compressed", loc)));
             }
@@ -509,6 +533,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                     Some((_, c)) => *c += 1,
                     None => skipped.push((n.to_string(), 1)),
                 }
+                loc.truncate(loc_base);
                 continue;
             }
             if p.get("targets").is_some() {
@@ -591,6 +616,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
             if cnt > 0 {
                 mesh.parts.push(Part { name, first_triangle: first, triangle_count: cnt });
             }
+            loc.truncate(loc_base);
         }
     }
     if !converted.is_empty() {

@@ -70,3 +70,47 @@ fn an_accessor_with_no_buffer_view_is_refused_above_four_million_elements() {
     let got = refusal(j);
     assert!(got.contains("4194304") && got.contains("no bufferView"), "{got}");
 }
+
+/// `primitives` primitives of one vertex each, on a mesh that every node of the
+/// tree lists: instances times primitives is what it costs to read, and a
+/// one-vertex strip emits no triangle, so neither the triangle nor the vertex
+/// limit ever sees it.
+fn primitives_json(primitives: usize, levels: usize, fan: usize, mode: usize) -> String {
+    let mut nodes = String::new();
+    for i in 0..levels {
+        if i + 1 < levels {
+            let kids = vec![(i + 1).to_string(); fan].join(",");
+            nodes += &format!("{{\"mesh\":0,\"children\":[{kids}]}},");
+        } else {
+            nodes += "{\"mesh\":0}";
+        }
+    }
+    let one = format!("{{\"mode\":{mode},\"attributes\":{{\"POSITION\":0}}}}");
+    let prims = vec![one; primitives].join(",");
+    format!(
+        "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{nodes}],\"meshes\":[{{\"primitives\":[{prims}]}}],\"accessors\":[{{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}}]}}"
+    )
+}
+
+#[test]
+fn a_mesh_with_many_primitives_instanced_many_times_is_refused_by_name() {
+    // 778 bytes: 54,241 instances of a mesh with ten strips of one triangle, so
+    // 542,410 primitives read. Without the limit that reads in 1.2 s and 36 MB,
+    // and with a one-vertex strip in place of the triangle it is the same work
+    // with nothing in the output for any other limit to count.
+    let j = primitives_json(10, 5, 15, 5);
+    assert!(j.len() < 1_000, "the file is {}", j.len());
+    let t = Instant::now();
+    let got = refusal(&j);
+    assert!(got.contains("262144") && got.contains("primitives"), "{got}");
+    assert!(t.elapsed().as_secs() < 10, "refusing took {:?}", t.elapsed());
+}
+
+#[test]
+fn a_scene_under_the_primitive_limit_still_reads() {
+    // The same 54,241 instances of a mesh with one triangle primitive: 54,241
+    // primitives, a fifth of the limit, and every instance draws its triangle.
+    let j = primitives_json(1, 5, 15, 4);
+    let got = refusal(&j);
+    assert!(got.starts_with("read 54241 triangles"), "{got}");
+}
