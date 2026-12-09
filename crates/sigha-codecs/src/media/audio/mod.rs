@@ -1309,6 +1309,32 @@ mod chirp_offsets {
     /// reference decoder produces 90,112 samples on the same file, identical to
     /// ours to one 16-bit step, so the 1,024 is the format's behaviour and not
     /// ours. That is why avi_source keeps it, and the comment there says so.
+    /// The AVI sound route, deliberately rather than as a side effect of the
+    /// conversion test: an .avi carries bare MP3 frames, and a route that copied
+    /// those bytes through as if they were samples would still produce a file of
+    /// about the right size, so a structural check cannot tell the two apart.
+    /// This one decodes and holds the result against the chirp: the count and the
+    /// signed offset, which a carry route cannot produce.
+    ///
+    /// avi_source is called directly here, so the test names the route it proves;
+    /// with it sabotaged to refuse, this test fails, which is what tells the two
+    /// apart.
+    #[test]
+    fn avi_source_decodes_the_sound_rather_than_carrying_it() {
+        let src = wav_samples("chirp.wav");
+        let d = std::fs::read(path("chirp_mp3.avi")).expect("the fixture is in the tree");
+        let mut s = avi_source(&d).expect("the avi's sound reads");
+        let mut out: Vec<i32> = Vec::new();
+        let mut buf: Vec<i32> = Vec::new();
+        loop {
+            let n = s.read_block(&mut buf, 4096).expect("it reads");
+            if n == 0 { break; }
+            out.extend_from_slice(&buf);
+        }
+        assert_eq!(out.len(), 89_327, "the frame count of this file's MP3 frames, decoded");
+        assert_eq!(best_offset(&out, &src, 3_000), -576, "the encoder's delay, kept: no LAME tag in AVI");
+    }
+
     /// A Vorbis track in Matroska, which is the one place a container stores
     /// neither a granule on each block nor an edit list. Two things follow and
     /// both are the container's, not the decoder's: the first block's output is
