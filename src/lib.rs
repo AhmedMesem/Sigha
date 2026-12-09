@@ -662,6 +662,55 @@ fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
     Done { input: input.to_string(), output: output.to_string(), details }
 }
 
+/// A merged range is a fact the model keeps on a table's top-left cell, and a
+/// workbook is the only target with anywhere to put one. Every other writer
+/// flattens the range into its cells, which leaves the anchor's value with empty
+/// cells beside it: a table that reads as data missing rather than as a merge
+/// that could not travel. So the ranges are counted, and named while there are
+/// few enough to name.
+fn merged_ranges_clause(
+    doc: &sigha_base::model::Doc,
+    out_ext: &str,
+    policy: MergePolicy,
+) -> Option<String> {
+    if policy == MergePolicy::Keeps {
+        return None;
+    }
+    let at = |row: u32, col: u32| format!("{}{}", crate::xlsx_write::col_name(col as usize), row + 1);
+    let mut ranges: Vec<String> = Vec::new();
+    for b in &doc.blocks {
+        let sigha_base::model::Block::Table { header, rows, .. } = b else {
+            continue;
+        };
+        for c in header.iter().flatten().chain(rows.iter().flatten()) {
+            if let Some(m) = &c.merge {
+                ranges.push(format!(
+                    "{}:{}",
+                    at(m.first_row, m.first_col),
+                    at(m.last_row, m.last_col)
+                ));
+            }
+        }
+    }
+    let n = ranges.len();
+    if n == 0 {
+        return None;
+    }
+    let a = ranges[0].as_str();
+    Some(match (n, ranges.get(1)) {
+        (1, _) => {
+            format!("merged cell range {a} was flattened: .{out_ext} has no merged cells")
+        }
+        (2, Some(b)) => format!(
+            "merged cell ranges {a} and {b} were flattened: .{out_ext} has no merged cells"
+        ),
+        (_, Some(b)) => format!(
+            "{n} merged cell ranges, among them {a} and {b}, were flattened: .{out_ext} has no merged cells"
+        ),
+        (_, None) => unreachable!("a count of one has no second range"),
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     /// The sentence the branch built. Temporary: patch six of this series
@@ -1481,7 +1530,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     warnings = parsed.warnings;
                     parsed.doc
                 }
-                "xlsx" => xlsx_read::read(&a.input).map_err(|e| Refusal::unreadable("xlsx", e))?,
+                "xlsx" => {
+                    let read = xlsx_read::read(&a.input)
+                        .map_err(|e| Refusal::unreadable("xlsx", e))?;
+                    warnings.extend(read.notes);
+                    read.doc
+                }
                 "pptx" => {
                     let bytes = std::fs::read(&a.input)
                         .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?;
@@ -1577,6 +1631,9 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
             }
             let mut note = format!("{} blocks", doc.blocks.len());
+            if let Some(clause) = merged_ranges_clause(&doc, &out_ext, writer.merge_policy()) {
+                note.push_str(&format!("; {clause}"));
+            }
             if !warnings.is_empty() {
                 
                 note.push_str(&format!("; {}", warnings.join("; ")));
