@@ -106,11 +106,21 @@ and passed, failed and skipped are reported as three numbers.
 
 MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
 
-Third-party material is listed in `NOTICE`: three items. The Adobe core-font
+Third-party material is listed in `NOTICE`: five items. The Adobe core-font
 advance widths in `crates/sigha-base/src/std14_widths.rs`, under Adobe's AFM
 permission notice; the floor plan used as test input at
-`harness/fixtures/draw/floorplan.dxf`, MIT; and the fonts embedded in the PDF test
+`harness/fixtures/draw/floorplan.dxf`, MIT; the fonts embedded in the PDF test
 fixtures in `harness/fixtures/pdf/` - seven faces under the SIL Open Font License
-1.1 and one under Apache 2.0. Those fonts exist only as subsets inside the fixture
-PDFs: the program does not use a font from them and ships none. Everything
-third-party in this repository is under a permissive licence.
+1.1 and one under Apache 2.0, present only as subsets inside those fixtures, so
+the program uses no font from them and ships none; the six faces it does ship, in
+`assets/fonts/`; and the Unicode character data in `src/shaping_data.rs` and
+`src/linebreak.rs`. Everything third-party in this repository is under a
+permissive licence.
+
+Nothing is fetched from a registry: `Cargo.lock` holds this workspace's own
+packages and nothing else. Code copied in from another project is a different
+arrangement, and it is allowed - it has to be Rust, it has to be MIT, Apache-2.0
+or BSD, it keeps its upstream identifiers so that a diff against the commit it
+came from shows what was changed here, and `NOTICE` records the file, the source,
+the commit and the licence text kept beside the copy. `tests/no_third_party_code.rs`
+holds both of those lines, so neither arrives quietly.
