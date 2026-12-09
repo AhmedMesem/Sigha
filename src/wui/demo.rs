@@ -5756,11 +5756,11 @@ impl Demo {
         // One label for one list. The panel holds the open files and nothing
         // else, so its bar says so, and the panel itself starts at its first
         // row: two labels for one list is one label too many.
-        let label = if self.view == VIEW_SEARCH {
-            self.t().open_files.to_string()
-        } else {
-            self.t().explorer.to_string()
-        };
+        // One label for one list, in every view. The panel holds the open
+        // files and nothing else, so it says what it holds whether the search
+        // field is up or not; a second name for the same list was the thing
+        // this bar was asked to stop doing.
+        let label = self.t().open_files.to_string();
         let badge = self.count_badge();
         let mut group: Vec<Box<dyn Widget>> = vec![boxed(Text::new(
             &label,
@@ -10263,6 +10263,32 @@ mod open_files_shot {
             .expect("a frame");
         let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
         let path = "/downloads/shots/rail-panel.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
+    }
+
+    /// The same panel in the ordinary view, not the search view. The bar has one
+    /// label in every view now, so this is the sheet that proves the name a
+    /// person actually sees is the name of the thing the panel holds.
+    #[test]
+    #[ignore = "writes the open files panel in the ordinary view; run with --ignored when you want one"]
+    fn write_the_open_files_panel_in_the_ordinary_view() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx", "c.png"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        // The bar hides itself until it is wanted, so the sheet has to ask for
+        // it by width: the label lives in the bar, not in the rail.
+        d.sidebar_w_override = Some(240.0);
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/rail-panel-ordinary.png";
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
     }
