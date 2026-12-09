@@ -243,12 +243,11 @@ fn record_path() -> PathBuf {
 
 /// The seconds a step took when it was recorded as passing on this tree, or
 /// `None` when it has no passing record here.
-fn recorded(tree: &str, step: usize) -> Option<u64> {
+fn recorded(tree: &str, key: &str) -> Option<u64> {
     let text = std::fs::read_to_string(record_path()).ok()?;
-    let wanted = step.to_string();
     for line in text.lines() {
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() == 4 && fields[0] == tree && fields[1] == wanted && fields[2] == "ok" {
+        if fields.len() == 4 && fields[0] == tree && fields[1] == key && fields[2] == "ok" {
             return fields[3].parse().ok();
         }
     }
@@ -256,7 +255,7 @@ fn recorded(tree: &str, step: usize) -> Option<u64> {
 }
 
 /// One line per step, appended by the step itself as its last act.
-fn record(tree: &str, step: usize, ok: bool, secs: u64) {
+fn record(tree: &str, key: &str, ok: bool, secs: u64) {
     let path = record_path();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -268,7 +267,7 @@ fn record(tree: &str, step: usize, ok: bool, secs: u64) {
     {
         let _ = writeln!(
             file,
-            "{tree}\t{step}\t{}\t{secs}",
+            "{tree}\t{key}\t{}\t{secs}",
             if ok { "ok" } else { "failed" }
         );
     }
@@ -285,7 +284,8 @@ struct Step<'a> {
 
 impl Step<'_> {
     fn run(&self, body: impl FnOnce() -> i32) -> i32 {
-        if let Some(secs) = recorded(self.tree, self.number) {
+        let key = self.number.to_string();
+        if let Some(secs) = recorded(self.tree, &key) {
             println!(
                 "xtask gates: [{}/{}] {}: recorded ok on this tree in {}s, not run again",
                 self.number, STEP_COUNT, self.label, secs
@@ -296,7 +296,7 @@ impl Step<'_> {
         let start = Instant::now();
         let code = body();
         let secs = start.elapsed().as_secs();
-        record(self.tree, self.number, code == 0, secs);
+        record(self.tree, &key, code == 0, secs);
         if code != 0 {
             eprintln!(
                 "xtask gates: step {} of {} failed: {} ({}s)",
@@ -397,6 +397,54 @@ fn fuzz_step() -> i32 {
     }
 }
 
+/// The packages step 2 runs, one shard each, in the order the workspace lists
+/// them. A shard that is recorded ok on this tree is not run again, so the
+/// suite can be assembled across invocations when one invocation cannot hold
+/// it: the log is the record of what actually ran, and a shard with no record
+/// is not assumed to have passed.
+const TEST_SHARDS: [&str; 10] = [
+    "sigha",
+    "sigha-base",
+    "sigha-codecs",
+    "sigha-formats",
+    "sigha-net",
+    "sigha-ipc",
+    "sigha-cli",
+    "sigha-ocr",
+    "xtask",
+    "harness",
+];
+
+/// Step 2, in shards. Each shard is `cargo test --offline -p PACKAGE`, recorded
+/// as `2.N` in the same log, and skipped when that key already has a passing
+/// record on this tree.
+fn test_step(tree: &str) -> i32 {
+    let mut ran = 0;
+    for (i, package) in TEST_SHARDS.iter().enumerate() {
+        let key = format!("2.{}", i + 1);
+        let shard = format!("shard {}/{} {package}", i + 1, TEST_SHARDS.len());
+        if let Some(secs) = recorded(tree, &key) {
+            println!("xtask gates: [2/{STEP_COUNT}] {shard}: recorded ok in {secs}s, not run again");
+            continue;
+        }
+        println!("xtask gates: [2/{STEP_COUNT}] {shard}: cargo test --offline -p {package}");
+        let start = Instant::now();
+        let code = cargo_step(&["test", "--offline", "-p", package]);
+        let secs = start.elapsed().as_secs();
+        record(tree, &key, code == 0, secs);
+        if code != 0 {
+            eprintln!("xtask gates: shard failed: {shard} ({secs}s)");
+            return code;
+        }
+        ran += 1;
+    }
+    println!(
+        "xtask gates: step 2 complete: {} shards, {ran} run in this invocation",
+        TEST_SHARDS.len()
+    );
+    0
+}
+
 /// Step 7: the memory graph on the state branch, kept honest from here.
 ///
 /// The edge list is compiled into this binary, so a list that does not parse is
@@ -460,7 +508,7 @@ pub fn run() -> i32 {
         },
         Step {
             number: 2,
-            label: "cargo test --offline --workspace",
+            label: "cargo test, one package per shard",
             tree: &tree,
         },
         Step {
@@ -493,7 +541,7 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
-    let code = steps[1].run(|| cargo_step(&["test", "--offline", "--workspace"]));
+    let code = steps[1].run(|| test_step(&tree));
     if code != 0 {
         return code;
     }
@@ -574,14 +622,18 @@ pub fn run() -> i32 {
     // Assembled from the file, not from what this run happened to execute: a
     // step that has no passing record on this tree is a step the gate cannot
     // claim, whether it was skipped by an interruption or never reached.
-    let missing: Vec<usize> = (1..=STEP_COUNT).filter(|n| recorded(&tree, *n).is_none()).collect();
+    let missing: Vec<usize> = (1..=STEP_COUNT)
+        .filter(|n| recorded(&tree, &n.to_string()).is_none())
+        .collect();
     if !missing.is_empty() {
         eprintln!(
             "xtask gates: no passing record on tree {tree} for step(s) {missing:?}; the gate is not complete"
         );
         return 1;
     }
-    let total: u64 = (1..=STEP_COUNT).filter_map(|n| recorded(&tree, n)).sum();
+    let total: u64 = (1..=STEP_COUNT)
+        .filter_map(|n| recorded(&tree, &n.to_string()))
+        .sum();
     println!("xtask gates: all {STEP_COUNT} steps passed on tree {tree} ({total}s recorded)");
     0
 }
