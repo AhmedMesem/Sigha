@@ -2493,8 +2493,21 @@ impl Demo {
         if let Some(i) = self.selected.iter().copied().min() {
             return Some(i);
         }
-        let n = self.active.as_deref()?;
+        let n = self.subject_tab()?;
         self.files.iter().position(|f| f.name == n)
+    }
+
+    /// The document an action applies to when nothing is selected: the second
+    /// pane's document when the split is on and that pane has the focus, and
+    /// the active tab's otherwise. Without this the focused pane is decoration
+    /// and every action quietly acts on the first pane.
+    fn subject_tab(&self) -> Option<&str> {
+        if self.split && self.focus_pane == 1 {
+            if let Some(b) = self.pane_b.as_deref() {
+                return Some(b);
+            }
+        }
+        self.active.as_deref()
     }
 
     fn subject_kind(&self) -> Option<String> {
@@ -4572,7 +4585,15 @@ measured: None,
 
     fn activate_tab(&mut self, path: &str) {
         if self.split && self.focus_pane == 1 {
+            // A pane keeps the document it has. Putting the first pane's
+            // document into the second would show one file twice, which is not
+            // a split.
+            if self.active.as_deref() == Some(path) {
+                return;
+            }
             self.pane_b = Some(path.to_string());
+        } else if self.split && self.pane_b.as_deref() == Some(path) {
+            return;
         } else {
             self.open_tab(path);
         }
@@ -9961,5 +9982,54 @@ mod split_tests {
         let Some(other) = other else { return };
         d.activate_tab(&other);
         assert_eq!(d.pane_b.as_deref(), Some(other.as_str()), "the second pane takes the tab");
+    }
+}
+
+#[cfg(test)]
+mod subject_tests {
+    use super::*;
+
+    // With the split on, the pane with the focus is the subject. Before this,
+    // subject_file() read the active tab whatever pane had the focus, so an
+    // action taken from the second pane acted on the first pane's document.
+    #[test]
+    fn the_focused_pane_is_the_document_an_action_acts_on() {
+        let mut d = Demo::assemble(Some("split".to_string()), false);
+        let a = d.active.clone().expect("the first pane has a document");
+        let b = d.pane_b.clone().expect("the second pane has a document");
+        assert_ne!(a, b, "the seed puts two different documents in the panes");
+
+        d.focus_pane = 1;
+        assert_eq!(d.subject_tab(), Some(b.as_str()), "focus in the second pane makes its document the subject");
+        d.focus_pane = 0;
+        assert_eq!(d.subject_tab(), Some(a.as_str()), "and the first pane takes it back");
+
+        // An explicit selection still wins over the pane: a row the person
+        // picked is a stronger statement of intent than which pane has focus.
+        d.selected = vec![0];
+        d.focus_pane = 1;
+        assert_eq!(d.subject_file(), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod split_keeps_its_documents {
+    use super::*;
+
+    // Two panes showing one document is not a split, and the way to get there
+    // is to choose the other pane's tab. A pane keeps what it has instead.
+    #[test]
+    fn a_pane_refuses_the_document_the_other_pane_already_shows() {
+        let mut d = Demo::assemble(Some("split".to_string()), false);
+        let a = d.active.clone().expect("first pane");
+        let b = d.pane_b.clone().expect("second pane");
+
+        d.focus_pane = 1;
+        d.activate_tab(&a);
+        assert_eq!(d.pane_b.as_deref(), Some(b.as_str()), "the second pane keeps its own document");
+
+        d.focus_pane = 0;
+        d.activate_tab(&b);
+        assert_eq!(d.active.as_deref(), Some(a.as_str()), "and the first pane keeps its own");
     }
 }
