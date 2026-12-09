@@ -207,7 +207,7 @@ jobs:
           cat "$RUNNER_TEMP/dlls.txt"
           # an exe that imports a DLL Windows does not ship is dead on a clean machine, and
           # that is the one packaging failure a link on Linux cannot see
-          if grep -viE '^(kernel32|user32|gdi32|shell32|advapi32|ole32|oleaut32|ntdll|msvcrt|userenv|ws2_32|dbghelp|synchronization|comctl32|comdlg32|shlwapi|dwmapi|uxtheme|imm32|winmm|bcrypt|secur32|iphlpapi|api-ms-win-[a-z0-9-]*|ext-ms-[a-z0-9-]*)\.dll$' "$RUNNER_TEMP/dlls.txt"; then
+          if grep -viE '^(kernel32|user32|gdi32|shell32|advapi32|ole32|oleaut32|ntdll|msvcrt|userenv|ws2_32|dbghelp|synchronization|comctl32|comdlg32|shlwapi|dwmapi|uxtheme|imm32|winmm|bcrypt|bcryptprimitives|secur32|iphlpapi|api-ms-win-[a-z0-9-]*|ext-ms-[a-z0-9-]*)\.dll$' "$RUNNER_TEMP/dlls.txt"; then
             echo "::error::the exe imports a DLL that Windows does not ship, so it would not start on a machine that never had a toolchain on it"
             exit 1
           fi
