@@ -63,16 +63,23 @@ pub struct Cell {
     pub state: State,
 }
 
-/// Audio formats whose content reaches a decoder in this build.
+/// Audio formats this build decodes whole, whatever the file holds.
 ///
-/// The audio route sniffs the file and then hands it to
+/// The audio route sniffs the file and hands it to
 /// crates/sigha-codecs/src/media/audio, which decodes PCM and FLAC streams,
-/// MP3, AAC-LC, Ogg Vorbis and Ogg Opus, and copies PCM and FLAC tracks out of
-/// MP4 and Matroska. A format missing from this list is refused before a
-/// decoder is tried.
-pub const AUDIO_DECODES: &[&str] = &[
-    "wav", "flac", "mp3", "aac", "m4a", "m4b", "ogg", "opus", "mka",
-];
+/// MP3, AAC-LC and Ogg Vorbis. A format missing from this list is either in
+/// AUDIO_BY_CODEC, where only the codecs this build decodes inside it work, or
+/// refused before a decoder is tried.
+pub const AUDIO_DECODES: &[&str] = &["wav", "flac", "mp3", "aac"];
+
+/// Audio formats that decode only for the codecs this build decodes inside
+/// them, and are refused by codec name for the rest.
+///
+/// m4a, m4b and mka are containers: audio/container_source takes the first
+/// track and decodes AAC and MP3, copies PCM and FLAC, and refuses every other
+/// codec by name. ogg is a container too: Vorbis decodes, and Opus inside it
+/// does not (audio/opus.rs decodes no Opus stream).
+pub const AUDIO_BY_CODEC: &[&str] = &["m4a", "m4b", "ogg", "mka"];
 
 /// Video formats whose content reaches a video decoder in this build.
 ///
@@ -316,6 +323,8 @@ fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
                 State::Absent
             } else if AUDIO_DECODES.contains(&ext) {
                 State::Direct
+            } else if AUDIO_BY_CODEC.contains(&ext) {
+                State::ByCodec
             } else {
                 State::Refused(Why::NoDecoder)
             }
@@ -685,10 +694,18 @@ mod tests {
         assert_eq!(c.inputs, 102);
         assert_eq!(c.outputs, 22);
         assert_eq!(c.routed, 454);
-        assert_eq!(c.direct, 203);
-        assert_eq!(c.refused_listed, 154);
+        // Audio used to answer yes or no, so ogg (Vorbis decoded, Opus not),
+        // m4a, m4b and mka (AAC and MP3 decoded, PCM and FLAC copied, the rest
+        // refused by name) were counted as unconditional: 8 cells leave
+        // `direct` for `by_codec`. Opus itself decodes nothing, so its two
+        // offered cells (wav, flac) leave `direct` for a listed refusal. That
+        // is 10 out of `direct`, and the two that leave the in-tree total.
+        assert_eq!(c.direct, 193);
+        assert_eq!(c.by_codec, 56);
+        assert_eq!(c.refused_listed, 156);
         assert_eq!(c.refused_unlisted, 109);
         assert_eq!(c.refused_no_reader, 153);
+        assert_eq!(c.refused_no_decoder, 112);
     }
 
     #[test]
