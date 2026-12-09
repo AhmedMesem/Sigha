@@ -6,20 +6,12 @@ name: release
 #   .deb      linux    /usr/bin/sigha, icons, desktop entry           works
 #   .rpm      linux    the same payload, written by rpmbuild          works
 #   .AppImage linux    the same payload, written by appimagetool      works
-#   .exe      windows  NOT READY. The tree does not compile for a Windows target.
-#                      Measured on 77f3d89, from Linux, with
-#                      `cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu`:
-#                      12 errors, every one in the Windows arm -
-#                        - 2 dangling `#[cfg(all(windows, test))]` attributes with nothing
-#                          after them: src/wui/win32.rs:653, src/wui/win_clip.rs:110
-#                        - 6 `extern "system"` blocks that edition 2024 wants marked
-#                          `unsafe`: src/util.rs:932, src/vk/ffi.rs:731,
-#                          src/gfx_cpu.rs:194 and :201, src/wui/wake.rs:115 and :124
-#                        - Unix-only code reached on Windows: `super::pty` in
-#                          src/wui/term.rs:11, `std::os::unix` in src/wui/demo.rs:4460 and
-#                          src/wui/term.rs:64, `wui::x11` in src/wui/demo.rs
-#                      The windows job below builds, and fails the job with that reason,
-#                      rather than attaching an exe that was never linked.
+#   .exe      windows  NOT READY, and not built here. The tree does not compile for a
+#                      Windows target: 12 errors in the Windows arm, measured with
+#                      `cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu`.
+#                      The exe is built by .github/workflows/windows-exe.yml on a nightly
+#                      instead, so a release tag is red only for reasons that belong to
+#                      the release. That workflow carries the twelve errors by file and line.
 #   .dmg      macos    UNMEASURED. Nothing on the Linux side can build for macOS, and the
 #                      app is not known to link there either: verify.yml marks its macOS
 #                      `cargo check -p sigha-cli` continue-on-error. The job below bundles
@@ -35,8 +27,8 @@ name: release
 # NOTICE is a licence obligation of every artifact, not a repository nicety: item 1 in it
 # is data compiled into the binary (crates/sigha-base/src/std14_widths.rs), and items 2
 # and 3 are test fixtures that do not ship. It goes inside the deb, the rpm, the AppImage
-# and the app bundle, and beside the binary in the tar. An exe cannot carry a text file,
-# so the windows job attaches the notice as its own asset next to the exe.
+# and the app bundle, and beside the binary in the tar. The nightly exe job attaches the
+# notice as its own asset next to the exe, which cannot carry a text file itself.
 
 on:
   push:
@@ -287,7 +279,9 @@ jobs:
           Summary:        Offline file converter with Arabic support
           License:        MIT
           BuildArch:      x86_64
-          AutoReqProv:    no
+          # No AutoReqProv line: requirements are computed from the ELF, not written here,
+          # so they stay true when the toolchain moves. A hand-written glibc floor would be
+          # a number that quietly stops being true the next time the compiler changes.
           %define _build_id_links none
           %define debug_package %{nil}
           # no post-install pass: cargo already stripped the binary, and the brp scripts
@@ -325,6 +319,14 @@ jobs:
           sha256sum dist/sigha | cut -d' ' -f1 > "$RUNNER_TEMP/dist.sha"
           if ! cmp -s "$RUNNER_TEMP/rpm.sha" "$RUNNER_TEMP/dist.sha"; then
             echo "::error::the binary inside the rpm is not the binary that was tested"
+            exit 1
+          fi
+          # AutoReqProv is on, so the header must carry the ELF's own requirements. If some
+          # future toolchain or rpm build stops computing them, this fails here instead of
+          # shipping a package that installs on a machine whose glibc cannot run it.
+          if ! rpm -qp --queryformat '[%{REQUIRENAME}\n]' "dist/sigha-$version-1.x86_64.rpm" | grep -q 'libc\.so\.6(GLIBC_2'; then
+            echo "::error::the rpm carries no computed glibc requirement; a machine with an older glibc would install it and then fail at startup"
+            rpm -qp --queryformat '[%{REQUIRENAME} %{REQUIREVERSION}\n]' "dist/sigha-$version-1.x86_64.rpm"
             exit 1
           fi
 
@@ -370,61 +372,6 @@ jobs:
           set -euo pipefail
           tag='${{ needs.meta.outputs.tag }}'
           gh release upload "$tag" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
-
-  windows:
-    name: windows (.exe) - not ready, see the comment at the top of this file
-    needs: meta
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.meta.outputs.tag }}
-
-      - name: toolchain
-        shell: pwsh
-        run: |
-          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
-          rustup default $env:RUST_VERSION
-          rustc --version
-          cargo --version
-
-      # This step is expected to fail today, and that is the point: it is the measurement
-      # the comment at the top of this file records. continue-on-error keeps the failure
-      # readable and lets the step below say what is missing in one sentence.
-      - name: build the exe (expected to fail until the Windows arm compiles)
-        id: build
-        continue-on-error: true
-        shell: pwsh
-        run: cargo build --release --offline --locked -p sigha-cli
-
-      - name: refuse to attach an exe that does not exist
-        if: steps.build.outcome != 'success'
-        shell: pwsh
-        run: |
-          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of .github/workflows/release.yml. Fix the arm, then this job publishes sigha.exe."
-          exit 1
-
-      - name: the exe starts and converts without a window
-        if: steps.build.outcome == 'success'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          .\target\release\sigha.exe --version
-          .\target\release\sigha.exe --matrix | Select-Object -First 3
-          .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
-          if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
-
-      - name: attach to the release
-        if: steps.build.outcome == 'success'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          Copy-Item .\target\release\sigha.exe "sigha-${{ needs.meta.outputs.version }}-windows-x86_64.exe"
-          # an exe cannot carry a text file, so the notice ships beside it as its own asset
-          Copy-Item .\NOTICE "sigha-${{ needs.meta.outputs.version }}-NOTICE.txt"
-          gh release upload '${{ needs.meta.outputs.tag }}' "sigha-${{ needs.meta.outputs.version }}-windows-x86_64.exe" "sigha-${{ needs.meta.outputs.version }}-NOTICE.txt" --clobber
 
   macos:
     name: macos (.dmg) - unmeasured, see the comment at the top of this file
