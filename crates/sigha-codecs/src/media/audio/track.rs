@@ -14,6 +14,8 @@ pub enum TrackCodec {
     
     Mp3,
     
+    Mp2,
+    
     Other(String),
 }
 
@@ -24,6 +26,7 @@ impl TrackCodec {
             TrackCodec::Aac => "AAC-LC".to_string(),
             TrackCodec::Flac => "FLAC".to_string(),
             TrackCodec::Mp3 => "MP3".to_string(),
+            TrackCodec::Mp2 => "MP2".to_string(),
             TrackCodec::Pcm { bytes, big_endian, unsigned } => {
                 let order = if *big_endian { "big" } else { "little" };
                 let sign = if *unsigned { "unsigned" } else { "signed" };
@@ -115,6 +118,7 @@ fn mkv_codec(t: &mkv::Track) -> TrackCodec {
         "A_OPUS" => TrackCodec::Other("Opus (A_OPUS)".into()),
         "A_VORBIS" => TrackCodec::Other("Vorbis (A_VORBIS)".into()),
         "A_MPEG/L3" => TrackCodec::Mp3,
+        "A_MPEG/L2" => TrackCodec::Mp2,
         "A_ALAC" => TrackCodec::Other("ALAC (A_ALAC)".into()),
         "A_AC3" => TrackCodec::Other("AC-3 (A_AC3)".into()),
         other => TrackCodec::Other(other.to_string()),
@@ -360,7 +364,7 @@ impl TrackReader {
                     }),
                 })
             }
-            TrackCodec::Aac | TrackCodec::Mp3 | TrackCodec::Other(_) => {
+            TrackCodec::Aac | TrackCodec::Mp3 | TrackCodec::Mp2 | TrackCodec::Other(_) => {
                 err("audio: this track is not one the lossless reader copies")
             }
         }
