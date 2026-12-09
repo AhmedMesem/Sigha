@@ -1703,3 +1703,158 @@ fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDic
     }
     Some(SymDict { exported, retained: None })
 }
+
+// The fixture is built here rather than committed, for the reason the 140-byte
+// CID-keyed CFF and the 138-byte TIFF are built in their tests: the format is
+// small enough to write honestly, and a stream written next to its assertions
+// says which field each one depends on.
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+#[cfg(test)]
+mod jbig2_fixture {
+    use super::*;
+
+    fn segment(number: u32, kind: u8, page: u8, data: &[u8]) -> Vec<u8> {
+        let mut s = Vec::new();
+        s.extend_from_slice(&number.to_be_bytes());
+        s.push(kind);
+        s.push(0); // no referred-to segments, so no retention flags
+        s.push(page);
+        s.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        s.extend_from_slice(data);
+        s
+    }
+
+    fn page_info(w: u32, h: u32) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&w.to_be_bytes());
+        d.extend_from_slice(&h.to_be_bytes());
+        d.extend_from_slice(&0u32.to_be_bytes()); // x resolution
+        d.extend_from_slice(&0u32.to_be_bytes()); // y resolution
+        d.push(0); // default pixel 0 (white), default combination operator
+        d.push(0); // default striping
+        d.push(0); // unused
+        d
+    }
+
+    /// A generic region coded in the two-dimensional scheme, which is what a
+    /// scanned page uses. `bits` is the coded row data.
+    fn generic_region_mmr(w: u32, h: u32, x: u32, y: u32, bits: &[u8]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&w.to_be_bytes());
+        d.extend_from_slice(&h.to_be_bytes());
+        d.extend_from_slice(&x.to_be_bytes());
+        d.extend_from_slice(&y.to_be_bytes());
+        d.push(0); // combination operator: or
+        d.push(1); // bit 0: the two-dimensional scheme; template 0, no typical prediction
+        d.extend_from_slice(bits);
+        d
+    }
+
+    #[test]
+    fn a_page_information_segment_and_one_generic_region_decode_to_a_bitmap() {
+        let mut stream = segment(0, 48, 1, &page_info(8, 8));
+        // Eight rows of white against an all-white reference line are one
+        // vertical-0 code each, so the coded data is eight set bits.
+        stream.extend_from_slice(&segment(1, 38, 1, &generic_region_mmr(8, 8, 0, 0, &[0xFF])));
+
+        let bm = decode_bitmap(&stream, None, 0, 0).expect("the stream decodes");
+        assert_eq!((bm.w, bm.h), (8, 8), "the page information segment gives the page size");
+        assert!(bm.d.iter().all(|&p| p == 0), "eight vertical-0 codes are eight white rows");
+
+        let out = decode(&stream, None, 8, 8).expect("the packed form decodes");
+        assert_eq!(out, vec![0xFFu8; 8], "packed white is all bits set");
+    }
+
+    /// The coded rows are written as bits so the coding is visible: a horizontal
+    /// run for the black row, a horizontal run for the white row that follows it
+    /// (the reference line has changed, so that row cannot be a vertical code),
+    /// and one vertical-0 code for each of the six white rows after that.
+    fn black_row_then_white_rows() -> Vec<u8> {
+        let bits = concat!(
+            "001", "00110101", "000101", // horizontal: white run 0, black run 8
+            "001", "10011", "0000110111", // horizontal: white run 8, black run 0
+            "1", "1", "1", "1", "1", "1", // six vertical-0 codes
+        );
+        let mut out = Vec::new();
+        let b = bits.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            let mut byte = 0u8;
+            for k in 0..8 {
+                byte <<= 1;
+                if i + k < b.len() && b[i + k] == b'1' {
+                    byte |= 1;
+                }
+            }
+            out.push(byte);
+            i += 8;
+        }
+        out
+    }
+
+    #[test]
+    fn a_generic_region_carries_the_pixels_it_codes() {
+        let mut stream = segment(0, 48, 1, &page_info(8, 8));
+        stream.extend_from_slice(&segment(
+            1,
+            38,
+            1,
+            &generic_region_mmr(8, 8, 0, 0, &black_row_then_white_rows()),
+        ));
+
+        let bm = decode_bitmap(&stream, None, 0, 0).expect("the stream decodes");
+        assert_eq!((bm.w, bm.h), (8, 8), "the page is eight by eight");
+        let row0: Vec<u8> = bm.d[0..8].to_vec();
+        assert_eq!(row0, vec![1u8; 8], "the first row is the black row the stream codes");
+        assert!(
+            bm.d[8..].iter().all(|&p| p == 0),
+            "the seven rows after it are white"
+        );
+
+        let out = decode(&stream, None, 8, 8).expect("the packed form decodes");
+        assert_eq!(out[0], 0x00, "a black first row packs to zero, since black clears the bit");
+        assert_eq!(&out[1..], &[0xFFu8; 7], "the rest packs to white");
+    }
+
+    /// Every prefix of the stream, which is a proof about every truncation rather
+    /// than a sample of them: a hand-built stream is the only place where every
+    /// boundary is under the test's control.
+    #[test]
+    fn every_truncation_of_the_stream_is_refused_or_decodes_inside_the_page() {
+        let mut stream = segment(0, 48, 1, &page_info(8, 8));
+        stream.extend_from_slice(&segment(
+            1,
+            38,
+            1,
+            &generic_region_mmr(8, 8, 0, 0, &black_row_then_white_rows()),
+        ));
+
+        let mut refused = 0usize;
+        let mut decoded = 0usize;
+        for cut in 0..stream.len() {
+            let got = std::panic::catch_unwind(|| decode_bitmap(&stream[..cut], None, 0, 0));
+            let got = got.unwrap_or_else(|_| panic!("a stream cut at {cut} of {} panicked", stream.len()));
+            match got {
+                None => refused += 1,
+                Some(bm) => {
+                    decoded += 1;
+                    assert!(
+                        bm.w <= 8 && bm.h <= 8,
+                        "a stream cut at {cut} produced a {} by {} bitmap for an eight by eight page",
+                        bm.w,
+                        bm.h
+                    );
+                    assert_eq!(bm.d.len(), bm.w * bm.h, "a cut at {cut} left the bitmap short");
+                }
+            }
+        }
+        assert!(refused > 0, "no truncation was refused, so the sweep proves nothing");
+        assert_eq!(refused + decoded, stream.len(), "every cut is accounted for");
+        // The stream is a page segment and a region segment; a cut inside the
+        // first must not be read as a page, so the header cut is refused.
+        assert!(
+            decode_bitmap(&stream[..10], None, 0, 0).is_none(),
+            "a cut inside the page segment's header is refused"
+        );
+    }
+}
