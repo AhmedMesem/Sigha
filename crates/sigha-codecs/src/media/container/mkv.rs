@@ -66,10 +66,31 @@ fn uint(d: &[u8], e: &El) -> u64 {
     for &b in &d[e.body..e.end] { v = (v << 8) | b as u64; }
     v
 }
-fn f64_of(d: &[u8], e: &El) -> f64 {
-    match e.end - e.body { 4 => { let mut b = [0u8; 4]; b.copy_from_slice(&d[e.body..e.end]); f32::from_be_bytes(b) as f64 }
-        8 => { let mut b = [0u8; 8]; b.copy_from_slice(&d[e.body..e.end]); f64::from_be_bytes(b) }
-        _ => 0.0 }
+/// A float element, refused rather than defaulted when it is not a float.
+///
+/// Three numbers in a Matroska file arrive this way - the segment duration and a
+/// track's sampling frequency - and every one of them decides how much sound or
+/// picture a file is said to hold. Returning 0.0 for a length this reader does
+/// not recognise turned a malformed element into a quiet wrong answer, and an
+/// element whose declared end sits behind its own body underflowed the length
+/// outright and panicked. Both are refusals: the element is named, and so is the
+/// offset, because a file that says its duration ends before it starts is not a
+/// file to be read approximately.
+fn f64_of(d: &[u8], e: &El) -> Result<f64> {
+    if e.end < e.body {
+        return err(format!(
+            "mkv: the float element {:#x} at {} declares its end at {} which is behind its body at {}; \
+             its value cannot be read and this file is not readable",
+            e.id, e.body, e.end, e.body));
+    }
+    match e.end - e.body {
+        4 => { let mut b = [0u8; 4]; b.copy_from_slice(&d[e.body..e.end]); Ok(f32::from_be_bytes(b) as f64) }
+        8 => { let mut b = [0u8; 8]; b.copy_from_slice(&d[e.body..e.end]); Ok(f64::from_be_bytes(b)) }
+        n => err(format!(
+            "mkv: the float element {:#x} at {} is {n} bytes, and a float element is 4 or 8; \
+             this reader will not guess a value for it",
+            e.id, e.body)),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -197,7 +218,7 @@ fn parse_track_entry(d: &[u8], e: &El) -> Result<Track> {
             ID_AUDIO => {
                 for a in elements(d, c.body, c.end)? {
                     match a.id {
-                        ID_SAMPLING_FREQ => sr = f64_of(d, &a),
+                        ID_SAMPLING_FREQ => sr = f64_of(d, &a)?,
                         ID_CHANNELS => ch = uint(d, &a) as u16,
                         ID_BIT_DEPTH => bits = uint(d, &a) as u16,
                         _ => {}
@@ -234,7 +255,7 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
         if e.id == ID_INFO {
             for c in elements(d, e.body, e.end)? {
                 if c.id == ID_TIMECODE_SCALE { scale = uint(d, &c).max(1); }
-                if c.id == ID_DURATION { duration = f64_of(d, &c); }
+                if c.id == ID_DURATION { duration = f64_of(d, &c)?; }
             }
         } else if e.id == ID_TRACKS {
             for c in elements(d, e.body, e.end)? {
@@ -253,7 +274,15 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
         
         let mut cluster_tc: i64 = 0;
         for c in kids2 {
-            if c.id == ID_CLUSTER_TIMECODE { cluster_tc = uint(d, c) as i64; }
+            if c.id == ID_CLUSTER_TIMECODE {
+                let v = uint(d, c);
+                cluster_tc = i64::try_from(v).map_err(|_| {
+                    MediaError(format!(
+                        "mkv: the cluster at {} states timestamp {v}, which does not fit in a \
+                         signed nanosecond count; this file's times cannot be placed",
+                        cl.body))
+                })?;
+            }
         }
         for c in kids2 {
             let block = match c.id {
@@ -280,7 +309,22 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
             let rel = i16::from_be_bytes([d[p], d[p + 1]]);
             let flags = d[p + 2];
             let key = if simple { Some((flags & 0x80) != 0) } else { None };
-            let time_ns = (cluster_tc + rel as i64) * scale as i64;
+            // Both numbers here are declared by the file: the cluster's timestamp
+            // and the scale from Info. A product that overflows a nanosecond count
+            // is refused, not saturated - a saturated timestamp would place the
+            // block at a plausible wrong time and nothing downstream could tell.
+            let tc = cluster_tc.checked_add(rel as i64).ok_or_else(|| {
+                MediaError(format!(
+                    "mkv: the block at {} sits {} ms after a cluster timestamp of {cluster_tc}, \
+                     and the sum overflows a nanosecond count",
+                    blk.body, rel))
+            })?;
+            let time_ns = tc.checked_mul(scale as i64).ok_or_else(|| {
+                MediaError(format!(
+                    "mkv: the timestamp {tc} times the timecode scale {scale} overflows a \
+                     nanosecond count (block at {}, cluster at {})",
+                    blk.body, cl.body))
+            })?;
             let frames = laced(d, p + 3, blk.end, flags, blk.truncated)?;
             let laced_block = frames.len() > 1;
             
