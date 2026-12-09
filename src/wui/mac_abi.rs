@@ -7,7 +7,7 @@ pub type Sel = *mut c_void;
 pub type Class = *mut c_void;
 
 #[link(name = "objc")]
-extern "C" {
+unsafe extern "C" {
     pub fn objc_getClass(name: *const c_char) -> Class;
     pub fn sel_registerName(name: *const c_char) -> Sel;
     pub fn objc_msgSend();
@@ -16,13 +16,13 @@ extern "C" {
 }
 
 #[link(name = "AppKit", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 #[link(name = "Foundation", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 #[link(name = "QuartzCore", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 #[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     
     pub fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
     pub fn CGColorSpaceRelease(cs: *mut c_void);

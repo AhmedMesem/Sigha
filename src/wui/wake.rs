@@ -112,7 +112,7 @@ pub fn wait(fds: &[Fd], timeout: Option<std::time::Duration>) -> Result<Vec<Fd>,
 
 #[cfg(windows)]
 #[link(name = "kernel32")]
-extern "system" {
+unsafe extern "system" {
     fn CreateEventW(attrs: *const c_void, manual_reset: i32, initial: i32, name: *const u16) -> Fd;
     fn SetEvent(handle: Fd) -> i32;
     fn ResetEvent(handle: Fd) -> i32;
@@ -121,7 +121,7 @@ extern "system" {
 
 #[cfg(windows)]
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn MsgWaitForMultipleObjects(
         count: u32,
         handles: *const Fd,
