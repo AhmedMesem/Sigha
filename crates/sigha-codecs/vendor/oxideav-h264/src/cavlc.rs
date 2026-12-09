@@ -22,7 +22,7 @@
 
 #![allow(dead_code)]
 
-use crate::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CavlcError {

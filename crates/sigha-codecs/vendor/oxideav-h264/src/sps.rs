@@ -3,15 +3,15 @@
 //! Spec-driven implementation of `seq_parameter_set_rbsp()` per ITU-T
 //! Rec. H.264 (08/2024). VUI body (§E.1) and scaling_list body
 //! (§7.3.2.1.1.1) are fully parsed — their bodies delegate to
-//! [`crate::vui`] and [`crate::scaling_list`] respectively.
+//! [`crate::media::video::h264_vendor::vui`] and [`crate::media::video::h264_vendor::scaling_list`] respectively.
 //!
 //! The parser takes an already-de-emulated RBSP (`emulation_prevention_three_byte`
-//! stripped by [`crate::nal::parse_nal_unit`]). The caller peels off the
+//! stripped by [`crate::media::video::h264_vendor::nal::parse_nal_unit`]). The caller peels off the
 //! NAL header byte before handing us the slice.
 
-use crate::bitstream::{BitError, BitReader};
-use crate::scaling_list::{ScalingListError, ScalingListResult, parse_scaling_list};
-use crate::vui::{VuiError, VuiParameters};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::scaling_list::{ScalingListError, ScalingListResult, parse_scaling_list};
+use crate::media::video::h264_vendor::vui::{VuiError, VuiParameters};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SpsError {
@@ -295,7 +295,7 @@ impl Sps {
     /// §7.3.2.1 — parse a `seq_parameter_set_rbsp()` from a slice that
     /// holds the RBSP body (i.e. the bytes *after* the NAL header byte,
     /// with emulation prevention bytes already stripped — normally
-    /// obtained from [`crate::nal::parse_nal_unit`]).
+    /// obtained from [`crate::media::video::h264_vendor::nal::parse_nal_unit`]).
     ///
     /// Both the VUI body (§E.1) and the scaling_list body
     /// (§7.3.2.1.1.1) are fully parsed inline.
@@ -315,7 +315,7 @@ impl Sps {
     /// This is the shared body between `seq_parameter_set_rbsp()`
     /// (§7.3.2.1, see [`Sps::parse`]) and
     /// `subset_seq_parameter_set_rbsp()` (§7.3.2.1.3, see
-    /// [`crate::subset_sps::SubsetSps::parse`]) — the latter continues
+    /// [`crate::media::video::h264_vendor::subset_sps::SubsetSps::parse`]) — the latter continues
     /// reading a per-profile extension structure after this one.
     pub fn parse_seq_parameter_set_data(r: &mut BitReader<'_>) -> Result<Self, SpsError> {
         // §7.3.2.1.1 — profile_idc / constraint_setN_flag / reserved_zero_2bits / level_idc.

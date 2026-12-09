@@ -22,8 +22,8 @@
 #![allow(dead_code)]
 
 
-use crate::pps::Pps;
-use crate::sps::{ScalingListEntry, Sps};
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::sps::{ScalingListEntry, Sps};
 
 // ---------------------------------------------------------------------------
 // Errors.
@@ -453,7 +453,7 @@ pub fn select_scaling_list_8x8(list_idx: usize, sps: &Sps, pps: &Pps) -> [i32; 6
 ///
 /// The PPS entries vector is indexed by i ∈ 0..=5 (the 4x4 slice of
 /// the PPS scaling_list loop; the 8x8 slice follows at index 6..).
-fn derive_pps_4x4(idx: usize, sps: &Sps, pic: &crate::pps::PicScalingLists) -> [i32; 16] {
+fn derive_pps_4x4(idx: usize, sps: &Sps, pic: &crate::media::video::h264_vendor::pps::PicScalingLists) -> [i32; 16] {
     let entry = pic.entries.get(idx);
     match entry {
         Some(ScalingListEntry::Explicit(vals)) => vec_to_16(vals),
@@ -484,7 +484,7 @@ fn derive_pps_4x4(idx: usize, sps: &Sps, pic: &crate::pps::PicScalingLists) -> [
 
 /// §7.4.2.1.1.1 Table 7-2 — PPS-level derivation for 8x8 list (sub-idx
 /// 0..=5 = spec i=6..=11).
-fn derive_pps_8x8(idx: usize, sps: &Sps, pic: &crate::pps::PicScalingLists) -> [i32; 64] {
+fn derive_pps_8x8(idx: usize, sps: &Sps, pic: &crate::media::video::h264_vendor::pps::PicScalingLists) -> [i32; 64] {
     let spec_idx = 6 + idx;
     let entry = pic.entries.get(spec_idx);
     match entry {
@@ -2175,11 +2175,11 @@ mod tests {
     // ------------ select_scaling_list_4x4 / _8x8 (§7.4.2.1.1.1) --------
 
     // Minimal SPS/PPS construction helpers for unit tests.
-    fn minimal_sps() -> crate::sps::Sps {
+    fn minimal_sps() -> crate::media::video::h264_vendor::sps::Sps {
         // All fields that are irrelevant for scaling-list derivation
         // get safe defaults; the parser never emits them for a flat
         // profile, but we only need them to satisfy the struct shape.
-        crate::sps::Sps {
+        crate::media::video::h264_vendor::sps::Sps {
             profile_idc: 66,
             constraint_set_flags: 0,
             level_idc: 30,
@@ -2212,8 +2212,8 @@ mod tests {
         }
     }
 
-    fn minimal_pps() -> crate::pps::Pps {
-        crate::pps::Pps {
+    fn minimal_pps() -> crate::media::video::h264_vendor::pps::Pps {
+        crate::media::video::h264_vendor::pps::Pps {
             pic_parameter_set_id: 0,
             seq_parameter_set_id: 0,
             entropy_coding_mode_flag: false,
@@ -2259,7 +2259,7 @@ mod tests {
         // i=3/4/5 → Default_4x4_Inter (via inheritance chain).
         let mut sps = minimal_sps();
         sps.seq_scaling_matrix_present_flag = true;
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![ScalingListEntry::NotPresent; 8],
         });
         let pps = minimal_pps();
@@ -2280,7 +2280,7 @@ mod tests {
         let mut sps = minimal_sps();
         sps.seq_scaling_matrix_present_flag = true;
         let custom: Vec<i32> = (0..16).map(|k| k + 1).collect(); // 1..=16
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![
                 ScalingListEntry::Explicit(custom.clone()),
                 ScalingListEntry::NotPresent,
@@ -2318,7 +2318,7 @@ mod tests {
     fn select_4x4_use_default_returns_table_default() {
         let mut sps = minimal_sps();
         sps.seq_scaling_matrix_present_flag = true;
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![
                 ScalingListEntry::UseDefault, // idx 0 → Default_4x4_Intra
                 ScalingListEntry::UseDefault, // idx 1 → Default_4x4_Intra
@@ -2346,7 +2346,7 @@ mod tests {
         // UseDefault, 8x8 Inter as NotPresent.
         let mut sps = minimal_sps();
         sps.seq_scaling_matrix_present_flag = true;
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![
                 ScalingListEntry::NotPresent, // 0
                 ScalingListEntry::NotPresent, // 1
@@ -2376,7 +2376,7 @@ mod tests {
         sps.chroma_format_idc = 3;
         sps.seq_scaling_matrix_present_flag = true;
         let explicit: Vec<i32> = (1..=64).collect();
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![
                 ScalingListEntry::NotPresent, // 4x4 i=0
                 ScalingListEntry::NotPresent,
@@ -2431,7 +2431,7 @@ mod tests {
         // Explicit idx 0. The effective list should be the PPS value.
         let mut sps = minimal_sps();
         sps.seq_scaling_matrix_present_flag = true;
-        sps.seq_scaling_lists = Some(crate::sps::SeqScalingLists {
+        sps.seq_scaling_lists = Some(crate::media::video::h264_vendor::sps::SeqScalingLists {
             entries: vec![
                 ScalingListEntry::Explicit(vec![1; 16]),
                 ScalingListEntry::NotPresent,
@@ -2445,10 +2445,10 @@ mod tests {
         });
 
         let mut pps = minimal_pps();
-        pps.extension = Some(crate::pps::PpsExtension {
+        pps.extension = Some(crate::media::video::h264_vendor::pps::PpsExtension {
             transform_8x8_mode_flag: false,
             pic_scaling_matrix_present_flag: true,
-            pic_scaling_lists: Some(crate::pps::PicScalingLists {
+            pic_scaling_lists: Some(crate::media::video::h264_vendor::pps::PicScalingLists {
                 entries: vec![
                     ScalingListEntry::Explicit(vec![2; 16]), // PPS overrides idx 0
                     ScalingListEntry::NotPresent,
@@ -2482,10 +2482,10 @@ mod tests {
         // seq_scaling_matrix_present_flag=0 → Rule A for picture-level.
         let sps = minimal_sps(); // seq_scaling_matrix_present_flag=false
         let mut pps = minimal_pps();
-        pps.extension = Some(crate::pps::PpsExtension {
+        pps.extension = Some(crate::media::video::h264_vendor::pps::PpsExtension {
             transform_8x8_mode_flag: false,
             pic_scaling_matrix_present_flag: true,
-            pic_scaling_lists: Some(crate::pps::PicScalingLists {
+            pic_scaling_lists: Some(crate::media::video::h264_vendor::pps::PicScalingLists {
                 entries: vec![
                     ScalingListEntry::NotPresent, // idx 0 → Rule A → Default_4x4_Intra
                     ScalingListEntry::NotPresent,

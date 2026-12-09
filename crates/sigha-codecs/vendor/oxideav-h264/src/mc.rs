@@ -21,7 +21,7 @@
 
 use std::sync::OnceLock;
 
-use crate::sample_plane::{Sample, Samples, SamplesRef};
+use crate::media::video::h264_vendor::sample_plane::{Sample, Samples, SamplesRef};
 
 /// Largest window a kernel gathers: a 16x16 luma block plus the
 /// 6-tap filter margins (2 before, 3 after) in each direction.
@@ -506,7 +506,7 @@ mod tests {
                                 let mut a = vec![0i32; w * h];
                                 let mut b = vec![0i32; w * h];
                                 luma(src, int_x, int_y, xf, yf, w, h, 255, &mut a, w);
-                                crate::simd::scalar::interpolate_luma(
+                                crate::media::video::h264_vendor::simd::scalar::interpolate_luma(
                                     &data, pw, pw, ph, int_x, int_y, xf, yf, w as u32, h as u32, 8,
                                     &mut b, w,
                                 )
@@ -523,7 +523,7 @@ mod tests {
                                 let mut a = vec![0i32; cw * chh];
                                 let mut b = vec![0i32; cw * chh];
                                 chroma(src, int_x, int_y, xf, yf, cw, chh, &mut a, cw);
-                                crate::simd::scalar::interpolate_chroma(
+                                crate::media::video::h264_vendor::simd::scalar::interpolate_chroma(
                                     &data, pw, pw, ph, int_x, int_y, xf, yf, cw as u32, chh as u32,
                                     8, &mut b, cw,
                                 )

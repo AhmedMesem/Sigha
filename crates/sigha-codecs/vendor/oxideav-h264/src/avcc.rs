@@ -27,8 +27,8 @@
 //! container crate; ISO BMFF / HEIF muxers wrap the bytes in their
 //! `avcC` box.
 
-use crate::nal::{AnnexBSplitter, parse_nal_unit};
-use crate::sps::Sps;
+use crate::media::video::h264_vendor::nal::{AnnexBSplitter, parse_nal_unit};
+use crate::media::video::h264_vendor::sps::Sps;
 
 /// Errors from building or parsing an `avcC` record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -422,9 +422,9 @@ mod tests {
     /// Build a tiny SPS NAL: Baseline 66, compat 0xC0
     /// (constraint_set0/1), level 30, then a minimal body.
     fn sps_nal(profile: u8, compat: u8, level: u8) -> Vec<u8> {
-        use crate::encoder::nal::build_nal_unit;
-        use crate::encoder::sps::{BaselineSpsConfig, build_baseline_sps_rbsp};
-        use crate::nal::NalUnitType;
+        use crate::media::video::h264_vendor::encoder::nal::build_nal_unit;
+        use crate::media::video::h264_vendor::encoder::sps::{BaselineSpsConfig, build_baseline_sps_rbsp};
+        use crate::media::video::h264_vendor::nal::NalUnitType;
         let rbsp = build_baseline_sps_rbsp(&BaselineSpsConfig {
             seq_parameter_set_id: 0,
             level_idc: level,
@@ -452,9 +452,9 @@ mod tests {
     }
 
     fn pps_nal() -> Vec<u8> {
-        use crate::encoder::nal::build_nal_unit;
-        use crate::encoder::pps::{BaselinePpsConfig, build_baseline_pps_rbsp};
-        use crate::nal::NalUnitType;
+        use crate::media::video::h264_vendor::encoder::nal::build_nal_unit;
+        use crate::media::video::h264_vendor::encoder::pps::{BaselinePpsConfig, build_baseline_pps_rbsp};
+        use crate::media::video::h264_vendor::nal::NalUnitType;
         let rbsp = build_baseline_pps_rbsp(&BaselinePpsConfig {
             pic_parameter_set_id: 0,
             seq_parameter_set_id: 0,

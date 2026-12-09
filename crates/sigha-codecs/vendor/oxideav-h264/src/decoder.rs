@@ -21,14 +21,14 @@
 
 #![allow(dead_code)]
 
-use crate::bitstream::BitReader;
-use crate::nal::{self, AnnexBSplitter, AvccSplitter, NalHeader, NalUnitType};
-use crate::non_vcl::{self, AccessUnitDelimiter, PrimaryPicType, SeiMessage};
-use crate::pps::{Pps, PpsError};
-use crate::slice_header::{SliceHeader, SliceHeaderError};
-use crate::sps::{Sps, SpsError};
-use crate::sps_extension::{SeqParameterSetExtension, SpsExtensionError};
-use crate::subset_sps::{SubsetSps, SubsetSpsError};
+use crate::media::video::h264_vendor::bitstream::BitReader;
+use crate::media::video::h264_vendor::nal::{self, AnnexBSplitter, AvccSplitter, NalHeader, NalUnitType};
+use crate::media::video::h264_vendor::non_vcl::{self, AccessUnitDelimiter, PrimaryPicType, SeiMessage};
+use crate::media::video::h264_vendor::pps::{Pps, PpsError};
+use crate::media::video::h264_vendor::slice_header::{SliceHeader, SliceHeaderError};
+use crate::media::video::h264_vendor::sps::{Sps, SpsError};
+use crate::media::video::h264_vendor::sps_extension::{SeqParameterSetExtension, SpsExtensionError};
+use crate::media::video::h264_vendor::subset_sps::{SubsetSps, SubsetSpsError};
 
 #[derive(Debug)]
 pub enum DecoderError {
@@ -200,7 +200,7 @@ pub enum Event {
         /// of slice_data() without re-parsing the slice_header.
         rbsp: Vec<u8>,
         /// `(byte_index, bit_index)` into `rbsp` marking the first bit
-        /// of slice_data(). Feeds `crate::slice_data::parse_slice_data`.
+        /// of slice_data(). Feeds `crate::media::video::h264_vendor::slice_data::parse_slice_data`.
         slice_data_cursor: (usize, u8),
         /// §7.4.1.2.1 — the PPS activated by this slice, captured at
         /// slice-header parse time. Snapshotting here avoids a "latest
@@ -220,7 +220,7 @@ pub enum Event {
     /// followed by the category-2 parts of `slice_data()`. The caller
     /// pairs this with the matching partition-B/C events (same
     /// `slice_id`) and feeds
-    /// [`crate::slice_data::parse_slice_data_partitioned`].
+    /// [`crate::media::video::h264_vendor::slice_data::parse_slice_data_partitioned`].
     SliceDataPartitionA {
         /// 2-bit `nal_ref_idc` value.
         nal_ref_idc: u8,
@@ -813,7 +813,7 @@ fn read_ue_at(rbsp: &[u8], cursor: (usize, u8)) -> DecoderResult<(u32, (usize, u
     let tail = rbsp
         .get(byte..)
         .ok_or(DecoderError::SliceHeader(SliceHeaderError::Bitstream(
-            crate::bitstream::BitError::Eof,
+            crate::media::video::h264_vendor::bitstream::BitError::Eof,
         )))?;
     let mut r = BitReader::new(tail);
     if bit > 0 {
@@ -833,7 +833,7 @@ fn read_ue_at(rbsp: &[u8], cursor: (usize, u8)) -> DecoderResult<(u32, (usize, u
 /// pic_parameter_set_id`, so we just skip the first two ue(v) codes
 /// and decode the third.
 fn peek_slice_pps_id(rbsp: &[u8]) -> Result<u32, SliceHeaderError> {
-    use crate::bitstream::BitReader;
+    use crate::media::video::h264_vendor::bitstream::BitReader;
     let mut r = BitReader::new(rbsp);
     let _first_mb = r.ue()?;
     let _slice_type = r.ue()?;

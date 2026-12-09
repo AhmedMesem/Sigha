@@ -11,7 +11,7 @@
 //!   * §E.2.2 — HRD parameters semantics (in particular
 //!     `cpb_cnt_minus1 ∈ 0..=31`).
 
-use crate::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
 
 /// Value of `aspect_ratio_idc` that signals the Extended_SAR encoding
 /// where `sar_width` / `sar_height` follow as 16-bit fields. §E.2.1

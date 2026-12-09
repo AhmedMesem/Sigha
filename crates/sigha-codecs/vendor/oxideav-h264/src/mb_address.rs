@@ -12,7 +12,7 @@
 
 #![allow(dead_code)]
 
-use crate::pps::{Pps, SliceGroupMap};
+use crate::media::video::h264_vendor::pps::{Pps, SliceGroupMap};
 
 /// §8.2.2 — errors surfaced while deriving the FMO maps.
 #[derive(Debug, PartialEq, Eq)]
@@ -445,9 +445,9 @@ pub fn next_mb_address(
 /// `slice_group_change_cycle` comes from the slice header (map types
 /// 3..=5).
 pub fn slice_mb_to_slice_group_map(
-    sps: &crate::sps::Sps,
+    sps: &crate::media::video::h264_vendor::sps::Sps,
     pps: &Pps,
-    slice_header: &crate::slice_header::SliceHeader,
+    slice_header: &crate::media::video::h264_vendor::slice_header::SliceHeader,
 ) -> Option<Vec<u32>> {
     if pps.num_slice_groups_minus1 == 0 {
         return None;
@@ -1011,7 +1011,7 @@ pub fn mbaff_neighbour_addrs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pps::{Pps, SliceGroupMap};
+    use crate::media::video::h264_vendor::pps::{Pps, SliceGroupMap};
 
     /// Helper: build a minimal PPS with a given slice_group_map and
     /// num_slice_groups_minus1. All other fields are zeroed/defaulted.

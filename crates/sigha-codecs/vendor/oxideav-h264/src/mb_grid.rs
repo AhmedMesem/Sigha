@@ -22,7 +22,7 @@
 ///
 /// Inter-prediction MVs / ref_idx are kept so §8.4.1 MVpred in a
 /// subsequent MB can consult the 4x4-block MV of the current MB via
-/// neighbour lookups (see [`crate::mv_deriv::neighbour_4x4_map`]).
+/// neighbour lookups (see [`crate::media::video::h264_vendor::mv_deriv::neighbour_4x4_map`]).
 #[derive(Debug, Clone, Copy)]
 pub struct MbInfo {
     /// §6.4.4 — true once this MB has been reconstructed and is

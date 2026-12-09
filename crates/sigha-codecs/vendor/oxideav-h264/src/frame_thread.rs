@@ -25,9 +25,9 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
-use crate::mc::PlaneSrc;
-use crate::picture::MotionGrids;
-use crate::sample_plane::Samples;
+use crate::media::video::h264_vendor::mc::PlaneSrc;
+use crate::media::video::h264_vendor::picture::MotionGrids;
+use crate::media::video::h264_vendor::sample_plane::Samples;
 
 /// The sample planes of a picture being reconstructed on the worker
 /// pool, published one macroblock row (16 luma rows, `MbHeightC`
@@ -444,14 +444,14 @@ pub(crate) fn run_job(planes: &SharedPlanes, f: impl FnOnce()) {
 // The sample stage of a picture
 // ---------------------------------------------------------------------
 
-use crate::mb_grid::MbGrid;
-use crate::picture::Picture;
-use crate::pps::Pps;
-use crate::reconstruct::{self, FtSlicePlan};
-use crate::ref_store::RefPicProvider;
-use crate::slice_data::SliceData;
-use crate::slice_header::SliceHeader;
-use crate::sps::Sps;
+use crate::media::video::h264_vendor::mb_grid::MbGrid;
+use crate::media::video::h264_vendor::picture::Picture;
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::reconstruct::{self, FtSlicePlan};
+use crate::media::video::h264_vendor::ref_store::RefPicProvider;
+use crate::media::video::h264_vendor::slice_data::SliceData;
+use crate::media::video::h264_vendor::slice_header::SliceHeader;
+use crate::media::video::h264_vendor::sps::Sps;
 
 /// One reference-list entry for the sample stage: the picture (its
 /// metadata, and its samples unless `planes` is set) and, for a

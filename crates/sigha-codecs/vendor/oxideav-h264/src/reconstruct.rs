@@ -34,34 +34,34 @@
 // too_many_arguments at module scope.
 #![allow(clippy::too_many_arguments)]
 
-use crate::deblock::{
+use crate::media::video::h264_vendor::deblock::{
     BsInputs, EDGE_LINES, EdgeFilter, EdgeLines, EdgeSamples, FilterParams, Plane,
     alpha_from_index, beta_from_index, derive_boundary_strength, edge_alpha_beta, filter_edge,
     filter_lines_chroma, filter_lines_luma, tc0_from, tc0_lanes,
 };
-use crate::inter_pred::{BiPredMode, WeightedEntry, weighted_pred_explicit};
-use crate::intra_pred::{
+use crate::media::video::h264_vendor::inter_pred::{BiPredMode, WeightedEntry, weighted_pred_explicit};
+use crate::media::video::h264_vendor::intra_pred::{
     ChromaArrayType as IpChromaArrayType, Intra4x4Mode, Intra8x8Mode, Intra16x16Mode,
     IntraChromaMode, Neighbour4x4Availability, Samples4x4, Samples8x8, Samples16x16, SamplesChroma,
     filter_samples_8x8, predict_4x4, predict_8x8, predict_16x16, predict_chroma,
 };
-use crate::macroblock_layer::{Macroblock, MbType, SubMbType};
-use crate::mb_grid::{MbGrid, MbInfo};
-use crate::mv_deriv::{
+use crate::media::video::h264_vendor::macroblock_layer::{Macroblock, MbType, SubMbType};
+use crate::media::video::h264_vendor::mb_grid::{MbGrid, MbInfo};
+use crate::media::video::h264_vendor::mv_deriv::{
     Mv, MvpredInputs, MvpredShape, NeighbourMv, derive_median_mvpred, derive_mvpred_with_d,
     derive_p_skip_mv_with_d,
 };
-use crate::picture::Picture;
-use crate::pps::Pps;
-use crate::ref_store::RefPicProvider;
-use crate::sample_plane::{Sample, Samples, SamplesMut, SamplesRef};
-use crate::slice_data::SliceData;
-use crate::slice_header::{PredWeightTable, SliceHeader, SliceType};
-use crate::sp_transform::{
+use crate::media::video::h264_vendor::picture::Picture;
+use crate::media::video::h264_vendor::pps::Pps;
+use crate::media::video::h264_vendor::ref_store::RefPicProvider;
+use crate::media::video::h264_vendor::sample_plane::{Sample, Samples, SamplesMut, SamplesRef};
+use crate::media::video::h264_vendor::slice_data::SliceData;
+use crate::media::video::h264_vendor::slice_header::{PredWeightTable, SliceHeader, SliceType};
+use crate::media::video::h264_vendor::sp_transform::{
     sp_chroma_non_switching, sp_chroma_switching, sp_luma_non_switching, sp_luma_switching,
 };
-use crate::sps::Sps;
-use crate::transform::{
+use crate::media::video::h264_vendor::sps::Sps;
+use crate::media::video::h264_vendor::transform::{
     FLAT_4X4_16, TransformError, intra_bypass_dpcm, inverse_hadamard_chroma_dc_420,
     inverse_hadamard_chroma_dc_422, inverse_hadamard_luma_dc_16x16, inverse_transform_4x4,
     inverse_transform_4x4_dc_preserved, inverse_transform_8x8, qp_bd_offset,
@@ -157,7 +157,7 @@ fn require_intra_4x4_mode(
     mode: Intra4x4Mode,
     av: &Neighbour4x4Availability,
 ) -> Result<(), ReconstructError> {
-    if crate::intra_pred::intra_4x4_mode_permitted(mode, av) {
+    if crate::media::video::h264_vendor::intra_pred::intra_4x4_mode_permitted(mode, av) {
         Ok(())
     } else {
         Err(ReconstructError::IntraModeNeighboursUnavailable {
@@ -181,7 +181,7 @@ fn require_intra_8x8_mode(
     mode: Intra8x8Mode,
     av: &Neighbour4x4Availability,
 ) -> Result<(), ReconstructError> {
-    if crate::intra_pred::intra_8x8_mode_permitted(mode, av) {
+    if crate::media::video::h264_vendor::intra_pred::intra_8x8_mode_permitted(mode, av) {
         Ok(())
     } else {
         Err(ReconstructError::IntraModeNeighboursUnavailable {
@@ -205,7 +205,7 @@ fn require_intra_16x16_mode(
     mode: Intra16x16Mode,
     av: &Neighbour4x4Availability,
 ) -> Result<(), ReconstructError> {
-    if crate::intra_pred::intra_16x16_mode_permitted(mode, av) {
+    if crate::media::video::h264_vendor::intra_pred::intra_16x16_mode_permitted(mode, av) {
         Ok(())
     } else {
         Err(ReconstructError::IntraModeNeighboursUnavailable {
@@ -224,7 +224,7 @@ fn require_intra_chroma_mode(
     mode: IntraChromaMode,
     av: &Neighbour4x4Availability,
 ) -> Result<(), ReconstructError> {
-    if crate::intra_pred::intra_chroma_mode_permitted(mode, av) {
+    if crate::media::video::h264_vendor::intra_pred::intra_chroma_mode_permitted(mode, av) {
         Ok(())
     } else {
         Err(ReconstructError::IntraModeNeighboursUnavailable {
@@ -400,9 +400,9 @@ pub(crate) fn inverse_scan_8x8_field(levels: &[i32; 64]) -> [i32; 64] {
 #[inline]
 fn inv_scan_4x4(levels: &[i32; 16], field: bool) -> [i32; 16] {
     if field {
-        crate::transform::inverse_scan_4x4_field(levels)
+        crate::media::video::h264_vendor::transform::inverse_scan_4x4_field(levels)
     } else {
-        crate::transform::inverse_scan_4x4_zigzag(levels)
+        crate::media::video::h264_vendor::transform::inverse_scan_4x4_zigzag(levels)
     }
 }
 
@@ -410,9 +410,9 @@ fn inv_scan_4x4(levels: &[i32; 16], field: bool) -> [i32; 16] {
 #[inline]
 fn inv_scan_4x4_ac(levels: &[i32; 16], field: bool) -> [i32; 16] {
     if field {
-        crate::transform::inverse_scan_4x4_field_ac(levels)
+        crate::media::video::h264_vendor::transform::inverse_scan_4x4_field_ac(levels)
     } else {
-        crate::transform::inverse_scan_4x4_zigzag_ac(levels)
+        crate::media::video::h264_vendor::transform::inverse_scan_4x4_zigzag_ac(levels)
     }
 }
 
@@ -456,7 +456,7 @@ fn mb_sample_origin(
     mb_field_decoding_flag: bool,
 ) -> (i32, i32) {
     if mbaff_frame_flag {
-        let (x, y) = crate::mb_address::mbaff_mb_to_sample_xy(
+        let (x, y) = crate::media::video::h264_vendor::mb_address::mbaff_mb_to_sample_xy(
             mb_addr,
             grid.width_in_mbs,
             mb_field_decoding_flag,
@@ -690,7 +690,7 @@ impl MbWriter {
 /// neighbour lookups.
 ///
 /// `ref_pics` supplies reference pictures for inter prediction
-/// (§8.4.2). Pass [`crate::ref_store::NoRefs`] for I-only reconstruction.
+/// (§8.4.2). Pass [`crate::media::video::h264_vendor::ref_store::NoRefs`] for I-only reconstruction.
 pub fn reconstruct_slice<R: RefPicProvider>(
     slice_data: &SliceData,
     slice_header: &SliceHeader,
@@ -796,7 +796,7 @@ pub fn reconstruct_slice_no_deblock<R: RefPicProvider>(
     // is in pair units so the first raw MB address is double.
     let mut curr_addr = slice_header.first_mb_in_slice * (1 + u32::from(mbaff_frame_flag));
     // §8.2.2 — FMO slice group map (round-453).
-    let mb_map = crate::mb_address::slice_mb_to_slice_group_map(sps, pps, slice_header);
+    let mb_map = crate::media::video::h264_vendor::mb_address::slice_mb_to_slice_group_map(sps, pps, slice_header);
     let total = slice_data.macroblocks.len();
     for (idx, mb) in slice_data.macroblocks.iter().enumerate() {
         // §7.4.4 — per-MB mb_field_decoding_flag (shared within an
@@ -908,7 +908,7 @@ pub fn reconstruct_slice_no_deblock<R: RefPicProvider>(
         // group. With a single slice group (the common case) this is
         // simply curr_addr + 1 for the non-MBAFF frame path.
         if idx + 1 < total {
-            curr_addr = crate::mb_address::advance_mb_addr(curr_addr, mb_map.as_deref());
+            curr_addr = crate::media::video::h264_vendor::mb_address::advance_mb_addr(curr_addr, mb_map.as_deref());
             if curr_addr as usize >= grid.info.len() {
                 break;
             }
@@ -1898,7 +1898,7 @@ fn reconstruct_intra_16x16(
     if dry == IntraPass::Checks {
         let qp_prime_y = qp_y + qp_bd_offset(sps.bit_depth_luma_minus8);
         if !transform_bypass_active(sps, qp_prime_y) {
-            crate::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
+            crate::media::video::h264_vendor::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
         }
         return reconstruct_chroma_intra(
             mb,
@@ -2159,19 +2159,19 @@ fn neighbour_4x4_addr(
     Some((addr, blk))
 }
 
-/// §6.4.10 / Table 6-4 — wrapper over [`crate::mb_address::mbaff_neigh_location`]
+/// §6.4.10 / Table 6-4 — wrapper over [`crate::media::video::h264_vendor::mb_address::mbaff_neigh_location`]
 /// for the luma plane (16×16 MB) of an MBAFF frame picture. Reads the
 /// current/neighbour MB field-coding flags straight off the grid.
 fn mbaff_neigh_loc_luma(grid: &MbGrid, mb_addr: u32, xn: i32, yn: i32) -> Option<(u32, i32, i32)> {
     let pic_w = grid.width_in_mbs;
-    let pair = crate::mb_address::mbaff_pair_neighbour_addrs(mb_addr, pic_w);
+    let pair = crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs(mb_addr, pic_w);
     let curr_field = grid
         .get(mb_addr)
         .map(|i| i.mb_field_decoding_flag)
         .unwrap_or(false);
     let curr_mb_frame_flag = !curr_field;
     let mb_is_top = mb_addr.is_multiple_of(2);
-    crate::mb_address::mbaff_neigh_location(
+    crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
         xn,
         yn,
         16,
@@ -2203,12 +2203,12 @@ fn mbaff_neigh_loc_plane(
     max_h: i32,
 ) -> Option<(u32, i32, i32)> {
     let pic_w = grid.width_in_mbs;
-    let pair = crate::mb_address::mbaff_pair_neighbour_addrs(mb_addr, pic_w);
+    let pair = crate::media::video::h264_vendor::mb_address::mbaff_pair_neighbour_addrs(mb_addr, pic_w);
     let curr_field = grid
         .get(mb_addr)
         .map(|i| i.mb_field_decoding_flag)
         .unwrap_or(false);
-    crate::mb_address::mbaff_neigh_location(
+    crate::media::video::h264_vendor::mb_address::mbaff_neigh_location(
         xn,
         yn,
         max_w,
@@ -2521,7 +2521,7 @@ fn derive_intra_4x4_pred_mode(
     grid: &MbGrid,
     mb_addr: u32,
     block_idx: usize,
-    pred: &crate::macroblock_layer::MbPred,
+    pred: &crate::media::video::h264_vendor::macroblock_layer::MbPred,
     constrained_intra_pred: bool,
     current_slice_id: i32,
 ) -> u8 {
@@ -2580,7 +2580,7 @@ fn derive_intra_8x8_pred_mode(
     grid: &MbGrid,
     mb_addr: u32,
     blk8: usize,
-    pred: &crate::macroblock_layer::MbPred,
+    pred: &crate::media::video::h264_vendor::macroblock_layer::MbPred,
     constrained_intra_pred: bool,
     current_slice_id: i32,
 ) -> u8 {
@@ -2755,7 +2755,7 @@ fn reconstruct_intra_nxn(
             require_intra_8x8_mode(mode, &raw.availability)?;
             if dry == IntraPass::Checks {
                 if !bypass {
-                    crate::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
+                    crate::media::video::h264_vendor::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
                 }
                 if let Some(info) = grid.get_mut(mb_addr) {
                     info.intra_8x8_pred_modes[blk8] = mode.as_index();
@@ -2894,7 +2894,7 @@ fn reconstruct_intra_nxn(
             require_intra_4x4_mode(mode, &samples.availability)?;
             if dry == IntraPass::Checks && si_switch_qs.is_none() {
                 if !bypass {
-                    crate::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
+                    crate::media::video::h264_vendor::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
                 }
                 if let Some(info) = grid.get_mut(mb_addr) {
                     info.intra_4x4_pred_modes[block_idx] = mode.as_index();
@@ -3137,7 +3137,7 @@ fn reconstruct_chroma_intra(
         if dry == IntraPass::Checks && si_switch_qs.is_none() {
             if !bypass {
                 let qp_c = if plane == 0 { qp_cb } else { qp_cr };
-                crate::transform::check_transform_params(qp_c, bit_depth_c)?;
+                crate::media::video::h264_vendor::transform::check_transform_params(qp_c, bit_depth_c)?;
             }
             continue;
         }
@@ -5165,7 +5165,7 @@ fn inter_residual_write(
     // Every §8.5.12 / §8.5.13 transform call validates qP'Y / the bit
     // depth first, whether or not the block carries coefficients.
     if !bypass {
-        crate::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
+        crate::media::video::h264_vendor::transform::check_transform_params(qp_prime_y, bit_depth_y)?;
     }
     if mb.transform_size_8x8_flag {
         // §8.5.13 — 8x8 inter residual path (four 8x8 blocks).
@@ -6787,7 +6787,7 @@ fn mc_luma_partition(
     dst: &mut [i32],
     dst_stride: usize,
     field: Option<u8>,
-    planes: Option<&crate::frame_thread::SharedPlanes>,
+    planes: Option<&crate::media::video::h264_vendor::frame_thread::SharedPlanes>,
 ) -> Result<(), ReconstructError> {
     // §8.4.2 — reference picture must have positive luma dims. A
     // zero-dim ref pic (e.g. uninitialised DPB slot) drives the slow-
@@ -6844,14 +6844,14 @@ fn mc_luma_partition(
     }
     let plane = match planes {
         Some(p) => p.luma_src(),
-        None => crate::mc::PlaneSrc::Flat {
+        None => crate::media::video::h264_vendor::mc::PlaneSrc::Flat {
             data: src,
             stride: src_stride,
             width: stride,
             height: src_h,
         },
     };
-    crate::mc::luma(
+    crate::media::video::h264_vendor::mc::luma(
         &plane,
         int_x,
         int_y,
@@ -6884,7 +6884,7 @@ fn mc_chroma_partition(
     dst_cr: &mut [i32],
     dst_stride: usize,
     field: Option<u8>,
-    planes: Option<&crate::frame_thread::SharedPlanes>,
+    planes: Option<&crate::media::video::h264_vendor::frame_thread::SharedPlanes>,
 ) -> Result<(), ReconstructError> {
     // §8.4.1.4 — chroma MV derivation:
     // - 4:2:0 (ChromaArrayType == 1): mvC = mv / 2 (both components).
@@ -6944,14 +6944,14 @@ fn mc_chroma_partition(
     {
         let src = match planes {
             Some(p) => p.chroma_src(i as u8),
-            None => crate::mc::PlaneSrc::Flat {
+            None => crate::media::video::h264_vendor::mc::PlaneSrc::Flat {
                 data: plane.as_ref().slice_from(row_off),
                 stride: src_stride,
                 width: cw,
                 height: src_h,
             },
         };
-        crate::mc::chroma(
+        crate::media::video::h264_vendor::mc::chroma(
             &src, int_x, int_y, x_frac, y_frac, w as usize, h as usize, dst, dst_stride,
         );
     }
@@ -7019,13 +7019,13 @@ fn mc_chroma_partition_444(
         return Err(ReconstructError::IntraPredOutOfBounds);
     }
     for (plane, dst) in [(&ref_pic.cb, dst_cb), (&ref_pic.cr, dst_cr)] {
-        let src = crate::mc::PlaneSrc::Flat {
+        let src = crate::media::video::h264_vendor::mc::PlaneSrc::Flat {
             data: plane.as_ref().slice_from(row_off),
             stride: src_stride,
             width: cw,
             height: src_h,
         };
-        crate::mc::luma(
+        crate::media::video::h264_vendor::mc::luma(
             &src,
             int_x,
             int_y,
@@ -7863,8 +7863,8 @@ enum VertMvScale {
 /// by `vert`).
 struct Colocated<'a> {
     col_pic: &'a Picture,
-    col_struct: crate::picture::PicCodingStruct,
-    curr_struct: crate::picture::PicCodingStruct,
+    col_struct: crate::media::video::h264_vendor::picture::PicCodingStruct,
+    curr_struct: crate::media::video::h264_vendor::picture::PicCodingStruct,
     curr_mb_field: bool,
     curr_mb_bottom_parity: u8,
     curr_field_parity: u8,
@@ -7882,7 +7882,7 @@ fn colocated_block<'a, R: RefPicProvider>(
     mb_addr: u32,
     luma4x4_blk_idx: usize,
 ) -> Option<Colocated<'a>> {
-    use crate::picture::PicCodingStruct as Pcs;
+    use crate::media::video::h264_vendor::picture::PicCodingStruct as Pcs;
 
     let curr_struct = pic.coding_struct;
     let w = grid.width_in_mbs;
@@ -8082,7 +8082,7 @@ fn derive_temporal_direct_mvs_for_block<R: RefPicProvider>(
     mb_addr: u32,
     luma4x4_blk_idx: usize,
 ) -> Option<(i8, Mv, Mv)> {
-    use crate::picture::PicCodingStruct as Pcs;
+    use crate::media::video::h264_vendor::picture::PicCodingStruct as Pcs;
 
     let Colocated {
         col_pic,
@@ -8650,7 +8650,7 @@ fn spatial_direct_ref_idx(l0: [NeighbourMv; 4], l1: [NeighbourMv; 4]) -> (i8, i8
 }
 
 /// Table 7-14 — B_L0/B_L1/B_Bi 16x16 → (mode, ref_idx_l0, ref_idx_l1).
-fn b_dir_refs_16x16(ty: &MbType, p: &crate::macroblock_layer::MbPred) -> (PartMode, i8, i8) {
+fn b_dir_refs_16x16(ty: &MbType, p: &crate::media::video::h264_vendor::macroblock_layer::MbPred) -> (PartMode, i8, i8) {
     match ty {
         MbType::BL016x16 => (
             PartMode::L0Only,
@@ -8706,7 +8706,7 @@ fn b_dir_for_8x16(ty: &MbType) -> (PartMode, PartMode) {
 }
 
 /// Helper — per-partition (ref_idx_l0, ref_idx_l1), honouring the mode.
-fn ref_idx_for_part(p: &crate::macroblock_layer::MbPred, idx: usize, mode: PartMode) -> (i8, i8) {
+fn ref_idx_for_part(p: &crate::media::video::h264_vendor::macroblock_layer::MbPred, idx: usize, mode: PartMode) -> (i8, i8) {
     let r0 = p.ref_idx_l0.get(idx).copied().unwrap_or(0) as i8;
     let r1 = p.ref_idx_l1.get(idx).copied().unwrap_or(0) as i8;
     match mode {
@@ -8967,7 +8967,7 @@ fn reconstruct_inter_chroma_residual(
         // Every §8.5.12 call validates qP'C / the bit depth, whether or
         // not the block carries coefficients.
         if !bypass {
-            crate::transform::check_transform_params(qp_c, bit_depth_c)?;
+            crate::media::video::h264_vendor::transform::check_transform_params(qp_c, bit_depth_c)?;
         }
         for blk in 0..n_ac {
             let dc_c = if chroma_array_type == 1 {
@@ -13407,7 +13407,7 @@ fn filter_chroma_horizontal_cols(
 // -------------------------------------------------------------------------
 
 // -------------------------------------------------------------------------
-// Frame threading (see `crate::frame_thread`)
+// Frame threading (see `crate::media::video::h264_vendor::frame_thread`)
 // -------------------------------------------------------------------------
 
 /// The sample stage of one slice decoded under frame threading: its
@@ -13775,7 +13775,7 @@ pub(crate) fn ft_precheck(
         slice_header,
         sps,
         pps,
-        &crate::ref_store::NoRefs,
+        &crate::media::video::h264_vendor::ref_store::NoRefs,
         &mut pic,
         &mut grid,
         Some(FtDefer {
@@ -14027,7 +14027,7 @@ fn light_spatial_direct_refs(
 /// current picture's order counts / coding structure; each slice's
 /// reference lists must have their co-located motion resolved.
 pub(crate) fn ft_motion_stage(
-    works: &mut [crate::frame_thread::FtSliceWork],
+    works: &mut [crate::media::video::h264_vendor::frame_thread::FtSliceWork],
     pic: &Picture,
     grid: &mut MbGrid,
 ) {
@@ -14226,7 +14226,7 @@ pub(crate) fn ft_deblock_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::macroblock_layer::{
+    use crate::media::video::h264_vendor::macroblock_layer::{
         Intra16x16, Macroblock, MbPred, MbType, PcmSamples, SubMbPred, SubMbType,
     };
 
@@ -14351,12 +14351,12 @@ mod tests {
         }
     }
 
-    use crate::pps::Pps;
-    use crate::ref_store::{NoRefs, RefPicStore};
-    use crate::slice_header::{
+    use crate::media::video::h264_vendor::pps::Pps;
+    use crate::media::video::h264_vendor::ref_store::{NoRefs, RefPicStore};
+    use crate::media::video::h264_vendor::slice_header::{
         DecRefPicMarking, PredWeightTable, RefPicListModification, SliceHeader, SliceType,
     };
-    use crate::sps::{FrameCropping, Sps};
+    use crate::media::video::h264_vendor::sps::{FrameCropping, Sps};
 
     fn make_sps(w_mbs: u32, h_mbs: u32) -> Sps {
         Sps {
@@ -15704,10 +15704,10 @@ mod tests {
         store.set_list_0(vec![0]);
 
         // Build a P_L0_L0_16x8 MB with top MVD=(16,0), bottom MVD=(0,0).
-        let pred = crate::macroblock_layer::MbPred {
+        let pred = crate::media::video::h264_vendor::macroblock_layer::MbPred {
             ref_idx_l0: vec![0, 0].into(),
             mvd_l0: vec![[16, 0], [0, 0]].into(),
-            ..crate::macroblock_layer::MbPred::default()
+            ..crate::media::video::h264_vendor::macroblock_layer::MbPred::default()
         };
         let mb = Macroblock {
             mb_type: MbType::PL0L016x8,
@@ -16853,7 +16853,7 @@ mod tests {
         // Map luma4x4BlkIdx -> (bx, by) inside MB 0 (LUMA_4X4_XY).
         let xy = super::LUMA_4X4_XY;
 
-        let grid = crate::mb_grid::MbGrid::new(4, 2);
+        let grid = crate::media::video::h264_vendor::mb_grid::MbGrid::new(4, 2);
         for (idx, (bx, by)) in xy.iter().copied().enumerate() {
             let s = super::gather_samples_4x4(&pic, &grid, bx, by, idx, -1, false, 0, bx, by);
             let expected = match idx {
@@ -16881,7 +16881,7 @@ mod tests {
     #[test]
     fn gather_samples_8x8_top_right_unavailable_for_blk3() {
         let pic = Picture::new(64, 32, 1, 8, 8);
-        let grid = crate::mb_grid::MbGrid::new(4, 2);
+        let grid = crate::media::video::h264_vendor::mb_grid::MbGrid::new(4, 2);
         // LUMA_8X8_XY[3] == (8, 8).
         let s = super::gather_samples_8x8(&pic, &grid, 8, 8, 3, -1, false, 0, 8, 8);
         assert!(
@@ -16919,9 +16919,9 @@ mod tests {
 
     #[test]
     fn intra4x4_residual_indexing_respects_cbp_luma_gaps() {
-        use crate::macroblock_layer::{Macroblock, MbPred, MbType};
-        use crate::mb_grid::MbGrid;
-        use crate::slice_data::SliceData;
+        use crate::media::video::h264_vendor::macroblock_layer::{Macroblock, MbPred, MbType};
+        use crate::media::video::h264_vendor::mb_grid::MbGrid;
+        use crate::media::video::h264_vendor::slice_data::SliceData;
         let sps = make_sps(1, 1);
         let pps = make_pps();
         let sh = make_slice_header();

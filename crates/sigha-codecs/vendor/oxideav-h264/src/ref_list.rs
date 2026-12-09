@@ -360,7 +360,7 @@ impl DpbEntry {
 }
 
 /// `modification_of_pic_nums_idc` operation from §7.3.3.1 / Table 7-7.
-/// Mirrors the shape of `crate::slice_header::RefPicListModificationOp`
+/// Mirrors the shape of `crate::media::video::h264_vendor::slice_header::RefPicListModificationOp`
 /// but re-declared here so this module has no upward dependency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RplmOp {

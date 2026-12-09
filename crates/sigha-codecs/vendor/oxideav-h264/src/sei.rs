@@ -1,6 +1,6 @@
 //! Annex D — SEI payload parsing.
 //!
-//! Wraps the envelope output from `crate::non_vcl::parse_sei_rbsp`,
+//! Wraps the envelope output from `crate::media::video::h264_vendor::non_vcl::parse_sei_rbsp`,
 //! parsing the raw payload bytes into typed structs for the common
 //! payload types. Each parser consumes exactly `payload_size` bytes.
 //!
@@ -71,9 +71,9 @@
 
 #![allow(dead_code)]
 
-use crate::bitstream::{BitError, BitReader};
-use crate::slice_header::{DecRefPicMarking, MmcoOp};
-use crate::vui::{HrdParameters, VuiError};
+use crate::media::video::h264_vendor::bitstream::{BitError, BitReader};
+use crate::media::video::h264_vendor::slice_header::{DecRefPicMarking, MmcoOp};
+use crate::media::video::h264_vendor::vui::{HrdParameters, VuiError};
 
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
