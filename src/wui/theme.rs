@@ -1,29 +1,19 @@
 pub type Rgba = [u8; 4];
 
-pub const HUE: f32 = 312.4;
-
-pub const SURFACE_STEPS: [(f32, f32); 9] = [
-    (5.1, 54.0),   
-    (9.0, 40.0),   
-    (13.1, 55.2),  
-    (16.5, 54.8),  
-    (24.7, 54.0),  
-    (27.5, 54.3),  
-    (27.5, 54.3),  
-    (29.8, 55.3),  
-    (18.0, 31.0),  
-];
-
+/// The chrome is hue-free: near-black to dark grey, with no saturation of its
+/// own. The accent is applied on top of this ramp, never baked into it, so a
+/// large surface stays neutral and only the things the user acts on carry
+/// colour.
 pub const SURFACE_HEX: [u32; 9] = [
-    0x140611, 
-    0x200E1C, 
-    0x340F2C, 
-    0x411337, 
-    0x611D53, 
-    0x6C205C, 
-    0x6C205C, 
-    0x762264, 
-    0x3C2036, 
+    0x0B0C0D, // sunken, under the canvas
+    0x0E0F11, // base, the window itself
+    0x131417, // sidebar
+    0x16181A, // canvas
+    0x1C1E21, // row
+    0x23262A, // hover
+    0x26292D, // hover, raised
+    0x2B2F34, // selected, raised
+    0x121316, // field
 ];
 
 pub const STEP_SUNKEN: usize = 0;
@@ -44,7 +34,22 @@ pub const fn surface(step: usize) -> Rgba {
 
 pub const BG_BASE: Rgba = surface(STEP_BASE);
 
-pub const BG_SIDEBAR: Rgba = surface(STEP_SIDEBAR);
+/// A wash is the accent laid over a neutral step at low alpha, which is how a
+/// large surface carries the accent without being painted with it. Computed
+/// here rather than written as a hex so the accent and the ramp stay the only
+/// two inputs.
+pub const fn wash(over: Rgba, tint: Rgba) -> Rgba {
+    let a = tint[3] as u32;
+    let inv = 255 - a;
+    [
+        ((over[0] as u32 * inv + tint[0] as u32 * a) / 255) as u8,
+        ((over[1] as u32 * inv + tint[1] as u32 * a) / 255) as u8,
+        ((over[2] as u32 * inv + tint[2] as u32 * a) / 255) as u8,
+        0xFF,
+    ]
+}
+
+pub const BG_SIDEBAR: Rgba = wash(surface(STEP_BASE), ACCENT_WASH);
 
 pub const BG_CANVAS: Rgba = surface(STEP_CANVAS);
 
@@ -69,9 +74,9 @@ pub const BG_HOVER: Rgba = surface(STEP_HOVER);
 
 pub const BG_HOVER_RAISED: Rgba = surface(STEP_HOVER_RAISED);
 
-pub const BG_SELECTED: Rgba = surface(STEP_SELECTED_RAISED);
+pub const BG_SELECTED: Rgba = ACCENT;
 
-pub const BG_SELECTED_RAISED: Rgba = surface(STEP_SELECTED_RAISED);
+pub const BG_SELECTED_RAISED: Rgba = ACCENT;
 
 pub const BORDER_SUBTLE: Rgba = [0x29, 0x2A, 0x3A, 0xFF];
 
@@ -83,15 +88,25 @@ pub const TEXT_SECONDARY: Rgba = [0xA6, 0xAD, 0xC8, 0xFF];
 
 pub const TEXT_DISABLED: Rgba = [0x6C, 0x70, 0x86, 0xFF];
 
+/// The user's accent, at full strength: the active row, the focus ring and the
+/// selection. Cyan stays the logo and the primary action colour and is not a
+/// second accent.
+pub const ACCENT: Rgba = [0x9A, 0x6B, 0xD8, 0xFF];
+pub const ACCENT_HOVER: Rgba = [0xB1, 0x83, 0xE8, 0xFF];
+
+/// The same accent at low strength, for large surfaces that should be tinted
+/// rather than painted: a wash over the neutral ramp, not a colour of its own.
+pub const ACCENT_WASH: Rgba = [0x9A, 0x6B, 0xD8, 0x24];
+
 pub const ACCENT_PRIMARY: Rgba = [0x0B, 0xCC, 0xFB, 0xFF];
 
 pub const ACCENT_PRIMARY_HOVER: Rgba = [0x81, 0xD8, 0xED, 0xFF];
 
-pub const BG_OVERLAY: Rgba = [0x4E, 0x18, 0x43, 0xFF];
+pub const BG_OVERLAY: Rgba = [0x1A, 0x1C, 0x1F, 0xFF];
 
-pub const BG_OVERLAY_HOVER: Rgba = [0x5A, 0x1D, 0x4D, 0xFF];
+pub const BG_OVERLAY_HOVER: Rgba = [0x24, 0x26, 0x2B, 0xFF];
 
-pub const BORDER_DIVIDER: Rgba = [0x76, 0x2A, 0x67, 0xFF];
+pub const BORDER_DIVIDER: Rgba = [0x2E, 0x32, 0x38, 0xFF];
 
 pub const TEXT_DISABLED_ON_OVERLAY: Rgba = [0x8A, 0x90, 0xA6, 0xFF];
 
@@ -99,7 +114,7 @@ pub const ACCENT_ON: Rgba = [0x11, 0x11, 0x1B, 0xFF];
 
 pub const ACCENT_SECONDARY: Rgba = [0x2E, 0x86, 0xF9, 0xFF];
 
-pub const FOCUS_RING: Rgba = [0xCD, 0xD6, 0xF4, 0xFF];
+pub const FOCUS_RING: Rgba = ACCENT;
 
 pub const STATE_SUCCESS: Rgba = [0xA6, 0xE3, 0xA1, 0xFF];
 

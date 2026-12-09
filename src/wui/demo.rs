@@ -3975,7 +3975,7 @@ impl Demo {
                     boxed(Fill {
                         w: 2.0,
                         h: ROW_EDGE_H,
-                        rgb: rgb_of(theme::ACCENT_PRIMARY),
+                        rgb: rgb_of(theme::ACCENT),
                         alpha: 1.0,
                         radius: 1.0,
                     }),
@@ -4547,7 +4547,7 @@ impl Demo {
             // carries the accent, at a tint rather than a fill, so the row still
             // reads as a line and the accent says which line.
             let tint = if cursor {
-                fill = rgb_of(theme::ACCENT_PRIMARY);
+                fill = rgb_of(theme::ACCENT);
                 bare = false;
                 46u8
             } else {
