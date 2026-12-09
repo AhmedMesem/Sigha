@@ -106,14 +106,23 @@ something a reader can check on a patch that claims a fix.
 
 ## 3. The writer is not the judge
 
-Every patch names a checker that is not its author, and the command the checker
-ran. The commit identity is the same for everyone (`.github/COMMIT-IDENTITY.md`),
-so the lane that wrote a patch and the lane that checked it are named in the
-message.
+Every patch names a checker that is not its author, and the command that checker
+ran, as a trailer:
 
-- Followed: "checked by the formats lane: `cargo xtask gates` green on tree
-  0efbae6."
-- Skipped: a patch whose author and checker are the same lane.
+```
+Checked-by: formats lane (cargo xtask gates, green on tree 0efbae6)
+```
+
+The trailer is the mechanism, not the prose: a sentence in the body is a claim
+nobody can grep. Every commit is authored as the same identity
+(`.github/COMMIT-IDENTITY.md`), so the trailer records a claim rather than proving
+one. What makes it worth having is that a false trailer is checkable against the
+named lane's own log. It applies from the next patch and is not retrofitted
+across history.
+
+- Followed: `git log -1 --format=%B | grep -c '^Checked-by: '` prints 1, and the
+  lane it names is not the lane that wrote the patch.
+- Skipped: no trailer, or a trailer naming the author's own lane.
 
 ## 4. A commit message describes the patch, not the plan
 
