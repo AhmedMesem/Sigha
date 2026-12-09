@@ -333,6 +333,22 @@ impl Pix {
         }
     }
 
+    /// How many pixels are not fully opaque.
+    ///
+    /// A format with no alpha channel has to decide what a see-through pixel
+    /// becomes, and this is the count that lets the conversion say how much of
+    /// the picture that decision touched, rather than leaving a person to find
+    /// out by looking at the result.
+    pub fn translucent(&self) -> usize {
+        match self {
+            Pix::La8(b) => b.pixels().filter(|p| p[1] != u8::MAX).count(),
+            Pix::Rgba8(b) => b.pixels().filter(|p| p[3] != u8::MAX).count(),
+            Pix::La16(b) => b.as_raw().chunks_exact(2).filter(|p| p[1] != u16::MAX).count(),
+            Pix::Rgba16(b) => b.as_raw().chunks_exact(4).filter(|p| p[3] != u16::MAX).count(),
+            _ => 0,
+        }
+    }
+
     pub fn to_rgb8(&self) -> Rgb8 {
         let (w, h) = self.dimensions();
         match self {

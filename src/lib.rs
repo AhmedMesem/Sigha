@@ -568,6 +568,9 @@ pub enum Detail {
     ExifTooLarge,
     /// The file had more pages than the target format can hold.
     FirstPageOnly { dropped: usize },
+    /// The target format has no alpha channel, so see-through areas were
+    /// composited onto white. Carries how many pixels that touched.
+    TransparencyFlattened { pixels: usize },
 }
 
 impl Done {
@@ -615,6 +618,9 @@ impl Detail {
             Detail::FirstPageOnly { dropped } => {
                 format!("first page only, the other {dropped} not converted")
             }
+            Detail::TransparencyFlattened { pixels } => {
+                imgconv::Dropped::Transparency { pixels: *pixels }.text(out_ext)
+            }
         }
     }
 }
@@ -630,6 +636,9 @@ fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
             imgconv::Dropped::Icc => Detail::IccDropped,
             imgconv::Dropped::Exif => Detail::ExifDropped,
             imgconv::Dropped::ExifTooLarge => Detail::ExifTooLarge,
+            imgconv::Dropped::Transparency { pixels } => {
+                Detail::TransparencyFlattened { pixels: *pixels }
+            }
         });
     }
     Done { input: input.to_string(), output: output.to_string(), details }
