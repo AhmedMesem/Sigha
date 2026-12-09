@@ -1,106 +1,279 @@
 # Sigha
 
-A file converter that runs on your own machine: pictures, documents, PDF, meshes,
-audio and video, with Arabic as a first-class language rather than an afterthought.
+Sigha opens, edits and converts files on the machine it runs on: pictures,
+documents, PDF, meshes, audio and video, with Arabic as a first-class language
+rather than an extra.
 
-Written in Rust with no external crates, so it builds and converts with nothing
-from the network. What it can convert is a table it prints for you, pair by pair,
-rather than a promise in a list.
+It is a Rust workspace with no crates.io dependency at all. `Cargo.lock` lists
+this workspace's own packages and nothing else, so a checkout builds and converts
+with nothing from the network. Two faces sit on the same engine: a window that
+shows a file and edits a `.docx` in place, and a command line that converts one
+file to another and prints a line saying what it wrote.
+
+What a build can convert is a table the program prints itself:
+
+```sh
+sigha --matrix
+```
+
+That table is the answer, not a list in a document, this one included: it comes
+from the same data the window and the command line read, so it cannot promise a
+conversion the build does not have. At this commit it is 102 input formats by 22
+output targets: 464 pairs routed, 200 of them with nothing installed on the
+machine, the rest carrying a refusal or a dependency in the cell.
+
+A route also carries what it costs - text without layout, shape without
+materials, one frame out of a video - and the window shows those under the target
+before the button is pressed.
+
+What does not work yet is near the end of this file, in plain words. It is not a
+short list.
 
 ## Build
 
-```sh
-cargo run --release --bin sigha  # build the app and start the window
-./target/release/sigha --matrix  # what this build converts, pair by pair
-```
-
-The workspace holds a few dozen binaries: the harness instruments, the
-development examples, and the app. `cargo run` cannot choose between them, so the
-name is required: `--bin sigha`. To build it without starting it,
-`cargo build --release -p sigha-cli`.
-
-Each manifest declares `rust-version = "1.100"`, so a compiler older than that
-is refused by name rather than failing somewhere inside the build. Edition 2024,
-built and tested here with rustc 1.100.1. There are no crates.io dependencies, so
-the build also works offline:
+Requirements: rustc 1.100, and nothing else. Every manifest declares
+`rust-version = "1.100"`, so an older compiler is refused by name instead of
+failing somewhere inside the build.
 
 ```sh
-cargo build --release --offline -p sigha-cli
-cargo test --workspace
+cargo build --release --offline --locked -p sigha-cli
+./target/release/sigha --version     # sigha 0.1.0 (<commit>+clean)
 ```
 
-## Use
+`-p sigha-cli` because the workspace holds more than one binary: the app, the OCR
+tool, the harness instruments, the examples. `cargo run` cannot choose between
+them, so the package is named.
+
+On x86_64 the build passes `-C target-cpu=x86-64-v2` (`.cargo/config.toml`): the
+binary needs a CPU from 2009 or later and will not load on anything older.
+
+### Linux
+
+That build is the whole story; there is no system library to install. The window
+needs a Wayland or X11 session. Vulkan makes it faster, and without Vulkan the
+window opens on the CPU presenter with the same output, slower - `sigha --doctor`
+says which one is in use.
+
+`.github/workflows/landing.yml` builds the release files on `ubuntu-22.04`: a
+`.tar.gz` with the binary at the root, a `.deb`, an `.rpm`, an `.AppImage`, a
+Windows zip, the exe itself, and one checksum file over all of them.
+
+### Windows
+
+Native, with the MSVC toolchain:
+
+```powershell
+cargo build --release --offline --locked -p sigha-cli
+.\target\release\sigha.exe --version
+```
+
+Cross-compiled from Linux, which is how the published exe is made:
 
 ```sh
-sigha photo.png photo.jpg      # convert one file to another
-sigha --matrix                 # what this build converts, pair by pair
-sigha --doctor                 # what this machine is missing
-sigha --help                   # the usage block, and --version for the version
-sigha                          # the window (needs Wayland or X11)
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --offline --locked -p sigha-cli --target x86_64-pc-windows-gnu
 ```
 
-Other entry points:
+That needs `mingw-w64`. The icon is compiled into the exe, by `windres` on a gnu
+target or `rc.exe` from the Windows SDK on a native build; the build script in
+`crates/sigha-cli` searches the SDK's own directories because a plain
+`cargo build` does not have them on `PATH`.
 
-- `sigha --mcp [--root DIR]...` runs a tool server on stdin and stdout, for an
-  agent. With no `--root` it may touch no path at all, and without
+The release exe is a Windows GUI program (PE subsystem 2), so a console script
+has to wait for it rather than read a pipe: `Start-Process -Wait`.
+
+What has run, in `.github/workflows/windows-exe.yml` on `windows-latest`: the exe
+is built, it prints its version and `--matrix`, it converts a PNG to a JPEG, and
+it refuses a missing input. What has not run: the window, on Windows.
+
+### macOS
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=false cargo build --release --offline --locked -p sigha-cli
+```
+
+LTO is off on purpose: fat LTO crashes this toolchain's LLVM on arm64, and a
+compiler crash is not a diagnostic about this code.
+
+`.github/workflows/macos.yml` runs on `macos-latest` (arm64): it builds, runs the
+binary it built, bundles `dist/Sigha.app` with the fonts, `NOTICE` and `LICENSE`,
+signs it ad-hoc, makes a dmg, and runs the copy inside the dmg. What has not run:
+the window, on macOS.
+
+## Run
+
+```sh
+sigha photo.png photo.jpg    # convert; the output's extension names the target
+sigha report.pdf             # the window, on that file
+sigha                        # the window, on nothing
+sigha --matrix               # what this build converts, pair by pair
+sigha --doctor               # what this machine has, feature by feature
+sigha --help                 # the usage block; --version for the version
+sigha --licenses             # the third-party notices this binary carries
+```
+
+Exit status: 0 when the work was done, 1 when a conversion refused or failed, 2
+for an argument it does not know, or a path that is not a file when the window
+was asked to open it. A refusal is a sentence saying what was not written, not a
+stack trace.
+
+Other entry points, all of them in `--help`:
+
+- `sigha --mcp [--root DIR]...` runs a tool server on stdin and stdout for an
+  agent. Two tools: `convert`, and `review`, which lists the changes this session
+  staged. Accept is not on that surface: accepting is the person's click in the
+  window. With no `--root` the server may touch no path at all, and without
   `--allow-direct-writes` it will not replace a file that is already there.
-- `sigha --get <url> --out <path>` downloads a link to a file, and
+- `sigha --get <url> --out <path>` writes a link to a file, and
   `sigha --fetch <address> --root <dir> --out <file>` does the same from a
-  listing. The fetch layer is built around one rule: a download that says it
-  succeeded while the file is incomplete is worse than one that fails.
+  listing. The rule the layer is built on: a download that says it succeeded while
+  the file is incomplete is worse than one that fails, so the last byte is
+  checked.
 - `sigha --pe <file.exe>` and `sigha --elf <file.so>` print a header report for a
   Windows or a Linux executable.
 
-Exit status: 0 when the work was done, 1 when it was refused or the input was not
-found, 2 for an argument it does not know. A refusal is a sentence that says what
-was not written, not a stack trace.
+`SIGHA_BACKEND=vulkan|cpu` pins a renderer. Any other value, or a pinned backend
+that cannot start or is not the one drawing, exits 2.
 
-## The support matrix
+## What it can open, edit and convert today
 
-`sigha --matrix` prints one row per input format and one column per output, with
-a mark in each cell:
+Three columns, because they are three different answers: whether the window draws
+it, whether it can be edited, and whether it converts with nothing installed.
+`partial` means some files of that family work and the rest are refused by name.
 
-| mark | meaning |
+| family | window draws it | edit | converts with nothing installed | state |
+| --- | --- | --- | --- | --- |
+| Pictures - PNG, JPEG, WebP, BMP, TIFF, GIF | yes | no | to each other | working |
+| PDF | yes, page by page | no | to DOCX, ODT, EPUB, RTF, Markdown, HTML, TXT, XLSX through its tables, and PNG or JPEG pages | working, with the losses named |
+| DOCX | yes, in the editor | yes, in place | to PDF, ODT, EPUB, RTF, Markdown, HTML, TXT | working |
+| ODT, EPUB, RTF, Markdown, HTML, TXT, CSV, TSV, XLSX, PPTX | Markdown, HTML and TXT as text; the rest not yet | no | to PDF and to each other; PPTX is read only | working, with no preview for the office files |
+| Meshes - STL, OBJ, glTF, GLB | no | no | to each other | working in the command line |
+| Drawings - DXF | yes, as geometry | no | to PDF and PNG | working |
+| Audio - WAV, FLAC, MP3, AAC; M4A, M4B, MKA and Ogg per codec | no | no | to WAV and FLAC | partial: Opus is refused by name |
+| Video - MP4, M4V, MOV, TS, M2TS, AVI, MKV, 3GP, 3G2 | no | no | one frame to PNG, JPEG or TIFF; the audio track to WAV or FLAC; an animation to GIF; MP4 to MP4 | partial: see below |
+| OCR - a page to Markdown, HTML or text | - | - | no: it needs Tesseract, or the in-tree engine and its model files | partial |
+
+The column says "window draws it" and not "supported" because the window and the
+converter are at different distances: the converter reads far more than the
+window paints.
+
+### Video, in the detail it deserves
+
+Two decoders are in the tree: MPEG-4 Part 2 (Simple Profile, 16x16 motion) and
+H.264. H.264 is a subset and says so where it stops: intra and P slices, one
+slice per picture, one reference list in output order, 4:2:0, 8-bit, the 4x4
+transform. B and SP slices, 8x8 transforms, I_PCM, other chroma formats, other bit
+depths, reference list reordering and a second slice in a picture are refused with
+a sentence naming the one that stopped it. The refusals are listed in
+`crates/sigha-codecs/src/media/video/h264/p_slice.rs`, beside the code that would
+have to change.
+
+Encoding: MP4 output goes through our own encoder first and falls back to a
+program outside the build only when ours declines the file, which is why that cell
+is a `*` in the matrix and not an `=`.
+
+### OCR
+
+Two engines. The default is Tesseract, an external program the person installs;
+`sigha --doctor` says whether it is there and which languages it has. The other is
+in the tree: it needs its two model files, named by `SIGHA_QARI_MODEL` and
+`SIGHA_QARI_MMPROJ` or found in `qari/` beside the program or `assets/qari/`, and
+it runs on x86_64 with AVX2 only. `--doctor` reports which of the two is available
+and, when neither is, the sentence a person would see.
+
+The shipped binary names exactly two programs outside itself: `tesseract`, and
+the media tool the MP4 route falls back to. (The terminal pane starts whatever
+shell the person types, and `repair`, `imgconv` and `util` restart this same
+binary for one file.) `tests/no_third_party_code.rs` fails when a third name
+arrives, and fails again when the media-tool exception is gone, so neither can
+outlive the reason it was allowed.
+
+### What is not there yet
+
+- Legacy Office: `.doc`, `.xls`, `.ppt`, `.ods`, `.odp`. The names are known and
+  refused; nothing reads them.
+- Readers that do not exist: DWG, PLY, 3MF, and the picture formats HEIC, HEIF,
+  AVIF, SVG, ICO, TGA, PPM, PGM, DDS, QOI. Each is named in the matrix and refused
+  for its missing reader rather than left unknown.
+- PPTX output. A `.pptx` is read, never written.
+- A picture into a PDF page: there is no route for it, and the matrix counts it
+  as a gap rather than a refusal.
+- Opus: the packet framing is read, and there is no CELT, SILK or hybrid layer, so
+  no Opus stream decodes.
+- HEVC: named, no decoder.
+- Window panes: meshes, video and audio have code in the tree
+  (`src/mesh_preview.rs`, `src/video_overlay.rs`, `src/audio_out.rs`) that the
+  window does not reach yet. A mesh or a video opens a tab with nothing drawn in
+  it.
+- XLSX editing: `src/xlsx_edit.rs` writes a cell and has tests, and nothing in the
+  interface reaches it yet.
+- Android and iOS. The platform order is Linux, then Windows and macOS, then the
+  phones.
+
+## Where things live
+
+The workspace is a root package plus nine members. The root package is the
+application library; `sigha-cli` is the binary.
+
+| path | what it owns |
 | --- | --- |
-| `=` | converted inside the build, nothing external |
-| `~` | inside the build for the codecs this build decodes, refused for the rest |
-| `*` | inside the build for those codecs, through an outside program for the rest |
-| `?` | only through a program outside the build |
-| `x` | always refused, with a sentence |
-| `.` | no route at all |
-
-Below the grid it prints the totals and the reasons for the refusals, so the
-document and the program cannot drift apart without one of them being wrong.
-
-`sigha --doctor` reports, feature by feature, what this build can do on the
-machine it is running on, and prints the sentence a person would see when
-something is unavailable.
-
-## Layout
-
-| path | what it holds |
-| --- | --- |
-| `src/` | the application: the window, the command line, the conversion routes |
-| `crates/sigha-base` | the pieces everything stands on: buffers, endian, pixels, rasters, the error type, hashes, deflate, lzw, bidi, fonts, the document model, meshes |
+| `src/` | the application: the window, the command line, the conversion routes, the PDF reader and writer, the picture codecs' glue, OCR |
+| `crates/sigha-base` | the pieces everything stands on: buffers, endian, pixels and rasters, the error type, hashes, deflate, lzw, bidi, fonts and glyph metrics, the document model, meshes, the drawing model |
 | `crates/sigha-codecs` | the media codecs and the OCR engine |
-| `crates/sigha-formats` | readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, HTML, Markdown and CSV, a reader for PPTX, and the document model they share |
+| `crates/sigha-formats` | readers and writers for PDF, DOCX, ODT, EPUB, RTF, XLSX, PPTX (read only), HTML, Markdown and CSV, and the OPC package they share |
 | `crates/sigha-net` | the transport: names, sockets, the request protocol |
-| `crates/sigha-ipc` | the interface between the window and an agent: transport, gate, stages, tools |
-| `crates/sigha-ocr` | the OCR model runner |
-| `crates/sigha-cli` | the binary: subcommands and flags |
-| `harness/` | development instruments and fixtures, not part of the application |
-| `tests/` | integration tests, one file per subject |
-| `shaders/` | the shader sources; the window ships them built, and `cargo xtask regen-shaders` rebuilds them |
+| `crates/sigha-ipc` | the interface between the window and an agent: transport, the path gate, stages, tools |
+| `crates/sigha-ocr` | the OCR tool binary |
+| `crates/sigha-cli` | the `sigha` binary: the flags, the window's entry, the icon on Windows |
+| `crates/xtask` | the workspace's own commands: the gate, the code map, the screenshot tool |
+| `tests/` | integration tests, one file per subject, and `tests/harness` with forty instruments |
+| `fixtures/` | the input files the tests and the instruments read |
+| `assets/` | the six faces the program ships, and the icons |
+| `examples/` | development examples, not part of the app |
+| `shaders/` | shader sources; `cargo xtask regen-shaders` rebuilds the generated ones |
+| `.github/workflows/` | landing, verify, macos, windows-exe, release - the record of what has actually run, where |
+
+Inside `src/`, the files worth knowing first:
+
+| file | what it is |
+| --- | --- |
+| `matrix.rs` | the support matrix as data: every cell, and the counts `--matrix` prints |
+| `lib.rs` | `routes()` and the loss kinds: what each conversion costs |
+| `cli.rs` | one input and one output, and the rules for a path |
+| `doctor.rs` | the feature list `--doctor` checks, each with the sentence a person sees when it is missing |
+| `mcp.rs` | the two tools an agent can call, and the gate every path goes through |
+| `docx_edit.rs`, `xlsx_edit.rs` | changing a paragraph or a cell without rewriting the rest of the package |
+| `wui/` | the window: one platform layer per OS, the drawing commands, the terminal grid, the interface strings |
+| `pdf_read.rs`, `pdf_write.rs`, `pdf_text.rs`, `pdf_tables.rs`, `pdf_raster.rs` | the PDF side, split by what it answers |
+| `imgconv.rs`, `png_read.rs`, `jpeg_read.rs`, `tiff_read.rs`, `gif_read.rs`, `webp.rs` | the picture side |
 
 ## Tests
 
 ```sh
-cargo test --workspace
+cargo test --offline --workspace
 ```
 
-Thirty integration test files under `tests/`, plus unit tests inside each crate.
-A suite count comes from one workspace run, never from a sum of per-package runs,
-and passed, failed and skipped are reported as three numbers.
+Forty-eight integration test files under `tests/`, seventeen more under the
+crates' own `tests/`, and unit tests inside the crates. The count that matters
+comes from one workspace run: passed, failed and ignored as three numbers, never a
+sum of per-package runs.
+
+The gate is one command:
+
+```sh
+cargo xtask gates
+```
+
+Seven steps, each printed before it runs, stopping at the first failure: the
+build, the workspace suite in package shards, `ra-real --fail-on-errors`, the
+harness checks, `cargo check --all-targets` with distinct warnings counted, the
+fuzz sweep over every reader, and the generated memory graph. Each step records
+its own result on the tree it ran on, so an interrupted run leaves what it
+finished behind and the next run starts at the first step with no record.
+
+The forty harness binaries are not `#[test]` cases, so `cargo test` never runs
+them: `crates/xtask/src/gates.rs` names twenty-one it runs and nineteen it does
+not, each with the reason it cannot run there.
 
 ## Contributing
 
@@ -112,21 +285,30 @@ does not cover are in `CONTRIBUTING.md`.
 
 MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
 
-Third-party material is listed in `NOTICE`: five items. The Adobe core-font
-advance widths in `crates/sigha-base/src/std14_widths.rs`, under Adobe's AFM
-permission notice; the floor plan used as test input at
-`fixtures/draw/floorplan.dxf`, MIT; the fonts embedded in the PDF test
-fixtures in `fixtures/pdf/` - seven faces under the SIL Open Font License
-1.1 and one under Apache 2.0, present only as subsets inside those fixtures, so
-the program uses no font from them and ships none; the six faces it does ship, in
-`assets/fonts/`; and the Unicode character data in `src/shaping_data.rs` and
-`src/linebreak.rs`. Everything third-party in this repository is under a
-permissive licence.
+Third-party material is listed in `NOTICE`, item by item, with the licence that
+covers it. `sigha --licenses` prints the notices the binary carries, because a bare
+exe has no `NOTICE` beside it.
 
-Nothing is fetched from a registry: `Cargo.lock` holds this workspace's own
-packages and nothing else. Code copied in from another project is a different
-arrangement, and it is allowed - it has to be Rust, it has to be MIT, Apache-2.0
-or BSD, it keeps its upstream identifiers so that a diff against the commit it
-came from shows what was changed here, and `NOTICE` records the file, the source,
-the commit and the licence text kept beside the copy. `tests/no_third_party_code.rs`
-holds both of those lines, so neither arrives quietly.
+Code copied in from another project is allowed and is not a crate: it has to be
+Rust, MIT, Apache-2.0 or BSD, it lives in a vendor directory, one per upstream
+project, with the licence text beside it and an entry in `NOTICE` naming that
+directory and the commit it was taken at. The copy keeps upstream's names and
+layout, so a diff against that commit shows what was changed here.
+`tests/no_third_party_code.rs` holds both lines: no registry package comes back
+into the lock, and no copied-in code arrives without its notice.
+
+## Deeper notes
+
+- `cargo xtask map` prints the packages, the dependency edges their manifests
+  declare, the module tree with line counts, and the public items of every module;
+  `cargo xtask find NAME` and `cargo xtask callers NAME` answer "where is this" and
+  "who calls it". All three read the tree when they run and write only stdout.
+- The doc comment at the top of a file (`//!`) is where the reasoning lives: why
+  a pair with no route is marked nonsense rather than counted as a gap, why the
+  gate has seven steps, why the docx editor has no window over the file.
+- `.github/COMMIT-IDENTITY.md`: the identity every commit uses, and the history
+  rewrite that removed a placeholder one.
+- `.github/workflows/`: what has actually run, on which platform, and what is
+  type-checked only.
+- `tests/fuzz/regressions/`: every crash ever found, kept as a file that is fed
+  back on every gate run.
