@@ -63,7 +63,7 @@ fn main() {
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
-    eprintln!("       cargo xtask verify -p PACKAGE [--dry-run]");
+        eprintln!("       cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--dry-run]");
             std::process::exit(2);
         }
     }
