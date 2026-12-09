@@ -28,7 +28,28 @@ const SIDEBAR_TITLE_H: f32 = 36.0;
 const SIDEBAR_MAX: f32 = 320.0;
 const SIDEBAR_MIN: f32 = 220.0;
 
-const TOPBAR_H: f32 = 36.0;
+const TOPBAR_H: f32 = 30.0;
+
+/// The bar across the top of the window: the mark and the name on the left, the
+/// open file's name in the middle, and the window's own controls on the right.
+/// The window draws it for itself, so it lives in window coordinates while the
+/// content is laid out in what is left below it.
+const BAR_H: f32 = TOPBAR_H;
+const ID_BAR: u64 = 70000;
+const ID_BAR_SETTINGS: u64 = 70001;
+const ID_BAR_MIN: u64 = 70003;
+const ID_BAR_MAX: u64 = 70004;
+const ID_BAR_CLOSE: u64 = 70005;
+
+/// What a press on the bar asked the window to do. The bar cannot do any of it
+/// itself: the handle to the window lives in the run loop, so the press is
+/// recorded here and the loop takes it after the event has been handled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WinAction {
+    Close,
+    Minimize,
+    Maximize,
+}
 
 const ACTIVITY_W: f32 = 48.0;
 
@@ -986,6 +1007,11 @@ pub struct Demo {
 
     browser: crate::wui::browser::Browser,
     browser_open: bool,
+    pending_win: Option<WinAction>,
+
+    /// The bar button held down, so a press that ends on the button it began on
+    /// is a click and one that drifts off it is not.
+    bar_down: Option<u64>,
     browser_active: bool,
     /// The chrome hit boxes from the last scene, kept because the panel is an
     /// overlay drawn after the content and it still needs them.
@@ -1600,6 +1626,8 @@ impl Demo {
             shift: false,
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
+            pending_win: None,
+            bar_down: None,
             browser_active: false,
             base_hits_last: Vec::new(),
             compact: false,
@@ -2792,6 +2820,40 @@ impl Demo {
         if let Event::Modifiers { shift, .. } = event {
             self.shift = *shift;
         }
+        // The bar is the window's own frame. A press that lands on it belongs to
+        // the window and stops here: it never becomes a press on whatever the
+        // content happens to have under it, which is the defect a bar laid over
+        // the content would otherwise inherit.
+        if let Some((x, y)) = match event {
+            Event::PointerMove { x, y } => Some((*x, *y)),
+            Event::PointerDown { x, y, .. } => Some((*x, *y)),
+            Event::PointerUp { x, y, .. } => Some((*x, *y)),
+            _ => None,
+        } {
+            if y < BAR_H {
+                self.pointer = (x, y);
+                match event {
+                    Event::PointerDown {
+                        button: MouseButton::Left,
+                        ..
+                    } => self.bar_down = self.hit_at(x, y),
+                    Event::PointerUp {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        let up = self.hit_at(x, y);
+                        if let (Some(d), Some(u)) = (self.bar_down, up) {
+                            if d == u {
+                                self.click(u);
+                            }
+                        }
+                        self.bar_down = None;
+                    }
+                    _ => {}
+                }
+                return;
+            }
+        }
         if self.dd_open.is_some() && matches!(event, Event::Key { key: Key::Escape, pressed: true }) {
             self.dd_open = None;
             return;
@@ -3413,6 +3475,10 @@ impl Demo {
                 self.menu_idx = if self.menu_open { Some(0) } else { None };
             }
             
+            ID_BAR_CLOSE => self.pending_win = Some(WinAction::Close),
+            ID_BAR_MIN => self.pending_win = Some(WinAction::Minimize),
+            ID_BAR_MAX => self.pending_win = Some(WinAction::Maximize),
+            ID_BAR_SETTINGS => self.choose_view(VIEW_SETTINGS),
             ID_ADD_TAB => self.open_files(),
             
             ID_PANE_A => self.focus_pane = 0,
@@ -7705,6 +7771,11 @@ measured: None,
         now_secs: u32,
     ) -> (Vec<Cmd>, u32) {
         let (mut cmds, uploads) = self.scene_inner(engine, sink, size, scale, now_secs);
+        // The frame of the window is drawn after its content and hit-tested
+        // before it, so nothing in the content sits on top of the bar.
+        let (bcmds, bhits) = self.scene_bar(engine, sink, size, scale);
+        cmds.extend(bcmds);
+        self.hits.extend(bhits);
         // The panel is an overlay: the content is built first and the panel is
         // drawn on top of it, so the window behind it exists while it is
         // arriving and while it is leaving.
@@ -7774,6 +7845,252 @@ measured: None,
         self.last_secs = now_secs;
         (cmds, uploads)
     }
+    /// Take the window action a press on the bar asked for, if there was one.
+    pub fn take_win_action(&mut self) -> Option<WinAction> {
+        self.pending_win.take()
+    }
+
+    /// The name the bar shows in the middle: the open file's, in the same words
+    /// its tab carries, so the two cannot drift apart.
+    fn bar_title(&self) -> String {
+        match self.active.as_deref() {
+            Some(path) => self.tab_title(path),
+            None => String::new(),
+        }
+    }
+
+    /// The bar along the top of the window, and the rectangles a press on it
+    /// lands in.
+    ///
+    /// Drawn after the content and hit-tested before it: the frame of a window
+    /// is not something its content sits on top of. The middle of it comes from
+    /// one function, so the name in the bar is the name on the tab.
+    fn scene_bar(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+    ) -> (Vec<Cmd>, Vec<(u64, (f32, f32, f32, f32))>) {
+        let w = size.0;
+        let h = BAR_H.min(size.1);
+        if w <= 0.0 || h <= 0.0 {
+            return (Vec::new(), Vec::new());
+        }
+        let mut out: Vec<Cmd> = Vec::new();
+        let mut hits: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
+        out.push(Cmd::Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            color: solid(theme::BG_BASE),
+        });
+        out.push(Cmd::Rect {
+            x: 0.0,
+            y: h - 1.0,
+            w,
+            h: 1.0,
+            color: solid(theme::BG_HOVER),
+        });
+        // The strip goes in first and what sits on it after, because a press
+        // resolves to the last rectangle it falls in: the buttons win over the
+        // surface they are drawn on.
+        hits.push((ID_BAR, (0.0, 0.0, w, h)));
+
+        let btn = h;
+        let mut ctx = Ctx {
+            engine,
+            sink,
+            scale,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut right = w - 4.0;
+        // The window's own controls, from the right edge inwards: close,
+        // maximise, minimise. Each one is a square the height of the bar, and
+        // each is drawn rather than set in a font, because a glyph the font does
+        // not carry is a box.
+        for (id, kind) in [(ID_BAR_CLOSE, 0u8), (ID_BAR_MAX, 1u8), (ID_BAR_MIN, 2u8)] {
+            let x = right - btn;
+            if x < 0.0 {
+                break;
+            }
+            if self.hot(id) {
+                out.push(Cmd::RoundRect {
+                    x: x + 3.0,
+                    y: 3.0,
+                    w: btn - 6.0,
+                    h: h - 6.0,
+                    r: 6.0,
+                    color: solid(theme::BG_HOVER),
+                });
+            }
+            let cx = x + btn * 0.5;
+            let cy = h * 0.5;
+            let ink = solid(theme::TEXT_SECONDARY);
+            match kind {
+                // A cross, as two thin quads on the diagonals: a line is not a
+                // shape this scene has, and two triangles a side would leave the
+                // seam along their shared edge half covered.
+                0 => {
+                    for sgn in [-1.0f32, 1.0] {
+                        let (dx, dy) = (3.2 * sgn, 3.2);
+                        let (nx, ny) = (-0.5 * sgn, 0.5);
+                        out.push(Cmd::Quad {
+                            p: [
+                                (cx + dx + nx, cy + dy + ny),
+                                (cx + dx - nx, cy + dy - ny),
+                                (cx - dx - nx, cy - dy - ny),
+                                (cx - dx + nx, cy - dy + ny),
+                            ],
+                            color: ink,
+                        });
+                    }
+                }
+                // A frame for maximise, drawn as its four sides.
+                1 => {
+                    let s = 4.5;
+                    let t = 1.4;
+                    for (x0, y0, w0, h0) in [
+                        (cx - s, cy - s, 2.0 * s, t),
+                        (cx - s, cy + s - t, 2.0 * s, t),
+                        (cx - s, cy - s, t, 2.0 * s),
+                        (cx + s - t, cy - s, t, 2.0 * s),
+                    ] {
+                        out.push(Cmd::Rect {
+                            x: x0,
+                            y: y0,
+                            w: w0,
+                            h: h0,
+                            color: ink,
+                        });
+                    }
+                }
+                // A rule for minimise.
+                _ => {
+                    out.push(Cmd::Rect {
+                        x: cx - 4.5,
+                        y: cy + 2.5,
+                        w: 9.0,
+                        h: 1.4,
+                        color: ink,
+                    });
+                }
+            }
+            hits.push((id, (x, 0.0, btn, h)));
+            right = x;
+        }
+
+        // Settings, a step in from the controls so a press meant for one is not
+        // a press for the other. The theme belongs beside it and has no control
+        // yet: there is nothing in the app to switch, and a button that does
+        // nothing is worse than a button that is not there.
+        right -= 8.0;
+        for id in [ID_BAR_SETTINGS] {
+            let x = right - btn;
+            if x < 0.0 {
+                break;
+            }
+            if self.hot(id) {
+                out.push(Cmd::RoundRect {
+                    x: x + 3.0,
+                    y: 3.0,
+                    w: btn - 6.0,
+                    h: h - 6.0,
+                    r: 6.0,
+                    color: solid(theme::BG_HOVER),
+                });
+            }
+            let cx = x + btn * 0.5;
+            let cy = h * 0.5;
+            let ink = solid(theme::TEXT_SECONDARY);
+            let tau = std::f32::consts::TAU;
+            // A ring with a dot in it: the settings mark.
+            out.push(Cmd::Arc {
+                x: cx,
+                y: cy,
+                r_outer: 5.0,
+                thickness: 1.4,
+                start: 0.0,
+                sweep: tau,
+                color: ink,
+            });
+            out.push(Cmd::Arc {
+                x: cx,
+                y: cy,
+                r_outer: 1.6,
+                thickness: 1.6,
+                start: 0.0,
+                sweep: tau,
+                color: ink,
+            });
+            hits.push((id, (x, 0.0, btn, h)));
+            right = x;
+        }
+
+        // The mark and the name, at the left.
+        let pad = 10.0;
+        let mark = Mark::new(15.0, rgb_of(theme::TEXT_PRIMARY));
+        let mut mcmds = Vec::new();
+        crate::wui::tree::render(
+            &mark,
+            &mut ctx,
+            Constraints {
+                max_w: 15.0,
+                max_h: h,
+            },
+            &mut mcmds,
+        );
+        for c in mcmds {
+            out.push(c.shifted(pad, (h - 15.0) * 0.5));
+        }
+        let dir = crate::base::bidi::Dir::Auto;
+        let (bw, bh) = ctx.engine.measure("Sigha", dir, 13.0, scale);
+        let brand = Text::new("Sigha", 13.0, rgb_of(theme::TEXT_PRIMARY));
+        let mut tcmds = Vec::new();
+        crate::wui::tree::render(
+            &brand,
+            &mut ctx,
+            Constraints {
+                max_w: bw.max(1.0),
+                max_h: h,
+            },
+            &mut tcmds,
+        );
+        let bx = pad + 15.0 + 7.0;
+        for c in tcmds {
+            out.push(c.shifted(bx, (h - bh) * 0.5));
+        }
+
+        // The open file's name, in the middle of what is left between the name
+        // on the left and the controls on the right.
+        let left = bx + bw + 12.0;
+        let room = (right - left - 16.0).max(0.0);
+        let title = self.bar_title();
+        if !title.is_empty() && room > 8.0 {
+            let (tw, th) = ctx.engine.measure(&title, dir, 13.0, scale);
+            let tw = tw.min(room);
+            let label = Text::new(&title, 13.0, rgb_of(theme::TEXT_SECONDARY));
+            let mut scmds = Vec::new();
+            crate::wui::tree::render(
+                &label,
+                &mut ctx,
+                Constraints {
+                    max_w: tw,
+                    max_h: h,
+                },
+                &mut scmds,
+            );
+            let tx = left + (room - tw) * 0.5;
+            for c in scmds {
+                out.push(c.shifted(tx, (h - th) * 0.5));
+            }
+        }
+        (out, hits)
+    }
+
     fn scene_inner(
         &mut self,
         engine: &mut TextEngine,
@@ -7816,10 +8133,15 @@ measured: None,
         }
         self.lh_factor
             .set((engine.line_box(true, 1.0), engine.line_box(false, 1.0)));
-        let tree = self.build(now_secs, size);
+        // The bar takes the top of the window, so the content is laid out in
+        // what is left of it and drawn below. Every rectangle the app stores is
+        // in that content space, which is why the pointer is translated into it
+        // once, in handle(), rather than every use of a coordinate.
+        let body = (size.0, (size.1 - BAR_H).max(0.0));
+        let tree = self.build(now_secs, body);
         let mut cmds = Vec::new();
         let mut uploads = 0u32;
-        let base_hits;
+        let mut base_hits;
         {
             let mut ctx = Ctx {
                 engine,
@@ -7833,13 +8155,19 @@ measured: None,
                 tree.as_ref(),
                 &mut ctx,
                 Constraints {
-                    max_w: size.0,
-                    max_h: size.1,
+                    max_w: body.0,
+                    max_h: body.1,
                 },
                 &mut cmds,
             );
             uploads += ctx.uploads;
             base_hits = ctx.hits;
+            for c in cmds.iter_mut() {
+                *c = c.shifted(0.0, BAR_H);
+            }
+            for (_, r) in base_hits.iter_mut() {
+                r.1 += BAR_H;
+            }
             self.base_hits_last = base_hits.clone();
         }
 
@@ -7848,7 +8176,7 @@ measured: None,
         }
 
         if self.compact && !self.focus_mode && self.panel_revealed(size) {
-            let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
+            let top_h = 0.0;
             let body_h = (size.1 - top_h).max(0.0);
             let sidebar_w = self.sidebar_width(size.0);
         self.sb_w_now.set(sidebar_w);
@@ -7903,7 +8231,7 @@ measured: None,
         }
 
         if self.hover_file.is_some() {
-            let top_h = TOPBAR_H.min(size.1 * 0.3).max(0.0);
+            let top_h = 0.0;
             let body_h = (size.1 - top_h).max(0.0);
             let base = rgb_of(theme::BG_BASE);
             cmds.push(Cmd::Rect {
@@ -8593,6 +8921,78 @@ mod paint_tests {
         assert!(rail.is_some(), "the window behind the panel was not drawn");
         assert!(scrim.is_some(), "the panel did not draw its scrim");
         assert!(rail.unwrap() < scrim.unwrap(), "the panel has to be on top");
+    }
+
+    // The bar is drawn over the top of the window and the content is laid out
+    // below it. A press in that strip belongs to the window: it must not fall
+    // through to whatever the content has there, which at the top left is the
+    // rail. A bar laid over the content without that rule is the defect the
+    // panel had, one layer up.
+    #[test]
+    fn a_press_in_the_top_strip_is_the_bars_and_not_the_contents() {
+        let mut d = Demo::new();
+        let mut e = engine();
+        let mut s = Sink;
+        let size = (1440.0f32, 900.0f32);
+        let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+        assert_eq!(d.hit_at(10.0, 5.0), Some(ID_BAR), "the strip is the bar");
+        assert_ne!(
+            d.hit_at(10.0, 5.0),
+            Some(ID_ACTION),
+            "the rail is not under the bar"
+        );
+        d.handle(&Event::PointerDown {
+            x: 10.0,
+            y: 5.0,
+            button: MouseButton::Left,
+        });
+        assert_eq!(
+            d.pressed, None,
+            "a press on the bar is not a press on the content"
+        );
+    }
+
+    // The window's controls are three rectangles, right to left: close at the
+    // edge, then maximise, then minimise, and the settings button a step in from
+    // them. One rectangle for the three would close the window from anywhere on
+    // the right of the bar.
+    #[test]
+    fn the_window_controls_are_four_hit_targets_of_their_own() {
+        let mut d = Demo::new();
+        let mut e = engine();
+        let mut s = Sink;
+        let size = (1440.0f32, 900.0f32);
+        let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+        let y = BAR_H * 0.5;
+        let ids: Vec<Option<u64>> = (0..3)
+            .map(|i| d.hit_at(size.0 - 4.0 - BAR_H * (i as f32 + 0.5), y))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![Some(ID_BAR_CLOSE), Some(ID_BAR_MAX), Some(ID_BAR_MIN)],
+            "close, maximise and minimise are three targets, right to left"
+        );
+        assert_eq!(
+            d.hit_at(size.0 - 4.0 - BAR_H * 3.0 - 8.0 - BAR_H * 0.5, y),
+            Some(ID_BAR_SETTINGS),
+            "settings sits a step in from the controls"
+        );
+    }
+
+    // A press on a control asks the window for that action, and the app holds the
+    // request until the run loop takes it: the app has no handle to the window,
+    // so nothing else can carry it out, and a request that stays behind would be
+    // an action taken twice.
+    #[test]
+    fn the_bar_records_what_the_window_should_do() {
+        let mut d = Demo::new();
+        d.click(ID_BAR_CLOSE);
+        assert_eq!(d.take_win_action(), Some(WinAction::Close));
+        assert_eq!(d.take_win_action(), None, "a request is taken once");
+        d.click(ID_BAR_MIN);
+        assert_eq!(d.take_win_action(), Some(WinAction::Minimize));
+        d.click(ID_BAR_MAX);
+        assert_eq!(d.take_win_action(), Some(WinAction::Maximize));
     }
 }
 
