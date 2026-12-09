@@ -570,6 +570,163 @@ fn chain_rule1(data: &[u8], at: usize, first: u16) -> Result<ChainContext3, Stri
     })
 }
 
+/// Context substitution (GSUB type 5) is chaining context with no backtrack and
+/// no lookahead, so its rules are parsed into the chaining types with the empty
+/// context and applied by the chaining code. One path, so the two cannot drift.
+pub fn context_subst1(data: &[u8], sub: usize) -> Result<ChainContext1, String> {
+    let format = be16(data, sub).ok_or("context subst 1: no format")?;
+    if format != 1 {
+        return Err(format!(
+            "context subst 1: format {format} has no glyph rule sets"
+        ));
+    }
+    let cov_off = be16(data, sub + 2).ok_or("context subst 1: no coverage offset")? as usize;
+    let covered = coverage(data, sub + cov_off)?;
+    let count = be16(data, sub + 4).ok_or("context subst 1: no rule set count")? as usize;
+    if count < covered.len() {
+        return Err(format!(
+            "context subst 1: coverage names {} first glyphs but the font writes {count} rule sets",
+            covered.len()
+        ));
+    }
+    let mut rule_sets = Vec::with_capacity(covered.len());
+    for (i, first) in covered.iter().enumerate() {
+        let off = be16(data, sub + 6 + i * 2).ok_or("context subst 1: short rule set array")? as usize;
+        if off == 0 {
+            rule_sets.push(Vec::new());
+            continue;
+        }
+        let set = sub + off;
+        let rules = be16(data, set).ok_or("context subst 1: no rule count")? as usize;
+        let mut out = Vec::with_capacity(rules);
+        for r in 0..rules {
+            let roff = be16(data, set + 2 + r * 2).ok_or("context subst 1: short rule array")? as usize;
+            out.push(context_rule1(data, set + roff, *first)?);
+        }
+        rule_sets.push(out);
+    }
+    Ok(ChainContext1 { covered, rule_sets })
+}
+
+fn context_rule1(data: &[u8], at: usize, first: u16) -> Result<ChainContext3, String> {
+    let glyph_count = be16(data, at).ok_or("context subst 1: no glyph count")? as usize;
+    if glyph_count == 0 {
+        return Err("context subst 1: a rule whose input sequence is empty".to_string());
+    }
+    let subst_count = be16(data, at + 2).ok_or("context subst 1: no record count")? as usize;
+    let mut input = Vec::with_capacity(glyph_count);
+    input.push(vec![first]);
+    for k in 0..glyph_count - 1 {
+        input.push(vec![
+            be16(data, at + 4 + k * 2).ok_or("context subst 1: short input array")?
+        ]);
+    }
+    let rec_at = at + 4 + (glyph_count - 1) * 2;
+    let mut records = Vec::with_capacity(subst_count);
+    for k in 0..subst_count {
+        records.push(LookupRecord {
+            sequence_index: be16(data, rec_at + k * 4).ok_or("context subst 1: short record")?,
+            lookup_index: be16(data, rec_at + k * 4 + 2).ok_or("context subst 1: short record")?,
+        });
+    }
+    Ok(ChainContext3 {
+        backtrack: Vec::new(),
+        input,
+        lookahead: Vec::new(),
+        records,
+    })
+}
+
+pub fn context_subst2(data: &[u8], sub: usize) -> Result<ChainContext2, String> {
+    let format = be16(data, sub).ok_or("context subst 2: no format")?;
+    if format != 2 {
+        return Err(format!("context subst 2: format {format} has no class rules"));
+    }
+    let cov_off = be16(data, sub + 2).ok_or("context subst 2: no coverage offset")? as usize;
+    let covered = coverage(data, sub + cov_off)?;
+    let cd_off = be16(data, sub + 4).ok_or("context subst 2: no class def offset")? as usize;
+    let input = if cd_off == 0 {
+        ClassDef::default()
+    } else {
+        ClassDef::parse(data, sub + cd_off)?
+    };
+    let set_count = be16(data, sub + 6).ok_or("context subst 2: no class set count")? as usize;
+    let mut rules = Vec::new();
+    for i in 0..set_count {
+        let set_off = be16(data, sub + 8 + i * 2).ok_or("context subst 2: no class set offset")? as usize;
+        if set_off == 0 {
+            continue;
+        }
+        let set = sub + set_off;
+        let rule_count = be16(data, set).ok_or("context subst class set: no count")?;
+        for j in 0..rule_count as usize {
+            let rule_off = be16(data, set + 2 + j * 2).ok_or("context subst class set: short")? as usize;
+            let at = set + rule_off;
+            let glyph_count = be16(data, at).ok_or("context subst class rule: no glyph count")? as usize;
+            if glyph_count == 0 {
+                return Err("context subst class rule: an empty input sequence".to_string());
+            }
+            let subst_count = be16(data, at + 2).ok_or("context subst class rule: no record count")? as usize;
+            let mut classes = Vec::with_capacity(glyph_count);
+            classes.push(i as u16);
+            for k in 0..glyph_count - 1 {
+                classes.push(
+                    be16(data, at + 4 + k * 2).ok_or("context subst class rule: short class array")?,
+                );
+            }
+            let rec_at = at + 4 + (glyph_count - 1) * 2;
+            let mut records = Vec::with_capacity(subst_count);
+            for k in 0..subst_count {
+                records.push(LookupRecord {
+                    sequence_index: be16(data, rec_at + k * 4)
+                        .ok_or("context subst class rule: short record")?,
+                    lookup_index: be16(data, rec_at + k * 4 + 2)
+                        .ok_or("context subst class rule: short record")?,
+                });
+            }
+            rules.push((Vec::new(), classes, Vec::new(), records));
+        }
+    }
+    Ok(ChainContext2 {
+        covered,
+        backtrack: ClassDef::default(),
+        input,
+        lookahead: ClassDef::default(),
+        rules,
+    })
+}
+
+pub fn context_subst3(data: &[u8], sub: usize) -> Result<ChainContext3, String> {
+    let format = be16(data, sub).ok_or("context subst 3: no format")?;
+    if format != 3 {
+        return Err(format!("context subst 3: format {format} is not supported"));
+    }
+    let glyph_count = be16(data, sub + 2).ok_or("context subst 3: no glyph count")? as usize;
+    let subst_count = be16(data, sub + 4).ok_or("context subst 3: no record count")? as usize;
+    if glyph_count == 0 {
+        return Err("context subst 3: an empty input sequence".to_string());
+    }
+    let mut input = Vec::with_capacity(glyph_count);
+    for k in 0..glyph_count {
+        let off = be16(data, sub + 6 + k * 2).ok_or("context subst 3: short coverage array")? as usize;
+        input.push(coverage(data, sub + off)?);
+    }
+    let rec_at = sub + 6 + glyph_count * 2;
+    let mut records = Vec::with_capacity(subst_count);
+    for k in 0..subst_count {
+        records.push(LookupRecord {
+            sequence_index: be16(data, rec_at + k * 4).ok_or("context subst 3: short record")?,
+            lookup_index: be16(data, rec_at + k * 4 + 2).ok_or("context subst 3: short record")?,
+        });
+    }
+    Ok(ChainContext3 {
+        backtrack: Vec::new(),
+        input,
+        lookahead: Vec::new(),
+        records,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChainContext2 {
     pub covered: Vec<u16>,

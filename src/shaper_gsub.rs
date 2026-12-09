@@ -232,6 +232,35 @@ impl<'a> Engine<'a> {
                         return Ok(consumed);
                     }
                 }
+                5 => {
+                    // Context substitution is chaining context with no backtrack and
+                    // no lookahead: parsed into the chaining types, applied by the
+                    // chaining code, so a rule that works for one works for the other.
+                    let format = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
+                    if format == 2 {
+                        let ctx = crate::font_layout::context_subst2(self.data, off)?;
+                        if let Some(consumed) = self.try_chain2(lookup, &ctx, mask, buf, i)? {
+                            return Ok(consumed);
+                        }
+                        continue;
+                    }
+                    if format == 1 {
+                        let ctx = crate::font_layout::context_subst1(self.data, off)?;
+                        if let Some(idx) = ctx.covered.iter().position(|g| *g == buf[i].gid) {
+                            for rule in ctx.rule_sets.get(idx).map(|v| v.as_slice()).unwrap_or(&[]) {
+                                if let Some(consumed) = self.try_chain(lookup, rule, mask, buf, i)? {
+                                    return Ok(consumed);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let ctx = crate::font_layout::context_subst3(self.data, off)?;
+                    if let Some(consumed) = self.try_chain(lookup, &ctx, mask, buf, i)? {
+                        return Ok(consumed);
+                    }
+                    continue;
+                }
                 6 => {
                     
                     let format = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
