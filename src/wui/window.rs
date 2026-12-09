@@ -1470,6 +1470,27 @@ impl Shell {
             }
         }
         self.demo.handle(&ev);
+        // A press on the bar asks the window to do something the app cannot do
+        // for itself. It is taken here, where the handle to the window lives,
+        // and after the press has been handled: the app never holds that handle,
+        // which is why the bar records the request instead of acting on it.
+        match self.demo.take_win_action() {
+            Some(crate::wui::demo::WinAction::Close) => {
+                self.leaving("the bar's close button was pressed")
+            }
+            Some(crate::wui::demo::WinAction::Minimize) => {
+                if let Some(s) = &self.state {
+                    s.window.set_minimized();
+                }
+            }
+            Some(crate::wui::demo::WinAction::Maximize) => {
+                if let Some(s) = &self.state {
+                    let on = !s.window.is_maximized();
+                    s.window.set_maximized(on);
+                }
+            }
+            None => {}
+        }
         
         if let Some(s) = &self.state {
             s.window.request_redraw();

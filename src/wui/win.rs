@@ -75,6 +75,14 @@ impl Win {
         }
     }
 
+    pub fn set_minimized(&self) {
+        match self {
+            #[cfg(target_os = "linux")]
+            Win::Wayland(w) => w.set_minimized(),
+            _ => {}
+        }
+    }
+
     pub fn is_maximized(&self) -> bool {
         match self {
             #[cfg(target_os = "linux")]
