@@ -1070,6 +1070,9 @@ pub struct Demo {
     /// Shift is held. The terminal sends every key to the child, so the only
     /// way to give it scrollback keys is to ask for a modifier.
     shift: bool,
+    /// Whether ctrl is down, as the last modifier event said. The dispatch below
+    /// reads it; nothing else should.
+    ctrl: bool,
 
     browser: crate::wui::browser::Browser,
     browser_open: bool,
@@ -1726,6 +1729,7 @@ impl Demo {
             term_sel_kept: 0,
             term_scroll: std::cell::Cell::new(0),
             shift: false,
+            ctrl: false,
             browser: crate::wui::browser::Browser::new(),
             browser_open: false,
             pending_win: None,
@@ -2966,8 +2970,32 @@ impl Demo {
     }
 
     pub fn handle(&mut self, event: &Event) {
-        if let Event::Modifiers { shift, .. } = event {
+        if let Event::Modifiers { ctrl, shift, .. } = event {
             self.shift = *shift;
+            self.ctrl = *ctrl;
+        }
+        // Ctrl+comma opens and closes the theme panel. The binding follows the
+        // character, not the physical key: a menu that shows a comma has to be
+        // opened by the key that types one, so a layout where comma sits
+        // elsewhere still works and the key that is comma on ANSI does nothing
+        // there.
+        if self.ctrl {
+            if let Event::Text(',') = event {
+                self.theme_open = !self.theme_open;
+                if self.theme_open {
+                    self.browser_active = false;
+                    self.focus = None;
+                }
+                return;
+            }
+        }
+        // The panel takes the keyboard while it is open, the way the picker
+        // does: Escape closes it and nothing behind it sees the key.
+        if self.theme_open {
+            if let Event::Key { key: Key::Escape, pressed: true } = event {
+                self.theme_open = false;
+                return;
+            }
         }
         // The bar is the window's own frame. A press that lands on it belongs to
         // the window and stops here: it never becomes a press on whatever the
@@ -10755,6 +10783,36 @@ mod picker_panel_tests {
         assert_eq!(buttons[0].1, ID_PICK_CANCEL, "and it closes");
         assert_eq!(buttons[1].0, d.t().open_folder, "the action says what it does");
         assert_eq!(buttons[1].1, ID_BROWSE_ADD, "and it opens the folder");
+    }
+
+    /// Ctrl+comma opens the theme panel, Escape closes it, and a comma on its
+    /// own does nothing. The binding follows the character, so the test sends
+    /// text rather than a key name.
+    #[test]
+    fn ctrl_comma_opens_the_theme_panel_and_escape_closes_it() {
+        let mut d = Demo::new();
+        assert!(!d.theme_open, "the panel starts closed");
+        d.handle(&Event::Modifiers {
+            ctrl: false,
+            shift: false,
+            alt: false,
+            logo: false,
+        });
+        d.handle(&Event::Text(','));
+        assert!(!d.theme_open, "a comma without ctrl must not open the panel");
+        d.handle(&Event::Modifiers {
+            ctrl: true,
+            shift: false,
+            alt: false,
+            logo: false,
+        });
+        d.handle(&Event::Text(','));
+        assert!(d.theme_open, "ctrl and a comma did not open the panel");
+        d.handle(&Event::Key {
+            key: Key::Escape,
+            pressed: true,
+        });
+        assert!(!d.theme_open, "escape did not close the panel");
     }
 
     /// A floating surface is drawn on the overlay step. It used to be drawn on
