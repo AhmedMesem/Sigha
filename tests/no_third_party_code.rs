@@ -161,6 +161,14 @@ fn program_names(src: &str) -> Vec<String> {
 /// Each one is here for a reason: `video.rs` the media tool, `ocr.rs`
 /// `tesseract`, `pty.rs` the terminal program the person typed, and `repair.rs`,
 /// `imgconv.rs` and `util.rs` restart this same binary for one file.
+/// Whether two paths name the same site, whatever separator the platform hands
+/// back. A path found by walking the tree carries the platform's separator, so on
+/// Windows `src\\video.rs` and the slash-written constant below are the same file
+/// and a plain string comparison says they are not.
+fn same_site(found: &str, named: &str) -> bool {
+    found.replace('\\', "/") == named.replace('\\', "/")
+}
+
 const FILES_THAT_START_A_PROCESS: &[&str] = &[
     "src/video.rs",
     "src/ocr.rs",
@@ -251,8 +259,8 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
          so delete GRANDFATHERED from this test in the same commit. An allowance left behind \
          reads as a dependency that is still there."
     );
-    assert_eq!(
-        grandfathered[0].1, "src/video.rs",
+    assert!(
+        same_site(&grandfathered[0].1, "src/video.rs"),
         "the {GRANDFATHERED} allowance has moved out of src/video.rs, to {}; \
          the constant names one site and this is not it",
         grandfathered[0].1
@@ -268,6 +276,30 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
          Add it here with what it starts and why, or keep the spawn out of the build."
     );
 }
+#[test]
+fn a_path_found_on_the_platform_names_the_same_site_as_the_one_written_with_slashes() {
+    // The allowance check compares a path found by walking the tree against a
+    // constant written with slashes. On Windows the walk hands back backslashes,
+    // and before this the comparison failed there while the file it was looking at
+    // was the right file: run 48411727661, windows job, "src\\video.rs" against
+    // "src/video.rs".
+    assert!(same_site("src\\video.rs", "src/video.rs"));
+    assert!(same_site("src/video.rs", "src/video.rs"));
+    assert!(same_site("src\\video.rs", "src\\video.rs"));
+    assert!(!same_site("src\\other.rs", "src/video.rs"));
+    assert!(!same_site("src\\video.rs", "src/other.rs"));
+
+    // And the same normalisation reaches the two helpers every notice check goes
+    // through, so a NOTICE written with slashes is found from a Windows walk.
+    let notice = "File: crates/sigha-base/src/std14_widths.rs\n  Adobe terms\n";
+    assert!(listed_path(notice, "crates\\sigha-base\\src\\std14_widths.rs"));
+    assert!(names_path(
+        "File: crates/sigha-base/src/std14_widths.rs",
+        "crates\\sigha-base\\src\\std14_widths.rs"
+    ));
+    assert!(!listed_path(notice, "crates\\sigha-base\\src\\other.rs"));
+}
+
 #[test]
 fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
     // Two kinds of third-party text ship here and each has exactly one way to be
@@ -434,10 +466,15 @@ fn has_licence_text(dir: &Path) -> bool {
 /// own `src/lib.rs`. A listing is a `File:` or `Files:` line, or a line that
 /// begins with the path because it continues the list above it.
 fn listed_path(notice: &str, path: &str) -> bool {
+    // NOTICE is written with forward slashes and a path found by walking the tree
+    // carries the platform's separator. Normalising here means every caller gets
+    // the same answer on Windows as on Linux, rather than each comparison having
+    // to remember to do it.
+    let path = path.replace('\\', "/");
     notice.lines().any(|line| {
-        let t = line.trim_start();
-        (t.starts_with("File:") || t.starts_with("Files:")) && names_path(t, path)
-            || t.starts_with(path)
+        let t = line.trim_start().replace('\\', "/");
+        (t.starts_with("File:") || t.starts_with("Files:")) && names_path(&t, &path)
+            || t.starts_with(&path)
     })
 }
 
@@ -446,6 +483,10 @@ fn listed_path(notice: &str, path: &str) -> bool {
 /// `crates/.../vendor/oxideav-h264/src/lib.rs`, and a NOTICE that mentions the
 /// copy would then be read as naming a file of ours that carries no notice.
 fn names_path(text: &str, path: &str) -> bool {
+    // Both sides normalised, for the same reason as in `listed_path`: a path that
+    // came from the file system has the platform's separator and NOTICE does not.
+    let text = &text.replace('\\', "/");
+    let path = &path.replace('\\', "/");
     let bytes = text.as_bytes();
     let mut at = 0usize;
     while let Some(found) = text[at..].find(path) {
