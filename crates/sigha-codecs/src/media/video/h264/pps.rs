@@ -62,18 +62,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
 }
 
 pub fn check_supported(p: &Pps) -> Result<()> {
-    
-    // Every CABAC stream stops here, and the entropy decoder that would read
-    // one is already in this module tree, in cabac_res, cabac_p and cabac_i,
-    // with nothing calling it: the syntax path and the reconstruction still take
-    // the CAVLC reader only. A CABAC file refused at this line is refused for a
-    // missing path, not for a missing decoder.
-    if p.cabac {
-        return err(
-            "h264: this stream is entropy-coded with CABAC; this build decodes the CAVLC syntax only",
-        );
-    }
-    
     if p.transform_8x8_mode {
         return err(
             "h264: transform_8x8_mode_flag is set, so the picture codes 8x8 luma transforms, and this build decodes the 4x4 transform only",

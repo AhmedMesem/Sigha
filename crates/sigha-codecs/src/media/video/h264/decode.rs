@@ -1,6 +1,6 @@
 use super::frame::Frame;
 use super::nal::Rbsp;
-use super::{deblock, mb, nal, pps, reconstruct, slice, sps};
+use super::{cabac_i, deblock, mb, nal, pps, reconstruct, slice, sps};
 use crate::media::util::{err, Result};
 
 #[derive(Debug, Clone)]
@@ -100,6 +100,67 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
         let start = header.first_mb_in_slice as usize;
         let mut qp = -1i32;
         let mut addr = start;
+
+        // An entropy-coded slice takes the other syntax reader and then the
+        // same reconstruction: the levels the CABAC reader decodes are the
+        // levels the CAVLC reader would have handed over, in the same shape.
+        if pps.cabac {
+            let mbs = {
+                let mut ci = cabac_i::CabacI::new(rbsp_reader, &sps, &pps, &header)?;
+                ci.decode_slice(start)?
+            };
+            let slice_base = pps.pic_init_qp + header.slice_qp_delta;
+            let slice_start = reconstruct::SliceStart { first_mb: start, width_mbs };
+            for (i, m) in mbs.iter().enumerate() {
+                let a = start + i;
+                if a >= total_mbs {
+                    return err(format!(
+                        "h264: the slice carries more macroblocks than the picture holds ({total_mbs})"
+                    ));
+                }
+                let mb_x = a % width_mbs;
+                let mb_y = a / width_mbs;
+                let next_qp = reconstruct::mb_qp(qp, m.qp_delta, slice_base);
+                qp = next_qp;
+                qp_grid[a] = next_qp;
+                let kind = match m.kind {
+                    cabac_i::MbKind::I16x16 => mb::MbKind::Intra16x16 {
+                        pred_mode: m.pred_mode,
+                        chroma_cbp: m.chroma_cbp,
+                        luma_cbp: m.luma_cbp,
+                    },
+                    cabac_i::MbKind::NxN => mb::MbKind::Intra4x4,
+                };
+                let parsed = mb::Macroblock {
+                    kind,
+                    intra4x4_modes: m.modes.iter().map(|v| u32::from(*v)).collect(),
+                    chroma_pred_mode: m.chroma_pred,
+                    qp_delta: m.qp_delta,
+                    cbp_luma: m.luma_cbp,
+                    cbp_chroma: m.chroma_cbp,
+                };
+                reconstruct::reconstruct_intra(
+                    &parsed,
+                    &m.residuals,
+                    f,
+                    mb_x,
+                    mb_y,
+                    next_qp,
+                    &sps,
+                    &pps,
+                    &mut modes,
+                    slice_start,
+                )
+                .map_err(|e| {
+                    crate::media::util::MediaError(format!("{} (macroblock {})", e, a))
+                })?;
+                decoded_mbs += 1;
+                addr = a + 1;
+            }
+            next_mb = addr;
+            header_out = Some(header);
+            continue;
+        }
         
         while addr < total_mbs && rbsp_reader.more_rbsp_data() {
             let mb_x = addr % width_mbs;

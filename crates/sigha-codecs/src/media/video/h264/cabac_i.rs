@@ -30,6 +30,14 @@ pub struct MbSyntax {
     pub luma_dc: bool,
     pub cb_dc: bool,
     pub cr_dc: bool,
+    /// The block levels this macroblock carries, in the shape the intra
+    /// reconstruction takes. The syntax reader decodes them either way; a
+    /// picture cannot be built from the counts alone.
+    pub residuals: super::reconstruct::Residuals,
+    /// The Intra_4x4 prediction modes as the stream states them: the three bits
+    /// that follow a zero prev_intra4x4_pred_mode_flag, and 255 where the flag
+    /// says the predicted mode is the one to use.
+    pub modes: [u8; 16],
 }
 
 pub struct CabacI<'a> {
@@ -150,6 +158,7 @@ impl<'a> CabacI<'a> {
 
     fn parse_mb(&mut self, addr: usize) -> Result<MbSyntax> {
         let (mbx, mby) = (addr % self.r.width_mbs, addr / self.r.width_mbs);
+        let mut modes = [255u8; 16];
         let mut inc = self.mb_type_inc(mbx, mby);
         if self.r.tuning.inc0 {
             inc = 0;
@@ -191,24 +200,39 @@ impl<'a> CabacI<'a> {
             // right only for the first macroblock, where no neighbour exists.
             for blk in 0..16 {
                 let (left, top) = self.r.intra4x4_neighbours(mbx, mby, blk);
+                // Equation 8-39: the prediction is the smaller of the two
+                // neighbour modes, and DC when either neighbour is missing.
+                // This has to agree with reconstruct::predicted_mode to the
+                // letter: the three bits below are only a mode once the reader
+                // and the reconstruction subtract the same prediction.
                 let pred = match (left, top) {
                     (Some(a), Some(b)) => a.min(b),
-                    (Some(a), None) => a,
-                    (None, Some(b)) => b,
-                    (None, None) => 2,
+                    _ => 2,
                 };
+                // prev_intra4x4_pred_mode_flag. A wrong reading here costs
+                // three bins and takes the rest of the slice out of step, so
+                // the flag and the three bits that follow it are the pair that
+                // has to be right for the whole slice to line up.
                 let flag = self.decision(68)?;
-                let mode = if flag == 1 {
-                    pred
+                let (mode, raw) = if flag == 1 {
+                    (pred, 255u8)
                 } else {
-                    let rem = (self.decision(69)? << 2) | (self.decision(69)? << 1) | self.decision(69)?;
+                    // The three bins carry the value least significant first:
+                    // assembling them the other way round turns a mode into its
+                    // bit reverse, which stays in sync and silently predicts
+                    // from the wrong direction.
+                    let b0 = self.decision(69)?;
+                    let b1 = self.decision(69)?;
+                    let b2 = self.decision(69)?;
+                    let rem = (b2 << 2) | (b1 << 1) | b0;
                     // Equation 8-41: the three bits carry the mode with the
                     // predicted value removed from the range, so a value at or
                     // above the prediction is one higher than the bits say.
                     let rem = rem as u8;
-                    if rem < pred { rem } else { rem + 1 }
+                    (if rem < pred { rem } else { rem + 1 }, rem)
                 };
                 self.r.set_pred4x4(mbx, mby, blk, mode);
+                modes[blk] = raw;
             }
         }
         let cinc = self.chroma_pred_inc(mbx, mby);
@@ -258,12 +282,14 @@ impl<'a> CabacI<'a> {
         let mut coeffs = 0u32;
         let mut coded_blocks = 0u32;
         let mut dc = [false; 3];
+        let mut res = super::reconstruct::Residuals::zero();
         if kind == MbKind::I16x16 {
             let inc = self.r.cbf_inc(CAT_LUMA_DC, mbx, mby, 0, 0, true);
             let (c, coded) = self.r.residual_block(CAT_LUMA_DC, 0, 15, 16, inc)?;
             coeffs += count(&c);
             coded_blocks += coded as u32;
             dc[0] = coded;
+            res.set_luma_dc_scan(&c);
             for _ in 0..self.r.tuning.postj {
                 self.bypass()?;
             }
@@ -287,6 +313,11 @@ impl<'a> CabacI<'a> {
             let (c, any) = self.r.residual_block(cat, start, end, max, inc)?;
             coeffs += count(&c);
             coded_blocks += any as u32;
+            if kind == MbKind::I16x16 {
+                res.set_luma_ac_scan(blk, &c);
+            } else {
+                res.set_luma_4x4_scan(blk, &c);
+            }
             self.r.set_luma_cbf(mbx, mby, blk, any);
             if self.r.tuning.dc {
                 eprintln!("  luma blk {blk} inc {inc} any {any}");
@@ -301,6 +332,7 @@ impl<'a> CabacI<'a> {
             coeffs += count(&c);
             coded_blocks += coded as u32;
             dc[1 + plane] = coded;
+            res.set_chroma_dc(plane, &c);
         }
         // 7.3.5.3.1: both chroma DC blocks come before any chroma AC block. Reading
         // one component's AC straight after its DC moves every chroma bin that follows.
@@ -311,6 +343,7 @@ impl<'a> CabacI<'a> {
                     let (c, any) = self.r.residual_block(CAT_CHROMA_AC, 0, 14, 15, inc)?;
                     coeffs += count(&c);
                     coded_blocks += any as u32;
+                    res.set_chroma_ac_scan(plane, blk, &c);
                     self.r.set_chroma_cbf(plane, mbx, mby, blk, any);
                 }
             }
@@ -336,6 +369,8 @@ impl<'a> CabacI<'a> {
             luma_dc: dc[0],
             cb_dc: dc[1],
             cr_dc: dc[2],
+            residuals: res,
+            modes,
         })
     }
 
