@@ -1,0 +1,9 @@
+# doc: issue1249.pdf
+# class: grid-shape
+# page: 1
+# table: 0
+# read from the rendered page at 200 dpi, not from the reader's output
+# The page is a spreadsheet export: a 12x8 ruled grid whose only text is one date in
+# the top-left cell. Every other cell is drawn empty, so truth lists one cell and the
+# score is about the grid's shape and where that one value lands, not about prose.
+C	0	0	1/10/2012
