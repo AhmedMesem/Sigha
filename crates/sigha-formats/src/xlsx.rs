@@ -184,6 +184,22 @@ struct DateKind {
 struct Styles {
     
     kind: Vec<Option<DateKind>>,
+    /// The number format each style carries, when it is one this conversion has
+    /// nowhere to put. A date format is not one of these: a date is turned into
+    /// a date, so its format travelled in the only form a table can hold it.
+    format: Vec<Option<NumFormat>>,
+}
+
+/// A number format whose meaning does not survive into a plain table.
+///
+/// A percent format and a currency format both change what a person reads: 0.5
+/// is the number, 50.0% is what the sheet shows, and a column of 0.5 where the
+/// sheet said 50% is off by a hundred with nothing saying why. Decimal and
+/// thousands formats are not here: the number is the same number, only grouped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NumFormat {
+    Percent,
+    Currency,
 }
 
 fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
@@ -203,17 +219,78 @@ fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
         }
     }
     let mut kind = Vec::new();
+    let mut format = Vec::new();
     for xf in root.child("cellXfs").map(|e| e.elements()).into_iter().flatten() {
         if xf.local() != "xf" {
             continue;
         }
         let id = xf.attr("numFmtId").and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(0);
-        kind.push(match custom.get(&id) {
+        let k = match custom.get(&id) {
             Some(code) => scan_format(code),
             None => builtin_date(id),
+        };
+        format.push(if k.is_some() {
+            None
+        } else {
+            match custom.get(&id) {
+                Some(code) => scan_number_format(code),
+                None => builtin_number_format(id),
+            }
         });
+        kind.push(k);
     }
-    Ok(Styles { kind })
+    Ok(Styles { kind, format })
+}
+
+/// A built-in format id whose meaning a table cannot hold: 9 and 10 are the two
+/// percent formats, 5 to 8 the currency ones, 37 to 44 the accounting and
+/// currency-with-brackets family.
+fn builtin_number_format(id: u16) -> Option<NumFormat> {
+    match id {
+        9 | 10 => Some(NumFormat::Percent),
+        5..=8 | 37..=44 => Some(NumFormat::Currency),
+        _ => None,
+    }
+}
+
+/// The same question asked of a format code the workbook wrote out itself.
+fn scan_number_format(code: &str) -> Option<NumFormat> {
+    let mut chars = code.chars().peekable();
+    let mut percent = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                for d in chars.by_ref() {
+                    if d == '"' {
+                        break;
+                    }
+                }
+            }
+            '[' => {
+                let mut inside = String::new();
+                for d in chars.by_ref() {
+                    if d == ']' {
+                        break;
+                    }
+                    inside.push(d);
+                }
+                // `[$-407]` and `[$€-407]` are the locale and currency prefix;
+                // a bracketed colour or condition is neither.
+                if inside.starts_with('$') {
+                    return Some(NumFormat::Currency);
+                }
+            }
+            '\\' | '_' | '*' => {
+                chars.next();
+            }
+            '%' => percent = true,
+            '¤' | '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽' | '₪' => {
+                return Some(NumFormat::Currency);
+            }
+            _ => {}
+        }
+    }
+    if percent { Some(NumFormat::Percent) } else { None }
 }
 
 fn builtin_date(id: u16) -> Option<DateKind> {
@@ -357,6 +434,8 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     let mut over_cols = false;
     let mut formulas = 0usize;
     let mut without_result = 0usize;
+    let mut percent = 0usize;
+    let mut currency = 0usize;
     for row in data.elements().filter(|e| e.local() == "row") {
         let r = row.attr("r").and_then(|v| v.trim().parse::<usize>().ok()).map_or(next_row, |n| n.saturating_sub(1));
         if r >= MAX_ROWS {
@@ -383,6 +462,22 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
                 formulas += 1;
                 if cell.is_empty() {
                     without_result += 1;
+                }
+            }
+            // A format the table cannot hold is counted while the cell's style
+            // index is still in hand. An empty cell is not counted: there is no
+            // value whose reading could change.
+            if !cell.is_empty()
+                && let Some(f) = c
+                    .attr("s")
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .and_then(|i| styles.format.get(i))
+                    .copied()
+                    .flatten()
+            {
+                match f {
+                    NumFormat::Percent => percent += 1,
+                    NumFormat::Currency => currency += 1,
                 }
             }
             while cells.len() < col {
@@ -421,7 +516,37 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     if stored > 0 {
         warnings.push(format!("sheet {name}: {}", formula_result_only(stored)));
     }
+    if let Some(note) = number_format_note(percent, currency) {
+        warnings.push(format!("sheet {name}: {note}"));
+    }
     rows
+}
+
+/// A percent or currency format changes what a person reads, and a table has
+/// nowhere to put either, so the cells that carry one are counted and the kinds
+/// that were seen are named. A bare count would leave the reader guessing which
+/// kind of loss it is.
+fn number_format_note(percent: usize, currency: usize) -> Option<String> {
+    let n = percent + currency;
+    if n == 0 {
+        return None;
+    }
+    let mut kinds: Vec<&str> = Vec::new();
+    if percent > 0 {
+        kinds.push("percent");
+    }
+    if currency > 0 {
+        kinds.push("currency");
+    }
+    let kinds = kinds.join(", ");
+    Some(match n {
+        1 => format!(
+            "a cell carries a number format this conversion does not carry ({kinds}), so its value reads as stored rather than as the sheet shows it"
+        ),
+        n => format!(
+            "{n} cells carry number formats this conversion does not carry ({kinds}), so their values read as stored rather than as the sheet shows them"
+        ),
+    })
 }
 
 /// A cell that carries a formula and no stored result is empty on every route,
