@@ -51,6 +51,31 @@ pub fn compare(ours: &[i32], expected: &[i32]) -> Gap {
     Gap { ours: ours.len(), expected: expected.len(), compared, worst, first_diff, differing }
 }
 
+/// A digest of the samples themselves, so the oracle's content is pinned and not
+/// only its length.
+///
+/// A length check catches a decoder that produces the wrong number of samples. It
+/// does not catch one that produces the right number of subtly wrong ones, and in
+/// that case every comparison downstream is against an oracle that moved and still
+/// has the right size. FNV-1a over all thirty-two bits of each sample,
+/// little-endian, in order: cheap, order-sensitive, and not a cryptographic claim
+/// it cannot keep.
+///
+/// All thirty-two bits, not the low sixteen: masking to the width the oracle is
+/// stored at would make a sample that went from 0x0000_1234 to 0x0001_1234 hash the
+/// same, and a decoder producing a value one byte out of range is precisely the
+/// fault the digest exists to catch.
+pub fn digest(samples: &[i32]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &s in samples {
+        for b in s.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
 /// The expected samples of a fixture, read through this build's own FLAC decoder
 /// so a fault in reading the oracle shows up as a whole-file difference rather
 /// than as a one-step one.
@@ -65,8 +90,40 @@ pub fn expected(name: &str) -> Result<Vec<i32>> {
 mod tests {
     use super::*;
 
+    /// FNV-1a over the 96,000 samples of chirp_opus.opus.reference.flac as this
+    /// build's FLAC decoder reads them. Measured on the file as it stands; a change
+    /// to the oracle or to the decoder that reads it moves this number.
+    const EXPECTED_DIGEST: u64 = 0xe62c_45ce_88c2_b4e3;
+
     fn expected_chirp() -> Vec<i32> {
         expected("chirp_opus.opus.reference.flac").expect("the expected PCM is in the tree")
+    }
+
+    /// The oracle's content, not only its length. If this fails, the file changed
+    /// or our FLAC decode of it did, and every Opus comparison downstream is
+    /// against something else than the reference decoder's output.
+    #[test]
+    fn the_expected_pcm_content_is_pinned() {
+        let e = expected_chirp();
+        assert_eq!(e.len(), 96_000, "the length the container states");
+        assert!(
+            e.iter().all(|s| (i16::MIN as i32..=i16::MAX as i32).contains(s)),
+            "every sample fits in the sixteen bits the oracle is stored at"
+        );
+        assert_eq!(digest(&e), EXPECTED_DIGEST, "the oracle's content, pinned");
+        // And the digest is worth pinning: one sample changed, or two swapped,
+        // moves it, so it catches the right length with the wrong content.
+        let mut one = e.clone();
+        one[0] += 1;
+        assert_ne!(digest(&one), EXPECTED_DIGEST, "one sample changed moves the digest");
+        let mut out_of_range = e.clone();
+        out_of_range[0] = 0x0001_1234;
+        assert_ne!(digest(&out_of_range), digest(&[0x0000_1234]), "a value one byte out of range hashes differently");
+        assert_ne!(digest(&out_of_range), EXPECTED_DIGEST, "and moves the pinned digest");
+        let mut swapped = e.clone();
+        swapped.swap(0, 1);
+        assert_ne!(digest(&swapped), EXPECTED_DIGEST, "two samples swapped moves the digest");
+        assert_eq!(swapped.len(), e.len(), "with the same length, which is the point");
     }
 
     /// The comparison has to pass the right decode and fail the wrong one. Both
