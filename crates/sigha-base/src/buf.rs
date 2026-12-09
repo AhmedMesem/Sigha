@@ -146,6 +146,27 @@ impl Writer {
     }
 }
 
+/// Little-endian u16 at an absolute offset, or None when it does not fit.
+pub fn le16_at(d: &[u8], at: usize) -> Option<u16> {
+    let mut r = Reader::new(d);
+    r.seek(at).ok()?;
+    r.read_le_u16().ok()
+}
+
+/// Little-endian u32 at an absolute offset, or None when it does not fit.
+pub fn le32_at(d: &[u8], at: usize) -> Option<u32> {
+    let mut r = Reader::new(d);
+    r.seek(at).ok()?;
+    r.read_le_u32().ok()
+}
+
+/// Little-endian u64 at an absolute offset, or None when it does not fit.
+pub fn le64_at(d: &[u8], at: usize) -> Option<u64> {
+    let mut r = Reader::new(d);
+    r.seek(at).ok()?;
+    r.read_le_u64().ok()
+}
+
 /// Big-endian u16 at an absolute offset, or None when it does not fit.
 pub fn be16_at(d: &[u8], at: usize) -> Option<u16> {
     let mut r = Reader::new(d);
@@ -369,6 +390,29 @@ mod tests {
             for at in (0..=len + 6).chain([usize::MAX - 2, usize::MAX - 1, usize::MAX]) {
                 assert_eq!(be16_at(d, at), old_font_be16(d, at), "be16 len {len} at {at}");
                 assert_eq!(be32_at(d, at), old_cff_be32(d, at), "be32 len {len} at {at}");
+            }
+        }
+    }
+
+    fn old_zip_le16(b: &[u8], at: usize) -> Option<u16> {
+        Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?))
+    }
+    fn old_zip_le32(b: &[u8], at: usize) -> Option<u32> {
+        Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
+    }
+    fn old_zip_le64(b: &[u8], at: usize) -> Option<u64> {
+        Some(u64::from_le_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
+    }
+
+    #[test]
+    fn the_shared_le_reads_match_the_old_zip_copies_everywhere() {
+        let data: Vec<u8> = (0u8..24).map(|i| i.wrapping_mul(71).wrapping_add(3)).collect();
+        for len in 0..=data.len() {
+            let d = data.get(..len).unwrap_or(&[]);
+            for at in (0..=len + 10).chain([usize::MAX - 8, usize::MAX - 1, usize::MAX]) {
+                assert_eq!(le16_at(d, at), old_zip_le16(d, at), "le16 len {len} at {at}");
+                assert_eq!(le32_at(d, at), old_zip_le32(d, at), "le32 len {len} at {at}");
+                assert_eq!(le64_at(d, at), old_zip_le64(d, at), "le64 len {len} at {at}");
             }
         }
     }

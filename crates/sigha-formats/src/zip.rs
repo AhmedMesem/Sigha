@@ -54,15 +54,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?))
-}
-fn u32_at(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
-fn u64_at(b: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
-}
+use sigha_base::buf::{le16_at as u16_at, le32_at as u32_at, le64_at as u64_at};
 
 #[derive(Clone, Debug)]
 pub struct Entry {
