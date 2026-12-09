@@ -1,5 +1,6 @@
 mod build;
 mod gates;
+mod graph;
 mod git_identity;
 #[allow(dead_code)]
 mod json;
@@ -39,6 +40,7 @@ fn main() {
         Some("queue") => std::process::exit(queue::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some("map") | Some("find") => std::process::exit(map::run(&args)),
+        Some("callers") => std::process::exit(graph::run(&args[1..])),
         Some(
             gone @ ("suite" | "fast" | "test-warnings" | "external-sites"
             | "compare-results" | "measure" | "make-indirect-cf"),
@@ -58,6 +60,7 @@ fn main() {
             eprintln!("       cargo xtask git-identity [--check]");
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
+    eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
             std::process::exit(2);
         }
     }
