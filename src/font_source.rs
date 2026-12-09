@@ -547,3 +547,43 @@ fn utf16be(bytes: &[u8]) -> String {
         .collect();
     String::from_utf16_lossy(&units)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The six faces the program ships in assets/fonts.
+    ///
+    /// The machine that runs the tests and the machine that installs a package are
+    /// the two places this program has no system face to fall back on, so the files
+    /// in the tree are what has to answer. A name below that is missing, that does
+    /// not parse, or that reports a different family than its file name claims is a
+    /// face the program would look for and not find.
+    #[test]
+    fn every_shipped_face_parses_and_reports_the_family_its_name_claims() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+        let cases: [(&str, &str, bool); 6] = [
+            ("NotoNaskhArabic-Regular.ttf", "Noto Naskh Arabic", false),
+            ("NotoNaskhArabic-Bold.ttf", "Noto Naskh Arabic", true),
+            ("LiberationSans-Regular.ttf", "Liberation Sans", false),
+            ("LiberationSans-Bold.ttf", "Liberation Sans", true),
+            ("DejaVuSansMono-Regular.ttf", "DejaVu Sans Mono", false),
+            ("DejaVuSansMono-Bold.ttf", "DejaVu Sans Mono", true),
+        ];
+        for (name, family, bold) in cases {
+            let path = dir.join(name);
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|e| panic!("{} is not in the tree: {e}", path.display()));
+            let font = Font::parse(&bytes).unwrap_or_else(|e| panic!("{name} does not parse: {e:?}"));
+            let got = family_name(&font).unwrap_or_else(|| panic!("{name} carries no family name"));
+            assert_eq!(got, family, "{name} reports the family {got}");
+            let (weight, italic) = style_of(&font);
+            assert!(!italic, "{name} is not an italic file");
+            if bold {
+                assert!(weight >= 600, "{name} is the bold file, weight {weight}");
+            } else {
+                assert!(weight <= 500, "{name} is the regular file, weight {weight}");
+            }
+        }
+    }
+}

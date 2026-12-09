@@ -75,3 +75,21 @@ jobs:
           .\target\release\sigha.exe --matrix | Select-Object -First 3
           .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
           if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
+
+      # The window and the document path draw with a face they find. This artifact lands
+      # on machines that may have none of the six, so they travel beside the exe, the
+      # same way the tar carries them on Linux. Staged here so the step cannot be
+      # forgotten on the day the Windows arm compiles.
+      - name: stage the payload the exe ships in
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist\assets\fonts, dist\assets\fonts\LICENSES | Out-Null
+          Copy-Item target\release\sigha.exe dist\sigha.exe
+          Copy-Item NOTICE, LICENSE dist\
+          Copy-Item assets\fonts\*.ttf dist\assets\fonts\
+          Copy-Item assets\fonts\LICENSES\*.txt dist\assets\fonts\LICENSES\
+          $n = (Get-ChildItem dist\assets\fonts\*.ttf).Count
+          if ($n -ne 6) { throw "the staged payload carries $n faces, not 6" }
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length
