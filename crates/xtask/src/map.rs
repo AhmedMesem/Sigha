@@ -61,6 +61,12 @@ pub(crate) fn emit(args: std::fmt::Arguments<'_>) {
 
 pub(crate) use out;
 
+/// Push what has been written so far, so a line printed before a long step is
+/// on screen while that step runs.
+pub(crate) fn flush() {
+    let _ = OUT.with(|o| o.borrow_mut().flush());
+}
+
 /// One package, as its manifest declares it.
 pub(crate) struct Package {
     pub(crate) name: String,

@@ -13,6 +13,7 @@ mod ra_real;
 mod shaders;
 mod shot;
 mod thread_sweep;
+mod verify;
 
 pub(crate) fn repo_root() -> Option<std::path::PathBuf> {
     let out = std::process::Command::new("git")
@@ -41,6 +42,7 @@ fn main() {
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some("map") | Some("find") => std::process::exit(map::run(&args)),
         Some("callers") => std::process::exit(graph::run(&args[1..])),
+        Some("verify") => std::process::exit(verify::run(&args[1..])),
         Some(
             gone @ ("suite" | "fast" | "test-warnings" | "external-sites"
             | "compare-results" | "measure" | "make-indirect-cf"),
@@ -61,6 +63,7 @@ fn main() {
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
+    eprintln!("       cargo xtask verify -p PACKAGE [--dry-run]");
             std::process::exit(2);
         }
     }
