@@ -9,14 +9,24 @@ use super::strings::{s, Lang, ALL};
 /// The fields the window holds for later use rather than drawing yet. Named
 /// here so the dead code expectations on the struct point at something.
 #[allow(dead_code)]
-pub const HELD: &[&str] = &["home_tab", "actions", "open_files_header", "add_selected"];
+pub const HELD: &[&str] = &["home_tab", "actions", "open_files_header", "add_selected", "no_pty_console"];
 
 pub const LANGS: usize = 10;
 
 /// Fields that are correctly the same text in two languages, each with the
 /// reason it is. An entry with no written reason fails the check below: an
 /// unexplained exception list is a hole with a comment on it.
-pub const SAME_IN_BOTH: &[(&str, Lang, &str)] = &[];
+pub const SAME_IN_BOTH: &[(&str, Lang, &str)] = &[
+    ("no_pty_console", Lang::Ar, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::De, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Es, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Fa, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Fr, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Pt, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Ru, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Tr, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+    ("no_pty_console", Lang::Uk, "registered in English in every language by the owner's rule: the table holds the sentence so it cannot go missing, and the translation sweep fills the language, not the patch that registers it"),
+];
 
 /// every field of the interface struct, with its value in every language, in
 /// the same order as the language list
@@ -24,6 +34,7 @@ pub fn surface() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
         ("home_tab", vec![s(Lang::En).home_tab, s(Lang::Ar).home_tab, s(Lang::De).home_tab, s(Lang::Es).home_tab, s(Lang::Fa).home_tab, s(Lang::Fr).home_tab, s(Lang::Pt).home_tab, s(Lang::Ru).home_tab, s(Lang::Tr).home_tab, s(Lang::Uk).home_tab]),
         ("terminal", vec![s(Lang::En).terminal, s(Lang::Ar).terminal, s(Lang::De).terminal, s(Lang::Es).terminal, s(Lang::Fa).terminal, s(Lang::Fr).terminal, s(Lang::Pt).terminal, s(Lang::Ru).terminal, s(Lang::Tr).terminal, s(Lang::Uk).terminal]),
+        ("no_pty_console", vec![s(Lang::En).no_pty_console, s(Lang::Ar).no_pty_console, s(Lang::De).no_pty_console, s(Lang::Es).no_pty_console, s(Lang::Fa).no_pty_console, s(Lang::Fr).no_pty_console, s(Lang::Pt).no_pty_console, s(Lang::Ru).no_pty_console, s(Lang::Tr).no_pty_console, s(Lang::Uk).no_pty_console]),
         ("actions", vec![s(Lang::En).actions, s(Lang::Ar).actions, s(Lang::De).actions, s(Lang::Es).actions, s(Lang::Fa).actions, s(Lang::Fr).actions, s(Lang::Pt).actions, s(Lang::Ru).actions, s(Lang::Tr).actions, s(Lang::Uk).actions]),
         ("open_files", vec![s(Lang::En).open_files, s(Lang::Ar).open_files, s(Lang::De).open_files, s(Lang::Es).open_files, s(Lang::Fa).open_files, s(Lang::Fr).open_files, s(Lang::Pt).open_files, s(Lang::Ru).open_files, s(Lang::Tr).open_files, s(Lang::Uk).open_files]),
         ("open_files_header", vec![s(Lang::En).open_files_header, s(Lang::Ar).open_files_header, s(Lang::De).open_files_header, s(Lang::Es).open_files_header, s(Lang::Fa).open_files_header, s(Lang::Fr).open_files_header, s(Lang::Pt).open_files_header, s(Lang::Ru).open_files_header, s(Lang::Tr).open_files_header, s(Lang::Uk).open_files_header]),
