@@ -1,0 +1,109 @@
+name: windows-exe
+
+# The exe job, out of the release workflow so a release tag is red only for reasons that
+# belong to the release. The job body is the one that was in release.yml: it builds, and
+# when the Windows arm does not compile it fails with the reason instead of keeping a
+# broken artifact. The day the platform layer is gated, this goes green on its own.
+#
+# The twelve errors below are the measured state of the tree at 1d49ddc0, with the file
+# and line for each group, so a reader three weeks from now can tell whether it improved
+# or only changed:
+#   2 x "expected item after attributes", a #[cfg(all(windows, test))] with nothing after
+#       it: src/wui/win32.rs:653, src/wui/win_clip.rs:110
+#   6 x "extern blocks must be unsafe" (edition 2024): src/util.rs:932, src/vk/ffi.rs:731,
+#       src/gfx_cpu.rs:194 and :201, src/wui/wake.rs:115 and :124
+#   3 x Unix-only code reached on Windows: unresolved `super::pty` at src/wui/term.rs:11,
+#       `std::os::unix` at src/wui/demo.rs:4460 and src/wui/term.rs:64, and `wui::x11`
+#       in src/wui/demo.rs
+# Measured with: cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu
+# (12 errors in the `sigha` lib; the first one rustc reports is src/wui/win32.rs:653).
+
+on:
+  schedule:
+    - cron: '13 3 * * *'   # nightly, 05:13 Cairo
+  workflow_dispatch:
+
+concurrency:
+  group: windows-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The manifests declare rust-version = "1.100", so an older compiler is refused by name.
+  RUST_VERSION: '1.100'
+
+jobs:
+  meta:
+    name: version, from the manifests
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the version this night is building
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ -z "$version" ]; then
+            echo "::error::no version line in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: windows (.exe) - not ready, see the comment at the top of this file
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          rustup default $env:RUST_VERSION
+          rustc --version
+          cargo --version
+
+      # This step is expected to fail today, and that is the point: it is the measurement
+      # the comment at the top of this file records. continue-on-error keeps the failure
+      # readable and lets the step below say what is missing in one sentence.
+      - name: build the exe (expected to fail until the Windows arm compiles)
+        id: build
+        continue-on-error: true
+        shell: pwsh
+        run: cargo build --release --offline --locked -p sigha-cli
+
+      - name: refuse to attach an exe that does not exist
+        if: steps.build.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of this file. Fix the arm, then this job publishes sigha.exe."
+          exit 1
+
+      - name: the exe starts and converts without a window
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\target\release\sigha.exe --version
+          .\target\release\sigha.exe --matrix | Select-Object -First 3
+          .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
+          if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
+
+      # No release on a nightly: the exe is kept as a run artifact for seven days, which is
+      # enough to look at the build a red night refers to.
+      - name: keep the exe from a green night
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigha-${{ needs.meta.outputs.version }}-windows-x86_64
+          path: |
+            target/release/sigha.exe
+            NOTICE
+          retention-days: 7
