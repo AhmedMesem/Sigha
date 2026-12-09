@@ -226,6 +226,25 @@ generated from.
                meantime, and it is why the replacement is worth doing rather than
                something to settle for.
 
+8. The H.264 CAVLC tables
+   File:    crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs
+   Date added: 2026-12-10, in this commit
+   Material: the coeff_token, total_zeros and run_before tables of ITU-T
+             Rec. H.264, taken from the vendored copy at
+             crates/sigha-codecs/vendor/oxideav-h264/src/cavlc.rs, commit
+             2420100. That copy's header said its tables were transcribed from
+             the standard and that no external decoder's source was consulted;
+             the exact wording is in 2420100. The copy was removed in 44a2555,
+             so this file is where its tables now live.
+
+   Copyright (c) 2026 Karpeles Lab Inc
+
+   Licence: MIT. The copyright line above is in the file, and the permission
+            notice it refers to is this repository's LICENSE, which is the same
+            MIT text. The file's header also says what nobody has checked: no
+            value in it has been compared against the published standard,
+            because there is no copy of the standard on this machine.
+
 Licence texts
 =============
 
