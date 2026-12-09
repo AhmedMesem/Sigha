@@ -333,6 +333,18 @@ impl Pix {
         }
     }
 
+    /// How many bits each sample of this picture is.
+    ///
+    /// A format that writes 8-bit samples cannot hold a 16-bit one, and the
+    /// difference is not visible in the result: the picture still looks like the
+    /// picture, with the finer steps gone. It is worth saying out loud.
+    pub fn bits_per_sample(&self) -> u8 {
+        match self {
+            Pix::L16(_) | Pix::La16(_) | Pix::Rgb16(_) | Pix::Rgba16(_) => 16,
+            _ => 8,
+        }
+    }
+
     /// How many pixels are not fully opaque.
     ///
     /// A format with no alpha channel has to decide what a see-through pixel
