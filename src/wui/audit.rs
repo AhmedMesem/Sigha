@@ -9,6 +9,11 @@
 //   a failure, meaning it becomes an error value that travels up the stack;
 //   a name in NOT_TEXT, with the reason written next to it.
 //
+// And one place the walk does not look at all: an item behind #[cfg(test)] is
+// not compiled into the product, so nothing inside it can be shown to a person.
+// The skip is structural, from the attribute to the brace that closes its item,
+// so a sentence written in the product is still counted wherever it sits.
+//
 // What this does not prove: a sentence turned into an error value and then
 // drawn. That is why the reasons the window draws are enums, `PathErr` in
 // browser.rs and `Fail` in demo.rs, and the drawing site reads the table.
@@ -96,7 +101,6 @@ pub const HOLES: &[(&str, &str)] = &[];
 pub const PDF_BYTES: &str = "pdf syntax: bytes of a file the demo scene builds, not words the window shows";
 pub const SAMPLE: &str = "sample content: the document the demo previews, not the window's own words";
 pub const NAMED: &str = "a file name the window shows: what it says is the file's own name, not a sentence from the table";
-pub const TEST_SAMPLE: &str = "a document sentence a test wraps or measures: test input, never drawn by the window";
 pub const SPECIMEN: &str = "a specimen sheet in the demo build: it labels the sample being measured, not the interface";
 pub const TRACE: &str = "a trace line, printed on the error stream when tracing is asked for";
 pub const CONSOLE: &str = "a line written to a stream or a dump file for whoever runs the program";
@@ -104,31 +108,14 @@ pub const COLUMNS: &str = "columns of a file this build writes, with no words of
 pub const JOINED: &str = "table values joined by a separator, with no words of its own";
 pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
 pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
-pub const TEST_SUBJECT: &str = "what a test is waiting for, read only in its timeout panic";
 pub const BACKEND_DETAIL: &str = "the detail of a backend that did not start, printed by whoever could not go on";
 
 /// Sentences that are not interface text, each with the reason it is not.
-/// A test's ignore reason: read by a developer, never shown to anyone using the
-/// window or the command line.
-pub const IGNORE_REASON: &str = "a test's ignore reason, read only by a developer";
 pub const NOT_TEXT: &[(&str, &str)] = &[
-    ("- first item", TEST_SAMPLE),
-    ("a name that cannot fit", TEST_SAMPLE),
-    ("\u{627}\u{62a}\u{635}\u{644} \u{639}\u{644}\u{649} +201000000000 \u{627}\u{644}\u{64a}\u{648}\u{645}.", TEST_SAMPLE),
-    ("PDF 2026 \u{2014} \u{627}\u{644}\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62e}\u{62a}\u{644}\u{637}", SAMPLE),
-    ("the prompt", TEST_SUBJECT),
-    ("the answer", TEST_SUBJECT),
-    ("the reported size", TEST_SUBJECT),
     ("no raw display/window handle", BACKEND_DETAIL),
     ("no SIGHA_BACKEND set and no display, so the CPU raster path draws", BACKEND_DETAIL),
     // A test's ignore reason: a developer reads it in `cargo test -- --ignored`
     // and nothing in the window or the command line ever shows it.
-    ("writes the search icon sheet; run with --ignored when you want one", IGNORE_REASON),
-    ("writes the four icon sheet; run with --ignored when you want one", IGNORE_REASON),
-    ("writes the bar icon sheet; run with --ignored when you want one", IGNORE_REASON),
-    ("writes the open files panel sheet; run with --ignored when you want one", IGNORE_REASON),
-    ("writes the picker frame; run with --ignored when you want one", IGNORE_REASON),
-    ("writes the convert panel frame; run with --ignored when you want one", IGNORE_REASON),
     ("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{zeros}> /U <{zeros}> >>", PDF_BYTES),
     ("trailer\n<< /Size {} /Root 1 0 R", PDF_BYTES),
     (" /Encrypt {encrypt_object} 0 R", PDF_BYTES),
@@ -161,11 +148,7 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("{qualified} ({n})", NAMED),
     ("{cur} {word}", JOINED),
     ("الفاتورة 2026.pdf", SAMPLE),
-    ("هذا سطر طويل باللغة العربية الفرض منه أن يلف على أكثر من سطر داخل لوحة المعاينة، حتى نرى أين يقطع البرنامج السطر: عند الكلمة كما ينبغي، أم في منتصف الكلمة، وأين تذهب النقطة في آخر الجملة عندما يقع الكسر قبلها بكلمة واحدة فقط.", TEST_SAMPLE),
     ("unknown error", FALLBACK),
-    ("echo hi", SHELL_INPUT),
-    ("stty size", SHELL_INPUT),
-    ("printf 'a'; sleep 0.05; printf 'b'", SHELL_INPUT),
     ("echo hello from the terminal", SHELL_INPUT),
     ("# term grid {rows}x{cols}\n", CONSOLE),
     ("# needs-joining rows {needs_joining:?}\n", CONSOLE),
@@ -445,10 +428,21 @@ fn literals(text: &str) -> Vec<(usize, String, bool)> {
                         other => {
                             if other == '\n' {
                                 // A line continuation inside a string: the
-                                // newline is not part of the value, but it is
-                                // still a line of the file, and losing it here
-                                // puts every later literal on the wrong line.
+                                // newline and the whitespace that follows it
+                                // are not part of the value. They are still
+                                // lines of the file, and losing the count here
+                                // would put every later literal on the wrong
+                                // line, so the count is kept and the text is
+                                // not: the walk has to read the string the
+                                // compiler reads, or a sentence written across
+                                // two lines is never recognised in the table.
                                 line += 1;
+                                let mut k = j + 2;
+                                while k < b.len() && (b[k] == ' ' || b[k] == '\t') {
+                                    k += 1;
+                                }
+                                j = k;
+                                continue;
                             }
                             buf.push(other)
                         }
@@ -558,33 +552,204 @@ fn excused_by(list: &[(&str, &str)], near: &str) -> bool {
     list.iter().any(|(marker, _)| near.contains(marker))
 }
 
+/// The characters that are code, each with the line it sits on: comments and the
+/// inside of a string or character literal are left out, so a brace written in a
+/// message is never counted as a brace in the program.
+fn code_chars(text: &str) -> Vec<(char, usize)> {
+    let b: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    while i < b.len() {
+        let c = b[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '/' {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+            i += 2;
+            let mut depth = 1;
+            while i < b.len() && depth > 0 {
+                if b[i] == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == '*' && i + 1 < b.len() && b[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if b[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if c == '\'' {
+            if i + 1 < b.len() && b[i + 1] == '\\' {
+                let mut j = i + 2;
+                while j < b.len() && b[j] != '\'' {
+                    if b[j] == '\n' {
+                        line += 1;
+                    }
+                    j += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+            if i + 2 < b.len() && b[i + 2] == '\'' {
+                i += 3;
+                continue;
+            }
+            out.push((c, line));
+            i += 1;
+            continue;
+        }
+        let raw_start = c == 'r'
+            && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_'))
+            && i + 1 < b.len()
+            && (b[i + 1] == '"' || b[i + 1] == '#');
+        if raw_start {
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while j < b.len() && b[j] == '#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < b.len() && b[j] == '"' {
+                let mut k = j + 1;
+                let mut end = None;
+                while k < b.len() {
+                    if b[k] == '"'
+                        && b[k + 1..].iter().take(hashes).filter(|c| **c == '#').count() == hashes
+                    {
+                        end = Some(k);
+                        break;
+                    }
+                    if b[k] == '\n' {
+                        line += 1;
+                    }
+                    k += 1;
+                }
+                if let Some(k) = end {
+                    i = k + 1 + hashes;
+                    continue;
+                }
+            }
+        }
+        if c == '"' {
+            let mut j = i + 1;
+            while j < b.len() {
+                if b[j] == '\\' && j + 1 < b.len() {
+                    j += 2;
+                    continue;
+                }
+                if b[j] == '"' {
+                    break;
+                }
+                if b[j] == '\n' {
+                    line += 1;
+                }
+                j += 1;
+            }
+            i = j + 1;
+            continue;
+        }
+        out.push((c, line));
+        i += 1;
+    }
+    out
+}
+
+/// The lines that sit inside a `#[cfg(test)]` item.
+///
+/// Code behind `#[cfg(test)]` is not compiled into the product, so nothing in it
+/// can ever be shown to a person: an assertion label in a test module is not a
+/// sentence the window or the command line can put in front of anyone. The skip
+/// is structural, not a text pattern. It runs from the attribute to the brace
+/// that closes the item the attribute sits on, so a sentence inside a test
+/// module is not counted and a sentence outside one still is.
+fn test_only_lines(text: &str) -> BTreeSet<usize> {
+    let code = code_chars(text);
+    if code.is_empty() {
+        return BTreeSet::new();
+    }
+    let flat: String = code
+        .iter()
+        .map(|(c, _)| if c.is_ascii() { *c } else { ' ' })
+        .collect();
+    let mut out = BTreeSet::new();
+    let mut from = 0usize;
+    while let Some(at) = flat[from..].find("#[cfg(test)]").map(|p| p + from) {
+        let Some(open) = flat[at..].find('{').map(|o| o + at) else { break };
+        let mut depth = 0i32;
+        let mut end = flat.len() - 1;
+        for (k, c) in flat[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = open + k;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for l in code[at].1..=code[end].1 {
+            out.insert(l);
+        }
+        from = end + 1;
+        if from >= flat.len() {
+            break;
+        }
+    }
+    out
+}
+
+/// Every sentence in one file that would be a defect, with one named literal
+/// treated as if it were not on the list, so a test can ask whether its entry is
+/// needed.
+fn offenders_in(name: &str, text: &str, skip: Option<&str>) -> Vec<String> {
+    let mut bad = Vec::new();
+    if HOLES.iter().any(|(hole, _)| *hole == name) {
+        return bad;
+    }
+    let table = registered();
+    let only_tests = test_only_lines(text);
+    for (line, lit, raw) in literals(text) {
+        if raw || !sentence(&lit) || only_tests.contains(&line) {
+            continue;
+        }
+        if table.contains(lit.as_str()) {
+            continue;
+        }
+        let named = NOT_TEXT.iter().any(|(t, _)| *t == lit && Some(*t) != skip);
+        if named {
+            continue;
+        }
+        if excused(text, line) {
+            continue;
+        }
+        bad.push(format!("{name}:{line}  {lit:?}"));
+    }
+    bad
+}
+
 /// Every sentence that would be a defect, with one named literal treated as if
 /// it were not on the list, so a test can ask whether its entry is needed.
 fn offenders_without(skip: Option<&str>) -> Vec<String> {
-    let table = registered();
     let mut bad = Vec::new();
     for (name, text) in walked() {
-        if HOLES.iter().any(|(hole, _)| *hole == name) {
-            continue;
-        }
-        for (line, lit, raw) in literals(&text) {
-            if raw || !sentence(&lit) {
-                continue;
-            }
-            if table.contains(lit.as_str()) {
-                continue;
-            }
-            let named = NOT_TEXT
-                .iter()
-                .any(|(t, _)| *t == lit && Some(*t) != skip);
-            if named {
-                continue;
-            }
-            if excused(&text, line) {
-                continue;
-            }
-            bad.push(format!("{name}:{line}  {lit:?}"));
-        }
+        bad.extend(offenders_in(&name, &text, skip));
     }
     bad
 }
@@ -611,6 +776,31 @@ fn an_exemption_is_the_statement_that_carries_the_literal() {
     // And a blank line above does not break the statement it belongs to.
     let spaced = "fn f() {\n    eprintln!(\n\n        \"text\",\n    );\n}\n";
     assert!(excused(spaced, 4));
+}
+
+#[test]
+fn a_sentence_in_a_test_module_is_not_counted_and_one_outside_it_is() {
+    // The same sentence twice: once in a test module, which is not compiled
+    // into the product and so cannot be shown to anyone, and once in the code
+    // the window or the command line runs. The verdict has to tell them apart.
+    let inside = "fn f() {\n    #[cfg(test)]\n    mod tests {\n        #[test]\n        fn g() {\n            let err = run(\"a\").expect_err(\"a sentence written in a test module\");\n            assert!(err.starts_with(\"no such file: \"), \"{err}\");\n        }\n    }\n}\n";
+    assert_eq!(
+        offenders_in("probe.rs", inside, None),
+        Vec::<String>::new(),
+        "a sentence inside a test module is not a sentence a person can be shown"
+    );
+
+    let outside = "fn f() {\n    let s = \"a sentence written in the product\";\n}\n";
+    assert_eq!(
+        offenders_in("probe.rs", outside, None).len(),
+        1,
+        "a sentence outside a test module is still counted"
+    );
+
+    // And the skip ends where the item ends: a sentence after the module's
+    // closing brace is outside it again.
+    let after = "#[cfg(test)]\nmod tests {\n    fn g() {}\n}\n\nfn f() {\n    let s = \"a sentence written after the module\";\n}\n";
+    assert_eq!(offenders_in("probe.rs", after, None).len(), 1);
 }
 
 #[test]
