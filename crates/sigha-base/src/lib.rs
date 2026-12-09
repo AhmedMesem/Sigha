@@ -12,6 +12,7 @@ pub mod color;
 pub mod deflate;
 pub mod endian;
 pub mod font;
+pub mod font_cache;
 pub mod glyph_data;
 pub mod hash;
 pub mod list;
