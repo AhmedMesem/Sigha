@@ -108,6 +108,42 @@ fn looks_like_mp3(d: &[u8]) -> bool {
     (d.len() >= 3 && &d[0..3] == b"ID3") || (d.len() >= 2 && d[0] == 0xFF && d[1] & 0xE0 == 0xE0)
 }
 
+/// The MPEG audio layer of the first frame in a file, when the file starts with
+/// one: 1, 2 or 3, as the format numbers them.
+///
+/// The frame header states the layer in two bits, and only Layer III is what
+/// this build decodes. A Layer II file must be recognised here, before the
+/// Layer III decoder is handed it: that decoder looks for its own sync word and
+/// will find one inside Layer II payload that is not a frame at all, so the
+/// file either fails with an error from inside the decoder or, worse, decodes
+/// bytes that were never meant to be decoded.
+fn mpeg_audio_layer(d: &[u8]) -> Option<u8> {
+    // An ID3 tag puts the frames somewhere after it, and the head of the file
+    // says nothing about them.
+    if d.starts_with(b"ID3") || d.len() < 4 {
+        return None;
+    }
+    if d[0] != 0xFF || d[1] & 0xE0 != 0xE0 {
+        return None;
+    }
+    let version = (d[1] >> 3) & 3;
+    if version == 1 {
+        return None;
+    }
+    let layer = match (d[1] >> 1) & 3 {
+        3 => 1,
+        2 => 2,
+        1 => 3,
+        _ => return None,
+    };
+    let bitrate = d[2] >> 4;
+    let rate = (d[2] >> 2) & 3;
+    if bitrate == 0 || bitrate == 15 || rate == 3 {
+        return None;
+    }
+    Some(layer)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Wav, Flac, Aac, M4a, OggVorbis }
 impl Format {
@@ -345,6 +381,17 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         return ogg_source(&d);
     }
     if looks_like_mp3(&head[..n]) {
+        // A Layer I or Layer II file is MPEG audio this build does not decode,
+        // and it is refused by the layer it states rather than handed to the
+        // Layer III decoder, which would hunt for its own sync word inside it.
+        if let Some(layer) = mpeg_audio_layer(&head[..n]) {
+            if layer != 3 {
+                return err(format!(
+                    "mp3: this file's frames are MPEG audio Layer {layer}, and this build decodes \
+                     Layer III; nothing was written"
+                ));
+            }
+        }
         let b = read_file(path)?;
         let frames = b.frames();
         let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?.with_total_frames(frames as u64);
@@ -673,6 +720,44 @@ pub fn convert_file(inp: &str, out: &str) -> Result<()> { convert_file_range(inp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layer_of_a_frame_header_is_read_as_the_format_numbers_it() {
+        // MPEG-1 Layer II, 192 kbps, 48 kHz.
+        assert_eq!(mpeg_audio_layer(&[0xFF, 0xFD, 0xA4, 0x40]), Some(2));
+        // MPEG-1 Layer III.
+        assert_eq!(mpeg_audio_layer(&[0xFF, 0xFB, 0x90, 0x40]), Some(3));
+        // MPEG-1 Layer I.
+        assert_eq!(mpeg_audio_layer(&[0xFF, 0xFF, 0x90, 0x40]), Some(1));
+        assert_eq!(mpeg_audio_layer(b"ID3\x03"), None, "a tag says nothing about the frames");
+        assert_eq!(mpeg_audio_layer(&[0xFF, 0xEB, 0x90, 0x40]), None, "the reserved version");
+        assert_eq!(mpeg_audio_layer(&[0xFF, 0xFD, 0xF4, 0x40]), None, "the reserved bitrate");
+    }
+
+    /// A Layer II file is refused by the layer it states, and never reaches the
+    /// Layer III decoder.
+    ///
+    /// The defect this pins: the file was handed to that decoder, which scans
+    /// for its own sync word, found a false one inside the Layer II payload and
+    /// failed with "window switching with block_type 0" - an error from inside
+    /// a decoder that should never have seen the file. A false sync that parsed
+    /// far enough could have decoded bytes into sound instead of failing.
+    #[test]
+    fn a_layer_two_file_is_refused_by_its_layer_and_not_decoded() {
+        let mut d = vec![0xFFu8, 0xFD, 0xA4, 0x40];
+        d.resize(4000, 0x55);
+        let p = std::env::temp_dir().join(format!("sigha-mp2-{}.mp2", std::process::id()));
+        std::fs::write(&p, &d).unwrap();
+        match open_source(&p.to_string_lossy()) {
+            Ok(_) => panic!("a Layer II file is not decoded here"),
+            Err(e) => {
+                let m = e.to_string();
+                assert!(m.contains("Layer 2"), "{m}");
+                assert!(m.contains("Layer III"), "{m}");
+            }
+        }
+        let _ = std::fs::remove_file(&p);
+    }
 
     fn a_tone(sample_rate: u32, channels: u16) -> AudioBuffer {
         let frames = 4_800usize;
