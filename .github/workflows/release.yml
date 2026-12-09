@@ -41,6 +41,27 @@ name: release
 # it returns. One recipe, so the files on a tagged release are the files the landing
 # built from that commit.
 
+# How a release is cut, in order:
+#
+#   1. Create the release first, with its body, before the tag exists:
+#        gh release create v0.2.0 --title v0.2.0 --notes-file NOTES.md
+#      The body is written by hand. It carries at least this line, because a reader of
+#      the release page is the person most likely to check a digest:
+#        Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical
+#        across two builds of one commit, measured on this recipe. The .rpm is not
+#        measured yet, so its digest identifies this build but cannot be checked by
+#        rebuilding it.
+#   2. Push the tag: git push origin v0.2.0
+#   3. The meta job finds the release already there and only adds assets to it; the
+#      linux job builds the five files through landing.yml and the attach job attaches
+#      them with checksums; the macOS job attaches its dmg.
+#   4. Read the five digests out of the run summary and compare them with the release's
+#      SHA256SUMS.
+#
+# The order matters and it is a human step, not a guard: the meta job creates a release
+# with --generate-notes only when the tag has none. Push the tag first and it writes the
+# body itself, and the sentence above then has to be edited in afterwards.
+
 on:
   push:
     tags:
