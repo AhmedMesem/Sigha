@@ -40,6 +40,12 @@
 #             agrees today, all 137695 bins, so the window is a size choice and
 #             not the point where agreement stops.
 #
+# These files are someone else's and carry no licence. They stay until our own
+# encoder can write CABAC slices, because the traces are the only check on this
+# path that is not ours on both sides; NOTICE item 7 says what replaces them and
+# what that replacement cannot catch. Nothing here is regenerable on this machine:
+# vss.264 is not in the tree and neither is the reference decoder.
+#
 # Regenerating: decode vss.264 with the reference decoder's per-bin tracing on,
 # keep the lines for each slice's decoding environment, and pack the four
 # numbers of each bin as above. `harness/src/bin/cabac_i_slice.rs` documents what

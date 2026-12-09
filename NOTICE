@@ -221,6 +221,23 @@ generated from.
                decoder's CABAC bin sequence against the traces, and
                tests/harness/src/bin/fuzz.rs, which takes the streams as seeds.
 
+      Exit:    these files leave when our own encoder can write CABAC slices and
+               the harness can make its own streams from them; that encoder is
+               the one the mediastack needs for its own reasons, so the fixture
+               follows from that work rather than being a job of its own. They
+               are kept until then for one reason: a trace from someone else's
+               decoder is the only check on the CABAC path that is not ours on
+               both sides, and the work on that path is not finished.
+
+               What replaces them is weaker in one specific way, written down
+               here so that nobody later mistakes it for an equivalent. Streams
+               we write and then read back test our encoder against our decoder,
+               so a misunderstanding of the standard that both sides share passes
+               both sides, and a trace from someone else's decoder cannot pass
+               that way. That is the coverage this item is paying for in the
+               meantime, and it is why the replacement is worth doing rather than
+               something to settle for.
+
 Licence texts
 =============
 
