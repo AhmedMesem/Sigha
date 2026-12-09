@@ -4,10 +4,27 @@
 // Advance widths (1/1000 em) of the 14 PDF core fonts, from Adobe's core-font AFM files
 // ("Font Metrics for the 14 PDF Core Fonts", Adobe Systems), glyph names mapped to Unicode with
 // the Adobe Glyph List (fontTools 4.65.0). Symbol and ZapfDingbats are keyed by built-in code.
+//
+// The notice below is the exception to "do not edit by hand": it is maintained BY HAND and must
+// be carried into this file verbatim if it is ever regenerated, because the terms it quotes say
+// that the paragraph itself may not be modified.
+//
 // Adobe's notice: Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.
-// All Rights Reserved. The AFM files may be used, copied and distributed for any purpose and
-// without charge, with or without modification, provided that all copyright notices are
-// retained. This file is derived data and keeps that notice.
+// All Rights Reserved.
+//
+// The terms that come with those AFM files, quoted in full and unmodified:
+//
+//   This file and the 14 PostScript(R) AFM files it accompanies may be
+//   used, copied, and distributed for any purpose and without charge,
+//   with or without modification, provided that all copyright notices are
+//   retained; that the AFM files are not distributed without this file;
+//   that all modifications to this file or any of the AFM files are
+//   prominently noted in the modified file(s); and that this paragraph is
+//   not modified. Adobe Systems has no responsibility or obligation to
+//   support the use of the AFM files.
+//
+// This file is derived data: it carries the advances, not the AFM files, and it keeps that notice
+// so the terms are met wherever the data goes. NOTICE at the root of the tree lists it as well.
 
 pub struct Face {
     pub name: &'static str,
