@@ -105,16 +105,14 @@ fn shift_rows(state: &mut State) {
 /// §5.1.3, written the way the document writes it, as the column XOR its own
 /// rotation XOR the doubled differences.
 fn mix_columns(state: &mut State) {
-    for column in state.chunks_exact_mut(4) {
-        let mut bytes = [0u8; 4];
-        bytes.copy_from_slice(column);
-        let [a0, a1, a2, a3] = bytes;
+    for column in state.as_chunks_mut::<4>().0 {
+        let [a0, a1, a2, a3] = *column;
         let all = a0 ^ a1 ^ a2 ^ a3;
         let r0 = a0 ^ all ^ xtime(a0 ^ a1);
         let r1 = a1 ^ all ^ xtime(a1 ^ a2);
         let r2 = a2 ^ all ^ xtime(a2 ^ a3);
         let r3 = a3 ^ all ^ xtime(a3 ^ a0);
-        column.copy_from_slice(&[r0, r1, r2, r3]);
+        *column = [r0, r1, r2, r3];
     }
 }
 
@@ -136,7 +134,7 @@ fn expand(key: &[u8; KEY]) -> Vec<u8> {
         if let Some(last) = schedule.get(schedule.len() - 4..schedule.len()) {
             word.copy_from_slice(last);
         }
-        if word_index % 4 == 0 {
+        if word_index.is_multiple_of(4) {
             word.rotate_left(1);
             for byte in word.iter_mut() {
                 *byte = sbox(*byte);
