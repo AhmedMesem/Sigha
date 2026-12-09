@@ -279,7 +279,13 @@ impl H264Track {
             }
         }
 
-        Self::from_annex_b(stream, times, fourcc, track.seconds(), samples.len(), Vec::new())
+        // AVI counts chunks, and a chunk is not a picture: a chunk can carry
+        // only the parameter sets or a tail fragment, so a file of twelve
+        // pictures can hold thirteen chunks. Handing that number over as an
+        // expected picture count refused files this build decodes. The
+        // container states no picture count, so none is passed and the
+        // decoder's own sequence error is what catches a truncated stream.
+        Self::from_annex_b(stream, times, fourcc, track.seconds(), 0, Vec::new())
     }
 
     fn from_annex_b(
