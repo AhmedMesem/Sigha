@@ -56,7 +56,10 @@ impl VideoSource {
         } else if mkv::is_mkv(&data) {
             Self::from_mkv(data)
         } else {
-            return Err(OpenError::Broken(format!(
+            // A file this build has no reader for is not a damaged file. The
+            // word decides whether the caller falls back to the external tool
+            // or reports the file as broken, and an FLV of H.264 is not broken.
+            return Err(OpenError::NotOurs(format!(
                 "{path}: not an MP4 or MKV container, so there is no video track to read")));
         }?;
         
