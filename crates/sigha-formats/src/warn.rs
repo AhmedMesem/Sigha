@@ -40,6 +40,11 @@ pub enum Warning {
     StreamsDamaged { count: usize },
     
     CommentDropped { count: u32 },
+
+    /// Lines of header and footer text the body does not include, so the output
+    /// has none of them. Carries how many lines each part holds, never a
+    /// sentence, so the reader says which of the two was left out and how much.
+    HeaderFooterDropped { header: u32, footer: u32 },
     
     OcrEngineDigits { major: u32, minor: u32 },
     
@@ -77,6 +82,16 @@ mod container_note_tests {
     use super::*;
 
     #[test]
+    fn a_header_footer_note_survives_the_round_trip_through_text() {
+        for (header, footer) in [(1, 0), (0, 1), (2, 0), (0, 3), (1, 1), (2, 1), (12, 40)] {
+            let w = Warning::HeaderFooterDropped { header, footer };
+            assert_eq!(Warning::parse(&w.text()), Some(w.clone()), "{}", w.text());
+        }
+        // Nothing to report is nothing to say, not a sentence with a zero in it.
+        assert_eq!(Warning::HeaderFooterDropped { header: 0, footer: 0 }.text(), "");
+    }
+
+    #[test]
     fn a_container_note_survives_the_round_trip_through_text() {
         for w in [
             Warning::TextGuessed { guessed: 3, total: 3 },
@@ -91,6 +106,41 @@ mod container_note_tests {
     }
 }
 
+
+/// The sentence for header and footer text the body does not include, or None
+/// when there is none to report.
+fn header_footer_text(header: u32, footer: u32) -> Option<String> {
+    fn part(n: u32, name: &str) -> String {
+        format!("{n} line{} of {name}", if n == 1 { "" } else { "s" })
+    }
+    let what = match (header, footer) {
+        (0, 0) => return None,
+        (h, 0) => part(h, "header"),
+        (0, f) => part(f, "footer"),
+        (h, f) => format!("{} and {}", part(h, "header"), part(f, "footer")),
+    };
+    Some(if header + footer == 1 {
+        format!("{what} is not part of the body text, so it is left out")
+    } else {
+        format!("{what} are not part of the body text, so they are left out")
+    })
+}
+
+/// The two counts back out of the phrase `header_footer_text` wrote.
+fn header_footer_counts(what: &str) -> Option<(u32, u32)> {
+    let mut counts = (0, 0);
+    for piece in what.split(" and ") {
+        let (n, rest) = piece.split_once(" line")?;
+        let rest = rest.strip_prefix('s').unwrap_or(rest).strip_prefix(" of ")?;
+        let n = n.parse::<u32>().ok()?;
+        match rest {
+            "header" => counts.0 = n,
+            "footer" => counts.1 = n,
+            _ => return None,
+        }
+    }
+    Some(counts)
+}
 
 impl ReplacedPicture {
     fn text(&self) -> String {
@@ -148,6 +198,9 @@ impl Warning {
             }
             Warning::CommentDropped { count } => {
                 format!("{count} comments in this document were not carried over, so the converted file has none of them")
+            }
+            Warning::HeaderFooterDropped { header, footer } => {
+                header_footer_text(*header, *footer).unwrap_or_default()
             }
             Warning::PictureReplaced { pictures } if pictures.len() == 1 => {
                 format!("a picture could not be read and is a line of text: {}", pictures[0].text())
@@ -247,6 +300,16 @@ impl Warning {
         if let Some(n) = s.strip_suffix(E) {
             if let Ok(count) = n.parse::<u32>() {
                 return Some(Warning::CommentDropped { count });
+            }
+        }
+        for suffix in [
+            " is not part of the body text, so it is left out",
+            " are not part of the body text, so they are left out",
+        ] {
+            if let Some(what) = s.strip_suffix(suffix) {
+                if let Some((header, footer)) = header_footer_counts(what) {
+                    return Some(Warning::HeaderFooterDropped { header, footer });
+                }
             }
         }
         const P: &str = "a picture could not be read and is a line of text: ";

@@ -212,6 +212,10 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         None => return Err(Error::Package(opc::Error::Missing("word/document.xml".into()))),
     };
     let rels = pkg.rels(&main)?;
+    // Counted before the reader takes the package, and before the body is read:
+    // a header or a footer is furniture the body never holds, so the lines in it
+    // are what the output leaves behind.
+    let (header_lines, footer_lines) = furniture_lines(&mut pkg, &rels)?;
     let styles = Styles::load(&mut pkg, &rels)?;
     let numbering = Numbering::load(&mut pkg, &rels)?;
     let title = core_title(&mut pkg);
@@ -243,10 +247,44 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     let Reader { mut out, mut warnings, comments, .. } = r;
     rank_levels(&mut out, &lefts);
     warnings.extend(pkg.warnings().iter().cloned());
+    if header_lines + footer_lines > 0 {
+        warnings.push(
+            crate::warn::Warning::HeaderFooterDropped { header: header_lines, footer: footer_lines }
+                .text(),
+        );
+    }
     if comments > 0 {
         warnings.push(crate::warn::Warning::CommentDropped { count: comments }.text());
     }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
+}
+
+/// Lines of text in the header and footer parts, which the body never holds.
+///
+/// Word keeps a header and a footer in parts of their own, `word/header1.xml`
+/// and `word/footer1.xml` by default, and reaches them from the document part's
+/// own relationship part, `word/_rels/document.xml.rels`: the same rels this
+/// reader already opens for styles, numbering and notes, matched by a
+/// relationship type that ends in `/header` or `/footer`, with the target
+/// resolved relative to the document part's folder. `sectPr` says which of them
+/// a section uses and in what role; every one of them is counted, because a part
+/// the last section does not point at is still text the body does not hold.
+fn furniture_lines(pkg: &mut Package<'_>, rels: &Rels) -> Result<(u32, u32), opc::Error> {
+    let mut counts = [0u32; 2];
+    let mut seen: Vec<String> = Vec::new();
+    for (i, kind) in ["header", "footer"].into_iter().enumerate() {
+        for rel in rels.all(kind) {
+            if seen.iter().any(|t| *t == rel.target) {
+                continue;
+            }
+            seen.push(rel.target.clone());
+            let Some(part) = pkg.xml(&rel.target)? else { continue };
+            let text = blocks_text(&part);
+            let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
+            counts[i] = counts[i].saturating_add(u32::try_from(lines).unwrap_or(u32::MAX));
+        }
+    }
+    Ok((counts[0], counts[1]))
 }
 
 fn rank_levels(blocks: &mut [Block], lefts: &[Option<i64>]) {
