@@ -128,20 +128,36 @@ across history.
 
 The message has to still be true when it is read beside `git show --stat`.
 
-- Followed: the first line names the change; the body describes what the diff
-  does, and every sentence in it can be found in the diff.
-- Skipped: "step 2 of the plan", "next we will", or a paragraph about work that
-  is not in this patch.
+Saying what a patch leaves out is good practice; describing the plan as the
+change is not.
+
+- Followed: the first line names the change, and the body describes what the
+  diff does. A sentence about work outside the diff says so - "Not in this
+  patch: ..." names what is missing instead of promising it.
+- Skipped: "step 2 of the plan", "next we will", or a paragraph that reads as
+  though work the diff does not contain has already happened.
 
 ## 5. One owner per path
 
-A path has one owner. A lane that needs a change to a path it does not own asks
-the owner, and the night's order is written down before the work starts.
+A path has one owner at a time. A lane that needs a change to a path it does not
+own asks the owner, and the night's order is written down before the work starts.
 
-- Followed: the commit names the lane and the paths it changed; over one night,
-  `git log --name-only` shows one lane per path.
+The lane goes in a trailer, the same way the checker does in rule 3:
+
+```
+Lane: formats lane
+```
+
+- Followed: the commit carries `Lane:` naming the lane that owns the paths it
+  touches, and `.github/LANES.md` has that lane and those paths for the night.
 - Skipped: two lanes editing the same file in the same night, and the second one
   finding out at the rebase.
+
+Every commit is authored as the same identity (`.github/COMMIT-IDENTITY.md`), so
+the trailer records a claim rather than proving one. What makes it checkable is
+the order file: a `Lane:` that is not a lane in `.github/LANES.md`, or a path
+that belongs to a different lane there, is visible in one read. It applies from
+the next patch and is not retrofitted across history.
 
 ## 6. Every patch names its base and its hash
 
