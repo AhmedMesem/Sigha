@@ -50,11 +50,10 @@ impl Session {
             };
             match key {
                 "width" => {
-                    if let Ok(w) = value.trim().parse::<f32>() {
-                        if w.is_finite() {
+                    if let Ok(w) = value.trim().parse::<f32>()
+                        && w.is_finite() {
                             out.panel_width = Some(w.clamp(min, max));
                         }
-                    }
                 }
                 "file" => {
                     let path = unescape(value);
@@ -89,11 +88,10 @@ impl Session {
     }
 
     pub fn save_at(&self, path: &Path) {
-        if let Some(dir) = path.parent() {
-            if std::fs::create_dir_all(dir).is_err() {
+        if let Some(dir) = path.parent()
+            && std::fs::create_dir_all(dir).is_err() {
                 return;
             }
-        }
         let tmp = path.with_extension("tmp");
         if std::fs::write(&tmp, self.render()).is_err() {
             return;

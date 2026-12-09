@@ -143,13 +143,12 @@ impl Browser {
 
     pub fn enter(&mut self) -> Option<Vec<PathBuf>> {
         let cur = self.entries.get(self.cursor).cloned();
-        if let Some(e) = &cur {
-            if e.dir {
+        if let Some(e) = &cur
+            && e.dir {
                 let p = e.path.clone();
                 self.open(&p);
                 return None;
             }
-        }
         let mut picked: Vec<PathBuf> = self
             .selected
             .iter()
@@ -157,13 +156,11 @@ impl Browser {
             .filter(|e| !e.dir && e.accepted)
             .map(|e| e.path.clone())
             .collect();
-        if picked.is_empty() {
-            if let Some(e) = cur {
-                if e.accepted {
+        if picked.is_empty()
+            && let Some(e) = cur
+                && e.accepted {
                     picked.push(e.path);
                 }
-            }
-        }
         if picked.is_empty() {
             None
         } else {

@@ -586,11 +586,10 @@ fn main() {
                     break;
                 }
                 budget -= 1;
-                if node.tag == Tag::universal(universal::UTC_TIME) {
-                    if let Ok(v) = der::time(&node) {
+                if node.tag == Tag::universal(universal::UTC_TIME)
+                    && let Ok(v) = der::time(&node) {
                         found.push(v);
                     }
-                }
                 if node.tag.constructed {
                     let mut inner = node.content();
                     while let Ok(child) = inner.read() {

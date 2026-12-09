@@ -748,11 +748,10 @@ impl<R: std::io::Read> FlacReader<R> {
     }
 
     fn close_md5(&mut self) {
-        if self.md5_ok.is_none() {
-            if let Some(m) = self.md5.take() {
+        if self.md5_ok.is_none()
+            && let Some(m) = self.md5.take() {
                 self.md5_ok = if self.info.md5 == [0u8; 16] { None } else { Some(m.finish() == self.info.md5) };
             }
-        }
     }
 
     fn next_frame(&mut self) -> Result<bool> {

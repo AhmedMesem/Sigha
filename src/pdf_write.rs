@@ -989,9 +989,9 @@ fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
     
     let mut img = crate::imgconv::decode_bytes("embedded picture", &d.bytes).ok()?;
     
-    if jpeg {
-        if let Some(o) = crate::imgconv::exif_orientation(&d.bytes) {
-            if o != 1 {
+    if jpeg
+        && let Some(o) = crate::imgconv::exif_orientation(&d.bytes)
+            && o != 1 {
                 let (rw, rh) = (img.width() as f64, img.height() as f64);
                 let swaps = (rw - rh).abs() > 0.5 && exif_swaps(&d.bytes);
                 let turn = match (d.width_emu, d.height_emu) {
@@ -1011,8 +1011,6 @@ fn decode_image(d: &ImageData) -> Option<(PdfImage, f32, f32)> {
                     jpeg = false;
                 }
             }
-        }
-    }
     let (pw, ph) = (img.width(), img.height());
     if pw == 0 || ph == 0 {
         return None;
@@ -1999,8 +1997,8 @@ mod tests {
         let mut size = 0.0f32;
         for page in &ctx.pdf.pages {
             for op in page {
-                if let Op::Text { font, size: s, glyphs, .. } = op {
-                    if only.map(|want| want == *font).unwrap_or(true) {
+                if let Op::Text { font, size: s, glyphs, .. } = op
+                    && only.map(|want| want == *font).unwrap_or(true) {
                         for g in glyphs {
                             if !ys.iter().any(|y| (y - g.2).abs() <= 0.5) {
                                 ys.push(g.2);
@@ -2008,7 +2006,6 @@ mod tests {
                             size = *s;
                         }
                     }
-                }
             }
         }
         ys.sort_by(|a, b| b.partial_cmp(a).unwrap());

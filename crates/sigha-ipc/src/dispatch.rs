@@ -211,14 +211,13 @@ pub fn serve<R: BufRead + Send + 'static>(
                     // A cancel is recorded here, by the thread that is reading,
                     // because the serving thread may be busy with the very call
                     // it is meant to cancel.
-                    if request.get("method").and_then(Value::str) == Some("notifications/cancelled") {
-                        if let Some(id) = request.get("params").and_then(|p| p.get("requestId")) {
+                    if request.get("method").and_then(Value::str) == Some("notifications/cancelled")
+                        && let Some(id) = request.get("params").and_then(|p| p.get("requestId")) {
                             let key = json::to_string(id);
                             if let Ok(mut list) = reader_cancelled.lock() {
                                 list.push(key);
                             }
                         }
-                    }
                     if heard.send(Heard::Request(request)).is_err() {
                         return;
                     }

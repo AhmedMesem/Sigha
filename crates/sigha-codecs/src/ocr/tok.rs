@@ -316,11 +316,10 @@ impl Tokenizer {
         loop {
             let mut best: Option<(u32, u32, u32)> = None; 
             for w in syms.windows(2) {
-                if let Some(&(rank, _)) = self.merges.get(&pair_key(w[0], w[1])) {
-                    if best.map_or(true, |(br, _, _)| rank < br) {
+                if let Some(&(rank, _)) = self.merges.get(&pair_key(w[0], w[1]))
+                    && best.map_or(true, |(br, _, _)| rank < br) {
                         best = Some((rank, w[0], w[1]));
                     }
-                }
             }
             let Some((_, la, rb)) = best else { break };
             let merged_id = self.merges[&pair_key(la, rb)].1;

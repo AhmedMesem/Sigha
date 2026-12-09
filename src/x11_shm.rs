@@ -291,11 +291,10 @@ impl X11Shm {
 
     pub fn ensure(&mut self, w: u32, h: u32) -> Result<*mut u8, ShmError> {
         let len = (w as usize) * (h as usize) * 4;
-        if let Some(seg) = &self.seg {
-            if seg.len >= len && self.w == w && self.h == h {
+        if let Some(seg) = &self.seg
+            && seg.len >= len && self.w == w && self.h == h {
                 return Ok(seg.ptr);
             }
-        }
         self.detach();
         let shmid = unsafe { shmget(IPC_PRIVATE, len, IPC_CREAT | 0o600) };
         if shmid < 0 {

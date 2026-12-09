@@ -357,11 +357,10 @@ fn nearest(world: &[V3], triangles: &[[u32; 3]], o: V3, d: V3) -> Option<(f64, f
         else {
             continue;
         };
-        if let Some((t, u, v)) = ray_triangle(o, d, *a, *b, *c) {
-            if best.is_none_or(|(bt, _, _, _)| t < bt) {
+        if let Some((t, u, v)) = ray_triangle(o, d, *a, *b, *c)
+            && best.is_none_or(|(bt, _, _, _)| t < bt) {
                 best = Some((t, u, v, i));
             }
-        }
     }
     best
 }
@@ -396,11 +395,10 @@ fn nearest_object(s: &Setup, worlds: &[Vec<V3>], o: V3, d: V3) -> Option<(f64, f
         let Some(world) = worlds.get(oi) else {
             continue;
         };
-        if let Some((t, u, v, ti)) = nearest(world, &obj.triangles, o, d) {
-            if best.is_none_or(|(bt, _, _, _, _)| t < bt) {
+        if let Some((t, u, v, ti)) = nearest(world, &obj.triangles, o, d)
+            && best.is_none_or(|(bt, _, _, _, _)| t < bt) {
                 best = Some((t, u, v, oi, ti));
             }
-        }
     }
     best
 }
@@ -1251,11 +1249,10 @@ fn run_case(s: &Setup, ppm: &str, report: &mut String) -> Vec<String> {
     let mut distinct: Vec<[u8; 3]> = Vec::new();
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            if let Some(px) = frame.pixel(x, y) {
-                if px != CLEAR && !distinct.contains(&px) {
+            if let Some(px) = frame.pixel(x, y)
+                && px != CLEAR && !distinct.contains(&px) {
                     distinct.push(px);
                 }
-            }
         }
     }
     let _ = writeln!(report, "shades in the frame: {}", distinct.len());
@@ -1613,11 +1610,10 @@ impl Face {
 fn nearest_face(faces: &[Face], o: V3, d: V3) -> Option<(f64, usize)> {
     let mut best: Option<(f64, usize)> = None;
     for (k, f) in faces.iter().enumerate() {
-        if let Some(t) = f.hit(o, d) {
-            if best.map_or(true, |(bt, _)| t < bt) {
+        if let Some(t) = f.hit(o, d)
+            && best.map_or(true, |(bt, _)| t < bt) {
                 best = Some((t, k));
             }
-        }
     }
     best
 }

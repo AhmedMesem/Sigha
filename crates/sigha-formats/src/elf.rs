@@ -571,29 +571,26 @@ pub fn read(bytes: &[u8]) -> Result<Elf, ElfError> {
     // The program interpreter: the loader that maps this file, when it asks for
     // one by name rather than being the kernel's own image.
     for seg in &elf.segments {
-        if seg.kind == PT_INTERP && seg.file_size > 0 {
-            if let Some(bytes) = r.slice(seg.offset as usize, seg.file_size as usize).ok() {
+        if seg.kind == PT_INTERP && seg.file_size > 0
+            && let Some(bytes) = r.slice(seg.offset as usize, seg.file_size as usize).ok() {
                 let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
                 elf.interpreter = bytes.get(..end).map(|b| String::from_utf8_lossy(b).into_owned());
             }
-        }
     }
 
     // A build identifier, when the file carries one, is how a binary is named
     // in a crash report: it is read from the notes.
     for seg in &elf.segments {
-        if seg.kind == PT_NOTE {
-            if let Ok(bytes) = r.slice(seg.offset as usize, seg.file_size as usize) {
+        if seg.kind == PT_NOTE
+            && let Ok(bytes) = r.slice(seg.offset as usize, seg.file_size as usize) {
                 elf.build_id = notes_build_id(&r, seg.offset as usize, bytes).or(elf.build_id);
             }
-        }
     }
     for sec in &elf.sections {
-        if sec.kind == SHT_NOTE && sec.has_bytes() && elf.build_id.is_none() {
-            if let Ok(bytes) = r.slice(sec.offset as usize, sec.size as usize) {
+        if sec.kind == SHT_NOTE && sec.has_bytes() && elf.build_id.is_none()
+            && let Ok(bytes) = r.slice(sec.offset as usize, sec.size as usize) {
                 elf.build_id = notes_build_id(&r, sec.offset as usize, bytes);
             }
-        }
     }
 
     read_dynamic(&r, &mut elf);
@@ -655,11 +652,10 @@ fn read_dynamic(r: &Reader, elf: &mut Elf) {
     let mut entries: Vec<(i64, u64)> = Vec::new();
     let mut strings: Vec<u8> = Vec::new();
     if let Some(sec) = elf.sections.iter().find(|s| s.kind == SHT_DYNAMIC && s.has_bytes()) {
-        if let Some(table) = elf.sections.get(sec.link as usize) {
-            if let Ok(b) = r.slice(table.offset as usize, table.size as usize) {
+        if let Some(table) = elf.sections.get(sec.link as usize)
+            && let Ok(b) = r.slice(table.offset as usize, table.size as usize) {
                 strings = b.to_vec();
             }
-        }
         entries = dynamic_entries(r, sec.offset as usize, sec.size as usize, sec.entry_size);
     } else if let Some(seg) = elf.segments.iter().find(|s| s.kind == PT_DYNAMIC) {
         entries = dynamic_entries(r, seg.offset as usize, seg.file_size as usize, 0);
@@ -667,13 +663,11 @@ fn read_dynamic(r: &Reader, elf: &mut Elf) {
         // resolved the way the loader resolves it: through the segments.
         let strtab = entries.iter().find(|(t, _)| *t == DT_STRTAB).map(|(_, v)| *v);
         let strsz = entries.iter().find(|(t, _)| *t == DT_STRSZ).map(|(_, v)| *v).unwrap_or(0);
-        if let Some(addr) = strtab {
-            if let Some(off) = elf.file_offset(addr) {
-                if let Ok(b) = r.slice(off, strsz as usize) {
+        if let Some(addr) = strtab
+            && let Some(off) = elf.file_offset(addr)
+                && let Ok(b) = r.slice(off, strsz as usize) {
                     strings = b.to_vec();
                 }
-            }
-        }
     }
     if entries.is_empty() {
         return;

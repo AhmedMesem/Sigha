@@ -191,14 +191,13 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     if root.local() != "model" {
         return Err(bad(&model_part, format!("the model part starts with <{}>", root.local())));
     }
-    if let Some(required) = root.attr("requiredextensions") {
-        if !required.trim().is_empty() {
+    if let Some(required) = root.attr("requiredextensions")
+        && !required.trim().is_empty() {
             return Err(bad(
                 &model_part,
                 format!("the model requires extensions this build does not implement: {}; the specification forbids processing it without them", required.trim()),
             ));
         }
-    }
     let unit = root.attr("unit").unwrap_or("millimeter").to_string();
     let units = if unit == "meter" { Units::Metres } else { Units::Unspecified };
     let convention = Convention { units, up_axis: UpAxis::Unspecified, source: Format::ThreeMf };

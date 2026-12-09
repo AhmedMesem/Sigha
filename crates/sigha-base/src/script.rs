@@ -39,8 +39,8 @@ pub fn presentation_to_base(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         let u = c as u32;
-        if (0xFB50..=0xFDFF).contains(&u) || (0xFE70..=0xFEFC).contains(&u) {
-            if let Ok(i) = table.binary_search_by_key(&u, |e| e.0) {
+        if ((0xFB50..=0xFDFF).contains(&u) || (0xFE70..=0xFEFC).contains(&u))
+            && let Ok(i) = table.binary_search_by_key(&u, |e| e.0) {
                 let d = table.get(i).map(|e| e.1).unwrap_or("");
                 let d = match d.strip_prefix(' ') {
                     Some(rest) if rest.chars().next().is_some_and(|m| ('\u{064B}'..='\u{0652}').contains(&m)) => rest,
@@ -49,7 +49,6 @@ pub fn presentation_to_base(s: &str) -> String {
                 out.push_str(d);
                 continue;
             }
-        }
         out.push(c);
     }
     out

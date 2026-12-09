@@ -1172,21 +1172,20 @@ impl TextSink for CpuBackend {
         self.pic_tick += 1;
         let now = self.pic_tick;
         let frame = self.frame + 1;
-        if let Some(p) = self.pictures.get_mut(&key) {
-            if p.w == w && p.h == h {
+        if let Some(p) = self.pictures.get_mut(&key)
+            && p.w == w && p.h == h {
                 p.seen = now;
                 p.frame = frame;
                 return Some(p.id);
             }
-        }
         let here = self.frame;
         let kept = self.pictures
             .values()
             .filter(|p| !p.live && p.frame <= here)
             .count();
-        if kept >= PICTURES_MAX && !self.pictures.contains_key(&key) {
+        if kept >= PICTURES_MAX && !self.pictures.contains_key(&key)
             
-            if let Some(old) = self
+            && let Some(old) = self
                 .pictures
                 .iter()
                 .filter(|(_, p)| !p.live && p.frame <= here)
@@ -1195,7 +1194,6 @@ impl TextSink for CpuBackend {
             {
                 self.pictures.remove(&old);
             }
-        }
         self.pictures.remove(&key);
         let t0 = Instant::now();
         let id = self.next_pic;
@@ -1236,8 +1234,8 @@ impl TextSink for CpuBackend {
         }
         let here = self.frame;
         let live = self.pictures.values().filter(|p| p.live).count();
-        if live >= SURFACES_MAX {
-            if let Some(old) = self
+        if live >= SURFACES_MAX
+            && let Some(old) = self
                 .pictures
                 .iter()
                 .filter(|(_, p)| p.live && p.frame <= here)
@@ -1246,7 +1244,6 @@ impl TextSink for CpuBackend {
             {
                 self.pictures.remove(&old);
             }
-        }
         let id = self.next_pic;
         self.next_pic += 1;
         let px = rgba[..n].to_vec();

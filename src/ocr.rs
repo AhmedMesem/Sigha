@@ -1286,11 +1286,10 @@ fn assemble(words: &[Word], o: &OcrOpts, ink: &dyn Fn(&Word) -> usize) -> (Strin
     for (i, l) in lines.iter().enumerate() {
         let top = l.iter().map(|w| w.top).min().unwrap_or(0);
         let bottom = l.iter().map(|w| w.top + w.height).max().unwrap_or(0);
-        if let Some(pb) = prev_bottom {
-            if top - pb > (median_h as f32 * 0.85) as i32 {
+        if let Some(pb) = prev_bottom
+            && top - pb > (median_h as f32 * 0.85) as i32 {
                 out.push('\n');
             }
-        }
         let raw: String = l
             .iter()
             .map(|w| w.text.as_str())
@@ -1576,11 +1575,10 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         conf_sum += conf;
         conf_n += 1;
         pages_done += 1;
-        if o.tables {
-            if let Some(t) = detect_table(&words) {
+        if o.tables
+            && let Some(t) = detect_table(&words) {
                 tables.push(t);
             }
-        }
     }
     Ok(OcrOut {
         text: out.trim_end().to_string(),

@@ -19,13 +19,12 @@ pub fn to_rtf(doc: &Doc) -> Vec<u8> {
     out.push_str(
         "{\\*\\listoverridetable{\\listoverride\\listid1\\listoverridecount0\\ls1}{\\listoverride\\listid2\\listoverridecount0\\ls2}}\n",
     );
-    if let Some(title) = &doc.title {
-        if !title.trim().is_empty() {
+    if let Some(title) = &doc.title
+        && !title.trim().is_empty() {
             out.push_str("\\pard\\plain\\qc\\b\\fs32 ");
             esc_into(&mut out, title);
             out.push_str("\\b0\\par\n");
         }
-    }
     for block in &doc.blocks {
         block_rtf(&mut out, block);
     }
@@ -164,11 +163,10 @@ fn table_rtf(out: &mut String, header: Option<&[Cell]>, rows: &[Vec<Cell>], rtl:
         }
         out.push_str("\\row\n");
     };
-    if let Some(h) = header {
-        if !h.is_empty() {
+    if let Some(h) = header
+        && !h.is_empty() {
             row(out, h, true);
         }
-    }
     for r in rows {
         row(out, r, false);
     }

@@ -182,16 +182,14 @@ impl Widget for TermView {
                 let x = origin.0 + vis as f32 * adv;
                 let y = origin.1 + r as f32 * line;
                 out.push(Cmd::Rect { x, y, w: adv, h: line, color: fg_default });
-                if let Some(cells) = grid.line(r) {
-                    if let Some(cell) = cells.get(c) {
-                        if cell.ch != ' ' && cell.ch != WIDE_TAIL {
+                if let Some(cells) = grid.line(r)
+                    && let Some(cell) = cells.get(c)
+                        && cell.ch != ' ' && cell.ch != WIDE_TAIL {
                             let shaped: Vec<char> =
                                 crate::shape::shape_run_cells(&cursor_row).chars().collect();
                             let ch = shaped.get(c).copied().unwrap_or(cell.ch);
                             draw_glyph(ctx, out, ch, x, y + ascent, bg_default, 0);
                         }
-                    }
-                }
             }
         }
     }

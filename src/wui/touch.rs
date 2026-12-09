@@ -133,11 +133,10 @@ impl Touch {
 
     pub fn cancel(&mut self) -> Vec<Event> {
         let mut out = Vec::new();
-        if let Some(c) = self.contacts.first().copied() {
-            if self.pointing {
+        if let Some(c) = self.contacts.first().copied()
+            && self.pointing {
                 out.push(Event::PointerUp { x: c.x, y: c.y, button: MouseButton::Left });
             }
-        }
         self.contacts.clear();
         self.pointing = false;
         self.last_centroid = None;

@@ -169,11 +169,10 @@ fn warning_tuples(text: &str) -> Vec<(String, String)> {
             };
             continue;
         }
-        if let Some(loc) = line.trim_start().strip_prefix("--> ") {
-            if let Some(msg) = pending.take() {
+        if let Some(loc) = line.trim_start().strip_prefix("--> ")
+            && let Some(msg) = pending.take() {
                 out.push((loc.trim().to_string(), msg));
             }
-        }
     }
     out.sort();
     out.dedup();

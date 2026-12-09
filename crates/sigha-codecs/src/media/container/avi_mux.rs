@@ -120,15 +120,14 @@ pub fn write(d: &Demux) -> Result<Written> {
     // came in with.
     let mut last: Vec<Option<i64>> = vec![None; d.streams.len()];
     for p in &d.packets {
-        if let Some(prev) = last.get(p.stream).copied().flatten() {
-            if p.pts < prev {
+        if let Some(prev) = last.get(p.stream).copied().flatten()
+            && p.pts < prev {
                 return err(format!(
                     "avi: stream {} has a packet at {} after one at {prev}, and this container keeps \
                      order rather than times",
                     p.stream, p.pts
                 ));
             }
-        }
         if let Some(slot) = last.get_mut(p.stream) {
             *slot = Some(p.pts);
         }

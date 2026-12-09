@@ -144,9 +144,9 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
             italic: false,
         });
     }
-    if bold {
+    if bold
         
-        if let Some(path) = crate::util::asset(slot.rel()) {
+        && let Some(path) = crate::util::asset(slot.rel()) {
             return Ok(Found {
                 path: PathBuf::from(path),
                 from_system: false,
@@ -155,7 +155,6 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
                 italic: false,
             });
         }
-    }
     let faces = system_faces();
     let wanted = if bold { 700 } else { 400 };
     let fits = |c: &Candidate| match slot {

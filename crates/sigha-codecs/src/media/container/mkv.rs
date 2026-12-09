@@ -218,13 +218,12 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
             .into_iter()
             .find(|c| c.id == ID_DOC_TYPE)
             .map(|c| String::from_utf8_lossy(&d[c.body..c.end]).trim_end_matches('\0').to_string());
-        if let Some(dt) = doctype {
-            if dt != "matroska" && dt != "webm" {
+        if let Some(dt) = doctype
+            && dt != "matroska" && dt != "webm" {
                 return err(format!(
                     "mkv: this EBML file declares DocType \"{dt}\", which is neither matroska \
                      nor webm, so the elements inside it are not the ones this reader knows"));
             }
-        }
     }
     let seg = top.iter().find(|e| e.id == ID_SEGMENT).ok_or_else(|| MediaError("mkv: no Segment".into()))?;
     let kids = elements(d, seg.body, seg.end)?;

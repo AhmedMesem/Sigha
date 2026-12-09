@@ -12,11 +12,10 @@ fn main() {
     
     let head = git(&["rev-parse", "--git-path", "HEAD"]).unwrap_or_else(|| ".git/HEAD".to_string());
     println!("cargo:rerun-if-changed={head}");
-    if let Some(reference) = git(&["symbolic-ref", "-q", "HEAD"]) {
-        if let Some(ref_path) = git(&["rev-parse", "--git-path", reference.as_str()]) {
+    if let Some(reference) = git(&["symbolic-ref", "-q", "HEAD"])
+        && let Some(ref_path) = git(&["rev-parse", "--git-path", reference.as_str()]) {
             println!("cargo:rerun-if-changed={ref_path}");
         }
-    }
 
     let sha = git(&["rev-parse", "--short", "HEAD"])
         .filter(|s| !s.is_empty())

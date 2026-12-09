@@ -219,12 +219,11 @@ impl<'a> Engine<'a> {
                 }
                 3 => {
                     let alts = alternate_subst(self.data, off)?;
-                    if let Some((_, to)) = alts.iter().find(|(from, _)| *from == buf[i].gid) {
-                        if let Some(first) = to.first() {
+                    if let Some((_, to)) = alts.iter().find(|(from, _)| *from == buf[i].gid)
+                        && let Some(first) = to.first() {
                             buf[i].gid = *first;
                             return Ok(1);
                         }
-                    }
                 }
                 4 => {
                     let ligs = ligature_subst(self.data, off)?;
@@ -306,15 +305,14 @@ impl<'a> Engine<'a> {
                 8 => {
                     
                     let rev = reverse_chain1(self.data, off)?;
-                    if let Some(at) = rev.covered.iter().position(|g| *g == buf[i].gid) {
-                        if reverse_neighbours(self, lookup, &rev, buf, i)? {
+                    if let Some(at) = rev.covered.iter().position(|g| *g == buf[i].gid)
+                        && reverse_neighbours(self, lookup, &rev, buf, i)? {
                             buf[i].gid = *rev
                                 .substitutes
                                 .get(at)
                                 .ok_or("gsub: reverse chain substitute missing")?;
                             return Ok(1);
                         }
-                    }
                 }
                 other => {
                     return Err(format!(

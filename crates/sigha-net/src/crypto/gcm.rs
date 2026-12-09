@@ -61,11 +61,10 @@ fn multiply(x: &[u8; 16], y: &[u8; 16]) -> [u8; 16] {
             }
         }
         v = shifted;
-        if carry == 1 {
-            if let Some(top) = v.first_mut() {
+        if carry == 1
+            && let Some(top) = v.first_mut() {
                 *top ^= 0xe1;
             }
-        }
     }
     z
 }

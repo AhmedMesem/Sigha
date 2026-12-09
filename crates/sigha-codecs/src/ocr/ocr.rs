@@ -140,11 +140,10 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             let n_img = nx * ny;
             
             model = Model::load(args.model, args.threads, args.ctx)?;
-            if std::env::var("RUTRIX_HEAD").as_deref() == Ok("arabic") {
-                if let Some((k, n)) = model.restrict_head_arabic() {
+            if std::env::var("RUTRIX_HEAD").as_deref() == Ok("arabic")
+                && let Some((k, n)) = model.restrict_head_arabic() {
                     eprintln!("head        : restricted to {k} of {n} vocabulary rows");
                 }
-            }
             if model.cfg.n_embd != out_dim {
                 return Err(format!(
                     "mmproj output width {out_dim} != model embedding width {}",

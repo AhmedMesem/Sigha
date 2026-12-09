@@ -42,23 +42,19 @@ fn numbers(line: &str) -> Vec<String> {
     let mut found = Vec::new();
     for i in 0..chars.len() {
         // +20 and ten digits, with nothing numeric after them.
-        if chars[i] == '+' && chars.get(i + 1) == Some(&'2') && chars.get(i + 2) == Some(&'0') {
-            if let Some(rest) = digits(i + 3, 10) {
-                if !chars.get(i + 13).is_some_and(|c| c.is_ascii_digit()) {
+        if chars[i] == '+' && chars.get(i + 1) == Some(&'2') && chars.get(i + 2) == Some(&'0')
+            && let Some(rest) = digits(i + 3, 10)
+                && !chars.get(i + 13).is_some_and(|c| c.is_ascii_digit()) {
                     found.push(format!("+20{rest}"));
                 }
-            }
-        }
         // A leading 01 and nine digits, with nothing numeric on either side.
         if chars[i] == '0' && chars.get(i + 1) == Some(&'1') {
             let before = if i == 0 { None } else { chars.get(i - 1).copied() };
-            if !before.is_some_and(|c| c.is_ascii_digit()) {
-                if let Some(rest) = digits(i + 2, 9) {
-                    if !chars.get(i + 11).is_some_and(|c| c.is_ascii_digit()) {
+            if !before.is_some_and(|c| c.is_ascii_digit())
+                && let Some(rest) = digits(i + 2, 9)
+                    && !chars.get(i + 11).is_some_and(|c| c.is_ascii_digit()) {
                         found.push(format!("01{rest}"));
                     }
-                }
-            }
         }
     }
     found

@@ -321,16 +321,14 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
         w = v[2];
         h = v[3];
     }
-    if let Some(s) = w_attr {
-        if let Some(v) = length(s, w, PX_PER_IN) {
+    if let Some(s) = w_attr
+        && let Some(v) = length(s, w, PX_PER_IN) {
             w = v;
         }
-    }
-    if let Some(s) = h_attr {
-        if let Some(v) = length(s, h, PX_PER_IN) {
+    if let Some(s) = h_attr
+        && let Some(v) = length(s, h, PX_PER_IN) {
             h = v;
         }
-    }
     if !(w.is_finite() && h.is_finite()) || w <= 0.0 || h <= 0.0 {
         return Err("the SVG has no positive width and height".to_string());
     }
@@ -594,14 +592,13 @@ fn clip_ref(el: &El) -> Option<String> {
     }
     for decl in el.attr("style")?.split(';') {
         let mut it = decl.splitn(2, ':');
-        if let (Some(k), Some(v)) = (it.next(), it.next()) {
-            if k.trim() == "clip-path" {
+        if let (Some(k), Some(v)) = (it.next(), it.next())
+            && k.trim() == "clip-path" {
                 if v.trim() == "none" {
                     return None;
                 }
                 return reference(v.trim());
             }
-        }
     }
     None
 }
@@ -618,14 +615,13 @@ fn filter_ref(el: &El) -> Option<String> {
     }
     for decl in el.attr("style")?.split(';') {
         let mut it = decl.splitn(2, ':');
-        if let (Some(k), Some(v)) = (it.next(), it.next()) {
-            if k.trim() == "filter" {
+        if let (Some(k), Some(v)) = (it.next(), it.next())
+            && k.trim() == "filter" {
                 if v.trim() == "none" {
                     return None;
                 }
                 return reference(v.trim());
             }
-        }
     }
     None
 }
@@ -669,8 +665,8 @@ fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, 
             "g" => clip_parts(c, m, rule, defs, out, depth + 1),
             "use" => {
                 let href = c.attr("href").or_else(|| c.attr_prefixed("href"));
-                if let Some(id) = href.and_then(reference) {
-                    if let Some(target) = defs.get(&id) {
+                if let Some(id) = href.and_then(reference)
+                    && let Some(target) = defs.get(&id) {
                         let x = c.attr("x").and_then(number).unwrap_or(0.0);
                         let y = c.attr("y").and_then(number).unwrap_or(0.0);
                         m = m.then(Mat::translate(x, y));
@@ -678,7 +674,6 @@ fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, 
                             out.push((p, m, rule));
                         }
                     }
-                }
             }
             _ => {
                 if let Some(p) = shape_path(c, 1.0, PX_PER_IN) {
@@ -1012,8 +1007,8 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         clips.push(c);
     }
     let mut chain: Vec<Filter> = inherited_filter.to_vec();
-    if let Some(key) = filter_ref(el) {
-        if let Some(def) = filters.get(&key) {
+    if let Some(key) = filter_ref(el)
+        && let Some(def) = filters.get(&key) {
             chain.push(Filter {
                 key,
                 seq: scene.items.len() as u32,
@@ -1024,7 +1019,6 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
                 region: def.region,
             });
         }
-    }
     let tag = el.local();
     match tag {
         "defs" | "symbol" | "clipPath" | "linearGradient" | "radialGradient" | "style" | "title" | "desc" | "metadata" => {
@@ -1037,17 +1031,15 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
             return Ok(());
         }
         "use" => {
-            if let Some(id) = el.attr("href").or_else(|| el.attr_prefixed("href")).and_then(reference) {
-                if let Some(target) = defs.get(&id) {
+            if let Some(id) = el.attr("href").or_else(|| el.attr_prefixed("href")).and_then(reference)
+                && let Some(target) = defs.get(&id) {
                     let mut moved = target.clone();
-                    if let Some(x) = el.attr("x").and_then(|s| length(s, scene.width, PX_PER_IN)) {
-                        if let Some(y) = el.attr("y").and_then(|s| length(s, scene.height, PX_PER_IN)) {
+                    if let Some(x) = el.attr("x").and_then(|s| length(s, scene.width, PX_PER_IN))
+                        && let Some(y) = el.attr("y").and_then(|s| length(s, scene.height, PX_PER_IN)) {
                             moved.attrs.push(("transform".to_string(), format!("translate({x},{y})")));
                         }
-                    }
                     walk(&moved, ctm, &style, defs, filters, scene, depth + 1, &clips, &chain)?;
                 }
-            }
             return Ok(());
         }
         _ => {}

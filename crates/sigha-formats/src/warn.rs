@@ -234,47 +234,41 @@ impl Warning {
         }
         const TQ: &str = "in this document's text: ";
         const TQ_END: &str = " characters were guessed, because the font does not define them";
-        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TQ_END)) {
-            if let Some((g, t)) = rest.split_once(" of ") {
-                if let (Ok(guessed), Ok(total)) = (g.parse::<usize>(), t.parse::<usize>()) {
+        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TQ_END))
+            && let Some((g, t)) = rest.split_once(" of ")
+                && let (Ok(guessed), Ok(total)) = (g.parse::<usize>(), t.parse::<usize>()) {
                     return Some(Warning::TextGuessed { guessed, total });
                 }
-            }
-        }
         const TD_END: &str =
             " characters are missing, because the document itself says those glyphs carry no character";
-        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TD_END)) {
-            if let Some((m, t)) = rest.split_once(" of ") {
-                if let (Ok(missing), Ok(total)) = (m.parse::<usize>(), t.parse::<usize>()) {
+        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TD_END))
+            && let Some((m, t)) = rest.split_once(" of ")
+                && let (Ok(missing), Ok(total)) = (m.parse::<usize>(), t.parse::<usize>()) {
                     return Some(Warning::TextDeclaredEmpty { missing, total });
                 }
-            }
-        }
         const K: &str = "in this file's container: ";
         if let Some(rest) = s.strip_prefix(K) {
             const T: &str = "the file ends in ";
             const T_END: &str = " bytes, too few for a whole packet, so the packets at the end are missing";
-            if let Some(n) = rest.strip_prefix(T).and_then(|r| r.strip_suffix(T_END)) {
-                if let Ok(count) = n.parse::<usize>() {
+            if let Some(n) = rest.strip_prefix(T).and_then(|r| r.strip_suffix(T_END))
+                && let Ok(count) = n.parse::<usize>() {
                     return Some(Warning::ContainerNote {
                         issue: ContainerIssue::TrailingBytes,
                         count,
                     });
                 }
-            }
             const S_ONE: &str = "one entry in this file's stream list was not read";
             if rest == S_ONE {
                 return Some(Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 });
             }
             const S_END: &str = " entries in this file's stream list were not read";
-            if let Some(n) = rest.strip_suffix(S_END) {
-                if let Ok(count) = n.parse::<usize>() {
+            if let Some(n) = rest.strip_suffix(S_END)
+                && let Ok(count) = n.parse::<usize>() {
                     return Some(Warning::ContainerNote {
                         issue: ContainerIssue::Skipped,
                         count,
                     });
                 }
-            }
         }
         if let Some(p) = s.strip_prefix(A) {
             return Some(Warning::PictureMissing { part: p.to_string() });
@@ -289,52 +283,45 @@ impl Warning {
             return Some(Warning::ChecksumMismatch { name: n.to_string() });
         }
         
-        if let Some(rest) = s.strip_prefix("page ") {
-            if let Some((n, why)) = rest.split_once(": ") {
-                if let Ok(page) = n.parse::<u32>() {
+        if let Some(rest) = s.strip_prefix("page ")
+            && let Some((n, why)) = rest.split_once(": ")
+                && let Ok(page) = n.parse::<u32>() {
                     return Some(Warning::PictureDropped { page, why: why.to_string() });
                 }
-            }
-        }
         const E: &str = " comments in this document were not carried over, so the converted file has none of them";
-        if let Some(n) = s.strip_suffix(E) {
-            if let Ok(count) = n.parse::<u32>() {
+        if let Some(n) = s.strip_suffix(E)
+            && let Ok(count) = n.parse::<u32>() {
                 return Some(Warning::CommentDropped { count });
             }
-        }
         for suffix in [
             " is not part of the body text, so it is left out",
             " are not part of the body text, so they are left out",
         ] {
-            if let Some(what) = s.strip_suffix(suffix) {
-                if let Some((header, footer)) = header_footer_counts(what) {
+            if let Some(what) = s.strip_suffix(suffix)
+                && let Some((header, footer)) = header_footer_counts(what) {
                     return Some(Warning::HeaderFooterDropped { header, footer });
                 }
-            }
         }
         const P: &str = "a picture could not be read and is a line of text: ";
         if let Some(rest) = s.strip_prefix(P) {
             return Some(Warning::PictureReplaced { pictures: vec![ReplacedPicture::parse(rest)?] });
         }
         const Q: &str = " pictures could not be read and are lines of text: ";
-        if let Some((n, rest)) = s.split_once(Q) {
-            if let Ok(count) = n.parse::<usize>() {
+        if let Some((n, rest)) = s.split_once(Q)
+            && let Ok(count) = n.parse::<usize>() {
                 let pictures: Vec<ReplacedPicture> =
                     rest.split("; ").map(ReplacedPicture::parse).collect::<Option<_>>()?;
                 if pictures.len() == count {
                     return Some(Warning::PictureReplaced { pictures });
                 }
             }
-        }
         const F: &str = "the OCR engine is tesseract ";
         const G: &str = ", which misreads Arabic digits: numbers and percentages here may be wrong (5.x reads them correctly)";
-        if let Some(v) = s.strip_prefix(F).and_then(|r| r.strip_suffix(G)) {
-            if let Some((major, minor)) = v.split_once('.') {
-                if let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>()) {
+        if let Some(v) = s.strip_prefix(F).and_then(|r| r.strip_suffix(G))
+            && let Some((major, minor)) = v.split_once('.')
+                && let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>()) {
                     return Some(Warning::OcrEngineDigits { major, minor });
                 }
-            }
-        }
         None
     }
 }

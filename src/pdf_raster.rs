@@ -536,11 +536,10 @@ impl FaceSet {
             (crate::font_source::Slot::Arabic, false, true),
             (crate::font_source::Slot::Arabic, true, true),
         ] {
-            if let Ok(f) = crate::font_source::face_styled(slot, bold) {
-                if let Ok(parsed) = crate::base::font_cache::parsed(&f.bytes) {
+            if let Ok(f) = crate::font_source::face_styled(slot, bold)
+                && let Ok(parsed) = crate::base::font_cache::parsed(&f.bytes) {
                     faces.push((bold, arabic, parsed));
                 }
-            }
         }
         if faces.is_empty() {
             
@@ -641,13 +640,11 @@ impl crate::base::font::OutlineSink for OutlineSink {
         self.cubic(c1, c2, p, 0);
     }
     fn close(&mut self) {
-        if let Some(s) = self.subpaths.last_mut() {
-            if let (Some(&first), Some(&last)) = (s.first(), s.last()) {
-                if first != last {
+        if let Some(s) = self.subpaths.last_mut()
+            && let (Some(&first), Some(&last)) = (s.first(), s.last())
+                && first != last {
                     s.push(first);
                 }
-            }
-        }
     }
 }
 
@@ -1037,11 +1034,10 @@ fn paint_image(
                 if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
                     continue;
                 }
-                if let Some(m) = clip {
-                    if m.sample(x, y) == 0 {
+                if let Some(m) = clip
+                    && m.sample(x, y) == 0 {
                         continue;
                     }
-                }
                 let sx = ((u * iw as f32) as u32).min(iw - 1);
                 let sy = (((1.0 - v) * ih as f32) as u32).min(ih - 1);
                 let dst = (((y - ya) as usize * w as usize + x as usize) * 3) as usize;
@@ -1509,9 +1505,9 @@ fn show_text(
                     .and_then(|c| faces.pick(c, bold).and_then(|f| f.glyph_index(c as u32).map(|g| Own::Sfnt(f, g))))
             });
         gsplit::add(&gsplit::LOOKUP_NS, t_lookup);
-        if let Some(own) = chosen {
+        if let Some(own) = chosen
             
-            if printable || by_code || matches!(own, Own::Cff(..)) {
+            && (printable || by_code || matches!(own, Own::Cff(..))) {
                 {
                     let m = mul(
                         mul([ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts], *tm),
@@ -1537,7 +1533,6 @@ fn show_text(
                     }
                 }
             }
-        }
         let tx = (w / 1000.0 * ts.size + ts.tc + if space { ts.tw } else { 0.0 }) * ts.tz;
         tm[4] += tx * tm[0];
         tm[5] += tx * tm[1];
@@ -1723,8 +1718,8 @@ fn load_type3(doc: &Pdf, font_id: Oid) -> Option<Type3> {
         }
     }
     let mut enc = std::collections::HashMap::new();
-    if let Some(Obj::Dict(ed)) = d.get("Encoding").map(|o| resolved(doc, o)) {
-        if let Some(Obj::Array(arr)) = ed.get("Differences").map(|o| resolved(doc, o)) {
+    if let Some(Obj::Dict(ed)) = d.get("Encoding").map(|o| resolved(doc, o))
+        && let Some(Obj::Array(arr)) = ed.get("Differences").map(|o| resolved(doc, o)) {
             let mut code = 0i64;
             for t in &arr {
                 let t = resolved(doc, t);
@@ -1736,7 +1731,6 @@ fn load_type3(doc: &Pdf, font_id: Oid) -> Option<Type3> {
                 }
             }
         }
-    }
     let resources = d.get("Resources").map(|o| resources_from(doc, Some(o)));
     Some(Type3 { matrix, first, widths, procs, enc, resources })
 }
@@ -1771,18 +1765,16 @@ fn run_type3_glyph(
     let toks = try_tokenize(&data).map_err(|e| e.to_string())?;
     
     for t in &toks {
-        if let Tok::Op(op) = t {
-            if matches!(op.as_str(), "Do" | "BI" | "ID" | "EI" | "sh") {
+        if let Tok::Op(op) = t
+            && matches!(op.as_str(), "Do" | "BI" | "ID" | "EI" | "sh") {
                 return Err(op.clone());
             }
-        }
     }
     for t in &toks {
-        if let Tok::Op(op) = t {
-            if !TYPE3_OPS.contains(&op.as_str()) {
+        if let Tok::Op(op) = t
+            && !TYPE3_OPS.contains(&op.as_str()) {
                 return Err(op.clone());
             }
-        }
     }
     
     let px_per_unit = (m[0] * m[0] + m[1] * m[1]).sqrt();
@@ -2751,11 +2743,10 @@ impl<'a, 'd> Interp<'a, 'd> {
                         if !painted {
                             bump(&mut self.stats, &op);
                             
-                            if let Some(oid) = target {
-                                if let Some(why) = refusal_of(self.doc, oid) {
+                            if let Some(oid) = target
+                                && let Some(why) = refusal_of(self.doc, oid) {
                                     bump_reason(&mut self.stats.image_refusals, why);
                                 }
-                            }
                         }
                     }
                     _ => bump(&mut self.stats, &op),
@@ -2919,22 +2910,19 @@ impl<'a, 'd> Interp<'a, 'd> {
 }
 
 fn close_last(subpaths: &mut [Vec<(f32, f32)>]) {
-    if let Some(s) = subpaths.last_mut() {
-        if let (Some(&first), Some(&last)) = (s.first(), s.last()) {
-            if first != last {
+    if let Some(s) = subpaths.last_mut()
+        && let (Some(&first), Some(&last)) = (s.first(), s.last())
+            && first != last {
                 s.push(first);
             }
-        }
-    }
 }
 
 fn close_all(subpaths: &mut [Vec<(f32, f32)>]) {
     for s in subpaths.iter_mut() {
-        if let (Some(&first), Some(&last)) = (s.first(), s.last()) {
-            if first != last {
+        if let (Some(&first), Some(&last)) = (s.first(), s.last())
+            && first != last {
                 s.push(first);
             }
-        }
     }
 }
 

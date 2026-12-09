@@ -209,12 +209,11 @@ fn cluster(mut values: Vec<f32>, tol: f32) -> Vec<f32> {
     let mut out: Vec<f32> = Vec::new();
     let mut group: Vec<f32> = Vec::new();
     for v in values {
-        if let Some(last) = group.last() {
-            if v - last > tol {
+        if let Some(last) = group.last()
+            && v - last > tol {
                 out.push(mean(&group));
                 group.clear();
             }
-        }
         group.push(v);
     }
     if !group.is_empty() {

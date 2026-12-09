@@ -940,11 +940,10 @@ impl Vk {
             if !rep.usable() {
                 continue;
             }
-            if let Some(w) = &want {
-                if !rep.adapter.name.to_ascii_lowercase().contains(w) {
+            if let Some(w) = &want
+                && !rep.adapter.name.to_ascii_lowercase().contains(w) {
                     continue;
                 }
-            }
             let mut nq = 0u32;
             (f.vkGetPhysicalDeviceQueueFamilyProperties)(*d, &mut nq, null_mut());
             let mut qf: Vec<QueueFamilyProperties> = Vec::with_capacity(nq as usize);

@@ -94,13 +94,12 @@ pub fn nfc(s: &str) -> String {
     let mut last_ccc = 0u8;
     for c in d.chars() {
         let cc = ccc(c);
-        if let Some(s) = starter {
+        if let Some(s) = starter
             
-            if (last_ccc == 0 || last_ccc < cc) && compose_pair(out[s], c).is_some() {
+            && (last_ccc == 0 || last_ccc < cc) && compose_pair(out[s], c).is_some() {
                 out[s] = compose_pair(out[s], c).unwrap();
                 continue;
             }
-        }
         if cc == 0 {
             starter = Some(out.len());
         }

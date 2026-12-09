@@ -115,12 +115,11 @@ fn match_isolates(cls: &[Class]) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
     for i in 0..n {
         if is_isolate_init(cls[i]) {
             stack.push(i);
-        } else if cls[i] == PDI {
-            if let Some(s) = stack.pop() {
+        } else if cls[i] == PDI
+            && let Some(s) = stack.pop() {
                 pdi_of[s] = Some(i);
                 init_of[i] = Some(s);
             }
-        }
     }
     (pdi_of, init_of)
 }
@@ -287,14 +286,12 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
             let (ra, rb) = runs[r];
             seq.extend(kept[ra..rb].iter().copied());
             let last = *seq.last().unwrap();
-            if is_isolate_init(cls[last]) {
-                if let Some(p) = pdi_of[last] {
-                    if run_starting_at[p] != usize::MAX && kpos[last] + 1 == rb {
+            if is_isolate_init(cls[last])
+                && let Some(p) = pdi_of[last]
+                    && run_starting_at[p] != usize::MAX && kpos[last] + 1 == rb {
                         r = run_starting_at[p];
                         continue;
                     }
-                }
-            }
             break;
         }
         let _ = b;

@@ -110,13 +110,12 @@ impl Term {
                     if ms > self.max_pass_ms {
                         self.max_pass_ms = ms;
                     }
-                    if let Some(sink) = self.capture.as_mut() {
-                        if sink.write_all(&buf[..n]).is_err() {
+                    if let Some(sink) = self.capture.as_mut()
+                        && sink.write_all(&buf[..n]).is_err() {
                             // A capture that cannot be written is not worth
                             // stopping the session over; drop it and say so.
                             failed_sink = true;
                         }
-                    }
                     if failed_sink {
                         self.capture = None;
                         eprintln!("term: capture failed; the replay will not be written");
@@ -278,11 +277,10 @@ impl Term {
         // A write to a pty master is small and the child's input buffer is
         // large; a short write here would drop a keypress, so a failure is
         // remembered rather than hidden.
-        if let Err(e) = self.pty.write_all(bytes) {
-            if e.kind() != std::io::ErrorKind::WouldBlock {
+        if let Err(e) = self.pty.write_all(bytes)
+            && e.kind() != std::io::ErrorKind::WouldBlock {
                 self.exit = self.pty.try_wait().map(|s| s.code().unwrap_or(-1));
             }
-        }
     }
 
     pub fn hang_up(&mut self) {

@@ -389,8 +389,8 @@ fn scan_data(j: &Jpeg, s: &Scan, defined: usize, out: &mut Vec<u8>) -> Result<()
                 last_ac = ac;
                 for by in 0..ny {
                     for bx in 0..nx {
-                        if let Some(at) = next_rst_at {
-                            if block_index == at {
+                        if let Some(at) = next_rst_at
+                            && block_index == at {
                                 if ac_first || ac_refine {
                                     flush_eobrun(&mut bw, &mut eobrun, &mut run_bits, ac);
                                 }
@@ -403,7 +403,6 @@ fn scan_data(j: &Jpeg, s: &Scan, defined: usize, out: &mut Vec<u8>) -> Result<()
                                 }
                                 next_rst_at = s.reset_points.get(rst).copied();
                             }
-                        }
                         let gx = if interleaved { mx * nx + bx } else { mx };
                         let gy = if interleaved { my * ny + by } else { my };
                         let plane = &j.coeffs[comp_pos];

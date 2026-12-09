@@ -431,11 +431,10 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
         let mut child = vec![false; nodes.len()];
         for n in nodes {
             for c in list(n, "children") {
-                if let Some(c) = c.usize() {
-                    if c < child.len() {
+                if let Some(c) = c.usize()
+                    && c < child.len() {
                         child[c] = true;
                     }
-                }
             }
         }
         roots = (0..nodes.len()).filter(|i| !child[*i]).collect();

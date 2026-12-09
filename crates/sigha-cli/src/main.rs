@@ -82,13 +82,12 @@ fn main() {
             "--idle" => opts.idle = args.next().and_then(|s| s.parse().ok()),
             "--tick" => opts.tick = args.next().and_then(|s| s.parse().ok()),
             "--size" => {
-                if let Some(s) = args.next() {
-                    if let Some((w, h)) = s.split_once('x') {
+                if let Some(s) = args.next()
+                    && let Some((w, h)) = s.split_once('x') {
                         opts.width = w.parse().unwrap_or(opts.width);
                         opts.height = h.parse().unwrap_or(opts.height);
                         opts.size_set = true;
                     }
-                }
             }
             other if !other.starts_with('-') => paths.push(other.to_string()),
             other => {

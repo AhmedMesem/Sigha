@@ -453,11 +453,10 @@ impl X11Win {
                         None => out.events.push(InputEvent::KeyCode { code: evdev, pressed: press }),
                     }
                     
-                    if press {
-                        if let Some(c) = self.text(evdev, state) {
+                    if press
+                        && let Some(c) = self.text(evdev, state) {
                             out.events.push(InputEvent::Text(c));
                         }
-                    }
                 }
                 X11Event::Button { button, x, y, state, press } => {
                     self.modifiers(state, &mut out.events);

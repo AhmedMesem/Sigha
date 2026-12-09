@@ -1421,11 +1421,10 @@ impl GState {
 fn push_glyph_text(s: &str) -> String {
     let base = sigha_base::script::presentation_to_base(s);
     let mut it = base.chars();
-    if let (Some(first), Some(_)) = (it.next(), it.next()) {
-        if sigha_base::script::is_rtl(first) {
+    if let (Some(first), Some(_)) = (it.next(), it.next())
+        && sigha_base::script::is_rtl(first) {
             return base.chars().rev().collect();
         }
-    }
     base
 }
 
@@ -1716,15 +1715,14 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         tlm = mul([1.0, 0.0, 0.0, 1.0, 0.0, -leading], tlm);
                         tm = tlm;
                     }
-                    if op == "\"" {
+                    if op == "\""
 
-                        if let (Some(Tok::Num(aw)), Some(Tok::Num(ac))) =
+                        && let (Some(Tok::Num(aw)), Some(Tok::Num(ac))) =
                             (operands.first(), operands.get(1))
                         {
                             self.gs.word_space = *aw;
                             self.gs.char_space = *ac;
                         }
-                    }
                     if let Some(bytes) = last_string(&operands) {
                         self.show(bytes, &mut tm);
                     }

@@ -262,11 +262,10 @@ fn write_pes(out: &mut Vec<u8>, pid: u16, pes: &[u8], pcr: Option<i64>, cc: &mut
         let mut body: Vec<u8> = Vec::new();
         if need_field {
             body.push(flags);
-            if let Some(t) = pcr {
-                if first {
+            if let Some(t) = pcr
+                && first {
                     body.extend_from_slice(&clock_stamp(t));
                 }
-            }
         }
         let space = if need_field { PAYLOAD - 1 - body.len() } else { PAYLOAD };
         let take = space.min(remaining);

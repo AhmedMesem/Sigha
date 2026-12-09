@@ -268,13 +268,11 @@ pub fn targets(ik: &str, src_ext: &str) -> Vec<&'static str> {
     // A file can be written back to its own format, and that row belongs last:
     // it is the one target a person reaches for by accident, and the quick
     // target at the top of the list should stay the one they meant.
-    if let Some(same) = TARGET_EXTS.iter().copied().find(|t| *t == src) {
-        if !routes(ik, same).is_empty() || !routes(ik, output_kind(same)).is_empty() {
-            if !out.contains(&same) {
+    if let Some(same) = TARGET_EXTS.iter().copied().find(|t| *t == src)
+        && (!routes(ik, same).is_empty() || !routes(ik, output_kind(same)).is_empty())
+            && !out.contains(&same) {
                 out.push(same);
             }
-        }
-    }
     out
 }
 

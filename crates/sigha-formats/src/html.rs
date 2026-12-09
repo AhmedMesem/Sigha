@@ -612,11 +612,10 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                             if let Some(t) = tbl.as_mut() {
                                 t.0 = Some(row.clone());
                             }
-                        } else if !row.is_empty() {
-                            if let Some(t) = tbl.as_mut() {
+                        } else if !row.is_empty()
+                            && let Some(t) = tbl.as_mut() {
                                 t.1.push(row.clone());
                             }
-                        }
                         row.clear();
                     }
                     "td" | "th" => {

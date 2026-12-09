@@ -60,8 +60,8 @@ impl<'a> Bits<'a> {
     #[inline]
     fn refill(&mut self) {
         
-        if self.cnt <= 56 {
-            if let Some(chunk) = self
+        if self.cnt <= 56
+            && let Some(chunk) = self
                 .d
                 .get(self.pos..)
                 .and_then(|t| t.get(..8))
@@ -74,7 +74,6 @@ impl<'a> Bits<'a> {
                 self.pos += take;
                 return;
             }
-        }
         while self.cnt <= 56 {
             match self.d.get(self.pos) {
                 Some(&byte) => {
@@ -350,11 +349,10 @@ fn fixed_tables() -> &'static (Huff, Huff) {
 }
 
 pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
-    if is_zlib(data) {
-        if let Ok(out) = zlib_inflate(data, Some(limit)) {
+    if is_zlib(data)
+        && let Ok(out) = zlib_inflate(data, Some(limit)) {
             return Ok(out);
         }
-    }
     inflate_limited(data, Some(limit))
 }
 
@@ -472,11 +470,10 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
 }
 
 fn check_limit(out: &Vec<u8>, add: usize, limit: Option<usize>) -> Result<(), InflateError> {
-    if let Some(max) = limit {
-        if out.len().saturating_add(add) > max {
+    if let Some(max) = limit
+        && out.len().saturating_add(add) > max {
             return Err(InflateError::TooLarge);
         }
-    }
     Ok(())
 }
 

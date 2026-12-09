@@ -219,8 +219,8 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
     
     let mut edit_start = 0u64;
     let mut edit_duration = None;
-    if let Some(edts) = child(d, trak, b"edts")? {
-        if let Some(elst) = child(d, &edts, b"elst")? {
+    if let Some(edts) = child(d, trak, b"edts")?
+        && let Some(elst) = child(d, &edts, b"elst")? {
             let ver = d[elst.body];
             let n = u32be(d, elst.body + 4)? as usize;
             let mut p = elst.body + 8;
@@ -243,7 +243,6 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
                 }
             }
         }
-    }
     
     let mut stts: Vec<(u32, u32)> = Vec::new();
     if let Some(b) = child(d, &stbl, b"stts")? {

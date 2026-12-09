@@ -811,11 +811,10 @@ fn decode_progressive_scan(
                             if in_range {
                                 comps[ci].coeffs[base] = (dc_pred[ci] as i16) << al;
                             }
-                        } else if bits.get_bit() == 1 {
-                            if in_range {
+                        } else if bits.get_bit() == 1
+                            && in_range {
                                 comps[ci].coeffs[base] |= (1i16) << al;
                             }
-                        }
                     } else {
                         if !in_range {
                             continue;

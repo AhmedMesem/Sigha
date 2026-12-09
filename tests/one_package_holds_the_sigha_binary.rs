@@ -32,11 +32,10 @@ fn bin_names(manifest: &str) -> Vec<String> {
             in_bin = t == "[[bin]]";
             continue;
         }
-        if in_bin {
-            if let Some(rest) = t.strip_prefix("name = ") {
+        if in_bin
+            && let Some(rest) = t.strip_prefix("name = ") {
                 names.push(rest.trim().trim_matches('"').to_string());
             }
-        }
     }
     names
 }

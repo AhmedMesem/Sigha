@@ -713,8 +713,8 @@ fn type3_declared_widths(doc: &Pdf, dict: &Dict) -> Vec<(u32, f32)> {
         _ => return out,
     };
     let mut codes: Vec<(String, u32)> = Vec::new();
-    if let Some(Obj::Dict(ed)) = dict.get("Encoding").map(|o| deref(o)) {
-        if let Some(Obj::Array(arr)) = ed.get("Differences").map(|o| deref(o)) {
+    if let Some(Obj::Dict(ed)) = dict.get("Encoding").map(|o| deref(o))
+        && let Some(Obj::Array(arr)) = ed.get("Differences").map(|o| deref(o)) {
             let mut code = 0u32;
             for t in &arr {
                 let t = deref(t);
@@ -730,7 +730,6 @@ fn type3_declared_widths(doc: &Pdf, dict: &Dict) -> Vec<(u32, f32)> {
                 }
             }
         }
-    }
     for (name, code) in codes {
         let Some(pid) = procs.entries().find(|(k, _)| *k == name).and_then(|(_, v)| acc::oid(v)) else {
             continue;
@@ -765,15 +764,14 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
 
     if subtype == "Type0" {
         d.two_byte = true;
-        if let Some(e) = dict.name("Encoding") {
-            if e.contains('V') {
+        if let Some(e) = dict.name("Encoding")
+            && e.contains('V') {
                 d.vertical = true;
             }
-        }
-        if let Some(arr) = dict.array("DescendantFonts") {
-            if let Some(first) = arr.first() {
-                if let Some(cid_id) = acc::oid(first) {
-                    if let Some(cid) = acc::dict_at(doc, cid_id) {
+        if let Some(arr) = dict.array("DescendantFonts")
+            && let Some(first) = arr.first()
+                && let Some(cid_id) = acc::oid(first)
+                    && let Some(cid) = acc::dict_at(doc, cid_id) {
                         if let Some(dw) = cid.get("DW").and_then(acc::num) {
                             d.default_width = dw;
                         }
@@ -781,9 +779,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                             parse_cid_widths(w, &mut d.widths);
                         }
                     }
-                }
-            }
-        }
     } else {
         
         if let Some(fc) = dict.get("FirstChar").and_then(int_of) {
@@ -805,17 +800,15 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
             }
         }
         
-        if d.widths.is_empty() {
-            if let Some(cff) = embedded_simple_cff(doc, id) {
+        if d.widths.is_empty()
+            && let Some(cff) = embedded_simple_cff(doc, id) {
                 for (code, gid) in cff.code_to_gid.iter().enumerate() {
-                    if let Some(gid) = gid {
-                        if let Some(w) = cff.program.advance(usize::from(*gid), &cff.data) {
+                    if let Some(gid) = gid
+                        && let Some(w) = cff.program.advance(usize::from(*gid), &cff.data) {
                             d.widths.insert(code as u32, w as f32);
                         }
-                    }
                 }
             }
-        }
         let is_type3 = subtype == "Type3";
         let is_truetype = subtype == "TrueType";
         d.stated_encoding = dict.get("Encoding").is_some();
@@ -831,8 +824,8 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
             Some(Obj::Dict(ed)) => ed.get("BaseEncoding").is_some(),
             _ => false,
         };
-        if !is_truetype && !has_base {
-            if let Some(pairs) = type1_builtin_encoding(doc, &dict) {
+        if !is_truetype && !has_base
+            && let Some(pairs) = type1_builtin_encoding(doc, &dict) {
                 table = vec![None; 256];
                 for (code, c) in pairs {
                     if code < 256 {
@@ -846,7 +839,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                     }
                 }
             }
-        }
         match enc_obj {
             Some(Obj::Name(n)) => {
                 table = base_table(&n);
@@ -869,11 +861,10 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                         match item {
                             Obj::Int(i) => code = *i as u32,
                             Obj::Name(gname) => {
-                                if let Some(c) = glyph_name_to_char(gname) {
-                                    if code < 256 {
+                                if let Some(c) = glyph_name_to_char(gname)
+                                    && code < 256 {
                                         table[code as usize] = Some(c);
                                     }
-                                }
                                 code += 1;
                             }
                             _ => {}
@@ -901,8 +892,8 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
             }
         }
         
-        if d.widths.is_empty() && !is_type3 {
-            if let Some(face) = embedded_simple_face(doc, id) {
+        if d.widths.is_empty() && !is_type3
+            && let Some(face) = embedded_simple_face(doc, id) {
                 let upem = face.units_per_em() as f32;
                 if upem > 0.0 {
                     for code in 0..256u32 {
@@ -916,7 +907,6 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                     }
                 }
             }
-        }
         
         if d.widths.is_empty() && !is_type3 {
             let base = dict.name("BaseFont").unwrap_or_default().to_string();
@@ -931,12 +921,11 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
         }
     }
 
-    if let Some(tu_id) = dict.get("ToUnicode").and_then(acc::oid) {
-        if let Some(stream) = acc::stream_at(doc, tu_id) {
+    if let Some(tu_id) = dict.get("ToUnicode").and_then(acc::oid)
+        && let Some(stream) = acc::stream_at(doc, tu_id) {
             let content = acc::data_or_raw(doc, &stream);
             d.to_unicode = parse_to_unicode(&content);
         }
-    }
     d
 }
 
@@ -1003,13 +992,11 @@ fn type1_builtin_encoding(doc: &Pdf, font: &Dict) -> Option<Vec<(u32, char)>> {
         if t == "dup" {
             let code = it.next().and_then(|c| c.parse::<u32>().ok());
             let name = it.next();
-            if let (Some(code), Some(name)) = (code, name) {
-                if let Some(n) = name.strip_prefix('/') {
-                    if let Some(c) = glyph_name_to_char(n) {
+            if let (Some(code), Some(name)) = (code, name)
+                && let Some(n) = name.strip_prefix('/')
+                    && let Some(c) = glyph_name_to_char(n) {
                         out.push((code, c));
                     }
-                }
-            }
         }
     }
     if out.is_empty() { None } else { Some(out) }
@@ -1030,20 +1017,16 @@ fn base_table(name: &str) -> Vec<Option<char>> {
 
 pub(crate) fn glyph_name_to_char(name: &str) -> Option<char> {
     let name = name.split('.').next().unwrap_or(name);
-    if let Some(hex) = name.strip_prefix("uni") {
-        if hex.len() >= 4 && hex.is_char_boundary(4) {
-            if let Ok(v) = u32::from_str_radix(&hex[..4], 16) {
+    if let Some(hex) = name.strip_prefix("uni")
+        && hex.len() >= 4 && hex.is_char_boundary(4)
+            && let Ok(v) = u32::from_str_radix(&hex[..4], 16) {
                 return char::from_u32(v);
             }
-        }
-    }
-    if let Some(hex) = name.strip_prefix('u') {
-        if hex.len() >= 4 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            if let Ok(v) = u32::from_str_radix(hex, 16) {
+    if let Some(hex) = name.strip_prefix('u')
+        && hex.len() >= 4 && hex.chars().all(|c| c.is_ascii_hexdigit())
+            && let Ok(v) = u32::from_str_radix(hex, 16) {
                 return char::from_u32(v);
             }
-        }
-    }
     let i = glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name)).ok()?;
     char::from_u32(glyph_data::AGL[i].1)
 }
@@ -1122,12 +1105,11 @@ fn push_glyph_text(out: &mut String, s: &str) {
     let base = script::presentation_to_base(s);
     let s = base.as_str();
     let mut it = s.chars();
-    if let (Some(first), Some(_)) = (it.next(), it.next()) {
-        if script::is_rtl(first) {
+    if let (Some(first), Some(_)) = (it.next(), it.next())
+        && script::is_rtl(first) {
             out.extend(s.chars().rev());
             return;
         }
-    }
     out.push_str(s);
 }
 
@@ -1397,15 +1379,14 @@ fn run_content(
     refusal: &mut Option<String>,
 ) {
     let mut fonts: HashMap<String, Oid> = HashMap::new();
-    if let Some(res) = res {
-        if let Some(fdict) = res.get("Font").and_then(|o| acc::deref_dict(doc, o)) {
+    if let Some(res) = res
+        && let Some(fdict) = res.get("Font").and_then(|o| acc::deref_dict(doc, o)) {
             for (name, val) in fdict.entries() {
                 if let Some(id) = acc::oid(val) {
                     fonts.insert(name.to_string(), id);
                 }
             }
         }
-    }
     let mut tm = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
     let mut tlm = tm;
     let mut gs = GState::new(base_ctm);
@@ -1532,11 +1513,10 @@ fn run_content(
                         }
                     }
                     "Do" => {
-                        if let (Some(Tok::Name(nm)), Some(res)) = (stack.last(), res) {
-                            if depth < 8 {
+                        if let (Some(Tok::Name(nm)), Some(res)) = (stack.last(), res)
+                            && depth < 8 {
                                 do_form(doc, res, nm, gs.ctm, depth, cache, runs, rules, refusal);
                             }
-                        }
                     }
                     "TJ" => {
                         if let Some(Tok::Arr(items)) = stack.last() {
@@ -1705,15 +1685,14 @@ fn do_form(
         Err(_) => return,
     };
     let mut m = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
-    if let Some(Obj::Array(a)) = stream.dict.get("Matrix") {
-        if a.len() == 6 {
+    if let Some(Obj::Array(a)) = stream.dict.get("Matrix")
+        && a.len() == 6 {
             for (k, v) in a.iter().enumerate() {
                 if let Some(f) = acc::num(v) {
                     m[k] = f;
                 }
             }
         }
-    }
     let own = stream.dict.get("Resources").and_then(|o| acc::deref_dict(doc, o));
     let mut merged = res.clone();
     if let Some(own) = own {
@@ -1730,8 +1709,8 @@ fn xform(x: f32, y: f32, ctm: [f32; 6]) -> (f32, f32) {
 
 fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f32, adv: f32) {
     if text.trim().is_empty() {
-        if !text.is_empty() {
-            if let Some(last) = out.last_mut() {
+        if !text.is_empty()
+            && let Some(last) = out.last_mut() {
                 
                 let (bx, by) = xform(tm[4], tm[5], ctm);
                 let tol = (last.size * 0.35).max(1.0);
@@ -1747,7 +1726,6 @@ fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f
                     last.blank_after = true;
                 }
             }
-        }
         return;
     }
     let (x, y) = xform(tm[4], tm[5], ctm);
@@ -2001,15 +1979,14 @@ fn page_size(doc: &Pdf, page: &RawPage) -> (f32, f32) {
     let boxv = crate::pdf_page_images::inherited(doc, &page.dict, "CropBox")
         .or_else(|| crate::pdf_page_images::inherited(doc, &page.dict, "MediaBox"));
     let mut b = [0.0f32, 0.0, 612.0, 792.0];
-    if let Some(Obj::Array(a)) = boxv {
-        if a.len() == 4 {
+    if let Some(Obj::Array(a)) = boxv
+        && a.len() == 4 {
             for (k, v) in a.iter().enumerate() {
                 if let Some(f) = acc::num(v) {
                     b[k] = f;
                 }
             }
         }
-    }
     ((b[2] - b[0]).abs(), (b[3] - b[1]).abs())
 }
 
