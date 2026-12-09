@@ -25,7 +25,7 @@ pub fn concat(parts: &[String], out: &str) -> Res<u64> {
             f.write_all(&b).map_err(|e| format!("assemble: {out}: {e}"))?;
         }
         Ok(())
-    })
+    }, crate::util::Stop::NONE)
     .map_err(crate::base::refusal::Refusal::write_failed)?;
     Ok(total)
 }

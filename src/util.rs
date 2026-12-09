@@ -200,8 +200,33 @@ fn marked_read_only(p: &std::fs::Permissions) -> bool {
     p.readonly()
 }
 
+/// How much of a body a write takes, and whether it stops before the file is
+/// given its name.
+///
+/// The shipped binary always passes `Stop::NONE`: this is the parameter the
+/// tests that prove "the whole file or nothing" drive, so that they exercise
+/// the write every save goes through instead of a copy of it made for tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stop {
+    /// Write only this many bytes of the body, or all of it.
+    pub after: Option<usize>,
+    /// Leave the process before the temporary file is given its name.
+    pub exit_before_rename: bool,
+}
+
+impl Stop {
+    /// A write that is not stopped.
+    pub const NONE: Stop = Stop { after: None, exit_before_rename: false };
+
+    /// A write that takes `after` bytes of the body and then stops before the
+    /// rename, which is the state a save interrupted part way leaves behind.
+    pub const fn part_way(after: usize) -> Stop {
+        Stop { after: Some(after), exit_before_rename: true }
+    }
+}
+
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
-    write_atomic_with(path, |f| body_of(path, bytes, f))
+    write_atomic_with(path, |f| body_of(path, bytes, f, Stop::NONE), Stop::NONE)
 }
 
 /// Write a new file at `path`, and never over one that is already there.
@@ -223,32 +248,30 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Res<()> {
 /// keeps the link inside one filesystem. Moving the temporary file to a shared
 /// directory later would make every write fail at the link.
 pub fn write_new(path: &str, bytes: &[u8]) -> Res<()> {
-    write_new_with(path, |f| body_of(path, bytes, f))
+    write_new_with(path, |f| body_of(path, bytes, f, Stop::NONE), Stop::NONE)
 }
 
-fn body_of(path: &str, bytes: &[u8], f: &mut std::fs::File) -> Res<()> {
+/// The same write as `write_new`, stopped where the caller says.
+pub fn write_new_stopped(path: &str, bytes: &[u8], stop: Stop) -> Res<()> {
+    write_new_with(path, |f| body_of(path, bytes, f, stop), stop)
+}
+
+fn body_of(path: &str, bytes: &[u8], f: &mut std::fs::File, stop: Stop) -> Res<()> {
     use std::io::Write;
-    let stop = std::env::var("SIGHA_WRITE_STOP_AFTER").ok().and_then(|v| v.parse::<usize>().ok());
-    let body = match stop {
+    let body = match stop.after {
         Some(k) if k < bytes.len() => &bytes[..k],
         _ => bytes,
     };
     f.write_all(body).map_err(|e| format!("{}: {}", path, e))
 }
 
-pub fn crash_point_before_rename() {
-    if std::env::var("SIGHA_WRITE_STOP_AFTER").is_ok() {
-        std::process::exit(70);
-    }
-}
-
-pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
-    write_landing(path, body, Landing::Replace, &link_files)
+pub fn write_atomic_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>, stop: Stop) -> Res<()> {
+    write_landing(path, body, Landing::Replace, &link_files, stop)
 }
 
 /// The same write as `write_atomic_with`, landing without replacing anything.
-pub fn write_new_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>) -> Res<()> {
-    write_landing(path, body, Landing::Fresh, &link_files)
+pub fn write_new_with(path: &str, body: impl FnOnce(&mut std::fs::File) -> Res<()>, stop: Stop) -> Res<()> {
+    write_landing(path, body, Landing::Fresh, &link_files, stop)
 }
 
 /// The same as `write_new_with`, with the landing handed in.
@@ -262,7 +285,7 @@ fn write_new_with_link<F>(path: &str, body: impl FnOnce(&mut std::fs::File) -> R
 where
     F: for<'a, 'b> Fn(&'a std::path::Path, &'b std::path::Path) -> std::io::Result<()>,
 {
-    write_landing(path, body, Landing::Fresh, link)
+    write_landing(path, body, Landing::Fresh, link, Stop::NONE)
 }
 
 /// The landing a filesystem with links gets: a hard link from the temporary
@@ -380,6 +403,7 @@ fn write_landing<F>(
     body: impl FnOnce(&mut std::fs::File) -> Res<()>,
     landing: Landing,
     link: &F,
+    stop: Stop,
 ) -> Res<()>
 where
     F: for<'a, 'b> Fn(&'a std::path::Path, &'b std::path::Path) -> std::io::Result<()>,
@@ -425,7 +449,9 @@ where
         }
         
         drop(f);
-        crash_point_before_rename();
+        if stop.exit_before_rename {
+            std::process::exit(70);
+        }
         if matches!(landing, Landing::Replace) {
             return match std::fs::rename(&tmp, p) {
                 Ok(()) => {
@@ -1292,7 +1318,7 @@ mod tests {
             f.write_all(b"bytes").map_err(|e| e.to_string())?;
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555))
                 .map_err(|e| e.to_string())
-        })
+        }, Stop::NONE)
         .expect_err("a landing the filesystem refuses must not report success");
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
         assert!(err.contains("nothing was written"), "{err}");
