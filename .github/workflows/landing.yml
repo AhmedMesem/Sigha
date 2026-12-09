@@ -127,6 +127,12 @@ jobs:
           # every artifact carries NOTICE: item 1 of it is data compiled into this binary
           install -m 644 NOTICE dist/NOTICE
           install -m 644 LICENSE dist/LICENSE
+          # the faces the window and the document path draw with when the machine has
+          # none of its own. Staged once, like the binary, so the four packages cannot
+          # disagree about which fonts they carry.
+          install -d dist/assets/fonts dist/assets/fonts/LICENSES
+          install -m 644 assets/fonts/*.ttf dist/assets/fonts/
+          install -m 644 assets/fonts/LICENSES/*.txt dist/assets/fonts/LICENSES/
           cat > dist/sigha.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -151,7 +157,7 @@ jobs:
           # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
           # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
           # own working files are not part of it.
-          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE
+          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE assets
           tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
 
       - name: .deb
@@ -164,6 +170,11 @@ jobs:
           install -m 644 dist/sigha.desktop "$root/usr/share/applications/sigha.desktop"
           install -m 644 LICENSE "$root/usr/share/doc/sigha/copyright"
           install -m 644 NOTICE "$root/usr/share/doc/sigha/NOTICE"
+          # /usr/share/sigha/assets is the third place the resolver looks (src/util.rs),
+          # after $FILECONV_ASSETS and the copy beside the binary
+          install -d "$root/usr/share/sigha/assets/fonts" "$root/usr/share/doc/sigha/font-licences"
+          install -m 644 assets/fonts/*.ttf "$root/usr/share/sigha/assets/fonts/"
+          install -m 644 assets/fonts/LICENSES/*.txt "$root/usr/share/doc/sigha/font-licences/"
           for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$root/usr/share/icons/hicolor/$s/apps"
             install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$root/usr/share/icons/hicolor/$s/apps/sigha.png"
@@ -222,6 +233,9 @@ jobs:
           install -m 644 $PWD/dist/sigha.desktop %{buildroot}/usr/share/applications/sigha.desktop
           install -m 644 $PWD/LICENSE %{buildroot}/usr/share/doc/sigha/copyright
           install -m 644 $PWD/NOTICE %{buildroot}/usr/share/doc/sigha/NOTICE
+          install -d %{buildroot}/usr/share/sigha/assets/fonts %{buildroot}/usr/share/doc/sigha/font-licences
+          install -m 644 $PWD/assets/fonts/*.ttf %{buildroot}/usr/share/sigha/assets/fonts/
+          install -m 644 $PWD/assets/fonts/LICENSES/*.txt %{buildroot}/usr/share/doc/sigha/font-licences/
           for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d %{buildroot}/usr/share/icons/hicolor/\$s/apps
             install -m 644 $PWD/assets/icons/hicolor/\$s/apps/sigha.png %{buildroot}/usr/share/icons/hicolor/\$s/apps/sigha.png
@@ -232,6 +246,8 @@ jobs:
           /usr/share/icons/hicolor/*/apps/sigha.png
           /usr/share/doc/sigha/copyright
           /usr/share/doc/sigha/NOTICE
+          /usr/share/sigha/assets/fonts/*.ttf
+          /usr/share/doc/sigha/font-licences/*.txt
           EOF
           sed -i 's/^          //' "$top/SPECS/sigha.spec"
           rpmbuild -bb --define "_topdir $top" "$top/SPECS/sigha.spec"
@@ -272,6 +288,9 @@ jobs:
           install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
           install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
           install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
+          install -d "$appdir/usr/share/sigha/assets/fonts" "$appdir/usr/share/doc/sigha/font-licences"
+          install -m 644 assets/fonts/*.ttf "$appdir/usr/share/sigha/assets/fonts/"
+          install -m 644 assets/fonts/LICENSES/*.txt "$appdir/usr/share/doc/sigha/font-licences/"
           for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$appdir/usr/share/icons/hicolor/$s/apps"
             install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$appdir/usr/share/icons/hicolor/$s/apps/sigha.png"

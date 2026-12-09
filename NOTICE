@@ -50,8 +50,11 @@ in the tree is third-party.
    Files:   harness/fixtures/pdf/*-prose-cid-font-page1.pdf
    Material: each of those fixtures embeds a subset of one or two of the fonts
              named below. The subsets are inside the fixture PDFs and nowhere
-             else: this program neither uses nor ships these fonts, and no font
-             file from them is in the tree.
+             else: no font file of the ones the fixtures subset is in the tree,
+             and the program does not open them. The two families it does ship
+             are a separate item, 4 below: Liberation Sans, which is not
+             Liberation Serif, and Noto Naskh Arabic, whose file here is the
+             published 2.021 and not the subset inside a fixture.
 
      Liberation Serif      SIL Open Font License 1.1
      Noto Naskh Arabic     SIL Open Font License 1.1
@@ -69,7 +72,68 @@ in the tree is third-party.
 
    The SIL Open Font License 1.1 those fonts are published under is available
    with a FAQ at https://openfontlicense.org, and the Apache License 2.0 at
-   https://www.apache.org/licenses/LICENSE-2.0. Both are reproduced there rather
-   than here because nothing in this tree redistributes a font: what a fixture
-   carries is a subset of glyph outlines inside a PDF, which is the same shape a
-   document produced with those fonts would have.
+   https://www.apache.org/licenses/LICENSE-2.0. Both are linked rather than
+   reproduced here for these fixtures: what a fixture carries is a subset of
+   glyph outlines inside a PDF, which is the same shape a document produced with
+   those fonts would have. The fonts this tree does redistribute are item 4, and
+   their licence texts travel with them.
+
+4. Fonts shipped with the program
+   Files:   assets/fonts/NotoNaskhArabic-Regular.ttf
+            assets/fonts/NotoNaskhArabic-Bold.ttf
+            assets/fonts/LiberationSans-Regular.ttf
+            assets/fonts/LiberationSans-Bold.ttf
+            assets/fonts/DejaVuSansMono-Regular.ttf
+            assets/fonts/DejaVuSansMono-Bold.ttf
+   Material: the faces the window and the document path draw with when the
+             machine has none of its own. A tar, AppImage or exe carries them in
+             assets/fonts beside the binary; a deb or rpm installs them to
+             /usr/share/sigha/assets/fonts. The files are the published releases,
+             unmodified, and their licence texts are in assets/fonts/LICENSES.
+
+   Noto Naskh Arabic, version 2.021
+   Source:  https://github.com/notofonts/notofonts.github.io, fonts/NotoNaskhArabic/hinted/ttf/
+   sha256:  6f0a92031367b2f5a2078fe9d24f3433122b61a0bad57c423aad8f3c39aa2e6e  Regular
+           04017b0ccdd1156dcde3bc386734c1b03165261762f16a025c8afc9088ae76e9  Bold
+   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic).
+   SIL Open Font License 1.1, the text in LICENSES/LiberationSans-OFL.txt.
+
+   Liberation Sans, version 2.1.5
+   Source:  https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+   sha256:  76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8  Regular
+           788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173  Bold
+   Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Name
+   Liberation. Copyright (c) 2012 Red Hat, Inc.
+   SIL Open Font License 1.1, reproduced in full in
+   LICENSES/LiberationSans-OFL.txt; the copyright line at the head of that file
+   is this font's, and the licence body is the OFL text both fonts are under.
+
+   DejaVu Sans Mono, version 2.37
+   Source:  https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip
+   sha256:  b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582  Regular
+           bce60f1b4421acd9ea51ba6623d7024ecbe6817a953e3654df62a5e6bdf8f769  Bold
+   Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. DejaVu changes are
+   in the public domain. The Bitstream Vera licence and the public-domain
+   statement are reproduced in full in LICENSES/DejaVu.txt.
+
+   Each file's own name table was read to confirm the family, the version and the
+   licence those entries state, and each sha256 above is of the file in the tree.
+
+5. Unicode character data
+   Files:   src/shaping_data.rs, src/linebreak.rs
+   Material: joining types, canonical combining classes, the composition and
+             decomposition pairs, line-break classes, East Asian widths and the
+             extended-pictographic set, generated from the Unicode Character
+             Database. Neither file records the version or the generator that
+             produced it, so the version below is measured, not quoted.
+
+   The snapshot is Unicode 18.0.0. The line-break table agrees with
+   LineBreak.txt 18.0.0 on all 358,578 entries that file lists, with no
+   mismatch, and disagrees with LineBreak.txt 17.0.0 on 24 entries that changed
+   in 18.0, among them U+00AD, U+00B7, U+0387, U+2012, U+2013, U+FE51 and the
+   U+1F7F1..U+1F7FF block. The joining table agrees with ArabicShaping.txt 18.0.0
+   on every entry that file lists.
+
+   Copyright 1991-2026 Unicode, Inc. Unicode and the Unicode Logo are
+   registered trademarks of Unicode, Inc. in the U.S. and other countries.
+   Unicode License V3: https://www.unicode.org/license.txt
