@@ -130,12 +130,15 @@ pub struct WarningWords {
     /// the noun a language uses for eleven.
     pub text_guessed: CountWords,
     pub text_declared_empty: CountWords,
+    /// Said once per written PDF: the text is set in a face this program
+    /// carries, not in the face the document names.
+    pub face_substituted: &'static str,
     pub streams_over_limit: CountWords,
     pub streams_damaged: CountWords,
 }
 
 impl WarningWords {
-    pub const COUNT: usize = 42;
+    pub const COUNT: usize = 43;
 
     pub fn all(&self) -> [&'static str; Self::COUNT] {
         [
@@ -169,6 +172,7 @@ impl WarningWords {
             self.text_declared_empty.few,
             self.text_declared_empty.many,
             self.text_declared_empty.other,
+            self.face_substituted,
             self.streams_over_limit.zero,
             self.streams_over_limit.one,
             self.streams_over_limit.two,
@@ -228,6 +232,7 @@ pub const SLOTS: &[(&str, &[&str])] = &[
     ("container_skipped_many", &["count"]),
     ("text_guessed", &["guessed", "total"]),
     ("text_declared_empty", &["missing", "total"]),
+    ("face_substituted", &["face"]),
     ("streams_over_limit", &["count"]),
     ("streams_damaged", &["count"]),
 ];
@@ -268,6 +273,7 @@ static EN: WarningWords = WarningWords {
         "Part of the text in this file is missing: {missing} character of {total} has no character in the document itself.",
         "Part of the text in this file is missing: {missing} characters of {total} have no character in the document itself.",
     ),
+    face_substituted: "The text in this file is set in a face this program carries, not in the face the document names: {face}.",
     streams_over_limit: CountWords::two(
         "{count} content stream in this file asks for more bytes than this reader will decode, so the text on that page may be missing.",
         "{count} content streams in this file ask for more bytes than this reader will decode, so the text on those pages may be missing.",
@@ -314,6 +320,7 @@ static AR: WarningWords = WarningWords {
         many: "{missing} حرفًا من {total} مفقودة من نص هذا الملف، ولا يقابلها حرف في المستند نفسه.",
         other: "{missing} حرف من {total} مفقود من نص هذا الملف، ولا يقابله حرف في المستند نفسه.",
     },
+    face_substituted: "نص هذا الملف مكتوب بخطّ يحمله هذا البرنامج، لا بالخط الذي يسمّيه المستند: {face}.",
     // Arabic counts a hundred and more with a singular noun in the genitive,
     // which for "مجرى" is written the same as the many form; so the sentence
     // for those counts is built with the partitive "من مجاري المحتوى", and a
@@ -364,6 +371,7 @@ static DE: WarningWords = WarningWords {
         "Ein Teil des Textes in dieser Datei fehlt: {missing} Zeichen von {total} hat im Dokument selbst kein Zeichen.",
         "Ein Teil des Textes in dieser Datei fehlt: {missing} Zeichen von {total} haben im Dokument selbst kein Zeichen.",
     ),
+    face_substituted: "Der Text in dieser Datei ist in einer Schrift gesetzt, die dieses Programm mitbringt, nicht in der Schrift, die das Dokument nennt: {face}.",
     streams_over_limit: CountWords::two(
         "{count} Inhaltsstrom in dieser Datei verlangt mehr Bytes, als dieser Leser dekodiert; der Text auf diesen Seiten kann daher fehlen.",
         "{count} Inhaltsströme in dieser Datei verlangen mehr Bytes, als dieser Leser dekodiert; der Text auf diesen Seiten kann daher fehlen.",
@@ -402,6 +410,7 @@ static ES: WarningWords = WarningWords {
         "Falta parte del texto de este archivo: {missing} carácter de {total} no tiene carácter en el propio documento.",
         "Falta parte del texto de este archivo: {missing} caracteres de {total} no tienen carácter en el propio documento.",
     ),
+    face_substituted: "El texto de este archivo está compuesto con una fuente que trae este programa, no con la que nombra el documento: {face}.",
     streams_over_limit: CountWords::two(
         "{count} flujo de contenido de este archivo pide más bytes de los que este lector decodifica, así que el texto de esas páginas puede faltar.",
         "{count} flujos de contenido de este archivo piden más bytes de los que este lector decodifica, así que el texto de esas páginas puede faltar.",
@@ -440,6 +449,7 @@ static FA: WarningWords = WarningWords {
         "بخشی از متن این فایل موجود نیست: {missing} نویسه از {total} در خود سند نویسه‌ای ندارد.",
         "بخشی از متن این فایل موجود نیست: {missing} نویسه از {total} در خود سند نویسه‌ای ندارند.",
     ),
+    face_substituted: "متن این فایل با قلمی نوشته شده است که این برنامه همراه دارد، نه با قلمی که سند نام می‌برد: {face}.",
     streams_over_limit: CountWords::two(
         "{count} جریان محتوای این فایل بایت‌های بیشتری از آنچه این خواننده رمزگشایی می‌کند می‌خواهد، پس ممکن است متن آن صفحه‌ها ناقص باشد.",
         "{count} از جریان‌های محتوای این فایل بایت‌های بیشتری از آنچه این خواننده رمزگشایی می‌کند می‌خواهند، پس ممکن است متن آن صفحه‌ها ناقص باشد.",
@@ -478,6 +488,7 @@ static FR: WarningWords = WarningWords {
         "Une partie du texte de ce fichier manque : {missing} caractère sur {total} n'a pas de caractère dans le document lui-même.",
         "Une partie du texte de ce fichier manque : {missing} caractères sur {total} n'ont pas de caractère dans le document lui-même.",
     ),
+    face_substituted: "Le texte de ce fichier est composé dans une police que ce programme fournit, et non dans celle que nomme le document : {face}.",
     streams_over_limit: CountWords::two(
         "{count} flux de contenu de ce fichier demande plus d'octets que ce lecteur n'en décode ; le texte de ces pages peut donc manquer.",
         "{count} flux de contenu de ce fichier demandent plus d'octets que ce lecteur n'en décode ; le texte de ces pages peut donc manquer.",
@@ -518,6 +529,7 @@ static RU: WarningWords = WarningWords {
         "Часть текста в этом файле отсутствует: {missing} символа из {total} не имеют символа в самом документе.",
         "Часть текста в этом файле отсутствует: {missing} символов из {total} не имеют символа в самом документе.",
     ),
+    face_substituted: "Текст в этом файле набран шрифтом, который поставляет эта программа, а не тем, который называет документ: {face}.",
     streams_over_limit: CountWords {
         zero: "{count} потоков содержимого в этом файле требуют больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
         one: "{count} поток содержимого в этом файле требует больше байт, чем декодирует это средство чтения, поэтому текст на этих страницах может отсутствовать.",
@@ -558,6 +570,7 @@ static TR: WarningWords = WarningWords {
     container_skipped_many: "Bu dosyanın akış listesindeki {count} girdi okunmadı, bu yüzden bazı akışlar eksik olabilir.",
     text_guessed: CountWords::single("Bu dosyadaki metnin bir kısmı tahmin edildi: {total} karakterden {guessed} tanesi yazı tipinin tanımladığı karakterler değil."),
     text_declared_empty: CountWords::single("Bu dosyadaki metnin bir kısmı eksik: {total} karakterden {missing} tanesinin belgenin kendisinde karşılığı yok."),
+    face_substituted: "Bu dosyadaki metin, belgenin adını verdiği yazı tipiyle değil, bu programın taşıdığı bir yazı tipiyle dizildi: {face}.",
     streams_over_limit: CountWords::single("Bu dosyadaki {count} içerik akışı bu okuyucunun çözeceğinden daha fazla bayt istiyor; bu sayfalardaki metin eksik olabilir."),
     streams_damaged: CountWords::single("Bu dosyadaki {count} içerik akışı bozuk ve çözülemedi; bu sayfalardaki metin kayboldu."),
 };
@@ -592,6 +605,7 @@ static UK: WarningWords = WarningWords {
         "Частина тексту в цьому файлі відсутня: {missing} символи із {total} не мають символу в самому документі.",
         "Частина тексту в цьому файлі відсутня: {missing} символів із {total} не мають символу в самому документі.",
     ),
+    face_substituted: "Текст у цьому файлі набрано шрифтом, який постачає ця програма, а не тим, який називає документ: {face}.",
     streams_over_limit: CountWords {
         zero: "{count} потоків вмісту в цьому файлі вимагають більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
         one: "{count} потік вмісту в цьому файлі вимагає більше байтів, ніж декодує цей засіб читання, тому текст на цих сторінках може бути відсутній.",
@@ -643,6 +657,7 @@ static PT: WarningWords = WarningWords {
         "Falta parte do texto deste arquivo: {missing} caractere de {total} não tem caractere no próprio documento.",
         "Falta parte do texto deste arquivo: {missing} caracteres de {total} não têm caractere no próprio documento.",
     ),
+    face_substituted: "O texto deste arquivo foi composto com uma fonte que este programa traz, e não com a que o documento nomeia: {face}.",
     streams_over_limit: CountWords::two(
         "{count} fluxo de conteúdo neste arquivo pede mais bytes do que este leitor decodifica, então o texto dessas páginas pode estar faltando.",
         "{count} fluxos de conteúdo neste arquivo pedem mais bytes do que este leitor decodifica, então o texto dessas páginas pode estar faltando.",
@@ -700,6 +715,7 @@ pub fn render(lang: Lang, w: &W) -> String {
             t.text_declared_empty.form(form_of(lang, *missing)),
             &[("missing", missing.to_string()), ("total", total.to_string())],
         ),
+        W::FaceSubstituted { face } => fill(t.face_substituted, &[("face", face.to_string())]),
         W::StreamsOverLimit { count } => {
             fill(t.streams_over_limit.form(form_of(lang, *count)), &[("count", count.to_string())])
         }
@@ -737,6 +753,7 @@ fn forms_of(t: &WarningWords, name: &str) -> Vec<&'static str> {
         "container_skipped_many" => vec![t.container_skipped_many],
         "text_guessed" => counted(&t.text_guessed),
         "text_declared_empty" => counted(&t.text_declared_empty),
+        "face_substituted" => vec![t.face_substituted],
         "streams_over_limit" => counted(&t.streams_over_limit),
         "streams_damaged" => counted(&t.streams_damaged),
         _ => Vec::new(),
@@ -779,6 +796,7 @@ mod tests {
             W::ContainerNote { issue: CI::Skipped, count: 7 },
             W::TextGuessed { guessed: 12, total: 34 },
             W::TextDeclaredEmpty { missing: 12, total: 34 },
+            W::FaceSubstituted { face: "LiberationSans, NotoNaskhArabic".to_string() },
             W::StreamsOverLimit { count: 2 },
             W::StreamsDamaged { count: 1 },
         ]

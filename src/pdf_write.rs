@@ -1445,6 +1445,14 @@ pub fn render(doc: &Doc, out: &str) -> Res<Report> {
 pub struct Report {
     
     pub pictures_replaced: Vec<sigha_formats::warn::ReplacedPicture>,
+
+    /// The faces the text was actually drawn with, by PostScript name, in the
+    /// order the slots are tried. A PDF this program writes is always set in a
+    /// face this program carries - never in the face the source document names,
+    /// because a source that names a face rarely carries it and this program
+    /// resolves a face by script, not by name - so the route can say which
+    /// faces the document came out in.
+    pub faces: Vec<String>,
 }
 
 pub fn render_allowing_missing(doc: &Doc, out: &str) -> Res<Report> {
@@ -1557,7 +1565,15 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     if r.is_ok() {
         crate::progress::set(1.0, crate::progress::Stage::Assembling);
     }
-    let report = Report { pictures_replaced: std::mem::take(&mut ctx.replaced) };
+    let report = Report {
+        pictures_replaced: std::mem::take(&mut ctx.replaced),
+        faces: fonts
+            .f
+            .iter()
+            .filter(|f| !f.used.is_empty())
+            .map(|f| f.ps_name.clone())
+            .collect(),
+    };
     if let Some(t0) = t0 {
         let t_all = t0.elapsed().as_secs_f64() * 1000.0;
         if std::env::var_os("SIGHA_PDF_VERBOSE_PROF").is_some() {
@@ -1783,6 +1799,30 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The route says which faces a written PDF's text came out in, so the
+    /// report has to carry them: the faces actually drawn with, not the four the
+    /// writer loads.
+    #[test]
+    fn the_report_names_the_faces_the_text_came_out_in() {
+        let mut doc = Doc::default();
+        doc.blocks.push(Block::Para(vec![Inline::new("a line of latin text")]));
+        let dir = std::env::temp_dir().join(format!("sigha-pdf-faces-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp directory");
+        let out = dir.join("faces.pdf");
+        let report = render(&doc, &out.to_string_lossy()).expect("the document writes");
+        assert!(
+            report.faces.iter().any(|f| f.contains("Liberation")),
+            "the face the text was set in is named: {:?}",
+            report.faces
+        );
+        assert!(
+            !report.faces.iter().any(|f| f.contains("Naskh")),
+            "a latin document does not name the arabic face it never drew with: {:?}",
+            report.faces
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn baselines(doc: &Doc) -> Vec<f32> {
         let fonts = Fonts::load().expect("a face for each slot");

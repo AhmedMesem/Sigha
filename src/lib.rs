@@ -1641,6 +1641,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         };
                         doc_warnings.push(w);
                     }
+                    // A format that names faces comes out in faces this program
+                    // carries, not in the ones it names, because the file does
+                    // not carry them and this program picks a face by script
+                    // rather than by name. Said, so a person comparing the two
+                    // documents knows why the letters look different; a plain
+                    // text source names no face and has nothing to say here.
+                    if !report.faces.is_empty() && names_faces(ik) {
+                        doc_warnings.push(sigha_formats::warn::Warning::FaceSubstituted {
+                            face: report.faces.join(", "),
+                        });
+                    }
                 }
                 DocWriter::Docx => docx_write::write(&doc, &out).map_err(Refusal::write_failed)?,
                 DocWriter::Odt => odt_write::write(&doc, &out).map_err(Refusal::write_failed)?,
@@ -1838,6 +1849,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         }
     crate::prof::report();
     result.map(|line| Outcome { line, typed: typed_out, repaired: text_note, warnings: doc_warnings })
+}
+
+/// Whether a source format names the faces its text is set in. A format that
+/// does has a face to lose when the PDF writer sets the text in its own; plain
+/// text has none, and a note about a substituted face there would be noise
+/// about nothing.
+fn names_faces(kind: &str) -> bool {
+    matches!(
+        kind,
+        "docx" | "odt" | "rtf" | "epub" | "pdf" | "pptx" | "xlsx" | "html"
+    )
 }
 
 fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusal> {
