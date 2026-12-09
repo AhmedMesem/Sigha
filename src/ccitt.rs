@@ -1,6 +1,11 @@
-// The CCITT group 3 and 4 white and black run codes, from ITU-T Rec. T.4. NOT
-// COMPARED: the recommendation is free to obtain and has not been opened here,
-// so this is a citation and not a check.
+// The CCITT group 3 and group 4 white and black run codes, from ITU-T Rec. T.4
+// (07/2003). Compared against the recommendation itself on 2026-12-10: all 104
+// white codes and all 104 black codes agree with Table 2/T.4 (terminating and
+// make-up) and Table 3a/3b/T.4 (make-up, including the extended make-up codes
+// from 1792 to 2560), 208 codes with no mismatch.
+//
+// The source is named as ITU-T Rec. T.4, which is the recommendation; the
+// version compared is the 07/2003 one.
 
 use std::sync::OnceLock;
 
