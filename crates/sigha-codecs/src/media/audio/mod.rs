@@ -492,6 +492,12 @@ fn avi_source(d: &[u8]) -> Result<Box<dyn Source>> {
     if a.sample_rate == 0 || a.channels == 0 {
         return err("avi: the sound track states no sample rate or no channels");
     }
+    // Policy, decided deliberately: an AAC track in AVI keeps its encoder's
+    // 1,024-sample delay, because AVI states no edit list and the reference
+    // decoder keeps it too - measured, 90,112 samples from both on
+    // fixtures/audio/chirp_aac.avi. We match the reference rather than being
+    // more correct than the ecosystem, so a file written by someone else sounds
+    // the same in both. Do not "fix" this to trim where the reference does not.
     match a.format_tag {
         0x0055 => {
             let mut all = Vec::new();
@@ -1219,6 +1225,89 @@ mod fuzz_regression_audio_97 {
                     "the refusal names what is wrong: {m}"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod chirp_offsets {
+    use super::*;
+
+    fn path(name: &str) -> String {
+        format!("{}/../../fixtures/audio/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn wav_samples(name: &str) -> Vec<i32> {
+        let b = read_file(&path(name)).expect("the fixture reads");
+        int_samples(&b).expect("it is integer PCM").to_vec()
+    }
+
+    fn decode(name: &str) -> Vec<i32> {
+        let mut s = open_source(&path(name)).expect("the fixture converts");
+        let mut out = Vec::new();
+        let mut buf: Vec<i32> = Vec::new();
+        loop {
+            let n = s.read_block(&mut buf, 4096).expect("it reads");
+            if n == 0 { break; }
+            out.extend_from_slice(&buf);
+        }
+        out
+    }
+
+    /// Where our decode of `a` sits against `b`: the offset that minimises the
+    /// squared difference. The source is a chirp, so this has one minimum; over
+    /// a periodic tone it would have one every period and prove nothing.
+    fn best_offset(a: &[i32], b: &[i32], span: isize) -> isize {
+        let mut best = (f64::INFINITY, 0isize);
+        for off in -span..=span {
+            let mut s = 0f64;
+            let mut c = 0f64;
+            let mut i = 0usize;
+            while i < a.len() {
+                let j = i as isize + off;
+                if j >= 0 && (j as usize) < b.len() {
+                    let d = (a[i] - b[j as usize]) as f64;
+                    s += d * d;
+                    c += 1.0;
+                }
+                i += 7;
+            }
+            if c > 0.0 && s / c < best.0 { best = (s / c, off); }
+        }
+        best.1
+    }
+
+    /// Four files, one encoder each, measured against the chirp they came from.
+    ///
+    /// The count and the signed offset are both asserted, because an offset can
+    /// be right by coincidence when two wrong lengths cancel.
+    ///
+    ///   chirp_tagged.mp3  88,200 samples, offset     0  - the LAME tag states the
+    ///                                                    delay, so both are trimmed
+    ///   chirp_mp3.avi     89,327 samples, offset  -576  - bare frames, no tag: the
+    ///                                                    encoder's 576 is kept, the
+    ///                                                    decoder's own 529 skipped
+    ///   chirp_aac.avi     90,112 samples, offset -1,024 - no edit list: the AAC
+    ///                                                    encoder's delay is kept
+    ///   chirp_aac.mp4     88,200 samples, offset     0  - the edit list states it
+    ///
+    /// The AAC-in-AVI row is the one that needs the reference beside it: the
+    /// reference decoder produces 90,112 samples on the same file, identical to
+    /// ours to one 16-bit step, so the 1,024 is the format's behaviour and not
+    /// ours. That is why avi_source keeps it, and the comment there says so.
+    #[test]
+    fn the_four_chirp_fixtures_land_where_the_container_says() {
+        let src = wav_samples("chirp.wav");
+        assert_eq!(src.len(), 88_200, "the source is two seconds at 44.1 kHz");
+        for (name, frames, offset) in [
+            ("chirp_tagged.mp3", 88_200usize, 0isize),
+            ("chirp_mp3.avi", 89_327, -576),
+            ("chirp_aac.avi", 90_112, -1_024),
+            ("chirp_aac.mp4", 88_200, 0),
+        ] {
+            let out = decode(name);
+            assert_eq!(out.len(), frames, "{name}: sample count");
+            assert_eq!(best_offset(&out, &src, 3_000), offset, "{name}: offset against the source");
         }
     }
 }

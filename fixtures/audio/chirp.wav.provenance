@@ -1,0 +1,11 @@
+chirp.wav: the source every audio offset measurement is taken against. Not
+made by the external tool - our own harness computes it:
+
+  cargo run -p harness --bin make_chirp -- fixtures/audio/chirp.wav
+
+Mono 44.1 kHz 16-bit, two seconds, 88,200 samples, sweeping 100 Hz to 8 kHz.
+Committed rather than regenerated at test time so a test can read it without
+the harness crate, and so the samples a measurement was taken against cannot
+change under it. Why a chirp rather than a tone: a 441 Hz tone repeats every
+100 samples, so a sliding correlation ties at every multiple of 100 and cannot
+tell 576 from 476. The chirp gives a correlation one minimum.
