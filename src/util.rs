@@ -700,8 +700,33 @@ pub fn asset_dir(rel: &str) -> Option<String> {
 }
 
 pub fn asset(rel: &str) -> Option<String> {
+    let exe = std::env::current_exe().ok();
+    let env = std::env::var("FILECONV_ASSETS").ok();
+    asset_candidates(rel, exe.as_deref(), env.as_deref())
+        .into_iter()
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+/// The places `asset` looks, in the order it looks at them.
+///
+/// The order is deliberate and should not be rearranged: a portable build (the tar, the
+/// AppImage, the Windows exe) carries its own `assets` beside the binary, so the copy next
+/// to the executable must win over anything installed on the machine - a portable build
+/// shadowed by a system copy would run with fonts its author never chose. A packaged
+/// install has no `assets` beside /usr/bin/sigha, which is what the two share directories
+/// are for. The working directory comes last so a stray `assets` in whatever directory a
+/// user happened to run from cannot shadow either of those.
+pub(crate) fn asset_candidates(
+    rel: &str,
+    exe: Option<&std::path::Path>,
+    env: Option<&str>,
+) -> Vec<std::path::PathBuf> {
     let mut cands: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(md) = env {
+        cands.push(std::path::PathBuf::from(md).join(rel));
+    }
+    if let Some(exe) = exe {
         if let Some(d) = exe.parent() {
             cands.push(d.join("assets").join(rel));
             let mut cur = Some(d);
@@ -716,14 +741,10 @@ pub fn asset(rel: &str) -> Option<String> {
             }
         }
     }
+    cands.push(std::path::PathBuf::from("/usr/share/sigha/assets").join(rel));
+    cands.push(std::path::PathBuf::from("/usr/local/share/sigha/assets").join(rel));
     cands.push(std::path::PathBuf::from("assets").join(rel));
-    if let Ok(md) = std::env::var("FILECONV_ASSETS") {
-        cands.insert(0, std::path::PathBuf::from(md).join(rel));
-    }
     cands
-        .into_iter()
-        .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().to_string())
 }
 
 pub fn temp_dir() -> String {
@@ -1331,5 +1352,36 @@ mod tests {
             "a refused landing leaves nothing at the name"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod asset_order_tests {
+    use super::*;
+
+    #[test]
+    fn the_candidate_order_keeps_a_portable_build_ahead_of_an_installed_one() {
+        let c = asset_candidates(
+            "fonts/NotoNaskhArabic-Regular.ttf",
+            Some(std::path::Path::new("/opt/sigha/bin/sigha")),
+            Some("/custom"),
+        );
+        let s: Vec<String> = c.iter().map(|p| p.to_string_lossy().to_string()).collect();
+        assert_eq!(s[0], "/custom/fonts/NotoNaskhArabic-Regular.ttf", "the environment override comes first");
+        assert_eq!(s[1], "/opt/sigha/bin/assets/fonts/NotoNaskhArabic-Regular.ttf", "the copy beside the binary comes second");
+        let share = s
+            .iter()
+            .position(|p| p == "/usr/share/sigha/assets/fonts/NotoNaskhArabic-Regular.ttf")
+            .expect("the installed share directory must be searched");
+        assert!(
+            s.contains(&"/usr/local/share/sigha/assets/fonts/NotoNaskhArabic-Regular.ttf".to_string()),
+            "a local install must be searched: {s:?}"
+        );
+        let cwd = s
+            .iter()
+            .position(|p| p == "assets/fonts/NotoNaskhArabic-Regular.ttf")
+            .expect("the working directory is still searched, last");
+        assert!(share < cwd, "the share directory is looked in before the working directory: {s:?}");
+        assert_eq!(s.last().unwrap(), "assets/fonts/NotoNaskhArabic-Regular.ttf", "the working directory is last");
     }
 }
