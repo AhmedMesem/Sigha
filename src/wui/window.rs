@@ -1430,7 +1430,14 @@ impl Shell {
             self.leaving("close requested by the window manager");
             return true;
         }
-        self.input_flight.event(Instant::now(), crate::wui::x11::last_server_ms());
+        // The X11 backend stamps each event with the server's own clock. A
+        // backend without that stamp reports zero, and the flight recorder
+        // then measures from the local clock alone.
+        #[cfg(target_os = "linux")]
+        let server_ms = crate::wui::x11::last_server_ms();
+        #[cfg(not(target_os = "linux"))]
+        let server_ms = 0;
+        self.input_flight.event(Instant::now(), server_ms);
         
         if let Event::Modifiers { ctrl, .. } = &ev {
             self.ctrl = *ctrl;
