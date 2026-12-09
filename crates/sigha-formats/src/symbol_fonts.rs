@@ -1,3 +1,9 @@
+// Where the mappings below come from is not recorded anywhere in this tree and
+// nobody has established it. That is the gap this header exists to name: the
+// fonts are proprietary and never bundled, so the codes are a fact about them
+// rather than something licensed, but a fact still needs a source before the
+// next person can check it. Nothing here has been compared against anything.
+
 //! Word's symbol fonts, read as the characters they draw.
 //!
 //! A run set in Symbol, Wingdings, Wingdings 2, Wingdings 3 or Webdings carries that font's own

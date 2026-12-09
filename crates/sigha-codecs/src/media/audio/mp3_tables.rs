@@ -1,4 +1,10 @@
 #![allow(clippy::all, dead_code)]
+
+// Scale-factor band indices, from the format's own tables in ISO/IEC 11172-3.
+// NOT COMPARED: that standard has not been obtained. The format requires these
+// values, so an alternative source has to be found before this table can be
+// called verified.
+
 pub const SCALE_FACTOR_BAND_INDICES: [([u32; 23], [u32; 14]); 9] = [
     
     (

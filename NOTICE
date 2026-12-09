@@ -149,7 +149,10 @@ generated from.
 
 5. Unicode character data
    Files:   src/shaping_data.rs, src/linebreak.rs
-   Date added: 2026-12-09, in ebb62bc
+            crates/sigha-base/src/bidi_data.rs
+            crates/sigha-base/src/presentation_data.rs
+   Date added: 2026-12-09, in ebb62bc; the two sigha-base files on 2026-12-10,
+             after this item was found to name only two of the four
    Material: joining types, canonical combining classes, the composition and
              decomposition pairs, line-break classes, East Asian widths and the
              extended-pictographic set, generated from the Unicode Character
@@ -162,6 +165,14 @@ generated from.
    in 18.0, among them U+00AD, U+00B7, U+0387, U+2012, U+2013, U+FE51 and the
    U+1F7F1..U+1F7FF block. The joining table agrees with ArabicShaping.txt 18.0.0
    on every entry that file lists.
+
+   The two files added on 2026-12-10 carry bidi classes, mirror pairs, bracket
+   pairs and the Arabic presentation forms' decompositions, and their versions
+   are measured the same way. bidi_data.rs agrees with DerivedBidiClass.txt
+   18.0.0 on all 18,794 code points it lists (766 ranges, no mismatch), with
+   BidiMirroring.txt 18.0.0 on all 438 pairs, and with BidiBrackets.txt 18.0.0
+   on all 130 entries including which side is open. presentation_data.rs agrees
+   with UnicodeData.txt 18.0.0 on all 731 decompositions it carries.
 
    Copyright 1991-2026 Unicode, Inc. Unicode and the Unicode Logo are
    registered trademarks of Unicode, Inc. in the U.S. and other countries.
@@ -244,6 +255,61 @@ generated from.
             MIT text. The file's header also says what nobody has checked: no
             value in it has been compared against the published standard,
             because there is no copy of the standard on this machine.
+9. Adobe Glyph List, and the two 8-bit encodings beside it
+   File:    crates/sigha-base/src/glyph_data.rs
+   Date added: 2026-12-10, in this commit
+   Material: three tables, from three places, each compared back to its own
+             source on 2026-12-10.
+
+             AGL        the Adobe Glyph List, glyphlist.txt. 3,873 names, all
+                        3,873 agreeing with that file. It lists 4,200
+                        single-code-point names; the 327 not here are the
+                        afii... set.
+             STANDARD   the PDF standard encoding, ISO 32000-1 Annex D. Not
+                        compared: there is no copy of the standard in the tree,
+                        so this one is cited and unchecked.
+             MACROMAN   Apple's Mac OS Roman. 254 of 256 bytes agree with the
+                        mapping Python's mac_roman codec carries; the two that
+                        differ are the pair the Euro revision moved, 0xBD and
+                        0xDB, with both values written in the file's header.
+                        Control bytes map to U+0000 by a decision of that file.
+
+   Copyright 2002-2019 Adobe (http://www.adobe.com/).
+
+   The terms for the glyph list, quoted in full and unmodified because a
+   redistribution in binary form has to carry them in its documentation, and
+   this data is in the binary:
+
+     Redistribution and use in source and binary forms, with or without
+     modification, are permitted provided that the following conditions are met:
+
+     Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+
+     Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+     Neither the name of Adobe nor the names of its contributors may be used to
+     endorse or promote products derived from this software without specific
+     prior written permission.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+     AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+     IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+     ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+     LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+     CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+     SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+     INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+     CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+     ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+     POSSIBILITY OF SUCH DAMAGE.
+
+   The Mac Roman table is the encoding's own mapping, published by Apple as a
+   fact about the encoding; no text of Apple's travels with it. The PDF standard
+   encoding is a table in a standard, cited above rather than copied from a
+   document this tree holds.
 
 Licence texts
 =============

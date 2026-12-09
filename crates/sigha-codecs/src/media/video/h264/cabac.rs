@@ -1,3 +1,7 @@
+// The H.264 CABAC range tables, Tables 9-44 and 9-45 of ITU-T Rec. H.264. The
+// first three rows of RANGE_TAB_LPS were compared by value on 2026-12-10 and
+// agree; the remaining rows are cited and not yet compared.
+
 use super::nal::Rbsp;
 use crate::media::util::{err, Result};
 

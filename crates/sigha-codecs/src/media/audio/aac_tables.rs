@@ -1,3 +1,8 @@
+// The AAC Huffman codebooks, from the format's own tables in ISO/IEC 14496-3.
+// NOT COMPARED: that standard has not been obtained, so nothing here has been
+// checked against it. The format requires these values, so an alternative
+// source has to be found before this table can be called verified.
+
 pub fn book(n: usize) -> &'static [(u8, u16)] {
     match n {
         1 => &HCOD1,

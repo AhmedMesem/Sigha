@@ -1,3 +1,8 @@
+// The MPEG-4 Part 2 coefficient VLC tables, from ISO/IEC 14496-2. NOT
+// COMPARED: that standard has not been obtained. The format requires these
+// values, so an alternative source has to be found before this table can be
+// called verified.
+
 pub const TCOEF_INTRA: &[(u32, u8, u8, u8, u16)] = &[
     (0b10, 2, 0, 0, 1),
     (0b0111, 4, 1, 0, 1),

@@ -1,3 +1,10 @@
+// Unicode character data: joining types, canonical combining classes, the
+// composition and decomposition pairs, East Asian widths. Generated from the
+// Unicode Character Database; NOTICE item 5 records the version as measured,
+// not quoted, and names the 24 line-break entries that moved in 18.0.
+//
+// Every table here was compared back to the UCD files on 2026-12-09.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoiningType {
     U,
