@@ -960,3 +960,36 @@ mod avi_sound_tests {
         assert!(e.contains("position"), "the refusal names the rule: {e}");
     }
 }
+
+#[cfg(test)]
+mod fuzz_regression_audio_97 {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    /// audio--97: the file the gate's sweep saved, where the LPC predictor
+    /// multiplied a coefficient by a sample with plain arithmetic and the
+    /// product went past 64 bits - a panic in a debug build and a wrapped
+    /// sample in a release one. The arithmetic is checked now, so these exact
+    /// bytes have to come back as a refusal that says what is wrong; the
+    /// sentence is the test, because a refusal that comes back empty tells the
+    /// user nothing.
+    #[test]
+    fn the_lpc_overflow_case_is_refused_by_name() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fuzz/regressions/audio--97.bin"
+        );
+        let bytes = std::fs::read(path).expect("the case is in the tree");
+        match read_bytes(&bytes) {
+            Ok(_) => panic!("audio--97 is a damaged FLAC and must not decode as if it were sound"),
+            Err(e) => {
+                let m = e.to_string();
+                assert!(m.contains("flac:"), "the refusal names the format: {m}");
+                assert!(
+                    m.contains("64-bit") || m.contains("damaged"),
+                    "the refusal names what is wrong: {m}"
+                );
+            }
+        }
+    }
+}

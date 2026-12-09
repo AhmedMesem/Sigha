@@ -231,7 +231,7 @@ fn subframe(r: &mut Br, out: &mut [i64], bps: u32) -> Result<()> {
             let mut co = [0i64; 32];
             for c in co.iter_mut().take(ord) { *c = r.read_signed(prec)?; }
             residual(r, out, ord)?;
-            lpc_restore(out, &co, ord, shift as u32, n);
+            lpc_restore(out, &co, ord, shift as u32, n)?;
         }
         _ => return err("flac: reserved subframe type"),
     }
@@ -239,15 +239,46 @@ fn subframe(r: &mut Br, out: &mut [i64], bps: u32) -> Result<()> {
     Ok(())
 }
 
-fn lpc_restore(out: &mut [i64], co: &[i64], ord: usize, shift: u32, n: usize) {
+/// One term of the predictor's sum, checked rather than wrapped.
+///
+/// A stream that follows the format cannot overflow 64-bit arithmetic here: the
+/// coefficients are at most fifteen bits, a sample at most thirty-two, and the
+/// order at most thirty-two, so the widest sum is under 2^50. A damaged file
+/// states whatever it likes, and in a release build a wrapped sum is a wrong
+/// sample that nothing downstream can notice: the file plays, quietly wrong. So
+/// the arithmetic is checked, and a file that overflows it is refused by name.
+/// Wrapping would be correct for the format only if the format bounded what
+/// these values may be, and it does not bound a file that is damaged.
+fn lpc_term(s: i64, c: i64, h: i64) -> Result<i64> {
+    match c.checked_mul(h).and_then(|p| s.checked_add(p)) {
+        Some(v) => Ok(v),
+        None => err(format!(
+            "flac: the LPC predictor overflows 64-bit arithmetic (coefficient {c} times sample {h}); \
+             the file is damaged, and this build refuses it rather than wrapping the arithmetic"
+        )),
+    }
+}
+
+/// The predictor's output added to the residual, checked for the same reason.
+fn lpc_add(x: i64, s: i64, shift: u32) -> Result<i64> {
+    match x.checked_add(s >> shift) {
+        Some(v) => Ok(v),
+        None => err(format!(
+            "flac: the LPC predictor overflows 64-bit arithmetic (residual {x} plus {s} >> {shift}); \
+             the file is damaged, and this build refuses it rather than wrapping the arithmetic"
+        )),
+    }
+}
+
+fn lpc_restore(out: &mut [i64], co: &[i64], ord: usize, shift: u32, n: usize) -> Result<()> {
     macro_rules! k { ($kk:expr) => {{
         let mut h = [0i64; $kk];
         h.copy_from_slice(&out[..$kk]);
         for x in out[$kk..n].iter_mut() {
             let mut s = 0i64;
             let mut j = 0;
-            while j < $kk { s += co[j] * h[$kk - 1 - j]; j += 1; }
-            let v = *x + (s >> shift);
+            while j < $kk { s = lpc_term(s, co[j], h[$kk - 1 - j])?; j += 1; }
+            let v = lpc_add(*x, s, shift)?;
             *x = v;
             h.rotate_left(1);
             h[$kk - 1] = v;
@@ -261,14 +292,15 @@ fn lpc_restore(out: &mut [i64], co: &[i64], ord: usize, shift: u32, n: usize) {
             for j in 0..ord { h[j] = out[ord - 1 - j]; }
             for x in out[ord..n].iter_mut() {
                 let mut s = 0i64;
-                for (c, hv) in co[..ord].iter().zip(h[..ord].iter()) { s += c * hv; }
-                let v = *x + (s >> shift);
+                for (c, hv) in co[..ord].iter().zip(h[..ord].iter()) { s = lpc_term(s, *c, *hv)?; }
+                let v = lpc_add(*x, s, shift)?;
                 *x = v;
                 h.copy_within(0..ord - 1, 1);
                 h[0] = v;
             }
         }
     }
+    Ok(())
 }
 
 fn residual(r: &mut Br, out: &mut [i64], ord: usize) -> Result<()> {
