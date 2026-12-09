@@ -998,6 +998,7 @@ impl Vorbis {
             info: Info { channels, rate, bs0, bs1 },
             imdct: [Imdct::new(bs0 / 2), Imdct::new(bs1 / 2)],
             setup,
+        
         })
     }
 
@@ -1014,6 +1015,7 @@ impl Vorbis {
                 last_granule = Some(g);
             }
             self.decode_one(&pkt.data, &mut prev, &mut out, index == 0)?;
+
         }
         let total = match last_granule {
             Some(g) => (g as usize).min(out[0].len()),
