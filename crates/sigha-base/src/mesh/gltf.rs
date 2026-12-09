@@ -132,7 +132,14 @@ fn list<'a>(j: &'a Value, k: &str) -> &'a [Value] {
     j.get(k).and_then(|v| v.arr()).unwrap_or(&[])
 }
 
-const MAX_ZERO_ACCESSOR_ELEMS: usize = 1 << 28;
+/// An accessor with no bufferView is all zeros and costs nothing in the file, so
+/// its count is the only thing that limits what it allocates.
+const MAX_ZERO_ACCESSOR_ELEMS: usize = 4_194_304;
+/// Nodes visited walking one scene. A node may be listed as a child by many
+/// parents, so the walk can expand without bound from a few hundred bytes.
+const MAX_NODE_VISITS: usize = 65_536;
+/// Triangles, and separately vertices, summed over every instance of every mesh.
+const MAX_INSTANCED: usize = 16_777_216;
 
 fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str) -> Result<(Vec<f64>, usize, usize), Error> {
     let acc = list(&doc.j, "accessors").get(ai).ok_or_else(|| mal(loc, format!("accessor {} does not exist", ai)))?;
@@ -168,7 +175,7 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
             let cap = count
                 .checked_mul(n)
                 .filter(|c| *c <= MAX_ZERO_ACCESSOR_ELEMS)
-                .ok_or_else(|| mal(loc, format!("accessor {} declares {} elements with no bufferView", ai, count)))?;
+                .ok_or_else(|| mal(loc, format!("accessor {} has no bufferView and declares {} elements; the limit for an accessor with no bufferView is {}", ai, count, MAX_ZERO_ACCESSOR_ELEMS)))?;
             return Ok((vec![0.0; cap], count, n));
         }
         Some(v) => v.usize().ok_or_else(|| mal(loc, "bad bufferView"))?,
@@ -446,7 +453,15 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
         report.note("gltf.no_scene", "file has no scenes or nodes; every mesh was used untransformed".into());
     }
     let mut stack: Vec<(usize, M, usize)> = roots.iter().rev().map(|r| (*r, ID, 0)).collect();
+    let mut visits = 0usize;
     while let Some((ni, parent, depth)) = stack.pop() {
+        visits += 1;
+        if visits > MAX_NODE_VISITS {
+            return Err(mal(
+                "nodes",
+                format!("the scene reaches more than {} node visits (limit {}); a node listed as a child by several parents expands without bound", MAX_NODE_VISITS, MAX_NODE_VISITS),
+            ));
+        }
         if depth > 256 {
             return Err(mal("nodes", "node hierarchy deeper than 256 or cyclic"));
         }
@@ -537,6 +552,12 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                     (1..idx.len().saturating_sub(1)).flat_map(|i| [idx[0], idx[i], idx[i + 1]]).collect()
                 }
             };
+            if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED {
+                return Err(mal(&loc, format!("the instanced meshes pass {} triangles (limit {})", MAX_INSTANCED, MAX_INSTANCED)));
+            }
+            if mesh.positions.len().saturating_add(count) > MAX_INSTANCED {
+                return Err(mal(&loc, format!("the instanced meshes pass {} vertices (limit {})", MAX_INSTANCED, MAX_INSTANCED)));
+            }
             let (nm, sg) = normal_transform(&world);
             let base = mesh.positions.len() as u32;
             for k in 0..count {
