@@ -106,4 +106,5 @@ jobs:
           path: |
             target/release/sigha.exe
             NOTICE
+            LICENSE
           retention-days: 7
