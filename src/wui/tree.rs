@@ -2936,6 +2936,11 @@ pub struct TextField {
     pub value: String,
     
     pub caret: usize,
+    /// The characters the next keystroke would replace, as a half-open range,
+    /// when the caller opened the field with part of its text selected. None
+    /// draws no band and changes nothing: a field that never sets it looks
+    /// exactly as it did.
+    pub sel: Option<(usize, usize)>,
     pub focused: bool,
     pub w: f32,
     pub h: f32,
@@ -2969,6 +2974,7 @@ impl TextField {
             id,
             value: String::new(),
             caret: 0,
+            sel: None,
             focused: false,
             w,
             h,
@@ -3101,6 +3107,33 @@ impl Widget for TextField {
         } else {
             x + pad
         };
+        // A selected range is a band behind the characters it covers, measured
+        // from the same prefixes the caret is placed from, so the band and the
+        // caret cannot disagree about where a character is.
+        if let Some((a, b)) = self.sel {
+            let (a, b) = (a.min(b), a.max(b));
+            if a != b {
+                let lead: String = self.value.chars().take(a).collect();
+                let span: String = self.value.chars().take(b).skip(a).collect();
+                let (ax, _) = ctx.engine.measure(&lead, self.dir, self.px, ctx.scale);
+                let (bx, _) = ctx.engine.measure(&span, self.dir, self.px, ctx.scale);
+                let lo = x + pad;
+                let hi = (x + w - pad).max(lo);
+                let (x1, x2) = if self.dir == crate::base::bidi::Dir::Rtl {
+                    let right = x + w - pad;
+                    ((right - ax - bx).clamp(lo, hi), (right - ax).clamp(lo, hi))
+                } else {
+                    ((x + pad + ax).clamp(lo, hi), (x + pad + ax + bx).clamp(lo, hi))
+                };
+                out.push(Cmd::Rect {
+                    x: x1,
+                    y: y + (h - 20.0) / 2.0,
+                    w: (x2 - x1).max(1.0),
+                    h: 20.0,
+                    color: col(self.ring, 0.35),
+                });
+            }
+        }
         label.paint(ctx, &sub, (start_x, y + (h - th) / 2.0), out);
         if self.focused {
             
