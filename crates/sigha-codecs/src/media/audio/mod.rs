@@ -17,6 +17,7 @@ mod mp3_tables;
 mod synth;
 pub mod ogg;
 pub mod opus;
+pub mod opus_celt;
 pub mod opus_ogg;
 pub mod opus_oracle;
 pub mod opus_packet;
