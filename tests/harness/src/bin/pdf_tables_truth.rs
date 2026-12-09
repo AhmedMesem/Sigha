@@ -282,7 +282,7 @@ pub const BASELINE: &[(&str, usize, usize, usize, usize, (usize, usize))] = &[
     ("mergedrows.pdf", 4, 2, 2, 0, (0, 1)),
     ("crossless.pdf", 0, 0, 0, 0, (0, 0)),
     ("scanned.pdf", 0, 0, 30, 0, (0, 0)),
-    ("issue1249.pdf", 1, 0, 0, 0, (0, 0)),
+    ("grid-12x8-one-date.pdf", 1, 0, 0, 0, (0, 0)),
     ("grid-2x4-one-empty-cell.pdf", 7, 0, 0, 0, (0, 0)),
     ("issue16500.pdf", 6, 2, 0, 1, (0, 0)),
     ("bug2014080.pdf", 17, 0, 0, 0, (0, 0)),

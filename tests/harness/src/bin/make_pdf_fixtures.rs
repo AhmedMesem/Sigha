@@ -142,7 +142,7 @@ fn grid_2x4_one_empty_cell() -> (Pdf, Cells) {
     let mut p = Pdf::new();
     let (x0, y0) = (72.0, 640.0);
     let (cw, ch) = (108.0, 26.0);
-    let (cols, rows) = (4, 2);
+    let (cols, rows): (usize, usize) = (4, 2);
     let cells: Cells = vec![
         (0, 0, "HEAD 1"),
         (0, 1, "HEAD 2"),
@@ -166,7 +166,7 @@ fn grid_2x4_one_empty_cell() -> (Pdf, Cells) {
             10.0,
         );
     }
-    for i in 1..=4 {
+    for i in 1..=4usize {
         p.text(x0, y0 - 40.0 - (i - 1) as f64 * 16.0, &format!("{i}. list item {i}"), 10.0);
     }
     (p, cells)
@@ -180,7 +180,7 @@ fn grid_12x8_one_date() -> (Pdf, Cells) {
     let mut p = Pdf::new();
     let (x0, y0) = (72.0, 600.0);
     let (cw, ch) = (56.0, 15.0);
-    let (cols, rows) = (8, 12);
+    let (cols, rows): (usize, usize) = (8, 12);
     for c in 0..=cols {
         p.line(x0 + c as f64 * cw, y0, x0 + c as f64 * cw, y0 + rows as f64 * ch, 0.5);
     }
