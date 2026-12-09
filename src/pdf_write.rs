@@ -9,7 +9,7 @@ const PAGE_H: f32 = 841.89;
 const MARGIN: f32 = 54.0;
 
 struct Font {
-    parsed: crate::font_parse::Font,
+    parsed: std::sync::Arc<crate::font_parse::Font>,
     ps_name: String,
     units: f32,
     ascent: f32,
@@ -20,8 +20,7 @@ struct Font {
 }
 
 fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
-    let data: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes);
-    let parsed = crate::font_parse::Font::parse_owned(data)
+    let parsed = crate::base::font_cache::parsed(&bytes)
         .map_err(|e| format!("font {}: {}", origin, e))?;
     let units = parsed.units_per_em() as f32;
     
@@ -1868,6 +1867,26 @@ mod tests {
     // being written down, so a change to the advance path fails this rather
     // than passing it, and the witness is where the glyphs landed, not what
     // the line says.
+    // The conversion asks for the same faces at more than one place, and the
+    // cache is the thing that keeps that from being a parse each. Whatever was
+    // already warm, a second document must not parse a face the first one
+    // already parsed.
+    #[test]
+    fn a_second_document_parses_no_face_the_first_one_parsed() {
+        let _first = Fonts::load().expect("faces for the first document");
+        let after_first = crate::base::font_cache::parses();
+        let second = Fonts::load().expect("faces for the second document");
+        let after_second = crate::base::font_cache::parses();
+        println!(
+            "writer faces: {} faces, {after_first} parses after the first document, {after_second} after the second",
+            second.f.len()
+        );
+        assert_eq!(
+            after_second, after_first,
+            "the second document parsed a face the first one had already parsed"
+        );
+    }
+
     #[test]
     fn a_space_between_an_arabic_run_and_a_number_is_drawn_with_its_face_width() {
         let space = |slot| {
