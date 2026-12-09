@@ -1612,6 +1612,17 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         let cause = second
                             .text
                             .replace(&rep.path.display().to_string(), &a.input);
+                        // The first line names the file a person handed over,
+                        // whatever stopped the conversion. A cause about the
+                        // machine rather than the file (a missing OCR engine,
+                        // say) arrives without the name, and a person who
+                        // handed over one file still has to see which one this
+                        // is about.
+                        let cause = if cause.starts_with(&format!("{}: ", a.input)) {
+                            cause
+                        } else {
+                            format!("{}: {}", a.input, cause)
+                        };
                         Err(Refusal::new(
                             RefusalKind::RepairFailed {
                                 what: rep.what,
