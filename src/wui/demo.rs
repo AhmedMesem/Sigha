@@ -300,6 +300,17 @@ const ID_PICK_FOOT: u64 = 1971;
 const ID_PICK_CLOSE: u64 = 1972;
 const ID_PICK_NEW: u64 = 1973;
 const ID_PICK_CANCEL: u64 = 1974;
+const ID_THEME: u64 = 1980;
+const ID_THEME_AUTO: u64 = 1981;
+const ID_THEME_LIGHT: u64 = 1982;
+const ID_THEME_DARK: u64 = 1983;
+const ID_THEME_SWATCH0: u64 = 1990;
+const ID_THEME_WASH0: u64 = 2000;
+const THEME_SWATCHES: [u32; 8] = [
+    0xE9E4F0, 0xE38FB8, 0xD96BC0, 0x9A6BD8, 0xE08A5A, 0xE6C35A, 0x6FCB84, 0x5AB8E0,
+];
+const THEME_W: f32 = 300.0;
+const THEME_H: f32 = 158.0;
 const FLOAT_ROW_CAP: u64 = 32;
 const FLOAT_ROW_H: f32 = 32.0;
 const FLOAT_ROW_STEP: f32 = 36.0;
@@ -1022,6 +1033,12 @@ pub struct Demo {
     ocr_idx: usize,
     
     focus: Option<u64>,
+    /// The theme panel: whether it is open, the mode it shows, the swatch the
+    /// user picked and how far that accent bleeds into the chrome, in steps.
+    theme_open: bool,
+    theme_mode: u8,
+    accent_i: usize,
+    accent_steps: u8,
     
     /// The terminal, when one is open. Its tab is TERM_TAB, and its child is a
     /// real shell on a pty.
@@ -1696,6 +1713,10 @@ impl Demo {
             last_target: None,
             ocr_idx: 0,
             focus: None,
+            theme_open: false,
+            theme_mode: 0,
+            accent_i: 3,
+            accent_steps: 2,
             term: None,
             term_px: std::cell::Cell::new((0.0, 0.0)),
             term_rect: std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))),
@@ -3719,6 +3740,15 @@ impl Demo {
             }
             ID_PICK_CLOSE => self.close_browser(),
             ID_PICK_CANCEL => self.close_browser(),
+            ID_THEME_AUTO => self.theme_mode = 0,
+            ID_THEME_LIGHT => self.theme_mode = 1,
+            ID_THEME_DARK => self.theme_mode = 2,
+            id if (ID_THEME_SWATCH0..ID_THEME_SWATCH0 + 8).contains(&id) => {
+                self.accent_i = (id - ID_THEME_SWATCH0) as usize;
+            }
+            id if (ID_THEME_WASH0..ID_THEME_WASH0 + 5).contains(&id) => {
+                self.accent_steps = (id - ID_THEME_WASH0) as u8 + 1;
+            }
             ID_PICK_NEW => self.new_folder_in_picker(),
             ID_BROWSE_ADD => {
                 
@@ -8299,6 +8329,186 @@ measured: None,
             cmds.extend(ocmds);
             return (cmds, uploads + ouploads);
         }
+        if self.theme_open {
+            let (tcmds, tuploads) = self.scene_theme(engine, sink, size, scale);
+            cmds.extend(tcmds);
+            return (cmds, uploads + tuploads);
+        }
+        (cmds, uploads)
+    }
+
+    /// The theme panel: the three modes, the swatch row and how far the accent
+    /// bleeds into the chrome. Drawn on the overlay step, over the window.
+    ///
+    /// The three mode words come from the string table under theme.mode.auto,
+    /// theme.mode.light and theme.mode.dark. They are written here until that
+    /// table lands, so this branch builds without it.
+    fn theme_panel(&self) -> Box<dyn Widget> {
+        let mut modes: Vec<Box<dyn Widget>> = Vec::new();
+        for (i, word) in ["Auto", "Light", "Dark"].iter().enumerate() {
+            let id = ID_THEME_AUTO + i as u64;
+            let on = self.theme_mode as usize == i;
+            let mut b = Button::new(id, word);
+            b.bg = rgb_of(if on { theme::ACCENT } else { theme::BG_FIELD });
+            b.hover_bg = Some(rgb_of(theme::BG_HOVER));
+            b.fg = rgb_of(if on { theme::ACCENT_INK } else { theme::TEXT_PRIMARY });
+            b.px = 13.0;
+            b.pad_x = 12.0;
+            b.pad_y = 6.0;
+            b.radius = 7.0;
+            b.ring = rgb_of(theme::FOCUS_RING);
+            b.focus = self.focus == Some(id);
+            b.hot = self.hot(id);
+            b.down = self.pressed == Some(id);
+            modes.push(boxed(Sized {
+                w: 86.0,
+                h: 30.0,
+                child: boxed(b),
+            }));
+        }
+        let mut swatches: Vec<Box<dyn Widget>> = Vec::new();
+        for (i, hex) in THEME_SWATCHES.iter().enumerate() {
+            let id = ID_THEME_SWATCH0 + i as u64;
+            let col = [
+                ((hex >> 16) & 0xFF) as u8,
+                ((hex >> 8) & 0xFF) as u8,
+                (hex & 0xFF) as u8,
+            ];
+            let ring = self.accent_i == i;
+            swatches.push(boxed(Hit {
+                id,
+                child: boxed(Sized {
+                    w: 24.0,
+                    h: 24.0,
+                    child: boxed(Container {
+                        ring: if ring { Some(rgb_of(theme::TEXT_PRIMARY)) } else { None },
+                        ring_alpha: 1.0,
+                        color: [0.0, 0.0, 0.0, 0.0],
+                        padding: 2.0,
+                        fill_h: true,
+                        radius: 12.0,
+                        child: boxed(Fill {
+                            w: 20.0,
+                            h: 20.0,
+                            rgb: col,
+                            alpha: 1.0,
+                            radius: 10.0,
+                        }),
+                    }),
+                }),
+            }));
+        }
+        let mut wash: Vec<Box<dyn Widget>> = Vec::new();
+        for i in 0..5u8 {
+            let id = ID_THEME_WASH0 + i as u64;
+            let on = self.accent_steps == i + 1;
+            let col = if on {
+                rgb_of(theme::ACCENT)
+            } else {
+                rgb_of(theme::ACCENT_WASH)
+            };
+            wash.push(boxed(Hit {
+                id,
+                child: boxed(Sized {
+                    w: 34.0,
+                    h: 14.0,
+                    child: boxed(Fill {
+                        w: 34.0,
+                        h: 14.0,
+                        rgb: col,
+                        alpha: 1.0,
+                        radius: 7.0,
+                    }),
+                }),
+            }));
+        }
+        let body = boxed(Column {
+            spacing: 12.0,
+            fill_w: true,
+            children: vec![
+                boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: modes,
+                }),
+                boxed(Row {
+                    spacing: 8.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: swatches,
+                }),
+                boxed(Row {
+                    spacing: 6.0,
+                    rtl: self.flow(),
+                    fill_w: true,
+                    center: false,
+                    children: wash,
+                }),
+            ],
+        });
+        boxed(Hit {
+            id: ID_THEME,
+            child: boxed(Sized {
+                w: THEME_W,
+                h: THEME_H,
+                child: boxed(Container {
+                    ring: Some(rgb_of(theme::BORDER_SUBTLE)),
+                    ring_alpha: 1.0,
+                    color: solid(theme::BG_OVERLAY),
+                    padding: 14.0,
+                    fill_h: true,
+                    radius: 12.0,
+                    child: body,
+                }),
+            }),
+        })
+    }
+
+    /// The theme panel over the window, drawn the way the picker is drawn: the
+    /// content first, the panel on top of it.
+    fn scene_theme(
+        &mut self,
+        engine: &mut TextEngine,
+        sink: &mut dyn TextSink,
+        size: (f32, f32),
+        scale: f32,
+    ) -> (Vec<Cmd>, u32) {
+        let mut cmds = Vec::new();
+        let pw = (THEME_W + crate::wui::tree::SHADOW_MARGIN_X).min(size.0 - 32.0);
+        let ph = (THEME_H + crate::wui::tree::SHADOW_MARGIN_Y).min(size.1 - 32.0);
+        let win = self.theme_panel();
+        let mut ctx = Ctx {
+            engine,
+            sink,
+            scale,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut wcmds = Vec::new();
+        crate::wui::tree::render(
+            win.as_ref(),
+            &mut ctx,
+            Constraints {
+                max_w: pw,
+                max_h: ph,
+            },
+            &mut wcmds,
+        );
+        let uploads = ctx.uploads;
+        let fx = (size.0 - pw) / 2.0;
+        let fy = (size.1 - ph) / 2.0;
+        for c in wcmds {
+            cmds.push(c.shifted(fx, fy));
+        }
+        let mut rows: Vec<(u64, (f32, f32, f32, f32))> = Vec::new();
+        for (id, (x, y, w2, h2)) in ctx.hits.iter() {
+            rows.push((*id, (*x + fx, *y + fy, *w2, *h2)));
+        }
+        self.hits = overlay_hits(self.base_hits_last.clone(), rows, size);
         (cmds, uploads)
     }
 
@@ -9924,6 +10134,32 @@ mod open_files_shot {
         let path = "/downloads/shots/rail-panel.png";
         let _ = std::fs::remove_file(path);
         crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("sheet written");
+    }
+
+    /// The theme panel over the window with the accent the tree ships: the state
+    /// a new install is in, before anyone has chosen a swatch.
+    #[test]
+    #[ignore = "writes the theme panel frame; run with --ignored when you want one"]
+    fn write_the_theme_panel_frame() {
+        let mut d = Demo::new();
+        for name in ["a.pdf", "b.docx"] {
+            let p = std::path::PathBuf::from(name);
+            d.files.push(FileEntry::new(&p, &[]));
+        }
+        d.view = VIEW_SEARCH;
+        d.selected = vec![0];
+        d.active = Some("a.pdf".to_string());
+        d.theme_open = true;
+        let mut e = engine();
+        let mut gfx = crate::gfx_cpu::CpuBackend::headless(1440, 900);
+        let (cmds, _) = d.scene(&mut e, &mut gfx, (1440.0, 900.0), 1.0, 0);
+        let px = gfx
+            .render_offscreen_with_threads(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0], None)
+            .expect("a frame");
+        let img = crate::pix::Rgba8::from_raw(1440, 900, px).expect("a full buffer");
+        let path = "/downloads/shots/theme-panel.png";
+        let _ = std::fs::remove_file(path);
+        crate::imgconv::save_pix(&crate::pix::Pix::Rgba8(img), path).expect("frame written");
     }
 
     /// Two files open with one selected in the sidebar list and nothing over the
