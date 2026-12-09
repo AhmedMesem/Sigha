@@ -24,6 +24,7 @@ pub mod vorbis;
 mod vorbis_tables;
 pub mod wav;
 use super::util::{err, MediaError, Result};
+use crate::media::container::mkv;
 
 pub use sigha_base::audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
 pub use track::{first_track, undecoded_codec, TrackCodec};
@@ -591,9 +592,119 @@ fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
         Some(TrackCodec::Aac) => Ok(Box::new(AacSource::from_bytes(d)?)),
         Some(TrackCodec::Mp3) => mp3_track_source(&d),
         Some(TrackCodec::Mp2) => mp2_track_source(&d),
+        // Vorbis keeps its place in the enum as a named Other: the enum is
+        // matched in src/video.rs, which this lane does not own, and a new
+        // variant there would stop that file compiling for a reason that has
+        // nothing to do with video.
+        Some(TrackCodec::Other(s)) if s.starts_with("Vorbis (A_VORBIS)") => vorbis_track_source(&d),
         Some(c) if c.is_lossless() => Ok(Box::new(track::TrackReader::new(d, &c)?)),
         Some(other) => err(other.undecoded()),
     }
+}
+
+/// The sound track of a Matroska or WebM file whose audio is Vorbis.
+///
+/// Matroska does not store the three Vorbis headers as blocks. It packs all
+/// three into the track's CodecPrivate, each one prefixed with its length
+/// written as a run of bytes: a byte of 255 continues into the next, anything
+/// else ends the number. The blocks are the audio packets. So the headers come
+/// out of CodecPrivate and the sound comes out of the blocks, and neither is an
+/// Ogg page - which is why this cannot go through `ogg::logical`, the path a
+/// bare .ogg takes.
+///
+/// Limit: Matroska states a block's granule only in the track's own index, not
+/// on each block, so the last block is decoded whole. A Vorbis file trims its
+/// final block to the granule, so a file whose last block is longer than its
+/// sound comes back with up to one block of silence on the end. The length is
+/// checked against the reference decoder in the commit message.
+fn vorbis_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let t = mkv::audio_tracks(d)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| MediaError("audio: the container has no audio track".into()))?;
+    let headers = xiph_headers(&t.codec_private)?;
+    if headers.len() < 3 {
+        return err(format!(
+            "vorbis: the track's CodecPrivate holds {} header packets, and a Vorbis track needs three",
+            headers.len()
+        ));
+    }
+    let mut dec = vorbis::Vorbis::parse(&headers[0], &headers[1], &headers[2])?;
+    let rate = dec.rate();
+    let nch = dec.channels().max(1);
+    let mut packets = Vec::with_capacity(t.packets.len());
+    for (off, len) in &t.packets {
+        let a = *off as usize;
+        let b = a + *len as usize;
+        if b > d.len() {
+            return err(format!("audio: a track block at {a}+{len} runs past the end of the file"));
+        }
+        packets.push(ogg::Packet { data: d[a..b].to_vec(), granule: None, bos: false, eos: false });
+    }
+    let pcm = dec.decode_packets(&packets)?;
+    // The same scale the bare .ogg path uses, so a Vorbis track and a Vorbis
+    // file of the same sound come out with the same numbers.
+    let mut s: Vec<i32> = pcm
+        .iter()
+        .map(|&x| (x as f64 * 32768.0).round().clamp(-32768.0, 32767.0) as i32)
+        .collect();
+    let (skip, take) = track::first_track_edit(d)?;
+    if skip > 0 {
+        let drop = (skip as usize).saturating_mul(nch).min(s.len());
+        s.drain(..drop);
+    }
+    if let Some(n) = take {
+        s.truncate((n as usize).saturating_mul(nch).min(s.len()));
+    }
+    let frames = (s.len() / nch) as u64;
+    let f = stream_int(rate, nch as u16, 16)?.with_total_frames(frames);
+    Ok(Box::new(OwnedSource { f, s, pos: 0, nch }))
+}
+
+/// The Xiph-laced packets in a Matroska CodecPrivate: a count byte (packets
+/// less one), then that many lengths as runs of 255-continued bytes, then the
+/// packets. The last packet carries no length and runs to the end of
+/// CodecPrivate - that is how ffmpeg's own Matroska demuxer reads it, and a
+/// file written by its muxer has no length for the setup header.
+fn xiph_headers(cp: &[u8]) -> Result<Vec<Vec<u8>>> {
+    if cp.is_empty() {
+        return err("vorbis: the track's CodecPrivate is empty");
+    }
+    // A count byte (packets less one), then that many lengths as runs of
+    // 255-continued bytes, then the packets one after another. The last packet
+    // carries no length and runs to the end of CodecPrivate - that is how
+    // ffmpeg's own Matroska demuxer reads it, and a file from its muxer has no
+    // length for the setup header.
+    let want = cp[0] as usize + 1;
+    let mut sizes = Vec::with_capacity(want - 1);
+    let mut at = 1usize;
+    for _ in 0..want - 1 {
+        let mut len = 0usize;
+        loop {
+            if at >= cp.len() {
+                return err("vorbis: the track's CodecPrivate ends inside a header length");
+            }
+            let b = cp[at];
+            at += 1;
+            len += b as usize;
+            if b != 255 {
+                break;
+            }
+        }
+        sizes.push(len);
+    }
+    let mut out = Vec::with_capacity(want);
+    for len in sizes {
+        if at + len > cp.len() {
+            return err(format!(
+                "vorbis: a header of {len} bytes at {at} runs past the end of CodecPrivate"
+            ));
+        }
+        out.push(cp[at..at + len].to_vec());
+        at += len;
+    }
+    out.push(cp[at..].to_vec());
+    Ok(out)
 }
 
 fn mp3_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
