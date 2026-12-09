@@ -23,6 +23,7 @@ const ID_CLUSTER_TIMECODE: u64 = 0xE7;
 const ID_SIMPLE_BLOCK: u64 = 0xA3;
 const ID_BLOCK_GROUP: u64 = 0xA0;
 const ID_BLOCK: u64 = 0xA1;
+const ID_DISCARD_PADDING: u64 = 0x75A2;
 
 fn vint(d: &[u8], p: usize, keep_marker: bool) -> Result<(u64, usize)> {
     if p >= d.len() { return err("mkv: read past end"); }
@@ -66,6 +67,24 @@ fn uint(d: &[u8], e: &El) -> u64 {
     for &b in &d[e.body..e.end] { v = (v << 8) | b as u64; }
     v
 }
+/// A signed integer element, sign-extended from its own length.
+///
+/// DiscardPadding is the one signed integer this reader takes: a positive value
+/// is padding at the end of the block, a negative one at the start, and reading
+/// it unsigned would turn a stated trim of -1 ns into a trim of 2^64-1.
+fn sint(d: &[u8], e: &El) -> Result<i64> {
+    let n = e.end - e.body;
+    if n == 0 || n > 8 {
+        return err(format!(
+            "mkv: a signed integer at {} is {n} byte(s) long, and one to eight bytes hold a \
+             signed 64-bit value",
+            e.body));
+    }
+    let mut v = if d[e.body] & 0x80 != 0 { -1i64 } else { 0i64 };
+    for &b in &d[e.body..e.end] { v = (v << 8) | b as i64; }
+    Ok(v)
+}
+
 /// A float element, refused rather than defaulted when it is not a float.
 ///
 /// Three numbers in a Matroska file arrive this way - the segment duration and a
@@ -114,6 +133,12 @@ pub struct Track {
     pub block_key: Vec<Option<bool>>,
     
     pub block_laced: Vec<bool>,
+
+    /// Per block, the DiscardPadding the file states for it, in nanoseconds,
+    /// signed the way the element is: positive means the end of that block is
+    /// padding to be dropped, negative means the start. Zero when the block
+    /// states none, which is every block but the last in a normal file.
+    pub discard_pad_ns: Vec<i64>,
 }
 
 impl Track {
@@ -228,7 +253,7 @@ fn parse_track_entry(d: &[u8], e: &El) -> Result<Track> {
             _ => {}
         }
     }
-    Ok(Track { number, track_type, codec_id, sample_rate: sr, channels: ch, bits, default_duration_ns: ddur, codec_private: cp, packets: Vec::new(), codec_delay_ns: delay, block_times_ns: Vec::new(), block_key: Vec::new(), block_laced: Vec::new() })
+    Ok(Track { number, track_type, codec_id, sample_rate: sr, channels: ch, bits, default_duration_ns: ddur, codec_private: cp, packets: Vec::new(), codec_delay_ns: delay, block_times_ns: Vec::new(), block_key: Vec::new(), block_laced: Vec::new(), discard_pad_ns: Vec::new() })
 }
 
 pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
@@ -290,10 +315,18 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
                 ID_BLOCK_GROUP => None,
                 _ => continue,
             };
+            let mut pad_ns: i64 = 0;
             let (blk, simple) = match block {
                 Some(x) => x,
                 None => {
                     let g = elements(d, c.body, c.end)?;
+                    // A BlockGroup carries the end of the sound: DiscardPadding
+                    // says how many nanoseconds of this block are padding, so a
+                    // reader that decodes every block can still end where the
+                    // sound ends instead of carrying the encoder's tail.
+                    if let Some(dp) = g.iter().find(|x| x.id == ID_DISCARD_PADDING) {
+                        pad_ns = sint(d, dp)?;
+                    }
                     match g.into_iter().find(|x| x.id == ID_BLOCK) { Some(b) => (b, false), None => continue }
                 }
             };
@@ -338,6 +371,7 @@ pub fn tracks(d: &[u8]) -> Result<(Vec<Track>, f64)> {
                 t.packets.push((o as u64, s as u32));
                 t.block_times_ns.push(time_ns);
                 t.block_key.push(key);
+                t.discard_pad_ns.push(pad_ns);
                 t.block_laced.push(laced_block);
             }
         }
@@ -436,6 +470,40 @@ mod tests {
         assert!((secs - 2.021).abs() < 0.001, "the file states 2.021 s, read {secs}");
         let audio = ts.iter().find(|t| t.is_audio()).expect("the fixture has sound");
         assert_eq!(audio.sample_rate, 44_100.0, "and a four-byte float sampling frequency reads");
+    }
+
+    /// DiscardPadding is stated on the last block of a Matroska file and it is
+    /// the only place the end of the sound is written down. This reader skipped
+    /// the element entirely, so a decode carried the encoder's tail. The fixture
+    /// states 12,879,819 ns, which is 568 samples at 44.1 kHz.
+    #[test]
+    fn reads_the_discard_padding_a_file_states() {
+        let p = format!("{}/../../fixtures/audio/chirp_vorbis.mkv", env!("CARGO_MANIFEST_DIR"));
+        let d = std::fs::read(&p).expect("the fixture is in the tree");
+        let audio = audio_tracks(&d).expect("the fixture reads")
+            .into_iter().next().expect("it has a sound track");
+        assert_eq!(audio.discard_pad_ns.len(), audio.packets.len(),
+            "every block carries its own padding, stated or zero");
+        let stated: i64 = audio.discard_pad_ns.iter().filter(|n| **n > 0).sum();
+        assert_eq!(stated, 12_879_819, "the padding the last block states, in nanoseconds");
+        assert_eq!(audio.discard_pad_ns.iter().filter(|n| **n > 0).count(), 1,
+            "one block states padding; a second would mean the reader is reading the wrong element");
+        assert_eq!((stated as f64 * 44_100.0 / 1e9).round() as u64, 568,
+            "which is 568 samples of the encoder's tail at this rate");
+    }
+
+    /// The element is a signed integer: a negative value means padding at the
+    /// start of the block, and reading it unsigned would turn -1 ns into a trim
+    /// of about 584 years.
+    #[test]
+    fn a_signed_element_keeps_its_sign() {
+        let d = [0x00, 0xFF, 0x80, 0x00, 0x00, 0x00];
+        let one = El { id: ID_DISCARD_PADDING, body: 1, end: 2, unknown: false, truncated: false };
+        assert_eq!(sint(&d, &one).unwrap(), -1, "one byte of 0xFF is -1");
+        let four = El { id: ID_DISCARD_PADDING, body: 2, end: 6, unknown: false, truncated: false };
+        assert_eq!(sint(&d, &four).unwrap(), i32::MIN as i64, "four bytes of 0x80000000 is i32::MIN");
+        let zero = El { id: ID_DISCARD_PADDING, body: 0, end: 0, unknown: false, truncated: false };
+        assert!(sint(&d, &zero).is_err(), "an empty signed integer is refused, not read as zero");
     }
 }
 
