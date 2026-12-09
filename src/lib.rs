@@ -430,12 +430,33 @@ fn text_to_doc(text: &str) -> Doc {
     doc
 }
 
+/// A plain-text file as a document: a blank line ends a paragraph, and the lines inside one
+/// paragraph stay together in that paragraph, separated by their own newlines.
+///
+/// One line per paragraph is what this used to do, and it made every text file grow: the txt
+/// writer puts a blank line between paragraphs, so `a\nb\n` came back as `a\n\nb\n`, and a
+/// second pass through the same reader added another. Grouping at blank lines is what makes a
+/// plain-text file read and write back unchanged.
 fn plain_text_to_doc(text: &str) -> Doc {
     let mut doc = Doc::new();
+    let mut paragraph: Vec<&str> = Vec::new();
     for line in text.lines() {
-        doc.push_para(line.trim());
+        if line.trim().is_empty() {
+            push_paragraph(&mut doc, &mut paragraph);
+        } else {
+            paragraph.push(line.trim_end());
+        }
     }
+    push_paragraph(&mut doc, &mut paragraph);
     doc
+}
+
+fn push_paragraph(doc: &mut Doc, paragraph: &mut Vec<&str>) {
+    if paragraph.is_empty() {
+        return;
+    }
+    doc.push_para(paragraph.join("\n").trim());
+    paragraph.clear();
 }
 
 fn write_text(path: &str, s: &str) -> Res<()> {
@@ -1878,6 +1899,9 @@ fn move_to_free_names(files: &[String], dir: &str) -> Result<Vec<String>, Refusa
 pub fn build_stamp() -> String {
     format!("{}+{}", env!("SIGHA_GIT_SHA"), env!("SIGHA_GIT_DIRTY"))
 }
+
+#[cfg(test)]
+mod text_roundtrip_tests;
 
 #[cfg(test)]
 mod route_tests;
