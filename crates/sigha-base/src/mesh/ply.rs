@@ -156,6 +156,15 @@ fn header(bytes: &[u8]) -> Result<(Encoding, Vec<Element>, usize), Error> {
         }
     }
     let encoding = encoding.ok_or_else(|| mal("header", "no format line"))?;
+    // A row with no properties holds no bytes, so its count could be any number
+    // at no cost in the file while the reader loops, and allocates, that many
+    // times. Refuse it here, before anything is read.
+    if let Some(el) = els.iter().find(|e| e.props.is_empty() && e.count > 0) {
+        return Err(mal(
+            "header",
+            format!("element {} declares {} rows and no properties", el.name, el.count),
+        ));
+    }
     Ok((encoding, els, at))
 }
 
