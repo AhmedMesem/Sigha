@@ -551,6 +551,23 @@ jobs:
           if ($hex -ne 'ffd8ff') { throw "the file is not a jpeg (starts $hex)" }
           Write-Host "converted $png to out.jpg"
 
+      # A check nobody has seen fail is a check nobody should trust. This one has been
+      # green since the day it was written, so it also proves it can go red: a missing
+      # input must exit non-zero and write nothing. If this half passes when it should
+      # not, the exit code and the listing above are what will say so.
+      - name: the exe refuses a missing input, and writes nothing for it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path 'bad.jpg') { Remove-Item 'bad.jpg' }
+          $q = Start-Process -FilePath '.\exe\sigha.exe' -ArgumentList 'no-such-input.png', 'bad.jpg' -NoNewWindow -PassThru -Wait
+          Write-Host "the exe exited $($q.ExitCode) on an input that is not there"
+          if ($q.ExitCode -eq 0) {
+            throw 'the exe exited 0 on an input that is not there, so a zero exit does not mean it wrote a file'
+          }
+          if (Test-Path 'bad.jpg') { throw 'the exe wrote bad.jpg from an input that is not there' }
+          Write-Host "a missing input exits $($q.ExitCode) and writes nothing, which is what the check above would have caught"
+
   publish-dev:
     name: the preview pre-release
     needs: [build, windows-check]
