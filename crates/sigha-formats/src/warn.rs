@@ -41,6 +41,11 @@ pub enum Warning {
     PictureReplaced { pictures: Vec<ReplacedPicture> },
     
     PictureDropped { page: u32, why: String },
+
+    /// Text on a page that could not be drawn: the shaper refused the script, or
+    /// no face on this machine covers the character. Carries the reason the
+    /// renderer recorded, never a sentence of its own.
+    TextDropped { page: u32, why: String },
 }
 
 /// What a media container did that the reader could not use.
@@ -128,6 +133,7 @@ impl Warning {
                 "in this document's text: {count} content streams are damaged and could not be decoded, so the text on those pages is lost"
             ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
+            Warning::TextDropped { page, why } => format!("page {}: {}", page, why),
             Warning::CommentDropped { count: 1 } => {
                 "a comment in this document was not carried over, so the converted file has none of it".into()
             }

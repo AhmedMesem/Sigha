@@ -33,6 +33,11 @@ pub struct PageOutcome {
     pub note: Option<String>,
     
     pub pictures: Vec<String>,
+
+    /// Text the page asked for that could not be drawn, with the reason. Kept
+    /// apart from `pictures` so a warning list is the whole account of what the
+    /// page lost, not only the pictures.
+    pub text: Vec<String>,
 }
 
 pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32) -> Res<Vec<PageOutcome>> {
@@ -56,9 +61,16 @@ pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32
                 
                 save_page(&raster, &file)?;
                 let pictures = stats.image_refusals.iter().map(|(why, _)| why.clone()).collect();
-                out.push(PageOutcome { page, file, note: drawn_note(&stats), pictures });
+                let text = stats.text_refusals.iter().map(|(why, _)| why.clone()).collect();
+                out.push(PageOutcome { page, file, note: drawn_note(&stats), pictures, text });
             }
-            Err(e) => out.push(PageOutcome { page, file: String::new(), note: Some(e), pictures: Vec::new() }),
+            Err(e) => out.push(PageOutcome {
+                page,
+                file: String::new(),
+                note: Some(e),
+                pictures: Vec::new(),
+                text: Vec::new(),
+            }),
         }
     }
     if out.iter().all(|o| o.file.is_empty()) {
