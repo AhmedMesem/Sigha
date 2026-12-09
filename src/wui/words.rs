@@ -70,14 +70,20 @@ impl CountWords {
 /// Ukrainian take a singular for 1 and 21 but not 11, a paucal for 2 to 4 but
 /// not 12 to 14, and the plural otherwise; Turkish does not change its noun for
 /// a number at all.
+///
+/// Arabic is the rule that reads the last two digits, the way CLDR states it: a
+/// hundred is not "a hundred characters" in the many form, it is one singular
+/// noun after a hundred, so 100 takes a form of its own and 103 is counted like
+/// 3.
 pub fn form_of(lang: Lang, n: usize) -> CountForm {
     match lang {
         Lang::Ar => match n {
             0 => CountForm::Zero,
             1 => CountForm::One,
             2 => CountForm::Two,
-            3..=10 => CountForm::Few,
-            _ => CountForm::Many,
+            n if (3..=10).contains(&(n % 100)) => CountForm::Few,
+            n if (11..=99).contains(&(n % 100)) => CountForm::Many,
+            _ => CountForm::Other,
         },
         Lang::Ru | Lang::Uk => {
             if n % 10 == 1 && n % 100 != 11 {
@@ -298,7 +304,7 @@ static AR: WarningWords = WarningWords {
         two: "حُزر حرفان من {total} في نص هذا الملف، وهما ليسا من الأحرف التي يعرّفها الخط.",
         few: "حُزرت {guessed} أحرف من {total} في نص هذا الملف، وليست من الأحرف التي يعرّفها الخط.",
         many: "حُزرت {guessed} حرفًا من {total} في نص هذا الملف، وليست من الأحرف التي يعرّفها الخط.",
-        other: "حُزر {guessed} حرف من {total} في نص هذا الملف، وليست من الأحرف التي يعرّفها الخط.",
+        other: "حُزر {guessed} حرف من {total} في نص هذا الملف، وليس من الأحرف التي يعرّفها الخط.",
     },
     text_declared_empty: CountWords {
         zero: "لا حرف مفقود من {total} في نص هذا الملف.",
@@ -306,15 +312,19 @@ static AR: WarningWords = WarningWords {
         two: "حرفان من {total} مفقودان من نص هذا الملف، ولا يقابلهما حرف في المستند نفسه.",
         few: "{missing} أحرف من {total} مفقودة من نص هذا الملف، ولا يقابلها حرف في المستند نفسه.",
         many: "{missing} حرفًا من {total} مفقودة من نص هذا الملف، ولا يقابلها حرف في المستند نفسه.",
-        other: "{missing} حرف من {total} مفقودة من نص هذا الملف، ولا يقابلها حرف في المستند نفسه.",
+        other: "{missing} حرف من {total} مفقود من نص هذا الملف، ولا يقابله حرف في المستند نفسه.",
     },
+    // Arabic counts a hundred and more with a singular noun in the genitive,
+    // which for "مجرى" is written the same as the many form; so the sentence
+    // for those counts is built with the partitive "من مجاري المحتوى", and a
+    // hundred streams read differently from seventeen.
     streams_over_limit: CountWords {
         zero: "لا مجاري محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ.",
         one: "مجرى محتوى واحد في هذا الملف يطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاته ناقصًا.",
         two: "مجرّيا محتوى في هذا الملف يطلبان بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتهما ناقصًا.",
         few: "{count} مجاري محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
         many: "{count} مجرى محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
-        other: "{count} مجرى محتوى في هذا الملف تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
+        other: "في هذا الملف {count} من مجاري المحتوى تطلب بايتات أكثر مما يفكّه هذا القارئ، لذا قد يكون نصّ صفحاتها ناقصًا.",
     },
     streams_damaged: CountWords {
         zero: "لا مجاري محتوى في هذا الملف تالفة.",
@@ -322,7 +332,7 @@ static AR: WarningWords = WarningWords {
         two: "مجرّيا محتوى في هذا الملف تالفان ولم يُفكّا، لذا فُقد نصّ صفحاتهما.",
         few: "{count} مجاري محتوى في هذا الملف تالفة ولم تُفكّ، لذا فُقد نصّ صفحاتها.",
         many: "{count} مجرى محتوى في هذا الملف تالف ولم يُفكّ، لذا فُقد نصّ صفحاتها.",
-        other: "{count} مجرى محتوى في هذا الملف تالف ولم يُفكّ، لذا فُقد نصّ صفحاتها.",
+        other: "في هذا الملف {count} من مجاري المحتوى تالفة ولم تُفكّ، لذا فُقد نصّ صفحاتها.",
     },
 };
 
@@ -941,11 +951,10 @@ mod tests {
     }
 
     /// How many different sentences the counts below select in each language,
-    /// which is how many of its number forms those counts reach. Arabic shows
-    /// five of its six: the shared rule sends 100 and above with the many form.
+    /// which is how many of its number forms those counts reach.
     const DISTINCT_SENTENCES: &[(Lang, usize)] = &[
         (Lang::En, 2),
-        (Lang::Ar, 5),
+        (Lang::Ar, 6),
         (Lang::De, 2),
         (Lang::Es, 2),
         (Lang::Fa, 2),
@@ -1026,7 +1035,7 @@ mod tests {
         // The reported reading: a page that lost one character said "1 من 282
         // حرفًا", the noun a count of eleven takes. Each count is checked for
         // the noun of its own form, in both sentences.
-        let want = [(1usize, "حرف واحد"), (2, "حرفان"), (3, "أحرف"), (11, "حرفًا")];
+        let want = [(1usize, "حرف واحد"), (2, "حرفان"), (3, "أحرف"), (11, "حرفًا"), (100, "حرف من")];
         for (n, noun) in want {
             for guessed in [true, false] {
                 let s = lost(Lang::Ar, guessed, n);
@@ -1040,6 +1049,63 @@ mod tests {
             one.contains("مفقود"),
             "one character is missing, not guessed, in this sentence: {one}"
         );
+    }
+
+    #[test]
+    fn arabic_counts_a_hundred_with_the_singular_and_reads_the_last_two_digits() {
+        // CLDR's Arabic rule reads the last two digits: 103 is counted like 3,
+        // 111 like 11, and 100 or 1000 take a form of their own. The rule used
+        // to send everything from 11 up with the many form, so a hundred streams
+        // read as seventeen.
+        for (n, form) in [
+            (0usize, CountForm::Zero),
+            (1, CountForm::One),
+            (2, CountForm::Two),
+            (3, CountForm::Few),
+            (10, CountForm::Few),
+            (11, CountForm::Many),
+            (99, CountForm::Many),
+            (100, CountForm::Other),
+            (101, CountForm::Other),
+            (102, CountForm::Other),
+            (103, CountForm::Few),
+            (111, CountForm::Many),
+            (200, CountForm::Other),
+            (1000, CountForm::Other),
+        ] {
+            assert_eq!(form_of(Lang::Ar, n), form, "arabic count {n}");
+        }
+    }
+
+    #[test]
+    fn the_slavic_rule_keeps_eleven_to_fourteen_out_of_the_paucal() {
+        for lang in [Lang::Ru, Lang::Uk] {
+            for n in [1usize, 21, 101, 1001] {
+                assert_eq!(form_of(lang, n), CountForm::One, "{lang:?} count {n}");
+            }
+            for n in [2usize, 3, 4, 22, 24, 102, 1004] {
+                assert_eq!(form_of(lang, n), CountForm::Few, "{lang:?} count {n}");
+            }
+            for n in [0usize, 5, 10, 11, 12, 13, 14, 111, 112, 100, 1000] {
+                assert_eq!(form_of(lang, n), CountForm::Many, "{lang:?} count {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn arabic_says_a_hundred_streams_apart_from_seventeen() {
+        // The many and other forms carry the same noun in this sentence, so the
+        // other form is built with the partitive and a hundred reads as its own
+        // count rather than as seventeen with a bigger number in front.
+        for (over, damaged) in [(17usize, 100usize)] {
+            let many = render(Lang::Ar, &W::StreamsOverLimit { count: over });
+            let other = render(Lang::Ar, &W::StreamsOverLimit { count: damaged });
+            assert_ne!(many, other, "a hundred streams reads as seventeen: {other}");
+            assert!(other.contains("من مجاري المحتوى"), "a hundred takes its own sentence: {other}");
+            let many = render(Lang::Ar, &W::StreamsDamaged { count: over });
+            let other = render(Lang::Ar, &W::StreamsDamaged { count: damaged });
+            assert_ne!(many, other, "a hundred damaged streams reads as seventeen: {other}");
+        }
     }
 
 }
