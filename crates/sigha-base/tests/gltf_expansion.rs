@@ -51,7 +51,8 @@ fn an_ordinary_scene_is_not_near_the_node_limit() {
 fn one_mesh_instanced_by_many_nodes_stops_at_the_triangle_limit() {
     // One primitive of 1,398,100 triangles read from a no-bufferView index
     // accessor (4,194,300 elements, under the accessor limit), instanced by
-    // 16 root nodes: 22 million triangles from about 700 bytes.
+    // 16 root nodes: 22 million triangles from about 700 bytes. It is refused
+    // on the third instance, at about 4 million, so the test stays light.
     let roots: Vec<String> = (0..16).map(|i| i.to_string()).collect();
     let nodes = vec!["{\"mesh\":0}"; 16].join(",");
     let j = format!(
@@ -59,7 +60,7 @@ fn one_mesh_instanced_by_many_nodes_stops_at_the_triangle_limit() {
         roots.join(",")
     );
     let got = refusal(&j);
-    assert!(got.contains("16777216") && got.contains("triangles"), "{got}");
+    assert!(got.contains("4000000") && got.contains("triangles"), "{got}");
 }
 
 #[test]
