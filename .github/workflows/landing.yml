@@ -572,25 +572,15 @@ jobs:
           name: sigha-linux-x86_64
           path: dist
 
-      # A build that finished after a newer push landed must not publish over it. This
-      # guard is worth more than the concurrency setting, because it also covers a slow
-      # run finishing after a fast one.
-      - name: this run may only publish the head of main
-        id: guard
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice::$GITHUB_SHA is not the head of main ($head), so this build is not published. The newer run owns the release."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+      # A build that finished after a newer push landed used to be dropped here, on the
+      # rule that only the head of main may publish. That turned a race into a missing
+      # release: a green landing that published nothing, and a preview page with no files
+      # on it. Publishing is unconditional now and `--clobber` below decides the race, so
+      # two landings finishing at once leave the later upload on the page rather than
+      # leaving nothing there.
 
       - name: what changed since the last landing
-        if: steps.guard.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main'
         env:
           VERSION: ${{ needs.build.outputs.version }}
           SHORT: ${{ needs.build.outputs.short }}
@@ -618,7 +608,7 @@ jobs:
           cat "$RUNNER_TEMP/notes.md"
 
       - name: the assets, under the names they keep
-        if: steps.guard.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main'
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
@@ -639,7 +629,7 @@ jobs:
           cat SHA256SUMS
 
       - name: the release list before this publish
-        if: steps.guard.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -650,7 +640,7 @@ jobs:
 
       - name: move the preview tag, and put this build behind it
         id: publish
-        if: steps.guard.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHORT: ${{ needs.build.outputs.short }}
@@ -689,7 +679,7 @@ jobs:
             --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[] | {name, size}]}'
 
       - name: say what is on the page now
-        if: steps.guard.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
