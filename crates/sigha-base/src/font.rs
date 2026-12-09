@@ -39,16 +39,11 @@ fn rank_of(kind: CmapKind, pid: u16) -> u8 {
 }
 
 pub fn be16(d: &[u8], o: usize) -> Option<u16> {
-    Some(u16::from_be_bytes([*d.get(o)?, *d.get(o + 1)?]))
+    crate::buf::be16_at(d, o)
 }
 
 pub fn be32(d: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_be_bytes([
-        *d.get(o)?,
-        *d.get(o + 1)?,
-        *d.get(o + 2)?,
-        *d.get(o + 3)?,
-    ]))
+    crate::buf::be32_at(d, o)
 }
 
 fn tag(d: &[u8], o: usize) -> Option<[u8; 4]> {

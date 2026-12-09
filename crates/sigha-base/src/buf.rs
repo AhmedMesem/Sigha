@@ -146,6 +146,20 @@ impl Writer {
     }
 }
 
+/// Big-endian u16 at an absolute offset, or None when it does not fit.
+pub fn be16_at(d: &[u8], at: usize) -> Option<u16> {
+    let mut r = Reader::new(d);
+    r.seek(at).ok()?;
+    r.read_be_u16().ok()
+}
+
+/// Big-endian u32 at an absolute offset, or None when it does not fit.
+pub fn be32_at(d: &[u8], at: usize) -> Option<u32> {
+    let mut r = Reader::new(d);
+    r.seek(at).ok()?;
+    r.read_be_u32().ok()
+}
+
 pub fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
@@ -334,4 +348,29 @@ mod tests {
             let _ = Reader::new(cut).sub(len + 1);
         }
     }
+
+    fn old_font_be16(d: &[u8], o: usize) -> Option<u16> {
+        Some(u16::from_be_bytes([*d.get(o)?, *d.get(o.checked_add(1)?)?]))
+    }
+
+    fn old_cff_be32(data: &[u8], at: usize) -> Option<u32> {
+        let mut v = 0u32;
+        for i in 0..4 {
+            v = v << 8 | u32::from(*data.get(at.checked_add(i)?)?);
+        }
+        Some(v)
+    }
+
+    #[test]
+    fn the_shared_be_reads_match_the_two_old_copies_everywhere() {
+        let data: Vec<u8> = (0u8..20).map(|i| i.wrapping_mul(53).wrapping_add(7)).collect();
+        for len in 0..=data.len() {
+            let d = data.get(..len).unwrap_or(&[]);
+            for at in (0..=len + 6).chain([usize::MAX - 2, usize::MAX - 1, usize::MAX]) {
+                assert_eq!(be16_at(d, at), old_font_be16(d, at), "be16 len {len} at {at}");
+                assert_eq!(be32_at(d, at), old_cff_be32(d, at), "be32 len {len} at {at}");
+            }
+        }
+    }
+
 }
