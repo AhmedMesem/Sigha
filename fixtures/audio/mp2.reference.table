@@ -1,0 +1,24 @@
+# MPEG-1 Layer II against the reference decoder: one row per file, checked in so a
+# test never runs the external tool. Columns are the same as the other tables:
+# file, ours, reference, align, tolerance, first_diff.
+#
+# Tolerance is 1, and it is not the same 1 as the MP3 and Vorbis rows. Those two
+# agree with the reference except at the last bit of rounding, a few hundred
+# samples out of 88,200. Layer II agrees at the last bit on a quarter of the file:
+# 21,918 of 88,704 samples on the bare file, 22,157 of 89,375 through the
+# container, spread evenly above and below rather than one-sided. That is the
+# subband filterbank's fixed-point arithmetic - this decoder sums in i32 where the
+# reference sums in float and rounds once - so no choice of rounding mode on this
+# side closes it. Every sample is within one step; none is within zero.
+#
+# No row needs an alignment column. The bare file states no delay to apply, and
+# the Matroska file states CodecDelay, which the track route applies, so both land
+# at zero against the reference.
+#
+# MP2 inside an MPEG transport stream is not here: that file belongs to the
+# container lane, which pins the join itself, and a row here would be measuring
+# their demuxer under this table's name.
+#
+# file               ours    reference  align  tolerance  first_diff
+reference.mp2        88704   88704      0      1          31
+mkv_mp2.mkv          89375   89375      0      1          0
