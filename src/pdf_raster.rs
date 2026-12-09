@@ -519,7 +519,7 @@ fn stroke_subpaths(
 }
 
 struct FaceSet {
-    faces: Vec<(bool, bool, crate::base::font::Font)>,
+    faces: Vec<(bool, bool, std::sync::Arc<crate::base::font::Font>)>,
 }
 
 impl FaceSet {
@@ -532,7 +532,7 @@ impl FaceSet {
             (crate::font_source::Slot::Arabic, true, true),
         ] {
             if let Ok(f) = crate::font_source::face_styled(slot, bold) {
-                if let Ok(parsed) = crate::base::font::Font::parse(&f.bytes) {
+                if let Ok(parsed) = crate::base::font_cache::parsed(&f.bytes) {
                     faces.push((bold, arabic, parsed));
                 }
             }
@@ -560,7 +560,7 @@ impl FaceSet {
             .iter()
             .find(|(b, a, f)| *b == bold && *a == arabic && f.glyph_index(c as u32).is_some())
             .or_else(|| self.faces.iter().find(|(_, _, f)| f.glyph_index(c as u32).is_some()))
-            .map(|(_, _, f)| f)
+            .map(|(_, _, f)| &**f)
     }
 }
 
@@ -3365,5 +3365,50 @@ fn bump(stats: &mut Stats, op: &str) {
         e.1 += 1;
     } else {
         stats.ignored_ops.push((op.to_string(), 1));
+    }
+}
+
+#[cfg(test)]
+mod face_cache_tests {
+    use super::*;
+
+    // The window opens one document after another, and every open asks the PDF
+    // path for the same four faces. Before the process-level cache each open
+    // parsed them again; this pins the answer: the second open is served the
+    // first one's parse, face for face, rather than an equal-looking copy.
+    #[test]
+    fn a_second_open_is_served_the_first_opens_faces() {
+        let first = FaceSet::load();
+        let second = FaceSet::load();
+        assert!(!first.faces.is_empty(), "this machine has no face to open");
+        assert_eq!(second.faces.len(), first.faces.len(), "the same faces come back");
+        for (a, b) in first.faces.iter().zip(second.faces.iter()) {
+            assert_eq!(a.0, b.0);
+            assert_eq!(a.1, b.1);
+            assert!(
+                std::sync::Arc::ptr_eq(&a.2, &b.2),
+                "the second open parsed the face again instead of sharing it"
+            );
+        }
+    }
+
+    // The measurement, not the assertion: run it alone with --nocapture and it
+    // prints what the cache saved over a number of opens.
+    #[test]
+    fn the_cache_saves_the_parses_of_every_open_after_the_first() {
+        const OPENS: usize = 200;
+        crate::base::font_cache::reset_counters();
+        let mut faces = 0;
+        for _ in 0..OPENS {
+            faces = FaceSet::load().faces.len();
+        }
+        if faces == 0 {
+            return;
+        }
+        println!(
+            "face cache: {OPENS} opens, {faces} faces each, {} parses, {} lookups",
+            crate::base::font_cache::parses(),
+            crate::base::font_cache::lookups()
+        );
     }
 }
