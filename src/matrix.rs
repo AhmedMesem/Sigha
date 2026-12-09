@@ -825,9 +825,11 @@ mod tests {
     fn every_cell_is_routed_refused_listed_a_gap_or_nonsense() {
         let c = counts();
         assert_eq!(c.routed + c.refused_unlisted + c.gaps + c.nonsense, c.cells());
-        // 2244 cells, 454 routed, 109 refused and never listed, so 1681 have
-        // no route at all. 396 of those are marked nonsense and 1285 are pairs
-        // worth closing.
+        // 2244 cells, 464 routed, 100 refused and never listed, so 1680 have
+        // no route at all. 396 of those are marked nonsense and 1284 are pairs
+        // worth closing. `sigha --matrix` prints every number on this line, and
+        // when one of them moves the command is the side that is right: this
+        // comment is prose beside an assertion, and nothing checks it.
         assert_eq!(c.gaps, 1284);
         assert_eq!(c.nonsense, 396);
     }

@@ -18,9 +18,9 @@ sigha --matrix
 
 That table is the answer, not a list in a document, this one included: it comes
 from the same data the window and the command line read, so it cannot promise a
-conversion the build does not have. At this commit it is 102 input formats by 22
-output targets: 464 pairs routed, 200 of them with nothing installed on the
-machine, the rest carrying a refusal or a dependency in the cell.
+conversion the build does not have. At this commit it reads 102 input formats
+and writes 22 output targets, and every cell says whether that pair goes
+through, what it needs from the machine, or why it is refused.
 
 A route also carries what it costs - text without layout, shape without
 materials, one frame out of a video - and the window shows those under the target
@@ -227,7 +227,7 @@ application library; `sigha-cli` is the binary.
 | `crates/sigha-ocr` | the OCR tool binary |
 | `crates/sigha-cli` | the `sigha` binary: the flags, the window's entry, the icon on Windows |
 | `crates/xtask` | the workspace's own commands: the gate, the code map, the screenshot tool |
-| `tests/` | integration tests, one file per subject, and `tests/harness` with forty instruments |
+| `tests/` | integration tests, one file per subject, and `tests/harness`, whose instruments measure what a `#[test]` cannot |
 | `fixtures/` | the input files the tests and the instruments read |
 | `assets/` | the six faces the program ships, and the icons |
 | `examples/` | development examples, not part of the app |
@@ -254,8 +254,8 @@ Inside `src/`, the files worth knowing first:
 cargo test --offline --workspace
 ```
 
-Forty-eight integration test files under `tests/`, seventeen more under the
-crates' own `tests/`, and unit tests inside the crates. `cargo test --offline
+Integration tests under `tests/`, one file per subject, more under the crates'
+own `tests/`, and unit tests inside the crates. `cargo test --offline
 --workspace` runs all of it in one invocation. The gate runs the same suite as ten
 package shards (`cargo test --offline -p PACKAGE`), because the whole thing in one
 invocation does not fit a runner's ceiling; each shard is recorded on the tree it
@@ -274,8 +274,8 @@ fuzz sweep over every reader, and the generated memory graph. Each step records
 its own result on the tree it ran on, so an interrupted run leaves what it
 finished behind and the next run starts at the first step with no record.
 
-The forty harness binaries are not `#[test]` cases, so `cargo test` never runs
-them: `crates/xtask/src/gates.rs` names twenty-one it runs and nineteen it does
+The harness binaries are not `#[test]` cases, so `cargo test` never runs them:
+`crates/xtask/src/gates.rs` names the ones the gate runs and the ones it does
 not, each with the reason it cannot run there.
 
 ## Contributing
