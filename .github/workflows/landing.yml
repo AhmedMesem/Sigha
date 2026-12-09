@@ -140,6 +140,12 @@ jobs:
           sudo apt-get install -y -qq zip unzip
           x86_64-w64-mingw32-gcc --version | head -1
           x86_64-w64-mingw32-windres --version | head -1
+          x86_64-w64-mingw32-objdump --version | head -1
+          # sigha-cli's build script searches for `windres` by that bare name on a gnu
+          # target, and the mingw package installs it prefixed. The symlink is what puts
+          # the icon in the exe instead of leaving the build to warn that it has none.
+          sudo ln -sf "$(command -v x86_64-w64-mingw32-windres)" /usr/local/bin/windres
+          windres --version | head -1
           wine64 --version
           command -v xvfb-run
           zip --version | head -2
@@ -183,12 +189,20 @@ jobs:
           set -euo pipefail
           cargo build --release --offline --locked -p sigha-cli --target x86_64-pc-windows-gnu
           exe="target/x86_64-pc-windows-gnu/release/sigha.exe"
+          ls -l "$exe"
           test -s "$exe"
           x86_64-w64-mingw32-objdump -p "$exe" > "$RUNNER_TEMP/pe.txt"
           grep -q 'file format pei-x86-64' "$RUNNER_TEMP/pe.txt"
           # subsystem 2 is Windows GUI: the release exe is the windowed program, which is
-          # also why its version has to be read back from a redirected file below
-          grep -qE 'Subsystem +00000002' "$RUNNER_TEMP/pe.txt"
+          # also why its version has to be read back from a redirected file below. The
+          # value is printed and compared, so a wrong one names itself instead of leaving
+          # a bare exit code.
+          subsystem="$(awk '$1 == "Subsystem" {print $2}' "$RUNNER_TEMP/pe.txt")"
+          echo "subsystem: $subsystem"
+          if [ "$subsystem" != "00000002" ]; then
+            echo "::error::the exe is not the Windows GUI program (subsystem $subsystem), so it would open a console instead of the window"
+            exit 1
+          fi
           grep -E 'DLL Name:' "$RUNNER_TEMP/pe.txt" | sed 's/.*DLL Name: *//' | sort -u > "$RUNNER_TEMP/dlls.txt"
           cat "$RUNNER_TEMP/dlls.txt"
           # an exe that imports a DLL Windows does not ship is dead on a clean machine, and
