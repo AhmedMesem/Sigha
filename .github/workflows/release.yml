@@ -207,6 +207,7 @@ jobs:
           install -m 755 target/release/sigha "dist/sigha"
           # every artifact carries NOTICE: item 1 of it is data compiled into this binary
           install -m 644 NOTICE dist/NOTICE
+          install -m 644 LICENSE dist/LICENSE
           cat > dist/sigha.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -231,7 +232,7 @@ jobs:
           # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
           # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
           # own working files are not part of it.
-          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE
+          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE
           tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
 
       - name: .deb
@@ -347,6 +348,7 @@ jobs:
           rm -rf "$appdir"
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
           install -m 755 dist/sigha "$appdir/usr/bin/sigha"
+          install -m 644 LICENSE "$appdir/usr/share/doc/sigha/LICENSE"
           install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
           install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
           install -d "$appdir/usr/share/doc/sigha"
@@ -417,6 +419,7 @@ jobs:
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           install -m 755 target/release/sigha "$app/Contents/MacOS/sigha"
           install -m 644 NOTICE "$app/Contents/Resources/NOTICE"
+          install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
           # The bundle identifier is a placeholder: it is baked into the bundle, so change
           # it here once, before the first dmg anyone keeps.
           cat > "$app/Contents/Info.plist" <<'EOF'
