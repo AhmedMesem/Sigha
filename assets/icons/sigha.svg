@@ -1,0 +1,26 @@
+<!--
+  Sigha's mark: one arc band with a gap at the bottom, and one piece of the same
+  band lifted out of the gap. Every raster in this directory is rendered from
+  this file by `cargo run --release --example icon`, so this is the only place
+  the numbers live.
+
+  The numbers, as fractions of the icon box, from the design board:
+
+    outer radius 0.36, inner radius 0.17
+    the body spans 220 degrees, its opening 140 degrees centred at six o'clock
+    one 50 degree segment of the same band width, lifted straight down by 0.09
+    ink #A599E9 on black
+
+  The whole mark is centred in the box, which puts the body's centre 0.045 above
+  the box centre and keeps the lifted piece inside it. In a 1024 box:
+
+    centre       (512, 465.92)
+    outer radius 368.64, inner radius 174.08
+    lift         92.16, so the piece turns about (512, 558.08)
+    body         -110 to 110 degrees from twelve o'clock
+    piece        155 to 205 degrees from twelve o'clock
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#000000"/>
+  <path fill="#A599E9" d="M165.592,592.002 A368.64,368.64 0 1 1 858.408,592.002 L675.582,525.459 A174.08,174.08 0 1 0 348.418,525.459 Z M667.794,892.181 A368.64,368.64 0 0 1 356.206,892.181 L438.431,715.85 A174.08,174.08 0 0 0 585.569,715.85 Z"/>
+</svg>
