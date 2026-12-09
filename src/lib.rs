@@ -97,7 +97,13 @@ pub use script::DigitMode;
 pub use refusal::{Refusal, RefusalKind};
 pub use util::Res;
 
-pub const VERSION: &str = "0.1.0";
+/// The version a build reports. `SIGHA_VERSION` overrides it at compile time, which is how
+/// a dev build says which landing it is; a plain build reports the manifest's version, so a
+/// tagged release cannot drift from Cargo.toml.
+pub const VERSION: &str = match option_env!("SIGHA_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 #[derive(Clone)]
 pub struct Args {
@@ -1704,3 +1710,22 @@ mod term_sel_tests;
 
 #[cfg(test)]
 mod clip_tests;
+
+#[cfg(test)]
+mod version_tests {
+    #[test]
+    fn the_version_is_never_empty_and_is_one_of_the_two_shapes() {
+        let v: &str = super::VERSION;
+        assert!(!v.is_empty(), "a build must report a version");
+        let parts: Vec<&str> = v.split('.').collect();
+        let semver = parts.len() == 3
+            && parts.iter().all(|p| !p.is_empty() && p.chars().next().unwrap().is_ascii_digit());
+        let dev = v.starts_with(env!("CARGO_PKG_VERSION")) && v.contains("-dev.");
+        assert!(semver || dev, "unexpected version shape: {v}");
+        // every build that does not set the variable is a plain build, and a plain build
+        // reports the manifest's version: this is the fallback path, checked by not setting it
+        if option_env!("SIGHA_VERSION").is_none() {
+            assert_eq!(v, env!("CARGO_PKG_VERSION"), "a plain build reports the manifest version");
+        }
+    }
+}

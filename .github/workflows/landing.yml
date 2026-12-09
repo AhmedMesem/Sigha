@@ -97,15 +97,20 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           cargo --version
+      # a dev build says which landing it is, so a downloaded artifact can be traced back
+      # to a commit without opening the release page
       - name: build
+        env:
+          SIGHA_VERSION: 0.1.0-dev.${{ steps.meta.outputs.short }}
         run: cargo build --release --offline --locked -p sigha-cli
 
       - name: the binary is the program, not a stub
+        env:
+          SIGHA_VERSION: 0.1.0-dev.${{ steps.meta.outputs.short }}
         run: |
           set -euo pipefail
-          version='${{ steps.meta.outputs.version }}'
           ./target/release/sigha --version
-          if [ "$(./target/release/sigha --version)" != "sigha $version" ]; then
+          if [ "$(./target/release/sigha --version)" != "sigha $SIGHA_VERSION" ]; then
             echo "::error::the binary reports a different version than the tag; the release would be labelled wrong"
             exit 1
           fi
@@ -262,10 +267,10 @@ jobs:
           rm -rf "$appdir"
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
           install -m 755 dist/sigha "$appdir/usr/bin/sigha"
+          install -d "$appdir/usr/share/doc/sigha"
           install -m 644 LICENSE "$appdir/usr/share/doc/sigha/LICENSE"
           install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
           install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
-          install -d "$appdir/usr/share/doc/sigha"
           install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
           for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$appdir/usr/share/icons/hicolor/$s/apps"

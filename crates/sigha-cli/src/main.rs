@@ -39,7 +39,7 @@ fn main() {
                 std::process::exit(0);
             }
             "--version" | "-V" => {
-                println!("sigha {}", env!("CARGO_PKG_VERSION"));
+                println!("sigha {}", fileconv::VERSION);
                 std::process::exit(0);
             }
             "--doctor" => std::process::exit(fileconv::doctor::run()),
