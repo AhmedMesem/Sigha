@@ -298,7 +298,13 @@ impl Pdf {
     ) -> Vec<(String, Style)> {
         let mut out: Vec<(String, Style)> = Vec::with_capacity(words.len());
         for (word, st) in words {
-            if word.chars().count() < 2 || self.word_w(fonts, word, size, st.bold) <= max_w {
+            // A number is one thing. Splitting `0.93827160493827155` into
+            // `0.938271604938271` and `55` across two lines turns one value
+            // into two, and a reader has no way to see that it happened.
+            if word.chars().count() < 2
+                || is_number_word(word)
+                || self.word_w(fonts, word, size, st.bold) <= max_w
+            {
                 out.push((word.clone(), *st));
                 continue;
             }
@@ -2217,4 +2223,18 @@ mod tests {
         let (p, _) = crate::progress::get();
         assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
     }
+}
+
+/// True for a token that is one number and must stay whole: digits, a decimal
+/// point, a sign, a thousands separator, a percent sign or an exponent.
+fn is_number_word(w: &str) -> bool {
+    let mut digit = false;
+    for ch in w.chars() {
+        match ch {
+            '0'..='9' => digit = true,
+            '.' | ',' | '-' | '+' | '%' | 'E' | 'e' => {}
+            _ => return false,
+        }
+    }
+    digit
 }

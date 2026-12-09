@@ -198,7 +198,9 @@ struct Styles {
 /// thousands formats are not here: the number is the same number, only grouped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumFormat {
-    Percent,
+    /// A percent format, with the number of decimals its code asks for: 0 for
+    /// the built-in 0%, 2 for 0.00%.
+    Percent(u8),
     Currency,
 }
 
@@ -247,7 +249,8 @@ fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
 /// currency-with-brackets family.
 fn builtin_number_format(id: u16) -> Option<NumFormat> {
     match id {
-        9 | 10 => Some(NumFormat::Percent),
+        9 => Some(NumFormat::Percent(0)),
+        10 => Some(NumFormat::Percent(2)),
         5..=8 | 37..=44 => Some(NumFormat::Currency),
         _ => None,
     }
@@ -257,6 +260,11 @@ fn builtin_number_format(id: u16) -> Option<NumFormat> {
 fn scan_number_format(code: &str) -> Option<NumFormat> {
     let mut chars = code.chars().peekable();
     let mut percent = false;
+    // How many decimals the code asks for, counted up to the percent sign:
+    // `0.0%` shows one, `0.00%` two, `0%` none.
+    let mut decimals = 0u8;
+    let mut after_point = false;
+    let mut seen_percent = false;
     while let Some(c) = chars.next() {
         match c {
             '"' => {
@@ -283,14 +291,19 @@ fn scan_number_format(code: &str) -> Option<NumFormat> {
             '\\' | '_' | '*' => {
                 chars.next();
             }
-            '%' => percent = true,
+            '%' => {
+                percent = true;
+                seen_percent = true;
+            }
+            '.' if !seen_percent => after_point = true,
+            '0' | '#' if after_point && !seen_percent => decimals = decimals.saturating_add(1),
             '¤' | '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽' | '₪' => {
                 return Some(NumFormat::Currency);
             }
             _ => {}
         }
     }
-    if percent { Some(NumFormat::Percent) } else { None }
+    if percent { Some(NumFormat::Percent(decimals)) } else { None }
 }
 
 fn builtin_date(id: u16) -> Option<DateKind> {
@@ -434,7 +447,9 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     let mut over_cols = false;
     let mut formulas = 0usize;
     let mut without_result = 0usize;
-    let mut percent = 0usize;
+    // A percent cell is read the way the sheet shows it now, so nothing is
+    // counted as an unhonoured format for it.
+    let percent = 0usize;
     let mut currency = 0usize;
     for row in data.elements().filter(|e| e.local() == "row") {
         let r = row.attr("r").and_then(|v| v.trim().parse::<usize>().ok()).map_or(next_row, |n| n.saturating_sub(1));
@@ -476,7 +491,7 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
                     .flatten()
             {
                 match f {
-                    NumFormat::Percent => percent += 1,
+                    NumFormat::Percent(_) => {}
                     NumFormat::Currency => currency += 1,
                 }
             }
@@ -613,6 +628,26 @@ fn read_cell(c: &El, shared: &[String], styles: &Styles, date1904: bool, name: &
                 && let Some(text) = date_text(serial, kind, date1904, name, warnings)
             {
                 return Cell { text, kind: CellKind::Date, inferred: false };
+            }
+            // A percent cell reads as the sheet shows it: 0.938 with a 0.0%
+            // format is 93.8%, not 0.938. A column that is off by a hundred
+            // from what the sheet says is the kind of quiet wrong a table
+            // cannot afford.
+            let fmt = c
+                .attr("s")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .and_then(|i| styles.format.get(i))
+                .copied()
+                .flatten();
+            if let Some(NumFormat::Percent(d)) = fmt
+                && let Ok(v) = raw.parse::<f64>()
+                && v.is_finite()
+            {
+                return Cell {
+                    text: format!("{:.*}%", d as usize, v * 100.0),
+                    kind: CellKind::Number,
+                    inferred: false,
+                };
             }
             Cell { text: raw.to_string(), kind: CellKind::Number, inferred: false }
         }
