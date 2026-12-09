@@ -392,6 +392,11 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
             let Some(a) = audio.first() else {
                 return Ok(Sound::None);
             };
+            // MP3 in a Matroska file is the same case as MP3 in an AVI: this
+            // build decodes it, so it is decoded and encoded again into AAC.
+            if a.codec_id == "A_MPEG/L3" {
+                return Ok(Sound::Reencode);
+            }
             if a.codec_id != "A_AAC" {
                 return Err(Ours::NotOurs(format!(
                     "the sound in {input} is {} and this build carries AAC only",
@@ -456,6 +461,12 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 return Ok(Sound::None);
             };
             let a = &demux.streams[index];
+            // MP3 in an AVI is the commonest old file there is, and this build
+            // decodes MP3: the sound is decoded and encoded again into the AAC
+            // every output container here carries, rather than refused by name.
+            if a.format_tag == 0x0055 {
+                return Ok(Sound::Reencode);
+            }
             if a.format_tag != 0x00ff {
                 return Err(Ours::NotOurs(format!(
                     "the sound in {input} is format 0x{:04x} and this build carries AAC only",

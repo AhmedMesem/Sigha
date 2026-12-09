@@ -321,6 +321,16 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
         return container_source(d);
     }
+    // An AVI keeps its sound as bare frames with the config in the format
+    // chunk, so it is neither an MP3 file nor an MP4 and no decoder can start
+    // on the file as it stands. Cutting a window out of an .avi needs this,
+    // and so does converting one whose sound is MP3: the frames have to come
+    // out of the container first.
+    if n >= 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"AVI " {
+        let d = std::fs::read(path)
+            .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
+        return avi_source(&d);
+    }
     if looks_like_ogg(&head[..n]) {
         let d = std::fs::read(path)
             .map_err(|e| super::util::MediaError(format!("{path}: {e}")))?;
@@ -333,6 +343,59 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         return Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch: b.stream.channels().max(1) as usize }));
     }
     err("unrecognized audio format")
+}
+
+/// The sound track of an AVI, decoded.
+///
+/// An AVI states its sound in the format chunk and stores the frames bare, so
+/// the bytes in the file are not a stream any decoder here can start on: MP3
+/// frames are self-describing and are handed over as they are, and raw AAC
+/// frames are given the ADTS header the format chunk describes.
+fn avi_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let demux = crate::media::container::avi::read(d)?;
+    let Some(index) = demux
+        .streams
+        .iter()
+        .position(|s| s.kind == crate::media::container::avi::Kind::Audio)
+    else {
+        return err("avi: this file has no sound track, so there is nothing to cut");
+    };
+    let a = &demux.streams[index];
+    if a.sample_rate == 0 || a.channels == 0 {
+        return err("avi: the sound track states no sample rate or no channels");
+    }
+    match a.format_tag {
+        0x0055 => {
+            let mut all = Vec::new();
+            for p in demux.packets.iter().filter(|p| p.stream == index) {
+                all.extend_from_slice(&p.data);
+            }
+            if all.is_empty() { return err("avi: the sound track carries no frames"); }
+            let b = mp3::decode(&all)?;
+            let frames = b.frames();
+            let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
+                .with_total_frames(frames as u64);
+            let nch = b.stream.channels().max(1) as usize;
+            Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch }))
+        }
+        0x00ff => {
+            let mut adts = Vec::new();
+            for p in demux.packets.iter().filter(|p| p.stream == index) {
+                adts.extend(aac_enc::adts_frame(&p.data, 2, a.sample_rate, a.channels as u8)?);
+            }
+            if adts.is_empty() { return err("avi: the sound track carries no frames"); }
+            let pcm = aac_dec::decode_to_pcm16(&adts)?;
+            let ints: Vec<i32> = pcm.samples.iter().map(|&s| s as i32).collect();
+            let b = int_block(pcm.sample_rate, pcm.channels, 16, ints)?;
+            let frames = b.frames();
+            let f2 = b.stream.with_total_frames(frames as u64);
+            let nch = b.stream.channels().max(1) as usize;
+            Ok(Box::new(OwnedSource { f: f2, s: int_samples(&b)?.to_vec(), pos: 0, nch }))
+        }
+        tag => err(format!(
+            "avi: the sound in this file is format 0x{tag:04x}, and this build decodes AAC and MP3 out of an AVI"
+        )),
+    }
 }
 
 fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
