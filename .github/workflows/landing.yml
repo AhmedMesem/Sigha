@@ -145,7 +145,21 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc-mingw-w64-x86-64
-          sudo apt-get install -y -qq wine64
+          # wine from this distribution is 6.0.3, and it has no bcryptprimitives.dll: the
+          # exe imports it (Rust's std asks Windows for ProcessPrng), so under 6.0.3 it
+          # cannot start at all - "import_dll Library bcryptprimitives.dll not found",
+          # status c0000135, exit 53. WineHQ's stable build is what runs it. If that install
+          # fails the step says so and the exe check below fails with the loader message
+          # rather than passing quietly.
+          sudo dpkg --add-architecture i386
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -q -O /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -q -NP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/winehq-jammy.sources
+          sudo apt-get update -qq
+          if ! sudo apt-get install -y -qq --install-recommends winehq-stable; then
+            echo "::warning::winehq-stable did not install; falling back to the distribution's wine, which is too old for this exe"
+            sudo apt-get install -y -qq wine64
+          fi
           sudo apt-get install -y -qq xvfb
           sudo apt-get install -y -qq zip unzip
           x86_64-w64-mingw32-gcc --version | head -1
@@ -156,7 +170,7 @@ jobs:
           # the icon in the exe instead of leaving the build to warn that it has none.
           sudo ln -sf "$(command -v x86_64-w64-mingw32-windres)" /usr/local/bin/windres
           windres --version | head -1
-          wine64 --version
+          wine64 --version || wine --version
           command -v xvfb-run
           zip --version | head -2
       # No SIGHA_VERSION here on purpose. It used to be set to 0.1.0-dev.<sha> for a
