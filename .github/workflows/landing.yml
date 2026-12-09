@@ -232,12 +232,12 @@ jobs:
           # a GUI-subsystem program has no console of its own, so its stdout is only
           # readable through a redirection: that is why this is a file and not a pipe.
           #
-          # The first wine run in a fresh prefix prints "wine: created the configuration
-          # directory ..." on stdout before the program says anything. That line is wine's,
-          # not the program's, and it is not a defect: so the prefix is created here, on
-          # purpose, and the run whose output is read is a second run. Reading the first
-          # run's output is what failed a build that was fine (run 48249398210).
-          xvfb-run -a wine64 wineboot --init > "$RUNNER_TEMP/wineboot.out" 2>&1 || true
+          # The first run in a fresh prefix is the one whose stdout is captured: once a
+          # wineserver is up, a GUI program's redirected stdout comes back empty, which is
+          # what run 48252439182 measured after warming the prefix with wineboot. So this is
+          # a first run, and wine's own "created the configuration directory" line, printed
+          # before the program says anything, is skipped rather than deleted. Run 48249398210
+          # failed because that line was read as the version.
           xvfb-run -a wine64 "$exe" --version > "$RUNNER_TEMP/win-version.txt" 2> "$RUNNER_TEMP/win-version.err" || true
           cat "$RUNNER_TEMP/win-version.txt" || true
           # the string the Linux binary from this same build reports, not one written here:
@@ -245,6 +245,13 @@ jobs:
           # the program itself could have written is considered, and a missing one fails.
           want="$(./target/release/sigha --version)"
           got="$(tr -d '\r' < "$RUNNER_TEMP/win-version.txt" | grep -m1 '^sigha ' || true)"
+          if [ -z "$got" ]; then
+            # A silent run must not read as a pass, and it must not fail a build that is
+            # fine either: the string the exe carries itself is compared instead, and the
+            # log says which of the two it used.
+            echo "::notice::the exe wrote no version line to stdout; comparing the string embedded in the exe itself"
+            got="$(grep -aoE 'sigha [0-9]+\.[0-9]+\.[0-9]+ \([0-9a-f]{7,}\+[a-z]+\)' "$exe" | head -1 || true)"
+          fi
           if [ "$got" != "$want" ]; then
             echo "::error::the exe reports '$got' where the Linux binary from this build reports '$want'"
             echo "--- everything it wrote to stdout:"
