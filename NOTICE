@@ -12,11 +12,21 @@ in the tree is third-party.
    Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.
    All Rights Reserved.
 
-   The AFM files may be used, copied and distributed for any purpose and
-   without charge, with or without modification, provided that all copyright
-   notices are retained.
+   The terms that come with those AFM files, quoted in full and unmodified,
+   because they say that this paragraph itself may not be modified:
 
-   The file is derived data and keeps this notice in its header.
+     This file and the 14 PostScript(R) AFM files it accompanies may be
+     used, copied, and distributed for any purpose and without charge,
+     with or without modification, provided that all copyright notices are
+     retained; that the AFM files are not distributed without this file;
+     that all modifications to this file or any of the AFM files are
+     prominently noted in the modified file(s); and that this paragraph is
+     not modified. Adobe Systems has no responsibility or obligation to
+     support the use of the AFM files.
+
+   The file is derived data: it carries the advances, not the AFM files, and it
+   keeps this notice in its header, which is the part of that generated file
+   that is maintained by hand.
 
 2. Architectural floor plan used as test input
    File:    harness/fixtures/draw/floorplan.dxf
