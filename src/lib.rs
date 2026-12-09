@@ -1932,6 +1932,9 @@ mod xlsx_roundtrip_tests;
 mod pdf_table_tests;
 
 #[cfg(test)]
+mod docx_break_tests;
+
+#[cfg(test)]
 mod route_tests;
 
 #[cfg(test)]

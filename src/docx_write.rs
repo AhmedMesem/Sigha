@@ -30,7 +30,11 @@ fn run_fmt(text: &str, bold: bool, italic: bool, code: bool, rtl: bool) -> Strin
         rpr.push_str("<w:rFonts w:ascii=\"DejaVu Sans\" w:hAnsi=\"DejaVu Sans\" w:cs=\"Noto Naskh Arabic\"/>");
     }
     let mut t = esc(text);
-    t = t.replace('\n', "</w:t></w:r><w:r><w:br/></w:r><w:r><w:t xml:space=\"preserve\">");
+    // A line break stays inside the run that carries the properties. Writing it
+    // as a run of its own leaves everything after the break with no rPr at all:
+    // not bold, not italic, and in the default font instead of the face the run
+    // named. One break in a bold run used to cost all three.
+    t = t.replace('\n', "</w:t><w:br/><w:t xml:space=\"preserve\">");
     format!(
         "<w:r><w:rPr>{}</w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>",
         rpr, t
