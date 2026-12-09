@@ -1938,6 +1938,9 @@ mod docx_break_tests;
 mod docx_heading_tests;
 
 #[cfg(test)]
+mod rtf_table_tests;
+
+#[cfg(test)]
 mod route_tests;
 
 #[cfg(test)]
