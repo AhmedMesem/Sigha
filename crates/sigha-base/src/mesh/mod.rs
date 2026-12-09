@@ -92,9 +92,28 @@ mod roundtrip {
         }
     }
 
+    /// A directory of this call's own.
+    ///
+    /// Every test in this module writes real files, and the tests in one binary
+    /// run on parallel threads in one process. A fixed name under the temp
+    /// directory is a name two tests can be holding at the same time: one
+    /// test's write truncates the file another is reading, and the read fails
+    /// on a file that is half written - "no end_header before end of file" is
+    /// that failure, not a missing file. The name carries the process, a
+    /// counter and a tag, so no two calls can collide; the directory is left
+    /// behind rather than removed, because a failure needs the bytes that
+    /// produced it.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("sigha-mesh-{}-{}-{}", std::process::id(), n, tag));
+        std::fs::create_dir_all(&dir).expect("a scratch directory of this test's own");
+        dir
+    }
+
     fn convert(m: &Mesh, ext: &str) -> (Mesh, Vec<&'static str>, Vec<&'static str>) {
-        let dir = std::env::temp_dir().join("sigha-roundtrip");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch(ext);
         let path = dir.join(format!("cube.{ext}"));
         let w = write_path(m, &path).unwrap_or_else(|e| panic!("{ext}: write failed: {e:?}"));
         let (back, r) = read_path(&path).unwrap_or_else(|e| panic!("{ext}: read failed: {e:?}"));
@@ -162,8 +181,7 @@ mod roundtrip {
     fn a_conversion_that_loses_nothing_announces_nothing() {
         let mut m = cube(Units::Unspecified, UpAxis::Unspecified);
         m.parts = vec![Part { name: String::new(), first_triangle: 0, triangle_count: 12 }];
-        let dir = std::env::temp_dir().join("sigha-roundtrip");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("quiet");
         let path = dir.join("quiet.obj");
         let w = write_path(&m, &path).expect("write obj");
         let (back, r) = read_path(&path).expect("read obj");
@@ -185,8 +203,7 @@ mod roundtrip {
     fn a_convention_the_file_did_not_say_is_an_assumption_and_not_a_loss() {
         let quiet = cube(Units::Unspecified, UpAxis::Unspecified);
         let (_, wn, _) = convert(&quiet, "gltf");
-        let dir = std::env::temp_dir().join("sigha-roundtrip");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("assumed");
         let w = write_path(&quiet, &dir.join("assumed.gltf")).expect("write gltf");
         assert!(
             wn.contains(&"convention.assumed"),
@@ -203,7 +220,7 @@ mod roundtrip {
         );
 
         let stated = cube(Units::Metres, UpAxis::PlusY);
-        let dir2 = std::env::temp_dir().join("sigha-roundtrip");
+        let dir2 = scratch("dropped");
         let w2 = write_path(&stated, &dir2.join("dropped.obj")).expect("write obj");
         let wn2: Vec<&str> = w2.notes.iter().map(|n| n.code).collect();
         assert!(
@@ -244,8 +261,7 @@ mod roundtrip {
             .collect();
         let mut pairs_checked = 0;
         for from in ["stl", "obj", "ply", "gltf", "glb"] {
-            let dir = std::env::temp_dir().join(format!("pair-{from}"));
-            let _ = std::fs::create_dir_all(&dir);
+            let dir = scratch(&format!("pair-{from}"));
             let src = dir.join(format!("source.{from}"));
             write_path(&cube_mesh, &src).expect("the source mesh has to write");
             let (mesh, _) = read_path(&src).expect("the source mesh has to read back");
@@ -285,8 +301,7 @@ mod roundtrip {
     #[test]
     fn a_stl_with_a_blank_header_has_no_part_name_to_lose() {
         let cube_mesh = cube(Units::Metres, UpAxis::PlusY);
-        let dir = std::env::temp_dir().join("blank-header");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("blank-header");
         let src = dir.join("blank.stl");
         write_path(&cube_mesh, &src).expect("the cube writes as stl");
         let mut bytes = std::fs::read(&src).expect("the file it just wrote");
@@ -327,8 +342,7 @@ mod roundtrip {
     #[test]
     fn every_loss_the_formats_cannot_avoid_is_announced_on_every_pair() {
         let cube_mesh = cube(Units::Metres, UpAxis::PlusY);
-        let dir = std::env::temp_dir().join("rules");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("rules");
         let mut checked = 0;
         for from in ["stl", "obj", "ply", "gltf", "glb"] {
             let src = dir.join(format!("r.{from}"));
@@ -386,8 +400,7 @@ mod roundtrip {
     /// to lose, where silence is the correct answer. Both meshes are the claim.
     #[test]
     fn a_file_that_carries_colour_and_coordinates_announces_each_loss_once() {
-        let dir = std::env::temp_dir().join("coloured");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("coloured");
         let src = dir.join("coloured.ply");
         let text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty float s\nproperty float t\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0 0.5 0.5\n1 0 0 0 255 0 0.5 0.5\n0 1 0 0 0 255 0.5 0.5\n3 0 1 2\n";
         std::fs::write(&src, text).expect("the fixture file");
@@ -426,8 +439,7 @@ mod roundtrip {
     #[test]
     fn a_gltf_with_a_material_and_a_skin_announces_each_loss_once() {
         let m = cube(Units::Metres, UpAxis::PlusY);
-        let dir = std::env::temp_dir().join("gltf-extra");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("gltf-extra");
         let plain = dir.join("plain.gltf");
         write_path(&m, &plain).expect("the cube writes as gltf");
         let text = std::fs::read_to_string(&plain).expect("gltf is text");
@@ -472,8 +484,7 @@ mod roundtrip {
     #[test]
     fn a_gltf_with_images_and_no_materials_says_images() {
         let m = cube(Units::Metres, UpAxis::PlusY);
-        let dir = std::env::temp_dir().join("gltf-images");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("gltf-images");
         let plain = dir.join("plain.gltf");
         write_path(&m, &plain).expect("the cube writes as gltf");
         let text = std::fs::read_to_string(&plain).expect("gltf is text");
@@ -517,8 +528,7 @@ mod roundtrip {
     #[test]
     fn a_gltf_with_an_animation_names_what_it_ignored() {
         let m = cube(Units::Metres, UpAxis::PlusY);
-        let dir = std::env::temp_dir().join("gltf-animation");
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = scratch("gltf-animation");
         let plain = dir.join("plain.gltf");
         write_path(&m, &plain).expect("the cube writes as gltf");
         let text = std::fs::read_to_string(&plain).expect("gltf is text");
@@ -624,8 +634,7 @@ mod roundtrip {
     #[test]
     fn a_data_uri_wrapped_in_line_breaks_reads_the_same_as_the_unwrapped_one() {
         let m = cube(Units::Unspecified, UpAxis::Unspecified);
-        let dir = std::env::temp_dir().join("sigha-roundtrip");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("data-uri");
         let plain = dir.join("plain.gltf");
         write_path(&m, &plain).expect("write gltf");
         let text = std::fs::read_to_string(&plain).expect("read gltf text");
