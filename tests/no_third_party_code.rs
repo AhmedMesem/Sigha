@@ -173,7 +173,14 @@ fn program_names(src: &str) -> Vec<String> {
 /// Windows `src\\video.rs` and the slash-written constant below are the same file
 /// and a plain string comparison says they are not.
 fn same_site(found: &str, named: &str) -> bool {
-    found.replace('\\', "/") == named.replace('\\', "/")
+    as_slash(found) == as_slash(named)
+}
+
+/// The form a path is compared in: whatever separator the platform handed back,
+/// compared as slashes. A bug that only appears on Windows is pinned by feeding
+/// this the Windows-shaped string, not by waiting for a Windows runner.
+fn as_slash(path: &str) -> String {
+    path.replace('\\', "/")
 }
 
 const FILES_THAT_START_A_PROCESS: &[&str] = &[
@@ -212,6 +219,53 @@ fn every_package_in_the_lock_is_one_of_ours() {
     }
 }
 
+/// The collection hands every comparison a slash-form path, so a file found as
+/// `src\\ocr.rs` on Windows matches the constant written as `src/ocr.rs`. This
+/// is the witness for a bug the Linux runner cannot otherwise produce: with the
+/// normalisation removed this fails on Linux, naming the path it could not match.
+#[test]
+fn a_windows_shaped_path_names_the_site_the_constant_names() {
+    for windows_shaped in ["src\\ocr.rs", "src\\video.rs", "src\\wui\\pty.rs"] {
+        assert!(
+            FILES_THAT_START_A_PROCESS
+                .iter()
+                .any(|named| as_slash(windows_shaped) == *named),
+            "a path found as {windows_shaped} does not name any site in the constant; \
+             the comparison is not normalised"
+        );
+    }
+}
+
+/// The other direction: a file that is genuinely absent must still be reported,
+/// on the platform's spelling as much as on ours. Without this, a normalisation
+/// that got looser while it got more general would make the strangers check pass
+/// for the wrong reason.
+#[test]
+fn a_windows_shaped_path_that_names_no_site_is_still_reported() {
+    // The dangerous shape is a file whose *name* is allow-listed but whose
+    // place is not: a copy of video.rs outside src/. A matcher that got looser
+    // while it got more general would let that through unreported.
+    let absent = ["tools\\video.rs", "src\\extra\\ocr.rs", "src\\wui\\pty_copy.rs"];
+    for windows_shaped in absent {
+        assert!(
+            !FILES_THAT_START_A_PROCESS
+                .iter()
+                .any(|named| as_slash(windows_shaped) == *named),
+            "{windows_shaped} matched an allow-listed site; the matcher is too loose"
+        );
+    }
+    let spawns_in: Vec<String> = absent.iter().map(|p| as_slash(p)).collect();
+    let strangers: Vec<&String> = spawns_in
+        .iter()
+        .filter(|f| !FILES_THAT_START_A_PROCESS.contains(&f.as_str()))
+        .collect();
+    assert_eq!(
+        strangers.len(),
+        absent.len(),
+        "a file that is not allow-listed was not reported as a stranger: {strangers:?}"
+    );
+}
+
 #[test]
 fn the_shipped_code_starts_no_program_it_was_not_given() {
     // OCR is an external program the build may start. It is named so the person
@@ -225,7 +279,11 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
     let mut found: Vec<(String, String)> = Vec::new();
     let mut spawns_in: Vec<String> = Vec::new();
     for path in all_shipped_rust() {
-        let shown = path.display().to_string();
+        // Normalised here, where the path is collected, rather than at each
+        // comparison: this file already had `same_site` for the allowance check
+        // and this one comparison bypassed it, which is why a commit that
+        // normalised the notice lookup still left Windows red.
+        let shown = as_slash(&path.display().to_string());
         let text = shipped_part(&std::fs::read_to_string(&path).expect("source read"));
         for name in program_names(&text) {
             found.push((name, shown.clone()));
