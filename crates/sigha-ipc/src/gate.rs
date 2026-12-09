@@ -565,9 +565,13 @@ mod tests {
     fn a_name_in_a_folder_that_does_not_exist_yet_is_admitted() {
         let root = scratch("write-new-folder");
         let gate = gate(&root);
-        let wanted = format!("{}/somewhere-else", root.display());
+        // Built with `join`, not by writing a separator into a string: a test that
+        // spells the separator itself is testing its own spelling as much as the
+        // gate's containment, and on Windows that produced a path the platform
+        // never hands out.
+        let wanted = root.join("somewhere-else");
         let dir = gate
-            .write_dir(&Wanted::new(&wanted))
+            .write_dir(&Wanted::new(wanted.to_str().expect("a utf-8 scratch path")))
             .expect("a folder that is about to be made");
         let allowed = gate.confirm_write(&dir, "fresh.md").expect("a name inside it");
         assert!(
