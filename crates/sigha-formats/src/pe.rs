@@ -556,8 +556,13 @@ pub fn read(bytes: &[u8]) -> Result<Pe, PeError> {
     Ok(pe)
 }
 
+/// The most functions one image may import, summed over every library. Descriptors can
+/// share a thunk table, so without a total the output grows much faster than the file.
+pub const MAX_IMPORTED_FUNCTIONS: usize = 65_536;
+
 fn read_imports(bytes: &[u8], pe: &Pe, rva: u32) -> Result<Vec<Import>, PeError> {
     let mut out: Vec<Import> = Vec::new();
+    let mut total = 0usize;
     for i in 0..4096usize {
         let descriptor = pe
             .file_offset(rva.saturating_add(i as u32 * 20))
@@ -586,16 +591,19 @@ fn read_imports(bytes: &[u8], pe: &Pe, rva: u32) -> Result<Vec<Import>, PeError>
             }
             if pe.is_64 {
                 if value & (1u64 << 63) != 0 {
+                    total = count_import(total)?;
                     functions.push(format!("#{}", value & 0xffff));
                     continue;
                 }
             } else if value & (1u64 << 31) != 0 {
+                total = count_import(total)?;
                 functions.push(format!("#{}", value & 0xffff));
                 continue;
             }
             let hint_at = pe
                 .file_offset(value as u32)
                 .ok_or_else(|| PeError::Malformed(format!("an imported name at RVA 0x{:x} is outside the file", value)))?;
+            total = count_import(total)?;
             functions.push(text_at(bytes, hint_at.saturating_add(2))?);
         }
         out.push(Import { library, functions });
@@ -640,6 +648,15 @@ fn read_exports(bytes: &[u8], pe: &Pe, rva: u32) -> Result<(Option<String>, Vec<
     }
     let _ = number_of_functions;
     Ok((dll_name, exports))
+}
+
+fn count_import(total: usize) -> Result<usize, PeError> {
+    if total >= MAX_IMPORTED_FUNCTIONS {
+        return Err(PeError::Malformed(format!(
+            "the import table lists more than {MAX_IMPORTED_FUNCTIONS} functions, which is the most this reader will build (limit {MAX_IMPORTED_FUNCTIONS})"
+        )));
+    }
+    Ok(total.saturating_add(1))
 }
 
 fn read_relocations(bytes: &[u8], pe: &Pe, rva: u32, size: u32) -> Result<Vec<RelocBlock>, PeError> {
