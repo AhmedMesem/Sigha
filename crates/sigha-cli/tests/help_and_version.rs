@@ -50,7 +50,18 @@ fn the_short_flags_are_the_same_commands() {
 fn version_names_the_program_and_the_version_it_was_built_from() {
     let out = sigha(&["--version"]);
     assert_eq!(out.status.code(), Some(0), "stderr: {}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), format!("sigha {}\n", env!("CARGO_PKG_VERSION")));
+    // the commit is in the line, not only compiled in
+    assert_eq!(
+        text(&out.stdout),
+        format!("sigha {} ({})\n", env!("CARGO_PKG_VERSION"), fileconv::build_stamp())
+    );
+    let stamp = fileconv::build_stamp();
+    let (sha, state) = stamp.split_once('+').expect("the stamp is <sha>+<clean|dirty>");
+    assert!(!sha.is_empty(), "the stamp names no commit: {stamp}");
+    assert!(
+        state == "clean" || state == "dirty" || state == "unknown",
+        "unexpected stamp state: {stamp}"
+    );
 }
 
 #[test]

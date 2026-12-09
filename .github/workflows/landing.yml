@@ -116,16 +116,24 @@ jobs:
       - name: build
         run: cargo build --release --offline --locked -p sigha-cli
 
-      - name: the binary is the program, not a stub
+      - name: the binary is the program, not a stub, and it names the commit it came from
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          ./target/release/sigha --version
-          if [ "$(./target/release/sigha --version)" != "sigha $VERSION" ]; then
-            echo "::error::the binary reports a different version than the tag; the release would be labelled wrong"
-            exit 1
-          fi
+          short="$(git rev-parse --short HEAD)"
+          out="$(./target/release/sigha --version)"
+          echo "$out"
+          # the version must be the one these files are named after, and the commit in the
+          # parentheses must be the commit being built: a binary from another tree would
+          # install under the right name and report the wrong build
+          case "$out" in
+            "sigha $VERSION ($short+"*) ;;
+            *)
+              echo "::error::expected 'sigha $VERSION ($short+clean)', got '$out'"
+              exit 1
+              ;;
+          esac
           ./target/release/sigha --matrix | head -3
           ./target/release/sigha assets/icons/hicolor/256x256/apps/sigha.png "$RUNNER_TEMP/smoke.jpg"
           test -s "$RUNNER_TEMP/smoke.jpg"
