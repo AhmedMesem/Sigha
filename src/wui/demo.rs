@@ -7389,16 +7389,16 @@ measured: None,
         let panel_in_layout = !self.compact && !self.focus_mode;
         let sidebar_shown = panel_in_layout && !self.sidebar_hidden;
         
-        let panel_w = if self.focus_mode {
-            0.0
+        // The panel's slot: the width it takes beside the rail. In compact
+        // mode the panel floats over the layout instead of sitting in it, and
+        // the slot is reserved all the same, so the rail and the content keep
+        // their places whether the panel is showing or not.
+        let slot_w = if !self.focus_mode && (sidebar_shown || self.compact) {
+            sidebar_w
         } else {
-            ACTIVITY_W
-                + if sidebar_shown || self.compact {
-                    sidebar_w
-                } else {
-                    0.0
-                }
+            0.0
         };
+        let panel_w = if self.focus_mode { 0.0 } else { ACTIVITY_W + slot_w };
         let revealed = self.panel_revealed(size);
 
         let content_w = (size.0 - panel_w).max(200.0);
@@ -7531,8 +7531,24 @@ measured: None,
                 ],
             }),
         });
+        // The rail is a column of the window, not the row's leftover: the row
+        // runs in reading order - rail, the panel's slot, the content - so the
+        // rail is laid down first and lands on the window's edge, and the row
+        // adds up to the window exactly, the panel's slot reserved whether the
+        // panel is drawn in it or floats over it and any slack the content's
+        // floor leaves over absorbed before the content. Nothing outside the
+        // rail decides where it sits, so it does not move when the panel is
+        // shown, hidden or floating, nor when the view changes.
+        let rail_w = if self.focus_mode { 0.0 } else { ACTIVITY_W };
+        let slack = (size.0 - content_w - slot_w - rail_w).max(0.0);
         let mut row: Vec<Box<dyn Widget>> = Vec::new();
-        row.push(content_column);
+        if !self.focus_mode {
+            row.push(boxed(Sized {
+                w: rail_w,
+                h: body_h,
+                child: self.activity_bar(rail_w, body_h),
+            }));
+        }
         if sidebar_shown {
             
             row.push(boxed(Sized {
@@ -7558,14 +7574,24 @@ measured: None,
                     }),
                 }),
             }));
-        }
-        if !self.focus_mode {
+        } else if slot_w > 0.0 {
+            // Compact: the panel is not in the layout, it floats over its slot.
+            // The slot is still reserved, so the rail keeps the edge and the
+            // content keeps its left edge whether the panel is up or not.
             row.push(boxed(Sized {
-                w: ACTIVITY_W,
+                w: slot_w,
                 h: body_h,
-                child: self.activity_bar(ACTIVITY_W, body_h),
+                child: boxed(Gap(0.0)),
             }));
         }
+        if slack > 0.0 {
+            row.push(boxed(Sized {
+                w: slack,
+                h: body_h,
+                child: boxed(Gap(0.0)),
+            }));
+        }
+        row.push(content_column);
         let _ = revealed;
 
         boxed(Container {
@@ -7578,7 +7604,9 @@ measured: None,
             child: boxed(Row {
                 spacing: 0.0,
                 
-                rtl: self.panel_left(),
+                // Reading order: the rail first, on the side the panel opens
+                // from, then the panel's slot, then the content.
+                rtl: self.flow(),
                 fill_w: true,
                 center: false,
                 children: row,
@@ -8933,6 +8961,222 @@ mod hit_id_tests {
             row[0].0 >= ACTIVITY_W,
             "the picker row is at {row:?}, which is in the rail"
         );
+    }
+}
+
+#[cfg(test)]
+mod rail_tests {
+    use super::*;
+    use crate::wui::text::{Font, Fonts, GlyphRaster, TextEngine};
+
+    // A sink that hands back one texture for everything: the frame is built to
+    // be measured, not drawn.
+    struct Sink;
+    impl TextSink for Sink {
+        fn upload_glyph(
+            &mut self,
+            _key: u64,
+            _r: &GlyphRaster,
+        ) -> (crate::wui::draw::TexId, [f32; 4], bool) {
+            (0, [0.0; 4], false)
+        }
+    }
+
+    fn engine() -> TextEngine {
+        let ar = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let la = crate::font_source::face(crate::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    // Every state the window can be in with the rail on screen. The rail is a
+    // column of the window, not a thing the rest of the layout arranges, so
+    // none of these may change where it is.
+    fn states() -> Vec<(&'static str, Demo)> {
+        let mut out: Vec<(&'static str, Demo)> = Vec::new();
+
+        out.push(("nothing_open", Demo::new()));
+
+        let mut open = Demo::new();
+        open.tabs.push("a.pdf".to_string());
+        open.active = Some("a.pdf".to_string());
+        out.push(("file_open", open));
+
+        let mut long = Demo::new();
+        long.tabs.push(
+            "a_very_long_file_name_that_keeps_going_0123456789abcdef.pdf".to_string(),
+        );
+        long.active = Some(long.tabs[0].clone());
+        out.push(("long_name", long));
+
+        let mut many = Demo::new();
+        for i in 0..40 {
+            many.tabs.push(format!("f{i}.pdf"));
+        }
+        many.active = Some("f0.pdf".to_string());
+        out.push(("forty_tabs", many));
+
+        for (name, view) in [
+            ("files_view", VIEW_TREE),
+            ("search_view", VIEW_SEARCH),
+            ("conv_view", VIEW_CONV),
+            ("settings_view", VIEW_SETTINGS),
+        ] {
+            let mut d = Demo::new();
+            d.view = view;
+            d.tabs.push("a.pdf".to_string());
+            d.active = Some("a.pdf".to_string());
+            out.push((name, d));
+        }
+
+        let mut hidden = Demo::new();
+        hidden.sidebar_hidden = true;
+        out.push(("panel_hidden", hidden));
+
+        let mut compact = Demo::new();
+        compact.compact = true;
+        out.push(("compact_floating", compact));
+
+        let mut away = Demo::new();
+        away.compact = true;
+        away.pointer = (600.0, 300.0);
+        out.push(("compact_away", away));
+
+        let mut wide = Demo::new();
+        wide.sidebar_w_override = Some(220.0);
+        out.push(("narrow_panel", wide));
+
+        out
+    }
+
+    // The rail as the frame paints it: the strip is the one rect as wide as the
+    // rail and as tall as the window below the bar, and the four items are the
+    // icon masks drawn inside it. Both are read back from the commands, so the
+    // test sees what the window puts on the screen rather than what it meant to.
+    fn rail(
+        d: &mut Demo,
+        size: (f32, f32),
+    ) -> ((f32, f32, f32, f32), Vec<(f32, f32, f32, f32)>) {
+        let mut e = engine();
+        let mut s = Sink;
+        let (cmds, _) = d.scene(&mut e, &mut s, size, 1.0, 0);
+        let strip_h = (size.1 - BAR_H).max(0.0);
+        let strips: Vec<(f32, f32, f32, f32)> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::Rect { x, y, w, h, .. }
+                    if (*w - ACTIVITY_W).abs() < 0.01 && (*h - strip_h).abs() < 0.01 =>
+                {
+                    Some((*x, *y, *w, *h))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(strips.len(), 1, "the rail is one strip: {strips:?}");
+        let strip = strips[0];
+        let mut icons: Vec<(f32, f32, f32, f32)> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::Image { x, y, w, h, .. }
+                    if (*w - 18.0).abs() < 0.01
+                        && (*h - 18.0).abs() < 0.01
+                        && *x >= strip.0 - 0.01
+                        && *x + *w <= strip.0 + strip.2 + 0.01
+                        && *y >= strip.1 - 0.01
+                        && *y + *h <= strip.1 + strip.3 + 0.01 =>
+                {
+                    Some((*x, *y, *w, *h))
+                }
+                _ => None,
+            })
+            .collect();
+        icons.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        (strip, icons)
+    }
+
+    // The rail used to be the row's leftover: in compact mode the panel's slot
+    // was taken out of the content's width but not out of the row, so the row
+    // came up short and its right alignment pushed the rail to x = the panel's
+    // width. 320 px at 1920, 8 px at 256, nothing at all once the panel covered
+    // it. It is a column of the window: it may not move. The bar above it is
+    // part of the window, so the rail begins under it - BAR_H, not zero, and
+    // not the number the bar happens to be today.
+    #[test]
+    fn the_rail_keeps_its_bounds_whatever_the_window_is_showing() {
+        for size in [
+            (256.0f32, 600.0f32),
+            (400.0, 600.0),
+            (1024.0, 768.0),
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+        ] {
+            let want = (0.0, BAR_H, ACTIVITY_W, (size.1 - BAR_H).max(0.0));
+            let mut first: Option<(&'static str, Vec<(f32, f32, f32, f32)>)> = None;
+            for (name, mut d) in states() {
+                let (strip, icons) = rail(&mut d, size);
+                assert_eq!(
+                    strip, want,
+                    "{name} at {size:?}: the rail is not the window's first column any more"
+                );
+                assert_eq!(icons.len(), 4, "{name} at {size:?}: the rail lost an icon");
+                // The content starts after the rail and after the panel's
+                // slot, so where the panel is closed the content takes the
+                // space it leaves and nowhere else.
+                let slot = if d.focus_mode || (d.sidebar_hidden && !d.compact) {
+                    0.0
+                } else {
+                    d.sb_w_now.get()
+                };
+                let content_x = d.content_rect.get().0;
+                assert_eq!(
+                    content_x,
+                    strip.0 + strip.2 + slot,
+                    "{name} at {size:?}: the content does not start after the rail and the panel's slot"
+                );
+                match &first {
+                    None => first = Some((name, icons)),
+                    Some((n0, i0)) => assert_eq!(
+                        &icons, i0,
+                        "{name} at {size:?}: the rail's icons are not where {n0} put them"
+                    ),
+                }
+            }
+        }
+    }
+
+    // The same rule, mirrored: when the interface runs right to left the rail
+    // is the window's last column instead of its first, and it still may not
+    // move.
+    #[test]
+    fn the_rail_is_the_windows_last_column_when_the_interface_runs_right_to_left() {
+        for size in [(256.0f32, 600.0f32), (1280.0, 800.0), (1920.0, 1080.0)] {
+            let want = (
+                size.0 - ACTIVITY_W,
+                BAR_H,
+                ACTIVITY_W,
+                (size.1 - BAR_H).max(0.0),
+            );
+            let mut first: Option<(&'static str, Vec<(f32, f32, f32, f32)>)> = None;
+            for (name, mut d) in states() {
+                d.ui_lang = crate::wui::strings::Lang::Ar;
+                let (strip, icons) = rail(&mut d, size);
+                assert_eq!(
+                    strip, want,
+                    "{name} at {size:?}: the rail is not the window's last column"
+                );
+                assert_eq!(icons.len(), 4, "{name} at {size:?}: the rail lost an icon");
+                match &first {
+                    None => first = Some((name, icons)),
+                    Some((n0, i0)) => assert_eq!(
+                        &icons, i0,
+                        "{name} at {size:?}: the rail's icons are not where {n0} put them"
+                    ),
+                }
+            }
+        }
     }
 }
 
