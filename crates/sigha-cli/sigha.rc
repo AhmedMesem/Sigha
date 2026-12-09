@@ -1,0 +1,27 @@
+// Sigha's program icon, as a resource the linker puts in the executable.
+//
+// Windows takes an exe's icon from the resource section of the file, not from a
+// PNG beside it, so the icon has to be compiled and linked in. This file names
+// it; the build script in this directory compiles it with the resource compiler
+// the platform ships and links the result.
+//
+// Resource id 1 is the one Explorer and the taskbar use for the program icon.
+//
+// How sigha.ico was made, so it can be made again from the tree's own PNGs:
+//
+//   cd assets/icons
+//   magick hicolor/64x64/apps/sigha.png -filter Lanczos -resize 48x48 48.png
+//   magick hicolor/16x16/apps/sigha.png hicolor/32x32/apps/sigha.png 48.png \
+//          hicolor/64x64/apps/sigha.png hicolor/128x128/apps/sigha.png \
+//          hicolor/256x256/apps/sigha.png sigha.ico
+//
+// The container carries 16, 32, 48, 64, 128 and 256. Five of those are the
+// PNGs already in the tree; 48 is downscaled from the 64, because 48 is the
+// size Explorer uses for a medium icon and the tree has no 48 of its own.
+// Nothing here is upscaled: 256 is the largest entry an .ico holds.
+//
+// Every entry is fully opaque. That is not incidental: Windows draws a
+// partially transparent icon entry over white, and these PNGs are the mark on
+// opaque black, so a transparent field would come back as a white one.
+
+1 ICON "assets/icons/sigha.ico"
