@@ -174,15 +174,11 @@ and passed, failed and skipped are reported as three numbers.
 
 MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
 
-Third-party material is listed in `NOTICE`. Three items, one line each:
-
-- `crates/sigha-base/src/std14_widths.rs`, advance widths of the fourteen PDF core
-  fonts generated from Adobe's AFM files, under Adobe's AFM permission notice.
-- `harness/fixtures/draw/floorplan.dxf`, an architectural floor plan used as test
-  input, MIT, copyright Ben Nortier.
-- `harness/fixtures/pdf/wikipedia-ar-article-page1.pdf`, page 1 of the Arabic
-  Wikipedia article on Egypt, CC BY-SA 4.0.
-
-The third is the only item whose licence differs from MIT. Redistributing this
-repository carries that licence's attribution and share-alike terms for that one
-file.
+Third-party material is listed in `NOTICE`: three items. The Adobe core-font
+advance widths in `crates/sigha-base/src/std14_widths.rs`, under Adobe's AFM
+permission notice; the floor plan used as test input at
+`harness/fixtures/draw/floorplan.dxf`, MIT; and the fonts embedded in the PDF test
+fixtures in `harness/fixtures/pdf/` - seven faces under the SIL Open Font License
+1.1 and one under Apache 2.0. Those fonts exist only as subsets inside the fixture
+PDFs: the program does not use a font from them and ships none. Everything
+third-party in this repository is under a permissive licence.
