@@ -1,38 +1,57 @@
 name: landing
 
-# A downloadable build for every landing on main, published as its own pre-release:
-# `dev-<YYYYMMDD>-<shortsha>`, marked pre-release, with the five Linux artifacts and
-# SHA256SUMS. Each landing keeps its own files - nothing is overwritten - and the tag names
-# the commit, so two landings can always be told apart. dev-cleanup.yml deletes dev releases
-# older than 30 days.
+# The only recipe that builds Sigha's five Linux artifacts. Two things call it:
 #
-# Release assets on a public repository are free to download and do not draw on the plan's
-# artifact storage allowance, which is why this publishes a release and never uploads an
-# artifact.
+#   a push to main      this workflow publishes the rolling dev pre-release itself
+#   a v* tag            release.yml calls this workflow and puts the files it returns
+#                       on the tagged release
 #
-# release.yml triggers on `push: tags: ['v*']` (read from its `on:` block, not assumed).
-# `dev-...` does not match v*, so the two workflows cannot publish to the same release.
+# One recipe, so a tagged release is the artifact that was built and tested on the
+# landing, not a second build of the same commit by a copy of this one. The drift was
+# real: until this change release.yml's copy shipped no fonts in any of its four
+# packages, while this one ships the six bundled faces in all of them.
 #
-# Release immutability is a repository setting and it is off; nothing here depends on it.
+# What a landing publishes: one rolling pre-release tagged `dev`, replaced on every
+# push. The assets carry the commit in their names, the old assets are deleted before
+# the new ones are uploaded, and the title names the commit. The previous built commit
+# lives in a second tag, `dev-base`, which is not a release, so the notes can say what
+# changed since the last landing without keeping a release per push on the page.
 #
-# The packaging steps below are COPIED from release.yml's linux job, not shared with it.
-# They differ in what decides the version (a release tag there, the manifest here) and in
-# where the assets go, and a fix today has to be made in both places. Follow-up worth doing
-# once the packaging is quiet: factor the shared part into a workflow_call workflow that
-# both call.
+# Release assets on a public repository are free to download and do not draw on the
+# plan's artifact storage allowance, which is why a landing publishes a release rather
+# than a workflow artifact people fetch. The build job does upload one workflow
+# artifact, because that is how release.yml gets the files it publishes.
+#
+# release.yml triggers on `push: tags: ['v*']`. `dev` and `dev-base` are not v*, so
+# the two paths cannot publish to the same release.
 
 on:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      version:
+        description: the version the artifacts are named and stamped with, from the tag
+        required: true
+        type: string
+    outputs:
+      version:
+        description: the version the artifacts were built under
+        value: ${{ jobs.build.outputs.version }}
+      short:
+        description: the commit the artifacts were built from
+        value: ${{ jobs.build.outputs.short }}
 
-# A newer push cancels an older run of this workflow. The older landing's release, if
-# it was already published, stays exactly as it is.
+# A landing must not be cancelled while it is replacing the assets of the one visible
+# release: that would leave the page holding a mix of two builds. A build of a commit
+# that has already been superseded is allowed to finish, and the publish step then
+# refuses to publish it.
 concurrency:
   group: landing-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
-  contents: write   # create this landing's pre-release and upload its assets
+  contents: read   # the build needs nothing more; the publish job asks for write
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,8 +59,11 @@ env:
   RUST_VERSION: '1.100'
 
 jobs:
-  landing:
-    name: linux x86_64, published as dev-<date>-<sha>
+  build:
+    name: linux x86_64, the five artifacts
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      short: ${{ steps.meta.outputs.short }}
     # 22.04 on purpose: the .deb below declares libc6 (>= 2.35), which is 22.04's glibc.
     # Building on 24.04 would ship a binary that needs a newer glibc than the package claims.
     runs-on: ubuntu-22.04
@@ -51,44 +73,27 @@ jobs:
           # the notes list the commits since the previous dev tag, which needs the history
           fetch-depth: 0
 
-      - name: the tag this landing publishes, and what changed since the last dev build
+      - name: the version these artifacts are built under, and the commit they come from
         id: meta
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
-          if [ -z "$version" ]; then
-            echo "::error::no version line in Cargo.toml"
-            exit 1
-          fi
           short="$(git rev-parse --short HEAD)"
-          subject="$(git log -1 --format=%s)"
-          built="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          tag="dev-$(date -u +%Y%m%d)-$short"
-          prev="$(gh release list --limit 200 --json tagName \
-            --jq '[.[].tagName | select(startswith("dev-"))] | first' 2>/dev/null || true)"
-          if [ -n "${prev:-}" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
-            changes="$(git log --format='- %h %s' "$prev..HEAD")"
-            since="since $prev"
+          # a caller passes the version its tag names; a landing reads the manifest. The
+          # input, not the event name, is the discriminator: inside a called workflow
+          # github.event_name is still the caller's event.
+          version='${{ inputs.version }}'
+          if [ -n "$version" ]; then
+            : # from the tag; release.yml has already refused it if it disagrees with Cargo.toml
           else
-            changes="$(git log --format='- %h %s' -10 HEAD)"
-            since="in the last ten commits (no earlier dev release to compare against)"
+            version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+            if [ -z "$version" ]; then
+              echo "::error::no version line in Cargo.toml"
+              exit 1
+            fi
           fi
-          {
-            echo "Built from \`$short\`: $subject"
-            echo
-            echo "Built at $built, version $version."
-            echo
-            echo "Commits $since:"
-            echo
-            echo "$changes"
-          } > "$RUNNER_TEMP/notes.md"
-          {
-            echo "tag=$tag"
-            echo "version=$version"
-            echo "short=$short"
-          } >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "building $version from $short"
 
       - name: toolchain
         run: |
@@ -97,20 +102,21 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           cargo --version
-      # a dev build says which landing it is, so a downloaded artifact can be traced back
-      # to a commit without opening the release page
+      # No SIGHA_VERSION here on purpose. It used to be set to 0.1.0-dev.<sha> for a
+      # landing and left alone for a tagged release, which meant the same commit produced
+      # two different binaries. The commit is still inside the binary (build.rs bakes
+      # SIGHA_GIT_SHA in) and it is in every file name, so the version string stays the
+      # manifest's and the two paths produce the same bytes for the same commit.
       - name: build
-        env:
-          SIGHA_VERSION: 0.1.0-dev.${{ steps.meta.outputs.short }}
         run: cargo build --release --offline --locked -p sigha-cli
 
       - name: the binary is the program, not a stub
         env:
-          SIGHA_VERSION: 0.1.0-dev.${{ steps.meta.outputs.short }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           ./target/release/sigha --version
-          if [ "$(./target/release/sigha --version)" != "sigha $SIGHA_VERSION" ]; then
+          if [ "$(./target/release/sigha --version)" != "sigha $VERSION" ]; then
             echo "::error::the binary reports a different version than the tag; the release would be labelled wrong"
             exit 1
           fi
@@ -314,19 +320,153 @@ jobs:
           sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage > SHA256SUMS
           cat SHA256SUMS
 
-      # One pre-release per landing, named after the commit. A re-run of the same commit
-      # finds its own release and replaces those assets; it never touches another landing's.
-      - name: publish this landing as its own pre-release
+      - name: hand the five files to whoever called this workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigha-linux-x86_64
+          path: |
+            dist/sigha-*.tar.gz
+            dist/sigha_*.deb
+            dist/sigha-*.rpm
+            dist/sigha-*.AppImage
+            dist/SHA256SUMS
+          retention-days: 7
+
+  publish-dev:
+    name: the rolling dev pre-release
+    needs: build
+    # a landing publishes; a tagged run only builds, and release.yml publishes that one.
+    # github.ref is the discriminator because a called workflow keeps the caller's event.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # move the dev and dev-base tags, and replace the release's assets
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # all history and every tag: the notes diff against dev-base, the previous landing
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sigha-linux-x86_64
+          path: dist
+
+      # A build that finished after a newer push landed must not publish over it. This
+      # guard is worth more than the concurrency setting, because it also covers a slow
+      # run finishing after a fast one.
+      - name: this run may only publish the head of main
+        id: guard
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "this landing already has a release; replacing its own assets"
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_SHA is not the head of main ($head), so this build is not published. The newer run owns the release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           else
-            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-              --title "Sigha $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-          gh release upload "$TAG" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
-          gh release view "$TAG" --json tagName,isPrerelease,assets --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
+
+      - name: what changed since the last landing
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SHORT: ${{ needs.build.outputs.short }}
+        run: |
+          set -euo pipefail
+          subject="$(git log -1 --format=%s)"
+          if git rev-parse -q --verify refs/tags/dev-base >/dev/null; then
+            changes="$(git log --format='- %h %s' dev-base..HEAD)"
+            since="since the previous landing, $(git rev-parse --short dev-base)"
+          else
+            changes="$(git log --format='- %h %s' -10 HEAD)"
+            since="in the last ten commits, because no previous landing tag exists yet"
+          fi
+          {
+            echo "Built from \`$SHORT\`: $subject"
+            echo
+            echo "Version $VERSION, replaced on every push to main. This entry is the current build, not a copy of an older one; there is exactly one dev pre-release at a time."
+            echo
+            echo "Commits $since:"
+            echo
+            echo "$changes"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: give every asset the commit in its name
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SHORT: ${{ needs.build.outputs.short }}
+        run: |
+          set -euo pipefail
+          # the name says which build this file is, without claiming a package version the
+          # control file and the spec do not have
+          mkdir -p upload
+          cp "dist/sigha-$VERSION-linux-x86_64.tar.gz" "upload/sigha-$VERSION-linux-x86_64-dev$SHORT.tar.gz"
+          cp "dist/sigha_${VERSION}_amd64.deb"          "upload/sigha_${VERSION}_amd64-dev$SHORT.deb"
+          cp "dist/sigha-$VERSION-1.x86_64.rpm"         "upload/sigha-$VERSION-1.x86_64-dev$SHORT.rpm"
+          cp "dist/sigha-$VERSION-x86_64.AppImage"      "upload/sigha-$VERSION-x86_64-dev$SHORT.AppImage"
+          cd upload
+          sha256sum ./* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: replace the assets of the one dev pre-release
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHORT: ${{ needs.build.outputs.short }}
+        run: |
+          set -euo pipefail
+          title="dev $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          # the tag moves to this commit, so the release's tag names the code it holds
+          git tag -f dev "$GITHUB_SHA"
+          git push --force origin refs/tags/dev
+          if gh release view dev >/dev/null 2>&1; then
+            gh release edit dev --prerelease --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            # delete by name, then upload: the names carry the commit, so nothing can be
+            # clobbered in place, and a publish that dies halfway leaves names that
+            # visibly differ instead of two builds under one name
+            gh release view dev --json assets --jq '.assets[].name' | while read -r name; do
+              [ -n "$name" ] && gh release delete-asset dev "$name" --yes
+            done
+          else
+            gh release create dev --prerelease --target "$GITHUB_SHA" \
+              --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload dev upload/*
+
+      - name: remember this commit as the last landing
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          # a tag, not the release body: a body is for people, and the moment someone
+          # edits it the next landing's changelog would be wrong
+          git tag -f dev-base "$GITHUB_SHA"
+          git push --force origin refs/tags/dev-base
+
+      - name: say what is on the page now
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### dev pre-release, replaced"
+            echo
+            echo "- commit: \`$GITHUB_SHA\` (${{ needs.build.outputs.short }})"
+            echo "- run: $GITHUB_RUN_ID"
+            echo "- version: ${{ needs.build.outputs.version }}"
+            echo
+            echo "| asset | bytes |"
+            echo "| --- | --- |"
+            gh release view dev --json assets --jq '.assets[] | "| \(.name) | \(.size) |"'
+            echo
+            echo "sha256, as uploaded:"
+            echo
+            echo '```'
+            cat upload/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
