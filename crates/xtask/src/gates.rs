@@ -1,6 +1,6 @@
 //! `cargo xtask gates`: the merge gate as one verb.
 //!
-//! Five steps in order, each printed before it runs, stopping at the first
+//! Six steps in order, each printed before it runs, stopping at the first
 //! failure and returning its exit code. It is deliberately thin: it names what
 //! the gate is so that "run the gate" means the same thing to everyone, rather
 //! than four commands that live in one agent's memory.
@@ -12,6 +12,12 @@
 //! is named in exactly one of the two lists below, and that is checked before
 //! anything runs, because a harness nobody listed is a proof with nothing that
 //! runs it.
+//!
+//! The sixth step is the fuzz sweep: every reader fed files that lie, and every
+//! crash ever found replayed. It has a step of its own rather than a place in
+//! the harness list because it grows with the readers it covers, and a step that
+//! grows should not spend the ceiling of the step that was sized for something
+//! else. Its own record says how long it took, on the tree that took it.
 //!
 //! Each step records its own result, with its duration, before the next step
 //! starts. The summary line at the end is assembled from those records and
@@ -55,7 +61,11 @@ const HARNESS_CHECKS: [&str; 22] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 18] = [
+const HARNESS_NOT_RUN: [(&str, &str); 19] = [
+    (
+        "fuzz",
+        "run by gate step 6, with its own record and its own ceiling, not inside this list's loop",
+    ),
     (
         "color_planes",
         "393,216 pixel triples, 8.6 s: left out for the runner's 119-second ceiling and not for the project, so this is the one check the gate does not run that a person should",
@@ -273,12 +283,12 @@ impl Step<'_> {
     fn run(&self, body: impl FnOnce() -> i32) -> i32 {
         if let Some(secs) = recorded(self.tree, self.number) {
             println!(
-                "xtask gates: [{}/5] {}: recorded ok on this tree in {}s, not run again",
+                "xtask gates: [{}/6] {}: recorded ok on this tree in {}s, not run again",
                 self.number, self.label, secs
             );
             return 0;
         }
-        println!("xtask gates: [{}/5] {}", self.number, self.label);
+        println!("xtask gates: [{}/6] {}", self.number, self.label);
         let start = Instant::now();
         let code = body();
         let secs = start.elapsed().as_secs();
@@ -351,6 +361,38 @@ fn warning_step(tree: &str) -> i32 {
     0
 }
 
+/// Step 6: every reader that takes a file from a person, fed files that lie.
+///
+/// The binary exits non-zero when any reader crashed or any crash ever found
+/// stopped replaying, and it proves its own detector fires before it reports a
+/// clean run. Its cases are fixed, so the gate takes the same work on every
+/// machine; `fuzz --deep` is the longer hunt for a person with the time.
+fn fuzz_step() -> i32 {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let sibling = exe_dir
+        .as_ref()
+        .map(|d| d.join("fuzz"))
+        .filter(|p| p.is_file());
+    let mut command = match &sibling {
+        Some(path) => std::process::Command::new(path),
+        None => {
+            let mut c = std::process::Command::new("cargo");
+            c.args(["run", "--offline", "-p", "harness", "--bin", "fuzz"]);
+            c
+        }
+    };
+    match command.status() {
+        Ok(s) if s.success() => 0,
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("xtask gates: the fuzz sweep could not run: {e}");
+            1
+        }
+    }
+}
+
 pub fn run() -> i32 {
     // Resolved once, before anything is printed as a step: if cargo cannot be
     // found, every spawned step would fail to start and the first failure would
@@ -384,6 +426,11 @@ pub fn run() -> i32 {
         Step {
             number: 5,
             label: "cargo check --all-targets, distinct warnings",
+            tree: &tree,
+        },
+        Step {
+            number: 6,
+            label: "the fuzz sweep: every reader, and every crash ever found",
             tree: &tree,
         },
     ];
@@ -461,17 +508,21 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
+    let code = steps[5].run(fuzz_step);
+    if code != 0 {
+        return code;
+    }
     // Assembled from the file, not from what this run happened to execute: a
     // step that has no passing record on this tree is a step the gate cannot
     // claim, whether it was skipped by an interruption or never reached.
-    let missing: Vec<usize> = (1..=5).filter(|n| recorded(&tree, *n).is_none()).collect();
+    let missing: Vec<usize> = (1..=6).filter(|n| recorded(&tree, *n).is_none()).collect();
     if !missing.is_empty() {
         eprintln!(
             "xtask gates: no passing record on tree {tree} for step(s) {missing:?}; the gate is not complete"
         );
         return 1;
     }
-    let total: u64 = (1..=5).filter_map(|n| recorded(&tree, n)).sum();
-    println!("xtask gates: all 5 steps passed on tree {tree} ({total}s recorded)");
+    let total: u64 = (1..=6).filter_map(|n| recorded(&tree, n)).sum();
+    println!("xtask gates: all 6 steps passed on tree {tree} ({total}s recorded)");
     0
 }
