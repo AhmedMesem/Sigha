@@ -1370,28 +1370,28 @@ mod asset_order_tests {
         let want = |parts: &[&str]| -> String {
             parts.iter().fold(std::path::PathBuf::new(), |p, part| p.join(part)).to_string_lossy().to_string()
         };
-        assert_eq!(s[0], want(&["/custom", "fonts/NotoNaskhArabic-Regular.ttf"]), "the environment override comes first");
+        assert_eq!(s[0], want(&["/custom", "fonts", "NotoNaskhArabic-Regular.ttf"]), "the environment override comes first");
         assert_eq!(
             s[1],
-            want(&["/opt/sigha/bin", "assets/fonts/NotoNaskhArabic-Regular.ttf"]),
+            want(&["/opt/sigha/bin", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"]),
             "the copy beside the binary comes second"
         );
         let share = s
             .iter()
-            .position(|p| *p == want(&["/usr/share/sigha", "assets/fonts/NotoNaskhArabic-Regular.ttf"]))
+            .position(|p| *p == want(&["/usr/share/sigha", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"]))
             .expect("the installed share directory must be searched");
         assert!(
-            s.contains(&want(&["/usr/local/share/sigha", "assets/fonts/NotoNaskhArabic-Regular.ttf"])),
+            s.contains(&want(&["/usr/local/share/sigha", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"])),
             "a local install must be searched: {s:?}"
         );
         let cwd = s
             .iter()
-            .position(|p| *p == want(&["assets/fonts/NotoNaskhArabic-Regular.ttf"]))
+            .position(|p| *p == want(&["assets", "fonts", "NotoNaskhArabic-Regular.ttf"]))
             .expect("the working directory is still searched, last");
         assert!(share < cwd, "the share directory is looked in before the working directory: {s:?}");
         assert_eq!(
             s.last().unwrap(),
-            &want(&["assets/fonts/NotoNaskhArabic-Regular.ttf"]),
+            &want(&["assets", "fonts", "NotoNaskhArabic-Regular.ttf"]),
             "the working directory is last"
         );
     }
