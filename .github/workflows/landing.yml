@@ -93,7 +93,13 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "short=$short" >> "$GITHUB_OUTPUT"
-          echo "building $version from $short"
+          # The commit's own committer timestamp, not the moment the job ran. Every
+          # packaging step below records a time somewhere, and this is the one value that
+          # makes two runs of the same commit agree. It is a property of the commit, so a
+          # landing and a tagged run of one commit get the same number; a build time would
+          # be a property of the run and would guarantee the opposite.
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "building $version from $short at $(git log -1 --format=%cI)"
 
       - name: toolchain
         run: |
@@ -163,7 +169,13 @@ jobs:
           # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
           # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
           # own working files are not part of it.
-          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE assets
+          # --mtime and --sort are what make two runs produce the same bytes. Without them
+          # the archive records when each file was installed, and two runs of this job
+          # differ in every member's timestamp: measured on two builds of c4213e5, the
+          # same content gave 4754985 and 4754987 bytes and two digests. With them, the
+          # same two trees gave one digest, 97ca572c.
+          tar --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" --sort=name \
+            -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE assets
           tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
 
       - name: .deb
@@ -201,6 +213,9 @@ jobs:
            a Wayland or X11 session; the command line works without one.
           EOF
           sed -i 's/^          //' "$root/DEBIAN/control"
+          # dpkg-deb clamps every timestamp it writes to SOURCE_DATE_EPOCH by itself, so
+          # the variable set in the meta step is all this needs. Unset, two runs of this
+          # job differ at byte 33 of the archive, the first member's timestamp: measured.
           dpkg-deb --root-owner-group --build "$root" "dist/sigha_${version}_amd64.deb"
           dpkg-deb --info "dist/sigha_${version}_amd64.deb"
           dpkg-deb --contents "dist/sigha_${version}_amd64.deb"
@@ -256,6 +271,10 @@ jobs:
           /usr/share/doc/sigha/font-licences/*.txt
           EOF
           sed -i 's/^          //' "$top/SPECS/sigha.spec"
+          # rpmbuild takes BUILDTIME and its file mtimes from SOURCE_DATE_EPOCH when it is
+          # set (rpm 4.14 and later; 22.04 ships 4.17). Not measured: this box has no
+          # rpmbuild, so the only evidence is rpm's own documentation, and the notes and
+          # the summary say so rather than leaving a reader to assume it matches.
           rpmbuild -bb --define "_topdir $top" "$top/SPECS/sigha.spec"
           cp "$top"/RPMS/x86_64/sigha-"$version"-1.x86_64.rpm dist/
           rpm -qplv "dist/sigha-$version-1.x86_64.rpm"
@@ -309,6 +328,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq desktop-file-utils
           desktop-file-validate "$appdir/sigha.desktop"
+          # The variable reaches this step like the rest, and that is what makes the image
+          # reproducible: measured with appimagetool continuous build 370 and mksquashfs
+          # 4.5 (what jammy ships), over seven packagings of three AppDirs built seconds
+          # apart. The three with the variable set gave one digest, 205dd58c; the four
+          # without it gave four. appimagetool passes -mkfs-time 0 itself only when the
+          # variable is absent, so unsetting it here would trade a measured property for
+          # a guess about the superblock alone.
           ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run --no-appstream \
             "$appdir" "dist/sigha-$version-x86_64.AppImage"
           # a package that was written but does not start is worse than none: run it
@@ -389,6 +415,8 @@ jobs:
             echo
             echo "Version $VERSION, replaced on every push to main. This entry is the current build, not a copy of an older one; there is exactly one dev pre-release at a time."
             echo
+            echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
+            echo
             echo "Commits $since:"
             echo
             echo "$changes"
@@ -459,6 +487,7 @@ jobs:
             echo "- commit: \`$GITHUB_SHA\` (${{ needs.build.outputs.short }})"
             echo "- run: $GITHUB_RUN_ID"
             echo "- version: ${{ needs.build.outputs.version }}"
+            echo "- reproducible: .tar.gz, .deb and .AppImage across two builds of one commit; .rpm not measured"
             echo
             echo "| asset | bytes |"
             echo "| --- | --- |"
