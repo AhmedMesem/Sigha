@@ -347,10 +347,10 @@ jobs:
           rm -rf "$appdir"
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
           install -m 755 dist/sigha "$appdir/usr/bin/sigha"
+          install -d "$appdir/usr/share/doc/sigha"
           install -m 644 LICENSE "$appdir/usr/share/doc/sigha/LICENSE"
           install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
           install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
-          install -d "$appdir/usr/share/doc/sigha"
           install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
           for s in 16x16 32x32 64x64 128x128 256x256 512x512; do
             install -d "$appdir/usr/share/icons/hicolor/$s/apps"

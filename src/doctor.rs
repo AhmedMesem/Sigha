@@ -448,7 +448,7 @@ fn yes(b: bool) -> &'static str {
 pub fn render(env: &Env) -> String {
     let mut s = String::new();
     s.push_str("sigha doctor\n");
-    s.push_str(&format!("version: {}\n", env!("CARGO_PKG_VERSION")));
+    s.push_str(&format!("version: {}\n", crate::VERSION));
     s.push_str(&format!("commit: {}\n\n", crate::build_stamp()));
 
     s.push_str("[system]\n");
