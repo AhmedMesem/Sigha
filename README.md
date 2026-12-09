@@ -72,18 +72,9 @@ a mark in each cell:
 Below the grid it prints the totals and the reasons for the refusals, so the
 document and the program cannot drift apart without one of them being wrong.
 
-## What has to be installed
-
-| for | what |
-| --- | --- |
-| building | Rust 1.100 or newer |
-| the window | a Vulkan driver, or `SIGHA_BACKEND=cpu` to pin the software renderer |
-| PDF output | Liberation Sans and Noto Naskh Arabic, from the system fonts, `assets/fonts`, or the folder named by `FILECONV_ASSETS` |
-| OCR | the OCR program and the language data for the languages you read |
-| video outside the build's codecs | the video program, which the matrix marks with `*` and `?` |
-
-`sigha --doctor` checks all of this and prints what it found, with the sentence a
-person would see if it is missing.
+`sigha --doctor` reports, feature by feature, what this build can do on the
+machine it is running on, and prints the sentence a person would see when
+something is unavailable.
 
 ## Layout
 
