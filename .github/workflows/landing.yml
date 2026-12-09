@@ -551,118 +551,9 @@ jobs:
           if ($hex -ne 'ffd8ff') { throw "the file is not a jpeg (starts $hex)" }
           Write-Host "converted $png to out.jpg"
 
-  macos-check:
-    name: the app builds and runs on macos
-    needs: build
-    # macos-latest is macOS 26 on arm64: a standard runner, free on a public repository, and
-    # nothing below passes --target, so it builds arm64. The job runs the binary it built
-    # and then runs the copy inside the dmg, because a bundle that cannot start is the one
-    # failure a Linux build cannot see.
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: toolchain
-        run: |
-          set -euo pipefail
-          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
-          rustup default "$RUST_VERSION"
-          rustc --version
-          cargo --version
-
-      # Fat LTO segfaults this toolchain's LLVM on arm64: rustc dies inside
-      # FunctionSpecializer while IPSCCP runs in the LTO pass manager, which is a
-      # compiler crash and not a diagnostic about this code. Building the macOS app
-      # without LTO is the difference between shipping one and shipping nothing; the
-      # Linux and Windows artifacts keep fat LTO.
-      - name: build the app
-        env:
-          CARGO_PROFILE_RELEASE_LTO: "false"
-        run: cargo build --release --offline --locked -p sigha-cli
-
-      - name: the binary names the version and the commit this build was made from
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-          SHORT: ${{ needs.build.outputs.short }}
-        run: |
-          set -euo pipefail
-          out="$(./target/release/sigha --version)"
-          echo "$out"
-          want="sigha $VERSION ($SHORT+clean)"
-          if [ "$out" != "$want" ]; then
-            echo "::error::the binary reports '$out' where this build reports '$want'"
-            exit 1
-          fi
-
-      - name: the binary converts a png to a jpeg
-        run: |
-          set -euo pipefail
-          png=assets/icons/hicolor/256x256/apps/sigha.png
-          test -f "$png"
-          ./target/release/sigha "$png" out.jpg
-          test -s out.jpg
-          head -c 3 out.jpg | od -An -tx1 | tr -d ' \n' | grep -q '^ffd8ff'
-          echo "converted $png to out.jpg, $(stat -f%z out.jpg) bytes"
-
-      - name: bundle, sign ad-hoc, and make the dmg
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          app="dist/Sigha.app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          install -m 755 target/release/sigha "$app/Contents/MacOS/sigha"
-          install -m 644 NOTICE "$app/Contents/Resources/NOTICE"
-          install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
-          install -d "$app/Contents/Resources/assets/fonts"
-          install -m 644 assets/fonts/*.ttf "$app/Contents/Resources/assets/fonts/"
-          cat > "$app/Contents/Info.plist" <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>Sigha</string>
-            <key>CFBundleDisplayName</key><string>Sigha</string>
-            <key>CFBundleIdentifier</key><string>com.ahmedmesem.sigha</string>
-            <key>CFBundleExecutable</key><string>sigha</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>__VERSION__</string>
-            <key>CFBundleVersion</key><string>__VERSION__</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          sed -i '' "s/__VERSION__/$VERSION/g" "$app/Contents/Info.plist"
-          codesign --force --deep --sign - "$app"
-          codesign --verify --verbose "$app"
-          hdiutil create -volname "Sigha $VERSION" -srcfolder "$app" -ov -format UDZO "dist/sigha-$VERSION-macos.dmg"
-          hdiutil verify "dist/sigha-$VERSION-macos.dmg"
-
-      - name: the dmg carries an app that starts
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          mnt="$RUNNER_TEMP/mnt"
-          rm -rf "$mnt"; mkdir -p "$mnt"
-          hdiutil attach "dist/sigha-$VERSION-macos.dmg" -mountpoint "$mnt" -nobrowse -quiet
-          test -x "$mnt/Sigha.app/Contents/MacOS/sigha"
-          out="$("$mnt/Sigha.app/Contents/MacOS/sigha" --version)"
-          echo "the app inside the dmg says: $out"
-          hdiutil detach "$mnt" -quiet
-          test "$out" = "sigha $VERSION (${{ needs.build.outputs.short }}+clean)"
-
-      - name: hand the dmg to the preview release
-        uses: actions/upload-artifact@v7
-        with:
-          name: sigha-macos-dmg
-          path: dist/sigha-*-macos.dmg
-          retention-days: 7
-
   publish-dev:
     name: the preview pre-release
-    needs: [build, windows-check, macos-check]
+    needs: [build, windows-check]
     # a landing publishes; a tagged run only builds, and release.yml publishes that one.
     # github.ref is the discriminator because a called workflow keeps the caller's event.
     if: github.ref == 'refs/heads/main'
@@ -679,11 +570,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: sigha-linux-x86_64
-          path: dist
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: sigha-macos-dmg
           path: dist
 
       # A build that finished after a newer push landed must not publish over it. This
@@ -748,7 +634,6 @@ jobs:
           cp "dist/sigha-$VERSION-1.x86_64.rpm" upload/
           cp "dist/sigha-$VERSION-x86_64.AppImage" upload/
           cp "dist/sigha-$VERSION-windows-x86_64.zip" upload/
-          cp "dist/sigha-$VERSION-macos.dmg" upload/
           cd upload
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS

@@ -1,0 +1,186 @@
+name: macos
+
+# The macOS check used to be a job inside landing.yml, behind `needs: build`. A landing's
+# concurrency group holds one running run and one pending run, so a landing that is
+# superseded while it waits is cancelled and the macOS job is cancelled with it. That is
+# what happened to 4faa2e2: the job sat queued for five hours and then its run was
+# cancelled, never having started. It is its own workflow now, with its own group and
+# cancel-in-progress on, so the newest commit is the one checked instead of a queue of
+# older ones waiting behind it.
+#
+# It builds from this tree rather than taking landing's artifact, so it does not depend on
+# a landing having finished, and it runs the binary it built and the copy inside the dmg:
+# a bundle that cannot start is the one failure a Linux build cannot see.
+#
+# One job, on purpose. macOS bills at ten times the Linux rate if this repository is ever
+# private again, and one job is all the check needs.
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+# write, because this job now puts its own dmg on the preview release. Landing no longer
+# carries a macOS job, so the dmg is published by the job that built it.
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: '1.100'
+
+jobs:
+  macos-check:
+    name: the app builds and runs on macos
+    # macos-latest is macOS 26 on arm64: a standard runner, free on a public repository, and
+    # nothing below passes --target, so it builds arm64.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: the version and the commit this tree names
+        id: meta
+        run: |
+          set -euo pipefail
+          short="$(git rev-parse --short HEAD)"
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ -z "$version" ]; then
+            echo "::error::no version line in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          rustc --version
+          cargo --version
+
+      # Fat LTO segfaults this toolchain's LLVM on arm64: rustc dies inside
+      # FunctionSpecializer while IPSCCP runs in the LTO pass manager, which is a
+      # compiler crash and not a diagnostic about this code. Building the macOS app
+      # without LTO is the difference between shipping one and shipping nothing; the
+      # Linux and Windows artifacts keep fat LTO.
+      - name: build the app
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+        run: cargo build --release --offline --locked -p sigha-cli
+
+      - name: the binary names the version and the commit this build was made from
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHORT: ${{ steps.meta.outputs.short }}
+        run: |
+          set -euo pipefail
+          out="$(./target/release/sigha --version)"
+          echo "$out"
+          want="sigha $VERSION ($SHORT+clean)"
+          if [ "$out" != "$want" ]; then
+            echo "::error::the binary reports '$out' where this build reports '$want'"
+            exit 1
+          fi
+
+      - name: the binary converts a png to a jpeg
+        run: |
+          set -euo pipefail
+          png=assets/icons/hicolor/256x256/apps/sigha.png
+          test -f "$png"
+          ./target/release/sigha "$png" out.jpg
+          test -s out.jpg
+          head -c 3 out.jpg | od -An -tx1 | tr -d ' \n' | grep -q '^ffd8ff'
+          echo "converted $png to out.jpg, $(stat -f%z out.jpg) bytes"
+
+      - name: bundle, sign ad-hoc, and make the dmg
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          app="dist/Sigha.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          install -m 755 target/release/sigha "$app/Contents/MacOS/sigha"
+          install -m 644 NOTICE "$app/Contents/Resources/NOTICE"
+          install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
+          install -d "$app/Contents/Resources/assets/fonts"
+          install -m 644 assets/fonts/*.ttf "$app/Contents/Resources/assets/fonts/"
+          cat > "$app/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Sigha</string>
+            <key>CFBundleDisplayName</key><string>Sigha</string>
+            <key>CFBundleIdentifier</key><string>com.ahmedmesem.sigha</string>
+            <key>CFBundleExecutable</key><string>sigha</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+            <key>CFBundleVersion</key><string>__VERSION__</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          sed -i '' "s/__VERSION__/$VERSION/g" "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --verbose "$app"
+          hdiutil create -volname "Sigha $VERSION" -srcfolder "$app" -ov -format UDZO "dist/sigha-$VERSION-macos.dmg"
+          hdiutil verify "dist/sigha-$VERSION-macos.dmg"
+
+      - name: the dmg carries an app that starts
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHORT: ${{ steps.meta.outputs.short }}
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/mnt"
+          rm -rf "$mnt"; mkdir -p "$mnt"
+          hdiutil attach "dist/sigha-$VERSION-macos.dmg" -mountpoint "$mnt" -nobrowse -quiet
+          test -x "$mnt/Sigha.app/Contents/MacOS/sigha"
+          out="$("$mnt/Sigha.app/Contents/MacOS/sigha" --version)"
+          echo "the app inside the dmg says: $out"
+          hdiutil detach "$mnt" -quiet
+          test "$out" = "sigha $VERSION ($SHORT+clean)"
+
+      - name: hand the dmg on
+        uses: actions/upload-artifact@v7
+        with:
+          name: sigha-macos-dmg
+          path: dist/sigha-*-macos.dmg
+          retention-days: 7
+
+      # Landing used to publish this dmg as one of its six files. It does not any more, so
+      # the dmg goes to the same preview release from here, by the job that made it. The
+      # release is moved by landing; this only replaces one asset in it, by name, with
+      # --clobber, so it never empties the page and never races the other five files.
+      - name: put the dmg on the preview release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHORT: ${{ steps.meta.outputs.short }}
+        run: |
+          set -euo pipefail
+          tag=preview
+          dmg="dist/sigha-$VERSION-macos.dmg"
+          hash="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+          echo "dmg $dmg sha256 $hash, $(stat -f%z "$dmg") bytes"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            # nothing to put it in yet: the first landing creates the release. Say so and
+            # pass, rather than failing a check for a release that does not exist.
+            echo "no '$tag' release yet, so the dmg is not published this time; it is on the run's artifacts"
+            exit 0
+          fi
+          gh release upload "$tag" "$dmg" --clobber
+          # one line naming the file and its hash, so the hash is published by the job that
+          # made it. The previous macos line is dropped first so the note does not grow one
+          # line per landing.
+          body="$(gh release view "$tag" --json body --jq .body)"
+          notes="$RUNNER_TEMP/macos-notes.md"
+          printf '%s\n' "$body" | grep -v '^macos: sigha-.*-macos\.dmg sha256 ' > "$notes" || true
+          printf 'macos: %s sha256 %s (built from %s)\n' "$(basename "$dmg")" "$hash" "$SHORT" >> "$notes"
+          gh release edit "$tag" --notes-file "$notes"
+          echo "the preview release carries $(basename "$dmg") at $hash"
