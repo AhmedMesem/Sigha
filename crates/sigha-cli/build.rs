@@ -53,6 +53,11 @@ fn main() {
         // rc.exe writes a .res that the linker accepts directly.
         match find_rc() {
             Some(rc_exe) => {
+                // A positive line as well as the warnings below: a runner log should
+                // say which resource compiler was used, not only stay silent when the
+                // search succeeded. cargo:warning is the only channel a build script
+                // has that always reaches the log.
+                println!("cargo:warning=resource compiler: {rc_exe}");
                 let outfile = out.join("sigha-icon.res");
                 let status = Command::new(&rc_exe)
                     .current_dir(&root)
@@ -80,6 +85,7 @@ fn main() {
         for compiler in &candidates {
             match run_windres(compiler, &root, &rc, &outfile) {
                 Ok(()) => {
+                    println!("cargo:warning=resource compiler: {compiler}");
                     println!("cargo:rustc-link-arg={}", outfile.display());
                     return;
                 }
