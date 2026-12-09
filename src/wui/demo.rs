@@ -971,6 +971,9 @@ pub struct Demo {
     
     tabs: Vec<String>,
     active: Option<String>,
+    /// What the last frame drew without its script, so the status line can say
+    /// which one. Taken from the text engine once a frame.
+    text_lost: Vec<String>,
     
     preview: Option<String>,
     
@@ -1606,6 +1609,7 @@ impl Demo {
         };
         let mut d = Demo {
             frames_rendered: 0,
+            text_lost: Vec::new(),
             last_secs: 0,
             pointer: (0.0, 0.0),
             pressed: None,
@@ -7725,6 +7729,16 @@ measured: None,
             let (word, rgb) = self.file_status(tab, true);
             parts.push((word, rgb, false));
         }
+        // A line drawn without its script is not a clean line, and the person
+        // looking at the window is the one who has to know: the status bar is
+        // where this window already says a file could not be read.
+        if !self.text_lost.is_empty() {
+            parts.push((
+                format!("{}: {}", self.t().text_not_drawn, self.text_lost.join(", ")),
+                rgb_of(theme::STATE_ERROR_ON_SELECTED),
+                false,
+            ));
+        }
         let mut kids: Vec<Box<dyn Widget>> = vec![hspace(16.0)];
         for (n, (text, rgb, clickable)) in parts.iter().enumerate() {
             if n > 0 {
@@ -7805,6 +7819,7 @@ measured: None,
         scale: f32,
         now_secs: u32,
     ) -> (Vec<Cmd>, u32) {
+        self.text_lost = engine.take_lost();
         let (mut cmds, uploads) = self.scene_inner(engine, sink, size, scale, now_secs);
         // The frame of the window is drawn after its content and hit-tested
         // before it, so nothing in the content sits on top of the bar.
