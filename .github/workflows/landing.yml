@@ -96,7 +96,7 @@ jobs:
     # Building on 24.04 would ship a binary that needs a newer glibc than the package claims.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # the notes list the commits since the preview tag, which needs the history
           fetch-depth: 0
@@ -221,7 +221,7 @@ jobs:
 
       # The exe is proved to run on Windows, not under wine: see the windows-check job.
       - name: hand the exe to the windows check
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sigha-windows-exe
           path: target/x86_64-pc-windows-gnu/release/sigha.exe
@@ -484,7 +484,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: hand the six files to whoever called this workflow
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sigha-linux-x86_64
           path: |
@@ -506,10 +506,10 @@ jobs:
     # check was that, not the program. The publish job waits for this one.
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: assets/icons
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sigha-windows-exe
           path: exe
@@ -549,7 +549,7 @@ jobs:
     # failure a Linux build cannot see.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: toolchain
         run: |
@@ -636,7 +636,7 @@ jobs:
           test "$out" = "sigha $VERSION (${{ needs.build.outputs.short }}+clean)"
 
       - name: hand the dmg to the preview release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sigha-macos-dmg
           path: dist/sigha-*-macos.dmg
@@ -652,18 +652,18 @@ jobs:
     permissions:
       contents: write   # move the preview tag, and replace the release's assets
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # every tag, because the notes diff against the preview tag: it is the previous
           # landing, and this job is the only thing that moves it
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sigha-linux-x86_64
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sigha-macos-dmg
           path: dist
