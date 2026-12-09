@@ -4,6 +4,15 @@ This repository is MIT licensed; see LICENSE. The items below are third-party
 material it contains, each with the notice its licence requires. Nothing else
 in the tree is third-party.
 
+Code copied in from another project lives in a vendor directory, one per
+upstream project, and is recorded here: the entry names that directory, the
+source, the commit the copy was taken at, and the licence it arrived under. The
+licence text sits in the directory beside the source, and the copy keeps
+upstream's file names and identifiers, so a diff against that commit shows
+exactly what was changed here. A file generated from published data carries no
+header of its own, because a header there would be ours on someone else's data,
+and its entry says what it was generated from.
+
 1. Adobe core-font metrics
    File:    crates/sigha-base/src/std14_widths.rs
    Date added: 2026-12-08, in 321b1ff

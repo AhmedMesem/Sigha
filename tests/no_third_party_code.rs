@@ -1,10 +1,14 @@
-//! Zero third-party code, and the only program the shipped build may start.
+//! Nothing third-party arrives quietly, and the only program the shipped build
+//! may start.
 //!
-//! The tree reached zero third-party crates on 2026-12-09 and the number is not
-//! allowed to come back: one `cargo add` puts a registry crate back in the
-//! lock, and nothing in a build says so. Vendoring is the other way it comes
-//! back, as code pasted in with a licence header on it, which the lock cannot
-//! see at all.
+//! The tree reached zero registry crates on 2026-12-09 and none comes back: one
+//! `cargo add` puts a registry package in the lock, and nothing in a build says
+//! so. Code copied in from another project is a different thing, and since
+//! 2026-12-09 it is allowed: it has to be Rust, it has to be MIT, Apache-2.0 or
+//! BSD, and it lives in a vendor directory, one per upstream project, with the
+//! licence text beside it and an entry in NOTICE naming that directory and the
+//! commit it was taken at. The copy keeps upstream's names and layout, so a
+//! diff against that commit shows what was changed here.
 //!
 //! The second half is the program the build starts. OCR needs `tesseract`
 //! installed, and that name is allowed because a person has to be told what to
@@ -14,9 +18,9 @@
 //! when it is gone, so the exception cannot outlive the reason for it. Every
 //! other program has to fail here rather than arrive quietly.
 //!
-//! The scan covers what ships: `src/` and every `crates/*/src/`. Tests, the
-//! harness, xtask and build scripts are developer tooling and are not compiled
-//! into the binary.
+//! The scan covers what ships: `src/`, every `crates/*/src/`, and every vendor
+//! directory under them. Tests, the harness, xtask and build scripts are
+//! developer tooling and are not compiled into the binary.
 
 use std::path::{Path, PathBuf};
 
@@ -207,7 +211,7 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
 
     let mut found: Vec<(String, String)> = Vec::new();
     let mut spawns_in: Vec<String> = Vec::new();
-    for path in shipped_sources() {
+    for path in all_shipped_rust() {
         let shown = path.display().to_string();
         let text = shipped_part(&std::fs::read_to_string(&path).expect("source read"));
         for name in program_names(&text) {
@@ -266,32 +270,338 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
          Add it here with what it starts and why, or keep the spawn out of the build."
     );
 }
-
 #[test]
-fn no_shipped_file_carries_someone_elses_licence_header() {
-    // The one file that keeps a third-party notice is the PDF core-font metrics,
-    // which are Adobe's numbers rather than Adobe's code; NOTICE records it.
-    const NOTICED: &[&str] = &["crates/sigha-base/src/std14_widths.rs"];
-    let mut offenders = Vec::new();
-    for path in shipped_sources() {
-        let shown = path.display().to_string();
-        if NOTICED.iter().any(|n| shown.ends_with(n)) {
-            continue;
+fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
+    // Two kinds of third-party text ship here and each has exactly one way to be
+    // accounted for.
+    //
+    // Our own files carry no notice at all: a notice in one of them means a copy
+    // arrived outside a vendor directory, where nothing says where it came from.
+    // The one exception is a file generated from published data, whose entry has
+    // to say so in words, because a header in it would be ours on someone else's
+    // data.
+    //
+    // A copy lives in a vendor directory, one per upstream project. That
+    // directory has to be named in a NOTICE entry, the licence text has to sit
+    // in it beside the source, and the entry has to record the commit the copy
+    // was taken at. Each of those is a fact about the tree rather than a phrase
+    // somebody can paste into an entry to get past this test, and a vendor
+    // directory with no licence or no entry fails on its own.
+    //
+    // The licences that oblige something of our own code rather than of the
+    // copy. A candidate under one of these is a question for the owner, not a
+    // decision this test can make for him.
+    const FORBIDDEN: &[&str] = &["MPL", "EPL", "LGPL", "GPL", "AGPL"];
+
+    let notice = std::fs::read_to_string("NOTICE").expect("NOTICE at the package root");
+    let entries = notice_entries(&notice);
+
+    for (at, line) in notice.lines().enumerate() {
+        for licence in FORBIDDEN {
+            if names_licence(line, licence) {
+                panic!(
+                    "NOTICE names {licence} at line {}: \"{}\". \
+                     That licence obliges something of our own code, so the answer on it is \
+                     no whatever the candidate is worth. The copy does not arrive and the \
+                     licence question goes to the owner rather than being settled here.",
+                    at + 1,
+                    line.trim()
+                );
+            }
         }
-        let text = std::fs::read_to_string(&path).expect("source read");
-        for line in shipped_part(&text).lines() {
-            let low = line.to_ascii_lowercase();
-            if low.contains("copyright (c)")
-                || low.contains("spdx-license-identifier")
-                || low.contains("all rights reserved")
-            {
-                offenders.push(format!("{shown}: {}", line.trim()));
+    }
+
+    let mut untraceable = Vec::new();
+    for dir in vendor_dirs() {
+        let shown = dir.display().to_string();
+        if !listed_path(&notice, &shown) {
+            untraceable.push(format!("{shown}: no NOTICE entry names this directory"));
+        }
+        if !has_licence_text(&dir) {
+            untraceable.push(format!(
+                "{shown}: no licence text in the directory beside the source"
+            ));
+        }
+        if rust_under(&dir).is_empty() {
+            untraceable.push(format!("{shown}: a vendor directory with no Rust in it"));
+        }
+        if let Some((line, entry)) = entries.iter().find(|(_, e)| names_path(e, &shown)) {
+            if !names_a_commit(entry) {
+                untraceable.push(format!(
+                    "{shown}: the entry at NOTICE line {line} records no upstream commit, so \
+                     a diff against the version this came from is a claim rather than a \
+                     measurement"
+                ));
             }
         }
     }
     assert!(
-        offenders.is_empty(),
-        "third-party code is back in the tree: {offenders:?}. \
-         Vendored code is still someone else's code; it is rewritten here or it is not here."
+        untraceable.is_empty(),
+        "these vendored copies cannot be traced: {untraceable:?}. A copy is allowed; a copy \
+         nobody can follow back is not."
+    );
+
+    let mut unaccounted = Vec::new();
+    let mut orphaned = Vec::new();
+    for path in shipped_sources() {
+        let shown = path.display().to_string();
+        let text = std::fs::read_to_string(&path).expect("source read");
+        let carries = carries_a_notice(&text);
+        let named = listed_path(&notice, &shown);
+        match (carries, named) {
+            (true, false) => unaccounted.push(shown),
+            (false, true) => {
+                let argued = entries
+                    .iter()
+                    .any(|(_, e)| names_path(e, &shown) && e.contains("generated from"));
+                if !argued {
+                    orphaned.push(shown);
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        unaccounted.is_empty(),
+        "these shipped files carry someone else's notice and NOTICE does not name them: \
+         {unaccounted:?}. A copy belongs in a vendor directory with its licence beside it; \
+         anywhere else it is code nobody can trace."
+    );
+    assert!(
+        orphaned.is_empty(),
+        "NOTICE names these files and they carry no notice of their own: {orphaned:?}. \
+         Either the header went with a rewrite, and the entry goes too, or the copy arrived \
+         without it, and it goes back. A file generated from published data is the one \
+         exception, and its entry says so in those words, because a header there would be \
+         ours on someone else's data."
+    );
+}
+
+/// Every directory holding code copied in from another project: one per upstream,
+/// under a `vendor` directory beside the code that uses it. These are the only
+/// places a copy may land.
+fn vendor_dirs() -> Vec<PathBuf> {
+    let mut roots = vec![PathBuf::from("src/vendor"), PathBuf::from("vendor")];
+    if let Ok(entries) = std::fs::read_dir("crates") {
+        for entry in entries.flatten() {
+            if entry.file_name() == "xtask" {
+                continue;
+            }
+            roots.push(entry.path().join("vendor"));
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                out.push(entry.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The Rust files in a directory tree.
+fn rust_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    collect(dir, &mut out);
+    out.sort();
+    out
+}
+
+/// Every Rust file that ships: ours, and the copies that ship beside it.
+fn all_shipped_rust() -> Vec<PathBuf> {
+    let mut out = shipped_sources();
+    for dir in vendor_dirs() {
+        out.extend(rust_under(&dir));
+    }
+    out.sort();
+    out
+}
+
+/// Whether a licence text sits in this directory, which is what makes the copy's
+/// terms travel with it.
+fn has_licence_text(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_uppercase();
+        e.path().is_file() && (name.starts_with("LICENSE") || name.starts_with("LICENCE"))
+    })
+}
+
+/// Whether NOTICE lists this path rather than merely mentioning it. A path in a
+/// sentence is not a listing: item 6 says the encoder modules are deleted from
+/// the vendored `src/lib.rs`, and a plain search would read that as naming our
+/// own `src/lib.rs`. A listing is a `File:` or `Files:` line, or a line that
+/// begins with the path because it continues the list above it.
+fn listed_path(notice: &str, path: &str) -> bool {
+    notice.lines().any(|line| {
+        let t = line.trim_start();
+        (t.starts_with("File:") || t.starts_with("Files:")) && names_path(t, path)
+            || t.starts_with(path)
+    })
+}
+
+/// Whether `text` names this path, at a boundary where a path can start. A plain
+/// substring search is wrong here: `src/lib.rs` is inside
+/// `crates/.../vendor/oxideav-h264/src/lib.rs`, and a NOTICE that mentions the
+/// copy would then be read as naming a file of ours that carries no notice.
+fn names_path(text: &str, path: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while let Some(found) = text[at..].find(path) {
+        let start = at + found;
+        let end = start + path.len();
+        let before_ok = start == 0 || {
+            let b = bytes[start - 1];
+            !(b.is_ascii_alphanumeric() || b == b'/' || b == b'-' || b == b'_' || b == b'.')
+        };
+        // A directory is written with a trailing slash, a file is not, so only
+        // the characters that would extend a name disqualify the right edge.
+        let after_ok = end >= bytes.len() || {
+            let b = bytes[end];
+            !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+        };
+        if before_ok && after_ok {
+            return true;
+        }
+        at = start + 1;
+    }
+    false
+}
+
+/// Whether a NOTICE entry records an upstream commit. A hex string of seven or
+/// more characters with a digit in it, which is what a commit looks like and a
+/// word does not.
+fn names_a_commit(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| {
+        (7..=64).contains(&tok.len())
+            && tok.bytes().all(|b| b.is_ascii_hexdigit())
+            && tok.bytes().any(|b| b.is_ascii_digit())
+    })
+}
+
+/// NOTICE split into its numbered entries, each with the line it starts on. The
+/// unnumbered head of the file is entry zero.
+fn notice_entries(notice: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for (at, line) in notice.lines().enumerate() {
+        let t = line.trim_start();
+        let leads_with_a_number = match t.split_once(". ") {
+            Some((n, _)) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            None => false,
+        };
+        if leads_with_a_number || out.is_empty() {
+            out.push((at + 1, String::new()));
+        }
+        if let Some(last) = out.last_mut() {
+            last.1.push_str(line);
+            last.1.push('\n');
+        }
+    }
+    out
+}
+
+/// Whether a line of NOTICE names `licence` as a word of its own, so that GPL
+/// inside LGPL is one hit and not two, and letters that merely sit inside a
+/// longer word are not a hit at all.
+fn names_licence(line: &str, licence: &str) -> bool {
+    let hay = line.to_ascii_uppercase();
+    let needle = licence.to_ascii_uppercase();
+    let bytes = hay.as_bytes();
+    let mut at = 0usize;
+    while let Some(found) = hay[at..].find(&needle) {
+        let start = at + found;
+        let end = start + needle.len();
+        let before = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let after = end >= bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if before && after {
+            return true;
+        }
+        at = end;
+    }
+    false
+}
+
+/// The lines a third-party notice uses to say whose the text below them is.
+fn carries_a_notice(src: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "copyright (c)",
+        "copyright \u{a9}",
+        "spdx-license-identifier",
+        "all rights reserved",
+        "permission is hereby granted",
+        "licensed under the apache license",
+        "redistribution and use in source and binary forms",
+        "licensed under the isc license",
+    ];
+    shipped_part(src).lines().any(|line| {
+        let low = line.to_ascii_lowercase();
+        MARKERS.iter().any(|m| low.contains(m))
+    })
+}
+
+/// Every file that ships, whatever its kind: ours under `src/` and
+/// `crates/*/src/`, and everything in a vendor directory.
+fn every_shipped_file() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut roots = vec![PathBuf::from("src")];
+    if let Ok(entries) = std::fs::read_dir("crates") {
+        for entry in entries.flatten() {
+            if entry.file_name() == "xtask" {
+                continue;
+            }
+            roots.push(entry.path().join("src"));
+        }
+    }
+    for root in roots {
+        collect_files(&root, &mut out);
+    }
+    for dir in vendor_dirs() {
+        collect_files(&dir, &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_files(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn the_shipped_code_is_rust() {
+    // A copy has to be Rust. A C or C++ file in the tree is a dependency in
+    // everything but the manifest: it needs a compiler at build time, nothing
+    // else here checks it, and it is not ours to change in the language the
+    // rest of the tree is written in. This holds whatever the licence says, and
+    // it holds inside a vendor directory as much as outside one.
+    const C_FAMILY: &[&str] = &[
+        "c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "c++", "m", "mm", "cu",
+    ];
+    let mut found = Vec::new();
+    for path in every_shipped_file() {
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if C_FAMILY.contains(&ext.as_str()) {
+            found.push(path.display().to_string());
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "these shipped files are C or C++: {found:?}. The tree is Rust, and a C file is a \
+         build dependency whatever its licence. If a format can only be read in C, that is a \
+         fact worth reporting, not a file to add here."
     );
 }
