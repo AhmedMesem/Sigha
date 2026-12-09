@@ -14,6 +14,9 @@ publish = false
 name = "sigha"
 path = "src/main.rs"
 
+[features]
+devtools = ["sigha/devtools"]
+
 [dependencies]
 sigha = { path = "../.." }
 

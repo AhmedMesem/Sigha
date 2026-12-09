@@ -814,6 +814,7 @@ impl CpuBackend {
         let _ = threads;
         self.rasterize_with_threads(cmds, scale, clear, &mut stats, threads, None);
         self.end_frame();
+        #[cfg(feature = "devtools")]
         if let Some(dir) = std::env::var_os("SIGHA_CPU_DUMP") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).map_err(|e| format!("dump dir: {e}"))?;
@@ -895,8 +896,14 @@ impl CpuBackend {
         let (fw, _fh) = (*fw, *fh);
         
         let fb = &mut fb[r0..r1];
+        #[cfg(feature = "devtools")]
         let mut dump: Option<Vec<(TexId, (u32, u32, u32, u32, Vec<u8>), String)>> =
             std::env::var_os("SIGHA_CPU_DUMP").map(|_| Vec::new());
+        // Without the feature the switch that turns collection on does not
+        // exist, so nothing is collected: the plumbing below is compiled but
+        // never entered.
+        #[cfg(not(feature = "devtools"))]
+        let mut dump: Option<Vec<(TexId, (u32, u32, u32, u32, Vec<u8>), String)>> = None;
         if dump.is_some() && self.dump_done {
             dump = None;
         }

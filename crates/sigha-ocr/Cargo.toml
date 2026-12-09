@@ -14,5 +14,8 @@ publish = false
 name = "sigha-ocr"
 path = "src/main.rs"
 
+[features]
+devtools = ["sigha/devtools"]
+
 [dependencies]
 sigha = { path = "../.." }

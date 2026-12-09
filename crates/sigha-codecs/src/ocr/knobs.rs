@@ -52,6 +52,10 @@ pub const KNOBS: &[Knob] = &[
     
     Knob { name: "RUTRIX_PROFILE", effect: Effect::Diagnostics, documented: true,
         what: "per-stage timers on stderr" },
+    // Listed only when the feature that compiles the switch in is on: in a
+    // default build the name is not read at all, and check() should say so
+    // rather than accept a variable nothing looks at.
+    #[cfg(feature = "devtools")]
     Knob { name: "RUTRIX_VIT_DUMP", effect: Effect::Diagnostics, documented: false,
         what: "write ViT intermediates under this prefix" },
     Knob { name: "RUTRIX_ROPE_DEBUG", effect: Effect::Diagnostics, documented: false,
