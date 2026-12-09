@@ -387,6 +387,15 @@ fn push_segment(
             return;
         }
     };
+    // A period under half a device unit cannot show a dash: every piece is thinner
+    // than the pixel it lands on, and the line reads as solid however it is cut. So
+    // it is drawn solid, which is both what the pattern looks like at this zoom and
+    // what keeps a $LTSCALE of 1e-9 from asking for a piece every hundred-millionth
+    // of a unit.
+    if elements.iter().map(|e| e.0).sum::<f64>() < 0.5 {
+        push_quad(out, a, b, half);
+        return;
+    }
     let (ux, uy) = (dx / len, dy / len);
     if !state.started {
         state.started = true;

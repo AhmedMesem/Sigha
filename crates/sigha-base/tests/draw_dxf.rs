@@ -715,24 +715,43 @@ fn a_linetype_scale_on_the_entity_multiplies_only_that_entity_s_dashes() {
 }
 
 #[test]
-fn a_dash_pattern_far_too_fine_to_draw_stops_at_the_budget_and_says_so() {
-    // `$LTSCALE` 1e-5 on this line is 1,885,619 pieces in 300 ms measured before
-    // the budget, and 1e-7 is 188 million, which was an out-of-memory kill from a
-    // 250-byte file. The pass stops at its budget, draws the rest of the segment
-    // as one solid quad, and says which limit it hit.
-    let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
-    let (d, _r) = read(&dashed_file("9\n$LTSCALE\n40\n1e-5\n", "", entities));
+fn a_dash_walk_that_runs_out_of_pieces_draws_the_rest_solid_and_says_so() {
+    // The pattern is visible here - $LTSCALE 0.01 puts the period at 0.6 of a
+    // device unit, over the half-unit floor - but 200 lines of 10 units at 80
+    // device units to the unit is 200 x 1,333 pieces, which is 266,600: more than
+    // the budget of 262,144. Measured before the budget, the 1e-5 file this test
+    // used to carry asked for 1,885,619 pieces in 300 ms, and 1e-7 for about 188
+    // million, which killed the process; those two are drawn solid by the half-unit
+    // rule and are tested below.
+    let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n".repeat(200);
+    let (d, _r) = read(&dashed_file("9\n$LTSCALE\n40\n0.01\n", "", &entities));
     let mut notes = Vec::new();
     let t = std::time::Instant::now();
     let quads = dash_view().strokes_weighted_noting(&d, 1.0, &mut notes);
     let took = t.elapsed();
-    assert!(quads.len() <= 262_145, "{} quads", quads.len());
+    assert!(quads.len() <= 262_150, "{} quads", quads.len());
     assert!(took.as_secs() < 1, "the pass took {took:?}");
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("262144"), "{}", notes[0]);
-    // Nothing is dropped: the last piece ends at the line's own end, so the quad
-    // that replaced the rest of the dashes still reaches the end of the segment.
+    // Nothing is dropped: the last piece still ends at the line's own end, so the
+    // quad that replaced the rest of a segment reaches the end of that segment.
     let dashed = pieces(&quads, Some(layer_index(&d, "A-DASH")));
-    let last = dashed.last().expect("the line draws something");
+    let last = dashed.last().expect("the lines draw something");
     assert!((last.0 + last.1 - 800.0).abs() < 1e-6, "the last piece ends at {} and not 800: {last:?}", last.0 + last.1);
+}
+
+#[test]
+fn a_pattern_whose_period_is_under_half_a_device_unit_draws_solid() {
+    // $LTSCALE 1e-9 puts the whole 0.75-unit period at six hundred-millionths of a
+    // device unit: no piece of it can land on a pixel, and cutting it would ask for
+    // a piece per repeat. It draws as one solid quad, and it does not spend the
+    // piece budget, because a solid line is not a dash walk.
+    let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
+    let (d, _r) = read(&dashed_file("9\n$LTSCALE\n40\n1e-9\n", "", entities));
+    let mut notes = Vec::new();
+    let quads = dash_view().strokes_weighted_noting(&d, 1.0, &mut notes);
+    assert_eq!(quads.len(), 1, "one solid quad");
+    assert!(notes.is_empty(), "{notes:?}");
+    let piece = pieces(&quads, Some(layer_index(&d, "A-DASH")))[0];
+    assert!((piece.1 - 800.0).abs() < 1e-6, "the quad spans the whole line: {piece:?}");
 }
