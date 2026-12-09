@@ -77,19 +77,58 @@ fn save_page(r: &crate::pdf_raster::Raster, path: &str) -> Res<()> {
     crate::imgconv::save_pix(&crate::pix::Pix::Rgb8(pix), path)
 }
 
+fn counted(v: &[(String, usize)]) -> String {
+    v.iter()
+        .map(|(why, n)| if *n == 1 { why.clone() } else { format!("{why} x{n}") })
+        .collect::<Vec<String>>()
+        .join(", ")
+}
+
 fn drawn_note(s: &crate::pdf_raster::Stats) -> Option<String> {
+    let mut notes: Vec<String> = Vec::new();
     if !s.image_refusals.is_empty() {
-        let parts: Vec<String> = s
-            .image_refusals
-            .iter()
-            .map(|(why, n)| if *n == 1 { why.clone() } else { format!("{why} x{n}") })
-            .collect();
-        return Some(format!("image not drawn: {}", parts.join(", ")));
+        notes.push(format!("image not drawn: {}", counted(&s.image_refusals)));
+    }
+    if !s.text_refusals.is_empty() {
+        notes.push(format!("text not drawn: {}", counted(&s.text_refusals)));
     }
     if s.defaulted_media_box {
-        return Some("no /MediaBox: drawn at the default page size".to_string());
+        notes.push("no /MediaBox: drawn at the default page size".to_string());
     }
-    None
+    if notes.is_empty() {
+        None
+    } else {
+        Some(notes.join("; "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A page drawn without its text is not a clean page: the note has to say so,
+    // and it has to say why, in the words the shaper or the face lookup used.
+    #[test]
+    fn a_page_whose_text_could_not_be_drawn_says_so() {
+        let mut s = crate::pdf_raster::Stats::default();
+        s.text_refusals
+            .push(("no font covers the text (first character U+6F22)".to_string(), 2));
+        let note = drawn_note(&s).expect("a note for a page that lost its text");
+        assert!(note.contains("text not drawn"), "{note}");
+        assert!(note.contains("U+6F22) x2"), "{note}");
+    }
+
+    // The two losses are reported together: a page can lose a picture and its
+    // text, and reporting only the first hid the second.
+    #[test]
+    fn a_page_that_lost_a_picture_and_its_text_says_both() {
+        let mut s = crate::pdf_raster::Stats::default();
+        s.image_refusals.push(("no filter for the stream".to_string(), 1));
+        s.text_refusals.push(("no font covers the text (first character U+0E2A)".to_string(), 1));
+        let note = drawn_note(&s).expect("a note");
+        assert!(note.contains("image not drawn"), "{note}");
+        assert!(note.contains("text not drawn"), "{note}");
+    }
 }
 
 pub fn extract_embedded_images(path: &str, out_dir: &str, fmt: &str) -> Res<Vec<String>> {

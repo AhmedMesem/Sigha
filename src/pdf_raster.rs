@@ -89,6 +89,11 @@ pub struct Stats {
     pub clips: usize,
     pub glyphs: usize,
     
+    /// Text runs that could not be drawn, with the reason: the shaper refused
+    /// the script, or no font on this machine covers the text. A page that is
+    /// missing its text is not a clean page, so this is carried to the report.
+    pub text_refusals: Vec<(String, usize)>,
+
     pub annotation_streams: usize,
     
     pub annotation_streams_refused: usize,
@@ -1559,9 +1564,12 @@ fn show_shaped(
         return false;
     }
     let t_shape = std::time::Instant::now();
-    let Some((runs, blobs)) = crate::text_tex::glyph_runs(text, px, crate::base::bidi::Dir::Auto) else {
+    let Some((runs, blobs, lost)) = crate::text_tex::glyph_runs(text, px, crate::base::bidi::Dir::Auto) else {
         return false;
     };
+    for why in &lost {
+        bump_reason(&mut stats.text_refusals, why);
+    }
     gsplit::add(&gsplit::SHAPE_NS, t_shape);
     let base = mul(mul([ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts], *tm), ctm);
     
