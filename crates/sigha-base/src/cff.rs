@@ -617,3 +617,133 @@ impl crate::font::OutlineSink for Shifted<'_> {
         self.sink.close()
     }
 }
+
+// expect_used is allowed in this module's tests because each one carries a
+// message that says what failed; unwrap_used and indexing_slicing are not
+// allowed here, and the fixture builds its bytes without indexing.
+#[allow(clippy::expect_used)]
+#[cfg(test)]
+mod cid_fixture {
+    use super::*;
+
+    fn num(v: i32) -> Vec<u8> {
+        let mut b = vec![29u8];
+        b.extend_from_slice(&v.to_be_bytes());
+        b
+    }
+
+    fn index(items: &[Vec<u8>]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&(items.len() as u16).to_be_bytes());
+        if items.is_empty() {
+            return b;
+        }
+        b.push(4);
+        let mut off: u32 = 1;
+        b.extend_from_slice(&off.to_be_bytes());
+        for it in items {
+            off += it.len() as u32;
+            b.extend_from_slice(&off.to_be_bytes());
+        }
+        for it in items {
+            b.extend_from_slice(it);
+        }
+        b
+    }
+
+    /// A CID-keyed CFF program written out by hand: a ROS, a charset naming CIDs,
+    /// an FDSelect that gives every glyph the one Font DICT, and three CharStrings.
+    fn cid_program(ros: bool) -> Vec<u8> {
+        let header = [1u8, 0, 4, 4];
+        let names = index(&[b"Handmade".to_vec()]);
+        let strings: Vec<u8> = index(&[]);
+        let gsubrs: Vec<u8> = index(&[]);
+        let charstrings = index(&[vec![14u8], vec![14u8], vec![14u8]]);
+        // charset format 0: glyphs 1 and 2 have CID 1 and CID 2
+        let charset = vec![0u8, 0, 1, 0, 2];
+        // FDSelect format 0: one byte per glyph, all font 0
+        let fdselect = vec![0u8, 0, 0, 0];
+        // Private DICT: defaultWidthX only, so it is not empty
+        let mut private = num(500);
+        private.push(20);
+        let fdarray = index(&[{
+            let mut d = Vec::new();
+            d.extend_from_slice(&num(private.len() as i32));
+            d.extend_from_slice(&num(0)); // patched below
+            d.push(18);
+            d
+        }]);
+        // The top DICT is all fixed-size operands, so its length does not depend on
+        // the offsets it holds and the layout can be computed once.
+        let top_dict = |charset: i32, charstrings: i32, fdarray: i32, fdselect: i32| {
+            let mut d = Vec::new();
+            if ros {
+                for v in [0, 0, 0] {
+                    d.extend_from_slice(&num(v));
+                }
+                d.extend_from_slice(&[12, 30]); // ROS
+            }
+            d.extend_from_slice(&num(charset));
+            d.push(15); // Charset
+            d.extend_from_slice(&num(charstrings));
+            d.push(17); // CharStrings
+            d.extend_from_slice(&num(fdarray));
+            d.extend_from_slice(&[12, 36]); // FDArray
+            d.extend_from_slice(&num(fdselect));
+            d.extend_from_slice(&[12, 37]); // FDSelect
+            d
+        };
+        let top_len = top_dict(0, 0, 0, 0).len();
+        let top_index_len = 2 + 1 + 4 * 2 + top_len;
+        let prefix = header.len() + names.len() + top_index_len + strings.len() + gsubrs.len();
+        let charset_at = prefix;
+        let fdselect_at = charset_at + charset.len();
+        let charstrings_at = fdselect_at + fdselect.len();
+        let fdarray_at = charstrings_at + charstrings.len();
+        let private_at_off = fdarray_at + fdarray.len();
+        let top = top_dict(
+            charset_at as i32,
+            charstrings_at as i32,
+            fdarray_at as i32,
+            fdselect_at as i32,
+        );
+        assert_eq!(top.len(), top_len, "the top DICT is a fixed size");
+
+        let mut fd = Vec::new();
+        fd.extend_from_slice(&num(private.len() as i32));
+        fd.extend_from_slice(&num(private_at_off as i32));
+        fd.push(18);
+        let fdarray = index(&[fd]);
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&names);
+        out.extend_from_slice(&index(&[top]));
+        out.extend_from_slice(&strings);
+        out.extend_from_slice(&gsubrs);
+        out.extend_from_slice(&charset);
+        out.extend_from_slice(&fdselect);
+        out.extend_from_slice(&charstrings);
+        out.extend_from_slice(&fdarray);
+        out.extend_from_slice(&private);
+        out
+    }
+
+    #[test]
+    fn a_hand_written_cid_keyed_program_parses_and_maps_cids_to_glyphs() {
+        let data = cid_program(true);
+        let p = Program::parse(&data).expect("the program parses");
+        assert!(p.cid, "ROS makes it CID-keyed");
+        assert_eq!(p.charstrings.len(), 3, "three CharStrings");
+        assert_eq!(p.cids, vec![0, 1, 2], "glyph 1 is CID 1, glyph 2 is CID 2, glyph 0 is CID 0");
+        assert_eq!(p.charstrings.get(1, &data), Some(&[14u8][..]), "the CharStrings INDEX is reached");
+        assert_eq!(p.fd_select, vec![0, 0, 0], "every glyph is in Font DICT 0");
+        assert_eq!(p.privates.len(), 1, "one Font DICT, one Private DICT");
+        // The ROS is what makes it CID-keyed, and without it the same bytes are read
+        // as a name-keyed program: that is the field this fixture turns on, so a
+        // reader that stopped honouring ROS fails here rather than passing quietly.
+        let name_keyed = Program::parse(&cid_program(false)).expect("it parses either way");
+        assert!(!name_keyed.cid, "without ROS the program is not CID-keyed");
+        assert!(name_keyed.cids.is_empty(), "a name-keyed program has no CIDs");
+    }
+}
