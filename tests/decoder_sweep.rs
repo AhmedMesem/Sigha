@@ -30,6 +30,50 @@ use std::sync::{Arc, Mutex};
 /// Changed positions tried per fixture, two values at each, from a fixed seed.
 const MUTATIONS: usize = 256;
 
+/// A 138-byte TIFF whose header states SamplesPerPixel 0.
+///
+/// It is in the sweep because it is the class, not one test: a header field that
+/// cannot be true used to reach the predictor as a zero-length row and panic there.
+/// The sweep cuts it short at every length and changes its bytes, so a header that
+/// is wrong in another field is tried too.
+fn tiff_samples_per_pixel_zero() -> Vec<u8> {
+    let strip: [u8; 4] = [1, 2, 3, 4];
+    let entries: u16 = 10;
+    let ifd_off: u32 = 8;
+    let strip_off = ifd_off + 2 + entries as u32 * 12 + 4;
+    let mut b: Vec<u8> = Vec::new();
+    b.extend_from_slice(b"II*\0");
+    b.extend_from_slice(&ifd_off.to_le_bytes());
+    b.extend_from_slice(&entries.to_le_bytes());
+    for (tag, v) in [(256u16, 4u32), (257, 1), (258, 8), (259, 1), (262, 1)] {
+        b.extend_from_slice(&tag.to_le_bytes());
+        b.extend_from_slice(&3u16.to_le_bytes());
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&273u16.to_le_bytes());
+    b.extend_from_slice(&4u16.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&strip_off.to_le_bytes());
+    for (tag, v) in [(277u16, 0u32), (278, 1)] {
+        b.extend_from_slice(&tag.to_le_bytes());
+        b.extend_from_slice(&3u16.to_le_bytes());
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&279u16.to_le_bytes());
+    b.extend_from_slice(&4u16.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&(strip.len() as u32).to_le_bytes());
+    b.extend_from_slice(&317u16.to_le_bytes());
+    b.extend_from_slice(&3u16.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&2u32.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&strip);
+    b
+}
+
 struct Fixture {
     name: &'static str,
     bytes: Vec<u8>,
@@ -37,6 +81,10 @@ struct Fixture {
     /// 1 means every truncation length; more means every stride-th one.
     stride: usize,
     mutations: usize,
+    /// True for a file that must be refused rather than read. The control below
+    /// asserts it is refused, and the sweep still cuts it short and changes its
+    /// bytes: a header that is wrong is still a header a decoder must not panic on.
+    refused: bool,
 }
 
 fn corpus() -> Vec<Fixture> {
@@ -72,6 +120,7 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+            refused: false,
         },
         Fixture {
             name: "bmp",
@@ -79,6 +128,7 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+            refused: false,
         },
         Fixture {
             name: "jpeg",
@@ -87,6 +137,7 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+            refused: false,
         },
         Fixture {
             name: "tiff",
@@ -94,6 +145,7 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+            refused: false,
         },
         Fixture {
             name: "webp",
@@ -102,6 +154,18 @@ fn corpus() -> Vec<Fixture> {
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
+            refused: false,
+        },
+        // The header that cannot be true: SamplesPerPixel 0. Named tiff, because
+        // the sweep picks the decoder by name, and 4 by 1, because that is what the
+        // header claims.
+        Fixture {
+            name: "tiff",
+            bytes: tiff_samples_per_pixel_zero(),
+            size: (4, 1),
+            stride: 1,
+            mutations: MUTATIONS,
+            refused: true,
         },
         Fixture {
             name: "tiff",
@@ -109,6 +173,7 @@ fn corpus() -> Vec<Fixture> {
             size: (600, 600),
             stride: wide_stride,
             mutations: 64,
+            refused: false,
         },
         Fixture {
             name: "png",
@@ -116,6 +181,7 @@ fn corpus() -> Vec<Fixture> {
             size: (600, 600),
             stride: wide_png_stride,
             mutations: 64,
+            refused: false,
         },
         Fixture {
             name: "jpeg",
@@ -123,6 +189,7 @@ fn corpus() -> Vec<Fixture> {
             size: (600, 600),
             stride: wide_jpeg_stride,
             mutations: 64,
+            refused: false,
         },
         Fixture {
             name: "icon",
@@ -136,6 +203,7 @@ fn corpus() -> Vec<Fixture> {
             // runs in about five seconds.
             stride: 32,
             mutations: 64,
+            refused: false,
         },
     ]
 }
@@ -207,6 +275,13 @@ fn no_picture_decoder_panics_on_a_short_or_changed_file() {
 
     // The control. A decoder that refused everything would pass the sweep.
     for f in &all {
+        if f.refused {
+            let said = fileconv::imgconv::decode_bytes(f.name, &f.bytes)
+                .err()
+                .unwrap_or_else(|| panic!("the unmodified {} reads, and it is in the corpus because it must not", f.name));
+            eprintln!("{}x{} {}: refused, as it must be: {said}", f.size.0, f.size.1, f.name);
+            continue;
+        }
         let pix = fileconv::imgconv::decode_bytes(f.name, &f.bytes)
             .unwrap_or_else(|e| panic!("the unmodified {} does not read: {e}", f.name));
         assert_eq!(

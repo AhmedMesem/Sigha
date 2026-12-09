@@ -244,6 +244,14 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
     };
     let bits = first_bit as u32;
     let samples = ifd.int_or(d, TAG_SAMPLES, 1) as u32;
+    // A file that states no samples per pixel asks for rows of no bytes at all, and
+    // the predictor then walks a zero-length row. That is refused here, where the
+    // value is read, so no loop downstream has to be the thing that catches a
+    // header field that cannot be true: a 138-byte file with SamplesPerPixel 0
+    // used to panic the reader with "chunk size must be non-zero".
+    if samples == 0 {
+        return Err("tiff: SamplesPerPixel is 0, and an image has at least one sample per pixel".into());
+    }
     let photometric = ifd.int_or(d, TAG_PHOTOMETRIC, 1) as u32;
     let compression = ifd.int_or(d, TAG_COMPRESSION, 1) as u32;
     let predictor = ifd.int_or(d, TAG_PREDICTOR, 1) as u32;
