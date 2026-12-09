@@ -8,4 +8,5 @@ A file here is the exact bytes that crashed, so it is a fixture in the sense
 the rest of the tree uses the word: something a reader has to refuse, kept
 because it once was not refused.
 
-Nothing here yet.
+One file so far: audio--97.bin, a FLAC whose LPC predictor multiplies
+past 64 bits.
