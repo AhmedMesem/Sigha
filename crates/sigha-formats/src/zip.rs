@@ -54,6 +54,12 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// `n` bytes at an absolute offset, or None when the end does not fit in a usize or in the
+/// slice. The checked form of `b.get(at..at + n)`, which panics on overflow in a debug build.
+fn slice_at(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
+    b.get(at..at.checked_add(n)?)
+}
+
 use sigha_base::buf::{le16_at as u16_at, le32_at as u32_at, le64_at as u64_at};
 
 #[derive(Clone, Debug)]
@@ -100,11 +106,11 @@ fn find_records(bytes: &[u8], max_entries: u64) -> Result<Records, Error> {
         let zip64 = total == u16::MAX || size == u32::MAX || offset == u32::MAX;
         if zip64 {
             let Some(locator) = at.checked_sub(20) else { continue };
-            if bytes.get(locator..locator + 4) != Some(EOCD64_LOCATOR.as_slice()) {
+            if slice_at(bytes, locator, 4) != Some(EOCD64_LOCATOR.as_slice()) {
                 continue;
             }
             let Some(rec) = u64_at(bytes, locator + 8).and_then(|o| usize::try_from(o).ok()) else { continue };
-            if bytes.get(rec..rec + 4) != Some(EOCD64.as_slice()) {
+            if slice_at(bytes, rec, 4) != Some(EOCD64.as_slice()) {
                 continue;
             }
             let (Some(a), Some(b), Some(s), Some(o)) = (u64_at(bytes, rec + 24), u64_at(bytes, rec + 32), u64_at(bytes, rec + 40), u64_at(bytes, rec + 48))
@@ -162,7 +168,7 @@ impl<'a> Archive<'a> {
         let mut duplicates = false;
         let mut p = 0usize;
         for _ in 0..rec.count {
-            if dir.get(p..p + 4) != Some(CENTRAL.as_slice()) {
+            if slice_at(dir, p, 4) != Some(CENTRAL.as_slice()) {
                 return Err(Error::NotZip("bad central directory header"));
             }
             let field = |o: usize| (u16_at(dir, p + o), u32_at(dir, p + o));
@@ -175,8 +181,8 @@ impl<'a> Archive<'a> {
             let elen = usize::from(field(30).0.ok_or(Error::NotZip("short header"))?);
             let clen = usize::from(field(32).0.ok_or(Error::NotZip("short header"))?);
             let mut local_offset = u64::from(field(42).1.ok_or(Error::NotZip("short header"))?);
-            let name_bytes = dir.get(p + 46..p + 46 + nlen).ok_or(Error::NotZip("name past the directory"))?;
-            let extra = dir.get(p + 46 + nlen..p + 46 + nlen + elen).ok_or(Error::NotZip("extra past the directory"))?;
+            let name_bytes = slice_at(dir, p + 46, nlen).ok_or(Error::NotZip("name past the directory"))?;
+            let extra = slice_at(dir, p + 46 + nlen, elen).ok_or(Error::NotZip("extra past the directory"))?;
             apply_zip64(extra, &mut size, &mut compressed, &mut local_offset);
             let name = String::from_utf8_lossy(name_bytes).replace('\\', "/");
             let index = entries.len();
@@ -245,7 +251,7 @@ impl<'a> Archive<'a> {
         let cap_usize = usize::try_from(cap).unwrap_or(usize::MAX);
         
         let lo = usize::try_from(e.local_offset).map_err(|_| bad("offset"))?;
-        if self.bytes.get(lo..lo + 4) != Some(LOCAL.as_slice()) {
+        if slice_at(&self.bytes, lo, 4) != Some(LOCAL.as_slice()) {
             return Err(bad("bad local header"));
         }
         let nlen = usize::from(u16_at(&self.bytes, lo + 26).ok_or_else(|| bad("short local header"))?);
@@ -356,7 +362,7 @@ pub fn read_directory(bytes: &[u8]) -> Result<Vec<Part>, String> {
     let mut at = usize::try_from(cd_at).map_err(|_| "the directory offset does not fit".to_string())?;
     let mut total = 0u64;
     for _ in 0..count {
-        if bytes.get(at..at + 4) != Some(CENTRAL.as_slice()) {
+        if slice_at(bytes, at, 4) != Some(CENTRAL.as_slice()) {
             return Err("the central directory is damaged".to_string());
         }
         let flags = u16_at(bytes, at + 8).ok_or("the central directory is damaged")?;
@@ -376,12 +382,11 @@ pub fn read_directory(bytes: &[u8]) -> Result<Vec<Part>, String> {
         if total > limits.max_total_bytes {
             return Err(format!("the archive expands past {} bytes", limits.max_total_bytes));
         }
-        let name = bytes
-            .get(at + 46..at + 46 + name_len)
+        let name = slice_at(bytes, at + 46, name_len)
             .map(|b| String::from_utf8_lossy(b).replace('\\', "/"))
             .ok_or("the central directory is damaged")?;
         let record_len = 46 + name_len + extra_len + comment_len;
-        let record = bytes.get(at..at + record_len).ok_or("the central directory is damaged")?.to_vec();
+        let record = slice_at(bytes, at, record_len).ok_or("the central directory is damaged")?.to_vec();
         entries.push(Part { name, flags, method, crc, compressed, size, local, record });
         at += record_len;
     }
@@ -406,9 +411,14 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
             let compressed = sigha_base::deflate::enc::deflate_with(content, &mut scratch);
             let crc = crc32(content);
             let lh = entry.local;
+            // defensive: `lh` is a u32 widened to usize, so these sums can only overflow on a
+            // 32-bit target; checking the fixed part once keeps every later `lh + k` in range
+            if slice_at(bytes, lh, 30).is_none() {
+                return Err("a local header is damaged".to_string());
+            }
             let name_len = usize::from(u16_at(bytes, lh + 26).ok_or("a local header is damaged")?);
             let extra_len = usize::from(u16_at(bytes, lh + 28).ok_or("a local header is damaged")?);
-            let name = bytes.get(lh + 30..lh + 30 + name_len).ok_or("a local header is damaged")?;
+            let name = slice_at(bytes, lh + 30, name_len).ok_or("a local header is damaged")?;
             let extra = bytes
                 .get(lh + 30 + name_len..lh + 30 + name_len + extra_len)
                 .ok_or("a local header is damaged")?;
@@ -451,7 +461,7 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     }
     let cd_size = out.len() - cd_start;
     let comment_len = usize::from(u16_at(bytes, eocd + 20).ok_or("the end-of-central-directory record is cut short")?);
-    let comment = bytes.get(eocd + 22..eocd + 22 + comment_len).ok_or("the archive comment is cut short")?;
+    let comment = slice_at(bytes, eocd + 22, comment_len).ok_or("the archive comment is cut short")?;
     out.extend_from_slice(EOCD);
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
