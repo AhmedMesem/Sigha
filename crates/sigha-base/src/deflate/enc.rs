@@ -1,4 +1,3 @@
-#![allow(clippy::indexing_slicing)]
 
 const MAX_MATCH: usize = 258;
 

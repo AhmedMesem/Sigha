@@ -1,4 +1,3 @@
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InflateError {

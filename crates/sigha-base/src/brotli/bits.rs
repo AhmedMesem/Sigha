@@ -6,7 +6,6 @@
 //! reason this is a separate type is that one such mistake is invisible in
 //! review.
 
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::BrotliError;
 

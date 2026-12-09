@@ -6,7 +6,6 @@
 //! That is why this file is proved by decoding real streams from the reference
 //! encoder and comparing bytes, not by agreeing with itself.
 
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(dead_code)]
 
 use super::BrotliError;
