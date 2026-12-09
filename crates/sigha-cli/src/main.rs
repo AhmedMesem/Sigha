@@ -7,7 +7,7 @@ use fileconv::wui::text::{Font, Fonts};
 /// The usage text, printed by --help on stdout and by an unknown argument on
 /// stderr. One copy, so the two cannot drift apart.
 const USAGE: &str = concat!(
-    "usage: sigha <input> <output> | no positional paths opens the window [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>\n",
+    "usage: sigha <input> <output> converts | sigha <file> opens the window on that file | no positional paths opens the window [--open <file>] [--shot out.png] [--bench N] [--idle N] [--tick N] [--size WxH] [--frames] | --doctor | --matrix | --pe <file.exe> | --elf <file.so>\n",
     "       --term-cmd <cmd> with SIGHA_SCENE=term and --shot paints the terminal tab\n",
     "       the grid dumper is harness/bin/term_probe, not this binary\n",
     "       sigha --mcp [--root DIR]... [--allow-direct-writes]\n",
@@ -26,6 +26,7 @@ fn main() {
     let mut opts = wui::DemoOpts::default();
     let mut args = std::env::args().skip(1);
     let mut paths: Vec<String> = Vec::new();
+    let mut open: Option<String> = None;
     let mut get: Option<String> = None;
     let mut out: Option<String> = None;
     let mut net = fileconv::net::Options::default();
@@ -64,6 +65,13 @@ fn main() {
             "--deadline-ms" => net.deadline = std::time::Duration::from_millis(number(args.next(), "--deadline-ms")),
             "--max-bytes" => net.max_bytes = number(args.next(), "--max-bytes"),
             "--resume-from" => net.resume_from = number(args.next(), "--resume-from"),
+            "--open" => match args.next() {
+                Some(file) => open = Some(file),
+                None => {
+                    eprintln!("--open needs a file: the one the window should open");
+                    std::process::exit(2);
+                }
+            },
             "--shot" => opts.shot = args.next(),
             "--term-cmd" => opts.term.cmd = args.next(),
             "--bench" => opts.bench = args.next().and_then(|s| s.parse().ok()),
@@ -110,8 +118,17 @@ fn main() {
         std::process::exit(fileconv::cli::fetch_to(&url, &out, &net));
     }
 
-    if !paths.is_empty() {
-        std::process::exit(fileconv::cli::convert_paths(&paths));
+    match fileconv::cli::launch(&paths, open.as_deref()) {
+        Ok(fileconv::cli::Launch::Window(file)) => opts.open = file,
+        Ok(fileconv::cli::Launch::Convert) => {
+            std::process::exit(fileconv::cli::convert_paths(&paths));
+        }
+        Err(why) => {
+            // One line naming the path, then no window: an empty window over a
+            // file that is not there is worse than a sentence saying so.
+            eprintln!("sigha: {why}");
+            std::process::exit(2);
+        }
     }
 
     match run(opts) {
