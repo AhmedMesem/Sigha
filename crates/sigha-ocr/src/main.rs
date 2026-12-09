@@ -5,6 +5,15 @@ fn die(msg: String) -> ! {
     std::process::exit(1);
 }
 
+/// A bad argument stops the run and names what was wrong with it. A flag whose
+/// value cannot be read or parsed is not a request to use the default: the run
+/// that follows would answer a question nobody asked, and the person who typed
+/// it would have no way to tell.
+fn bad_argument(msg: String) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(2);
+}
+
 fn main() {
     if let Err(e) = fileconv::codecs::ocr::knobs::check() {
         die(e);
@@ -35,11 +44,32 @@ fn main() {
                     "--prompt" => prompt = take(&mut i),
                     "--prompt-file" => {
                         let f = take(&mut i);
-                        prompt = std::fs::read_to_string(&f).unwrap_or_default();
+                        match std::fs::read_to_string(&f) {
+                            Ok(s) => prompt = s,
+                            Err(e) => bad_argument(format!("ocr: --prompt-file {f}: {e}")),
+                        }
                     }
-                    "--max-tokens" => max_tokens = take(&mut i).parse().unwrap_or(2048),
-                    "--threads" => threads = take(&mut i).parse().unwrap_or(threads),
-                    "--ctx" => ctx = take(&mut i).parse().unwrap_or(ctx),
+                    "--max-tokens" => {
+                        let v = take(&mut i);
+                        max_tokens = match v.parse() {
+                            Ok(n) => n,
+                            Err(e) => bad_argument(format!("ocr: --max-tokens {v}: {e}")),
+                        };
+                    }
+                    "--threads" => {
+                        let v = take(&mut i);
+                        threads = match v.parse() {
+                            Ok(n) => n,
+                            Err(e) => bad_argument(format!("ocr: --threads {v}: {e}")),
+                        };
+                    }
+                    "--ctx" => {
+                        let v = take(&mut i);
+                        ctx = match v.parse() {
+                            Ok(n) => n,
+                            Err(e) => bad_argument(format!("ocr: --ctx {v}: {e}")),
+                        };
+                    }
                     "--ckpt" => ckpt = Some(take(&mut i)),
                     "--embs" => {
                         let p = take(&mut i);
