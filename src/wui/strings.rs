@@ -2439,3 +2439,108 @@ mod tests {
     }
 
 }
+
+/// The guard for the refusal sentences: every kind, every language.
+///
+/// The tuple match in `refusal_words` has no wildcard arm, so the compiler
+/// already refuses a kind that exists in the enum and nowhere else. What the
+/// compiler cannot see is a sentence that is present and empty, or one that
+/// drops the fact its kind carries, and that is what this walks.
+#[allow(clippy::expect_used, clippy::panic)]
+#[cfg(test)]
+mod every_kind_has_a_sentence {
+    use super::*;
+    use crate::RefusalKind as R;
+
+    /// One instance of every kind the code can produce.
+    ///
+    /// This list is only as long as someone remembered, which is why `word`
+    /// below matches the same kinds with no wildcard arm: a kind added to the
+    /// enum stops this module compiling until it is added here as well.
+    fn one_of_each() -> Vec<R> {
+        vec![
+            R::InputNotFound,
+            R::Unidentified { name_ext: "psd".into() },
+            R::NotImplemented { from_ext: "aiff".into(), from_kind: "audio".into(), to_ext: "png".into() },
+            R::RecognisedNotCarried { format: "Photoshop document".into(), name_ext: "psd".into() },
+            R::EmptyDocument,
+            R::NoTextFound,
+            R::ToolMissing { tool: "a program".into() },
+            R::LanguageDataMissing { lang: "ar".into() },
+            R::Unreadable { kind: "image".into() },
+            R::WriteFailed,
+            R::RepairFailed {
+                what: sigha_base::refusal::RepairKind::JpegTail,
+                inner: Box::new(R::WriteFailed),
+                copy: "/tmp/repaired.pdf".into(),
+            },
+            R::RepairNotWritten { what: sigha_base::refusal::RepairKind::JpegTail, folder: "/tmp".into() },
+            R::Failed,
+            R::ConverterStopped { path: "report.docx".into() },
+        ]
+    }
+
+    /// The name of each kind, matched with no wildcard arm on purpose.
+    fn word(k: &R) -> &'static str {
+        match k {
+            R::InputNotFound => "input_not_found",
+            R::Unidentified { .. } => "unidentified",
+            R::NotImplemented { .. } => "not_implemented",
+            R::RecognisedNotCarried { .. } => "recognised_not_carried",
+            R::EmptyDocument => "empty_document",
+            R::NoTextFound => "no_text_found",
+            R::ToolMissing { .. } => "tool_missing",
+            R::LanguageDataMissing { .. } => "language_data_missing",
+            R::Unreadable { .. } => "unreadable",
+            R::WriteFailed => "write_failed",
+            R::RepairFailed { .. } => "repair_failed",
+            R::RepairNotWritten { .. } => "repair_not_written",
+            R::Failed => "failed",
+            R::ConverterStopped { .. } => "converter_stopped",
+        }
+    }
+
+    #[test]
+    fn every_kind_has_a_sentence_in_every_language() {
+        let kinds = one_of_each();
+        let mut pairs = 0usize;
+        for info in ALL {
+            for k in &kinds {
+                let s = refusal_words(info.lang, k);
+                pairs += 1;
+                assert!(
+                    !s.trim().is_empty(),
+                    "{} has no sentence for {}",
+                    info.code,
+                    word(k)
+                );
+                assert!(
+                    !s.contains("{}") && !s.contains('{'),
+                    "{} for {} still holds a format placeholder: {s}",
+                    info.code,
+                    word(k)
+                );
+            }
+        }
+        assert_eq!(pairs, kinds.len() * ALL.len(), "every pair is walked");
+    }
+
+    #[test]
+    fn a_sentence_that_carries_a_fact_states_it() {
+        for info in ALL {
+            // A format the build recognised has to be named in the sentence, or
+            // the person is told nothing they did not already know from the name
+            // of their own file.
+            let k = R::RecognisedNotCarried {
+                format: "Photoshop document".into(),
+                name_ext: "psd".into(),
+            };
+            let s = refusal_words(info.lang, &k);
+            assert!(
+                s.contains("Photoshop document"),
+                "{} does not name the format it recognised: {s}",
+                info.code
+            );
+        }
+    }
+}
