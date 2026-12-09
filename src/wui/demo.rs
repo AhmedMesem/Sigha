@@ -8879,8 +8879,14 @@ mod paint_tests {
         let (cmds, _) = d.scene(&mut e, &mut s, (1440.0, 900.0), 1.0, 0);
         cmds.into_iter()
             .filter(|c| {
-                let (x, _y, w, h) = c.bounds();
-                x < 40.0 && w <= 24.0 && h <= 24.0
+                let (x, y, w, h) = c.bounds();
+                // the rail begins below the bar, so the box has to begin there
+                // too: the bar draws its own mark and its name in the same
+                // corner, and a filter that only looks at x counts them as rail
+                // commands. BAR_H is the rule the bar itself lays out by, so it
+                // is read here rather than written as a number, and a command
+                // with no extent is a clip and not a drawing.
+                y >= BAR_H && x < 40.0 && w <= 24.0 && h <= 24.0 && w > 0.0 && h > 0.0
             })
             .collect()
     }
