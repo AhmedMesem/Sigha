@@ -1,3 +1,25 @@
+//! The CAVLC tables of ITU-T H.264, as the decoder and the encoder use them.
+//!
+//! These tables came from the vendored copy at
+//! crates/sigha-codecs/vendor/oxideav-h264/src/cavlc.rs, commit 2420100, which
+//! arrived under MIT (Copyright (c) 2026 Karpeles Lab Inc). That file's own
+//! header stated that its tables were transcribed from the standard and that no
+//! external decoder's source was consulted. The exact wording is in 2420100;
+//! the copy itself was removed in 44a2555, and this note is what carries its
+//! provenance forward.
+//!
+//! What the names say each table is, checked against the table list in the
+//! standard itself (Rec. ITU-T H.264 (V16), 06/2026, tables at pages 219 to
+//! 226): TABLE_9_5_COL0 to COL3 are Table 9-5 (coeff_token) for nC in 0 to 3,
+//! TABLE_9_5_COL_NC_M1 and _NC_M2 are the same table for nC = -1 and nC = -2,
+//! the TZ_LUMA_TZVLC_* tables are Tables 9-7 and 9-8 (total_zeros for 4x4
+//! blocks), the TZ_CHROMA_420_TZVLC_* tables are Table 9-9 (total_zeros for
+//! chroma DC 2x2), and the RB_ZL_* tables are Table 9-10 (run_before).
+//!
+//! What has not been done: no value in this file has been compared against the
+//! standard row by row. A copy of the standard is reachable now, so the
+//! comparison can be made; until it is, the transcription claim above is the
+//! provenance and not a measurement of it.
 pub static TABLE_9_5_COL0: [(u32, u8, (u32, u32)); 62] = [
     (0b1, 1, (0, 0)),
     (0b101, 6, (1, 0)),
