@@ -15,6 +15,8 @@
 //! nothing about what ffmpeg does with the bytes; it is about what the run
 //! says, which is the thing that was wrong.
 
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 
 use fileconv::{convert_detailed, Args};

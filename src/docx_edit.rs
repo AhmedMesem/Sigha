@@ -1155,6 +1155,7 @@ mod replace_tests {
         assert!(document_part(&path).contains("Inner"), "the text box must survive the edit");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_save_keeps_the_mode_the_file_had() {
         use std::os::unix::fs::PermissionsExt;
