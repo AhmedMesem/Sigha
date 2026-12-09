@@ -63,8 +63,12 @@ pub fn text_face() -> Option<&'static TextFace> {
     use std::sync::OnceLock;
     static FACE: OnceLock<Option<TextFace>> = OnceLock::new();
     FACE.get_or_init(|| {
-        let face = crate::font_source::face(crate::font_source::Slot::Latin).ok()?;
-        let font = Font::parse(&face.bytes).ok()?;
+        // A drawing names a font and carries none, so any face this program has
+        // is a substitute and any of them beats none: the Latin text a DXF
+        // draws is covered by the mono face and by the Arabic one, so an export
+        // whose Latin slot is empty draws its text rather than losing every
+        // text record because the one slot it asked for was missing.
+        let face = first_face(|slot| crate::font_source::face(slot).ok())?;
         let stem = Path::new(&face.origin)
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
@@ -78,9 +82,22 @@ pub fn text_face() -> Option<&'static TextFace> {
             )
             .into_boxed_str(),
         );
+        let font = Font::parse(&face.bytes).ok()?;
         Some(TextFace { font, label, reason })
     })
     .as_ref()
+}
+
+/// The first face this program can load, tried in the order a drawing's text
+/// wants it: the Latin face, then the mono face, then the Arabic one. Split out
+/// of `text_face` with the lookup passed in, so the fallback can be tested on a
+/// machine that has every font: the search is the whole of it, and a test can
+/// say which slot each lookup answers for.
+fn first_face(mut try_face: impl FnMut(crate::font_source::Slot) -> Option<crate::font_source::Face>) -> Option<crate::font_source::Face> {
+    use crate::font_source::Slot;
+    [Slot::Latin, Slot::Mono, Slot::Arabic]
+        .into_iter()
+        .find_map(|slot| try_face(slot))
 }
 
 /// The page a drawing exports as, at the width asked for and the drawing's own
@@ -501,6 +518,39 @@ pub fn write_loss_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drawing names a font and carries none, so the export takes any face it
+    /// can get. It used to ask for the Latin slot alone and give up when that
+    /// was missing, which lost every text record on a machine with a mono or an
+    /// Arabic face but no Latin one.
+    #[test]
+    fn a_drawing_draws_its_text_with_any_face_before_none() {
+        use crate::font_source::{Face, Slot};
+        let face = |origin: &str| Face {
+            bytes: Vec::new(),
+            origin: origin.to_string(),
+            from_system: false,
+            bold_missing: false,
+            weight: 400,
+            italic: false,
+        };
+        let tried = std::cell::RefCell::new(Vec::new());
+        let chosen = first_face(|slot| {
+            tried.borrow_mut().push(slot);
+            if slot == Slot::Latin { None } else { Some(face("/fonts/DejaVuSansMono-Regular.ttf")) }
+        });
+        assert_eq!(
+            chosen.map(|f| f.origin),
+            Some("/fonts/DejaVuSansMono-Regular.ttf".to_string()),
+            "a machine without a Latin face still draws its text"
+        );
+        assert_eq!(
+            *tried.borrow(),
+            vec![Slot::Latin, Slot::Mono],
+            "the Latin face is asked for first, then the mono one"
+        );
+        assert!(first_face(|_| None).is_none(), "no face anywhere is still no face");
+    }
     use crate::base::draw::dxf;
 
     fn floorplan() -> (Drawing, Report) {

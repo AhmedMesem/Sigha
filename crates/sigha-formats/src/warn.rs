@@ -38,6 +38,12 @@ pub enum Warning {
     /// Content streams that are damaged and could not be decoded. Nothing
     /// recovers them.
     StreamsDamaged { count: usize },
+
+    /// The document's text was set in a face this program carries, not in the
+    /// face the document names: a source that names a face usually does not
+    /// carry it, and this program resolves a face by script rather than by the
+    /// name the document gives. Carries the faces it did use, never a sentence.
+    FaceSubstituted { face: String },
     
     CommentDropped { count: u32 },
 
@@ -100,6 +106,8 @@ mod container_note_tests {
             Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 40 },
             Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
             Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 7 },
+            Warning::FaceSubstituted { face: "LiberationSans".to_string() },
+            Warning::FaceSubstituted { face: "LiberationSans, NotoNaskhArabic".to_string() },
         ] {
             assert_eq!(Warning::parse(&w.text()), Some(w.clone()), "{}", w.text());
         }
@@ -191,6 +199,9 @@ impl Warning {
             Warning::StreamsDamaged { count } => format!(
                 "in this document's text: {count} content streams are damaged and could not be decoded, so the text on those pages is lost"
             ),
+            Warning::FaceSubstituted { face } => format!(
+                "in this document's text: the text is set in a face this program carries, not in the face the document names: {face}"
+            ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
             Warning::TextDropped { page, why } => format!("page {}: {}", page, why),
             Warning::CommentDropped { count: 1 } => {
@@ -246,6 +257,10 @@ impl Warning {
                 && let (Ok(missing), Ok(total)) = (m.parse::<usize>(), t.parse::<usize>()) {
                     return Some(Warning::TextDeclaredEmpty { missing, total });
                 }
+        const FS: &str = "in this document's text: the text is set in a face this program carries, not in the face the document names: ";
+        if let Some(rest) = s.strip_prefix(FS) {
+            return Some(Warning::FaceSubstituted { face: rest.to_string() });
+        }
         const K: &str = "in this file's container: ";
         if let Some(rest) = s.strip_prefix(K) {
             const T: &str = "the file ends in ";
