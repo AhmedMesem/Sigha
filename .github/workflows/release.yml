@@ -13,17 +13,21 @@ name: release
 #                      red only for reasons that belong to the release. That workflow says
 #                      what is still unproven: the link step and anything only a Windows
 #                      host does.
-#   .dmg      macos    PARTLY MEASURED. `cargo check --release -p sigha-cli --target
-#                      x86_64-apple-darwin` is clean after two fixes (a super::input::
-#                      named_key that did not resolve, and a set_winsize arm for Darwin's
-#                      TIOCSWINSZ). The arm64 target is not: it stops in sigha-codecs with
-#                      63 errors, because the OCR kernels are AVX2/FMA intrinsics behind a
-#                      guard reading "sigha-ocr targets x86_64 only". This job runs on
-#                      macos-14, which is arm64, and builds with no --target, so it builds
-#                      arm64 and fails in that crate before it ever reaches the bundle step.
-#                      An Intel dmg is one --target away; a native arm64 one needs the OCR
-#                      kernels ported. The job below bundles and signs a dmg when the build
-#                      produced an app, and fails with the reason when it did not.
+#   .dmg      macos    COMPILES FOR BOTH ARCHES, LINKED AND RUN NOWHERE YET. `cargo check
+#                      --release -p sigha-cli` is clean for x86_64-apple-darwin and, with
+#                      patch 0010 applied, for aarch64-apple-darwin as well: that patch
+#                      gates the AVX2 kernels to x86_64, they are selected at runtime by
+#                      gemm::avx2_available(), and every one of them has a scalar twin. On a
+#                      tree without 0010 the arm64 check still stops in sigha-codecs with 63
+#                      errors, and 0010 is the fix. arm64 therefore builds and runs on the
+#                      scalar path, roughly 3.6x to 10.6x the AVX2 time depending on the
+#                      phase; the NEON port is a speed project, not a gate on building for
+#                      arm64. Nothing has been linked or run on macOS from here. This job
+#                      runs on macos-latest (macOS 26, arm64, a standard runner that is free
+#                      on a public repository) and builds with no --target, so it builds
+#                      arm64; macos-14 is not in the current image table at all. The job
+#                      below bundles and signs a dmg when the build produced an app, and
+#                      fails with the reason when it did not.
 #
 # The repository is public, so its release assets are downloadable by anyone with the
 # link, signed in or not. The rest of this holds whether the repository is public or
@@ -248,9 +252,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   macos:
-    name: macos (.dmg) - unmeasured, see the comment at the top of this file
+    name: macos (.dmg) - compiles, not linked yet, see the comment at the top of this file
     needs: meta
-    runs-on: macos-14
+    # macos-latest is macOS 26 on arm64: a standard GitHub-hosted runner, free on a public
+    # repository, and the build below uses no --target, so it builds arm64. macos-14 is not
+    # in the current image table, so naming it here is a job that cannot schedule at all.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
