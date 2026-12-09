@@ -3374,16 +3374,30 @@ mod face_cache_tests {
     // first one's parse, face for face, rather than an equal-looking copy.
     #[test]
     fn a_second_open_is_served_the_first_opens_faces() {
+        let p0 = crate::base::font_cache::parses();
         let first = FaceSet::load();
+        let p1 = crate::base::font_cache::parses();
         let second = FaceSet::load();
+        let p2 = crate::base::font_cache::parses();
         assert!(!first.faces.is_empty(), "this machine has no face to open");
         assert_eq!(second.faces.len(), first.faces.len(), "the same faces come back");
+        // The message says which of the two ways sharing can fail, because they look
+        // identical from here and they are fixed in different places: the second load
+        // either missed the cache - its key differed, so the bytes it was given
+        // differed - or it hit the cache and was handed a different `Arc` than the
+        // first load got, which means the entry was replaced underneath it.
+        let second_parsed = p2 > p1;
+        let how = if second_parsed {
+            "the second load missed the cache, so the two opens were given different bytes for one slot"
+        } else {
+            "the second load hit the cache and was handed a different Arc, so the entry was replaced"
+        };
         for (a, b) in first.faces.iter().zip(second.faces.iter()) {
             assert_eq!(a.0, b.0);
             assert_eq!(a.1, b.1);
             assert!(
                 std::sync::Arc::ptr_eq(&a.2, &b.2),
-                "the second open parsed the face again instead of sharing it"
+                "the second open parsed the face again instead of sharing it: parses {p0} -> {p1} -> {p2}; {how}"
             );
         }
     }
