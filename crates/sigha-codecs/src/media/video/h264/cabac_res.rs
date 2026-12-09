@@ -116,10 +116,6 @@ impl<'a> Reader<'a> {
             return err("h264 cabac: this picture has no macroblocks");
         }
         let eng = Cabac::new(rbsp)?;
-        {
-            let (o0, r0) = eng.state();
-            eprintln!("ENGINE start range {r0} offset {o0}");
-        }
         Ok(Reader {
             eng,
             tuning: Tuning::default(),
@@ -242,23 +238,36 @@ impl<'a> Reader<'a> {
     }
 
     pub fn intra4x4_neighbours(&self, x: usize, y: usize, blk: usize) -> (Option<u8>, Option<u8>) {
-        let (bx, by) = (blk % 4, blk / 4);
+        // 6.4.3: a luma 4x4 block is numbered by its 8x8 group and then by its
+        // place inside that group, so blk - 1 is the block to the left only
+        // when the block sits in the right half of its group. The block index
+        // of a position inside the macroblock is the group times four plus the
+        // place in the group, which is what luma_blk_index undoes.
+        let (bx, by) = Self::luma_blk_xy(blk);
         let left = if bx > 0 {
-            self.mb_at(x, y).map(|m| m.pred4x4[blk - 1])
+            self.mb_at(x, y).map(|m| m.pred4x4[Self::luma_blk_index(bx - 1, by)])
         } else if x > 0 {
-            self.mb_at(x - 1, y).map(|m| m.pred4x4[by * 4 + 3])
+            self.mb_at(x - 1, y).map(|m| m.pred4x4[Self::luma_blk_index(3, by)])
         } else {
             None
         };
         let top = if by > 0 {
-            self.mb_at(x, y).map(|m| m.pred4x4[blk - 4])
+            self.mb_at(x, y).map(|m| m.pred4x4[Self::luma_blk_index(bx, by - 1)])
         } else if y > 0 {
-            self.mb_at(x, y - 1).map(|m| m.pred4x4[12 + bx])
+            self.mb_at(x, y - 1).map(|m| m.pred4x4[Self::luma_blk_index(bx, 3)])
         } else {
             None
         };
         let clean = |v: Option<u8>| v.filter(|q| *q != 255);
         (clean(left), clean(top))
+    }
+
+    /// The number a luma 4x4 block has when it sits at this position inside
+    /// its macroblock: group first, place inside the group second.
+    fn luma_blk_index(bx: usize, by: usize) -> usize {
+        let g = 2 * (by / 2) + (bx / 2);
+        let i = 2 * (by % 2) + (bx % 2);
+        g * 4 + i
     }
 
     pub fn set_pred4x4(&mut self, x: usize, y: usize, blk: usize, v: u8) {

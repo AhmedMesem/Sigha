@@ -149,6 +149,7 @@ fn n_c(left: Option<u32>, top: Option<u32>) -> i32 {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Residuals {
     luma_dc: [i32; 16],
     luma_ac: [[i32; 16]; 16],
@@ -156,14 +157,59 @@ pub struct Residuals {
     chroma_ac: [[[i32; 16]; 4]; 2],
 }
 
+fn pad16(scan: &[i32]) -> [i32; 16] {
+    let mut out = [0i32; 16];
+    for (i, v) in scan.iter().take(16).enumerate() {
+        out[i] = *v;
+    }
+    out
+}
+
 impl Residuals {
-    fn zero() -> Residuals {
+    pub(crate) fn zero() -> Residuals {
         Residuals {
             luma_dc: [0; 16],
             luma_ac: [[0; 16]; 16],
             chroma_dc: [[0; 4]; 2],
             chroma_ac: [[[0; 16]; 4]; 2],
         }
+    }
+
+    /// The luma DC block of an Intra_16x16 macroblock, in scan order.
+    pub(crate) fn set_luma_dc_scan(&mut self, scan: &[i32]) {
+        self.luma_dc = transform::inverse_scan_4x4(&pad16(scan));
+    }
+
+    /// One luma AC block of an Intra_16x16 macroblock, in scan order. The block
+    /// holds fifteen coefficients and the DC position stays empty, because an
+    /// Intra_16x16 macroblock keeps its DC in the block above.
+    pub(crate) fn set_luma_ac_scan(&mut self, blk: usize, scan: &[i32]) {
+        let mut levels = [0i32; 16];
+        for (i, v) in scan.iter().take(15).enumerate() {
+            levels[i] = *v;
+        }
+        self.luma_ac[blk] = transform::inverse_scan_4x4_ac(&levels);
+    }
+
+    /// A whole luma 4x4 block of an Intra_4x4 macroblock, in scan order.
+    pub(crate) fn set_luma_4x4_scan(&mut self, blk: usize, scan: &[i32]) {
+        self.luma_ac[blk] = transform::inverse_scan_4x4(&pad16(scan));
+    }
+
+    /// One chroma DC block, in raster order: four coefficients, no scan.
+    pub(crate) fn set_chroma_dc(&mut self, plane: usize, scan: &[i32]) {
+        for i in 0..4 {
+            self.chroma_dc[plane][i] = scan.get(i).copied().unwrap_or(0);
+        }
+    }
+
+    /// One chroma AC block, in scan order, with the DC position left empty.
+    pub(crate) fn set_chroma_ac_scan(&mut self, plane: usize, blk: usize, scan: &[i32]) {
+        let mut levels = [0i32; 16];
+        for (i, v) in scan.iter().take(15).enumerate() {
+            levels[i] = *v;
+        }
+        self.chroma_ac[plane][blk] = transform::inverse_scan_4x4_ac(&levels);
     }
 }
 
