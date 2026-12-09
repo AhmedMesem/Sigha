@@ -26,7 +26,7 @@ use std::time::Instant;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
-const HARNESS_CHECKS: [&str; 21] = [
+const HARNESS_CHECKS: [&str; 22] = [
     "aead_check",
     "aes_check",
     "annex_b_dispatch",
@@ -40,6 +40,7 @@ const HARNESS_CHECKS: [&str; 21] = [
     "decoded_size_guard",
     "der_check",
     "ecdsa_check",
+    "h264_vendor_messages",
     "hevc_intra_refs",
     "net_check",
     "pdf_tables_truth",

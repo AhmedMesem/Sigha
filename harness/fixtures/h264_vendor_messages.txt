@@ -1,0 +1,265 @@
+# enum	variant	message, as it reads in the vendored decoder
+AvccError	NoSps	avcC: no sequence parameter set
+AvccError	ParameterSet	avcC: {}
+AvccError	BitDepthUnrepresentable	avcC: bit_depth_minus8 = {} exceeds the §5.3.2.1.3 range 0..=4 (no conforming record for >12-bit streams)
+AvccError	MismatchedSps	avcC: sequence parameter sets disagree on chroma_format_idc / bit depth (§5.3.2.1.1 needs one record per layout)
+AvccError	TooManySps	avcC: {} SPS entries exceed the 5-bit count
+AvccError	TooManyEntries	avcC: {} parameter-set entries exceed the 8-bit count
+AvccError	NalTooLong	avcC: NAL unit of {} bytes exceeds the length field
+AvccError	Truncated	avcC: truncated at {}
+AvccError	BadVersion	avcC: configurationVersion {} (only 1 is defined)
+AvccError	BadLengthSize	avcC: lengthSizeMinusOne = 2 (3-byte NAL length prefix) is forbidden by §5.3.2.1.3
+BitError	Eof	attempted to read past end of bitstream
+BitError	ExpGolombOverflow	Exp-Golomb leading-zero run exceeded 31 bits
+BitError	TooManyBits	u(n)/i(n) requested {} bits, max supported is 32
+BitError	BadTrailingBits	malformed rbsp_trailing_bits(): expected stop_one_bit then zeros
+CabacError	Bitstream	bitstream read failed: {}
+CabacError	InvalidInitIdc	invalid cabac_init_idc {} (must be 0..=2 or absent for I-slice)
+CabacError	InvalidSliceQp	invalid SliceQPY {} (must be -36..=+51)
+CabacError	EgEscapeSuffixOverflow	CABAC EG escape suffix exceeded 31 leading-one bits
+CavlcError	Bitstream	bitstream read failed: {}
+CavlcError	UnknownCoeffToken	no matching coeff_token codeword (nC={})
+CavlcError	LevelPrefixOverflow	level_prefix exceeded 32 leading zeros
+CavlcError	UnknownTotalZeros	no matching total_zeros codeword (total_coeff={})
+CavlcError	UnknownRunBefore	no matching run_before codeword (zeros_left={})
+CavlcError	InvalidTotalCoeff	invalid total_coeff={} for CAVLC (max {})
+CavlcError	InvalidTrailingOnes	invalid trailing_ones={} for total_coeff={}
+CavlcError	InvalidBlockSpan	invalid CAVLC block span start_idx={} > end_idx={}
+CavlcError	InvalidMaxNumCoeff	invalid CAVLC max_num_coeff={} (legal: 4, 8, 15, 16)
+CavlcError	BlockSpanExceedsMax	CAVLC block span {} exceeds max_num_coeff={}
+DecoderError	Nal	NAL parse: {}
+DecoderError	Sps	SPS parse: {}
+DecoderError	SubsetSps	subset SPS parse: {}
+DecoderError	SpsExtension	SPS extension parse: {}
+DecoderError	Pps	PPS parse: {}
+DecoderError	SliceHeader	slice header parse: {}
+DecoderError	NonVcl	non-VCL parse: {}
+DecoderError	UnknownPps	slice references unknown PPS id {}
+DecoderError	UnknownSps	active PPS references unknown SPS id {}
+DecoderError	NoActiveParameterSets	slice NAL received before any SPS/PPS activation
+DecoderError	FmoNotSupported	FMO (num_slice_groups_minus1={} > 0) is not supported in this decoder build
+DecoderError	DataPartitionUnsupportedShape	slice data partitioning unsupported shape: {}
+DecoderError	UnknownSubsetSps	MVC slice extension PPS references unknown subset SPS id {}
+DecoderError	SliceExtensionBodyNotMvc	coded slice extension body is not MVC (svc_extension_flag/avc_3d_extension_flag set); not supported
+InterPredError	LumaFracOutOfRange	fractional luma component {} out of range 0..=3
+InterPredError	ChromaFracOutOfRange	fractional chroma component {} out of range 0..=7
+InterPredError	InvalidBlockSize	block dimensions must be multiples of 4, got {}x{}
+InterPredError	ZeroDimRef	zero-dim reference plane: src_width={}, src_height={}
+MacroblockLayerError	Bitstream	bitstream read failed: {}
+MacroblockLayerError	Cabac	CABAC decoding failed: {}
+MacroblockLayerError	Cavlc	CAVLC residual block decode failed: {}
+MacroblockLayerError	MbTypeOutOfRange	mb_type raw value {} out of range for slice type
+MacroblockLayerError	CbpOutOfRange	coded_block_pattern value {} out of range
+MacroblockLayerError	MbQpDeltaOutOfRange	mb_qp_delta value {} out of range
+MacroblockLayerError	SubMbTypeOutOfRange	sub_mb_type raw value {} out of range
+MacroblockLayerError	UnsupportedChromaArrayType	ChromaArrayType {} not supported in residual walker
+MacroblockLayerError	CabacSiSliceUnsupported	CABAC entropy coding in an SI slice is not supported
+MacroblockLayerError	DataPartitioningCabacUnsupported	slice data partitioning with CABAC entropy coding is not supported
+MacroblockLayerError	MissingDataPartition	slice data partition {} required by the slice data is missing
+MacroblockLayerError	IPcmNeedsCabacReinit	I_PCM macroblock in CABAC mode requires slice-level reinit at byte {} bit {}
+FmoError	MissingChangeCycle	slice_group_change_cycle not supplied but slice_group_map_type is {}
+FmoError	EmptyPicture	PicSizeInMapUnits is 0 (degenerate stream)
+FmoError	ExplicitMapSizeMismatch	explicit slice_group_id length {} != PicSizeInMapUnits {}
+FmoError	ForegroundOutOfRange	foreground rectangle corner {} out of range for PicSizeInMapUnits {}
+FmoError	EmptyRunLengths	interleaved run_length_minus1 array is empty
+NalError	EmptyNal	NAL unit is empty (no header byte)
+NalError	ForbiddenZeroBitNotZero	forbidden_zero_bit is not 0 (got {})
+NalError	TruncatedAvccLength	AVCC length prefix is truncated
+NalError	TruncatedAvccPayload	AVCC NAL payload is shorter than the declared length
+NalError	InvalidAvccLengthSize	AVCC nalu_length_size must be 1, 2, or 4 (got {})
+NalError	TruncatedExtensionHeader	NAL extension header is truncated (need {} bytes after type {}, got {})
+NonVclError	Bitstream	bitstream read failed: {}
+NonVclError	AudPicTypeOutOfRange	AUD primary_pic_type {} exceeds 7 (must be 0..=7)
+NonVclError	SeiTruncated	SEI RBSP is truncated (ff_byte run did not terminate)
+NonVclError	FillerNonFfByte	filler RBSP contains a byte that is not 0xFF (got 0x{:02X})
+PocError	InvalidType	pic_order_cnt_type {} is out of range (must be 0..=2)
+PocError	LsbWidthOutOfRange	log2_max_pic_order_cnt_lsb_minus4 {} exceeds 12
+PocError	FrameNumWidthOutOfRange	log2_max_frame_num_minus4 {} exceeds 12
+PocError	Overflow	POC derivation overflowed i32 representable range (clause §8.2.1)
+PpsError	Bitstream	bitstream read failed: {}
+PpsError	PpsIdOutOfRange	pic_parameter_set_id out of range (got {}, max 255)
+PpsError	SpsIdOutOfRange	seq_parameter_set_id out of range (got {}, max 31)
+PpsError	NumSliceGroupsOutOfRange	num_slice_groups_minus1 out of range (got {}, max 7)
+PpsError	SliceGroupMapTypeOutOfRange	slice_group_map_type out of range (got {}, max 6)
+PpsError	WeightedBipredIdcOutOfRange	weighted_bipred_idc out of range (got {}, max 2)
+PpsError	ChromaQpIndexOffsetOutOfRange	chroma_qp_index_offset out of range (got {}, must be -12..=12)
+PpsError	SecondChromaQpIndexOffsetOutOfRange	second_chroma_qp_index_offset out of range (got {}, must be -12..=12)
+PpsError	PicSizeInMapUnitsOutOfRange	pic_size_in_map_units_minus1 out of range (got {}, max {})
+PpsError	ScalingList	scaling_list: {}
+ReconstructError	UnsupportedMbType	unsupported mb_type: {:?}
+ReconstructError	UnsupportedChromaArrayType	unsupported ChromaArrayType: {}
+ReconstructError	SpSiUnsupported	SP/SI slice unsupported configuration: {}
+ReconstructError	FieldOrMbaffNotSupported	field / MBAFF pictures are not supported in this reconstruction pass
+ReconstructError	Transform	transform error: {}
+ReconstructError	IntraPredOutOfBounds	intra pred error: (internal — out of bounds)
+ReconstructError	MissingRefPic	reference picture {}:{} not available in the ref store
+ReconstructError	UnsupportedInterMbType	unsupported inter mb_type for this scope: {}
+ReconstructError	InvalidRefDims	inter MC against zero-dim reference picture (width={}, height={})
+ReconstructError	NonExistingRef	inter MC against a non-existing (frame_num-gap) reference picture (§8.2.5.2)
+ReconstructError	IntraModeNeighboursUnavailable	intra mode {} requires unavailable neighbour samples (§{})
+ScalingListError	Bitstream	bitstream read failed: {}
+ScalingListError	InvalidSize	scaling_list size must be 16 or 64 (got {})
+ScalingListError	DeltaScaleOutOfRange	delta_scale out of range (got {}, must be in -128..=127)
+SeiError	Bitstream	bitstream read failed: {}
+SeiError	Hrd	hrd_parameters() parse failed: {}
+SeiError	UnsupportedPayloadType	SEI payload type {} is not implemented — caller should keep the raw bytes
+SeiError	UserDataTooShort	user_data_unregistered payload must be at least 16 bytes for the UUID (got {})
+SeiError	FillerNonFfAt	filler_payload contains a byte that is not 0xFF at position {}
+SeiError	RegisteredUserDataMissingCountryCode	user_data_registered_itu_t_t35 payload must contain at least the country code byte
+SeiError	PanScanCountTooLarge	pan_scan_rect_cnt_minus1 must be < 32 per §D.2.4 (got {})
+SeiError	FilmGrainNumModelValuesOutOfRange	film_grain num_model_values_minus1 must be in 0..=5 per §D.2.21 (got {} for component {})
+SeiError	PostFilterHintSizeOutOfRange	post_filter_hint filter_hint_size_x / filter_hint_size_y must be in 1..=15 per §D.2.24 (got x={}, y={})
+SeiError	PostFilterHintTypeReserved	post_filter_hint filter_hint_type 3 is reserved per §D.2.24
+SeiError	PostFilterHintType1WrongHeight	post_filter_hint filter_hint_type 1 (two 1D FIRs) requires filter_hint_size_y == 2 per §D.2.24 (got {})
+SeiError	AmbientIlluminanceZero	ambient_viewing_environment ambient_illuminance shall not be 0 per §D.2.34
+SeiError	AmbientLightOutOfRange	ambient_viewing_environment ambient_light_x / ambient_light_y shall be in 0..=50000 per §D.2.34 (got x={}, y={})
+SeiError	SphereRotationYawOutOfRange	sphere_rotation yaw_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {})
+SeiError	SphereRotationPitchOutOfRange	sphere_rotation pitch_rotation shall be in [-90*2^16, 90*2^16] per §D.2.35.3 (got {})
+SeiError	SphereRotationRollOutOfRange	sphere_rotation roll_rotation shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.3 (got {})
+SeiError	OmniViewportAzimuthOutOfRange	omni_viewport azimuth_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {})
+SeiError	OmniViewportElevationOutOfRange	omni_viewport elevation_centre shall be in [-90*2^16, 90*2^16] per §D.2.35.5 (got {})
+SeiError	OmniViewportTiltOutOfRange	omni_viewport tilt_centre shall be in [-180*2^16, 180*2^16 - 1] per §D.2.35.5 (got {})
+SeiError	OmniViewportHorRangeOutOfRange	omni_viewport hor_range shall be in 1..=360*2^16 per §D.2.35.5 (got {})
+SeiError	OmniViewportVerRangeOutOfRange	omni_viewport ver_range shall be in 1..=180*2^16 per §D.2.35.5 (got {})
+SeiError	ShutterIntervalTimeScaleZero	shutter_interval_info sii_time_scale shall not be 0 per §D.2.38
+SeiError	SubSeqLayerNumTooLarge	sub-sequence sub_seq_layer_num shall be less than 256 (got {})
+SeiError	SubSeqIdTooLarge	sub-sequence sub_seq_id shall be less than 65536 (got {})
+SeiError	SubSeqLayersTooLarge	sub_seq_layer_characteristics num_sub_seq_layers_minus1 shall be <= 255 (got {})
+SeiError	SubSeqReferencedTooLarge	sub_seq_characteristics num_referenced_subseqs shall be less than 256 (got {})
+SeiError	SparePicCountTooLarge	spare_pic num_spare_pics_minus1 shall be in 0..=15 per §D.2.10 (got {})
+SeiError	MotionConstrainedSliceGroupCountTooLarge	motion_constrained_slice_group_set num_slice_groups_in_set_minus1 shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got count {}, num_slice_groups {})
+SeiError	MotionConstrainedSliceGroupIdOutOfRange	motion_constrained_slice_group_set slice_group_id[{}] shall be in 0..=num_slice_groups_minus1 per §D.2.20 (got {}, num_slice_groups {})
+SeiError	SparePicAreaIdcOutOfRange	spare_pic spare_area_idc shall be in 0..=2 per §D.2.10 (got {} for spare picture {})
+SeiError	SparePicMapUnitsUnknown	spare_pic spare_area_idc {} (spare picture {}) needs PicSizeInMapUnits from the active SPS, but the SeiContext carried 0 — wire pic_size_in_map_units in
+SeiError	ContentColourVolumeNoComponents	content_colour_volume requires at least one of the four present flags (primaries / min / max / avg) to be set per §D.2.33
+SeiError	ContentColourVolumePrimaryOutOfRange	content_colour_volume ccv_primaries_x/y[{}] shall be in [-5000000, 5000000] per §D.2.33 (got x={}, y={})
+SeiError	ContentColourVolumeLuminanceOrder	content_colour_volume luminance ordering violated per §D.2.33: ccv_min_luminance_value ({}) <= ccv_avg_luminance_value ({}) <= ccv_max_luminance_value ({}) must hold for whichever values are present
+SeiError	DecRefPicMarkingRepetitionMmcoOutOfRange	dec_ref_pic_marking_repetition memory_management_control_operation shall be in 0..=6 per §7.4.3.3 / Table 7-9 (got {})
+SeiError	RegionWisePackingNoRegions	regionwise_packing num_packed_regions shall be greater than 0 per §D.2.35.4
+SeiError	RegionWisePackingProjPictureZero	regionwise_packing proj_picture_width / proj_picture_height shall both be greater than 0 per §D.2.35.4 (got w={}, h={})
+SeiError	RegionWisePackingPackedPictureZero	regionwise_packing packed_picture_width / packed_picture_height shall both be greater than 0 per §D.2.35.4 (got w={}, h={})
+SeiError	RegionWisePackingGuardBandAllZero	regionwise_packing packed region {} sets guard_band_flag but all four guard-band dimensions are 0 — at least one shall be greater than 0 per §D.2.35.4
+SeiError	ColourRemapRepetitionPeriodOutOfRange	colour_remapping_info colour_remap_repetition_period shall be in 0..=16384 per §D.2.30 (got {})
+SeiError	ColourRemapBitDepthOutOfRange	colour_remapping_info colour_remap_{}_bit_depth shall be in 8..=16 per §D.2.30 (got {})
+SeiError	ColourRemapLutCountOutOfRange	colour_remapping_info {}_lut_num_val_minus1[{}] shall be in 0..=32 per §D.2.30 (got {})
+SeiError	ColourRemapCoeffOutOfRange	colour_remapping_info colour_remap_coeffs shall be in [-32768, 32767] per §D.2.30 (got {})
+SeiError	SeiManifestDuplicatePayloadType	sei_manifest manifest_sei_payload_type values shall be unique per §D.2.36 (got duplicate {} at indices {} and {})
+SeiError	SeiPrefixIndicationOverflow	sei_prefix_indication num_bits_in_prefix_indication_minus1[{}] plus 1 = {} bits exceeds the remaining payload (only {} bits left) per §D.1.37
+SeiError	Atsc1EnvelopeTooShort	ATSC1 envelope requires at least 6 bytes (2 provider_code + 4 user_identifier) per ATSC A/53 Part 4 §6.2.3 (got {})
+SeiError	Atsc1ProviderCodeMismatch	ATSC1 envelope provider_code shall be 0x0031 (ATSC) per ATSC A/53 Part 4 §6.2.3 / SMPTE-RA T.35 registration (got 0x{:04X})
+SeiError	Atsc1UnknownUserIdentifier	ATSC1 envelope user_identifier 0x{:08X} is not a registered ATSC value per ATSC A/53 Part 4 §6.2.3 Table 6.7 (expected 'GA94' 0x47413934 or 'DTG1' 0x44544731)
+SeiError	Atsc1AtscUserDataEmpty	ATSC1 ATSC_user_data() requires at least 1 byte for user_data_type_code per A/53 Part 4 §6.2.3 Table 6.8 (got empty payload)
+SeiError	Atsc1BarDataReservedMismatch	ATSC1 bar_data reserved field must be '1111' per A/53 Part 4 Table 6.11 (got 0b{:04b})
+SeiError	Atsc1BarDataOneBitsMismatch	ATSC1 bar_data {}_bar one_bits field must be '11' per A/53 Part 4 Table 6.11 (got 0b{:02b})
+SeiError	Atsc1BarDataTopBottomMismatch	ATSC1 bar_data top_bar_flag and bottom_bar_flag must match per A/53 Part 4 §6.2.3.2 (top={}, bottom={})
+SeiError	Atsc1BarDataLeftRightMismatch	ATSC1 bar_data left_bar_flag and right_bar_flag must match per A/53 Part 4 §6.2.3.2 (left={}, right={})
+SeiError	Atsc1BarDataLetterboxPillarboxBoth	ATSC1 bar_data may not signal both letterbox (top/bottom) and pillarbox (left/right) at once per A/53 Part 4 §6.2.3.2
+SeiError	Atsc1BarDataTruncated	ATSC1 bar_data payload truncated — needed {} bytes, got {}
+SeiError	MultiviewViewPositionNumViewsOutOfRange	multiview_view_position num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.10 (got {})
+SeiError	MultiviewViewPositionViewPositionOutOfRange	multiview_view_position view_position[{}] shall be in 0..=1023 per Annex G §G.13.2.10 (got {})
+SeiError	MultiviewSceneInfoMaxDisparityOutOfRange	multiview_scene_info max_disparity shall be in 0..=1023 per Annex G §G.13.2.4 (got {})
+SeiError	OperationPointNotPresentCountOutOfRange	operation_point_not_present num_operation_points shall be in 0..=65536 per Annex G §G.13.2.8 (got {})
+SeiError	OperationPointNotPresentIdOutOfRange	operation_point_not_present operation_point_not_present_id[{}] shall be in 0..=65535 per Annex G §G.13.2.8 (got {})
+SeiError	BaseViewTemporalHrdLayerCountOutOfRange	base_view_temporal_hrd num_of_temporal_layers_in_base_view_minus1 shall be in 0..=7 per Annex G §G.13.2.9 (got {})
+SeiError	NonRequiredViewComponentNumInfoEntriesOutOfRange	non_required_view_component num_info_entries_minus1 shall be in 0..=1022 per Annex G §G.13.2.6 (num_views_minus1 - 1, with num_views_minus1 bounded at 1023) (got {})
+SeiError	NonRequiredViewComponentViewOrderIndexOutOfRange	non_required_view_component view_order_index[{}] shall be in 1..=1023 per Annex G §G.13.2.6 (got {})
+SeiError	NonRequiredViewComponentCountOutOfRange	non_required_view_component num_non_required_view_components_minus1[{}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {}, view_order_index={})
+SeiError	NonRequiredViewComponentIndexDeltaOutOfRange	non_required_view_component index_delta_minus1[{}][{}] shall be in 0..=view_order_index[i]-1 per Annex G §G.13.2.6 (got {}, view_order_index={})
+SeiError	MultiviewAcquisitionInfoNumViewsOutOfRange	multiview_acquisition_info num_views_minus1 shall be in 0..=1023 per Annex G §G.13.2.5 (got {})
+SeiError	MultiviewAcquisitionInfoPrecOutOfRange	multiview_acquisition_info {} shall be in 0..=31 per Annex G §G.13.2.5 (got {})
+SeiError	ThreeDimensionalReferenceDisplaysInfoPrecOutOfRange	three_dimensional_reference_displays_info {} shall be in 0..=31 per Annex H §H.13.2.4 (got {})
+SeiError	ThreeDimensionalReferenceDisplaysInfoNumRefDisplaysOutOfRange	three_dimensional_reference_displays_info num_ref_displays_minus1 shall be in 0..=31 per Annex H §H.13.2.4 (got {})
+SeiError	DepthRepresentationInfoNumViewsOutOfRange	depth_representation_info num_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.3 (got {})
+SeiError	DepthRepresentationInfoViewIdOutOfRange	depth_representation_info {} shall be in 0..=1023 per Annex H §H.13.2.3 (got {})
+SeiError	DepthRepresentationInfoNonlinearNumOutOfRange	depth_representation_info depth_nonlinear_representation_num_minus1 shall be in 0..=62 per Annex H §H.13.2.3 (got {})
+SeiError	DepthRepresentationInfoNonlinearModelOutOfRange	depth_representation_info depth_nonlinear_representation_model[{}] shall be in 0..=65535 per Annex H §H.13.2.3 (got {})
+SeiError	ConstrainedDepthParameterSetIdentifierMaxDpsIdOutOfRange	constrained_depth_parameter_set_identifier max_dps_id shall be in 0..=62 per Annex I §I.13.2.1 (depth_parameter_set_id range 1..=63 caps max_dps_id + 1 ≤ 63) (got {})
+SeiError	ConstrainedDepthParameterSetIdentifierDiffViolatesBound	constrained_depth_parameter_set_identifier max_dps_id_diff * 2 shall be less than max_dps_id per Annex I §I.13.2.1 (got max_dps_id_diff = {}, max_dps_id = {})
+SeiError	DepthSamplingInfoDttsrMulReserved	depth_sampling_info dttsr_{}_mul = 0 is reserved per Annex H §H.13.2.7
+SeiError	DepthSamplingInfoNumViewsOutOfRange	depth_sampling_info num_video_plus_depth_views_minus1 shall be in 0..=1023 per Annex H §H.13.2.7 (num_views_minus1 absolute upper bound from Annex G/H) (got {})
+SeiError	DepthSamplingInfoViewIdOutOfRange	depth_sampling_info depth_grid_view_id[{}] shall be in 0..=1023 per Annex H §H.13.2.7 (view_id range) (got {})
+SeiError	DepthTimingNumDepthViewsUnknown	depth_timing per_view_depth_timing_flag = 1 needs NumDepthViews from the active subset SPS MVCD extension (§H.7.3.2.1.5) to bound the per-view loop per Annex H §H.13.1.5, but SeiContext.num_depth_views is 0 (unknown)
+SeiError	DepthTimingNumDepthViewsOutOfRange	depth_timing NumDepthViews shall be in 1..=1024 per Annex H (§H.7.3.2.1.5 num_views_minus1 ≤ 1023 caps the depth-view count) (got {})
+SeiError	AlternativeDepthInfoNumConstituentViewsOutOfRange	alternative_depth_info num_constituent_views_gvd_minus1 shall be in 0..=3 per Annex H §H.13.2.6 (got {})
+SeiError	AlternativeDepthInfoPrecOutOfRange	alternative_depth_info {} shall be in 0..=31 per Annex H §H.13.2.6 (got {})
+SeiError	ViewDependencyChangeRefCountsUnknown	view_dependency_change with anchor_update_flag / non_anchor_update_flag set needs the per-view inter-view reference counts from the active MVC subset SPS (§G.7.3.2.1.4) to bound the anchor_ref / non_anchor_ref flag loops per Annex G §G.13.1.7, but SeiContext.mvc_view_ref_counts is empty (unknown)
+SeiError	ViewDependencyChangeSpsIdOutOfRange	view_dependency_change seq_parameter_set_id shall be in 0..=31 per Annex G §G.13.2.7 (got {})
+SliceDataError	DataPartitioningCabacUnsupported	slice data partitioning with CABAC entropy coding is not supported
+SliceDataError	Bitstream	bitstream read failed: {}
+SliceDataError	Cabac	CABAC engine failed: {}
+SliceDataError	Macroblock	macroblock_layer: {}
+SliceDataError	MacroblockAt	macroblock #{} at byte {}:bit {}: {}
+SliceDataError	MbaffNotSupported	MBAFF macroblock layer is not supported in this walker
+SliceDataError	SliceQpOutOfRange	derived SliceQPY {} out of range
+SliceDataError	MbSkipRunOverflow	mb_skip_run {} would overflow picture (PicSizeInMbs = {})
+SliceDataError	MbAddrOverflow	macroblock walker exceeded PicSizeInMbs ({}); slice malformed
+SliceHeaderError	Bitstream	bitstream read failed: {}
+SliceHeaderError	SliceTypeOutOfRange	slice_type out of range (got {}, max 9)
+SliceHeaderError	PpsIdOutOfRange	pic_parameter_set_id out of range (got {}, max 255)
+SliceHeaderError	IdrSliceTypeNotI	IDR slice must have slice_type I or SI (got raw {})
+SliceHeaderError	ColourPlaneIdOutOfRange	colour_plane_id out of range (got {}, max 2)
+SliceHeaderError	IdrPicIdOutOfRange	idr_pic_id out of range (got {}, max 65535)
+SliceHeaderError	RedundantPicCntOutOfRange	redundant_pic_cnt out of range (got {}, max 127)
+SliceHeaderError	CabacInitIdcOutOfRange	cabac_init_idc out of range (got {}, max 2)
+SliceHeaderError	DisableDeblockingFilterIdcOutOfRange	disable_deblocking_filter_idc out of range (got {}, max 2)
+SliceHeaderError	SliceAlphaC0OffsetDiv2OutOfRange	slice_alpha_c0_offset_div2 out of range (got {}, must be -6..=6)
+SliceHeaderError	SliceBetaOffsetDiv2OutOfRange	slice_beta_offset_div2 out of range (got {}, must be -6..=6)
+SliceHeaderError	LumaLog2WeightDenomOutOfRange	luma_log2_weight_denom out of range (got {}, max 7)
+SliceHeaderError	ChromaLog2WeightDenomOutOfRange	chroma_log2_weight_denom out of range (got {}, max 7)
+SliceHeaderError	MmcoOutOfRange	memory_management_control_operation out of range (got {}, max 6)
+SliceHeaderError	ModOfPicNumsIdcOutOfRange	modification_of_pic_nums_idc out of range (got {}, max 3)
+SliceHeaderError	PpsLookupFailed	referenced PPS id {} not available
+SliceHeaderError	SliceExtensionNotSupported	slice layer extension (nal_unit_type {}) not supported
+SliceHeaderError	NumRefIdxActiveMinus1OutOfRange	num_ref_idx_lX_active_minus1 out of range (got {}, max 63)
+SliceHeaderError	FirstMbInSliceOutOfRange	first_mb_in_slice out of range (got {}, max {} for PicSizeInMbs={}, mbaff={})
+SpsError	Bitstream	bitstream read failed: {}
+SpsError	ReservedNotZero	reserved_zero_2bits is not 0 (got {})
+SpsError	ProfileIdcReserved	profile_idc {} is reserved (not enumerated in §A.2)
+SpsError	ChromaFormatIdcOutOfRange	chroma_format_idc out of range (got {}, max 3)
+SpsError	BitDepthLumaOutOfRange	bit_depth_luma_minus8 out of range (got {}, max 6)
+SpsError	BitDepthChromaOutOfRange	bit_depth_chroma_minus8 out of range (got {}, max 6)
+SpsError	Log2MaxFrameNumOutOfRange	log2_max_frame_num_minus4 out of range (got {}, max 12)
+SpsError	PicOrderCntTypeOutOfRange	pic_order_cnt_type out of range (got {}, max 2)
+SpsError	Log2MaxPocLsbOutOfRange	log2_max_pic_order_cnt_lsb_minus4 out of range (got {}, max 12)
+SpsError	NumRefFramesInPocCycleOutOfRange	num_ref_frames_in_pic_order_cnt_cycle out of range (got {}, max 255)
+SpsError	SpsIdOutOfRange	seq_parameter_set_id out of range (got {}, max 31)
+SpsError	PicWidthInMbsOutOfRange	pic_width_in_mbs_minus1 out of range (got {}, max 510)
+SpsError	PicHeightInMapUnitsOutOfRange	pic_height_in_map_units_minus1 out of range (got {}, max 510)
+SpsError	ScalingList	scaling_list: {}
+SpsError	Vui	vui_parameters: {}
+SpsError	MaxNumRefFramesOutOfRange	max_num_ref_frames out of range (got {}, max 16)
+SpsError	FrameCroppingOutOfRange	frame_cropping invalid: CropUnitX={}*(left={}+right={}+1) > PicWidthInSamplesL={}, or CropUnitY={}*(top={}+bottom={}+1) > FrameHeightInSamplesL={}
+SpsExtensionError	Bitstream	bitstream read failed: {}
+SpsExtensionError	SpsIdOutOfRange	seq_parameter_set_id out of range (got {}, max 31)
+SpsExtensionError	AuxFormatIdcOutOfRange	aux_format_idc out of range (got {}, max 3)
+SpsExtensionError	BitDepthAuxOutOfRange	bit_depth_aux_minus8 out of range (got {}, max 4)
+SubsetSpsError	Bitstream	bitstream read failed: {}
+SubsetSpsError	Sps	seq_parameter_set_data parse failed: {}
+SubsetSpsError	Hrd	embedded hrd_parameters parse failed: {}
+SubsetSpsError	BitEqualToOneViolated	bit_equal_to_one is 0
+SubsetSpsError	NumViewsOutOfRange	num_views_minus1 out of range (got {}, max 1023)
+SubsetSpsError	ViewIdOutOfRange	view_id[{}] out of range (got {}, max 1023)
+SubsetSpsError	NumInterViewRefsOutOfRange	num_{}_refs_l{}[{}] out of range (got {}, max {} = Min(15, num_views_minus1))
+SubsetSpsError	InterViewRefOutOfRange	{}_ref_l{}[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	NumLevelValuesOutOfRange	num_level_values_signalled_minus1 out of range (got {}, max 63)
+SubsetSpsError	NumApplicableOpsOutOfRange	num_applicable_ops_minus1[{}] out of range (got {}, max 1023)
+SubsetSpsError	NumTargetViewsOutOfRange	applicable_op_num_target_views_minus1[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	TargetViewIdOutOfRange	applicable_op_target_view_id[{}][{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	OpNumViewsOutOfRange	applicable_op_num_views_minus1[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	GridPositionInvalid	{} must be 4, 8 or 12 (got {})
+SubsetSpsError	VuiNumOpsOutOfRange	vui_mvc_num_ops_minus1 out of range (got {}, max 1023)
+SubsetSpsError	VuiNumTargetOutputViewsOutOfRange	vui_mvc_num_target_output_views_minus1[{}] out of range (got {}, max 1023)
+SubsetSpsError	VuiViewIdOutOfRange	vui_mvc_view_id[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	ExtendedSpatialScalabilityIdcOutOfRange	extended_spatial_scalability_idc out of range (got {}, max 2)
+SubsetSpsError	ChromaPhaseYOutOfRange	{} out of range (got {}, max 2)
+SubsetSpsError	VuiExtNumEntriesOutOfRange	vui_ext_num_entries_minus1 out of range (got {}, max 1023)
+SubsetSpsError	OpNumTextureViewsOutOfRange	applicable_op_num_texture_views_minus1[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	OpNumDepthViewsOutOfRange	applicable_op_num_depth_views[{}][{}] out of range (got {}, max 1023)
+SubsetSpsError	VuiMvcdNumOpsOutOfRange	vui_mvcd_num_ops_minus1 out of range (got {}, max 1023)
+SubsetSpsError	VuiMvcdNumTargetOutputViewsOutOfRange	vui_mvcd_num_target_output_views_minus1[{}] out of range (got {}, max 1023)
+SubsetSpsError	VuiMvcdViewIdOutOfRange	vui_mvcd_view_id[{}][{}] out of range (got {}, max 1023)
+TransformError	QpOutOfRange	QP out of range (got {}, must be 0..=51+QpBdOffset for the bit depth)
+TransformError	BitDepthOutOfRange	bit_depth out of range (got {}, must be 8..=14)
+VuiError	Bitstream	bitstream read failed: {}
+VuiError	ExtendedSarTruncated	aspect_ratio_idc=255 (Extended_SAR) requires 16+16 trailing bits — got truncated input
+VuiError	HrdCpbCountOutOfRange	invalid HRD cpb_cnt_minus1 (got {}, max 31)
