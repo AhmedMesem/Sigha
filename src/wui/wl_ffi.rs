@@ -159,6 +159,14 @@ pub struct SurfaceListener {
     pub preferred_buffer_transform: Option<SurfacePreferredTransform>,
 }
 
+pub type DecorationConfigure = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
+
+/// xdg_toplevel_decoration_v1 has one event: the mode the compositor settled on.
+#[repr(C)]
+pub struct ToplevelDecorationListener {
+    pub configure: Option<DecorationConfigure>,
+}
+
 pub type WmBasePing = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
 
 #[repr(C)]
