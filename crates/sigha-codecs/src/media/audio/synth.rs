@@ -79,7 +79,7 @@ impl Synth {
 
 fn build_pmap() -> [(u8, f32); 64] {
     let mut p = [(0u8, 1.0f32); 64];
-    for i in 0..64 {
+    for (i, slot) in p.iter_mut().enumerate() {
         let mut m = 16 + i;
         let mut sg = 1.0f32;
         if m >= 64 {
@@ -90,7 +90,7 @@ fn build_pmap() -> [(u8, f32); 64] {
             m = 64 - m;
             sg = -sg;
         }
-        p[i] = (m as u8, sg);
+        *slot = (m as u8, sg);
     }
     p
 }

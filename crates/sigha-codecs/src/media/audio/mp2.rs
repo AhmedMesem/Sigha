@@ -222,8 +222,8 @@ impl Dec {
         let mut alloc = [[NONE; 32]; 2];
         for sb in 0..h.bound {
             let (bits, row) = h.table.field(sb);
-            for ch in 0..nch {
-                alloc[ch][sb] = row[r.read(bits) as usize];
+            for slot in alloc[..nch].iter_mut() {
+                slot[sb] = row[r.read(bits) as usize];
             }
         }
         for sb in h.bound..sblimit {
@@ -334,13 +334,13 @@ impl Dec {
 fn read_codes(r: &mut Br, q: Quant, code: &mut [i32; 3]) {
     if q.grouped {
         let mut v = r.read(q.bits);
-        for m in 0..3 {
-            code[m] = (v % q.levels) as i32;
+        for slot in code.iter_mut() {
+            *slot = (v % q.levels) as i32;
             v /= q.levels;
         }
     } else {
-        for m in 0..3 {
-            code[m] = r.read(q.bits) as i32;
+        for slot in code.iter_mut() {
+            *slot = r.read(q.bits) as i32;
         }
     }
 }
@@ -501,7 +501,7 @@ mod tests {
         read_codes(&mut r, Q9, &mut code);
         assert_eq!(code, [5, 3, 8]);
         // A direct quantizer spends one codeword per sample.
-        let mut r = Br::new(&[0b000_010_10, 0b1_000_0000]);
+        let mut r = Br::new(&[0b0000_1010, 0b1000_0000]);
         let mut code = [0i32; 3];
         read_codes(&mut r, Q7, &mut code);
         assert_eq!(code, [0b000, 0b010, 0b101]);
