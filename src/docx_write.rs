@@ -133,6 +133,54 @@ fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32, l
     )
 }
 
+/// A list item paragraph: the level and the numbering it belongs to, and no marker text, so the
+/// list comes back as a list instead of a paragraph that starts with "1. ".
+fn list_para_xml(inl: &[Inline], num_id: usize, level: u8, links: &mut Links) -> String {
+    let rtl = script::is_rtl_text(&inline_text(inl));
+    let mut ppr = String::from("<w:pStyle w:val=\"ListParagraph\"/>");
+    if rtl {
+        ppr.push_str("<w:bidi/>");
+    }
+    ppr.push_str(&format!(
+        "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"{num_id}\"/></w:numPr>",
+        level.min(8)
+    ));
+    format!("<w:p><w:pPr>{ppr}</w:pPr>{}</w:p>", inline_runs_xml(inl, false, links))
+}
+
+/// The numbering definitions the body refers to: one `w:num` per list, pointing at the bullet or
+/// decimal abstract numbering. Two lists get two `w:num`s, so they do not read back as one.
+fn numbering_xml(lists: &[(usize, bool)]) -> String {
+    let mut s = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    );
+    for (abstract_id, ordered) in [(0, false), (1, true)] {
+        s.push_str(&format!(
+            "<w:abstractNum w:abstractNumId=\"{abstract_id}\"><w:multiLevelType w:val=\"hybridMultilevel\"/>"
+        ));
+        for level in 0..9 {
+            let (fmt, text) = if ordered {
+                ("decimal", format!("%{}.", level + 1))
+            } else {
+                ("bullet", "\u{2022}".to_string())
+            };
+            s.push_str(&format!(
+                "<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{}\" w:hanging=\"360\"/></w:pPr></w:lvl>",
+                720 * (level + 1)
+            ));
+        }
+        s.push_str("</w:abstractNum>");
+    }
+    for (num_id, ordered) in lists {
+        let abstract_id = if *ordered { 1 } else { 0 };
+        s.push_str(&format!(
+            "<w:num w:numId=\"{num_id}\"><w:abstractNumId w:val=\"{abstract_id}\"/></w:num>"
+        ));
+    }
+    s.push_str("</w:numbering>");
+    s
+}
+
 fn inline_text(inl: &[Inline]) -> String {
     text_of(inl)
 }
@@ -205,10 +253,11 @@ fn drawing_xml(rid: &str, ext: &str, width_emu: Option<u64>, height_emu: Option<
     )
 }
 
-fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links) {
+fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links, Vec<(usize, bool)>) {
     let mut body = String::new();
     let mut media: Vec<Media> = Vec::new();
     let mut links = Links::default();
+    let mut lists: Vec<(usize, bool)> = Vec::new();
     for b in &doc.blocks {
         match b {
             Block::Heading(level, i) => {
@@ -222,21 +271,12 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links) {
             }
             Block::Para(i) => body.push_str(&para_runs_xml(i, None, false, 0, &mut links)),
             Block::List { ordered, items } => {
-                let mut n = 0;
+                // Numbering ids start after the ones the package already uses, and each list gets
+                // its own so two lists do not read back as one.
+                let num_id = 3 + lists.len();
+                lists.push((num_id, *ordered));
                 for (level, i) in items {
-                    n += 1;
-                    let marker = if *ordered {
-                        format!("{}. ", n)
-                    } else {
-                        "\u{2022} ".to_string()
-                    };
-                    let text = format!("{}{}", marker, inline_text(i));
-                    body.push_str(&para_xml(
-                        &text,
-                        Some("ListParagraph"),
-                        false,
-                        360 + (*level as i32) * 360,
-                    ));
+                    body.push_str(&list_para_xml(i, num_id, *level, &mut links));
                 }
             }
             Block::Code(c) => {
@@ -280,7 +320,7 @@ fn document_xml(doc: &Doc) -> (String, Vec<Media>, Links) {
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><w:body>{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>",
         body
     );
-    (xml, media, links)
+    (xml, media, links, lists)
 }
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -325,7 +365,7 @@ pub fn write(doc: &Doc, out: &str) -> Res<()> {
 fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     
     let mut zip = ZipWriter::new();
-    let (doc_xml, media, links) = document_xml(doc);
+    let (doc_xml, media, links, lists) = document_xml(doc);
     // Each embedded picture needs a part, a relationship and a content-type default; with no
     // pictures the package is exactly what it was before.
     let mut defaults = String::new();
@@ -374,13 +414,32 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
             ),
         );
     }
-    let parts: Vec<(&str, &[u8])> = vec![
+    // A document with lists needs the numbering part, its relationship and its content type;
+    // without lists the package is exactly what it was before.
+    let numbering = (!lists.is_empty()).then(|| numbering_xml(&lists));
+    let content_types = match &numbering {
+        Some(_) => content_types.replace(
+            "</Types>",
+            "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>",
+        ),
+        None => content_types,
+    };
+    if numbering.is_some() {
+        doc_rels = doc_rels.replace(
+            "</Relationships>",
+            "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>",
+        );
+    }
+    let mut parts: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", content_types.as_bytes()),
         ("_rels/.rels", RELS.as_bytes()),
         ("word/_rels/document.xml.rels", doc_rels.as_bytes()),
         ("word/styles.xml", STYLES.as_bytes()),
         ("word/document.xml", doc_xml.as_bytes()),
     ];
+    if let Some(numbering) = &numbering {
+        parts.insert(4, ("word/numbering.xml", numbering.as_bytes()));
+    }
     for (name, body) in parts {
         zip.add(name, body)
             .map_err(|e| format!("zip {}: {}", name, e))?;
@@ -525,6 +584,87 @@ mod tests {
         assert_eq!(rels.matches("relationships/hyperlink").count(), 2, "one relationship per address, not per run");
     }
 
+    /// The lists in a document, as (ordered, items) pairs.
+    fn lists_of(doc: &Doc) -> Vec<(bool, Vec<(u8, String)>)> {
+        let mut found = Vec::new();
+        for block in &doc.blocks {
+            if let Block::List { ordered, items } = block {
+                found.push((
+                    *ordered,
+                    items.iter().map(|(level, i)| (*level, crate::model::text_of(i))).collect(),
+                ));
+            }
+        }
+        found
+    }
+
+    fn list_doc(ordered: bool, items: &[&str]) -> Doc {
+        Doc {
+            title: None,
+            blocks: vec![Block::List {
+                ordered,
+                items: items.iter().map(|t| (0, vec![Inline::new(*t)])).collect(),
+            }],
+            date1904: false,
+        }
+    }
+
+    /// A bulleted list comes back as a list of the same items, and the marker is numbering, not
+    /// text: no bullet character is left in what the reader hands back.
+    #[test]
+    fn a_bulleted_list_round_trips_as_a_list() {
+        let (doc, _) = round_trip("list-bullet", &list_doc(false, &["one", "two"]));
+        assert_eq!(
+            lists_of(&doc),
+            vec![(false, vec![(0, "one".to_string()), (0, "two".to_string())])],
+            "the list did not come back as a list"
+        );
+    }
+
+    /// A numbered list keeps its numbering, so a reader can tell it from a bulleted one.
+    #[test]
+    fn a_numbered_list_round_trips_as_ordered() {
+        let (doc, _) = round_trip("list-number", &list_doc(true, &["first", "second"]));
+        assert_eq!(
+            lists_of(&doc),
+            vec![(true, vec![(0, "first".to_string()), (0, "second".to_string())])],
+            "the numbering was lost"
+        );
+    }
+
+    /// Two lists stay two lists: each gets its own numbering definition.
+    #[test]
+    fn two_lists_do_not_merge_into_one() {
+        let mut doc = list_doc(true, &["a"]);
+        doc.blocks.push(Block::Para(vec![Inline::new("between")]));
+        doc.blocks.push(Block::List { ordered: true, items: vec![(0, vec![Inline::new("b")])] });
+        let (doc, _) = round_trip("list-two", &doc);
+        assert_eq!(
+            lists_of(&doc),
+            vec![(true, vec![(0, "a".to_string())]), (true, vec![(0, "b".to_string())])],
+            "the two lists ran together"
+        );
+    }
+
+    /// A nested item keeps its level.
+    #[test]
+    fn a_nested_item_keeps_its_level() {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::List {
+                ordered: false,
+                items: vec![(0, vec![Inline::new("outer")]), (1, vec![Inline::new("inner")])],
+            }],
+            date1904: false,
+        };
+        let (doc, _) = round_trip("list-nested", &doc);
+        assert_eq!(
+            lists_of(&doc),
+            vec![(false, vec![(0, "outer".to_string()), (1, "inner".to_string())])],
+            "the level was lost"
+        );
+    }
+
     fn para_inlines(doc: &Doc) -> &[Inline] {
         match doc.blocks.first() {
             Some(Block::Para(i)) => i,
@@ -554,7 +694,7 @@ mod tests {
             }],
             date1904: false,
         };
-        let (xml, media, _links) = document_xml(&doc);
+        let (xml, media, _links, _lists) = document_xml(&doc);
         assert!(media.is_empty(), "nothing may be embedded for a picture with no bytes");
         assert!(xml.contains("image not kept"), "the loss has to be visible in the output");
         assert!(xml.contains("word/media/image9.emf"), "the reader has to know which picture went");
