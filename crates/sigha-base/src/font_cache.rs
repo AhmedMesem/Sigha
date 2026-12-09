@@ -113,13 +113,24 @@ pub fn parsed(data: &[u8]) -> Result<Arc<Font>, String> {
     if let Some(font) = table().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok(Arc::clone(font));
     }
+    // The parse happens outside the lock, so two callers can reach this point with
+    // the same key and both come back with an `Arc` of their own. Inserting
+    // unconditionally let the loser replace the winner's entry: the map then held
+    // a different `Arc` from the one the first caller was handed, and a caller
+    // comparing the two - as the PDF face cache test does - saw two parses where
+    // the process had done the work once. The second caller now gets the entry
+    // that is already there, so one key means one `Arc` for the life of the
+    // process, however many threads ask at once.
     let font = Arc::new(Font::parse(data)?);
     PARSES.fetch_add(1, Ordering::Relaxed);
-    table()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, Arc::clone(&font));
-    Ok(font)
+    let mut map = table().lock().unwrap_or_else(|e| e.into_inner());
+    match map.entry(key) {
+        std::collections::hash_map::Entry::Occupied(e) => Ok(Arc::clone(e.get())),
+        std::collections::hash_map::Entry::Vacant(v) => {
+            v.insert(Arc::clone(&font));
+            Ok(font)
+        }
+    }
 }
 
 // expect_used and panic are allowed in this module's tests because each one
@@ -129,6 +140,33 @@ pub fn parsed(data: &[u8]) -> Result<Arc<Font>, String> {
 #[cfg(test)]
 mod tests {
     use super::{hash, note_loaded, note_refusal, refused_faces};
+
+    // One key means one `Arc`, even when eight threads meet an empty cache at the
+    // same moment. Before this the loser of that race kept its own parse and
+    // overwrote the winner's entry, so two callers could hold two `Arc`s for one
+    // face and a second open looked like a second parse.
+    #[test]
+    fn a_race_for_one_face_still_hands_out_one_arc() {
+        let mut bytes = std::fs::read("assets/fonts/LiberationSans-Regular.ttf")
+            .or_else(|_| std::fs::read("../../assets/fonts/LiberationSans-Regular.ttf"))
+            .expect("a face to parse");
+        // A key nothing in this process has parsed yet, so the threads really race.
+        bytes.extend_from_slice(b"\0race");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let b = bytes.clone();
+            let bar = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                bar.wait();
+                super::parsed(&b).expect("parsed")
+            }));
+        }
+        let arcs: Vec<_> = handles.into_iter().map(|h| h.join().expect("thread")).collect();
+        let first = &arcs[0];
+        let differing = arcs.iter().filter(|a| !std::sync::Arc::ptr_eq(first, a)).count();
+        assert_eq!(differing, 0, "{} of {} callers were handed a second Arc for one face", differing, arcs.len());
+    }
 
     // A refusal is process-wide, not per thread: the parse that fails can happen
     // on a worker thread and the sentence is written by the caller. One face
