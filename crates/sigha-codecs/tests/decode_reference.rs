@@ -23,13 +23,13 @@ use sigha_codecs::media::audio as audio;
 /// at the last bit is rounding; anything past it is a divergence.
 const TOLERANCE: i32 = 1;
 
-// The fixtures sit with the tree's other pinned files, in harness/fixtures, and
+// The fixtures sit with the tree's other pinned files, in fixtures, and
 // are read at compile time so a missing one fails the build instead of quietly
 // turning the test into a pass.
-const MP3: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/audio/reference.mp3"));
-const VORBIS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/audio/reference.ogg"));
-const MP3_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/audio/mp3.reference.flac"));
-const VORBIS_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/audio/vorbis.reference.flac"));
+const MP3: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp3"));
+const VORBIS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.ogg"));
+const MP3_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp3.reference.flac"));
+const VORBIS_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/vorbis.reference.flac"));
 
 fn ints(b: &audio::AudioBuffer) -> Vec<i32> {
     match &b.samples {

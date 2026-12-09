@@ -1,10 +1,10 @@
 # A fixture pinned by sha256 is read back as bytes, so git must not rewrite it in
 # transit: this DXF is ASCII, and git am strips the CR from CRLF lines and the
 # trailing space from value lines unless it is told the file is binary.
-harness/fixtures/draw/floorplan.dxf binary
+fixtures/draw/floorplan.dxf binary
 # The audio fixtures are compared at the last bit, so git must not rewrite them
 # in transit either.
-harness/fixtures/audio/reference.mp3 binary
-harness/fixtures/audio/reference.ogg binary
-harness/fixtures/audio/mp3.reference.flac binary
-harness/fixtures/audio/vorbis.reference.flac binary
+fixtures/audio/reference.mp3 binary
+fixtures/audio/reference.ogg binary
+fixtures/audio/mp3.reference.flac binary
+fixtures/audio/vorbis.reference.flac binary

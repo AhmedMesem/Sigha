@@ -591,7 +591,7 @@ mod tests {
     use crate::unit::Unit;
 
     fn floorplan() -> (Drawing, Report) {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/draw/floorplan.dxf");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/draw/floorplan.dxf");
         let bytes = std::fs::read(path).expect("the fixture is in the tree");
         dxf::read(&bytes).expect("the fixture reads")
     }

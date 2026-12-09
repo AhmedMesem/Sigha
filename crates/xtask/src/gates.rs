@@ -84,7 +84,7 @@ const HARNESS_NOT_RUN: [(&str, &str); 18] = [
 
 /// The directory the two lists above describe.
 fn harness_bin_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/src/bin")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/harness/src/bin")
 }
 
 /// Every `.rs` file in `harness/src/bin` named in exactly one list, and every

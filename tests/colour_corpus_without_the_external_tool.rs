@@ -16,7 +16,7 @@
 //! declares full range. Each one also says whether the person is told anything:
 //! a file that declared its colour must be told nothing.
 //!
-//! The corpus is in `harness/fixtures/colour/small/` and its README carries the
+//! The corpus is in `fixtures/colour/small/` and its README carries the
 //! commands that made it. Nothing here runs the external tool.
 
 use sigha_base::hash::sha2::sha256;
@@ -95,7 +95,7 @@ const CASES: &[Case] = &[
 ];
 
 fn dir() -> String {
-    "harness/fixtures/colour/small".to_string()
+    "fixtures/colour/small".to_string()
 }
 
 fn sha_hex(data: &[u8]) -> String {

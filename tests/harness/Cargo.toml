@@ -11,7 +11,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-sigha = { path = ".." }
-sigha-base = { path = "../crates/sigha-base" }
-sigha-codecs = { path = "../crates/sigha-codecs" }
-sigha-net = { path = "../crates/sigha-net" }
+sigha = { path = "../.." }
+sigha-base = { path = "../../crates/sigha-base" }
+sigha-codecs = { path = "../../crates/sigha-codecs" }
+sigha-net = { path = "../../crates/sigha-net" }

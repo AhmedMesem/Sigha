@@ -329,7 +329,7 @@ fn a_file_that_is_not_a_drawing_at_all_is_refused() {
 }
 
 fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/fixtures/draw").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/draw").join(name)
 }
 
 #[test]
@@ -523,7 +523,7 @@ fn the_reader_keeps_the_dash_patterns_and_resolves_them_through_the_layer() {
     // A linetype name is not a linetype. floorplan.dxf defines 26 LTYPE records
     // and four layers name one that is not Continuous, so a reader that kept only
     // the name could say what the layer asked for and not what it looks like.
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../harness/fixtures/draw/floorplan.dxf");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/draw/floorplan.dxf");
     let bytes = std::fs::read(path).expect("the fixture is in the tree");
     let (d, _r) = dxf::read(&bytes).expect("the fixture reads");
 

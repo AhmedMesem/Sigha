@@ -1,9 +1,9 @@
 //! A page whose text sits in a simple TrueType font that states no encoding,
 //! and what it must look like when this renderer draws it.
 //!
-//! The fixture is `harness/fixtures/pdf/outside-ar-two-lines-simple-font.pdf`,
+//! The fixture is `fixtures/pdf/outside-ar-two-lines-simple-font.pdf`,
 //! written by an office suite on this machine; its provenance is in
-//! `harness/fixtures/pdf/SOURCES`.
+//! `fixtures/pdf/SOURCES`.
 //!
 //! What makes the page worth a fixture: the font dictionary has no /Encoding
 //! and the file has no /Differences anywhere, so the encoding is the embedded
@@ -26,7 +26,7 @@
 
 use fileconv::pdf_raster::Doc;
 
-const PAGE: &str = "harness/fixtures/pdf/outside-ar-two-lines-simple-font.pdf";
+const PAGE: &str = "fixtures/pdf/outside-ar-two-lines-simple-font.pdf";
 
 fn gray_at(px: &[u8], w: u32, x: u32, y: u32) -> u32 {
     let i = ((y * w + x) * 3) as usize;

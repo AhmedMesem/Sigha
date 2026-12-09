@@ -13,7 +13,7 @@
 
 use fileconv::ocr::{self, OcrOpts};
 
-const PAGE: &[u8] = include_bytes!("../harness/fixtures/ocr/percent-lines.png");
+const PAGE: &[u8] = include_bytes!("../fixtures/ocr/percent-lines.png");
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("fileconv-percent-{}-{name}", std::process::id()));

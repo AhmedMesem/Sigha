@@ -2027,7 +2027,7 @@ fn triangle_sum_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]]) -> f
 
 fn run_polygon_cases(report: &mut String) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/mesh");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/mesh");
 
     // The two pinned n-gon fixtures, drawn. The convex one is the control that the
     // check can come out clean through the same reader and the same camera.

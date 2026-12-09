@@ -7,7 +7,7 @@
 //! are reading the same contexts in the same order, which is the property the
 //! rest of the decoder rests on and the one that is invisible from outside.
 //!
-//! The fixtures are pinned in `harness/fixtures/cabac`, and `make.sh` there
+//! The fixtures are pinned in `fixtures/cabac`, and `make.sh` there
 //! says how they were made. Two slices are checked:
 //!
 //! - slice 0 of the standard's own test sequence, for the first 18000 bins.
@@ -42,7 +42,7 @@ const FIXTURES: [Fixture; 2] = [
 ];
 
 fn fixture_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cabac")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/cabac")
 }
 
 /// The trace file: the eight byte magic, a count, then one little endian u32
