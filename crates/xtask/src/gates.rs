@@ -1,6 +1,6 @@
 //! `cargo xtask gates`: the merge gate as one verb.
 //!
-//! Six steps in order, each printed before it runs, stopping at the first
+//! Seven steps in order, each printed before it runs, stopping at the first
 //! failure and returning its exit code. It is deliberately thin: it names what
 //! the gate is so that "run the gate" means the same thing to everyone, rather
 //! than four commands that live in one agent's memory.
@@ -29,6 +29,10 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// How many steps the gate has. Named once so the progress line, the record
+/// check and the summary cannot disagree about the size of the gate.
+const STEP_COUNT: usize = 7;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
@@ -283,20 +287,20 @@ impl Step<'_> {
     fn run(&self, body: impl FnOnce() -> i32) -> i32 {
         if let Some(secs) = recorded(self.tree, self.number) {
             println!(
-                "xtask gates: [{}/6] {}: recorded ok on this tree in {}s, not run again",
-                self.number, self.label, secs
+                "xtask gates: [{}/{}] {}: recorded ok on this tree in {}s, not run again",
+                self.number, STEP_COUNT, self.label, secs
             );
             return 0;
         }
-        println!("xtask gates: [{}/6] {}", self.number, self.label);
+        println!("xtask gates: [{}/{}] {}", self.number, STEP_COUNT, self.label);
         let start = Instant::now();
         let code = body();
         let secs = start.elapsed().as_secs();
         record(self.tree, self.number, code == 0, secs);
         if code != 0 {
             eprintln!(
-                "xtask gates: step {} failed: {} ({}s)",
-                self.number, self.label, secs
+                "xtask gates: step {} of {} failed: {} ({}s)",
+                self.number, STEP_COUNT, self.label, secs
             );
         }
         code
@@ -393,6 +397,52 @@ fn fuzz_step() -> i32 {
     }
 }
 
+/// Step 7: the memory graph on the state branch, kept honest from here.
+///
+/// The edge list is compiled into this binary, so a list that does not parse is
+/// a red gate rather than a diagram that renders as an error box. Where the
+/// tree also carries MEMORY.md, the block in it must match what the list
+/// renders; where it does not - main has no MEMORY.md, the state branch does -
+/// the step says so and passes, and `cargo xtask memory-graph --file PATH
+/// --check` is what compares the file that lives there.
+///
+/// It costs nothing measurable: no cargo, no build, one read of one file.
+fn memory_step() -> i32 {
+    let graph = match crate::memory::graph() {
+        Ok(graph) => graph,
+        Err(e) => {
+            eprintln!("xtask gates: the memory edge list does not parse: {e}");
+            return 1;
+        }
+    };
+    println!(
+        "xtask gates: the edge list parses, {} edges, {} nodes",
+        graph.edge_count(),
+        graph.node_count()
+    );
+    let path = crate::memory::default_path();
+    match crate::memory::check(&path) {
+        Ok(Some(edges)) => {
+            println!(
+                "xtask gates: {} matches the edge list ({edges} edges)",
+                path.display()
+            );
+            0
+        }
+        Ok(None) => {
+            println!(
+                "xtask gates: no {} in this tree, nothing to compare here",
+                path.display()
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("xtask gates: {e}");
+            1
+        }
+    }
+}
+
 pub fn run() -> i32 {
     // Resolved once, before anything is printed as a step: if cargo cannot be
     // found, every spawned step would fail to start and the first failure would
@@ -431,6 +481,11 @@ pub fn run() -> i32 {
         Step {
             number: 6,
             label: "the fuzz sweep: every reader, and every crash ever found",
+            tree: &tree,
+        },
+        Step {
+            number: 7,
+            label: "the memory graph: the edge list parses, and MEMORY.md matches it",
             tree: &tree,
         },
     ];
@@ -512,17 +567,21 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
+    let code = steps[6].run(memory_step);
+    if code != 0 {
+        return code;
+    }
     // Assembled from the file, not from what this run happened to execute: a
     // step that has no passing record on this tree is a step the gate cannot
     // claim, whether it was skipped by an interruption or never reached.
-    let missing: Vec<usize> = (1..=6).filter(|n| recorded(&tree, *n).is_none()).collect();
+    let missing: Vec<usize> = (1..=STEP_COUNT).filter(|n| recorded(&tree, *n).is_none()).collect();
     if !missing.is_empty() {
         eprintln!(
             "xtask gates: no passing record on tree {tree} for step(s) {missing:?}; the gate is not complete"
         );
         return 1;
     }
-    let total: u64 = (1..=6).filter_map(|n| recorded(&tree, n)).sum();
-    println!("xtask gates: all 6 steps passed on tree {tree} ({total}s recorded)");
+    let total: u64 = (1..=STEP_COUNT).filter_map(|n| recorded(&tree, n)).sum();
+    println!("xtask gates: all {STEP_COUNT} steps passed on tree {tree} ({total}s recorded)");
     0
 }

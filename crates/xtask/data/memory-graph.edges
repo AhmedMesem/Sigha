@@ -1,0 +1,30 @@
+# The memory graph: what waits on what, for MEMORY.md on the state branch.
+#
+# One declaration per node, `node ID : the words a reader sees`, and one edge
+# per line, `FROM -> TO : why it blocks`. A leading `?` marks an ordering this
+# list assumes rather than knows, and is drawn dotted.
+#
+# Node ids are [A-Za-z0-9_] only, because that is what mermaid accepts; a
+# display text cannot contain a quote, a pipe or a bracket, because that would
+# end the label early. `cargo xtask memory-graph` refuses the whole list rather
+# than writing a diagram that renders as an error box.
+#
+# An edge goes here only when the first item genuinely stops the second. A
+# finished item does not belong in the graph at all; it belongs in the branch's
+# landed list. Ordering guesses belong here with a `?`.
+
+node RACE  : font_cache race
+node SUITE : any gate run touching the suite
+node FMTQ  : formats eleven-patch chain
+node N19   : N19 re-cut
+node N    : clippy N-series
+node G    : clippy ratchet G
+node PDFCH : pdf chain 0005..0016
+node PDF26 : pdf 0026 / 0027
+
+RACE  -> SUITE : fails at random
+RACE  -> FMTQ  : random red gate
+SUITE -> FMTQ  : a red suite stops the chain
+N19   -> N     : N24 needs clippy_sites.rs
+N     -> G     : G introduces the pin
+PDFCH -> PDF26 : same Type 3 gate region

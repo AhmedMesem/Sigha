@@ -6,6 +6,7 @@ mod git_identity;
 mod json;
 mod map;
 mod md5;
+mod memory;
 mod queue;
 mod ra_baseline;
 mod ra_diagnostics;
@@ -40,6 +41,7 @@ fn main() {
         Some("thread-sweep") => std::process::exit(thread_sweep::run(&args[1..])),
         Some("queue") => std::process::exit(queue::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
+        Some("memory-graph") => std::process::exit(memory::run(&args[1..])),
         Some("map") | Some("find") => std::process::exit(map::run(&args)),
         Some("callers") => std::process::exit(graph::run(&args[1..])),
         Some("verify") => std::process::exit(verify::run(&args[1..])),
@@ -60,6 +62,7 @@ fn main() {
             eprintln!("       cargo xtask thread-sweep [MODEL.gguf MMPROJ.gguf] [--threads 1,2,4] [--tokens N]");
             eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
             eprintln!("       cargo xtask git-identity [--check]");
+        eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");

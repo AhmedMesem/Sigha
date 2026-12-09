@@ -17,7 +17,7 @@ What it is used for, and why each number matters:
 
 - **The geometry is not in the ENTITIES section.** Model space holds 970 records;
   the block definitions hold 2,690 entities, and the fixtures, doors and the xref'd
-  wall block are placed by inserts. `crates/sigha-core/tests/draw_dxf.rs` pins both
+  wall block are placed by inserts. `crates/sigha-base/tests/draw_dxf.rs` pins both
   counts, so a reader that reads only ENTITIES goes red instead of drawing an
   almost empty page and calling it a success.
 - **Layers are named and coloured, not just present.** 24 of them, with colours
