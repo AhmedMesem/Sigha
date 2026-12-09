@@ -99,9 +99,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    name: windows (build, window shot attempted)
+    name: windows (build, suite, window shot attempted)
     runs-on: windows-latest
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    # The suite is the one thing here that can wait on something that never happens - a
+    # window event, a helper that does not return - and a hosted runner would hold the job
+    # for six hours by default. An hour is ten times the suite's length on Linux.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -126,6 +130,20 @@ jobs:
           Write-Output "shot.png written, $len bytes"
           if ($len -lt 5000) { throw "shot.png is $len bytes, which is not a drawn window" }
 
+      # The suite has run on Linux since it existed and never on Windows, which is how the
+      # test modules kept five std::os::unix imports until `cargo test` could not compile
+      # there at all. It compiles now; this runs it. A red run here is the finding and not a
+      # flake: the tests that fail name what only breaks on this platform.
+      - name: the workspace suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --offline --workspace 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\suite.log"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::error::the workspace suite fails on Windows. The log above names the tests; that is the platform break, not a flaky run."
+            exit $LASTEXITCODE
+          }
+
       - name: what this job proved
         if: always()
         run: |
@@ -133,9 +151,10 @@ jobs:
           @(
             "### windows",
             "- ran: build for x86_64-pc-windows-msvc",
+            "- ran: the workspace suite (cargo test --offline --workspace), the first time it has run on this platform",
             "- window shot: $shot (attempted, not required; a hosted runner may have no desktop session)",
             "- skipped: every Wayland and X11 path, which is compiled only on Linux",
-            "- not covered: DPI awareness, WM_DPICHANGED, the Vulkan backend, and anything a real desktop does. This job proves the code builds on Windows. It does not prove the window works."
+            "- not covered: DPI awareness, WM_DPICHANGED, the Vulkan backend, and anything a real desktop does. This job proves the code builds on Windows and that the suite runs there. It does not prove the window works."
           ) >> $env:GITHUB_STEP_SUMMARY
 
   macos:
