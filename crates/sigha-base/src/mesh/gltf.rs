@@ -138,8 +138,12 @@ const MAX_ZERO_ACCESSOR_ELEMS: usize = 4_194_304;
 /// Nodes visited walking one scene. A node may be listed as a child by many
 /// parents, so the walk can expand without bound from a few hundred bytes.
 const MAX_NODE_VISITS: usize = 65_536;
-/// Triangles, and separately vertices, summed over every instance of every mesh.
-const MAX_INSTANCED: usize = 16_777_216;
+/// Triangles summed over every instance of every mesh. Each triangle costs about
+/// 50 bytes (indices, a normals triple, a flag), so this bounds memory near 200 MB.
+const MAX_INSTANCED_TRIANGLES: usize = 4_000_000;
+/// Vertices summed over every instance of every mesh: a mesh with many vertices
+/// and few indices, instanced many times, passes the triangle limit unseen.
+const MAX_INSTANCED_VERTICES: usize = 16_777_216;
 
 fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str) -> Result<(Vec<f64>, usize, usize), Error> {
     let acc = list(&doc.j, "accessors").get(ai).ok_or_else(|| mal(loc, format!("accessor {} does not exist", ai)))?;
@@ -552,11 +556,11 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                     (1..idx.len().saturating_sub(1)).flat_map(|i| [idx[0], idx[i], idx[i + 1]]).collect()
                 }
             };
-            if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED {
-                return Err(mal(&loc, format!("the instanced meshes pass {} triangles (limit {})", MAX_INSTANCED, MAX_INSTANCED)));
+            if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED_TRIANGLES {
+                return Err(mal(&loc, format!("the instanced meshes pass {} triangles (limit {})", MAX_INSTANCED_TRIANGLES, MAX_INSTANCED_TRIANGLES)));
             }
-            if mesh.positions.len().saturating_add(count) > MAX_INSTANCED {
-                return Err(mal(&loc, format!("the instanced meshes pass {} vertices (limit {})", MAX_INSTANCED, MAX_INSTANCED)));
+            if mesh.positions.len().saturating_add(count) > MAX_INSTANCED_VERTICES {
+                return Err(mal(&loc, format!("the instanced meshes pass {} vertices (limit {})", MAX_INSTANCED_VERTICES, MAX_INSTANCED_VERTICES)));
             }
             let (nm, sg) = normal_transform(&world);
             let base = mesh.positions.len() as u32;
