@@ -36,6 +36,17 @@ pub struct AudioTrack {
     pub sample_rate: f64,
     pub channels: u8,
     pub bit_depth: u8,
+    
+    /// How many nanoseconds of the first block are the encoder's own delay
+    /// rather than sound.
+    ///
+    /// An AAC encoder hands out one block of priming before the first real
+    /// sample, and a player that is not told to skip it starts the sound a
+    /// frame early. Matroska states the delay in the track entry, in
+    /// nanoseconds, and a player subtracts it; MP4 states the same number as
+    /// the edit list's media time. Zero means the stream starts on its first
+    /// sample, which is what a carried stream with no stated delay says.
+    pub codec_delay_ns: u64,
 }
 
 #[derive(Clone)]
@@ -292,6 +303,7 @@ const ID_AUDIO: u64 = 0xE1;
 const ID_SAMPLING_FREQ: u64 = 0xB5;
 const ID_CHANNELS: u64 = 0x9F;
 const ID_BIT_DEPTH: u64 = 0x6264;
+const ID_CODEC_DELAY: u64 = 0x56AA;
 const ID_CLUSTER: u64 = 0x1F43B675;
 const ID_CLUSTER_TIMECODE: u64 = 0xE7;
 const ID_SIMPLE_BLOCK: u64 = 0xA3;
@@ -382,6 +394,9 @@ fn audio_entry(a: &AudioTrack) -> Vec<u8> {
         audio.extend(uint_el(ID_BIT_DEPTH, a.bit_depth as u64));
     }
     b.extend(el(ID_AUDIO, &audio));
+    if a.codec_delay_ns > 0 {
+        b.extend(uint_el(ID_CODEC_DELAY, a.codec_delay_ns));
+    }
     b
 }
 
@@ -391,4 +406,109 @@ fn simple_block(track: u64, rel: i16, key: bool, bytes: &[u8]) -> Vec<u8> {
     b.push(if key { 0x80 } else { 0x00 });
     b.extend_from_slice(bytes);
     el(ID_SIMPLE_BLOCK, &b)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    fn video() -> VideoTrack {
+        VideoTrack {
+            codec_id: "V_MPEG4/ISO/AVC".to_string(),
+            codec_private: vec![0x01, 0x42, 0xc0, 0x0a],
+            width: 64,
+            height: 48,
+            timescale: 90000,
+            default_duration_ns: 100_000_000,
+        }
+    }
+
+    fn audio(delay_ns: u64) -> AudioTrack {
+        AudioTrack {
+            codec_id: "A_AAC".to_string(),
+            codec_private: vec![0x12, 0x08, 0x56, 0xe5, 0x00],
+            sample_rate: 44100.0,
+            channels: 1,
+            bit_depth: 0,
+            codec_delay_ns: delay_ns,
+        }
+    }
+
+    fn file_with_sound(delay_ns: u64) -> Vec<u8> {
+        let mut w = MkvWriter::new();
+        w.set_video(video()).unwrap();
+        w.set_audio(audio(delay_ns)).unwrap();
+        for i in 0..4u32 {
+            w.push(Sample { bytes: vec![0x65, i as u8, 0x22], duration: 9000, cts: 0, sync: i == 0 })
+                .unwrap();
+            w.push_audio(AudioSample::new(vec![0xa0 | i as u8; 20], 1024)).unwrap();
+            w.push_audio(AudioSample::new(vec![0xb0 | i as u8; 20], 1024)).unwrap();
+        }
+        w.finish().unwrap()
+    }
+
+    /// The sound is in the file, and a reader gets the frames back in the order
+    /// they went in.
+    #[test]
+    fn an_audio_track_keeps_its_frames() {
+        let f = file_with_sound(23_219_955);
+        let (tracks, _) = crate::media::container::mkv::tracks(&f).unwrap();
+        let a = tracks.iter().find(|t| t.is_audio()).expect("an audio track");
+        assert_eq!(a.codec_id, "A_AAC");
+        assert_eq!(a.codec_private, vec![0x12, 0x08, 0x56, 0xe5, 0x00], "the config the track states");
+        assert_eq!(a.channels, 1);
+        assert_eq!(a.sample_rate, 44100.0);
+        assert_eq!(a.packets.len(), 8, "eight frames in, eight frames out");
+        let all = crate::media::container::mkv::extract(&f, a).unwrap();
+        let mut want = Vec::new();
+        for i in 0..4u8 {
+            want.extend_from_slice(&[0xa0 | i; 20]);
+            want.extend_from_slice(&[0xb0 | i; 20]);
+        }
+        assert_eq!(all, want, "the frames carried are the frames written, in order");
+    }
+
+    /// The encoder delay is written where a player looks for it.
+    ///
+    /// The check is on the bytes and not through this tree's own reader: a
+    /// reader and a writer that agree on the wrong tag agree with each other
+    /// forever. CodecDelay is Matroska element 0x56AA, and 23,219,955 ns is
+    /// the delay of one 1024-sample block at 44.1 kHz.
+    #[test]
+    fn the_encoder_delay_is_written_as_the_matroska_element() {
+        let f = file_with_sound(23_219_955);
+        let want = [0x56u8, 0xAA, 0x84, 0x01, 0x62, 0x4E, 0xF3];
+        assert!(
+            f.windows(want.len()).any(|w| w == want),
+            "no CodecDelay element carrying 23,219,955 ns in the file"
+        );
+        let (tracks, _) = crate::media::container::mkv::tracks(&f).unwrap();
+        let a = tracks.iter().find(|t| t.is_audio()).unwrap();
+        assert_eq!(a.codec_delay_ns, 23_219_955, "the delay read back is the delay stated");
+    }
+
+    /// A stream with no stated delay says so by leaving the element out, rather
+    /// than writing a zero a player would have to interpret.
+    #[test]
+    fn a_stream_with_no_delay_writes_no_element() {
+        let f = file_with_sound(0);
+        assert!(
+            !f.windows(2).any(|w| w == [0x56u8, 0xAA]),
+            "a track with no encoder delay must not write a CodecDelay element"
+        );
+    }
+
+    /// A video file with an audio track set and no audio frames written would
+    /// be a track that plays silence for its whole length; the writer refuses
+    /// the empty frame that would make it instead of writing it.
+    #[test]
+    fn an_empty_audio_frame_is_refused() {
+        let mut w = MkvWriter::new();
+        w.set_video(video()).unwrap();
+        w.set_audio(audio(0)).unwrap();
+        w.push(Sample { bytes: vec![0x65, 0x22], duration: 9000, cts: 0, sync: true }).unwrap();
+        let e = w.push_audio(AudioSample::new(Vec::new(), 1024)).unwrap_err();
+        assert!(e.to_string().contains("empty audio sample"), "{}", e);
+    }
 }

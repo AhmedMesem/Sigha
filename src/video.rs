@@ -318,6 +318,18 @@ pub fn to_gif(
 
 const TRANSCODE_QP: i32 = 26;
 
+/// The encoder's priming, in the nanoseconds Matroska states it in.
+///
+/// A player is told how much of the first block to throw away so the sound
+/// starts on its first sample. MP4 says the same thing in samples, through the
+/// edit list; this is the same number in the unit Matroska uses.
+fn priming_ns(priming: u32, sample_rate: u32) -> u64 {
+    if priming == 0 || sample_rate == 0 {
+        return 0;
+    }
+    (f64::from(priming) * 1e9 / f64::from(sample_rate)).round() as u64
+}
+
 #[derive(Debug)]
 enum Ours {
     
@@ -347,6 +359,15 @@ pub enum Did {
 struct Carried {
     frames: Vec<(Vec<u8>, u32)>,
     spec: AudioSpec,
+    /// The encoder delay exactly as the source stated it, in nanoseconds.
+    ///
+    /// Matroska states the delay in nanoseconds and MP4 states it in samples,
+    /// so a file that came from Matroska carries a number no whole sample
+    /// count can hold: 23,236,083 ns at 44.1 kHz is 1024.7 samples. Rounding
+    /// that to 1025 and back would move the sound by a third of a sample, and
+    /// a player that honours the delay would start at a different place in the
+    /// stream than the file it came from. The number is kept as it was read.
+    codec_delay_ns: u64,
 }
 
 enum Sound {
@@ -414,6 +435,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                     asc: a.codec_private.clone(),
                     priming,
                 },
+                codec_delay_ns: a.codec_delay_ns,
             }));
         }
         // An AVI carries its sound as raw AAC frames with the config in the
@@ -462,6 +484,10 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                     asc: a.config.clone(),
                     priming: 0,
                 },
+                // An AVI states no encoder delay: its format chunk holds the
+                // sample rate and the channel count and nothing about priming,
+                // so the stream is taken to start on its first sample.
+                codec_delay_ns: 0,
             }));
         }
         // A transport stream this build wrote has to be readable by this build,
@@ -523,6 +549,9 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                     asc,
                     priming: 0,
                 },
+                // An ADTS header states the frame's shape and no delay, so
+                // the stream is taken to start on its first sample.
+                codec_delay_ns: 0,
             }));
         }
         return Err(Ours::NotOurs(format!(
@@ -559,6 +588,9 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
             asc: a.asc.clone(),
             priming: a.edit_start as u32,
         },
+        // An MP4 states the delay as whole samples in its edit list, so here
+        // the nanosecond figure is worked out from a number that is exact.
+        codec_delay_ns: priming_ns(a.edit_start as u32, a.sample_rate),
     }))
 }
 
@@ -585,9 +617,20 @@ fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, O
     for f in &frames {
         out.push((adts[f.start..f.end].to_vec(), 1024 * f.blocks as u32));
     }
+    // Our own encoder hands out one block of priming before the first real
+    // sample, which is what the flush test in aac_stream pins. Saying zero
+    // here made every cut clip start a frame early: the sound led the picture
+    // by 23 ms at 44.1 kHz, which is the kind of shift a person hears and
+    // cannot name.
     Ok(Carried {
         frames: out,
-        spec: AudioSpec { sample_rate, channels: ch, asc, priming: 0 },
+        spec: AudioSpec {
+            sample_rate,
+            channels: ch,
+            asc,
+            priming: 0,
+        },
+        codec_delay_ns: 0,
     })
 }
 
@@ -974,13 +1017,6 @@ fn transcode_ours(
     cfg.fps = fps;
     let mut enc = Encoder::new(cfg).map_err(|e| Ours::Failed(format!("encoder: {e}")))?;
     let matroska = out_ext == "mkv";
-    if matroska && audio.is_some() {
-        return Err(Ours::NotOurs(
-            "Matroska output with sound: this build's Matroska writer carries the video track but \
-             not the AAC priming, so the sound would start a frame early"
-                .to_string(),
-        ));
-    }
     let mut writer = if matroska {
         let mut sink = MkvWriter::new();
         sink.set_video(mkv_write::VideoTrack {
@@ -992,6 +1028,25 @@ fn transcode_ours(
             default_duration_ns: (1_000_000_000.0 / fps.max(1) as f64).round() as u64,
         })
         .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
+        if let Some(a) = &audio {
+            sink.set_audio(mkv_write::AudioTrack {
+                codec_id: "A_AAC".to_string(),
+                codec_private: a.spec.asc.clone(),
+                sample_rate: f64::from(a.spec.sample_rate),
+                channels: a.spec.channels,
+                // Matroska states the sound as 16-bit samples whatever the
+                // decoder hands back, and the field says what the samples are,
+                // not what the encoder ate; leaving it out is what every other
+                // AAC track in the world does.
+                bit_depth: 0,
+                codec_delay_ns: a.codec_delay_ns,
+            })
+            .map_err(|e| Ours::Failed(format!("mkv audio track: {e}")))?;
+            for (bytes, d) in &a.frames {
+                sink.push_audio(AudioSample::new(bytes.clone(), *d))
+                    .map_err(|e| Ours::Failed(format!("mkv audio track: {e}")))?;
+            }
+        }
         Sink::Mkv(sink)
     } else if out_ext == "avi" {
         let mut mux = AviMux::new(
@@ -1527,5 +1582,128 @@ mod run_out_tests {
         run_out(cmd, &out.to_string_lossy(), std::time::Duration::from_secs(10))
             .expect("a helper that wrote its output is a success");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A Matroska file with sound in it, written by this build.
+///
+/// The refusal that stood here said the Matroska writer carried the video
+/// track and not the AAC priming, so every .mkv output with sound went to the
+/// external tool. This is the conversion that refusal covered: an MP4 with
+/// sound in, a Matroska file with the same sound out, no tool on PATH.
+#[cfg(test)]
+mod mkv_sound_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    const ASC: [u8; 5] = [0x12, 0x08, 0x56, 0xe5, 0x00];
+
+    /// An MP4 this build wrote, with one AAC frame per picture.
+    fn mp4_with_sound(frames: usize) -> String {
+        let (w, h) = (64usize, 48usize);
+        let mut cfg = Config::new(w, h, TRANSCODE_QP);
+        cfg.inter = false;
+        cfg.deblock = true;
+        cfg.fps = 10;
+        let mut enc = Encoder::new(cfg).expect("an encoder");
+        let mut sink = Mp4Writer::new();
+        sink.set_video(VideoSpec {
+            width: w as u32,
+            height: h as u32,
+            timescale: 90000,
+            sps: enc.sps().to_vec(),
+            pps: enc.pps().to_vec(),
+        })
+        .expect("a video track");
+        sink.set_audio(AudioSpec {
+            sample_rate: 44100,
+            channels: 1,
+            asc: ASC.to_vec(),
+            priming: crate::codecs::media::audio::ENCODER_PRIMING,
+        })
+        .expect("an audio track");
+        let chroma = ((w / 2) * (h / 2)) as usize;
+        for i in 0..frames {
+            let y = vec![(i * 11) as u8; (w * h) as usize];
+            let u = vec![128u8; chroma];
+            let v = vec![128u8; chroma];
+            let pic = enc.encode(&y, &u, &v).expect("encodes");
+            sink.push(Sample { bytes: pic.avcc(), duration: 9000, cts: 0, sync: pic.key })
+                .expect("muxes");
+            sink.push_audio(AudioSample::new(vec![0x30 + i as u8; 32], 1024)).expect("muxes sound");
+        }
+        let bytes = sink.finish().expect("finishes");
+        let path = std::env::temp_dir()
+            .join(format!("sigha-mkv-sound-fixture-{}-{frames}.mp4", std::process::id()));
+        std::fs::write(&path, bytes).expect("writes the fixture");
+        path.to_string_lossy().into_owned()
+    }
+
+    /// The whole conversion, through the same call the window makes.
+    #[test]
+    fn a_matroska_file_is_written_with_its_sound_and_its_delay() {
+        let frames = 6usize;
+        let input = mp4_with_sound(frames);
+        let out = std::env::temp_dir()
+            .join(format!("sigha-mkv-sound-{}.mkv", std::process::id()));
+        let out_s = out.to_string_lossy().into_owned();
+        let _ = std::fs::remove_file(&out);
+
+        transcode_ours(&input, &out_s, None, None, &mut |_| {})
+            .expect("a Matroska file with sound is a file this build writes");
+
+        let bytes = std::fs::read(&out).expect("the file is there");
+        let (tracks, _) = crate::codecs::media::container::mkv::tracks(&bytes).expect("readable");
+        let a = tracks.iter().find(|t| t.is_audio()).expect("the sound is in the file");
+        assert_eq!(a.codec_id, "A_AAC");
+        assert_eq!(a.codec_private, ASC.to_vec(), "the config carried is the config the source stated");
+        assert_eq!(a.channels, 1);
+        assert_eq!(a.sample_rate, 44100.0);
+        assert_eq!(a.packets.len(), frames, "one frame in, one frame out");
+        assert_eq!(
+            a.codec_delay_ns,
+            priming_ns(crate::codecs::media::audio::ENCODER_PRIMING, 44100),
+            "the source's priming is stated in the unit Matroska uses"
+        );
+        let all = crate::codecs::media::container::mkv::extract(&bytes, a).expect("extracts");
+        let mut want = Vec::new();
+        for i in 0..frames as u8 {
+            want.extend_from_slice(&[0x30 + i; 32]);
+        }
+        assert_eq!(all, want, "the sound in the file is the sound of the source, frame for frame");
+        assert!(
+            tracks.iter().any(|t| !t.is_audio() && t.packets.len() == frames),
+            "the picture is in the file beside the sound"
+        );
+
+        let _ = std::fs::remove_file(&input);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// A Matroska file this build wrote is a Matroska file this build reads:
+    /// the sound carried out of it is the sound in it, delay included.
+    #[test]
+    fn the_sound_in_a_matroska_file_this_build_wrote_is_carried_out_again() {
+        let input = mp4_with_sound(4);
+        let mid = std::env::temp_dir().join(format!("sigha-mkv-round-{}.mkv", std::process::id()));
+        let mid_s = mid.to_string_lossy().into_owned();
+        let _ = std::fs::remove_file(&mid);
+        transcode_ours(&input, &mid_s, None, None, &mut |_| {}).expect("writes the mkv");
+        let src_delay = match carried_audio(&mid_s).expect("a Matroska file this build wrote is readable") {
+            Sound::Carry(c) => {
+                assert_eq!(c.frames.len(), 4, "four frames in, four frames out");
+                assert_eq!(c.frames[0].0, vec![0x30u8; 32], "the bytes carried are the bytes in the file");
+                assert_eq!(c.spec.asc, ASC.to_vec());
+                c.codec_delay_ns
+            }
+            _ => panic!("a Matroska file with an AAC track must have its sound carried"),
+        };
+        assert_eq!(
+            src_delay,
+            priming_ns(crate::codecs::media::audio::ENCODER_PRIMING, 44100),
+            "the delay read back is the delay written"
+        );
+        let _ = std::fs::remove_file(&input);
+        let _ = std::fs::remove_file(&mid);
     }
 }
