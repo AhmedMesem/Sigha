@@ -138,7 +138,22 @@ pub fn detect(d: &[u8]) -> Option<Format> {
 #[derive(Clone, Debug)]
 pub struct AudioInfo { pub format: Format, pub sample_rate: u32, pub channels: u16, pub bits: u8, pub frames: Option<u64> }
 
+/// Describe a stream from its header alone, without decoding it.
+///
+/// A container states its first track's sample rate and channel count in the
+/// track table, so an m4a or an m4b is described here rather than refused as
+/// unrecognised: the same file converts through `open_source`, and a probe
+/// that says otherwise stops a person before they try.
 pub fn probe(d: &[u8]) -> Result<AudioInfo> {
+    if crate::media::container::mp4::is_mp4(d) {
+        return probe_mp4(d);
+    }
+    if crate::media::container::mkv::is_mkv(d) {
+        return err(
+            "mka: this is a Matroska file; its track is converted by the audio route, and this \
+             probe describes only the formats it can name from a header without the container",
+        );
+    }
     match detect(d) {
         Some(Format::Flac) => {
             let si = flac::stream_info(d)?;
@@ -152,9 +167,34 @@ pub fn probe(d: &[u8]) -> Result<AudioInfo> {
                            frames: Some(i.samples_per_channel) })
         }
         Some(Format::OggVorbis) => vorbis::probe(d),
-        Some(Format::M4a) => err("m4a: no audio-only MP4 is recognised here yet; the video path demuxes MP4"),
+        Some(Format::M4a) => probe_mp4(d),
         None => err("unrecognized audio format"),
     }
+}
+
+fn probe_mp4(d: &[u8]) -> Result<AudioInfo> {
+    let codec = first_track(d)?
+        .ok_or_else(|| MediaError("m4a: the container has no audio track".to_string()))?;
+    let t = crate::media::container::mp4::audio_tracks(d)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| MediaError("m4a: the container has no audio track".to_string()))?;
+    let bits = match codec {
+        TrackCodec::Pcm { bytes, .. } => (bytes * 8) as u8,
+        _ => 16,
+    };
+    // A compressed track states no frame count in its table, and this probe
+    // does not decode to find one: None says the length is unknown rather than
+    // reporting a number that was not read.
+    let frames = match codec {
+        TrackCodec::Pcm { bytes, .. } => {
+            let nch = t.channels.max(1) as u64;
+            let total: u64 = t.packets.iter().map(|&(_, l)| l as u64).sum();
+            Some(total / (bytes as u64 * nch))
+        }
+        _ => None,
+    };
+    Ok(AudioInfo { format: Format::M4a, sample_rate: t.sample_rate, channels: t.channels, bits, frames })
 }
 
 pub fn encode(a: &AudioBuffer, f: Format) -> Result<Vec<u8>> {
@@ -499,3 +539,35 @@ pub fn convert_file_range(
 }
 
 pub fn convert_file(inp: &str, out: &str) -> Result<()> { convert_file_range(inp, out, None, None, None) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a_tone(sample_rate: u32, channels: u16) -> AudioBuffer {
+        let frames = 4_800usize;
+        let samples: Vec<i32> = (0..frames * channels as usize)
+            .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i32)
+            .collect();
+        int_block(sample_rate, channels, 16, samples).expect("a block")
+    }
+
+    #[test]
+    fn an_m4a_is_described_from_its_track_rather_than_refused() {
+        let b = a_tone(48_000, 2);
+        let m4a = encode_m4a(&b, 128_000).expect("an m4a");
+        let i = probe(&m4a).expect("the file the audio route converts is described, not refused");
+        assert_eq!(i.format, Format::M4a);
+        assert_eq!(i.sample_rate, 48_000);
+        assert_eq!(i.channels, 2);
+        assert_eq!(i.bits, 16);
+    }
+
+    #[test]
+    fn a_matroska_file_says_it_is_matroska_instead_of_unrecognised() {
+        let mut mka = vec![0x1A, 0x45, 0xDF, 0xA3];
+        mka.extend_from_slice(&[0u8; 64]);
+        let e = probe(&mka).unwrap_err();
+        assert!(e.to_string().contains("Matroska"), "{}", e);
+    }
+}
