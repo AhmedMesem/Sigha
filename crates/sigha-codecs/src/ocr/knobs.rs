@@ -1,8 +1,14 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effect {
-    
+    /// A knob that changes what this crate computes or what the model reads, so
+    /// a number taken with it is not comparable to a number taken without it. A
+    /// release build refuses an undocumented one: an answer a person can change
+    /// by setting a variable is not the program's answer. This class outranks
+    /// the one below, because a knob that changes the output changes the answer
+    /// whether or not it also prints something.
     Numbers,
-    
+    /// A knob that only prints, times or dumps something. It cannot change the
+    /// answer, so it is allowed wherever it is useful.
     Diagnostics,
 }
 
@@ -58,8 +64,8 @@ pub const KNOBS: &[Knob] = &[
         what: "print the top-5 logits every 8 steps" },
     Knob { name: "RUTRIX_OUT", effect: Effect::Diagnostics, documented: false,
         what: "write the generated text to this path as it grows" },
-    Knob { name: "RUTRIX_NO_SYS", effect: Effect::Diagnostics, documented: false,
-        what: "drop the system prompt" },
+    Knob { name: "RUTRIX_NO_SYS", effect: Effect::Numbers, documented: false,
+        what: "drop the system prompt, which changes what the model reads and so what it answers" },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,6 +133,26 @@ pub fn check_with(debug: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_knob_that_changes_the_answer_is_refused_in_a_release_build() {
+        // It drops the system prompt, so the model reads a different input and
+        // says a different thing. A number taken with it is not comparable to a
+        // number taken without it, which is the rule the Numbers class exists
+        // for; printing is not what it does.
+        assert_eq!(verdict("RUTRIX_NO_SYS", true), Verdict::RefusedUndocumented);
+    }
+
+    #[test]
+    fn a_knob_that_only_prints_stays_allowed_in_a_release_build() {
+        assert_eq!(verdict("RUTRIX_PROFILE", true), Verdict::Allowed);
+        assert_eq!(verdict("RUTRIX_TOP", true), Verdict::Allowed);
+    }
 }
 
 pub fn announcement() -> Option<String> {
