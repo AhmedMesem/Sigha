@@ -3,11 +3,6 @@ use crate::wui::theme::Rgba;
 
 /// The icon design grid, in points: the box every icon's geometry is drawn in.
 pub const GRID: f32 = Step::Medium.points();
-pub const STROKE: f32 = 1.5;
-
-pub const STROKE_12: f32 = 1.25;
-pub const STROKE_16: f32 = 1.5;
-pub const STROKE_24: f32 = 2.0;
 
 /// The raster size in device pixels for an icon asked for as a step.
 ///
@@ -21,19 +16,16 @@ pub fn dev_px(step: Step, scale: Scale) -> u32 {
 
 /// The stroke width for an icon drawn at `dev` device pixels.
 ///
-/// The thresholds are the ladder's own steps rather than numbers: the stroke
-/// thins at the smallest rasters because a 1.5 pixel line at 12 pixels eats the
-/// shape it outlines. This reads the drawn size after the scale, so a 16 point
-/// icon at a scale of 1.5 is 24 pixels and takes the 24 pixel stroke.
+/// One rule for every icon at every size, and always a whole number of pixels:
+/// the grid is 16, so the stroke is the drawn size over the grid, rounded, and
+/// never below one. 12 and 16 take one pixel, 24 takes two, 48 takes three.
+///
+/// It used to be three constants chosen by thresholds, 1.25 at 12, 1.5 at 16
+/// and 2.0 at 24. A 1.25 pixel stroke cannot land on a pixel: every edge is
+/// covered by a fraction of itself, which is why the twelve pixel shapes were
+/// lumpy rather than thin.
 pub fn stroke_for(dev: u32) -> f32 {
-    let dev = dev as f32;
-    if dev <= Step::Base.points() {
-        STROKE_12
-    } else if dev <= Step::Medium.points() {
-        STROKE_16
-    } else {
-        STROKE_24
-    }
+    (dev as f32 / GRID).round().max(1.0)
 }
 
 pub type Poly = Vec<(f32, f32)>;
@@ -74,7 +66,7 @@ pub fn ring(cx: f32, cy: f32, r: f32, w: f32, n: usize) -> Vec<Poly> {
 }
 
 pub fn search() -> Vec<Poly> {
-    search_w(STROKE)
+    search_w(stroke_for(GRID as u32))
 }
 
 pub fn search_w(w: f32) -> Vec<Poly> {
@@ -534,16 +526,21 @@ pub fn mark_dev(dev: u32) -> Vec<Poly> {
 /// the files view is drawn as.
 pub fn bars_dev(dev: u32, w: f32) -> Vec<Poly> {
     let s = dev as f32;
-    let bar = (s * 0.125).round().max(1.0);
-    let full = s - (s * 0.25).round() * 2.0;
+    // One stroke thick, like every other line in the set: at 12 that is a
+    // single row per bar with two rows of field between them, which is what
+    // makes three bars read as three at the smallest size. It used to be a
+    // thickness of its own, 2 at 12, so the bars filled five of the nine rows
+    // they sat in and the gaps came out uneven.
+    let bar = w;
+    let full = s - (s * 0.125).round() * 2.0;
     let short = full * 0.72;
-    let x = (s * 0.25).round() + 0.5;
+    let x = (s * 0.125).round() + 0.5;
     let step = (s * 0.25).round();
     let y0 = s * 0.5 - 0.5 - step;
     let mut out = Vec::new();
     for (i, bw) in [full, full, short].iter().enumerate() {
         let y = y0 + i as f32 * step;
-        out.extend(stroke(&[(x, y), (x + bw, y)], bar.max(w * 0.6)));
+        out.extend(stroke(&[(x, y), (x + bw, y)], bar));
     }
     out
 }
@@ -588,10 +585,12 @@ pub fn tabs_dev(dev: u32, _w: f32) -> Vec<Poly> {
 pub fn ring_dev(dev: u32, w: f32) -> Vec<Poly> {
     let s = dev as f32;
     let c = s * 0.5 - 0.5;
-    // 0.35 of the box is the width the bars occupy, so the ring carries the
-    // same weight as the three glyphs it is drawn beside. It was 0.25, which
-    // is a diameter of 8 at 16 and read underweight on the rail.
-    let r_mid = s * 0.35;
+    // A closed shape reads heavier than three open lines at the same ink, so
+    // the ring is drawn smaller than the box: 0.30 of it, which keeps its ink
+    // under the bars' now that both are one whole pixel thick. It was 0.25,
+    // which is a diameter of 8 at 16 and read underweight, then 0.35, which
+    // read over it once the stroke stopped being a fraction.
+    let r_mid = s * 0.30;
     ring(c, c, r_mid, w, 64)
 }
 
@@ -784,7 +783,7 @@ mod rail_mask_tests {
 
 #[cfg(test)]
 mod scale_tests {
-    use super::{dev_px, stroke_for, GRID, STROKE_12, STROKE_16, STROKE_24};
+    use super::{dev_px, stroke_for, GRID};
     use crate::base::scale::{Scale, Step};
 
     #[test]
@@ -795,13 +794,23 @@ mod scale_tests {
         assert_eq!(dev_px(Step::Medium, one), 16);
         assert_eq!(dev_px(Step::Medium, half), 24);
         assert_eq!(dev_px(Step::XXLarge, one), 48);
-        // The stroke is picked from the raster the scale produced, not from the
-        // step: the same Medium icon takes the 16 pixel stroke at 1.0 and the 24
-        // pixel one at 1.5.
-        assert_eq!(stroke_for(dev_px(Step::Base, one)), STROKE_12);
-        assert_eq!(stroke_for(dev_px(Step::Medium, one)), STROKE_16);
-        assert_eq!(stroke_for(dev_px(Step::Medium, half)), STROKE_24);
+        // One rule, read from the raster the scale produced rather than from the
+        // step: the same Medium icon takes one pixel at 1.0 and two at 1.5.
+        assert_eq!(stroke_for(dev_px(Step::Base, one)), 1.0);
+        assert_eq!(stroke_for(dev_px(Step::Medium, one)), 1.0);
+        assert_eq!(stroke_for(dev_px(Step::Medium, half)), 2.0);
+        assert_eq!(stroke_for(dev_px(Step::XXLarge, one)), 3.0);
         assert_eq!(GRID, 16.0);
     }
 
+    // The one thing the stroke must never be is a fraction: a width that does
+    // not land on a pixel is covered by a fraction of itself on every edge.
+    #[test]
+    fn every_stroke_is_a_whole_number_of_pixels_and_never_zero() {
+        for dev in 1..=96u32 {
+            let w = stroke_for(dev);
+            assert!(w >= 1.0, "a {dev} pixel icon asked for a {w} pixel stroke");
+            assert_eq!(w, w.round(), "a {dev} pixel icon asked for a {w} pixel stroke");
+        }
+    }
 }
