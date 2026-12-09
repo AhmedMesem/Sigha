@@ -1,0 +1,501 @@
+name: release
+
+# What a tag ships, and how far each of the six is from working:
+#
+#   .tar.gz   linux    the binary at the root of the archive          works
+#   .deb      linux    /usr/bin/sigha, icons, desktop entry           works
+#   .rpm      linux    the same payload, written by rpmbuild          works
+#   .AppImage linux    the same payload, written by appimagetool      works
+#   .exe      windows  NOT READY. The tree does not compile for a Windows target.
+#                      Measured on 77f3d89, from Linux, with
+#                      `cargo check --release --offline -p sigha-cli --target x86_64-pc-windows-gnu`:
+#                      12 errors, every one in the Windows arm -
+#                        - 2 dangling `#[cfg(all(windows, test))]` attributes with nothing
+#                          after them: src/wui/win32.rs:653, src/wui/win_clip.rs:110
+#                        - 6 `extern "system"` blocks that edition 2024 wants marked
+#                          `unsafe`: src/util.rs:932, src/vk/ffi.rs:731,
+#                          src/gfx_cpu.rs:194 and :201, src/wui/wake.rs:115 and :124
+#                        - Unix-only code reached on Windows: `super::pty` in
+#                          src/wui/term.rs:11, `std::os::unix` in src/wui/demo.rs:4460 and
+#                          src/wui/term.rs:64, `wui::x11` in src/wui/demo.rs
+#                      The windows job below builds, and fails the job with that reason,
+#                      rather than attaching an exe that was never linked.
+#   .dmg      macos    UNMEASURED. Nothing on the Linux side can build for macOS, and the
+#                      app is not known to link there either: verify.yml marks its macOS
+#                      `cargo check -p sigha-cli` continue-on-error. The job below bundles
+#                      and signs a dmg when the build produced an app, and fails with the
+#                      reason when it did not.
+#
+# The repository is private. Nothing here assumes a public repository: the release is
+# created and filled with the job's own token, and the only outside download is
+# appimagetool, which is a public URL and needs no token. Two consequences worth knowing:
+# release assets can only be downloaded by someone signed in with access to this
+# repository, and these runner minutes are billed to the account.
+#
+# NOTICE is a licence obligation of every artifact, not a repository nicety: item 1 in it
+# is data compiled into the binary (crates/sigha-base/src/std14_widths.rs), and items 2
+# and 3 are test fixtures that do not ship. It goes inside the deb, the rpm, the AppImage
+# and the app bundle, and beside the binary in the tar. An exe cannot carry a text file,
+# so the windows job attaches the notice as its own asset next to the exe.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'tag to build, e.g. v0.1.0 (default: the ref this was dispatched on)'
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # create the release and upload its assets
+
+env:
+  CARGO_TERM_COLOR: always
+  # The manifests declare rust-version = "1.100", so a runner with an older rust
+  # refuses by name rather than failing somewhere inside the build. Pin the floor.
+  RUST_VERSION: '1.100'
+
+jobs:
+  meta:
+    name: tag, version, release
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: the tag names a version, and the manifests agree with it
+        id: tag
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag || github.ref_name }}'
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error::the tag '$tag' does not start with v<digit>; this workflow only builds release tags"; exit 1 ;;
+          esac
+          version="${tag#v}"
+          manifest="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ "$version" != "$manifest" ]; then
+            echo "::error::tag $tag says $version but Cargo.toml says $manifest; one of them is wrong and the assets would be named after the wrong one"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: create the release if the tag has none
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag='${{ steps.tag.outputs.tag }}'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists; assets are added to it"
+          else
+            gh release create "$tag" --title "$tag" --generate-notes
+          fi
+
+  test:
+    name: every target and the workspace suite
+    needs: meta
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          rustc --version
+          cargo --version
+
+      # Every target the tree holds, the harness instruments and the examples included:
+      # CI can only run what is committed, so nothing is pulled in from outside.
+      - name: build every target in the tree
+        run: cargo build --release --offline --locked --workspace --all-targets
+
+      # Nothing under tests/ needs a device. Checked on 77f3d89 with
+      # `rg -n 'SIGHA_BACKEND|vulkan' tests/`, which finds nothing; tests/vk_free_list.rs
+      # tests the allocator's free list against a bitmap and says in its own header that
+      # it needs no device and no driver. So the suite runs here in full, with no filter
+      # and nothing excluded, and a red result here is the code's, not the runner's.
+      - name: the workspace suite, as three numbers
+        run: |
+          set -euo pipefail
+          cargo test --release --offline --locked --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          # AGENTS.md: passed, failed and skipped, from one workspace run. These are the
+          # totals of that one run's per-binary result lines, not a sum of per-package runs.
+          passed=0 failed=0 skipped=0
+          while read -r p f s; do passed=$((passed+p)); failed=$((failed+f)); skipped=$((skipped+s)); done < <(
+            awk '/^test result:/ {print $4, $6, $8}' "$RUNNER_TEMP/suite.log"
+          )
+          echo "passed $passed, failed $failed, skipped $skipped"
+          echo "### suite: passed $passed, failed $failed, skipped $skipped" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::$failed tests failed"
+            exit 1
+          fi
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::zero tests passed: a green tick over nothing is not a suite"
+            exit 1
+          fi
+
+      # The one target in the tree that needs a device is examples/backend_diff.rs: it runs
+      # the binary twice, once pinned to the CPU backend and once to Vulkan, and compares
+      # the two pictures. It is built above by --all-targets, but cargo test does not run
+      # examples, so the suite neither runs it nor needs a device for it.
+      #
+      # Off by default, because a hosted runner has no GPU. It does run on a software
+      # Vulkan implementation: measured on 77f3d89 on a machine with Mesa 23.2.1 llvmpipe
+      # (the mesa-vulkan-drivers package) it finished in 7 s with exit 0 - cpu 3548 partial
+      # pixels in 222 levels against vulkan 3582, 2588 of 540000 pixels differing. The
+      # example starts its own Xvfb when there is no display, so a runner needs xvfb and
+      # mesa-vulkan-drivers and nothing else. It prints those counts and exits 0: it is a
+      # report, not a threshold, so it cannot fail for a pixel count.
+      # Turn it on with a repository variable RUN_BACKEND_DIFF=1.
+      - name: the CPU-against-Vulkan comparison (opt-in, needs no GPU but needs lavapipe)
+        if: vars.RUN_BACKEND_DIFF == '1'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers
+          cargo run --release --offline --locked --example backend_diff -- "$RUNNER_TEMP/backend-diff" 900x600
+          ls -l "$RUNNER_TEMP/backend-diff"
+
+  linux:
+    name: linux x86_64 (.tar.gz, .deb, .rpm, .AppImage)
+    needs: [meta, test]
+    runs-on: ubuntu-22.04   # glibc 2.35, which is the floor the .deb declares in Depends
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          rustc --version
+          cargo --version
+
+      - name: build
+        run: cargo build --release --offline --locked -p sigha-cli
+
+      - name: the binary is the program, not a stub
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          ./target/release/sigha --version
+          if [ "$(./target/release/sigha --version)" != "sigha $version" ]; then
+            echo "::error::the binary reports a different version than the tag; the release would be labelled wrong"
+            exit 1
+          fi
+          ./target/release/sigha --matrix | head -3
+          ./target/release/sigha assets/icons/hicolor/256x256/apps/sigha.png "$RUNNER_TEMP/smoke.jpg"
+          test -s "$RUNNER_TEMP/smoke.jpg"
+
+      - name: stage the payload once, so the four packages cannot disagree
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          mkdir -p dist
+          install -m 755 target/release/sigha "dist/sigha"
+          # every artifact carries NOTICE: item 1 of it is data compiled into this binary
+          install -m 644 NOTICE dist/NOTICE
+          cat > dist/sigha.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Sigha
+          Comment=Offline file converter: pictures, documents, PDF, OCR, meshes, audio and video
+          Exec=sigha
+          Icon=sigha
+          Terminal=false
+          Categories=Graphics;Utility;
+          EOF
+          sed -i 's/^          //' dist/sigha.desktop
+
+      - name: tar.gz with the binary at the root of the archive
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          # -C into the staging directory so the archive holds `sigha`, not `sigha/sigha`.
+          # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
+          # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
+          # own working files are not part of it.
+          tar --owner=0 --group=0 --numeric-owner -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE
+          tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
+
+      - name: .deb
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          root="$RUNNER_TEMP/debroot"
+          mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/sigha"
+          install -m 755 dist/sigha "$root/usr/bin/sigha"
+          install -m 644 dist/sigha.desktop "$root/usr/share/applications/sigha.desktop"
+          install -m 644 LICENSE "$root/usr/share/doc/sigha/copyright"
+          install -m 644 NOTICE "$root/usr/share/doc/sigha/NOTICE"
+          for s in 16x16 32x32 64x64 128x128 256x256; do
+            install -d "$root/usr/share/icons/hicolor/$s/apps"
+            install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$root/usr/share/icons/hicolor/$s/apps/sigha.png"
+          done
+          size="$(du -sk --exclude=DEBIAN "$root" | cut -f1)"
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: sigha
+          Version: $version
+          Architecture: amd64
+          Maintainer: ahmed mesem <54547158+AhmedMesem@users.noreply.github.com>
+          Installed-Size: $size
+          Section: graphics
+          Priority: optional
+          Depends: libc6 (>= 2.35), libgcc-s1
+          Description: offline file converter with Arabic support
+           Sigha converts pictures, documents, PDF, meshes, audio and video on the
+           machine it runs on, with Arabic as a first-class language. The window needs
+           a Wayland or X11 session; the command line works without one.
+          EOF
+          sed -i 's/^          //' "$root/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$root" "dist/sigha_${version}_amd64.deb"
+          dpkg-deb --info "dist/sigha_${version}_amd64.deb"
+          dpkg-deb --contents "dist/sigha_${version}_amd64.deb"
+
+      - name: .rpm
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm
+          top="$PWD/rpmtop"
+          mkdir -p "$top/SPECS"
+          cat > "$top/SPECS/sigha.spec" <<EOF
+          Name:           sigha
+          Version:        $version
+          Release:        1
+          Summary:        Offline file converter with Arabic support
+          License:        MIT
+          BuildArch:      x86_64
+          AutoReqProv:    no
+          %define _build_id_links none
+          %define debug_package %{nil}
+          # no post-install pass: cargo already stripped the binary, and the brp scripts
+          # are the one part of a build that reaches outside the buildroot
+          %define __os_install_post %{nil}
+          %description
+          Sigha converts pictures, documents, PDF, meshes, audio and video on the
+          machine it runs on, with Arabic as a first-class language. The window needs
+          a Wayland or X11 session; the command line works without one.
+          %prep
+          %install
+          install -d %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/doc/sigha
+          install -m 755 $PWD/dist/sigha %{buildroot}/usr/bin/sigha
+          install -m 644 $PWD/dist/sigha.desktop %{buildroot}/usr/share/applications/sigha.desktop
+          install -m 644 $PWD/LICENSE %{buildroot}/usr/share/doc/sigha/copyright
+          install -m 644 $PWD/NOTICE %{buildroot}/usr/share/doc/sigha/NOTICE
+          for s in 16x16 32x32 64x64 128x128 256x256; do
+            install -d %{buildroot}/usr/share/icons/hicolor/\$s/apps
+            install -m 644 $PWD/assets/icons/hicolor/\$s/apps/sigha.png %{buildroot}/usr/share/icons/hicolor/\$s/apps/sigha.png
+          done
+          %files
+          /usr/bin/sigha
+          /usr/share/applications/sigha.desktop
+          /usr/share/icons/hicolor/*/apps/sigha.png
+          /usr/share/doc/sigha/copyright
+          /usr/share/doc/sigha/NOTICE
+          EOF
+          sed -i 's/^          //' "$top/SPECS/sigha.spec"
+          rpmbuild -bb --define "_topdir $top" "$top/SPECS/sigha.spec"
+          cp "$top"/RPMS/x86_64/sigha-"$version"-1.x86_64.rpm dist/
+          rpm -qplv "dist/sigha-$version-1.x86_64.rpm"
+          # the payload must be the binary that was smoke-tested, not something else.
+          # --dump prints: path size mtime digest mode owner group ..., so the digest is $4
+          rpm -qp --dump "dist/sigha-$version-1.x86_64.rpm" | awk '$1=="/usr/bin/sigha"{print $4}' > "$RUNNER_TEMP/rpm.sha"
+          sha256sum dist/sigha | cut -d' ' -f1 > "$RUNNER_TEMP/dist.sha"
+          if ! cmp -s "$RUNNER_TEMP/rpm.sha" "$RUNNER_TEMP/dist.sha"; then
+            echo "::error::the binary inside the rpm is not the binary that was tested"
+            exit 1
+          fi
+
+      - name: .AppImage
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          # appimagetool is a public download and needs no token. --appimage-extract-and-run
+          # avoids depending on libfuse2 being installed on the runner.
+          curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          appdir="$RUNNER_TEMP/AppDir"
+          rm -rf "$appdir"
+          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
+          install -m 755 dist/sigha "$appdir/usr/bin/sigha"
+          install -m 644 dist/sigha.desktop "$appdir/sigha.desktop"
+          install -m 644 dist/sigha.desktop "$appdir/usr/share/applications/sigha.desktop"
+          install -d "$appdir/usr/share/doc/sigha"
+          install -m 644 NOTICE "$appdir/usr/share/doc/sigha/NOTICE"
+          for s in 16x16 32x32 64x64 128x128 256x256; do
+            install -d "$appdir/usr/share/icons/hicolor/$s/apps"
+            install -m 644 "assets/icons/hicolor/$s/apps/sigha.png" "$appdir/usr/share/icons/hicolor/$s/apps/sigha.png"
+          done
+          install -m 644 assets/icons/hicolor/256x256/apps/sigha.png "$appdir/sigha.png"
+          ln -s usr/bin/sigha "$appdir/AppRun"
+          desktop-file-validate "$appdir/sigha.desktop"
+          ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run --no-appstream \
+            "$appdir" "dist/sigha-$version-x86_64.AppImage"
+          # a package that was written but does not start is worse than none: run it
+          "./dist/sigha-$version-x86_64.AppImage" --appimage-extract-and-run --version
+
+      - name: checksums
+        run: |
+          cd dist
+          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag='${{ needs.meta.outputs.tag }}'
+          gh release upload "$tag" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/SHA256SUMS --clobber
+
+  windows:
+    name: windows (.exe) - not ready, see the comment at the top of this file
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+
+      - name: toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          rustup default $env:RUST_VERSION
+          rustc --version
+          cargo --version
+
+      # This step is expected to fail today, and that is the point: it is the measurement
+      # the comment at the top of this file records. continue-on-error keeps the failure
+      # readable and lets the step below say what is missing in one sentence.
+      - name: build the exe (expected to fail until the Windows arm compiles)
+        id: build
+        continue-on-error: true
+        shell: pwsh
+        run: cargo build --release --offline --locked -p sigha-cli
+
+      - name: refuse to attach an exe that does not exist
+        if: steps.build.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Output "::error::no .exe was attached. The tree does not compile for a Windows target: 12 errors, all in the Windows arm (2 dangling #[cfg(all(windows, test))] attributes, 6 extern blocks that edition 2024 wants marked unsafe, and Unix-only code reached on Windows: super::pty, std::os::unix and wui::x11). The measurement is in the comment at the top of .github/workflows/release.yml. Fix the arm, then this job publishes sigha.exe."
+          exit 1
+
+      - name: the exe starts and converts without a window
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\target\release\sigha.exe --version
+          .\target\release\sigha.exe --matrix | Select-Object -First 3
+          .\target\release\sigha.exe assets\icons\hicolor\256x256\apps\sigha.png "$env:RUNNER_TEMP\smoke.jpg"
+          if (-not (Test-Path "$env:RUNNER_TEMP\smoke.jpg")) { throw "no smoke.jpg was written" }
+
+      - name: attach to the release
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Copy-Item .\target\release\sigha.exe "sigha-${{ needs.meta.outputs.version }}-windows-x86_64.exe"
+          # an exe cannot carry a text file, so the notice ships beside it as its own asset
+          Copy-Item .\NOTICE "sigha-${{ needs.meta.outputs.version }}-NOTICE.txt"
+          gh release upload '${{ needs.meta.outputs.tag }}' "sigha-${{ needs.meta.outputs.version }}-windows-x86_64.exe" "sigha-${{ needs.meta.outputs.version }}-NOTICE.txt" --clobber
+
+  macos:
+    name: macos (.dmg) - unmeasured, see the comment at the top of this file
+    needs: meta
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          rustc --version
+          cargo --version
+
+      # Unmeasured: nothing on the Linux side can build for macOS. verify.yml marks its
+      # macOS `cargo check -p sigha-cli` continue-on-error, which says the app is not
+      # known to compile there yet, let alone link.
+      - name: 'build the app (may fail: the macOS arm is unproven)'
+        id: build
+        continue-on-error: true
+        run: cargo build --release --offline --locked -p sigha-cli
+
+      - name: refuse to publish a dmg that has no app in it
+        if: steps.build.outcome != 'success'
+        run: |
+          echo "::error::no .dmg was attached. The app did not build on macOS, so there is nothing to put in a bundle. This is unmeasured from the Linux side; the first thing to run is \`cargo build --release -p sigha-cli\` on a Mac and read the error."
+          exit 1
+
+      - name: bundle, sign ad-hoc, and make the dmg
+        if: steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          version='${{ needs.meta.outputs.version }}'
+          app="dist/Sigha.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          install -m 755 target/release/sigha "$app/Contents/MacOS/sigha"
+          install -m 644 NOTICE "$app/Contents/Resources/NOTICE"
+          # The bundle identifier is a placeholder: it is baked into the bundle, so change
+          # it here once, before the first dmg anyone keeps.
+          cat > "$app/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Sigha</string>
+            <key>CFBundleDisplayName</key><string>Sigha</string>
+            <key>CFBundleIdentifier</key><string>com.ahmedmesem.sigha</string>
+            <key>CFBundleExecutable</key><string>sigha</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+            <key>CFBundleVersion</key><string>__VERSION__</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          sed -i '' "s/__VERSION__/$version/g" "$app/Contents/Info.plist"
+          # ad-hoc signature: enough for the bundle to run locally, not a notarized build
+          codesign --force --deep --sign - "$app"
+          codesign --verify --verbose "$app"
+          hdiutil create -volname "Sigha $version" -srcfolder "$app" -ov -format UDZO "dist/sigha-$version-macos.dmg"
+          hdiutil verify "dist/sigha-$version-macos.dmg"
+
+      - name: attach to the release
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload '${{ needs.meta.outputs.tag }}' "dist/sigha-${{ needs.meta.outputs.version }}-macos.dmg" --clobber
