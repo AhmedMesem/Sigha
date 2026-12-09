@@ -12,6 +12,11 @@ pub struct Stats {
     pub codes: usize,
     
     pub unmapped: usize,
+
+    /// Glyphs the document itself declares carry no character. Counted apart
+    /// from `unmapped` because the remedy is different: there is no font to
+    /// fix, the producer dropped the text.
+    pub declared_empty: usize,
     
     pub empty_pages: usize,
     
@@ -53,8 +58,15 @@ impl Stats {
     /// Carries the numbers and no sentence, so each language builds its own.
     pub fn warnings(&self) -> Vec<Warning> {
         let mut v = Vec::new();
-        if self.fallback > 0 {
-            v.push(Warning::TextGuessed { guessed: self.fallback, total: self.codes });
+        // The same count readable() uses: a character the reader could not map
+        // is as unread as one it had to guess, and a warning that counted only
+        // the guesses reported a page with holes in its text as a clean read.
+        let guessed = self.unmapped.saturating_add(self.fallback);
+        if guessed > 0 {
+            v.push(Warning::TextGuessed { guessed, total: self.codes });
+        }
+        if self.declared_empty > 0 {
+            v.push(Warning::TextDeclaredEmpty { missing: self.declared_empty, total: self.codes });
         }
         // A page whose content stream was refused has no text and no reason to
         // show for it. The two causes read differently on purpose: one is a
@@ -76,7 +88,10 @@ impl Stats {
         if self.codes == 0 {
             0.0
         } else {
-            let guessed = self.unmapped.saturating_add(self.fallback);
+            let guessed = self
+                .unmapped
+                .saturating_add(self.fallback)
+                .saturating_add(self.declared_empty);
             self.codes.saturating_sub(guessed) as f64 / self.codes as f64
         }
     }
@@ -294,6 +309,9 @@ enum Cause {
     SymbolTieBreak,
     
     Reverse,
+
+    /// The document's own map says this glyph carries no character.
+    NoCharacter,
 }
 
 fn is_symbol_or_math(s: &str) -> bool {
@@ -584,6 +602,14 @@ impl Font {
         if let Some(cmap) = &self.to_unicode
             && let Some(s) = cmap.get(len, code)
         {
+            // A producer with no character for a glyph says so by mapping its
+            // code to U+0000. That is not a character: the page draws a glyph
+            // and the text has nothing to put there. Refusing it here puts the
+            // loss in the unmapped count, which is where the warning looks,
+            // instead of carrying a byte nothing can print into the text.
+            if s.chars().all(|c| c == '\u{0}') {
+                return Some((String::new(), Cause::NoCharacter));
+            }
             return Some((s.to_string(), Cause::Declared));
         }
         if self.two_byte {
@@ -1901,6 +1927,9 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         Cause::SymbolTieBreak => self.stats.symbol_tiebreak += 1,
                         Cause::Reverse => self.stats.reverse_mapped += 1,
                         Cause::Declared => {}
+                        // A declared-empty mapping carries no text, so the arm
+                        // above takes it and this one is never reached.
+                        Cause::NoCharacter => {}
                     }
                     
                     self.stats.chars += s.chars().count();
@@ -1918,6 +1947,9 @@ impl<'a, 'b> Extractor<'a, 'b> {
                         self.stats.replacement += s.chars().filter(|c| *c == '\u{FFFD}').count();
                         out.push(push_glyph_text(&s));
                     }
+                }
+                Some((_, Cause::NoCharacter)) => {
+                    self.stats.declared_empty += 1;
                 }
                 _ => {
                     
@@ -2110,8 +2142,11 @@ mod guessed_character_tests {
         assert!(stats.fallback > 0 && stats.codes > 0, "the fixture must guess");
         assert_eq!(
             stats.warnings(),
-            vec![Warning::TextGuessed { guessed: stats.fallback, total: stats.codes }],
-            "the warning carries the reader's own counts"
+            vec![Warning::TextGuessed {
+                guessed: stats.unmapped + stats.fallback,
+                total: stats.codes
+            }],
+            "the warning carries the reader's own counts, the same ones readable() uses"
         );
         let clean = pdf("BT /F1 12 Tf 1 0 0 1 72 700 Tm (ABC) Tj ET");
         let (_text, clean_stats) = extract_with_stats(&clean).expect("the page reads");
@@ -2134,6 +2169,37 @@ mod guessed_character_tests {
             stats.readable(),
             0.0,
             "every character here was guessed, so none of it was read"
+        );
+    }
+    #[test]
+    fn a_mapping_to_u_0000_is_the_producer_saying_it_has_no_character() {
+        // A producer with no character for a glyph maps its code to U+0000.
+        // Read as a character, that byte reaches the page as something nothing
+        // can print, and the loss lands where no warning looks.
+        let mut map = HashMap::new();
+        map.insert((2usize, 0x81u32), "\u{0}".to_string());
+        map.insert((2usize, 0x14u32), "\u{995}".to_string());
+        let font = Font {
+            two_byte: true,
+            codespace: Vec::new(),
+            cid_map: None,
+            cid_to_gid: None,
+            gid_to_unicode: None,
+            to_unicode: Some(CMap { map }),
+            encoding: Encoding::Simple,
+            widths: HashMap::new(),
+            default_width: 500.0,
+            base: None,
+        };
+        assert_eq!(
+            font.decode(0x81, 2),
+            Some((String::new(), Cause::NoCharacter)),
+            "U+0000 is the producer saying it has no character, not a character"
+        );
+        assert_eq!(
+            font.decode(0x14, 2).map(|(s, _)| s),
+            Some("\u{995}".to_string()),
+            "a mapping to a real character still reads"
         );
     }
 }

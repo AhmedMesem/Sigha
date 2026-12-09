@@ -26,6 +26,11 @@ pub enum Warning {
     /// the character found. Carries how many of how many, never a sentence.
     TextGuessed { guessed: usize, total: usize },
 
+    /// The document itself says some of its glyphs carry no character, so the
+    /// text is shorter than the page. Nothing was guessed here: the character
+    /// was never there to read, and the remedy is on the producer's side.
+    TextDeclaredEmpty { missing: usize, total: usize },
+
     /// Content streams that asked for more bytes than this reader will decode.
     /// The text on those pages may well be there if the limit were raised.
     StreamsOverLimit { count: usize },
@@ -76,6 +81,7 @@ mod container_note_tests {
         for w in [
             Warning::TextGuessed { guessed: 3, total: 3 },
             Warning::TextGuessed { guessed: 12, total: 40 },
+            Warning::TextDeclaredEmpty { missing: 12, total: 40 },
             Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 40 },
             Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
             Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 7 },
@@ -123,6 +129,9 @@ impl Warning {
             ),
             Warning::TextGuessed { guessed, total } => format!(
                 "in this document's text: {guessed} of {total} characters were guessed, because the font does not define them"
+            ),
+            Warning::TextDeclaredEmpty { missing, total } => format!(
+                "in this document's text: {missing} of {total} characters are missing, because the document itself says those glyphs carry no character"
             ),
             Warning::StreamsOverLimit { count: 1 } => "in this document's text: one content stream asks for more bytes than this reader will decode, so the text on that page may be missing".into(),
             Warning::StreamsDamaged { count: 1 } => "in this document's text: one content stream is damaged and could not be decoded, so the text on that page is lost".into(),
@@ -176,6 +185,15 @@ impl Warning {
             if let Some((g, t)) = rest.split_once(" of ") {
                 if let (Ok(guessed), Ok(total)) = (g.parse::<usize>(), t.parse::<usize>()) {
                     return Some(Warning::TextGuessed { guessed, total });
+                }
+            }
+        }
+        const TD_END: &str =
+            " characters are missing, because the document itself says those glyphs carry no character";
+        if let Some(rest) = s.strip_prefix(TQ).and_then(|r| r.strip_suffix(TD_END)) {
+            if let Some((m, t)) = rest.split_once(" of ") {
+                if let (Ok(missing), Ok(total)) = (m.parse::<usize>(), t.parse::<usize>()) {
+                    return Some(Warning::TextDeclaredEmpty { missing, total });
                 }
             }
         }
