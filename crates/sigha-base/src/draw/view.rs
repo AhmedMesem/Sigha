@@ -33,6 +33,47 @@ pub struct View {
     pub height: f64,
 }
 
+/// Pieces the dash walk may cut in one pass over a drawing.
+///
+/// A dashed line is cut once per pattern repeat, and the repeat is the file's
+/// pattern times its `$LTSCALE` times this view's scale: a 10-unit line at 800
+/// device units is 19 pieces at `$LTSCALE` 1, 18,857 at 1e-3, 1,885,619 at 1e-5
+/// (300 ms) and 188 million at 1e-7, which is an out-of-memory kill from a
+/// 250-byte file. Measured here, 262,144 pieces take about 40 ms, so this bounds
+/// one pass near that. When it runs out the rest of the segment is drawn as one
+/// solid quad: a document that opens with a note beats one that dies, and beats
+/// one that quietly loses half a line.
+const MAX_DASH_QUADS: usize = 262_144;
+
+/// What one pass may still cut, and how many segments the budget ran out on.
+struct DashBudget {
+    left: usize,
+    solid: usize,
+}
+
+impl DashBudget {
+    fn new() -> DashBudget {
+        DashBudget { left: MAX_DASH_QUADS, solid: 0 }
+    }
+
+    /// The note for a pass that ran out, naming the limit and what it covered.
+    fn note(&self) -> Option<String> {
+        if self.solid == 0 {
+            return None;
+        }
+        Some(match self.solid {
+            1 => format!(
+                "the dash walk reached its budget of {} pieces; one segment past it is drawn as one solid quad",
+                MAX_DASH_QUADS
+            ),
+            n => format!(
+                "the dash walk reached its budget of {} pieces; {} segments past it are drawn as one solid quad each",
+                MAX_DASH_QUADS, n
+            ),
+        })
+    }
+}
+
 impl View {
     /// A view that puts `extents` in the middle of a window, with a margin in
     /// pixels, at the largest scale that fits both axes.
@@ -181,6 +222,20 @@ impl View {
     /// both draw at the floor - the difference between them is what the loss table
     /// says, not what the page shows.
     pub fn strokes_weighted(&self, drawing: &Drawing, floor_px: f64) -> Vec<(u16, Color, [Point2; 4])> {
+        self.strokes_weighted_noting(drawing, floor_px, &mut Vec::new())
+    }
+
+    /// The same quads, and a note in `notes` when the dash walk ran out of budget.
+    ///
+    /// The note names the limit and how many segments it covered, so a caller with
+    /// somewhere to say it can: a page that silently stops cutting dashes is a page
+    /// that lies about the drawing.
+    pub fn strokes_weighted_noting(
+        &self,
+        drawing: &Drawing,
+        floor_px: f64,
+        notes: &mut Vec<String>,
+    ) -> Vec<(u16, Color, [Point2; 4])> {
         let scale = (self.to_screen([1.0, 0.0])[0] - self.to_screen([0.0, 0.0])[0]).abs();
         let per_metre = drawing.convention.unit.per_metre().unwrap_or(0.0);
         // The floor is the caller's, in the caller's own device unit: pixels for a
@@ -189,6 +244,7 @@ impl View {
         // size - that is what this replaced.
         let floor = floor_px;
         let mut out = Vec::new();
+        let mut budget = DashBudget::new();
         for (layer, color, g, mm, dash) in drawing.drawn_entities_weighted() {
             let width = match mm {
                 Some(mm) if per_metre > 0.0 => {
@@ -201,7 +257,10 @@ impl View {
             // view's device units per drawing unit. A file with no $LTSCALE reads
             // as 1.0, which is the format's own default and not a guess.
             let pat = dash.map(|p| dash_in_device(&p, drawing.linetype_scale * scale));
-            self.push_geometry(&mut out, layer, color, &g, width, pat.as_deref());
+            self.push_geometry(&mut out, layer, color, &g, width, pat.as_deref(), &mut budget);
+        }
+        if let Some(n) = budget.note() {
+            notes.push(n);
         }
         out
     }
@@ -214,6 +273,7 @@ impl View {
         g: &Geometry,
         width_px: f64,
         dash: Option<&[f64]>,
+        budget: &mut DashBudget,
     ) {
         let half = width_px / 2.0;
         {
@@ -224,16 +284,16 @@ impl View {
             let mut state = DashState::new();
             let mut qs: Vec<[Point2; 4]> = Vec::new();
             match g {
-                Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false, dash, &mut state),
+                Geometry::Line { a, b } => push_run(&mut qs, &[*a, *b], self, half, false, dash, &mut state, budget),
                 Geometry::Polyline { points, bulges, closed } => {
                     let runs = polyline_runs(points, bulges, *closed, self);
                     for run in runs {
-                        push_run(&mut qs, &run, self, half, false, dash, &mut state);
+                        push_run(&mut qs, &run, self, half, false, dash, &mut state, budget);
                     }
                 }
                 Geometry::Circle { center, radius } => {
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, 0.0, std::f64::consts::TAU, self);
-                    push_run(&mut qs, &pts, self, half, true, dash, &mut state);
+                    push_run(&mut qs, &pts, self, half, true, dash, &mut state, budget);
                 }
                 Geometry::Arc { center, radius, start_deg, end_deg } => {
                     let a = start_deg.to_radians();
@@ -242,7 +302,7 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, [*radius, 0.0], 1.0, a, sweep, self);
-                    push_run(&mut qs, &pts, self, half, false, dash, &mut state);
+                    push_run(&mut qs, &pts, self, half, false, dash, &mut state, budget);
                 }
                 Geometry::Ellipse { center, major_axis, ratio, start_rad, end_rad } => {
                     let mut sweep = end_rad - start_rad;
@@ -250,9 +310,9 @@ impl View {
                         sweep += std::f64::consts::TAU;
                     }
                     let pts = ellipse_points(*center, *major_axis, *ratio, *start_rad, sweep, self);
-                    push_run(&mut qs, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9, dash, &mut state);
+                    push_run(&mut qs, &pts, self, half, (sweep - std::f64::consts::TAU).abs() < 1e-9, dash, &mut state, budget);
                 }
-                Geometry::Spline { points, .. } => push_run(&mut qs, points, self, half, false, dash, &mut state),
+                Geometry::Spline { points, .. } => push_run(&mut qs, points, self, half, false, dash, &mut state, budget),
                 // A point, a text item, a fill and a dimension are not lines; the
                 // view census counts them so the window can say what it is missing.
                 Geometry::Point { .. }
@@ -280,6 +340,7 @@ fn push_run(
     close: bool,
     dash: Option<&[f64]>,
     state: &mut DashState,
+    budget: &mut DashBudget,
 ) {
     if pts.len() < 2 {
         return;
@@ -290,7 +351,7 @@ fn push_run(
     for i in 0..n {
         let Some(next_world) = pts.get((i + 1) % pts.len()).copied() else { continue };
         let next = view.to_screen(next_world);
-        push_segment(out, prev, next, half, dash, state);
+        push_segment(out, prev, next, half, dash, state, budget);
         prev = next;
     }
 }
@@ -311,6 +372,7 @@ fn push_segment(
     half: f64,
     dash: Option<&[f64]>,
     state: &mut DashState,
+    budget: &mut DashBudget,
 ) {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
@@ -333,6 +395,14 @@ fn push_segment(
     }
     let mut t = 0.0;
     while t < len {
+        if budget.left == 0 {
+            // The budget is spent: the rest of this segment is one quad, so the
+            // line stays where the file puts it and the pass still terminates.
+            let from = [a[0] + ux * t, a[1] + uy * t];
+            push_quad(out, from, b, half);
+            budget.solid += 1;
+            return;
+        }
         if state.left <= 0.0 {
             state.idx = (state.idx + 1) % elements.len();
             state.left = elements[state.idx].0;
@@ -342,6 +412,7 @@ fn push_segment(
             let from = [a[0] + ux * t, a[1] + uy * t];
             let to = [a[0] + ux * (t + step), a[1] + uy * (t + step)];
             push_quad(out, from, to, half);
+            budget.left -= 1;
         }
         t += step;
         state.left -= step;

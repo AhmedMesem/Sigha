@@ -713,3 +713,26 @@ fn a_linetype_scale_on_the_entity_multiplies_only_that_entity_s_dashes() {
     assert_eq!(all.iter().filter(|p| (p.1 - 40.0).abs() < 1e-9).count(), 13, "the plain line's dashes");
     assert_eq!(all.iter().filter(|p| (p.1 - 20.0).abs() < 1e-9).count(), 1, "the plain line's last dash, cut");
 }
+
+#[test]
+fn a_dash_pattern_far_too_fine_to_draw_stops_at_the_budget_and_says_so() {
+    // `$LTSCALE` 1e-5 on this line is 1,885,619 pieces in 300 ms measured before
+    // the budget, and 1e-7 is 188 million, which was an out-of-memory kill from a
+    // 250-byte file. The pass stops at its budget, draws the rest of the segment
+    // as one solid quad, and says which limit it hit.
+    let entities = "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
+    let (d, _r) = read(&dashed_file("9\n$LTSCALE\n40\n1e-5\n", "", entities));
+    let mut notes = Vec::new();
+    let t = std::time::Instant::now();
+    let quads = dash_view().strokes_weighted_noting(&d, 1.0, &mut notes);
+    let took = t.elapsed();
+    assert!(quads.len() <= 262_145, "{} quads", quads.len());
+    assert!(took.as_secs() < 1, "the pass took {took:?}");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("262144"), "{}", notes[0]);
+    // Nothing is dropped: the last piece ends at the line's own end, so the quad
+    // that replaced the rest of the dashes still reaches the end of the segment.
+    let dashed = pieces(&quads, Some(layer_index(&d, "A-DASH")));
+    let last = dashed.last().expect("the line draws something");
+    assert!((last.0 + last.1 - 800.0).abs() < 1e-6, "the last piece ends at {} and not 800: {last:?}", last.0 + last.1);
+}
