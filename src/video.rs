@@ -392,9 +392,9 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
             let Some(a) = audio.first() else {
                 return Ok(Sound::None);
             };
-            // MP3 in a Matroska file is the same case as MP3 in an AVI: this
-            // build decodes it, so it is decoded and encoded again into AAC.
-            if a.codec_id == "A_MPEG/L3" {
+            // MP3 or MP2 in a Matroska file is the same case as MP3 in an AVI:
+            // this build decodes it, so it is decoded and encoded again into AAC.
+            if a.codec_id == "A_MPEG/L3" || a.codec_id == "A_MPEG/L2" {
                 return Ok(Sound::Reencode);
             }
             if a.codec_id != "A_AAC" {
@@ -1226,6 +1226,7 @@ fn carries_audio(container: &str, codec: &crate::codecs::media::audio::track::Tr
     let label = match codec {
         TrackCodec::Aac => "aac",
         TrackCodec::Mp3 => "mp3",
+        TrackCodec::Mp2 => "mp2",
         TrackCodec::Flac => "flac",
         TrackCodec::Pcm { .. } => "pcm",
         TrackCodec::Other(s) => {

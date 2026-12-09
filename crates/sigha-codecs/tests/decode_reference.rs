@@ -32,6 +32,8 @@ const MP2: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fi
 const MP3_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp3.reference.flac"));
 const VORBIS_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/vorbis.reference.flac"));
 const MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mp2.reference.flac"));
+const MKV_MP2: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mkv_mp2.mkv"));
+const MKV_MP2_REF: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/mkv_mp2.reference.flac"));
 
 fn ints(b: &audio::AudioBuffer) -> Vec<i32> {
     match &b.samples {
@@ -62,6 +64,28 @@ fn gap(ours: &audio::AudioBuffer, reference: &audio::AudioBuffer) -> Gap {
         }
     }
     g
+}
+
+/// Decode a container through the same entry the converter uses, which takes a
+/// path: the bytes go to a file named after this process, are read back as a
+/// source, and the source is drained into one buffer.
+fn drain_container(bytes: &[u8], ext: &str) -> audio::AudioBuffer {
+    let p = std::env::temp_dir().join(format!("sigha-ref-{}-{ext}.{ext}", std::process::id()));
+    std::fs::write(&p, bytes).expect("write the fixture out");
+    let mut src = audio::open_source(&p.to_string_lossy()).expect("open the container");
+    let f = src.format();
+    let nch = f.channels().max(1) as usize;
+    let mut all: Vec<i32> = Vec::new();
+    let mut block: Vec<i32> = Vec::new();
+    loop {
+        let n = src.read_block(&mut block, 4096).expect("read a block");
+        if n == 0 {
+            break;
+        }
+        all.extend_from_slice(&block[..n * nch]);
+    }
+    let _ = std::fs::remove_file(&p);
+    audio::int_block(f.sample_rate, f.channels(), f.source_bits, all).expect("one block")
 }
 
 fn compare(name: &str, ours: &audio::AudioBuffer, reference: &audio::AudioBuffer) {
@@ -116,6 +140,25 @@ fn mp2_decode_matches_the_reference() {
     compare("mp2", &ours, &reference);
 }
 
+/// MPEG-1 Layer II inside a Matroska file: the same decoder reached through a
+/// container instead of through a bare .mp2.
+///
+/// This is the fixture that pins the container side rather than the decoder:
+/// the file carries an H.264 video track as well as the A_MPEG/L2 sound track,
+/// so the path has to pick the sound track out of two, join its blocks into one
+/// run of frames, and apply the delay the container states. A branch that got
+/// any of those wrong would still decode and still play - it would be short, or
+/// late, or starting on a stray byte - and this comparison at zero offset is
+/// what refuses it. Measured on this fixture: 89375 samples, and 22157 of them
+/// one step from the reference (12092 above, 10065 below), the same symmetric
+/// last-bit spread the bare .mp2 fixture shows against the same reader.
+#[test]
+fn mkv_mp2_decodes_through_its_container() {
+    let ours = drain_container(MKV_MP2, "mkv");
+    let reference = audio::flac::decode(MKV_MP2_REF).expect("reference decode");
+    compare("mkv mp2", &ours, &reference);
+}
+
 #[test]
 fn vorbis_decode_matches_the_reference() {
     let ours = audio::vorbis::decode(VORBIS).expect("vorbis decode");
@@ -128,7 +171,12 @@ fn the_reference_is_not_silent() {
     // A reference of zeros would make the comparison above pass for a decoder
     // that returned nothing at all, so the expected samples have to carry
     // signal of their own.
-    for (name, bytes) in [("mp3", MP3_REF), ("vorbis", VORBIS_REF), ("mp2", MP2_REF)] {
+    for (name, bytes) in [
+        ("mp3", MP3_REF),
+        ("vorbis", VORBIS_REF),
+        ("mp2", MP2_REF),
+        ("mkv mp2", MKV_MP2_REF),
+    ] {
         let reference = audio::flac::decode(bytes).expect("reference decode");
         let peak = ints(&reference).iter().map(|v| v.abs()).max().unwrap_or(0);
         assert!(

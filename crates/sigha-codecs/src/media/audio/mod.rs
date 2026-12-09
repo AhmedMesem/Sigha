@@ -532,6 +532,7 @@ fn container_source(d: Vec<u8>) -> Result<Box<dyn Source>> {
         None => err("audio: the container has no audio track"),
         Some(TrackCodec::Aac) => Ok(Box::new(AacSource::from_bytes(d)?)),
         Some(TrackCodec::Mp3) => mp3_track_source(&d),
+        Some(TrackCodec::Mp2) => mp2_track_source(&d),
         Some(c) if c.is_lossless() => Ok(Box::new(track::TrackReader::new(d, &c)?)),
         Some(other) => err(other.undecoded()),
     }
@@ -544,6 +545,32 @@ fn mp3_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
     let nch = b.stream.channels().max(1) as usize;
     let mut s = int_samples(&b)?.to_vec();
     
+    if skip > 0 {
+        let drop = (skip as usize).saturating_mul(nch).min(s.len());
+        s.drain(..drop);
+    }
+    if let Some(n) = take {
+        s.truncate((n as usize).saturating_mul(nch).min(s.len()));
+    }
+    let frames = s.len() / nch;
+    let f = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
+        .with_total_frames(frames as u64);
+    Ok(Box::new(OwnedSource { f, s, pos: 0, nch }))
+}
+
+/// The sound track of a Matroska file whose audio is MPEG-1 Audio Layer II.
+///
+/// This is the MP3 path with a different decoder: the container's packets are
+/// concatenated into one run of frames, the decoder reads them, and the
+/// container's own delay is dropped from the front. Layer II has no bit
+/// reservoir and no frame dependency, so a run of frames out of Matroska
+/// blocks is the same bitstream a bare .mp2 file holds.
+fn mp2_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
+    let bytes = track::first_track_bytes(d)?;
+    let (skip, take) = track::first_track_edit(d)?;
+    let b = mp2::decode(&bytes)?;
+    let nch = b.stream.channels().max(1) as usize;
+    let mut s = int_samples(&b)?.to_vec();
     if skip > 0 {
         let drop = (skip as usize).saturating_mul(nch).min(s.len());
         s.drain(..drop);

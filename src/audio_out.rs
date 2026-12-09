@@ -47,8 +47,8 @@ pub fn convert(
             },
             format!(
                 "not implemented: .{in_ext} -> .{out_ext}: this build has no {} decoder, so nothing \
-                 was written. In Rust it decodes WAV, FLAC, MP3, Ogg Vorbis and AAC-LC (ADTS, \
-                 MP4/M4A/MKV).",
+                 was written. In Rust it decodes WAV, FLAC, MP3, MPEG-1 Layer II, Ogg Vorbis \
+                 and AAC-LC (ADTS, MP4/M4A/MKV).",
                 s.format
             ),
         ));
@@ -86,8 +86,8 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
     if let Some(codec) = crate::codecs::media::audio::undecoded_codec(e) {
         return gap(format!(
             "not implemented: .{in_ext} -> .{out_ext}: this build has no decoder for the {codec} \
-             audio track in this file, so nothing was written. It decodes AAC-LC and MP3 in \
-             MP4/M4A/MKV, and copies PCM and FLAC tracks in MKV."
+             audio track in this file, so nothing was written. It decodes AAC-LC, MP3 and \
+             MPEG-1 Layer II in MP4/M4A/MKV, and copies PCM and FLAC tracks in MKV."
         ));
     }
     if low.contains("no audio track") {
@@ -98,8 +98,9 @@ fn missing_decoder(e: &str, input: &str, in_ext: &str, out_ext: &str, from_kind:
     }
     if low.contains("is not aac") || low.contains("unrecognized") {
         return gap(format!(
-            "not implemented: .{in_ext} -> .{out_ext}: this build decodes AAC-LC and MP3 inside \
-             MP4/M4A/MKV and has no decoder for this track, so nothing was written ({e})."
+            "not implemented: .{in_ext} -> .{out_ext}: this build decodes AAC-LC, MP3 and MPEG-1 \
+             Layer II inside MP4/M4A/MKV and has no decoder for this track, so nothing was \
+             written ({e})."
         ));
     }
     Refusal::unreadable("audio", format!("{input}: {e}"))
