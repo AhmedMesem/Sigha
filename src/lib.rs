@@ -1438,17 +1438,33 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
             let mut layer_pages = 0usize;
             let mut ocr_pages = 0usize;
+            // Pages the reader called a scan and OCR could not take, and the
+            // reason the first run gave. They are named in the output rather
+            // than refused: a document is not refused over the pages that need
+            // OCR when the rest of it reads.
+            let mut needs_ocr: Vec<usize> = Vec::new();
+            let mut ocr_reason: Option<String> = None;
             let mut conf_sum = 0.0f32;
             let mut ocr_flags: Vec<ocr::FlaggedWord> = Vec::new();
             let mut reread_total = ocr::Reread::default();
 
+            // A page with any text of its own keeps it. `Absent` used to mean
+            // two different things - no text at all, and text shorter than
+            // PAGE_MIN_CHARS - and a title page with three words was read as a
+            // scan and sent to OCR, which is how a document whose every page
+            // reads came to be refused over its cover. The threshold still means
+            // "probably a scan" and is still reported, but it no longer decides
+            // that the page's text is thrown away.
             let use_layer = |t: &str| match forced {
                 Some(true) => false,
                 Some(false) => true,
-                None => !matches!(
-                    pdf_read::layer_verdict(t, &a.lang),
-                    pdf_read::LayerVerdict::Absent | pdf_read::LayerVerdict::Garbage
-                ),
+                None => {
+                    !t.trim().is_empty()
+                        && !matches!(
+                            pdf_read::layer_verdict(t, &a.lang),
+                            pdf_read::LayerVerdict::Garbage
+                        )
+                }
             };
 
             let mut p = from;
@@ -1466,6 +1482,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         if bad > 0 {
                             notes.push(format!(
                                 "page {p}: the text layer has {bad} character(s) that are not readable text; kept as it is"
+                            ));
+                        }
+                        let thin = t.chars().filter(|c| !c.is_whitespace()).count();
+                        if thin < pdf_read::PAGE_MIN_CHARS {
+                            notes.push(format!(
+                                "page {p}: the text layer has only {thin} character(s), so this page may be a scan; its text is kept as it is"
                             ));
                         }
                         if let pdf_read::LayerVerdict::WrongScript { wanted } =
@@ -1494,8 +1516,23 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
                 let first = run[0].0;
                 let last = run[run.len() - 1].0;
-                let r = ocr::ocr_pdf_file(&a.input, &ocr_opts, Some(first), Some(last))
-                    .map_err(|e| Refusal::tool_or(e, RefusalKind::Unreadable { kind: "pdf".into() }))?;
+                let r = match ocr::ocr_pdf_file(&a.input, &ocr_opts, Some(first), Some(last)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        // The `?` that used to be here turned a page that needs
+                        // OCR into a refusal of the whole document, and the
+                        // sentence it printed was about the OCR model rather
+                        // than about the page. The pages are recorded and the
+                        // run is skipped; what the document gets instead is
+                        // decided after the loop, in words about the document.
+                        for (page, _) in &run {
+                            needs_ocr.push(*page);
+                        }
+                        ocr_reason.get_or_insert(e);
+                        p = last + 1;
+                        continue;
+                    }
+                };
                 ocr_pages += r.pages;
                 conf_sum += r.mean_conf * r.pages as f32;
                 reread_total.tried += r.reread.tried;
@@ -1531,6 +1568,26 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 p = last + 1;
             }
 
+            if !needs_ocr.is_empty() {
+                let why = ocr_reason.unwrap_or_default();
+                if layer_pages == 0 {
+                    // Nothing read, so there is nothing to convert and an
+                    // honest refusal is the answer: it says the whole document
+                    // needs OCR and names the reason, instead of blaming one
+                    // page for a document that has no text layer anywhere.
+                    return Err(Refusal::tool_or(
+                        format!(
+                            "{}: every page needs OCR - no page of it carries text that can be read - and {why}",
+                            a.input
+                        ),
+                        RefusalKind::Unreadable { kind: "pdf".into() },
+                    ));
+                }
+                notes.push(format!(
+                    "{} need OCR and were not converted: {why}",
+                    pdf_read::pages_list(&needs_ocr)
+                ));
+            }
             let note = if ocr_pages > 0 && layer_pages > 0 {
                 format!(
                     "text layer {layer_pages} page(s), {}",

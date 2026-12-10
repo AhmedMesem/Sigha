@@ -874,6 +874,24 @@ pub enum LayerVerdict {
 
 pub const PAGE_MIN_CHARS: usize = 8;
 
+/// Page numbers as a sentence: "page 3", "pages 1 and 7", "pages 1, 7 and 12".
+///
+/// A document that converts some pages and cannot read others has to say which
+/// ones, because a count tells a person nothing they can act on: the number of
+/// the page is what they take to the scanner or to the installer.
+pub fn pages_list(pages: &[usize]) -> String {
+    match pages {
+        [] => String::new(),
+        [one] => format!("page {one}"),
+        [a, b] => format!("pages {a} and {b}"),
+        many => {
+            let head: Vec<String> =
+                many[..many.len() - 1].iter().map(|n| n.to_string()).collect();
+            format!("pages {} and {}", head.join(", "), many[many.len() - 1])
+        }
+    }
+}
+
 fn wanted_script(lang: &str) -> Option<(fn(char) -> bool, &'static str)> {
     let has = |code: &str| lang.split('+').any(|l| l.trim().eq_ignore_ascii_case(code));
     if has("ara") {
