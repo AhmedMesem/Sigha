@@ -11,6 +11,14 @@ A file generated from published data carries no header of its own, because a
 header there would be ours on someone else's data, and its item says what it was
 generated from.
 
+One item is missing from this list, and this paragraph is here so the gap is
+written down rather than looked for: the CA root bundle at
+crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem, 113 certificates taken
+from the bundle Mozilla publishes, is compiled into the binary. Its licence
+question is with the owner as of 2026-12-10 and is not settled by this file: the
+terms that bundle states are ones this tree's own test refuses to see in a
+notice, so the entry waits on that decision rather than on somebody writing it.
+
 1. Adobe core-font metrics
    File:    crates/sigha-base/src/std14_widths.rs
    Date added: 2026-12-08, in 834d72d
