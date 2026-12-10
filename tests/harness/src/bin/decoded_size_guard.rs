@@ -17,8 +17,23 @@ fn refuse(pictures: usize, width: usize, height: usize, what: &str) {
                 "the refusal must quote the dimensions, and it said: {m}"
             );
             assert!(
-                m.contains("512 MiB"),
-                "the refusal must quote the ceiling, and it said: {m}"
+                m.contains(&format!("{MAX_DECODED_BYTES} bytes")),
+                "the refusal must quote the ceiling in bytes, and it said: {m}"
+            );
+            // The two numbers must not read the same. At 641x481 the rounded
+            // figures were identical on both sides of the refusal, so the
+            // message said "need 512 MiB; the limit is 512 MiB" and told the
+            // reader nothing. The bytes are the pair that always differ, so the
+            // refusal states them and this checks that the one it states for the
+            // need is over the ceiling.
+            let need = m
+                .split(" need ")
+                .nth(1)
+                .and_then(|rest| rest.split(" bytes").next())
+                .and_then(|n| n.parse::<usize>().ok());
+            assert!(
+                need.is_some_and(|n| n > MAX_DECODED_BYTES),
+                "the refusal must state the bytes needed, over the ceiling, and it said: {m}"
             );
         }
     }

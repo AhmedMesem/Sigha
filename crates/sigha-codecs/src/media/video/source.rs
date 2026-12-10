@@ -31,7 +31,7 @@ pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Resul
     if needed > MAX_DECODED_BYTES {
         return Err(format!(
             "h264: this build holds a whole decoded stream in memory, and {pictures} pictures of \
-             {width}x{height} need {}; the limit is {}",
+             {width}x{height} need {needed} bytes ({}); the limit is {MAX_DECODED_BYTES} bytes ({})",
             mib(needed),
             mib(MAX_DECODED_BYTES)
         ));
@@ -292,8 +292,12 @@ impl Source {
     }
 }
 
+// Two decimals, and the byte count beside it, because a rounded figure cannot
+// say which side of the ceiling it is on: 641x481 needs 512.00 MiB and the
+// ceiling is 512.00 MiB, and a message that prints "need 512 MiB; the limit is
+// 512 MiB" tells the reader nothing about why it was refused.
 fn mib(bytes: usize) -> String {
-    format!("{:.0} MiB", bytes as f64 / (1024.0 * 1024.0))
+    format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
 }
 
 fn avc_fourcc(data: &[u8]) -> Result<Option<String>, OpenError> {
