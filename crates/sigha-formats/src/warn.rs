@@ -78,6 +78,52 @@ pub enum Warning {
     TextDropped { page: u32, why: String },
 }
 
+impl Warning {
+    /// The stable name of this kind, for anything that has to hold a warning
+    /// without holding its sentence: a data table, a log line, a test that says
+    /// which warning it is about. One key per kind, and the match is
+    /// exhaustive, so a kind added without a key does not compile.
+    ///
+    /// A key never changes when the sentence does, and the sentence is the only
+    /// thing the person sees.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Warning::NoteMissing => "note_missing",
+            Warning::PictureLinked => "picture_linked",
+            Warning::DrawingEmpty => "drawing_empty",
+            Warning::AltChunk { .. } => "alt_chunk",
+            Warning::NestedTable { .. } => "nested_table",
+            Warning::CellParagraphs { .. } => "cell_paragraphs",
+            Warning::PictureMissing { .. } => "picture_missing",
+            Warning::NotAPicture { .. } => "not_a_picture",
+            Warning::SizeMismatch { .. } => "size_mismatch",
+            Warning::ChecksumMismatch { .. } => "checksum_mismatch",
+            Warning::ImageIncomplete => "image_incomplete",
+            // Three keys, because the three say different things: bytes short
+            // of a packet, one entry skipped, and several entries skipped.
+            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, .. } => {
+                "container_trailing_bytes"
+            }
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 } => {
+                "container_skipped_one"
+            }
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, .. } => {
+                "container_skipped_many"
+            }
+            Warning::TextGuessed { .. } => "text_guessed",
+            Warning::TextDeclaredEmpty { .. } => "text_declared_empty",
+            Warning::StreamsOverLimit { .. } => "streams_over_limit",
+            Warning::StreamsDamaged { .. } => "streams_damaged",
+            Warning::FaceSubstituted { .. } => "face_substituted",
+            Warning::CommentDropped { .. } => "comment_dropped",
+            Warning::HeaderFooterDropped { .. } => "header_footer_dropped",
+            Warning::PictureReplaced { .. } => "picture_replaced",
+            Warning::PictureDropped { .. } => "picture_dropped",
+            Warning::TextDropped { .. } => "text_dropped",
+        }
+    }
+}
+
 /// What a media container did that the reader could not use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContainerIssue {
@@ -396,5 +442,73 @@ impl Warning {
                 }
             }
         None
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    /// One sample of every kind, so the keys can be counted against the kinds.
+    /// A kind added without a key does not compile, which is the real guard;
+    /// this catches the other hole, two kinds answering with the same key,
+    /// which would make a data table hold one row where there are two.
+    fn every_kind() -> Vec<Warning> {
+        vec![
+            Warning::NoteMissing,
+            Warning::PictureLinked,
+            Warning::DrawingEmpty,
+            Warning::AltChunk { part: "word/afchunk.mht".to_string() },
+            Warning::NestedTable { rows: 3, first: "A1".to_string() },
+            Warning::CellParagraphs { cells: 2, tables: 1, first: "B2".to_string() },
+            Warning::PictureMissing { part: "media/image1.png".to_string() },
+            Warning::NotAPicture { part: "media/notes.bin".to_string() },
+            Warning::SizeMismatch { name: "word/document.xml".to_string() },
+            Warning::ChecksumMismatch { name: "word/styles.xml".to_string() },
+            Warning::ImageIncomplete,
+            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 7 },
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
+            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 4 },
+            Warning::TextGuessed { guessed: 2, total: 40 },
+            Warning::TextDeclaredEmpty { missing: 3, total: 40 },
+            Warning::StreamsOverLimit { count: 2 },
+            Warning::StreamsDamaged { count: 1 },
+            Warning::FaceSubstituted { face: "Amiri".to_string() },
+            Warning::CommentDropped { count: 5 },
+            Warning::HeaderFooterDropped { header: 3, footer: 2 },
+            Warning::PictureReplaced {
+                pictures: vec![ReplacedPicture {
+                    part: "media/image9.png".to_string(),
+                    media_type: "image/png".to_string(),
+                    page: 4,
+                }],
+            },
+            Warning::PictureDropped { page: 4, why: "too large to draw".to_string() },
+            Warning::TextDropped { page: 4, why: "no face covers U+6F22".to_string() },
+        ]
+    }
+
+    #[test]
+    fn every_kind_has_its_own_key() {
+        let mut seen: std::collections::HashMap<&'static str, String> = std::collections::HashMap::new();
+        for w in every_kind() {
+            let key = w.key();
+            assert!(!key.is_empty(), "a kind has an empty key");
+            assert!(
+                key.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "a key is not lower_snake: {key}"
+            );
+            if let Some(other) = seen.insert(key, format!("{w:?}")) {
+                panic!("two kinds share the key {key}: {other} and {w:?}");
+            }
+        }
+        assert_eq!(seen.len(), 24, "the samples and the keys disagree on how many kinds there are");
+    }
+
+    #[test]
+    fn a_key_does_not_depend_on_what_the_warning_carries() {
+        let a = Warning::PictureDropped { page: 1, why: "x".to_string() };
+        let b = Warning::PictureDropped { page: 90, why: "another reason".to_string() };
+        assert_eq!(a.key(), b.key());
     }
 }
