@@ -148,6 +148,15 @@ with two homes is the defect, not the crash it has not caused yet.
 The fix, when it is taken: `pixel.rs` re-exports `pixels::MAX_PIXELS` and calls
 `check_pixels`, so one number and one sentence cover both.
 
+A note on the comment itself, because it is the part that will mislead the next
+person: it points at `src/util.rs` for the number, and `src/util.rs` does not hold
+the number - it re-exports `pixels::MAX_PIXELS` at `:752` and wraps
+`pixels::check_pixels` at `:757`. So the comment names a place that holds no
+value of its own, and someone editing `pixel.rs:83` reads it as "this is the same
+number as the one place", edits one of the two, and has no way to notice the
+other. A dead reference in a comment is worse than no comment: it reads as a
+guarantee.
+
 ## What to look for elsewhere
 
 The question is not "is the constant duplicated" but "does more than one site
@@ -155,3 +164,9 @@ decide the same refusal". A copy that no path reaches is a smaller problem than
 two that both do. The check is the one this branch already runs: take the guard
 out and see which one answers. If the answer is a different sentence rather than
 a decoded file, there are two.
+
+And the inventory this asks for has to read the value, not the name: `MAX_DEPTH`
+has four definitions and three of them are different concepts, so an inventory by
+name raises false alarms and, worse, hides the real pairs behind them. Two
+constants with the same value and the same job are one finding; two with the same
+name and different jobs are none.
