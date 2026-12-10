@@ -108,6 +108,21 @@ down the expected allocation, the peak the process stands on before the
 measurement, and the ratio between them. Under a tenth is not evidence, whatever
 the refusal says.
 
+The fixture is part of the peak. A document built in memory to reach a check
+raises `VmPeak` itself, and a fixture that raises it above the allocation being
+measured turns a sound witness into a decorative one without touching the code
+under test. So every witness records three peaks: the process floor before the
+fixture is built, the peak after it, and what the fixture cost. If the fixture
+costs more than the allocation the check prevents, the witness is void.
+
+The declared-area witness, as an example of the arithmetic: floor 143,675,392,
+after the fixture 189,157,376, so the fixture costs 45,481,984 - fifteen percent
+of the 300,160,000 it is measured against, and the peak stays below it. The first
+version of that same fixture was built as a `String` through `from_utf8_lossy`,
+which writes three bytes for every sample that is not UTF-8: 28 MB of samples
+became 84 MB, the peak stood at 367,210,496 before the measurement started, and
+the witness proved nothing.
+
 | witness | prevents | peak before | ratio | sound? |
 | --- | --- | --- | --- | --- |
 | `tests/video_gif_frame_budget.rs` | 11,664,000,000 | 143,675,392 | 81 | yes |
@@ -116,23 +131,30 @@ the refusal says.
 | `tests/gltf_zero_accessor_budget.rs` | 2,400,000,000, plus 800,000,000 for the index list | 140,976,128 | 17, 23 | yes |
 | `tests/pdf_declared_area_budget.rs` | 300,160,000 | 189,157,376 | 1.6 | yes, after the fixture was enlarged |
 | `tests/pdf_canvas_budget.rs` | 768,000,000 | 143,675,392 | 5.3 | yes |
-| `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,675,392 | 3.7 | no: the red state allocates nothing, so the peak cannot corroborate. The order is proven by the call site - `decoded_size_guard` at `source.rs:489`, before the session is built - and by the guard's own message |
+| `crates/sigha-codecs/tests/mp4_chunk_count_reservation.rs` | 34,292,645,888 | 140,394,496 | 244 | yes, re-measured one process each |
+| `crates/sigha-codecs/tests/mp4_stsc_count_reservation.rs` | 34,292,645,888 | 140,394,496 | 244 | yes |
+| `crates/sigha-codecs/tests/mp4_sample_sizes_reservation.rs` | 4,227,874,816 | 140,402,688 | 30 | yes |
+| `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | 4,227,874,816 | 140,406,784 | 30 | yes |
+| `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,687,680 | 3.7, and the peak is not the instrument | yes, measured with a counting allocator: see below |
 
-Two things this table caught:
+What the table caught: the declared-area witness first carried 48 megapixels of
+pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
+pictures could have been decoded and the peak would not have moved - the message
+was the only thing the witness proved. It carries four 7504 by 10000 pictures
+now.
 
-A witness whose fixture is small enough to fit under the peak proves the message
-and nothing about the allocation. The declared-area witness first carried 48
-megapixels of pictures against a 143 MB peak, a ratio of a third: the pictures
-could have been decoded and the peak would not have moved. It now carries four
-7504 by 10000 pictures, 300,160,000 bytes against 189,157,376.
+Where the peak cannot see the allocation, the allocator can. The decoded-stream
+ceiling is a claim about order - the guard is asked before anything is allocated
+- and its red state allocates nothing at all, because the stream carries no
+slices, so there is no peak to read. That witness counts instead: during the
+whole call from `to_gif` to the refusal, 5,140 bytes are allocated and the
+largest single allocation is 2,048 bytes, against one picture's 488,064. Put one
+picture buffer in front of the guard and the same test fails, at 493,204 bytes
+allocated and 488,064 in one request.
 
-The fixture raises the peak too. Building that document as a `String` through
-`from_utf8_lossy` tripled every sample that is not UTF-8 - 28 MB of samples
-became 84 MB of replacement characters - and put the peak at 367 MB before the
-measurement started. A fixture built that way turns a sound witness into a
-decorative one without changing a line of the code under test.
-
-The four reservation witnesses in `crates/sigha-codecs/tests/` are outside this
-table and were not re-derived: they reserve 34,292,645,888 and 4,227,874,816
-bytes, and their binaries carry no font assets, so their peak is far below the
-bound they assert against.
+A one bit picture's row is padded to a whole byte, and the decoder answers "no
+picture" for a stream that is one row short: 7500 by 10000 at one bit wants 938
+bytes a row and 9,380,000 in all, not 9,375,000, and what comes back is a
+refusal about the pictures ("none carries an image this reader can extract"),
+not about the row. 7504 divides by eight. This cost a round here: the enlarged
+fixture failed to decode and it read as a third gate in the way.

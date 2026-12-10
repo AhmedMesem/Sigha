@@ -19,14 +19,72 @@
 //! Call path: `fileconv clip.h264 out.gif` -> `video::to_gif` -> `Source::open`
 //! -> `H264Track::from_annex_b` -> `picture_guard`, `decoded_size_guard`.
 //!
-//! `VmPeak` is the observable, and it needs its own process: it is per process
-//! and never comes back down, so two measurements in one binary are one
-//! observation. This file holds one test.
+//! The observable here is not `VmPeak`: the red state allocates nothing, because
+//! the stream carries no slices, so the peak has nothing to see. The claim is
+//! about order - the guard is asked before anything is allocated - and a
+//! counting global allocator is what measures it: the bytes allocated during the
+//! call, and the largest single allocation in it, both against a named bound. A
+//! guard that ran after a picture buffer existed would show that buffer here.
+//!
+//! `VmPeak` is still read, and it still needs its own process: it is per process
+//! and never comes back down. This file holds one test.
 
 #![cfg(target_os = "linux")]
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 
 const BOUND: u64 = 100 * 1024 * 1024;
+
+/// The whole call from `to_gif` to the refusal: reading a twenty six byte file,
+/// splitting it into NALs, parsing one sequence parameter set and refusing.
+const MAX_BYTES_BEFORE_THE_REFUSAL: usize = 1024 * 1024;
+
+/// `picture_bytes(656, 496)`. Nothing this large may be allocated before the
+/// guard answers, and a quarter of it is the bound the largest single allocation
+/// in the call is held to.
+const ONE_PICTURE: usize = 488_064;
+
+static TOTAL: AtomicUsize = AtomicUsize::new(0);
+static LARGEST: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts what is allocated, so a refusal can be checked against what it would
+/// have allocated rather than against what the peak happened to be.
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(l) };
+        if !p.is_null() {
+            TOTAL.fetch_add(l.size(), Ordering::Relaxed);
+            LARGEST.fetch_max(l.size(), Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(l) };
+        if !p.is_null() {
+            TOTAL.fetch_add(l.size(), Ordering::Relaxed);
+            LARGEST.fetch_max(l.size(), Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        let q = unsafe { System.realloc(p, l, new) };
+        if !q.is_null() {
+            TOTAL.fetch_add(new, Ordering::Relaxed);
+            LARGEST.fetch_max(new, Ordering::Relaxed);
+        }
+        q
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        unsafe { System.dealloc(p, l) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
 
 fn peak_vm_bytes() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -121,6 +179,8 @@ fn a_window_past_the_decoded_ceiling_is_refused_before_the_session_exists() {
     std::fs::write(&input, &doc).expect("the stream");
 
     let before = peak_vm_bytes();
+    let allocated_before = TOTAL.load(Ordering::Relaxed);
+    LARGEST.store(0, Ordering::Relaxed);
     let r = fileconv::video::to_gif(
         &input.to_string_lossy(),
         &out.to_string_lossy(),
@@ -130,6 +190,8 @@ fn a_window_past_the_decoded_ceiling_is_refused_before_the_session_exists() {
         None,
     );
     let grew = peak_vm_bytes().saturating_sub(before);
+    let allocated = TOTAL.load(Ordering::Relaxed).saturating_sub(allocated_before);
+    let largest = LARGEST.load(Ordering::Relaxed);
     let wrote = out.exists();
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -146,5 +208,13 @@ fn a_window_past_the_decoded_ceiling_is_refused_before_the_session_exists() {
         "the refusal is not the decoded-stream ceiling: {why}"
     );
     assert!(why.contains("the limit is 536870912 bytes"), "{why}");
+    assert!(
+        allocated < MAX_BYTES_BEFORE_THE_REFUSAL,
+        "the refusal allocated {allocated} bytes before refusing"
+    );
+    assert!(
+        largest < ONE_PICTURE / 4,
+        "something {largest} bytes large was allocated before the guard answered, and one picture is {ONE_PICTURE}"
+    );
     assert!(grew < BOUND, "the refusal reserved {grew} bytes before refusing");
 }
