@@ -89,11 +89,15 @@ pub struct Image<'a> {
 impl<'a> Image<'a> {
     /// Read the superblock and check what can be checked without walking.
     pub fn open(bytes: &'a [u8]) -> Result<Image<'a>, String> {
+        // The magic is checked first, and only once there are four bytes to
+        // read: a file that opens with something other than hsqs is not a
+        // squashfs image whatever its length, and calling a short text file
+        // "too short" sends the reader looking for the wrong thing.
+        if bytes.len() >= MAGIC.len() && bytes.get(0..4) != Some(MAGIC.as_slice()) {
+            return Err("not a squashfs image: it does not open with the four bytes hsqs".to_string());
+        }
         if bytes.len() < SUPERBLOCK_BYTES {
             return Err(format!("{} bytes is too short to be a squashfs image: the superblock alone is {SUPERBLOCK_BYTES}", bytes.len()));
-        }
-        if bytes.get(0..4) != Some(MAGIC.as_slice()) {
-            return Err("not a squashfs image: it does not open with the four bytes hsqs".to_string());
         }
         let major = u16_at(bytes, 28).ok_or("the superblock is cut short")?;
         let minor = u16_at(bytes, 30).ok_or("the superblock is cut short")?;
