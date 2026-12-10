@@ -10,6 +10,10 @@ description = "Development harnesses: encoders, decoders and measurement instrum
 license = "MIT"
 publish = false
 
+[features]
+# Turns on the library's development counters so a harness can read them.
+devtools = ["sigha/devtools"]
+
 [dependencies]
 sigha = { path = "../.." }
 sigha-base = { path = "../../crates/sigha-base" }

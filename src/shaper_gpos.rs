@@ -504,6 +504,45 @@ fn prev_position(
     None
 }
 
+/// Development counters, behind the `devtools` feature the tree already has.
+///
+/// With the feature off these statics do not exist and every call site compiles
+/// to nothing, so no release number can be affected by an instrument. With it
+/// on, the counters are read by tests/harness/src/bin/shape_page.rs.
+#[cfg(feature = "devtools")]
+pub static GPOS_AO_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "devtools")]
+pub static GPOS_MARKS_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(feature = "devtools")]
+macro_rules! dev_inc {
+    ($s:ident, $v:expr) => {
+        $s.fetch_add($v, std::sync::atomic::Ordering::Relaxed)
+    };
+}
+#[cfg(not(feature = "devtools"))]
+macro_rules! dev_inc {
+    ($s:ident, $v:expr) => {{
+        let _ = &$v;
+        0
+    }};
+}
+
+/// How many times the mark-attachment index was rebuilt, and how many
+/// apply_one calls ran, since the last read. Empty without `devtools`.
+#[cfg(feature = "devtools")]
+pub fn take_gpos_counts() -> Vec<(&'static str, u64)> {
+    use std::sync::atomic::Ordering::Relaxed;
+    vec![
+        ("apply_one calls", GPOS_AO_CALLS.swap(0, Relaxed)),
+        ("apply_marks ns", GPOS_MARKS_NS.swap(0, Relaxed)),
+    ]
+}
+#[cfg(not(feature = "devtools"))]
+pub fn take_gpos_counts() -> Vec<(&'static str, u64)> {
+    Vec::new()
+}
+
 pub fn apply_gpos(
     data: &[u8],
     gpos: &Layout,
@@ -708,6 +747,7 @@ fn apply_one(ma: &MarkAttach, kind: u16, gdef: Option<&Gdef>, buf: &mut [GlyphIn
     if buf.is_empty() {
         return;
     }
+    dev_inc!(GPOS_AO_CALLS, 1);
     let marks: HashMap<u16, (u16, Anchor)> =
         ma.marks.iter().map(|(g, c, a)| (*g, (*c, *a))).collect();
     let attaches: HashMap<(u16, u16), Anchor> = ma
