@@ -44,8 +44,21 @@ pub fn open(file: &[u8]) -> Result<Image<'_>, String> {
     let footer_at = file.len() - FOOTER_BYTES;
     let tail = &file[footer_at..];
     if tail.get(0..3) != Some(SIGNATURE.as_slice()) {
+        // Two different files land here: one that was never an AppImage, and one
+        // that is an AppImage with its tail cut off. The numbers tell them apart,
+        // and a payload signature in the file says which of the two it is.
+        let shortest = SUPERBLOCK_BYTES + FOOTER_BYTES;
+        let mut hint = String::new();
+        if let Some(at) = find(file, b"hsqs") {
+            let missing = at + shortest;
+            hint = format!(
+                "; there is a squashfs superblock at byte {at}, so this looks like an AppImage whose last {FOOTER_BYTES} bytes are gone: {missing} bytes is the shortest file that could be one and this is {}",
+                file.len()
+            );
+        }
         return Err(format!(
-            "the last {FOOTER_BYTES} bytes are not an AppImage footer: the three bytes before the offset are not AI\\x02, so this file was cut short or is not an AppImage"
+            "the last {FOOTER_BYTES} bytes are not an AppImage footer: the three bytes before the offset are not AI\\x02, so this file was cut short or is not an AppImage (it is {} bytes, and the shortest AppImage is {shortest}: a {SUPERBLOCK_BYTES} byte superblock and the {FOOTER_BYTES} byte footer){hint}",
+            file.len()
         ));
     }
     let mut eight = [0u8; 8];
@@ -86,6 +99,14 @@ pub fn open(file: &[u8]) -> Result<Image<'_>, String> {
         ));
     }
     Ok(image)
+}
+
+/// Where `needle` first appears in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
@@ -150,5 +171,25 @@ mod tests {
         let file = appimage(&payload, RUNTIME as u64);
         let why = open(&file).unwrap_err();
         assert!(why.contains("after the image"), "{why}");
+    }
+
+    /// A cut image and a file that was never one are told apart by numbers, not
+    /// by the same sentence: the length, the shortest an image can be, and where
+    /// a payload signature sits when there is one.
+    #[test]
+    fn a_cut_image_says_how_long_it_is_and_where_its_payload_starts() {
+        let whole = appimage(PAYLOAD, RUNTIME as u64);
+        let cut = &whole[..whole.len() - FOOTER_BYTES];
+        let why = open(cut).unwrap_err();
+        assert!(why.contains("is not an AppImage"), "{why}");
+        assert!(why.contains(&format!("it is {} bytes", cut.len())), "{why}");
+        assert!(why.contains(&format!("the shortest AppImage is {}", SUPERBLOCK_BYTES + FOOTER_BYTES)), "{why}");
+        assert!(why.contains(&format!("superblock at byte {RUNTIME}")), "{why}");
+
+        // A file that is not an AppImage at all has no signature to point at.
+        let nothing = vec![0u8; 4096];
+        let why = open(&nothing).unwrap_err();
+        assert!(why.contains(&format!("it is {} bytes", nothing.len())), "{why}");
+        assert!(!why.contains("squashfs superblock"), "{why}");
     }
 }
