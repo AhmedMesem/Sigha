@@ -15,11 +15,16 @@ name: landing
 # What a landing publishes: one prerelease named `preview-latest`, and one tag, and every landing
 # moves both. The tag is fixed and so is the release that carries it: each push replaces the
 # files behind that one address and moves the tag to the new head, so a commit leaves no
-# release and no tag of its own behind. The files keep their names for the same reason, and
-# the commit a download came from is in the title, in the notes and in the SHA256SUMS. Those
-# names are one scheme, `sigha-<version>-<os>-<arch>.<ext>`, spelled once in
-# tools/asset-name.sh and nowhere else: that script also reads the architecture out of the
-# file it is naming, so a name cannot disagree with the binary behind it.
+# release and no tag of its own behind.
+#
+# The names are one scheme, `sigha-<version>-<commit>-<os>-<arch>.<ext>`, spelled once in
+# tools/asset-name.sh and nowhere else; that script also reads the architecture out of the
+# file it is naming, so a name cannot disagree with the binary behind it. The commit is in
+# the name because a name that never changed was worse: `--clobber` replaced a file in place
+# and GitHub's asset CDN kept serving the previous object for a window afterwards, so the
+# SHA256SUMS described a file nobody could download yet (measured 2026-12-10: the page said
+# 7eee1787, two downloads of the same URL both gave 1fb76fc6). A name that changes every
+# landing cannot be served from a cache that never saw it.
 #
 # The files are replaced in place rather than deleted first, so the page is never empty
 # while a landing is happening.
@@ -283,16 +288,17 @@ jobs:
         id: names
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          SHORT: ${{ steps.meta.outputs.short }}
         run: |
           set -euo pipefail
           exe="target/x86_64-pc-windows-gnu/release/sigha.exe"
           {
-            echo "tar_gz=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext tar.gz)"
-            echo "deb=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext deb)"
-            echo "rpm=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext rpm)"
-            echo "appimage=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext AppImage)"
-            echo "exe=$(tools/asset-name.sh --version "$VERSION" --os windows --binary "$exe" --ext exe)"
-            echo "zip=$(tools/asset-name.sh --version "$VERSION" --os windows --binary "$exe" --ext zip)"
+            echo "tar_gz=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os linux --binary target/release/sigha --ext tar.gz)"
+            echo "deb=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os linux --binary target/release/sigha --ext deb)"
+            echo "rpm=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os linux --binary target/release/sigha --ext rpm)"
+            echo "appimage=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os linux --binary target/release/sigha --ext AppImage)"
+            echo "exe=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os windows --binary "$exe" --ext exe)"
+            echo "zip=$(tools/asset-name.sh --version "$VERSION" --commit "$SHORT" --os windows --binary "$exe" --ext zip)"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
@@ -329,8 +335,8 @@ jobs:
           ./target/release/sigha --zip-dir "$w" "$out"
           ls -l "$out"
           # The same exe again, on its own. The zip is the complete download; this one is the
-          # convenience one, and it keeps one name across landings so a saved link survives
-          # them, the way every other file here does.
+          # convenience one, and it is named like every other file here, so the name says
+          # which build it is.
           install -m 755 target/x86_64-pc-windows-gnu/release/sigha.exe "dist/${{ steps.names.outputs.exe }}"
           ls -l "dist/${{ steps.names.outputs.exe }}"
 
@@ -771,14 +777,13 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
-      - name: the assets, under the names they keep
+      - name: the assets this build publishes
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
-          # The release is one fixed address now, so the file names are fixed too: which commit
-          # a download is, is in the title, in the notes, and in the SHA256SUMS beside the
-          # files - not in the name, which would change with every landing and break every
-          # saved link.
+          # Every name carries this build's commit, so a landing adds a new set of names and
+          # the old set is deleted below. Which commit a download is, is then in the name, in
+          # the title, in the notes and in the SHA256SUMS.
           #
           # The Windows zip is not published: the exe carries the six faces and the NOTICE
           # inside it and prints them with `sigha --licenses`, so a zip beside it would be a
