@@ -92,6 +92,7 @@ second column is a claim: nobody found a second one, not that there is none.
 | png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | `check_pixels` at `:238`; with it out, the scanline check answers after 480,935,936 bytes are reserved | - | `tests/png_declared_size_budget.rs` |
 | icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | `ICC_MAX` at `:288`, asked before the inflate | the declared-size check at `:63`, which is the second question and not the one that stops a bomb | `tests/icc_profile_budget.rs` |
 | vp8l declared size | `src/webp/lossless.rs:37`, and again at `:72` | `read_pixels`'s `vec![0u32; w * height]`, `:417` | `:72`, the same check inside `stream` | `:37`, which picks the sentence and refuses nothing `:72` would not: with it out the file is still refused, by the sub-image wording | `tests/vp8l_declared_size_budget.rs` |
+| decoded pdf stream | `crates/sigha-formats/src/pdf.rs:1236` | the `inflate` of a `FlateDecode` stream | the inflate's own ceiling, `MAX_STREAM` sixty four megabytes at `:8`, through `check_limit` at `inflate.rs:471` | the same number asked again at `:1274`, after the buffer exists, which the Flate arm can never reach; it is the guard the ASCII85 arm leans on | `tests/pdf_flate_stream_budget.rs` |
 
 Two rows carry two gates, and both are named: a row with one name in it is a row
 where nobody looked. The column to fill in first is `refuses`, because a witness
@@ -148,6 +149,7 @@ the witness proved nothing.
 | `tests/png_declared_size_budget.rs` | 361,200,001, and 480,935,936 measured with the guard out | 140,832,768 | 2.6 | yes, and the fixture costs nothing: 2,275,066 bytes built under a peak that was already 140 MB |
 | `tests/icc_profile_budget.rs` | 619,200,001, and 1,022,300,160 measured with the ceiling back at a gigabyte | 140,898,304 | 4.4 | yes, and the green run moves the peak by nothing at all: the fixture is 3.9 MB and the ceiling stops the buffer at eight |
 | `tests/vp8l_declared_size_budget.rs` | 320,077,824 of pixels and another 320,077,824 of rgba, 573,067,264 measured | 140,959,744 | 2.3, 4.1 measured | yes, and the file is 28 bytes |
+| `tests/pdf_flate_stream_budget.rs` | 1,073,742,079, and 2,093,920,256 measured with the ceiling out | 141,160,448 | 79, 14.8 measured | yes, and the fixture costs nothing: 6.76 MB of deflate built under a peak that was already 141 MB |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
 pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
@@ -199,6 +201,13 @@ witness then passes green while proving the generator's mistake. Both of the
 above were found that way, and the vp8l one only after the header came out as
 `0xf4` where the format wants `0x2f`.
 
+The pdf stream witness is the same lesson a third time, with the bit order of a
+different format: deflate packs its stream low bit first, its Huffman codes most
+significant bit first, and its two header fields least significant bit first, so
+one writer has to do all three. Its twin is three copies of a 258-byte match,
+which the same `inflate` the reader calls must decode into 775 zero bytes - the
+count and the bytes, not just "it decoded".
+
 ## A ceiling that comes from the file is not a ceiling
 
 Every `with_capacity(n)` and every `unzlib(.., n)` whose `n` was read out of the
@@ -233,7 +242,7 @@ A green witness can read the guard or read the message the guard writes. The tes
 that tells them apart: remove the guard, run the witness, put the guard back. A
 witness that goes red without its guard reads the guard.
 
-Each of the sixteen was done that way, one at a time, with the source restored
+Each of the seventeen was done that way, one at a time, with the source restored
 from a copy before the next one and `git status` empty after each.
 
 | witness | the guard, removed | what the witness did |
@@ -255,6 +264,7 @@ from a copy before the next one and `git status` empty after each.
 | `tests/icc_profile_budget.rs` | the declared-size check in `profile`, `src/meta.rs:63` | kept a profile that declares 500 bytes and holds 200 |
 | `tests/vp8l_declared_size_budget.rs` | both `MAX_PIXELS` checks, `src/webp/lossless.rs:37` and `:72` | decoded it: 16384 by 4884, 320,077,824 bytes of rgba, and the peak grew 573,067,264 |
 | `tests/vp8l_declared_size_budget.rs` | the header check at `:37` alone | still refused, by the identical check inside `stream`, so the witness reddened on the sentence rather than on the allocation |
+| `tests/pdf_flate_stream_budget.rs` | the ceiling on the Flate arm, `inflate::inflate(body, MAX_STREAM)` made `usize::MAX`, `pdf.rs:1236` | "the refusal reserved 2,093,920,256 bytes of a 1,073,742,079 byte stream before refusing", in 2.97 s |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
