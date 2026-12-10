@@ -8,6 +8,11 @@ license = "MIT"
 publish = false
 
 [lib]
+# Zero doc tests, measured with `cargo test --doc -- --list` on 2026-12-11: the
+# 80 seconds this crate spent in the gate was rustdoc running and finding
+# nothing. A separate weekly step runs `cargo test --doc` on every crate, so a
+# ```-block written tomorrow is not left unrun by this line.
+doctest = false
 name = "lawha"
 path = "src/lib.rs"
 
