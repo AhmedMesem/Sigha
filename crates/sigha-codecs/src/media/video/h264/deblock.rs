@@ -41,6 +41,10 @@ pub struct LoopFilterParams {
     pub alpha_c0_offset_div2: i32,
     pub beta_offset_div2: i32,
     pub chroma_qp_offset: [i32; 2],
+    /// Stop after the vertical edges. A decoder that filters a picture fully
+    /// and one that stops here differ by exactly the horizontal pass, so this
+    /// is how a harness reads the state the horizontal pass was given.
+    pub vertical_only: bool,
 }
 
 #[inline]
@@ -283,6 +287,7 @@ fn filter_plane(
     alpha_offset: i32,
     beta_offset: i32,
     plane_index: usize,
+    horizontal: bool,
 ) {
     let chroma = plane_index != 0;
     let size = if chroma { 8 } else { 16 };
@@ -323,6 +328,9 @@ fn filter_plane(
                         );
                     }
                 }
+            }
+            if !horizontal {
+                continue;
             }
             for e in 0..edges {
                 let edge_y = y0 + e * 4;
@@ -385,7 +393,17 @@ pub fn filter_picture(
 
     let Frame { stride_y, stride_c, y, u, v, .. } = frame;
     let mut luma = Plane { data: y, stride: *stride_y, width, height };
-    filter_plane(&mut luma, qp, mbs, width_mbs, height_mbs, alpha_offset, beta_offset, 0);
+    filter_plane(
+        &mut luma,
+        qp,
+        mbs,
+        width_mbs,
+        height_mbs,
+        alpha_offset,
+        beta_offset,
+        0,
+        !params.vertical_only,
+    );
 
     let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     let mut chroma_qp = vec![0i32; needed];
@@ -399,7 +417,17 @@ pub fn filter_picture(
             width: cw,
             height: ch,
         };
-        filter_plane(&mut p, &chroma_qp, mbs, width_mbs, height_mbs, alpha_offset, beta_offset, plane + 1);
+        filter_plane(
+            &mut p,
+            &chroma_qp,
+            mbs,
+            width_mbs,
+            height_mbs,
+            alpha_offset,
+            beta_offset,
+            plane + 1,
+            !params.vertical_only,
+        );
     }
     Ok(())
 }

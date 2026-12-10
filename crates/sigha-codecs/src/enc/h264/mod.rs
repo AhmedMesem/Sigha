@@ -276,6 +276,7 @@ impl Encoder {
                 alpha_c0_offset_div2: 0,
                 beta_offset_div2: 0,
                 chroma_qp_offset: [0, 0],
+                vertical_only: false,
             };
             let mbs = vec![
                 deblock::MbFilter::all_intra();

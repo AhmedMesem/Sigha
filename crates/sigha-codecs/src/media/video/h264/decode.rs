@@ -267,6 +267,7 @@ fn deblock_intra(mut decoded: Decoded) -> Result<Decoded> {
             decoded.pps.chroma_qp_index_offset,
             decoded.pps.second_chroma_qp_index_offset,
         ],
+        vertical_only: false,
     };
     
     let mbs = vec![
