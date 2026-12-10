@@ -102,6 +102,12 @@ Thirty integration test files under `tests/`, plus unit tests inside each crate.
 A suite count comes from one workspace run, never from a sum of per-package runs,
 and passed, failed and skipped are reported as three numbers.
 
+## Contributing
+
+A push to main goes through `cargo xtask gates` on the tree that is landing, and
+nothing else. What the seven steps check, what the two pins are, and what the gate
+does not cover are in `CONTRIBUTING.md`.
+
 ## Licence
 
 MIT. Copyright (c) 2026 Ahmed Mesem. See `LICENSE`.
