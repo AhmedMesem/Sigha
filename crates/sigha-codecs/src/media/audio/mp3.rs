@@ -138,7 +138,7 @@ impl Dec {
             win[2][i] = 0.0;
         }
         let mut win12 = [0f32; 12];
-        for i in 0..12 { win12[i] = (pi / 12.0 * (i as f64 + 0.5)).sin() as f32; }
+        for (i, w) in win12.iter_mut().enumerate() { *w = (pi / 12.0 * (i as f64 + 0.5)).sin() as f32; }
         
         let pow43: Vec<f32> = (0..8207).map(|i| (i as f64).powf(4.0 / 3.0) as f32).collect();
         Dec { reservoir: Vec::new(), prev: [[0.0; 576]; 2], syn: Synth::new(), cos36, cos12, win, win12, pow43, hfast: build_hfast(),
@@ -165,11 +165,11 @@ impl Dec {
             if x.ws {
                 x.bt = r.read(2) as u8; x.mixed = r.bit() == 1;
                 x.tsel[0] = r.read(5) as u8; x.tsel[1] = r.read(5) as u8;
-                for w in 0..3 { x.sbg[w] = r.read(3) as i32; }
+                for s in x.sbg.iter_mut() { *s = r.read(3) as i32; }
                 if x.bt == 0 { return err("mp3: window switching with block_type 0"); }
                 if x.bt == 2 && x.mixed { return err("mp3: mixed blocks not supported"); }
             } else {
-                for t in 0..3 { x.tsel[t] = r.read(5) as u8; }
+                for s in x.tsel.iter_mut() { *s = r.read(5) as u8; }
                 x.r0 = r.read(4) as usize; x.r1 = r.read(3) as usize;
             }
             

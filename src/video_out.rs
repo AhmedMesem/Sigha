@@ -75,13 +75,13 @@ pub fn frames(
     }
     let mut rgb: Vec<u8> = Vec::new();
     let (w, h) = (src.width(), src.height());
-    for i in 0..src.frame_count() {
+    for slots in slot_of.iter() {
         let frame = match src.next_frame() {
             Ok(Some((_, f))) => f,
             Ok(None) => break,
             Err(e) => return Err(Refusal::unreadable("video", format!("{input}: {e}"))),
         };
-        if slot_of[i].is_empty() {
+        if slots.is_empty() {
             continue;
         }
         rgb.resize(w * h * 3, 0);
@@ -95,7 +95,7 @@ pub fn frames(
             }
             _ => (w, h, rgb.clone()),
         };
-        for &slot in &slot_of[i] {
+        for &slot in slots {
             let path = std::path::Path::new(out_dir).join(format!("frame-{:03}.{}", slot + 1, fmt));
             let path = path.to_string_lossy().to_string();
             let pix = crate::pix::Pix::Rgb8(

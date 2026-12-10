@@ -106,8 +106,8 @@ impl Frame {
             }
         }
         if have.left {
-            for i in 0..5 {
-                left[i] = self.sample(0, x - 1, y + i) as i32;
+            for (i, l) in left.iter_mut().enumerate() {
+                *l = self.sample(0, x - 1, y + i) as i32;
             }
         }
         let top_left = if have.top_left {

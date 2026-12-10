@@ -233,13 +233,13 @@ pub fn to_gif(
     let mut frames: Vec<Option<crate::pix::Pix>> = (0..asked.len()).map(|_| None).collect();
     let mut rgb = vec![0u8; sw * sh * 3];
     let mut made = 0usize;
-    for i in 0..src.frame_count() {
+    for slots in slot_of.iter() {
         let frame = match src.next_frame() {
             Ok(Some((_, f))) => f,
             Ok(None) => break,
             Err(e) => return Err(Refusal::unreadable("video", format!("{input}: {e}"))),
         };
-        if slot_of[i].is_empty() {
+        if slots.is_empty() {
             continue;
         }
         let (stride_y, stride_c) = frame.strides();
@@ -260,7 +260,7 @@ pub fn to_gif(
         } else {
             rgb.clone()
         };
-        for &slot in &slot_of[i] {
+        for &slot in slots {
             let pix = crate::pix::Rgb8::from_raw(dw as u32, dh as u32, buf.clone()).ok_or_else(|| {
                 Refusal::write_failed(format!("{out}: the frame is not {dw}x{dh} RGB"))
             })?;
