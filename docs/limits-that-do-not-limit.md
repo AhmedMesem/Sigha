@@ -65,48 +65,49 @@ guard that actually refuses carry the same number?** If it does not, two numbers
 govern one path, and which one wins is decided by the order the code happens to
 run in. That is the fragile case, not the duplicated constant.
 
-| limit | written at | refuses | permits | the guard that decides, and its number | witness |
-| --- | --- | --- | --- | --- | --- |
-| `MAX_STREAM` for ASCII85 | `crates/sigha-formats/src/pdf.rs:1489`, at the top of the loop | only when a byte follows the boundary | `MAX_STREAM + 4` for a stream that ends there | `:1274`, after every filter - the same sixty four megabytes | `tests/pdf_ascii85_stream_budget.rs` |
-| `MAX_PIXELS` for a vp8l header | `src/webp/lossless.rs:37`, in `decode` | never: the file is refused anyway | 80,000,000 pixels | `:72`, the identical check at the top of `stream` - the same number | `tests/vp8l_declared_size_budget.rs` |
+| limit | written at | refused by | permitted | closed? |
+| --- | --- | --- | --- | --- |
+| `MAX_STREAM` for ASCII85 | `crates/sigha-formats/src/pdf.rs:1489`, at the top of the loop | `:1274`, the same sixty four megabytes, after every filter | `MAX_STREAM + 4` for a stream that ended on the boundary | yes, `499bdae`: the check moved in front of the write |
+| `MAX_PIXELS` for a vp8l header | `src/webp/lossless.rs:37`, in `decode` | `:72`, the identical check at the top of `stream` | 80,000,000 pixels, and the file is refused either way | no: not a defect, a guard whose only job is the sentence |
 
-## 1. ASCII85 - the check runs before the append, not after it
+## 1. ASCII85 - closed in `499bdae`
 
 ```rust
-// pdf.rs:1489
+// pdf.rs:1489, before
 for &c in data {
     if out.len() > MAX_STREAM { return Err(..); }
     match c { b'z' => out.extend_from_slice(&[0, 0, 0, 0]), .. }
 }
 ```
 
-The comparison happens at the top of each turn and the append happens after it,
-so the buffer is allowed to stand exactly at the ceiling when a `z` arrives and
-leave the loop four bytes past it. Measured, on a stream of 16,777,217 `z`
-groups with no terminator: `ascii_85` returns 67,108,868 bytes with no error, and
-`decode_stream`'s check at `:1274` is what refuses - so the sentence the user
-gets is the right one and the guard that wrote it is the second copy of the
+The comparison ran at the top of each turn and the append after it, so the
+buffer was allowed to stand exactly at the ceiling when a `z` arrived and leave
+the loop four bytes past it. Measured on a stream of 16,777,217 `z` groups with
+no terminator: `ascii_85` returned 67,108,868 bytes with no error, and
+`decode_stream`'s check at `:1274` was what refused - so the sentence the user
+got was the right one and the guard that wrote it was the second copy of the
 number, not the ASCII85 arm.
 
-The defect is small and it is still a defect: the arm's ceiling is named
-`MAX_STREAM` and permits `MAX_STREAM + 4`. It is also the only arm in that match
-block shaped this way. `run_length`, twenty lines above it at `:1437`, asks
-before it writes:
+It was the only arm in that match block shaped that way. `run_length`, twenty
+lines above at `:1437`, asked before it wrote, and so did the flate arm and LZW.
+The fix moved the comparison in front of the write for the `z` group, the
+five-character group and the short tail; `:1274` is untouched and is the second
+net now.
 
-```rust
-if out.len().saturating_add(run) > limit { return Err(..); }
-for _ in 0..run { out.push(b); }
-```
+What it was not: a bomb. `z` turns one byte into four, so the buffer cannot
+outrun its input by more than four times, and a payload that continues past the
+boundary tripped the in-loop check on the very next byte. The only stream that
+reached the far side of the loop was one that stopped dead on the boundary,
+which is what a truncated file looks like. The defect was a limit that was
+written and did not limit.
 
-so the fix is one line moved - the check after the append rather than before it,
-or `out.len() + 4 > MAX_STREAM` before the `z`. Not done here: the queue comes
-first, and the ceiling holds anyway through `:1274`.
-
-Why it is not a memory finding: `z` turns one byte into four, so the buffer
-cannot outrun its input by more than four times, and the in-loop check stops a
-payload that continues past the boundary on the very next byte. The only stream
-that reaches the far side of the loop is one that stops dead on the boundary,
-which is what a truncated file looks like.
+How it is witnessed now (`tests/pdf_ascii85_stream_budget.rs`): the largest
+single allocation during the call, not the outcome. With the check in front of
+the write the buffer stops at 67,108,864 bytes, exactly the ceiling; with the
+three in-loop checks removed the same call allocates 134,217,728 in one request
+and the test reds on that number. With `:1274` removed instead the test stays
+green, which is the proof that the arm refuses by itself and that `:1274` is no
+longer the one that decides.
 
 ## 2. A vp8l header - the check that refuses is the one below it
 
@@ -135,6 +136,7 @@ moves, a well-formed file is refused by a check nobody edited.
 
 ## What is not a row here
 
-`run_length` (`:1437`), `LZWDecode` (`:1253`) and the Flate arm (`:1236`) all
+`run_length` (`:1437`), `LZWDecode` (`:1253`) and the flate arm (`:1236`) all
 carry the same ceiling and all refuse inside themselves, before the buffer
-exists. They are what the ASCII85 arm is being compared against.
+exists. They were what the ASCII85 arm was compared against, and they are why
+moving its check was a one-line change and not a redesign.
