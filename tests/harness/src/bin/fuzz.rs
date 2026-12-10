@@ -622,7 +622,7 @@ fn r_crypto(d: &[u8], _: &str) {
 fn r_pdf_crypt(d: &[u8], _: &str) {
     use fileconv::formats::pdf_crypt::{EncryptionParams, Method, aes, md5, rc4, sha2};
 
-    fn sl<'a>(d: &'a [u8], at: usize, n: usize) -> &'a [u8] {
+    fn sl(d: &[u8], at: usize, n: usize) -> &[u8] {
         let start = at.min(d.len());
         &d[start..(start + n).min(d.len())]
     }
@@ -1071,12 +1071,11 @@ fn svg_seeds() -> Vec<Seed> {
 }
 
 fn text_seeds() -> Vec<Seed> {
-    let mut out = Vec::new();
-    out.push(Seed {
+    let mut out = vec![Seed {
         name: "table.csv".into(),
         ext: "csv",
         bytes: b"name,qty,price\n\"a, b\",2,3.50\nc,10,\"1,200\"\n\n".to_vec(),
-    });
+    }];
     out.push(Seed {
         name: "page.md".into(),
         ext: "md",
@@ -1121,7 +1120,7 @@ impl Mpeg4Bits {
     fn u(&mut self, n: u32, v: u32) {
         for i in (0..n).rev() {
             let b = ((v >> i) & 1) as u8;
-            if self.bit % 8 == 0 {
+            if self.bit.is_multiple_of(8) {
                 self.out.push(0);
             }
             let last = self.out.len() - 1;
@@ -1658,7 +1657,7 @@ fn lzw_pack(codes: &[(u16, u32)], low_first: bool) -> Vec<u8> {
     for &(code, width) in codes {
         for i in 0..width {
             let bit = if low_first { (code >> i) & 1 } else { (code >> (width - 1 - i)) & 1 } as u8;
-            if pos % 8 == 0 {
+            if pos.is_multiple_of(8) {
                 out.push(0);
             }
             let shift = if low_first { pos % 8 } else { 7 - pos % 8 };
@@ -1684,7 +1683,7 @@ fn lzw_seeds() -> Vec<Seed> {
     let mut width = 9u32;
     let mut next = 258u16;
     for i in 0..600u16 {
-        long.push((u16::from(i % 4), width));
+        long.push((i % 4, width));
         next = next.wrapping_add(1);
         if u32::from(next) >= (1 << width) && width < 12 {
             width += 1;
@@ -2099,7 +2098,7 @@ fn gate(only: Option<&str>, deep: bool, dogfood_dir: Option<&str>) -> i32 {
     // Counted apart from the crashes: a file of ours that will not open is a
     // different failure from a reader that dies, and the line that reports it
     // has to say which one happened.
-    let dogfood_failed = dogfood(dogfood_dir.as_deref());
+    let dogfood_failed = dogfood(dogfood_dir);
     if found > 0 {
         println!("fuzz: FAILED: {found} crash(es) in {total_cases} cases over {readers_run} readers");
         println!("fuzz: the bytes are under {}", crashes_dir().display());

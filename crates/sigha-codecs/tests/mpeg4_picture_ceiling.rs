@@ -28,7 +28,7 @@ impl Bits {
     fn u(&mut self, n: u32, v: u32) {
         for i in (0..n).rev() {
             let b = ((v >> i) & 1) as u8;
-            if self.bit % 8 == 0 {
+            if self.bit.is_multiple_of(8) {
                 self.out.push(0);
             }
             let last = self.out.len() - 1;

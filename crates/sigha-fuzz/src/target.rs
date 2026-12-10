@@ -50,8 +50,7 @@ fn inflate_run(bytes: &[u8], limit: usize) -> Outcome {
 
 fn inflate_seeds() -> Vec<Vec<u8>> {
     let deflate = sigha_base::deflate::deflate::deflate;
-    let mut s: Vec<Vec<u8>> = Vec::new();
-    s.push(deflate(b""));
+    let mut s: Vec<Vec<u8>> = vec![deflate(b"")];
     s.push(deflate(b"hello hello hello hello"));
     s.push(deflate(&vec![b'A'; 4096]));
     s.push(deflate("بسم الله الرحمن الرحيم — نص عربي للاختبار".as_bytes()));
