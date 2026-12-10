@@ -17,6 +17,7 @@ pub mod gif_read;
 pub mod gif_write;
 pub mod docx_write;
 pub mod lang;
+pub mod stageclock;
 pub mod linebreak;
 pub mod draw_export;
 pub mod imgconv;
@@ -868,6 +869,7 @@ fn with_out_dir(a: &Args) -> Result<Args, Refusal> {
 }
 
 fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
+    stageclock::mark("start");
     let names = util::Names::process();
     crate::progress::set(0.05, crate::progress::Stage::Reading);
     let in_ext = util::ext_of(&a.input);
@@ -897,6 +899,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
     }
     
     let id = sniff::identify(&a.input).map_err(|e| Refusal::unreadable(hint, e))?;
+    stageclock::mark("identify");
     let (ik, sniff_note) = match id.kind(hint) {
         Some(k) => {
             let note = match id.disagreement(hint, &in_ext) {
@@ -1012,6 +1015,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ));
             }
             write_text(&out, &body).map_err(Refusal::write_failed)?;
+            stageclock::mark("write");
             let flags = write_flags(&out, &r.flagged)?;
             Ok(format!("{} -> {}  [{}{}]", a.input, out, ocr_note(a.engine, &r), flags))
         }
@@ -1307,6 +1311,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let render_dir = scratch.path().to_string_lossy().to_string();
             let made = pdf_read::render_pages(&a.input, &render_dir, &prefix, fmt, a.dpi)
                 .map_err(|e| Refusal::unreadable("pdf", e))?;
+            stageclock::mark("render");
             let real: Vec<String> = made.iter().map(|o| o.file.clone()).filter(|f| !f.is_empty()).collect();
             let notes: String = made
                 .iter()
@@ -1334,6 +1339,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     let out = names.resolve(&a.input, &a.target, &out_ext)?;
                     std::fs::rename(&real[0], &out)
                         .map_err(|e| Refusal::write_failed(format!("could not move the page to {}: {e}", out)))?;
+                    stageclock::mark("write");
                     return Ok(format!("{} -> {}  [1 page]{notes}", a.input, out));
                 }
                 let mut moved = 0usize;
@@ -1344,9 +1350,11 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         .map_err(|e| Refusal::write_failed(format!("could not move the page to {}: {e}", dest)))?;
                     moved += 1;
                 }
+                stageclock::mark("write");
                 return Ok(format!("{} -> {}/{}*.{}  [{} page(s)]{notes}", a.input, dir, prefix, fmt, moved));
             }
             let moved = move_to_free_names(&real, &dir)?;
+            stageclock::mark("write");
             Ok(format!(
                 "{} -> {}/{}*.{}  [{} page(s)]{notes}",
                 a.input,
@@ -1365,6 +1373,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             };
             
             let (pages, report) = pdf_read::page_texts(&a.input);
+            stageclock::mark("parse");
             let xref_rebuilt = report.rebuilt;
             // How much of the text the reader could not read, carried out of the
             // read so the report can say it. Said as a count and not as a
@@ -1585,6 +1594,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ));
             }
             write_text(&out, &body).map_err(Refusal::write_failed)?;
+            stageclock::mark("write");
             let flags = write_flags(&out, &ocr_flags)?;
             Ok(format!("{} -> {}  [{}{}]", a.input, out, note, flags))
         }
@@ -1717,6 +1727,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 }
                 _ => plain_text_to_doc(&read_text_input(a, "txt", &mut text_note)?),
             };
+            stageclock::mark("parse");
             if doc.blocks.is_empty() {
                 return Err(Refusal::new(
                     RefusalKind::EmptyDocument,
@@ -1725,6 +1736,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
             doc.dedupe_headings();
             enhancer.improve(&mut doc, &ectx)?;
+            stageclock::mark("prepare");
             let out = names.resolve(&a.input, &a.target, &out_ext)?;
             
             let writer = DocWriter::from_kind(&out_ext).ok_or_else(|| {
@@ -1784,6 +1796,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     write_text(&out, &render_text::to_txt(&doc)).map_err(Refusal::write_failed)?
                 }
             }
+            stageclock::mark("write");
             let mut note = format!("{} blocks", doc.blocks.len());
             if let Some(clause) = merged_ranges_clause(&doc, &out_ext, writer.merge_policy()) {
                 note.push_str(&format!("; {clause}"));

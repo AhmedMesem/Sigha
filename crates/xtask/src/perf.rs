@@ -59,6 +59,8 @@ impl Spec {
 
 struct Row {
     spec: Spec,
+    /// (stage, microseconds) in the order the clock printed them.
+    stages: Vec<(String, u64)>,
     exit: i32,
     work_ms: u64,
     peak_rss_kb: u64,
@@ -93,7 +95,7 @@ pub fn run(args: &[String]) -> i32 {
             "--write-baseline" => write = true,
             "--check" => check = true,
             "--tolerance" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
-                Some(t) if t >= 0.0 && t <= 10.0 => tolerance = t,
+                Some(t) if (0.0..=10.0).contains(&t) => tolerance = t,
                 _ => {
                     eprintln!("xtask perf: --tolerance wants a number like 0.35");
                     return 2;
@@ -195,17 +197,18 @@ pub fn run(args: &[String]) -> i32 {
         text.push_str(&format!("# cpus: {cpus}\n"));
         text.push_str(&format!("# calibration_mb_s: {calibration:.1}\n"));
         text.push_str(&format!("# corpus_md5: {}\n", corpus_md5(&specs)));
-        text.push_str("# exit\twork_ms\tpeak_rss_kb\tout_bytes\tout_md5\tsay_md5\n");
+        text.push_str("# exit\twork_ms\tpeak_rss_kb\tout_bytes\tout_md5\tsay_md5\tstages\n");
         for r in &rows {
             text.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 r.spec.key(),
                 r.exit,
                 r.work_ms,
                 r.peak_rss_kb,
                 r.out_bytes,
                 r.out_md5,
-                r.say_md5
+                r.say_md5,
+                stages_field(&r.stages)
             ));
         }
         if let Err(e) = std::fs::write(&path, text) {
@@ -280,6 +283,7 @@ fn measure(bin: &Path, root: &Path, spec: &Spec, index: usize) -> Result<Row, St
         .arg(&input)
         .arg(&out)
         .current_dir(root)
+        .env("SIGHA_STAGE_LOG", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -313,12 +317,14 @@ fn measure(bin: &Path, root: &Path, spec: &Spec, index: usize) -> Result<Row, St
     };
     let work_ms = started.elapsed().as_millis() as u64;
     let said = said.join().unwrap_or_default();
-    let _ = complained.join();
+    let complained = complained.join().unwrap_or_default();
+    let stages = parse_stages(&String::from_utf8_lossy(&complained));
 
     let bytes = std::fs::read(&out).unwrap_or_default();
     let say = normalize_say(String::from_utf8_lossy(&said).trim(), &input, &out);
     Ok(Row {
         spec: spec.clone(),
+        stages,
         exit: status.code().unwrap_or(-1),
         work_ms,
         peak_rss_kb: peak,
@@ -327,6 +333,47 @@ fn measure(bin: &Path, root: &Path, spec: &Spec, index: usize) -> Result<Row, St
         say_md5: md5_hex(say.as_bytes()),
         say,
     })
+}
+
+/// The stage clock's lines, in the order they were printed.
+///
+/// One line is `stage<TAB>name<TAB>since_previous_us<TAB>since_start_us`; the
+/// third field is what a row pins, because it is the phase's own cost. Anything
+/// on stderr that is not one of these lines (the font lines, a reader's note)
+/// is not a stage and is skipped.
+fn parse_stages(stderr: &str) -> Vec<(String, u64)> {
+    let mut out: Vec<(String, u64)> = Vec::new();
+    for line in stderr.lines() {
+        let mut f = line.split('\t');
+        if f.next() != Some("stage") {
+            continue;
+        }
+        let (Some(name), Some(us)) = (f.next(), f.next()) else { continue };
+        if let Ok(us) = us.parse::<u64>() {
+            out.push((name.to_string(), us));
+        }
+    }
+    out
+}
+
+fn stages_field(stages: &[(String, u64)]) -> String {
+    stages
+        .iter()
+        .map(|(n, us)| format!("{n}:{us}"))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn parse_stages_field(field: &str) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for part in field.split(';').filter(|p| !p.is_empty()) {
+        let mut it = part.splitn(2, ':');
+        let (Some(n), Some(us)) = (it.next(), it.next()) else { continue };
+        if let Ok(us) = us.parse::<u64>() {
+            out.push((n.to_string(), us));
+        }
+    }
+    out
 }
 
 /// The sentence with this checkout's own paths taken out, so the same
@@ -450,6 +497,7 @@ fn read_baseline(path: &Path) -> Result<Baseline, String> {
             out_md5: f[6].to_string(),
             say_md5: f[7.min(f.len() - 1)].to_string(),
             say: String::new(),
+            stages: f.get(8).map(|s| parse_stages_field(s)).unwrap_or_default(),
         });
     }
     if rows.is_empty() {
@@ -531,6 +579,19 @@ fn compare(base: &Baseline, rows: &[Row], calibration: f64, tolerance: f64, prof
                 if old.peak_rss_kb == 0 { 0.0 } else { (row.peak_rss_kb as f64 / old.peak_rss_kb as f64 - 1.0) * 100.0 }
             ));
         }
+        if timings_compare {
+            for (name, us) in &row.stages {
+                let Some((_, base_us)) = old.stages.iter().find(|(n, _)| n == name) else { continue };
+                if over_budget(*base_us / 1000, us / 1000, tolerance, MS_FLOOR) {
+                    problems.push(format!(
+                        "stage {name} {} ms over baseline {} ms by {:.0}%",
+                        us / 1000,
+                        base_us / 1000,
+                        if *base_us == 0 { 0.0 } else { (*us as f64 / *base_us as f64 - 1.0) * 100.0 }
+                    ));
+                }
+            }
+        }
         if !problems.is_empty() {
             failures += 1;
             println!("  {} -> {}: {}", row.spec.input, row.spec.target, problems.join("; "));
@@ -543,6 +604,23 @@ fn compare(base: &Baseline, rows: &[Row], calibration: f64, tolerance: f64, prof
                 old.spec.input, old.spec.target
             );
         }
+    }
+    for row in rows {
+        if row.stages.is_empty() {
+            continue;
+        }
+        let parts: Vec<String> = row
+            .stages
+            .iter()
+            .map(|(n, us)| format!("{n} {:.1}", *us as f64 / 1000.0))
+            .collect();
+        println!(
+            "  {} -> {}: total {} ms | {}",
+            row.spec.input,
+            row.spec.target,
+            row.work_ms,
+            parts.join(" | ")
+        );
     }
     if failures > 0 {
         println!("xtask perf: {} of {} rows failed", failures, rows.len());
@@ -599,6 +677,14 @@ fn self_test(root: &Path, bin: &Path, corpus: &str) -> i32 {
         "budget: a zero baseline only fails past the floor",
         !over_budget(0, 19, 0.35, MS_FLOOR) && over_budget(0, 21, 0.35, MS_FLOOR),
         "base 0, floor 20 ms".to_string(),
+    );
+
+    let sample = "sigha: Latin face = x\nstage\tparse\t1200\t1500\nstage\traster\t40000\t41500\n";
+    let parsed = parse_stages(sample);
+    check(
+        "the stage log parses and skips what is not a stage",
+        parsed.len() == 2 && parsed[1].0 == "raster" && parsed[1].1 == 40_000,
+        format!("{parsed:?}"),
     );
 
     let runs: Vec<f64> = (0..3).map(|_| calibrate()).collect();

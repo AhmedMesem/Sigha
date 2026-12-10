@@ -64,6 +64,7 @@ pub fn convert(
     ) {
         Ok(()) => {
             crate::progress::set(1.0, crate::progress::Stage::Encoding);
+            crate::stageclock::mark("audio");
             Ok(format!("{input} -> {out}"))
         }
         Err(e) => Err(missing_decoder(&e.to_string(), input, in_ext, out_ext, from_kind)),

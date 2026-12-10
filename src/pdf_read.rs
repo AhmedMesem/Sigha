@@ -58,8 +58,9 @@ pub fn render_pages(path: &str, out_dir: &str, prefix: &str, fmt: &str, dpi: u32
             .to_string();
         match doc.render(page, dpi, None) {
             Ok((raster, stats)) => {
-                
+                crate::stageclock::mark("page.draw");
                 save_page(&raster, &file)?;
+                crate::stageclock::mark("page.encode");
                 let pictures = stats.image_refusals.iter().map(|(why, _)| why.clone()).collect();
                 let text = stats.text_refusals.iter().map(|(why, _)| why.clone()).collect();
                 out.push(PageOutcome { page, file, note: drawn_note(&stats), pictures, text });
