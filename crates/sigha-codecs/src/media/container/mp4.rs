@@ -185,17 +185,30 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
         None => (need(d, &stbl, b"co64")?, true),
     };
     let nchunks = u32be(d, offsets.body + 4)? as usize;
+    // The count is a number in the file, and the entries it promises are the
+    // only thing that can follow it. Refusing a count the file has no room for
+    // here costs nothing - the read below would refuse the same file one entry
+    // later - and keeps the Vec from being sized by a number nothing checked.
+    let entry = if wide { 8 } else { 4 };
+    let base = offsets.body + 8;
+    if nchunks > d.len().saturating_sub(base) / entry {
+        return err("mp4: stco declares more chunks than the file has room for");
+    }
     let mut chunk_off: Vec<u64> = Vec::with_capacity(nchunks);
     for i in 0..nchunks {
-        let o = offsets.body + 8 + i * if wide { 8 } else { 4 };
+        let o = base + i * entry;
         chunk_off.push(if wide { u64be(d, o)? } else { u32be(d, o)? as u64 });
     }
     
     let stsc = need(d, &stbl, b"stsc")?;
     let nent = u32be(d, stsc.body + 4)? as usize;
+    let base = stsc.body + 8;
+    if nent > d.len().saturating_sub(base) / 12 {
+        return err("mp4: stsc declares more entries than the file has room for");
+    }
     let mut sc: Vec<(u32, u32)> = Vec::with_capacity(nent);
     for i in 0..nent {
-        let o = stsc.body + 8 + i * 12;
+        let o = base + i * 12;
         sc.push((u32be(d, o)?, u32be(d, o + 4)?));
     }
     
@@ -293,7 +306,18 @@ pub fn audio_tracks(d: &[u8]) -> Result<Vec<Track>> {
 }
 
 pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(t.total_bytes() as usize);
+    // The samples are slices of this file, so their sizes cannot add up to more
+    // than it holds. Sizing the Vec from the sum before saying so let a sample
+    // table ask for petabytes and abort the process inside `with_capacity`
+    // instead of returning the refusal the loop below was about to make.
+    let total = t.total_bytes();
+    if total > d.len() as u64 {
+        return err(format!(
+            "mp4: the sample table asks for {total} bytes of samples, more than the file's {}",
+            d.len()
+        ));
+    }
+    let mut out = Vec::with_capacity(total as usize);
     for &(off, sz) in &t.packets {
         let a = off as usize;
         let b = a + sz as usize;

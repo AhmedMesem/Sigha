@@ -387,7 +387,17 @@ pub fn audio_tracks(d: &[u8]) -> Result<Vec<Track>> {
 }
 
 pub fn extract(d: &[u8], t: &Track) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(t.packets.iter().map(|p| p.1 as usize).sum());
+    // The frames are slices of this file, so their sizes cannot add up to more
+    // than it holds. The sum sizes the Vec, so it is said here rather than
+    // discovered by the loop that fills it.
+    let total: u64 = t.packets.iter().map(|p| u64::from(p.1)).sum();
+    if total > d.len() as u64 {
+        return err(format!(
+            "mkv: the block table asks for {total} bytes of frames, more than the file's {}",
+            d.len()
+        ));
+    }
+    let mut out = Vec::with_capacity(total as usize);
     for &(off, sz) in &t.packets {
         let a = off as usize;
         let b = a + sz as usize;
