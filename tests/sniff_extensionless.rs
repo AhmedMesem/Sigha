@@ -39,6 +39,10 @@ const NOT_THE_DIRECTORY_FORMAT: &[(&str, &str)] = &[(
     "the MP4 the H.264 decoder refuses, kept beside the streams it is about",
 )];
 
+fn as_slash(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 fn fixtures() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![PathBuf::from("fixtures")];
@@ -212,7 +216,7 @@ fn the_corpus_is_one_directory_per_format() {
         if kind_of(&dir).is_none() || family(&dir) == family(&want_format) {
             continue;
         }
-        let shown = path.display().to_string();
+        let shown = as_slash(&path.display().to_string());
         if NOT_THE_DIRECTORY_FORMAT.iter().any(|(known, _)| *known == shown) {
             continue;
         }
