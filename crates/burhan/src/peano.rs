@@ -28,6 +28,9 @@ pub const TRUSTED: &[&str] = &[
     "divmod_intro: a = q*k + r, r + w = k  |-  a = q*k + r with remainder r",
     "divmod_eq:    a = q*k + r  |-  a = q*k + r",
     "divmod_lt:    a = q*k + r  |-  r + w = k",
+    "ceil_intro:   a <= c*k, c*k <= a + e, e + 1 = k  |-  Ceil(a, k, c, e)",
+    "ceil_up:      Ceil(a, k, c, e)  |-  a <= c*k",
+    "ceil_down:    Ceil(a, k, c, e)  |-  c*k <= a + e",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
@@ -316,6 +319,10 @@ pub fn show(p: &Prop) -> String {
     match p {
         Prop::Eq(a, c) => format!("{} = {}", se(a), se(c)),
         Prop::Le(a, c, k) => format!("{} <= {} (witness {})", se(a), se(c), se(k)),
+        Prop::Ceil(a, k, c, e, _, _) => format!(
+            "{} <= {} * {} and {} * {} <= {} + {}",
+            se(a), se(c), se(k), se(c), se(k), se(a), se(e)
+        ),
         Prop::DivMod(a, k, q, r, w) => format!(
             "{} = {} * {} + {} and {} + {} = {}",
             se(a), se(q), se(k), se(r), se(r), se(w), se(k)
