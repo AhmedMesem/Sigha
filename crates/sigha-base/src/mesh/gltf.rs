@@ -136,6 +136,17 @@ fn list<'a>(j: &'a Value, k: &str) -> &'a [Value] {
 /// An accessor with no bufferView is all zeros and costs nothing in the file, so
 /// its count is the only thing that limits what it allocates.
 const MAX_ZERO_ACCESSOR_ELEMS: usize = 4_194_304;
+
+/// How many components one element of an accessor has. A literal in every arm,
+/// so a width never comes from the file and is never zero: the ceiling proof
+/// that replaces `checked_mul` divides by it, and a zero width would be a
+/// division by zero instead of a check.
+pub fn accessor_width(want_type: &str) -> usize {
+    match want_type {
+        "VEC3" => 3,
+        _ => 1,
+    }
+}
 /// Nodes visited walking one scene. A node may be listed as a child by many
 /// parents, so the walk can expand without bound from a few hundred bytes.
 const MAX_NODE_VISITS: usize = 65_536;
@@ -176,10 +187,10 @@ fn read_accessor(doc: &Doc, ai: usize, want_type: &str, comps: &[u32], loc: &str
         return Err(Error::unsupported(format!("{} component type {} ({})", loc, ct, n), format!("accessor {}", ai)));
     }
     let count = idx_of(acc.get("count"), loc)?;
-    let (n, csz) = match want_type {
-        "VEC3" => (3, 4),
-        _ => (1, match ct { 5121 => 1, 5123 => 2, _ => 4 }),
-    };
+    let (n, csz) = (accessor_width(want_type), match want_type {
+        "VEC3" => 4,
+        _ => match ct { 5121 => 1, 5123 => 2, _ => 4 },
+    });
     let elem = n * csz;
     let bvi = match acc.get("bufferView") {
         None => {
