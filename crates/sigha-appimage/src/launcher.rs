@@ -56,21 +56,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 
     let key = digest(&file);
-    let cache = cache_root()?.join(&key);
-    if verify(&cache).is_err() {
-        let temporary = cache_root()?.join(format!(".tmp-{}-{}", std::process::id(), key));
-        let _ = std::fs::remove_dir_all(&temporary);
-        extract(&image, &temporary)?;
-        verify(&temporary)?;
-        // Renamed into place rather than written there, so a run that dies
-        // half-way leaves a name nobody looks at instead of a half tree under the
-        // name every run does look at. Two runs at once both extract; the second
-        // rename finds the name taken, which is the answer it wanted anyway.
-        if std::fs::rename(&temporary, &cache).is_err() {
-            let _ = std::fs::remove_dir_all(&temporary);
-            verify(&cache)?;
-        }
-    }
+    let cache = tree(&file, &cache_root()?, &key)?;
 
     let program = cache.join(PROGRAM);
     if !program.exists() {
@@ -81,6 +67,44 @@ fn run(args: &[String]) -> Result<(), String> {
     let pass: Vec<&String> = args[1..].iter().filter(|a| *a != "--appimage-extract-and-run").collect();
     let error = Command::new(&program).args(pass).arg0(&exe).exec();
     Err(format!("{}: {error}", program.display()))
+}
+
+/// The extracted tree for this image, checked against its own manifest.
+///
+/// A tree that does not match the manifest is replaced, not reported. The check
+/// exists to keep a damaged tree from being run, and refusing it left the
+/// program unusable until the user found the directory and deleted it by hand:
+/// the cache is keyed by the image's own bytes, so the same image always came
+/// back to the same damage. The old tree is moved aside first because renaming
+/// onto a name that is taken fails, and the name that is taken here is the
+/// damaged tree itself.
+fn tree(file: &[u8], root: &Path, key: &str) -> Result<PathBuf, String> {
+    let image = appimage::open(file)?;
+    let cache = root.join(key);
+    if verify(&cache).is_err() {
+        let temporary = root.join(format!(".tmp-{}-{}", std::process::id(), key));
+        let _ = std::fs::remove_dir_all(&temporary);
+        extract(&image, &temporary)?;
+        verify(&temporary)?;
+        let replaced = root.join(format!(".old-{}-{}", std::process::id(), key));
+        let _ = std::fs::remove_dir_all(&replaced);
+        let moved = std::fs::rename(&cache, &replaced).is_ok();
+        if let Err(e) = std::fs::rename(&temporary, &cache) {
+            // Put the old tree back rather than leave the name empty, and say
+            // what this program could not do. The damage that started this is
+            // not the answer: it was on its way out.
+            if moved {
+                let _ = std::fs::rename(&replaced, &cache);
+            }
+            let _ = std::fs::remove_dir_all(&temporary);
+            return Err(format!(
+                "{}: a checked tree was extracted but could not be put in place: {e}",
+                cache.display()
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&replaced);
+    }
+    Ok(cache)
 }
 
 /// The digest the cache is keyed by: the file's own bytes, so two different
@@ -170,4 +194,109 @@ pub fn mode_of(mode: u32) -> u32 {
 fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode_of(mode)))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+    use sigha_squashfs::File;
+
+    const BLOCK: u32 = 131_072;
+
+    /// A payload with the manifest the packer writes into it, so a tree extracted
+    /// from it can be checked the way a real one is.
+    fn image() -> Vec<u8> {
+        let files: [(&str, &[u8]); 2] = [
+            ("usr/bin/sigha", b"#!/bin/sh\necho new\n"),
+            ("AppRun", b"#!/bin/sh\n"),
+        ];
+        let mut manifest = String::new();
+        for (name, bytes) in files {
+            manifest.push_str(&format!("{}  {name}\n", hex(&sha256(bytes))));
+        }
+        let mut list: Vec<File<'_>> = files
+            .iter()
+            .map(|(path, bytes)| File { path, bytes, mode: 0o755 })
+            .collect();
+        list.push(File { path: MANIFEST, bytes: manifest.as_bytes(), mode: 0o644 });
+        let payload = sigha_squashfs::write(&list, BLOCK).expect("the writer makes a payload");
+        let mut out = vec![0x7fu8; 64];
+        let offset = out.len() as u64;
+        out.extend_from_slice(&payload);
+        out.extend_from_slice(b"AI\x02");
+        out.extend_from_slice(&offset.to_le_bytes());
+        out
+    }
+
+    fn root(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sigha-appimage-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("a temporary directory");
+        d
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(dir)
+            .expect("the directory is there")
+            .map(|e| e.expect("an entry").file_name().to_string_lossy().to_string())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// A cached file whose bytes changed is replaced, not reported. The cache is
+    /// keyed by the image's own bytes, so refusing left the same image broken on
+    /// every run until the user found the directory and deleted it by hand.
+    #[test]
+    fn a_changed_file_in_the_cache_is_replaced() {
+        let root = root("changed");
+        let file = image();
+        let cache = tree(&file, &root, "k").expect("the first run extracts");
+        let program = cache.join("usr/bin/sigha");
+        std::fs::write(&program, b"tampered").expect("the cached file is writable");
+        let again = tree(&file, &root, "k").expect("a damaged cache is repaired, not reported");
+        assert_eq!(again, cache, "the tree keeps its name");
+        let bytes = std::fs::read(&program).expect("the file is back");
+        assert_eq!(bytes, b"#!/bin/sh\necho new\n", "the tree on disk is the image's tree");
+        assert_eq!(names(&root), vec!["k".to_string()], "no temporary tree was left behind");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A cached file that is gone is the same case.
+    #[test]
+    fn a_missing_file_in_the_cache_is_replaced() {
+        let root = root("missing");
+        let file = image();
+        let cache = tree(&file, &root, "k").expect("the first run extracts");
+        std::fs::remove_file(cache.join("AppRun")).expect("the cached file is removable");
+        tree(&file, &root, "k").expect("a cache with a file missing is repaired, not reported");
+        let bytes = std::fs::read(cache.join("AppRun")).expect("the file is back");
+        assert_eq!(bytes, b"#!/bin/sh\n", "the tree on disk is the image's tree");
+        assert_eq!(names(&root), vec!["k".to_string()], "no temporary tree was left behind");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A tree that matches is not touched at all: the check runs on every run, so
+    /// a repair that fired on a healthy tree would extract the payload on every
+    /// launch. Same inode and same modification time is the evidence that nothing
+    /// was written, and an empty .tmp/.old list is the evidence that nothing was
+    /// extracted beside it.
+    #[test]
+    fn a_healthy_tree_is_not_touched() {
+        let root = root("healthy");
+        let file = image();
+        let cache = tree(&file, &root, "k").expect("the first run extracts");
+        let program = cache.join("usr/bin/sigha");
+        let before = std::fs::metadata(&program).expect("the file is there");
+        let entries = names(&root);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        tree(&file, &root, "k").expect("a healthy tree is fine");
+        let after = std::fs::metadata(&program).expect("the file is there");
+        assert_eq!(before.ino(), after.ino(), "the file was rewritten");
+        assert_eq!(before.modified().ok(), after.modified().ok(), "the file was rewritten");
+        assert_eq!(names(&root), entries, "a run on a healthy tree left something behind");
+        assert_eq!(entries, vec!["k".to_string()], "the first run left only the tree");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
