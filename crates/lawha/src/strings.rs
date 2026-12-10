@@ -539,8 +539,12 @@ fn format_name(lang: Lang, kind_or_ext: &str) -> String {
     }
 }
 
-pub fn warning_words(lang: Lang, w: &fileconv::formats::warn::Warning) -> String {
-    super::words::render(lang, w)
+/// The sentence the window draws for a warning. Warnings are English only: one
+/// text per warning, kept beside the warning itself, and the interface language
+/// does not change it. The language stays in the signature so no caller has to
+/// know that, and so a translation can be added here without touching them.
+pub fn warning_words(_lang: Lang, w: &fileconv::formats::warn::Warning) -> String {
+    w.text()
 }
 
 fn source_name<'a>(ext: &'a str, kind: &'a str) -> &'a str {

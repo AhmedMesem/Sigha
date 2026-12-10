@@ -1,7 +1,6 @@
 pub mod agent;
 pub mod browser;
 pub mod cad;
-pub mod words;
 
 #[cfg(test)]
 mod audit;
@@ -79,3 +78,5 @@ mod clip_tests;
 mod term_sel_tests;
 #[cfg(test)]
 mod route_tests;
+#[cfg(test)]
+mod warning_fields_tests;
