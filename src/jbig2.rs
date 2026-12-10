@@ -593,14 +593,14 @@ fn symbol_dict(data: &[u8], input: &[&Bitmap], reuse: Option<&(Vec<u8>, Vec<u8>)
     let mut pos = 2;
     let n_at = if template == 0 { 4 } else { 1 };
     let mut at = [(0i32, 0i32); 4];
-    for k in 0..n_at {
-        at[k] = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
+    for slot in at.iter_mut().take(n_at) {
+        *slot = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
         pos += 2;
     }
     let mut r_at = [(0i32, 0i32); 2];
     if refagg && r_template == 0 {
-        for k in 0..2 {
-            r_at[k] = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
+        for slot in r_at.iter_mut() {
+            *slot = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
             pos += 2;
         }
     }
@@ -931,8 +931,8 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                 let mut at = [(0i32, 0i32); 4];
                 if !mmr {
                     let n = if template == 0 { 4 } else { 1 };
-                    for k in 0..n {
-                        at[k] = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
+                    for slot in at.iter_mut().take(n) {
+                        *slot = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
                         pos += 2;
                     }
                 }
@@ -956,8 +956,8 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                 let mut pos = 1;
                 let mut at = [(0i32, 0i32); 2];
                 if template == 0 {
-                    for k in 0..2 {
-                        at[k] = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
+                    for slot in at.iter_mut() {
+                        *slot = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
                         pos += 2;
                     }
                 }
@@ -1012,8 +1012,8 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                     pos += 2;
                 }
                 if refine && r_template == 0 {
-                    for k in 0..2 {
-                        r_at[k] = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
+                    for slot in r_at.iter_mut() {
+                        *slot = (*d.get(pos)? as i8 as i32, *d.get(pos + 1)? as i8 as i32);
                         pos += 2;
                     }
                 }
@@ -1515,15 +1515,15 @@ fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDic
     let n_at = if template == 0 { 4 } else { 1 };
     let mut at = [(0i32, 0i32); 4];
     if refagg {
-        for k in 0..n_at {
-            at[k] = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
+        for slot in at.iter_mut().take(n_at) {
+            *slot = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
             pos += 2;
         }
     }
     let mut r_at = [(0i32, 0i32); 2];
     if refagg && r_template == 0 {
-        for k in 0..2 {
-            r_at[k] = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
+        for slot in r_at.iter_mut() {
+            *slot = (*data.get(pos)? as i8 as i32, *data.get(pos + 1)? as i8 as i32);
             pos += 2;
         }
     }
