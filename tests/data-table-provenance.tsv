@@ -13,10 +13,10 @@
 # checked one and the whole reason this column exists.
 src/shaping_data.rs	table	Unicode Character Database	yes: measured, NOTICE item 5
 src/linebreak.rs	table	LineBreak.txt 18.0.0	yes: 358,578 entries, no mismatch
-crates/sigha-base/src/bidi_data.rs	table	DerivedBidiClass.txt 18.0.0; BidiMirroring.txt 18.0.0; BidiBrackets.txt 18.0.0	yes: 18,794 code points, 438 pairs, 130 brackets, no mismatch
-crates/sigha-base/src/presentation_data.rs	table	UnicodeData.txt 18.0.0	yes: 731 of 731 agree
-crates/sigha-base/src/glyph_data.rs	table	glyphlist.txt; ISO 32000-1 Annex D; Mac OS Roman	partial: AGL 3,873 of 3,873, MacRoman 254 of 256, STANDARD not compared
-crates/sigha-base/src/std14_widths.rs	table	Adobe	no: generated from the AFM files, not re-compared here
+crates/sigha-text/src/bidi_data.rs	table	DerivedBidiClass.txt 18.0.0; BidiMirroring.txt 18.0.0; BidiBrackets.txt 18.0.0	yes: 18,794 code points, 438 pairs, 130 brackets, no mismatch
+crates/sigha-text/src/presentation_data.rs	table	UnicodeData.txt 18.0.0	yes: 731 of 731 agree
+crates/sigha-text/src/glyph_data.rs	table	glyphlist.txt; ISO 32000-1 Annex D; Mac OS Roman	partial: AGL 3,873 of 3,873, MacRoman 254 of 256, STANDARD not compared
+crates/sigha-text/src/std14_widths.rs	table	Adobe	no: generated from the AFM files, not re-compared here
 crates/sigha-codecs/src/media/audio/aac_tables.rs	table	ISO/IEC 14496-3	no: standard not obtained
 crates/sigha-codecs/src/media/audio/mp3_tables.rs	table	ISO/IEC 11172-3	no: standard not obtained
 crates/sigha-codecs/src/media/video/mpeg4_tables.rs	table	ISO/IEC 14496-2	no: standard not obtained
@@ -32,12 +32,12 @@ src/jbig2_huffdata.rs	table	ITU-T Rec. T.88 (08/2018)	no: obtained and opened, c
 src/ccitt.rs	table	ITU-T Rec. T.4	yes: 208 codes, no mismatch
 crates/sigha-formats/src/pdf_text.rs	table	ISO 32000-1 Annex D	no: no copy of the standard in the tree
 crates/sigha-formats/src/symbol_fonts.rs	table	not recorded anywhere in this tree	no: no source recorded
-src/wui/i18n_tests.rs	code	our own list of interface fields	-
-src/wui/strings.rs	code	our own interface sentences	-
-src/wui/words.rs	code	our own warning sentences	-
-src/wui/audit.rs	code	our own list of exceptions	-
-src/wui/demo.rs	code	our own sample document	-
-src/wui/fileicon.rs	code	our own drawing primitives	-
+crates/lawha/src/i18n_tests.rs	code	our own list of interface fields	-
+crates/lawha/src/strings.rs	code	our own interface sentences	-
+crates/lawha/src/words.rs	code	our own warning sentences	-
+crates/lawha/src/audit.rs	code	our own list of exceptions	-
+crates/lawha/src/demo.rs	code	our own sample document	-
+crates/lawha/src/fileicon.rs	code	our own drawing primitives	-
 src/matrix.rs	code	our own support matrix	-
 src/vk/frame.rs	code	Vulkan API constants used at their call sites	-
 src/shaper.rs	code	shaping logic, no data table	-
