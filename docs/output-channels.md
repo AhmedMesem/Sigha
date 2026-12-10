@@ -126,3 +126,46 @@ one: it looks like a measurement, so a sentence built on it describes nothing.
 
 A sentence about a number that is always zero describes nothing, which is the
 same fault as a count that describes a different thing.
+
+## Tickets opened from this inventory
+
+**T1. Two paths, one concept, two numbers: nesting depth.** The text path stopped
+following nested Form XObjects at 8 (`crates/sigha-formats/src/pdf_text.rs`,
+`MAX_FORM_DEPTH`) and the render path at 16 (`src/pdf_raster.rs::draw_form`). A
+document nested 9 to 16 deep therefore drew its picture and lost its text, and
+neither path said anything.
+
+Sample that shows it: chains of nested forms, one `Do` per level, the text on the
+innermost one (`/tmp/nest/gen2.py`, 40 lines, writes `/tmp/nest/f-<depth>.pdf`).
+Measured on the release build at `c4554ba`:
+
+| nesting | text out (`txt`) | render out (`png`) |
+| --- | --- | --- |
+| 4, 8 | text extracted | drawn |
+| 10, 12, 14 | "every page needs OCR - no page of it carries text that can be read" | drawn, and the bytes differ from depth to depth |
+
+Both numbers are now one: `MAX_FORM_DEPTH = 256` in `sigha-formats`, read by the
+render path too. Where the number comes from, measured rather than chosen: a
+2 MiB thread stack (the window's preview threads get Rust's default, and nothing
+in the tree sets a stack size) overflows between 1,060 nested forms (survives)
+and 1,080 (aborts), an 8 MiB stack survives 2,048.
+
+Above 256 the two paths now refuse at the same depth, and they refuse
+differently. The render path says which operator it did not draw
+("page 1: operator not drawn: Do", measured at nesting 1,080 on a 2 MiB stack,
+exit 0, no abort). The text path says "every page needs OCR - no page of it
+carries text that can be read", which blames the page for having no text when
+the reader is the one that stopped following forms. That diagnosis is the
+remaining defect, and closing it needs a warning kind (`form_nesting_refused`,
+with a count), which touches the enum, its key, its English sentence, the
+`from_text` round trip, the round-trip test and the key gate.
+
+**T2. Four bytes decide that a file is an H.264 stream.** `annex_b_unit` in
+`src/sniff.rs:245` reads the first NAL unit header and nothing else, so any file
+that starts `00 00 01` followed by a byte in 1..=23 is named "H.264 elementary
+stream" and sent to the video path. The comment on `is_h264_unit` already says
+naming a stream from one unit is "a hint, not a proof". A text file whose first
+bytes happen to match, or a truncated download, is mislabelled and then fails
+inside the decoder with a message about a stream it never was. The check that
+would settle it is a second unit header at a plausible offset, or a frame that
+parses.
