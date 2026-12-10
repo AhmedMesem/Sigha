@@ -35,8 +35,6 @@ crates/lawha/src/window.rs|cmp|if since.elapsed() > NOT_READY_LIMIT {	none: unre
 crates/lawha/src/window.rs|cmp|while x + gl < cx + cw - 12.0 && n < 160 {	none: unrecorded
 crates/lawha/src/wl_clip.rs|cmp|if size < 8 || !size.is_multiple_of(4) || size > 4096 {	none: unrecorded
 crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
-crates/sigha-base/src/brotli/bits.rs|assert|debug_assert!(n <= 32);	none: unrecorded
-crates/sigha-base/src/brotli/meta.rs|cmp|if lit > 255 {	none: unrecorded
 crates/sigha-base/src/buf.rs|checked|.checked_add(n)	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }	none: unrecorded
