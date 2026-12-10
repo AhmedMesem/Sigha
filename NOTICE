@@ -13,7 +13,7 @@ generated from.
 
 1. Adobe core-font metrics
    File:    crates/sigha-base/src/std14_widths.rs
-   Date added: 2026-12-08, in 321b1ff
+   Date added: 2026-12-08, in 834d72d
    Material: advance widths of the fourteen PDF core fonts, generated with
              fontTools 4.65.0 from Adobe's core-font AFM files.
 
@@ -38,7 +38,7 @@ generated from.
 
 2. Architectural floor plan used as test input
    File:    fixtures/draw/floorplan.dxf
-   Date added: 2026-12-08, in 4abc13c
+   Date added: 2026-12-08, in 72de91e
    Source:  https://raw.githubusercontent.com/bjnortier/dxf/master/test/resources/floorplan.dxf
 
    Copyright (c) 2014-2018 Ben Nortier
@@ -67,7 +67,7 @@ generated from.
 
 3. Fonts embedded in the PDF test fixtures
    Files:   fixtures/pdf/*-prose-cid-font-page1.pdf
-   Date added: 2026-12-09, in 4760e68
+   Date added: 2026-12-09, in 1d1dc4e
    Material: each of those fixtures embeds a subset of one or two of the fonts
              named below. The subsets are inside the fixture PDFs and nowhere
              else: no font file of the ones the fixtures subset is in the tree,
@@ -92,7 +92,7 @@ generated from.
 
    One more fixture embeds fonts and is not of the prose family:
    fixtures/pdf/outside-ar-two-lines-simple-font.pdf, written here by LibreOffice
-   7.3 on 2026-12-08 and added in 09e9a3a. It embeds a subset of DejaVu Sans
+   7.3 on 2026-12-08 and added in 1850d81. It embeds a subset of DejaVu Sans
    Mono, which is item 4's font, and a subset of Liberation Mono, which is not:
    the file is ours, the two subsets inside it are not.
 
@@ -110,7 +110,7 @@ generated from.
             assets/fonts/LiberationSans-Bold.ttf
             assets/fonts/DejaVuSansMono-Regular.ttf
             assets/fonts/DejaVuSansMono-Bold.ttf
-   Date added: 2026-12-09, in f394bb3
+   Date added: 2026-12-09, in 1f1ded0
    Material: the faces the window and the document path draw with when the
              machine has none of its own. A tar, AppImage or exe carries them in
              assets/fonts beside the binary; a deb or rpm installs them to
@@ -151,8 +151,8 @@ generated from.
    Files:   src/shaping_data.rs, src/linebreak.rs
             crates/sigha-base/src/bidi_data.rs
             crates/sigha-base/src/presentation_data.rs
-   Date added: 2026-12-09, in ebb62bc; the two sigha-base files on 2026-12-10,
-             after this item was found to name only two of the four
+   Date added: 2026-12-08, in 34168e8; the two sigha-base files the same day, in
+             834d72d, after this item was found to name only two of the four
    Material: joining types, canonical combining classes, the composition and
              decomposition pairs, line-break classes, East Asian widths and the
              extended-pictographic set, generated from the Unicode Character
@@ -207,7 +207,7 @@ generated from.
                fixtures/cabac/vss-slice1.264
                fixtures/cabac/vss-slice0.bins
                fixtures/cabac/vss-slice1.bins
-      Date added: 2026-12-09, in 09e9a3a
+      Date added: 2026-12-08, in 80b379e
       Source:  the two .264 files are two slices of vss.264, the test sequence
                published with ITU-T Rec. H.264, cut out with their parameter sets
                in front and everything else removed; fixtures/cabac/make.sh says
@@ -239,7 +239,8 @@ generated from.
 
 8. The H.264 CAVLC tables
    File:    crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs
-   Date added: 2026-12-10, in this commit
+   Date added: 2026-12-08, in 9ea3d38; this entry and the header it describes
+             on 2026-12-10, in 238d08c
    Material: the coeff_token, total_zeros and run_before tables of ITU-T
              Rec. H.264, taken from the vendored copy at
              crates/sigha-codecs/vendor/oxideav-h264/src/cavlc.rs, commit
@@ -257,7 +258,8 @@ generated from.
             because there is no copy of the standard on this machine.
 9. Adobe Glyph List, and the two 8-bit encodings beside it
    File:    crates/sigha-base/src/glyph_data.rs
-   Date added: 2026-12-10, in this commit
+   Date added: 2026-12-08, in 834d72d; the comparison this entry describes on
+             2026-12-10, in 278817d
    Material: three tables, from three places, each compared back to its own
              source on 2026-12-10.
 
