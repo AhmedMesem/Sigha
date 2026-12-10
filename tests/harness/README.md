@@ -253,15 +253,27 @@ the reader, so the fixture is one with two solid fills and no gradients.
 A third thing the fixtures had to learn, and the sharpest: a page whose fonts
 are Type 1C does not need the CFF program to give up its text. With both CFF
 parsers in this tree disabled the words still come out identical, because a page
-whose fonts carry an encoding never consults the program to read its text - and
-the renderer, when it cannot parse the program, draws the page with a face of
-its own and says nothing. So the type 1c words row is not a witness of the CFF
-reader and the type 1c picture row is, which is why the two are separate rows
-and why the second one is compared against ghostscript's raster rather than
-against ink: a substituted face has a similar amount of ink and different
-glyphs.
+whose fonts carry an encoding never consults the program to read its text. So
+the type 1c words row is not a witness of the CFF reader; it is the first entry
+under "A row that stays green" below. The picture row is the witness, and it is
+compared against ghostscript's raster rather than against ink, because a
+substituted face can carry nearly the same amount of ink and different glyphs -
+19,864 pixels to 20,604 on the CID-keyed page of the same document. That
+substitution is written up as a ticket in `docs/pdf-render-silence-sites.md`; it
+is not fixed here.
 
 What is still missing, and is a different kind of gap: nothing here exercises
 the Wavefront OBJ, STL, PLY or glTF readers (the only models in the tree are the
 harness's own), or the GGUF reader (no model file). Those readers have never
 decoded a file that was not produced by this tree.
+
+## A row that stays green
+
+A test that passes with the reader it is named after taken out is not evidence
+about that reader. It is still worth keeping when it pins a fact a later change
+could break, but it belongs here and not in the table above, so that nobody
+reads it as proof of something it never measured.
+
+| row | what it proves | what it does not prove |
+| --- | --- | --- |
+| `a_pdf_whose_fonts_are_type_1c_gives_the_words_its_producer_does` | a pdf from another writer whose fonts are Type 1C gives up its text to us letter for letter - 1085 letters against poppler's `pdftotext` | nothing about the CFF program. With `pdf_cff::parse` returning nothing, and with `sigha_text::cff::Program::parse` returning nothing, the row is still green: the page's fonts carry an encoding, so reading its text never consults the program. The picture row above is the CFF witness. |
