@@ -23,7 +23,6 @@ pub mod model;
 pub mod pixel;
 pub mod pixels;
 pub mod scale;
-pub mod scene;
 pub mod refusal;
 pub mod draw;
 pub mod unit;

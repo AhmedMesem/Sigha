@@ -2,6 +2,7 @@
 members = [
     "crates/sigha-base",
     "crates/sigha-text",
+    "crates/sigha-scene",
     "crates/sigha-codecs",
     "crates/sigha-formats",
     "crates/sigha-net",
@@ -26,6 +27,7 @@ default-members = [
     ".",
     "crates/sigha-base",
     "crates/sigha-text",
+    "crates/sigha-scene",
     "crates/sigha-codecs",
     "crates/sigha-formats",
     "crates/sigha-net",
@@ -65,6 +67,7 @@ devtools = ["sigha-codecs/devtools"]
 [dependencies]
 sigha-base = { path = "crates/sigha-base" }
 sigha-text = { path = "crates/sigha-text" }
+sigha-scene = { path = "crates/sigha-scene" }
 sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
 sigha-net = { path = "crates/sigha-net" }

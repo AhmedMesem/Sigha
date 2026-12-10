@@ -18,5 +18,6 @@ devtools = ["sigha/devtools"]
 lawha = { path = "../../crates/lawha" }
 sigha = { path = "../.." }
 sigha-base = { path = "../../crates/sigha-base" }
+sigha-scene = { path = "../../crates/sigha-scene" }
 sigha-codecs = { path = "../../crates/sigha-codecs" }
 sigha-net = { path = "../../crates/sigha-net" }

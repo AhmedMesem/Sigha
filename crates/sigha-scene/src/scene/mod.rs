@@ -153,7 +153,7 @@ impl Geometry {
     /// Corner normals are carried across unchanged. Averaging them onto vertices
     /// would be a decision this layer has no business making: a file that gives
     /// two normals at one corner is telling us there is a crease there.
-    pub fn from_mesh(mesh: &crate::mesh::Mesh) -> Geometry {
+    pub fn from_mesh(mesh: &sigha_base::mesh::Mesh) -> Geometry {
         let positions: Vec<Vec3> = mesh.positions.iter().map(from_array).collect();
         let triangles = mesh.triangles.clone();
         let corner_normals = match &mesh.corner_normals {
@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn a_mesh_with_no_normals_still_becomes_geometry() {
-        let mut mesh = crate::mesh::Mesh::new(crate::mesh::Convention::of(crate::mesh::Format::Obj));
+        let mut mesh = sigha_base::mesh::Mesh::new(sigha_base::mesh::Convention::of(sigha_base::mesh::Format::Obj));
         mesh.positions = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         mesh.triangles = vec![[0, 1, 2]];
         let g = Geometry::from_mesh(&mesh);

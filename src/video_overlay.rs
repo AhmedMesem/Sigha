@@ -13,7 +13,7 @@
 //! one conversion in one place, in the video module that already owns it, and a
 //! second copy in this file would be a second answer to what a YUV triple means.
 
-use crate::base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Sampler, Scene, Texture, Vec3};
+use crate::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Sampler, Scene, Texture, Vec3};
 use crate::codecs::media::video::color::{self, Matrix, Range};
 use crate::codecs::media::video::mpeg4_decode::Frame as Decoded;
 
@@ -90,7 +90,7 @@ pub fn scene(aspect: f64, frame: Texture, overlay: Option<Object>) -> Scene {
     let mut objects = Vec::with_capacity(1 + usize::from(overlay.is_some()));
     // The surface first, so the overlay's triangles are offered to each pixel
     // afterwards. The depth test decides what is in front, not this order.
-    objects.push(Object::textured(surface(aspect, frame_aspect), surface_material(), crate::base::scene::Spin::STILL, frame));
+    objects.push(Object::textured(surface(aspect, frame_aspect), surface_material(), crate::scene::Spin::STILL, frame));
     if let Some(object) = overlay {
         objects.push(object);
     }
@@ -170,7 +170,7 @@ pub fn render_video_at(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::scene::Spin;
+    use crate::scene::Spin;
 
     fn solid(w: usize, h: usize, colour: [u8; 3]) -> Texture {
         texture(w, h, vec![colour; w * h], Sampler::Nearest).expect("a texture of the right size")

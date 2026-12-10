@@ -1,0 +1,20 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+// The rule for these four lints, everywhere they are denied: expect_used and panic
+// may be allowed in test code, but only where the failure already says what failed;
+// unwrap_used and indexing_slicing are never allowed in tests, and a site that has
+// one gets a check or a message instead of an exception.
+
+//! Scenes: a camera, a light, materials and the triangles they look at.
+//!
+//! This is the three-dimensional half of the drawing side, on [`sigha_base`] and
+//! nothing else. A scene is described once and drawn either by the software
+//! rasterizer in `raster3d` or by the window's renderer; the description is what
+//! both read, so a picture of a model does not depend on which one drew it.
+//!
+//! Geometry can be built from a mesh, and the mesh types are still in
+//! `sigha_base` - the model formats land here with the scene when they move.
+
+pub mod scene;
+
+pub use scene::*;

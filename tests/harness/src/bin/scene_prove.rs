@@ -61,7 +61,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use sigha_base::mesh::{self, Convention, Format, Mesh};
-use sigha_base::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Scene, Spin, Vec3};
+use sigha_scene::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Scene, Spin, Vec3};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
@@ -112,12 +112,12 @@ impl Tex {
         Tex { w, h, texels, sampler }
     }
 
-    fn as_renderer_texture(&self) -> sigha_base::scene::Texture {
+    fn as_renderer_texture(&self) -> sigha_scene::scene::Texture {
         let sampler = match self.sampler {
-            Sampler::Nearest => sigha_base::scene::Sampler::Nearest,
-            Sampler::Bilinear => sigha_base::scene::Sampler::Bilinear,
+            Sampler::Nearest => sigha_scene::scene::Sampler::Nearest,
+            Sampler::Bilinear => sigha_scene::scene::Sampler::Bilinear,
         };
-        sigha_base::scene::Texture::new(self.w, self.h, self.texels.clone(), sampler)
+        sigha_scene::scene::Texture::new(self.w, self.h, self.texels.clone(), sampler)
             .expect("a texture this program built has the right number of texels")
     }
 

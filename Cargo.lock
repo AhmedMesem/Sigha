@@ -15,6 +15,7 @@ dependencies = [
  "sigha-base",
  "sigha-codecs",
  "sigha-net",
+ "sigha-scene",
 ]
 
 [[package]]
@@ -36,6 +37,7 @@ dependencies = [
  "sigha-ipc",
  "sigha-net",
  "sigha-raster",
+ "sigha-scene",
  "sigha-text",
 ]
 
@@ -113,6 +115,13 @@ dependencies = [
 [[package]]
 name = "sigha-raster"
 version = "0.1.0"
+
+[[package]]
+name = "sigha-scene"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-squashfs"
