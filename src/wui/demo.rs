@@ -11109,62 +11109,88 @@ mod rail_tests {
     // Every state the window can be in with the rail on screen. The rail is a
     // column of the window, not a thing the rest of the layout arranges, so
     // none of these may change where it is.
-    fn states() -> Vec<(&'static str, Demo)> {
-        let mut out: Vec<(&'static str, Demo)> = Vec::new();
+    //
+    // The list holds the thing that builds each state rather than built states,
+    // so it is built once and every layout still gets a window of its own. A
+    // window asked at a second size would be a window that had already drawn
+    // once, and this test is about the layout, not about a frame after a frame.
+    //
+    // The name is here because the type is what the list is, not a shape to read
+    // off the signature: a state's name and the thing that builds it.
+    type StateList = Vec<(&'static str, fn() -> Demo)>;
 
-        out.push(("nothing_open", Demo::new()));
-
-        let mut open = Demo::new();
-        open.tabs.push("a.pdf".to_string());
-        open.active = Some("a.pdf".to_string());
-        out.push(("file_open", open));
-
-        let mut long = Demo::new();
-        long.tabs.push(
-            "a_very_long_file_name_that_keeps_going_0123456789abcdef.pdf".to_string(),
-        );
-        long.active = Some(long.tabs[0].clone());
-        out.push(("long_name", long));
-
-        let mut many = Demo::new();
-        for i in 0..40 {
-            many.tabs.push(format!("f{i}.pdf"));
+    fn states() -> StateList {
+        fn open_tab(d: &mut Demo, name: &str) {
+            d.tabs.push(name.to_string());
+            d.active = Some(name.to_string());
         }
-        many.active = Some("f0.pdf".to_string());
-        out.push(("forty_tabs", many));
-
-        for (name, view) in [
-            ("files_view", VIEW_TREE),
-            ("search_view", VIEW_SEARCH),
-            ("conv_view", VIEW_CONV),
-            ("settings_view", VIEW_SETTINGS),
-        ] {
+        fn with_view(view: u8) -> Demo {
             let mut d = Demo::new();
             d.view = view;
-            d.tabs.push("a.pdf".to_string());
-            d.active = Some("a.pdf".to_string());
-            out.push((name, d));
+            open_tab(&mut d, "a.pdf");
+            d
         }
-
-        let mut hidden = Demo::new();
-        hidden.sidebar_hidden = true;
-        out.push(("panel_hidden", hidden));
-
-        let mut compact = Demo::new();
-        compact.compact = true;
-        out.push(("compact_floating", compact));
-
-        let mut away = Demo::new();
-        away.compact = true;
-        away.pointer = (600.0, 300.0);
-        out.push(("compact_away", away));
-
-        let mut wide = Demo::new();
-        wide.sidebar_w_override = Some(220.0);
-        out.push(("narrow_panel", wide));
-
-        out
+        vec![
+            ("nothing_open", Demo::new),
+            ("file_open", || {
+                let mut d = Demo::new();
+                open_tab(&mut d, "a.pdf");
+                d
+            }),
+            ("long_name", || {
+                let mut d = Demo::new();
+                open_tab(
+                    &mut d,
+                    "a_very_long_file_name_that_keeps_going_0123456789abcdef.pdf",
+                );
+                d
+            }),
+            ("forty_tabs", || {
+                let mut d = Demo::new();
+                for i in 0..40 {
+                    d.tabs.push(format!("f{i}.pdf"));
+                }
+                d.active = Some("f0.pdf".to_string());
+                d
+            }),
+            ("files_view", || with_view(VIEW_TREE)),
+            ("search_view", || with_view(VIEW_SEARCH)),
+            ("conv_view", || with_view(VIEW_CONV)),
+            ("settings_view", || with_view(VIEW_SETTINGS)),
+            ("panel_hidden", || {
+                let mut d = Demo::new();
+                d.sidebar_hidden = true;
+                d
+            }),
+            ("compact_floating", || {
+                let mut d = Demo::new();
+                d.compact = true;
+                d
+            }),
+            ("compact_away", || {
+                let mut d = Demo::new();
+                d.compact = true;
+                d.pointer = (600.0, 300.0);
+                d
+            }),
+            ("narrow_panel", || {
+                let mut d = Demo::new();
+                d.sidebar_w_override = Some(220.0);
+                d
+            }),
+        ]
     }
+
+    // The sizes the window is asked about, and the two ends of that range, which
+    // are the sizes every state is asked at.
+    const SIZES: [(f32, f32); 5] = [
+        (256.0, 600.0),
+        (400.0, 600.0),
+        (1024.0, 768.0),
+        (1280.0, 800.0),
+        (1920.0, 1080.0),
+    ];
+    const EDGE_SIZES: [(f32, f32); 2] = [(256.0, 600.0), (1920.0, 1080.0)];
 
     // The panel is a column of the window and it does not move. Its width is
     // the slot the content leaves for it, its edge is the window's edge, and
@@ -11172,14 +11198,33 @@ mod rail_tests {
     // every state the window can be in.
     #[test]
     fn the_panel_is_the_windows_edge_column_whatever_the_window_is_showing() {
-        for size in [
-            (256.0f32, 600.0f32),
-            (400.0, 600.0),
-            (1024.0, 768.0),
-            (1280.0, 800.0),
-            (1920.0, 1080.0),
-        ] {
-            for (name, mut d) in states() {
+        // 29 layouts: each of the five sizes once with the panel in the layout,
+        // then each of the twelve states at 256 and at 1920. The count is not 17
+        // - the five sizes and the twelve states at 1920 alone - because the
+        // narrow end is doing work the wide end cannot. A state that only breaks
+        // when the content is squeezed, which is the floor at 256 wide that this
+        // test was written for, passes at 1920. Sabotage R8 is that shape and it
+        // survives the 17-layout loop.
+        let states = states();
+        let (panel_open_name, panel_open) = *states
+            .iter()
+            .find(|(name, _)| *name == "file_open")
+            .expect("the list carries a state with the panel in the layout");
+        for size in SIZES {
+            let mut d = panel_open();
+            let mut e = engine();
+            let mut s = Sink;
+            let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+            let (cx, _, cw, _) = d.content_rect.get();
+            assert_eq!(
+                cx + cw,
+                size.0,
+                "{panel_open_name} at {size:?}: the content does not end at the window's edge"
+            );
+        }
+        for size in EDGE_SIZES {
+            for (name, build) in states.iter() {
+                let mut d = (*build)();
                 let mut e = engine();
                 let mut s = Sink;
                 let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
@@ -11198,8 +11243,31 @@ mod rail_tests {
     // at the window's own edge.
     #[test]
     fn the_panel_is_the_windows_last_column_when_the_interface_runs_right_to_left() {
+        // 27 layouts, the same shape as the edge column test: the three sizes
+        // once with the panel in the layout, then every state at 256 and at
+        // 1920. The 1280 size stays in the sweep because it is the one size
+        // neither end of the range asks, and a defect can sit in the middle of
+        // a range as easily as at its edge: sabotage R7 only breaks there.
+        let states = states();
+        let (panel_open_name, panel_open) = *states
+            .iter()
+            .find(|(name, _)| *name == "file_open")
+            .expect("the list carries a state with the panel in the layout");
         for size in [(256.0f32, 600.0f32), (1280.0, 800.0), (1920.0, 1080.0)] {
-            for (name, mut d) in states() {
+            let mut d = panel_open();
+            d.ui_lang = crate::wui::strings::Lang::Ar;
+            let mut e = engine();
+            let mut s = Sink;
+            let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
+            assert_eq!(
+                d.content_rect.get().0,
+                0.0,
+                "{panel_open_name} at {size:?}: the content does not start at the window's edge"
+            );
+        }
+        for size in EDGE_SIZES {
+            for (name, build) in states.iter() {
+                let mut d = (*build)();
                 d.ui_lang = crate::wui::strings::Lang::Ar;
                 let mut e = engine();
                 let mut s = Sink;
