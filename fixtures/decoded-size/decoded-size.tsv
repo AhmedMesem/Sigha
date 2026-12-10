@@ -1,0 +1,27 @@
+# Decoded sizes measured with ffmpeg, one row per case the size guard is checked
+# on. Columns, tab separated:
+#
+#   pictures  width  height  unit  decoded_bytes  note
+#
+# unit total: decoded_bytes is what ffmpeg wrote for exactly `pictures` frames of
+#   a raw yuv420p stream at that size.
+# unit per_picture: decoded_bytes is what ffmpeg wrote for one frame, and the
+#   case's total is pictures * decoded_bytes. It is per-picture only where the
+#   picture count at the boundary is too large to write out.
+#
+# None of these numbers was computed by any code in this tree: PROVENANCE beside
+# this file carries the commands and the tool version. ffmpeg writes
+# ceil(w/2) x ceil(h/2) chroma for an odd picture, which is why the odd rows are
+# here: they are the sizes the guard used to get wrong.
+43	3840	2160	total	534988800	4K, the last count that fits
+44	3840	2160	total	547430400	4K, the first that does not
+172	1920	1080	total	534988800	1080p, the last count that fits
+173	1920	1080	total	538099200	1080p, the first that does not
+1765	704	288	total	536785920	704x288, the last count that fits
+1766	704	288	total	537090048	704x288, the first that does not
+1159	641	481	total	536666837	641x481, odd both ways, the last count that fits
+1160	641	481	total	537129880	641x481, odd both ways, the first that does not
+172	1919	1080	total	534803040	1080p with an odd width, the last count that fits
+173	1919	1080	total	537912360	1080p with an odd width, the first that does not
+178956971	1	1	per_picture	3	1x1, one picture past the exact ceiling
+31580642	3	3	per_picture	17	3x3, one picture past the exact ceiling
