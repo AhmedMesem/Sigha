@@ -3,6 +3,7 @@ use crate::util::Res;
 use sigha_raster::raster::{fill_edges_bbox_rule, fill_edges_rule, fill_rect_rule, poly_edges, Rule};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
+use crate::base::pixels::{render_rgb_bytes, rgb_fits_render_budget, MAX_RENDER_BYTES};
 use std::collections::HashMap;
 
 pub mod gsplit {
@@ -838,15 +839,6 @@ pub fn image_refusal_reason(filter: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) const MAX_RENDER_BYTES: u64 = 1 << 30;
-
-fn fits_budget(w: u32, h: u32) -> bool {
-    (w as u64)
-        .checked_mul(h as u64)
-        .and_then(|n| n.checked_mul(3))
-        .is_some_and(|n| n <= MAX_RENDER_BYTES)
-}
-
 fn rgb8_plane(pix: crate::pix::Pix) -> (u32, u32, Vec<u8>) {
     let rgb = match pix {
         crate::pix::Pix::Rgb8(rgb) => rgb,
@@ -871,7 +863,7 @@ fn image_pixels(doc: &Pdf, oid: Oid) -> Result<(u32, u32, Vec<u8>, Option<Vec<u8
     if w == 0 || h == 0 {
         return Err(format!("the picture declares {w}x{h}, which is not a size a picture can have"));
     }
-    if !fits_budget(w, h) {
+    if !rgb_fits_render_budget(w, h) {
         return Err(format!(
             "the picture is {w}x{h}, and its {} bytes of RGB are past the {MAX_RENDER_BYTES} bytes a page may draw",
             w as u64 * h as u64 * 3
@@ -2212,9 +2204,7 @@ fn render_with<'a, 'd>(
     let ph = (ph_pt * scale).ceil().max(1.0) as u32;
     let content = raw.contents.clone();
 
-    let needed = (pw as u64)
-        .checked_mul(ph as u64)
-        .and_then(|n| n.checked_mul(3))
+    let needed = render_rgb_bytes(pw, ph)
         .filter(|n| *n <= MAX_RENDER_BYTES)
         .ok_or_else(|| {
             format!("{}: page {} is {}x{} px at {} dpi, too large to render", path, page, pw, ph, dpi)
