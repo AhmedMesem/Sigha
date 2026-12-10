@@ -469,6 +469,28 @@ fn r_deflate(d: &[u8], _: &str) {
     let _ = zlib::compress(d);
 }
 
+/// LZW, fed a code stream: the decompressor under GIF, under a TIFF strip and
+/// under a PDF's `LZWDecode` filter. The three callers disagree about the three
+/// things that matter - the alphabet a file states, the end the bits are packed
+/// from, and whether the width grows one code early - so the reader walks all
+/// eight combinations, and the limit at nothing, zero and a megabyte.
+fn r_lzw(d: &[u8], _: &str) {
+    use fileconv::base::lzw::{lzw_decode, lzw_decode_with};
+
+    for early in [false, true] {
+        let _ = lzw_decode(d, early, None);
+        let _ = lzw_decode(d, early, Some(0));
+        let _ = lzw_decode(d, early, Some(1 << 20));
+    }
+    // The GIF path states its own alphabet, and its codes come from the low bit
+    // of each byte up rather than the high bit down.
+    for base in [2u16, 4, 16, 256] {
+        for low_first in [false, true] {
+            let _ = lzw_decode_with(d, base, low_first, true, Some(1 << 20));
+        }
+    }
+}
+
 fn r_container(d: &[u8], _: &str) {
     use fileconv::codecs::media::container::{avi, mkv, mpegts, mp4};
     let _ = mp4::boxes(d, 0, d.len());
@@ -968,6 +990,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "pdf_crypt", family: "pdf", cases: 200, run: Run::Bytes(r_pdf_crypt), seeds: pdf_crypt_seeds() },
         Reader { name: "opus", family: "media", cases: 150, run: Run::Bytes(r_opus), seeds: opus_seeds() },
         Reader { name: "deflate", family: "compress", cases: 200, run: Run::Bytes(r_deflate), seeds: deflate_seeds() },
+        Reader { name: "lzw", family: "compress", cases: 200, run: Run::Bytes(r_lzw), seeds: lzw_seeds() },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
@@ -1622,6 +1645,57 @@ fn deflate_seeds() -> Vec<Seed> {
         },
         Seed { name: "dynamic.deflate".into(), ext: "deflate", bytes: zlib::deflate_raw(&line) },
         Seed { name: "wrapped.zlib".into(), ext: "zlib", bytes: zlib::compress(&line) },
+    ]
+}
+
+/// Packs LZW codes the way a stream packs them: `width` bits each, from the low
+/// bit of each byte up when `low_first` is set and from the high bit down when it
+/// is not. This is the format's framing, written out here because the decoder is
+/// the only implementation in the tree and a seed has to come from outside it.
+fn lzw_pack(codes: &[(u16, u32)], low_first: bool) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut pos = 0usize;
+    for &(code, width) in codes {
+        for i in 0..width {
+            let bit = if low_first { (code >> i) & 1 } else { (code >> (width - 1 - i)) & 1 } as u8;
+            if pos % 8 == 0 {
+                out.push(0);
+            }
+            let shift = if low_first { pos % 8 } else { 7 - pos % 8 };
+            if let Some(last) = out.last_mut() {
+                *last |= bit << shift;
+            }
+            pos += 1;
+        }
+    }
+    out
+}
+
+/// Three streams: a short one in each bit order, and a long one that walks the
+/// dictionary past the width it started at, because the width growth is where a
+/// decoder and a file disagree quietly.
+fn lzw_seeds() -> Vec<Seed> {
+    let short: Vec<(u16, u32)> =
+        vec![(256, 9), (0, 9), (1, 9), (2, 9), (3, 9), (3, 9), (257, 9)];
+
+    // The same rule the format uses: the width grows when the next free entry
+    // reaches it, so the widths are worked out as the codes are emitted.
+    let mut long: Vec<(u16, u32)> = vec![(256, 9)];
+    let mut width = 9u32;
+    let mut next = 258u16;
+    for i in 0..600u16 {
+        long.push((u16::from(i % 4), width));
+        next = next.wrapping_add(1);
+        if u32::from(next) >= (1 << width) && width < 12 {
+            width += 1;
+        }
+    }
+    long.push((257, width));
+
+    vec![
+        Seed { name: "gif-low-first.lzw".into(), ext: "lzw", bytes: lzw_pack(&short, true) },
+        Seed { name: "tiff-high-first.lzw".into(), ext: "lzw", bytes: lzw_pack(&short, false) },
+        Seed { name: "growth.lzw".into(), ext: "lzw", bytes: lzw_pack(&long, false) },
     ]
 }
 
