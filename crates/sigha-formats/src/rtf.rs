@@ -38,10 +38,28 @@ enum Dest {
     Skip,
 }
 
+/// Why a group's text is not in the document. The reasons are kept apart
+/// because each one is answered differently: a header or a footer is counted
+/// and reported as left out, a footnote is carried to the end of the document
+/// rather than dropped, and an annotation is counted as a comment. One enum
+/// rather than a bool per reason, so a reason added later cannot be mistaken
+/// for one of the others.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum SkipKind {
+    #[default]
+    None,
+    Header,
+    Footer,
+    Note,
+    Annotation,
+    Other,
+}
+
 #[derive(Clone)]
 struct State {
     fmt: Fmt,
     dest: Dest,
+    skip_kind: SkipKind,
     uc: usize,
     heading: Option<u8>,
     
@@ -50,7 +68,7 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { fmt: Fmt::default(), dest: Dest::Text, uc: 1, heading: None, in_stylesheet: false }
+        State { fmt: Fmt::default(), dest: Dest::Text, skip_kind: SkipKind::None, uc: 1, heading: None, in_stylesheet: false }
     }
 }
 
@@ -89,10 +107,39 @@ pub fn read(bytes: &[u8], limits: images::ImageLimits) -> Result<Parsed, Error> 
         budget: ImageBudget::new(limits),
         warnings: Vec::new(),
         in_table: false,
+        skip_pars: 0,
+        skip_text_since_par: false,
+        header_lines: 0,
+        footer_lines: 0,
+        annotations: 0,
+        notes: Vec::new(),
+        note_buf: String::new(),
     };
     r.run()?;
     r.finish()?;
-    let Reader { out, mut warnings, title, .. } = r;
+    let Reader { mut out, mut warnings, title, header_lines, footer_lines, annotations, notes, .. } = r;
+    // What the body does not carry is said out loud, in the vocabulary the
+    // other readers use, so a person converting a file with a header or a
+    // comment hears about it instead of finding it gone.
+    if header_lines > 0 || footer_lines > 0 {
+        let said = crate::warn::Warning::HeaderFooterDropped { header: header_lines, footer: footer_lines }.text();
+        if !said.is_empty() {
+            warnings.push(said);
+        }
+    }
+    if annotations > 0 {
+        warnings.push(crate::warn::Warning::CommentDropped { count: annotations }.text());
+    }
+    // A footnote or an endnote is not part of the body text and the model has
+    // no place for it on the page, so it is carried to the end of the document
+    // under one heading rather than dropped. Same shape as the pptx reader's
+    // speaker notes.
+    if !notes.is_empty() {
+        out.push(Block::Heading(2, vec![Inline { text: "Notes".to_string(), bold: false, italic: false, code: false, link: None }]));
+        for note in notes {
+            out.push(Block::Para(vec![Inline { text: note, bold: false, italic: false, code: false, link: None }]));
+        }
+    }
     warnings.dedup();
     Ok(Parsed { doc: Doc { title: title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()), blocks: out, date1904: false }, warnings })
 }
@@ -135,6 +182,14 @@ struct Reader<'a> {
     budget: ImageBudget,
     warnings: Vec<String>,
     in_table: bool,
+
+    skip_pars: u32,
+    skip_text_since_par: bool,
+    header_lines: u32,
+    footer_lines: u32,
+    annotations: u32,
+    notes: Vec<String>,
+    note_buf: String,
 }
 
 impl Reader<'_> {
@@ -173,7 +228,41 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Start a group whose text is not part of the body. The reason is kept,
+    /// because what happens to the text depends on it.
+    fn begin_skip(&mut self, kind: SkipKind) {
+        self.st.dest = Dest::Skip;
+        self.st.skip_kind = kind;
+        self.skip_pars = 0;
+        self.skip_text_since_par = false;
+    }
+
+    /// Fold one skipped group into the counts and the note list. A group nested
+    /// inside another group of the same kind is part of it, so it is not folded
+    /// twice: the parent's state is what says whether this close ends the
+    /// skipped part or only a run inside it.
+    fn fold_skip(&mut self) {
+        let parent = self.stack.last().map(|s| s.skip_kind).unwrap_or(SkipKind::None);
+        if self.st.skip_kind == SkipKind::None || self.st.skip_kind == parent {
+            return;
+        }
+        let lines = self.skip_pars + u32::from(self.skip_text_since_par);
+        match self.st.skip_kind {
+            SkipKind::Header => self.header_lines += lines,
+            SkipKind::Footer => self.footer_lines += lines,
+            SkipKind::Note => {
+                let t = self.note_buf.trim().to_string();
+                if !t.is_empty() {
+                    self.notes.push(t);
+                }
+                self.note_buf.clear();
+            }
+            SkipKind::Annotation | SkipKind::Other | SkipKind::None => {}
+        }
+    }
+
     fn close_group(&mut self) -> Result<(), Error> {
+        self.fold_skip();
         match self.st.dest {
             Dest::FieldInst => {
                 
@@ -261,11 +350,21 @@ impl Reader<'_> {
                 self.st.dest = Dest::Skip;
                 self.st.in_stylesheet = true;
             }
-            "fonttbl" | "colortbl" | "info" | "header" | "headerl" | "headerr" | "headerf" | "footer"
-            | "footerl" | "footerr" | "footerf" | "footnote" | "object" | "objdata" | "listtable" | "listoverridetable"
+            "header" | "headerl" | "headerr" | "headerf" => self.begin_skip(SkipKind::Header),
+            "footer" | "footerl" | "footerr" | "footerf" => self.begin_skip(SkipKind::Footer),
+            // A footnote or an endnote is text the document carries and the
+            // body does not: it is collected here and written at the end of the
+            // document rather than dropped, the way the pptx reader carries
+            // speaker notes.
+            "footnote" | "endnote" => self.begin_skip(SkipKind::Note),
+            "annotation" => {
+                self.annotations += 1;
+                self.begin_skip(SkipKind::Annotation)
+            }
+            "fonttbl" | "colortbl" | "info" | "object" | "objdata" | "listtable" | "listoverridetable"
             | "rsidtbl" | "generator" | "xmlnstbl" | "themedata" | "colorschememapping" | "latentstyles" | "datastore"
             | "mmathpr" | "pgdsctbl" | "filetbl" | "revtbl" | "xmlopen" | "private" | "nonshppict" | "shppict" => {
-                self.st.dest = Dest::Skip
+                self.begin_skip(SkipKind::Other)
             }
             "listtext" => {
                 self.list_marker.clear();
@@ -359,7 +458,17 @@ impl Reader<'_> {
                 self.st.heading = None;
                 self.style = None;
             }
-            "par" => self.paragraph(),
+            "par" => {
+                if self.st.dest == Dest::Skip {
+                    self.skip_pars += 1;
+                    self.skip_text_since_par = false;
+                    if self.st.skip_kind == SkipKind::Note {
+                        self.note_buf.push(' ');
+                    }
+                } else {
+                    self.paragraph()
+                }
+            }
             "line" => self.char('\n'),
             "tab" => self.char('\t'),
             
@@ -430,6 +539,16 @@ impl Reader<'_> {
                     } else {
                         self.style_buf.push(c);
                     }
+                }
+                match self.st.skip_kind {
+                    SkipKind::Note => self.note_buf.push(c),
+                    // A header or a footer is content only once it carries a
+                    // non-space character, so an empty one is not a line of
+                    // anything and does not earn a mention.
+                    SkipKind::Header | SkipKind::Footer if !c.is_whitespace() => {
+                        self.skip_text_since_par = true;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -706,6 +825,7 @@ mod tests {
     // that names the case are allowed here. unwrap_used and indexing_slicing stay
     // denied: a test that indexes or unwraps can pass on a panic.
     #![allow(clippy::expect_used)]
+    #![allow(clippy::panic)]
     use super::*;
 
     fn text_of(rtf: &[u8]) -> String {
@@ -719,6 +839,46 @@ mod tests {
             }
         }
         out
+    }
+
+    fn words(inl: &[Inline]) -> String {
+        inl.iter().map(|i| i.text.as_str()).collect()
+    }
+
+    // A footnote is not body text, so a reader that only keeps body text loses
+    // it without a word. The note has to arrive somewhere the person converting
+    // the file can read it.
+    #[test]
+    fn a_footnote_reaches_the_document_instead_of_vanishing() {
+        let rtf = b"{\\rtf1\\ansi body text{\\footnote the footnote text} more body\\par}";
+        let parsed = read(rtf, images::ImageLimits::DEFAULT).expect("reads");
+        let Some(Block::Para(first)) = parsed.doc.blocks.first() else {
+            panic!("the body is a paragraph, got {:?}", parsed.doc.blocks.first());
+        };
+        assert_eq!(words(first), "body text more body", "the note is not spliced into the sentence it hangs off");
+        let Some(Block::Para(last)) = parsed.doc.blocks.last() else {
+            panic!("the note is carried as a paragraph, got {:?}", parsed.doc.blocks.last());
+        };
+        assert_eq!(words(last), "the footnote text", "the note text survives");
+        assert!(
+            parsed.doc.blocks.iter().any(|b| matches!(b, Block::Heading(2, inl) if words(inl) == "Notes")),
+            "the notes sit under one heading: {:?}",
+            parsed.doc.blocks
+        );
+    }
+
+    // A header, a footer and an annotation are not body text either, and unlike
+    // a footnote there is nowhere in the document to put them. Leaving them out
+    // is a decision; leaving them out silently is a defect.
+    #[test]
+    fn a_header_a_footer_and_an_annotation_are_named_out_loud() {
+        let rtf = b"{\\rtf1\\ansi the body\\par{\\header Confidential line.}{\\footer Page 1.}{\\annotation a note for the reviewer}}";
+        let parsed = read(rtf, images::ImageLimits::DEFAULT).expect("reads");
+        assert_eq!(text_of(rtf), "the body", "none of the three is spliced into the body");
+        let said = parsed.warnings.join(" | ");
+        assert!(said.contains("header"), "the header is named: {said}");
+        assert!(said.contains("footer"), "the footer is named: {said}");
+        assert!(said.contains("comment"), "the annotation is named: {said}");
     }
 
     #[test]
