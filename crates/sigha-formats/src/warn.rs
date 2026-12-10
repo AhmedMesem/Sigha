@@ -6,6 +6,11 @@ pub enum Warning {
     PictureLinked,
     
     DrawingEmpty,
+
+    /// An imported part was not read: the text it holds lives in that part and
+    /// nowhere in the output. Carries the part, so the reader can name the file
+    /// the text is still in.
+    AltChunk { part: String },
     
     PictureMissing { part: String },
     
@@ -171,6 +176,7 @@ impl Warning {
             Warning::NoteMissing => "a note reference points at a note the document does not have".into(),
             Warning::PictureLinked => "a picture linked from outside the document was dropped".into(),
             Warning::DrawingEmpty => "a drawing with no picture in it was dropped".into(),
+            Warning::AltChunk { part } => format!("an imported part was not read, so its text is missing: {part}"),
             Warning::PictureMissing { part } => format!("a picture is missing from the document: {part}"),
             Warning::NotAPicture { part } => format!("a file named as a picture is not one and was dropped: {part}"),
             Warning::SizeMismatch { name } => format!("{name}: size does not match the directory; read anyway"),
