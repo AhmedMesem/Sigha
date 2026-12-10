@@ -494,7 +494,7 @@ impl<'f> Shaper<'f> {
             
             #[cfg(feature = "devtools")]
             let t_marks = std::time::Instant::now();
-            crate::shaper_gpos::apply_marks(data, gpos, layout.gdef.as_ref(), &self.script_tag, buf)?;
+            crate::shaper_gpos::apply_marks(data, gpos, layout.gdef.as_ref(), &self.script_tag, buf, &layout.mark_indexes)?;
             #[cfg(feature = "devtools")]
             crate::shaper_gpos::GPOS_MARKS_NS.fetch_add(
                 t_marks.elapsed().as_nanos() as u64,

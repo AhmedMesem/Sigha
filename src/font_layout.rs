@@ -283,6 +283,11 @@ pub struct FontLayout {
     pub gdef: Option<Gdef>,
     pub gsub: Option<Layout>,
     pub gpos: Option<Layout>,
+    /// The mark-attachment indexes, built once here because parse is the one
+    /// place the font's table bytes are guaranteed alive. Keyed by subtable
+    /// offset and kind: no pointer, and no interior mutability, so a shared
+    /// FontLayout stays Sync.
+    pub mark_indexes: crate::shaper_gpos::FaceMarkIndexes,
 }
 
 impl FontLayout {
@@ -299,10 +304,15 @@ impl FontLayout {
             None => None,
             Some(d) => Some(Layout::parse(d)?),
         };
+        let mark_indexes = match (font.table(b"GPOS"), gpos.as_ref()) {
+            (Some(data), Some(layout)) => crate::shaper_gpos::face_mark_indexes(data, layout),
+            _ => Default::default(),
+        };
         Ok(FontLayout {
             gdef,
             gsub,
             gpos,
+            mark_indexes,
         })
     }
 }
