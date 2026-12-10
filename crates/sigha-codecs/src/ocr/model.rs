@@ -213,12 +213,13 @@ pub fn rope_mrope_inplace(
     v: &mut [f32],
     n_heads: usize,
     head_dim: usize,
-    pt: i64,
-    ph: i64,
-    pw: i64,
+    pos: [i64; 3],
     sections: [usize; 4],
     inv_freq: &[f32],
 ) {
+    // The three axes of one position: text, height, width. Two of the four callers
+    // pass the same value three times, which is what made them one argument.
+    let [pt, ph, pw] = pos;
     assert_eq!(v.len(), n_heads * head_dim);
     let half = head_dim / 2;
     let b1 = sections[0];
@@ -866,8 +867,8 @@ impl Model {
             if cfg.rope_sections.iter().any(|&s| s != 0) {
                 
                 let p = pos as i64 + *rope_delta;
-                rope_mrope_inplace(&mut buf.q, n_head, hd, p, p, p, cfg.rope_sections, inv_freq);
-                rope_mrope_inplace(&mut buf.k, n_kv, hd, p, p, p, cfg.rope_sections, inv_freq);
+                rope_mrope_inplace(&mut buf.q, n_head, hd, [p, p, p], cfg.rope_sections, inv_freq);
+                rope_mrope_inplace(&mut buf.k, n_kv, hd, [p, p, p], cfg.rope_sections, inv_freq);
             } else {
                 rope_inplace_tab(&mut buf.q, n_head, hd, pos, rope_sin, rope_cos);
                 rope_inplace_tab(&mut buf.k, n_kv, hd, pos, rope_sin, rope_cos);
@@ -1197,8 +1198,8 @@ impl Model {
                             match pos3 {
                                 Some(p3) => {
                                     let (pt, ph, pw) = p3[i];
-                                    rope_mrope_inplace(qr, n_head, hd, pt, ph, pw, cfg.rope_sections, inv_freq);
-                                    rope_mrope_inplace(kr, n_kv, hd, pt, ph, pw, cfg.rope_sections, inv_freq);
+                                    rope_mrope_inplace(qr, n_head, hd, [pt, ph, pw], cfg.rope_sections, inv_freq);
+                                    rope_mrope_inplace(kr, n_kv, hd, [pt, ph, pw], cfg.rope_sections, inv_freq);
                                 }
                                 None => {
                                     rope_inplace_tab(qr, n_head, hd, pos0 + i, rope_sin, rope_cos);
