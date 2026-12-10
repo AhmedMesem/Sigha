@@ -6,7 +6,7 @@
 //! order, and a face is a list of any length. Everything the model has no field
 //! for is counted and announced through the loss table.
 
-use crate::buf::Reader;
+use sigha_base::buf::Reader;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
 

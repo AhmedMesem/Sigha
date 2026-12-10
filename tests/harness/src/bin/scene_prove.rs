@@ -60,7 +60,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use sigha_base::mesh::{self, Convention, Format, Mesh};
+use sigha_scene::mesh::{self, Convention, Format, Mesh};
 use sigha_scene::scene::{Camera, DirectionalLight, Frame, Geometry, Material, Object, Scene, Spin, Vec3};
 
 const WIDTH: u32 = 320;

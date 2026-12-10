@@ -2,7 +2,7 @@
 //! Each limit is absolute, checked as the work goes, and the refusal names the
 //! limit it hit and its value.
 
-use sigha_base::mesh::gltf;
+use sigha_scene::mesh::gltf;
 use std::time::Instant;
 
 fn nodes_json(levels: usize, fan: usize) -> String {

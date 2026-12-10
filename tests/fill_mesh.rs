@@ -7,7 +7,7 @@
 //! is the one nearest the eye. These hold that, so that a change to either
 //! engine shows up here rather than as a difference nobody looked at.
 
-use fileconv::base::mesh::{Convention, Format, Mesh};
+use fileconv::scene::mesh::{Convention, Format, Mesh};
 use lawha::draw_expand::{expand, ExpandParams};
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;

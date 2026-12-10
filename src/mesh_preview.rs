@@ -17,7 +17,7 @@
 //! below pin the parts that survive that move: which triangles are drawn, which
 //! are culled, and which order they arrive in.
 
-use crate::base::mesh::{Mesh, Vec3};
+use crate::scene::mesh::{Mesh, Vec3};
 use sigha_raster::draw::{Cmd, MeshVert};
 
 /// Where the camera stands and what the picture looks like.
@@ -227,7 +227,7 @@ fn place(p: Vec3, view: &View, centre: Vec3, eye: f32, focal: f32, cx: f32, cy: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::mesh::{Convention, Format, Mesh};
+    use crate::scene::mesh::{Convention, Format, Mesh};
 
     fn triangle(winding: [u32; 3], z: f64) -> Mesh {
         let mut m = Mesh::new(Convention::of(Format::Obj));

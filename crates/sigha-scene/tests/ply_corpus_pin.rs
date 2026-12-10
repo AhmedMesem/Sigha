@@ -7,7 +7,7 @@
 //! outcome (the mesh and report as text, or the refusal) goes into one hash per
 //! file. A panic is counted, never hidden.
 
-use sigha_base::mesh::ply;
+use sigha_scene::mesh::ply;
 
 const PROPS: [(&str, &str); 10] = [
     ("x", "float"),

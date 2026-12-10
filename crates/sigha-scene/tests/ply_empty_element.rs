@@ -2,7 +2,7 @@
 //! count in the billions costs nothing to write and a gigabyte to read. The
 //! reader refuses it at the header.
 
-use sigha_base::mesh::ply;
+use sigha_scene::mesh::ply;
 
 fn refusal(header_tail: &str) -> String {
     let f = format!("ply\nformat ascii 1.0\n{header_tail}end_header\n").into_bytes();

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::fmt;
 
+pub use sigha_base::report::{Error, Level};
+
 pub type Vec3 = [f64; 3];
 
 pub const POSITION_REL_TOL: f64 = 1e-6;
@@ -86,14 +88,6 @@ pub struct Mesh {
     
     pub parts: Vec<Part>,
     pub convention: Convention,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    
-    Info,
-    
-    Warning,
 }
 
 pub const WARNING_CODES: &[&str] = &[
@@ -192,42 +186,6 @@ pub struct Written {
     pub bytes: Vec<u8>,
     pub report: Report,
 }
-
-#[derive(Debug)]
-pub enum Error {
-    
-    Unsupported { feature: String, detail: String },
-    
-    Malformed { format: &'static str, location: String, message: String },
-    NonFinite { format: &'static str, location: String },
-    PathEscape(String),
-    Io(String),
-}
-
-impl Error {
-    pub fn io(e: std::io::Error) -> Error {
-        Error::Io(e.to_string())
-    }
-    pub fn unsupported(feature: impl Into<String>, detail: impl Into<String>) -> Error {
-        Error::Unsupported { feature: feature.into(), detail: detail.into() }
-    }
-    pub fn malformed(format: &'static str, location: impl Into<String>, message: impl Into<String>) -> Error {
-        Error::Malformed { format, location: location.into(), message: message.into() }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Unsupported { feature, detail } => write!(f, "unsupported: {} ({})", feature, detail),
-            Error::Malformed { format, location, message } => write!(f, "malformed {} at {}: {}", format, location, message),
-            Error::NonFinite { format, location } => write!(f, "non-finite number in {} at {}", format, location),
-            Error::PathEscape(p) => write!(f, "refused: resource path escapes the file's directory: {}", p),
-            Error::Io(e) => write!(f, "io error: {}", e),
-        }
-    }
-}
-impl std::error::Error for Error {}
 
 pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

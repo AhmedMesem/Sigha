@@ -46,8 +46,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use sigha_base::mesh::loss::Kind;
-use sigha_base::mesh::{self, Mesh};
+use sigha_scene::mesh::loss::Kind;
+use sigha_scene::mesh::{self, Mesh};
 
 type V3 = [f64; 3];
 

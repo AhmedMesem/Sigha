@@ -9,8 +9,8 @@
 use crate::opc::{self, Package};
 use crate::xml::El;
 use crate::Error;
-use sigha_base::mesh::loss::Kind;
-use sigha_base::mesh::{
+use sigha_scene::mesh::loss::Kind;
+use sigha_scene::mesh::{
     self, Convention, Format, Mesh, Part, Report, Units, UpAxis, Vec3,
 };
 use std::collections::HashMap;

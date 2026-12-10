@@ -12,9 +12,12 @@
 //! rasterizer in `raster3d` or by the window's renderer; the description is what
 //! both read, so a picture of a model does not depend on which one drew it.
 //!
-//! Geometry can be built from a mesh, and the mesh types are still in
-//! `sigha_base` - the model formats land here with the scene when they move.
+//! Geometry can be built from a mesh, and the model formats live here with it:
+//! STL, OBJ, PLY, glTF and GLB, and the loss table that says what each conversion
+//! costs. What a reader reports on - `sigha_base::Error`, `sigha_base::Level` -
+//! stays in base, because a drawing refuses in the same words.
 
+pub mod mesh;
 pub mod scene;
 
 pub use scene::*;

@@ -5,7 +5,7 @@
 //! the geometry, and this file owns the words: the two are separate because a
 //! report and a picture are read by different people for different reasons.
 
-use crate::base::mesh::{Mesh, Report};
+use crate::scene::mesh::{Mesh, Report};
 use crate::mesh_preview::{paint_counted, View};
 #[cfg(test)]
 use sigha_raster::draw::Cmd;
@@ -154,7 +154,7 @@ pub fn panel_in_view(
         }
     }
 
-    for (side, row) in crate::base::mesh::loss::rows(from_ext, to_ext) {
+    for (side, row) in crate::scene::mesh::loss::rows(from_ext, to_ext) {
         if row.is_silent() {
             panel.predicted.push(format!("{}: {} (not announced by the format)", side.name(), row.what));
         } else {
@@ -168,7 +168,7 @@ pub fn panel_in_view(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::mesh::{writer_convention_note, Convention, Format, UpAxis, Units};
+    use crate::scene::mesh::{writer_convention_note, Convention, Format, UpAxis, Units};
 
     fn triangle(winding: [u32; 3], z: f64) -> Mesh {
         let mut m = Mesh::new(Convention::of(Format::Obj));
@@ -228,8 +228,8 @@ mod tests {
     fn two_parts() -> Mesh {
         let mut m = triangle([0, 1, 2], 0.0);
         m.parts = vec![
-            crate::base::mesh::Part { name: "lid".into(), first_triangle: 0, triangle_count: 1 },
-            crate::base::mesh::Part { name: "body".into(), first_triangle: 0, triangle_count: 1 },
+            crate::scene::mesh::Part { name: "lid".into(), first_triangle: 0, triangle_count: 1 },
+            crate::scene::mesh::Part { name: "body".into(), first_triangle: 0, triangle_count: 1 },
         ];
         m
     }

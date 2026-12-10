@@ -3,10 +3,10 @@ crates/lawha/src/x11.rs:326
 crates/lawha/src/x11.rs:411
 crates/lawha/src/x11.rs:564
 crates/lawha/src/x11.rs:915
-crates/sigha-base/src/mesh/gltf.rs:810
-crates/sigha-base/src/mesh/gltf.rs:811
-crates/sigha-base/src/mesh/gltf.rs:814
-crates/sigha-base/src/mesh/stl.rs:273
+crates/sigha-scene/src/mesh/gltf.rs:810
+crates/sigha-scene/src/mesh/gltf.rs:811
+crates/sigha-scene/src/mesh/gltf.rs:814
+crates/sigha-scene/src/mesh/stl.rs:273
 crates/sigha-codecs/src/enc/h264/bits.rs:30
 crates/sigha-codecs/src/enc/h264/bits.rs:87
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs:37
