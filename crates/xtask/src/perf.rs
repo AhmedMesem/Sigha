@@ -721,3 +721,60 @@ fn self_test(root: &Path, bin: &Path, corpus: &str) -> i32 {
     println!("xtask perf: self-test passed; the numbers this box writes mean something");
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The clock's own lines, with the font lines the binary prints beside
+    /// them. Only the stage lines are stages; everything else on stderr is
+    /// somebody talking to a person.
+    #[test]
+    fn the_stage_log_keeps_stages_and_skips_everything_else() {
+        let stderr = "sigha: Latin face = /x/LiberationSans-Regular.ttf (from the tree; weight 400)\n\
+                      stage\tstart\t0\t0\n\
+                      stage\tpage.draw\t525500\t526000\n\
+                      sigha: pdf: font 4 drawn by CID\n\
+                      stage\traster.clip\t469900\t470000\n";
+        let stages = parse_stages(stderr);
+        let names: Vec<&str> = stages.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["start", "page.draw", "raster.clip"]);
+        assert_eq!(stages[1].1, 525_500);
+        assert_eq!(stages[2].1, 469_900);
+    }
+
+    /// A line that starts like a stage but is not one is dropped, not filled
+    /// in with a guess: a stage with a made-up duration would be pinned.
+    #[test]
+    fn a_malformed_stage_line_is_skipped_rather_than_guessed() {
+        let stderr = "stage\tonly_a_name\n\
+                      stage\tno_number\tabc\t1\n\
+                      stagex\tnot_a_stage\t5\t5\n\
+                      stage\tgood\t7\t7\n";
+        let stages = parse_stages(stderr);
+        assert_eq!(stages, vec![("good".to_string(), 7u64)]);
+    }
+
+    /// The baseline stores stages as one tab field, so the field and the list
+    /// have to be the same thing written two ways.
+    #[test]
+    fn the_stage_field_round_trips() {
+        let stages = vec![
+            ("page.draw".to_string(), 525_500u64),
+            ("raster.clip".to_string(), 469_900u64),
+        ];
+        let field = stages_field(&stages);
+        assert_eq!(field, "page.draw:525500;raster.clip:469900");
+        assert_eq!(parse_stages_field(&field), stages);
+        assert!(parse_stages_field("").is_empty());
+    }
+
+    /// A row under the floor is not a regression, and one past it is.
+    #[test]
+    fn the_floor_is_what_keeps_noise_out_of_the_pin() {
+        assert!(!over_budget(2, 9, 0.35, MS_FLOOR));
+        assert!(over_budget(2, 30, 0.35, MS_FLOOR));
+        assert!(!over_budget(1000, 1350, 0.35, MS_FLOOR));
+        assert!(over_budget(1000, 1351, 0.35, MS_FLOOR));
+    }
+}
