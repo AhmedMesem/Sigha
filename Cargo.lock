@@ -43,6 +43,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-appimage"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+ "sigha-squashfs",
+]
+
+[[package]]
 name = "sigha-base"
 version = "0.1.0"
 
@@ -131,14 +139,6 @@ name = "sigha-scene"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
-]
-
-[[package]]
-name = "sigha-appimage"
-version = "0.1.0"
-dependencies = [
- "sigha-base",
- "sigha-squashfs",
 ]
 
 [[package]]
