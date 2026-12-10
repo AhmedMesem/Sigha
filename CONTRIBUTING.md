@@ -3,7 +3,7 @@
 ## Every push to main goes through the gate
 
 `cargo xtask gates` runs on the exact tree that is about to land, and main moves
-only when all seven steps pass. This is not a suggestion and it is not a
+only when all eight steps pass. This is not a suggestion and it is not a
 review step: a commit that has not been through the gate on its own tree does not
 go to main, and a red gate means the push does not happen.
 
@@ -18,7 +18,7 @@ It prints one line per step as it finishes, with the tree hash and the seconds
 that step took, and appends the same line to `target/xtask-gates.log`. That log
 is the record: a claim about a green gate names the tree it was green on.
 
-### The seven steps
+### The eight steps
 
 1. **`cargo build --offline --workspace`** - every crate and every binary
    builds. A workspace build is the only check that catches a binary nothing
@@ -41,6 +41,15 @@ is the record: a claim about a green gate names the tree it was green on.
    is the step that keeps a fixed crash fixed.
 7. **The memory graph** - the edge list parses and `MEMORY.md` matches it, so the
    project's own account of itself cannot drift from the files.
+8. **The trailers on the handover** - `cargo xtask git-identity --trailers`, run
+   over what is ahead of main and nothing older: every commit a lane hands over
+   carries `Checked-by:` and `Lane:`, which are rules 3 and 5 below. An empty
+   range passes, a single commit is checked like any other, and a tree with no
+   main to compare against fails rather than passing quietly. The test is a line
+   scan of the body, not git's trailer block, and that is the right definition
+   here: `Patch:` goes last by convention in this repo, so a body that carries a
+   trailer block can never end with one. A trailer-block parser would call five
+   commits in the known range missing that a person reading the body passes.
 
 Step 5 also runs **5b**, the clippy site count: `cargo clippy` over the workspace
 with `--cap-lints warn`, counted by `cargo xtask clippy-sites` and compared
