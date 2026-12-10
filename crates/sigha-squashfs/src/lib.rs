@@ -14,6 +14,7 @@
 //! checked against the reference implementation's own output rather than against
 //! the writing beside it.
 
+pub mod appimage;
 mod write;
 
 pub use write::{write, File};
@@ -44,7 +45,7 @@ const NO_TABLE: u64 = u64::MAX;
 /// means a directory that somehow lists itself ends the walk instead of it.
 const MAX_DEPTH: u8 = 32;
 
-const SUPERBLOCK_BYTES: usize = 96;
+pub const SUPERBLOCK_BYTES: usize = 96;
 
 /// What the superblock says about the image.
 #[derive(Clone, Copy, Debug)]
