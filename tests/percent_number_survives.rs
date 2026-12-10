@@ -138,3 +138,76 @@ fn without_the_latin_model_every_number_is_flagged_and_none_rewritten() {
         );
     }
 }
+
+/// How many times the engine is asked to read the same bytes before its reading
+/// is trusted. The flake this guards against is the engine segmenting one line
+/// two ways on identical input, so one reading is not evidence.
+const STABILITY_RUNS: usize = 3;
+
+fn engine_version() -> String {
+    std::process::Command::new(ocr::tesseract_bin().unwrap_or_else(|| "tesseract".to_string()))
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .unwrap_or("unknown")
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// The same bytes, read several times, must come back the same. A disagreement
+/// here is the engine's segmentation being unstable on this input, and it is
+/// named as that rather than left to show up as a wrong number in one of the
+/// tests above: a red that looks like our defect and is not costs a landing.
+///
+/// This one fails loudly when the engine or either language is missing, and
+/// never skips green: a stability check that passes on a machine without the
+/// engine has measured nothing at all.
+#[test]
+fn the_engine_reads_the_page_the_same_way_every_time() {
+    assert!(
+        ocr::tesseract_bin().is_some(),
+        "no tesseract on this machine, so the engine's stability was not measured"
+    );
+    let langs = ocr::system_langs();
+    for want in ["ara", "eng"] {
+        assert!(
+            langs.iter().any(|l| l == want),
+            "needs {want} traineddata to measure the engine's stability, this machine has {langs:?}"
+        );
+    }
+    let dir = scratch("stability");
+    let page = dir.join("percent-lines.png");
+    std::fs::write(&page, PAGE).expect("the fixture");
+    let o = OcrOpts {
+        lang: "ara+eng".to_string(),
+        psm: 6,
+        scratch: Some(dir.to_string_lossy().to_string()),
+        ..OcrOpts::default()
+    };
+    let mut readings: Vec<String> = Vec::new();
+    for _ in 0..STABILITY_RUNS {
+        let r = ocr::ocr_image_file(&page.to_string_lossy(), &o).expect("the page reads");
+        readings.push(r.text.clone());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let first = readings.first().cloned().unwrap_or_default();
+    let differing: Vec<usize> = readings
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| **t != first)
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        differing.is_empty(),
+        "the engine read the same page {STABILITY_RUNS} times and did not agree, so the reading is \
+         the engine's and not this tree's: run 0 was {first:?}, runs {differing:?} differ, all \
+         readings {readings:?}, engine {}",
+        engine_version()
+    );
+}
