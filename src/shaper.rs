@@ -492,7 +492,14 @@ impl<'f> Shaper<'f> {
                 buf.reverse();
             }
             
+            #[cfg(feature = "devtools")]
+            let t_marks = std::time::Instant::now();
             crate::shaper_gpos::apply_marks(data, gpos, layout.gdef.as_ref(), &self.script_tag, buf)?;
+            #[cfg(feature = "devtools")]
+            crate::shaper_gpos::GPOS_MARKS_NS.fetch_add(
+                t_marks.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             crate::shaper_gpos::apply_cursive(data, gpos, layout.gdef.as_ref(), &self.script_tag, rtl, buf)?;
         }
         crate::shaper_gpos::zero_mark_widths(layout.gdef.as_ref(), buf);

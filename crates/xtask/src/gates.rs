@@ -72,7 +72,11 @@ const HARNESS_CHECKS: [&str; 22] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 23] = [
+const HARNESS_NOT_RUN: [(&str, &str); 24] = [
+    (
+        "shape_page",
+        "an instrument, not a check: it prints a page's shaping time and the mark-attachment counters and asserts nothing, so running it in the gate would report a number as a verdict",
+    ),
     (
         "fuzz",
         "run by gate step 6, with its own record and its own ceiling, not inside this list's loop",
