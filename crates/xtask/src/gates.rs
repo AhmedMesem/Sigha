@@ -911,6 +911,31 @@ const SWEEPS: [&str; 2] = ["decoder_sweep", "raster_bands"];
 /// directory there is not. A crate that declares a test target with its own
 /// path in Cargo.toml would walk past this enumeration, so that is refused by
 /// name rather than silently missed.
+
+/// Whether a file in `tests/` is a target of its own: it holds a `#[test]` (in
+/// any spelling, with or without the attribute path) or a `fn main`.
+fn holds_a_test_or_a_main(text: &str) -> bool {
+    for line in text.lines() {
+        let line = line.trim_start();
+        if line.starts_with("fn main(") || line.starts_with("pub fn main(") {
+            return true;
+        }
+        if let Some(rest) = line.strip_prefix("#[") {
+            let attr = rest.split(']').next().unwrap_or("");
+            let attr = attr.trim();
+            if attr == "test"
+                || attr == "tokio::test"
+                || attr.ends_with("::test")
+                || attr.starts_with("test(")
+                || attr.starts_with("tokio::test(")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn root_test_targets() -> Result<Vec<String>, String> {
     let manifest = std::fs::read_to_string("Cargo.toml").map_err(|e| format!("Cargo.toml: {e}"))?;
     if manifest.contains("[[test]]") {
@@ -921,18 +946,44 @@ fn root_test_targets() -> Result<Vec<String>, String> {
                 .to_string(),
         );
     }
-    let mut names: Vec<String> = std::fs::read_dir("tests")
+    // A file in `tests/` is a test target only if it holds a test or a `main`.
+    // Cargo makes every `.rs` beside them a target of its own, and a helper
+    // that holds neither compiles to nothing and is reported as a shard that
+    // failed, which reads as a break in the code when it is a file that was
+    // never a target. A helper belongs under `tests/common/`, where cargo does
+    // not look, and a helper left beside the tests is named here instead.
+    let mut names: Vec<String> = Vec::new();
+    let mut helpers: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir("tests")
         .map_err(|e| format!("tests/: {e}"))?
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
-        .filter_map(|e| {
-            let p = e.path();
-            if p.extension()? != "rs" {
-                return None;
-            }
-            Some(p.file_stem()?.to_string_lossy().to_string())
-        })
-        .collect();
+    {
+        let path = entry.path();
+        if !path.is_file() || path.extension().map(|e| e != "rs").unwrap_or(true) {
+            continue;
+        }
+        let stem = match path.file_stem() {
+            Some(stem) => stem.to_string_lossy().to_string(),
+            None => continue,
+        };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        if holds_a_test_or_a_main(&text) {
+            names.push(stem);
+        } else {
+            helpers.push(stem);
+        }
+    }
+    if !helpers.is_empty() {
+        println!(
+            "xtask gates: tests/ holds {} file(s) with no test and no `main`, so they are not \
+             shards: {}",
+            helpers.len(),
+            helpers.join(", ")
+        );
+    }
     names.sort();
     if names.is_empty() {
         return Err("tests/ holds no test target, which cannot be right for this crate".to_string());
