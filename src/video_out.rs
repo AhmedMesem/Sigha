@@ -29,6 +29,7 @@ pub fn frames(
     };
     std::fs::create_dir_all(out_dir).map_err(|e| Refusal::write_failed(format!("{}: {}", out_dir, e)))?;
 
+    crate::stageclock::mark("video.open");
     let times = src.times();
     let start_t = start.unwrap_or(0.0).max(0.0);
     let total = match dur {
@@ -113,6 +114,7 @@ pub fn frames(
         notes.push(n.clone());
     }
 
+    crate::stageclock::mark("video.plan");
     let mut files: Vec<String> = vec![String::new(); asked.len()];
     let mut made = 0usize;
     let mut slot_of = vec![Vec::new(); src.frame_count()];
@@ -129,6 +131,7 @@ pub fn frames(
             Ok(None) => break,
             Err(e) => return Err(Refusal::unreadable("video", format!("{input}: {e}"))),
         };
+        crate::stageclock::mark("video.decode");
         if slots.is_empty() {
             continue;
         }
@@ -143,6 +146,7 @@ pub fn frames(
             }
             _ => (w, h, rgb.clone()),
         };
+        crate::stageclock::mark("video.colour");
         for &slot in slots {
             let path = std::path::Path::new(out_dir).join(format!("frame-{:03}.{}", slot + 1, fmt));
             let path = path.to_string_lossy().to_string();
@@ -151,6 +155,7 @@ pub fn frames(
                     .ok_or_else(|| Refusal::write_failed(format!("{path}: the frame is not {bw}x{bh} RGB")))?,
             );
             crate::imgconv::write_pix(&pix, &path, quality)?;
+            crate::stageclock::mark("video.encode");
             files[slot] = path;
             made += 1;
         }

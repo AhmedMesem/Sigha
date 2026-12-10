@@ -12,46 +12,8 @@
 //! reports, which `cargo xtask perf` pins. Timing that shared a stream with
 //! that sentence would change the thing being measured.
 
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
-
-static ON: OnceLock<bool> = OnceLock::new();
-static START: OnceLock<Instant> = OnceLock::new();
-static LAST: OnceLock<Mutex<Instant>> = OnceLock::new();
-
-/// Whether the clock is on. Read once: the environment does not change under
-/// a running conversion, and a conversion marks a handful of times.
-pub fn on() -> bool {
-    *ON.get_or_init(|| std::env::var_os("SIGHA_STAGE_LOG").is_some_and(|v| !v.is_empty()))
-}
-
-/// Report a span somebody else measured, in microseconds.
-///
-/// `mark` closes the segment since the previous mark; a phase that is measured
-/// by its own counter (the rasterizer keeps six) is reported with `note`, so
-/// both kinds of stage arrive in the same stream and the sweep pins them the
-/// same way.
-pub fn note(name: &'static str, us: u64) {
-    if !on() {
-        return;
-    }
-    eprintln!("stage\t{name}\t{us}\t{us}");
-}
-
-/// Close the current segment and name it.
-pub fn mark(name: &'static str) {
-    if !on() {
-        return;
-    }
-    let now = Instant::now();
-    let start = *START.get_or_init(|| now);
-    let last = LAST.get_or_init(|| Mutex::new(start));
-    let Ok(mut previous) = last.lock() else { return };
-    let since = now.duration_since(*previous);
-    *previous = now;
-    eprintln!(
-        "stage\t{name}\t{}\t{}",
-        since.as_micros(),
-        now.duration_since(start).as_micros()
-    );
-}
+//! The implementation lives in `sigha-base`, so a stage marked inside a codec
+//! crate and a stage marked here are the same clock: one start, one previous
+//! mark, one stream of lines. A copy in this crate would print a second start
+//! and measure its own segments against it.
+pub use sigha_base::stageclock::{mark, note, on};
