@@ -595,6 +595,9 @@ pub enum Detail {
     Mesh { vertices: usize, triangles: usize },
     /// The target format had no room for the ICC profile.
     IccDropped,
+    /// The file's own ICC profile could not be read, so the colours were taken
+    /// as they came.
+    IccRefused(crate::meta::IccRefusal),
     /// The target format had no room for the EXIF block.
     ExifDropped,
     /// The EXIF block was too large for the one place a JPEG could put it.
@@ -654,6 +657,7 @@ impl Detail {
                 imgconv::Dropped::Transparency { pixels: *pixels }.text(out_ext)
             }
             Detail::Narrowed { from } => imgconv::Dropped::Narrowed { from: *from }.text(out_ext),
+            Detail::IccRefused(refusal) => imgconv::Dropped::IccRefused(*refusal).text(out_ext),
         }
     }
 }
@@ -667,6 +671,7 @@ fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
     for d in &written.dropped {
         details.push(match d {
             imgconv::Dropped::Icc => Detail::IccDropped,
+            imgconv::Dropped::IccRefused(refusal) => Detail::IccRefused(*refusal),
             imgconv::Dropped::Exif => Detail::ExifDropped,
             imgconv::Dropped::ExifTooLarge => Detail::ExifTooLarge,
             imgconv::Dropped::Transparency { pixels } => {

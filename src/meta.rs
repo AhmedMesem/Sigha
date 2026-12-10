@@ -1,9 +1,36 @@
+/// The most one colour profile may cost. Measured rather than chosen: the
+/// fifty-five profiles under `/usr/share/color` and `/usr/share/ghostscript` on
+/// this machine declare between 416 bytes and 431,756, and every one of them
+/// declares exactly the bytes it holds. A press profile with large tables is a
+/// few hundred kilobytes, so four megabytes is ten times the largest real one
+/// here and still a ceiling rather than a target.
+pub const ICC_MAX: usize = 4 << 20;
+
+/// A profile's header is 128 bytes and its first four are its own size, so a
+/// declared size under this cannot be a profile.
+const ICC_HEADER: usize = 128;
+
+/// Why the colour profile a file carries was not read. A profile that is not
+/// read is not a profile that was not there: the picture comes out in the wrong
+/// colours, so the reason is carried to the report rather than dropped here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IccRefusal {
+    /// It inflates past [`ICC_MAX`], so it was never held whole.
+    TooLarge,
+    /// Its own header declares more bytes than the file holds.
+    CutShort { declared: usize, held: usize },
+    /// Its own header declares too few bytes to be a profile.
+    NotAProfile { declared: usize },
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Meta {
     
     pub icc: Option<Vec<u8>>,
     
     pub exif: Option<Vec<u8>>,
+    
+    pub icc_refusal: Option<IccRefusal>,
 }
 
 impl Meta {
@@ -14,20 +41,50 @@ impl Meta {
 }
 
 pub fn read(data: &[u8]) -> Meta {
-    Meta { icc: icc(data), exif: exif(data) }
+    let (raw, mut icc_refusal) = icc_within(data);
+    let icc = match raw {
+        Some(raw) => match profile(&raw) {
+            Ok(profile) => Some(profile),
+            Err(refusal) => {
+                icc_refusal = Some(refusal);
+                None
+            }
+        },
+        None => None,
+    };
+    Meta { icc, exif: exif(data), icc_refusal }
 }
 
-pub fn icc(data: &[u8]) -> Option<Vec<u8>> {
+/// A profile's own size, from its own header: the first four bytes, big-endian,
+/// and the ICC specification says everything past that is padding. Reading it
+/// is what makes the ceiling above a fixed number rather than the file's own
+/// claim, and checking it is what catches a profile that says one size and
+/// holds another.
+fn profile(raw: &[u8]) -> Result<Vec<u8>, IccRefusal> {
+    let Some(head) = raw.get(..4) else {
+        return Err(IccRefusal::NotAProfile { declared: 0 });
+    };
+    let declared = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+    if declared < ICC_HEADER {
+        return Err(IccRefusal::NotAProfile { declared });
+    }
+    if declared > raw.len() {
+        return Err(IccRefusal::CutShort { declared, held: raw.len() });
+    }
+    Ok(raw[..declared].to_vec())
+}
+
+fn icc_within(data: &[u8]) -> (Option<Vec<u8>>, Option<IccRefusal>) {
     if data.starts_with(&[0xFF, 0xD8]) {
-        return jpeg_icc(data);
+        return (jpeg_icc(data), None);
     }
     if crate::webp::is_webp(data) {
-        return webp_icc(data);
+        return (webp_icc(data), None);
     }
     if crate::png_read::is_png(data) {
         return png_icc(data);
     }
-    None
+    (None, None)
 }
 
 pub fn exif(data: &[u8]) -> Option<Vec<u8>> {
@@ -200,26 +257,45 @@ fn webp_icc(data: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-fn png_icc(data: &[u8]) -> Option<Vec<u8>> {
+fn png_icc(data: &[u8]) -> (Option<Vec<u8>>, Option<IccRefusal>) {
     let mut pos = 8usize;
     while pos + 8 <= data.len() {
-        let len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
-        let ty = data.get(pos + 4..pos + 8)?;
-        let body = data.get(pos + 8..pos + 8 + len)?;
+        let Some(len): Option<usize> =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+                .try_into()
+                .ok()
+        else {
+            return (None, None);
+        };
+        let (Some(ty), Some(body)) = (data.get(pos + 4..pos + 8), data.get(pos + 8..pos + 8 + len))
+        else {
+            return (None, None);
+        };
         if ty == b"iCCP" {
-            let nul = body.iter().position(|b| *b == 0)?;
+            let Some(nul) = body.iter().position(|b| *b == 0) else {
+                return (None, None);
+            };
             if nul == 0 || nul > 79 {
-                return None;
+                return (None, None);
             }
-            let method = *body.get(nul + 1)?;
-            if method != 0 {
-                return None;
-            }
-            return crate::zlib::unzlib(&body[nul + 2..]).ok();
+            let Some(0) = body.get(nul + 1).copied() else {
+                return (None, None);
+            };
+            // The ceiling is asked here, before the inflate, and it is a fixed
+            // number: `crate::zlib::unzlib` hands every caller a gigabyte
+            // whatever it is decompressing, which for a profile a few
+            // kilobytes wide is a ceiling that came from nowhere.
+            return match crate::base::deflate::inflate::zlib_inflate(&body[nul + 2..], Some(ICC_MAX)) {
+                Ok(raw) => (Some(raw), None),
+                Err(crate::base::deflate::inflate::InflateError::TooLarge) => {
+                    (None, Some(IccRefusal::TooLarge))
+                }
+                Err(_) => (None, None),
+            };
         }
         pos += 12 + len;
     }
-    None
+    (None, None)
 }
 
 pub fn jpeg_icc_segments(icc: &[u8]) -> Vec<Vec<u8>> {
