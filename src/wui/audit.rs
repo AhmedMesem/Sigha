@@ -252,6 +252,48 @@ fn text_builders(text: &str) -> Vec<String> {
     out
 }
 
+/// The words of the tree, and the words that follow `fn`, each counted in one
+/// pass.
+///
+/// `count_word` answers one question per call, and this test asks it twice for
+/// every function that builds text: once for the bare name and once for the
+/// definition. The tree is read whole and is not small, so the two maps are
+/// built once instead. The counts are the same two counts `count_word` would
+/// return: a word is a run of alphanumerics and underscores, and a definition is
+/// the word after `fn ` where `fn` itself starts at a word boundary.
+fn word_index(text: &str) -> (
+    std::collections::HashMap<&str, usize>,
+    std::collections::HashMap<&str, usize>,
+) {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut words: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut definitions: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in text.char_indices() {
+        if is_word(c) {
+            start.get_or_insert(i);
+            continue;
+        }
+        if let Some(s) = start.take() {
+            *words.entry(&text[s..i]).or_insert(0) += 1;
+        }
+    }
+    if let Some(s) = start {
+        *words.entry(&text[s..]).or_insert(0) += 1;
+    }
+    for (i, _) in text.match_indices("fn ") {
+        if text[..i].chars().next_back().is_some_and(is_word) {
+            continue;
+        }
+        let rest = &text[i + 3..];
+        let len: usize = rest.chars().take_while(|c| is_word(*c)).map(char::len_utf8).sum();
+        if len > 0 {
+            *definitions.entry(&rest[..len]).or_insert(0) += 1;
+        }
+    }
+    (words, definitions)
+}
+
 fn count_word(hay: &str, needle: &str) -> usize {
     hay.match_indices(needle)
         .filter(|(i, _)| {
@@ -288,13 +330,17 @@ fn every_function_that_builds_interface_text_is_reached() {
         sources_under(&root.join(part), &mut tree);
     }
     let everywhere = tree.join("\n");
+    // The two counts are asked once per builder, and each of them is a scan of
+    // every source in the tree. Counting them once, in one pass each, answers
+    // the same two questions for every builder without the scans.
+    let (words, definitions) = word_index(&everywhere);
     let mut builders = 0usize;
     let mut orphans: Vec<String> = Vec::new();
     for (file, text) in walked() {
         for name in text_builders(&text) {
             builders += 1;
-            let defined = count_word(&everywhere, &format!("fn {name}"));
-            let named = count_word(&everywhere, &name);
+            let defined = definitions.get(name.as_str()).copied().unwrap_or(0);
+            let named = words.get(name.as_str()).copied().unwrap_or(0);
             if named <= defined {
                 orphans.push(format!("{file}: {name}"));
             }
