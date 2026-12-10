@@ -19,6 +19,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-10 | matrix | `src/matrix.rs`, `src/route_tests.rs` |
 | 2026-12-10 | arm-bench | `crates/sigha-codecs/benches/`, `crates/sigha-codecs/build.rs`, `crates/sigha-codecs/src/ocr.rs`, `crates/sigha-codecs/Cargo.toml`, `.github/workflows/macos.yml` |
 | 2026-12-10 | gate | `crates/xtask/src/` |
+| 2026-12-10 | gate-shards | `crates/xtask/src/gates.rs` (the `gate` row holds that directory; this lane touches gates.rs only, and the change is the shard loop and one new step) |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
