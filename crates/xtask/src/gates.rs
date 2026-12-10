@@ -384,7 +384,7 @@ fn clippy_step(tree: &str) -> i32 {
         );
         return 1;
     }
-    // [5c] Two source-shape laws over the same tree, each printing the number of
+    // [5c] The source-shape laws over the same tree, each printing the number of
     // sites it checked and the number that are not in its list: a narrowing cast
     // in a write path, and a catch-all arm that answers Ok/None for a shape it
     // does not handle. The list is the baseline, so a site that appears and a

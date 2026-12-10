@@ -64,10 +64,17 @@ struct Arm {
 pub struct Site {
     pub file: String,
     pub line: usize,
+    /// A name for the site that survives the lines moving, when the law is
+    /// about a shape rather than a place. Empty means the line number is the
+    /// site, which is what the two line-list laws want.
+    pub label: String,
 }
 
 impl Site {
     fn key(&self) -> String {
+        if !self.label.is_empty() {
+            return self.label.clone();
+        }
         format!("{}:{}", self.file, self.line)
     }
 }
@@ -696,7 +703,7 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
             }
             let named = b.contains("format!") || b.contains("Err(");
             if OK_BODY.iter().any(|x| b.starts_with(x)) && !named {
-                catchall.push(Site { file: rel.to_string(), line });
+                catchall.push(Site { file: rel.to_string(), line, label: String::new() });
             }
         }
     }
@@ -718,7 +725,7 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
         }
         let text = lines.get(toks[i].line - 1).copied().unwrap_or("");
         if writer_file || WRITE_MARKERS.iter().any(|m| text.contains(m)) {
-            castwrite.push(Site { file: rel.to_string(), line: toks[i].line });
+            castwrite.push(Site { file: rel.to_string(), line: toks[i].line, label: String::new() });
         }
     }
 }
@@ -759,7 +766,7 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Both lists for the tree under `root`.
-pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>) {
+pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -776,7 +783,293 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>) {
     castwrite.dedup();
     catchall.sort();
     catchall.dedup();
-    (castwrite, catchall)
+    let halfmb = halfmb_sites(&files);
+    (castwrite, catchall, halfmb)
+}
+
+// ------------------------------------------------------------------ halfmb
+
+/// The macroblock state the H.264 parser builds, field by field, as it reads a
+/// macroblock.
+const MB_STATE: &str = "MbState";
+
+/// A function's name, the part of its signature before the body, and its body.
+fn functions(src: &str) -> Vec<(String, String, String)> {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let Some(pos) = line.find("fn ") else {
+            i += 1;
+            continue;
+        };
+        let rest = &line[pos + 3..];
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            i += 1;
+            continue;
+        }
+        let mut sig = String::new();
+        let mut body = String::new();
+        let mut depth: i32 = 0;
+        let mut opened = false;
+        let mut j = i;
+        while j < lines.len() {
+            // The body starts after the signature's own `{`: a function whose
+            // name is the helper's name must not look like a call to it.
+            if opened {
+                body.push_str(lines[j]);
+            } else if let Some(brace) = lines[j].find('{') {
+                body.push_str(&lines[j][brace + 1..]);
+            }
+            body.push('\n');
+            if !opened {
+                sig.push_str(lines[j]);
+                sig.push('\n');
+            }
+            depth += lines[j].matches('{').count() as i32 - lines[j].matches('}').count() as i32;
+            if lines[j].contains('{') {
+                opened = true;
+            }
+            if opened && depth <= 0 {
+                break;
+            }
+            j += 1;
+        }
+        let sig = sig.split('{').next().unwrap_or("").to_string();
+        out.push((name, sig, body));
+        i = j + 1;
+    }
+    out
+}
+
+/// The fields of the macroblock state, read off its definition.
+fn mb_state_fields(files: &[(String, String)]) -> Vec<String> {
+    for (_, src) in files {
+        let b = blank(src);
+        let Some(start) = b.find(&format!("struct {MB_STATE}")) else {
+            continue;
+        };
+        let Some(rel) = b[start..].find('{') else {
+            continue;
+        };
+        let bytes: Vec<char> = b.chars().collect();
+        let mut i = start + rel;
+        let mut depth: i32 = 0;
+        let mut word: Option<usize> = None;
+        let mut fields = Vec::new();
+        while i < bytes.len() {
+            let c = bytes[i];
+            if c == '{' {
+                depth += 1;
+                word = None;
+                i += 1;
+                continue;
+            }
+            if c == '}' {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    return fields;
+                }
+                continue;
+            }
+            if depth == 1 {
+                if c.is_ascii_alphabetic() || c == '_' {
+                    if word.is_none() {
+                        word = Some(i);
+                    }
+                } else if let Some(w) = word.take() {
+                    let mut k = i;
+                    while k < bytes.len() && (bytes[k] == ' ' || bytes[k] == '\t') {
+                        k += 1;
+                    }
+                    let colon = k < bytes.len()
+                        && bytes[k] == ':'
+                        && bytes.get(k + 1) != Some(&':');
+                    if colon {
+                        fields.push(bytes[w..i].iter().collect::<String>());
+                    }
+                }
+            }
+            i += 1;
+        }
+        return fields;
+    }
+    Vec::new()
+}
+
+/// The fields a function reads off the state, following the calls it makes in
+/// its own file, because a helper's read is usually one call away: `mvd_inc`
+/// reads `mvd_abs` through `abs_mvd`.
+fn fields_read(name: &str, fns: &[(String, String, String)], fields: &[String], seen: &mut Vec<String>) -> Vec<String> {
+    if seen.iter().any(|s| s == name) {
+        return Vec::new();
+    }
+    seen.push(name.to_string());
+    let Some((_, _, body)) = fns.iter().find(|(n, _, _)| n == name) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = fields
+        .iter()
+        .filter(|f| body.contains(&format!(".{f}")))
+        .cloned()
+        .collect();
+    for (callee, _, _) in fns {
+        if callee == name {
+            continue;
+        }
+        if body.contains(&format!("{callee}(")) {
+            for f in fields_read(callee, fns, fields, seen) {
+                if !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether a function, or anything it calls in its own file, mentions `needle`.
+/// The neighbour accessor is what makes a helper a reader of the macroblock
+/// state at all: a `cells` helper that never asks for a macroblock is placing
+/// motion vectors, not deriving a context.
+fn mentions(name: &str, fns: &[(String, String, String)], needle: &str, seen: &mut Vec<String>) -> bool {
+    if seen.iter().any(|s| s == name) {
+        return false;
+    }
+    seen.push(name.to_string());
+    let Some((_, _, body)) = fns.iter().find(|(n, _, _)| n == name) else {
+        return false;
+    };
+    if body.contains(needle) {
+        return true;
+    }
+    for (callee, _, _) in fns {
+        if callee != name && body.contains(&format!("{callee}(")) && mentions(callee, fns, needle, seen) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The offset of the first `.<field> = ...` in `body`, if there is one. The
+/// `[...]` groups between the field and the `=` are skipped, so `st.dc[0] = `
+/// counts as writing `dc`.
+fn first_assign(body: &str, field: &str) -> Option<usize> {
+    let needle = format!(".{field}");
+    let bytes: Vec<char> = body.chars().collect();
+    let mut from = 0;
+    while let Some(p) = body[from..].find(&needle).map(|p| p + from) {
+        let mut i = p + needle.len();
+        // `dcx` is not `dc`
+        let boundary = bytes.get(i).map(|c| !(c.is_ascii_alphanumeric() || *c == '_')).unwrap_or(true);
+        if boundary {
+            loop {
+                while i < bytes.len() && (bytes[i] == ' ' || bytes[i] == '\n' || bytes[i] == '\t') {
+                    i += 1;
+                }
+                if bytes.get(i) == Some(&'[') {
+                    let mut depth = 0i32;
+                    while i < bytes.len() {
+                        if bytes[i] == '[' {
+                            depth += 1;
+                        } else if bytes[i] == ']' {
+                            depth -= 1;
+                            if depth == 0 {
+                                i += 1;
+                                break;
+                            }
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                break;
+            }
+            if bytes.get(i) == Some(&'=') && bytes.get(i + 1) != Some(&'=') {
+                return Some(p);
+            }
+        }
+        from = p + 1;
+    }
+    None
+}
+
+/// `halfmb`: a helper that can look inside the macroblock being parsed must be
+/// called only after that macroblock's state holds what the helper reads.
+///
+/// The `cells` slice is the only way a helper reaches the macroblock under
+/// parse. Every other helper reads a neighbour by global coordinate, (x-1, y)
+/// or (x, y-1), which belongs to a macroblock already decoded. A helper that
+/// takes `cells` maps a partition to a 4x4 cell, and the cell it reads can sit
+/// in the same macroblock: that is 9.3.3.1.1.7, where a partition after the
+/// first takes its context from the partition decoded immediately beside it.
+///
+/// So: in a function that calls a `cells` helper, every state field that helper
+/// reads must be written before the first such call. A field written after it
+/// is a neighbour derived from a half-decoded macroblock, and the symptom is
+/// never at the site: a context index one too low consumes the wrong number of
+/// bins and the slice desynchronises a few fields later.
+pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
+    let fields = mb_state_fields(files);
+    if fields.is_empty() {
+        return Vec::new();
+    }
+    let mut helpers: Vec<(String, Vec<String>)> = Vec::new();
+    for (_, src) in files {
+        let b = blank(src);
+        for (name, sig, _) in functions(&b) {
+            if !sig.contains("cells: &[") {
+                continue;
+            }
+            let fns = functions(&b);
+            if !mentions(&name, &fns, "mb_at(", &mut Vec::new()) {
+                continue;
+            }
+            let read = fields_read(&name, &fns, &fields, &mut Vec::new());
+            if !read.is_empty() {
+                helpers.push((name, read));
+            }
+        }
+    }
+    helpers.sort();
+    helpers.dedup();
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        let b = blank(src);
+        let fns = functions(&b);
+        for (name, _, body) in fns.iter() {
+            let mut first_call: Option<usize> = None;
+            let mut called: Vec<&(String, Vec<String>)> = Vec::new();
+            for helper in helpers.iter() {
+                if let Some(p) = body.find(&format!("{}(", helper.0)) {
+                    called.push(helper);
+                    first_call = Some(first_call.map_or(p, |q| q.min(p)));
+                }
+            }
+            let Some(call_at) = first_call else { continue };
+            for (_, read) in called {
+                for f in read {
+                    let ok = matches!(first_assign(body, f), Some(p) if p < call_at);
+                    if !ok {
+                        out.push(Site {
+                            file: rel.clone(),
+                            line: 0,
+                            label: format!("{rel}:{name}:{f}"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn read_list(path: &Path) -> Vec<String> {
@@ -803,10 +1096,11 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
 /// The gate's view: check both lists and return the results, printing the
 /// number each law counted. A law without a number is a slogan.
 pub fn check(root: &Path) -> Vec<LawResult> {
-    let (castwrite, catchall) = extract(root);
+    let (castwrite, catchall, halfmb) = extract(root);
     vec![
         check_one("castwrite", &castwrite, &root.join("gates/laws/castwrite.txt")),
         check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
+        check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
     ]
 }
 
@@ -865,13 +1159,15 @@ pub fn run(args: &[String]) -> i32 {
         }
         i += 1;
     }
-    let (castwrite, catchall) = extract(&root);
+    let (castwrite, catchall, halfmb) = extract(&root);
     if let Some(which) = list {
         let sites = match which.as_str() {
             "castwrite" => &castwrite,
             "catchall" => &catchall,
+            "halfmb" => &halfmb,
             other => {
                 eprintln!("laws: no list named `{other}`");
+                eprintln!("laws: the lists are castwrite, catchall, halfmb");
                 return 2;
             }
         };
@@ -887,4 +1183,73 @@ pub fn run(args: &[String]) -> i32 {
         return if ok { 0 } else { 1 };
     }
     0
+}
+
+#[cfg(test)]
+mod halfmb_tests {
+    use super::halfmb_sites;
+
+    const STATE: &str = "pub struct MbState {\n    pub kind: Option<u8>,\n    pub mvd_abs: [[u32; 16]; 2],\n}\n";
+
+    fn tree(src: &str) -> Vec<(String, String)> {
+        vec![
+            ("src/mb.rs".to_string(), STATE.to_string()),
+            ("src/p.rs".to_string(), src.to_string()),
+        ]
+    }
+
+    const PARSER: &str = r#"
+impl P {
+    fn mvd_inc(&self, cells: &[Cell], p: usize) -> usize {
+        self.abs_mvd(cells[p].x)
+    }
+
+    fn abs_mvd(&self, gx: usize) -> u32 {
+        let m = self.mb_at(gx, 0);
+        m.mvd_abs[0][0]
+    }
+
+    fn parse_inter(&mut self) {
+        let cells = vec![Cell { x: 0 }];
+        for p in 0..cells.len() {
+            let inc = self.mvd_inc(&cells, p);
+        }
+        st.mvd_abs = [[0; 16]; 2];
+    }
+}
+"#;
+
+    #[test]
+    fn a_state_field_written_after_the_helper_call_is_a_site() {
+        let sites: Vec<String> = halfmb_sites(&tree(PARSER)).into_iter().map(|s| s.key()).collect();
+        assert_eq!(sites.len(), 1, "{sites:?}");
+        assert!(sites[0].ends_with(":parse_inter:mvd_abs"), "{sites:?}");
+    }
+
+    #[test]
+    fn the_same_field_written_before_the_helper_call_is_not_a_site() {
+        let moved = PARSER.replace(
+            "        let cells = vec![Cell { x: 0 }];",
+            "        st.mvd_abs = [[0; 16]; 2];\n        let cells = vec![Cell { x: 0 }];",
+        );
+        assert_ne!(moved, PARSER);
+        assert!(halfmb_sites(&tree(&moved)).is_empty());
+    }
+
+    #[test]
+    fn a_cells_helper_that_never_asks_for_a_macroblock_is_not_one() {
+        let placer = r#"
+impl P {
+    fn place_inter(&mut self, cells: &[Cell]) {
+        for c in cells { let _ = c.x; }
+    }
+
+    fn build(&mut self) {
+        self.place_inter(&cells);
+        st.mvd_abs = [[0; 16]; 2];
+    }
+}
+"#;
+        assert!(halfmb_sites(&tree(placer)).is_empty());
+    }
 }
