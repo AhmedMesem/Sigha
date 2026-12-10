@@ -759,3 +759,119 @@ fn the_shipped_code_is_rust() {
          fact worth reporting, not a file to add here."
     );
 }
+
+/// Every commit a NOTICE line names, as the token that follows "in ".
+///
+/// NOTICE says when each item arrived and in which commit, and a reference a
+/// reader cannot resolve is the same as no reference: it looks like provenance
+/// and is not. The scan is deliberately narrow. It takes only the token after
+/// "in ", and only when it is 7 to 40 lowercase hex characters, because that is
+/// the shape git abbreviates a commit to and nothing else on these lines has it:
+/// a date is "2026-12-08" and stops at the hyphen, a sha256 is 64 characters and
+/// is longer than any abbreviation, and a number inside a URL is not preceded by
+/// "in ". A path is not a commit and is not scanned.
+fn named_commits(notice: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in notice.lines() {
+        let mut rest = line;
+        while let Some(at) = rest.find("in ") {
+            let after = &rest[at + 3..];
+            let token: String = after
+                .chars()
+                .take_while(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                .collect();
+            if (7..=40).contains(&token.len()) {
+                out.push(token);
+            }
+            rest = after;
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Whether this clone holds one commit, which is what a CI checkout is by
+/// default. `None` when git could not be asked at all.
+fn shallow_clone() -> Option<bool> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim() == "true")
+}
+
+#[test]
+fn every_commit_notice_names_is_in_this_repository() {
+    // On 2026-12-10 six of the nine entries in NOTICE named a commit that does
+    // not exist - `git cat-file -t 321b1ff` printed "Not a valid object name" -
+    // and two said "in this commit", which names none. The file whose whole job
+    // is to be followable could not be followed on seven of nine items, and no
+    // test read it. This is that test.
+    //
+    // It cannot catch the other half of the defect: a hash that resolves to a
+    // commit that did not add the file. 09e9a3a existed and added none of the
+    // three things it was cited for. A reference that resolves to the wrong
+    // commit is a sentence a person has to check, and the commit that added a
+    // path is one command: `git log --follow --diff-filter=A -- <path>`.
+    let notice = std::fs::read_to_string("NOTICE").expect("NOTICE at the package root");
+
+    assert!(
+        !notice.contains("in this commit"),
+        "NOTICE says \"in this commit\", which names no commit at all: the commit it \
+         is written in has no name until it lands, and a reader who arrives later \
+         cannot resolve it. Name the commit the item arrived in."
+    );
+
+    let named = named_commits(&notice);
+    assert!(
+        !named.is_empty(),
+        "NOTICE names no commit, and the scan found nothing to check. Either the \
+         entries lost their dates or the wording changed under this scan; a check \
+         that reads nothing passes for the wrong reason."
+    );
+
+    match shallow_clone() {
+        Some(true) => {
+            println!(
+                "skipped the {} commits NOTICE names: this is a shallow clone, which holds \
+                 one commit and cannot resolve an older reference. A full clone checks them.",
+                named.len()
+            );
+            return;
+        }
+        None => {
+            println!(
+                "skipped the {} commits NOTICE names: git could not be run here, so their \
+                 existence is unverified rather than checked.",
+                named.len()
+            );
+            return;
+        }
+        Some(false) => {}
+    }
+
+    let mut missing = Vec::new();
+    for commit in &named {
+        let status = std::process::Command::new("git")
+            .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if !matches!(status, Ok(s) if s.success()) {
+            missing.push(commit.clone());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "NOTICE names these commits and they are not in this repository: {missing:?}. A \
+         reference that resolves to nothing reads as provenance and is not; the commit that \
+         added a path is `git log --follow --diff-filter=A -- <path>`. Checked {} of the {} \
+         commits the file names.",
+        named.len() - missing.len(),
+        named.len()
+    );
+}
