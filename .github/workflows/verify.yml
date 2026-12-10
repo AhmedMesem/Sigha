@@ -60,9 +60,6 @@ jobs:
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
 
-      # The bar above proves the tree compiles; this is the only step that proves it
-      # works. A push to main lands here, so the suite a landing was measured by is the
-      # suite the runner runs. The log is kept for the summary below to count.
       # The system tools the suite and the gate read, installed from an index this step
       # refreshes first. Two hosted-runner defects live here.
       #
@@ -91,11 +88,6 @@ jobs:
           pdftotext -v 2>&1 | head -2 || true
           tesseract --version
           tesseract --list-langs
-
-      - name: the workspace suite
-        run: |
-          set -euo pipefail
-          cargo test --offline --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
 
       # The gate every push to main goes through, run here so it cannot be forgotten.
@@ -142,16 +134,11 @@ jobs:
       - name: what this job proved
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/suite.log" ]; then
-            suite="$(awk '/^test result:/ {p+=$4; f+=$6; s+=$8} END {printf "%d passed, %d failed, %d skipped", p, f, s}' "$RUNNER_TEMP/suite.log")"
-          else
-            suite="did not run"
-          fi
           {
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
-            echo "- ran: the workspace suite (cargo test --offline --workspace): $suite"
-            echo "- ran: the gate (cargo xtask gates: the workspace build, ten shards, the bar, the harness checks, the warning pin, the clippy pin, fuzz, the memory graph)"
+            echo "- ran: the workspace suite once, inside the gate below. The gate's step 2 runs it one package per shard and prints the failing shard, the failing test's own output and its exit status, so a failure is read in this log rather than summarised. It is not run a second time here: on 10 December that duplicate step took 197 s of a 585 s job and proved nothing the gate had not already proved."
+            echo "- ran: the gate (cargo xtask gates: the workspace build, one shard per package, the bar, the harness checks, the warning pin, the clippy pin, fuzz, the memory graph)"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
