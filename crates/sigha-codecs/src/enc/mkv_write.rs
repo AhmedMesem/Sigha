@@ -258,9 +258,9 @@ impl MkvWriter {
             }
             let start = lo.max(0);
             let mut body = uint_el(ID_CLUSTER_TIMECODE, start as u64);
-            for k in i..j {
+            for (k, blk) in blocks.iter().enumerate().take(j).skip(i) {
                 let rel = time(k) - start;
-                body.extend(simple_block(blocks[k].track, rel as i16, blocks[k].key, &blocks[k].bytes));
+                body.extend(simple_block(blk.track, rel as i16, blk.key, &blk.bytes));
             }
             out.extend(el(ID_CLUSTER, &body));
             i = j;

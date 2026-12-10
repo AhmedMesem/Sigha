@@ -142,9 +142,9 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
     let max = max_num_coeff(kind);
     
     let mut coeffs: Vec<(usize, i32)> = Vec::new();
-    for i in 0..max {
-        if levels[i] != 0 {
-            coeffs.push((i, levels[i]));
+    for (i, &l) in levels.iter().take(max).enumerate() {
+        if l != 0 {
+            coeffs.push((i, l));
         }
     }
     let total_coeff = coeffs.len();

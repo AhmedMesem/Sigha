@@ -56,8 +56,7 @@ pub fn write_channel_rest(
     write_sections(w, plan, max_sfb)?;
 
     let mut last = global_gain as i32;
-    for b in 0..max_sfb {
-        let band = &plan.bands[b];
+    for (b, band) in plan.bands.iter().enumerate().take(max_sfb) {
         if band.book == 0 {
             continue;
         }
@@ -77,8 +76,7 @@ pub fn write_channel_rest(
     w.put(0, 1); 
     w.put(0, 1); 
 
-    for b in 0..max_sfb {
-        let band = &plan.bands[b];
+    for (b, band) in plan.bands.iter().enumerate().take(max_sfb) {
         if band.book == 0 {
             continue;
         }

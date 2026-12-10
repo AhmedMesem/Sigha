@@ -258,10 +258,10 @@ impl AacDecoder {
                             let res_bits = 3 + coef_res;
                             let cbits = res_bits - compress;
                             let mut par = [0f64; 24];
-                            for m in 0..order {
+                            for p in par.iter_mut().take(order) {
                                 let idx = sign_extend(b.read(cbits)?, cbits);
                                 let iq = if idx >= 0 { ((1u32 << (res_bits - 1)) as f64 - 0.5) / (PI / 2.0) } else { ((1u32 << (res_bits - 1)) as f64 + 0.5) / (PI / 2.0) };
-                                par[m] = (idx as f64 / iq).sin();
+                                *p = (idx as f64 / iq).sin();
                             }
                             
                             let mut a = [0f64; 25];
@@ -305,16 +305,16 @@ impl AacDecoder {
                         let nz = vals[..dim].iter().filter(|&&x| x != 0).count() as u32;
                         if nz > 0 {
                             let mut sg = b.read(nz)? << (32 - nz);
-                            for k in 0..dim { if vals[k] != 0 { if sg & 0x8000_0000 != 0 { vals[k] = -vals[k]; } sg <<= 1; } }
+                            for v in vals.iter_mut().take(dim) { if *v != 0 { if sg & 0x8000_0000 != 0 { *v = -*v; } sg <<= 1; } }
                         }
                         if codebook == 11 {
-                            for k in 0..dim {
-                                if vals[k].unsigned_abs() == 16 {
+                            for v in vals.iter_mut().take(dim) {
+                                if v.unsigned_abs() == 16 {
                                     let mut n = 0u32;
                                     while b.bit()? == 1 { n += 1; if n > 12 { return err("aac: escape prefix too long"); } }
                                     let mag = (1i32 << (n + 4)) + b.read(n + 4)? as i32;
                                     if mag > 8191 { return err("aac: escape value above 8191"); }
-                                    vals[k] = if vals[k] < 0 { -mag } else { mag };
+                                    *v = if *v < 0 { -mag } else { mag };
                                 }
                             }
                         }
