@@ -160,8 +160,6 @@ impl<'a> Rbsp<'a> {
         if self.bit >= total { return false; }
         self.last_one > self.bit
     }
-
-    fn bit_at(&self, k: usize) -> u32 { ((self.d[k / 8] >> (7 - (k % 8))) & 1) as u32 }
 }
 
 #[cfg(test)]
