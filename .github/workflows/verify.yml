@@ -63,25 +63,40 @@ jobs:
       # The bar above proves the tree compiles; this is the only step that proves it
       # works. A push to main lands here, so the suite a landing was measured by is the
       # suite the runner runs. The log is kept for the summary below to count.
+      # The system tools the suite and the gate read, installed from an index this step
+      # refreshes first. Two hosted-runner defects live here.
+      #
+      # The first: an `apt-get install` with no `apt-get update` in front of it. On
+      # 10 December the OCR install failed on a runner that came up with an empty
+      # index - "E: Unable to locate package tesseract-ocr", the same line for
+      # tesseract-ocr-ara, exit code 100 - for packages that had installed on the
+      # image before it. A missing index reads exactly like a missing package.
+      #
+      # The second: `pdftotext`. A test on the Arabic text row takes its oracle from
+      # it, and it fails rather than skipping when the program is absent, so the
+      # root-crate tests need poppler-utils on the runner before they can be green
+      # there.
+      #
+      # Both print their versions, so a future failure here can be attributed to the
+      # tool rather than to the code that reads it. The OCR half is the harness check
+      # repair_writes, which converts a damaged PNG that has no text layer, so it goes
+      # through the app's OCR path, and the app asks tesseract for eng+ara
+      # (src/ocr.rs: the default is "eng+ara").
+      - name: the system tools the suite and the gate need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-ara
+          command -v pdftotext
+          pdftotext -v 2>&1 | head -2 || true
+          tesseract --version
+          tesseract --list-langs
+
       - name: the workspace suite
         run: |
           set -euo pipefail
           cargo test --offline --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
-      # The harness check repair_writes converts a damaged PNG that has no text layer,
-      # so it goes through the app's OCR path, and the app asks tesseract for eng+ara
-      # (src/ocr.rs: the default is "eng+ara"). A hosted runner has neither, and the
-      # check fails with "the OCR engine is not installed: no tesseract program was
-      # found". The PDF half of the same check repairs without it.
-      - name: the OCR engine the repair check needs
-        run: |
-          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
-          # What the engine and its language data actually are on this runner.
-          # On 10 December a gate step failed here for an hour while the log
-          # could not say whether the pack was missing, the binary was a
-          # different major version, or the engine ran and returned nothing.
-          tesseract --version
-          tesseract --list-langs
 
       # The gate every push to main goes through, run here so it cannot be forgotten.
       # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
