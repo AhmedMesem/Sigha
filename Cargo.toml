@@ -16,6 +16,7 @@ members = [
     "crates/lawha",
     "crates/sigha-raster",
     "crates/sigha-kinds",
+    "crates/sigha-squashfs",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
