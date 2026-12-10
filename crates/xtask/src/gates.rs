@@ -201,7 +201,7 @@ const WARNING_PIN: usize = 0;
 /// commit adds, and the two module-level exemptions it clears, are what brought
 /// the count down from 801. One command, one tree; the pin is the third number
 /// because the pin has to be the tree it lands on.
-const CLIPPY_PIN: usize = 796;
+const CLIPPY_PIN: usize = 795;
 
 /// The crates whose own `lib.rs` denies the four lints below. A pin is measured
 /// over these and nothing else: a `unwrap` added to a crate that never denied
