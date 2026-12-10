@@ -25,6 +25,5 @@ pub mod refusal;
 pub mod unit;
 pub mod text_face;
 pub mod json;
-pub mod report;
-pub use report::{Error, Level};
+pub use refusal::{Error, Level};
 pub use text_face::GlyphOutlines;
