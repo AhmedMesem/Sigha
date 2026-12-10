@@ -113,6 +113,14 @@ name = "sigha-raster"
 version = "0.1.0"
 
 [[package]]
+name = "sigha-squashfs"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+ "sigha-inflate",
+]
+
+[[package]]
 name = "xtask"
 version = "0.1.0"
 dependencies = [

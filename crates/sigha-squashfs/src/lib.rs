@@ -73,13 +73,14 @@ pub struct Entry {
 /// What a path is. Only the three this writer makes are named; a device node or
 /// a socket in an image is listed as `Other` rather than refused, because a
 /// listing that stops at one is less useful than one that names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Dir,
     File,
     Other,
 }
 
+#[derive(Debug)]
 pub struct Image<'a> {
     bytes: &'a [u8],
     pub superblock: Superblock,
