@@ -48,8 +48,17 @@ jobs:
 
       - name: toolchain
         run: |
+          # Step 5b measures the workspace's clippy count and compares it with the
+          # pin. It cannot measure anything without clippy, and a runner whose
+          # toolchain has none reported "cargo clippy failed, so the count is not a
+          # measurement" on every run: the pin was never enforced here, and the
+          # line read like a tree full of errors. The component is named here, in
+          # the job that runs the gate, and its absence is now a message about the
+          # component rather than about the code.
+          rustup component add clippy
           rustc --version
           cargo --version
+          cargo clippy --version
 
       - name: build (host)
         run: cargo build -p sigha-cli

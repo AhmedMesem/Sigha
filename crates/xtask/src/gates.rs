@@ -295,6 +295,24 @@ fn pin_check(count: usize, pin: usize) -> Result<(), String> {
 /// rustc's warnings - from a directory named after the tree, so the run cannot
 /// report a cache - and compared with CLIPPY_PIN in both directions.
 fn clippy_step(tree: &str) -> i32 {
+    // A count is only a count if the tool that produces it is there. A missing
+    // component used to arrive as "cargo clippy failed", which reads as a tree
+    // full of errors and sent the reader to the code; it is a missing tool, and
+    // this says so before anything is compiled.
+    match std::process::Command::new("cargo").args(["clippy", "--version"]).output() {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            eprintln!(
+                "xtask gates: clippy is not installed for this toolchain, so step 5b has nothing to measure: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            );
+            return 1;
+        }
+        Err(e) => {
+            eprintln!("xtask gates: could not run cargo to ask clippy for its version: {e}");
+            return 1;
+        }
+    }
     let dir = record_path()
         .parent()
         .map(|p| p.join(format!("clippy-{tree}")))
