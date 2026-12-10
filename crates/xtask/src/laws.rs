@@ -854,7 +854,7 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     names.dedup();
     let mut out = Vec::new();
     for (rel, src) in files {
-        if rel.starts_with("examples/") {
+        if rel.starts_with("examples/") || is_test_only_file(rel, src) {
             continue;
         }
         let b = blank(src);
@@ -896,6 +896,21 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     out.sort();
     out.dedup();
     out
+}
+
+/// A file that exists only to hold tests: `route_tests.rs`, or a module that
+/// opens with `#![cfg(test)]`. Its asserts are about the code, not limits on
+/// what the tool accepts, so it is out of scope the same way `tests/` is.
+fn is_test_only_file(rel: &str, src: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    if name.ends_with("_tests.rs") || name.ends_with("_test.rs") || name == "tests.rs" {
+        return true;
+    }
+    src.lines()
+        .map(|l| l.trim())
+        .find(|l| !l.is_empty() && !l.starts_with("//"))
+        .map(|l| l.starts_with("#![cfg(test)]") || l.starts_with("#![cfg(all(test"))
+        .unwrap_or(false)
 }
 
 /// A number written into the expression, of the size a limit is made of: three

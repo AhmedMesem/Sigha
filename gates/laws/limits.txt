@@ -30,7 +30,6 @@ crates/lawha/src/gfx_vk.rs|cmp|if kept >= PICTURES_MAX && !self.pictures.contain
 crates/lawha/src/gfx_vk.rs|cmp|while self.atlas.size < need && self.atlas.size < ATLAS_MAX {	none: unrecorded
 crates/lawha/src/icon.rs|cmp|if (ang - start).rem_euclid(360.0) <= sweep {	none: unrecorded
 crates/lawha/src/mac.rs|cmp|if u >= 0x20 && u != 0x7f && !(0xF700..=0xF8FF).contains(&u) {	none: unrecorded
-crates/lawha/src/route_tests.rs|assert|assert!(walked.len() > 50, , walked.len());	none: unrecorded
 crates/lawha/src/strings.rs|cmp|let (n, unit) = if bytes < 1024 {	none: unrecorded
 crates/lawha/src/strings.rs|cmp|} else if bytes < 1024 * 1024 {	none: unrecorded
 crates/lawha/src/term.rs|cmp|if total >= PASS_BUDGET {	none: unrecorded
