@@ -39,9 +39,9 @@ pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
     let mut s = Vec::with_capacity(n);
     match bytes {
         1 => s.extend(data[..n].iter().map(|&b| b as i32 - 128)),
-        2 => s.extend(data[..n * 2].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as i32)),
-        3 => s.extend(data[..n * 3].chunks_exact(3).map(|c| (((c[0] as i32) | (c[1] as i32) << 8 | (c[2] as i32) << 16) << 8) >> 8)),
-        _ => s.extend(data[..n * 4].chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))),
+        2 => s.extend(data[..n * 2].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c) as i32)),
+        3 => s.extend(data[..n * 3].as_chunks::<3>().0.iter().map(|c| (((c[0] as i32) | (c[1] as i32) << 8 | (c[2] as i32) << 16) << 8) >> 8)),
+        _ => s.extend(data[..n * 4].as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c))),
     }
     super::int_block(sr, ch, bits as u8, s)
 }
@@ -245,9 +245,9 @@ impl<R: std::io::Read> crate::media::audio::Source for WavReader<R> {
         let d = &self.buf[..n];
         match self.bps {
             1 => out.extend(d.iter().map(|&b| b as i32 - 128)),
-            2 => out.extend(d.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as i32)),
-            3 => out.extend(d.chunks_exact(3).map(|c| (((c[0] as i32) | (c[1] as i32) << 8 | (c[2] as i32) << 16) << 8) >> 8)),
-            _ => out.extend(d.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))),
+            2 => out.extend(d.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c) as i32)),
+            3 => out.extend(d.as_chunks::<3>().0.iter().map(|c| (((c[0] as i32) | (c[1] as i32) << 8 | (c[2] as i32) << 16) << 8) >> 8)),
+            _ => out.extend(d.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c))),
         }
         Ok(frames)
     }

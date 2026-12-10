@@ -113,7 +113,7 @@ fn an_eight_bit_row_dot_is_the_same_number_as_the_scalar_sum() {
     let mut rng = Lcg(0xC0FF_EE11);
     let raw = rng.fill(COLS);
     let mut blocks = Vec::with_capacity(COLS / 32);
-    for chunk in raw.chunks_exact(32) {
+    for chunk in raw.as_chunks::<32>().0 {
         let mut qs = [0i8; 32];
         for (q, &v) in qs.iter_mut().zip(chunk) {
             *q = (v * 120.0) as i8;
