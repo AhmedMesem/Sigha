@@ -380,6 +380,68 @@ fn r_office_containers(d: &[u8], _: &str) {
     let _ = fileconv::formats::read_doc(d);
 }
 
+/// Opus: the Ogg pages, the packet framing inside them, and the range decoder
+/// every symbol of a CELT frame comes out of. `opus::decode` is a refusal - this
+/// build has no CELT layer - so the framing is the whole of what it reads, and
+/// nothing in the harness had fed it a byte.
+fn r_opus(d: &[u8], _: &str) {
+    use fileconv::codecs::media::audio::{opus_celt, opus_celt_energy, opus_ogg, opus_packet, opus_range};
+
+    // The stream: the head, the tags behind it, and every audio packet.
+    if let Ok(track) = opus_ogg::read(d) {
+        let _ = (
+            track.head.version,
+            track.head.channels,
+            track.head.pre_skip,
+            track.head.input_rate,
+            track.head.gain_q7,
+            track.head.mapping_family,
+        );
+        let _ = track.samples_from_packets();
+        let _ = track.samples_out();
+        let _ = track.vendor.as_str();
+        for packet in track.packets.iter().take(8) {
+            let Ok(parsed) = opus_packet::parse(packet) else { continue };
+            let _ = parsed.duration_micros();
+            let _ = (parsed.toc.mode(), parsed.toc.bandwidth(), parsed.toc.frame_micros(), parsed.toc.channels());
+            for frame in parsed.frames.iter().take(4) {
+                let _ = opus_celt::frame_header(frame);
+                let _ = opus_celt::frame_header_and_bits(frame);
+                // The coarse energy of the frame, through the range decoder: the
+                // frame size, the intra flag and the channel count are read out of
+                // the frame's own first byte, and the band count is the format's.
+                let first = frame.first().copied().unwrap_or(0);
+                let mut symbols = opus_celt_energy::FrameSymbols::new(frame);
+                let mut energy = [0i32; 42];
+                opus_celt_energy::decode_coarse_energy(
+                    &mut symbols,
+                    usize::from(first) % 4,
+                    first & 0x80 != 0,
+                    1 + usize::from(first & 1),
+                    21,
+                    &mut energy,
+                );
+                let _ = symbols.tell();
+            }
+        }
+    }
+    // The head on its own: a stream whose pages are broken still starts with one.
+    let _ = opus_ogg::parse_head(d);
+    // The arithmetic decoder under all of it, walked on the raw bytes.
+    let mut decoder = opus_range::RangeDecoder::new(d);
+    let _ = (decoder.range(), decoder.tell(), decoder.tell_frac());
+    for ft in [2u32, 3, 4, 16, 256] {
+        // The protocol is a decode and then the update for the interval that
+        // contains what it decoded: an interval picked here instead would be the
+        // harness calling the decoder wrong and reading the panic as a defect.
+        let symbol = decoder.decode(ft);
+        decoder.update(symbol, symbol + 1, ft);
+        let _ = decoder.decode_bin(1);
+        let _ = decoder.bit_logp(1);
+    }
+    let _ = opus_range::ilog(u32::from(d.first().copied().unwrap_or(0)));
+}
+
 fn r_container(d: &[u8], _: &str) {
     use fileconv::codecs::media::container::{avi, mkv, mpegts, mp4};
     let _ = mp4::boxes(d, 0, d.len());
@@ -877,6 +939,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "tls", family: "tls", cases: 200, run: Run::Bytes(r_tls), seeds: tls },
         Reader { name: "crypto", family: "tls", cases: 200, run: Run::Bytes(r_crypto), seeds: crypto_seeds() },
         Reader { name: "pdf_crypt", family: "pdf", cases: 200, run: Run::Bytes(r_pdf_crypt), seeds: pdf_crypt_seeds() },
+        Reader { name: "opus", family: "media", cases: 150, run: Run::Bytes(r_opus), seeds: opus_seeds() },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
@@ -1496,6 +1559,18 @@ fn crypto_seeds() -> Vec<Seed> {
         if let Some(bytes) = der {
             out.push(Seed { name: name.to_string(), ext: "der", bytes });
         }
+    }
+    out
+}
+
+/// The Ogg Opus fixture in the tree, and the head of it on its own: the first
+/// nineteen bytes of a stream are the `OpusHead` packet, and a reader that only
+/// ever saw whole pages would reach that parse through one path.
+fn opus_seeds() -> Vec<Seed> {
+    let mut out = seeds_in("fixtures/audio", &["opus"]);
+    if let Some(whole) = out.first() {
+        let head: Vec<u8> = whole.bytes.iter().copied().take(19).collect();
+        out.push(Seed { name: "opus-head.bin".into(), ext: "opus", bytes: head });
     }
     out
 }
