@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "burhan"
+version = "0.1.0"
+
+[[package]]
 name = "harness"
 version = "0.1.0"
 dependencies = [
@@ -48,6 +52,10 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
 ]
+
+[[package]]
+name = "sigha-inflate"
+version = "0.1.0"
 
 [[package]]
 name = "sigha-ipc"
