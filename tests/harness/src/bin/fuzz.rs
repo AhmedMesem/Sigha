@@ -503,6 +503,67 @@ fn r_crypto(d: &[u8], _: &str) {
     let _ = Digest::all().map(|d| d.digest_info(d_input));
 }
 
+/// The encrypted-PDF layer: the key schedule a password goes through, the two
+/// block ciphers under it, and the object keys a stream is decrypted with. Every
+/// field of the parameters is a byte range of the file, so a mutation moves the
+/// revision, the key length, the two 32 byte values or the stream method rather
+/// than a byte nobody reads.
+fn r_pdf_crypt(d: &[u8], _: &str) {
+    use fileconv::formats::pdf_crypt::{EncryptionParams, Method, aes, md5, rc4, sha2};
+
+    fn sl<'a>(d: &'a [u8], at: usize, n: usize) -> &'a [u8] {
+        let start = at.min(d.len());
+        &d[start..(start + n).min(d.len())]
+    }
+    let method = |b: u8| match b % 4 {
+        0 => Method::None,
+        1 => Method::Rc4,
+        2 => Method::Aes128,
+        _ => Method::Aes256,
+    };
+    let params = EncryptionParams {
+        revision: d.first().copied().unwrap_or(0),
+        key_bits: usize::from(d.get(1).copied().unwrap_or(0)) * 8,
+        p: i32::from_le_bytes(sl(d, 2, 4).try_into().unwrap_or([0u8; 4])),
+        o: sl(d, 8, 32).to_vec(),
+        u: sl(d, 40, 48).to_vec(),
+        ue: sl(d, 88, 32).to_vec(),
+        oe: sl(d, 120, 32).to_vec(),
+        id0: sl(d, 152, 16).to_vec(),
+        encrypt_metadata: d.get(170).is_some_and(|b| b & 1 == 1),
+        stream_method: method(d.get(168).copied().unwrap_or(0)),
+        string_method: method(d.get(169).copied().unwrap_or(0)),
+    };
+    // The owner-password fallback only exists before revision 5, and from 5 the
+    // schedule is the expensive one: sixty-four rounds of hashing and an AES pass
+    // over a buffer built sixty-four times, so it is asked once and not twice.
+    let passwords: &[&[u8]] = if params.revision >= 5 { &[b""] } else { &[b"", sl(d, 0, 12)] };
+    for password in passwords {
+        if let Some(dec) = params.decryptor(password) {
+            let _ = (dec.stream_method(), dec.encrypt_metadata());
+            for m in [Method::Rc4, Method::Aes128, Method::Aes256] {
+                let _ = dec.decrypt((7, 3), sl(d, 0, 64), m);
+            }
+            let _ = dec.decrypt_string((1, 1), sl(d, 0, 48));
+            let _ = dec.decrypt_stream((2, 0), sl(d, 0, 48));
+        }
+    }
+    // The primitives under the schedule, on keys and blocks the file chose: a key
+    // length the cipher cannot take is a refusal, not a truncation.
+    let _ = md5::md5(d);
+    let _ = sha2::sha256(d);
+    let _ = sha2::sha384(d);
+    let _ = sha2::sha512(d);
+    let _ = rc4::rc4(sl(d, 0, 16), d);
+    if let Some(cipher) = aes::Aes::new(sl(d, 0, 32)) {
+        let block: [u8; 16] = sl(d, 0, 16).try_into().unwrap_or([0u8; 16]);
+        let _ = cipher.encrypt_block(&block);
+        let _ = cipher.decrypt_block(&block);
+    }
+    let _ = aes::cbc_decrypt_padded(sl(d, 0, 16), sl(d, 0, 16), sl(d, 16, 64));
+    let _ = aes::cbc_encrypt_nopad(sl(d, 0, 16), sl(d, 0, 16), sl(d, 16, 64));
+}
+
 fn r_tls(d: &[u8], _: &str) {
     use fileconv::net::crypto::{der, tls, x509};
     let _ = x509::parse(d);
@@ -815,6 +876,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "audio", family: "media", cases: 120, run: Run::Bytes(r_audio), seeds: audio },
         Reader { name: "tls", family: "tls", cases: 200, run: Run::Bytes(r_tls), seeds: tls },
         Reader { name: "crypto", family: "tls", cases: 200, run: Run::Bytes(r_crypto), seeds: crypto_seeds() },
+        Reader { name: "pdf_crypt", family: "pdf", cases: 200, run: Run::Bytes(r_pdf_crypt), seeds: pdf_crypt_seeds() },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
@@ -1351,6 +1413,66 @@ fn cert_seeds() -> Vec<Seed> {
 /// authority chose rather than the shape of a hand-built one. `cert_seeds` builds
 /// a certificate by hand, which is what a parser is checked against and not what
 /// a verifier is.
+/// The parameters of an encrypted PDF, laid out the way the reader above reads
+/// them: revision, key length, the permission word, the two 32 byte values, the
+/// two AES-256 values, the file identifier and the two methods.
+///
+/// The revision 2 seed is built so that the empty password really does unlock it -
+/// the key schedule is one MD5 and the user value is one RC4, both called here -
+/// because that is the only seed that reaches a decryptor and the stream
+/// decryption under it. The revision 4 one is the fifty-iteration schedule, whose
+/// values are not computed here: a mutated one has to fail the comparison anyway,
+/// and the schedule itself is the thing being run.
+///
+/// There is no revision 6 seed. That schedule is sixty-four rounds of hashing and
+/// an AES pass over a buffer built sixty-four times, which is a quarter of a
+/// second for one call - it is a password hash and that cost is the point. A seed
+/// of it made this reader twenty-four seconds against the two it takes without
+/// one, so the schedule is reached the way a file reaches it: by mutating the
+/// revision byte.
+fn pdf_crypt_seeds() -> Vec<Seed> {
+    use fileconv::formats::pdf_crypt::{md5, rc4};
+
+    /// The padding every password is extended with before revision 5.
+    const PAD: [u8; 32] = [
+        0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01,
+        0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53,
+        0x69, 0x7a,
+    ];
+
+    let o = [0x11u8; 32];
+    let id0 = [0x22u8; 16];
+    let mut input = Vec::new();
+    input.extend_from_slice(&PAD);
+    input.extend_from_slice(&o);
+    input.extend_from_slice(&(-4i32).to_le_bytes());
+    input.extend_from_slice(&id0);
+    let key = &md5::md5(&input)[..5];
+    let u = rc4::rc4(key, &PAD);
+
+    let mut r2 = vec![0u8; 176];
+    r2[0] = 2;
+    r2[1] = 5;
+    r2[2..6].copy_from_slice(&(-4i32).to_le_bytes());
+    r2[8..40].copy_from_slice(&o);
+    r2[40..72].copy_from_slice(&u);
+    r2[152..168].copy_from_slice(&id0);
+    r2[168] = 1;
+    r2[169] = 1;
+    r2[170] = 1;
+
+    let mut r4 = r2.clone();
+    r4[0] = 4;
+    r4[1] = 16;
+    r4[168] = 2;
+    r4[169] = 2;
+
+    vec![
+        Seed { name: "enc-r2-rc4.bin".into(), ext: "pdf", bytes: r2 },
+        Seed { name: "enc-r4-aes128.bin".into(), ext: "pdf", bytes: r4 },
+    ]
+}
+
 fn crypto_seeds() -> Vec<Seed> {
     use fileconv::net::crypto::x509::{self, Key};
     let mut out = cert_seeds();
