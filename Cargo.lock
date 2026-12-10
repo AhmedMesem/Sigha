@@ -31,7 +31,6 @@ dependencies = [
 name = "sigha"
 version = "0.1.0"
 dependencies = [
- "lawha",
  "sigha-base",
  "sigha-codecs",
  "sigha-draw",
