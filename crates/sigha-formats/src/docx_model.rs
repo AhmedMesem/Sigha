@@ -588,6 +588,13 @@ impl Reader<'_, '_, '_> {
                 "tab" | "ptab" => push_text(out, "\t", fmt),
                 "br" | "cr" => push_text(out, "\n", fmt),
                 "noBreakHyphen" => push_text(out, "\u{2011}", fmt),
+                // A single character from a symbol font, named by its own font and code rather
+                // than by a run's font, so it is read the same way a symbol-font run is.
+                "sym" => {
+                    if let Some(ch) = sym_char_of(c) {
+                        push_text(out, &ch.to_string(), fmt);
+                    }
+                }
                 "r" => {
                     let rpr = c.child("rPr");
                     let rstyle = rpr.and_then(|x| x.child("rStyle")).and_then(|s| s.attr("val"));
@@ -880,6 +887,13 @@ fn cell_text_into(cell: &El, parts: &mut Vec<String>, nested: &mut u32) {
 }
 
 
+/// The character a `w:sym` element draws: its code, read through the font it names. A font or
+/// code this tree does not map comes back as the character the code names, never a default.
+fn sym_char_of(c: &El) -> Option<char> {
+    let code = c.attr("char")?;
+    crate::symbol_fonts::sym_char(c.attr("font").unwrap_or(""), code)
+}
+
 fn text_of_element(e: &El, s: &mut String) {
     for c in e.elements() {
         match c.local() {
@@ -887,6 +901,11 @@ fn text_of_element(e: &El, s: &mut String) {
             "tab" | "ptab" => s.push('\t'),
             "br" | "cr" => s.push('\n'),
             "noBreakHyphen" => s.push('\u{2011}'),
+            "sym" => {
+                if let Some(ch) = sym_char_of(c) {
+                    s.push(ch);
+                }
+            }
             "del" | "moveFrom" | "delText" | "instrText" | "delInstrText" | "Fallback" | "pPr" | "rPr" => {}
             _ => text_of_element(c, s),
         }

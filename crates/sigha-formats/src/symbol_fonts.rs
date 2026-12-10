@@ -70,6 +70,20 @@ pub fn symbol_char(family: &str, c: char) -> Option<char> {
     }
 }
 
+/// The character a `w:sym` draws: the code in its `w:char` attribute read through the font in
+/// its `w:font`. Word writes that code bare (`"A8"`) or behind the private-use offset (`"F0A8"`),
+/// and the offset form is what Insert > Symbol produces.
+///
+/// A font this module does not map, and a code the font does not map, come back as the character
+/// the code itself names. Nothing goes through a default: a Wingdings `F0A8` read as a Latin-1
+/// letter would be a wrong character, and a wrong character is worse than a missing one because
+/// nothing tells a reader to look at it. `None` means the attribute is not a character at all.
+pub fn sym_char(font: &str, code: &str) -> Option<char> {
+    let n = u32::from_str_radix(code.trim(), 16).ok()?;
+    let c = char::from_u32(n)?;
+    Some(symbol_char(font, c).unwrap_or(c))
+}
+
 /// `text` with every symbol-font character replaced by what the font draws. Other fonts and
 /// unmapped codes come back untouched.
 pub fn map_text(family: &str, text: &str) -> String {
