@@ -109,6 +109,16 @@ crates/sigha-net/src/crypto/tls.rs:646
 crates/sigha-net/src/crypto/tls.rs:689
 crates/sigha-net/src/crypto/tls.rs:694
 crates/sigha-net/src/punycode.rs:140
+crates/sigha-squashfs/src/write.rs:180
+crates/sigha-squashfs/src/write.rs:183
+crates/sigha-squashfs/src/write.rs:193
+crates/sigha-squashfs/src/write.rs:196
+crates/sigha-squashfs/src/write.rs:234
+crates/sigha-squashfs/src/write.rs:261
+crates/sigha-squashfs/src/write.rs:273
+crates/sigha-squashfs/src/write.rs:300
+crates/sigha-squashfs/src/write.rs:312
+crates/sigha-squashfs/src/write.rs:315
 src/bmp_write.rs:35
 src/bmp_write.rs:44
 src/font_subset.rs:154
