@@ -222,9 +222,9 @@ impl Codebook {
             }
         } else {
             let sparse = b.read(1) == 1;
-            for e in 0..entries {
+            for slot in lengths.iter_mut().take(entries) {
                 let present = if sparse { b.read(1) == 1 } else { true };
-                lengths[e] = if present { Some(b.read(5) as u8 + 1) } else { None };
+                *slot = if present { Some(b.read(5) as u8 + 1) } else { None };
             }
         }
         let huff = Huff::build(&lengths)?;
@@ -1023,9 +1023,7 @@ impl Vorbis {
         };
         let mut inter = Vec::with_capacity(total * channels);
         for i in 0..total {
-            for ch in 0..channels {
-                inter.push(out[ch][i]);
-            }
+            inter.extend(out.iter().take(channels).map(|ch| ch[i]));
         }
         Ok(inter)
     }
