@@ -343,14 +343,79 @@ fn grid_4_title_span_three_empty_rows() -> (Pdf, Cells) {
     (p, cells)
 }
 
+/// A 2 by 2 grid whose middle row edge spans only the left column.
+///
+/// The right column is one cell two rows tall and the left column is two cells,
+/// which is what the page shows: the short rule closes the left column and
+/// nothing else. The property is that a row edge shorter than the table still
+/// closes the column it spans. A reader that only counts a row edge covering the
+/// full width sees one row of two cells, with `TOP LEFT` and `BOTTOM LEFT` run
+/// together in one cell, which is the defect this document is here to show.
+fn partial_row_edge_closes_a_column() -> (Pdf, Cells) {
+    let mut p = Pdf::new();
+    let (x0, y0) = (72.0, 600.0);
+    let (cw, ch) = (150.0, 44.0);
+    let (cols, rows): (usize, usize) = (2, 2);
+    for c in 0..=cols {
+        p.line(x0 + c as f64 * cw, y0, x0 + c as f64 * cw, y0 + rows as f64 * ch, 0.6);
+    }
+    for r in [0, rows] {
+        p.line(x0, y0 + r as f64 * ch, x0 + cols as f64 * cw, y0 + r as f64 * ch, 0.6);
+    }
+    // The middle edge stops at the first column's right side.
+    p.line(x0, y0 + ch, x0 + cw, y0 + ch, 0.6);
+    let cells: Cells = vec![(0, 0, "TOP LEFT"), (0, 1, "TALL RIGHT"), (1, 0, "BOTTOM LEFT")];
+    for (r, c, s) in &cells {
+        p.text(x0 + *c as f64 * cw + 6.0, y0 + (rows - 1 - *r) as f64 * ch + 16.0, s, 11.0);
+    }
+    (p, cells)
+}
+
+/// The same grid, the same stroke weight and the same text, with the short edge
+/// inside a cell instead of between two.
+///
+/// `BOTTOM LEFT` has a rule under it at the same weight as every other rule on
+/// the page and nearly as long, so a rule that only measures length cannot tell
+/// it from the row edge above it. It closes nothing: the page has four cells and
+/// the underline is part of the first one. This is the document that stops a fix
+/// from accepting every partial edge and inventing a row where a word is
+/// underlined.
+fn short_rule_inside_a_cell_is_not_a_row_edge() -> (Pdf, Cells) {
+    let mut p = Pdf::new();
+    let (x0, y0) = (72.0, 600.0);
+    let (cw, ch) = (150.0, 44.0);
+    let (cols, rows): (usize, usize) = (2, 2);
+    for c in 0..=cols {
+        p.line(x0 + c as f64 * cw, y0, x0 + c as f64 * cw, y0 + rows as f64 * ch, 0.6);
+    }
+    for r in 0..=rows {
+        p.line(x0, y0 + r as f64 * ch, x0 + cols as f64 * cw, y0 + r as f64 * ch, 0.6);
+    }
+    // An underline inside the bottom left cell, 10 points in from each side so it
+    // is visibly not a row edge, at the weight every other rule uses.
+    p.line(x0 + 10.0, y0 + ch / 2.0, x0 + cw - 10.0, y0 + ch / 2.0, 0.6);
+    let cells: Cells = vec![
+        (0, 0, "TOP LEFT"),
+        (0, 1, "TOP RIGHT"),
+        (1, 0, "BOTTOM LEFT"),
+        (1, 1, "BOTTOM RIGHT"),
+    ];
+    for (r, c, s) in &cells {
+        p.text(x0 + *c as f64 * cw + 6.0, y0 + (rows - 1 - *r) as f64 * ch + 16.0, s, 11.0);
+    }
+    (p, cells)
+}
+
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf-tables");
-    let docs: [(&str, fn() -> (Pdf, Cells)); 5] = [
+    let docs: [(&str, fn() -> (Pdf, Cells)); 7] = [
         ("form-6x2-two-empty-rows.pdf", form_6x2_two_empty_rows),
         ("grid-4-title-span-three-empty-rows.pdf", grid_4_title_span_three_empty_rows),
         ("grid-6x3-empty-header-cell.pdf", grid_6x3_empty_header_cell),
         ("grid-2x4-one-empty-cell.pdf", grid_2x4_one_empty_cell),
         ("grid-12x8-one-date.pdf", grid_12x8_one_date),
+        ("partial-row-edge-closes-a-column.pdf", partial_row_edge_closes_a_column),
+        ("short-rule-inside-a-cell-is-not-a-row-edge.pdf", short_rule_inside_a_cell_is_not_a_row_edge),
     ];
     for (name, make) in docs {
         let (pdf, cells) = make();
