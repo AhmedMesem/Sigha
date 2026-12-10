@@ -415,6 +415,35 @@ fn r_mpeg4(d: &[u8], _: &str) {
     }
 }
 
+/// The transport stream's own readers: the packet grid, the tables that say what
+/// is inside it, the PES header, and the two audio frame headers a packet hands
+/// on. The container reader reached `detect` and one packet header, so every
+/// function that reads a number out of a packet was uncovered.
+fn r_mpegts(d: &[u8], _: &str) {
+    use fileconv::codecs::media::container::mpegts;
+    let _ = mpegts::read(d);
+    let Some(layout) = mpegts::detect(d) else { return };
+    let size = layout.bytes();
+    let mut at = 0;
+    let mut packets = 0;
+    while at + size <= d.len() && packets < 64 {
+        let p = &d[at..at + size];
+        if let Ok(h) = mpegts::header(p) {
+            if let Ok(a) = mpegts::adaptation(p, &h) {
+                let _ = mpegts::parse_pat(a.payload);
+                let _ = mpegts::parse_pmt(a.payload);
+                let _ = mpegts::pes_header(a.payload);
+                let _ = mpegts::nal_units(a.payload);
+                let _ = mpegts::adts_frame(a.payload);
+                let _ = mpegts::mpeg_audio_frame(a.payload);
+            }
+            let _ = mpegts::probe_private(d, layout, h.pid);
+        }
+        at += size;
+        packets += 1;
+    }
+}
+
 /// The parsers behind `--get`: a URL, an international host name, and the two
 /// playlist formats a stream is described by. All text a server chose.
 fn r_net(d: &[u8], _: &str) {
@@ -569,6 +598,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
         Reader { name: "mpeg4", family: "video", cases: 150, run: Run::Bytes(r_mpeg4), seeds: mpeg4_seeds() },
+        Reader { name: "mpegts", family: "media", cases: 150, run: Run::Bytes(r_mpegts), seeds: mpegts_seeds() },
         Reader { name: "net", family: "net", cases: 200, run: Run::Bytes(r_net), seeds: net_seeds() },
         Reader { name: "model", family: "ocr", cases: 120, run: Run::File(r_model), seeds: model_seeds() },
         Reader { name: "mesh3d", family: "mesh", cases: 150, run: Run::Bytes(r_mesh3d), seeds: mesh3d_seeds() },
@@ -764,6 +794,70 @@ fn mpeg4_seeds() -> Vec<Seed> {
         // The largest width and height 13 bits carry: 94 bytes that declare a
         // 96 MiB picture.
         Seed { name: "p2-max-i.m4v".into(), ext: "m4v", bytes: mpeg4_stream(8191, 8191, false) },
+    ]
+}
+
+fn crc32_mpeg2(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in bytes {
+        crc ^= (b as u32) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04C1_1DB7 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+fn ts_packet(pid: u16, start: bool, payload: &[u8]) -> Vec<u8> {
+    let mut p = vec![
+        0x47,
+        if start { 0x40 } else { 0x00 } | ((pid >> 8) as u8 & 0x1F),
+        (pid & 0xFF) as u8,
+        0x10,
+    ];
+    p.extend_from_slice(payload);
+    p.resize(188, 0xFF);
+    p
+}
+
+/// A table section with the length it states and the CRC the reader checks, so
+/// a mutation lands on the field being read rather than on a checksum that was
+/// already wrong.
+fn ts_section(table_id: u8, body: &[u8]) -> Vec<u8> {
+    let len = body.len() + 4;
+    let mut s = vec![table_id, 0xB0 | ((len >> 8) as u8 & 0x0F), (len & 0xFF) as u8];
+    s.extend_from_slice(body);
+    let crc = crc32_mpeg2(&s);
+    s.extend_from_slice(&crc.to_be_bytes());
+    s
+}
+
+fn mpegts_seeds() -> Vec<Seed> {
+    // One program: its map on PID 0, a PMT on 0x1000, an H.264 stream on 0x0101
+    // and an AAC stream on 0x0102.
+    let mut pat = vec![0x00];
+    pat.extend_from_slice(&ts_section(0x00, &[0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01, 0xE1, 0x00]));
+    let mut pmt = vec![0x00];
+    pmt.extend_from_slice(&ts_section(
+        0x02,
+        &[0x00, 0x01, 0xC1, 0x00, 0x00, 0xE1, 0x01, 0xF0, 0x00, 0x1B, 0xE1, 0x01, 0xF0, 0x00],
+    ));
+    let mut pes = vec![0x00, 0x00, 0x01, 0xE0, 0x00, 0x00, 0x80, 0x80, 0x05, 0x21, 0x00, 0x01, 0x00, 0x01];
+    pes.extend_from_slice(&[0x00, 0x00, 0x01, 0x09, 0xF0]);
+    let video = [ts_packet(0, true, &pat), ts_packet(0x1000, true, &pmt), ts_packet(0x101, true, &pes)]
+        .concat();
+
+    // An ADTS frame in a PES: the audio header the reader also has to survive.
+    let mut adts = vec![0xFF, 0xF1, 0x50, 0x80, 0x01, 0x1F, 0xFC];
+    adts.extend_from_slice(&[0u8; 32]);
+    let mut apes = vec![0x00, 0x00, 0x01, 0xC0, 0x00, 0x00, 0x80, 0x80, 0x05, 0x21, 0x00, 0x01, 0x00, 0x01];
+    apes.extend_from_slice(&adts);
+    let audio = [ts_packet(0, true, &pat), ts_packet(0x1000, true, &pmt), ts_packet(0x102, true, &apes)]
+        .concat();
+
+    vec![
+        Seed { name: "one-program.ts".into(), ext: "ts", bytes: video },
+        Seed { name: "audio-adts.ts".into(), ext: "ts", bytes: audio },
     ]
 }
 
