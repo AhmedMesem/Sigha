@@ -487,6 +487,23 @@ fn head_of(p: &str) -> Option<String> {
     found
 }
 
+/// The variant name a pattern ends with, when it has a path at all:
+/// `Class::RLO` and `Ok(Class::RLO(x))` both name `RLO`.
+fn last_segment(patterns: &[&str]) -> Option<String> {
+    for p in patterns {
+        if let Some((_, rest)) = p.rsplit_once("::") {
+            let v: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
 fn enum_for_arm(
     patterns: &[&str],
     index: &EnumIndex,
@@ -523,6 +540,16 @@ fn enum_for_arm(
         if same.len() == 1 {
             return Some((name, same[0].1.len()));
         }
+        // Not in this file, so the file cannot break the tie. Prefer a
+        // definition that actually carries the variant the pattern names, and
+        // only then the first one: `Class` has five definitions in this tree and
+        // the walk order decided which one a site was read against.
+        let variant = last_segment(patterns);
+        if let Some(d) = defs.iter().find(|d| {
+            variant.as_ref().is_some_and(|v| d.1.iter().any(|x| x == v))
+        }) {
+            return Some((name, d.1.len()));
+        }
         return Some((name, defs[0].1.len()));
     }
     if named.is_empty() && !bare.is_empty() {
@@ -532,12 +559,18 @@ fn enum_for_arm(
         // a name match against the whole tree, and a small enum shares its names
         // with half of it (Ok/Err, Some/None, Text/El), so a set that fits more
         // than one enum is not evidence of any of them.
+        let fits = |d: &&(String, Vec<String>)| {
+            d.1.len() > 2 && bare.iter().all(|b| d.1.iter().any(|v| v == b))
+        };
         let mut hits: Vec<(String, usize)> = Vec::new();
         for (name, defs) in index.iter() {
-            let Some(d) = defs.iter().find(|d| d.1.len() > 2) else {
-                continue;
-            };
-            if bare.iter().all(|b| d.1.iter().any(|v| v == b)) {
+            // Every definition of the name is a candidate, not only the first
+            // one the walk reached: `Class` is defined five times here and only
+            // one of those definitions carries RLO and LRO. Testing the first
+            // definition alone made a site's visibility depend on where the
+            // file holding the right definition sat in the walk order. The file
+            // the arm is in breaks the tie, as it does for a named pattern.
+            if let Some(d) = defs.iter().find(|d| d.0 == rel && fits(d)) {
                 hits.push((name.clone(), d.1.len()));
             }
         }
@@ -1304,5 +1337,44 @@ impl P {
 }
 "#;
         assert!(halfmb_sites(&tree(placer)).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bare set of variant names is matched against every definition of the
+    /// name, not only the first one the walk reached.
+    ///
+    /// `Class` is defined five times in this tree and only one of those
+    /// definitions carries RLO and LRO. While that one lived in
+    /// crates/sigha-base/src/bidi.rs the walk reached it first and the site was
+    /// recorded. When it moved to crates/sigha-text/src/bidi.rs, the walk
+    /// reached crates/sigha-base/src/mesh/loss.rs first, tested that definition,
+    /// found no RLO in it, and stopped: the site stopped being recorded and its
+    /// entry in gates/laws/catchall.txt read dead.
+    #[test]
+    fn a_bare_variant_set_is_matched_against_every_definition_of_the_name() {
+        let mut index: EnumIndex = HashMap::new();
+        index.insert(
+            "Class".to_string(),
+            vec![
+                (
+                    "crates/sigha-base/src/mesh/loss.rs".to_string(),
+                    vec!["NothingLost".to_string(), "TextOnly".to_string(), "ReEncoded".to_string()],
+                ),
+                (
+                    "crates/sigha-text/src/bidi.rs".to_string(),
+                    vec!["L".to_string(), "R".to_string(), "RLO".to_string(), "LRO".to_string()],
+                ),
+            ],
+        );
+        let got = enum_for_arm(&["RLO", "LRO", "_"], &index, "crates/sigha-text/src/bidi.rs");
+        assert_eq!(
+            got,
+            Some(("Class".to_string(), 4)),
+            "the arm names RLO and LRO, which are in the second definition of Class"
+        );
     }
 }
