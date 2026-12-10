@@ -6,13 +6,15 @@
 //! the list fails, and a listed site that is no longer in the tree also fails,
 //! because a list that keeps a dead entry stops being a record of the tree.
 //!
-//! Two lists are wired into the gate, and both are the shape the laws audit
-//! found mechanically decidable:
+//! Three lists are wired into the gate, each one the shape the laws audit found
+//! mechanically decidable:
 //!
 //! - `castwrite`: a narrowing `as` in a writer, where the field width is the
 //!   writer's contract and the row either checks it or does not.
 //! - `catchall`: a `match` on an enum with more than two variants whose `_` arm
 //!   answers `Ok(..)` or `None` without naming what it skipped.
+//! - `kinds`: a row of the format registry that its own bytes cannot name, or an
+//!   extension that leads nowhere or leads to two rows.
 //!
 //! The third shape the audit named, an arm whose body does nothing, is not here
 //! on purpose: its rule cannot tell "not mine to handle" from "cannot happen",
@@ -1082,6 +1084,56 @@ fn read_list(path: &Path) -> Vec<String> {
 }
 
 /// Check one list against the tree.
+
+/// The kind registry's law: a row that says how its bytes are recognised must be
+/// recognised by the bytes it names, an extension must lead back to the row that
+/// claims it, and no extension may name two rows.
+///
+/// The registry is the table the sniffer, the matrix and the fuzz corpus read,
+/// so a row that cannot be reached is a promise the tree cannot keep: the matrix
+/// cell says the format exists and the sniffer cannot name a file of it. That is
+/// how thirteen rows came to say "no decoder" for formats nothing could name.
+///
+/// Each site is labelled by the row and the defect, not by a line number: the
+/// table is data and its rows move whenever a format is added above them.
+fn kinds() -> Vec<Site> {
+    let mut out = Vec::new();
+    let mut seen: HashMap<String, String> = HashMap::new();
+    let file = "crates/sigha-kinds/src/lib.rs";
+    for row in sigha_kinds::KINDS {
+        let site = |what: String| Site { file: file.to_string(), line: 0, label: what };
+        if row.identifiable() == row.probe.is_empty() {
+            out.push(site(format!(
+                "kinds: {} has {} probe",
+                row.format,
+                if row.probe.is_empty() { "no" } else { "a" }
+            )));
+        }
+        if row.identifiable() {
+            match sigha_kinds::sniff(row.probe) {
+                Some(k) if k.format == row.format => {}
+                Some(k) => out.push(site(format!(
+                    "kinds: {} is named as {} by its own probe",
+                    row.format, k.format
+                ))),
+                None => out.push(site(format!("kinds: {} probe names nothing", row.format))),
+            }
+        }
+        for e in std::iter::once(row.ext).chain(row.aliases.iter().copied()) {
+            if let Some(other) = seen.get(e) {
+                out.push(site(format!("kinds: .{e} names both {other} and {}", row.format)));
+            } else {
+                seen.insert(e.to_string(), row.format.to_string());
+            }
+            match sigha_kinds::by_ext(e) {
+                Some(k) if k.has_ext(e) => {}
+                _ => out.push(site(format!("kinds: .{e} does not lead back to {}", row.format))),
+            }
+        }
+    }
+    out
+}
+
 fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let old = read_list(path);
     let now_keys: HashSet<String> = now.iter().map(|s| s.key()).collect();
@@ -1101,6 +1153,7 @@ pub fn check(root: &Path) -> Vec<LawResult> {
         check_one("castwrite", &castwrite, &root.join("gates/laws/castwrite.txt")),
         check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
         check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
+        check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
     ]
 }
 
