@@ -1,3 +1,8 @@
+crates/lawha/src/x11.rs:325
+crates/lawha/src/x11.rs:326
+crates/lawha/src/x11.rs:411
+crates/lawha/src/x11.rs:564
+crates/lawha/src/x11.rs:915
 crates/sigha-base/src/mesh/gltf.rs:810
 crates/sigha-base/src/mesh/gltf.rs:811
 crates/sigha-base/src/mesh/gltf.rs:814
@@ -140,11 +145,6 @@ src/tiff_write.rs:95
 src/tiff_write.rs:97
 src/webp/encode.rs:813
 src/webp/encode.rs:821
-crates/lawha/src/x11.rs:325
-crates/lawha/src/x11.rs:326
-crates/lawha/src/x11.rs:411
-crates/lawha/src/x11.rs:564
-crates/lawha/src/x11.rs:915
 src/x11_shm.rs:145
 src/x11_shm.rs:146
 src/x11_shm.rs:263
