@@ -539,6 +539,6 @@ pub fn mask_area_coverage(mask: &[u8], mw: u32, mh: u32, dw: u32, dh: u32, x: u3
 mod coverage;
 
 pub use coverage::{
-    fill_edges, fill_edges_bbox, fill_edges_bbox_rule, fill_edges_rule, poly_edges, tri_edges,
-    Coverage, Edge, Rule, SS,
+    fill_edges, fill_edges_bbox, fill_edges_bbox_rule, fill_edges_rule, fill_rect_rule, poly_edges,
+    tri_edges, Coverage, Edge, Rule, SS,
 };
