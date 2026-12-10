@@ -62,12 +62,6 @@ struct PaintStruct {
 }
 
 #[repr(C)]
-struct Point {
-    x: i32,
-    y: i32,
-}
-
-#[repr(C)]
 struct MsgPoint {
     pt: Point,
     lprivate: u32,
