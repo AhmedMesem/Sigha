@@ -103,7 +103,7 @@ fn put_str(v: &mut Vec<u8>, s: &str) {
     put_u32(v, (b.len() + 1) as u32);
     v.extend_from_slice(b);
     v.push(0);
-    while v.len() % 4 != 0 {
+    while !v.len().is_multiple_of(4) {
         v.push(0);
     }
 }
@@ -140,7 +140,7 @@ impl<'a> Args<'a> {
         }
         let s = self.b.get(self.i..self.i + len)?;
         self.i += len;
-        while self.i % 4 != 0 {
+        while !self.i.is_multiple_of(4) {
             self.i += 1;
         }
         
@@ -204,7 +204,7 @@ impl Wl {
         let word = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
         let size = (word >> 16) as usize;
         let op = (word & 0xffff) as u16;
-        if size < 8 || size % 4 != 0 || size > 4096 {
+        if size < 8 || !size.is_multiple_of(4) || size > 4096 {
             return None;
         }
         let mut body = vec![0u8; size - 8];
