@@ -146,13 +146,13 @@ impl Aes {
     pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         let mut s = *block;
         Self::add_round_key(&mut s, &self.round_keys[0]);
-        for round in 1..self.rounds {
+        for key in self.round_keys.iter().take(self.rounds).skip(1) {
             for b in s.iter_mut() {
                 *b = SBOX[*b as usize];
             }
             Self::shift_rows(&mut s);
             Self::mix_columns(&mut s);
-            Self::add_round_key(&mut s, &self.round_keys[round]);
+            Self::add_round_key(&mut s, key);
         }
         for b in s.iter_mut() {
             *b = SBOX[*b as usize];
