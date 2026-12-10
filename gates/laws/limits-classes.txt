@@ -151,3 +151,38 @@ crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.
 #
 # The certifier already exists (`burhan::machine::certify_no_overflow(expr, pre, proofs)`),
 # so what is missing is the bridge entries and six certificates, not machinery.
+
+# --- the boundary rows, and the crash witnesses.
+#
+# The ascii_85 cap is two rows, not one, because the guard reading and the guard
+# stopping are different facts and one of them is false today:
+#   crates/sigha-formats/src/pdf.rs:1494  witness: the guard is reached at all.
+#     Input "uuuuu" repeated in a content stream; the decoded output passes
+#     MAX_STREAM and the reader refuses instead of growing the buffer.
+#   crates/sigha-formats/src/pdf.rs:1494  witness, and the code is wrong: the
+#     check is `out.len() > MAX_STREAM` and it runs before the group is appended,
+#     so the buffer is allowed to reach MAX_STREAM + 4 bytes before the next
+#     iteration refuses. A boundary witness that reads the length after the last
+#     accepted group would fail today. Fix the comparison (>=, or check the
+#     append), then this row is a witness like any other.
+#
+# The depth guards are crash witnesses, not allocation witnesses: with the guard
+# gone the process dies of stack exhaustion instead of a number growing. They are
+# read the same way and proved differently, so they do not share a column with
+# the ones above.
+#   crates/sigha-formats/src/pdf.rs:953, :1113, :1297  witness (crash): a file
+#     nested past MAX_DEPTH. The witness is a run that dies with the guard
+#     removed and refuses the file with the guard in place.
+#   src/pdf_raster.rs:2789  witness (crash): MAX_FORM_DEPTH = 16, and pdf_text
+#     has MAX_FORM_DEPTH = 8 for the same idea. Two numbers for one concept is
+#     the evidence that neither was measured: one of them is simply where the
+#     person writing it stopped.
+#   MAX_DEPTH = 64 (crates/sigha-formats/src/pdf.rs:12) has no comment and no
+#     measurement behind it, so its witness proves the guard is read, not that
+#     64 is right.
+#
+# Correction to an earlier claim in this file: the font_layout guard at
+# src/font_layout.rs:901 does NOT guard an index. The line after it is
+# `self.records.get(at).copied()`, which cannot panic, so a wrong bound there
+# makes a readable font be refused, not the program die. It is a wrong-file
+# witness, not a crash one.
