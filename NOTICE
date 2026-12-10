@@ -11,14 +11,6 @@ A file generated from published data carries no header of its own, because a
 header there would be ours on someone else's data, and its item says what it was
 generated from.
 
-One item is missing from this list, and this paragraph is here so the gap is
-written down rather than looked for: the CA root bundle at
-crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem, 113 certificates taken
-from the bundle Mozilla publishes, is compiled into the binary. Its licence
-question is with the owner as of 2026-12-10 and is not settled by this file: the
-terms that bundle states are ones this tree's own test refuses to see in a
-notice, so the entry waits on that decision rather than on somebody writing it.
-
 1. Adobe core-font metrics
    File:    crates/sigha-base/src/std14_widths.rs
    Date added: 2026-12-08, in 834d72d
@@ -323,6 +315,31 @@ notice, so the entry waits on that decision rather than on somebody writing it.
    fact about the encoding; no text of Apple's travels with it. The PDF standard
    encoding is a table in a standard, cited above rather than copied from a
    document this tree holds.
+
+10. CA root certificates from Mozilla's bundle
+   File:    crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem
+   Date added: 2026-12-08, in 6d75143
+   Material: 113 X.509 root certificates, extracted from Mozilla's certdata.txt
+             by mk-ca-bundle 1.35 on 2026-12-03, compiled into the binary and
+             read from there rather than from the machine it runs on
+             (include_str! at crates/sigha-net/src/crypto/roots.rs:39). The
+             bundle's own header names the extraction date, the script version
+             and the SHA-256 of what that script wrote:
+             6d177e33ab54b338edfee24dc3868585833636716a320a725137ab4a15927292.
+
+   Terms: the bundle's header states that the file is subject to the Mozilla
+   Public License 2.0, https://mozilla.org/MPL/2.0/. What travels here is
+   certificate data, not any of Mozilla's program text: no line of their code
+   is in this tree and nothing here is built from it. That licence asks a
+   distributor of an executable to tell the recipient that the material is
+   under its terms and where to get a copy, which is this paragraph and that
+   address; it does not ask for the text to be carried, so it is not quoted
+   below.
+
+   The owner decided on 2026-12-11 that the bundle ships with its licence
+   recorded here. Reading the system trust store instead was considered and
+   refused: it would make the program's behaviour depend on the machine it runs
+   on.
 
 Licence texts
 =============
