@@ -46,6 +46,14 @@ jobs:
           set -euo pipefail
           cargo test --offline --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
+      # The gate every push to main goes through, run here so it cannot be forgotten.
+      # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
+      # reproduced by `cargo xtask clippy-sites` and by nothing else, and a hand-written
+      # invocation in this file would be a second counter that disagrees with the first.
+      # CONTRIBUTING.md describes the seven steps; this runs them.
+      - name: the gate
+        run: cargo xtask gates
+
       - name: the capture settles, across two processes
         run: |
           set -euo pipefail
@@ -91,6 +99,7 @@ jobs:
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the workspace suite (cargo test --offline --workspace): $suite"
+            echo "- ran: the gate (cargo xtask gates: the workspace build, ten shards, the bar, the harness checks, the warning pin, the clippy pin, fuzz, the memory graph)"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
