@@ -12,7 +12,7 @@ use lawha::draw_expand::{expand, ExpandParams};
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;
 use fileconv::mesh_preview::{self, View};
-use fileconv::draw::{Cmd, MeshVert};
+use sigha_raster::draw::{Cmd, MeshVert};
 use lawha::tree::TextSink;
 
 const CLEAR: [f64; 4] = [1.0, 1.0, 1.0, 1.0];

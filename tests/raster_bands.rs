@@ -9,7 +9,7 @@
 //! the same frame on one band and on several and compares the bytes.
 
 use lawha::gfx_cpu::CpuBackend;
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 
 const W: u32 = 640;
 const H: u32 = 360;

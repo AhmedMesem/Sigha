@@ -6,7 +6,7 @@ use fileconv::raw_handle::{RawDisplayHandle, RawWindowHandle};
 use crate::draw_expand::{expand, ExpandParams};
 use crate::gfx_backend::{Backend, FrameStats, PresentMode, RenderFail};
 use fileconv::util::Res;
-use fileconv::draw::{Cmd, TexId};
+use sigha_raster::draw::{Cmd, TexId};
 use crate::text::GlyphRaster;
 use crate::tree::TextSink;
 use fileconv::base::raster::{self, Stats as Profile};

@@ -218,7 +218,7 @@ pub fn token(name: &str) -> Option<Rgba> {
 }
 
 pub fn color(name: &str) -> Option<[f32; 4]> {
-    token(name).map(|c| fileconv::draw::rgba(c[0], c[1], c[2], c[3]))
+    token(name).map(|c| sigha_raster::draw::rgba(c[0], c[1], c[2], c[3]))
 }
 
 pub fn caption(selected: bool) -> Rgba {
