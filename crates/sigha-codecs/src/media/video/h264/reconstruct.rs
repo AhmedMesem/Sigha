@@ -341,7 +341,12 @@ pub fn reconstruct_intra(
     slice: SliceStart,
 ) -> Result<()> {
     let (px, py) = (mb_x * 16, mb_y * 16);
-    let scaling_intra = transform::scaling_for(true);
+    // An intra macroblock is dequantised with the Intra lists, and the two
+    // chroma planes have one each (7.4.1.2.1.1). A picture that states no list
+    // resolves to the flat default in `Pps::inherit_from`, which is the same
+    // matrix this path used before the lists were carried at all.
+    let scaling_y = pps.scaling4[0];
+    let scaling_c = [pps.scaling4[2], pps.scaling4[3]];
 
     match &mb.kind {
         MbKind::Intra16x16 { pred_mode, luma_cbp, .. } => {
@@ -363,7 +368,7 @@ pub fn reconstruct_intra(
 
             let mut dc_levels = residuals.luma_dc;
             transform::hadamard_luma_dc(&mut dc_levels);
-            transform::scale_dc(&mut dc_levels, qp, scaling_intra[0], 6);
+            transform::scale_dc(&mut dc_levels, qp, scaling_y[0], 6);
 
             for (blk, ac) in residuals.luma_ac.iter().enumerate() {
                 let (bx, by) = luma4x4_position(blk);
@@ -373,7 +378,7 @@ pub fn reconstruct_intra(
                         block = *ac;
                     }
                     block[0] = dc_levels[by * 4 + bx];
-                    transform::dequantise_ac(&mut block, qp, &scaling_intra);
+                    transform::dequantise_ac(&mut block, qp, &scaling_y);
                     transform::inverse_transform(&mut block);
                     for y in 0..4 {
                         for x in 0..4 {
@@ -423,7 +428,7 @@ pub fn reconstruct_intra(
                         [0i32; 16]
                     };
 
-                    transform::dequantise(&mut block, qp, &scaling_intra);
+                    transform::dequantise(&mut block, qp, &scaling_y);
                     transform::inverse_transform(&mut block);
                     for yy in 0..4 {
                         for xx in 0..4 {
@@ -454,7 +459,7 @@ pub fn reconstruct_intra(
         for plane in 1..3usize {
             dc[plane] = residuals.chroma_dc[plane - 1];
             transform::hadamard_chroma_dc(&mut dc[plane]);
-            transform::scale_dc(&mut dc[plane], qp_c[plane], scaling_intra[0], 5);
+            transform::scale_dc(&mut dc[plane], qp_c[plane], scaling_c[plane - 1][0], 5);
         }
     }
 
@@ -477,7 +482,7 @@ pub fn reconstruct_intra(
             for bx in 0..2 {
                 let mut block = residuals.chroma_ac[plane - 1][by * 2 + bx];
                 block[0] = dc[plane][by * 2 + bx];
-                transform::dequantise_ac(&mut block, qp_c[plane], &scaling_intra);
+                transform::dequantise_ac(&mut block, qp_c[plane], &scaling_c[plane - 1]);
                 transform::inverse_transform(&mut block);
                 for y in 0..4 {
                     for x in 0..4 {

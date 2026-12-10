@@ -45,8 +45,23 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
         Some(p) => p,
         None => return err("h264: the stream has no picture parameter set"),
     };
+    let mut pps = pps;
     
-    pps::check_supported(&pps)?;
+    // The lists a picture parameter set leaves out belong to the sequence it
+    // names, and the two records are parsed independently, so they are joined
+    // here, before any macroblock is reconstructed.
+    pps.inherit_from(&sps);
+
+    // An arithmetic-coded picture that allows the 8x8 transform carries a
+    // transform_size_8x8_flag in every I_NxN macroblock, and the CABAC reader
+    // does not read it yet: from the first such macroblock on, the slice would
+    // be read as something else. That path is refused by name rather than
+    // guessed at, and the variable-length path below reads the flag itself.
+    if pps.cabac && pps.transform_8x8_mode {
+        return err(
+            "h264: transform_8x8_mode_flag is set and this picture's slices are arithmetic-coded (CABAC); this build reads transform_size_8x8_flag in the variable-length (CAVLC) path only, so the macroblocks of this picture would be read out of step",
+        );
+    }
 
     let mut frame: Option<Frame> = None;
     let mut header_out: Option<slice::SliceHeader> = None;
@@ -165,7 +180,7 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
         while addr < total_mbs && rbsp_reader.more_rbsp_data() {
             let mb_x = addr % width_mbs;
             let mb_y = addr / width_mbs;
-            let parsed = mb::parse_i(&mut rbsp_reader, 1)
+            let parsed = mb::parse_i(&mut rbsp_reader, 1, pps.transform_8x8_mode)
                 .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {} at bit {})", e, addr, rbsp_reader.tell())))?;
             
             let slice_base = pps.pic_init_qp + header.slice_qp_delta;

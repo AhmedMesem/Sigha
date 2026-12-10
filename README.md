@@ -163,9 +163,18 @@ window paints.
 The decoders in the tree are MPEG-4 Part 2 (Simple Profile, 16x16 motion) and
 H.264. H.264 is a subset and says so where it stops: intra and P slices, one
 slice per picture, one reference list in output order, 4:2:0, 8-bit, the 4x4
-transform. B and SP slices, 8x8 transforms, I_PCM, other chroma formats, other bit
-depths, reference list reordering and a second slice in a picture are refused with
-a sentence naming the one that stopped it. The refusals are listed in
+transform. The parameter sets' transform_8x8_mode_flag and the scaling lists they
+can state are read and carried, so a file that allows the 8x8 transform and codes
+none of it decodes; a macroblock that does code one is refused at that flag, and
+a picture whose slices are arithmetic-coded and that allows the transform is
+refused before its macroblocks are read, because that path does not read the flag
+yet. The reconstruction is the 4x4 transform only, and the scaling lists reach it.
+B and SP slices, I_PCM, other chroma formats, other bit depths, reference list
+reordering and a second slice in a picture are refused with a sentence naming the
+one that stopped it. Each of those sentences names the property of the file that
+stopped the decoder, and where in the picture it did, rather than a feature this
+build lacks: the reader of a refusal is holding a file, and the question they are
+asking is whether their file will work. The refusals are listed in
 `crates/sigha-codecs/src/media/video/h264/p_slice.rs`, beside the code that would
 have to change.
 
