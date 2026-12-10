@@ -108,6 +108,28 @@ pub fn zero_mb() -> MbState {
     }
 }
 
+/// 9.3.3.2.4: ctxIdx 276 is the terminate bin, shared by end_of_slice_flag and
+/// the I_PCM bin of mb_type, and it is decoded by DecodeTerminate with no
+/// context state at all. The standard's initialisation tables stop at 275 and
+/// start again at 277, so it gives 276 no m and n for any slice type; the
+/// pStateIdx 63 / valMPS 0 state its note names belongs to an implementation
+/// that routes the bin through DecodeDecision instead. This build calls
+/// terminate() on every path, so a decision asked for at 276 means the walk has
+/// gone wrong, and handing back a state would hand back a picture with it.
+pub const TERMINATE_CTX: usize = 276;
+
+/// Refuses a decision read at a context no slice type initialises. Every path
+/// passes through it, so the refusal cannot be written on one path and forgotten
+/// on the others.
+pub fn check_decision_ctx(ctx_idx: usize) -> Result<()> {
+    if ctx_idx == TERMINATE_CTX {
+        return err(
+            "h264 cabac: ctxIdx 276 is the terminate bin (end_of_slice_flag and the I_PCM bin of mb_type); 9.3.3.2.4 decodes it without a context and the standard gives it no initialisation for any slice type, so this build refuses to read it as a decision",
+        );
+    }
+    Ok(())
+}
+
 pub struct Reader<'a> {
     eng: Cabac<'a>,
     pub tuning: Tuning,
@@ -159,6 +181,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn decision(&mut self, ctx_idx: usize) -> Result<u32> {
+        check_decision_ctx(ctx_idx)?;
         let mut c = self.ctx[ctx_idx];
         let before = (c.state, c.mps);
         let bin = self.eng.decision(&mut c)?;
