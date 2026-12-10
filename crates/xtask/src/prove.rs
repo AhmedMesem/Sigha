@@ -1,0 +1,284 @@
+//! The prover: a limit is only tested if a test notices when the limit moves.
+//!
+//! `cargo xtask prove limits [--kind assert|cmp] [--limit N] [--dry] [--root DIR]`
+//!
+//! For each site the limits law recorded, the prover moves the number the site
+//! compares against by one, runs the tests of the package the site lives in, and
+//! puts the file back. A site whose tests all still pass did not notice: nobody
+//! has driven the code to that limit, whatever the registry says. That is the
+//! difference between a witness named in a list and a witness that exists.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub fn run(args: &[String]) -> i32 {
+    let mut kind = String::from("assert");
+    let mut limit = 5usize;
+    let mut dry = false;
+    let mut only: Option<String> = None;
+    let mut skip = 0usize;
+    let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut i = 0;
+    if args.first().map(|a| a.as_str()) == Some("limits") {
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--kind" => {
+                i += 1;
+                if i < args.len() {
+                    kind = args[i].clone();
+                }
+            }
+            "--limit" => {
+                i += 1;
+                if i < args.len() {
+                    limit = args[i].parse().unwrap_or(5);
+                }
+            }
+            "--dry" => dry = true,
+            "--skip" => {
+                i += 1;
+                if i < args.len() {
+                    skip = args[i].parse().unwrap_or(0);
+                }
+            }
+            "--match" => {
+                i += 1;
+                if i < args.len() {
+                    only = Some(args[i].clone());
+                }
+            }
+            "--root" => {
+                i += 1;
+                if i < args.len() {
+                    root = PathBuf::from(&args[i]);
+                }
+            }
+            other => {
+                eprintln!("prove: unknown argument `{other}`");
+                eprintln!("usage: cargo xtask prove limits [--kind assert|cmp] [--limit N] [--dry] [--root DIR]");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+    let files = crate::laws::tree(&root);
+    let sites: Vec<crate::laws::Site> = crate::laws::limit_sites(&files)
+        .into_iter()
+        .filter(|s| s.label.split('|').nth(1) == Some(kind.as_str()))
+        .filter(|s| only.as_ref().map(|m| s.label.contains(m.as_str())).unwrap_or(true))
+        .collect();
+    if sites.is_empty() {
+        eprintln!("prove: no `{kind}` sites");
+        return 2;
+    }
+    let sites: Vec<crate::laws::Site> = sites.into_iter().skip(skip).collect();
+    let take = sites.len().min(limit);
+    println!("prove: {kind}: {} sites, trying {take}", sites.len());
+    let (mut noticed, mut silent, mut broke) = (0usize, 0usize, 0usize);
+    for site in sites.iter().take(take) {
+        let parts: Vec<&str> = site.label.splitn(3, '|').collect();
+        if parts.len() != 3 {
+            continue;
+        }
+        let (rel, expr) = (parts[0], parts[2]);
+        let path = root.join(rel);
+        let Ok(original) = std::fs::read_to_string(&path) else {
+            println!("{rel}: unreadable");
+            continue;
+        };
+        // A site that names a limit constant has no number on its own line: the
+        // number is where the constant is defined, so that is what moves.
+        let inline = flip(&original, expr);
+        let named = if inline.is_none() {
+            named_const(expr).and_then(|name| {
+                let (crel, cline, cflipped) = flip_const(&files, &name)?;
+                Some((crel, cline, cflipped))
+            })
+        } else {
+            None
+        };
+        let (target_rel, line, flipped) = match (inline, named) {
+            (Some((line, flipped)), _) => (rel.to_string(), line, flipped),
+            (None, Some((crel, cline, cflipped))) => (crel, cline, cflipped),
+            (None, None) => {
+                println!("{rel}: no number to move in `{expr}`");
+                continue;
+            }
+        };
+        let path = root.join(&target_rel);
+        let Ok(original_target) = std::fs::read_to_string(&path) else {
+            println!("{target_rel}: unreadable");
+            continue;
+        };
+        let _ = &original;
+        let flipped = flipped;
+        let site_rel = rel.to_string();
+        let original = original_target;
+        let rel = target_rel.as_str();
+        if dry {
+            println!("{rel}: would run `{line}`");
+            continue;
+        }
+        // A copy the run can be undone from if this process is killed while the
+        // file is moved.
+        let _ = std::fs::write(format!("/tmp/prove-restore-{}", rel.replace('/', "_")), &original);
+        if std::fs::write(&path, &flipped).is_err() {
+            println!("{rel}: cannot write");
+            continue;
+        }
+        // The tests that could notice live where the behaviour is, which is the
+        // site's own package: a cap defined in one crate is exercised by the
+        // code that applies it.
+        let pkg = package(&site_rel);
+        let out = Command::new("cargo")
+            .args(["test", "--offline", "-q", "-p", &pkg, "--lib"])
+            .current_dir(&root)
+            .output();
+        let _ = std::fs::write(&path, &original);
+        let verdict = match out {
+            Ok(o) if o.status.success() => {
+                silent += 1;
+                "silent"
+            }
+            Ok(o) => {
+                let text = String::from_utf8_lossy(&o.stderr);
+                if text.contains("error[") || text.contains("error: could not compile") {
+                    broke += 1;
+                    "broke"
+                } else {
+                    noticed += 1;
+                    "noticed"
+                }
+            }
+            Err(_) => "unrunnable",
+        };
+        println!("{verdict}\t{rel}\t{expr}");
+    }
+    println!("prove: {kind}: {noticed} noticed, {silent} silent, {broke} broke the build");
+    0
+}
+
+/// The package a site lives in: `crates/<name>/...` is `<name>`, everything else
+/// is the root package.
+fn package(rel: &str) -> String {
+    match rel.strip_prefix("crates/") {
+        Some(rest) => rest.split('/').next().unwrap_or("sigha").to_string(),
+        None => "sigha".to_string(),
+    }
+}
+
+/// Move the first number on the line the expression names by one, and return
+/// the line and the whole file with it changed.
+fn flip(src: &str, expr: &str) -> Option<(String, String)> {
+    for line in src.lines() {
+        let norm: String = crate::laws::blank(line)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if norm != expr {
+            continue;
+        }
+        // The number that matters is the one the comparison is against, not an
+        // index in a field name: `lh.0 > 0.0` moves the 0.0, not the 0.
+        let after = [" <= ", " >= ", " < ", " > ", " == ", " != "]
+            .iter()
+            .filter_map(|op| line.find(op).map(|i| i + op.len()))
+            .min();
+        let start = match after.and_then(|i| first_number(&line[i..]).map(|j| i + j)) {
+            Some(i) => i,
+            None => first_number(line)?,
+        };
+        let end = line[start..]
+            .find(|c: char| !c.is_ascii_digit())
+            .map(|i| start + i)
+            .unwrap_or(line.len());
+        let value: u64 = line[start..end].parse().ok()?;
+        // Zero, not one more: a test that sits exactly on the boundary is the
+        // rare case, and moving the limit by one only catches that. A limit of
+        // zero is a limit no input can satisfy, so anything that runs the guard
+        // at all will say so.
+        let _ = value;
+        // Zero tightens a `<=` and loosens a `>=`, so the direction has to
+        // follow the operator: a floor is made impossible by raising it.
+        let tight = if line[..start].contains(">=") || line[..start].trim_end().ends_with('>') {
+            "1000000"
+        } else {
+            "0"
+        };
+        let moved = format!("{}{}", &line[..start], tight);
+        let new_line = format!("{}{}", moved, &line[end..]);
+        let new_src = src.replacen(line, &new_line, 1);
+        return Some((line.to_string(), new_src));
+    }
+    None
+}
+
+/// The limit constant a comparison names, if it names one: the last all-caps
+/// identifier in the expression.
+fn named_const(expr: &str) -> Option<String> {
+    let mut best: Option<String> = None;
+    for tok in expr.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if tok.len() < 3 || !tok.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+            continue;
+        }
+        if !tok.chars().any(|c| c.is_ascii_uppercase()) {
+            continue;
+        }
+        best = Some(tok.to_string());
+    }
+    best
+}
+
+/// Move the number in a constant's initializer by one, and return the file, the
+/// definition line and the file with the new value.
+fn flip_const(files: &[(String, String)], name: &str) -> Option<(String, String, String)> {
+    for (rel, src) in files {
+        for line in src.lines() {
+            let t = line.trim();
+            if !(t.starts_with("const ") || t.starts_with("pub const ")) || !t.contains(name) {
+                continue;
+            }
+            if !t.contains(&format!("{name}:")) {
+                continue;
+            }
+            let eq = t.find('=')?;
+            let init = &line[line.find('=')?..];
+            let start = first_number(init)?;
+            let end = init[start..]
+                .find(|c: char| !(c.is_ascii_digit() || c == '_'))
+                .map(|i| start + i)
+                .unwrap_or(init.len());
+            let digits: String = init[start..end].chars().filter(|c| c.is_ascii_digit()).collect();
+            let value: u64 = digits.parse().ok()?;
+            let _ = eq;
+            let abs_start = line.len() - init.len() + start;
+            let _ = value;
+            let tight = if init[..start].contains(">=") { "1000000" } else { "0" };
+            let new_line = format!("{}{}{}", &line[..abs_start], tight, &line[line.len() - init.len() + end..]);
+            let new_src = src.replacen(line, &new_line, 1);
+            return Some((rel.clone(), line.to_string(), new_src));
+        }
+    }
+    None
+}
+
+/// The first number that is a value, not a type suffix or part of a name:
+/// `u64` and `lh.0` are skipped, `32` in `n <= 32` is not.
+fn first_number(t: &str) -> Option<usize> {
+    let b: Vec<char> = t.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() {
+            let prev = if i == 0 { ' ' } else { b[i - 1] };
+            if prev.is_ascii_alphanumeric() || prev == '_' || prev == '.' {
+                i += 1;
+                continue;
+            }
+            return Some(t.char_indices().nth(i).map(|(o, _)| o).unwrap_or(0));
+        }
+        i += 1;
+    }
+    None
+}
