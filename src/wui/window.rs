@@ -1278,7 +1278,7 @@ impl Shell {
             let up_ms = frame_stats.upload_ms;
             let (scroll, scroll_max, content, viewport) = self.demo.bench_scroll_state();
             
-            if n % Self::bench_every() == 0 {
+            if n.is_multiple_of(Self::bench_every()) {
                 println!(
                     "frame {n}: build {build_ms:.3}ms upload {up_ms:.3}ms render {render_ms:.2}ms uploads {uploads} dirty {area:.1}% scroll {scroll:.0}/{scroll_max:.0} c {content:.0} v {viewport:.0}"
                 );
