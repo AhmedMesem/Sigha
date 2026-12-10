@@ -117,8 +117,12 @@ not say it. The number has to appear in the line, and it has to say it was
 derived, because a derived number presented as a measured one is the failure
 this file exists to catch.
 
-**Dead field: `OcrOut::mean_conf` is always `0.0`.** Both constructors set it to
-`0.0` (`src/qari.rs:132`, `:161`) and nothing reads it (`src/ocr.rs:59`). No
-confidence sentence may be written until a real number exists: a sentence about
-a number that is always zero describes nothing, which is the same fault as a
-count that describes a different thing.
+**Dead fields.** A field that is always the same value is worse than a missing
+one: it looks like a measurement, so a sentence built on it describes nothing.
+
+| field | what it holds | written where | read where | rule |
+| --- | --- | --- | --- | --- |
+| `OcrOut::mean_conf` (`src/ocr.rs:59`) | `0.0`, always | `src/qari.rs:132`, `:161` | nowhere | no confidence sentence until a real number exists |
+
+A sentence about a number that is always zero describes nothing, which is the
+same fault as a count that describes a different thing.
