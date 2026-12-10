@@ -7,13 +7,13 @@ crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_math(a, env)?.check
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),	none: unrecorded
 crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },	none: unrecorded
 crates/lawha/src/demo.rs|assert|debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, );	none: unrecorded
-crates/lawha/src/demo.rs|cmp|if b >= 1024.0 * 1024.0 {	untestable: no test of `lawha` reaches size_word (proved by moving the limit)
-crates/lawha/src/demo.rs|cmp|let small = h < 500.0;	untestable: no test of `lawha` reaches sidebar (proved by moving the limit)
-crates/lawha/src/demo.rs|cmp|self.doc_count() >= 2 && cw >= 648.0	untestable: no test of `lawha` reaches split_enabled (proved by moving the limit)
-crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	untestable: no test of `lawha` reaches build (proved by moving the limit)
+crates/lawha/src/demo.rs|cmp|if b >= 1024.0 * 1024.0 {	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/lawha/src/demo.rs|cmp|let small = h < 500.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/lawha/src/demo.rs|cmp|self.doc_count() >= 2 && cw >= 648.0	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
 crates/lawha/src/demo.rs|cmp|while self.cache.len() > PREVIEW_CACHE_CAP {	none: unrecorded
-crates/lawha/src/demo.rs|cmp|while y < h - 200 {	untestable: no test of `lawha` reaches seed_page (proved by moving the limit)
-crates/lawha/src/demo.rs|cmp|} else if b >= 1024.0 {	untestable: no test of `lawha` reaches size_word (proved by moving the limit)
+crates/lawha/src/demo.rs|cmp|while y < h - 200 {	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/lawha/src/demo.rs|cmp|} else if b >= 1024.0 {	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
 crates/lawha/src/draw_expand.rs|cmp|if used > 0 && used + 3 * (order.len() - i) > CHUNK_LIMIT {	untestable: no test of `lawha` reaches expand (proved by moving the limit)
 crates/lawha/src/draw_expand.rs|cmp|if verts.len() / VERTEX_BYTES - chunk_start > CHUNK_LIMIT {	none: unrecorded
 crates/lawha/src/draw_export.rs|cmp|Some(mm) if per_metre > 0.0 => (mm as f64 / 1000.0 * per_metre * scale).max(floor),	none: unrecorded
@@ -41,9 +41,9 @@ crates/sigha-base/src/buf.rs|checked|.checked_add(n)	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }	none: unrecorded
 crates/sigha-base/src/deflate/crc.rs|cmp|while i < 256 {	none: unrecorded
-crates/sigha-base/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	untestable: no test of `sigha-base` reaches lz77_into_effort (proved by moving the limit)
-crates/sigha-base/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	untestable: no test of `sigha-base` reaches find (proved by moving the limit)
-crates/sigha-base/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	untestable: no test of `sigha-base` reaches find (proved by moving the limit)
+crates/sigha-base/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-base/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-base/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
 crates/sigha-base/src/deflate/enc.rs|cmp|if len == MIN_MATCH && dist > 4096 {	none: unrecorded
 crates/sigha-base/src/deflate/enc.rs|cmp|if len >= MIN_MATCH {	none: unrecorded
 crates/sigha-base/src/deflate/enc.rs|cmp|let hlit = lit_len.iter().rposition(|&l| l > 0).map(|p| p + 1).unwrap_or(257).max(257);	none: unrecorded

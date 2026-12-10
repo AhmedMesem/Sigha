@@ -89,6 +89,10 @@ pub struct LawResult {
     pub dead: Vec<String>,
     /// Entries that say no test drives them yet.
     pub unwitnessed: usize,
+    /// Entries that say no test can drive them.
+    pub untestable: usize,
+    /// Entries that say the number is not a limit on input at all.
+    pub not_a_limit: usize,
 }
 
 impl LawResult {
@@ -991,11 +995,46 @@ pub fn readers(files: &[(String, String)]) -> Vec<String> {
 /// A reader with no line fails the gate, a line for a reader that is gone is
 /// dead, and a `foreign:` fixture that is not on disk is dead too. The number
 /// of `gap:` lines is printed so that it can only go down.
+/// Where the application calls a reader: the first place outside the reader's
+/// own file, the tests and xtask that names its module. A fixture for a reader
+/// nothing calls is real work on code that does not run, which is why the
+/// reader on the path gets the fixture first.
+fn call_site(files: &[(String, String)], reader: &str) -> Option<String> {
+    let stem = reader
+        .rsplit('/')
+        .next()
+        .unwrap_or(reader)
+        .trim_end_matches(".rs");
+    let needle = format!("{stem}::");
+    for (rel, src) in files {
+        if rel == reader
+            || rel.starts_with("tests/")
+            || rel.starts_with("examples/")
+            || rel.starts_with("crates/xtask/")
+            || rel.ends_with("_tests.rs")
+            || rel.ends_with("_test.rs")
+        {
+            continue;
+        }
+        for (i, line) in src.lines().enumerate() {
+            let t = line.trim_start();
+            if t.starts_with("//") || t.starts_with("///") {
+                continue;
+            }
+            if line.contains(&needle) {
+                return Some(format!("{}:{}", rel, i + 1));
+            }
+        }
+    }
+    None
+}
+
 pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     let now = readers(files);
     let path = root.join("gates/laws/readers.txt");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let mut known: HashSet<String> = HashSet::new();
+    let mut new: Vec<String> = Vec::new();
     let mut gaps = 0usize;
     let mut dead: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -1017,6 +1056,19 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         if status.starts_with("gap:") || status.is_empty() {
             gaps += 1;
         }
+        let on_path = parts.next().unwrap_or("").trim().to_string();
+        match call_site(files, &reader) {
+            Some(here) => {
+                if on_path != format!("on-path: {here}") {
+                    new.push(format!("{reader} -> on-path: {here}"));
+                }
+            }
+            None => {
+                if !on_path.starts_with("off-path:") {
+                    new.push(format!("{reader} -> off-path: no caller in the tree"));
+                }
+            }
+        }
         if let Some(fixture) = status.strip_prefix("foreign:") {
             let fixture = fixture.trim();
             if !fixture.is_empty() && !root.join(fixture).exists() {
@@ -1024,10 +1076,19 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
             }
         }
     }
-    let mut new: Vec<String> = now.iter().filter(|r| !known.contains(*r)).cloned().collect();
-    new.sort();
+    let mut missing: Vec<String> = now.iter().filter(|r| !known.contains(*r)).cloned().collect();
+    missing.sort();
+    new.extend(missing);
     dead.sort();
-    LawResult { name: "readers", checked: now.len(), new, dead, unwitnessed: gaps }
+    LawResult {
+        name: "readers",
+        checked: now.len(),
+        new,
+        dead,
+        unwitnessed: gaps,
+        untestable: 0,
+        not_a_limit: 0,
+    }
 }
 
 pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
@@ -1351,13 +1412,25 @@ fn read_list(path: &Path) -> Vec<String> {
 /// them yet. A limit nobody tried is not a mistake by itself - saying so is
 /// what the list is for - but the number belongs in the gate's output, so that
 /// it can only go down.
+fn count_status(path: &Path, prefix: &str) -> usize {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
+        .filter(|l| l.split('\t').nth(1).map(|w| w.trim().starts_with(prefix)).unwrap_or(false))
+        .count()
+}
+
 fn unwitnessed(path: &Path) -> usize {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
         .map(|l| l.trim())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter(|l| l.split('\t').nth(1).map(|w| w.trim().starts_with("none:")).unwrap_or(true))
+        .filter(|l| {
+            let w = l.split('\t').nth(1).unwrap_or("").trim();
+            w.is_empty() || w.starts_with("none:")
+        })
         .count()
 }
 
@@ -1420,7 +1493,15 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let mut dead: Vec<String> = old_keys.difference(&now_keys).cloned().collect();
     new.sort();
     dead.sort();
-    LawResult { name, checked: now.len(), new, dead, unwitnessed: unwitnessed(path) }
+    LawResult {
+        name,
+        checked: now.len(),
+        new,
+        dead,
+        unwitnessed: unwitnessed(path),
+        untestable: count_status(path, "untestable:"),
+        not_a_limit: count_status(path, "not-a-limit:"),
+    }
 }
 
 /// The gate's view: check both lists and return the results, printing the
@@ -1493,8 +1574,8 @@ pub fn report(results: &[LawResult]) -> bool {
         }
         if r.name == "limits" {
             println!(
-                "xtask gates: [5c] limits: {} sites without a witness",
-                r.unwitnessed
+                "xtask gates: [5c] limits: {} without a witness, {} recorded untestable, {} not a limit on input",
+                r.unwitnessed, r.untestable, r.not_a_limit
             );
         }
         if !r.ok() {
