@@ -53,6 +53,14 @@ jobs:
           set -euo pipefail
           cargo test --offline --workspace 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
+      # The harness check repair_writes converts a damaged PNG that has no text layer,
+      # so it goes through the app's OCR path, and the app asks tesseract for eng+ara
+      # (src/ocr.rs: the default is "eng+ara"). A hosted runner has neither, and the
+      # check fails with "the OCR engine is not installed: no tesseract program was
+      # found". The PDF half of the same check repairs without it.
+      - name: the OCR engine the repair check needs
+        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
+
       # The gate every push to main goes through, run here so it cannot be forgotten.
       # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
       # reproduced by `cargo xtask clippy-sites` and by nothing else, and a hand-written
