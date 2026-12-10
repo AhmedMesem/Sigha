@@ -246,6 +246,12 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         r.blocks(body)?;
     }
     r.flush_list();
+    // Every part this document says holds text and this reader does not read, wherever it sits:
+    // one pass over the document rather than an arm in each walk, because a package hides a part
+    // in places no walk visits on purpose (a table cell, a text box, a footnote, an
+    // mc:AlternateContent branch). The per-element arms below record nothing, so a part is
+    // counted once and only here.
+    unread_parts(&doc, &rels, &mut r.alt_chunks);
     let taken = std::mem::take(&mut r.notes.taken);
     if !taken.is_empty() {
         r.out.push(Block::Heading(2, vec![Inline::new("Notes")]));
@@ -412,13 +418,9 @@ impl Reader<'_, '_, '_> {
                     }
                 }
                 "sdtContent" | "ins" | "customXml" | "smartTag" | "moveTo" => self.blocks(c)?,
-                "altChunk" => self.alt_chunk(c),
-                // A subdocument is a whole file whose text belongs in this one: the same loss
-                // as an imported part with a different cause, and the person's next move is the
-                // same, to look at the file it names. It goes through the same sentence, and the
-                // cause is kept in the name so a record can tell the two apart without a second
-                // variant and ten more translations.
-                "subDoc" => self.sub_document(c),
+                // Named by the document-wide pass in read(), which also finds them inside a
+                // cell, a text box or a branch no walk reaches.
+                "altChunk" | "subDoc" => {}
                 "del" | "moveFrom" => {}
                 "AlternateContent" => {
                     if let Some(choice) = c.child("Choice") {
@@ -670,7 +672,7 @@ impl Reader<'_, '_, '_> {
                         after.extend(blocks);
                     }
                 }
-                "altChunk" => self.alt_chunk(c),
+                "altChunk" | "subDoc" => {}
                 "txbxContent" => {
                     
                     let mut inner = self.sub_blocks(c)?;
@@ -687,32 +689,8 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
-    /// An imported part (`w:altChunk`) holds text this reader does not read. The
-    /// part that holds it is kept so the document can say which file the text is
-    /// still in, rather than reading as prose with a section missing.
-    fn alt_chunk(&mut self, c: &El) {
-        let target = c
-            .attr("id")
-            .and_then(|id| self.rels.by_id(id))
-            .map(|r| r.target.clone());
-        if let Some(target) = target {
-            let part =
-                if target.starts_with("word/") { target } else { format!("word/{target}") };
-            self.alt_chunks.push(part);
-        }
-    }
-
-    /// A `w:subDoc`: the text belongs in this document and lives in another file this reader
-    /// does not open. Recorded through the imported-part sentence, with the cause in the name.
-    fn sub_document(&mut self, c: &El) {
-        let Some(rel) = c.attr("id").and_then(|id| self.rels.by_id(id)) else { return };
-        let part = if rel.external || rel.target.starts_with("word/") {
-            rel.target.clone()
-        } else {
-            format!("word/{}", rel.target)
-        };
-        self.alt_chunks.push(part);
-    }
+    // An imported part (`w:altChunk`) and a subdocument (`w:subDoc`) are named by the
+    // document-wide pass in read(), not here.
 
     fn sub_blocks(&mut self, e: &El) -> Result<Vec<Block>, Error> {
         let mut r = Reader {
@@ -821,6 +799,39 @@ impl Reader<'_, '_, '_> {
         self.budget.charge(bytes.len() as u64)?;
         let (w, h) = extent.unzip();
         Ok(Some(Block::Image { alt: alt.to_string(), src: part.to_string(), data: images::image_data(bytes, w, h) }))
+    }
+}
+
+/// Every part this document says holds text and this reader does not read, wherever it sits.
+/// A pass over the whole document rather than an arm in each walk, because a package hides a
+/// part in places no walk visits on purpose. One name per part, so a part referenced twice is
+/// reported once rather than counted twice.
+fn unread_parts(e: &El, rels: &Rels, out: &mut Vec<String>) {
+    for c in e.elements() {
+        match c.local() {
+            "altChunk" => push_part(c, rels, out),
+            // A subdocument is a whole file whose text belongs in this one: the same loss as an
+            // imported part, and the person's next move is the same, so it goes through the same
+            // sentence. An imported part is always inside the package; a subdocument may be an
+            // external target, which is named as it stands rather than being prefixed.
+            "subDoc" => push_part(c, rels, out),
+            _ => unread_parts(c, rels, out),
+        }
+    }
+}
+
+fn push_part(c: &El, rels: &Rels, out: &mut Vec<String>) {
+    let Some(rel) = c.attr("id").and_then(|id| rels.by_id(id)) else { return };
+    // A target inside the package is relative to word/, so it is named with that prefix; an
+    // external one is named as it stands. An imported part is always inside the package, so the
+    // altChunk-only path never had to make this distinction; a subdocument may be external.
+    let part = if rel.external || rel.target.starts_with("word/") {
+        rel.target.clone()
+    } else {
+        format!("word/{}", rel.target)
+    };
+    if !out.contains(&part) {
+        out.push(part);
     }
 }
 
