@@ -127,7 +127,34 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
         println!("git-identity: checked 0 commits in {range} (the range is empty; nothing was verified)");
         return EMPTY_RANGE;
     }
+    // A tool killed in the middle of a move leaves the file it moved in the
+    // tree, and the next commit picks it up without asking. A handover starts
+    // from a tree with nothing uncommitted in it, so a dirty tree here is a
+    // finding, not a detail: it names the files and stops before anything is
+    // committed on top of them.
+    let dirty = match Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(root)
+        .output()
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
+        _ => {
+            eprintln!("git-identity: cannot read `git status --porcelain`");
+            return 1;
+        }
+    };
+    if !dirty.trim().is_empty() {
+        for line in dirty.lines() {
+            eprintln!("git-identity: uncommitted: {line}");
+        }
+        eprintln!(
+            "git-identity: the tree has {} uncommitted path(s) before a commit is made. Commit them on purpose or discard them; a file a killed tool left behind reads as a change nobody made.",
+            dirty.lines().count()
+        );
+        return 1;
+    }
     let mut missing = Vec::new();
+    let mut unexpected: Vec<String> = Vec::new();
     for sha in &commits {
         let body = match Command::new("git")
             .args(["log", "-1", "--format=%B", sha])
@@ -146,16 +173,30 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             .collect();
         if lacks.is_empty() {
             println!("git-identity: {} names its checker and its lane", short(sha));
+            for path in unexpected_paths(root, sha, &body) {
+                unexpected.push(format!("{} touches {path}, which neither its message nor its lane row names", short(sha)));
+            }
         } else {
             missing.push(format!("{} has no {}", short(sha), lacks.join(" and no ")));
         }
     }
-    if missing.is_empty() {
+    if missing.is_empty() && unexpected.is_empty() {
         println!(
-            "git-identity: checked {} commit(s) in {range}, every one names a checker and a lane",
+            "git-identity: checked {} commit(s) in {range}, every one names a checker and a lane, and none of them carries a file its message and lane row do not name",
             commits.len()
         );
         return 0;
+    }
+    for line in &unexpected {
+        eprintln!("git-identity: {line}");
+    }
+    if !unexpected.is_empty() {
+        eprintln!(
+            "git-identity: a commit carries a file it does not account for. A tool killed in the middle of a move leaves the file it moved in the tree, and `git add -A` puts it in the next commit, where it reads as a change nobody made. Name the file in the message, or list it in the lane's row in .github/LANES.md."
+        );
+        if missing.is_empty() {
+            return 1;
+        }
     }
     for line in &missing {
         eprintln!("git-identity: {line}");
@@ -170,6 +211,115 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
          `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over"
     );
     1
+}
+
+
+/// The files a commit touches, with renames shown as both sides.
+fn touched_paths(root: &Path, sha: &str) -> Vec<String> {
+    let out = match Command::new("git")
+        .args(["show", "--name-only", "--no-renames", "--format=", sha])
+        .current_dir(root)
+        .output()
+    {
+        Ok(out) if out.status.success() => out,
+        _ => return Vec::new(),
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// The paths a lane's row in `.github/LANES.md` lists, read from the backticked
+/// tokens that look like paths. A row is `| date | lane | paths |`.
+fn lane_row_paths(root: &Path, lane: &str) -> Vec<String> {
+    if lane.is_empty() {
+        return Vec::new();
+    }
+    let text = match std::fs::read_to_string(root.join(".github/LANES.md")) {
+        Ok(text) => text,
+        Err(_) => return Vec::new(),
+    };
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 4 || cells[2].trim() != lane {
+            continue;
+        }
+        let mut rest = String::new();
+        for cell in &cells[3..] {
+            rest.push_str(cell);
+        }
+        let mut in_tick = false;
+        let mut token = String::new();
+        for ch in rest.chars() {
+            match ch {
+                '`' => {
+                    if in_tick {
+                        if looks_like_a_path(&token) {
+                            paths.push(token.clone());
+                        }
+                        token.clear();
+                    }
+                    in_tick = !in_tick;
+                }
+                c if in_tick => token.push(c),
+                _ => {}
+            }
+        }
+    }
+    paths
+}
+
+fn looks_like_a_path(token: &str) -> bool {
+    let token = token.trim();
+    if token.is_empty() || token.contains(' ') {
+        return false;
+    }
+    token.contains('/') || token.ends_with(".rs") || token.ends_with(".toml") || token.ends_with(".md") || token.ends_with(".txt") || token.ends_with(".lock")
+}
+
+/// Whether a path a row lists covers a path a commit touched: the same path, a
+/// directory that holds it, or a file inside a directory the commit touched.
+fn covers(listed: &str, touched: &str) -> bool {
+    let listed = listed.trim_end_matches('/');
+    if listed == touched {
+        return true;
+    }
+    if let Some(rest) = touched.strip_prefix(listed) {
+        if rest.starts_with('/') {
+            return true;
+        }
+    }
+    if let Some(rest) = listed.strip_prefix(touched) {
+        if rest.starts_with('/') {
+            return true;
+        }
+    }
+    false
+}
+
+/// The paths this commit carries that its message does not name and its lane row
+/// does not list.
+fn unexpected_paths(root: &Path, sha: &str, body: &str) -> Vec<String> {
+    let lane = body
+        .lines()
+        .find_map(|line| line.strip_prefix("Lane:"))
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    let listed = lane_row_paths(root, &lane);
+    let mut out = Vec::new();
+    for path in touched_paths(root, sha) {
+        if body.contains(path.as_str()) {
+            continue;
+        }
+        if listed.iter().any(|entry| covers(entry, &path)) {
+            continue;
+        }
+        out.push(path);
+    }
+    out
 }
 
 fn short(sha: &str) -> &str {
