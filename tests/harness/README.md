@@ -90,6 +90,7 @@ actually decides:
 | canvas | `src/pdf_read.rs:303` | `Rgb8::from_pixel` | yes, in the ordinary case | `tests/pdf_canvas_budget.rs` |
 | decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | yes | `tests/h264_decoded_size_guard.rs` |
 | png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | yes: `most` is computed from the file's own claim - 40,000,100,000 bytes for a 100000 square header - so it bounds nothing | `tests/png_declared_size_budget.rs` |
+| icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | yes: nothing downstream bounds the output, and the gigabyte it used to take was a constant handed to every caller | `tests/icc_profile_budget.rs` |
 
 The two `pdf_read` rows sit on a cut path: `extract_embedded_images` has no
 caller in the binary, and the fuzz harness is the only thing that reaches it. A
@@ -139,6 +140,7 @@ the witness proved nothing.
 | `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | 200,005,120: 40,000,000 of sizes and 160,000,000 of packets | 140,390,400 | 1.4 | yes, and a counting allocator reads 2,071 bytes green against 200,005,120 red |
 | `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,687,680 | 3.7, and the peak is not the instrument | yes, measured with a counting allocator: see below |
 | `tests/png_declared_size_budget.rs` | 361,200,001, and 480,935,936 measured with the guard out | 140,832,768 | 2.6 | yes, and the fixture costs nothing: 2,275,066 bytes built under a peak that was already 140 MB |
+| `tests/icc_profile_budget.rs` | 619,200,001, and 1,022,300,160 measured with the ceiling back at a gigabyte | 140,898,304 | 4.4 | yes, and the green run moves the peak by nothing at all: the fixture is 3.9 MB and the ceiling stops the buffer at eight |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
 pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
@@ -162,13 +164,41 @@ refusal about the pictures ("none carries an image this reader can extract"),
 not about the row. 7504 divides by eight. This cost a round here: the enlarged
 fixture failed to decode and it read as a third gate in the way.
 
+## A ceiling that comes from the file is not a ceiling
+
+Every `with_capacity(n)` and every `unzlib(.., n)` whose `n` was read out of the
+document is asking the document how much memory it may have. The number looks
+like a bound and is not one: it is a description of what the file says it is, and
+a file that says it is forty gigabytes gets forty gigabytes.
+
+So the rule here is that a cap computed from document bytes has to pass a fixed
+gate before it is used. Two sites were found on one night of looking, and both
+are in this branch's history:
+
+- `src/meta.rs:288` inflated a png's colour profile under `crate::zlib::unzlib`,
+  which hands every caller a gigabyte whatever it is decompressing. A 3.9 MB png
+  held 1,022,300,160 bytes. Fixed in `ecf42e1`: `ICC_MAX`, four megabytes, asked
+  before the inflate, plus the profile's own declared size as the second check.
+- `crates/sigha-squashfs/src/lib.rs:327` and `:379` hand `zlib_inflate` a cap of
+  `superblock.block_size`, a `u32` read from the image header at `:109`. The only
+  check on it is `:129`: not zero and a power of two. `2^31` passes both, so the
+  inflate takes a two gigabyte cap, and `out` is never compared against the
+  file's declared `file_size`. Not fixed: the crate has no caller in the binary
+  (`rg squashfs src/` is empty), so it is shipped code on an unreachable path,
+  which is a ticket rather than a defence.
+
+A cap that comes from the file is worse than a cap that is merely too large: a
+too-large constant is wrong in one place and can be measured, while a cap read
+from the document is different for every file and never shows up in a test that
+uses a well-formed one.
+
 ## Taking the guard out
 
 A green witness can read the guard or read the message the guard writes. The test
 that tells them apart: remove the guard, run the witness, put the guard back. A
 witness that goes red without its guard reads the guard.
 
-Each of the twelve was done that way, one at a time, with the source restored
+Each of the fourteen was done that way, one at a time, with the source restored
 from a copy before the next one and `git status` empty after each.
 
 | witness | the guard, removed | what the witness did |
@@ -186,6 +216,8 @@ from a copy before the next one and `git status` empty after each.
 | `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | `if total > d.len() as u64` | "the refusal reserved 4,227,874,816 bytes before refusing" |
 | `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | `} else if count > d.len()`, `mp4.rs:174` | read as a track: "a 2503 byte file claiming 10000000 samples was read as 1 track(s)" |
 | `tests/png_declared_size_budget.rs` | `crate::util::check_pixels("png", ih.width, ih.height)?`, `src/png_read.rs:238` | "the refusal reserved 480,935,936 bytes before refusing", and the message became the scanline check's |
+| `tests/icc_profile_budget.rs` | `ICC_MAX` put back to `1 << 30`, the gigabyte `unzlib` used to hand every caller | "the refusal reserved 1,022,300,160 bytes before refusing", and the refusal became the declared-size one |
+| `tests/icc_profile_budget.rs` | the declared-size check in `profile`, `src/meta.rs:63` | kept a profile that declares 500 bytes and holds 200 |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
