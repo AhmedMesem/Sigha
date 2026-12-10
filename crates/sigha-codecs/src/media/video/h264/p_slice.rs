@@ -1,3 +1,4 @@
+use super::cabac_p;
 use super::deblock::{self, MbFilter};
 use super::decode;
 use super::dpb::{Dpb, Picture as Buffered};
@@ -239,14 +240,159 @@ fn decode_picture(
         let mut modes = Modes::new(width_mbs, height_mbs);
         let mut grid = vec![Neighbour::UNAVAILABLE; w4 * h4];
 
-        let mut reader = Rbsp::new(rbsp);
-        for _ in 0..header.header_bits {
-            reader.u(1)?;
-        }
         let slice_base = pps.pic_init_qp + header.slice_qp_delta;
         let start = header.first_mb_in_slice as usize;
         
         let slice_start = reconstruct::SliceStart { first_mb: start, width_mbs };
+
+        // A CABAC slice's macroblock layer is the arithmetic reader's, not this
+        // one's: there is no mb_skip_run in it, every macroblock carries its own
+        // mb_skip_flag, and the levels come back already decoded. Reading a
+        // CABAC slice as CAVLC does not fail loudly, it fails on the first
+        // Exp-Golomb value it invents out of arithmetic-coded bytes.
+        if pps.cabac {
+            let parsed = {
+                let mut reader = Rbsp::new(rbsp);
+                for _ in 0..header.header_bits {
+                    reader.u(1)?;
+                }
+                let mut cabac = cabac_p::CabacP::new(reader, sps, pps, &header)?;
+                cabac.decode_slice(start, end - start)?
+            };
+            let mut qp = -1i32;
+            for (i, mb) in parsed.iter().enumerate() {
+                let addr = start + i;
+                let (mb_x, mb_y) = (addr % width_mbs, addr / width_mbs);
+                let mb_qp = reconstruct::mb_qp(qp, mb.qp_delta, slice_base);
+                qp = mb_qp;
+                qp_y[addr] = mb_qp;
+                match mb.kind {
+                    cabac_p::Kind::Skip => {
+                        let mv = skip_vector(&grid, mb_x, mb_y, w4, h4);
+                        copy_prediction(&mut frame, &refs, header.weights.as_ref(), mb_x, mb_y, mv)?;
+                        fill_cells(&mut grid, w4, h4, mb_x * 4, mb_y * 4, 4, 4, Neighbour::inter(0, mv));
+                        mbs[addr] = MbFilter {
+                            intra: false,
+                            coeff: 0,
+                            ref_idx: [0; 16],
+                            mv: [mv; 16],
+                        };
+                    }
+                    cabac_p::Kind::Inter => {
+                        let cells = mb::partition_rects(mb.partition, &mb.sub_types)?;
+                        let mut mvs: Vec<Mv> = Vec::with_capacity(cells.len());
+                        let mut ref_idxs: Vec<u32> = Vec::with_capacity(cells.len());
+                        for (cell, d) in cells.iter().zip(&mb.mvd) {
+                            let (cx0, cy0) = (mb_x * 4 + cell.x, mb_y * 4 + cell.y);
+                            let (a, b, c, diag) = neighbours_at(&grid, w4, h4, cx0, cy0, cell.across);
+                            let want = partition_ref_index(mb.partition, cell, &mb.ref_idx);
+                            let pred = predict_partition(mb.partition, cell, a, b, c, diag, want);
+                            let mv = Mv::new(pred.x + d.0, pred.y + d.1);
+                            fill_cells(&mut grid, w4, h4, cx0, cy0, cell.across, cell.down, Neighbour::inter(want, mv));
+                            mvs.push(mv);
+                            ref_idxs.push(want);
+                        }
+                        let parsed_mb = mb::Macroblock {
+                            kind: MbKind::Inter {
+                                partition: mb.partition,
+                                mvd: mb.mvd.clone(),
+                                ref_idx: mb.ref_idx.clone(),
+                                sub_types: mb.sub_types.clone(),
+                            },
+                            intra4x4_modes: Vec::new(),
+                            chroma_pred_mode: 0,
+                            qp_delta: mb.qp_delta,
+                            cbp_luma: mb.luma_cbp,
+                            cbp_chroma: mb.chroma_cbp,
+                        };
+                        inter_recon::reconstruct_inter_decoded(
+                            &parsed_mb,
+                            &mb.residuals,
+                            &mut frame,
+                            &refs,
+                            mb_x,
+                            mb_y,
+                            qp,
+                            pps,
+                            header.weights.as_ref(),
+                            &cells,
+                            &mvs,
+                            &ref_idxs,
+                        )
+                        .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
+                        let mut record_mv = [Mv::ZERO; 16];
+                        let mut record_ref = [-1i8; 16];
+                        for ((cell, mv), r) in cells.iter().zip(&mvs).zip(&ref_idxs) {
+                            for y in 0..cell.down {
+                                for x in 0..cell.across {
+                                    let k = (cell.y + y) * 4 + cell.x + x;
+                                    record_mv[k] = *mv;
+                                    record_ref[k] = *r as i8;
+                                }
+                            }
+                        }
+                        let mut coeff = 0u16;
+                        for by in 0..4usize {
+                            for bx in 0..4usize {
+                                // The pattern bit belongs to the 8x8 group the 4x4 block
+                                // sits in, not to the block: the deblocking filter reads
+                                // this mask, and a mask that names the wrong blocks
+                                // filters an edge the encoder left alone.
+                                if (mb.luma_cbp >> ((by / 2) * 2 + bx / 2)) & 1 != 0 {
+                                    coeff |= 1 << (by * 4 + bx);
+                                }
+                            }
+                        }
+                        mbs[addr] = MbFilter { intra: false, coeff, ref_idx: record_ref, mv: record_mv };
+                    }
+                    cabac_p::Kind::Intra16x16 | cabac_p::Kind::Intra4x4 => {
+                        let kind = if mb.kind == cabac_p::Kind::Intra16x16 {
+                            MbKind::Intra16x16 {
+                                pred_mode: mb.pred_mode,
+                                chroma_cbp: mb.chroma_cbp,
+                                luma_cbp: mb.luma_cbp,
+                            }
+                        } else {
+                            MbKind::Intra4x4
+                        };
+                        let parsed_mb = mb::Macroblock {
+                            kind,
+                            intra4x4_modes: mb.modes.iter().map(|v| u32::from(*v)).collect(),
+                            chroma_pred_mode: mb.chroma_pred,
+                            qp_delta: mb.qp_delta,
+                            cbp_luma: mb.luma_cbp,
+                            cbp_chroma: mb.chroma_cbp,
+                        };
+                        reconstruct::reconstruct_intra(
+                            &parsed_mb,
+                            &mb.residuals,
+                            &mut frame,
+                            mb_x,
+                            mb_y,
+                            qp,
+                            sps,
+                            pps,
+                            &mut modes,
+                            slice_start,
+                        )
+                        .map_err(|e| crate::media::util::MediaError(format!("{} (macroblock {})", e, addr)))?;
+                        fill_cells(&mut grid, w4, h4, mb_x * 4, mb_y * 4, 4, 4, Neighbour::no_prediction());
+                        mbs[addr] = MbFilter::all_intra();
+                    }
+                }
+            }
+            next_mb = end;
+            count += 1;
+            if first_header.is_none() {
+                first_header = Some(header);
+            }
+            continue;
+        }
+
+        let mut reader = Rbsp::new(rbsp);
+        for _ in 0..header.header_bits {
+            reader.u(1)?;
+        }
         let mut qp = -1i32;
         let mut addr = start;
         while addr < end {

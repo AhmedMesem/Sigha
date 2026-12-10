@@ -52,6 +52,13 @@ pub struct Bin {
     pub offset: u16,
 }
 
+/// 9.3.2.7: mb_qp_delta's prefix is a truncated unary run whose limit is
+/// 2 * max_qp, not a small fixed count. A delta of -7 is fourteen 1s followed
+/// by the 0 that ends the run, so any limit below 2 * 51 refuses a legal
+/// stream: the loop gives up on the fourteen 1s without ever reading the 0
+/// that would have closed it. The tree is 8-bit luma, so max_qp is 51.
+pub const MAX_QP_DELTA_BINS: usize = 2 * 51;
+
 pub const CAT_LUMA_DC: usize = 0;
 pub const CAT_LUMA_AC: usize = 1;
 pub const CAT_LUMA_4X4: usize = 2;
@@ -77,6 +84,13 @@ pub struct MbState {
     pub dc: [bool; 3],
     pub mvdx: [u32; 16],
     pub mvdy: [u32; 16],
+    /// The absolute motion vector difference this macroblock carries at each
+    /// of its sixteen luma 4x4 cells, by component. The context of the next
+    /// macroblock's difference is derived from the neighbour's difference at
+    /// the cell that touches it, so the value has to be kept per cell: a
+    /// macroblock split into two partitions has no single difference to hand
+    /// to a neighbour that touches only one of them.
+    pub mvd_abs: [[u32; 16]; 2],
 }
 
 pub fn zero_mb() -> MbState {
@@ -90,6 +104,7 @@ pub fn zero_mb() -> MbState {
         dc: [false; 3],
         mvdx: [0; 16],
         mvdy: [0; 16],
+        mvd_abs: [[0; 16]; 2],
     }
 }
 
@@ -296,6 +311,16 @@ impl<'a> Reader<'a> {
             self.cb_cbf[idx] = Some(v);
         } else {
             self.cr_cbf[idx] = Some(v);
+        }
+    }
+
+    /// 9.3.3.1.1.9: what the next macroblock reads as condTermFlagN for its own
+    /// DC block is this block's coded_block_flag, not "this macroblock has a
+    /// chroma residual". chroma_cbp answers the second question and cannot
+    /// stand in for the first, so the flag is recorded block by block.
+    pub fn set_dc(&mut self, mbx: usize, mby: usize, plane: usize, v: bool) {
+        if let Some(m) = self.mbs.get_mut(mby * self.width_mbs + mbx) {
+            m.dc[plane] = v;
         }
     }
 
