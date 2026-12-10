@@ -232,6 +232,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         budget: ImageBudget::new(images),
         warnings: Vec::new(),
         comments: 0,
+        drawings_empty: 0,
         out: Vec::new(),
         list: None,
         lefts: Vec::new(),
@@ -247,7 +248,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         r.out.push(Block::List { ordered: true, items: taken.into_iter().map(|t| (0, vec![Inline::new(t)])).collect() });
     }
     let lefts = std::mem::take(&mut r.lefts);
-    let Reader { mut out, mut warnings, comments, .. } = r;
+    let Reader { mut out, mut warnings, comments, drawings_empty, .. } = r;
     rank_levels(&mut out, &lefts);
     warnings.extend(pkg.warnings().iter().cloned());
     if header_lines + footer_lines > 0 {
@@ -258,6 +259,9 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     }
     if comments > 0 {
         warnings.push(crate::warn::Warning::CommentDropped { count: comments }.text());
+    }
+    if drawings_empty > 0 {
+        warnings.push(crate::warn::Warning::DrawingEmpty.text());
     }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
 }
@@ -353,6 +357,8 @@ struct Reader<'p, 'a, 's> {
     warnings: Vec<String>,
     
     comments: u32,
+
+    drawings_empty: u32,
     out: Vec<Block>,
     
     list: Option<ListBuf>,
@@ -638,6 +644,7 @@ impl Reader<'_, '_, '_> {
             budget: ImageBudget::new(images::ImageLimits::DEFAULT),
             warnings: Vec::new(),
         comments: 0,
+        drawings_empty: 0,
             out: Vec::new(),
             list: None,
             lefts: Vec::new(),
@@ -647,6 +654,7 @@ impl Reader<'_, '_, '_> {
         r.flush_list();
         self.warnings.append(&mut r.warnings);
         self.comments += r.comments;
+        self.drawings_empty += r.drawings_empty;
         Ok(std::mem::take(&mut r.out))
     }
 
@@ -687,13 +695,21 @@ impl Reader<'_, '_, '_> {
             
             return Ok(Some(self.sub_blocks(content)?));
         }
-        let Some(el) = blip else { return Ok(None) };
+        let Some(el) = blip else {
+            // A drawing with no picture in it and no text box is a chart or a
+            // diagram: content the page shows and the text does not. Counted
+            // here and said once at the end, because this reader cannot hold
+            // either and a document that reads as clean prose with a chart
+            // missing from it is the reader being quiet about what it dropped.
+            self.drawings_empty += 1;
+            return Ok(None);
+        };
         let id = el.attr("embed").or_else(|| el.attr("id"));
         let Some(target) = id.and_then(|i| self.rels.by_id(i)).map(|r| r.target.clone()) else {
             if el.attr("link").is_some() {
                 self.warn(crate::warn::Warning::PictureLinked.text());
             } else {
-                self.warn(crate::warn::Warning::DrawingEmpty.text());
+                self.drawings_empty += 1;
             }
             return Ok(None);
         };
