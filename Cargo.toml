@@ -11,6 +11,7 @@ members = [
     "crates/burhan",
     "tests/harness",
     "crates/sigha-inflate",
+    "crates/sigha-matrix-check",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
@@ -28,6 +29,7 @@ default-members = [
     "crates/burhan",
     "tests/harness",
     "crates/sigha-inflate",
+    "crates/sigha-matrix-check",
 ]
 
 [package]

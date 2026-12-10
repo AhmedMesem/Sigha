@@ -1,0 +1,10 @@
+[package]
+name = "sigha-matrix-check"
+version = "0.1.0"
+edition = "2024"
+description = "Walks the support matrix and checks each cell against what the route actually does"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha = { path = "../.." }
