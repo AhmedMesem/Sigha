@@ -66,10 +66,10 @@ Two more rules this branch paid for:
 
 `VmPeak` is per process and never comes back down, so two reservations of the
 same size in one process are one observation: the second reuses the range the
-first gave back and the peak does not move. Four reservation witnesses in one
-test binary therefore means three of them pass without measuring anything at all.
+first gave back and the peak does not move. Five reservation witnesses in one
+test binary therefore means four of them pass without measuring anything at all.
 Each witness is its own file, and so its own process, with one measurement in it:
-`crates/sigha-codecs/tests/common/mod.rs` holds the reads they share, and the four
+`crates/sigha-codecs/tests/common/mod.rs` holds the reads they share, and the five
 witnesses beside it are one test each.
 
 ## Which gate decides
@@ -135,6 +135,7 @@ the witness proved nothing.
 | `crates/sigha-codecs/tests/mp4_stsc_count_reservation.rs` | 34,292,645,888 | 140,394,496 | 244 | yes |
 | `crates/sigha-codecs/tests/mp4_sample_sizes_reservation.rs` | 4,227,874,816 | 140,402,688 | 30 | yes |
 | `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | 4,227,874,816 | 140,406,784 | 30 | yes |
+| `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | 200,005,120: 40,000,000 of sizes and 160,000,000 of packets | 140,390,400 | 1.4 | yes, and a counting allocator reads 2,071 bytes green against 200,005,120 red |
 | `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,687,680 | 3.7, and the peak is not the instrument | yes, measured with a counting allocator: see below |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
@@ -181,6 +182,7 @@ from a copy before the next one and `git status` empty after each.
 | `crates/sigha-codecs/tests/mp4_stsc_count_reservation.rs` | `if nent > d.len().saturating_sub(base) / 12` | "the refusal reserved 34,292,645,888 bytes before refusing" |
 | `crates/sigha-codecs/tests/mp4_sample_sizes_reservation.rs` | `if total > d.len() as u64` in `extract` | "the refusal reserved 4,227,874,816 bytes before refusing" |
 | `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | `if total > d.len() as u64` | "the refusal reserved 4,227,874,816 bytes before refusing" |
+| `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | `} else if count > d.len()`, `mp4.rs:174` | read as a track: "a 2503 byte file claiming 10000000 samples was read as 1 track(s)" |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
@@ -197,12 +199,22 @@ with the guard gone the call returns a different refusal before the bound is
 reached. The bound would catch a guard moved to after the allocation; it does
 not fire here.
 
-Two limits on what this shows. The mutation proves the witness reads the guard,
+One limit on what this shows. The mutation proves the witness reads the guard,
 not that a user reaches the path: the declared-area and canvas rows still sit
-behind `extract_embedded_images`, which has no caller in the binary. And one
-guard on the same mp4 reader has no witness at all. The fixed-size branch of
-`stsz` refuses a count larger than the file at
-`crates/sigha-codecs/src/media/container/mp4.rs:174`, and removing that check
-leaves every witness green, because the sample-sizes witness hands `extract` a
-packet list of its own and never parses a table. The first mutation tried on
-that row was this check, and it stayed green - which is how the gap was found.
+behind `extract_embedded_images`, which has no caller in the binary.
+
+The pass also found a guard with no witness, which is what the method is for. The
+first mutation tried on the sample-sizes row was the wrong check: `extract`'s
+total is not the parser's. The fixed-size branch of `stsz` refuses a count larger
+than the file at `crates/sigha-codecs/src/media/container/mp4.rs:174`, and
+removing it left every witness green, because the sample-sizes witness hands
+`extract` a packet list of its own and never parses a table.
+
+`mp4_stsz_count_reservation.rs` is the input that parses one: the real 64x48
+fixture with two fields in `stsz` changed, its sample size and its count, so the
+count is what the reader acts on and no box length bounds it. The branch is the
+ordinary one and not a corner: the fixture as shipped carries a sample size of
+1672 and a count of 1, so every fixed-size file is read here. Green, 2,071 bytes
+allocated in all and the largest request 256 bytes, peak growth 0. Red, guard
+removed: 200,005,120 bytes in all, 160,000,000 in one request, peak 140,390,400
+-> 273,297,408, and the file is read as a track with one packet.
