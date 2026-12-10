@@ -104,6 +104,26 @@ pub fn fit_pixels(w: u32, h: u32, max_pixels: u64) -> (u32, u32) {
     (u32::try_from(new_w).unwrap_or(w).min(w).max(1), u32::try_from(new_h).unwrap_or(h).min(h).max(1))
 }
 
+/// Most pixels one conversion will open, counted from the RGBA bytes it would
+/// hold. A decoder that reads a width and a height from a file asks here before
+/// it allocates, so the number and the allocation cannot drift apart.
+pub const MAX_PIXELS: u64 = 80_000_000;
+
+/// Refuse a `w` x `h` picture that is past [`MAX_PIXELS`], in a sentence that
+/// names the file's own claim and the limit it passed.
+pub fn check_pixels(what: &str, w: u32, h: u32) -> crate::refusal::Res<()> {
+    // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
+    // the allocation it guards cannot drift apart.
+    let n = rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
+    if n > MAX_PIXELS {
+        return Err(crate::refusal::Refusal::from(format!(
+            "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
+            n / 1_000_000,
+            MAX_PIXELS / 1_000_000
+        )));
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod pins {
     //! The budgets the app relies on.
@@ -131,25 +151,4 @@ mod pins {
         assert!(rgb_fits_render_budget(8192, 8192));
         assert!(!rgb_fits_render_budget(65536, 65536));
     }
-}
-
-/// Most pixels one conversion will open, counted from the RGBA bytes it would
-/// hold. A decoder that reads a width and a height from a file asks here before
-/// it allocates, so the number and the allocation cannot drift apart.
-pub const MAX_PIXELS: u64 = 80_000_000;
-
-/// Refuse a `w` x `h` picture that is past [`MAX_PIXELS`], in a sentence that
-/// names the file's own claim and the limit it passed.
-pub fn check_pixels(what: &str, w: u32, h: u32) -> crate::refusal::Res<()> {
-    // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
-    // the allocation it guards cannot drift apart.
-    let n = rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
-    if n > MAX_PIXELS {
-        return Err(crate::refusal::Refusal::from(format!(
-            "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
-            n / 1_000_000,
-            MAX_PIXELS / 1_000_000
-        )));
-    }
-    Ok(())
 }

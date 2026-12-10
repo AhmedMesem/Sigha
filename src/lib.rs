@@ -1059,7 +1059,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         ("video", "dir") => {
             let scratch = util::Scratch::beside(&a.target).map_err(Refusal::write_failed)?;
             let scratch_dir = scratch.path().to_string_lossy().to_string();
-            let (made, notes) = video_frames(&a, &in_ext, &out_ext, &scratch_dir, a.frames, "png")?;
+            let (made, notes) = video_frames(a, &in_ext, &out_ext, &scratch_dir, a.frames, "png")?;
             let files = move_to_free_names(&made, &a.target)?;
             let mut line = format!("{} -> {}/frame-*.png  [{} frames]", a.input, a.target, files.len());
             for note in &notes {
@@ -1113,7 +1113,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 
                 let scratch = util::Scratch::beside(&parent).map_err(Refusal::write_failed)?;
                 let scratch_dir = scratch.path().to_string_lossy().to_string();
-                let (files, notes) = video_frames(&a, &in_ext, &out_ext, &scratch_dir, 1, fmt)?;
+                let (files, notes) = video_frames(a, &in_ext, &out_ext, &scratch_dir, 1, fmt)?;
                 let made = files
                     .into_iter()
                     .next()
@@ -1130,7 +1130,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let dir = a.target.clone();
             let scratch = util::Scratch::beside(&dir).map_err(Refusal::write_failed)?;
             let scratch_dir = scratch.path().to_string_lossy().to_string();
-            let (made, notes) = video_frames(&a, &in_ext, &out_ext, &scratch_dir, a.frames, fmt)?;
+            let (made, notes) = video_frames(a, &in_ext, &out_ext, &scratch_dir, a.frames, fmt)?;
             let files = move_to_free_names(&made, &dir)?;
             let mut line = format!(
                 "{} -> {}/frame-*.{}  [{} frames]",
@@ -2022,11 +2022,7 @@ mod docx_heading_tests;
 mod rtf_table_tests;
 
 #[cfg(test)]
-
-#[cfg(test)]
 mod typed_tests;
-
-#[cfg(test)]
 
 // The clipboard reply these cases drive is the X11 one, so the module is only
 // there where that reply is: on macOS the import below names a module that was

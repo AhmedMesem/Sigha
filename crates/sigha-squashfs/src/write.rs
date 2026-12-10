@@ -164,7 +164,7 @@ impl Builder {
         self.next_number
     }
 
-    fn emit_file<'b>(&mut self, bytes: &'b [u8], mode: u16, number: u32) -> Result<u64, String> {
+    fn emit_file(&mut self, bytes: &[u8], mode: u16, number: u32) -> Result<u64, String> {
         if bytes.len() as u64 > u64::from(u32::MAX) {
             return Err(format!("a file of {} bytes needs an extended inode, which this does not write", bytes.len()));
         }

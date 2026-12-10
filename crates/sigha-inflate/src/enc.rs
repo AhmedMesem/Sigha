@@ -206,7 +206,7 @@ pub fn zlib_wrap(original: &[u8], deflate: &[u8]) -> Vec<u8> {
     // so the two-byte header is a multiple of 31.
     let cmf: u16 = 0x78;
     let mut flg: u16 = 0;
-    while (cmf << 8 | flg) % 31 != 0 {
+    while !(cmf << 8 | flg).is_multiple_of(31) {
         flg += 1;
     }
     let mut out = Vec::with_capacity(deflate.len() + 6);
