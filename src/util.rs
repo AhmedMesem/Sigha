@@ -748,38 +748,14 @@ pub fn temp_dir() -> String {
     p.to_string_lossy().to_string()
 }
 
-pub const MAX_PIXELS: u64 = 80_000_000;
+pub use crate::base::escape::xml_esc;
+pub use crate::base::pixels::MAX_PIXELS;
 
-pub fn xml_esc(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => o.push_str("&amp;"),
-            '<' => o.push_str("&lt;"),
-            '>' => o.push_str("&gt;"),
-            '"' => o.push_str("&quot;"),
-            '\'' => o.push_str("&apos;"),
-            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => o.push(' '),
-            
-            '\u{FFFE}' | '\u{FFFF}' => {}
-            c => o.push(c),
-        }
-    }
-    o
-}
-
+/// The same limit and the same sentence, in this crate error type. The words
+/// are the base module own, character for character: the adapter changes the
+/// type, not the text.
 pub fn check_pixels(what: &str, w: u32, h: u32) -> Res<()> {
-    // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
-    // the allocation it guards cannot drift apart.
-    let n = crate::pixels::rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
-    if n > MAX_PIXELS {
-        return Err(format!(
-            "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
-            n / 1_000_000,
-            MAX_PIXELS / 1_000_000
-        ));
-    }
-    Ok(())
+    crate::base::pixels::check_pixels(what, w, h).map_err(|r| r.message().to_string())
 }
 
 pub fn output_within(
