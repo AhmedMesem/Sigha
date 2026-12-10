@@ -20,3 +20,13 @@ size occupies, not what is in it.
 The two per_picture rows are per-picture because the picture count at their
 boundary, 178,956,971 at 1x1 and 31,580,642 at 3x3, is too many frames to write
 out for a byte count. Their picture sizes, 3 and 17 bytes, were measured.
+
+The odd rows are sizes a raw yuv420p stream can have and sizes no H.264 file
+this build reads can: the reader accepts chroma_format_idc 1 only ("chroma_format_idc
+0 is not decoded here; this build does 4:2:0 only"), and a 4:2:0 crop unit of two
+leaves both sides even, so 641x481 and 1919x1080 cannot be a picture that reader
+hands the guard. The rows are here to pin the arithmetic, not to mirror a stream:
+at 641x481 the luma-plus-chroma form says 463,043 bytes a picture and (3*w*h)/2
+says 462,481, and 1160 pictures of them is 537,129,880, which is the number
+ffmpeg wrote for that row. So the row and the function agree exactly, and no file
+in this tree can reach the case that tells them apart.

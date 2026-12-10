@@ -71,3 +71,30 @@ test binary therefore means three of them pass without measuring anything at all
 Each witness is its own file, and so its own process, with one measurement in it:
 `crates/sigha-codecs/tests/common/mod.rs` holds the reads they share, and the four
 witnesses beside it are one test each.
+
+## Which gate decides
+
+A path usually carries more than one bound, and only one of them refuses. A
+witness that names the wrong one proves the wrong thing: a first canvas fixture
+put two pictures side by side, and the refusal it produced was the declared-area
+check's, not the canvas's. The order each budget is asked in, and which one
+actually decides:
+
+| budget | asked in | asked before | decides? | witness |
+| --- | --- | --- | --- | --- |
+| gif frame | `src/video.rs:223` | the frame buffers | yes: the only bound that sees count times picture | `tests/video_gif_frame_budget.rs` |
+| one picture | `src/pdf_raster.rs:843` | `decode_image_with_key` | no: the decoder's own 80 megapixel limit is 240 MB and this is 1 GiB, so this one picks the message | `tests/pdf_raster_picture_budget.rs` |
+| page raster | `src/pdf_raster.rs:2214` | `vec![255u8; needed]` | yes: nothing downstream | `tests/pdf_page_raster_budget.rs` |
+| zero accessor | `crates/sigha-scene/src/mesh/gltf.rs:139` | `vec![0.0; cap]` | yes: the vertex limit comes after the vector exists | `tests/gltf_zero_accessor_budget.rs` |
+| declared area | `src/pdf_read.rs:236` | the first `decode_image` | only for pictures that overlap; side by side, the canvas decides | `tests/pdf_declared_area_budget.rs` |
+| canvas | `src/pdf_read.rs:303` | `Rgb8::from_pixel` | yes, in the ordinary case | `tests/pdf_canvas_budget.rs` |
+| decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | yes | `tests/h264_decoded_size_guard.rs` |
+
+The two `pdf_read` rows sit on a cut path: `extract_embedded_images` has no
+caller in the binary, and the fuzz harness is the only thing that reaches it. A
+gate on a path no user can reach is still a gate, and it is not a defence.
+
+`VmPeak` growth of zero means no allocation above the peak the process had
+already reached, not that nothing was allocated: a sixteen megabyte decode under
+a 143 MB peak does not move it. The refusal's message is what proves the order;
+the peak corroborates it only for sizes well above the baseline.
