@@ -1109,7 +1109,7 @@ pub fn run() -> i32 {
         },
         Step {
             number: 6,
-            label: "the fuzz sweep: every reader, and every crash ever found",
+            label: "the fuzz harness can still see a crash, then the sweep: every reader and every crash ever found",
             tree: &tree,
         },
         Step {
