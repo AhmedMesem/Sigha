@@ -973,7 +973,16 @@ pub fn readers(files: &[(String, String)]) -> Vec<String> {
             if rel.ends_with("_read.rs") || rel.contains("/read/") {
                 return true;
             }
-            src.contains("pub fn decode(") || src.contains("pub fn decode_")
+            if src.contains("pub fn decode(") || src.contains("pub fn decode_") {
+                return true;
+            }
+            // A fourth shape, and only with the qualifier that makes it mean
+            // something: an entry point that parses bytes. Without it the rule
+            // pulls in every window, socket and URL parser in the tree; with it
+            // the answer is the format readers that name their entry point
+            // something other than read or decode - the transport stream, the
+            // H.264 parameter sets, the OpenType tables.
+            takes_bytes(src, "open") || takes_bytes(src, "parse")
         })
         .map(|(rel, _)| rel.clone())
         .collect();
@@ -995,6 +1004,27 @@ pub fn readers(files: &[(String, String)]) -> Vec<String> {
 /// A reader with no line fails the gate, a line for a reader that is gone is
 /// dead, and a `foreign:` fixture that is not on disk is dead too. The number
 /// of `gap:` lines is printed so that it can only go down.
+/// A `pub fn open*` or `pub fn parse*` whose parameters name bytes.
+fn takes_bytes(src: &str, verb: &str) -> bool {
+    let needle = format!("pub fn {verb}");
+    let mut rest = src;
+    while let Some(at) = rest.find(&needle) {
+        rest = &rest[at + needle.len()..];
+        let Some(open) = rest.find('(') else { continue };
+        let after = &rest[open..];
+        let Some(close) = after.find(')') else { continue };
+        let params = &after[..close];
+        // Only the signature of this function, not the next one.
+        if params.contains("&[u8]") || params.contains("&'a [u8]") {
+            return true;
+        }
+        if rest[..open].contains("\n") {
+            continue;
+        }
+    }
+    false
+}
+
 /// Where the application calls a reader: the first place outside the reader's
 /// own file, the tests and xtask that names its module. A fixture for a reader
 /// nothing calls is real work on code that does not run, which is why the
@@ -1622,6 +1652,17 @@ pub fn run(args: &[String]) -> i32 {
     }
     let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
     if let Some(which) = list {
+        if which == "readers" {
+            let files = tree(&root);
+            for reader in readers(&files) {
+                let where_ = match call_site(&files, &reader) {
+                    Some(here) => format!("on-path: {here}"),
+                    None => "off-path: no caller in the tree".to_string(),
+                };
+                println!("{reader}\t{where_}");
+            }
+            return 0;
+        }
         let sites = match which.as_str() {
             "castwrite" => &castwrite,
             "catchall" => &catchall,
