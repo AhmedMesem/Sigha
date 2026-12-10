@@ -114,3 +114,14 @@ fn a_scene_under_the_primitive_limit_still_reads() {
     let got = refusal(&j);
     assert!(got.starts_with("read 54241 triangles"), "{got}");
 }
+
+#[test]
+fn an_accessor_element_is_never_zero_wide() {
+    // The width is what a future gate divides by instead of multiplying and
+    // checking. Every arm is a literal, and a new arm that returned zero would
+    // turn that division into a division by zero: this fails first.
+    for want_type in ["VEC3", "SCALAR", "VEC2", "VEC4", ""] {
+        let n = gltf::accessor_width(want_type);
+        assert!(n == 1 || n == 3, "width of {want_type:?} is {n}");
+    }
+}
