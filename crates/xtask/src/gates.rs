@@ -1037,21 +1037,40 @@ mod pin_tests {
 
     #[test]
     fn an_unreadable_directory_is_counted_not_skipped() {
-        use std::os::unix::fs::PermissionsExt;
-        let base = std::env::temp_dir().join(format!("allow-unreadable-{}", std::process::id()));
-        let inner = base.join("crate-src");
-        std::fs::create_dir_all(&inner).expect("temp dir");
-        std::fs::write(inner.join("a.rs"), "fn f() {}\n").expect("temp file");
-        let mut perms = std::fs::metadata(&inner).expect("metadata").permissions();
-        perms.set_mode(0o000);
-        std::fs::set_permissions(&inner, perms).expect("chmod 000");
-        let (allows, unreadable) = allow_attributes_in(&[base.to_str().expect("utf8")]);
-        let mut restore = std::fs::metadata(&inner).expect("metadata").permissions();
-        restore.set_mode(0o755);
-        std::fs::set_permissions(&inner, restore).expect("chmod 755");
-        let _ = std::fs::remove_dir_all(&base);
-        assert!(allows.is_empty(), "an unreadable directory holds no allow attributes it can see");
-        assert_eq!(unreadable.len(), 1, "the scan has to say it could not read the directory: {unreadable:?}");
+        // The rule is the same on every host: a directory the scan cannot open
+        // is one entry in the unreadable list and no allow attributes, never a
+        // clean empty answer. How a host makes a directory unreadable differs,
+        // so the mechanism is behind cfg and the assertions are not.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let base = std::env::temp_dir().join(format!("allow-unreadable-{}", std::process::id()));
+            let inner = base.join("crate-src");
+            std::fs::create_dir_all(&inner).expect("temp dir");
+            std::fs::write(inner.join("a.rs"), "fn f() {}\n").expect("temp file");
+            let mut perms = std::fs::metadata(&inner).expect("metadata").permissions();
+            perms.set_mode(0o000);
+            std::fs::set_permissions(&inner, perms).expect("chmod 000");
+            let (allows, unreadable) = allow_attributes_in(&[base.to_str().expect("utf8")]);
+            let mut restore = std::fs::metadata(&inner).expect("metadata").permissions();
+            restore.set_mode(0o755);
+            std::fs::set_permissions(&inner, restore).expect("chmod 755");
+            let _ = std::fs::remove_dir_all(&base);
+            assert!(allows.is_empty(), "an unreadable directory holds no allow attributes it can see");
+            assert_eq!(unreadable.len(), 1, "the scan has to say it could not read the directory: {unreadable:?}");
+        }
+        // On a host whose permissions cannot be made to refuse a read, the same
+        // rule is checked on a directory that is not there: open fails, so the
+        // path is counted as unreadable rather than read as a crate with none.
+        #[cfg(not(unix))]
+        {
+            let gone = std::env::temp_dir()
+                .join(format!("allow-unreadable-absent-{}", std::process::id()))
+                .join("crate-src");
+            let (allows, unreadable) = allow_attributes_in(&[gone.to_str().expect("utf8")]);
+            assert!(allows.is_empty(), "a directory that cannot be opened holds no allow attributes");
+            assert_eq!(unreadable.len(), 1, "the scan has to say it could not open the directory: {unreadable:?}");
+        }
     }
 
     #[test]
