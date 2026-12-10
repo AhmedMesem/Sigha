@@ -218,6 +218,11 @@ pub(crate) const CLIPPY_PIN: usize = 620;
 /// still covers every crate, so nothing escapes; it just does not pretend the
 /// rule is universal. The four lints are pinned where they are denied, and the
 /// total keeps covering everything else.
+/// How many paths the exemption scan is allowed to fail to read. Zero is the
+/// measurement this tree is pinned at; raising it is a decision that has to be
+/// written in a commit, not a number that drifts.
+const UNREADABLE_PIN: usize = 0;
+
 const DENIED_IN: &[&str] = &[
     "crates/sigha-base/",
     "crates/sigha-formats/",
@@ -335,19 +340,36 @@ fn clippy_step(tree: &str) -> i32 {
     }
     // Exemptions after the sites and before the total. An allow is the one thing a
     // count of sites cannot see, so it gets its own number and its own message.
-    let allows = allow_attributes();
+    let (allows, unreadable) = allow_attributes();
     let mut module_lines: Vec<(String, usize)> =
         allows.iter().filter(|a| a.2).map(|a| (a.0.clone(), a.1)).collect();
     module_lines.sort();
     module_lines.dedup();
     let in_test = allows.iter().filter(|a| a.3).count();
     println!(
-        "xtask gates: [5b] {} module-level allow attributes, {} (file, lint) allow pairs: {} in test modules, {} in production code",
+        "xtask gates: [5b] {} module-level allow attributes, {} (file, lint) allow pairs: {} in test modules, {} in production code, {} paths unreadable",
         module_lines.len(),
         allows.len(),
         in_test,
-        allows.len() - in_test
+        allows.len() - in_test,
+        unreadable.len()
     );
+    // A directory or file this scan could not open is a gap in the count, not a
+    // crate with no exemptions: the two printed the same number before this, and
+    // a renamed crate would have read as a clean one. The count is pinned so that
+    // zero is a measurement and one is a named gap rather than a reader's
+    // inference. A genuinely absent directory is legitimate, and it is the pin
+    // that says so - lowered in a commit that states why, not silently absorbed.
+    if unreadable.len() != UNREADABLE_PIN {
+        for path in unreadable.iter().take(10) {
+            eprintln!("xtask gates: [5b] could not read {path}");
+        }
+        eprintln!(
+            "xtask gates: [5b] {} paths could not be read against a pin of {UNREADABLE_PIN}: an unreadable path is a gap in the exemption count, not a crate without exemptions",
+            unreadable.len()
+        );
+        return 1;
+    }
     // [5c] Two source-shape laws over the same tree, each printing the number of
     // sites it checked and the number that are not in its list: a narrowing cast
     // in a write path, and a catch-all arm that answers Ok/None for a shape it
@@ -900,7 +922,26 @@ pub fn run() -> i32 {
 
 #[cfg(test)]
 mod pin_tests {
-    use super::pin_check;
+    use super::{allow_attributes_in, pin_check};
+
+    #[test]
+    fn an_unreadable_directory_is_counted_not_skipped() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("allow-unreadable-{}", std::process::id()));
+        let inner = base.join("crate-src");
+        std::fs::create_dir_all(&inner).expect("temp dir");
+        std::fs::write(inner.join("a.rs"), "fn f() {}\n").expect("temp file");
+        let mut perms = std::fs::metadata(&inner).expect("metadata").permissions();
+        perms.set_mode(0o000);
+        std::fs::set_permissions(&inner, perms).expect("chmod 000");
+        let (allows, unreadable) = allow_attributes_in(&[base.to_str().expect("utf8")]);
+        let mut restore = std::fs::metadata(&inner).expect("metadata").permissions();
+        restore.set_mode(0o755);
+        std::fs::set_permissions(&inner, restore).expect("chmod 755");
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(allows.is_empty(), "an unreadable directory holds no allow attributes it can see");
+        assert_eq!(unreadable.len(), 1, "the scan has to say it could not read the directory: {unreadable:?}");
+    }
 
     #[test]
     fn the_pin_fails_in_both_directions() {
@@ -910,16 +951,33 @@ mod pin_tests {
     }
 }
 
+/// (file, line, module-level, inside a `#[cfg(test)]` module, lint), named so the
+/// two scans below do not each spell the tuple out.
+type AllowSite = (String, usize, bool, bool, &'static str);
+
 /// Every allow attribute under `DENIED_IN` that names one of the four lints, as
-/// (file, line, module-level, inside a `#[cfg(test)]` module, lint). Module-level
-/// is the `#![allow(...)]` form, the one that exempts everything below it in the
-/// file rather than one item.
-fn allow_attributes() -> Vec<(String, usize, bool, bool, &'static str)> {
+/// (file, line, module-level, inside a `#[cfg(test)]` module, lint), together with
+/// every directory or file the scan could not open. Module-level is the
+/// `#![allow(...)]` form, the one that exempts everything below it in the file
+/// rather than one item. The second list exists because a failed read used to be
+/// indistinguishable from a crate that has no exemptions.
+fn allow_attributes() -> (Vec<AllowSite>, Vec<String>) {
+    allow_attributes_in(DENIED_IN)
+}
+
+fn allow_attributes_in(roots: &[&str]) -> (Vec<AllowSite>, Vec<String>) {
     const LINTS: [&str; 4] = ["unwrap_used", "expect_used", "indexing_slicing", "panic"];
     let mut out = Vec::new();
-    let mut dirs: Vec<std::path::PathBuf> = DENIED_IN.iter().map(std::path::PathBuf::from).collect();
+    let mut unreadable = Vec::new();
+    let mut dirs: Vec<std::path::PathBuf> = roots.iter().map(std::path::PathBuf::from).collect();
     while let Some(dir) = dirs.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                unreadable.push(format!("{}: {e}", dir.display()));
+                continue;
+            }
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -929,7 +987,13 @@ fn allow_attributes() -> Vec<(String, usize, bool, bool, &'static str)> {
             if path.extension().and_then(|e| e.to_str()) != Some("rs") {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) => {
+                    unreadable.push(format!("{}: {e}", path.display()));
+                    continue;
+                }
+            };
             let shown = path.to_string_lossy().into_owned();
             let test_spans = test_module_spans(&text);
             for (i, line) in text.lines().enumerate() {
@@ -947,7 +1011,8 @@ fn allow_attributes() -> Vec<(String, usize, bool, bool, &'static str)> {
         }
     }
     out.sort();
-    out
+    unreadable.sort();
+    (out, unreadable)
 }
 
 /// The line ranges of `#[cfg(test)] mod` blocks. A test module is found by its
