@@ -276,7 +276,7 @@ pub fn decode_coarse_energy(
     let mut previous = [0i32; 2];
 
     for band in 0..bands {
-        for channel in 0..channels.min(2) {
+        for (channel, prev) in previous.iter_mut().enumerate().take(channels.min(2)) {
             let index = band + channel * bands;
             let remaining = symbols.bits_left();
             let qi = if remaining >= 15 {
@@ -292,12 +292,13 @@ pub fn decode_coarse_energy(
             let q = qi << ENERGY_FRACTION_BITS;
 
             let carried = energy[index].max(ENERGY_FLOOR << ENERGY_FRACTION_BITS);
-            let predicted = mul_q15(coef, carried) + previous[channel] + q;
+            let p = *prev + q;
+            let predicted = mul_q15(coef, carried) + p;
             energy[index] = predicted.clamp(
                 -(ENERGY_CEILING << ENERGY_FRACTION_BITS),
                 ENERGY_CEILING << ENERGY_FRACTION_BITS,
             );
-            previous[channel] += q - mul_q15(beta, q);
+            *prev += q - mul_q15(beta, q);
         }
     }
 }

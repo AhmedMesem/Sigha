@@ -116,13 +116,13 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         return Ok(out);
     }
 
-    for i in 0..trailing_ones {
+    for c in out.coeffs.iter_mut().take(trailing_ones) {
         let negative = rbsp.u(1)? == 1;
-        out.coeffs[i] = if negative { -1 } else { 1 };
+        *c = if negative { -1 } else { 1 };
     }
 
     let mut suffix_length: u32 = if total_coeff > 10 && trailing_ones < 3 { 1 } else { 0 };
-    for i in trailing_ones..total_coeff {
+    for (i, c) in out.coeffs.iter_mut().enumerate().take(total_coeff).skip(trailing_ones) {
         
         let mut level_prefix = 0u32;
         while rbsp.u(1)? == 0 {
@@ -136,18 +136,18 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         if i == trailing_ones && trailing_ones < 3 {
             level_code += 2;
         }
-        out.coeffs[i] = level_from_code(level_code);
+        *c = level_from_code(level_code);
         
-        if out.coeffs[i].unsigned_abs() > MAX_COEFF_LEVEL {
+        if c.unsigned_abs() > MAX_COEFF_LEVEL {
             return err(format!(
                 "h264: coefficient level {} is past the {MAX_COEFF_LEVEL} the transform can carry, so the stream is malformed",
-                out.coeffs[i]
+                c
             ));
         }
         if suffix_length == 0 {
             suffix_length = 1;
         }
-        if out.coeffs[i].unsigned_abs() > (3 << (suffix_length - 1)) && suffix_length < 6 {
+        if c.unsigned_abs() > (3 << (suffix_length - 1)) && suffix_length < 6 {
             suffix_length += 1;
         }
     }
@@ -196,7 +196,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
 
     let mut runs = [0usize; 16];
     let mut zeros_left = total_zeros;
-    for i in 0..total_coeff.saturating_sub(1) {
+    for r in runs.iter_mut().take(total_coeff.saturating_sub(1)) {
         let run = if zeros_left > 0 {
             let table: &[(u32, u8, u32)] = match zeros_left {
                 1 => &t::RB_ZL_1,
@@ -215,7 +215,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
             return err("h264: run_before exceeds the zeros left in the block");
         }
         zeros_left -= run;
-        runs[i] = run;
+        *r = run;
     }
     runs[total_coeff - 1] = zeros_left;
 

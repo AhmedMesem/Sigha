@@ -155,10 +155,11 @@ impl Dec {
         let mdb = r.read(if h.lsf { 8 } else { 9 }) as usize;
         r.read(if h.lsf { if nch == 1 { 1 } else { 2 } } else if nch == 1 { 5 } else { 3 });
         let mut scfsi = [[false; 4]; 2];
-        if !h.lsf { for c in 0..nch { for b in 0..4 { scfsi[c][b] = r.bit() == 1; } } }
+        if !h.lsf {
+            for row in scfsi.iter_mut().take(nch) { for s in row.iter_mut() { *s = r.bit() == 1; } }
+        }
         let mut gcs = vec![vec![Gc::default(); nch]; ngr];
-        for g in 0..ngr { for c in 0..nch {
-            let x = &mut gcs[g][c];
+        for row in gcs.iter_mut() { for x in row.iter_mut() {
             x.part23 = r.read(12) as usize; x.big_values = r.read(9) as usize; x.gg = r.read(8) as i32;
             x.sc_compress = r.read(if h.lsf { 9 } else { 4 });
             x.ws = r.bit() == 1;
@@ -275,13 +276,15 @@ impl Dec {
         if !h.lsf {
             let (s1, s2) = SCALE_FACTOR_SIZES[gc.sc_compress as usize];
             if short {
-                for sfb in 0..12 { for w in 0..3 { self.sf_short[g][c][sfb][w] = b.read(if sfb < 6 { s1 } else { s2 }) as usize; } }
+                for (sfb, row) in self.sf_short[g][c].iter_mut().take(12).enumerate() { for s in row.iter_mut() { *s = b.read(if sfb < 6 { s1 } else { s2 }) as usize; } }
                 self.sf_short[g][c][12] = [0; 3];
             } else {
                 const BANDS: [(usize, usize); 4] = [(0, 6), (6, 11), (11, 16), (16, 21)];
                 for (k, &(lo, hi)) in BANDS.iter().enumerate() {
                     if g == 1 && scfsi[k] { for s in lo..hi { self.sf_long[1][c][s] = self.sf_long[0][c][s]; } }
-                    else { for s in lo..hi { self.sf_long[g][c][s] = b.read(if s < 11 { s1 } else { s2 }) as usize; } }
+                    else {
+                        for (s, v) in self.sf_long[g][c].iter_mut().enumerate().take(hi).skip(lo) { *v = b.read(if s < 11 { s1 } else { s2 }) as usize; }
+                    }
                 }
                 self.sf_long[g][c][21] = 0;
             }
@@ -295,10 +298,10 @@ impl Dec {
             let mut vals = Vec::with_capacity(40);
             for p in 0..4 { for _ in 0..nsfb[p] { vals.push(b.read(slen[p as usize] as u32) as usize); } }
             if short {
-                for sfb in 0..12 { for w in 0..3 { self.sf_short[g][c][sfb][w] = *vals.get(sfb * 3 + w).unwrap_or(&0); } }
+                for (sfb, row) in self.sf_short[g][c].iter_mut().take(12).enumerate() { for (w, s) in row.iter_mut().enumerate() { *s = *vals.get(sfb * 3 + w).unwrap_or(&0); } }
                 self.sf_short[g][c][12] = [0; 3];
             } else {
-                for s in 0..21 { self.sf_long[g][c][s] = *vals.get(s).unwrap_or(&0); }
+                for (s, v) in self.sf_long[g][c].iter_mut().take(21).enumerate() { *v = *vals.get(s).unwrap_or(&0); }
                 self.sf_long[g][c][21] = 0;
             }
             

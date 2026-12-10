@@ -218,7 +218,7 @@ pub fn reconstruct_inter(
     }
     let mut ac_levels = [[[0i32; 16]; 4]; 3];
     if mb.cbp_chroma == 2 {
-        for plane in 1..3usize {
+        for (plane, levels) in ac_levels.iter_mut().enumerate().skip(1) {
             for by in 0..2 {
                 for bx in 0..2 {
                     let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
@@ -235,7 +235,7 @@ pub fn reconstruct_inter(
                     let n_c = n_c(left_n, top_n);
                     let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
                     counts.set(plane, ax, ay, ac.total_coeff as u8);
-                    ac_levels[plane][by * 2 + bx] = transform::inverse_scan_4x4_ac(&ac.coeffs);
+                    levels[by * 2 + bx] = transform::inverse_scan_4x4_ac(&ac.coeffs);
                 }
             }
         }

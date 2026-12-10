@@ -96,12 +96,12 @@ impl Frame {
         let mut top = [0i32; 8];
         let mut left = [0i32; 5];
         if have.top {
-            for i in 0..4 {
-                top[i] = self.sample(0, x + i, y - 1) as i32;
+            for (i, t) in top.iter_mut().take(4).enumerate() {
+                *t = self.sample(0, x + i, y - 1) as i32;
             }
             if top_right {
-                for i in 4..8 {
-                    top[i] = self.sample(0, x + i, y - 1) as i32;
+                for (i, t) in top.iter_mut().enumerate().skip(4) {
+                    *t = self.sample(0, x + i, y - 1) as i32;
                 }
             }
         }
@@ -127,16 +127,17 @@ impl Frame {
         have: super::intra::Neighbours,
     ) -> ([i32; 16], [i32; 16], i32) {
         
+        debug_assert!(size <= 16);
         let mut top = [0i32; 16];
         let mut left = [0i32; 16];
         if have.top {
-            for i in 0..size {
-                top[i] = self.sample(plane, x + i, y - 1) as i32;
+            for (i, t) in top.iter_mut().take(size).enumerate() {
+                *t = self.sample(plane, x + i, y - 1) as i32;
             }
         }
         if have.left {
-            for i in 0..size {
-                left[i] = self.sample(plane, x - 1, y + i) as i32;
+            for (i, l) in left.iter_mut().take(size).enumerate() {
+                *l = self.sample(plane, x - 1, y + i) as i32;
             }
         }
         let top_left = if have.top_left {

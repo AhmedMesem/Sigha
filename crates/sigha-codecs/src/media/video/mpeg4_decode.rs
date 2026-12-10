@@ -353,7 +353,7 @@ impl IntraFrame {
         let scaler_y = dc_scaler(quant, true);
         let scaler_c = dc_scaler(quant, false);
 
-        for blk in 0..6 {
+        for (blk, count) in coef_count.iter_mut().enumerate() {
             let luma = blk < 4;
             
             let (px, py, gw, gh) = if luma {
@@ -446,7 +446,7 @@ impl IntraFrame {
                         return err("mpeg4: coefficient run past the end of the block");
                     }
                     qf[scan[i]] = ev.level;
-                    coef_count[blk] += 1;
+                    *count += 1;
                     if std::env::var("M4V_COEF").is_ok() {
                         eprintln!("   mb=({},{}) blk{} scan={} natural={} level={} last={}", mx, my, blk, i, scan[i], ev.level, ev.last);
                     }

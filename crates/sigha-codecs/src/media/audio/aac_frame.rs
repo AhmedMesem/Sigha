@@ -52,8 +52,8 @@ pub fn write_sce(w: &mut BitWriter, bands: &Bands, plan: &FramePlan) -> Result<(
     w.put(max_sfb as u32, 6);
     w.put(0, 1); 
 
-    for b in 0..max_sfb {
-        let book = plan.bands[b].book;
+    for (b, band) in plan.bands.iter().enumerate().take(max_sfb) {
+        let book = band.book;
         if book > 11 {
             return err(format!("aac: band {b} names codebook {book}, which is not a codebook"));
         }
