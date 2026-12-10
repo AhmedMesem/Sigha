@@ -73,7 +73,7 @@ pub struct Site {
 }
 
 impl Site {
-    fn key(&self) -> String {
+    pub fn key(&self) -> String {
         if !self.label.is_empty() {
             return self.label.clone();
         }
