@@ -198,8 +198,8 @@ impl Residuals {
 
     /// One chroma DC block, in raster order: four coefficients, no scan.
     pub(crate) fn set_chroma_dc(&mut self, plane: usize, scan: &[i32]) {
-        for i in 0..4 {
-            self.chroma_dc[plane][i] = scan.get(i).copied().unwrap_or(0);
+        for (i, v) in self.chroma_dc[plane].iter_mut().enumerate() {
+            *v = scan.get(i).copied().unwrap_or(0);
         }
     }
 
@@ -239,7 +239,7 @@ pub fn parse_residuals_cavlc(
             out.luma_dc = transform::inverse_scan_4x4(&dc_raw);
 
             if luma_cbp != 0 {
-                for blk in 0..16 {
+                for (blk, slot) in out.luma_ac.iter_mut().enumerate() {
                     let (bx, by) = luma4x4_position(blk);
                     let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
                     let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
@@ -247,12 +247,12 @@ pub fn parse_residuals_cavlc(
                     let n_c = n_c(left_n, top_n);
                     let ac = cavlc::residual_block(rbsp, BlockKind::LumaAc, n_c)?;
                     counts.set(0, ax, ay, ac.total_coeff as u8);
-                    out.luma_ac[blk] = transform::inverse_scan_4x4_ac(&ac.coeffs);
+                    *slot = transform::inverse_scan_4x4_ac(&ac.coeffs);
                 }
             }
         }
         MbKind::Intra4x4 => {
-            for blk in 0..16 {
+            for (blk, slot) in out.luma_ac.iter_mut().enumerate() {
                 let (bx, by) = luma4x4_position(blk);
                 let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
                 let left_n = if bx > 0 || slice.left(mb_x, mb_y) { counts.get(0, ax - 1, ay) } else { None };
@@ -261,7 +261,7 @@ pub fn parse_residuals_cavlc(
                     let n_c = n_c(left_n, top_n);
                     let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
                     counts.set(0, ax, ay, decoded.total_coeff as u8);
-                    out.luma_ac[blk] = transform::inverse_scan_4x4(&decoded.coeffs);
+                    *slot = transform::inverse_scan_4x4(&decoded.coeffs);
                 }
             }
         }
@@ -349,12 +349,12 @@ pub fn reconstruct_intra(
             transform::hadamard_luma_dc(&mut dc_levels);
             transform::scale_dc(&mut dc_levels, qp, scaling_intra[0], 6);
 
-            for blk in 0..16 {
+            for (blk, ac) in residuals.luma_ac.iter().enumerate() {
                 let (bx, by) = luma4x4_position(blk);
                 {
                     let mut block = [0i32; 16];
                     if luma_cbp != 0 {
-                        block = residuals.luma_ac[blk];
+                        block = *ac;
                     }
                     block[0] = dc_levels[by * 4 + bx];
                     transform::dequantise_ac(&mut block, qp, &scaling_intra);

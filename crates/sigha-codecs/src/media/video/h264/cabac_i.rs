@@ -198,7 +198,7 @@ impl<'a> CabacI<'a> {
             // neighbouring blocks' modes are DC, so the modes have to be kept
             // as they are read. Reading every flag at one fixed context is
             // right only for the first macroblock, where no neighbour exists.
-            for blk in 0..16 {
+            for (blk, m) in modes.iter_mut().enumerate() {
                 let (left, top) = self.r.intra4x4_neighbours(mbx, mby, blk);
                 // Equation 8-39: the prediction is the smaller of the two
                 // neighbour modes, and DC when either neighbour is missing.
@@ -232,7 +232,7 @@ impl<'a> CabacI<'a> {
                     (if rem < pred { rem } else { rem + 1 }, rem)
                 };
                 self.r.set_pred4x4(mbx, mby, blk, mode);
-                modes[blk] = raw;
+                *m = raw;
             }
         }
         let cinc = self.chroma_pred_inc(mbx, mby);

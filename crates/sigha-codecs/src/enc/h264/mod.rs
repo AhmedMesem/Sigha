@@ -1018,8 +1018,7 @@ impl Encoder {
 
         if plan.chroma_cbp > 0 {
             
-            for plane in 0..2usize {
-                let dc = &plan.chroma_dc[plane];
+            for dc in plan.chroma_dc.iter() {
                 let mut scan = [0i32; 16];
                 for i in 0..4 {
                     scan[i] = dc[i];
@@ -1075,8 +1074,7 @@ impl Encoder {
         }
 
         if plan.chroma_cbp > 0 {
-            for plane in 0..2usize {
-                let dc = &plan.chroma_dc[plane];
+            for dc in plan.chroma_dc.iter() {
                 let mut scan = [0i32; 16];
                 for i in 0..4 {
                     scan[i] = dc[i];
@@ -1117,10 +1115,10 @@ impl Encoder {
                 self.recon.set_sample(0, px + x, py + y, plan.recon_luma[y * 16 + x] as u8);
             }
         }
-        for plane in 0..2usize {
+        for (plane, ch) in plan.recon_chroma.iter().enumerate() {
             for y in 0..8 {
                 for x in 0..8 {
-                    self.recon.set_sample(plane + 1, cx + x, cy + y, plan.recon_chroma[plane][y * 8 + x] as u8);
+                    self.recon.set_sample(plane + 1, cx + x, cy + y, ch[y * 8 + x] as u8);
                 }
             }
         }
@@ -1193,8 +1191,8 @@ fn plan_sad(src: &Frame, mb_x: usize, mb_y: usize, luma: &[i32; 256], chroma: &[
     let (px, py) = (mb_x * 16, mb_y * 16);
     let (cx, cy) = (mb_x * 8, mb_y * 8);
     let mut sad = sad_block(src, 0, px, py, luma, 16, 16);
-    for plane in 0..2usize {
-        sad += 4 * sad_block(src, plane + 1, cx, cy, &chroma[plane], 8, 8);
+    for (plane, ch) in chroma.iter().enumerate() {
+        sad += 4 * sad_block(src, plane + 1, cx, cy, ch, 8, 8);
     }
     sad
 }

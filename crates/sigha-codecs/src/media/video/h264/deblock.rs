@@ -389,10 +389,9 @@ pub fn filter_picture(
 
     let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     let mut chroma_qp = vec![0i32; needed];
-    for plane in 0..2usize {
+    for (plane, &off) in params.chroma_qp_offset.iter().enumerate() {
         for addr in 0..needed {
-            chroma_qp[addr] =
-                super::transform::chroma_qp(qp[addr], params.chroma_qp_offset[plane]);
+            chroma_qp[addr] = super::transform::chroma_qp(qp[addr], off);
         }
         let mut p = Plane {
             data: if plane == 0 { &mut *u } else { &mut *v },
