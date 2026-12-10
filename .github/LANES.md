@@ -10,10 +10,61 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-10 | ci | `.github/workflows/verify.yml` |
 | 2026-12-10 | notice | `NOTICE`, `crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs`, `tests/data-table-provenance.tsv`, `tests/no_third_party_code.rs`, `README.md` |
 | 2026-12-10 | execution | `crates/sigha-codecs/src/media/video/h264/cabac_init.rs`, `crates/sigha-codecs/src/media/video/h264/cabac_res.rs`, `crates/sigha-codecs/tests/h264_terminate_ctx.rs` |
+| 2026-12-10 | libraries | `crates/sigha-base/` |
+| 2026-12-10 | formats | `crates/sigha-formats/` |
+| 2026-12-10 | pdf-text | `src/lib.rs`, `src/pdf_read.rs`, `src/pdf_write.rs`, `src/pdf_text.rs`, `tests/pdf_text_reads_back_as_itself.rs`, `tests/pdf_keeps_a_paragraph_hard_break.rs`, `tests/pdf_text_loss_is_counted.rs`, `fixtures/pdf/`, `fixtures/pdf-tables/` |
+| 2026-12-10 | video | `src/video.rs`, `crates/sigha-codecs/src/media/video/`, `crates/sigha-codecs/tests/h264_multiref.rs`, `fixtures/h264/`, `.gitattributes` |
+| 2026-12-10 | fuzz | `tests/fuzz/`, `fixtures/jbig2/`, `tests/jbig2_generic_streams.rs` |
+| 2026-12-10 | ui | `src/wui/`, `src/gfx_cpu.rs` |
+| 2026-12-10 | matrix | `src/matrix.rs`, `src/route_tests.rs` |
+| 2026-12-10 | arm-bench | `crates/sigha-codecs/benches/`, `crates/sigha-codecs/build.rs`, `crates/sigha-codecs/src/ocr.rs`, `crates/sigha-codecs/Cargo.toml`, `.github/workflows/macos.yml` |
+| 2026-12-10 | gate | `crates/xtask/src/` |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
 
-The `Lane:` trailer in a commit names a lane here. A commit whose trailer is not
-in this file, or whose paths belong to another lane's row, is a claim with
-nothing behind it, and `git log --name-only` over one night shows the same split.
+A lane exists here from the moment it has paths and a queued patch. A lane that
+exists only in a proposal has no row, because there is nothing for it to
+collide with yet.
+
+## What the check reads
+
+The `Lane:` trailer in a commit names a lane here, **exactly as this table
+spells it**: `Lane: ci`, `Lane: formats`, `Lane: pdf-text`. Not a suffix, not a
+variant, and the check does not accept both spellings - a loose match on an
+ownership column is worse than no check at all.
+
+A commit whose trailer is not in this file, or whose paths belong to another
+lane's row, is a claim with nothing behind it, and `git log --name-only` over
+one night shows the same split.
+
+## Shared paths
+
+A path in two rows is expected and it is not a collision. The row names the
+owner of record; the other lane is a consumer. Two rules make that decidable:
+
+- **Add-only.** A lane may add its own line or its own section to a file it
+  does not own - a `mod` declaration, a paragraph, a row in a table. It may not
+  reorder, reformat or edit a line it did not write. An addition is fine; an
+  edit is a collision, and that is the distinction the check flags.
+- **A shared crate is an area.** A lane adopting a shared stage names the area
+  row of the path it edits, not the row of the feature it serves. Adopting the
+  shared bit reader names `libraries`, because that is where the change is.
+
+When one patch touches a shared crate and one consumer of it, the `Lane:`
+trailer names the shared crate's area and the commit body names the consumer.
+There is no multi-lane trailer: a comma-separated value would either fail the
+row match or start matching loosely, and a check that matches loosely is a line
+scan with better manners.
+
+## Two things a commit says about where it came from
+
+- `Base:` names a commit in the **shared** history - a commit on `main` or an
+  ancestor of it. Never a sha that exists only in one lane's clone: the check
+  asks whether the named commit is an ancestor of the branch, and a private sha
+  is not an object in anyone else's repository, which reads as an error and
+  never as a pass.
+- A claim about the remote tip is made with `git ls-remote <the github url>
+  main`, or after a fetch, and never with `ls-remote origin` in a tree whose
+  `remote.origin.url` has not been printed in the same run. A check that cannot
+  tell whether it looked at the right thing will pass on the wrong one.
