@@ -76,3 +76,27 @@ src/webp/lossy.rs|checked|.checked_add(table)	witness: the operands come from th
 src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {	witness: the operands come from the file; the witness must be an input that makes it return None
 src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 src/webp/lossy.rs|cmp|while self.range < 128 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
+
+# --- matched against the axioms on lane/burhan-limits, read from
+# `cargo run -p burhan --example axioms`: 15 trusted, 8 derived, 15 about division.
+# Only the rows that changed status are repeated here.
+crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	certified: this is exactly sigha_limits::rgba_bytes on lane/burhan-limits, and the second property certifies it under (w*h)*4 <= 320_000_000 with picture_fits_budget
+crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	missing axiom: per_pixel <= 4 at every call site, so the rgba_bytes certificate covers it. Without that bound the third factor can leave u64 even when w*h fits
+crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: the divisor is the literal 1<<32, and zero_le/lit_le give 0 < 1<<32, so checked_div cannot see a zero divisor
+crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: same literal divisor as the row above
+src/pdf_raster.rs|checked|.checked_mul(h as u64)	provable with an extended certificate: (w as u64) * (h as u64) widens both operands at the site, so it is sigha_limits::render_rgb_bytes' first step. The 3 that follows needs the budget hypothesis (w*h)*3 <= MAX_RENDER_BYTES; the certificate today covers 4 per pixel, not 3
+src/pdf_raster.rs|checked|.checked_mul(ph as u64)	provable with an extended certificate: same shape as the row above, at the second budget check
+src/pdf_raster.rs|checked|.and_then(|n| n.checked_mul(3))	provable with an extended certificate: the third factor of render_rgb_bytes; the certificate for 3 per pixel does not exist yet
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(84))	witness (demoted): the addend is a literal, but `a`'s bound is established earlier in the function; reading it is a chain, not an axiom
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(u32::from(c - b )))	witness (demoted): same: `a`'s bound comes from earlier arithmetic
+crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	witness (demoted): the operand's bound is not at the site
+src/font_layout.rs|checked|.checked_mul(class2_count as usize)	witness (demoted): one operand is widened at the site, the other is not; the product's bound needs both
+src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	witness (demoted): same, and the addend's bound is separate again
+src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	witness (demoted): both bounds come from the directory walk; a chain
+src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	witness (demoted): i is bounded by the entry count read earlier; a chain
+src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	witness (demoted): same as the row above
+src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	witness (demoted): the receiver's bound is the buffer offset, established earlier
+src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	witness (demoted): same, and the unwrap_or makes the guard a clamp rather than a refusal
+src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	chain: base <= d.len() is established by the caller's bounds check at line 115 (a value read from the entry is compared against d.len() before base is used); the subtraction is safe because of that check, not because of an axiom
+src/pdf_raster.rs|checked|.checked_sub(1)	witness: the value is a count that the caller guarantees is at least 1; nothing in the function says so, so the witness must be the input where it is exactly 1
+crates/sigha-text/src/font.rs|checked|let i = if gid < n { gid } else { n.checked_sub(1)? };	chain: the guard is the `gid < n` test on the same line; n >= 1 follows from the branch being taken only when n > gid >= 0, which is a chain through the comparison
