@@ -60,30 +60,6 @@ jobs:
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
 
-      # The one system tool the suite and the gate read, installed from an index this
-      # step refreshes first. A hosted runner can come up with an empty index, and an
-      # `apt-get install` with no `apt-get update` in front of it then fails with
-      # "E: Unable to locate package", exit code 100 - a missing index reads exactly
-      # like a missing package.
-      #
-      # `pdftotext` is the tool: a test on the Arabic text row takes its oracle from
-      # it, and it fails rather than skipping when the program is absent, so the
-      # root-crate tests need poppler-utils on the runner before they can be green
-      # there. It prints its version, so a future failure here can be attributed to
-      # the tool rather than to the code that reads it.
-      - name: the system tool the suite and the gate need
-        run: |
-          set -euo pipefail
-          # No -qq on the update: the quiet flag hid the only line that said the index
-          # was empty, and the install then read as "no such package" on an image where
-          # the package installs. The update's own exit code fails the step now, the
-          # fetch is retried, and the version is printed below so the log says what ran.
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 poppler-utils
-          command -v pdftotext
-          pdftotext -v 2>&1 | head -2 || true
-
-
       # The gate every push to main goes through, run here so it cannot be forgotten.
       # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
       # reproduced by `cargo xtask clippy-sites` and by nothing else, and a hand-written
