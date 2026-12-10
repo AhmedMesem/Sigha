@@ -58,6 +58,7 @@ src/pdf_read.rs:726
 src/pdf_read.rs:761
 src/pdf_read.rs:818
 src/pdf_text.rs:933
+src/rtf_table_tests.rs:29
 src/wui/demo.rs:1029
 src/wui/demo.rs:1413
 src/wui/demo.rs:1428
@@ -66,3 +67,4 @@ src/wui/demo.rs:3495
 src/wui/demo.rs:370
 src/wui/demo.rs:376
 src/wui/demo.rs:581
+src/xlsx_roundtrip_tests.rs:35
