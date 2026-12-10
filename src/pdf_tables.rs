@@ -350,8 +350,16 @@ fn regions(rules: &[Rule], tol: f32, band_max: f32) -> Vec<(f32, f32, f32, f32)>
         });
         if !sided { i += 1; continue; }
         match out.last_mut() {
-            Some(r) if (r.2 - x0).abs() <= tol && (r.3 - x1).abs() <= tol && (r.1 - a.0).abs() <= tol => {
+            Some(r) if (r.1 - a.0).abs() <= tol && r.3.min(x1) - r.2.max(x0) > tol => {
+                // Bands that touch are one grid, and the grid is where both of them
+                // are, not the union: a band can be widened by a rule it shares with
+                // something else on the page (a form's frame runs along the top of
+                // the first row), and a union would put the grid's edge outside its
+                // own first row, which then fails to close and is dropped with the
+                // text in it.
                 r.1 = b.0;
+                r.2 = r.2.max(x0);
+                r.3 = r.3.min(x1);
             }
             _ => out.push((a.0, b.0, x0, x1)),
         }
@@ -608,12 +616,28 @@ fn build_sheet(
 ) -> Result<Option<(Sheet, Geom)>, String> {
     let (top, bottom, left, right) = region;
 
+    // A row edge is a rule that closes at least one column, not only one that runs
+    // the whole width. A cell spanning two rows is drawn exactly as a rule that
+    // stops at the spanning cell's edge, so asking for full width throws that edge
+    // away: the two rows then arrive as one band and their text is stacked in a
+    // single cell instead of being joined into one.
+    let mut vxs: Vec<f32> = cluster(
+        rules.iter().filter(|r| !r.horizontal).map(|r| r.at).collect(),
+        tol,
+    )
+    .into_iter()
+    .filter(|x| *x >= left - tol && *x <= right + tol)
+    .collect();
+    vxs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let mut ys: Vec<f32> = cluster(
         rules.iter().filter(|r| r.horizontal).map(|r| r.at).collect(),
         tol,
     )
     .into_iter()
-    .filter(|y| covered(rules, true, *y, left, right, tol))
+    .filter(|y| {
+        covered(rules, true, *y, left, right, tol)
+            || vxs.windows(2).any(|w| covered(rules, true, *y, w[0], w[1], tol))
+    })
     .collect();
     let bands: Vec<(f32, f32)> = ys.windows(2).map(|w| (w[0], w[1])).collect();
     let mut xs: Vec<f32> = cluster(
