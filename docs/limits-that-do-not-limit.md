@@ -56,6 +56,59 @@ is 50,331,648 bytes for a two megabyte file. With the comparison removed the fil
 is read as a page: "an array of 1000001 items was read as 1 page(s)".
 
 ## 3. A vp8l header - the check that refuses is the one below it
+site that carries the number is not the site that refuses, the number in the
+name is a description of an intention, and the real ceiling is whatever the site
+that answers happens to allow - including nothing at all.
+
+The question to ask of every row here, and of the next one found: **does the
+guard that actually refuses carry the same number?** If it does not, two numbers
+govern one path, and which one wins is decided by the order the code happens to
+run in. That is the fragile case, not the duplicated constant.
+
+| limit | written at | refuses | permits | the guard that decides, and its number | witness |
+| --- | --- | --- | --- | --- | --- |
+| `MAX_STREAM` for ASCII85 | `crates/sigha-formats/src/pdf.rs:1489`, at the top of the loop | only when a byte follows the boundary | `MAX_STREAM + 4` for a stream that ends there | `:1274`, after every filter - the same sixty four megabytes | `tests/pdf_ascii85_stream_budget.rs` |
+| `MAX_PIXELS` for a vp8l header | `src/webp/lossless.rs:37`, in `decode` | never: the file is refused anyway | 80,000,000 pixels | `:72`, the identical check at the top of `stream` - the same number | `tests/vp8l_declared_size_budget.rs` |
+
+## 1. ASCII85 - the check runs before the append, not after it
+
+```rust
+// pdf.rs:1489
+for &c in data {
+    if out.len() > MAX_STREAM { return Err(..); }
+    match c { b'z' => out.extend_from_slice(&[0, 0, 0, 0]), .. }
+}
+```
+
+The comparison happens at the top of each turn and the append happens after it,
+so the buffer is allowed to stand exactly at the ceiling when a `z` arrives and
+leave the loop four bytes past it. Measured, on a stream of 16,777,217 `z`
+groups with no terminator: `ascii_85` returns 67,108,868 bytes with no error, and
+`decode_stream`'s check at `:1274` is what refuses - so the sentence the user
+gets is the right one and the guard that wrote it is the second copy of the
+number, not the ASCII85 arm.
+
+The defect is small and it is still a defect: the arm's ceiling is named
+`MAX_STREAM` and permits `MAX_STREAM + 4`. It is also the only arm in that match
+block shaped this way. `run_length`, twenty lines above it at `:1437`, asks
+before it writes:
+
+```rust
+if out.len().saturating_add(run) > limit { return Err(..); }
+for _ in 0..run { out.push(b); }
+```
+
+so the fix is one line moved - the check after the append rather than before it,
+or `out.len() + 4 > MAX_STREAM` before the `z`. Not done here: the queue comes
+first, and the ceiling holds anyway through `:1274`.
+
+Why it is not a memory finding: `z` turns one byte into four, so the buffer
+cannot outrun its input by more than four times, and the in-loop check stops a
+payload that continues past the boundary on the very next byte. The only stream
+that reaches the far side of the loop is one that stops dead on the boundary,
+which is what a truncated file looks like.
+
+## 2. A vp8l header - the check that refuses is the one below it
 
 `src/webp/lossless.rs:37` and `:72` are the same comparison on the same two
 numbers, because `decode` parses the header and hands `stream` its own width and
@@ -72,3 +125,16 @@ caller, and a squashfs image's block size was the inflate's cap with only "not
 zero and a power of two" in front of it. A cap that comes from the file is worse
 than one that is merely too large: a too-large constant is wrong in one place and
 can be measured, while a cap read from the document is different for every file.
+refused by `:72` either way. Taking both out decodes it: 320,077,824 bytes of
+rgba for a 28-byte file.
+
+So `:37` is a guard that speaks: it exists so the top-level case can say "the
+header claims" instead of "a sub-image". Both sites carry the same number today,
+which is the only reason this row is second and not first - the day one of them
+moves, a well-formed file is refused by a check nobody edited.
+
+## What is not a row here
+
+`run_length` (`:1437`), `LZWDecode` (`:1253`) and the Flate arm (`:1236`) all
+carry the same ceiling and all refuse inside themselves, before the buffer
+exists. They are what the ASCII85 arm is being compared against.
