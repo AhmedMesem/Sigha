@@ -72,3 +72,30 @@ fn unproved_function_is_not_certified() {
     assert!(certify_no_overflow(&e, &pre, &proofs).is_err());
     assert_eq!(eval_u64(&e, &HashMap::from([("x".into(), K as u64)])), None); // and it really overflows
 }
+
+#[test]
+fn the_byte_count_the_kernel_proves_is_the_one_the_tree_calls() {
+    // The certificate is about the real function, not a copy of its shape: the
+    // term the kernel checked and `sigha_limits::rgba_bytes` are compared here.
+    let (pre, proofs, expr) = prove_rgba_bytes().expect("kernel accepts every step");
+    assert_eq!(expr, rgba_bytes(Expr::var("w"), Expr::var("h")));
+    let cert = certify_no_overflow(&expr, &pre, &proofs).expect("certificate");
+    assert_eq!(cert.nodes_checked, 2);
+    let mut hs: Vec<(u32, u32)> =
+        vec![(0, 0), (1, 1), (1, 4), (8192, 8192), (8000, 8000), (u32::MAX, 2), (u32::MAX, u32::MAX)];
+    let mut s = 0x9E3779B97F4A7C15u64;
+    for _ in 0..2000 {
+        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+        hs.push(((s >> 32) as u32, s as u32));
+    }
+    for (w, h) in hs {
+        let real = sigha_limits::rgba_bytes(w, h);
+        let term = eval_u64(&expr, &HashMap::from([("w".into(), w as u64), ("h".into(), h as u64)]));
+        assert_eq!(real, term, "w = {w}, h = {h}");
+        if let Some(v) = real {
+            assert_eq!(v as u128, w as u128 * h as u128 * 4);
+        }
+    }
+    // the budget the third hypothesis names is the one check_pixels enforces
+    assert_eq!(sigha_limits::MAX_PIXELS * 4, 320_000_000);
+}

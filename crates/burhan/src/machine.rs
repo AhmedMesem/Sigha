@@ -4,6 +4,7 @@
 //! (the real code) and at `Expr` (the term the kernel reasons about).
 use crate::kernel::*;
 use crate::order;
+use crate::peano;
 use std::collections::HashMap;
 
 pub const MAX: u128 = u64::MAX as u128;
@@ -16,6 +17,11 @@ impl Arith for Expr { fn lit(n: u64) -> Expr { Expr::Lit(n as u128) } }
 
 /// The function under proof, written once.
 pub fn double_plus_one<T: Arith>(x: T) -> T { T::lit(2) * x + T::lit(1) }
+
+/// The multiplication `sigha_limits::rgba_bytes` performs, written once and
+/// run at u64 (the real function's arithmetic) and at `Expr` (the term the
+/// kernel proves things about).
+pub fn rgba_bytes<T: Arith>(w: T, h: T) -> T { w * h * T::lit(4) }
 
 /// Unbounded evaluation (the meaning the kernel proves things about).
 pub fn eval_math(e: &Expr, env: &HashMap<String, u128>) -> Option<u128> {
@@ -109,4 +115,40 @@ pub fn prove_double_plus_one(bound: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr),
     let s2 = order::le_congr_right(&s2, &eval_lit(Op::Add, 2 * bound, 1)?)?;
     let n2 = order::le_trans(&s2, &order::lit_le(2 * bound + 1, MAX)?)?;
     Ok((vec![hyp], vec![n1, n2], two * x + one))
+}
+
+/// The proof that the byte count of a `w` x `h` RGBA8 raster cannot leave u64,
+/// under the precondition the tree actually establishes.
+///
+/// `util::check_pixels` refuses a picture whose pixel count is over
+/// `sigha_limits::MAX_PIXELS` (80_000_000), so on the path that allocates,
+/// `w*h*4 <= 320_000_000`. That is the third hypothesis. The first two are the
+/// type: `w` and `h` are `u32`, so each is at most 4_294_967_295.
+///
+/// Node `w*h` needs no budget at all: the largest product the type allows is
+/// 18_446_744_065_119_617_025, which is 8_589_934_590 below u64::MAX.
+pub fn prove_rgba_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
+    let (w, h) = (Expr::var("w"), Expr::var("h"));
+    let (kw, kh, kb) = (Expr::var("kw"), Expr::var("kh"), Expr::var("kb"));
+    let u32max = u32::MAX as u128; // 4_294_967_295
+    let budget: u128 = (sigha_limits::MAX_PIXELS * 4) as u128; // 320_000_000, what check_pixels allows
+    let pre = vec![
+        Prop::Le(w.clone(), Expr::lit(u32max), kw),
+        Prop::Le(h.clone(), Expr::lit(u32max), kh),
+        Prop::Le(Expr::Mul(Box::new(w.clone() * h.clone()), Box::new(Expr::lit(4))), Expr::lit(budget), kb),
+    ];
+    let (hw, hh) = (assume(pre[0].clone()), assume(pre[1].clone()));
+    let cap = Expr::lit(u32max);
+
+    // node 1: w * h <= u32::MAX * u32::MAX <= u64::MAX, no budget needed
+    let a1 = order::le_congr_left(&peano::mul_comm_at(&w, &h)?, &order::mul_le_left(&hw, &h)?)?; // w*h <= h*W
+    let a2 = order::le_congr_left(&peano::mul_comm_at(&h, &cap)?, &order::mul_le_left(&hh, &cap)?)?; // h*W <= W*H
+    let a3 = order::le_trans(&a1, &a2)?; // w*h <= W*H
+    let a4 = order::le_congr_right(&a3, &eval_lit(Op::Mul, u32max, u32max)?)?; // right side is the numeral
+    let n1 = order::le_trans(&a4, &order::lit_le(u32max * u32max, MAX)?)?;
+
+    // node 2: (w*h)*4 <= 320_000_000 <= u64::MAX, by the budget the gate enforces
+    let n2 = order::le_trans(&assume(pre[2].clone()), &order::lit_le(budget, MAX)?)?;
+
+    Ok((pre, vec![n1, n2], rgba_bytes(w, h)))
 }
