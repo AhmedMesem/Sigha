@@ -77,11 +77,6 @@ sigha-net = { path = "crates/sigha-net" }
 sigha-ipc = { path = "crates/sigha-ipc" }
 sigha-raster = { path = "crates/sigha-raster" }
 
-[dev-dependencies]
-# The renderer tests drive the window's own rasterizers, which now live in lawha.
-# A cycle through dev-dependencies is allowed, and nothing shipped sees this.
-lawha = { path = "crates/lawha" }
-
 [profile.release]
 opt-level = 2
 panic = "unwind"
