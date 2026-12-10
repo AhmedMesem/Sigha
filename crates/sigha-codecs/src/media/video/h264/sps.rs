@@ -1,5 +1,6 @@
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
+use crate::media::video::h264::transform;
 
 #[derive(Debug, Clone)]
 pub struct Sps {
@@ -29,6 +30,9 @@ pub struct Sps {
     /// and a note about an assumption has to know which of them was missing.
     pub has_video_signal_type: bool,
     pub has_vui_colour: bool,
+    /// The lists this sequence states, when it states any. A picture parameter
+    /// set that leaves a list out inherits the one here (7.4.1.2.1.1).
+    pub scaling: Option<transform::Scaling>,
 }
 
 impl Sps {
@@ -70,6 +74,7 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let id = r.ue()?;
     
     let extended = matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135);
+    let mut scaling: Option<transform::Scaling> = None;
     if extended {
         let chroma_format_idc = r.ue()?;
         if chroma_format_idc != 1 {
@@ -87,9 +92,22 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
             ));
         }
         let _qpprime_y_zero_transform_bypass = r.flag()?;
-        let scaling = r.flag()?;
-        if scaling {
-            return err("h264: a sequence scaling matrix is present, and this build does not apply scaling lists yet");
+        // A 4:2:0 sequence states eight lists: the six 4x4 ones and the two
+        // 8x8 luma ones. 4:4:4 would make it twelve, and this build refuses
+        // that chroma format above, so the count is fixed here rather than
+        // read from a field the parser has already rejected.
+        if r.flag()? {
+            let mut lists = transform::Scaling::FLAT;
+            for i in 0..8 {
+                if r.flag()? {
+                    if i < 6 {
+                        transform::parse_scaling_list(&mut r, 16, &mut lists.list4[i])?;
+                    } else {
+                        transform::parse_scaling_list(&mut r, 64, &mut lists.list8[i - 6])?;
+                    }
+                }
+            }
+            scaling = Some(lists);
         }
     }
     
@@ -174,6 +192,6 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         offset_for_top_to_bottom_field, offsets_for_ref_frame, max_num_ref_frames,
         gaps_in_frame_num_allowed, pic_width_in_mbs, pic_height_in_map_units,
         direct_8x8_inference, crop, matrix_coefficients, full_range, has_video_signal_type,
-        has_vui_colour,
+        has_vui_colour, scaling,
     })
 }

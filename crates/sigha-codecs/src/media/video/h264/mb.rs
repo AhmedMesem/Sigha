@@ -185,7 +185,7 @@ fn sub_partitions(sub_mb_type: u8) -> Option<usize> {
     }
 }
 
-pub fn parse_i(rbsp: &mut Rbsp, chroma_array_type: u32) -> Result<Macroblock> {
+pub fn parse_i(rbsp: &mut Rbsp, chroma_array_type: u32, transform_8x8_mode: bool) -> Result<Macroblock> {
     let mb_type = rbsp.ue()?;
     
     if mb_type == 25 {
@@ -197,10 +197,15 @@ pub fn parse_i(rbsp: &mut Rbsp, chroma_array_type: u32) -> Result<Macroblock> {
             mb_type
         ));
     }
-    parse_i_body(rbsp, mb_type, chroma_array_type)
+    parse_i_body(rbsp, mb_type, chroma_array_type, transform_8x8_mode)
 }
 
-fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result<Macroblock> {
+fn parse_i_body(
+    rbsp: &mut Rbsp,
+    mb_type: u32,
+    chroma_array_type: u32,
+    transform_8x8_mode: bool,
+) -> Result<Macroblock> {
     if mb_type == 25 {
         return err(i_pcm_refused());
     }
@@ -210,7 +215,17 @@ fn parse_i_body(rbsp: &mut Rbsp, mb_type: u32, chroma_array_type: u32) -> Result
 
     let mut intra4x4_modes = Vec::new();
     let (kind, chroma_pred_mode, cbp_luma, cbp_chroma) = if mb_type == 0 {
-        
+        // transform_size_8x8_flag comes before the prediction modes, because
+        // it decides how many of them there are: an 8x8 luma transform states
+        // four 8x8 modes and a 4x4 one states sixteen 4x4 modes. Reading it
+        // late would read the modes out of step, so it is read here, and a
+        // macroblock that sets it is refused at the bit that says so rather
+        // than three syntax elements later.
+        if transform_8x8_mode && rbsp.flag()? {
+            return err(
+                "h264: this macroblock codes an 8x8 luma transform (transform_size_8x8_flag is 1), and this build reconstructs the 4x4 transform only",
+            );
+        }
         for _ in 0..16 {
             let prev_flag = rbsp.flag()?;
             let mode = if prev_flag {
@@ -265,10 +280,13 @@ pub fn parse_p(
     }
     
     if mb_type == 5 {
-        return parse_i_body(rbsp, 0, chroma_array_type);
+        return parse_i_body(rbsp, 0, chroma_array_type, false);
     }
     if (6..=30).contains(&mb_type) {
-        return parse_i_body(rbsp, mb_type - 5, chroma_array_type);
+        // A P picture whose parameter set allows the 8x8 transform is refused
+        // before its macroblocks are read (pps::check_supported), so the flag
+        // is known to be clear here.
+        return parse_i_body(rbsp, mb_type - 5, chroma_array_type, false);
     }
     let partition = match p_mb_type(mb_type) {
         Some(p) => p,

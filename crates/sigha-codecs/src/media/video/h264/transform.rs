@@ -1,4 +1,52 @@
+use super::nal::Rbsp;
+use crate::media::util::Result;
+
 pub const FLAT_4X4_16: [i32; 16] = [16; 16];
+
+/// The scaling lists a picture resolves to.
+///
+/// The syntax numbers them: 0 Intra Y, 1 Inter Y, 2 Intra Cb, 3 Intra Cr,
+/// 4 Inter Cb, 5 Inter Cr for the 4x4 lists, then 0 and 1 for the 8x8 luma
+/// lists. A factor of 16 is one: the default lists are flat, and a picture
+/// that states none decodes exactly as it did before this type existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scaling {
+    pub list4: [[i32; 16]; 6],
+    pub list8: [[i32; 64]; 2],
+}
+
+impl Scaling {
+    pub const FLAT: Scaling = Scaling { list4: [[16; 16]; 6], list8: [[16; 64]; 2] };
+}
+
+/// `scaling_list()`, 7.3.2.1.1.1.
+///
+/// A list is a run of deltas, each applied to the value before it, and a delta
+/// that lands on zero ends the run: every entry after it repeats the last
+/// value. A run whose *first* delta lands on zero is the default list, which
+/// the standard states separately (`useDefaultScalingMatrixFlag`) and which is
+/// flat in this representation, so it is filled with 16 rather than with the
+/// 8 the loop would leave behind.
+pub fn parse_scaling_list(r: &mut Rbsp, size: usize, out: &mut [i32]) -> Result<()> {
+    let mut last = 8i32;
+    let mut next = 8i32;
+    let mut default = false;
+    for (j, slot) in out.iter_mut().enumerate().take(size) {
+        if next != 0 {
+            let delta = r.se()?;
+            next = (last + delta + 256) % 256;
+            if j == 0 && next == 0 {
+                default = true;
+            }
+        }
+        *slot = if next == 0 { last } else { next };
+        last = *slot;
+    }
+    if default {
+        out.fill(16);
+    }
+    Ok(())
+}
 
 const ZIGZAG_4X4: [(usize, usize); 16] = [
     (0, 0),

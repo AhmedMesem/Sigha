@@ -1,5 +1,7 @@
+use super::nal::Rbsp;
+use super::sps::Sps;
+use super::transform;
 use crate::media::util::{err, Result};
-use crate::media::video::h264::nal::Rbsp;
 
 #[derive(Debug, Clone)]
 pub struct Pps {
@@ -19,6 +21,45 @@ pub struct Pps {
     pub redundant_pic_cnt_present: bool,
     pub transform_8x8_mode: bool,
     pub second_chroma_qp_index_offset: i32,
+    /// The 4x4 lists this picture parameter set states itself, in the order the
+    /// syntax numbers them: 0 Intra Y, 1 Inter Y, 2 Intra Cb, 3 Intra Cr,
+    /// 4 Inter Cb, 5 Inter Cr. `scaling4_present` says which of them the
+    /// bitstream actually carried; a list it leaves out is the sequence's list
+    /// of the same index or the default, and `inherit_from` settles that,
+    /// because this record is parsed before the sequence record it names.
+    pub scaling4: [[i32; 16]; 6],
+    pub scaling4_present: [bool; 6],
+    /// The 8x8 luma lists, carried because the bitstream states them and
+    /// because a record that skipped them would read every field after them
+    /// from the wrong bit. Nothing applies them yet: a macroblock that codes an
+    /// 8x8 transform is refused where it is read.
+    pub scaling8: [[i32; 64]; 2],
+    pub scaling8_present: [bool; 2],
+}
+
+impl Pps {
+    /// Resolve the lists this record did not state against the sequence it
+    /// names (7.4.1.2.1.1): a list that is absent here is the sequence's list
+    /// of the same index when the sequence states any, and the flat default
+    /// when it does not.
+    pub fn inherit_from(&mut self, sps: &Sps) {
+        for i in 0..6 {
+            if !self.scaling4_present[i] {
+                self.scaling4[i] = match sps.scaling {
+                    Some(s) => s.list4[i],
+                    None => [16; 16],
+                };
+            }
+        }
+        for i in 0..2 {
+            if !self.scaling8_present[i] {
+                self.scaling8[i] = match sps.scaling {
+                    Some(s) => s.list8[i],
+                    None => [16; 64],
+                };
+            }
+        }
+    }
 }
 
 pub fn parse(rbsp: &[u8]) -> Result<Pps> {
@@ -45,11 +86,34 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
     let redundant_pic_cnt_present = r.flag()?;
     let mut transform_8x8_mode = false;
     let mut second_chroma_qp_index_offset = chroma_qp_index_offset;
+    let mut scaling4 = [[16i32; 16]; 6];
+    let mut scaling4_present = [false; 6];
+    let mut scaling8 = [[16i32; 64]; 2];
+    let mut scaling8_present = [false; 2];
     if r.more_rbsp_data() {
         transform_8x8_mode = r.flag()?;
-        let scaling = r.flag()?;
-        if scaling {
-            return err("h264: a picture scaling matrix is present, and this build does not apply scaling lists yet");
+        if r.flag()? {
+            // Twelve entries for a 4:2:0 picture: six 4x4 lists and six 8x8
+            // ones. This build carries the two luma 8x8 lists and the six 4x4
+            // lists, and reads the four chroma 8x8 lists only to stay in step
+            // with the bitstream: 4:4:4 is refused before a picture is
+            // decoded, and a 4:2:0 picture that coded an 8x8 transform is
+            // refused where the macroblock is read.
+            for i in 0..12 {
+                if !r.flag()? {
+                    continue;
+                }
+                if i < 6 {
+                    transform::parse_scaling_list(&mut r, 16, &mut scaling4[i])?;
+                    scaling4_present[i] = true;
+                } else if i < 8 {
+                    transform::parse_scaling_list(&mut r, 64, &mut scaling8[i - 6])?;
+                    scaling8_present[i - 6] = true;
+                } else {
+                    let mut chroma8 = [16i32; 64];
+                    transform::parse_scaling_list(&mut r, 64, &mut chroma8)?;
+                }
+            }
         }
         second_chroma_qp_index_offset = r.se()?;
     }
@@ -58,13 +122,19 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
         num_ref_idx_l1_default, weighted_pred, weighted_bipred_idc, pic_init_qp, pic_init_qs,
         chroma_qp_index_offset, deblocking_filter_control_present, constrained_intra_pred,
         redundant_pic_cnt_present, transform_8x8_mode, second_chroma_qp_index_offset,
+        scaling4, scaling4_present, scaling8, scaling8_present,
     })
 }
 
+/// The check a P picture makes on its parameter set before it reads a
+/// macroblock. The P path does not read `transform_size_8x8_flag`, so a
+/// parameter set that allows the 8x8 transform is refused there rather than
+/// read as something else; the intra path does read the flag, in
+/// `mb::parse_i`, and so does not call this.
 pub fn check_supported(p: &Pps) -> Result<()> {
     if p.transform_8x8_mode {
         return err(
-            "h264: transform_8x8_mode_flag is set, so the picture codes 8x8 luma transforms, and this build decodes the 4x4 transform only",
+            "h264: transform_8x8_mode_flag is set, so a macroblock in this picture may code an 8x8 luma transform; this build reads that flag in intra slices only, and this picture is a P picture, whose macroblocks are read with the 4x4 transform assumed",
         );
     }
     Ok(())
