@@ -7,6 +7,12 @@ on:
   # it reaches main rather than after
   pull_request:
     branches: [main]
+  # A weekly run for the one check the daily gate no longer pays for: the four
+  # portable crates have doctest = false, measured at zero doc tests, and this is
+  # where a ```-block written tomorrow gets run. Monday, away from the two 03:1x
+  # nightly jobs.
+  schedule:
+    - cron: '43 4 * * 1'
   workflow_dispatch:
 
 # Concurrency groups are repository-wide in GitHub Actions, so the workflow name is in the
@@ -205,3 +211,31 @@ jobs:
             echo "- the app itself: ${{ steps.app.outcome }} (a check, not a link: it compiles the macOS window arm against a real SDK, and a wrong framework symbol would not be caught here)"
             echo "- skipped: every window and input check, because there is no window to gate"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  doc-tests:
+    name: doc tests (weekly)
+    runs-on: ubuntu-latest
+    # Only the weekly run and a hand start. A push runs the gate, and the gate does
+    # not build doc tests any more: doctest = false in sigha-codecs, sigha-formats,
+    # sigha-net and lawha, because `cargo test --doc -- --list` lists none in any of
+    # them and rustdoc was spending about 80 s of the sigha-formats gate on an empty
+    # pass. That line is not a licence to stop checking; this job is the check, and a
+    # doc test that fails here fails the run by name.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: the doc tests of the four crates that opt out of them in the gate
+        run: |
+          set -euo pipefail
+          cargo test --offline --doc -p sigha-codecs -p sigha-formats -p sigha-net -p lawha 2>&1 | tee /tmp/doc-tests.log
+          # A crate with no doc tests still exits 0, so the log is read as well as the
+          # exit status: the line count is printed either way, and a failure names the
+          # test rather than a summary.
+          grep -E '^(test |running |test result:)' /tmp/doc-tests.log | tail -20
