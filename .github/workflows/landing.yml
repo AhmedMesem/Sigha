@@ -16,7 +16,10 @@ name: landing
 # moves both. The tag is fixed and so is the release that carries it: each push replaces the
 # files behind that one address and moves the tag to the new head, so a commit leaves no
 # release and no tag of its own behind. The files keep their names for the same reason, and
-# the commit a download came from is in the title, in the notes and in the SHA256SUMS.
+# the commit a download came from is in the title, in the notes and in the SHA256SUMS. Those
+# names are one scheme, `sigha-<version>-<os>-<arch>.<ext>`, spelled once in
+# tools/asset-name.sh and nowhere else: that script also reads the architecture out of the
+# file it is naming, so a name cannot disagree with the binary behind it.
 #
 # The files are replaced in place rather than deleted first, so the page is never empty
 # while a landing is happening.
@@ -27,8 +30,8 @@ name: landing
 # exe is run on a real Windows runner rather than under wine, which cannot load it.
 #
 # The exe goes up twice: inside the zip, which is the complete download because NOTICE and
-# the six bundled faces travel beside it, and on its own as `sigha.exe` for anyone who does
-# not need those beside it. The bare exe carries no fonts of its own - none of the six
+# the six bundled faces travel beside it, and on its own, named like every other file here,
+# for anyone who does not need those beside it. The bare exe carries no fonts of its own - none of the six
 # files' bytes are in it - so it draws with the machine's own fonts, and says so when none
 # of them can draw a script.
 #
@@ -272,6 +275,27 @@ jobs:
             exit 1
           fi
 
+      # The names every file below is written under, from the files themselves. One script
+      # spells the name and reads the architecture out of the binary it is handed
+      # (tools/asset-name.sh), so no name here can carry an architecture the file does not
+      # have, and the spelling is not repeated in this file.
+      - name: the names these files are published under
+        id: names
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          exe="target/x86_64-pc-windows-gnu/release/sigha.exe"
+          {
+            echo "tar_gz=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext tar.gz)"
+            echo "deb=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext deb)"
+            echo "rpm=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext rpm)"
+            echo "appimage=$(tools/asset-name.sh --version "$VERSION" --os linux --binary target/release/sigha --ext AppImage)"
+            echo "exe=$(tools/asset-name.sh --version "$VERSION" --os windows --binary "$exe" --ext exe)"
+            echo "zip=$(tools/asset-name.sh --version "$VERSION" --os windows --binary "$exe" --ext zip)"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
       # The exe is proved to run on Windows, not under wine: see the windows-check job.
       - name: hand the exe to the windows check
         uses: actions/upload-artifact@v7
@@ -283,8 +307,7 @@ jobs:
       - name: windows zip with the exe and the faces beside it
         run: |
           set -euo pipefail
-          version='${{ steps.meta.outputs.version }}'
-          out="$PWD/dist/sigha-$version-windows-x86_64.zip"
+          out="$PWD/dist/${{ steps.names.outputs.zip }}"
           w="$RUNNER_TEMP/winpayload"
           rm -rf "$w"
           rm -f "$out"
@@ -308,8 +331,8 @@ jobs:
           # The same exe again, on its own. The zip is the complete download; this one is the
           # convenience one, and it keeps one name across landings so a saved link survives
           # them, the way every other file here does.
-          install -m 755 target/x86_64-pc-windows-gnu/release/sigha.exe "dist/sigha.exe"
-          ls -l dist/sigha.exe
+          install -m 755 target/x86_64-pc-windows-gnu/release/sigha.exe "dist/${{ steps.names.outputs.exe }}"
+          ls -l "dist/${{ steps.names.outputs.exe }}"
 
       - name: stage the payload once, so the four packages cannot disagree
         run: |
@@ -345,7 +368,6 @@ jobs:
       - name: tar.gz with the binary at the root of the archive
         run: |
           set -euo pipefail
-          version='${{ steps.meta.outputs.version }}'
           # -C into the staging directory so the archive holds `sigha`, not `sigha/sigha`.
           # NOTICE rides beside the binary. Nothing else goes in: no AGENTS.md, no target/,
           # no fixtures. The tar is the artifact a stranger unpacks, and the repository's
@@ -356,8 +378,8 @@ jobs:
           # same content gave 4754985 and 4754987 bytes and two digests. With them, the
           # same two trees gave one digest, 97ca572c.
           tar --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" --sort=name \
-            -czf "dist/sigha-$version-linux-x86_64.tar.gz" -C dist sigha NOTICE LICENSE assets
-          tar tzvf "dist/sigha-$version-linux-x86_64.tar.gz"
+            -czf "dist/${{ steps.names.outputs.tar_gz }}" -C dist sigha NOTICE LICENSE assets
+          tar tzvf "dist/${{ steps.names.outputs.tar_gz }}"
 
       - name: .deb
         run: |
@@ -397,9 +419,12 @@ jobs:
           # dpkg-deb clamps every timestamp it writes to SOURCE_DATE_EPOCH by itself, so
           # the variable set in the meta step is all this needs. Unset, two runs of this
           # job differ at byte 33 of the archive, the first member's timestamp: measured.
-          dpkg-deb --root-owner-group --build "$root" "dist/sigha_${version}_amd64.deb"
-          dpkg-deb --info "dist/sigha_${version}_amd64.deb"
-          dpkg-deb --contents "dist/sigha_${version}_amd64.deb"
+          # The package's own metadata is not touched by the file name: DEBIAN/control above
+          # still says `Architecture: amd64`, which is the field dpkg reads. Only the name the
+          # file is published under changes, and that comes from the binary in it.
+          dpkg-deb --root-owner-group --build "$root" "dist/${{ steps.names.outputs.deb }}"
+          dpkg-deb --info "dist/${{ steps.names.outputs.deb }}"
+          dpkg-deb --contents "dist/${{ steps.names.outputs.deb }}"
 
       - name: .rpm
         run: |
@@ -457,11 +482,14 @@ jobs:
           # rpmbuild, so the only evidence is rpm's own documentation, and the notes and
           # the summary say so rather than leaving a reader to assume it matches.
           rpmbuild -bb --define "_topdir $top" "$top/SPECS/sigha.spec"
-          cp "$top"/RPMS/x86_64/sigha-"$version"-1.x86_64.rpm dist/
-          rpm -qplv "dist/sigha-$version-1.x86_64.rpm"
+          # rpmbuild names the file it writes after the spec's Name-Version-Release and the
+          # target architecture, and that is the rpm's own metadata: the copy below is the
+          # published name, and the header inside is untouched.
+          cp "$top"/RPMS/x86_64/sigha-"$version"-1.x86_64.rpm "dist/${{ steps.names.outputs.rpm }}"
+          rpm -qplv "dist/${{ steps.names.outputs.rpm }}"
           # the payload must be the binary that was smoke-tested, not something else.
           # --dump prints: path size mtime digest mode owner group ..., so the digest is $4
-          rpm -qp --dump "dist/sigha-$version-1.x86_64.rpm" | awk '$1=="/usr/bin/sigha"{print $4}' > "$RUNNER_TEMP/rpm.sha"
+          rpm -qp --dump "dist/${{ steps.names.outputs.rpm }}" | awk '$1=="/usr/bin/sigha"{print $4}' > "$RUNNER_TEMP/rpm.sha"
           sha256sum dist/sigha | cut -d' ' -f1 > "$RUNNER_TEMP/dist.sha"
           if ! cmp -s "$RUNNER_TEMP/rpm.sha" "$RUNNER_TEMP/dist.sha"; then
             echo "::error::the binary inside the rpm is not the binary that was tested"
@@ -470,16 +498,15 @@ jobs:
           # AutoReqProv is on, so the header must carry the ELF's own requirements. If some
           # future toolchain or rpm build stops computing them, this fails here instead of
           # shipping a package that installs on a machine whose glibc cannot run it.
-          if ! rpm -qp --queryformat '[%{REQUIRENAME}\n]' "dist/sigha-$version-1.x86_64.rpm" | grep -q 'libc\.so\.6(GLIBC_2'; then
+          if ! rpm -qp --queryformat '[%{REQUIRENAME}\n]' "dist/${{ steps.names.outputs.rpm }}" | grep -q 'libc\.so\.6(GLIBC_2'; then
             echo "::error::the rpm carries no computed glibc requirement; a machine with an older glibc would install it and then fail at startup"
-            rpm -qp --queryformat '[%{REQUIRENAME} %{REQUIREVERSION}\n]' "dist/sigha-$version-1.x86_64.rpm"
+            rpm -qp --queryformat '[%{REQUIRENAME} %{REQUIREVERSION}\n]' "dist/${{ steps.names.outputs.rpm }}"
             exit 1
           fi
 
       - name: .AppImage
         run: |
           set -euo pipefail
-          version='${{ steps.meta.outputs.version }}'
           # appimagetool is a public download and needs no token. --appimage-extract-and-run
           # avoids depending on libfuse2 being installed on the runner.
           curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
@@ -549,14 +576,16 @@ jobs:
           # variable is absent, so unsetting it here would trade a measured property for
           # a guess about the superblock alone.
           ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run --no-appstream \
-            "$appdir" "dist/sigha-$version-x86_64.AppImage"
+            "$appdir" "dist/${{ steps.names.outputs.appimage }}"
           # a package that was written but does not start is worse than none: run it
-          "./dist/sigha-$version-x86_64.AppImage" --appimage-extract-and-run --version
+          "./dist/${{ steps.names.outputs.appimage }}" --appimage-extract-and-run --version
 
       - name: checksums
         run: |
           cd dist
-          sha256sum sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip sigha.exe > SHA256SUMS
+          sha256sum "${{ steps.names.outputs.tar_gz }}" "${{ steps.names.outputs.deb }}" \
+            "${{ steps.names.outputs.rpm }}" "${{ steps.names.outputs.appimage }}" \
+            "${{ steps.names.outputs.zip }}" "${{ steps.names.outputs.exe }}" > SHA256SUMS
           cat SHA256SUMS
 
       # Written here rather than in the publish job so a build that publishes nothing - a
@@ -571,7 +600,9 @@ jobs:
             echo "| file | bytes | sha256 |"
             echo "| --- | --- | --- |"
             cd dist
-            for f in sigha-*.tar.gz sigha_*.deb sigha-*.rpm sigha-*.AppImage sigha-*-windows-x86_64.zip sigha.exe; do
+            for f in "${{ steps.names.outputs.tar_gz }}" "${{ steps.names.outputs.deb }}" \
+              "${{ steps.names.outputs.rpm }}" "${{ steps.names.outputs.appimage }}" \
+              "${{ steps.names.outputs.zip }}" "${{ steps.names.outputs.exe }}"; do
               printf '| %s | %s | %s |\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
             done
           } >> "$GITHUB_STEP_SUMMARY"
@@ -580,13 +611,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sigha-linux-x86_64
+          # everything this job named, by the one prefix they all share, so a change to the
+          # spelling in tools/asset-name.sh does not have to be repeated here
           path: |
-            dist/sigha-*.tar.gz
-            dist/sigha_*.deb
-            dist/sigha-*.rpm
-            dist/sigha-*.AppImage
-            dist/sigha-*-windows-x86_64.zip
-            dist/sigha.exe
+            dist/sigha-*
             dist/SHA256SUMS
           retention-days: 7
 
@@ -745,8 +773,6 @@ jobs:
 
       - name: the assets, under the names they keep
         if: github.ref == 'refs/heads/main'
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           # The release is one fixed address now, so the file names are fixed too: which commit
@@ -759,12 +785,12 @@ jobs:
           # second copy of the same bytes and the one that can drift. The zip is still built,
           # because the build's own manifest lists it, and it is still a workflow artifact.
           mkdir -p upload
-          cp "dist/sigha-$VERSION-linux-x86_64.tar.gz" upload/
-          cp "dist/sigha_${VERSION}_amd64.deb" upload/
-          cp "dist/sigha-$VERSION-1.x86_64.rpm" upload/
-          cp "dist/sigha-$VERSION-x86_64.AppImage" upload/
-          cp "dist/sigha.exe" upload/
-          cp "dist/sigha-$VERSION-macos.dmg" upload/
+          for f in dist/sigha-*; do
+            case "$f" in
+              *.zip) continue ;;   # built and kept as an artifact, not published
+            esac
+            cp "$f" upload/
+          done
           cd upload
           # The sums describe what this landing published, not everything the release holds:
           # they are made from upload/, so an asset left behind by an older landing is never
@@ -823,24 +849,34 @@ jobs:
           gh release view "$tag" --json tagName,isPrerelease,assets \
             --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[] | {name, size}]}'
 
-      - name: the Windows zip is off the page
+      - name: the page holds this landing's names and nothing else
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          # A landing before this one published the zip, and GitHub keeps an asset until
-          # something deletes it: dropping it from upload/ stops it coming back, it does not
-          # remove the copy already there. Deleted by name, and absent is not an error, so the
-          # step is idempotent and cannot fail a landing once the asset is gone.
-          name="sigha-$VERSION-windows-x86_64.zip"
-          if gh release view preview-latest --json assets --jq '.assets[].name' | grep -qx "$name"; then
-            gh release delete-asset preview-latest "$name" --yes
-            echo "deleted $name"
-          else
-            echo "no $name on the release"
-          fi
+          # GitHub keeps an asset until something deletes it, and `--clobber` only replaces a
+          # name it is handed: a file published under a name this landing no longer uses stays
+          # on the page beside the new ones. That is how the page came to hold four naming
+          # conventions at once, and the Windows zip - built and kept as an artifact, not
+          # published - is the same case. So after the upload, anything on the release that is
+          # this workflow's file and is not one of the names just published is deleted.
+          # Only names starting with `sigha` or `SHA256SUMS` are touched: an asset someone put
+          # on the release by hand is not this step's to remove.
+          keep="$RUNNER_TEMP/keep.txt"
+          ( cd upload && ls -1 ) > "$keep"
+          gh release view preview-latest --json assets --jq '.assets[].name' | while read -r name; do
+            case "$name" in
+              sigha* | SHA256SUMS*) ;;
+              *) continue ;;
+            esac
+            if grep -qxF "$name" "$keep"; then
+              echo "kept $name"
+            else
+              gh release delete-asset preview-latest "$name" --yes
+              echo "deleted $name, which this landing does not publish"
+            fi
+          done
 
       - name: say what is on the page now
         if: github.ref == 'refs/heads/main'
