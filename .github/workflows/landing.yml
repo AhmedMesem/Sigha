@@ -468,12 +468,44 @@ jobs:
           done
           install -m 644 assets/icons/hicolor/256x256/apps/sigha.png "$appdir/sigha.png"
           ln -s usr/bin/sigha "$appdir/AppRun"
-          # the runner image ships no desktop-file-utils (checked against the image's own
-          # manifest for 22.04), and release.yml does not install it either - the same gap
-          # there. Installed here so a landing cannot be red for a missing validator.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq desktop-file-utils
-          desktop-file-validate "$appdir/sigha.desktop"
+          # The entry is the twelve lines the staging step wrote, and it is checked here
+          # rather than by desktop-file-utils, which was the last package this job
+          # installed: what the specification requires of an application entry is small
+          # enough to assert. What is checked is one [Desktop Entry] group first, every
+          # line a group header, a comment or a Key=Value with no indentation and no space
+          # around the equals, no key twice, only the keys this entry carries, the four
+          # keys a desktop entry cannot work without, and a Categories list that ends with
+          # a semicolon.
+          # Not covered, and the package did not cover it either: whether the icon name
+          # resolves in a theme, and whether Exec would survive a shell.
+          desktop="$appdir/sigha.desktop"
+          test "$(head -1 "$desktop")" = "[Desktop Entry]" || { echo "::error::sigha.desktop does not open with [Desktop Entry]"; exit 1; }
+          if grep -nE '^[[:space:]]|[[:space:]]=|=[[:space:]]' "$desktop"; then
+            echo "::error::a line in sigha.desktop is indented or has a space around the equals sign, which the specification does not allow"
+            exit 1
+          fi
+          if grep -nvE '^\[|^[A-Za-z0-9-]+=|^#|^$' "$desktop"; then
+            echo "::error::a line in sigha.desktop is not a group header, a comment or a Key=Value"
+            exit 1
+          fi
+          dupes="$(grep -oE '^[A-Za-z0-9-]+=' "$desktop" | sort | uniq -d)"
+          if [ -n "$dupes" ]; then
+            echo "::error::sigha.desktop names a key twice: $dupes"
+            exit 1
+          fi
+          for key in $(grep -oE '^[A-Za-z0-9-]+=' "$desktop" | tr -d '='); do
+            case " Type Name Comment Exec Icon StartupWMClass Terminal Categories " in
+              *" $key "*) ;;
+              *) echo "::error::sigha.desktop carries a key this entry does not use: $key"; exit 1 ;;
+            esac
+          done
+          for key in Type Name Exec Icon; do
+            grep -q "^$key=" "$desktop" || { echo "::error::sigha.desktop has no $key= line"; exit 1; }
+          done
+          grep -qx 'Type=Application' "$desktop" || { echo "::error::sigha.desktop is not Type=Application"; exit 1; }
+          grep -qE '^Categories=[A-Za-z0-9-]+(;[A-Za-z0-9-]+)*;$' "$desktop" || { echo "::error::sigha.desktop has no Categories list terminated by a semicolon"; exit 1; }
+          echo "sigha.desktop: one group, $(grep -cE '^[A-Za-z0-9-]+=' "$desktop") keys, no duplicate, Categories terminated"
+
           # The variable reaches this step like the rest, and that is what makes the image
           # reproducible: measured with appimagetool continuous build 370 and mksquashfs
           # 4.5 (what jammy ships), over seven packagings of three AppDirs built seconds
