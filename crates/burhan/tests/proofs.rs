@@ -127,3 +127,74 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
     assert!(sigha_base::pixels::rgb_fits_render_budget(8192, 8192));
     assert!(!sigha_base::pixels::rgb_fits_render_budget(65536, 65536));
 }
+
+#[test]
+fn the_yuv420_picture_the_kernel_proves_is_the_one_the_tree_computes() {
+    // The kernel never has a `ceil` to reason about: `qw + rw` is `ceil(w/2)`
+    // for a division `w = 2*qw + rw` with `rw` zero or one, so the term
+    // `luma_fits_budget` proves things about is written with `+` and `*` only.
+    let (w, h) = (Expr::var("w"), Expr::var("h"));
+    let (qw, rw, qh, rh) = (
+        Expr::var("qw"),
+        Expr::var("rw"),
+        Expr::var("qh"),
+        Expr::var("rh"),
+    );
+    let expr = (w.clone() * h.clone())
+        + (Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone())));
+
+    let mut hs: Vec<(u64, u64)> = vec![
+        (0, 0),
+        (1, 1),
+        (3, 3),
+        (2, 2),
+        (641, 481),
+        (1920, 1080),
+        (3840, 2160),
+        (65535, 65535),
+        (u64::from(u32::MAX), u64::from(u32::MAX)),
+    ];
+    let mut s = 0x9E3779B97F4A7C15u64;
+    for _ in 0..2000 {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        hs.push((s & 0xFFFF_FFFF, s >> 32));
+    }
+
+    for (a, b) in hs {
+        // the hypothesis is satisfiable at every input: the remainder of a
+        // division by two is zero or one and leaves room under the divisor
+        assert!(a / 2 == (a - a % 2) / 2 && a % 2 <= 1);
+        assert_eq!((a % 2 + 1) + (1 - a % 2), 2);
+        // the ceiling the tree calls, and the one the kernel's term names
+        assert_eq!(a / 2 + a % 2, a.div_ceil(2));
+        assert_eq!(2 * a.div_ceil(2), a + a % 2);
+
+        let real = sigha_base::pixels::yuv420_picture_bytes(a, b);
+        let term = eval_u64(
+            &expr,
+            &HashMap::from([
+                ("w".to_string(), a),
+                ("h".to_string(), b),
+                ("qw".to_string(), a / 2),
+                ("rw".to_string(), a % 2),
+                ("qh".to_string(), b / 2),
+                ("rh".to_string(), b % 2),
+            ]),
+        );
+        assert_eq!(real, term, "w = {a}, h = {b}");
+        if let Some(v) = real {
+            let chroma = 2 * a.div_ceil(2) * b.div_ceil(2);
+            assert_eq!(v as u128, a as u128 * b as u128 + chroma as u128);
+        }
+    }
+
+    // the two numbers the doc comment names: what the form this replaced said
+    // at 641x481, and what the picture is
+    let (a, b) = (641u64, 481u64);
+    assert_eq!(sigha_base::pixels::yuv420_picture_bytes(a, b), Some(463_043));
+    assert_eq!(3 * a * b / 2, 462_481);
+    assert_eq!(sigha_base::pixels::yuv420_picture_bytes(3, 3), Some(17));
+    assert_eq!(3 * 3 * 3 / 2, 13);
+}
