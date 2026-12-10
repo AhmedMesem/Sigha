@@ -864,7 +864,7 @@ fn fuzz_step() -> i32 {
 /// adds it. A member missing here still builds, still passes review, and its
 /// tests never run in the gate at all: that has already happened four times in
 /// this tree, and each one was found after a merge rather than by CI.
-const TEST_SHARDS: [&str; 14] = [
+const TEST_SHARDS: [&str; 15] = [
     "sigha",
     "sigha-base",
     "sigha-codecs",
@@ -876,6 +876,7 @@ const TEST_SHARDS: [&str; 14] = [
     "sigha-fuzz",
     "xtask",
     "burhan",
+    "sigha-limits",
     "harness",
     "sigha-inflate",
     "sigha-matrix-check",

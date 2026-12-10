@@ -748,7 +748,7 @@ pub fn temp_dir() -> String {
     p.to_string_lossy().to_string()
 }
 
-pub const MAX_PIXELS: u64 = 80_000_000;
+pub use sigha_limits::MAX_PIXELS;
 
 pub fn xml_esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -771,7 +771,7 @@ pub fn xml_esc(s: &str) -> String {
 pub fn check_pixels(what: &str, w: u32, h: u32) -> Res<()> {
     // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
     // the allocation it guards cannot drift apart.
-    let n = crate::pixels::rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
+    let n = sigha_limits::rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
     if n > MAX_PIXELS {
         return Err(format!(
             "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",
