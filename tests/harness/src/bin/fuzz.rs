@@ -884,6 +884,100 @@ fn r_mesh(path: &Path) {
     let _ = fileconv::scene::mesh::read_path(path);
 }
 
+/// The smallest PDF that opens and carries a font dictionary. `simple_code_to_gid`
+/// takes the program as its own slice, so the file only has to supply the
+/// dictionary the reader is handed and the page tree `Pdf::open` insists on.
+fn cff_pdf() -> Vec<u8> {
+    let objs: [&str; 4] = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 10 10]/Resources<</Font<</F1 4 0 R>>>>>>",
+        "<</Type/Font/Subtype/Type1/BaseFont/X/Encoding<</Type/Encoding/Differences[65/A/B/C]>>>>",
+    ];
+    let mut out: Vec<u8> = b"%PDF-1.7\n".to_vec();
+    let mut offs: Vec<usize> = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offs.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in &offs {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1)
+            .as_bytes(),
+    );
+    out
+}
+
+/// A minimal CFF program, laid out by hand: header, Name INDEX, Top DICT INDEX,
+/// String INDEX, Global Subr INDEX, then a charset, an encoding and a two-glyph
+/// CharStrings INDEX. The one real program in the tree is 460,634 bytes and every
+/// byte of it past the CharStrings INDEX is a charstring this reader never parses,
+/// so a case built from it pays 143 ms to walk the same handful of INDEXes.
+///
+/// `stated` picks between the two halves of the format: a charset and an encoding
+/// named by offset, or the zero that means the predefined ones.
+fn min_cff(stated: bool) -> Vec<u8> {
+    let mut prog: Vec<u8> = vec![1, 0, 4, 1];
+    prog.extend_from_slice(&[0, 1, 1, 1, 5]);
+    prog.extend_from_slice(b"Test");
+    let top_len = 18usize;
+    prog.extend_from_slice(&[0, 1, 1, 1, (top_len + 1) as u8]);
+    let top_at = prog.len();
+    prog.extend_from_slice(&[0; 18]);
+    prog.extend_from_slice(&[0, 1, 1, 1, 3]);
+    prog.extend_from_slice(b"AB");
+    prog.extend_from_slice(&[0, 0]);
+    let at_charset = prog.len() as u32;
+    prog.extend_from_slice(&[0, 0, 1]);
+    let at_encoding = prog.len() as u32;
+    prog.extend_from_slice(&[0, 1, 0x41]);
+    let at_charstrings = prog.len() as u32;
+    prog.extend_from_slice(&[0, 2, 1, 1, 2, 3, 0x0e, 0x0e]);
+
+    let op = |at: u32, o: u8| {
+        let mut v = vec![0x1d];
+        v.extend_from_slice(&at.to_be_bytes());
+        v.push(o);
+        v
+    };
+    let (charset, encoding) = if stated { (at_charset, at_encoding) } else { (0, 0) };
+    let dict = [op(charset, 15), op(encoding, 16), op(at_charstrings, 17)].concat();
+    prog[top_at..top_at + top_len].copy_from_slice(&dict);
+    prog
+}
+
+fn pdf_cff_seeds() -> Vec<Seed> {
+    vec![
+        Seed { name: "stated-charset-encoding.cff".into(), ext: "cff", bytes: min_cff(true) },
+        Seed { name: "predefined-charset-encoding.cff".into(), ext: "cff", bytes: min_cff(false) },
+    ]
+}
+
+/// The Type1C reader, handed the one entry the PDF text layer calls: a bare CFF
+/// program and a font dictionary. Both halves of the dictionary are walked - the
+/// file's own `/Encoding /Differences`, which overrides the program's encoding,
+/// and an empty dictionary, which leaves the program's own encoding table in
+/// charge.
+///
+/// The CID branch of `parse` is not reachable from here: `simple_code_to_gid`
+/// returns on `cid` before it reads anything, and the CID reader behind it
+/// (`Codes::Listed`) is crate-private. A CID Type1C font would have to be found
+/// by the `pdf_text` reader, and the tree has no fixture with one.
+fn r_pdf_cff(d: &[u8], _: &str) {
+    use sigha_formats::pdf::{Dict, Obj, Pdf};
+
+    let bytes = cff_pdf();
+    let Ok(pdf) = Pdf::open(&bytes) else { return };
+    if let Ok(Obj::Dict(dict)) = pdf.resolve(&Obj::Ref(4, 0)) {
+        let _ = sigha_formats::pdf_cff::simple_code_to_gid(&pdf, &dict, d);
+    }
+    let _ = sigha_formats::pdf_cff::simple_code_to_gid(&pdf, &Dict::default(), d);
+}
+
 fn r_pdf_text(path: &Path) {
     let p = path.to_string_lossy();
     let _ = fileconv::pdf_text::extract(&p);
@@ -995,6 +1089,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "tls", family: "tls", cases: 200, run: Run::Bytes(r_tls), seeds: tls },
         Reader { name: "crypto", family: "tls", cases: 200, run: Run::Bytes(r_crypto), seeds: crypto_seeds() },
         Reader { name: "pdf_crypt", family: "pdf", cases: 200, run: Run::Bytes(r_pdf_crypt), seeds: pdf_crypt_seeds() },
+        Reader { name: "pdf_cff", family: "pdf", cases: 300, run: Run::Bytes(r_pdf_cff), seeds: pdf_cff_seeds() },
         Reader { name: "opus", family: "media", cases: 150, run: Run::Bytes(r_opus), seeds: opus_seeds() },
         Reader { name: "deflate", family: "compress", cases: 200, run: Run::Bytes(r_deflate), seeds: deflate_seeds() },
         Reader { name: "lzw", family: "compress", cases: 200, run: Run::Bytes(r_lzw), seeds: lzw_seeds() },
