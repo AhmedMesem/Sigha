@@ -1034,9 +1034,9 @@ pub const INIT_I: [Option<(i8, i16)>; 1024] = [
 ];
 
 pub fn init_i(ctx: usize) -> Result<(i32, i32)> {
-    if ctx == 276 {
+    if ctx == super::cabac_res::TERMINATE_CTX {
         return Err(MediaError(
-            "h264: ctxIdx 276 has no initial values for an I slice in the standard: Table 9-11 lists it as needing initialisation, Table 9-21 ends at 275 and Table 9-22 begins at 277, so this build refuses rather than inventing a state"
+            "h264: ctxIdx 276 is the terminate bin, which 9.3.3.2.4 decodes without a context; the standard's tables end at 275 and begin again at 277, so no slice type initialises it here"
                 .into(),
         ));
     }
@@ -1585,6 +1585,9 @@ pub fn init_contexts(qp: i32, cabac_init_idc: u32, intra: bool) -> Result<[super
     }
     let qp = qp.clamp(0, 51);
     let mut out = [super::cabac::Ctx::new(0, 0); 1024];
+    // ctxIdx 276 keeps the table's zero. It is the terminate bin: no slice type
+    // initialises it (9.3.3.2.4) and no path here reads it as a decision, because
+    // cabac_res::check_decision_ctx refuses it where every path passes.
     for (ctx, slot) in out.iter_mut().enumerate() {
         let (m, n) = INIT_ALL[column][ctx];
         let pre = (((m as i32) * qp) >> 4) + n as i32;
