@@ -9,6 +9,7 @@ mod laws;
 mod map;
 mod md5;
 mod memory;
+mod predictions;
 mod queue;
 mod ra_baseline;
 mod ra_diagnostics;
