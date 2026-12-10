@@ -12,7 +12,7 @@ name: landing
 # real: until this change release.yml's copy shipped no fonts in any of its four
 # packages, while this one ships the six bundled faces in all of them.
 #
-# What a landing publishes: one prerelease named `preview`, and one tag, and every landing
+# What a landing publishes: one prerelease named `preview-latest`, and one tag, and every landing
 # moves both. The tag is fixed and so is the release that carries it: each push replaces the
 # files behind that one address and moves the tag to the new head, so a commit leaves no
 # release and no tag of its own behind. The files keep their names for the same reason, and
@@ -36,15 +36,22 @@ name: landing
 # can never be moved or reused. This shape chooses the clean page over that option, and says
 # so here so nobody turns immutability on later without knowing what it would break.
 #
-# The `preview` tag is also the memory of the previous landing: the notes diff against it
-# before it is moved, so the changelog needs no second tag.
+# It was switched on anyway, and the tag it froze was `preview`: the release `preview` on
+# this repository reported `immutable: true`, so its assets could not be replaced and its tag
+# could not be moved. That name is spent for good - GitHub's rule is that deleting an
+# immutable release frees its tag for deletion but never for reuse - so that release and its
+# tag were deleted, and the landing publishes to `preview-latest` from here. The first
+# landing under the new name creates the release rather than moving one.
+#
+# The `preview-latest` tag is also the memory of the previous landing: the notes diff
+# against it before it is moved, so the changelog needs no second tag.
 #
 # Release assets on a public repository are free to download and do not draw on the
 # plan's artifact storage allowance, which is why a landing publishes a release rather
 # than a workflow artifact people fetch. The build job does upload one workflow
 # artifact, because that is how release.yml gets the files it publishes.
 #
-# release.yml triggers on `push: tags: ['v*']`. `preview` is not v*, so a landing and a
+# release.yml triggers on `push: tags: ['v*']`. `preview-latest` is not v*, so a landing and a
 # version tag cannot publish to the same release, and a version tag still gets a release of
 # its own beside the preview.
 
@@ -684,17 +691,17 @@ jobs:
         run: |
           set -euo pipefail
           subject="$(git log -1 --format=%s)"
-          if git rev-parse -q --verify refs/tags/preview >/dev/null; then
-            changes="$(git log --format='- %h %s' preview..HEAD)"
-            since="since the previous landing, $(git rev-parse --short preview)"
+          if git rev-parse -q --verify refs/tags/preview-latest >/dev/null; then
+            changes="$(git log --format='- %h %s' preview-latest..HEAD)"
+            since="since the previous landing, $(git rev-parse --short preview-latest)"
           else
             changes="$(git log --format='- %h %s' -10 HEAD)"
-            since="in the last ten commits, because there is no preview tag yet"
+            since="in the last ten commits, because there is no preview-latest tag yet"
           fi
           {
             echo "Built from \`$SHORT\`: $subject"
             echo
-            echo "Version $VERSION. This is the preview of main: every landing moves the \`preview\` tag to the new head and replaces the files here, so the page holds one prerelease and one tag rather than one of each per commit. A version tag (\`v*\`) still gets a release of its own."
+            echo "Version $VERSION. This is the preview of main: every landing moves the \`preview-latest\` tag to the new head and replaces the files here, so the page holds one prerelease and one tag rather than one of each per commit. A version tag (\`v*\`) still gets a release of its own."
             echo
             echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
             echo
@@ -751,7 +758,7 @@ jobs:
           SHORT: ${{ needs.build.outputs.short }}
         run: |
           set -euo pipefail
-          tag=preview
+          tag=preview-latest
           title="preview $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           # The tag moves first, by git, and the release is then edited to follow it.
@@ -796,8 +803,8 @@ jobs:
           # remove the copy already there. Deleted by name, and absent is not an error, so the
           # step is idempotent and cannot fail a landing once the asset is gone.
           name="sigha-$VERSION-windows-x86_64.zip"
-          if gh release view preview --json assets --jq '.assets[].name' | grep -qx "$name"; then
-            gh release delete-asset preview "$name" --yes
+          if gh release view preview-latest --json assets --jq '.assets[].name' | grep -qx "$name"; then
+            gh release delete-asset preview-latest "$name" --yes
             echo "deleted $name"
           else
             echo "no $name on the release"
@@ -820,7 +827,7 @@ jobs:
             echo
             echo "| asset | bytes |"
             echo "| --- | --- |"
-            gh release view preview --json assets \
+            gh release view preview-latest --json assets \
               --jq '.assets[] | "| \(.name) | \(.size) |"'
             echo
             echo "sha256, as uploaded:"

@@ -28,6 +28,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | fuzz | `tests/fuzz/`, `fixtures/jbig2/`, `tests/jbig2_generic_streams.rs`, `crates/sigha-fuzz/`, and as a consumer of the `video` row, `crates/sigha-codecs/src/media/video/` (the sweep found the Part 2 reader had no ceiling at all, and the ceiling belongs in the reader) |
 | 2026-12-11 | font-decoder | `src/pdf_text.rs`, `src/pdf_raster.rs` (the renderer's font decode and its two raster call sites: one per-code iterator, then the sites read it) |
 | 2026-12-11 | release-dmg | `.github/workflows/landing.yml`, `.github/workflows/macos.yml` (the arm-bench row also names macos.yml; this lane removes its publishing job and its push-to-main trigger, and leaves that row's paths as they are) |
+| 2026-12-11 | preview-tag | `.github/workflows/landing.yml`, `.github/workflows/macos.yml` (the tag a landing publishes under and every reference to it; the arm-bench row also names macos.yml, and this changes one variable in it) |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
