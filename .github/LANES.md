@@ -10,6 +10,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-10 | ci | `.github/workflows/verify.yml` |
 | 2026-12-10 | notice | `NOTICE`, `crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs`, `tests/data-table-provenance.tsv`, `tests/no_third_party_code.rs`, `README.md` |
 | 2026-12-10 | execution | `crates/sigha-codecs/src/media/video/h264/cabac_init.rs`, `crates/sigha-codecs/src/media/video/h264/cabac_res.rs`, `crates/sigha-codecs/tests/h264_terminate_ctx.rs` |
+| 2026-12-11 | execution | `crates/sigha-codecs/src/media/audio/mod.rs` |
 | 2026-12-10 | libraries | `crates/sigha-base/` |
 | 2026-12-10 | formats | `crates/sigha-formats/` |
 | 2026-12-10 | pdf-text | `src/lib.rs`, `src/pdf_read.rs`, `src/pdf_write.rs`, `src/pdf_text.rs`, `tests/pdf_text_reads_back_as_itself.rs`, `tests/pdf_keeps_a_paragraph_hard_break.rs`, `tests/pdf_text_loss_is_counted.rs`, `fixtures/pdf/`, `fixtures/pdf-tables/` |

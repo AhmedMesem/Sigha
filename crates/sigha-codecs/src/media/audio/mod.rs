@@ -154,11 +154,24 @@ fn looks_like_mp3(d: &[u8]) -> bool {
 /// file either fails with an error from inside the decoder or, worse, decodes
 /// bytes that were never meant to be decoded.
 fn mpeg_audio_layer(d: &[u8]) -> Option<u8> {
-    // An ID3 tag puts the frames somewhere after it, and the head of the file
-    // says nothing about them.
-    if d.starts_with(b"ID3") || d.len() < 4 {
-        return None;
-    }
+    // An ID3 tag puts the frames somewhere after it, so the layer is read from
+    // the first frame rather than from the head: the tag header carries its own
+    // length in four seven-bit bytes and the frames start after it. A head that
+    // ends inside the tag has no layer to report, and the caller keeps the
+    // answer it had before there was one.
+    let at = if d.starts_with(b"ID3") {
+        let tag = d.get(6..10)?;
+        if tag.iter().any(|byte| byte & 0x80 != 0) {
+            return None;
+        }
+        10 + ((tag[0] as usize) << 21
+            | (tag[1] as usize) << 14
+            | (tag[2] as usize) << 7
+            | tag[3] as usize)
+    } else {
+        0
+    };
+    let d = d.get(at..).filter(|rest| rest.len() >= 4)?;
     if d[0] != 0xFF || d[1] & 0xE0 != 0xE0 {
         return None;
     }
@@ -1840,5 +1853,45 @@ mod layer_dispatch_tests {
         let avi = avi_with_tag(0x0050, &mp2_bytes());
         let got = samples(avi_source(&avi).expect("the container route decodes"));
         assert_eq!(got.len(), want, "one file, one decoder, whichever route opens it");
+    }
+
+    /// A tag in front of the frames does not change the layer they carry.
+    ///
+    /// The layer was read only when the file opened with a frame header, so a
+    /// tagged Layer II file had no layer, fell through to the Layer III
+    /// decoder, and came back as "mp3: window switching with block_type 0" on
+    /// bytes that were fine. The same frames without the tag decode 88,704
+    /// frames through the Layer II decoder.
+    #[test]
+    fn a_tag_in_front_of_layer_two_frames_does_not_change_the_decoder() {
+        let want = layer_two_samples();
+        let mut tagged = b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec();
+        tagged.extend_from_slice(&mp2_bytes());
+        let got = read_bytes(&tagged).expect("a tagged Layer II file decodes");
+        assert_eq!(
+            int_samples(&got).expect("integer").len(),
+            want,
+            "the tag must not change which decoder reads the frames"
+        );
+    }
+
+    /// And a tagged Layer III file still reaches the Layer III decoder, so the
+    /// fix above cannot send a file to the wrong decoder the other way round.
+    #[test]
+    fn a_tag_in_front_of_layer_three_frames_still_reaches_layer_three() {
+        let p = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/audio/chirp_tagged.mp3"
+        );
+        let d = std::fs::read(p).expect("the tagged Layer III fixture");
+        let want = int_samples(&mp3::decode(&d).expect("the fixture is Layer III"))
+            .expect("integer")
+            .len();
+        let got = read_bytes(&d).expect("a tagged Layer III file decodes");
+        assert_eq!(
+            int_samples(&got).expect("integer").len(),
+            want,
+            "a tagged Layer III file keeps its decoder"
+        );
     }
 }

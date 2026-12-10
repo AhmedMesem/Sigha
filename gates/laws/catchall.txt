@@ -11,7 +11,7 @@ crates/sigha-base/src/mesh/json.rs:19
 crates/sigha-base/src/mesh/json.rs:25
 crates/sigha-base/src/mesh/json.rs:31
 crates/sigha-base/src/mesh/json.rs:37
-crates/sigha-codecs/src/media/audio/mod.rs:261
+crates/sigha-codecs/src/media/audio/mod.rs:274
 crates/sigha-codecs/src/media/container/mpegts.rs:265
 crates/sigha-codecs/src/ocr/gguf.rs:55
 crates/sigha-codecs/src/ocr/gguf.rs:66
