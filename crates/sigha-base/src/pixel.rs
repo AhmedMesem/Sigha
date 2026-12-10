@@ -72,12 +72,34 @@ pub struct Image<P> {
     data: Vec<P>,
 }
 
+/// The most pixels this program will hold in one image.
+///
+/// The guard this replaces could not fail on a 64-bit host: the largest product
+/// of two u32 is 18_446_744_065_119_617_025 and usize::MAX is
+/// 18_446_744_073_709_551_615, so `checked_mul` never returns None there. A
+/// request for a four-billion-square image therefore went to the allocator and
+/// died there, or panicked inside it, instead of being refused by name. The
+/// number is the one src/util.rs already holds a decoded image to.
+pub const MAX_PIXELS: u64 = 80_000_000;
+
+/// The pixel count of `width` by `height`, refused by name when it is past
+/// what this program holds in one image.
+fn checked_pixels(width: u32, height: u32) -> Res<usize> {
+    let n = width as u64 * height as u64;
+    if n > MAX_PIXELS {
+        return Err(Refusal::from(format!(
+            "image: {width}x{height} is {n} pixels, past the {MAX_PIXELS} this program holds in one image"
+        )));
+    }
+    usize::try_from(n).map_err(|_| {
+        Refusal::from(format!("image: {width}x{height} does not fit this host's address space"))
+    })
+}
+
 impl<P: Copy> Image<P> {
     
     pub fn filled(width: u32, height: u32, fill: P) -> Res<Self> {
-        let len = (width as usize)
-            .checked_mul(height as usize)
-            .ok_or_else(|| Refusal::from("image: width x height overflows usize"))?;
+        let len = checked_pixels(width, height)?;
         Ok(Image {
             width,
             height,
@@ -86,9 +108,7 @@ impl<P: Copy> Image<P> {
     }
 
     pub fn from_vec(width: u32, height: u32, data: Vec<P>) -> Res<Self> {
-        let len = (width as usize)
-            .checked_mul(height as usize)
-            .ok_or_else(|| Refusal::from("image: width x height overflows usize"))?;
+        let len = checked_pixels(width, height)?;
         if data.len() != len {
             return Err(Refusal::from(format!(
                 "image: {} x {} wants {len} pixels, got {}",
@@ -197,5 +217,41 @@ impl<'a, P: Copy> View<'a, P> {
             height,
             stride: self.stride,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request for an image that cannot exist is refused by name, not handed
+    /// to the allocator.
+    ///
+    /// The guard that was supposed to do this cannot fire on a 64-bit host: the
+    /// largest product of two u32 is 18_446_744_065_119_617_025, and usize::MAX
+    /// is 18_446_744_073_709_551_615, so `checked_mul` never returns None there
+    /// and the request goes on to `vec![fill; len]`. This asks for the largest
+    /// image there is, which on the unfixed tree panics inside the allocator
+    /// rather than being refused.
+    #[test]
+    fn an_impossible_image_is_refused_rather_than_allocated() {
+        let asked = std::panic::catch_unwind(|| Image::filled(u32::MAX, u32::MAX, Rgb8::new(0, 0, 0)));
+        match asked {
+            Ok(Ok(img)) => panic!(
+                "{}x{} was built instead of refused",
+                img.width(),
+                img.height()
+            ),
+            Ok(Err(why)) => {
+                let said = why.to_string();
+                assert!(
+                    said.contains("pixels"),
+                    "refused, but the words do not say what was refused: {said}"
+                );
+            }
+            Err(_) => panic!(
+                "the request went to the allocator and panicked there instead of being refused by name"
+            ),
+        }
     }
 }
