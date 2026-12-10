@@ -89,6 +89,7 @@ actually decides:
 | declared area | `src/pdf_read.rs:236` | the first `decode_image` | only for pictures that overlap; side by side, the canvas decides | `tests/pdf_declared_area_budget.rs` |
 | canvas | `src/pdf_read.rs:303` | `Rgb8::from_pixel` | yes, in the ordinary case | `tests/pdf_canvas_budget.rs` |
 | decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | yes | `tests/h264_decoded_size_guard.rs` |
+| png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | yes: `most` is computed from the file's own claim - 40,000,100,000 bytes for a 100000 square header - so it bounds nothing | `tests/png_declared_size_budget.rs` |
 
 The two `pdf_read` rows sit on a cut path: `extract_embedded_images` has no
 caller in the binary, and the fuzz harness is the only thing that reaches it. A
@@ -137,6 +138,7 @@ the witness proved nothing.
 | `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | 4,227,874,816 | 140,406,784 | 30 | yes |
 | `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | 200,005,120: 40,000,000 of sizes and 160,000,000 of packets | 140,390,400 | 1.4 | yes, and a counting allocator reads 2,071 bytes green against 200,005,120 red |
 | `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,687,680 | 3.7, and the peak is not the instrument | yes, measured with a counting allocator: see below |
+| `tests/png_declared_size_budget.rs` | 361,200,001, and 480,935,936 measured with the guard out | 140,832,768 | 2.6 | yes, and the fixture costs nothing: 2,275,066 bytes built under a peak that was already 140 MB |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
 pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
@@ -166,7 +168,7 @@ A green witness can read the guard or read the message the guard writes. The tes
 that tells them apart: remove the guard, run the witness, put the guard back. A
 witness that goes red without its guard reads the guard.
 
-Each of the eleven was done that way, one at a time, with the source restored
+Each of the twelve was done that way, one at a time, with the source restored
 from a copy before the next one and `git status` empty after each.
 
 | witness | the guard, removed | what the witness did |
@@ -183,6 +185,7 @@ from a copy before the next one and `git status` empty after each.
 | `crates/sigha-codecs/tests/mp4_sample_sizes_reservation.rs` | `if total > d.len() as u64` in `extract` | "the refusal reserved 4,227,874,816 bytes before refusing" |
 | `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | `if total > d.len() as u64` | "the refusal reserved 4,227,874,816 bytes before refusing" |
 | `crates/sigha-codecs/tests/mp4_stsz_count_reservation.rs` | `} else if count > d.len()`, `mp4.rs:174` | read as a track: "a 2503 byte file claiming 10000000 samples was read as 1 track(s)" |
+| `tests/png_declared_size_budget.rs` | `crate::util::check_pixels("png", ih.width, ih.height)?`, `src/png_read.rs:238` | "the refusal reserved 480,935,936 bytes before refusing", and the message became the scanline check's |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
