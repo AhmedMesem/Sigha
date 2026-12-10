@@ -16,6 +16,7 @@ dependencies = [
  "sigha-codecs",
  "sigha-net",
  "sigha-scene",
+ "sigha-squashfs",
 ]
 
 [[package]]

@@ -21,3 +21,4 @@ sigha-base = { path = "../../crates/sigha-base" }
 sigha-scene = { path = "../../crates/sigha-scene" }
 sigha-codecs = { path = "../../crates/sigha-codecs" }
 sigha-net = { path = "../../crates/sigha-net" }
+sigha-squashfs = { path = "../../crates/sigha-squashfs" }
