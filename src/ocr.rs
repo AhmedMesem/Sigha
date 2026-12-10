@@ -52,7 +52,12 @@ impl Default for OcrOpts {
 pub struct OcrOut {
     pub text: String,
     pub mean_conf: f32,
+    /// Pages the engine was pointed at.
     pub pages: usize,
+    /// Pages it read text from. A page it was pointed at and read nothing from
+    /// is counted in `pages` and not here: the two are different facts, and the
+    /// note a person reads has to say which one happened.
+    pub pages_read: usize,
     pub tables: Vec<Vec<Vec<String>>>,
     
     pub flagged: Vec<FlaggedWord>,
@@ -189,6 +194,36 @@ pub fn language_data_message(missing: &[String]) -> String {
             l.replace('_', "-")
         ));
     }
+    msg
+}
+
+/// The refusal for a `--tessdata` folder that cannot serve the language asked
+/// for: it names the folder that was given and the model that is not in it, and
+/// it says the folder came from the setting rather than from us, because the
+/// person who set it is the one who can change it.
+fn override_missing_message(dir: &std::path::Path, missing: &[String]) -> String {
+    let names: Vec<String> = missing.iter().map(|l| format!("{l}.traineddata")).collect();
+    let found = if dir.is_dir() {
+        format!("{} does not hold {}", dir.display(), names.join(", "))
+    } else {
+        format!("{} is not a folder", dir.display())
+    };
+    let mut msg = format!("the OCR language data is not where the setting points: {found}");
+    msg.push_str(&format!(
+        "\nlooked in: {} and {}",
+        dir.display(),
+        dir.join("tessdata").display()
+    ));
+    for l in missing {
+        msg.push_str(&format!(
+            "\ninstall it with: sudo apt install tesseract-ocr-{}   (Debian/Ubuntu; macOS: brew install tesseract-lang)",
+            l.replace('_', "-")
+        ));
+    }
+    msg.push_str(
+        "\nthe folder came from --tessdata; without it the program looks for the language in the \
+         tessdata folders it knows",
+    );
     msg
 }
 
@@ -381,6 +416,28 @@ pub fn wants_reread(word: &str) -> bool {
     word.chars().all(|c| c.is_numeric()) && word.chars().filter(|c| c.is_numeric()).count() >= 2
 }
 
+/// A successful exit is not proof that the language loaded.
+///
+/// Tesseract 5 keeps looking along its own path after a `TESSDATA_PREFIX` it
+/// cannot use, so a prefix that holds nothing can end as an empty read rather
+/// than an error; tesseract 4 stops instead. Both say on stderr that the data
+/// file could not be opened or the language could not be loaded, and that
+/// sentence is the difference between "this page has nothing on it" and "the
+/// data for this language is not here". It is read only when the read came back
+/// empty, so a page that did read is never turned into a failure over a model
+/// the engine did not need.
+fn could_not_load_language(stderr: &str, lang: &str) -> Option<String> {
+    let said = stderr.lines().map(str::trim).find(|l| {
+        l.starts_with("Error opening data file")
+            || l.starts_with("Failed loading language")
+            || l.starts_with("Could not initialize tesseract")
+    })?;
+    Some(format!(
+        "the OCR engine could not load the language data for {lang}: {said}\nthat is the language \
+         data and not the page: install it, or point --tessdata at a folder that holds it"
+    ))
+}
+
 fn run_tesseract_line(img_path: &str, o: &OcrOpts, tessdata: &Option<String>, psm: u32) -> Res<String> {
     run_tesseract_lang(img_path, &o.lang, o, tessdata, psm)
 }
@@ -414,7 +471,13 @@ fn run_tesseract_lang(
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty()
+        && let Some(why) = could_not_load_language(&String::from_utf8_lossy(&out.stderr), lang)
+    {
+        return Err(why);
+    }
+    Ok(text)
 }
 
 fn crop_box(w: &Word, page: &L8, orig: &L8, map: PrepMap) -> L8 {
@@ -834,6 +897,24 @@ fn models_in(dir: &std::path::Path) -> Vec<String> {
     v
 }
 
+/// Which of `langs` have no model in `dir`.
+///
+/// Both layouts are read, because the same variable means two things to the two
+/// engines in the field: tesseract 4 reads `TESSDATA_PREFIX` as the tessdata
+/// folder itself, and tesseract 5 as the folder that holds `tessdata`. A folder
+/// that serves the language in either layout is a folder an engine can use, so
+/// this is a check about the models and not about a version.
+fn models_missing(dir: &std::path::Path, langs: &[String]) -> Vec<String> {
+    langs
+        .iter()
+        .filter(|l| {
+            let name = format!("{l}.traineddata");
+            !dir.join(&name).is_file() && !dir.join("tessdata").join(&name).is_file()
+        })
+        .cloned()
+        .collect()
+}
+
 fn tessdata_folders() -> Vec<(String, Vec<String>)> {
     let mut v: Vec<(String, Vec<String>)> = Vec::new();
     let mut push = |d: String| {
@@ -859,6 +940,24 @@ fn tessdata_folders() -> Vec<(String, Vec<String>)> {
 
 fn tessdata_dir(langs: &[String], override_dir: Option<&str>, tmp: &str) -> Res<Option<String>> {
     if let Some(d) = override_dir {
+        // A folder the caller named is used only if it can serve the language
+        // that was asked for. It used to be returned unchecked, and what that
+        // cost was not small: an engine that keeps looking along its own path
+        // after a prefix it cannot use reads the page from models nobody chose,
+        // or reads nothing and leaves the page described as blank. Both answers
+        // hide the one thing the person can act on, which is that the folder
+        // they gave does not hold the language. Checked here, the sentence is
+        // ours, it names the folder, and it is said before the engine starts
+        // and before any page is called empty.
+        let dir = std::path::Path::new(d);
+        let missing = if dir.is_dir() {
+            models_missing(dir, langs)
+        } else {
+            langs.to_vec()
+        };
+        if !missing.is_empty() {
+            return Err(override_missing_message(dir, &missing));
+        }
         return Ok(Some(d.to_string()));
     }
     let sys = system_langs_probed()?;
@@ -1154,8 +1253,15 @@ fn run_tesseract(img_path: &str, o: &OcrOpts, tessdata: &Option<String>) -> Res<
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(format!("tesseract failed: {}", err));
     }
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     let s = String::from_utf8_lossy(&out.stdout).to_string();
-    Ok(parse_tsv(&s))
+    let words = parse_tsv(&s);
+    if words.is_empty()
+        && let Some(why) = could_not_load_language(&stderr, &o.lang)
+    {
+        return Err(why);
+    }
+    Ok(words)
 }
 
 fn parse_tsv(s: &str) -> Vec<Word> {
@@ -1494,10 +1600,12 @@ pub fn ocr_image_file_with_langs(path: &str, o: &OcrOpts, langs: &[String]) -> R
     } else {
         Vec::new()
     };
+    let read = if text.trim().is_empty() { 0 } else { 1 };
     Ok(OcrOut {
         text,
         mean_conf: conf,
         pages: 1,
+        pages_read: read,
         tables,
         flagged,
         reread,
@@ -1524,6 +1632,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
     let mut conf_n = 0usize;
     let mut tables = Vec::new();
     let mut pages_done = 0usize;
+    let mut pages_read = 0usize;
     let mut flagged: Vec<FlaggedWord> = Vec::new();
     let mut reread = Reread::default();
     for p in from..=to {
@@ -1571,9 +1680,12 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         if !text.trim().is_empty() {
             out.push_str(&text);
             out.push_str("\n\n");
+            pages_read += 1;
+            // The confidence is the confidence of what was read, so a page that
+            // read nothing is not averaged in as a page read at zero.
+            conf_sum += conf;
+            conf_n += 1;
         }
-        conf_sum += conf;
-        conf_n += 1;
         pages_done += 1;
         if o.tables
             && let Some(t) = detect_table(&words) {
@@ -1584,6 +1696,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         text: out.trim_end().to_string(),
         mean_conf: if conf_n > 0 { conf_sum / conf_n as f32 } else { 0.0 },
         pages: pages_done,
+        pages_read,
         tables,
         flagged,
         reread,
@@ -1623,4 +1736,64 @@ pub fn table_to_markdown(t: &[Vec<String>]) -> String {
         s.push('\n');
     }
     s
+}
+
+#[cfg(test)]
+mod override_dir_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("sigha-tessdata-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("a scratch directory");
+        d
+    }
+
+    /// The folder a caller names is checked before the engine is started, and
+    /// the sentence names the folder, because that is what the person who set
+    /// `--tessdata` can change.
+    #[test]
+    fn a_folder_that_is_not_there_is_not_used_as_tessdata() {
+        let root = scratch("absent");
+        let asked = root.join("not-here").to_string_lossy().to_string();
+        let tmp = root.to_string_lossy().to_string();
+        let said = tessdata_dir(&["ara".to_string()], Some(&asked), &tmp)
+            .expect_err("a folder that is not there cannot serve the language");
+        assert!(
+            said.contains("not-here") && said.contains("is not a folder"),
+            "the sentence names the folder that was given and says what is wrong with it: {said}"
+        );
+    }
+
+    /// A folder that is there and does not hold the language is the other half
+    /// of the same check: the model is named, so the person knows what to put
+    /// in it.
+    #[test]
+    fn a_folder_without_the_model_says_which_model() {
+        let root = scratch("empty");
+        let asked = root.to_string_lossy().to_string();
+        let said = tessdata_dir(&["ara".to_string()], Some(&asked), &asked)
+            .expect_err("a folder with no ara in it cannot serve Arabic");
+        assert!(
+            said.contains("ara.traineddata"),
+            "the sentence names the model that is not there: {said}"
+        );
+        assert!(
+            said.contains("empty"),
+            "and the folder it looked in: {said}"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_holds_the_model_is_the_folder_used() {
+        let root = scratch("present");
+        std::fs::write(root.join("ara.traineddata"), b"a stand-in, not a model")
+            .expect("a stand-in model");
+        let asked = root.to_string_lossy().to_string();
+        let got = tessdata_dir(&["ara".to_string()], Some(&asked), &asked);
+        assert!(
+            got.is_ok(),
+            "a folder that holds ara is the folder to use: {got:?}"
+        );
+    }
 }

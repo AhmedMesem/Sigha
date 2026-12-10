@@ -1533,8 +1533,12 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                         continue;
                     }
                 };
-                ocr_pages += r.pages;
-                conf_sum += r.mean_conf * r.pages as f32;
+                // Pages the engine was pointed at are not pages it read.
+                // Counting the first as the second is how "ocr 1 page(s),
+                // confidence 0%" came to be printed for a page nothing was
+                // read from; the page is named below instead.
+                ocr_pages += r.pages_read;
+                conf_sum += r.mean_conf * r.pages_read as f32;
                 reread_total.tried += r.reread.tried;
                 reread_total.accepted += r.reread.accepted;
                 reread_total.capped |= r.reread.capped;

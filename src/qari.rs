@@ -128,7 +128,8 @@ pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
     crate::progress::set(0.1, crate::progress::Stage::Recognizing);
     let (tmp, _own) = crate::ocr::scratch_for(o)?;
     let text = recognise(path, &models, o, &tmp)?;
-    Ok(OcrOut { text, mean_conf: 0.0, pages: 1, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
+    let read = if text.trim().is_empty() { 0 } else { 1 };
+    Ok(OcrOut { text, mean_conf: 0.0, pages: 1, pages_read: read, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
 }
 
 pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<usize>) -> Res<OcrOut> {
@@ -141,6 +142,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
     let (tmp, _own) = crate::ocr::scratch_for(o)?;
     let mut out = String::new();
     let mut pages = 0usize;
+    let mut pages_read = 0usize;
     for p in from..=to {
         crate::progress::set(
             0.05 + 0.9 * (p - from) as f32 / (to - from + 1).max(1) as f32,
@@ -152,8 +154,11 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
         out.push_str(text.trim_end());
         out.push_str("\n\n");
         pages += 1;
+        if !text.trim().is_empty() {
+            pages_read += 1;
+        }
     }
-    Ok(OcrOut { text: out.trim_end().to_string(), mean_conf: 0.0, pages, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
+    Ok(OcrOut { text: out.trim_end().to_string(), mean_conf: 0.0, pages, pages_read, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
 }
 
 fn recognise(path: &str, models: &Models, o: &OcrOpts, tmp: &str) -> Res<String> {

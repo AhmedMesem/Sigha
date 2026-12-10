@@ -180,3 +180,14 @@ outside-ar-two-lines-simple-font.pdf
              (01..10) and the embedded font carries a single format 0 cmap mapping them 1->1 ...
              16->21. Before the format 0 fix in crates/sigha-base/src/font.rs every one of them was
              read as a two-byte entry, so the page drew .notdef boxes.
+
+text-page-and-scan.pdf
+-----------------------
+Three pages, 854 bytes: a sentence of text, a page whose content stream draws
+nothing, and another sentence. Hand-built by a script written for this tree on
+2026-12-10, so unlike the rest of this directory it has not been through an
+independent producer - what it is for is the shape, not the producer: one page
+that reads, one that reads as a scan, one that reads. `examples/thin_page_note.rs`
+converts it with a tessdata folder named on the command line, which is how the
+note a person sees when the OCR language data is not where they pointed can be
+read without a CI runner.
