@@ -14,6 +14,7 @@ const USAGE: &str = concat!(
     "                                      (the tool server on stdin and stdout, for an agent;\n",
     "                                       with no --root it may touch no path at all, and without\n",
     "                                       --allow-direct-writes it will not replace a file that is there)\n",
+    "       sigha --zip-dir <dir> <out.zip> writes every file under <dir> into a zip and reads it back\n",
     "       sigha --get <url> --out <path> [--deadline-ms N] [--max-bytes N] [--resume-from N]\n",
     "       --max-bytes N refuses a response larger than N bytes; it does not cut one short\n",
     "       sigha --fetch <address> --root <dir> --out <file> [--cap N] [--workers N] [--attempts N]\n",
@@ -66,6 +67,7 @@ fn main() {
             "--fetch" => std::process::exit(fileconv::fetch::cli::run(args.collect())),
             "--pe" => std::process::exit(pe_report(args.next())),
             "--elf" => std::process::exit(elf_report(args.next())),
+            "--zip-dir" => std::process::exit(fileconv::zip_dir::run(args.next(), args.next())),
             "--matrix" => {
                 print!("{}", fileconv::matrix::report());
                 std::process::exit(0);

@@ -149,21 +149,18 @@ jobs:
       # is installed on its own line and answers for itself: a
       # package that silently did not install still lets this job produce an exe, and an
       # exe nobody could run is worse than none.
-      - name: the windows toolchain, and the runtime that can run the exe
+      - name: the windows toolchain
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc-mingw-w64-x86-64
-          sudo apt-get install -y -qq zip unzip
           x86_64-w64-mingw32-gcc --version | head -1
           x86_64-w64-mingw32-windres --version | head -1
-          x86_64-w64-mingw32-objdump --version | head -1
           # sigha-cli's build script searches for `windres` by that bare name on a gnu
           # target, and the mingw package installs it prefixed. The symlink is what puts
           # the icon in the exe instead of leaving the build to warn that it has none.
           sudo ln -sf "$(command -v x86_64-w64-mingw32-windres)" /usr/local/bin/windres
           windres --version | head -1
-          zip --version | head -2
       # No SIGHA_VERSION here on purpose. It used to be set to 0.1.0-dev.<sha> for a
       # landing and left alone for a tagged release, which meant the same commit produced
       # two different binaries. The commit is still inside the binary (build.rs bakes
@@ -263,13 +260,16 @@ jobs:
           # the faces are files beside the binary, not compiled in, so they travel with it
           install -m 644 assets/fonts/*.ttf "$w/assets/fonts/"
           install -m 644 assets/fonts/LICENSES/*.txt "$w/assets/fonts/LICENSES/"
-          # a zip records each member's mtime, so they are pinned to the commit's own
-          # timestamp the way the tar's --mtime pins its own. Not measured across two builds
-          # the way the tar was: the digest identifies this build, and nothing more is claimed
-          find "$w" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
-          ( cd "$w" && zip -qrX "$out" . )
+          # The archive is written by this program and read back by it, so this job needs
+          # nothing installed to make one or to list it. What that changes: the writer
+          # records one fixed timestamp for every member (1980-01-01, the earliest a zip
+          # can say) instead of each file's own, so the `touch` that pinned the mtimes to
+          # the commit's timestamp is gone with it - there is nothing left to pin, and two
+          # builds of this tree give the same bytes either way. What does not travel into
+          # the archive: the mode bits the `install` lines above set, which this writer
+          # does not record and which mean nothing to the machine that opens a zip.
+          ./target/release/sigha --zip-dir "$w" "$out"
           ls -l "$out"
-          unzip -l "$out"
           # The same exe again, on its own. The zip is the complete download; this one is the
           # convenience one, and it keeps one name across landings so a saved link survives
           # them, the way every other file here does.

@@ -43,6 +43,7 @@ pub mod ocr;
 pub mod qari;
 pub mod pdf_raster;
 pub mod zlib;
+pub mod zip_dir;
 pub mod pdf_page_images;
 mod pdf_access;
 pub mod pdf_read;
