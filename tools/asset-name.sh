@@ -13,12 +13,14 @@
 # in the name - is a change to the one line that builds `name` below, and the
 # workflows that call this script need no change at all.
 #
-# The architecture is not a parameter. It is read out of the file the name
-# describes: an ELF's e_machine, a PE's Machine, a Mach-O's cputype. A caller
-# that passed an architecture could pass the wrong one, and a name that lies
-# about the file behind it is worse than a build that fails, so a header this
-# cannot read is an error, not a guess. That is how the macOS dmg came to be
-# named without an architecture at all: nobody had looked inside it.
+# The architecture is read out of the file the name describes - an ELF's
+# e_machine, a PE's Machine, a Mach-O's cputype - and never taken from a
+# variable, a job name or the runner the build happened on. The reason is the
+# cost of being wrong: a published name with the wrong architecture is a person
+# downloading the wrong binary and finding out when it will not start, on a
+# machine that may have no other way to tell. So a header this cannot read is an
+# error that fails the build, not a guess. That is how the macOS dmg came to be
+# published with no architecture at all: nobody had looked inside it.
 #
 # Exit codes: 0 the name is on stdout; 1 the arguments do not make a name;
 # 2 the file's header is not one this reads, or names an architecture that is
