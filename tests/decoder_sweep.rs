@@ -25,7 +25,11 @@
 
 use fileconv::pix::{Pix, Rgba8};
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Mutex};
+
+/// The one file in the sweep this crate did not write. It is read relative to the
+/// crate root, which is where cargo runs a test binary, and a run from anywhere
+/// else says so by name instead of failing without a reason.
+const ICON: &str = "assets/icons/hicolor/256x256/apps/sigha.png";
 
 /// Changed positions tried per fixture, two values at each, from a fixed seed.
 const MUTATIONS: usize = 256;
@@ -193,8 +197,9 @@ fn corpus() -> Vec<Fixture> {
         },
         Fixture {
             name: "icon",
-            bytes: std::fs::read("assets/icons/hicolor/256x256/apps/sigha.png")
-                .expect("the icon is in the tree"),
+            bytes: std::fs::read(ICON).unwrap_or_else(|e| {
+                panic!("the sweep needs {ICON}, read relative to the crate root, and it did not open: {e}")
+            }),
             size: (256, 256),
             // Every 32nd length is 179 reads, and the whole sweep is then under
             // half a minute. The icon is 5,727 bytes, and a decode of it costs
@@ -208,10 +213,21 @@ fn corpus() -> Vec<Fixture> {
     ]
 }
 
-fn sweep(f: &Fixture, seen: &mut Vec<String>) {
+/// The number of truncation lengths a case has: 0, stride, 2 stride, ... up to
+/// the whole file.
+fn length_count(f: &Fixture) -> usize {
+    f.bytes.len() / f.stride + 1
+}
+
+/// One slice of a case: the truncation lengths in [from, to) of its length
+/// sequence, and the mutations only in the slice that starts at 0, so every
+/// input of the case is swept exactly once across its slices.
+fn sweep(f: &Fixture, seen: &mut Vec<String>, from: usize, to: usize, mfrom: usize, mto: usize) {
     let mut reads = 0usize;
-    let mut len = 0usize;
-    while len <= f.bytes.len() {
+    let total = length_count(f);
+    let (from, to) = (from.min(total), to.min(total).max(from.min(total)));
+    for k in from..to {
+        let len = k * f.stride;
         reads += 1;
         if panic::catch_unwind(AssertUnwindSafe(|| {
             let _ = fileconv::imgconv::decode_bytes(f.name, &f.bytes[..len]);
@@ -220,11 +236,11 @@ fn sweep(f: &Fixture, seen: &mut Vec<String>) {
         {
             seen.push(format!("{} cut to {len} of {}", f.name, f.bytes.len()));
         }
-        len += f.stride;
     }
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     let mut tried = 0usize;
-    for _ in 0..f.mutations {
+    let (mfrom, mto) = (mfrom.min(f.mutations), mto.min(f.mutations).max(mfrom.min(f.mutations)));
+    for _ in mfrom..mto {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
@@ -248,33 +264,76 @@ fn sweep(f: &Fixture, seen: &mut Vec<String>) {
         format!("every {}th length", f.stride)
     };
     eprintln!(
-        "{}x{} {}: {} bytes, {every}, {reads} reads, {tried} changed bytes",
-        f.size.0, f.size.1, f.name, f.bytes.len()
+        "{}x{} {}: {} bytes, {every}, lengths {from}..{to} of {total}, mutations {mfrom}..{mto} of {}, {reads} reads, {tried} changed bytes",
+        f.size.0, f.size.1, f.name, f.bytes.len(), f.mutations
     );
 }
 
-#[test]
-fn no_picture_decoder_panics_on_a_short_or_changed_file() {
-    let sites: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let record = sites.clone();
-    panic::set_hook(Box::new(move |info| {
-        let at = info
-            .location()
-            .map(|l| format!("{}:{}", l.file(), l.line()))
-            .unwrap_or_else(|| "an unknown place".to_string());
-        let what = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_default();
-        record.lock().unwrap().push(format!("{at} {what}"));
-    }));
+/// Panics recorded by the hook, each with the thread that took it, so a shard
+/// reading this list sees its own panics and not the shard running beside it.
+static SITES: std::sync::Mutex<Vec<(std::thread::ThreadId, String)>> = std::sync::Mutex::new(Vec::new());
+static HOOK: std::sync::Once = std::sync::Once::new();
 
+fn install_hook() {
+    HOOK.call_once(|| {
+        panic::set_hook(Box::new(move |info| {
+            let at = info
+                .location()
+                .map(|l| format!("{}:{}", l.file(), l.line()))
+                .unwrap_or_else(|| "an unknown place".to_string());
+            let what = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            // Printed as well as recorded: the sweep expects no panic at all, so
+            // this costs nothing on a passing run, and a panic that happens
+            // outside catch_unwind - a fixture that cannot be built, a file that
+            // is not there - would otherwise fail the test with no reason given.
+            eprintln!("panic at {at}: {what}");
+            SITES
+                .lock()
+                .unwrap()
+                .push((std::thread::current().id(), format!("{at} {what}")));
+        }));
+    });
+}
+
+/// One group of corpus cases, swept and asserted exactly as the single test did.
+///
+/// The sweep is split by case so that the binary can be run on several cores at
+/// once: cargo runs one test binary at a time, so a single test that owns every
+/// case is a serial floor no thread count can lower. The cases, the assertions,
+/// the control and the counts printed are the same; only the ownership of a case
+/// changed, and each case is still swept once.
+fn sweep_a_group_of_cases(plan: &[(usize, usize, usize, usize, usize)]) {
+    install_hook();
     let all = corpus();
+    // (case, first length, one past the last length, whether it owns the mutations)
+    let slices: Vec<(&Fixture, usize, usize, usize, usize)> = plan
+        .iter()
+        .map(|(case, part, parts, mpart, mparts)| {
+            let f = all.get(*case).unwrap_or_else(|| panic!("the corpus has no case {case}"));
+            let total = length_count(f);
+            let parts = (*parts).max(1);
+            let from = total * (*part) / parts;
+            let to = total * (*part + 1) / parts;
+            let mparts = (*mparts).max(1);
+            let mfrom = f.mutations * (*mpart) / mparts;
+            let mto = f.mutations * (*mpart + 1) / mparts;
+            (f, from, to, mfrom, mto)
+        })
+        .collect();
+    let mut cases: Vec<&Fixture> = Vec::new();
+    for (f, _, _, _, _) in &slices {
+        if !cases.iter().any(|c| std::ptr::eq(*c, *f)) {
+            cases.push(f);
+        }
+    }
 
     // The control. A decoder that refused everything would pass the sweep.
-    for f in &all {
+    for f in &cases {
         if f.refused {
             let said = fileconv::imgconv::decode_bytes(f.name, &f.bytes)
                 .err()
@@ -293,21 +352,27 @@ fn no_picture_decoder_panics_on_a_short_or_changed_file() {
     }
 
     let mut inputs = Vec::new();
-    for f in &all {
-        sweep(f, &mut inputs);
+    for (f, from, to, mfrom, mto) in &slices {
+        sweep(f, &mut inputs, *from, *to, *mfrom, *mto);
     }
 
+    let me = std::thread::current().id();
     let (count, distinct, first) = {
-        let panics = sites.lock().unwrap();
-        let mut distinct = panics.clone();
+        let panics = SITES.lock().unwrap();
+        let mine: Vec<String> = panics
+            .iter()
+            .filter(|(t, _)| *t == me)
+            .map(|(_, s)| s.clone())
+            .collect();
+        let mut distinct = mine.clone();
         distinct.sort();
         distinct.dedup();
-        (panics.len(), distinct, inputs.iter().take(6).cloned().collect::<Vec<_>>())
+        (mine.len(), distinct, inputs.iter().take(6).cloned().collect::<Vec<_>>())
     };
     // Printed rather than only asserted: the panic hook above replaces the
     // default one, so an assertion's own message never reaches the terminal.
     if !distinct.is_empty() {
-        eprintln!("{count} panics from {} inputs, at {} sites:", inputs.len(), distinct.len());
+        eprintln!("{count} panics from {} inputs, at {} sites, plan {plan:?}:", inputs.len(), distinct.len());
         for site in &distinct {
             eprintln!("  {site}");
         }
@@ -317,8 +382,63 @@ fn no_picture_decoder_panics_on_a_short_or_changed_file() {
     }
     assert!(
         distinct.is_empty(),
-        "{count} panics from {} inputs, at {} sites",
+        "{count} panics from {} inputs, at {} sites, plan {plan:?}",
         inputs.len(),
         distinct.len()
     );
+}
+
+/// The corpus in ten groups. Every case is in exactly one group, and the wide
+/// cases are cut twice over - by truncation range and by mutation index - so that
+/// no single test owns the floor. A case's slices partition both of its sweeps,
+/// so every input of every case is tried exactly once across the ten.
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_1_of_10() {
+    sweep_a_group_of_cases(&[(0,0,1,0,1),(1,0,1,0,1),(2,0,1,0,1)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_2_of_10() {
+    sweep_a_group_of_cases(&[(3,0,1,0,1),(4,0,1,0,1),(5,0,1,0,1)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_3_of_10() {
+    sweep_a_group_of_cases(&[(6,0,1,0,1)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_4_of_10() {
+    sweep_a_group_of_cases(&[(7,0,1,0,1)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_5_of_10() {
+    sweep_a_group_of_cases(&[(8,0,4,0,4)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_6_of_10() {
+    sweep_a_group_of_cases(&[(8,1,4,1,4)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_7_of_10() {
+    sweep_a_group_of_cases(&[(8,2,4,2,4)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_8_of_10() {
+    sweep_a_group_of_cases(&[(8,3,4,3,4)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_9_of_10() {
+    sweep_a_group_of_cases(&[(9,0,2,0,2)]);
+}
+
+#[test]
+fn no_picture_decoder_panics_on_a_short_or_changed_file_10_of_10() {
+    sweep_a_group_of_cases(&[(9,1,2,1,2)]);
 }
