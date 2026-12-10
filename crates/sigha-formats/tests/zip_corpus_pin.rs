@@ -32,6 +32,11 @@ fn say(bytes: &[u8]) -> String {
                     Err(e) => out.push_str(&format!("read err {e:?}\n")),
                 }
             }
+            // The warnings a read raises, not just the ones open raised. Until this
+            // line the hash carried `warnings()` as it stood before any entry was
+            // read, so a ChecksumMismatch or a SizeMismatch pushed during a read
+            // never reached it.
+            out.push_str(&format!("warn after reads: {:?}\n", a.warnings()));
         }
     }
     out
@@ -102,12 +107,12 @@ fn zip_pins() {
 }
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("docx/header-and-footer.docx", 0x090c546950b1b8f5),
-    ("docx/with-comment.docx", 0x301f1fffbf5b2142),
-    ("docx/no-header-footer.docx", 0x0f9e01582d9385f9),
-    ("xlsx/hidden-sheet.xlsx", 0xd0d1f6920d2f3a08),
-    ("xlsx/merged-a1c1.xlsx", 0x89497819cc499191),
-    ("odt/header-and-footer.odt", 0x981fcd815f5a10c5),
-    ("odt/no-header-footer.odt", 0xca5a43e61c63608c),
-    ("built", 0x567a56ad925d3511),
+    ("docx/header-and-footer.docx", 0xb5fde8e9e8cb9214),
+    ("docx/with-comment.docx", 0xf7d8b0be59eb5c03),
+    ("docx/no-header-footer.docx", 0xb575f61fc3188faf),
+    ("xlsx/hidden-sheet.xlsx", 0x3f3dc9dfc3e730b4),
+    ("xlsx/merged-a1c1.xlsx", 0x71151f74bdb9726b),
+    ("odt/header-and-footer.odt", 0x5432d23247557776),
+    ("odt/no-header-footer.odt", 0x379de34bc3375677),
+    ("built", 0xbb11e10ab497ca9d),
 ];
