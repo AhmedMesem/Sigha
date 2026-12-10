@@ -1,14 +1,14 @@
 # Every numeric limit the shipped code decides a branch on: "file|kind|expression" then a tab
 # and the test that drives the code to that limit. `none: <reason>` says nobody has yet.
+crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;	none: unrecorded
 crates/burhan/src/kernel.rs|checked|let r = match op { Op::Add => a.checked_add(c), Op::Mul => a.checked_mul(c) }	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_u64(a, env)?.checked_add(eval_u64(b, env)?),	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_math(a, env)?.checked_mul(eval_math(b, env)?)?,	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),	none: unrecorded
-crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },	none: unrecorded
-crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),	none: unrecorded
+crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(checked > 100, );	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(names.iter().any(|n| n == expected), );	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(names.len() > 20, , names.len());	none: unrecorded
@@ -73,15 +73,20 @@ crates/sigha-base/src/lzw.rs|cmp|&& entries.len() < 4096 - first as usize	none: 
 crates/sigha-base/src/pixel.rs|checked|.and_then(|row| row.checked_add(x as usize))	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|.and_then(|row| row.checked_add(x as usize))?;	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|.and_then(|row| row.checked_mul(self.width as usize))?;	none: unrecorded
-crates/sigha-base/src/pixel.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|.checked_mul(self.stride)	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|.checked_mul(self.width as usize)	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|let bottom = y.checked_add(height)?;	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|let right = x.checked_add(width)?;	none: unrecorded
+crates/sigha-base/src/pixel.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
+crates/sigha-base/src/pixels.rs|checked|let tall = h.checked_add(15)? / 16;
+crates/sigha-base/src/pixels.rs|checked|let wide = w.checked_add(15)? / 16;
+crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	none: unrecorded
+crates/sigha-base/src/pixels.rs|checked|wide.checked_mul(tall)?.checked_mul(384)
+crates/sigha-base/src/pixels.rs|cmp|matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	none: unrecorded
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|cmp|if s >= 0 && if bits == 0 { s == 0 } else { s < (1i64 << bits) } {	none: unrecorded
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|if bits >= 64 || n < (1u64 << bits) - 1 {	none: unrecorded
@@ -488,12 +493,8 @@ src/jpeg_write.rs|cmp|if t > 255 {	none: unrecorded
 src/lib.rs|cmp|if thin < pdf_read::PAGE_MIN_CHARS {	none: unrecorded
 src/mcp.rs|cmp|if text.chars().count() > LIMIT {	none: unrecorded
 src/meta.rs|cmp|if exif.len() > EXIF_MAX {	none: unrecorded
-src/pdf_raster.rs|checked|.and_then(|n| n.checked_mul(3))	none: unrecorded
-src/pdf_raster.rs|checked|.checked_mul(h as u64)	none: unrecorded
-src/pdf_raster.rs|checked|.checked_mul(ph as u64)	none: unrecorded
 src/pdf_raster.rs|checked|.checked_sub(1)	none: unrecorded
 src/pdf_raster.rs|cmp|.filter(|n| *n <= MAX_RENDER_BYTES)	none: unrecorded
-src/pdf_raster.rs|cmp|.is_some_and(|n| n <= MAX_RENDER_BYTES)	none: unrecorded
 src/pdf_raster.rs|cmp|if guard > 10000 {	none: unrecorded
 src/pdf_raster.rs|cmp|if self.depth >= MAX_FORM_DEPTH || self.seen.contains(&oid) {	none: unrecorded
 src/pdf_raster.rs|cmp|let flat = x > 0 && y > 0 && x + 1 < w && y + 1 < h && (-1i32..=1).all(|dy| {	none: unrecorded

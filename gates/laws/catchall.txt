@@ -1,7 +1,7 @@
 # crates/burhan/src/machine.rs:63  `Expr::Var(_) => Ok(())` in `walk`. A variable
 # node is an input, not an operation: `pre` is what bounds it, there is no node
 # arithmetic to certify, and the arm names its variant rather than skipping one.
-crates/burhan/src/machine.rs:63
+crates/burhan/src/machine.rs:72
 crates/lawha/src/demo.rs:1172
 crates/lawha/src/demo.rs:1556
 crates/lawha/src/demo.rs:1571
@@ -14,9 +14,6 @@ crates/lawha/src/win.rs:140
 crates/lawha/src/win.rs:285
 crates/lawha/src/win.rs:302
 crates/lawha/src/win.rs:60
-crates/sigha-draw/src/draw/dxf.rs:427
-crates/sigha-draw/src/draw/dxf.rs:848
-crates/sigha-draw/src/draw/model.rs:127
 crates/sigha-base/src/json.rs:13
 crates/sigha-base/src/json.rs:19
 crates/sigha-base/src/json.rs:25
@@ -28,6 +25,9 @@ crates/sigha-codecs/src/ocr/gguf.rs:55
 crates/sigha-codecs/src/ocr/gguf.rs:66
 crates/sigha-codecs/src/ocr/gguf.rs:75
 crates/sigha-codecs/src/ocr/gguf.rs:81
+crates/sigha-draw/src/draw/dxf.rs:427
+crates/sigha-draw/src/draw/dxf.rs:848
+crates/sigha-draw/src/draw/model.rs:127
 crates/sigha-formats/src/html.rs:68
 crates/sigha-formats/src/pdf.rs:102
 crates/sigha-formats/src/pdf.rs:1020
@@ -85,19 +85,19 @@ src/pdf_page_images.rs:230
 src/pdf_page_images.rs:35
 src/pdf_page_images.rs:42
 src/pdf_page_images.rs:59
+src/pdf_raster.rs:1108
+src/pdf_raster.rs:1113
 src/pdf_raster.rs:1116
-src/pdf_raster.rs:1121
-src/pdf_raster.rs:1124
-src/pdf_raster.rs:1246
-src/pdf_raster.rs:190
-src/pdf_raster.rs:2501
-src/pdf_raster.rs:2522
-src/pdf_raster.rs:261
-src/pdf_raster.rs:276
-src/pdf_raster.rs:728
-src/pdf_raster.rs:744
-src/pdf_raster.rs:775
-src/pdf_raster.rs:824
+src/pdf_raster.rs:1238
+src/pdf_raster.rs:191
+src/pdf_raster.rs:2491
+src/pdf_raster.rs:2512
+src/pdf_raster.rs:262
+src/pdf_raster.rs:277
+src/pdf_raster.rs:729
+src/pdf_raster.rs:745
+src/pdf_raster.rs:776
+src/pdf_raster.rs:825
 src/pdf_read.rs:365
 src/pdf_read.rs:392
 src/pdf_read.rs:701
