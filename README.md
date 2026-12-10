@@ -152,7 +152,7 @@ it, whether it can be edited, and whether it converts with nothing installed.
 | Drawings - DXF | yes, as geometry | no | to PDF and PNG | working |
 | Audio - WAV, FLAC, MP3, AAC; M4A, M4B, MKA and Ogg per codec | no | no | to WAV and FLAC | partial: Opus is refused by name |
 | Video - MP4, M4V, MOV, TS, M2TS, AVI, MKV, 3GP, 3G2 | no | no | one frame to PNG, JPEG or TIFF; the audio track to WAV or FLAC; an animation to GIF; MP4 to MP4 | partial: see below |
-| OCR - a page to Markdown, HTML or text | - | - | no: it needs Tesseract, or the in-tree engine and its model files | partial |
+| OCR - a page to Markdown, HTML or text | - | - | no: it needs Tesseract and its language data installed | partial |
 
 The column says "window draws it" and not "supported" because the window and the
 converter are at different distances: the converter reads far more than the
@@ -184,12 +184,18 @@ is a `*` in the matrix and not an `=`.
 
 ### OCR
 
-Two engines. The default is Tesseract, an external program the person installs;
-`sigha --doctor` says whether it is there and which languages it has. The other is
-in the tree: it needs its two model files, named by `SIGHA_QARI_MODEL` and
-`SIGHA_QARI_MMPROJ` or found in `qari/` beside the program or `assets/qari/`, and
-it runs on x86_64 with AVX2 only. `--doctor` reports which of the two is available
-and, when neither is, the sentence a person would see.
+OCR runs through Tesseract, an external program the person installs, and the
+language data has to be installed with it. A Tesseract without the language a
+document needs refuses that document and names the folder it looked in and the
+language it needed. `sigha --doctor` says whether Tesseract is there and which
+languages it has.
+
+A second engine is written in the tree, in `crates/sigha-codecs/src/ocr/`
+(`model.rs`, `vit.rs`, `q4.rs`, `quant.rs`, `tok.rs`, `vlimg.rs`, `gemm.rs` and
+`gguf.rs`), and it is unverified. It needs a .gguf model file that this tree does
+not carry, so no test has ever run it and no build has ever used it. Nothing here
+claims otherwise: a person who wants OCR today installs Tesseract and its
+language data.
 
 The shipped binary names exactly two programs outside itself: `tesseract`, and
 the media tool the MP4 route falls back to. (The terminal pane starts whatever
