@@ -132,7 +132,7 @@ fn the_fallback_output_reopens_with_the_tool_gone() {
         None,
     );
     match got {
-        Ok(Did::Ours) => {}
+        Ok(Did::Ours(_)) => {}
         Ok(Did::Tool { why }) => panic!(
             "the fallback's own output was converted by the tool, so this build still cannot read \
              what it writes: {why}"

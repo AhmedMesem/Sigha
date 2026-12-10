@@ -1270,7 +1270,33 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             })?;
             crate::progress::set(1.0, crate::progress::Stage::Encoding);
             Ok(match did {
-                video::Did::Ours => format!("{} -> {}", a.input, out),
+                video::Did::Ours(made) => {
+                    // The output's size and rate, and where the rate came from,
+                    // are what a person has to know to judge the result. The
+                    // rate is worked out, so the line says it was worked out
+                    // rather than stating it as if the source had said it.
+                    let mut line = format!(
+                        "{} -> {}  [{}x{}, {} fps",
+                        a.input, out, made.width, made.height, made.fps
+                    );
+                    line.push_str(match made.fps_basis {
+                        video::FpsBasis::TwoFrames => {
+                            ", taken from the gap between the first two frames of the source"
+                        }
+                        video::FpsBasis::Assumed => ", assumed: the source states no frame timing",
+                    });
+                    if made.cut_short_ms > 0 {
+                        // Asked for a window the clip cannot fill: say how much
+                        // is missing instead of handing back a shorter file as
+                        // if it were what was asked for.
+                        line.push_str(&format!(
+                            "; the clip ends {:.3}s before the window asked for, so the cut stops there",
+                            f64::from(made.cut_short_ms) / 1000.0
+                        ));
+                    }
+                    line.push(']');
+                    line
+                }
                 // A run the external tool did is not a run this build did, and
                 // the report is the only place a person can see the difference,
                 // so it says which path ran and the reason our path stepped

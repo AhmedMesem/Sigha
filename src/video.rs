@@ -374,10 +374,36 @@ enum Ours {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Did {
     /// This build read the file, encoded it and wrote it itself.
-    Ours,
+    Ours(Made),
     /// Our own path declined the file by name and the external tool converted
     /// it. Carries the refusal our own path gave, in its own words.
     Tool { why: String },
+}
+
+/// What our own transcode did, so the report can say it rather than leave the
+/// person to find it by looking at the file afterwards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub width: usize,
+    pub height: usize,
+    /// The rate the output carries. This is worked out from the source, not
+    /// carried from it: the source states no rate this build reads.
+    pub fps: u32,
+    pub fps_basis: FpsBasis,
+    /// How much of the window the clip could not fill, in milliseconds. Zero
+    /// when the window fitted. A cut that stops early is content the person
+    /// asked for and did not get, so it is never silent.
+    pub cut_short_ms: u32,
+}
+
+/// Where the output rate came from. Two different facts, said two ways: a rate
+/// worked out from the source is not a rate the source stated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FpsBasis {
+    /// Taken from the gap between the first two frames of the source.
+    TwoFrames,
+    /// The source gave no frame timing, so the rate is assumed.
+    Assumed,
 }
 
 struct Carried {
@@ -1075,7 +1101,7 @@ fn transcode_ours(
     start: Option<f64>,
     dur: Option<f64>,
     report: &mut dyn FnMut(f32),
-) -> Result<(), Ours> {
+) -> Result<Made, Ours> {
     let out_ext = ext_of(out);
     if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts" | "avi") {
         return Err(Ours::NotWritable(format!(
@@ -1090,10 +1116,10 @@ fn transcode_ours(
     let sound = carried_audio(input)?;
     let (w, h) = (src.width(), src.height());
     let times = src.times();
-    let fps = if times.len() > 1 && times[1] > times[0] {
-        (1.0 / (times[1] - times[0])).round().max(1.0) as u32
+    let (fps, fps_basis) = if times.len() > 1 && times[1] > times[0] {
+        (((1.0 / (times[1] - times[0])).round().max(1.0)) as u32, FpsBasis::TwoFrames)
     } else {
-        30
+        (30, FpsBasis::Assumed)
     };
     
     let start_t = start.unwrap_or(0.0).max(0.0);
@@ -1108,13 +1134,6 @@ fn transcode_ours(
         Sound::Carry(c) if !cutting => Some(c),
         Sound::Carry(_) | Sound::Reencode => Some(trimmed_audio(input, start_t, dur)?),
     };
-    if cut.short_by > 0.0 && std::env::var_os("SIGHA_TRANSCODE_VERBOSE").is_some() {
-        
-        eprintln!(
-            "sigha: the cut runs {:.3}s past the end of the clip and stops there",
-            cut.short_by
-        );
-    }
     let mut cfg = Config::new(w, h, TRANSCODE_QP);
     cfg.inter = true;
     cfg.deblock = true;
@@ -1245,7 +1264,8 @@ fn transcode_ours(
         }
     }
     let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
-    write_new(out, &file).map_err(Ours::Failed)
+    write_new(out, &file).map_err(Ours::Failed)?;
+    Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32 })
 }
 
 /// Whether a container can hold this audio codec as it stands. Only the
@@ -1306,7 +1326,7 @@ pub fn transcode(
         }
     };
     let declined = match transcode_ours(input, out, start, dur, &mut relay) {
-        Ok(()) => return Ok(Did::Ours),
+        Ok(made) => return Ok(Did::Ours(made)),
         Err(Ours::Failed(m)) => return Err(m),
         
         // Our own path said why, by name, and that reason is the one the report
