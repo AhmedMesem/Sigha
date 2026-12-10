@@ -73,8 +73,10 @@ pub fn run(args: &[String]) -> i32 {
     undo_intent(&root);
     // A prover that is killed between moving a number and putting it back
     // leaves the tree changed, and a changed constant can ride into a commit
-    // unnoticed - it did once. So it refuses to start on a dirty tree, and it
-    // says so when a backup from an earlier run is still lying around.
+    // unnoticed. It has: a killed run left `SURFACES_MAX` at 0 and `git add -A`
+    // carried it into an unrelated commit, and the history had to be rewritten.
+    // So it refuses to start on a dirty tree, and it says so when a backup from
+    // an earlier run is still lying around.
     let dirty = Command::new("git")
         .args(["status", "--porcelain"])
         .current_dir(&root)
@@ -386,6 +388,10 @@ fn record_untestable(root: &Path, site: &crate::laws::Site, pkg: &str, guarded: 
 }
 
 /// Where a run writes down what it is about to change, before changing it.
+/// This exists because a run that was killed mid-move once left `SURFACES_MAX`
+/// at 0 in the tree and `git add -A` carried it into an unrelated commit, which
+/// had to be rewritten: the note is on disk, so the way back outlives the
+/// process that wrote it.
 const INTENT: &str = "/tmp/prove-intent.txt";
 
 /// Put back every move an earlier run wrote down and did not take back.
