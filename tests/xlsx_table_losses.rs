@@ -124,25 +124,35 @@ fn a_merged_range_whose_anchor_is_not_in_the_sheet_is_named() {
 const NUMBER_FORMATS: &[u8] = include_bytes!("../fixtures/xlsx/number-formats.xlsx");
 
 #[test]
-fn a_percent_or_currency_format_is_counted_and_the_kinds_are_named() {
+fn a_currency_format_is_counted_and_named_and_a_percent_reads_as_the_sheet_shows() {
     let (line, md) = run(NUMBER_FORMATS, "book.md", "number-formats-md");
-    // Two cells carry a format a table cannot hold: 0.5 shown as 0.0% and
-    // 1234.5 shown as a currency amount. The plain decimal and the date are not
-    // counted, the date because it is carried as a date and the decimal because
-    // its number is the same number.
+    // One cell carries a format a table cannot hold: 1234.5 shown as $1,234.50.
+    // The percent cell is neither counted nor named, because it is no longer
+    // read as stored: 0.5 under 0.0% comes through as 50.0%, which is what the
+    // sheet shows, so a sentence about it would be false. The date is carried as
+    // a date, and the plain decimal is the same number either way.
     assert!(
         line.contains(
-            "2 cells carry number formats this conversion does not carry (percent, currency)"
+            "a cell carries a number format this conversion does not carry (currency)"
         ),
-        "the line does not count and name the formats that were dropped: {line}"
+        "the line does not count and name the format that was dropped: {line}"
     );
     assert!(
-        line.contains("read as stored rather than as the sheet shows"),
+        !line.contains("percent"),
+        "a percent cell is read as the sheet shows, so naming it as a loss is wrong: {line}"
+    );
+    assert!(
+        line.contains("as stored rather than as the sheet shows"),
         "the line does not say what the reader will see instead: {line}"
     );
-    // The stored value is kept, and the date is carried as a date: that is what
-    // makes the count of two true rather than an assumption.
-    assert!(md.contains("| 0.5 |"), "the percent cell's stored value was lost: {md}");
+    // The percent cell reads as the sheet shows it, the currency cell keeps its
+    // stored number, and the date is carried as a date: that is what makes the
+    // count of one true rather than an assumption.
+    assert!(
+        md.contains("| 50.0% |"),
+        "the percent cell was not read as the sheet shows: {md}"
+    );
+    assert!(md.contains("| 1234.5 |"), "the currency cell's stored number was lost: {md}");
     assert!(md.contains("| 2026-01-02 |"), "the date was not carried as a date: {md}");
 }
 
