@@ -4,7 +4,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::input::{self, CursorKind, Event as InputEvent, MouseButton};
+use super::input::{CursorKind, Event as InputEvent};
+use super::win_msg::{Point, WM_DPICHANGED, WM_DROPFILES, WM_PAINT, WM_SETCURSOR, WinState};
 
 type Hwnd = *mut c_void;
 type Hinstance = *mut c_void;
@@ -147,10 +148,6 @@ const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 const SW_SHOW: i32 = 5;
 const PM_REMOVE: u32 = 0x0001;
 
-const WM_DPICHANGED: u32 = 0x02E0;
-const WM_SETCURSOR: u32 = 0x0020;
-const WM_DROPFILES: u32 = 0x0233;
-
 const HTCLIENT: isize = 1;
 
 const IDC_ARROW: usize = 32512;
@@ -162,42 +159,13 @@ const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOACTIVATE: u32 = 0x0010;
 
-const WM_DESTROY: u32 = 0x0002;
-const WM_SIZE: u32 = 0x0005;
-const WM_PAINT: u32 = 0x000F;
-const WM_CLOSE: u32 = 0x0010;
-const WM_KEYDOWN: u32 = 0x0100;
-const WM_KEYUP: u32 = 0x0101;
-const WM_CHAR: u32 = 0x0102;
-const WM_MOUSEMOVE: u32 = 0x0200;
-const WM_LBUTTONDOWN: u32 = 0x0201;
-const WM_LBUTTONUP: u32 = 0x0202;
-const WM_RBUTTONDOWN: u32 = 0x0204;
-const WM_RBUTTONUP: u32 = 0x0205;
-const WM_MBUTTONDOWN: u32 = 0x0207;
-const WM_MBUTTONUP: u32 = 0x0208;
-const WM_MOUSEWHEEL: u32 = 0x020A;
-
 const GWLP_USERDATA: i32 = -21;
-
-struct Shared {
-    events: Vec<InputEvent>,
-    size: (u32, u32),
-    
-    redraw: Arc<AtomicBool>,
-    closed: bool,
-    
-    high_surrogate: Option<u16>,
-    pos: (f32, f32),
-    
-    cursor: CursorKind,
-}
 
 pub struct Win32Win {
     hwnd: Hwnd,
     size: (u32, u32),
     redraw: Arc<AtomicBool>,
-    shared: Rc<RefCell<Shared>>,
+    shared: Rc<RefCell<WinState>>,
 }
 
 impl Win32Win {
@@ -206,7 +174,7 @@ impl Win32Win {
         
         declare_dpi_awareness();
         let redraw = Arc::new(AtomicBool::new(true));
-        let shared = Rc::new(RefCell::new(Shared {
+        let shared = Rc::new(RefCell::new(WinState {
             events: Vec::new(),
             size: (w, h),
             redraw: Arc::clone(&redraw),
@@ -490,30 +458,18 @@ unsafe fn window_dpi(hwnd: Hwnd) -> Option<u32> {
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult {
-    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<Shared>;
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<WinState>;
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     let shared = &*ptr;
+    // The messages that need nothing but their own numbers become Events here,
+    // in a function a test on any platform can call with no window. What is
+    // left below is the four that cannot run without one.
+    if let Some(r) = super::win_msg::translate(shared, msg, wparam, lparam) {
+        return r;
+    }
     match msg {
-        WM_CLOSE => {
-            shared.borrow_mut().closed = true;
-            return 0;
-        }
-        WM_DESTROY => {
-            shared.borrow_mut().closed = true;
-            return 0;
-        }
-        WM_SIZE => {
-            let w = (lparam & 0xffff) as u32;
-            let h = ((lparam >> 16) & 0xffff) as u32;
-            let mut s = shared.borrow_mut();
-            if w > 0 && h > 0 {
-                s.size = (w, h);
-                s.events.push(InputEvent::Resize { w: w as f32, h: h as f32 });
-            }
-            return 0;
-        }
         WM_PAINT => {
             
             let mut ps = PaintStruct {
@@ -574,75 +530,6 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
                     .events
                     .push(InputEvent::Scale(dpi as f32 / 96.0));
             }
-            return 0;
-        }
-        WM_KEYDOWN | WM_KEYUP => {
-            
-            let code = ((lparam >> 16) & 0xff) as u16;
-            let pressed = msg == WM_KEYDOWN;
-            let mut s = shared.borrow_mut();
-            match input::named_key(code) {
-                Some(named) => s.events.push(InputEvent::Key { key: named, pressed }),
-                None => s.events.push(InputEvent::KeyCode { code, pressed }),
-            }
-            return 0;
-        }
-        WM_CHAR => {
-            let unit = wparam as u16;
-            let mut s = shared.borrow_mut();
-            let c = match (s.high_surrogate.take(), unit) {
-                
-                (_, 0xD800..=0xDBFF) => {
-                    s.high_surrogate = Some(unit);
-                    None
-                }
-                (Some(high), 0xDC00..=0xDFFF) => {
-                    let hi = (high as u32 - 0xD800) << 10;
-                    let lo = unit as u32 - 0xDC00;
-                    char::from_u32(0x1_0000 + hi + lo)
-                }
-                (_, u) => char::from_u32(u as u32),
-            };
-            if let Some(c) = c {
-                if !c.is_control() {
-                    s.events.push(InputEvent::Text(c));
-                }
-            }
-            return 0;
-        }
-        WM_MOUSEMOVE => {
-            let x = (lparam & 0xffff) as i16 as f32;
-            let y = ((lparam >> 16) & 0xffff) as i16 as f32;
-            let mut s = shared.borrow_mut();
-            s.pos = (x, y);
-            s.events.push(InputEvent::PointerMove { x, y });
-            return 0;
-        }
-        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
-        | WM_MBUTTONUP => {
-            let x = (lparam & 0xffff) as i16 as f32;
-            let y = ((lparam >> 16) & 0xffff) as i16 as f32;
-            let button = match msg {
-                WM_LBUTTONDOWN | WM_LBUTTONUP => MouseButton::Left,
-                WM_RBUTTONDOWN | WM_RBUTTONUP => MouseButton::Right,
-                _ => MouseButton::Middle,
-            };
-            let pressed = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
-            let mut s = shared.borrow_mut();
-            s.pos = (x, y);
-            s.events.push(if pressed {
-                InputEvent::PointerDown { x, y, button }
-            } else {
-                InputEvent::PointerUp { x, y, button }
-            });
-            return 0;
-        }
-        WM_MOUSEWHEEL => {
-            let delta = ((wparam >> 16) & 0xffff) as i16 as f32 / 120.0;
-            let mut p = MsgPoint { pt: Point { x: 0, y: 0 }, lprivate: 0 };
-            let _ = p;
-            let mut s = shared.borrow_mut();
-            s.events.push(InputEvent::Scroll { dx: 0.0, dy: -delta });
             return 0;
         }
         _ => {}
