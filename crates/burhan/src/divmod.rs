@@ -61,6 +61,37 @@ pub fn remainder_under_two(t: &Thm) -> Result<Thm, Error> {
     le_intro(&sr, &Expr::lit(2), &w, &divmod_lt(t)?)
 }
 
+/// `w = q*2 + r`  |-  `r <= 1`, witness the room the division recorded.
+///
+/// `S(r) + w = 2` and `2 = S(1)` give `S(r + w) = S(1)`, and `succ_inj` (the
+/// one datatype rule in `TRUSTED`) separates the successors to `r + w = 1`.
+pub fn remainder_le_one(t: &Thm) -> Result<Thm, Error> {
+    let (_, k, _, r, w) = parts(t)?;
+    if k != Expr::lit(2) {
+        return Err(Error::Mismatch("remainder_le_one: the divisor is not two"));
+    }
+    let one = Expr::lit(1);
+    let srw = Expr::Succ(Box::new(r.clone() + w.clone()));
+    let step = chain(&[
+        sym(&succ_add_ax(&r, &w))?,  // S(r + w) = S(r) + w
+        divmod_lt(t)?,               // S(r) + w = 2
+        sym(&succ_lit(1)?)?,         // 2 = S(1)
+    ])?;
+    let eq = succ_inj(&step)?;       // r + w = 1
+    let _ = srw;
+    le_intro(&r, &one, &w, &eq)
+}
+
+/// `w = q*2 + r`  |-  `w + r <= w + 1`: a ceiling division by two costs the
+/// dividend at most one more unit, which is what `2 * ceil(w/2) <= w + 1` says.
+/// The `ceil` is never a function here: `r` is the remainder the division
+/// already recorded, so `w + r` *is* `2 * ceil(w/2)` and the bound is `r <= 1`.
+pub fn ceil_costs_one(t: &Thm) -> Result<Thm, Error> {
+    let (a, _, _, _, _) = parts(t)?;
+    let r_le_one = remainder_le_one(t)?; // r <= 1
+    add_le_left(&r_le_one, &a)           // w + r <= w + 1
+}
+
 /// The theorems about division, in the order a reader wants them.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (a, q, r, w) = (
@@ -89,5 +120,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("remainder_le_divisor", remainder_le_divisor(&dm_any)?),
         ("quotient_le_dividend", quotient_le_dividend(&dm)?),
         ("remainder_under_two", remainder_under_two(&dm)?),
+        ("remainder_le_one", remainder_le_one(&dm)?),
+        ("ceil_costs_one", ceil_costs_one(&dm)?),
     ])
 }
