@@ -97,3 +97,57 @@ fn the_rtf_reader_keeps_an_anchor_and_drops_an_unsafe_target() {
         }
     }
 }
+
+#[test]
+fn a_symbol_element_reads_through_the_font_it_names() {
+    // Insert > Symbol writes the code behind the private-use offset, and names the font on the
+    // element rather than on the run, so a reader that only looks at the run's font loses it.
+    let body = r#"<w:p><w:r><w:t>before</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r><w:r><w:t>after</w:t></w:r></w:p>"#;
+    let inlines = first_paragraph(&docx_with(body));
+    assert_eq!(
+        joined(&inlines),
+        "before\u{1F78E}after",
+        "a symbol-font character the author placed was dropped or left as its code"
+    );
+}
+
+#[test]
+fn a_symbol_element_in_the_bare_form_reads_the_same() {
+    // The same character, written without the offset, which some producers emit.
+    let body = r#"<w:p><w:r><w:sym w:font="Wingdings" w:char="A8"/></w:r></w:p>"#;
+    let inlines = first_paragraph(&docx_with(body));
+    assert_eq!(joined(&inlines), "\u{1F78E}", "the bare form of the same code read differently");
+}
+
+#[test]
+fn a_symbol_font_outside_the_table_is_not_mapped_through_a_default() {
+    // A wrong character is worse than a missing one: it looks like text the author wrote. An
+    // unmapped font keeps the code the document named and nothing else.
+    let body = r#"<w:p><w:r><w:sym w:font="Wingdings 9" w:char="F0A8"/></w:r></w:p>"#;
+    let inlines = first_paragraph(&docx_with(body));
+    assert_eq!(
+        joined(&inlines),
+        "\u{F0A8}",
+        "an unknown symbol font was mapped through some default instead of kept as it was"
+    );
+}
+
+#[test]
+fn a_symbol_element_in_a_table_cell_reads_too() {
+    let body = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>box</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let parsed = docx_model::read(&docx_with(body), Limits::DOCUMENT, ImageLimits::DEFAULT)
+        .expect("the fixture is a document this reader accepts");
+    let text = parsed
+        .doc
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Table { header, rows, .. } => {
+                header.as_ref().and_then(|h| h.first()).or_else(|| rows.first().and_then(|r| r.first()))
+            }
+            _ => None,
+        })
+        .map(|c| c.text.clone())
+        .unwrap_or_default();
+    assert_eq!(text, "box\u{1F78E}", "a cell's symbol-font character was dropped: {text:?}");
+}
