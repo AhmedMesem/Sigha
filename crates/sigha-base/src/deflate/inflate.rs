@@ -468,7 +468,7 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
     }
 }
 
-fn check_limit(out: &Vec<u8>, add: usize, limit: Option<usize>) -> Result<(), InflateError> {
+fn check_limit(out: &[u8], add: usize, limit: Option<usize>) -> Result<(), InflateError> {
     if let Some(max) = limit
         && out.len().saturating_add(add) > max {
             return Err(InflateError::TooLarge);

@@ -526,7 +526,7 @@ impl<'f> Shaper<'f> {
         }
     }
 
-    fn ensure_native_direction(&self, buf: &mut Vec<GlyphInfo>) -> bool {
+    fn ensure_native_direction(&self, buf: &mut [GlyphInfo]) -> bool {
         if !self.arabic {
             return self.rtl;
         }
