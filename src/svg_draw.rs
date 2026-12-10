@@ -139,9 +139,9 @@ fn blend_gradient(data: &mut [u8], w: u32, cov: &Coverage, g: &Gradient, inv: Ma
             }
             let a = c as f32 / 255.0 * alpha;
             let i = ((y * w + x) * 3) as usize;
-            for k in 0..3 {
+            for (k, &rg) in rgba.iter().enumerate().take(3) {
                 let Some(dst) = data.get(i + k).copied() else { continue };
-                let out = rgba[k].clamp(0.0, 1.0) * a + (dst as f32 / 255.0) * (1.0 - a);
+                let out = rg.clamp(0.0, 1.0) * a + (dst as f32 / 255.0) * (1.0 - a);
                 if let Some(slot) = data.get_mut(i + k) {
                     *slot = (out.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 }
@@ -462,14 +462,14 @@ impl Layer {
                 let ix1 = (ix as i32 + 1).clamp(0, sw as i32 - 1);
                 let iy1 = (iy as i32 + 1).clamp(0, sh as i32 - 1);
                 let mut acc = [0.0f32; 4];
-                for c in 0..4usize {
+                for (c, slot) in acc.iter_mut().enumerate() {
                     let p00 = half.data.get(((iy0 * sw as i32 + ix0) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
                     let p10 = half.data.get(((iy0 * sw as i32 + ix1) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
                     let p01 = half.data.get(((iy1 * sw as i32 + ix0) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
                     let p11 = half.data.get(((iy1 * sw as i32 + ix1) * 4 + c as i32) as usize).copied().unwrap_or(0.0);
                     let top = p00 + (p10 - p00) * tx;
                     let bottom = p01 + (p11 - p01) * tx;
-                    acc[c] = top + (bottom - top) * ty;
+                    *slot = top + (bottom - top) * ty;
                 }
                 let i = ((y as u32 * self.w + x as u32) * 4) as usize;
                 self.data[i..i + 4].copy_from_slice(&acc);
@@ -602,9 +602,9 @@ impl Layer {
                 let x = cov.x + col;
                 let a = a0 * (c as f32 / 255.0);
                 let i = ((y * self.w + x) * 4) as usize;
-                for k in 0..3 {
+                for (k, &s) in src.iter().enumerate() {
                     if let Some(slot) = self.data.get_mut(i + k) {
-                        *slot = src[k] * a + *slot * (1.0 - a);
+                        *slot = s * a + *slot * (1.0 - a);
                     }
                 }
                 if let Some(slot) = self.data.get_mut(i + 3) {
@@ -636,9 +636,9 @@ impl Layer {
                 }
                 let a = c as f32 / 255.0 * alpha;
                 let i = ((y * self.w + x) * 4) as usize;
-                for k in 0..3 {
+                for (k, &rg) in rgba.iter().enumerate().take(3) {
                     if let Some(slot) = self.data.get_mut(i + k) {
-                        *slot = rgba[k].clamp(0.0, 1.0) * a + *slot * (1.0 - a);
+                        *slot = rg.clamp(0.0, 1.0) * a + *slot * (1.0 - a);
                     }
                 }
                 if let Some(slot) = self.data.get_mut(i + 3) {
@@ -721,8 +721,8 @@ impl Layer {
                 for (t, weight) in k.iter().enumerate() {
                     let sx = (x + t as i32 - r).clamp(0, w - 1);
                     let i = ((y * w + sx) * 4) as usize;
-                    for c in 0..4 {
-                        acc[c] += self.data.get(i + c).copied().unwrap_or(0.0) * weight;
+                    for (c, slot) in acc.iter_mut().enumerate() {
+                        *slot += self.data.get(i + c).copied().unwrap_or(0.0) * weight;
                     }
                 }
                 let i = ((y * w + x) * 4) as usize;
@@ -735,8 +735,8 @@ impl Layer {
                 for (t, weight) in k.iter().enumerate() {
                     let sy = (y + t as i32 - r).clamp(0, h - 1);
                     let i = ((sy * w + x) * 4) as usize;
-                    for c in 0..4 {
-                        acc[c] += tmp.get(i + c).copied().unwrap_or(0.0) * weight;
+                    for (c, slot) in acc.iter_mut().enumerate() {
+                        *slot += tmp.get(i + c).copied().unwrap_or(0.0) * weight;
                     }
                 }
                 let i = ((y * w + x) * 4) as usize;
@@ -1255,9 +1255,9 @@ fn blend(data: &mut [u8], w: u32, cov: &Coverage, rgba: [f32; 4], opacity: f32) 
             let a = c as f32 / 255.0 * alpha;
             let x = cov.x + col;
             let i = ((y * w + x) * 3) as usize;
-            for k in 0..3 {
+            for (k, &s) in src.iter().enumerate() {
                 let Some(dst) = data.get(i + k).copied() else { continue };
-                let out = src[k] * a + (dst as f32 / 255.0) * (1.0 - a);
+                let out = s * a + (dst as f32 / 255.0) * (1.0 - a);
                 if let Some(slot) = data.get_mut(i + k) {
                     *slot = (out.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 }
