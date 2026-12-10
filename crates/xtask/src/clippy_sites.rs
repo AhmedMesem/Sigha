@@ -13,6 +13,7 @@
 //! cargo xtask clippy-sites --by-file       with a per-file table
 //! cargo xtask clippy-sites --exclude PATH  leave PATH out, repeatable
 //! cargo xtask clippy-sites --log FILE      count a captured run instead
+//! cargo xtask clippy-pin-scan              documentation against CLIPPY_PIN
 //! ```
 
 use crate::json::{self, Json};
@@ -145,6 +146,93 @@ pub(crate) fn collect(text: &str, excludes: &[String]) -> Vec<Site> {
     seen.into_keys().collect()
 }
 
+/// Documentation that restates a clippy count is a number nothing re-runs.
+///
+/// A count written in two places drifts: the constant moves, the sentence beside
+/// it does not, and the sentence is what people read. So the rule is that a
+/// tracked Markdown file may name the command and the constant, and may not
+/// state a count of its own. A line that mentions clippy and carries an integer
+/// of 100 or more is a restatement; if that integer is not the pin, the scan
+/// fails and names the file and the line.
+///
+/// The floor of 100 is what keeps step numbers, `--cap-lints` literals and the
+/// year out of the scan. A clippy count in the hundreds is the only shape this
+/// is looking for, and a tree that gets the count under 100 will want a different
+/// rule rather than a lower floor.
+pub(crate) fn doc_pin_sites(
+    root: &std::path::Path,
+    pin: usize,
+) -> Result<Vec<(String, u64, u64)>, String> {
+    let listing = std::process::Command::new("git")
+        .args(["ls-files", "*.md"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not list the tracked documents: {e}"))?;
+    if !listing.status.success() {
+        return Err("git ls-files failed, so the scan measured nothing".to_string());
+    }
+    let mut out: Vec<(String, u64, u64)> = Vec::new();
+    for name in String::from_utf8_lossy(&listing.stdout).lines() {
+        let path = root.join(name);
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        for (i, line) in text.lines().enumerate() {
+            if !line.to_ascii_lowercase().contains("clippy") {
+                continue;
+            }
+            for n in integers(line) {
+                if n >= 100 && n != pin as u64 {
+                    out.push((name.to_string(), i as u64 + 1, n));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn integers(line: &str) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    let mut cur = String::new();
+    for c in line.chars() {
+        if c.is_ascii_digit() {
+            cur.push(c);
+        } else if !cur.is_empty() {
+            if let Ok(v) = cur.parse() {
+                out.push(v);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Ok(v) = cur.parse() {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// The developer entry point for the same scan the step runs.
+pub fn pin_scan() -> i32 {
+    let root = crate::repo_root().unwrap_or_else(|| std::path::PathBuf::from("."));
+    let pin = crate::gates::CLIPPY_PIN;
+    match doc_pin_sites(&root, pin) {
+        Ok(sites) if sites.is_empty() => {
+            println!("clippy-pin-scan: no document states a clippy count of its own (pin {pin})");
+            0
+        }
+        Ok(sites) => {
+            for (file, line, n) in &sites {
+                println!("clippy-pin-scan: {file}:{line} states {n}, and the pin is {pin}");
+            }
+            println!("clippy-pin-scan: {} document lines disagree with the pin", sites.len());
+            1
+        }
+        Err(e) => {
+            eprintln!("clippy-pin-scan: {e}");
+            1
+        }
+    }
+}
+
 fn report(sites: &[Site], excludes: &[String], by_file: bool) {
     if excludes.is_empty() {
         println!("clippy-sites: {} sites", sites.len());
@@ -204,6 +292,14 @@ mod tests {
     fn counts_one_site_per_file_line_lint_and_message() {
         let sites = collect(LOG, &[]);
         assert_eq!(sites.len(), 3, "{sites:?}");
+    }
+
+    #[test]
+    fn a_documented_count_is_found_and_a_command_is_not() {
+        let line = "counted by `cargo xtask clippy-sites` against `CLIPPY_PIN`, currently **798**.";
+        assert_eq!(integers(line), vec![798]);
+        assert!(integers("step 5 runs 5b, the clippy count").iter().all(|n| *n < 100));
+        assert_eq!(integers("--cap-lints warn, 10 December 2026"), vec![10, 2026]);
     }
 
     #[test]

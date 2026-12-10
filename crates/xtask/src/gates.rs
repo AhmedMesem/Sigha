@@ -195,13 +195,14 @@ const WARNING_PIN: usize = 0;
 /// Numbers from other rules and other trees do not belong on this line. The
 /// 855 / 947 / 1106 figures that circulated before this counter existed were
 /// taken on different commits, by a rule that includes lints the tree allows in
-/// config, and they are not comparable with this constant. This constant is 798:
-/// the count `cargo xtask clippy-sites` printed on 10 December 2026 at 02:45 EET,
-/// and prints again on the tree this commit lands as. The exemption counter this
-/// commit adds, and the two module-level exemptions it clears, are what brought
-/// the count down from 801. One command, one tree; the pin is the third number
-/// because the pin has to be the tree it lands on.
-const CLIPPY_PIN: usize = 739;
+/// config, and they are not comparable with this constant. The number is the
+/// count `cargo xtask clippy-sites` printed, cold in a target directory of its
+/// own, on the tree that wrote this line; the commit and the command are the
+/// record, and this constant is the only place the digits are written down.
+/// Nothing restates it: `cargo xtask clippy-pin-scan`, which step 5b runs, fails
+/// on a document that states a count of its own, because a number in two places
+/// drifts and the prose is the copy people read.
+pub(crate) const CLIPPY_PIN: usize = 739;
 
 /// The crates whose own `lib.rs` denies the four lints below. A pin is measured
 /// over these and nothing else: a `unwrap` added to a crate that never denied
@@ -350,6 +351,27 @@ fn clippy_step(tree: &str) -> i32 {
     let laws = crate::laws::check(&laws_root);
     if !crate::laws::report(&laws) {
         return 1;
+    }
+    // [5b] The pin is a number in one place; a document that restates it is a
+    // number nothing re-runs, and the prose is the copy people read. This scan
+    // fails on a tracked Markdown line that states a clippy count of its own.
+    let docs_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    match crate::clippy_sites::doc_pin_sites(&docs_root, CLIPPY_PIN) {
+        Ok(sites) if sites.is_empty() => {}
+        Ok(sites) => {
+            for (file, line, n) in sites.iter().take(20) {
+                eprintln!("xtask gates: doc: {file}:{line} states a clippy count of {n}, and the pin is {CLIPPY_PIN}");
+            }
+            eprintln!(
+                "xtask gates: {} document lines state a clippy count of their own; point them at CLIPPY_PIN instead",
+                sites.len()
+            );
+            return 1;
+        }
+        Err(e) => {
+            eprintln!("xtask gates: could not scan the documents for a restated clippy count: {e}");
+            return 1;
+        }
     }
     match pin_check(sites.len(), CLIPPY_PIN) {
         Ok(()) => 0,
