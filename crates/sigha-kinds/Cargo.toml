@@ -1,0 +1,14 @@
+[package]
+name = "sigha-kinds"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "One table of the file formats this build can name, read by the sniffer, the matrix and the fuzz corpus"
+license = "MIT"
+publish = false
+
+[lib]
+name = "sigha_kinds"
+path = "src/lib.rs"
+
+[dependencies]
