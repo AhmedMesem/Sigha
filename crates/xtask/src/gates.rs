@@ -2,8 +2,8 @@
 //!
 //! Before the first step, the bodies of the commits being landed are read: a
 //! body that reports a number with nothing predicted before it is refused here,
-//! which costs a second rather than the hour the seven steps would spend before
-//! reaching the same patch. That read is not one of the seven steps, because it
+//! which costs a second rather than the hour the eight steps would spend before
+//! reaching the same patch. That read is not one of the eight steps, because it
 //! tests no code and leaves no record; it is a refusal, and its reason is rule 9
 //! in `CONTRIBUTING.md`.
 //!
@@ -39,7 +39,7 @@ use std::time::Instant;
 
 /// How many steps the gate has. Named once so the progress line, the record
 /// check and the summary cannot disagree about the size of the gate.
-const STEP_COUNT: usize = 7;
+const STEP_COUNT: usize = 8;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
@@ -762,6 +762,11 @@ pub fn run() -> i32 {
             label: "the memory graph: the edge list parses, and MEMORY.md matches it",
             tree: &tree,
         },
+        Step {
+            number: 8,
+            label: "the commits ahead of main carry their trailers",
+            tree: &tree,
+        },
     ];
     let code = crate::predictions::run();
     if code != 0 {
@@ -852,6 +857,25 @@ pub fn run() -> i32 {
         return code;
     }
     let code = steps[6].run(memory_step);
+    if code != 0 {
+        return code;
+    }
+    let code = steps[7].run(|| {
+        // Rules 3 and 5, on the commits a handover is made of: `--trailers` with
+        // no range checks what is ahead of the main this clone last fetched,
+        // which is the handover range and nothing older. A range with no commits
+        // in it passes, because there is nothing to check; a single commit is
+        // checked like any other; a tree with neither origin/main nor main fails,
+        // because a check that cannot look must not report success. This is a
+        // step and not a note in CONTRIBUTING.md because a rule nobody applies is
+        // not a rule, and the commit that adds this step carries both trailers
+        // itself, so the first run of the step checks the commit that added it.
+        // The definition is a line scan of the body, not git's trailer block:
+        // `Patch:` goes last by convention in this repo, so a body that carries
+        // a trailer block can never end with one, and a trailer-block parser
+        // would call five compliant commits in the known range missing.
+        crate::git_identity::run(&["--trailers".to_string()])
+    });
     if code != 0 {
         return code;
     }
