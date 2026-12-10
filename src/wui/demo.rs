@@ -1311,7 +1311,7 @@ fn unique_name(abs: &std::path::Path, taken: &[String]) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| abs.to_string_lossy().into_owned());
-    if !taken.iter().any(|t| *t == base) {
+    if !taken.contains(&base) {
         return base;
     }
     let folder = abs
@@ -1326,7 +1326,7 @@ fn unique_name(abs: &std::path::Path, taken: &[String]) -> String {
     };
     let mut cand = qualified.clone();
     let mut n = 2usize;
-    while taken.iter().any(|t| *t == cand) {
+    while taken.contains(&cand) {
         cand = format!("{qualified} ({n})");
         n += 1;
     }
@@ -2000,11 +2000,11 @@ impl Demo {
             preview_viewport: std::cell::Cell::new(0.0),
             preview_content: std::rc::Rc::new(std::cell::Cell::new(0.0)),
             folder: None,
-            glyphs: seeds.iter().any(|t| *t == "glyphs"),
-            ui_icon_sheet: seeds.iter().any(|t| *t == "uicons"),
-            icon_sheet: seeds.iter().any(|t| *t == "icons"),
-            fams: seeds.iter().any(|t| *t == "fams"),
-            pair: seeds.iter().any(|t| *t == "pair"),
+            glyphs: seeds.contains(&"glyphs"),
+            ui_icon_sheet: seeds.contains(&"uicons"),
+            icon_sheet: seeds.contains(&"icons"),
+            fams: seeds.contains(&"fams"),
+            pair: seeds.contains(&"pair"),
             persist: launch.persist,
         };
         
@@ -2018,7 +2018,7 @@ impl Demo {
             d.open_tab(&d.files[1].name.clone());
         }
         
-        if seeds.iter().any(|t| *t == "ctx") {
+        if seeds.contains(&"ctx") {
             if d.files.len() >= 3 {
                 d.selected = vec![0, 2];
             }
@@ -10653,7 +10653,7 @@ mod name_tests {
         );
         for f in &d.files {
             assert!(
-                d.tabs.iter().any(|t| *t == f.name),
+                d.tabs.contains(&f.name),
                 "no tab named {:?}: the row and its tab disagree",
                 f.name
             );
