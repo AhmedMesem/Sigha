@@ -16,7 +16,7 @@
 //! fades towards its middle and brightens again towards its ends, which no row
 //! count shows and this test does.
 
-use fileconv::base::raster as cov;
+use sigha_raster::raster as cov;
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;
 use sigha_raster::draw::Cmd;

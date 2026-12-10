@@ -21,7 +21,6 @@ pub use mesh::json;
 pub mod model;
 pub mod pixel;
 pub mod pixels;
-pub mod raster;
 pub mod scale;
 pub mod scene;
 pub mod refusal;

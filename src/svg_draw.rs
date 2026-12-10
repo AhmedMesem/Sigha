@@ -1,6 +1,6 @@
 use crate::pix::Rgb8;
 use crate::svg::{BlendMode, Clip, Filter, FillRule, FxInput, FxNode, Gradient, Mat, Paint, Path, Scene, Seg, Spread, Units};
-use crate::base::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
+use sigha_raster::raster::{fill_edges_bbox_rule, poly_edges, Coverage, Rule};
 use std::collections::HashMap;
 
 pub const FLATTEN_TOLERANCE: f32 = 0.2;

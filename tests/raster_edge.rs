@@ -13,7 +13,7 @@
 //! inside and nothing else, measured against the coverage path over the same
 //! corners clipped to the surface.
 
-use fileconv::base::raster as cov;
+use sigha_raster::raster as cov;
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;
 use sigha_raster::draw::Cmd;
