@@ -266,7 +266,11 @@ const LINT_PINS: [(&str, &[&str], Option<usize>); 4] = [
     ("clippy::unwrap_used", DENIED_IN, Some(0)),
     ("clippy::expect_used", DENIED_IN, Some(6)),
     ("clippy::panic", DENIED_IN, Some(5)),
-    ("clippy::indexing_slicing", DENIED_IN, Some(1)),
+    // `indexing_slicing` was 1, in `sigha-base/src/font_cache.rs`. That site is
+    // gone with the reader it indexed, so the pin follows it down: the rule is
+    // that a pin is lowered in the commit that removes the site, and a stale pin
+    // fails the same step a regression does.
+    ("clippy::indexing_slicing", DENIED_IN, Some(0)),
 ];
 
 /// The ratchet rule, in one place so that it can be tested: a count above the
@@ -320,7 +324,22 @@ fn clippy_step(tree: &str) -> i32 {
         }
     };
     if !out.status.success() {
+        // The step knows the count is not a measurement; what it did not say was
+        // why. cargo's own errors are on stderr, and a step that fails without
+        // them reads as a mystery in the log: print the first twenty lines, then
+        // the exit code.
         eprintln!("xtask gates: cargo clippy failed, so the count is not a measurement");
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        for line in stderr.lines().take(20) {
+            eprintln!("xtask gates: clippy: {line}");
+        }
+        let shown = stderr.lines().count().min(20);
+        if stderr.lines().count() > shown {
+            eprintln!(
+                "xtask gates: clippy: ({} more lines not shown)",
+                stderr.lines().count() - shown
+            );
+        }
         return out.status.code().unwrap_or(1);
     }
     // Diagnostics are JSON on stdout. cargo's own progress lines are on stderr

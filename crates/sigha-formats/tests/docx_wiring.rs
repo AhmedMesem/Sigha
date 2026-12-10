@@ -5,6 +5,10 @@
 //! Each fixture is built in the test: no file on disk, no fixture directory, nothing to keep
 //! in step with the reader.
 
+// The panics below are the test failing: a fixture this reader accepts has a body
+// paragraph, and a fixture that does not is a broken test, not a refused document.
+#![allow(clippy::panic)]
+
 use sigha_base::model::{Block, Inline};
 use sigha_formats::{docx_model, images::ImageLimits, opc::Limits, rtf, zip_write};
 

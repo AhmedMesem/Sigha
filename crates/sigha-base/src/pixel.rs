@@ -222,6 +222,9 @@ impl<'a, P: Copy> View<'a, P> {
 
 #[cfg(test)]
 mod tests {
+    // A test that finds the refusal missing has to say so, and `panic!` is how a
+    // test says it: the two sites below are the test failing, not the reader.
+    #![allow(clippy::panic)]
     use super::*;
 
     /// A request for an image that cannot exist is refused by name, not handed
