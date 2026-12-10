@@ -523,7 +523,21 @@ impl IntraFrame {
     }
 }
 
+// The picture is allocated from the two dimensions in the layer header, before a
+// single block of the body is read, so the one-picture ceiling is asked here
+// rather than after the allocation. This decoder had no ceiling at all: a
+// 94-byte header declaring 8191x8191 allocated 96 MiB of luma and 96 MiB of
+// chroma, and what came back was "MCBPC did not match" - the entropy decoder
+// failing on the first macroblock, which is a message about the body.
+fn picture_fits(vol: &Vol) -> Result<()> {
+    if let Err(m) = crate::media::video::source::picture_guard(vol.width, vol.height) {
+        return err(m);
+    }
+    Ok(())
+}
+
 pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
+    picture_fits(vol)?;
     let h = parse_vop(sample, vol)?;
     if h.kind != VopType::I { return err(format!("mpeg4: this step decodes intra VOPs only, got {}", h.kind.name())); }
     if vol.interlaced { return err("mpeg4: interlaced streams select their coefficient scan per VOP, which this decoder does not do"); }
@@ -848,6 +862,7 @@ fn add_residual(f: &mut Frame, mx: usize, my: usize, blk: usize, idct: &[i32; 64
 }
 
 pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
+    picture_fits(vol)?;
     let (mut b, st) = read_vop_header(sample, vol)?;
     if st.kind != VopType::P {
         return err(format!("mpeg4: a P-VOP decode needs a P VOP, got {}", st.kind.name()));

@@ -10,24 +10,59 @@ use crate::media::util::{container_notes, MediaError, TrackNote};
 
 pub use super::sequence::OpenError;
 
+// There are two ceilings, because there are two numbers a file can make absurd:
+// how large one picture is, and how much this build holds at once. A single
+// ceiling on the decoded stream cannot tell them apart, and when it is the only
+// one, a length the stream happens to have decides whether one picture is
+// allowed to be enormous.
 pub const MAX_DECODED_BYTES: usize = 512 << 20;
 
-// The ceiling as arithmetic on a count and two dimensions, so it can be asked
-// before anything is decoded: the picture count comes from the sample table and
-// the dimensions from the sequence parameter set.
-pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
-    // yuv420p is one luma sample per pixel and one chroma sample per 2x2 cell,
-    // and an odd side still occupies a whole cell: a picture is
-    // w*h + 2*ceil(w/2)*ceil(h/2) bytes. The form this used, (3*w*h)/2 with
-    // integer division, equals that only when both sides are even. At 3x3 it
-    // says 13 bytes where the picture is 17, and at 641x481 it is 562 bytes a
-    // picture short, which admits 1160 pictures that are over the ceiling.
+// One picture. 64 MiB holds 8K (7680x4320 is 49.7 MiB) and refuses the sizes
+// only a header can mean: the largest width and height 13 bits carry, 8191 each,
+// is 96 MiB a picture, and 94 bytes of header asked for it before this check
+// existed.
+pub const MAX_PICTURE_BYTES: usize = 64 << 20;
+
+// yuv420p is one luma sample per pixel and one chroma sample per 2x2 cell, and
+// an odd side still occupies a whole cell: a picture is
+// w*h + 2*ceil(w/2)*ceil(h/2) bytes. The form this used, (3*w*h)/2 with integer
+// division, equals that only when both sides are even. At 3x3 it says 13 bytes
+// where the picture is 17, and at 641x481 it is 562 bytes a picture short, which
+// admits 1160 pictures that are over the ceiling.
+pub fn picture_bytes(width: usize, height: usize) -> usize {
     let luma = width.saturating_mul(height);
     let chroma = width
         .div_ceil(2)
         .saturating_mul(height.div_ceil(2))
         .saturating_mul(2);
-    let needed = pictures.saturating_mul(luma.saturating_add(chroma));
+    luma.saturating_add(chroma)
+}
+
+// The one-picture ceiling, asked from the two dimensions in the header and
+// before the picture is allocated. Every decoder in this file builds a picture
+// out of those two numbers, so this is the check that has to come first: a
+// refusal written after the allocation cannot protect the allocation, and on a
+// machine that cannot hold it the process dies before printing anything.
+pub fn picture_guard(width: usize, height: usize) -> Result<(), String> {
+    let needed = picture_bytes(width, height);
+    if needed > MAX_PICTURE_BYTES {
+        return Err(format!(
+            "video: one picture of {width}x{height} needs {needed} bytes ({}), and the most this \
+             build allocates for one picture is {MAX_PICTURE_BYTES} bytes ({})",
+            mib(needed),
+            mib(MAX_PICTURE_BYTES)
+        ));
+    }
+    Ok(())
+}
+
+// The ceiling as arithmetic on a count and two dimensions, so it can be asked
+// before anything is decoded: the picture count comes from the sample table and
+// the dimensions from the sequence parameter set. This is the window: how many
+// pictures this build holds at the same time, which for the H.264 route is the
+// whole stream, because that route decodes every picture at open and keeps it.
+pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
+    let needed = pictures.saturating_mul(picture_bytes(width, height));
     if needed > MAX_DECODED_BYTES {
         return Err(format!(
             "h264: this build holds a whole decoded stream in memory, and {pictures} pictures of \
@@ -428,6 +463,10 @@ impl H264Track {
         // for the answer to "how many pictures", but not for the equality check
         // below: only a caller that already asserted a count has that enforced.
         let hint = count_hint.max(expected);
+        // One picture first, then the window: a stream of one absurd picture is
+        // refused for the picture's size, which is a fact about the header, and
+        // not for a count it does not have.
+        picture_guard(width, height).map_err(OpenError::NotOurs)?;
         if hint > 0 {
             decoded_size_guard(hint, width, height).map_err(OpenError::NotOurs)?;
         }
