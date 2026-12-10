@@ -100,11 +100,11 @@ src/pdf_text.rs:933
 src/rtf_table_tests.rs:29
 src/webp/lossy.rs:1463
 src/webp/lossy.rs:1469
-src/wui/demo.rs:1029
-src/wui/demo.rs:1413
-src/wui/demo.rs:1428
-src/wui/demo.rs:3390
-src/wui/demo.rs:3495
+src/wui/demo.rs:1094
+src/wui/demo.rs:1478
+src/wui/demo.rs:1493
+src/wui/demo.rs:3455
+src/wui/demo.rs:3560
 src/wui/demo.rs:370
 src/wui/demo.rs:376
 src/wui/demo.rs:581

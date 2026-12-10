@@ -646,6 +646,64 @@ fn preview_page(
     }
 }
 
+/// How long the open path may spend asking the video reader before it gives up
+/// and says it has no opinion.
+///
+/// Time, not size: it is the decode that costs, and a four-second 4K clip is a
+/// small file while a two-hour 1080p one is a large one, so a size cap would be
+/// wrong in both directions. The bytes read are bounded as well, but for memory
+/// rather than for time: the head is all a first picture can come from.
+const PROBE_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+const PROBE_HEAD: usize = 4 << 20;
+
+/// Ask the tree's own video reader to read the first picture of a file.
+///
+/// This runs on the preview thread, so a decode never blocks a frame. A file
+/// the reader refuses comes back as the reader's own sentence, which is what
+/// the pane draws under the category. A file it reads comes back as no
+/// preview rather than as a picture: keeping the frame would mean a second
+/// drawing path for a bonus, and the refusal is the job.
+///
+/// A container (mp4, mkv) is not a stream: its first picture lives behind a
+/// track and a sample table this probe does not walk, so those files are not
+/// claimed one way or the other and the pane says what it said before.
+fn probe_video(path: &str) -> Preview {
+    use std::io::Read;
+    let mut head = Vec::new();
+    match std::fs::File::open(path) {
+        Ok(f) => {
+            if let Err(e) = f.take(PROBE_HEAD as u64).read_to_end(&mut head) {
+                return Preview::Error(Fail::Unreadable, format!("{path}: {e}"));
+            }
+        }
+        Err(e) => return Preview::Error(Fail::Unreadable, format!("{path}: {e}")),
+    }
+    if !(head.starts_with(&[0, 0, 1]) || head.starts_with(&[0, 0, 0, 1])) {
+        return Preview::Empty;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("sigha-probe".to_string())
+        .spawn(move || {
+            let said = match crate::codecs::media::video::h264::decode::decode_idr(&head) {
+                Ok(_) => None,
+                Err(e) => Some(e.to_string()),
+            };
+            let _ = tx.send(said);
+        });
+    if spawned.is_err() {
+        return Preview::Empty;
+    }
+    match rx.recv_timeout(PROBE_BUDGET) {
+        Ok(Some(said)) => Preview::Error(Fail::Unreadable, said),
+        // Read, or out of time: either way this probe has no opinion, and a
+        // pane that says so is telling the truth. A probe that runs past the
+        // budget is left to finish and its answer dropped; it holds no lock and
+        // writes nothing.
+        Ok(None) | Err(_) => Preview::Empty,
+    }
+}
+
 fn load_preview_inner(path: &str, kind: &str) -> Preview {
     if !std::path::Path::new(path).exists() {
         return Preview::Error(Fail::Missing, format!("{path}: no such file"));
@@ -765,6 +823,13 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             // names its version rather than an attempt to read it.
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
         },
+        // A video file: the tree has a reader for a raw H.264 stream and no
+        // preview for one, and the pane used to answer "No preview for this
+        // file" without asking the reader anything, so a file the decoder
+        // refuses was reported as a file with nothing to show. The reader is
+        // asked here, on the preview thread, and its refusal becomes the
+        // sentence the pane draws under the category.
+        "video" => probe_video(path),
         _ => Preview::Empty,
     }
 }
@@ -7493,7 +7558,19 @@ measured: None,
                 .iter()
                 .map(|(l, _, _)| 8.0 + text_h(lh, l, 12.0))
                 .sum::<f32>();
-        let preview_h = (card_h - 48.0 - facts_h - 24.0).max(48.0);
+        // A pane that failed says its sentence and the reason under it, and the
+        // two have to read as one block: a heading and its detail. The pane
+        // used to take every pixel the notes did not, and centre the sentence
+        // in the middle of it, which put the reason a hundred and forty pixels
+        // below the sentence it belongs to and left the pair looking like two
+        // unrelated lines. An error pane is as tall as its own content, which is
+        // the same 80 `preview_content_h` already reports for it, and the rest
+        // of the card is empty below the block.
+        let preview_h = if matches!(preview, Preview::Error(..)) {
+            80.0
+        } else {
+            (card_h - 48.0 - facts_h - 24.0).max(48.0)
+        };
         let _failed = matches!(preview, Preview::Error(..));
         
         // This view used to build the file's status line and then throw it away
@@ -12452,6 +12529,42 @@ mod lost_script_tests {
         assert!(
             d.text_not_drawn_notice().is_none(),
             "the notice outlived the document that lost the text"
+        );
+    }
+}
+
+#[cfg(test)]
+mod probe_video_tests {
+    use super::*;
+
+    /// The pane a person looks at when a file will not open. Before this
+    /// branch it drew "No preview for this file" for a video the decoder
+    /// refuses, because nothing ever asked the reader.
+    #[test]
+    fn a_video_the_decoder_refuses_comes_back_as_the_decoders_sentence() {
+        // Cargo runs a test with the package root as the working directory, and
+        // this package is the repository root, so the fixture is two steps away.
+        let path = "fixtures/h264/uses8x8.264";
+        match load_preview(path, "video") {
+            Preview::Error(_, why) => assert!(
+                why.contains("transform_size_8x8_flag is 1"),
+                "the pane has to carry the reader's own sentence, and it carried: {why}"
+            ),
+            Preview::Empty => panic!("the probe never asked the reader, or the reader did not refuse"),
+            Preview::Text(_) | Preview::Pages { .. } | Preview::Cad { .. } | Preview::Loading => {
+                panic!("a refused video cannot come back drawable")
+            }
+        }
+    }
+
+    /// The other direction: a file the reader can read is not a refusal, and
+    /// the pane is not told that it is.
+    #[test]
+    fn a_video_that_decodes_is_not_reported_as_a_refusal() {
+        let path = "fixtures/h264/flag8x8.264";
+        assert!(
+            matches!(load_preview(path, "video"), Preview::Empty),
+            "a decodable video is not an error, and the pane says it has no preview"
         );
     }
 }
