@@ -585,12 +585,26 @@ pub fn encode(a: &AudioBuffer) -> Result<Vec<u8>> {
     Ok(cur.into_inner())
 }
 
+/// The header one FLAC frame is written with: the block size, bit depth and channel
+/// count of the stream, the frame number, and the two codes the format stores in
+/// place of the sample rate and the sample size. They are one object, and they are
+/// the same object at every frame of a stream except the number.
+struct FrameHeader {
+    bs: usize,
+    bps: u32,
+    nch: usize,
+    fno: u64,
+    sr_code: u32,
+    ss_code: u32,
+}
+
 struct BlockEnc { chans: Vec<Vec<i64>>, w: BitWriter }
 
 impl BlockEnc {
     fn new(nch: usize) -> Self { BlockEnc { chans: vec![Vec::new(); nch], w: BitWriter::new() } }
 
-    fn frame(&mut self, samples: &[i32], bs: usize, bps: u32, nch: usize, fno: u64, sr_code: u32, ss_code: u32) {
+    fn frame(&mut self, samples: &[i32], h: FrameHeader) {
+        let FrameHeader { bs, bps, nch, fno, sr_code, ss_code } = h;
         let Self { chans, w } = self;
         for c in 0..nch {
             let v = &mut chans[c];
@@ -659,7 +673,7 @@ pub fn encode_stream<S: crate::media::audio::Source + ?Sized, W: std::io::Write 
     loop {
         let n = src.read_block(&mut samples, BLOCK)?;
         if n == 0 { break; }
-        enc.frame(&samples, n, bps, nch, fno, sr_code, ss_code);
+        enc.frame(&samples, FrameHeader { bs: n, bps, nch, fno, sr_code, ss_code });
         for &s in &samples { mbuf.extend_from_slice(&s.to_le_bytes()[..nb]); if mbuf.len() >= 1 << 16 { md5.update(&mbuf); mbuf.clear(); } }
         let fl = enc.w.out.len() as u32;
         minf = minf.min(fl); maxf = maxf.max(fl);
