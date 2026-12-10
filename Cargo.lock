@@ -54,6 +54,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-fuzz"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
+
+[[package]]
 name = "sigha-inflate"
 version = "0.1.0"
 

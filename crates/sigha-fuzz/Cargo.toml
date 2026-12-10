@@ -1,0 +1,14 @@
+[package]
+name = "sigha-fuzz"
+version = "0.1.0"
+edition = "2024"
+description = "The fuzz harness: one child process per input, a reproducer for every break"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }
+
+[[bin]]
+name = "sigha-fuzz"
+path = "src/main.rs"
