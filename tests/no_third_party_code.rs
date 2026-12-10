@@ -384,10 +384,29 @@ fn every_third_party_notice_in_the_shipped_code_is_accounted_for() {
     // decision this test can make for him.
     const FORBIDDEN: &[&str] = &["MPL", "EPL", "LGPL", "GPL", "AGPL"];
 
+    // The one licence the owner has answered for. The CA root bundle is certificate
+    // data rather than anybody's program text, and on 2026-12-11 he decided it ships
+    // with its terms recorded in NOTICE rather than being removed or read from the
+    // machine it runs on. The exemption is the file, not the licence: the same terms
+    // in any other entry of NOTICE still fail here.
+    const ANSWERED_FOR: &str = "crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem";
+
     let notice = std::fs::read_to_string("NOTICE").expect("NOTICE at the package root");
     let entries = notice_entries(&notice);
+    // The entry a line belongs to is the last one that starts at or before it, and an
+    // entry names its files by path, so this asks the entry rather than the line.
+    let answered_for = |at: usize| -> bool {
+        entries
+            .iter()
+            .rev()
+            .find(|e| e.0 <= at)
+            .is_some_and(|e| names_path(&e.1, ANSWERED_FOR))
+    };
 
     for (at, line) in notice.lines().enumerate() {
+        if answered_for(at + 1) {
+            continue;
+        }
         for licence in FORBIDDEN {
             if names_licence(line, licence) {
                 panic!(
