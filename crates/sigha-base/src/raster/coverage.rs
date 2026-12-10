@@ -90,11 +90,18 @@ const MAX_JOIN: f32 = 1.0 / 16.0;
 ///
 /// Four steps is chosen, not derived, with that measurement as its floor: the
 /// gap seen was one, and the sum has three roundings. From 6e-5 up to 1/16 of a
-/// subsample, at the origin scale, the 18 frame digests, the 98-fixture census
-/// and the pinned row masses did not move, and at 1/4 the census edge mean did,
-/// which is why [`MAX_JOIN`] caps it. No fixture was found that shows a pixel
-/// short of full at a far offset with the join off, so the far end of this is
-/// the measured gap and not a failing render.
+/// subsample the census edge mean did not move in the runs that chose this
+/// constant, and at 1/4 it did, which is why [`MAX_JOIN`] caps it. No fixture
+/// was found that shows a pixel short of full at a far offset with the join off,
+/// so the far end of this is the measured gap and not a failing render.
+///
+/// The two things that do check a rendered frame are outside this comment's
+/// reach and are named here so a reader can run them: the harness binary
+/// `scene_prove`, whose geometry is built in code and compared against
+/// arithmetic that shares no line with the renderer, and which the gate runs as
+/// one of its harness checks; and the census program in
+/// `examples/raster_census.rs`, which prints its numbers rather than pinning
+/// them.
 fn join_for(xmax: f32) -> f32 {
     let a = xmax.abs();
     if !a.is_finite() {
