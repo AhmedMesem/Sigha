@@ -1743,6 +1743,13 @@ fn note_entry(
 }
 
 fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
+    // The ceiling is asked before each write, not at the top of the loop. Asked
+    // at the top it let one group through - a `z` arriving while the buffer
+    // stood at the limit left four bytes past it, and only `decode_stream`'s
+    // check after every filter stopped them. Every other decoder in this file
+    // asks the same way this one does now: `run_length` at `:1437`, the flate
+    // arm and LZW all compare before they append.
+    let over = || Error::Limit { what: "bytes in a decoded stream", limit: MAX_STREAM as u64 };
     let mut out: Vec<u8> = Vec::new();
     let mut acc: u32 = 0;
     let mut n = 0usize;
@@ -1757,6 +1764,9 @@ fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
                 if n != 0 {
                     return Err(Error::Pdf("an ASCII85 stream has z inside a group".to_string()));
                 }
+                if out.len().saturating_add(4) > MAX_STREAM {
+                    return Err(over());
+                }
                 out.extend_from_slice(&[0, 0, 0, 0]);
             }
             c if c.is_ascii_whitespace() => {}
@@ -1767,6 +1777,9 @@ fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
                     .ok_or_else(|| Error::Pdf("an ASCII85 group does not fit in 32 bits".to_string()))?;
                 n += 1;
                 if n == 5 {
+                    if out.len().saturating_add(4) > MAX_STREAM {
+                        return Err(over());
+                    }
                     out.extend_from_slice(&acc.to_be_bytes());
                     acc = 0;
                     n = 0;
@@ -1776,12 +1789,16 @@ fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
         }
     }
     if n > 1 {
-        
         for _ in n..5 {
             acc = acc
                 .checked_mul(85)
                 .and_then(|a| a.checked_add(84))
                 .ok_or_else(|| Error::Pdf("an ASCII85 group does not fit in 32 bits".to_string()))?;
+        }
+        // The tail of a short group writes up to three bytes, so it is asked
+        // separately: the loop's checks are behind it.
+        if out.len().saturating_add(n - 1) > MAX_STREAM {
+            return Err(over());
         }
         out.extend_from_slice(acc.to_be_bytes().get(..n - 1).unwrap_or(&[]));
     }
