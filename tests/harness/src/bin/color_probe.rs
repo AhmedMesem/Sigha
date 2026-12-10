@@ -176,6 +176,47 @@ mod tests {
         assert!(c.note.is_none(), "a file that declared its matrix and its range was told {:?}", c.note);
     }
 
+    /// Opening a file answers what opening is asked - how big it is, what colour
+    /// it declares, how many pictures there are - and does not decode the
+    /// pictures to answer. The fixture is 41,565 bytes; opening it used to decode
+    /// the whole 720p clip, which cost 5.2 s on the box this was found on, and a
+    /// person opening a file should not wait for its pictures.
+    ///
+    /// The bound is 500 ms. After this change the open is a few milliseconds, so
+    /// the bound is about a hundred times the measured cost: it leaves room for a
+    /// box far slower than this one and still fails on anything that decodes the
+    /// clip. A bound equal to the measured number would be a test of the machine
+    /// rather than of the code.
+    #[test]
+    fn opening_a_file_does_not_decode_its_pictures() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/colour");
+        let t0 = std::time::Instant::now();
+        let src = Source::open(&dir.join("tagged-720p-bt709.mp4").to_string_lossy())
+            .expect("the pinned fixture opens");
+        let open = t0.elapsed();
+        assert!(
+            open < std::time::Duration::from_millis(500),
+            "opening a 41,565-byte file took {open:?}: opening decodes the pictures it was not asked for"
+        );
+
+        // The questions opening is asked still get their answers, on the same file.
+        assert_eq!(src.height(), 720, "the height comes from the sequence parameter set");
+        assert!(src.frame_count() > 0, "the sample table says how many pictures there are");
+        let c = src.color_choice();
+        assert_eq!(c.matrix, color::Matrix::Bt709);
+        assert_eq!(c.range, color::Range::Limited);
+        assert!(c.note.is_none(), "a file that declared its matrix and its range was told {:?}", c.note);
+
+        // And the pictures are still there. This half is on the 64 by 48 file, so
+        // the test pays for one small picture rather than for the 720p clip it
+        // just proved opening does not decode.
+        let mut small = Source::open(&dir.join("small/b-tagged-709-64x48.mp4").to_string_lossy())
+            .expect("the small fixture opens");
+        let first = small.next_frame().expect("the first picture decodes");
+        assert!(first.is_some(), "the file has a picture and one was asked for");
+        assert!(small.next_frame().expect("the end of the file reads").is_none(), "the file has one picture");
+    }
+
     /// The fixtures are the evidence for every number this program prints. If
     /// their bytes move, the numbers were measured on something else.
     #[test]

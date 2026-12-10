@@ -80,7 +80,7 @@ impl Source {
             return Self::from_flv(data);
         }
         if is_annex_b(&data) {
-            return H264Track::from_annex_b(data, Vec::new(), "h264".to_string(), 0.0, 0, Vec::new())
+            return H264Track::from_annex_b(data, Vec::new(), "h264".to_string(), 0.0, 0, 0, Vec::new())
                 .map(Source::H264);
         }
         
@@ -139,6 +139,7 @@ impl Source {
                     times,
                     "h264".to_string(),
                     seconds,
+                    packets.len(),
                     packets.len(),
                     container_notes(demux.skipped.len(), 0),
                 )
@@ -215,6 +216,7 @@ impl Source {
             "h264 (flv)".to_string(),
             seconds,
             0,
+            0,
             container_notes(demux.skipped, demux.trailing),
         )
         .map(Source::H264)
@@ -245,7 +247,7 @@ impl Source {
     pub fn frame_count(&self) -> usize {
         match self {
             Source::Mpeg4(s) => s.frame_count(),
-            Source::H264(s) => s.frames.len(),
+            Source::H264(s) => s.picture_count(),
         }
     }
 
@@ -274,6 +276,7 @@ impl Source {
         match self {
             Source::Mpeg4(s) => s.next_frame(),
             Source::H264(s) => {
+                s.ensure_decoded().map_err(MediaError)?;
                 if s.pos >= s.frames.len() {
                     return Ok(None);
                 }
@@ -314,8 +317,26 @@ fn avc_fourcc(data: &[u8]) -> Result<Option<String>, OpenError> {
     })
 }
 
+/// The pictures a container describes but that opening did not decode. A file
+/// whose sample table states a count is opened without decoding anything: the
+/// size, the colour and the count are all in the headers, and decoding the clip
+/// to answer them made opening a 41 KB file cost five seconds.
+struct Undecoded {
+    stream: Vec<u8>,
+}
+
 pub struct H264Track {
     frames: Vec<Frame>,
+    /// The stream, kept until a picture is actually asked for. Empty once decoded.
+    undecoded: Option<Undecoded>,
+    /// Why the decode failed, kept so a second call to next_frame reports the
+    /// same thing instead of answering "no pictures" to a file that has them.
+    decode_failure: Option<String>,
+    /// The count the caller stated and had enforced. Zero when it stated none.
+    expected: usize,
+    /// The count the container stated, used for the ceiling and for the answer to
+    /// "how many pictures" without decoding them. Zero when it stated none.
+    hint: usize,
     times: Vec<f64>,
     pos: usize,
     width: usize,
@@ -372,13 +393,14 @@ impl H264Track {
             }
         }
 
-        // AVI counts chunks, and a chunk is not a picture: a chunk can carry
-        // only the parameter sets or a tail fragment, so a file of twelve
-        // pictures can hold thirteen chunks. Handing that number over as an
-        // expected picture count refused files this build decodes. The
-        // container states no picture count, so none is passed and the
-        // decoder's own sequence error is what catches a truncated stream.
-        Self::from_annex_b(stream, times, fourcc, track.seconds(), 0, Vec::new())
+        // An MP4 sample is one access unit, so the sample table states the
+        // picture count and it is handed over: the ceiling can then be checked
+        // against the dimensions before anything is decoded, and the count is
+        // what lets opening answer "how many pictures" without decoding them.
+        // (AVI is the container where a chunk is not a picture - a chunk can
+        // carry only the parameter sets or a tail fragment, so a file of twelve
+        // pictures can hold thirteen chunks - and that reader still passes none.)
+        Self::from_annex_b(stream, times, fourcc, track.seconds(), 0, samples.len(), Vec::new())
     }
 
     fn from_annex_b(
@@ -387,6 +409,7 @@ impl H264Track {
         codec: String,
         seconds: f64,
         expected: usize,
+        count_hint: usize,
         notes: Vec<TrackNote>,
     ) -> Result<H264Track, OpenError> {
         let nals = nal::split_annex_b(&stream);
@@ -401,38 +424,24 @@ impl H264Track {
         // this started, cannot protect the allocation it exists to protect: on a
         // file that is too big the track is allocated in full and only then
         // refused, and a machine that cannot hold it dies inside the decode.
-        if expected > 0 {
-            decoded_size_guard(expected, width, height).map_err(OpenError::NotOurs)?;
+        // The hint is the sample table's count. It is used for the ceiling and
+        // for the answer to "how many pictures", but not for the equality check
+        // below: only a caller that already asserted a count has that enforced.
+        let hint = count_hint.max(expected);
+        if hint > 0 {
+            decoded_size_guard(hint, width, height).map_err(OpenError::NotOurs)?;
         }
-        let decoded = decode_stream(&stream, LoopFilter::On)
-            .map_err(|e| OpenError::NotOurs(e.to_string()))?;
-        if expected > 0 && decoded.len() != expected {
-            return Err(OpenError::NotOurs(format!(
-                "h264: the decoder returned {} pictures for {} coded pictures, so this stream is \
-                 not decoded as one sequence",
-                decoded.len(),
-                expected
-            )));
-        }
-        // A raw stream carries no sample table, so there was no count to check
-        // before the decode and this is the only path that still measures after
-        // it. Everything opened from a container took the check above.
-        decoded_size_guard(decoded.len(), width, height).map_err(OpenError::NotOurs)?;
-        let times = if times.is_empty() { vec![0.0; decoded.len()] } else { times };
-        let frames: Vec<Frame> = decoded
-            .into_iter()
-            .map(|f| {
-                let (y, u, v) = f.planes();
-                Frame { width, height, y, u, v }
-            })
-            .collect();
         let matrix = match header.matrix_coefficients {
             Some(1) => Some(color::Matrix::Bt709),
             Some(5) | Some(6) => Some(color::Matrix::Bt601),
             _ => None,
         };
-        Ok(H264Track {
-            frames,
+        let mut track = H264Track {
+            frames: Vec::new(),
+            undecoded: None,
+            decode_failure: None,
+            expected,
+            hint,
             times,
             pos: 0,
             width,
@@ -446,7 +455,77 @@ impl H264Track {
                 None
             },
             notes,
-        })
+        };
+        if hint > 0 {
+            // The container stated a count, so everything opening is asked for -
+            // the size, the colour, the number of pictures - is already known and
+            // the pictures themselves wait until one is asked for.
+            track.undecoded = Some(Undecoded { stream });
+            Ok(track)
+        } else {
+            // A raw stream carries no sample table, so there was no count to check
+            // before the decode and the only way to know how many pictures there
+            // are is to decode them. This path decodes at open, as it always did.
+            track.decode_now(stream).map_err(OpenError::NotOurs)?;
+            Ok(track)
+        }
+    }
+
+    /// Decode the pictures, once. Called at open only when the container gave no
+    /// count, and otherwise the first time a picture is asked for.
+    fn decode_now(&mut self, stream: Vec<u8>) -> Result<(), String> {
+        let (width, height) = (self.width, self.height);
+        let decoded = decode_stream(&stream, LoopFilter::On).map_err(|e| e.to_string())?;
+        if self.expected > 0 && decoded.len() != self.expected {
+            return Err(format!(
+                "h264: the decoder returned {} pictures for {} coded pictures, so this stream is \
+                 not decoded as one sequence",
+                decoded.len(),
+                self.expected
+            ));
+        }
+        // The ceiling was already checked against the sample table before
+        // anything was allocated. This measures what was actually decoded, which
+        // is the only check a raw stream can have.
+        decoded_size_guard(decoded.len(), width, height)?;
+        if self.times.is_empty() {
+            self.times = vec![0.0; decoded.len()];
+        }
+        self.frames = decoded
+            .into_iter()
+            .map(|f| {
+                let (y, u, v) = f.planes();
+                Frame { width, height, y, u, v }
+            })
+            .collect();
+        Ok(())
+    }
+
+    /// Decode if the pictures are still waiting, and report the same failure on
+    /// every later call rather than answering "no pictures" to a file that has
+    /// them.
+    fn ensure_decoded(&mut self) -> Result<(), String> {
+        if let Some(f) = &self.decode_failure {
+            return Err(f.clone());
+        }
+        let Some(u) = self.undecoded.take() else { return Ok(()) };
+        match self.decode_now(u.stream) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                self.decode_failure = Some(e.clone());
+                Err(e)
+            }
+        }
+    }
+
+    /// How many pictures the file has, without decoding them when the container
+    /// stated the count.
+    fn picture_count(&self) -> usize {
+        if self.undecoded.is_some() {
+            self.hint
+        } else {
+            self.frames.len()
+        }
     }
 
     /// Matroska keeps H.264 the way MP4 does, as length-prefixed access units
@@ -512,6 +591,7 @@ impl H264Track {
             "h264 (matroska)".to_string(),
             seconds,
             track.packets.len(),
+            track.packets.len(),
             Vec::new(),
         )
     }
@@ -548,6 +628,7 @@ impl H264Track {
             times,
             "h264".to_string(),
             seconds,
+            0,
             0,
             container_notes(demux.skipped.len(), demux.trailing_bytes),
         )
