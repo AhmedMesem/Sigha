@@ -485,7 +485,16 @@ fn filters_of(defs: &HashMap<String, El>, dropped: &mut Vec<Dropped>) -> HashMap
             let input = fx_input(c.attr("in"), &prev);
             match c.local() {
                 "feGaussianBlur" => {
-                    let sd = c.attr("stdDeviation").and_then(|t| numbers(t).first().copied()).unwrap_or(0.0);
+                    let sd = match c.attr("stdDeviation") {
+                        None => 0.0,
+                        Some(t) => match numbers(t).first().copied() {
+                            Some(v) => v,
+                            None => {
+                                dropped.push(Dropped { element: c.local().to_string(), attribute: "stdDeviation".to_string() });
+                                0.0
+                            }
+                        },
+                    };
                     sigma = sd;
                     nodes.push(FxNode::Blur { input, sigma: sd, result: result.clone() });
                 }
@@ -520,10 +529,16 @@ fn filters_of(defs: &HashMap<String, El>, dropped: &mut Vec<Dropped>) -> HashMap
         if !readable || !(sigma > 0.0 || matrix.is_some() || needs_graph) {
             continue;
         }
-        let region_of = |name: &str, fallback: f32| -> f32 {
+        let mut region_of = |name: &str, fallback: f32| -> f32 {
             match el.attr(name) {
-                Some(v) => fraction(v),
                 None => fallback,
+                Some(v) => match fraction_checked(v) {
+                    Some(x) => x,
+                    None => {
+                        dropped.push(Dropped { element: el.local().to_string(), attribute: name.to_string() });
+                        fallback
+                    }
+                },
             }
         };
         let region = [region_of("x", -0.1), region_of("y", -0.1), region_of("width", 1.2), region_of("height", 1.2)];
@@ -771,6 +786,18 @@ fn attr_through_href(defs: &HashMap<String, El>, el: &El, name: &str) -> Option<
         cur = defs.get(id)?.clone();
     }
     None
+}
+
+/// A fraction, or None when the value does not parse. The lenient reader below
+/// answers with zero, which is right for a style declaration and wrong for a
+/// filter region: there, zero is not "no value", it is a region that covers
+/// nothing, and the shape then draws without the filter the file asked for.
+fn fraction_checked(v: &str) -> Option<f32> {
+    let v = v.trim();
+    match v.strip_suffix('%') {
+        Some(n) => n.trim().parse::<f32>().ok().map(|x| x / 100.0),
+        None => v.parse::<f32>().ok(),
+    }
 }
 
 fn fraction(v: &str) -> f32 {
