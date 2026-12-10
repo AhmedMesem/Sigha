@@ -182,23 +182,23 @@ unsafe fn micro_avx2(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: 
     for p in 0..kc {
         let b0 = _mm256_loadu_ps(b.add(p * NR));
         let b1 = _mm256_loadu_ps(b.add(p * NR + 8));
-        for i in 0..MR {
+        for (i, slot) in acc.iter_mut().enumerate() {
             let av = _mm256_set1_ps(*a.add(p * MR + i));
-            acc[i][0] = _mm256_fmadd_ps(av, b0, acc[i][0]);
-            acc[i][1] = _mm256_fmadd_ps(av, b1, acc[i][1]);
+            slot[0] = _mm256_fmadd_ps(av, b0, slot[0]);
+            slot[1] = _mm256_fmadd_ps(av, b1, slot[1]);
         }
     }
     if mr == MR && nr == NR {
-        for i in 0..MR {
+        for (i, a) in acc.iter().enumerate() {
             let p = c.add(i * ldc);
-            _mm256_storeu_ps(p, _mm256_add_ps(_mm256_loadu_ps(p), acc[i][0]));
-            _mm256_storeu_ps(p.add(8), _mm256_add_ps(_mm256_loadu_ps(p.add(8)), acc[i][1]));
+            _mm256_storeu_ps(p, _mm256_add_ps(_mm256_loadu_ps(p), a[0]));
+            _mm256_storeu_ps(p.add(8), _mm256_add_ps(_mm256_loadu_ps(p.add(8)), a[1]));
         }
     } else {
         let mut tmp = [0.0f32; MR * NR];
-        for i in 0..MR {
-            _mm256_storeu_ps(tmp.as_mut_ptr().add(i * NR), acc[i][0]);
-            _mm256_storeu_ps(tmp.as_mut_ptr().add(i * NR + 8), acc[i][1]);
+        for (i, a) in acc.iter().enumerate() {
+            _mm256_storeu_ps(tmp.as_mut_ptr().add(i * NR), a[0]);
+            _mm256_storeu_ps(tmp.as_mut_ptr().add(i * NR + 8), a[1]);
         }
         for i in 0..mr {
             for j in 0..nr {

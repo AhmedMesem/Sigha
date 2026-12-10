@@ -437,7 +437,7 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
     for i in 0..bpr {
         let x = _mm256_loadu_si256(xp.add(i * Q4_BLOCK) as *const __m256i);
         let xs = *sp.add(i);
-        for r in 0..R {
+        for (r, slot) in acc.iter_mut().enumerate() {
             let b = rows.add(r * bpr + i);
             if PF && (i & 3) == 0 {
                 _mm_prefetch(b.add(28) as *const i8, _MM_HINT_T0);
@@ -448,7 +448,7 @@ unsafe fn dot_q4xq8_rows_avx2<const R: usize, const PF: bool>(
             let prod = _mm256_maddubs_epi16(_mm256_sign_epi8(w, w), _mm256_sign_epi8(x, w));
             let s32 = _mm256_madd_epi16(prod, ones16);
             let d = _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((*b).scale as i32))) * xs;
-            acc[r] = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(s32), acc[r]);
+            *slot = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(s32), *slot);
         }
     }
     for r in 0..R {
@@ -738,10 +738,10 @@ pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize
                     let mut o = [[0.0f32; 4]; 4];
                     
                     unsafe { gemm_group_rep4::<4>(rep, g, act, j, i0, i1, &mut o) };
-                    for r in 0..4 {
-                        for q in 0..4 {
+                    for (r, orow) in o.iter().enumerate() {
+                        for (q, &v) in orow.iter().enumerate() {
                             
-                            unsafe { *cp.add((j + r) * ldc + g * 4 + q) += o[r][q] };
+                            unsafe { *cp.add((j + r) * ldc + g * 4 + q) += v };
                         }
                     }
                     j += 4;
@@ -749,8 +749,8 @@ pub fn gemm_rep4_int_groups(rep: &Q4Rep4, act: &ActQ8, c_addr: usize, ldc: usize
                 while j < mend {
                     let mut o = [[0.0f32; 4]; 1];
                     unsafe { gemm_group_rep4::<1>(rep, g, act, j, i0, i1, &mut o) };
-                    for q in 0..4 {
-                        unsafe { *cp.add(j * ldc + g * 4 + q) += o[0][q] };
+                    for (q, &v) in o[0].iter().enumerate() {
+                        unsafe { *cp.add(j * ldc + g * 4 + q) += v };
                     }
                     j += 1;
                 }
