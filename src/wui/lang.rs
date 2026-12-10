@@ -41,11 +41,9 @@ pub fn model_available(tessdata: &str, installed: &[String]) -> bool {
 }
 
 pub fn installed_models() -> Vec<String> {
-    let mut v = crate::ocr::system_langs();
-    v.extend(crate::ocr::bundled_langs());
-    v.sort();
-    v.dedup();
-    v
+    // No engine ships, so no language model is installed anywhere: every row in
+    // the picker is a language this build cannot read, which is what it says.
+    Vec::new()
 }
 
 pub fn guess(text: &str, lang: crate::wui::strings::Lang) -> Option<Guess> {
@@ -125,7 +123,7 @@ impl Picker {
     }
 
     pub fn languages_enabled(&self) -> bool {
-        self.engine == OcrEngine::Tesseract
+        false
     }
 
     pub fn tessdata(&self) -> String {

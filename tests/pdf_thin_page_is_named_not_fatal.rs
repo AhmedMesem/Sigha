@@ -48,10 +48,9 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// Convert `fixture` to text with an OCR route that cannot work: `tessdata`
-/// points at a folder that does not exist, so a page sent to OCR fails for the
-/// same reason it failed in the report - the language data is not there - on any
-/// machine, whether or not tesseract is installed.
+/// Convert `fixture` to text with an OCR route that cannot work: this build
+/// carries no reader at all, so a page sent to OCR fails for the same reason it
+/// failed in the report, on any machine.
 fn convert_with_ocr_missing(fixture: &[u8], name: &str) -> Result<(String, String), String> {
     let dir = std::env::temp_dir().join(format!("fileconv-thin-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -63,8 +62,7 @@ fn convert_with_ocr_missing(fixture: &[u8], name: &str) -> Result<(String, Strin
         input: input.to_string_lossy().into_owned(),
         target: output.to_string_lossy().into_owned(),
         lang: "ara".to_string(),
-        tessdata: Some(dir.join("no-tessdata-here").to_string_lossy().into_owned()),
-        engine: OcrEngine::Tesseract,
+        engine: OcrEngine::Qari,
         ..Args::default()
     };
     match convert(&args) {

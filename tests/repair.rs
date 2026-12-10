@@ -58,39 +58,6 @@ fn broken_png() -> Vec<u8> {
     png
 }
 
-/// Take the OCR engine off the path for as long as this guard lives.
-///
-/// The repair of a blank page ends in the OCR path, and what it says there
-/// depends on whether this machine happens to have tesseract installed. A
-/// verdict that changes with the machine is not a verdict, so the test asks for
-/// the case it can always produce: no engine, and the file still named first.
-struct NoOcr {
-    old: Option<std::ffi::OsString>,
-    dir: PathBuf,
-}
-
-impl NoOcr {
-    fn new() -> NoOcr {
-        let dir = scratch("no-ocr-path");
-        let old = std::env::var_os("PATH");
-        let joined = std::env::join_paths([dir.clone()]).expect("PATH");
-        unsafe { std::env::set_var("PATH", joined) };
-        NoOcr { old, dir }
-    }
-}
-
-impl Drop for NoOcr {
-    fn drop(&mut self) {
-        unsafe {
-            match self.old.take() {
-                Some(old) => std::env::set_var("PATH", old),
-                None => std::env::remove_var("PATH"),
-            }
-        }
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fileconv-repair-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -122,7 +89,6 @@ fn args(input: &Path, target: &Path) -> Args {
 
 #[test]
 fn a_pdf_whose_cross_reference_is_gone_is_repaired_and_the_copy_stays() {
-    let _no_ocr = NoOcr::new();
     let dir = scratch("pdf-xref");
     let input = dir.join("broken.pdf");
     std::fs::write(&input, PDF_NO_XREF).expect("the broken file");
@@ -164,7 +130,7 @@ fn a_pdf_whose_cross_reference_is_gone_is_repaired_and_the_copy_stays() {
         "the first line has to name the file a person handed over: {first}"
     );
     assert!(
-        first.contains("the OCR engine is not installed"),
+        first.contains("this build carries no OCR reader"),
         "the reason has to survive under the file's name: {first}"
     );
     assert!(

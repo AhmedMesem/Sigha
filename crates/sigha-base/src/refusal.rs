@@ -100,13 +100,6 @@ impl Refusal {
             return Refusal::new(RefusalKind::ToolMissing { tool: "ffmpeg".into() }, e);
         }
         
-        if low.contains("cannot run tesseract:") || low.contains("the ocr engine is not installed:") {
-            return Refusal::new(RefusalKind::ToolMissing { tool: "tesseract".into() }, e);
-        }
-        
-        if low.contains("did not answer `tesseract --list-langs`") {
-            return Refusal::new(RefusalKind::Failed, e);
-        }
         if low.starts_with("qari: model files not found") || low.starts_with("qari: needs an x86-64") || low.starts_with("qari: this cpu lacks") {
             return Refusal::new(RefusalKind::ToolMissing { tool: "Qari".into() }, e);
         }

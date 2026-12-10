@@ -247,7 +247,3 @@ pub fn evidence_en(top: &Hit, second: Option<&Hit>) -> String {
 pub fn by_code(code: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.code == code)
 }
-
-pub fn by_tessdata(code: &str) -> Option<&'static Language> {
-    LANGUAGES.iter().find(|l| l.tessdata == code)
-}
