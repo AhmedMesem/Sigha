@@ -1,0 +1,22 @@
+decoded-size.tsv: every byte count in it was written by ffmpeg 8.1.3-instinct on
+2026-12-10, to stdout, from a raw yuv420p stream. No code in this tree produced
+or checked any of these numbers; the guard is the thing they are checked against.
+
+One frame, for the two per_picture rows and for confirming a picture size:
+
+  ffmpeg -v error -f lavfi -i color=c=black:s=<width>x<height>:r=1 -frames:v 1 \
+         -pix_fmt yuv420p -f rawvideo - | wc -c
+
+N frames, for the total rows:
+
+  ffmpeg -v error -f lavfi -i color=c=black:s=<width>x<height>:r=1 -frames:v <N> \
+         -pix_fmt yuv420p -f rawvideo - | wc -c
+
+Each command was run once for the row it belongs to; the numbers are not
+averaged and nothing here depends on timing. The picture colour is black and
+irrelevant: what is being measured is how many bytes a decoded picture of that
+size occupies, not what is in it.
+
+The two per_picture rows are per-picture because the picture count at their
+boundary, 178,956,971 at 1x1 and 31,580,642 at 3x3, is too many frames to write
+out for a byte count. Their picture sizes, 3 and 17 bytes, were measured.
