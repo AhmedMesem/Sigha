@@ -233,6 +233,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         warnings: Vec::new(),
         comments: 0,
         drawings_empty: 0,
+        alt_chunks: Vec::new(),
         out: Vec::new(),
         list: None,
         lefts: Vec::new(),
@@ -248,7 +249,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         r.out.push(Block::List { ordered: true, items: taken.into_iter().map(|t| (0, vec![Inline::new(t)])).collect() });
     }
     let lefts = std::mem::take(&mut r.lefts);
-    let Reader { mut out, mut warnings, comments, drawings_empty, .. } = r;
+    let Reader { mut out, mut warnings, comments, drawings_empty, alt_chunks, .. } = r;
     rank_levels(&mut out, &lefts);
     warnings.extend(pkg.warnings().iter().cloned());
     if header_lines + footer_lines > 0 {
@@ -262,6 +263,9 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     }
     if drawings_empty > 0 {
         warnings.push(crate::warn::Warning::DrawingEmpty.text());
+    }
+    for part in alt_chunks {
+        warnings.push(crate::warn::Warning::AltChunk { part }.text());
     }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
 }
@@ -359,6 +363,10 @@ struct Reader<'p, 'a, 's> {
     comments: u32,
 
     drawings_empty: u32,
+
+    /// The imported parts this document holds and this reader did not read, by
+    /// the part that holds their text.
+    alt_chunks: Vec<String>,
     out: Vec<Block>,
     
     list: Option<ListBuf>,
@@ -389,6 +397,7 @@ impl Reader<'_, '_, '_> {
                     }
                 }
                 "sdtContent" | "ins" | "customXml" | "smartTag" | "moveTo" => self.blocks(c)?,
+                "altChunk" => self.alt_chunk(c),
                 "del" | "moveFrom" => {}
                 "AlternateContent" => {
                     if let Some(choice) = c.child("Choice") {
@@ -614,11 +623,16 @@ impl Reader<'_, '_, '_> {
                         None => self.warn(crate::warn::Warning::NoteMissing.text()),
                     }
                 }
-                "drawing" | "pict" => {
+                // An OLE object is drawn by the picture it carries, so it goes
+                // through the drawing reader like a picture does. One with no
+                // picture in it at all is counted there with the other drawings
+                // that have none, and the document says it once.
+                "drawing" | "pict" | "object" => {
                     if let Some(blocks) = self.drawing(c)? {
                         after.extend(blocks);
                     }
                 }
+                "altChunk" => self.alt_chunk(c),
                 "txbxContent" => {
                     
                     let mut inner = self.sub_blocks(c)?;
@@ -635,6 +649,21 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
+    /// An imported part (`w:altChunk`) holds text this reader does not read. The
+    /// part that holds it is kept so the document can say which file the text is
+    /// still in, rather than reading as prose with a section missing.
+    fn alt_chunk(&mut self, c: &El) {
+        let target = c
+            .attr("id")
+            .and_then(|id| self.rels.by_id(id))
+            .map(|r| r.target.clone());
+        if let Some(target) = target {
+            let part =
+                if target.starts_with("word/") { target } else { format!("word/{target}") };
+            self.alt_chunks.push(part);
+        }
+    }
+
     fn sub_blocks(&mut self, e: &El) -> Result<Vec<Block>, Error> {
         let mut r = Reader {
             pkg: self.pkg,
@@ -645,6 +674,7 @@ impl Reader<'_, '_, '_> {
             warnings: Vec::new(),
         comments: 0,
         drawings_empty: 0,
+        alt_chunks: Vec::new(),
             out: Vec::new(),
             list: None,
             lefts: Vec::new(),
@@ -655,6 +685,7 @@ impl Reader<'_, '_, '_> {
         self.warnings.append(&mut r.warnings);
         self.comments += r.comments;
         self.drawings_empty += r.drawings_empty;
+        self.alt_chunks.append(&mut r.alt_chunks);
         Ok(std::mem::take(&mut r.out))
     }
 
