@@ -42,8 +42,8 @@ fn rejects_a_forged_numeral() {
 
 #[test]
 fn rejects_a_broken_transitivity_chain() {
-    let a = assume(Prop::Le(Expr::var("x"), Expr::lit(5)));
-    let b = lit_le(6, 9).unwrap();
+    let a = assume(Prop::Eq(Expr::var("x"), Expr::lit(5)));
+    let b = eval_lit(Op::Add, 6, 3).unwrap();
     assert_eq!(trans(&a, &b).unwrap_err(), Error::Mismatch("trans: the middle terms differ"));
 }
 
@@ -52,20 +52,16 @@ fn certificate_rejects_missing_wrong_and_hypothesis_leaking_proofs() {
     let (pre, proofs, expr) = prove_double_plus_one(K).unwrap();
     // missing node
     assert!(matches!(certify_no_overflow(&expr, &pre, &proofs[..1]), Err(CertError::Missing(_))));
-    // proof of a weaker claim (<= 2K instead of <= MAX)
+    // proof of a weaker claim (<= 2K instead of <= MAX), shaped like the node
     let weak = {
-        let x = Expr::var("x");
         let h = assume(pre[0].clone());
-        trans(&mul_le_left(&h, &Expr::lit(2)).unwrap(), &le_of_eq(&eval_lit(Op::Mul, 2, K).unwrap()).unwrap()).unwrap()
-            .clone_with(&x)
+        let s = burhan::order::mul_le_left(&h, &Expr::lit(2)).unwrap();
+        burhan::order::le_congr_right(&s, &eval_lit(Op::Mul, 2, K).unwrap()).unwrap()
     };
     assert!(matches!(certify_no_overflow(&expr, &pre, &[weak, proofs[1].clone()]), Err(CertError::WrongClaim(_) | CertError::Missing(_))));
     // proofs resting on a hypothesis that the stated precondition does not give
     assert!(matches!(certify_no_overflow(&expr, &[], &proofs), Err(CertError::ExtraHyp(_))));
 }
-
-trait Same { fn clone_with(self, _x: &Expr) -> Self; }
-impl Same for Thm { fn clone_with(self, _x: &Expr) -> Thm { self } }
 
 #[test]
 fn unproved_function_is_not_certified() {
