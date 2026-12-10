@@ -266,10 +266,14 @@ fn table_row_xml(s: &mut String, cells: &[Cell], bold: bool, row: u32, width: i3
             let val = if row == merge.first_row { "restart" } else { "continue" };
             tcpr.push_str(&format!("<w:vMerge w:val=\"{val}\"/>"));
         }
-        s.push_str(&format!(
-            "<w:tc><w:tcPr>{tcpr}</w:tcPr>{}</w:tc>",
-            para_xml(&cell.text, None, bold, 0)
-        ));
+        // A cell holds paragraphs, and the reader keeps them apart with a
+        // newline: a docx cell can hold them too, so each one is written as its
+        // own paragraph rather than joined into one line.
+        let mut paras = String::new();
+        for part in cell.text.split('\n') {
+            paras.push_str(&para_xml(part, None, bold, 0));
+        }
+        s.push_str(&format!("<w:tc><w:tcPr>{tcpr}</w:tcPr>{paras}</w:tc>"));
     }
     s.push_str("</w:tr>");
 }

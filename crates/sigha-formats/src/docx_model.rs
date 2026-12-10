@@ -234,6 +234,9 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         comments: 0,
         drawings_empty: 0,
         alt_chunks: Vec::new(),
+        nested_rows: 0,
+        first_nested: None,
+        tables: 0,
         out: Vec::new(),
         list: None,
         lefts: Vec::new(),
@@ -249,7 +252,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
         r.out.push(Block::List { ordered: true, items: taken.into_iter().map(|t| (0, vec![Inline::new(t)])).collect() });
     }
     let lefts = std::mem::take(&mut r.lefts);
-    let Reader { mut out, mut warnings, comments, drawings_empty, alt_chunks, .. } = r;
+    let Reader { mut out, mut warnings, comments, drawings_empty, alt_chunks, nested_rows, first_nested, .. } = r;
     rank_levels(&mut out, &lefts);
     warnings.extend(pkg.warnings().iter().cloned());
     if header_lines + footer_lines > 0 {
@@ -266,6 +269,10 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     }
     for part in alt_chunks {
         warnings.push(crate::warn::Warning::AltChunk { part }.text());
+    }
+    if nested_rows > 0 {
+        let first = first_nested.unwrap_or_else(|| "a cell".to_string());
+        warnings.push(crate::warn::Warning::NestedTable { rows: nested_rows, first }.text());
     }
     Ok(Parsed { doc: Doc { title, blocks: out, date1904: false }, warnings })
 }
@@ -367,6 +374,14 @@ struct Reader<'p, 'a, 's> {
     /// The imported parts this document holds and this reader did not read, by
     /// the part that holds their text.
     alt_chunks: Vec<String>,
+
+    /// Rows of a table written inside a cell, which a flat table has no place
+    /// for, and where the first such cell is.
+    nested_rows: u32,
+    first_nested: Option<String>,
+
+    /// Which table is being read, counting from one, so a warning can say where.
+    tables: usize,
     out: Vec<Block>,
     
     list: Option<ListBuf>,
@@ -465,6 +480,8 @@ impl Reader<'_, '_, '_> {
     }
 
     fn table(&mut self, tbl: &El) -> Result<(), Error> {
+        self.tables += 1;
+        let this_table = self.tables;
         let mut all: Vec<Vec<Cell>> = Vec::new();
         // For each column, the row and cell a vertical merge started in, so a continuation cell
         // points at the same rectangle instead of looking like a cell of its own.
@@ -492,7 +509,15 @@ impl Reader<'_, '_, '_> {
                 let vmerge = tcpr
                     .and_then(|p| p.child("vMerge"))
                     .map(|m| m.attr("val").unwrap_or("continue").to_string());
-                let mut cell = Cell::text(cell_text(c));
+                let (text, nested) = cell_text(c);
+                if nested > 0 {
+                    self.nested_rows += nested;
+                    if self.first_nested.is_none() {
+                        self.first_nested =
+                            Some(format!("row {}, column {} of table {this_table}", row + 1, col + 1));
+                    }
+                }
+                let mut cell = Cell::text(text);
                 let started_above = if vmerge.as_deref() == Some("continue") {
                     vertical.get(col).copied().flatten()
                 } else {
@@ -675,6 +700,9 @@ impl Reader<'_, '_, '_> {
         comments: 0,
         drawings_empty: 0,
         alt_chunks: Vec::new(),
+        nested_rows: 0,
+        first_nested: None,
+        tables: 0,
             out: Vec::new(),
             list: None,
             lefts: Vec::new(),
@@ -686,6 +714,10 @@ impl Reader<'_, '_, '_> {
         self.comments += r.comments;
         self.drawings_empty += r.drawings_empty;
         self.alt_chunks.append(&mut r.alt_chunks);
+        self.nested_rows += r.nested_rows;
+        if self.first_nested.is_none() {
+            self.first_nested = r.first_nested;
+        }
         Ok(std::mem::take(&mut r.out))
     }
 
@@ -787,8 +819,12 @@ fn table_rows(tbl: &El) -> Vec<&El> {
     v
 }
 
-fn cell_text(cell: &El) -> String {
+/// The text of a cell, with its paragraphs kept apart by a newline so a target
+/// that can hold them keeps them, and the count of rows that came from a table
+/// written inside it.
+fn cell_text(cell: &El) -> (String, u32) {
     let mut parts: Vec<String> = Vec::new();
+    let mut nested = 0u32;
     for c in cell.elements() {
         match c.local() {
             "p" => {
@@ -801,15 +837,21 @@ fn cell_text(cell: &El) -> String {
             }
             "tbl" => {
                 for tr in table_rows(c) {
-                    let cells: Vec<String> = tr.elements().filter(|x| x.local() == "tc").map(cell_text).collect();
+                    let cells: Vec<String> = tr
+                        .elements()
+                        .filter(|x| x.local() == "tc")
+                        .map(|x| cell_text(x).0)
+                        .collect();
                     if !cells.is_empty() {
                         parts.push(cells.join(" "));
+                        nested += 1;
                     }
                 }
             }
             "sdt" => {
                 if let Some(content) = c.child("sdtContent") {
-                    let t = cell_text(content);
+                    let (t, n) = cell_text(content);
+                    nested += n;
                     if !t.is_empty() {
                         parts.push(t);
                     }
@@ -818,7 +860,7 @@ fn cell_text(cell: &El) -> String {
             _ => {}
         }
     }
-    parts.join(" ")
+    (parts.join("\n"), nested)
 }
 
 fn text_of_element(e: &El, s: &mut String) {
@@ -844,7 +886,11 @@ fn blocks_text(e: &El) -> String {
             }
             "tbl" => {
                 for tr in table_rows(c) {
-                    let cells: Vec<String> = tr.elements().filter(|x| x.local() == "tc").map(cell_text).collect();
+                    let cells: Vec<String> = tr
+                        .elements()
+                        .filter(|x| x.local() == "tc")
+                        .map(|x| cell_text(x).0)
+                        .collect();
                     s.push_str(&cells.join("\t"));
                     s.push('\n');
                 }

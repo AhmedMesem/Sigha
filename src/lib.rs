@@ -805,6 +805,51 @@ fn ocr_pages_note(engine: ocr::OcrEngine, pages: usize, conf_sum: f32) -> String
     }
 }
 
+/// A markdown or plain text table cell holds one line, so a cell whose
+/// paragraphs the reader kept apart is written with a visible separator. Said
+/// once for the document, with the count and where the first one is: a sheet
+/// with three hundred such cells would otherwise be three hundred warnings.
+fn note_flattened_cells(doc: &Doc, warnings: &mut Vec<sigha_formats::warn::Warning>) {
+    let mut cells = 0u32;
+    let mut first = None;
+    let mut tables = 0u32;
+    let mut tables_with = 0u32;
+    for block in &doc.blocks {
+        let Block::Table { header, rows, .. } = block else { continue };
+        tables += 1;
+        let t = tables;
+        let before = cells;
+        let mut seen = |row: usize, col: usize, cell: &sigha_base::model::Cell| {
+            if cell.text.contains('\n') {
+                cells += 1;
+                if first.is_none() {
+                    first = Some(format!("row {}, column {} of table {t}", row + 1, col + 1));
+                }
+            }
+        };
+        if let Some(h) = header {
+            for (c, cell) in h.iter().enumerate() {
+                seen(0, c, cell);
+            }
+        }
+        for (r, row) in rows.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                seen(r + 1, c, cell);
+            }
+        }
+        if cells > before {
+            tables_with += 1;
+        }
+    }
+    if cells > 0 {
+        warnings.push(sigha_formats::warn::Warning::CellParagraphs {
+            cells,
+            tables: tables_with,
+            first: first.unwrap_or_default(),
+        });
+    }
+}
+
 fn note_engine_version(
     engine: ocr::OcrEngine,
     warnings: &mut Vec<sigha_formats::warn::Warning>,
@@ -1705,12 +1750,20 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     util::write_new(&out, &bytes).map_err(Refusal::write_failed)?;
                 }
                 DocWriter::Md => {
+                    // A markdown table cell holds one line, so a cell whose
+                    // paragraphs the reader kept apart is written with a visible
+                    // separator between them. Said once for the document, with
+                    // the count and where the first one is: a sheet with three
+                    // hundred of them would otherwise be three hundred lines of
+                    // warning.
+                    note_flattened_cells(&doc, &mut doc_warnings);
                     write_text(&out, &render_text::to_md(&doc)).map_err(Refusal::write_failed)?
                 }
                 DocWriter::Html => {
                     write_text(&out, &render_text::to_html(&doc)).map_err(Refusal::write_failed)?
                 }
                 DocWriter::Txt => {
+                    note_flattened_cells(&doc, &mut doc_warnings);
                     write_text(&out, &render_text::to_txt(&doc)).map_err(Refusal::write_failed)?
                 }
             }
