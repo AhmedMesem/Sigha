@@ -8,6 +8,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | --- | --- | --- |
 | 2026-12-09 | README | `README.md`, `CONTRIBUTING.md`, `.github/LANES.md` |
 | 2026-12-10 | ci | `.github/workflows/verify.yml` |
+| 2026-12-10 | notice | `NOTICE`, `crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs`, `tests/data-table-provenance.tsv`, `tests/no_third_party_code.rs`, `README.md` |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
