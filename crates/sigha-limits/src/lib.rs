@@ -18,6 +18,20 @@ pub fn rgba_bytes(w: u32, h: u32) -> Option<u64> {
     u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)
 }
 
+/// Most bytes one PDF page may be rendered into as RGB8.
+pub const MAX_RENDER_BYTES: u64 = 1 << 30;
+
+/// Bytes a `w` x `h` RGB8 render takes, `None` when the product does not fit
+/// in `u64`.
+pub fn render_rgb_bytes(w: u32, h: u32) -> Option<u64> {
+    u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
+}
+
+/// Whether a `w` x `h` RGB8 render fits the bytes a page may draw.
+pub fn rgb_fits_render_budget(w: u32, h: u32) -> bool {
+    matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
+}
+
 #[cfg(test)]
 mod pins {
     //! The boundaries of the byte count and the limit that gates it.
@@ -29,6 +43,15 @@ mod pins {
         assert_eq!(rgba_bytes(u32::MAX, 2), Some(34_359_738_360));
         // the largest w x h x 4 the type allows does not fit u64
         assert_eq!(rgba_bytes(u32::MAX, u32::MAX), None);
+    }
+
+    #[test]
+    fn the_render_budget_and_its_boundaries() {
+        assert_eq!(MAX_RENDER_BYTES, 1_073_741_824);
+        assert_eq!(render_rgb_bytes(1, 1), Some(3));
+        assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
+        assert!(rgb_fits_render_budget(8192, 8192));
+        assert!(!rgb_fits_render_budget(65536, 65536));
     }
 
     #[test]
