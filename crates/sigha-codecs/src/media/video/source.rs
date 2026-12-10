@@ -16,7 +16,18 @@ pub const MAX_DECODED_BYTES: usize = 512 << 20;
 // before anything is decoded: the picture count comes from the sample table and
 // the dimensions from the sequence parameter set.
 pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
-    let needed = pictures.saturating_mul(width).saturating_mul(height).saturating_mul(3) / 2;
+    // yuv420p is one luma sample per pixel and one chroma sample per 2x2 cell,
+    // and an odd side still occupies a whole cell: a picture is
+    // w*h + 2*ceil(w/2)*ceil(h/2) bytes. The form this used, (3*w*h)/2 with
+    // integer division, equals that only when both sides are even. At 3x3 it
+    // says 13 bytes where the picture is 17, and at 641x481 it is 562 bytes a
+    // picture short, which admits 1160 pictures that are over the ceiling.
+    let luma = width.saturating_mul(height);
+    let chroma = width
+        .div_ceil(2)
+        .saturating_mul(height.div_ceil(2))
+        .saturating_mul(2);
+    let needed = pictures.saturating_mul(luma.saturating_add(chroma));
     if needed > MAX_DECODED_BYTES {
         return Err(format!(
             "h264: this build holds a whole decoded stream in memory, and {pictures} pictures of \
