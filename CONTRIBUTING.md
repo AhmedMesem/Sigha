@@ -44,7 +44,7 @@ is the record: a claim about a green gate names the tree it was green on.
 
 Step 5 also runs **5b**, the clippy site count: `cargo clippy` over the workspace
 with `--cap-lints warn`, counted by `cargo xtask clippy-sites` and compared
-against `CLIPPY_PIN`, currently **801**. The pin is checked in both directions. A
+against `CLIPPY_PIN`, currently **798**. The pin is checked in both directions. A
 count above the pin fails, and a count below it fails too, with the message
 naming the lower number, because a stale pin is a pin that has stopped measuring
 anything.
