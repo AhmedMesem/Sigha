@@ -121,6 +121,11 @@ pub struct Stats {
     pub iccbased_components: usize,
     /// Times a font dictionary was read to see whether it is Type 3.
     pub type3_loads: usize,
+
+    /// Glyphs of a Type 3 font that were not drawn, with the operator that
+    /// stopped them. A Type 3 glyph is a content stream of its own, so a glyph
+    /// this renderer cannot run is a piece of the page that is missing.
+    pub type3_glyph_refusals: Vec<(String, usize)>,
     
     pub image_refusals: Vec<(String, usize)>,
     
@@ -2098,10 +2103,13 @@ fn show_type3(
             match run_type3_glyph(doc, *pid, m, colour, r, clip, stats, threads, t3.resources.as_ref().unwrap_or(res)) {
                 Ok(w) => declared = w,
                 Err(op) => {
+                    // Counted, not printed: a line on stderr is invisible to
+                    // anyone using the window, and a glyph that is not drawn is
+                    // a piece of the page that is missing.
                     if traced.insert((font_id, name.clone())) {
-                        eprintln!(
-                            "sigha: pdf: Type 3 font {} glyph /{} uses the {} operator, which this renderer does not honour; the glyph is not drawn",
-                            font_id.0, name, op
+                        bump_reason(
+                            &mut stats.type3_glyph_refusals,
+                            &format!("glyph /{name} uses the {op} operator"),
                         );
                     }
                 }
