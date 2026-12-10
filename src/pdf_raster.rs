@@ -1,6 +1,6 @@
 use crate::pdf_text::{build_decoder, try_tokenize, Decoder, Tok};
 use crate::util::Res;
-use crate::base::raster::{fill_edges_bbox_rule, fill_edges_rule, poly_edges, Rule};
+use crate::base::raster::{fill_edges_bbox_rule, fill_edges_rule, fill_rect_rule, poly_edges, Rule};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
 use std::collections::HashMap;
@@ -3088,7 +3088,7 @@ fn solid(colour: [f32; 3]) -> impl Fn(u32, u32) -> [u8; 3] {
     move |_, _| b
 }
 
-fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
+fn axis_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(f32, f32, f32, f32)> {
     if subpaths.len() != 1 {
         return None;
     }
@@ -3099,7 +3099,7 @@ fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
     let (mut minx, mut miny) = (f32::INFINITY, f32::INFINITY);
     let (mut maxx, mut maxy) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
     for &(x, y) in sp.iter() {
-        if (x - x.round()).abs() > 1e-3 || (y - y.round()).abs() > 1e-3 {
+        if !x.is_finite() || !y.is_finite() {
             return None;
         }
         minx = minx.min(x);
@@ -3129,12 +3129,7 @@ fn integral_rect(subpaths: &[Vec<(f32, f32)>]) -> Option<(u32, u32, u32, u32)> {
         }
     }
     
-    Some((
-        minx.round().max(0.0) as u32,
-        miny.round().max(0.0) as u32,
-        maxx.round().max(0.0) as u32,
-        maxy.round().max(0.0) as u32,
-    ))
+    Some((minx, miny, maxx, maxy))
 }
 
 fn set_clip(
@@ -3180,21 +3175,23 @@ fn set_clip(
         *clip = Some(std::rc::Rc::new(ClipMask::nothing(rx0, ry0)));
         return;
     }
-    let mut data = if let Some((qx0, qy0, qx1, qy1)) = integral_rect(subpaths) {
-        
+    let mut data = if let Some((qx0, qy0, qx1, qy1)) = axis_rect(subpaths) {
+        // One rectangle: its coverage is its two edges multiplied, not swept.
+        // The rectangle is a rectangle whether or not its edges fall on a
+        // pixel, so the fractional ones take this path too - a page whose clip
+        // is 0.0076 of a pixel wide of the grid is still a page-sized clip, and
+        // sweeping it cost 415 ms of a 472 ms page.
         if rprof::on() {
             eprintln!("clip rect {qx0},{qy0} -> {qx1},{qy1} on {w}x{h}");
         }
-        let mut data = vec![0u8; (bw * bh) as usize];
-        let (cx0, cx1) = (qx0.max(rx0), qx1.min(rx1));
-        let (cy0, cy1) = (qy0.max(ry0), qy1.min(ry1));
-        if cx1 > cx0 {
-            for y in cy0..cy1 {
-                let row = ((y - ry0) * bw) as usize;
-                data[row + (cx0 - rx0) as usize..row + (cx1 - rx0) as usize].fill(255);
-            }
-        }
-        data
+        fill_rect_rule(
+            qx0 - rx0 as f32,
+            qy0 - ry0 as f32,
+            qx1 - rx0 as f32,
+            qy1 - ry0 as f32,
+            bw,
+            bh,
+        )
     } else {
         let refs: Vec<&[(f32, f32)]> = subpaths.iter().map(|s| s.as_slice()).collect();
         
