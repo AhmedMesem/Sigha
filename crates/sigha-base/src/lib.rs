@@ -24,5 +24,6 @@ pub mod pixel;
 pub mod pixels;
 pub mod scale;
 pub mod refusal;
-pub mod draw;
 pub mod unit;
+pub mod text_face;
+pub use text_face::GlyphOutlines;

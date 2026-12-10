@@ -33,6 +33,7 @@ dependencies = [
  "lawha",
  "sigha-base",
  "sigha-codecs",
+ "sigha-draw",
  "sigha-formats",
  "sigha-ipc",
  "sigha-net",
@@ -59,6 +60,14 @@ name = "sigha-codecs"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+]
+
+[[package]]
+name = "sigha-draw"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+ "sigha-text",
 ]
 
 [[package]]

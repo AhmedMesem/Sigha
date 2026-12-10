@@ -412,7 +412,7 @@ enum Preview {
     /// A drawing, kept as a drawing: the pane draws its geometry, not a picture
     /// of it.
     Cad {
-        drawing: std::sync::Arc<fileconv::base::draw::Drawing>,
+        drawing: std::sync::Arc<fileconv::draw::Drawing>,
         /// What the last paint of the pane could not do exactly, for the status
         /// line. The pane paints with `&self`, so the note comes back through this
         /// handle rather than through the pane's own state.
@@ -835,7 +835,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                 fileconv::csv_read::delimiter_for(kind),
             ))),
         },
-        "drawing" => match fileconv::base::draw::read_path(std::path::Path::new(path)) {
+        "drawing" => match fileconv::draw::read_path(std::path::Path::new(path)) {
             Ok((drawing, _)) => Preview::Cad {
                 drawing: std::sync::Arc::new(drawing),
                 note: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -7895,7 +7895,7 @@ measured: None,
                         w as f64,
                         pane_h as f64,
                         [1.0, 1.0, 1.0, 1.0],
-                        fileconv::base::draw::aci::Background::Light,
+                        fileconv::draw::aci::Background::Light,
                         note.clone(),
                     )),
                 }));
@@ -10982,7 +10982,7 @@ mod hit_id_tests {
             s += "0\nLINE\n8\nA-DASH\n10\n0\n20\n0\n11\n10\n21\n0\n";
         }
         s += "0\nENDSEC\n0\nEOF\n";
-        let (drawing, _r) = fileconv::base::draw::dxf::read(s.as_bytes()).expect("the file reads");
+        let (drawing, _r) = fileconv::draw::dxf::read(s.as_bytes()).expect("the file reads");
         let drawing = std::sync::Arc::new(drawing);
         let note = std::sync::Arc::new(std::sync::Mutex::new(None));
         let pane = crate::cad::CadPane::new_noting(
@@ -10990,7 +10990,7 @@ mod hit_id_tests {
             800.0,
             800.0,
             [1.0, 1.0, 1.0, 1.0],
-            fileconv::base::draw::aci::Background::Light,
+            fileconv::draw::aci::Background::Light,
             note.clone(),
         );
         let _ = pane.commands(crate::tree::Size { w: 800.0, h: 800.0 });
@@ -11010,7 +11010,7 @@ mod hit_id_tests {
             ("quiet.dxf".to_string(), "drawing".to_string()),
             (
                 Preview::Cad {
-                    drawing: std::sync::Arc::new(fileconv::base::draw::dxf::read(b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").expect("an empty drawing reads").0),
+                    drawing: std::sync::Arc::new(fileconv::draw::dxf::read(b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").expect("an empty drawing reads").0),
                     note: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 },
                 0,

@@ -4,6 +4,7 @@ pub use sigha_codecs as codecs;
 pub use sigha_base as base;
 pub use sigha_text as text;
 pub use sigha_scene as scene;
+pub use sigha_draw::draw;
 pub use sigha_formats as formats;
 pub use sigha_net as net;
 pub mod bmp_read;
