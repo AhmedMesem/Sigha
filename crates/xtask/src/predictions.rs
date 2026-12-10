@@ -1,4 +1,5 @@
-//! Rule 9 in `CONTRIBUTING.md`: a number is predicted before it is measured.
+//! Rule 9 in `CONTRIBUTING.md`: a number is predicted before it is measured, or the
+//! body says out loud that it did not predict one.
 //!
 //! The gate cannot see the order two lines were written in, and nothing here
 //! pretends to. What it can see is a body that reports a measurement and never
@@ -24,6 +25,10 @@ const UNITS: [&str; 22] = [
 pub enum Verdict {
     /// `Predicted:` and `Measured:` both present.
     Predicted,
+    /// `No-prediction:` present: the body says out loud that there was nothing to
+    /// predict. The rule asks a body to either predict or declare that it did not,
+    /// and this is the second of the two.
+    Declared,
     /// A measurement with nothing predicted before it.
     NoPrediction,
     /// A prediction with no measurement beside it.
@@ -42,6 +47,11 @@ pub fn classify(body: &str) -> Verdict {
     let rest: Vec<&str> = lines.collect();
     let predicted = rest.iter().any(|line| line.starts_with("Predicted:"));
     let measured = rest.iter().any(|line| line.starts_with("Measured:"));
+    // A body that declares it did not predict is the honest shape for a change
+    // whose outcome no tree of ours decides, such as whether a hosted runner can
+    // install a package. Dropping the declaration from the same body has to leave
+    // it refused, or the line would be a password for any retro-fitted number.
+    let declared = rest.iter().any(|line| line.starts_with("No-prediction:"));
     // The `Checked-by:` line reports the checker's own run, and its count is the
     // checker's measurement rather than the patch's claim: nobody derives the
     // number a second person gets when they run the command. Rule 3 is what
@@ -53,8 +63,11 @@ pub fn classify(body: &str) -> Verdict {
     match (predicted, measured, numbers) {
         (true, true, _) => Verdict::Predicted,
         (true, false, _) => Verdict::NoMeasurement,
+        (false, true, _) if declared => Verdict::Declared,
         (false, true, _) => Verdict::NoPrediction,
+        (false, false, true) if declared => Verdict::Declared,
         (false, false, true) => Verdict::NoPrediction,
+        (false, false, false) if declared => Verdict::Declared,
         (false, false, false) => Verdict::Silent,
     }
 }
@@ -171,7 +184,7 @@ pub fn check_range(root: &Path, range: &str) -> i32 {
             }
         };
         match classify(&body) {
-            Verdict::Predicted | Verdict::Silent => {}
+            Verdict::Predicted | Verdict::Declared | Verdict::Silent => {}
             Verdict::NoPrediction => refused.push(format!(
                 "{} reports a measurement and has no `Predicted:` line above it",
                 short(&body, sha)
@@ -244,6 +257,16 @@ mod tests {
     fn a_prediction_with_no_measurement_is_refused_differently() {
         let body = "fix the rtf footnote\n\nPredicted: 12 passed, from the run on the old tree\n";
         assert_eq!(classify(body), Verdict::NoMeasurement);
+    }
+
+    /// A body that says it did not predict is not a body that forgot to. The
+    /// shape that must stay refused is the same body with the declaration gone.
+    #[test]
+    fn a_declared_no_prediction_is_not_a_missing_one() {
+        let body = "ci: install the tool the suite reads\n\nNo-prediction: whether a hosted \
+                    runner can install it is not a decision this tree makes.\nMeasured: the job \
+                    installed it and printed the version.\n";
+        assert_eq!(classify(body), Verdict::Declared);
     }
 
     /// A reference is not a measurement, or the rule would fire on every patch
