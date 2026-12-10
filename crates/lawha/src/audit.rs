@@ -70,6 +70,16 @@ pub const NO_TEXT: &[(&str, &str, &str)] = &[
         "src/wui/cad.rs",
         "the manifest directory joins that fixture path: a path, not text the window shows",
     ),
+    (
+        "concat!",
+        "src/wui/draw_export.rs",
+        "a fixture path is built at compile time: it names a file the exporter reads, not text it shows",
+    ),
+    (
+        "env!",
+        "src/wui/draw_export.rs",
+        "the manifest directory joins that fixture path: a path, not text the window shows",
+    ),
 ];
 
 /// Macros whose text is the window's own words. The walk reads their literals
@@ -109,6 +119,11 @@ pub const JOINED: &str = "table values joined by a separator, with no words of i
 pub const FALLBACK: &str = "the word used when a library hands back no error text of its own";
 pub const SHELL_INPUT: &str = "a shell command a test or an instrument types at the child, not text the window shows";
 pub const BACKEND_DETAIL: &str = "the detail of a backend that did not start, printed by whoever could not go on";
+
+/// A note written into the file this build exports: it is read in that file,
+/// beside the drawing it describes, and the window never shows it. The
+/// sentences are the loss table a person opens next to their exported page.
+pub const EXPORT_NOTE: &str = "a note written into the exported file, read beside the drawing and not in the window";
 
 /// Sentences that are not interface text, each with the reason it is not.
 pub const NOT_TEXT: &[(&str, &str)] = &[
@@ -160,6 +175,48 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
     ("no SIGHA_BACKEND set and Vulkan did not start ({vk_err}), so our CPU backend runs", TRACE),
     ("the display's own scale", TRACE),
     ("no source, 1.0", TRACE),
+    ("a substituted face", EXPORT_NOTE),
+    ("placed with {label} substituted for the font the style names, which the file does not carry", EXPORT_NOTE),
+    ("line weights: {stated} of {drawn} drawn entities state a weight; {unknown} do not and are drawn at the {floor:.2} pt floor, half a pixel of a {RASTER_PX:.0} px raster at {page_w_pt:.0} pt across\n", EXPORT_NOTE),
+    ("line weights: the drawing does not state its unit, so a stated weight cannot be turned into points - every line is drawn at the {floor:.2} pt floor\n", EXPORT_NOTE),
+    ("{scale:.4} pt per unit at {page_w_pt:.0} pt across", EXPORT_NOTE),
+    ("line weights: every stated weight is below the floor at this size - the narrowest is {mm:.2} mm, which is {px:.3} pt ({scale_txt}), and the floor is {floor:.2} pt, so this page draws every line at the floor and the file's weights are not visible in it\n", EXPORT_NOTE),
+    ("line weights: {below} of {stated} stated weights are below the floor at this size - the narrowest is {mm:.2} mm, which is {px:.3} pt ({scale_txt}), against a floor of {floor:.2} pt, so the floor decides those\n", EXPORT_NOTE),
+    ("line weights: the widest stated weight is {wmm:.2} mm, which is {wpx:.3} pt ({scale_txt}), and the floor is {floor:.2} pt\n", EXPORT_NOTE),
+    ("hatch fill", EXPORT_NOTE),
+    ("export losses, one column per format:\n", EXPORT_NOTE),
+    ("  {name:<18} {pdf:<34} {png}\n", EXPORT_NOTE),
+    ("PDF ({page_w_pt:.0} pt)", EXPORT_NOTE),
+    ("PNG ({px_w:.0} px)", EXPORT_NOTE),
+    ("selectable text", EXPORT_NOTE),
+    ("no: 0 text operators, glyphs are paths", EXPORT_NOTE),
+    ("no: a raster has no text", EXPORT_NOTE),
+    ("stroke widths", EXPORT_NOTE),
+    ("see the weight row above; floor {:.4} pt", EXPORT_NOTE),
+    ("floor {:.4} px", EXPORT_NOTE),
+    ("width range", EXPORT_NOTE),
+    ("dash pieces", EXPORT_NOTE),
+    ("carried: under the piece budget", EXPORT_NOTE),
+    ("layer separation", EXPORT_NOTE),
+    ("lost: a stroke carries rgb and width", EXPORT_NOTE),
+    ("lost: the same", EXPORT_NOTE),
+    ("carried: one rgb per stroke", EXPORT_NOTE),
+    ("line types", EXPORT_NOTE),
+    ("carried: see the linetype row above", EXPORT_NOTE),
+    ("text face", EXPORT_NOTE),
+    ("substituted: {text_records} records", EXPORT_NOTE),
+    ("not drawn: {fills} hatch fill(s)", EXPORT_NOTE),
+    ("{}, {page_w_pt:.0} x {page_h_pt:.2} pt", EXPORT_NOTE),
+    ("{}, {px_w:.0} x {png_h:.0} px", EXPORT_NOTE),
+    ("{} distinct, {:.4} to {:.4} {unit}", EXPORT_NOTE),
+    ("linetypes: {} defined, {named_by_layer} named by a layer and {named_by_entity} by an entity, {dashed} drawn record(s) dashed\n", EXPORT_NOTE),
+    ("so each dash is shorter than the line is thick and the pattern is applied but not visible at this scale", EXPORT_NOTE),
+    ("so the pattern is visible at this scale", EXPORT_NOTE),
+    ("linetypes: the shortest dash on this page is {d:.4} pt against a stroke width of {width_of_shortest:.4} pt at {page_w_pt:.0} pt across, {verdict}\n", EXPORT_NOTE),
+    ("linetypes: a person who opens this drawing and does not see dashes has no way to tell it from a drawing whose entities name no linetype, and this row is the only thing that does\n", EXPORT_NOTE),
+    ("so the pattern is drawn and not visible; it reaches the stroke's width at {visible_at:.1} px per unit, about {:.1}x the fit zoom", EXPORT_NOTE),
+    ("so the pattern is visible at fit in that pane", EXPORT_NOTE),
+    ("linetypes on screen: at fit in a {pane_w:.0} px pane the shortest dash is {dash_px:.4} px against a {floor_px:.0} px stroke, {on_screen}\n", EXPORT_NOTE),
 ];
 
 fn tables() -> Vec<PathBuf> {
@@ -182,7 +239,6 @@ fn tables() -> Vec<PathBuf> {
 /// the tables is work this walk will ask for the day it is pointed at them.
 const NOT_THE_WINDOW: &[&str] = &[
     "draw_expand.rs",
-    "draw_export.rs",
     "gfx_backend.rs",
     "gfx_cpu.rs",
     "gfx_vk.rs",
@@ -218,10 +274,10 @@ fn walked() -> Vec<(String, String)> {
         "cli.rs".to_string(),
         std::fs::read_to_string(cli).expect("the command line source is there"),
     ));
-    // The command stream is the one file the window draws with that stayed in
-    // the engine crate, because the mesh preview and the renderers both name
-    // it. It was in this walk before the split and it is still in it.
-    let draw = root.join("../../src/draw.rs");
+    // The command stream left the window crate for sigha-raster, which both the
+    // window and the engine name. It was in this walk before the split and it is
+    // still in it.
+    let draw = root.join("../../crates/sigha-raster/src/draw.rs");
     out.push((
         "draw.rs".to_string(),
         std::fs::read_to_string(draw).expect("the command stream source is there"),

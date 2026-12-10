@@ -1,4 +1,4 @@
-use fileconv::draw::{rgba, Cmd};
+use sigha_raster::draw::{rgba, Cmd};
 use super::fs_tree::{Disclosure, Tree as FsTree};
 use super::input::{Event, Key, MouseButton};
 use super::text::TextEngine;
@@ -10946,7 +10946,7 @@ mod hit_id_tests {
             &mut self,
             _key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }
@@ -11088,7 +11088,7 @@ mod rail_tests {
             &mut self,
             _key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }
@@ -11310,7 +11310,7 @@ mod paint_tests {
             &mut self,
             _key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }
@@ -12224,7 +12224,7 @@ mod picker_panel_tests {
             &mut self,
             _key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }
@@ -12720,7 +12720,7 @@ mod lost_script_tests {
             &mut self,
             _key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }

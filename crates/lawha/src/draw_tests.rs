@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod tests {
-    use fileconv::draw::*;
+    use sigha_raster::draw::*;
     use crate::gfx_backend::Backend;
     use crate::gfx_cpu::CpuBackend;
 
@@ -129,7 +129,7 @@ mod tests {
 
 #[cfg(test)]
 mod map_tests {
-    use fileconv::draw::*;
+    use sigha_raster::draw::*;
 
     // A mesh corner has five numbers and only two of them are in the space a
     // view transform acts on. Scaling z by the zoom would change nothing about

@@ -1,5 +1,5 @@
 use fileconv::util::Res;
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 use crate::text::GlyphRaster;
 use crate::tree::TextSink;
 
@@ -91,13 +91,13 @@ pub trait Backend: TextSink {
 }
 
 impl TextSink for Box<dyn Backend> {
-    fn upload_glyph(&mut self, key: u64, raster: &GlyphRaster) -> (fileconv::draw::TexId, [f32; 4], bool) {
+    fn upload_glyph(&mut self, key: u64, raster: &GlyphRaster) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
         (**self).upload_glyph(key, raster)
     }
-    fn upload_picture(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<fileconv::draw::TexId> {
+    fn upload_picture(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<sigha_raster::draw::TexId> {
         (**self).upload_picture(key, w, h, rgba)
     }
-    fn upload_surface(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<fileconv::draw::TexId> {
+    fn upload_surface(&mut self, key: u64, w: u32, h: u32, rgba: &[u8]) -> Option<sigha_raster::draw::TexId> {
         (**self).upload_surface(key, w, h, rgba)
     }
 }

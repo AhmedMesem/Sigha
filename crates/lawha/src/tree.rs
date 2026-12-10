@@ -1,4 +1,4 @@
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 use super::text::{GlyphRaster, TextEngine};
 use super::theme;
 
@@ -24,7 +24,7 @@ pub trait TextSink {
         &mut self,
         key: u64,
         raster: &GlyphRaster,
-    ) -> (fileconv::draw::TexId, [f32; 4], bool);
+    ) -> (sigha_raster::draw::TexId, [f32; 4], bool);
 
     fn upload_picture(
         &mut self,
@@ -32,7 +32,7 @@ pub trait TextSink {
         _w: u32,
         _h: u32,
         _rgba: &[u8],
-    ) -> Option<fileconv::draw::TexId> {
+    ) -> Option<sigha_raster::draw::TexId> {
         None
     }
 
@@ -47,7 +47,7 @@ pub trait TextSink {
         _w: u32,
         _h: u32,
         _rgba: &[u8],
-    ) -> Option<fileconv::draw::TexId> {
+    ) -> Option<sigha_raster::draw::TexId> {
         None
     }
 }
@@ -3139,7 +3139,7 @@ mod fit_tests {
 
     struct Sink;
     impl TextSink for Sink {
-        fn upload_glyph(&mut self, _key: u64, _r: &GlyphRaster) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        fn upload_glyph(&mut self, _key: u64, _r: &GlyphRaster) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             (0, [0.0; 4], false)
         }
     }
@@ -3284,7 +3284,7 @@ mod fit_tests {
             &mut self,
             key: u64,
             _r: &GlyphRaster,
-        ) -> (fileconv::draw::TexId, [f32; 4], bool) {
+        ) -> (sigha_raster::draw::TexId, [f32; 4], bool) {
             self.0.borrow_mut().push(key);
             (0, [0.0; 4], false)
         }

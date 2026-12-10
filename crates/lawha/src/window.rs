@@ -3,7 +3,7 @@ use std::time::Instant;
 use fileconv::util::Res;
 
 use super::demo::Demo;
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 use super::input::{Event, MouseButton};
 use super::wake::{self, Waker};
 use super::win::Win;
@@ -2366,7 +2366,7 @@ mod shortcut_tests {
 #[cfg(test)]
 mod damage_tests {
     use super::*;
-    use fileconv::draw::Cmd;
+    use sigha_raster::draw::Cmd;
 
     fn quad(x: f32, y: f32, w: f32, h: f32) -> Cmd {
         Cmd::Rect { x, y, w, h, color: [0.0, 0.0, 0.0, 1.0] }

@@ -26,7 +26,7 @@
 //! a widget and the window's input path holds the same handle: one object,
 //! borrowed immutably to paint and through its own cells to edit.
 
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 use super::input::{Event, Key};
 use super::strings::Lang;
 use super::theme;

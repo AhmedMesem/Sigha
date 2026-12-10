@@ -11,7 +11,7 @@ use fileconv::vk::frame::{
     FORMAT_RGBA32F, FORMAT_R32F, FORMAT_RGB32F, FORMAT_RG32F, STAGE_FRAGMENT, STAGE_VERTEX,
 };
 use fileconv::vk::{Vk, VkError, FRAMES_IN_FLIGHT};
-use fileconv::draw::{Cmd, TexId};
+use sigha_raster::draw::{Cmd, TexId};
 use crate::text::GlyphRaster;
 use crate::tree::TextSink;
 

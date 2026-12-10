@@ -17,3 +17,4 @@ devtools = ["sigha/devtools"]
 
 [dependencies]
 sigha = { path = "../.." }
+sigha-raster = { path = "../sigha-raster" }

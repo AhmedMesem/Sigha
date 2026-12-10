@@ -65,6 +65,7 @@ sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
 sigha-net = { path = "crates/sigha-net" }
 sigha-ipc = { path = "crates/sigha-ipc" }
+sigha-raster = { path = "crates/sigha-raster" }
 
 [dev-dependencies]
 # The renderer tests drive the window's own rasterizers, which now live in lawha.

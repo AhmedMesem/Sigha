@@ -9,7 +9,7 @@
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;
 use fileconv::pdf_raster::Doc;
-use fileconv::draw::Cmd;
+use sigha_raster::draw::Cmd;
 
 const N: u32 = 64;
 const CLEAR: [f64; 4] = [1.0, 1.0, 1.0, 1.0];
