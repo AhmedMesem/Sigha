@@ -10,6 +10,10 @@ const MARGIN: f32 = 54.0;
 
 struct Font {
     parsed: std::sync::Arc<crate::font_parse::Font>,
+    /// The font's GSUB/GPOS tables, parsed once and kept. A `Shaper` without
+    /// one parses them itself, and it is made per run of text, so a document
+    /// with a handful of runs parsed the same tables a handful of times.
+    layout: Option<crate::font_layout::FontLayout>,
     ps_name: String,
     units: f32,
     ascent: f32,
@@ -44,6 +48,7 @@ fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
         units,
         ps_name,
         parsed,
+        layout: None,
         used: BTreeMap::new(),
     })
 }
@@ -115,7 +120,22 @@ impl Fonts {
             return Vec::new();
         }
         let font = &mut self.f[idx];
-        let shaper = crate::shaper::Shaper::new(&font.parsed, text, rtl);
+        if font.layout.is_none() {
+            match crate::font_layout::FontLayout::parse(&font.parsed) {
+                Ok(l) => font.layout = Some(l),
+                Err(e) => {
+                    let mut r = self.refused.borrow_mut();
+                    if r.is_none() {
+                        *r = Some(e);
+                    }
+                    return Vec::new();
+                }
+            }
+        }
+        let shaper = match font.layout.as_ref() {
+            Some(l) => crate::shaper::Shaper::with_layout(&font.parsed, text, rtl, l),
+            None => crate::shaper::Shaper::new(&font.parsed, text, rtl),
+        };
         let shaped = match shaper.shape_positioned_text(text) {
             Ok(v) => v,
             Err(e) => {
