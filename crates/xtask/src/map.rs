@@ -353,8 +353,8 @@ fn mask(text: &str) -> String {
                     }
                     j += 1;
                 }
-                for x in i..j.min(b.len()) {
-                    out.push(if b[x] == b'\n' { b'\n' } else { b' ' });
+                for &ch in &b[i..j.min(b.len())] {
+                    out.push(if ch == b'\n' { b'\n' } else { b' ' });
                 }
                 i = j;
             } else {
@@ -374,8 +374,8 @@ fn mask(text: &str) -> String {
                 }
                 j += 1;
             }
-            for x in i..j.min(b.len()) {
-                out.push(if b[x] == b'\n' { b'\n' } else { b' ' });
+            for &ch in &b[i..j.min(b.len())] {
+                out.push(if ch == b'\n' { b'\n' } else { b' ' });
             }
             i = j;
         } else if c == b'\'' {
@@ -445,8 +445,8 @@ fn parse_mods(src: &Source) -> Vec<Decl> {
                 let mut depth = 0i32;
                 let mut started = false;
                 let mut end = i + 1;
-                for j in i..mlines.len() {
-                    for ch in mlines[j].bytes() {
+                for (j, line) in mlines.iter().enumerate().skip(i) {
+                    for ch in line.bytes() {
                         if ch == b'{' {
                             depth += 1;
                             started = true;
