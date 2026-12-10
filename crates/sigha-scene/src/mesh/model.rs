@@ -1,7 +1,6 @@
 use std::collections::HashMap;
-use std::fmt;
 
-pub use sigha_base::report::{Error, Level};
+pub use sigha_base::refusal::{Error, Level};
 
 pub type Vec3 = [f64; 3];
 
