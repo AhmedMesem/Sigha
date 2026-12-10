@@ -204,7 +204,7 @@ impl<'a> Image<'a> {
         // boundary and are counted in the size, so a remainder under the size of
         // a header is the end of the listing rather than a group.
         while left >= 12 {
-            let count = usize::from(meta.u16()?) + 1;
+            let count = usize::try_from(meta.u32()?).map_err(|_| "a directory group with more entries than fit".to_string())? + 1;
             let start_block = meta.u32()?;
             let _inode_number = meta.u32()?;
             left -= 12;
