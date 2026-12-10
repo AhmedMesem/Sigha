@@ -84,10 +84,27 @@ pub fn unescape(ebsp: &[u8]) -> Vec<u8> {
 pub struct Rbsp<'a> {
     d: &'a [u8],
     bit: usize,
+    /// Where the last 1 bit of the whole buffer is, worked out once when the
+    /// reader is made. `more_rbsp_data` used to find it by walking every bit
+    /// from the read position to the end, and the macroblock loop asks that
+    /// question once per macroblock: 3600 macroblocks over a 40 KB picture is a
+    /// billion bit tests for an answer that never changes.
+    last_one: usize,
 }
 
 impl<'a> Rbsp<'a> {
-    pub fn new(d: &'a [u8]) -> Self { Rbsp { d, bit: 0 } }
+    pub fn new(d: &'a [u8]) -> Self {
+        let mut last_one = 0usize;
+        for (i, &b) in d.iter().enumerate().rev() {
+            if b != 0 {
+                // Bit 0 of an index is the high bit of the byte, so the last
+                // set bit of this byte is its lowest set bit.
+                last_one = i * 8 + (7 - b.trailing_zeros() as usize);
+                break;
+            }
+        }
+        Rbsp { d, bit: 0, last_one }
+    }
     pub fn tell(&self) -> usize { self.bit }
     
     pub fn len_bits(&self) -> usize { self.d.len() * 8 }
@@ -141,18 +158,54 @@ impl<'a> Rbsp<'a> {
     pub fn more_rbsp_data(&self) -> bool {
         let total = self.d.len() * 8;
         if self.bit >= total { return false; }
-        
-        let mut last = None;
-        let mut k = self.bit;
-        while k < total {
-            if self.bit_at(k) == 1 { last = Some(k); }
-            k += 1;
-        }
-        match last {
-            Some(p) => p > self.bit,
-            None => false,
-        }
+        self.last_one > self.bit
     }
 
     fn bit_at(&self, k: usize) -> u32 { ((self.d[k / 8] >> (7 - (k % 8))) & 1) as u32 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asking whether data remains must not cost a walk of the buffer.
+    ///
+    /// A picture's slice is tens of kilobytes and the macroblock loop asks this
+    /// once per macroblock: 3600 macroblocks over a 40 KB picture, each walking
+    /// to the end of the buffer, was 770 ms of a single 720p frame in release
+    /// while the answer never changed. The bound is loose enough that a slow
+    /// machine passes and tight enough that a walk of the buffer fails: the old
+    /// code is 2000 walks of two million bits.
+    #[test]
+    fn asking_whether_data_remains_does_not_walk_the_rest_of_the_buffer() {
+        let mut data = vec![0u8; 256 * 1024];
+        if let Some(last) = data.last_mut() {
+            *last = 0x80;
+        }
+        let mut r = Rbsp::new(&data);
+        let start = std::time::Instant::now();
+        for _ in 0..2000 {
+            assert!(r.u(1).is_ok());
+            assert!(
+                r.more_rbsp_data(),
+                "the last bit of the buffer is still ahead of the read position"
+            );
+        }
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "2000 questions about a 256 KB buffer took {took:?}, so each one walks the buffer"
+        );
+    }
+
+    /// The answer itself is unchanged: data remains while a 1 bit is at or after
+    /// the read position, and stops at the last one.
+    #[test]
+    fn data_remains_until_the_last_set_bit() {
+        let data = [0x00u8, 0x00, 0x40, 0x00];
+        let mut r = Rbsp::new(&data);
+        assert!(r.more_rbsp_data());
+        while r.u(1).is_ok_and(|b| b == 0) {}
+        assert!(!r.more_rbsp_data(), "the last 1 bit has been read");
+    }
 }

@@ -30,6 +30,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | release-dmg | `.github/workflows/landing.yml`, `.github/workflows/macos.yml` (the arm-bench row also names macos.yml; this lane removes its publishing job and its push-to-main trigger, and leaves that row's paths as they are) |
 | 2026-12-11 | preview-tag | `.github/workflows/landing.yml`, `.github/workflows/macos.yml` (the tag a landing publishes under and every reference to it; the arm-bench row also names macos.yml, and this changes one variable in it) |
 | 2026-12-11 | fuzz | `tests/harness/` (the harness the gate's fuzz step runs, and where the readers live: the squashfs reader is reached from it), and as a consumer of the `appimage` row, `crates/sigha-squashfs/`, plus one line in `Cargo.lock` (the harness gains the crate as a dependency, which is one entry in the harness package's dependency list and nothing else in that file; the `appimage` row holds it) |
+| 2026-12-11 | execution | `crates/sigha-codecs/src/media/video/h264/nal.rs` |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
