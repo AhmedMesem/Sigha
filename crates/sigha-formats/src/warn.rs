@@ -231,7 +231,11 @@ impl Warning {
                 "in this document's text: the text is set in a face this program carries, not in the face the document names: {face}"
             ),
             Warning::PictureDropped { page, why } => format!("page {}: {}", page, why),
-            Warning::TextDropped { page, why } => format!("page {}: {}", page, why),
+            // Not the same shape as the picture sentence above: the two collided, so a text loss
+            // was read back as a picture loss and the window named the wrong thing.
+            Warning::TextDropped { page, why } => {
+                format!("text on page {} was not drawn: {}", page, why)
+            }
             Warning::CommentDropped { count: 1 } => {
                 "a comment in this document was not carried over, so the converted file has none of it".into()
             }
@@ -314,6 +318,42 @@ impl Warning {
                     });
                 }
         }
+        const ALT: &str = "an imported part was not read, so its text is missing: ";
+        if let Some(part) = s.strip_prefix(ALT) {
+            return Some(Warning::AltChunk { part: part.to_string() });
+        }
+        const NT: &str = "a table inside a cell was flattened into that cell's text: ";
+        if let Some(rest) = s.strip_prefix(NT)
+            && let Some((rows, first)) = rest.split_once(", the first at ")
+                && let Some(rows) = rows.split(' ').next().and_then(|n| n.parse::<u32>().ok()) {
+                    return Some(Warning::NestedTable { rows, first: first.to_string() });
+                }
+        const CP: &str = "cells holding more than one paragraph are joined into one line here: ";
+        if let Some(rest) = s.strip_prefix(CP)
+            && let Some((counts, first)) = rest.split_once(", the first at ")
+                && let Some((cells, tables)) = counts.split_once(" cells in ")
+                    && let (Ok(cells), Ok(tables)) =
+                        (cells.parse::<u32>(), tables.trim_end_matches(" tables").parse::<u32>()) {
+                        return Some(Warning::CellParagraphs { cells, tables, first: first.to_string() });
+                    }
+        const SL: &str = "in this document's text: ";
+        const SL_END: &str = " content streams ask for more bytes than this reader will decode, so the text on those pages may be missing";
+        if let Some(n) = s.strip_prefix(SL).and_then(|r| r.strip_suffix(SL_END))
+            && let Ok(count) = n.parse::<usize>() {
+                return Some(Warning::StreamsOverLimit { count });
+            }
+        const SD_END: &str = " content streams are damaged and could not be decoded, so the text on those pages is lost";
+        if let Some(n) = s.strip_prefix(SL).and_then(|r| r.strip_suffix(SD_END))
+            && let Ok(count) = n.parse::<usize>() {
+                return Some(Warning::StreamsDamaged { count });
+            }
+        const TD: &str = "text on page ";
+        const TD_MID: &str = " was not drawn: ";
+        if let Some(rest) = s.strip_prefix(TD)
+            && let Some((n, why)) = rest.split_once(TD_MID)
+                && let Ok(page) = n.parse::<u32>() {
+                    return Some(Warning::TextDropped { page, why: why.to_string() });
+                }
         if let Some(p) = s.strip_prefix(A) {
             return Some(Warning::PictureMissing { part: p.to_string() });
         }
