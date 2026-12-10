@@ -862,12 +862,15 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             continue;
         }
         let b = blank(src);
-        // A test module is the last thing in the file, and its assertions are
-        // about the code, not limits on it.
-        let body = match b.find("#[cfg(test)]") {
-            Some(i) => &b[..i],
-            None => &b[..],
-        };
+        // A test module's assertions are about the code, not limits on it, so
+        // they are not read. But a test module is not always the last thing in
+        // the file: the first version of this cut the file at the first
+        // `#[cfg(test)]` and called everything after it a test module, which
+        // made a shipped branch written above one invisible to this law
+        // (`check_pixels` compared against `MAX_PIXELS` above the module that
+        // tests the budgets). Every test item is blanked now and the rest of
+        // the file is still read.
+        let body = without_test_items(&b);
         for line in body.lines() {
             let t: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
             if t.is_empty() {
@@ -899,6 +902,59 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     }
     out.sort();
     out.dedup();
+    out
+}
+
+/// The text with every `#[cfg(test)]` item blanked out and everything else left
+/// in place, so a shipped branch written above a test module is still read.
+///
+/// The item is found from its attribute: to the matching `}` of the first brace
+/// it opens, or to the `;` of a `mod name;` that opens none. Blanking keeps the
+/// byte offsets, so a diagnostic that points into this text points at the line
+/// it came from.
+fn without_test_items(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let starts = |at: usize, pat: &str| -> bool {
+        let p: Vec<char> = pat.chars().collect();
+        at + p.len() <= c.len() && c[at..at + p.len()] == p[..]
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < c.len() {
+        if starts(i, "#[cfg(test)]") || starts(i, "#[cfg(all(test") {
+            let mut j = i;
+            let mut depth = 0i32;
+            let mut opened = false;
+            while j < c.len() {
+                match c[j] {
+                    '{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' => {
+                        depth -= 1;
+                        if opened && depth == 0 {
+                            j += 1;
+                            break;
+                        }
+                    }
+                    ';' if !opened => {
+                        j += 1;
+                        break;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            for k in i..j {
+                out.push(if c[k] == '\n' { '\n' } else { ' ' });
+            }
+            i = j;
+            continue;
+        }
+        out.push(c[i]);
+        i += 1;
+    }
     out
 }
 
