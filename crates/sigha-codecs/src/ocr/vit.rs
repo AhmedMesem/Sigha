@@ -49,8 +49,10 @@ fn read_f32(g: &mut Gguf, name: &str) -> Result<Vec<f32>, String> {
         return Err(format!("{name}: F32 payload size {}", raw.len()));
     }
     Ok(raw
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
         .collect())
 }
 
@@ -72,7 +74,7 @@ impl Vit {
             if raw.len() != want {
                 return Err(format!("{name}: F16 payload {} != {want}", raw.len()));
             }
-            Ok(raw.chunks_exact(2).map(f16_from_le).collect())
+            Ok(raw.as_chunks::<2>().0.iter().map(|b| f16_from_le(b)).collect())
         };
         let k0 = read_kernel(g, "v.patch_embd.weight")?;
         let k1 = read_kernel(g, "v.patch_embd.weight.1")?;

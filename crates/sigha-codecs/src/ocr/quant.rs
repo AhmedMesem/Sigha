@@ -77,7 +77,7 @@ pub fn q4k_dequant_blocks_into(blocks: &[Q4KBlock], out: &mut [f32]) {
 }
 
 pub fn xsum32(xq: &q4::XQ8) -> Vec<i32> {
-    xq.qs.chunks_exact(32).map(|c| c.iter().map(|&v| v as i32).sum()).collect()
+    xq.qs.as_chunks::<32>().0.iter().map(|c| c.iter().map(|&v| v as i32).sum()).collect()
 }
 
 pub fn dot_q4k_xq8_scalar(blocks: &[Q4KBlock], xq: &q4::XQ8, xsum: &[i32]) -> f32 {
@@ -245,8 +245,10 @@ impl QTensor {
             gguf::GGML_TYPE_F32 => {
                 assert_eq!(raw.len(), cols * rows * 4, "F32 payload size");
                 let data = raw
-                    .chunks_exact(4)
-                    .map(|b| f32::from_bits(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_bits(u32::from_le_bytes(*b)))
                     .collect();
                 QTensor::F32 { data, cols }
             }
@@ -254,7 +256,7 @@ impl QTensor {
                 assert_eq!(cols % Q4_BLOCK, 0, "Q4_0 row length must be a multiple of 32");
                 assert_eq!(raw.len(), cols * rows / Q4_BLOCK * 18, "Q4_0 payload size");
                 let mut blocks = Vec::with_capacity(raw.len() / 18);
-                for b in raw.chunks_exact(18) {
+                for b in raw.as_chunks::<18>().0 {
                     let mut qs = [0u8; 16];
                     qs.copy_from_slice(&b[2..18]);
                     
@@ -273,7 +275,7 @@ impl QTensor {
                 assert_eq!(cols % Q8_BLOCK, 0, "Q8_0 row length must be a multiple of 32");
                 assert_eq!(raw.len(), cols * rows / Q8_BLOCK * 34, "Q8_0 payload size");
                 let mut blocks = Vec::with_capacity(raw.len() / 34);
-                for b in raw.chunks_exact(34) {
+                for b in raw.as_chunks::<34>().0 {
                     let mut qs = [0i8; 32];
                     for (q, &v) in qs.iter_mut().zip(&b[2..34]) {
                         *q = v as i8;
@@ -286,7 +288,7 @@ impl QTensor {
                 assert_eq!(cols % Q4K_BLOCK, 0, "Q4_K row length must be a multiple of 256");
                 assert_eq!(raw.len(), cols * rows / Q4K_BLOCK * Q4K_BLOCK_BYTES, "Q4_K payload size");
                 let mut blocks = Vec::with_capacity(raw.len() / Q4K_BLOCK_BYTES);
-                for b in raw.chunks_exact(Q4K_BLOCK_BYTES) {
+                for b in raw.as_chunks::<Q4K_BLOCK_BYTES>().0 {
                     let mut scales = [0u8; 12];
                     scales.copy_from_slice(&b[4..16]);
                     let mut qs = [0u8; 128];
@@ -306,9 +308,9 @@ impl QTensor {
                 assert_eq!(raw.len(), cols * rows / 256 * 210, "Q6_K payload size");
                 let mut blocks = Vec::with_capacity(cols * rows / Q8_BLOCK);
                 let mut buf = [0.0f32; 256];
-                for sb in raw.chunks_exact(210) {
+                for sb in raw.as_chunks::<210>().0 {
                     q6k_dequant_block(sb, &mut buf);
-                    for g in buf.chunks_exact(Q8_BLOCK) {
+                    for g in buf.as_chunks::<Q8_BLOCK>().0 {
                         let mut amax = 0.0f32;
                         for &v in g {
                             amax = amax.max(v.abs());
