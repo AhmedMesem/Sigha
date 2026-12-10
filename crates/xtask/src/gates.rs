@@ -72,7 +72,7 @@ const HARNESS_CHECKS: [&str; 22] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 22] = [
+const HARNESS_NOT_RUN: [(&str, &str); 23] = [
     (
         "fuzz",
         "run by gate step 6, with its own record and its own ceiling, not inside this list's loop",
@@ -89,6 +89,10 @@ const HARNESS_NOT_RUN: [(&str, &str); 22] = [
     (
         "dec_nofilter",
         "takes two file paths, an input stream and the yuv to write, so it is a tool for a person reading a decode rather than a check the gate can run",
+    ),
+    (
+        "dec_prefilter",
+        "takes a file path and writes the pre-horizontal yuv for a person to compare against another decoder, so it is a tool rather than a check the gate can run",
     ),
     ("avi_remux", "takes an input file"),
     ("avi_streams", "takes an input file"),

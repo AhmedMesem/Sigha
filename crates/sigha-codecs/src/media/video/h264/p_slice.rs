@@ -21,6 +21,12 @@ pub(crate) struct Picture {
 pub enum LoopFilter {
     Off,
     On,
+    /// Filter the vertical edges of every picture and stop before the
+    /// horizontal ones. Intra pictures are filtered fully, because they are
+    /// what later pictures predict from; an inter picture is left in the state
+    /// its horizontal pass would have read. Use it to compare one decoder's
+    /// pre-horizontal picture against another decoder's finished one.
+    VerticalOnly,
 }
 
 pub fn decode_stream(stream: &[u8], filter: LoopFilter) -> Result<Vec<Frame>> {
@@ -95,7 +101,9 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                 if n.kind == 5 {
                     
                     let first = match filter {
-                        LoopFilter::On => decode::decode_idr_deblocked(&one)?,
+                        LoopFilter::On | LoopFilter::VerticalOnly => {
+                            decode::decode_idr_deblocked(&one)?
+                        }
                         LoopFilter::Off => decode::decode_idr(&one)?,
                     };
                     
@@ -126,7 +134,9 @@ pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<P
                 } else if matches!(header.slice_type, slice::SliceType::I) {
                     
                     let pic = match filter {
-                        LoopFilter::On => decode::decode_i_picture_deblocked(&one)?,
+                        LoopFilter::On | LoopFilter::VerticalOnly => {
+                            decode::decode_i_picture_deblocked(&one)?
+                        }
                         LoopFilter::Off => decode::decode_i_picture(&one)?,
                     };
                     let (top, bottom) = poc_state.picture_order_count(&pic.slice, sps)?;
@@ -555,15 +565,16 @@ fn decode_picture(
         ));
     }
 
-    if filter == LoopFilter::On && header.disable_deblocking_filter_idc == 2 && count > 1 {
+    if filter != LoopFilter::Off && header.disable_deblocking_filter_idc == 2 && count > 1 {
         return err("h264: this picture asks for the loop filter everywhere except across its slice boundaries, and this build filters a whole picture");
     }
     
-    if filter == LoopFilter::On && header.disable_deblocking_filter_idc != 1 {
+    if filter != LoopFilter::Off && header.disable_deblocking_filter_idc != 1 {
         let params = deblock::LoopFilterParams {
             alpha_c0_offset_div2: header.slice_alpha_c0_offset_div2,
             beta_offset_div2: header.slice_beta_offset_div2,
             chroma_qp_offset: [pps.chroma_qp_index_offset, pps.second_chroma_qp_index_offset],
+            vertical_only: filter == LoopFilter::VerticalOnly,
         };
         deblock::filter_picture(&mut frame, &qp_y, &mbs, width_mbs, height_mbs, &params)?;
     }
