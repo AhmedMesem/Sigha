@@ -188,6 +188,24 @@ pub fn succ_congr(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `S(a) = S(c)  |-  a = c`: the successor separates what it makes.
+///
+/// This is a property of the constructor, not a fact about `+`, `*` or `<=`:
+/// `succ_congr` already says `S` keeps equality, and a constructor that kept
+/// equality without separating it would not be a constructor. It belongs with
+/// `succ_congr` and `succ_lit` for the same reason.
+///
+/// TODO(induction): when structural induction over the inductive definition of
+/// the naturals lands, `succ_inj` becomes a theorem and leaves `TRUSTED`.
+pub fn succ_inj(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::Eq(Expr::Succ(a), Expr::Succ(c)) => {
+            Ok(mk(t.hyps.clone(), Prop::Eq((**a).clone(), (**c).clone())))
+        }
+        _ => Err(Error::Shape("succ_inj needs S(a) = S(c)")),
+    }
+}
+
 /// `S(Lit n) = Lit (n + 1)`: the numeral reading of a successor.
 pub fn succ_lit(n: u128) -> Result<Thm, Error> {
     let next = n.checked_add(1).ok_or(Error::Numeral("successor of u128::MAX, refused"))?;
