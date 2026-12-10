@@ -978,6 +978,23 @@ fn r_pdf_cff(d: &[u8], _: &str) {
     let _ = sigha_formats::pdf_cff::simple_code_to_gid(&pdf, &Dict::default(), d);
 }
 
+/// The TIFF reader: the entry points `imgconv` calls, plus the ones it does not.
+///
+/// The LZW branch of this reader runs on users' LZW-compressed files and never
+/// on a seed, because nothing in the tree writes one - the tree's own writer
+/// compresses with deflate. A branch reachable from outside and uncovered from
+/// inside is the worst of the two states, so the seeds below are LZW strips laid
+/// out by hand.
+fn r_tiff(d: &[u8], _: &str) {
+    let _ = fileconv::tiff_read::sniff(d);
+    let _ = fileconv::tiff_read::dimensions(d);
+    let _ = fileconv::tiff_read::page_count(d);
+    let _ = fileconv::tiff_read::decode(d);
+    let _ = fileconv::tiff_read::decode_with_notes(d);
+    // The path a double click takes: the sniff in imgconv, then the same reader.
+    let _ = fileconv::imgconv::decode_bytes("tif", d);
+}
+
 fn r_pdf_text(path: &Path) {
     let p = path.to_string_lossy();
     let _ = fileconv::pdf_text::extract(&p);
@@ -1073,6 +1090,7 @@ fn readers() -> Vec<Reader> {
 
     vec![
         Reader { name: "image", family: "image", cases: 400, run: Run::Bytes(r_image), seeds: images },
+        Reader { name: "tiff", family: "image", cases: 300, run: Run::Bytes(r_tiff), seeds: tiff_seeds() },
         Reader { name: "svg", family: "svg", cases: 150, run: Run::Bytes(r_svg), seeds: svg_seeds() },
         Reader { name: "font", family: "font", cases: 120, run: Run::Bytes(r_font), seeds: font },
         Reader { name: "cff", family: "font", cases: 150, run: Run::Bytes(r_cff), seeds: cff_seeds() },
@@ -1797,6 +1815,108 @@ fn lzw_seeds() -> Vec<Seed> {
         Seed { name: "gif-low-first.lzw".into(), ext: "lzw", bytes: lzw_pack(&short, true) },
         Seed { name: "tiff-high-first.lzw".into(), ext: "lzw", bytes: lzw_pack(&short, false) },
         Seed { name: "growth.lzw".into(), ext: "lzw", bytes: lzw_pack(&long, false) },
+    ]
+}
+
+/// A TIFF laid out by hand, with LZW-compressed strips.
+///
+/// `samples` and `photometric` choose between a grey picture and an RGB one,
+/// `rows_per_strip` splits it into strips, and `offset_past_end` moves the last
+/// strip offset off the end of the file, which is the state the reader's own
+/// arithmetic has to refuse rather than follow.
+///
+/// TIFF packs LZW codes high bit first and never the other way, so both bit
+/// orders is the `lzw` reader's business and not this one's.
+fn min_tiff(samples: u16, photometric: u16, rows_per_strip: u16, offset_past_end: bool) -> Vec<u8> {
+    let (w, h) = (8u32, 8u32);
+    let rows = rows_per_strip.clamp(1, h as u16);
+    let strip_count = h.div_ceil(u32::from(rows)) as usize;
+
+    // The strips: a clear code, the literals and an end code, nine bits each.
+    // Every strip here is short enough that the code width never grows, so the
+    // packing stays at one width.
+    let mut strips: Vec<Vec<u8>> = Vec::new();
+    for s in 0..strip_count {
+        let mut raw: Vec<u8> = Vec::new();
+        for y in 0..u32::from(rows) {
+            for x in 0..w {
+                for c in 0..u32::from(samples) {
+                    raw.push(((x * 13 + y * 7 + c * 31 + s as u32 * 3) & 0xFF) as u8);
+                }
+            }
+        }
+        let mut codes: Vec<(u16, u32)> = vec![(256, 9)];
+        for b in &raw {
+            codes.push((u16::from(*b), 9));
+        }
+        codes.push((257, 9));
+        strips.push(lzw_pack(&codes, false));
+    }
+
+    let n_entries = 10usize;
+    let ifd_at = 8usize;
+    let extra_at = ifd_at + 2 + n_entries * 12 + 4;
+    let bits_at = extra_at;
+    let mut extras: Vec<u8> = Vec::new();
+    if samples > 1 {
+        for _ in 0..samples {
+            extras.extend_from_slice(&8u16.to_le_bytes());
+        }
+    }
+    let offsets_at = extra_at + extras.len();
+    let counts_at = offsets_at + 4 * strip_count;
+    let data_at = counts_at + 4 * strip_count;
+    let mut data: Vec<u8> = Vec::new();
+    let mut offs: Vec<u32> = Vec::new();
+    for s in &strips {
+        offs.push((data_at + data.len()) as u32);
+        data.extend_from_slice(s);
+    }
+    if offset_past_end && let Some(last) = offs.last_mut() {
+        *last = (data_at + data.len() + 4096) as u32;
+    }
+    for o in &offs {
+        extras.extend_from_slice(&o.to_le_bytes());
+    }
+    for s in &strips {
+        extras.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    }
+
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"II");
+    out.extend_from_slice(&42u16.to_le_bytes());
+    out.extend_from_slice(&(ifd_at as u32).to_le_bytes());
+    out.extend_from_slice(&(n_entries as u16).to_le_bytes());
+    let ent = |out: &mut Vec<u8>, tag: u16, ty: u16, count: u32, value: u32| {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&ty.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    };
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    ent(&mut out, 256, LONG, 1, w);
+    ent(&mut out, 257, LONG, 1, h);
+    ent(&mut out, 258, SHORT, u32::from(samples), if samples > 1 { bits_at as u32 } else { 8 });
+    ent(&mut out, 259, SHORT, 1, 5);
+    ent(&mut out, 262, SHORT, 1, u32::from(photometric));
+    ent(&mut out, 273, LONG, strip_count as u32, if strip_count > 1 { offsets_at as u32 } else { offs[0] });
+    ent(&mut out, 277, SHORT, 1, u32::from(samples));
+    ent(&mut out, 278, LONG, 1, u32::from(rows));
+    ent(&mut out, 279, LONG, strip_count as u32, if strip_count > 1 { counts_at as u32 } else { strips[0].len() as u32 });
+    ent(&mut out, 284, SHORT, 1, 1);
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&extras);
+    out.extend_from_slice(&data);
+    out
+}
+
+fn tiff_seeds() -> Vec<Seed> {
+    vec![
+        Seed { name: "lzw-rgb-one-strip.tif".into(), ext: "tif", bytes: min_tiff(3, 2, 8, false) },
+        Seed { name: "lzw-rgb-two-strips.tif".into(), ext: "tif", bytes: min_tiff(3, 2, 4, false) },
+        Seed { name: "lzw-grey-one-strip.tif".into(), ext: "tif", bytes: min_tiff(1, 1, 8, false) },
+        Seed { name: "lzw-strip-past-the-end.tif".into(), ext: "tif", bytes: min_tiff(3, 2, 8, true) },
     ]
 }
 
