@@ -583,7 +583,7 @@ impl QTensor {
             QTensor::Q8 { blocks, .. } => {
                 let bpr = k / Q8_BLOCK;
                 let pack = move |pc: usize, kc: usize, jc: usize, nc: usize, buf: &mut [f32]| {
-                    pack_b_q8(blocks, bpr, pc, kc, jc, nc, n, buf);
+                    pack_b_q8(blocks, PackGeom { bpr, pc, kc, jc, nc, nrows: n }, buf);
                 };
                 #[cfg(sigha_simd)]
                 if has_avx2 {
@@ -884,7 +884,20 @@ fn pack_b_q4k(blocks: &[Q4KBlock], bpr: usize, pc: usize, kc: usize, jc: usize, 
     debug_assert!(o <= buf.len());
 }
 
-fn pack_b_q8(blocks: &[Q8Block], bpr: usize, pc: usize, kc: usize, jc: usize, nc: usize, nrows: usize, buf: &mut [f32]) {
+/// The tiling coordinates one pack_b_q8 call works in: how long a block row is,
+/// where the blocks start, and which tile of the output it fills. They travel
+/// together and mean nothing apart, which is why they are one argument.
+struct PackGeom {
+    bpr: usize,
+    pc: usize,
+    kc: usize,
+    jc: usize,
+    nc: usize,
+    nrows: usize,
+}
+
+fn pack_b_q8(blocks: &[Q8Block], g: PackGeom, buf: &mut [f32]) {
+    let PackGeom { bpr, pc, kc, jc, nc, nrows } = g;
     let mut tile: BTile = [0.0; 16 * KC];
     let mut o = 0;
     let mut jr = 0;
