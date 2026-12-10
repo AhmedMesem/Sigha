@@ -4,6 +4,11 @@
 # checked_mul on a u32 with the guard doing real work (pdf base-85) and a
 # checked_mul that cannot fail (pixels). A tool that classifies by shape, the
 # way the first regex pass did, is wrong in both directions.
+# "provable with the bridge" is not "proven", and the bridge itself is a
+# constant that needs a certificate: bridge::U32_MAX states a u32's range and
+# nothing consumes it, so a row that names the bridge is a statement about a
+# proof nobody has written yet. Count it with the unwritten work, never with the
+# finished kind.
 # certified: the theorem in burhan proves it today.
 # provable: no test needed; the theorem it rests on is named. "with the bridge"
 #   means it stays provable until the type-width bridge is registered in the
