@@ -158,3 +158,51 @@ bytes a row and 9,380,000 in all, not 9,375,000, and what comes back is a
 refusal about the pictures ("none carries an image this reader can extract"),
 not about the row. 7504 divides by eight. This cost a round here: the enlarged
 fixture failed to decode and it read as a third gate in the way.
+
+## Taking the guard out
+
+A green witness can read the guard or read the message the guard writes. The test
+that tells them apart: remove the guard, run the witness, put the guard back. A
+witness that goes red without its guard reads the guard.
+
+Each of the eleven was done that way, one at a time, with the source restored
+from a copy before the next one and `git status` empty after each.
+
+| witness | the guard, removed | what the witness did |
+| --- | --- | --- |
+| `tests/video_gif_frame_budget.rs` | `if pixels > GIF_MAX_FRAME_BYTES`, `src/video.rs:224` | killed: SIGKILL |
+| `tests/pdf_raster_picture_budget.rs` | `fits_budget` made to return true | wrong refusal: the decoder's own limit answers instead of the budget |
+| `tests/pdf_page_raster_budget.rs` | `.filter(|n| *n <= MAX_RENDER_BYTES)`, `src/pdf_raster.rs:2218` | killed: SIGKILL |
+| `tests/gltf_zero_accessor_budget.rs` | the `filter` on the element count, `gltf.rs:189` | wrong refusal: "index count 100000000 is not a multiple of 3" |
+| `tests/pdf_declared_area_budget.rs` | `if declared > MAX_DECODED_PIXELS`, `src/pdf_read.rs:236` | decoded the page: four pictures, canvas composed, `page-001.png` written, 23.1 s |
+| `tests/pdf_canvas_budget.rs` | `if total > MAX_CANVAS_PIXELS`, `src/pdf_read.rs:303` | killed: SIGKILL |
+| `tests/h264_decoded_size_guard.rs` | `if needed > MAX_DECODED_BYTES`, `source.rs:66` | wrong refusal: "this clip has no frames to show" |
+| `crates/sigha-codecs/tests/mp4_chunk_count_reservation.rs` | `if nchunks > d.len().saturating_sub(base) / entry` | "the refusal reserved 34,292,645,888 bytes before refusing" |
+| `crates/sigha-codecs/tests/mp4_stsc_count_reservation.rs` | `if nent > d.len().saturating_sub(base) / 12` | "the refusal reserved 34,292,645,888 bytes before refusing" |
+| `crates/sigha-codecs/tests/mp4_sample_sizes_reservation.rs` | `if total > d.len() as u64` in `extract` | "the refusal reserved 4,227,874,816 bytes before refusing" |
+| `crates/sigha-codecs/tests/mkv_block_sizes_reservation.rs` | `if total > d.len() as u64` | "the refusal reserved 4,227,874,816 bytes before refusing" |
+
+The four numbers are the four numbers the soundness table lists under
+"prevents", now measured rather than derived: removing the check lets the same
+arithmetic through to the allocator, and the reservation the guard was there to
+stop is the reservation that happens.
+
+Three witnesses do not fail with a message. The gif frame, the page raster and
+the canvas prevent allocations larger than this machine, so the red state is the
+process being killed - which is what the guard prevents, and why those three
+cannot be measured by the peak either.
+
+The decoded-stream witness fails on its message and not on its allocator bound:
+with the guard gone the call returns a different refusal before the bound is
+reached. The bound would catch a guard moved to after the allocation; it does
+not fire here.
+
+Two limits on what this shows. The mutation proves the witness reads the guard,
+not that a user reaches the path: the declared-area and canvas rows still sit
+behind `extract_embedded_images`, which has no caller in the binary. And one
+guard on the same mp4 reader has no witness at all. The fixed-size branch of
+`stsz` refuses a count larger than the file at
+`crates/sigha-codecs/src/media/container/mp4.rs:174`, and removing that check
+leaves every witness green, because the sample-sizes witness hands `extract` a
+packet list of its own and never parses a table. The first mutation tried on
+that row was this check, and it stayed green - which is how the gap was found.
