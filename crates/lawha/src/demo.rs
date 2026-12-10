@@ -1146,12 +1146,12 @@ fn wrap_words(s: &str, max: usize) -> Vec<String> {
 // so the marker's own characters cannot answer a question about the words, and
 // the side is the answer to that one question and nothing else.
 fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
-    let (marker, body) = match fileconv::base::list::at_start(line) {
+    let (marker, body) = match fileconv::text::list::at_start(line) {
         Some((m, rest)) => (Some(m.text), rest.to_string()),
         None => (None, line.to_string()),
     };
     let rtl = fileconv::script::is_rtl_text(&body);
-    let right = fileconv::base::list::side(rtl) == fileconv::base::list::Side::Right;
+    let right = fileconv::text::list::side(rtl) == fileconv::text::list::Side::Right;
     (marker, right, body, rtl)
 }
 
@@ -4564,9 +4564,9 @@ impl Demo {
                                 
                                 let mut t = Text::new(&r.name, 14.0, name_rgb);
                                 t.dir = if self.flow() {
-                                    fileconv::base::bidi::Dir::Rtl
+                                    fileconv::text::bidi::Dir::Rtl
                                 } else {
-                                    fileconv::base::bidi::Dir::Ltr
+                                    fileconv::text::bidi::Dir::Ltr
                                 };
                                 t
                             })],
@@ -4705,9 +4705,9 @@ impl Demo {
                                         },
                                     );
                                     t.dir = if self.flow() {
-                                        fileconv::base::bidi::Dir::Rtl
+                                        fileconv::text::bidi::Dir::Rtl
                                     } else {
-                                        fileconv::base::bidi::Dir::Ltr
+                                        fileconv::text::bidi::Dir::Ltr
                                     };
                                     t
                                 })],
@@ -5258,9 +5258,9 @@ impl Demo {
                                                 rgb_of(theme::TEXT_PRIMARY),
                                             );
                                             t.dir = if self.flow() {
-                                                fileconv::base::bidi::Dir::Rtl
+                                                fileconv::text::bidi::Dir::Rtl
                                             } else {
-                                                fileconv::base::bidi::Dir::Ltr
+                                                fileconv::text::bidi::Dir::Ltr
                                             };
                                             t
                                         })],
@@ -5493,9 +5493,9 @@ impl Demo {
         field.focused = true;
         field.px = 14.0;
         field.dir = if self.flow() {
-            fileconv::base::bidi::Dir::Rtl
+            fileconv::text::bidi::Dir::Rtl
         } else {
-            fileconv::base::bidi::Dir::Ltr
+            fileconv::text::bidi::Dir::Ltr
         };
         field.bg = rgb_of(theme::BG_SUNKEN);
         field.border = rgb_of(theme::BORDER_SUBTLE);
@@ -5574,9 +5574,9 @@ impl Demo {
         cancel.radius = 8.0;
         cancel.ring = rgb_of(theme::FOCUS_RING);
         cancel.dir = if self.flow() {
-            fileconv::base::bidi::Dir::Rtl
+            fileconv::text::bidi::Dir::Rtl
         } else {
-            fileconv::base::bidi::Dir::Ltr
+            fileconv::text::bidi::Dir::Ltr
         };
         cancel.focus = self.focus == Some(ID_NEWFILE_CANCEL);
         cancel.hot = self.hot(ID_NEWFILE_CANCEL);
@@ -7744,9 +7744,9 @@ measured: None,
         let shown = line.replace('\u{FFFD}', "?");
         let (marker, marker_right, body, line_rtl) = preview_line_plan(&shown);
         let dir = if line_rtl {
-            fileconv::base::bidi::Dir::Rtl
+            fileconv::text::bidi::Dir::Rtl
         } else {
-            fileconv::base::bidi::Dir::Ltr
+            fileconv::text::bidi::Dir::Ltr
         };
         // the marker stands on the side the line starts from and against the
         // first letter of the text: it is part of the line, not an element that
@@ -8473,9 +8473,9 @@ measured: None,
             
             b.lead = true;
             b.dir = if self.ui_lang.rtl() {
-                fileconv::base::bidi::Dir::Rtl
+                fileconv::text::bidi::Dir::Rtl
             } else {
-                fileconv::base::bidi::Dir::Ltr
+                fileconv::text::bidi::Dir::Ltr
             };
             b.hot = self.hot(id);
             b.down = self.pressed == Some(id);
@@ -10041,7 +10041,7 @@ measured: None,
         for c in mcmds {
             out.push(c.shifted(pad, (h - 15.0) * 0.5));
         }
-        let dir = fileconv::base::bidi::Dir::Auto;
+        let dir = fileconv::text::bidi::Dir::Auto;
         let (bw, bh) = ctx.engine.measure("Sigha", dir, 13.0, scale);
         let brand = Text::new("Sigha", 13.0, rgb_of(theme::TEXT_PRIMARY));
         let mut tcmds = Vec::new();
@@ -12711,7 +12711,7 @@ mod picker_panel_tests {
 #[cfg(test)]
 mod lost_script_tests {
     use super::*;
-    use fileconv::base::bidi::Dir;
+    use fileconv::text::bidi::Dir;
     use crate::text::{Font, Fonts, GlyphRaster, TextEngine};
 
     struct Sink;

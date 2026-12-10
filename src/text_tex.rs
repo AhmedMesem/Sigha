@@ -7,20 +7,20 @@ const SUPER: f32 = 2.0;
 const SS: u32 = 4;
 
 pub fn visual(s: &str) -> String {
-    visual_dir(s, crate::base::bidi::Dir::Auto)
+    visual_dir(s, crate::text::bidi::Dir::Auto)
 }
 
 pub fn visual_ltr(s: &str) -> String {
-    visual_dir(s, crate::base::bidi::Dir::Ltr)
+    visual_dir(s, crate::text::bidi::Dir::Ltr)
 }
 
-pub fn visual_dir(s: &str, dir: crate::base::bidi::Dir) -> String {
+pub fn visual_dir(s: &str, dir: crate::text::bidi::Dir) -> String {
     let mut out = String::new();
-    for (rtl, run) in crate::base::bidi::visual_runs_dir(s, dir) {
+    for (rtl, run) in crate::text::bidi::visual_runs_dir(s, dir) {
         if rtl {
             let mirrored: String = run
                 .chars()
-                .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
+                .map(|c| crate::text::bidi::mirror(c).unwrap_or(c))
                 .collect();
             let shaped = crate::shape::shape_run(&mirrored);
             out.push_str(&crate::shape::rev_clusters(&shaped));
@@ -58,7 +58,7 @@ impl Polygons {
     }
 }
 
-impl crate::base::font::OutlineSink for Polygons {
+impl crate::text::font::OutlineSink for Polygons {
     fn move_to(&mut self, x: f32, y: f32) {
         self.flush();
         self.cur.push((x, y));
@@ -97,8 +97,8 @@ pub const FONT_CFF_UNSUPPORTED: &str = "font_cff_unsupported";
 pub const FONT_COLLECTION_UNSUPPORTED: &str = "font_collection_unsupported";
 pub const FONT_UNREADABLE: &str = "font_unreadable";
 
-fn refusal_key(r: crate::base::font::FontRefusal) -> &'static str {
-    use crate::base::font::FontRefusal as R;
+fn refusal_key(r: crate::text::font::FontRefusal) -> &'static str {
+    use crate::text::font::FontRefusal as R;
     match r {
         R::Cff => FONT_CFF_UNSUPPORTED,
         R::Collection => FONT_COLLECTION_UNSUPPORTED,
@@ -113,7 +113,7 @@ fn refusal_key(r: crate::base::font::FontRefusal) -> &'static str {
 /// entry, so the record cannot go on saying a script cannot be drawn after the
 /// font was installed.
 pub fn refused_fonts() -> Vec<(&'static str, &'static str)> {
-    crate::base::font_cache::refused_faces()
+    crate::text::font_cache::refused_faces()
 }
 
 pub(crate) struct Face {
@@ -127,10 +127,10 @@ impl Face {
     pub(crate) fn load(rel: &'static str, bytes: &'static [u8]) -> Option<Face> {
         let face = Face::parse(bytes);
         match face.is_some() {
-            true => crate::base::font_cache::note_loaded(rel),
-            false => crate::base::font_cache::note_refusal(
+            true => crate::text::font_cache::note_loaded(rel),
+            false => crate::text::font_cache::note_refusal(
                 rel,
-                refusal_key(crate::base::font::refusal_of(bytes)),
+                refusal_key(crate::text::font::refusal_of(bytes)),
             ),
         }
         face
@@ -156,8 +156,8 @@ impl Face {
     pub(crate) fn outline_glyph(
         &self,
         gid: u16,
-        sink: &mut dyn crate::base::font::OutlineSink,
-    ) -> Option<crate::base::font::Bbox> {
+        sink: &mut dyn crate::text::font::OutlineSink,
+    ) -> Option<crate::text::font::Bbox> {
         self.font.outline(gid, sink)
     }
 }
@@ -287,7 +287,7 @@ pub struct Shaped {
 pub fn shaped_runs(
     text: &str,
     size_dev: f32,
-    dir: crate::base::bidi::Dir,
+    dir: crate::text::bidi::Dir,
     faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
 ) -> Shaped {
     let mut runs: Vec<(bool, Vec<Glyph>)> = Vec::new();
@@ -372,7 +372,7 @@ fn uncovered(seg: &str) -> String {
 pub fn glyph_runs(
     text: &str,
     px: f32,
-    dir: crate::base::bidi::Dir,
+    dir: crate::text::bidi::Dir,
 ) -> Option<(Vec<GlyphRun>, Vec<&'static [u8]>, Vec<String>)> {
     let shown_runs = shown_runs(text, dir);
     if shown_runs.is_empty() {
@@ -391,9 +391,9 @@ pub fn glyph_runs(
     Some((runs, blobs, shaped.lost))
 }
 
-pub fn shown_runs(text: &str, dir: crate::base::bidi::Dir) -> Vec<(bool, String)> {
+pub fn shown_runs(text: &str, dir: crate::text::bidi::Dir) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
-    for (rtl, run) in crate::base::bidi::visual_runs_dir(text, dir) {
+    for (rtl, run) in crate::text::bidi::visual_runs_dir(text, dir) {
         if run.is_empty() {
             continue;
         }
@@ -464,10 +464,10 @@ pub struct Rendered {
 }
 
 pub fn render(text: &str, px: f32, rgb: [u8; 3]) -> Option<Rendered> {
-    render_dir(text, px, rgb, crate::base::bidi::Dir::Auto)
+    render_dir(text, px, rgb, crate::text::bidi::Dir::Auto)
 }
 
-pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::base::bidi::Dir) -> Option<Rendered> {
+pub fn render_dir(text: &str, px: f32, rgb: [u8; 3], dir: crate::text::bidi::Dir) -> Option<Rendered> {
     let (runs, blobs, _lost) = glyph_runs(text, px, dir)?;
     if runs.iter().all(|r| r.glyphs.is_empty()) {
         return None;
@@ -589,11 +589,11 @@ mod bidi_tests {
     // own order. The latin run is left to right and is not reversed.
     fn drawn(s: &str) -> String {
         let mut out = String::new();
-        for (rtl, run) in shown_runs(s, crate::base::bidi::Dir::Auto) {
+        for (rtl, run) in shown_runs(s, crate::text::bidi::Dir::Auto) {
             if rtl {
                 let mirrored: String = run
                     .chars()
-                    .map(|c| crate::base::bidi::mirror(c).unwrap_or(c))
+                    .map(|c| crate::text::bidi::mirror(c).unwrap_or(c))
                     .collect();
                 out.push_str(&crate::shape::rev_clusters(&mirrored));
             } else {
@@ -630,7 +630,7 @@ mod bidi_tests {
 
     #[test]
     fn the_bidi_step_hands_the_shaper_the_logical_text() {
-        let runs = shown_runs("أ (ب) ج", crate::base::bidi::Dir::Auto);
+        let runs = shown_runs("أ (ب) ج", crate::text::bidi::Dir::Auto);
         assert_eq!(runs, vec![(true, "أ (ب) ج".to_string())]);
     }
 }

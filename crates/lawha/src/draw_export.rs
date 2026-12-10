@@ -17,7 +17,7 @@ use fileconv::base::draw::{Drawing, Report, aci::Background, view::View};
 use crate::gfx_backend::Backend;
 use fileconv::pix::{Pix, Rgba8};
 use crate::cad::page_commands;
-use fileconv::base::font::Font;
+use fileconv::text::font::Font;
 use crate::tree::Size;
 
 /// How wide an exported page is when the caller does not say.
@@ -196,7 +196,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     // is a few dozen points instead of a run of quads.
     let mut fills = Vec::new();
     if let Some(face) = text_face() {
-        for (layer, color, contours) in fileconv::base::draw::face::text_contours(&face.font, drawing) {
+        for (layer, color, contours) in fileconv::text::face::text_contours(&face.font, drawing) {
             let ink = drawing.ink(layer, color, Background::Light);
             // One path per text record, every contour a subpath of it: the winding
             // rule then cancels a counter against the contour around it.

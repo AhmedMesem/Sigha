@@ -215,7 +215,7 @@ pub fn shape_run_cells(s: &str) -> String {
 /// program writes keep counting cells in the order they arrived; only the paint
 /// reorders, so nothing downstream needs a second coordinate system.
 pub fn visual_columns(s: &str) -> Vec<(usize, bool)> {
-    use crate::base::bidi::{bracket_of, class_of, reorder, resolve, Dir};
+    use crate::text::bidi::{bracket_of, class_of, reorder, resolve, Dir};
     let chars: Vec<char> = s.chars().collect();
     let cls: Vec<_> = chars.iter().map(|&c| class_of(c)).collect();
     let br: Vec<_> = chars.iter().map(|&c| bracket_of(c)).collect();
@@ -360,8 +360,8 @@ mod cell_tests {
             .find(|&&(l, _)| l == 1)
             .expect("the bracket has a cell of its own");
         assert!(paren.1, "a bracket inside a right-to-left level is mirrored");
-        assert_eq!(crate::base::bidi::mirror('('), Some(')'));
-        assert_eq!(crate::base::bidi::mirror(')'), Some('('));
+        assert_eq!(crate::text::bidi::mirror('('), Some(')'));
+        assert_eq!(crate::text::bidi::mirror(')'), Some('('));
     }
 
     #[test]

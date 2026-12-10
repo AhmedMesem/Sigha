@@ -40,7 +40,7 @@ impl Font {
 
     fn ink_box(&self, gid: u16) -> Option<InkBox> {
         struct Null;
-        impl fileconv::base::font::OutlineSink for Null {
+        impl fileconv::text::font::OutlineSink for Null {
             fn move_to(&mut self, _: f32, _: f32) {}
             fn line_to(&mut self, _: f32, _: f32) {}
             fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
@@ -239,11 +239,11 @@ fn size_q(px: f32, scale: f32) -> u32 {
     (px * scale * SS as f32 * 2.0).round().max(1.0) as u32
 }
 
-fn dir_q(d: fileconv::base::bidi::Dir) -> u32 {
+fn dir_q(d: fileconv::text::bidi::Dir) -> u32 {
     match d {
-        fileconv::base::bidi::Dir::Ltr => 0,
-        fileconv::base::bidi::Dir::Rtl => 1,
-        fileconv::base::bidi::Dir::Auto => 2,
+        fileconv::text::bidi::Dir::Ltr => 0,
+        fileconv::text::bidi::Dir::Rtl => 1,
+        fileconv::text::bidi::Dir::Auto => 2,
     }
 }
 
@@ -299,12 +299,12 @@ impl TextEngine {
         }
     }
 
-    pub fn measure(&mut self, text: &str, dir: fileconv::base::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
+    pub fn measure(&mut self, text: &str, dir: fileconv::text::bidi::Dir, px: f32, scale: f32) -> (f32, f32) {
         let run = self.shape_run(text, dir, px, scale);
         (run.advance, self.line_height(text, px))
     }
 
-    pub fn shape_run(&mut self, text: &str, dir: fileconv::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
+    pub fn shape_run(&mut self, text: &str, dir: fileconv::text::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
         let t0 = std::time::Instant::now();
         let out = self.shape_run_inner(text, dir, px, scale);
         self.stats.shape_ms += t0.elapsed().as_secs_f32() * 1000.0;
@@ -318,7 +318,7 @@ impl TextEngine {
         t
     }
 
-    fn shape_run_inner(&mut self, text: &str, dir: fileconv::base::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
+    fn shape_run_inner(&mut self, text: &str, dir: fileconv::text::bidi::Dir, px: f32, scale: f32) -> Rc<ShapedRun> {
         let key = RunKey(
             text.to_string(),
             dir_q(dir),
@@ -343,7 +343,7 @@ impl TextEngine {
         out
     }
 
-    fn shape_uncached(&self, text: &str, dir: fileconv::base::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
+    fn shape_uncached(&self, text: &str, dir: fileconv::text::bidi::Dir, px: f32, scale: f32) -> ShapedRun {
         
         let size_dev = px * scale;
         let faces = [
@@ -542,7 +542,7 @@ impl Flatten {
     }
 }
 
-impl fileconv::base::font::OutlineSink for Flatten {
+impl fileconv::text::font::OutlineSink for Flatten {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.pt(x, y);
         self.cur = p;
@@ -571,7 +571,7 @@ impl fileconv::base::font::OutlineSink for Flatten {
 #[cfg(test)]
 mod run_tests {
     use super::*;
-    use fileconv::base::bidi::Dir;
+    use fileconv::text::bidi::Dir;
     use crate::text::{Font, Fonts, TextEngine};
 
     fn engine() -> TextEngine {

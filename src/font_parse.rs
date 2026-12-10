@@ -1,1 +1,1 @@
-pub use crate::base::font::*;
+pub use crate::text::font::*;

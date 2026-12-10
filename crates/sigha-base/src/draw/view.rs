@@ -17,7 +17,7 @@
 //! another.
 
 use super::model::{Color, Drawing, Geometry, Point2};
-use crate::font::Font;
+use super::TextFace;
 
 /// What part of the drawing is on screen, and how big the screen is.
 ///
@@ -148,20 +148,24 @@ impl View {
     /// cuts every pixel it crosses in half: composited twice, a letter's interior
     /// comes out at three-quarter coverage instead of full, which is a grey stem
     /// where a black one was asked for. A rectangle has no diagonal.
-    pub fn text_rects(&self, drawing: &Drawing, face: Option<&Font>) -> Vec<(u16, Color, [f64; 4])> {
+    pub fn text_rects<F: TextFace + ?Sized>(
+        &self,
+        drawing: &Drawing,
+        face: Option<&F>,
+    ) -> Vec<(u16, Color, [f64; 4])> {
         let Some(face) = face else { return vec![] };
         let mut out = Vec::new();
         for (layer, color, g) in drawing.drawn_entities() {
             if !matches!(g, Geometry::Text { .. } | Geometry::MText { .. }) {
                 continue;
             }
-            let Some((lo, hi)) = super::face::text_bounds(face, drawing, &g) else { continue };
+            let Some((lo, hi)) = face.text_bounds(drawing, &g) else { continue };
             let (s_lo, s_hi) = (self.to_screen([0.0, lo])[1], self.to_screen([0.0, hi])[1]);
             let (k0, k1) = (s_lo.min(s_hi).floor(), s_lo.max(s_hi).ceil());
             let mut k = k0;
             while k < k1 {
                 let y = self.to_world([0.0, k + 0.5])[1];
-                for (x0, x1) in super::face::spans_at(face, drawing, &g, y) {
+                for (x0, x1) in face.spans_at(drawing, &g, y) {
                     let sx0 = self.to_screen([x0, 0.0])[0];
                     let sx1 = self.to_screen([x1, 0.0])[0];
                     out.push((layer, color, [sx0.min(sx1), k, (sx1 - sx0).abs(), 1.0]));
@@ -178,11 +182,11 @@ impl View {
     /// this program has. Passing `None` draws no text at all, which is the honest
     /// result of having no face: a substituted letter is a decision, and a decision
     /// belongs in the loss table rather than in a silent default.
-    pub fn strokes_with_face(
+    pub fn strokes_with_face<F: TextFace + ?Sized>(
         &self,
         drawing: &Drawing,
         floor_px: f64,
-        face: Option<&Font>,
+        face: Option<&F>,
     ) -> Vec<(u16, Color, [Point2; 4])> {
         let mut out = self.strokes_weighted(drawing, floor_px);
         let Some(face) = face else { return out };
@@ -195,13 +199,13 @@ impl View {
             // tall and their edges sit on whole pixels, because a band whose edge
             // falls inside a pixel is antialiased against the page on both sides of
             // the seam and the letter comes out striped.
-            let Some((lo, hi)) = super::face::text_bounds(face, drawing, &g) else { continue };
+            let Some((lo, hi)) = face.text_bounds(drawing, &g) else { continue };
             let (s_lo, s_hi) = (self.to_screen([0.0, lo])[1], self.to_screen([0.0, hi])[1]);
             let (k0, k1) = (s_lo.min(s_hi).floor(), s_lo.max(s_hi).ceil());
             let mut k = k0;
             while k < k1 {
                 let y = self.to_world([0.0, k + 0.5])[1];
-                for (x0, x1) in super::face::spans_at(face, drawing, &g, y) {
+                for (x0, x1) in face.spans_at(drawing, &g, y) {
                     let sx0 = self.to_screen([x0, 0.0])[0];
                     let sx1 = self.to_screen([x1, 0.0])[0];
                     out.push((layer, color, [[sx0, k], [sx1, k], [sx1, k + 1.0], [sx0, k + 1.0]]));

@@ -18,6 +18,7 @@
 //! name through [`Error`], which is the mesh readers' error type reused rather
 //! than copied: a reader's failures are the same four things in every format.
 
+use crate::draw::TextFace;
 use crate::unit::{Convention, Unit, UpAxis};
 use std::fmt;
 
@@ -778,9 +779,9 @@ impl Drawing {
     /// stroke - and a title block is exactly that. With a face the glyph box is
     /// known, so the bound is what the page will ink. Without one it falls back
     /// to the points, which is the same bound as `drawn_extents`.
-    pub fn drawn_extents_with_face(
+    pub fn drawn_extents_with_face<F: TextFace + ?Sized>(
         &self,
-        face: Option<&crate::font::Font>,
+        face: Option<&F>,
     ) -> Option<(Point2, Point2)> {
         let Some(face) = face else { return self.drawn_extents() };
         let mut min = [f64::INFINITY, f64::INFINITY];
@@ -798,7 +799,7 @@ impl Drawing {
         for (_, _, g) in self.drawn_entities() {
             let text = matches!(g, Geometry::Text { .. } | Geometry::MText { .. });
             if text
-                && let Some((lo, hi)) = super::face::text_box(face, self, &g) {
+                && let Some((lo, hi)) = face.text_box(self, &g) {
                     put(lo, &mut min, &mut max, &mut any);
                     put(hi, &mut min, &mut max, &mut any);
                     continue;

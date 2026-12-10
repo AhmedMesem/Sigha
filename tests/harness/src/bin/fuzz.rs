@@ -329,7 +329,7 @@ fn r_svg(d: &[u8], _: &str) {
 }
 
 fn r_font(d: &[u8], _: &str) {
-    let _ = fileconv::base::font::Font::parse(d);
+    let _ = fileconv::text::font::Font::parse(d);
 }
 
 fn r_container(d: &[u8], _: &str) {

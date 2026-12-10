@@ -9,7 +9,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use sigha_base::font::{Font, OutlineSink};
+use sigha_text::font::{Font, OutlineSink};
 
 type Ops = Vec<(char, Vec<f32>)>;
 type Group = (u32, u16, Ops);

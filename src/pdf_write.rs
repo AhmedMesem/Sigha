@@ -2,7 +2,7 @@ use crate::model::*;
 use crate::script;
 use crate::util::Res;
 use std::collections::{BTreeMap, BTreeSet};
-use crate::base::bidi;
+use crate::text::bidi;
 
 const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
@@ -20,7 +20,7 @@ struct Font {
 }
 
 fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
-    let parsed = crate::base::font_cache::parsed(&bytes)
+    let parsed = crate::text::font_cache::parsed(&bytes)
         .map_err(|e| format!("font {}: {}", origin, e))?;
     let units = parsed.units_per_em() as f32;
     
@@ -602,9 +602,9 @@ impl Ctx {
         let indent = match marker {
             Some(m) => {
                 let marker_w = self.pdf.word_w(&mut self.fonts, m, size, false);
-                let mx = match crate::base::list::side(rtl) {
-                    crate::base::list::Side::Right => PAGE_W - MARGIN - indent - marker_w,
-                    crate::base::list::Side::Left => MARGIN + indent,
+                let mx = match crate::text::list::side(rtl) {
+                    crate::text::list::Side::Right => PAGE_W - MARGIN - indent - marker_w,
+                    crate::text::list::Side::Left => MARGIN + indent,
                 };
                 self.pdf.ensure(leading);
                 let y = self.pdf.y;
@@ -661,9 +661,9 @@ impl Ctx {
             let n = self.ordered_run;
             let indent = 10.0 + (*level as f32) * 16.0;
             let marker = if ordered {
-                crate::base::list::numbered(n as usize)
+                crate::text::list::numbered(n as usize)
             } else {
-                crate::base::list::bullet()
+                crate::text::list::bullet()
             };
             
             self.para(inl, size, leading, false, indent, Some(&marker.text));
@@ -1931,9 +1931,9 @@ mod tests {
     #[test]
     fn a_second_document_parses_no_face_the_first_one_parsed() {
         let _first = Fonts::load().expect("faces for the first document");
-        let after_first = crate::base::font_cache::parses();
+        let after_first = crate::text::font_cache::parses();
         let second = Fonts::load().expect("faces for the second document");
-        let after_second = crate::base::font_cache::parses();
+        let after_second = crate::text::font_cache::parses();
         println!(
             "writer faces: {} faces, {after_first} parses after the first document, {after_second} after the second",
             second.f.len()

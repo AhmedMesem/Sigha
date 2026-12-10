@@ -2,6 +2,7 @@ pub mod audio_out;
 
 pub use sigha_codecs as codecs;
 pub use sigha_base as base;
+pub use sigha_text as text;
 pub use sigha_formats as formats;
 pub use sigha_net as net;
 pub mod bmp_read;
@@ -57,7 +58,7 @@ pub mod render_text;
 pub mod resample;
 pub mod refusal;
 pub mod repair;
-pub use crate::base::script;
+pub use crate::text::script;
 pub mod sniff;
 pub mod svg;
 pub mod svg_draw;

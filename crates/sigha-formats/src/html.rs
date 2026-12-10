@@ -620,7 +620,7 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                     }
                     "td" | "th" => {
                         if let Some(c) = cell.take() {
-                            row.push(sigha_base::script::tidy_spaces(&c));
+                            row.push(sigha_text::script::tidy_spaces(&c));
                         }
                     }
                     _ => {}

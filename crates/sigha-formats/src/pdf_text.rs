@@ -541,7 +541,7 @@ impl Font {
         if !two_byte && widths.is_empty() {
             let named = dict.get("BaseFont").map(|o| pdf.resolve(o).unwrap_or(Obj::Null));
             if let Some(Obj::Name(base_font)) = named
-                && let Some(face) = sigha_base::std14::face_for(&base_font)
+                && let Some(face) = sigha_text::std14::face_for(&base_font)
             {
                 for code in 0..256u32 {
                     
@@ -561,7 +561,7 @@ impl Font {
             && widths.is_empty()
             && let Some(data) = type1c_program
             && let Some(table) = crate::pdf_cff::simple_code_to_gid(pdf, dict, &data)
-            && let Some(parsed) = sigha_base::cff::Program::parse(&data)
+            && let Some(parsed) = sigha_text::cff::Program::parse(&data)
         {
             for (code, gid) in table.iter().enumerate() {
                 if let Some(gid) = gid
@@ -1083,8 +1083,8 @@ pub(crate) fn name_to_unicode(name: &str) -> String {
         "degree" => '\u{00B0}',
         _ => {
             
-            if let Ok(i) = sigha_base::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
-                && let Some((_, code)) = sigha_base::glyph_data::AGL.get(i)
+            if let Ok(i) = sigha_text::glyph_data::AGL.binary_search_by(|(n, _)| (*n).cmp(name))
+                && let Some((_, code)) = sigha_text::glyph_data::AGL.get(i)
                 && let Some(c) = char::from_u32(*code)
             {
                 return c.to_string();
@@ -1428,10 +1428,10 @@ impl GState {
 }
 
 fn push_glyph_text(s: &str) -> String {
-    let base = sigha_base::script::presentation_to_base(s);
+    let base = sigha_text::script::presentation_to_base(s);
     let mut it = base.chars();
     if let (Some(first), Some(_)) = (it.next(), it.next())
-        && sigha_base::script::is_rtl(first) {
+        && sigha_text::script::is_rtl(first) {
             return base.chars().rev().collect();
         }
     base
@@ -1869,7 +1869,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 let tol = (prev.size * 0.35).max(1.0);
                 let right_edge = bx + prev.size * 0.28;
                 let same_line = (by - prev.y).abs() <= prev.size * 0.1;
-                if (bx - prev.end).abs() <= tol || !same_line || !sigha_base::script::is_rtl_text(&prev.text()) {
+                if (bx - prev.end).abs() <= tol || !same_line || !sigha_text::script::is_rtl_text(&prev.text()) {
                     prev.blank_after = true;
                 } else if (right_edge - prev.x).abs() <= tol && bx < prev.x {
                     prev.blank_before = true;
@@ -2362,7 +2362,7 @@ fn layout_lines(runs: &[Run]) -> (Vec<(Vec<&Run>, LineBase)>, Vec<&Run>) {
                     if tie
                         && !rest.is_empty()
                         && matches!(last.text().trim(), "." | "?" | "\u{61f}")
-                        && sigha_base::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
+                        && sigha_text::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
                 {
                     LineBase::Ltr
                 }
@@ -2379,14 +2379,14 @@ pub fn visual_to_logical(line: &str) -> String {
 }
 
 fn visual_to_logical_in(line: &str, base: LineBase) -> String {
-    let line = sigha_base::script::presentation_to_base(line);
+    let line = sigha_text::script::presentation_to_base(line);
     if line.is_empty() {
         return line;
     }
     
     let mut tail = String::new();
     let mut body = line.clone();
-    if base == LineBase::Ltr && sigha_base::script::is_rtl_text(&body) {
+    if base == LineBase::Ltr && sigha_text::script::is_rtl_text(&body) {
         let chars: Vec<char> = body.chars().collect();
         let cut = chars.iter().rposition(|c| c.is_alphanumeric()).map_or(0, |i| i + 1);
         if cut < chars.len() {
@@ -2396,7 +2396,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     }
     let out = visual_to_logical_rtl(&body);
     let out = format!("{}{}", out.trim_end(), tail);
-    sigha_base::script::tidy_spaces(&out)
+    sigha_text::script::tidy_spaces(&out)
 }
 
 fn visual_to_logical_rtl(line: &str) -> String {
@@ -2404,24 +2404,24 @@ fn visual_to_logical_rtl(line: &str) -> String {
         return String::new();
     }
     
-    let dir = if sigha_base::script::is_rtl_text(line) { sigha_base::bidi::Dir::Rtl } else { sigha_base::bidi::Dir::Ltr };
+    let dir = if sigha_text::script::is_rtl_text(line) { sigha_text::bidi::Dir::Rtl } else { sigha_text::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
-    let cls: Vec<sigha_base::bidi::Class> = chars.iter().map(|&c| sigha_base::bidi::class_of(c)).collect();
-    let br = vec![sigha_base::bidi::Bracket::None; chars.len()];
-    let r = sigha_base::bidi::resolve(&cls, &br, dir);
-    let order = sigha_base::bidi::reorder(&r.levels);
+    let cls: Vec<sigha_text::bidi::Class> = chars.iter().map(|&c| sigha_text::bidi::class_of(c)).collect();
+    let br = vec![sigha_text::bidi::Bracket::None; chars.len()];
+    let r = sigha_text::bidi::resolve(&cls, &br, dir);
+    let order = sigha_text::bidi::reorder(&r.levels);
     
     let out: String = order
         .into_iter()
         .map(|i| {
             let c = chars.get(i).copied().unwrap_or(' ');
             match r.levels.get(i) {
-                Some(Some(l)) if l & 1 == 1 => sigha_base::bidi::mirror(c).unwrap_or(c),
+                Some(Some(l)) if l & 1 == 1 => sigha_text::bidi::mirror(c).unwrap_or(c),
                 _ => c,
             }
         })
         .collect();
-    sigha_base::script::tidy_spaces(&out)
+    sigha_text::script::tidy_spaces(&out)
 }
 
 fn last_string(operands: &[Tok]) -> Option<&[u8]> {

@@ -882,7 +882,7 @@ pub fn save(model: &DocModel) -> Res<String> {
 }
 
 pub fn is_cluster_start(text: &str, char_off: usize) -> bool {
-    crate::base::cluster::is_cluster_start(text, char_off)
+    crate::text::cluster::is_cluster_start(text, char_off)
 }
 
 fn check_cluster(para: &Para, char_off: usize) -> Res<()> {

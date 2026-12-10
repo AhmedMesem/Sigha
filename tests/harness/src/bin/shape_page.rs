@@ -17,7 +17,7 @@ fn engine() -> TextEngine {
 }
 
 fn main() {
-    use fileconv::base::bidi::Dir;
+    use fileconv::text::bidi::Dir;
     let base = "\u{062a}\u{0642}\u{0631}\u{064a}\u{0631}-\u{0627}\u{0644}\u{0633}\u{0646}\u{0629}-\u{0627}\u{0644}\u{0645}\u{0627}\u{0644}\u{064a}\u{0629}-\u{0627}\u{0644}\u{0637}\u{0648}\u{064a}\u{0644}\u{0629}";
     let line = format!("{base} {base}");
 

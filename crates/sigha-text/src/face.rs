@@ -6,7 +6,7 @@
 //! [`Substitution`] records the three facts: the style, the font the style asked
 //! for, and the face that was used instead.
 
-use super::model::{Color, Drawing, Geometry, Point2, TextStyle};
+use sigha_base::draw::model::{Color, Drawing, Geometry, Point2, TextStyle};
 use crate::font::{Font, OutlineSink};
 
 /// What a style asked for and what was drawn with instead.
@@ -320,6 +320,20 @@ pub fn place_entity(face: &Font, drawing: &Drawing, kind: &Geometry) -> Vec<Vec<
         .map(|s: &TextStyle| s.width)
         .unwrap_or(1.0);
     place(face, text, *at, *height, *rotation_deg, width)
+}
+
+impl sigha_base::draw::TextFace for Font {
+    fn text_box(&self, drawing: &Drawing, kind: &Geometry) -> Option<(Point2, Point2)> {
+        text_box(self, drawing, kind)
+    }
+
+    fn text_bounds(&self, drawing: &Drawing, kind: &Geometry) -> Option<(f64, f64)> {
+        text_bounds(self, drawing, kind)
+    }
+
+    fn spans_at(&self, drawing: &Drawing, kind: &Geometry, y: f64) -> Vec<(f64, f64)> {
+        spans_at(self, drawing, kind, y)
+    }
 }
 
 #[cfg(test)]
