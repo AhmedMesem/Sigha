@@ -23,6 +23,7 @@ pub fn eval_math(e: &Expr, env: &HashMap<String, u128>) -> Option<u128> {
         Expr::Lit(n) => *n,
         Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,
         Expr::Mul(a, b) => eval_math(a, env)?.checked_mul(eval_math(b, env)?)?,
+        Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,
     })
 }
 /// u64 evaluation: None as soon as any node leaves u64 (what debug Rust panics on).
@@ -32,6 +33,7 @@ pub fn eval_u64(e: &Expr, env: &HashMap<String, u64>) -> Option<u64> {
         Expr::Lit(n) => u64::try_from(*n).ok(),
         Expr::Add(a, b) => eval_u64(a, env)?.checked_add(eval_u64(b, env)?),
         Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),
+        Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),
     }
 }
 
@@ -60,6 +62,16 @@ fn walk(e: &Expr, pre: &[Prop], proofs: &[Thm], n: &mut usize) -> Result<(), Cer
     match e {
         Expr::Var(_) => Ok(()),
         Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
+        Expr::Succ(a) => {
+            walk(a, pre, proofs, n)?;
+            let want = Prop::Le(e.clone(), Expr::Lit(MAX));
+            let t = proofs.iter().find(|t| matches!(t.concl(), Prop::Le(l, _) if l == e))
+                .ok_or_else(|| CertError::Missing(e.clone()))?;
+            if *t.concl() != want { return Err(CertError::WrongClaim(e.clone())); }
+            if t.hyps().iter().any(|h| !pre.contains(h)) { return Err(CertError::ExtraHyp(e.clone())); }
+            *n += 1;
+            Ok(())
+        }
         Expr::Add(a, c) | Expr::Mul(a, c) => {
             walk(a, pre, proofs, n)?;
             walk(c, pre, proofs, n)?;
