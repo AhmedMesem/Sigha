@@ -522,9 +522,9 @@ fn r_model(path: &Path) {
 }
 
 fn r_mesh3d(d: &[u8], _: &str) {
-    let _ = fileconv::base::mesh::gltf::read(d);
-    let _ = fileconv::base::mesh::ply::read(d);
-    let _ = fileconv::base::mesh::stl::read(d);
+    let _ = fileconv::scene::mesh::gltf::read(d);
+    let _ = fileconv::scene::mesh::ply::read(d);
+    let _ = fileconv::scene::mesh::stl::read(d);
 }
 
 fn r_misc(d: &[u8], _: &str) {
@@ -562,7 +562,7 @@ fn control_reader() -> Reader {
 }
 
 fn r_mesh(path: &Path) {
-    let _ = fileconv::base::mesh::read_path(path);
+    let _ = fileconv::scene::mesh::read_path(path);
 }
 
 fn r_pdf_text(path: &Path) {

@@ -105,7 +105,7 @@ impl Place {
     }
 }
 
-pub use sigha_base::mesh::Error;
+pub use sigha_base::report::Error;
 
 /// How an entity is coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -952,7 +952,7 @@ pub struct Note {
 
 /// How serious a note is. The mesh report's severity, reused: what a warning means
 /// is the same in every reader, and only the codes differ.
-pub use sigha_base::mesh::Level;
+pub use sigha_base::report::Level;
 
 /// Note codes that are warnings: something was left out or approximated.
 pub const WARNING_CODES: &[&str] = &[

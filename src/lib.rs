@@ -1155,19 +1155,19 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 sigha_formats::threemf::read(&bytes)
                     .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?
             } else {
-                crate::base::mesh::read_path(std::path::Path::new(&a.input))
+                crate::scene::mesh::read_path(std::path::Path::new(&a.input))
                     .map_err(|e| Refusal::unreadable(ik, format!("{}: {}", a.input, e)))?
             };
-            let written: crate::base::mesh::Written = if out_ext == "3mf" {
+            let written: crate::scene::mesh::Written = if out_ext == "3mf" {
                 sigha_formats::threemf::write(&mesh)
                     .map_err(|e| Refusal::write_failed(format!("{}: {}", out, e)))?
             } else {
                 match out_ext.as_str() {
-                    "stl" => crate::base::mesh::stl::write_binary(&mesh),
-                    "obj" => crate::base::mesh::obj::write(&mesh),
-                    "ply" => crate::base::mesh::ply::write_binary(&mesh),
-                    "glb" => crate::base::mesh::gltf::write_glb(&mesh),
-                    "gltf" => crate::base::mesh::gltf::write_gltf_embedded(&mesh),
+                    "stl" => crate::scene::mesh::stl::write_binary(&mesh),
+                    "obj" => crate::scene::mesh::obj::write(&mesh),
+                    "ply" => crate::scene::mesh::ply::write_binary(&mesh),
+                    "glb" => crate::scene::mesh::gltf::write_glb(&mesh),
+                    "gltf" => crate::scene::mesh::gltf::write_gltf_embedded(&mesh),
                     other => {
                         return Err(Refusal::write_failed(format!(
                             "{}: this build writes stl, obj, ply, gltf, glb and 3mf, and nothing for .{}",
@@ -1188,9 +1188,9 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             
             let mut dropped: Vec<&str> = Vec::new();
             for (kind, what) in [
-                (crate::base::mesh::loss::Kind::Materials, "materials"),
-                (crate::base::mesh::loss::Kind::TextureCoordinates, "texture coordinates"),
-                (crate::base::mesh::loss::Kind::VertexAttributes, "vertex attributes"),
+                (crate::scene::mesh::loss::Kind::Materials, "materials"),
+                (crate::scene::mesh::loss::Kind::TextureCoordinates, "texture coordinates"),
+                (crate::scene::mesh::loss::Kind::VertexAttributes, "vertex attributes"),
             ] {
                 if report.losses.iter().any(|l| l.kind == kind) && !dropped.contains(&what) {
                     dropped.push(what);
@@ -1210,11 +1210,11 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 line.push_str(&format!("  [{}]", a));
             }
             
-            let all = crate::base::mesh::loss::rows(&in_ext, &out_ext);
+            let all = crate::scene::mesh::loss::rows(&in_ext, &out_ext);
             let announced: Vec<&str> = all.iter().filter(|(_, r)| !r.is_silent()).map(|(_, r)| r.short).collect();
             let mut unsaid: Vec<&str> = Vec::new();
             for (side, r) in &all {
-                if *side == crate::base::mesh::loss::Side::Model {
+                if *side == crate::scene::mesh::loss::Side::Model {
                     continue;
                 }
                 if r.is_silent() && !announced.contains(&r.short) && !unsaid.contains(&r.short) {
