@@ -951,6 +951,85 @@ pub fn tree(root: &Path) -> Vec<(String, String)> {
     tree_files(root)
 }
 
+// ------------------------------------------------------------------ readers
+
+/// Every reader in the tree, by file: `*_read.rs` and the modules under a
+/// `read/` directory. A reader is the half of a format that has to survive
+/// somebody else's bytes.
+pub fn readers(files: &[(String, String)]) -> Vec<String> {
+    let mut out: Vec<String> = files
+        .iter()
+        .filter(|(rel, src)| {
+            if rel.starts_with("examples/") || rel.ends_with("_write.rs") || rel.ends_with("_enc.rs") {
+                return false;
+            }
+            // A file that takes bytes apart: the format's own reader file, or a
+            // codec that exposes a decode. A writer with no reader beside it is
+            // not a reader.
+            if rel.ends_with("_read.rs") || rel.contains("/read/") {
+                return true;
+            }
+            src.contains("pub fn decode(") || src.contains("pub fn decode_")
+        })
+        .map(|(rel, _)| rel.clone())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The readers law: a reader whose fixtures were all written by our own writer
+/// is a mirror. It agrees with itself and proves nothing about a file a person
+/// brings, which is how the GIF reader kept a whole interlace branch that no
+/// fixture ever reached, and how the TIFF reader's LZW branch sat on the path
+/// users take with nothing covering it.
+///
+/// `gates/laws/readers.txt` carries one line per reader:
+///
+///     <reader file>\t<foreign: fixture made elsewhere> | <gap: why none yet>
+///
+/// A reader with no line fails the gate, a line for a reader that is gone is
+/// dead, and a `foreign:` fixture that is not on disk is dead too. The number
+/// of `gap:` lines is printed so that it can only go down.
+pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
+    let now = readers(files);
+    let path = root.join("gates/laws/readers.txt");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut known: HashSet<String> = HashSet::new();
+    let mut gaps = 0usize;
+    let mut dead: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split('\t');
+        let reader = parts.next().unwrap_or("").trim().to_string();
+        let status = parts.next().unwrap_or("").trim().to_string();
+        if reader.is_empty() {
+            continue;
+        }
+        known.insert(reader.clone());
+        if !now.contains(&reader) {
+            dead.push(reader.clone());
+            continue;
+        }
+        if status.starts_with("gap:") || status.is_empty() {
+            gaps += 1;
+        }
+        if let Some(fixture) = status.strip_prefix("foreign:") {
+            let fixture = fixture.trim();
+            if !fixture.is_empty() && !root.join(fixture).exists() {
+                dead.push(format!("{reader} -> {fixture} (not on disk)"));
+            }
+        }
+    }
+    let mut new: Vec<String> = now.iter().filter(|r| !known.contains(*r)).cloned().collect();
+    new.sort();
+    dead.sort();
+    LawResult { name: "readers", checked: now.len(), new, dead, unwitnessed: gaps }
+}
+
 pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
@@ -1389,6 +1468,7 @@ pub fn check(root: &Path) -> Vec<LawResult> {
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
         check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
         check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
+        check_readers(root, &tree(root)),
     ]
 }
 
@@ -1404,6 +1484,12 @@ pub fn report(results: &[LawResult]) -> bool {
         }
         for s in &r.dead {
             eprintln!("xtask gates: laws: gone   {s}");
+        }
+        if r.name == "readers" {
+            println!(
+                "xtask gates: [5c] readers: {} readers with no recorded foreign fixture",
+                r.unwitnessed
+            );
         }
         if r.name == "limits" {
             println!(
