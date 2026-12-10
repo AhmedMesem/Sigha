@@ -208,13 +208,20 @@ jobs:
       - name: put the dmg on the preview release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # gh finds the repository from a git remote or from this variable, and this job
+          # has no checkout: without it every gh call below fails to name a repository.
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.macos-check.outputs.version }}
           SHORT: ${{ needs.macos-check.outputs.short }}
         run: |
           set -euo pipefail
           tag=preview
           dmg="dist/sigha-$VERSION-macos.dmg"
-          test -f "$dmg"
+          echo "the artifact landed as: $(ls -1 dist 2>/dev/null | tr '\n' ' ')"
+          if [ ! -f "$dmg" ]; then
+            echo "::error::no $dmg after downloading the artifact, and dist holds: $(ls -1 dist 2>/dev/null | tr '\n' ' ')"
+            exit 1
+          fi
           hash="$(sha256sum "$dmg" | cut -d' ' -f1)"
           echo "dmg $dmg sha256 $hash, $(wc -c < "$dmg" | tr -d ' ') bytes"
           if ! gh release view "$tag" >/dev/null 2>&1; then
