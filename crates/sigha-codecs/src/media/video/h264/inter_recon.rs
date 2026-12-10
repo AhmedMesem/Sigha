@@ -4,7 +4,7 @@ use super::mb::{MbKind, Macroblock, PPartition, SubPartition};
 use super::motion::{self, Mv};
 use super::nal::Rbsp;
 use super::pps::Pps;
-use super::reconstruct::Counts;
+use super::reconstruct::{Counts, Residuals};
 use super::slice::{PredWeights, Weight};
 use super::transform;
 use crate::media::util::{err, Result};
@@ -81,6 +81,7 @@ pub fn supported(partition: PPartition) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn reconstruct_inter(
     rbsp: &mut Rbsp,
     mb: &Macroblock,
@@ -96,6 +97,109 @@ pub fn reconstruct_inter(
     mvs: &[Mv],
     ref_idxs: &[u32],
     slice: crate::media::video::h264::reconstruct::SliceStart,
+) -> Result<()> {
+    let residuals = inter_residuals_cavlc(rbsp, mb, mb_x, mb_y, counts, slice)?;
+    place_inter(mb, &residuals, frame, refs, mb_x, mb_y, qp, pps, weights, cells, mvs, ref_idxs)
+}
+
+/// The same reconstruction from levels that another reader decoded. The CABAC
+/// macroblock layer derives the coded-block contexts from its own neighbour
+/// state, so the nC counts this module fills for CAVLC are not needed here and
+/// nothing is written back to them.
+#[allow(clippy::too_many_arguments)]
+pub fn reconstruct_inter_decoded(
+    mb: &Macroblock,
+    residuals: &Residuals,
+    frame: &mut Frame,
+    refs: &[&Frame],
+    mb_x: usize,
+    mb_y: usize,
+    qp: i32,
+    pps: &Pps,
+    weights: Option<&PredWeights>,
+    cells: &[SubPartition],
+    mvs: &[Mv],
+    ref_idxs: &[u32],
+) -> Result<()> {
+    place_inter(mb, residuals, frame, refs, mb_x, mb_y, qp, pps, weights, cells, mvs, ref_idxs)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inter_residuals_cavlc(
+    rbsp: &mut Rbsp,
+    mb: &Macroblock,
+    mb_x: usize,
+    mb_y: usize,
+    counts: &mut Counts,
+    slice: crate::media::video::h264::reconstruct::SliceStart,
+) -> Result<Residuals> {
+    let mut out = Residuals::zero();
+    for blk in 0..16usize {
+        let (bx, by) = luma4x4_position(blk);
+        let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
+        if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
+            let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
+                counts.get(0, ax - 1, ay)
+            } else {
+                None
+            };
+            let top_n = if by > 0 || slice.top(mb_x, mb_y) {
+                counts.get(0, ax, ay - 1)
+            } else {
+                None
+            };
+            let n_c = n_c(left_n, top_n);
+            let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
+            counts.set(0, ax, ay, decoded.total_coeff as u8);
+            out.set_luma_4x4_scan(blk, &decoded.coeffs);
+        }
+    }
+    if mb.cbp_chroma > 0 {
+        for plane in 1..3usize {
+            let block = cavlc::residual_block(rbsp, BlockKind::ChromaDc420, -1)?;
+            out.set_chroma_dc(plane - 1, &block.coeffs[..4]);
+        }
+    }
+    if mb.cbp_chroma == 2 {
+        for plane in 1..3usize {
+            for by in 0..2 {
+                for bx in 0..2 {
+                    let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
+                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
+                        counts.get(plane, ax - 1, ay)
+                    } else {
+                        None
+                    };
+                    let top_n = if by > 0 || slice.top(mb_x, mb_y) {
+                        counts.get(plane, ax, ay - 1)
+                    } else {
+                        None
+                    };
+                    let n_c = n_c(left_n, top_n);
+                    let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
+                    counts.set(plane, ax, ay, ac.total_coeff as u8);
+                    out.set_chroma_ac_scan(plane - 1, by * 2 + bx, &ac.coeffs);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn place_inter(
+    mb: &Macroblock,
+    residuals: &Residuals,
+    frame: &mut Frame,
+    refs: &[&Frame],
+    mb_x: usize,
+    mb_y: usize,
+    qp: i32,
+    pps: &Pps,
+    weights: Option<&PredWeights>,
+    cells: &[SubPartition],
+    mvs: &[Mv],
+    ref_idxs: &[u32],
 ) -> Result<()> {
     let partition = match &mb.kind {
         MbKind::Inter { partition, .. } => *partition,
@@ -139,7 +243,6 @@ pub fn reconstruct_inter(
             h,
             *mv,
         );
-        
         weight_block(&mut block, weights, *idx, 0)?;
         for yy in 0..h {
             for xx in 0..w {
@@ -147,7 +250,7 @@ pub fn reconstruct_inter(
             }
         }
     }
-    
+
     let mut pred_c = [[0i32; 64]; 2];
     for ((cell, mv), idx) in cells.iter().zip(mvs).zip(ref_idxs) {
         let (w, h) = (cell.across * 2, cell.down * 2);
@@ -170,28 +273,15 @@ pub fn reconstruct_inter(
             }
         }
     }
-    
+
     for blk in 0..16usize {
         let (bx, by) = luma4x4_position(blk);
         let (x, y) = (px + bx * 4, py + by * 4);
-        let (ax, ay) = (mb_x * 4 + bx, mb_y * 4 + by);
-        let mut block = [0i32; 16];
-        if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
-            let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
-                counts.get(0, ax - 1, ay)
-            } else {
-                None
-            };
-            let top_n = if by > 0 || slice.top(mb_x, mb_y) {
-                counts.get(0, ax, ay - 1)
-            } else {
-                None
-            };
-            let n_c = n_c(left_n, top_n);
-            let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
-            counts.set(0, ax, ay, decoded.total_coeff as u8);
-            block = transform::inverse_scan_4x4(&decoded.coeffs);
-        }
+        let mut block = if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
+            residuals.luma_4x4(blk)
+        } else {
+            [0i32; 16]
+        };
         transform::dequantise(&mut block, qp, &scaling);
         transform::inverse_transform(&mut block);
         for yy in 0..4 {
@@ -210,42 +300,20 @@ pub fn reconstruct_inter(
     let mut dc = [[0i32; 4]; 3];
     if mb.cbp_chroma > 0 {
         for plane in 1..3usize {
-            let block = cavlc::residual_block(rbsp, BlockKind::ChromaDc420, -1)?;
-            dc[plane].copy_from_slice(&block.coeffs[..4]);
+            dc[plane] = residuals.chroma_dc(plane - 1);
             transform::hadamard_chroma_dc(&mut dc[plane]);
             transform::scale_dc(&mut dc[plane], qp_c[plane], scaling[0], 5);
-        }
-    }
-    let mut ac_levels = [[[0i32; 16]; 4]; 3];
-    if mb.cbp_chroma == 2 {
-        for (plane, levels) in ac_levels.iter_mut().enumerate().skip(1) {
-            for by in 0..2 {
-                for bx in 0..2 {
-                    let (ax, ay) = (mb_x * 2 + bx, mb_y * 2 + by);
-                    let left_n = if bx > 0 || slice.left(mb_x, mb_y) {
-                        counts.get(plane, ax - 1, ay)
-                    } else {
-                        None
-                    };
-                    let top_n = if by > 0 || slice.top(mb_x, mb_y) {
-                        counts.get(plane, ax, ay - 1)
-                    } else {
-                        None
-                    };
-                    let n_c = n_c(left_n, top_n);
-                    let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
-                    counts.set(plane, ax, ay, ac.total_coeff as u8);
-                    levels[by * 2 + bx] = transform::inverse_scan_4x4_ac(&ac.coeffs);
-                }
-            }
         }
     }
     for plane in 1..3usize {
         for by in 0..2 {
             for bx in 0..2 {
-                let mut block = ac_levels[plane][by * 2 + bx];
+                let mut block = if mb.cbp_chroma == 2 {
+                    residuals.chroma_ac(plane - 1, by * 2 + bx)
+                } else {
+                    [0i32; 16]
+                };
                 block[0] = dc[plane][by * 2 + bx];
-                
                 transform::dequantise_ac(&mut block, qp_c[plane], &scaling);
                 transform::inverse_transform(&mut block);
                 for yy in 0..4 {

@@ -203,6 +203,22 @@ impl Residuals {
         }
     }
 
+    /// A luma 4x4 block in raster order, as the inter reconstruction adds it
+    /// to the prediction.
+    pub(crate) fn luma_4x4(&self, blk: usize) -> [i32; 16] {
+        self.luma_ac[blk]
+    }
+
+    /// A chroma DC block in raster order: four coefficients, no scan.
+    pub(crate) fn chroma_dc(&self, plane: usize) -> [i32; 4] {
+        self.chroma_dc[plane]
+    }
+
+    /// A chroma AC block in raster order, with the DC position left empty.
+    pub(crate) fn chroma_ac(&self, plane: usize, blk: usize) -> [i32; 16] {
+        self.chroma_ac[plane][blk]
+    }
+
     /// One chroma AC block, in scan order, with the DC position left empty.
     pub(crate) fn set_chroma_ac_scan(&mut self, plane: usize, blk: usize, scan: &[i32]) {
         let mut levels = [0i32; 16];

@@ -377,15 +377,15 @@ impl<'a> CabacI<'a> {
     fn se(&mut self, inc: usize) -> Result<i32> {
         let mut value = 0u32;
         let mut i = 0usize;
-        while i < 14 && self.decision(60 + if i == 0 { inc } else if i == 1 { 2 } else { 3 })? == 1 {
+        while i < super::cabac_res::MAX_QP_DELTA_BINS && self.decision(60 + if i == 0 { inc } else if i == 1 { 2 } else { 3 })? == 1 {
             value += 1;
             i += 1;
         }
-        if i >= 14 {
-            return err("h264 cabac: mb_qp_delta ran past 14 prefix bins");
+        if i >= super::cabac_res::MAX_QP_DELTA_BINS {
+            return err("h264 cabac: mb_qp_delta ran past 102 prefix bins");
         }
         let mapped = value;
-        Ok(if mapped % 2 == 0 { -((mapped / 2) as i32) - 1 + 1 } else { (mapped / 2) as i32 + 1 })
+        Ok(if mapped % 2 == 0 { -((mapped / 2) as i32) } else { (mapped / 2) as i32 + 1 })
     }
 
     pub fn decode_slice(&mut self, first_mb: usize) -> Result<Vec<MbSyntax>> {
