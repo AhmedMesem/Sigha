@@ -2,7 +2,7 @@ name: verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, "lane/**"]
   # a pull request runs the same checks a landing does, so a lane's branch is judged before
   # it reaches main rather than after
   pull_request:
