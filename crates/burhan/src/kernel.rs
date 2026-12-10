@@ -29,6 +29,10 @@ pub enum Prop {
     /// written down. Nothing is assumed about them; `divmod_intro` checks both
     /// equations and the two eliminations give them back.
     DivMod(Expr, Expr, Expr, Expr, Expr),
+    /// `Ceil(a, k, c, e, u, d)` is `a <= c*k` and `c*k <= a + e` with `e + 1 = k`:
+    /// the least multiple of `k` that covers `a`, written as two inequalities.
+    /// `u` and `d` are the witnesses the two inequalities carry.
+    Ceil(Expr, Expr, Expr, Expr, Expr, Expr),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -135,6 +139,44 @@ pub fn divmod_intro(
     ))
 }
 
+/// `a <= c*k`, `c*k <= a + e` and `e + 1 = k`  |-  `Ceil(a, k, c, e)`.
+///
+/// The three premises are the whole meaning: `c*k` covers `a`, it is within
+/// `e` of not doing so, and `e` is one less than the divisor. Nothing about
+/// `+`, `*` or `<=` is assumed beyond them.
+pub fn ceil_intro(a: &Expr, k: &Expr, c: &Expr, e: &Expr, up: &Thm, down: &Thm, ek: &Thm) -> Result<Thm, Error> {
+    let ck = c.clone() * k.clone();
+    if *up.concl() != Prop::Le(a.clone(), ck.clone(), match up.concl() { Prop::Le(_, _, w) => w.clone(), _ => return Err(Error::Shape("ceil_intro: up is not an inequality")) }) {
+        return Err(Error::Mismatch("ceil_intro: the first premise is not a <= c*k"));
+    }
+    if !matches!(down.concl(), Prop::Le(l, _, _) if *l == ck) {
+        return Err(Error::Mismatch("ceil_intro: the second premise is not c*k <= a + e"));
+    }
+    if *ek.concl() != Prop::Eq(Expr::Succ(b(e)), k.clone()) {
+        return Err(Error::Mismatch("ceil_intro: e is not one less than the divisor"));
+    }
+    Ok(mk(
+        merge(&merge(up.hyps(), down.hyps()), ek.hyps()),
+        Prop::Ceil(a.clone(), k.clone(), c.clone(), e.clone(), Expr::var("u"), Expr::var("d")),
+    ))
+}
+
+/// `a <= c*k`: the multiple covers the dividend.
+pub fn ceil_up(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::Ceil(a, k, c, _, u, _) => Ok(mk(t.hyps.clone(), Prop::Le(a.clone(), c.clone() * k.clone(), u.clone()))),
+        _ => Err(Error::Shape("ceil_up needs a ceiling")),
+    }
+}
+
+/// `c*k <= a + e`: the multiple is not one whole `k` too large.
+pub fn ceil_down(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::Ceil(a, k, c, e, _, d) => Ok(mk(t.hyps.clone(), Prop::Le(c.clone() * k.clone(), a.clone() + e.clone(), d.clone()))),
+        _ => Err(Error::Shape("ceil_down needs a ceiling")),
+    }
+}
+
 /// `a = q*k + r` from a division with remainder.
 pub fn divmod_eq(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
@@ -232,6 +274,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
             mentions_expr(a, name) || mentions_expr(c, name) || mentions_expr(k, name)
         }
         Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| mentions_expr(e, name)),
+        Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| mentions_expr(v, name)),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -271,6 +314,14 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             subst_expr(q, name, with),
             subst_expr(r, name, with),
             subst_expr(w, name, with),
+        )),
+        Prop::Ceil(a, k, c, e, u, d) => Ok(Prop::Ceil(
+            subst_expr(a, name, with),
+            subst_expr(k, name, with),
+            subst_expr(c, name, with),
+            subst_expr(e, name, with),
+            subst_expr(u, name, with),
+            subst_expr(d, name, with),
         )),
         Prop::All(x, body) => {
             if x == name {
