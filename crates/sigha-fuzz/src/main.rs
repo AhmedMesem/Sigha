@@ -49,6 +49,7 @@ struct Opts {
     file: Option<PathBuf>,
     start: u64,
     count: u64,
+    in_flight: u64,
     keep_going: bool,
 }
 
@@ -65,6 +66,7 @@ impl Default for Opts {
             file: None,
             start: 0,
             count: 0,
+            in_flight: 1,
             keep_going: false,
         }
     }
@@ -77,11 +79,11 @@ fn take(args: &[String], i: &mut usize) -> String {
 
 fn usage() {
     eprintln!("usage:");
-    eprintln!("  sigha-fuzz run        --target NAME [--iters N] [--batch K] [--seed S] [--timeout-ms T] [--limit L] [--out DIR] [--keep-going]");
+    eprintln!("  sigha-fuzz run        --target NAME [--iters N] [--batch K] [--seed S] [--timeout-ms T] [--limit L] [--in-flight K] [--out DIR] [--keep-going]");
     eprintln!("  sigha-fuzz canary     [--iters N] [--batch K] [--timeout-ms T] [--out DIR]");
     eprintln!("  sigha-fuzz replay     --target NAME --file INPUT.bin [--timeout-ms T]");
     eprintln!("  sigha-fuzz exec       --target NAME --file INPUT.bin [--limit L]");
-    eprintln!("  sigha-fuzz exec-batch --target NAME --seed S --start I --count K --limit L --out DIR");
+    eprintln!("  sigha-fuzz exec-batch --target NAME --seed S --start I --count K --limit L [--in-flight K] --out DIR");
 }
 
 fn main() {
@@ -105,6 +107,7 @@ fn main() {
             "--file" => o.file = Some(PathBuf::from(take(&args, &mut i))),
             "--start" => o.start = take(&args, &mut i).parse().unwrap_or(0),
             "--count" => o.count = take(&args, &mut i).parse().unwrap_or(0),
+            "--in-flight" => o.in_flight = take(&args, &mut i).parse().unwrap_or(1),
             "--keep-going" => o.keep_going = true,
             other => {
                 eprintln!("unknown option {other}");
@@ -201,8 +204,10 @@ fn exec_batch(o: &Opts) -> i32 {
     for k in 0..o.count {
         let i = o.start + k;
         let bytes = mutate::input(o.seed, i, &seeds);
-        let _ = fs::write(&tmp, &bytes);
-        let _ = fs::rename(&tmp, &cur);
+        if o.in_flight > 0 && i % o.in_flight == 0 {
+            let _ = fs::write(&tmp, &bytes);
+            let _ = fs::rename(&tmp, &cur);
+        }
         match std::panic::catch_unwind(|| (t.run)(&bytes, o.limit)) {
             Ok(target::Outcome::Ok(n)) => println!("R ok {n}"),
             Ok(target::Outcome::Refused(why)) => println!("R refused {why}"),
@@ -244,6 +249,7 @@ fn run_batch(
     count: u64,
     limit: usize,
     timeout_ms: u64,
+    in_flight: u64,
     work: &Path,
 ) -> Batch {
     let mut child = match Command::new(exe)
@@ -258,6 +264,8 @@ fn run_batch(
         .arg(count.to_string())
         .arg("--limit")
         .arg(limit.to_string())
+        .arg("--in-flight")
+        .arg(in_flight.to_string())
         .arg("--out")
         .arg(work.parent().unwrap_or(work))
         .stdin(Stdio::null())
@@ -376,7 +384,7 @@ fn search(o: &Opts, tname: &str, iters: u64) -> (Stats, Option<Finding>) {
     let mut i = 0;
     'outer: while i < iters {
         let n = batch.min(iters - i);
-        let b = run_batch(&exe, tname, o.seed, i, n, o.limit, o.timeout_ms, &work);
+        let b = run_batch(&exe, tname, o.seed, i, n, o.limit, o.timeout_ms, o.in_flight, &work);
         for (k, (class, detail)) in b.lines.iter().enumerate() {
             let idx = i + k as u64;
             *counts.entry(class.clone()).or_insert(0) += 1;
@@ -443,8 +451,16 @@ fn save_finding(
     // The child wrote the input to disk before the call it belongs to. If that
     // copy disagrees with the bytes this finding names, the harness is wrong and
     // the sidecar says so instead of hiding it.
-    let inflight = fs::read(current).unwrap_or_default();
-    let agreement = if inflight == bytes { "same as the bytes in flight".to_string() } else { format!("DIFFERS from the bytes in flight ({} bytes, sha256 {})", inflight.len(), sha256_hex(&inflight)) };
+    let agreement = if o.in_flight == 0 {
+        "not written (--in-flight 0): the bytes are rebuilt from seed and iteration".to_string()
+    } else {
+        let inflight = fs::read(current).unwrap_or_default();
+        if inflight == bytes {
+            "same as the bytes in flight".to_string()
+        } else {
+            format!("DIFFERS from the bytes in flight ({} bytes, sha256 {})", inflight.len(), sha256_hex(&inflight))
+        }
+    };
     let body = format!(
         "target      {tname}\n\
          class       {class}\n\
