@@ -354,6 +354,10 @@ fn clippy_step(tree: &str) -> i32 {
     // holds still while one lint rises and another falls is the case these pins
     // exist for, and the message has to name the lint that moved rather than the
     // workspace.
+    // Every failing number is printed, not just the first: a step that stops at
+    // the first one hides the rest behind it, which is how the workspace total
+    // moved 37 sites while the step was failing on a single dead method.
+    let mut failures = 0usize;
     for (lint, denied_in, pin) in LINT_PINS {
         let blamed: Vec<&(String, u64, String, String)> = sites
             .iter()
@@ -371,7 +375,7 @@ fn clippy_step(tree: &str) -> i32 {
                 eprintln!("xtask gates: clippy: {body} at {file}:{line} ({lint})");
             }
             eprintln!("xtask gates: [5b] {lint}: {msg}");
-            return 1;
+            failures += 1;
         }
     }
     // Exemptions after the sites and before the total. An allow is the one thing a
@@ -439,7 +443,8 @@ fn clippy_step(tree: &str) -> i32 {
         }
     }
     match pin_check(sites.len(), CLIPPY_PIN) {
-        Ok(()) => 0,
+        Ok(()) if failures == 0 => 0,
+        Ok(()) => 1,
         Err(msg) => {
             for (file, line, lint, body) in sites.iter().take(20) {
                 eprintln!("xtask gates: clippy: {body} at {file}:{line} ({lint})");
