@@ -606,6 +606,26 @@ fn record(tree: &str, key: &str, ok: bool, secs: u64) {
     }
 }
 
+/// The steps the landing path runs. Everything else still runs, on the pushed
+/// commit, in CI: the suite, ra-real, the clippy count, the fuzz sweep and the
+/// corpus sweeps are jobs there, and they are required checks on the pull
+/// request. The reason is a wall clock, not a judgement: the suite alone is 76 s
+/// on the one-core gate box, and a landing that waits for it cannot be under a
+/// minute. `SIGHA_GATE_LANDING=1` is the switch that narrows the gate; unset it
+/// and the gate is the full nine steps again, which is what a handover or a
+/// release runs.
+fn landing_path() -> bool {
+    std::env::var("SIGHA_GATE_LANDING").map(|v| v == "1").unwrap_or(false)
+}
+
+/// Steps that stay on the landing path when `landing_path()` is set: 1 the
+/// build, 4 the harness checks. Both are cheap and both catch a tree that does
+/// not compile or a harness that disagrees with itself, which is what a push
+/// needs before it goes out.
+fn on_landing_path(number: usize) -> bool {
+    matches!(number, 1 | 4)
+}
+
 /// A numbered step that records its own result. The record is written here,
 /// inside the step, rather than by whoever called it, so a run cut off between
 /// two steps keeps the result of the step that finished.
@@ -617,6 +637,13 @@ struct Step<'a> {
 
 impl Step<'_> {
     fn run(&self, body: impl FnOnce() -> i32) -> i32 {
+        if landing_path() && !on_landing_path(self.number) {
+            println!(
+                "xtask gates: [{}/{}] {}: not on the landing path (SIGHA_GATE_LANDING=1); CI runs it on the pushed commit",
+                self.number, STEP_COUNT, self.label
+            );
+            return 0;
+        }
         let key = self.number.to_string();
         if let Some(secs) = recorded(self.tree, &key) {
             println!(
@@ -1160,7 +1187,14 @@ pub fn run() -> i32 {
     // Assembled from the file, not from what this run happened to execute: a
     // step that has no passing record on this tree is a step the gate cannot
     // claim, whether it was skipped by an interruption or never reached.
-    let missing: Vec<usize> = (1..=STEP_COUNT)
+    let required: Vec<usize> = if landing_path() {
+        (1..=STEP_COUNT).filter(|n| on_landing_path(*n)).collect()
+    } else {
+        (1..=STEP_COUNT).collect()
+    };
+    let missing: Vec<usize> = required
+        .iter()
+        .copied()
         .filter(|n| recorded(&tree, &n.to_string()).is_none())
         .collect();
     if !missing.is_empty() {
@@ -1169,10 +1203,14 @@ pub fn run() -> i32 {
         );
         return 1;
     }
-    let total: u64 = (1..=STEP_COUNT)
+    let total: u64 = required
+        .iter()
         .filter_map(|n| recorded(&tree, &n.to_string()))
         .sum();
-    println!("xtask gates: all {STEP_COUNT} steps passed on tree {tree} ({total}s recorded)");
+    println!(
+        "xtask gates: all {} steps passed on tree {tree} ({total}s recorded)",
+        required.len()
+    );
     0
 }
 
