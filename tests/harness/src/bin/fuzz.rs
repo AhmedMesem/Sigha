@@ -332,6 +332,46 @@ fn r_font(d: &[u8], _: &str) {
     let _ = fileconv::text::font::Font::parse(d);
 }
 
+/// The CFF font program: the outlines a PDF embeds for an OpenType face, and the
+/// part of a font that is nothing but offsets - INDEX counts, DICT operands,
+/// charstring subroutines - read out of the file and followed. `font` fed the
+/// sfnt wrapper around a font and never the program inside it.
+fn r_cff(d: &[u8], _: &str) {
+    use fileconv::text::cff::Program;
+    use fileconv::text::font::OutlineSink;
+
+    /// Counts the path a charstring draws, so the interpreter runs and the
+    /// coordinates go nowhere.
+    struct Count(usize);
+    impl OutlineSink for Count {
+        fn move_to(&mut self, _: f32, _: f32) {}
+        fn line_to(&mut self, _: f32, _: f32) {
+            self.0 += 1;
+        }
+        fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {
+            self.0 += 1;
+        }
+        fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {
+            self.0 += 1;
+        }
+        fn close(&mut self) {}
+    }
+
+    let Some(program) = Program::parse(d) else { return };
+    let glyphs = program.glyph_count();
+    let _ = (program.is_cid(), program.font_dict_count(), program.units_per_em());
+    let _ = program.gid_for_standard_code(b'A', d);
+    let _ = program.sid_name(0, d);
+    // A glyph count comes out of an INDEX count, so it is a number the file
+    // chose: the walk is bounded rather than trusted.
+    for gid in 0..glyphs.min(64) {
+        let _ = program.charstring(gid, d);
+        let _ = program.advance(gid, d);
+        let _ = program.outline(gid, d, &mut Count(0));
+        let _ = program.private_of(gid);
+    }
+}
+
 fn r_container(d: &[u8], _: &str) {
     use fileconv::codecs::media::container::{avi, mkv, mpegts, mp4};
     let _ = mp4::boxes(d, 0, d.len());
@@ -676,12 +716,17 @@ fn readers() -> Vec<Reader> {
     sniff.extend(sniff_header_seeds());
 
     let mut font = seeds_in("assets/fonts", &["ttf"]);
+    // The OpenType face in the tree is the one font here whose outlines are a CFF
+    // program rather than glyf records, so it is the one that takes the other
+    // branch of the font reader.
+    font.extend(seeds_in("fixtures/font", &["otf"]));
     font.extend(seeds_in("assets/fonts", &["otf"]));
 
     vec![
         Reader { name: "image", family: "image", cases: 400, run: Run::Bytes(r_image), seeds: images },
         Reader { name: "svg", family: "svg", cases: 150, run: Run::Bytes(r_svg), seeds: svg_seeds() },
         Reader { name: "font", family: "font", cases: 120, run: Run::Bytes(r_font), seeds: font },
+        Reader { name: "cff", family: "font", cases: 150, run: Run::Bytes(r_cff), seeds: cff_seeds() },
         Reader { name: "pdf_text", family: "pdf", cases: 150, run: Run::File(r_pdf_text), seeds: pdf.clone() },
         Reader { name: "pdf_pages", family: "pdf", cases: 100, run: Run::File(r_pdf_pages), seeds: pdf.clone() },
         Reader { name: "pdf_render", family: "pdf", cases: 24, run: Run::File(r_pdf_render), seeds: pdf },
@@ -1012,6 +1057,24 @@ fn flv_seeds() -> Vec<Seed> {
 /// The three headers the sniffer branches on without a file behind them: an
 /// ISO-BMFF box chain, an Annex-B NAL and an HEVC NAL. Each is the shape one of
 /// its branches reads, so a mutation of one byte is a mutation of that branch.
+/// The CFF table an OpenType face carries, and the face around it. The table is
+/// the seed that matters: `Program::parse` starts at the CFF header, so the whole
+/// `.otf` reaches it as a file that does not begin with one, and the table cut out
+/// of the face is what the parser walks.
+fn cff_seeds() -> Vec<Seed> {
+    use fileconv::text::font::Font;
+    let mut out = Vec::new();
+    let path = Path::new(ROOT).join("fixtures/font/LinLibertine_R.otf");
+    let Ok(bytes) = std::fs::read(&path) else { return out };
+    if let Ok(face) = Font::parse(&bytes)
+        && let Some(table) = face.table(b"CFF ")
+    {
+        out.push(Seed { name: "LinLibertine-cff.bin".into(), ext: "cff", bytes: table.to_vec() });
+    }
+    out.push(Seed { name: "LinLibertine.otf".into(), ext: "otf", bytes });
+    out
+}
+
 /// The one image mksquashfs wrote, and two the crate's own writer makes at the
 /// two ends of the block size it accepts. A reader checked only against its own
 /// writer agrees with itself about a format both got wrong, so the reference
