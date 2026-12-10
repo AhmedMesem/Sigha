@@ -218,3 +218,36 @@ ordinary one and not a corner: the fixture as shipped carries a sample size of
 allocated in all and the largest request 256 bytes, peak growth 0. Red, guard
 removed: 200,005,120 bytes in all, 160,000,000 in one request, peak 140,390,400
 -> 273,297,408, and the file is read as a track with one packet.
+
+## Files from other writers
+
+The same question as the mutation pass, asked of the corpus rather than of the
+guards: a reader checked only against this tree's own writer agrees with it by
+construction, including where both are wrong. `fixtures/foreign` holds files
+produced by programs that have never seen the tree - ffmpeg, a browser's print
+pipeline, LibreOffice's icon theme - and beside each one that program's own
+decode of it. `tests/foreign_files.rs` compares what our reader makes of the
+file against what the producer says the file holds, and each row has a fault
+recorded against it that reddens it:
+
+| witness | the fault put in the reader | what happened |
+| --- | --- | --- |
+| `a_jpeg_from_another_encoder_...` | `ycbcr_to_rgb` returns blue, green, red | the jpeg row fails, and nothing else |
+| `a_gif_from_another_encoder_...` | the colour table is read backwards | the gif row fails |
+| `a_bmp_from_another_encoder_...` | a 24-bit row is read forward, so BGR stays BGR | the bmp row fails |
+| `a_tiff_from_another_encoder_...` | the three samples are assembled backwards | the tiff row fails |
+| `a_webp_from_another_encoder_...` | `to_pix` emits blue, green, red | the webp row fails |
+| `an_svg_from_another_writer_...` | `render` ignores the scale it is handed | the svg row fails on the size |
+| `an_flv_from_another_muxer_...` | a picture tag's data starts one byte early | the flv row fails on the samples |
+
+Two things the fixtures had to learn. The first photo was black text on white,
+and a channel swap went through it untouched - the fixture could not fail - so
+every picture row now asserts the file is colourful before comparing it. And
+the first SVG was an icon whose ring is a gradient stroke, which this renderer
+does not draw: the comparison would have been measuring a known gap rather than
+the reader, so the fixture is one with two solid fills and no gradients.
+
+What is still missing, and is a different kind of gap: nothing here exercises
+the Wavefront OBJ, STL, PLY or glTF readers (the only models in the tree are the
+harness's own), the GGUF reader (no model file), or an encrypted PDF. Those
+readers have never decoded a file that was not produced by this tree.
