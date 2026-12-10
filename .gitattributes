@@ -8,3 +8,6 @@ fixtures/audio/reference.mp3 binary
 fixtures/audio/reference.ogg binary
 fixtures/audio/mp3.reference.flac binary
 fixtures/audio/vorbis.reference.flac binary
+# The fallback witness's input: a High-profile MP4 this build refuses, copied
+# byte for byte by the tool stand-in in tests/fallback_output_reopens.rs.
+fixtures/h264/refused_high.mp4 binary

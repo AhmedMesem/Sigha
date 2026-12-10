@@ -57,6 +57,30 @@ fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) ->
 
 const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// What the fallback asks the external tool to write for the picture stream.
+///
+/// One constant and one reason, because this is temporary: the day this build's
+/// decoder reaches High, this is the one thing to delete.
+///
+/// Left to itself the tool writes High - B slices, CABAC, and the 8x8 transform
+/// on - and this build then refuses the file it has just produced at
+/// transform_8x8_mode_flag. A person converts a file and cannot open the result
+/// in the program that made it. So the fallback asks for the stream this build
+/// reads: Constrained Baseline, which by its own definition has no B slices, no
+/// arithmetic coding and no 8x8 transform. The encoder is named rather than
+/// left to a default, because a default is what produced the unreadable file.
+///
+/// This is what we ask the tool to write, not a decoder gain: a High file from
+/// anywhere else is still refused. The cost is larger files from the fallback,
+/// accepted deliberately against our own output reopening in our own program.
+const FALLBACK_PICTURE_ARGS: [&str; 10] = [
+    "-c:v", "libx264",
+    "-profile:v", "baseline",
+    "-bf", "0",
+    "-coder", "0",
+    "-x264-params", "8x8dct=0",
+];
+
 fn run(mut cmd: std::process::Command, limit: std::time::Duration) -> Res<()> {
     let out = crate::util::output_within(&mut cmd, limit)
         .map_err(|e| format!("ffmpeg: {}", e))?;
@@ -1319,6 +1343,7 @@ pub fn transcode(
                     codec.name()
                 ));
             }
+    cmd.args(FALLBACK_PICTURE_ARGS);
     cmd.args(["-c:a", "copy"]);
     cmd.arg(out);
     run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT)).map(|()| Did::Tool { why: declined })
