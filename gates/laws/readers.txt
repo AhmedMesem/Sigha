@@ -1,38 +1,39 @@
-# Every reader in the tree, and the fixture that was not made by our own writer.
-# "foreign: <fixture>" is a file produced by a tool that is not ours; "gap: <why>"
-# says none exists yet. A reader with no line here fails the gate.
-crates/sigha-base/src/base64.rs	gap: unrecorded
-crates/sigha-base/src/brotli/mod.rs	gap: unrecorded
-crates/sigha-base/src/pixels.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/aac_dec.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/flac.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/mp2.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/mp3.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/opus.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/opus_celt_energy.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/opus_range.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/vorbis.rs	gap: unrecorded
-crates/sigha-codecs/src/media/audio/wav.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/h264/cabac_i.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/h264/cabac_p.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/h264/decode.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/h264/p_slice.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/hevc/ctu.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/hevc/residual.rs	gap: unrecorded
-crates/sigha-codecs/src/media/video/mpeg4_decode.rs	gap: unrecorded
-crates/sigha-codecs/src/ocr/tok.rs	gap: unrecorded
-crates/sigha-formats/src/pdf.rs	gap: unrecorded
-src/bmp_read.rs	gap: unrecorded
-src/ccitt.rs	gap: unrecorded
-src/csv_read.rs	gap: unrecorded
-src/gif_read.rs	gap: unrecorded
-src/imgconv.rs	gap: unrecorded
-src/jbig2.rs	gap: unrecorded
-src/jpeg_read.rs	gap: unrecorded
-src/md_read.rs	gap: unrecorded
-src/pdf_read.rs	gap: unrecorded
-src/png_read.rs	gap: unrecorded
-src/tiff_read.rs	gap: unrecorded
-src/webp/lossless.rs	gap: unrecorded
-src/webp/lossy.rs	gap: unrecorded
-src/xlsx_read.rs	gap: unrecorded
+# Every reader in the tree, three columns:
+#   <reader>  <foreign: fixture made elsewhere | gap: why none yet>  <on-path: call site | off-path: why>
+# A reader with no line fails the gate. A foreign fixture that is not on disk is dead.
+# The on-path column must match what the tool finds from the call sites, so it cannot drift.
+crates/sigha-base/src/base64.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:22
+crates/sigha-base/src/brotli/mod.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
+crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pixels.rs:1
+crates/sigha-codecs/src/media/audio/aac_dec.rs	foreign: fixtures/audio/ts_aac.ts	on-path: crates/sigha-codecs/src/media/audio/aac_stream.rs:426
+crates/sigha-codecs/src/media/audio/flac.rs	foreign: fixtures/audio/mp2.reference.flac	on-path: crates/sigha-codecs/src/media/audio/mod.rs:90
+crates/sigha-codecs/src/media/audio/mp2.rs	foreign: fixtures/audio/ts_mp2.ts	on-path: crates/sigha-codecs/src/media/audio/mod.rs:122
+crates/sigha-codecs/src/media/audio/mp3.rs	foreign: fixtures/audio/chirp_tagged.mp3	on-path: crates/sigha-codecs/src/media/audio/mod.rs:127
+crates/sigha-codecs/src/media/audio/opus.rs	foreign: fixtures/audio/chirp_opus.opus	on-path: crates/sigha-codecs/src/media/audio/mod.rs:137
+crates/sigha-codecs/src/media/audio/opus_celt_energy.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
+crates/sigha-codecs/src/media/audio/opus_range.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/opus_celt.rs:16
+crates/sigha-codecs/src/media/audio/vorbis.rs	foreign: fixtures/audio/chirp_vorbis.ogg	on-path: crates/sigha-codecs/src/media/audio/mod.rs:139
+crates/sigha-codecs/src/media/audio/wav.rs	gap: the only wav in the tree is chirp.wav, made by our own harness (make_chirp)	on-path: crates/sigha-codecs/src/media/audio/mod.rs:89
+crates/sigha-codecs/src/media/video/h264/cabac_i.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/decode.rs:124
+crates/sigha-codecs/src/media/video/h264/cabac_p.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/p_slice.rs:336
+crates/sigha-codecs/src/media/video/h264/decode.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:691
+crates/sigha-codecs/src/media/video/h264/p_slice.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/source.rs:4
+crates/sigha-codecs/src/media/video/hevc/ctu.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
+crates/sigha-codecs/src/media/video/hevc/residual.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/hevc/ctu.rs:7
+crates/sigha-codecs/src/media/video/mpeg4_decode.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/sequence.rs:2
+crates/sigha-codecs/src/ocr/tok.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/ocr/model.rs:6
+crates/sigha-formats/src/pdf.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:977
+src/bmp_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:48
+src/ccitt.rs	gap: no provenance recorded for this format's fixtures	on-path: src/jbig2.rs:237
+src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:833
+src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it never sets the interlace flag	on-path: src/imgconv.rs:60
+src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
+src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:720
+src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
+src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1695
+src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:746
+src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:42
+src/tiff_read.rs	gap: our writer writes deflate only; the LZW branch has no fixture at all	on-path: src/imgconv.rs:32
+src/webp/lossless.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/lossy.rs:1508
+src/webp/lossy.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/mod.rs:56
+src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1677
