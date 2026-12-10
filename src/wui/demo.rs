@@ -11210,10 +11210,10 @@ mod rail_tests {
             .iter()
             .find(|(name, _)| *name == "file_open")
             .expect("the list carries a state with the panel in the layout");
+        let mut e = engine();
+        let mut s = Sink;
         for size in SIZES {
             let mut d = panel_open();
-            let mut e = engine();
-            let mut s = Sink;
             let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
             let (cx, _, cw, _) = d.content_rect.get();
             assert_eq!(
@@ -11225,8 +11225,6 @@ mod rail_tests {
         for size in EDGE_SIZES {
             for (name, build) in states.iter() {
                 let mut d = (*build)();
-                let mut e = engine();
-                let mut s = Sink;
                 let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
                 let (cx, _, cw, _) = d.content_rect.get();
                 assert_eq!(
@@ -11253,11 +11251,11 @@ mod rail_tests {
             .iter()
             .find(|(name, _)| *name == "file_open")
             .expect("the list carries a state with the panel in the layout");
+        let mut e = engine();
+        let mut s = Sink;
         for size in [(256.0f32, 600.0f32), (1280.0, 800.0), (1920.0, 1080.0)] {
             let mut d = panel_open();
             d.ui_lang = crate::wui::strings::Lang::Ar;
-            let mut e = engine();
-            let mut s = Sink;
             let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
             assert_eq!(
                 d.content_rect.get().0,
@@ -11269,8 +11267,6 @@ mod rail_tests {
             for (name, build) in states.iter() {
                 let mut d = (*build)();
                 d.ui_lang = crate::wui::strings::Lang::Ar;
-                let mut e = engine();
-                let mut s = Sink;
                 let _ = d.scene(&mut e, &mut s, size, 1.0, 0);
                 assert_eq!(
                     d.content_rect.get().0,
