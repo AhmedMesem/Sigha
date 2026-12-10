@@ -442,6 +442,33 @@ fn r_opus(d: &[u8], _: &str) {
     let _ = opus_range::ilog(u32::from(d.first().copied().unwrap_or(0)));
 }
 
+/// DEFLATE, fed a raw stream rather than a file. This is the decompressor under
+/// PDF, PNG, TIFF and zip at once, and it had no reader of its own: a defect in
+/// the window or in a Huffman table shows up in four formats and looks like four
+/// defects. The input here is a stream - a block header, the trees and the
+/// length/distance pairs - so a crash has one owner.
+fn r_deflate(d: &[u8], _: &str) {
+    use fileconv::base::deflate::{inflate, zlib};
+
+    // The limits are the ones callers pass: nothing, a byte, a page, a megabyte,
+    // and the unlimited call a format that trusts its own header makes.
+    for limit in [0usize, 1, 4096, 1 << 20] {
+        let _ = inflate::inflate(d, limit);
+        let _ = inflate::inflate_limited(d, Some(limit));
+        let _ = inflate::inflate_used(d, Some(limit));
+        let _ = inflate::zlib_inflate(d, Some(limit));
+        let _ = inflate::flate_decode(d, Some(limit));
+    }
+    let _ = inflate::inflate_used(d, None);
+    let _ = inflate::zlib_inflate(d, None);
+    let _ = inflate::flate_decode(d, None);
+    let _ = inflate::adler32(d);
+    // And the encoder, on the same bytes: it is what every archive this program
+    // writes goes through, and a round trip is the only check it has.
+    let _ = zlib::deflate_raw(d);
+    let _ = zlib::compress(d);
+}
+
 fn r_container(d: &[u8], _: &str) {
     use fileconv::codecs::media::container::{avi, mkv, mpegts, mp4};
     let _ = mp4::boxes(d, 0, d.len());
@@ -940,6 +967,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "crypto", family: "tls", cases: 200, run: Run::Bytes(r_crypto), seeds: crypto_seeds() },
         Reader { name: "pdf_crypt", family: "pdf", cases: 200, run: Run::Bytes(r_pdf_crypt), seeds: pdf_crypt_seeds() },
         Reader { name: "opus", family: "media", cases: 150, run: Run::Bytes(r_opus), seeds: opus_seeds() },
+        Reader { name: "deflate", family: "compress", cases: 200, run: Run::Bytes(r_deflate), seeds: deflate_seeds() },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
@@ -1573,6 +1601,28 @@ fn opus_seeds() -> Vec<Seed> {
         out.push(Seed { name: "opus-head.bin".into(), ext: "opus", bytes: head });
     }
     out
+}
+
+/// One stream per block type, because the stored path, the fixed tables and a
+/// dynamic tree are three different pieces of code: a stored block written out by
+/// hand, the fixed-Huffman example from the format's own appendix, a dynamic tree
+/// from this tree's encoder over a long run of one line, and the same run behind a
+/// zlib header so the wrapper and the checksum are read too.
+fn deflate_seeds() -> Vec<Seed> {
+    use fileconv::base::deflate::zlib;
+    let mut stored = vec![0x01, 0x05, 0x00, 0xfa, 0xff];
+    stored.extend_from_slice(b"hello");
+    let line: Vec<u8> = b"0123456789abcdef".repeat(64).repeat(40);
+    vec![
+        Seed { name: "stored.deflate".into(), ext: "deflate", bytes: stored },
+        Seed {
+            name: "fixed.deflate".into(),
+            ext: "deflate",
+            bytes: vec![0x4b, 0x4c, 0x4a, 0x4e, 0x49, 0x4d, 0x4b, 0x44, 0x45],
+        },
+        Seed { name: "dynamic.deflate".into(), ext: "deflate", bytes: zlib::deflate_raw(&line) },
+        Seed { name: "wrapped.zlib".into(), ext: "zlib", bytes: zlib::compress(&line) },
+    ]
 }
 
 fn binary_seeds() -> Vec<Seed> {
