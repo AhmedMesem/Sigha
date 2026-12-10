@@ -90,9 +90,8 @@ pub fn input(seed: u64, index: u64, seeds: &[Vec<u8>]) -> Vec<u8> {
                     _ => rng.next() as u32,
                 };
                 let by = v.to_le_bytes();
-                for k in 0..4.min(b.len() - p) {
-                    b[p + k] = by[k];
-                }
+                let n = 4.min(b.len() - p);
+                b[p..p + n].copy_from_slice(&by[..n]);
             }
             7 => {
                 let p = rng.below(b.len());

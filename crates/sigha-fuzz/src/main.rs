@@ -211,7 +211,7 @@ fn exec_batch(o: &Opts) -> i32 {
     for k in 0..o.count {
         let i = o.start + k;
         let bytes = mutate::input(o.seed, i, &seeds);
-        if o.in_flight > 0 && i % o.in_flight == 0 {
+        if o.in_flight > 0 && i.is_multiple_of(o.in_flight) {
             let _ = fs::write(&tmp, &bytes);
             let _ = fs::rename(&tmp, &cur);
         }
@@ -248,17 +248,21 @@ fn split_line(line: &str) -> (String, String) {
     }
 }
 
-fn run_batch(
-    exe: &Path,
-    tname: &str,
+/// One batch of cases to run: what to run, and the window of inputs it covers.
+struct BatchJob<'a> {
+    exe: &'a Path,
+    tname: &'a str,
     seed: u64,
     start: u64,
     count: u64,
     limit: usize,
     timeout_ms: u64,
     in_flight: u64,
-    work: &Path,
-) -> Batch {
+    work: &'a Path,
+}
+
+fn run_batch(job: BatchJob<'_>) -> Batch {
+    let BatchJob { exe, tname, seed, start, count, limit, timeout_ms, in_flight, work } = job;
     let mut child = match Command::new(exe)
         .arg("exec-batch")
         .arg("--target")
@@ -333,12 +337,11 @@ fn run_batch(
         }
     }
     let status = child.wait().ok();
-    if died.is_empty() {
-        if let Some(s) = &status {
-            if s.code().is_none() {
-                died = format!("killed by {}", signal_of(s));
-            }
-        }
+    if died.is_empty()
+        && let Some(s) = &status
+        && s.code().is_none()
+    {
+        died = format!("killed by {}", signal_of(s));
     }
     Batch { lines, hung, died }
 }
@@ -391,13 +394,32 @@ fn search(o: &Opts, tname: &str, iters: u64) -> (Stats, Option<Finding>) {
     let mut i = 0;
     'outer: while i < iters {
         let n = batch.min(iters - i);
-        let b = run_batch(&exe, tname, o.seed, i, n, o.limit, o.timeout_ms, o.in_flight, &work);
+        let b = run_batch(BatchJob {
+            exe: &exe,
+            tname,
+            seed: o.seed,
+            start: i,
+            count: n,
+            limit: o.limit,
+            timeout_ms: o.timeout_ms,
+            in_flight: o.in_flight,
+            work: &work,
+        });
         for (k, (class, detail)) in b.lines.iter().enumerate() {
             let idx = i + k as u64;
             *counts.entry(class.clone()).or_insert(0) += 1;
             if is_break(class) {
                 let bytes = mutate::input(o.seed, idx, &seeds);
-                let (bin, text) = save_finding(&findings, tname, class, &bytes, detail, o, idx, &cur);
+                let (bin, text) = save_finding(FindingSite {
+                    dir: &findings,
+                    tname,
+                    class,
+                    bytes: &bytes,
+                    detail,
+                    o,
+                    iteration: idx,
+                    current: &cur,
+                });
                 println!(
                     "FINDING {class} at input {idx} ({} bytes, sha256 {}) -> {}",
                     bytes.len(),
@@ -422,7 +444,16 @@ fn search(o: &Opts, tname: &str, iters: u64) -> (Stats, Option<Finding>) {
             };
             *counts.entry(class.clone()).or_insert(0) += 1;
             let bytes = mutate::input(o.seed, idx, &seeds);
-            let (bin, text) = save_finding(&findings, tname, &class, &bytes, &detail, o, idx, &cur);
+            let (bin, text) = save_finding(FindingSite {
+                dir: &findings,
+                tname,
+                class: &class,
+                bytes: &bytes,
+                detail: &detail,
+                o,
+                iteration: idx,
+                current: &cur,
+            });
             println!(
                 "FINDING {class} at input {idx} ({} bytes, sha256 {}) -> {}",
                 bytes.len(),
@@ -441,16 +472,21 @@ fn search(o: &Opts, tname: &str, iters: u64) -> (Stats, Option<Finding>) {
     (Stats { secs, counts }, found)
 }
 
-fn save_finding(
-    dir: &Path,
-    tname: &str,
-    class: &str,
-    bytes: &[u8],
-    detail: &str,
-    o: &Opts,
+/// One finding to write down: what failed, on which bytes, and where the batch's in-flight
+/// copy is so the sidecar can say whether it agrees.
+struct FindingSite<'a> {
+    dir: &'a Path,
+    tname: &'a str,
+    class: &'a str,
+    bytes: &'a [u8],
+    detail: &'a str,
+    o: &'a Opts,
     iteration: u64,
-    current: &Path,
-) -> (PathBuf, PathBuf) {
+    current: &'a Path,
+}
+
+fn save_finding(site: FindingSite<'_>) -> (PathBuf, PathBuf) {
+    let FindingSite { dir, tname, class, bytes, detail, o, iteration, current } = site;
     let h = sha256_hex(bytes);
     let bin = dir.join(format!("{h}.bin"));
     let text = dir.join(format!("{h}.txt"));
