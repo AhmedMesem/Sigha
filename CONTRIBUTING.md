@@ -199,6 +199,43 @@ nobody read: ``Finished `test` profile [unoptimized + debuginfo]``.
 Nothing checks this one: the profile is in the build's own last line, printed for
 free, and reading it is the whole of the rule.
 
+## 9. A number is predicted before it is measured
+
+Write it as though solving an equation, so the result is known before it comes out:
+derive the number, then write the code, then run it and confirm.
+
+A patch whose body reports a number carries both lines:
+
+```
+Predicted: one frame per slice, from the shift moving out of the inner loop
+Measured: every digest moved, and none of them matched
+```
+
+If they differ, the body says which was wrong, the derivation or the code, before
+the patch lands. A patch that reports a measured number nobody predicted is
+refused.
+
+The rule is about the number being predicted, not about the prediction being
+right. A derivation that comes out 1.6x wide and is corrected on the second line
+is the rule working; a measurement with no prediction beside it is the rule not
+applied at all. Read it as "never be wrong" and the predictions stop, which is the
+failure it exists to prevent.
+
+Why two lines are worth it: a lane moved a shift in the HEVC path, predicted it
+would fix the frame, ran it, and every digest moved without matching. That cost a
+minute and settled a question three arguments had not. The same lane had spent
+hours adjusting level arithmetic with no predicted value in hand, and a decoder
+reading a quarter of its input looked plausible the whole time.
+
+- Followed: both lines in the body, and, when they differ, the sentence that says
+  which one was wrong.
+- Skipped: "the decoder reads the whole frame now, tests pass" with nothing
+  predicted, or a prediction quietly replaced by the measured value after the run.
+
+`git log -1 --format=%B | grep -c '^Predicted: '` shows whether the line is
+there. Nothing can tell whether it was written before the run, so the order is
+what a reader takes on trust, and rule 3 is what puts a second person on it.
+
 ## Landing
 
 One lane pushes, and it pushes through the queue:
