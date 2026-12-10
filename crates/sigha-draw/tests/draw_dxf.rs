@@ -6,8 +6,8 @@
 //! README) is the one that keeps the reader honest about where a drawing's geometry
 //! actually lives.
 
-use sigha_base::draw::account::{account, Family};
-use sigha_base::draw::*;
+use sigha_draw::draw::account::{account, Family};
+use sigha_draw::draw::*;
 use sigha_base::unit::{Unit, UpAxis};
 use std::path::PathBuf;
 
@@ -596,8 +596,8 @@ fn layer_index(d: &Drawing, name: &str) -> u16 {
 /// The view every dash test measures through: ten drawing units across eight
 /// hundred device units, so one unit is eighty device units and the pattern the
 /// file states - 0.5 then -0.25 - is 40 device units of ink and 20 of white.
-fn dash_view() -> sigha_base::draw::view::View {
-    sigha_base::draw::view::View::fit(([0.0, 0.0], [10.0, 10.0]), 800.0, 800.0, 0.0)
+fn dash_view() -> sigha_draw::draw::view::View {
+    sigha_draw::draw::view::View::fit(([0.0, 0.0], [10.0, 10.0]), 800.0, 800.0, 0.0)
 }
 
 #[test]

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use sigha_raster::draw::Cmd;
 use super::tree::{Constraints, Ctx, Node, Size, Widget};
-use fileconv::base::draw::{Drawing, aci::Background, view::View};
+use fileconv::draw::{Drawing, aci::Background, view::View};
 
 /// The margin a fitted view leaves around the drawing, in device pixels.
 pub const MARGIN_PX: f64 = 24.0;
@@ -217,7 +217,7 @@ impl Widget for CadPane {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fileconv::base::draw::dxf;
+    use fileconv::draw::dxf;
 
     fn floorplan() -> Drawing {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/draw/floorplan.dxf");

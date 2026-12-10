@@ -599,7 +599,7 @@ mod tests {
     use super::*;
     use crate::draw::dxf;
     use crate::draw::{Block, Color, Entity, Layer, drawing_convention};
-    use crate::unit::Unit;
+    use sigha_base::unit::Unit;
 
     fn floorplan() -> (Drawing, Report) {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/draw/floorplan.dxf");

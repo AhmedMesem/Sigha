@@ -13,7 +13,7 @@
 
 use std::path::Path;
 
-use fileconv::base::draw::{Drawing, Report, aci::Background, view::View};
+use fileconv::draw::{Drawing, Report, aci::Background, view::View};
 use crate::gfx_backend::Backend;
 use fileconv::pix::{Pix, Rgba8};
 use crate::cad::page_commands;
@@ -196,7 +196,7 @@ pub fn write_pdf(drawing: &Drawing, path: &Path, page_w_pt: f32) -> Result<(f32,
     // is a few dozen points instead of a run of quads.
     let mut fills = Vec::new();
     if let Some(face) = text_face() {
-        for (layer, color, contours) in fileconv::text::face::text_contours(&face.font, drawing) {
+        for (layer, color, contours) in fileconv::draw::text::text_contours(&face.font, drawing) {
             let ink = drawing.ink(layer, color, Background::Light);
             // One path per text record, every contour a subpath of it: the winding
             // rule then cancels a counter against the contour around it.
@@ -315,7 +315,7 @@ pub fn loss_table(report: &Report, drawing: &Drawing, page_w_pt: f32) -> String 
     // The partition, not the exception list: every record in one bucket, the total
     // at the top, and the sum printed so a person can check the arithmetic.
     let mut text =
-        fileconv::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text();
+        fileconv::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label)).text();
     text.push_str(&weight_lines(drawing, page_w_pt as f64));
     text.push_str(&linetype_lines(drawing, page_w_pt as f64));
     text.push_str(&format_table(report, drawing, page_w_pt as f64, WEIGHT_RASTER_PX));
@@ -334,9 +334,9 @@ fn format_table(report: &Report, drawing: &Drawing, page_w_pt: f64, px_w: f64) -
     let drawn = drawing.drawn_entities();
     let text_records = drawn
         .iter()
-        .filter(|(_, _, g)| matches!(g, fileconv::base::draw::Geometry::Text { .. } | fileconv::base::draw::Geometry::MText { .. }))
+        .filter(|(_, _, g)| matches!(g, fileconv::draw::Geometry::Text { .. } | fileconv::draw::Geometry::MText { .. }))
         .count();
-    let account = fileconv::base::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label));
+    let account = fileconv::draw::account::account_with_face(drawing, report, text_face().map(|t| t.label));
     let fills = account
         .buckets
         .iter()
@@ -565,7 +565,7 @@ mod tests {
         );
         assert!(first_face(|_| None).is_none(), "no face anywhere is still no face");
     }
-    use fileconv::base::draw::dxf;
+    use fileconv::draw::dxf;
 
     fn floorplan() -> (Drawing, Report) {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/draw/floorplan.dxf");

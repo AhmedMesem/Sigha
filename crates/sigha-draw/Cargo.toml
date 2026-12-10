@@ -1,0 +1,14 @@
+[package]
+name = "sigha-draw"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Drawings for Sigha: the precision formats, their layers, blocks and units, and the geometry a page inks"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }
+
+[dev-dependencies]
+sigha-text = { path = "../sigha-text" }

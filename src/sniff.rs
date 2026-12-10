@@ -97,7 +97,7 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     // A DWG states its format and its release in its first six bytes, so it can
     // be named even though nothing here reads one. Naming it is what makes the
     // refusal a refusal rather than a shrug.
-    if crate::base::draw::dwg::tag(b).is_some() {
+    if crate::draw::dwg::tag(b).is_some() {
         return s("drawing", "DWG", "dwg");
     }
     

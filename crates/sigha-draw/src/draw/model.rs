@@ -11,15 +11,17 @@
 //! What is deliberately not here: rasterisation, page layout, or a colour palette.
 //! A colour is carried as the file stated it (an index or a true colour), because
 //! resolving an index is the renderer's table and the index is the file's own
-//! data. Units are the shared [`crate::unit::Unit`], recorded and never applied.
+//! data. Units are the shared [`sigha_base::unit::Unit`], recorded and never applied.
 //!
 //! Every reader in this module returns the document plus a [`Report`] naming what
 //! it ignored, flattened or assumed, and anything it cannot express is refused by
 //! name through [`Error`], which is the mesh readers' error type reused rather
 //! than copied: a reader's failures are the same four things in every format.
 
-use crate::draw::TextFace;
-use crate::unit::{Convention, Unit, UpAxis};
+use sigha_base::GlyphOutlines;
+
+use crate::draw::text::text_box;
+use sigha_base::unit::{Convention, Unit, UpAxis};
 use std::fmt;
 
 /// A point in the drawing's own plane, in the drawing's own unit.
@@ -103,7 +105,7 @@ impl Place {
     }
 }
 
-pub use crate::mesh::Error;
+pub use sigha_base::mesh::Error;
 
 /// How an entity is coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -779,7 +781,7 @@ impl Drawing {
     /// stroke - and a title block is exactly that. With a face the glyph box is
     /// known, so the bound is what the page will ink. Without one it falls back
     /// to the points, which is the same bound as `drawn_extents`.
-    pub fn drawn_extents_with_face<F: TextFace + ?Sized>(
+    pub fn drawn_extents_with_face<F: GlyphOutlines + ?Sized>(
         &self,
         face: Option<&F>,
     ) -> Option<(Point2, Point2)> {
@@ -799,7 +801,7 @@ impl Drawing {
         for (_, _, g) in self.drawn_entities() {
             let text = matches!(g, Geometry::Text { .. } | Geometry::MText { .. });
             if text
-                && let Some((lo, hi)) = face.text_box(self, &g) {
+                && let Some((lo, hi)) = text_box(face, self, &g) {
                     put(lo, &mut min, &mut max, &mut any);
                     put(hi, &mut min, &mut max, &mut any);
                     continue;
@@ -950,7 +952,7 @@ pub struct Note {
 
 /// How serious a note is. The mesh report's severity, reused: what a warning means
 /// is the same in every reader, and only the codes differ.
-pub use crate::mesh::Level;
+pub use sigha_base::mesh::Level;
 
 /// Note codes that are warnings: something was left out or approximated.
 pub const WARNING_CODES: &[&str] = &[
