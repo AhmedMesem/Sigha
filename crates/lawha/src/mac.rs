@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::input::{CursorKind, Event as InputEvent, Key, MouseButton};
 use super::mac_abi::*;
-use fileconv::msg;
+use crate::msg;
 
 pub struct Pump {
     pub events: Vec<InputEvent>,
