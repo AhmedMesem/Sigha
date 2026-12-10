@@ -7,15 +7,20 @@ First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64:
 ## Run
     cargo test --offline
     cargo run --offline --example prove_double
+    cargo run --offline --example axioms      # the trusted list and what is derived
 
 ## Layout
-- src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one)
+- src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one): the
+  logic rules, the Peano equations that define + and *, and induction
+- src/peano.rs   the theorems built from those rules, and `TRUSTED`, the whole list of
+  what a caller may take without proof
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
 - tests/proofs.rs 6 tests: accepts bound 2^63-1; rejects 2^63, forged numerals, broken chains, missing/wrong/extra-hypothesis certificates, x*x+1
 
 ## Limits
-- Naturals with +, *, <= only. No subtraction, division, signed types, loops, quantifiers or proof search. Proofs are written by hand.
-- Kernel is ~117 lines, reviewed only by its author, not formally verified. Ring axioms are trusted, not checked.
+- Naturals with +, *, <= only. No subtraction, division, signed types, loops or proof search. Proofs are written by hand. `forall` and induction exist; induction is on one named variable at a time, not a general induction schema.
+- Kernel is ~250 lines, reviewed only by its author, not formally verified. Six rules are trusted (`peano::TRUSTED`): the two equations defining +, the two defining *, and `succ_congr`/`succ_lit` for the successor. Everything else said about + and * is a theorem built in `peano`, and `peano::report` rebuilds all of them on every call.
+- `subst` refuses a term that a binder would capture, and `induction` refuses a premise that depends on the induction variable. It refuses; it never renames.
 - Binding to real code is by single-source generics over the `Arith` trait; it does not read arbitrary Rust. Compiler behaviour is assumed to match the u64 reading.
 - Overflow model matches debug-mode panics; release wrapping is not modelled.
 - Equality "result = 2x+1" is checked by differential test (10,006 values), not by a kernel theorem.

@@ -121,11 +121,14 @@ pub fn eval_lit(op: Op, a: u128, c: u128) -> Result<Thm, Error> {
     let lhs = match op { Op::Add => Expr::Lit(a) + Expr::Lit(c), Op::Mul => Expr::Lit(a) * Expr::Lit(c) };
     Ok(mk(vec![], Prop::Eq(lhs, Expr::Lit(r))))
 }
-pub fn zero_le(e: &Expr) -> Thm { mk(vec![], Prop::Le(Expr::Lit(0), e.clone())) }
-// Ring axioms, instantiated.
-pub fn mul_comm(a: &Expr, c: &Expr) -> Thm { mk(vec![], Prop::Eq(a.clone() * c.clone(), c.clone() * a.clone())) }
-pub fn distrib(a: &Expr, c: &Expr, d: &Expr) -> Thm {
-    mk(vec![], Prop::Eq(a.clone() * (c.clone() + d.clone()), a.clone() * c.clone() + a.clone() * d.clone()))
+/// `0 * n = 0`.
+pub fn zero_mul_ax(n: &Expr) -> Thm {
+    mk(vec![], Prop::Eq(Expr::Lit(0) * n.clone(), Expr::Lit(0)))
+}
+
+/// `S(m) * n = n + m * n`.
+pub fn succ_mul_ax(m: &Expr, n: &Expr) -> Thm {
+    mk(vec![], Prop::Eq(Expr::Succ(b(m)) * n.clone(), n.clone() + (m.clone() * n.clone())))
 }
 
 // --- Peano rules -----------------------------------------------------------
