@@ -506,7 +506,7 @@ impl Reader<'_, '_, '_> {
                         if vertical.len() < col + span as usize {
                             vertical.resize(col + span as usize, None);
                         }
-                        for slot in &mut vertical[col..col + span as usize] {
+                        for slot in vertical.iter_mut().skip(col).take(span as usize) {
                             *slot = Some((row, values.len(), span));
                         }
                     }

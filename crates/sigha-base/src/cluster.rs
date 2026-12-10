@@ -72,7 +72,7 @@ pub fn hangul(c: char) -> u8 {
         0x1160..=0x11a7 | 0xd7b0..=0xd7c6 => 2,
         0x11a8..=0x11ff | 0xd7cb..=0xd7fb => 3,
         0xac00..=0xd7a3 => {
-            if (c as u32 - 0xac00) % 28 == 0 {
+            if (c as u32 - 0xac00).is_multiple_of(28) {
                 4
             } else {
                 5
@@ -89,8 +89,9 @@ pub fn is_cluster_start(text: &str, char_off: usize) -> bool {
     if char_off == 0 || char_off >= chars.len() {
         return true;
     }
-    let prev = chars[char_off - 1];
-    let here = chars[char_off];
+    let (Some(&prev), Some(&here)) = (chars.get(char_off - 1), chars.get(char_off)) else {
+        return true;
+    };
     !joins(prev, here, regional_run_before(&chars, char_off))
 }
 
@@ -118,7 +119,7 @@ pub fn cluster_starts(s: &str) -> Vec<usize> {
 fn regional_run_before(chars: &[char], char_off: usize) -> usize {
     let mut n = 0;
     let mut i = char_off;
-    while i > 0 && is_regional(chars[i - 1]) {
+    while i > 0 && chars.get(i - 1).copied().is_some_and(is_regional) {
         n += 1;
         i -= 1;
     }
