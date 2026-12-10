@@ -54,6 +54,24 @@ fn build(dir: &str, out: &str) -> Result<String, String> {
             false => format!("{dir}: no such directory"),
         });
     }
+    // An archive written inside the tree it archives is a file that is listed by
+    // the walk and then changes the tree it came from: the second archive of the
+    // same tree differs from the first because the first is now in it. Refused by
+    // name, before anything is walked or written.
+    let root_real = root.canonicalize().map_err(|e| format!("{dir}: {e}"))?;
+    let out_path = Path::new(out);
+    let out_dir = match out_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    if let Ok(out_real) = out_dir.canonicalize() {
+        if out_real.starts_with(&root_real) {
+            return Err(format!(
+                "{out}: the archive is inside {dir}, the directory it archives, so it would be packed into itself"
+            ));
+        }
+    }
+
     let files = list(root)?;
     let mut zip = ZipWriter::new();
     let mut payload = 0u64;
@@ -181,6 +199,14 @@ mod tests {
         d
     }
 
+    /// An archive path beside the tree rather than in it. An archive inside the
+    /// tree is refused on purpose, so a test that wants an archive written has to
+    /// put it outside.
+    fn outside(d: &Path, name: &str) -> PathBuf {
+        let tag = d.file_name().unwrap().to_string_lossy().to_string();
+        d.with_file_name(format!("{tag}-{name}"))
+    }
+
     #[test]
     fn a_directory_becomes_an_archive_that_reads_back_with_the_same_names() {
         let d = dir("plain");
@@ -188,7 +214,7 @@ mod tests {
         std::fs::write(d.join("sigha.exe"), b"MZ a file, not really an exe").unwrap();
         std::fs::write(d.join("NOTICE"), b"the notices").unwrap();
         std::fs::write(d.join("assets/fonts/a.ttf"), vec![7u8; 5000]).unwrap();
-        let out = d.join("out.zip");
+        let out = outside(&d, "out.zip");
         let text = build(d.to_str().unwrap(), out.to_str().unwrap()).unwrap();
         assert!(text.contains("3 files"), "{text}");
         assert!(text.contains("the reader found the same 3 names"), "{text}");
@@ -200,12 +226,24 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_inside_the_tree_it_archives_is_refused_and_named() {
+        let d = dir("inside");
+        std::fs::write(d.join("a.txt"), b"first").unwrap();
+        let out = d.join("out.zip");
+        let why = build(d.to_str().unwrap(), out.to_str().unwrap()).unwrap_err();
+        assert!(why.contains("inside"), "{why}");
+        assert!(why.contains("out.zip"), "{why}");
+        assert!(!out.exists(), "an archive was written inside the tree it archives");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn the_same_tree_twice_gives_the_same_bytes() {
         let d = dir("twice");
         std::fs::write(d.join("b.txt"), b"second").unwrap();
         std::fs::write(d.join("a.txt"), b"first").unwrap();
-        let one = d.join("one.zip");
-        let two = d.join("two.zip");
+        let one = outside(&d, "one.zip");
+        let two = outside(&d, "two.zip");
         build(d.to_str().unwrap(), one.to_str().unwrap()).unwrap();
         build(d.to_str().unwrap(), two.to_str().unwrap()).unwrap();
         assert_eq!(std::fs::read(&one).unwrap(), std::fs::read(&two).unwrap());
@@ -215,7 +253,7 @@ mod tests {
     #[test]
     fn an_empty_directory_is_refused_rather_than_written_as_an_empty_archive() {
         let d = dir("empty");
-        let out = d.join("out.zip");
+        let out = outside(&d, "out.zip");
         let why = build(d.to_str().unwrap(), out.to_str().unwrap()).unwrap_err();
         assert!(why.contains("nothing to put in an archive"), "{why}");
         assert!(!out.exists(), "an archive was written for a directory with nothing in it");
@@ -227,9 +265,9 @@ mod tests {
         let d = dir("notadir");
         let file = d.join("a.txt");
         std::fs::write(&file, b"x").unwrap();
-        let why = build(file.to_str().unwrap(), d.join("out.zip").to_str().unwrap()).unwrap_err();
+        let why = build(file.to_str().unwrap(), outside(&d, "out.zip").to_str().unwrap()).unwrap_err();
         assert!(why.contains("not a directory"), "{why}");
-        let why = build(d.join("gone").to_str().unwrap(), d.join("out.zip").to_str().unwrap()).unwrap_err();
+        let why = build(d.join("gone").to_str().unwrap(), outside(&d, "out.zip").to_str().unwrap()).unwrap_err();
         assert!(why.contains("no such directory"), "{why}");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -240,7 +278,7 @@ mod tests {
         let d = dir("link");
         std::fs::write(d.join("real.txt"), b"bytes").unwrap();
         std::os::unix::fs::symlink(d.join("real.txt"), d.join("link.txt")).unwrap();
-        let out = d.join("out.zip");
+        let out = outside(&d, "out.zip");
         let why = build(d.to_str().unwrap(), out.to_str().unwrap()).unwrap_err();
         assert!(why.contains("a symbolic link"), "{why}");
         assert!(why.contains("link.txt"), "{why}");
