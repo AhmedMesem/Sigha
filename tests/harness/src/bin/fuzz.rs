@@ -346,6 +346,37 @@ fn r_container(d: &[u8], _: &str) {
     }
 }
 
+/// What a container hands the rest of the app once it has been read: the track
+/// table, the sample ranges pulled back out of the file, and the audio config
+/// built from an esds entry. The AVI labels are read here too, because a fourcc
+/// is four bytes of the file and every one of the 2^32 is a value this build
+/// has an opinion about.
+fn r_container_tracks(d: &[u8], _: &str) {
+    use fileconv::codecs::media::container::{avi, mkv, mp4};
+    let _ = mp4::is_mp4(d);
+    let _ = mkv::is_mkv(d);
+    let _ = mp4::esds(d, 0);
+    if let Ok(tracks) = mp4::tracks(d) {
+        for t in &tracks {
+            let _ = mp4::extract(d, t);
+            let _ = mp4::aac_config(&t.asc);
+        }
+    }
+    let _ = mp4::audio_tracks(d);
+    let _ = mp4::fragmented(d);
+    if let Ok((tracks, _)) = mkv::tracks(d) {
+        for t in &tracks {
+            let _ = mkv::extract(d, t);
+        }
+    }
+    if d.len() >= 8 {
+        let four = [d[0], d[1], d[2], d[3]];
+        let _ = avi::fourcc(four);
+        let _ = avi::video_label(four);
+        let _ = avi::audio_label(u16::from_le_bytes([d[4], d[5]]), u16::from_le_bytes([d[6], d[7]]));
+    }
+}
+
 fn r_audio(d: &[u8], _: &str) {
     use fileconv::codecs::media::audio::{aac, flac, mp3, ogg, vorbis, wav};
     let _ = wav::decode(d);
@@ -580,6 +611,11 @@ fn readers() -> Vec<Reader> {
     let mut containers = seeds_in("fixtures/fetch", &["mp4"]);
     containers.extend(seeds_in("fixtures/fetch/hls", &["ts"]));
     containers.extend(seeds_in("fixtures/colour/small", &["mp4"]));
+    // The Matroska and AVI readers sit in the same reader as the MP4 one, and
+    // they only do anything on bytes that are actually theirs.
+    containers.extend(seeds_in("fixtures/audio", &["mkv", "avi"]));
+    containers.extend(seeds_in("fixtures/video", &["mkv"]));
+    containers.extend(seeds_in("tests/fixtures/p2", &["avi", "mkv"]));
     containers.extend(header_only());
 
     let mut audio = seeds_in("fixtures/audio", &["mp3", "ogg", "flac"]);
@@ -628,7 +664,8 @@ fn readers() -> Vec<Reader> {
         Reader { name: "docx", family: "office", cases: 150, run: Run::File(r_docx), seeds: office },
         Reader { name: "xlsx", family: "office", cases: 120, run: Run::File(r_xlsx), seeds: seeds_in("fixtures/xlsx", &["xlsx"]) },
         Reader { name: "app", family: "documents", cases: 150, run: Run::App, seeds: documents },
-        Reader { name: "container", family: "media", cases: 300, run: Run::Bytes(r_container), seeds: containers },
+        Reader { name: "container", family: "media", cases: 300, run: Run::Bytes(r_container), seeds: containers.clone() },
+        Reader { name: "container_tracks", family: "media", cases: 300, run: Run::Bytes(r_container_tracks), seeds: containers.clone() },
         Reader { name: "audio", family: "media", cases: 120, run: Run::Bytes(r_audio), seeds: audio },
         Reader { name: "tls", family: "tls", cases: 200, run: Run::Bytes(r_tls), seeds: tls },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
