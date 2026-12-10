@@ -1,0 +1,11 @@
+[package]
+name = "sigha-scene"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Scenes for Sigha: the camera, the light, the materials, and the triangles a model is drawn from"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }
