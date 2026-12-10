@@ -14,6 +14,10 @@
 //! checked against the reference implementation's own output rather than against
 //! the writing beside it.
 
+mod write;
+
+pub use write::{write, File};
+
 use sigha_inflate::zlib_inflate;
 
 /// "hsqs", little endian, the first four bytes of every image.
