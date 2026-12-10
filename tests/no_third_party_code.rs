@@ -190,6 +190,11 @@ const FILES_THAT_START_A_PROCESS: &[&str] = &[
     "src/imgconv.rs",
     "src/util.rs",
     "src/wui/pty.rs",
+    // The fuzz harness starts one program and it is a copy of itself: the child
+    // process is the crash isolation, so a panic, a hang or an abort in a reader
+    // kills the child and the run keeps going with the bytes that did it. It is a
+    // development tool, not code that ships.
+    "crates/sigha-fuzz/src/main.rs",
 ];
 
 #[test]
