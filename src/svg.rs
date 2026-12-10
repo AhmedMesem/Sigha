@@ -255,6 +255,17 @@ pub struct Item {
     pub filters: Vec<Filter>,
 }
 
+/// An attribute this reader was given and could not use. The element that
+/// carried it is not drawn from a default: a shape drawn from a value the file
+/// did not supply is present and wrong, and nothing on screen tells it apart
+/// from a correct one. Carries the element and the attribute, never a sentence,
+/// so each language builds its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dropped {
+    pub element: String,
+    pub attribute: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Scene {
     pub width: f32,
@@ -263,6 +274,9 @@ pub struct Scene {
     pub view: Mat,
     pub items: Vec<Item>,
     pub gradients: Vec<Gradient>,
+    /// Elements this read could not draw because an attribute it needed did not
+    /// parse. Empty for a document that gave everything it asked for.
+    pub dropped: Vec<Dropped>,
 }
 
 impl Default for Mat {
@@ -312,7 +326,7 @@ pub fn parse(bytes: &[u8]) -> Result<Scene, String> {
     let mut defs: HashMap<String, El> = HashMap::new();
     collect_defs(&root, &mut defs);
     scene.gradients = gradients_of(&defs);
-    let filters = filters_of(&defs);
+    let filters = filters_of(&defs, &mut scene.dropped);
 
     let (w_attr, h_attr) = (root.attr("width"), root.attr("height"));
     let vb = root.attr("viewBox").and_then(parse_view_box);
@@ -454,7 +468,7 @@ fn blend_mode_of(v: Option<&str>) -> BlendMode {
 /// Every filter definition we can draw, keyed by id. A filter holding a
 /// primitive we do not read is left out entirely, so the shape is drawn as if
 /// it had none.
-fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, FxDef> {
+fn filters_of(defs: &HashMap<String, El>, dropped: &mut Vec<Dropped>) -> HashMap<String, FxDef> {
     let mut out = HashMap::new();
     for (id, el) in defs {
         if el.local() != "filter" {
@@ -484,6 +498,8 @@ fn filters_of(defs: &HashMap<String, El>) -> HashMap<String, FxDef> {
                         nodes.push(FxNode::Matrix { input, m, result: result.clone() });
                     }
                     None => {
+                        let attribute = if c.attr("values").is_some() { "values" } else { "type" };
+                        dropped.push(Dropped { element: c.local().to_string(), attribute: attribute.to_string() });
                         readable = false;
                         break;
                     }
@@ -935,6 +951,17 @@ fn viewport(vb: [f32; 4], w: f32, h: f32, par: Option<&str>) -> Mat {
     Mat([kx, 0.0, 0.0, ky, tx, ty])
 }
 
+/// The attribute a shape element asks to be drawn from, when it carries one and
+/// the shape came out empty. Only these tags draw from a single attribute; the
+/// rest take numbers that default to zero, which is a separate report.
+fn attribute_that_gave_nothing(el: &El) -> Option<&'static str> {
+    match el.local() {
+        "path" if el.attr("d").is_some() => Some("d"),
+        "polyline" | "polygon" if el.attr("points").is_some() => Some("points"),
+        _ => None,
+    }
+}
+
 fn shape_path(el: &El, _w: f32, _h: f32) -> Option<Path> {
     let tag = el.local();
     let path = match tag {
@@ -1000,7 +1027,16 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
     let style = style_of(el, parent);
-    let own = el.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+    let own = match el.attr("transform") {
+        None => Mat::ID,
+        Some(s) => match parse_transform_checked(s) {
+            Some(m) => m,
+            None => {
+                scene.dropped.push(Dropped { element: el.local().to_string(), attribute: "transform".to_string() });
+                return Ok(());
+            }
+        },
+    };
     let ctm = ctm.then(own);
     let mut clips: Vec<Clip> = inherited.to_vec();
     if let Some(c) = clip_of(el, ctm, defs) {
@@ -1044,12 +1080,15 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         }
         _ => {}
     }
-    let Some(path) = shape_path(el, scene.width, scene.height) else {
-        return Ok(());
+    let path = match shape_path(el, scene.width, scene.height) {
+        Some(p) if !p.is_empty() => p,
+        _ => {
+            if let Some(attribute) = attribute_that_gave_nothing(el) {
+                scene.dropped.push(Dropped { element: el.local().to_string(), attribute: attribute.to_string() });
+            }
+            return Ok(());
+        }
     };
-    if path.is_empty() {
-        return Ok(());
-    }
     let stroke = style.stroke.clone().map(|paint| Stroke {
         paint,
         width: style.stroke_width,
@@ -1361,6 +1400,14 @@ fn split_unit(s: &str) -> (&str, &str) {
 }
 
 pub fn parse_transform(s: &str) -> Mat {
+    parse_transform_checked(s).unwrap_or(Mat::ID)
+}
+
+/// The matrix a transform list asks for, or None when a function in it does not
+/// carry the arguments it needs. A list that cannot be read is not the same as
+/// no transform at all: drawing the element at the identity puts it where the
+/// file did not ask for, and nothing on screen says so.
+fn parse_transform_checked(s: &str) -> Option<Mat> {
     let mut m = Mat::ID;
     let bytes = s.as_bytes();
     let mut i = 0;
@@ -1388,6 +1435,14 @@ pub fn parse_transform(s: &str) -> Mat {
                 j += 1;
             }
             let args = s.get(i + 1..j).map(numbers).unwrap_or_default();
+            let wanted = match name {
+                "matrix" => 6,
+                "translate" | "scale" | "rotate" | "skewX" | "skewY" => 1,
+                _ => 0,
+            };
+            if args.len() < wanted {
+                return None;
+            }
             let a = |k: usize| args.get(k).copied().unwrap_or(0.0);
             m = m.then(match name {
                 "translate" => Mat::translate(a(0), if args.len() > 1 { a(1) } else { 0.0 }),
@@ -1409,7 +1464,7 @@ pub fn parse_transform(s: &str) -> Mat {
             i += 1;
         }
     }
-    m
+    Some(m)
 }
 
 pub fn parse_path(d: &str) -> Path {
@@ -1755,6 +1810,53 @@ mod tests {
         assert_eq!(p.segs.get(1), Some(&Seg::Line(15.0, 10.0)));
     }
 
+    /// The four attributes an empty default used to swallow: a path's d, a
+    /// polygon's points, a transform's arguments and a colour matrix's values.
+    /// Each one is reported with the element it came from, and the element it
+    /// belonged to is not drawn: a shape drawn from a value the file did not
+    /// supply is present and wrong, and nothing on screen tells it apart from a
+    /// correct one.
+    #[test]
+    fn an_attribute_that_does_not_parse_is_reported_and_its_shape_is_not_drawn() {
+        let doc = concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">",
+            "<defs><filter id=\"f\"><feColorMatrix type=\"matrix\" values=\"1 0 0\"/></filter></defs>",
+            "<path d=\"nonsense\" fill=\"#000000\"/>",
+            "<polygon points=\"\" fill=\"#000000\"/>",
+            "<rect x=\"0\" y=\"0\" width=\"4\" height=\"4\" transform=\"scale()\" fill=\"#000000\"/>",
+            "<rect x=\"1\" y=\"1\" width=\"2\" height=\"2\" filter=\"url(#f)\" fill=\"#000000\"/>",
+            "</svg>"
+        );
+        let scene = parse(doc.as_bytes()).expect("the document parses");
+        let got: Vec<(&str, &str)> = scene.dropped.iter().map(|d| (d.element.as_str(), d.attribute.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![("feColorMatrix", "values"), ("path", "d"), ("polygon", "points"), ("rect", "transform")],
+            "every unusable attribute is named with its element, got {got:?}"
+        );
+        // The three shapes are gone. The fourth rect is still drawn, because a
+        // filter that could not be read is not the shape's attribute: it draws
+        // unfiltered, which is a picture the file did not ask for either, and it
+        // is reported above so the reader is told.
+        assert_eq!(scene.items.len(), 1, "three of the four shapes are not drawn, got {:?}", scene.items.len());
+    }
+
+    /// A document that gives every attribute it is asked for reports nothing,
+    /// so the report cannot pass by reporting everything.
+    #[test]
+    fn a_document_that_parses_reports_nothing() {
+        let doc = concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">",
+            "<path d=\"M0 0 L4 4\" fill=\"#000000\"/>",
+            "<polygon points=\"0,0 4,0 4,4\" fill=\"#000000\"/>",
+            "<rect x=\"0\" y=\"0\" width=\"4\" height=\"4\" transform=\"translate(1,2) scale(2)\" fill=\"#000000\"/>",
+            "</svg>"
+        );
+        let scene = parse(doc.as_bytes()).expect("the document parses");
+        assert!(scene.dropped.is_empty(), "nothing is reported, got {:?}", scene.dropped);
+        assert_eq!(scene.items.len(), 3, "all three shapes are drawn");
+    }
+
     #[test]
     fn a_transform_list_becomes_one_matrix() {
         let m = parse_transform("translate(10,20) scale(2)");
@@ -1814,7 +1916,7 @@ mod tests {
         let root = xml::parse(src).expect("the fixture parses");
         let mut defs = HashMap::new();
         collect_defs(&root, &mut defs);
-        let g = filters_of(&defs);
+        let g = filters_of(&defs, &mut Vec::new());
         let f = g.get("f").expect("the filter is a graph");
         assert_eq!(f.nodes.len(), 3, "three primitives, three nodes, got {:?}", f.nodes);
         match &f.nodes[0] {
