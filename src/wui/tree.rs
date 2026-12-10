@@ -333,8 +333,13 @@ impl Widget for Text {
         let cap = self.max_w.unwrap_or(f32::INFINITY).min(c.max_w);
         
         let w = if w > cap {
+            // The fitted string is measured at the size it is drawn at. For
+            // Arabic that is px_eff, which the floor has already raised: taking
+            // its width at the size the widget was asked for made the box
+            // narrower than the line, and the clip that believed the box cut the
+            // end of the line off.
             let fitted = self.fitted(ctx, cap);
-            ctx.engine.measure(&fitted, self.dir, self.px, ctx.scale).0
+            ctx.engine.measure(&fitted, self.dir, self.px_eff(), ctx.scale).0
         } else {
             w
         };
@@ -3160,6 +3165,48 @@ mod fit_tests {
             clip: None,
         };
         fit_text_side(&mut ctx, text, 14.0, dir, max_w, EllipsisSide::End)
+    }
+
+    /// A fitted line is drawn at the size the widget ends up using, which for
+    /// Arabic is not the size it was asked for: text_px raises it to the floor
+    /// that keeps the script legible. The width the layout hands back has to be
+    /// the width of the string at the size it is drawn at, or the line is drawn
+    /// wider than the box that was measured for it and the end of it is cut off
+    /// by the clip that believed the measurement.
+    #[test]
+    fn a_fitted_arabic_line_is_measured_at_the_size_it_is_drawn_at() {
+        let mut e = engine();
+        let mut sink = Sink;
+        let mut ctx = Ctx {
+            engine: &mut e,
+            sink: &mut sink,
+            scale: 1.0,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        // Asked for at 13, floored up to 16 by the script. The gap between the
+        // two is what makes this test able to fail at all, and 13 is above the
+        // 12 floor the size audit enforces, so the literal is not a defect of
+        // its own.
+        let t = Text::new(ARABIC_NAME, 13.0, [0, 0, 0]);
+        let drawn = t.px_eff();
+        assert!(
+            drawn > t.px,
+            "the floor did not raise the size, so measuring at the asked-for size would be right: {drawn} vs {}",
+            t.px
+        );
+        let cap = 90.0f32;
+        let fitted = t.fitted(&mut ctx, cap);
+        assert!(fitted.len() < t.text.len(), "the line was not fitted at {cap}, so nothing was measured twice");
+        let at_drawn = ctx.engine.measure(&fitted, t.dir, drawn, ctx.scale).0;
+        let at_asked = ctx.engine.measure(&fitted, t.dir, t.px, ctx.scale).0;
+        let node = t.layout(&mut ctx, Constraints { max_w: cap, max_h: 100.0 });
+        assert_eq!(
+            node.size.w, at_drawn,
+            "the fitted line is drawn at {drawn}px and its width was taken at {}px: the box is {at_asked} wide and the line is {at_drawn}",
+            t.px
+        );
     }
 
     const ARABIC_NAME: &str = "\u{062a}\u{0642}\u{0631}\u{064a}\u{0631}-\u{0627}\u{0644}\u{0633}\u{0646}\u{0629}-\u{0627}\u{0644}\u{0645}\u{0627}\u{0644}\u{064a}\u{0629}-\u{0627}\u{0644}\u{0637}\u{0648}\u{064a}\u{0644}\u{0629}.docx";
