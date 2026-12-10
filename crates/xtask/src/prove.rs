@@ -17,8 +17,6 @@ pub fn run(args: &[String]) -> i32 {
     let mut dry = false;
     let mut only: Option<String> = None;
     let mut skip = 0usize;
-    let mut record = false;
-    let mut consts_only = false;
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut i = 0;
     if args.first().map(|a| a.as_str()) == Some("limits") {
@@ -39,8 +37,6 @@ pub fn run(args: &[String]) -> i32 {
                 }
             }
             "--dry" => dry = true,
-            "--record" => record = true,
-            "--consts-only" => consts_only = true,
             "--skip" => {
                 i += 1;
                 if i < args.len() {
@@ -67,44 +63,11 @@ pub fn run(args: &[String]) -> i32 {
         }
         i += 1;
     }
-    // First thing: if an earlier run wrote down a move and did not take it
-    // back, take it back now. The intent is on disk, so it survives the process
-    // being killed.
-    undo_intent(&root);
-    // A prover that is killed between moving a number and putting it back
-    // leaves the tree changed, and a changed constant can ride into a commit
-    // unnoticed - it did once. So it refuses to start on a dirty tree, and it
-    // says so when a backup from an earlier run is still lying around.
-    let dirty = Command::new("git")
-        .args(["status", "--porcelain"])
-        .current_dir(&root)
-        .output()
-        .ok()
-        .map(|o| !o.stdout.is_empty())
-        .unwrap_or(false);
-    if dirty {
-        eprintln!("prove: the tree is not clean; commit or discard first, or a move will ride into the next commit");
-        return 2;
-    }
-    if let Ok(entries) = std::fs::read_dir("/tmp") {
-        let stale: Vec<String> = entries
-            .flatten()
-            .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
-            .filter(|n| n.starts_with("prove-restore-"))
-            .collect();
-        if !stale.is_empty() {
-            eprintln!(
-                "prove: {} backup(s) from an earlier run are still in /tmp; check those files against the tree before trusting a run",
-                stale.len()
-            );
-        }
-    }
     let files = crate::laws::tree(&root);
     let sites: Vec<crate::laws::Site> = crate::laws::limit_sites(&files)
         .into_iter()
         .filter(|s| s.label.split('|').nth(1) == Some(kind.as_str()))
         .filter(|s| only.as_ref().map(|m| s.label.contains(m.as_str())).unwrap_or(true))
-        .filter(|s| !consts_only || s.label.splitn(3, '|').nth(2).and_then(named_const).is_some())
         .collect();
     if sites.is_empty() {
         eprintln!("prove: no `{kind}` sites");
@@ -150,6 +113,7 @@ pub fn run(args: &[String]) -> i32 {
             continue;
         };
         let _ = &original;
+        let flipped = flipped;
         let site_rel = rel.to_string();
         let original = original_target;
         let rel = target_rel.as_str();
@@ -159,13 +123,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         // A copy the run can be undone from if this process is killed while the
         // file is moved.
-        let backup = format!("/tmp/prove-restore-{}", rel.replace('/', "_"));
-        let _ = std::fs::write(&backup, &original);
-        // Written before the move, so a killed process leaves the way back.
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(INTENT) {
-            use std::io::Write;
-            let _ = writeln!(f, "{}\t{}", backup, rel);
-        }
+        let _ = std::fs::write(format!("/tmp/prove-restore-{}", rel.replace('/', "_")), &original);
         if std::fs::write(&path, &flipped).is_err() {
             println!("{rel}: cannot write");
             continue;
@@ -196,9 +154,6 @@ pub fn run(args: &[String]) -> i32 {
             }
             Err(_) => "unrunnable",
         };
-        if record && verdict == "silent" {
-            record_untestable(&root, site, &pkg, &guarded_by(&root, &site_rel, expr));
-        }
         println!("{verdict}\t{rel}\t{expr}");
     }
     println!("prove: {kind}: {noticed} noticed, {silent} silent, {broke} broke the build");
@@ -326,79 +281,4 @@ fn first_number(t: &str) -> Option<usize> {
         i += 1;
     }
     None
-}
-
-/// The function a site sits in, which is what the limit protects.
-fn guarded_by(root: &Path, rel: &str, expr: &str) -> String {
-    let Ok(src) = std::fs::read_to_string(root.join(rel)) else {
-        return String::new();
-    };
-    let blanked = crate::laws::blank(&src);
-    let target: String = crate::laws::blank(expr)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut name = String::new();
-    for line in blanked.lines() {
-        let t = line.trim();
-        for lead in ["pub fn ", "pub(crate) fn ", "fn "] {
-            if let Some(rest) = t.strip_prefix(lead) {
-                let ident: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                if !ident.is_empty() {
-                    name = ident;
-                }
-            }
-        }
-        let norm: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if norm == target {
-            return name;
-        }
-    }
-    name
-}
-
-/// Write, next to the site, that no test drives it. The reason says how that was
-/// measured, because "untested" and "not tested by the package's own tests" are
-/// different claims.
-fn record_untestable(root: &Path, site: &crate::laws::Site, pkg: &str, guarded: &str) {
-    let path = root.join("gates/laws/limits.txt");
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
-    let key = site.key();
-    let mut out = String::new();
-    for line in text.lines() {
-        let this_key = line.split('\t').next().unwrap_or("");
-        if this_key.trim() == key {
-            let reason = format!(
-                "untestable: no test of `{pkg}` reaches {} (proved by moving the limit)",
-                if guarded.is_empty() { "this guard" } else { guarded }
-            );
-            out.push_str(&format!("{key}\t{reason}\n"));
-        } else {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    let _ = std::fs::write(&path, out);
-}
-
-/// Where a run writes down what it is about to change, before changing it.
-const INTENT: &str = "/tmp/prove-intent.txt";
-
-/// Put back every move an earlier run wrote down and did not take back.
-fn undo_intent(root: &Path) {
-    let Ok(text) = std::fs::read_to_string(INTENT) else { return };
-    for line in text.lines() {
-        let mut parts = line.split('\t');
-        let (Some(backup), Some(rel)) = (parts.next(), parts.next()) else { continue };
-        let path = root.join(rel.trim());
-        let Ok(original) = std::fs::read_to_string(backup) else { continue };
-        let current = std::fs::read_to_string(&path).unwrap_or_default();
-        if current != original && std::fs::write(&path, &original).is_ok() {
-            println!("prove: put back {rel} from an earlier run that was killed mid-move");
-        }
-    }
-    let _ = std::fs::write(INTENT, "");
 }

@@ -101,7 +101,7 @@ impl LawResult {
 
 /// Comments and string or character literals become spaces, so a `<<` inside a
 /// doc comment is not a shift. Length is preserved, so line numbers survive.
-fn blank(src: &str) -> String {
+pub fn blank(src: &str) -> String {
     let b: Vec<char> = src.chars().collect();
     let mut out = b.clone();
     let n = b.len();
@@ -854,7 +854,7 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     names.dedup();
     let mut out = Vec::new();
     for (rel, src) in files {
-        if rel.starts_with("examples/") || is_test_only_file(rel, src) {
+        if rel.starts_with("examples/") || rel == "crates/lawha/src/audit.rs" || is_test_only_file(rel, src) {
             continue;
         }
         let b = blank(src);
@@ -898,6 +898,11 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     out
 }
 
+/// `crates/lawha/src/audit.rs` walks the interface's own sources and counts what
+/// it found: its numbers are an inventory of sentences and capabilities, not
+/// limits on what the tool accepts. The rest of lawha is shipped code and stays
+/// in scope.
+///
 /// A file that exists only to hold tests: `route_tests.rs`, or a module that
 /// opens with `#![cfg(test)]`. Its asserts are about the code, not limits on
 /// what the tool accepts, so it is out of scope the same way `tests/` is.
@@ -939,6 +944,11 @@ fn has_big_number(t: &str) -> bool {
         }
     }
     digits >= 3 || (digits > 0 && group_underscore)
+}
+
+/// The tree the laws read, for a caller that needs the same file list.
+pub fn tree(root: &Path) -> Vec<(String, String)> {
+    tree_files(root)
 }
 
 pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
