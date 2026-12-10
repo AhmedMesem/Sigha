@@ -201,8 +201,32 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         budget,
         Expr::var("kp2"),
     ));
+    let (w16, a16) = (Expr::var("w"), Expr::var("A"));
+    let (u16, d16) = (Expr::var("u"), Expr::var("d"));
+    let h16 = assume(Prop::Ceil(
+        w16.clone(),
+        Expr::lit(16),
+        a16.clone(),
+        Expr::lit(15),
+        u16,
+        d16,
+    ));
+    let (ca, cc) = (Expr::var("a"), Expr::var("c"));
+    let (u2, d2) = (Expr::var("u2"), Expr::var("d2"));
+    let h2 = assume(Prop::Ceil(
+        ca.clone(),
+        Expr::lit(2),
+        cc.clone(),
+        Expr::lit(1),
+        u2,
+        d2,
+    ));
     Ok(vec![
         ("le_add_right", le_add_right(&x, &Expr::var("c"))?),
+        ("aligned16_stride", ceil_up(&h16)?),
+        ("aligned16_least", ceil_down(&h16)?),
+        ("ceil_two_costs_one", ceil_down(&h2)?),
+        ("ceil_two_covers", ceil_up(&h2)?),
         ("mul_one", mul_one(&x)?),
         ("mul_le_right", mul_le_right(&h, &Expr::var("c"))?),
         (
