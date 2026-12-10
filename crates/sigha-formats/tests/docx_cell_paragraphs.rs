@@ -80,3 +80,65 @@ fn a_nested_table_is_counted_and_named_once() {
         parsed.warnings
     );
 }
+
+/// One cell whose paragraph sits inside a tracked insertion, and one paragraph
+/// outside it.
+const INS_IN_CELL: &str = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:ins w:id="1" w:author="a"><w:p><w:r><w:t>tracked insert</w:t></w:r></w:p></w:ins><w:p><w:r><w:t>kept</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+
+/// One cell whose only paragraph is inside a data-bound element, and one whose
+/// only paragraph is inside a smart tag.
+const CUSTOM_XML_IN_CELL: &str = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:customXml><w:p><w:r><w:t>data bound</w:t></w:r></w:p></w:customXml></w:tc></w:tr></w:tbl>"#;
+const SMART_TAG_IN_CELL: &str = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:smartTag><w:p><w:r><w:t>tagged</w:t></w:r></w:p></w:smartTag></w:tc></w:tr></w:tbl>"#;
+
+/// One cell whose paragraph was moved in from elsewhere, which is current text.
+const MOVED_IN_CELL: &str = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:moveTo w:id="2" w:author="a"><w:p><w:r><w:t>moved in</w:t></w:r></w:p></w:moveTo></w:tc></w:tr></w:tbl>"#;
+
+/// One cell holding a tracked deletion next to a paragraph that stays.
+const DELETED_IN_CELL: &str = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:del w:id="3" w:author="a"><w:p><w:r><w:delText>cut</w:delText></w:r></w:p></w:del><w:p><w:r><w:t>kept</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+
+fn first_cell_text(body: &str) -> String {
+    let parsed = read(&docx_with(body));
+    parsed
+        .doc
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            sigha_base::model::Block::Table { header, rows, .. } => {
+                header.as_ref().and_then(|h| h.first()).or_else(|| rows.first().and_then(|r| r.first()))
+            }
+            _ => None,
+        })
+        .map(|c| c.text.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_tracked_insertion_in_a_cell_is_read() {
+    let text = first_cell_text(INS_IN_CELL);
+    assert_eq!(
+        text, "tracked insert\nkept",
+        "the cell lost the paragraphs a reviewer inserted: {text:?}"
+    );
+}
+
+#[test]
+fn a_wrapper_around_a_cell_paragraph_is_read_through() {
+    assert_eq!(first_cell_text(CUSTOM_XML_IN_CELL), "data bound", "a data-bound paragraph was dropped");
+    assert_eq!(first_cell_text(SMART_TAG_IN_CELL), "tagged", "a smart-tagged paragraph was dropped");
+}
+
+#[test]
+fn a_moved_block_in_a_cell_is_read() {
+    let text = first_cell_text(MOVED_IN_CELL);
+    assert_eq!(text, "moved in", "text moved into a cell is current text and was dropped: {text:?}");
+}
+
+#[test]
+fn a_tracked_deletion_in_a_cell_does_not_come_back() {
+    // The recursion that reads a cell through its wrappers must not read it
+    // through this one: deleted text is text the document no longer has, and
+    // resurrecting it would be a worse fault than the drop this fixes.
+    let text = first_cell_text(DELETED_IN_CELL);
+    assert_eq!(text, "kept", "a tracked deletion came back into the cell: {text:?}");
+    assert!(!text.contains("cut"), "the deleted run was read: {text:?}");
+}

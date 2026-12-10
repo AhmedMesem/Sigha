@@ -825,6 +825,18 @@ fn table_rows(tbl: &El) -> Vec<&El> {
 fn cell_text(cell: &El) -> (String, u32) {
     let mut parts: Vec<String> = Vec::new();
     let mut nested = 0u32;
+    cell_text_into(cell, &mut parts, &mut nested);
+    (parts.join("\n"), nested)
+}
+
+/// A cell's children are mostly paragraphs, but a producer may wrap them: a
+/// tracked insertion, a content control, a data-bound element, a moved block.
+/// A wrapper is read through rather than skipped, because a cell that loses the
+/// paragraphs inside one comes back blank and the table still looks complete.
+/// A tracked deletion is the one wrapper that stays skipped: that text is text
+/// the document no longer has, and reading it back would put deleted words in
+/// the output.
+fn cell_text_into(cell: &El, parts: &mut Vec<String>, nested: &mut u32) {
     for c in cell.elements() {
         match c.local() {
             "p" => {
@@ -844,24 +856,29 @@ fn cell_text(cell: &El) -> (String, u32) {
                         .collect();
                     if !cells.is_empty() {
                         parts.push(cells.join(" "));
-                        nested += 1;
+                        *nested += 1;
                     }
                 }
             }
             "sdt" => {
                 if let Some(content) = c.child("sdtContent") {
-                    let (t, n) = cell_text(content);
-                    nested += n;
-                    if !t.is_empty() {
-                        parts.push(t);
-                    }
+                    cell_text_into(content, parts, nested);
                 }
             }
-            _ => {}
+            // Tracked deletions and the source half of a move.
+            "del" | "moveFrom" => {}
+            // Properties and markers carry no text.
+            "tcPr" | "bookmarkStart" | "bookmarkEnd" | "commentRangeStart" | "commentRangeEnd"
+            | "proofErr" => {}
+            // An imported part holds text this reader does not read; naming it
+            // is the reporting change, not this one.
+            "altChunk" => {}
+            // Any other wrapper: read what it wraps.
+            _ => cell_text_into(c, parts, nested),
         }
     }
-    (parts.join("\n"), nested)
 }
+
 
 fn text_of_element(e: &El, s: &mut String) {
     for c in e.elements() {
