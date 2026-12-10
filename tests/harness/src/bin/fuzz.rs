@@ -380,6 +380,41 @@ fn r_video(d: &[u8], _: &str) {
     let _ = hevc::probe(d);
 }
 
+/// The MPEG-4 Part 2 reader: a layer header that declares the picture size, a
+/// VOP header, and the picture that follows. The container reader was covered
+/// and this one was not, which is where a header of 94 bytes asking for a
+/// 96 MiB picture went unnoticed: the only thing that came back for it was the
+/// entropy decoder failing on the first macroblock, after the allocation.
+fn r_mpeg4(d: &[u8], _: &str) {
+    use fileconv::codecs::media::video::{mpeg4, mpeg4_decode};
+    let Ok(vol) = mpeg4::parse_vol(d) else { return };
+    let Ok(header) = mpeg4::parse_vop(d, &vol) else { return };
+    // A picture that fits is allocated in full on every case, and the case count
+    // is fixed so the gate takes the same work on every machine. The sizes worth
+    // a case are the ones the seeds below declare, and the ceiling itself is
+    // pinned by its own witness rather than by a count of cases here.
+    let (pw, ph) = mpeg4_decode::plane_dims(vol.width, vol.height);
+    if pw.saturating_mul(ph) * 3 / 2 > 1 << 20 {
+        return;
+    }
+    match header.kind {
+        mpeg4::VopType::I => {
+            let _ = mpeg4_decode::decode_intra(d, &vol);
+        }
+        mpeg4::VopType::P => {
+            let prev = mpeg4_decode::Frame {
+                width: vol.width,
+                height: vol.height,
+                y: vec![0; pw * ph],
+                u: vec![128; pw * ph / 4],
+                v: vec![128; pw * ph / 4],
+            };
+            let _ = mpeg4_decode::decode_p(&prev, d, &vol);
+        }
+        _ => {}
+    }
+}
+
 /// The parsers behind `--get`: a URL, an international host name, and the two
 /// playlist formats a stream is described by. All text a server chose.
 fn r_net(d: &[u8], _: &str) {
@@ -533,6 +568,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
+        Reader { name: "mpeg4", family: "video", cases: 150, run: Run::Bytes(r_mpeg4), seeds: mpeg4_seeds() },
         Reader { name: "net", family: "net", cases: 200, run: Run::Bytes(r_net), seeds: net_seeds() },
         Reader { name: "model", family: "ocr", cases: 120, run: Run::File(r_model), seeds: model_seeds() },
         Reader { name: "mesh3d", family: "mesh", cases: 150, run: Run::Bytes(r_mesh3d), seeds: mesh3d_seeds() },
@@ -641,6 +677,94 @@ fn video_seeds() -> Vec<Seed> {
     hevc.resize(64, 0x5A);
     out.push(Seed { name: "hevc.nal".into(), ext: "hevc", bytes: hevc });
     out
+}
+
+struct Mpeg4Bits {
+    out: Vec<u8>,
+    bit: usize,
+}
+
+impl Mpeg4Bits {
+    fn new() -> Mpeg4Bits {
+        Mpeg4Bits { out: Vec::new(), bit: 0 }
+    }
+    fn u(&mut self, n: u32, v: u32) {
+        for i in (0..n).rev() {
+            let b = ((v >> i) & 1) as u8;
+            if self.bit % 8 == 0 {
+                self.out.push(0);
+            }
+            let last = self.out.len() - 1;
+            self.out[last] |= b << (7 - (self.bit % 8));
+            self.bit += 1;
+        }
+    }
+    fn marker(&mut self) {
+        self.u(1, 1);
+    }
+}
+
+/// A layer header that declares the size, and one VOP whose body is zeros: the
+/// smallest stream the reader accepts, so a mutation of one field is a mutation
+/// of that field and not of a body that was already wrong.
+fn mpeg4_stream(width: u32, height: u32, predicted: bool) -> Vec<u8> {
+    let mut v = vec![0x00, 0x00, 0x01, 0xB0, 0x01];
+    v.extend_from_slice(&[0x00, 0x00, 0x01, 0x00]);
+    let mut b = Mpeg4Bits::new();
+    b.u(32, 0x120);
+    b.u(1, 0);
+    b.u(8, 1);
+    b.u(1, 0);
+    b.u(4, 1);
+    b.u(1, 0);
+    b.u(2, 0);
+    b.marker();
+    b.u(16, 30);
+    b.marker();
+    b.u(1, 0);
+    b.marker();
+    b.u(13, width);
+    b.marker();
+    b.u(13, height);
+    b.marker();
+    b.u(1, 0);
+    b.u(1, 1);
+    b.u(1, 0);
+    b.u(1, 0);
+    b.u(1, 0);
+    b.u(1, 1);
+    b.u(1, 1);
+    b.u(1, 0);
+    b.u(1, 0);
+    v.extend_from_slice(&b.out);
+
+    v.extend_from_slice(&[0x00, 0x00, 0x01, 0xB6]);
+    let mut b = Mpeg4Bits::new();
+    b.u(2, if predicted { 1 } else { 0 });
+    b.u(1, 0);
+    b.marker();
+    b.u(5, 0);
+    b.marker();
+    b.u(1, 1);
+    b.u(3, 0);
+    b.u(5, 2);
+    v.extend_from_slice(&b.out);
+    v.extend_from_slice(&[0u8; 64]);
+    v
+}
+
+fn mpeg4_seeds() -> Vec<Seed> {
+    vec![
+        Seed { name: "p2-64x64-i.m4v".into(), ext: "m4v", bytes: mpeg4_stream(64, 64, false) },
+        Seed { name: "p2-64x64-p.m4v".into(), ext: "m4v", bytes: mpeg4_stream(64, 64, true) },
+        Seed { name: "p2-16x16-i.m4v".into(), ext: "m4v", bytes: mpeg4_stream(16, 16, false) },
+        // Odd sides, where the chroma arithmetic has to round up, and a size
+        // that is not a whole number of macroblocks.
+        Seed { name: "p2-odd-i.m4v".into(), ext: "m4v", bytes: mpeg4_stream(17, 33, false) },
+        // The largest width and height 13 bits carry: 94 bytes that declare a
+        // 96 MiB picture.
+        Seed { name: "p2-max-i.m4v".into(), ext: "m4v", bytes: mpeg4_stream(8191, 8191, false) },
+    ]
 }
 
 fn net_seeds() -> Vec<Seed> {
