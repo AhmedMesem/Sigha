@@ -25,7 +25,16 @@ pub fn to_rtf(doc: &Doc) -> Vec<u8> {
             esc_into(&mut out, title);
             out.push_str("\\b0\\par\n");
         }
+    let mut last_was_table = false;
     for block in &doc.blocks {
+        let is_table = matches!(block, Block::Table { .. });
+        // Two tables written back to back read as one table, because nothing
+        // between them says where the first one ended. An empty paragraph is
+        // that boundary, and it is what the source documents have.
+        if is_table && last_was_table {
+            out.push_str("\\pard\\plain\\fs24 \\par\n");
+        }
+        last_was_table = is_table;
         block_rtf(&mut out, block);
     }
     out.push_str("}\n");
@@ -131,32 +140,29 @@ fn inlines_rtf(out: &mut String, inlines: &[Inline]) {
 }
 
 fn table_rtf(out: &mut String, header: Option<&[Cell]>, rows: &[Vec<Cell>], rtl: bool) {
-    let columns = header
-        .map(|h| h.len())
-        .unwrap_or(0)
-        .max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
-    if columns == 0 {
-        return;
-    }
-    
-    let width = 9360 / columns as i32;
+    // A row is written with the cells it has. RTF gives every row its own
+    // \\trowd and its own cell edges, so padding a short row out to the widest
+    // row in the table invents cells the document never had: 40 cells came back
+    // as 58 that way.
     let rtl_row = if rtl { "\\rtlrow" } else { "" };
     let row = |out: &mut String, cells: &[Cell], bold: bool| {
+        let columns = cells.len();
+        if columns == 0 {
+            return;
+        }
+        let width = 9360 / columns as i32;
         out.push_str("\\trowd\\trgaph108\\trleft0");
         out.push_str(rtl_row);
         for c in 1..=columns {
             out.push_str(&format!("\\cellx{}", width * c as i32));
         }
         out.push('\n');
-        for c in 0..columns {
+        for cell in cells {
             out.push_str("\\pard\\intbl\\plain\\fs24 ");
             if bold {
                 out.push_str("\\b ");
             }
-            match cells.get(c) {
-                Some(cell) => esc_into(out, &cell.text),
-                None => {}
-            }
+            esc_into(out, &cell.text);
             if bold {
                 out.push_str("\\b0 ");
             }

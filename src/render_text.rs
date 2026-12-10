@@ -11,6 +11,18 @@ fn names_as_headings(doc: &Doc) -> bool {
     doc.blocks.iter().filter(|b| matches!(b, Block::Table { name: Some(_), .. })).count() > 1
 }
 
+/// True when the document already says this name in a heading of its own, as a
+/// workbook does for every sheet. Saying it again above the table would put the
+/// same line twice in the reader's face.
+fn name_already_a_heading(doc: &Doc, name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty()
+        && doc
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Heading(_, i) if text_of(i).trim() == n))
+}
+
 pub fn to_txt(doc: &Doc) -> String {
     let mut out = String::new();
     if let Some(t) = doc.title.as_ref().filter(|_| !title_is_duplicate(doc)) {
@@ -60,7 +72,10 @@ pub fn to_txt(doc: &Doc) -> String {
                 out.push('\n');
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(n.trim());
                     out.push_str("\n\n");
                 }
@@ -143,7 +158,10 @@ pub fn to_md(doc: &Doc) -> String {
                 out.push_str("\n\n");
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(&format!("## {}\n\n", n.trim()));
                 }
                 let cols = header
@@ -152,18 +170,25 @@ pub fn to_md(doc: &Doc) -> String {
                     .unwrap_or_else(|| rows.iter().map(|r| r.len()).max().unwrap_or(1))
                     .max(1);
                 
-                out.push_str("| ");
-                for c in 0..cols {
-                    let cell = header.as_ref().and_then(|h| h.get(c)).map(|s| s.text.as_str()).unwrap_or("");
-                    out.push_str(&esc_cell(cell));
-                    out.push_str(" | ");
+                // A sheet has no header row of its own, and inventing one
+                // says something about the data that the file never said. With
+                // no header the rows are written as they are, no separator
+                // row above them.
+                if header.is_some() {
+                    out.push_str("| ");
+                    for c in 0..cols {
+                        let cell =
+                            header.as_ref().and_then(|h| h.get(c)).map(|s| s.text.as_str()).unwrap_or("");
+                        out.push_str(&esc_cell(cell));
+                        out.push_str(" | ");
+                    }
+                    out.push('\n');
+                    out.push('|');
+                    for _ in 0..cols {
+                        out.push_str(" --- |");
+                    }
+                    out.push('\n');
                 }
-                out.push('\n');
-                out.push('|');
-                for _ in 0..cols {
-                    out.push_str(" --- |");
-                }
-                out.push('\n');
                 for r in rows {
                     out.push_str("| ");
                     for c in 0..cols {
@@ -277,7 +302,10 @@ pub fn to_html(doc: &Doc) -> String {
                 out.push_str(&format!("<blockquote>{}</blockquote>\n", html_inline(i)));
             }
             Block::Table { header, rows, name, .. } => {
-                if let Some(n) = name.as_deref().filter(|_| names_as_headings(doc)) {
+                if let Some(n) = name
+                    .as_deref()
+                    .filter(|n| names_as_headings(doc) && !name_already_a_heading(doc, n))
+                {
                     out.push_str(&format!("<h2>{}</h2>\n", crate::util::xml_esc(n.trim())));
                 }
                 let (header, rows) = Block::table_text(header, rows);

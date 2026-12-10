@@ -3,7 +3,7 @@
 //!
 //! usage: corpus_roundtrip CORPUS_DIR REPORT_MD
 
-use fileconv::formats::{docx_model, images::ImageLimits, opc::Limits, rtf, xlsx};
+use fileconv::formats::read_doc;
 use fileconv::{docx_write, rtf_write, xlsx_write};
 use std::path::Path;
 
@@ -102,11 +102,11 @@ fn main() {
             let name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let bytes = match std::fs::read(&path) { Ok(b) => b, Err(e) => {
                 failed += 1; rows.push(format!("| `{name}` | {kind} | read error: {e} | |")); continue; } };
-            let first = match kind {
-                "docx" => docx_model::read(&bytes, Limits::DOCUMENT, ImageLimits::DEFAULT).map(|p| p.doc),
-                "rtf" => rtf::read(&bytes, ImageLimits::DEFAULT).map(|p| p.doc),
-                _ => xlsx::read_doc(&bytes, Limits::DOCUMENT).map(|p| p.doc),
-            };
+            // The same entry point the converter uses, for every format. A
+            // harness that reaches past it can measure a path the program never
+            // runs, and that is how the xlsx numbers came to be about a builder
+            // the CLI did not call.
+            let first = read_doc(&bytes).map(|p| p.doc);
             let first = match first { Ok(d) => d, Err(e) => {
                 failed += 1; rows.push(format!("| `{name}` | {kind} | open failed: {e} | |")); continue; } };
             let c1 = count(&first);
@@ -125,11 +125,7 @@ fn main() {
             };
             let written = match written { Ok(b) => b, Err(e) => {
                 failed += 1; rows.push(format!("| `{name}` | {kind} | write failed: {e} | |")); continue; } };
-            let second = match kind {
-                "docx" => docx_model::read(&written, Limits::DOCUMENT, ImageLimits::DEFAULT).map(|p| p.doc),
-                "rtf" => rtf::read(&written, ImageLimits::DEFAULT).map(|p| p.doc),
-                _ => xlsx::read_doc(&written, Limits::DOCUMENT).map(|p| p.doc),
-            };
+            let second = read_doc(&written).map(|p| p.doc);
             let second = match second { Ok(d) => d, Err(e) => {
                 failed += 1; rows.push(format!("| `{name}` | {kind} | re-open failed: {e} | |")); continue; } };
             let c2 = count(&second);

@@ -198,7 +198,9 @@ struct Styles {
 /// thousands formats are not here: the number is the same number, only grouped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumFormat {
-    Percent,
+    /// A percent format, with the number of decimals its code asks for: 0 for
+    /// the built-in 0%, 2 for 0.00%.
+    Percent(u8),
     Currency,
 }
 
@@ -247,7 +249,8 @@ fn styles(pkg: &mut Package, rels: &Rels) -> Result<Styles, Error> {
 /// currency-with-brackets family.
 fn builtin_number_format(id: u16) -> Option<NumFormat> {
     match id {
-        9 | 10 => Some(NumFormat::Percent),
+        9 => Some(NumFormat::Percent(0)),
+        10 => Some(NumFormat::Percent(2)),
         5..=8 | 37..=44 => Some(NumFormat::Currency),
         _ => None,
     }
@@ -257,6 +260,11 @@ fn builtin_number_format(id: u16) -> Option<NumFormat> {
 fn scan_number_format(code: &str) -> Option<NumFormat> {
     let mut chars = code.chars().peekable();
     let mut percent = false;
+    // How many decimals the code asks for, counted up to the percent sign:
+    // `0.0%` shows one, `0.00%` two, `0%` none.
+    let mut decimals = 0u8;
+    let mut after_point = false;
+    let mut seen_percent = false;
     while let Some(c) = chars.next() {
         match c {
             '"' => {
@@ -283,14 +291,19 @@ fn scan_number_format(code: &str) -> Option<NumFormat> {
             '\\' | '_' | '*' => {
                 chars.next();
             }
-            '%' => percent = true,
+            '%' => {
+                percent = true;
+                seen_percent = true;
+            }
+            '.' if !seen_percent => after_point = true,
+            '0' | '#' if after_point && !seen_percent => decimals = decimals.saturating_add(1),
             '¤' | '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽' | '₪' => {
                 return Some(NumFormat::Currency);
             }
             _ => {}
         }
     }
-    if percent { Some(NumFormat::Percent) } else { None }
+    if percent { Some(NumFormat::Percent(decimals)) } else { None }
 }
 
 fn builtin_date(id: u16) -> Option<DateKind> {
@@ -434,7 +447,9 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
     let mut over_cols = false;
     let mut formulas = 0usize;
     let mut without_result = 0usize;
-    let mut percent = 0usize;
+    // A percent cell is read the way the sheet shows it now, so nothing is
+    // counted as an unhonoured format for it.
+    let percent = 0usize;
     let mut currency = 0usize;
     for row in data.elements().filter(|e| e.local() == "row") {
         let r = row.attr("r").and_then(|v| v.trim().parse::<usize>().ok()).map_or(next_row, |n| n.saturating_sub(1));
@@ -476,7 +491,7 @@ fn sheet_rows(xml: &El, shared: &[String], styles: &Styles, date1904: bool, name
                     .flatten()
             {
                 match f {
-                    NumFormat::Percent => percent += 1,
+                    NumFormat::Percent(_) => {}
                     NumFormat::Currency => currency += 1,
                 }
             }
@@ -614,6 +629,26 @@ fn read_cell(c: &El, shared: &[String], styles: &Styles, date1904: bool, name: &
             {
                 return Cell { text, kind: CellKind::Date, inferred: false };
             }
+            // A percent cell reads as the sheet shows it: 0.938 with a 0.0%
+            // format is 93.8%, not 0.938. A column that is off by a hundred
+            // from what the sheet says is the kind of quiet wrong a table
+            // cannot afford.
+            let fmt = c
+                .attr("s")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .and_then(|i| styles.format.get(i))
+                .copied()
+                .flatten();
+            if let Some(NumFormat::Percent(d)) = fmt
+                && let Ok(v) = raw.parse::<f64>()
+                && v.is_finite()
+            {
+                return Cell {
+                    text: format!("{:.*}%", d as usize, v * 100.0),
+                    kind: CellKind::Number,
+                    inferred: false,
+                };
+            }
             Cell { text: raw.to_string(), kind: CellKind::Number, inferred: false }
         }
     }
@@ -645,25 +680,114 @@ fn sheet_merges(xml: &El, name: &str, warnings: &mut Vec<String>) -> Vec<Merge> 
     out
 }
 
+/// A cell as the model carries it. The workbook's own kind survives, and an
+/// inferred kind stays marked as inferred so the writer does not turn a guess
+/// into a fact.
+fn model_cell(c: &Cell) -> sigha_base::model::Cell {
+    use sigha_base::model::CellKind as K;
+    let kind = match c.kind {
+        CellKind::Empty => K::Empty,
+        CellKind::Number => K::Number,
+        CellKind::Date => K::Date,
+        CellKind::Bool => K::Bool,
+        CellKind::Text | CellKind::Error => K::Text,
+    };
+    sigha_base::model::Cell { text: c.text.clone(), kind, inferred: c.inferred, merge: None }
+}
+
+fn sheet_label(name: &str) -> String {
+    if name.trim().is_empty() { "sheet with no name".to_string() } else { format!("sheet {name}") }
+}
+
+/// A cell address as a person reads it, `B3`, from the row and column the
+/// reader counts in.
+fn address(row: u32, col: u32) -> String {
+    let mut n = col as usize + 1;
+    let mut letters = String::new();
+    while n > 0 {
+        let r = (n - 1) % 26;
+        letters.insert(0, (b'A' + r as u8) as char);
+        n = (n - 1) / 26;
+    }
+    format!("{}{}", letters, row + 1)
+}
+
 pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
     let wb = read(bytes, limits)?;
     let mut doc = Doc::new();
+    doc.date1904 = wb.date1904;
     let mut warnings = wb.warnings.clone();
     for sheet in &wb.sheets {
-        if sheet.rows.is_empty() {
-            warnings.push(format!("sheet {} has no cells, left out", sheet.name));
+        let label = sheet_label(&sheet.name);
+        // A hidden sheet is the one case where the output shows something the
+        // file was hiding rather than losing something it had. Left unsaid it is
+        // the worst kind of quiet: content the author kept out of sight travels
+        // as ordinary text. Said per sheet, with its name, so a person can go
+        // and look at the tab the workbook kept closed.
+        if sheet.hidden {
+            warnings.push(format!("{label}: hidden in the file, and read like any other sheet"));
+        }
+
+        let mut rows: Vec<Vec<sigha_base::model::Cell>> =
+            sheet.rows.iter().map(|r| r.iter().map(model_cell).collect()).collect();
+        // Only a cell with nothing at all in it is trimmed away. A cell holding
+        // a space is a value the file had, and dropping it would lose it.
+        for r in rows.iter_mut() {
+            while r.last().map(|c| c.text.is_empty()).unwrap_or(false) {
+                r.pop();
+            }
+        }
+        while rows.last().map(|r| r.is_empty()).unwrap_or(false) {
+            rows.pop();
+        }
+        if rows.is_empty() {
+            // A sheet that is in the workbook and not in the output is a tab a
+            // person will look for and not find, so it is named here.
+            warnings
+                .push(format!("{label}: no cell in it holds a value, so it is not in the output"));
             continue;
         }
-        if sheet.hidden {
-            warnings.push(format!("sheet {} is hidden in the file but read", sheet.name));
+
+        for m in &sheet.merges {
+            let anchor =
+                rows.get_mut(m.first_row as usize).and_then(|r| r.get_mut(m.first_col as usize));
+            match anchor {
+                Some(cell) => {
+                    cell.merge = Some(sigha_base::model::Merge {
+                        first_row: m.first_row,
+                        first_col: m.first_col,
+                        last_row: m.last_row,
+                        last_col: m.last_col,
+                    })
+                }
+                // The merge lives on its top-left cell, so a merge whose anchor
+                // is not in the sheet has nowhere to go. Said out loud rather
+                // than dropped, because the range is gone from every output
+                // including a workbook written back out.
+                None => warnings.push(format!(
+                    "{label}: merged range {}:{} has no cell at its top left, so it was not carried",
+                    address(m.first_row, m.first_col),
+                    address(m.last_row, m.last_col)
+                )),
+            }
         }
-        doc.push(Block::Heading(2, plain(&sheet.name)));
-        let mut rows = sheet.text_rows();
-        let header = if rows.len() > 1 { Some(rows.remove(0)) } else { None };
-        doc.push(Block::table(header, rows));
+
+        let rtl = sheet.direction == Direction::Rtl;
+        let name = if sheet.name.trim().is_empty() { None } else { Some(sheet.name.clone()) };
+        // The heading is what carries the sheet name into every renderer,
+        // including the PDF one, which draws a table but never a table's name.
+        // The name also rides on the block so a workbook written back out keeps
+        // its tabs, and the text renderers skip a name their own heading has
+        // already said.
+        if let Some(n) = name.as_deref() {
+            doc.push(Block::Heading(2, plain(n)));
+        }
+        doc.push(Block::Table { header: None, rows, rtl, name, hidden: sheet.hidden });
     }
     if doc.blocks.is_empty() {
-        return Err(Error::Package(opc::Error::Missing("cell data".into())));
+        // An empty workbook is a workbook, not a broken package: it opens as an
+        // empty document and says so, instead of refusing the file.
+        warnings.push("no cell in any sheet of the workbook holds a value".to_string());
     }
     Ok(Parsed { doc, warnings })
 }

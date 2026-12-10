@@ -120,8 +120,12 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 fn table_kind(s: &str) -> Kind {
-    if s.trim().is_empty() {
+    if s.is_empty() {
         Kind::Empty
+    } else if s.trim().is_empty() {
+        // A cell holding only spaces is a value the file had. Writing nothing
+        // there would lose it, so it goes out as text.
+        Kind::Text
     } else if number(s).is_some() {
         Kind::Number
     } else {
@@ -355,7 +359,17 @@ pub fn write(doc: &Doc) -> Res<Vec<u8>> {
         }
     }
     if parts.is_empty() {
-        return Err("xlsx: the document has no tables, and a workbook needs at least one sheet".into());
+        // A document with no table in it is still a workbook a person can open:
+        // one empty sheet, the way a spreadsheet program hands you a new file.
+        // Refusing here would leave an empty workbook unable to round trip,
+        // which is the shape of the bug that made 45430.xlsx unopenable.
+        parts.push(Part {
+            name: "Sheet1".to_string(),
+            rows: Vec::new(),
+            merges: Vec::new(),
+            rtl: false,
+            hidden: false,
+        });
     }
     pack(&parts, doc.date1904)
 }
