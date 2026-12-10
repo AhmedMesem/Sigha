@@ -98,3 +98,41 @@ gate on a path no user can reach is still a gate, and it is not a defence.
 already reached, not that nothing was allocated: a sixteen megabyte decode under
 a 143 MB peak does not move it. The refusal's message is what proves the order;
 the peak corroborates it only for sizes well above the baseline.
+
+## Is the green witness sound?
+
+`VmPeak` growth of zero says nothing was allocated above the peak the process had
+already reached. So a witness proves the check came before the allocation only
+when the allocation it prevents is bigger than that peak. The rule here: write
+down the expected allocation, the peak the process stands on before the
+measurement, and the ratio between them. Under a tenth is not evidence, whatever
+the refusal says.
+
+| witness | prevents | peak before | ratio | sound? |
+| --- | --- | --- | --- | --- |
+| `tests/video_gif_frame_budget.rs` | 11,664,000,000 | 143,675,392 | 81 | yes |
+| `tests/pdf_raster_picture_budget.rs` | 30,000,000,000 by the budget, 240,000,000 by the decoder limit that decides | 148,262,912 | 202, 1.6 | yes, and the 1.6 is the row that matters |
+| `tests/pdf_page_raster_budget.rs` | 120,000,000,000 | 148,258,816 | 809 | yes |
+| `tests/gltf_zero_accessor_budget.rs` | 2,400,000,000, plus 800,000,000 for the index list | 140,976,128 | 17, 23 | yes |
+| `tests/pdf_declared_area_budget.rs` | 300,160,000 | 189,157,376 | 1.6 | yes, after the fixture was enlarged |
+| `tests/pdf_canvas_budget.rs` | 768,000,000 | 143,675,392 | 5.3 | yes |
+| `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,675,392 | 3.7 | no: the red state allocates nothing, so the peak cannot corroborate. The order is proven by the call site - `decoded_size_guard` at `source.rs:489`, before the session is built - and by the guard's own message |
+
+Two things this table caught:
+
+A witness whose fixture is small enough to fit under the peak proves the message
+and nothing about the allocation. The declared-area witness first carried 48
+megapixels of pictures against a 143 MB peak, a ratio of a third: the pictures
+could have been decoded and the peak would not have moved. It now carries four
+7504 by 10000 pictures, 300,160,000 bytes against 189,157,376.
+
+The fixture raises the peak too. Building that document as a `String` through
+`from_utf8_lossy` tripled every sample that is not UTF-8 - 28 MB of samples
+became 84 MB of replacement characters - and put the peak at 367 MB before the
+measurement started. A fixture built that way turns a sound witness into a
+decorative one without changing a line of the code under test.
+
+The four reservation witnesses in `crates/sigha-codecs/tests/` are outside this
+table and were not re-derived: they reserve 34,292,645,888 and 4,227,874,816
+bytes, and their binaries carry no font assets, so their peak is far below the
+bound they assert against.
