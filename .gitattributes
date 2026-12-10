@@ -2,12 +2,12 @@
 # transit: this DXF is ASCII, and git am strips the CR from CRLF lines and the
 # trailing space from value lines unless it is told the file is binary.
 fixtures/draw/floorplan.dxf binary
-# The audio fixtures are compared at the last bit, so git must not rewrite them
-# in transit either.
-fixtures/audio/reference.mp3 binary
-fixtures/audio/reference.ogg binary
-fixtures/audio/mp3.reference.flac binary
-fixtures/audio/vorbis.reference.flac binary
+# Every fixture is compared at the last bit, so git must not rewrite any of them
+# in transit. This is the whole directory, not a list of names: the four audio
+# files that used to be named here read as full coverage, and `ogg.ogg` sat
+# outside it. `tests/fixtures_are_what_was_committed.rs` checks the bytes against
+# `fixtures/SHA256SUMS`, so a checkout that rewrites one is caught by name.
+fixtures/** binary
 # The fallback witness's input: a High-profile MP4 this build refuses, copied
 # byte for byte by the tool stand-in in tests/fallback_output_reopens.rs.
 fixtures/h264/refused_high.mp4 binary
