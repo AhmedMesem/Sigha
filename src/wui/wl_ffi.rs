@@ -308,6 +308,11 @@ impl Drop for Lib {
     }
 }
 
+// The compiler cannot check the cast below. T is chosen by the caller and
+// transmute_copy reinterprets the bytes with no type relation to check, so a
+// signature that does not match the symbol is accepted silently. The size
+// assertion is the only check that exists; it stays, and nothing here should
+// grow past it.
 unsafe fn fetch<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> { unsafe {
     assert_eq!(
         std::mem::size_of::<T>(),

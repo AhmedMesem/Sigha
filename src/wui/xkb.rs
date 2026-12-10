@@ -82,16 +82,16 @@ impl Lib {
             }
             Ok(Lib {
                 handle,
-                context_new: std::mem::transmute(ptrs[0]),
-                context_unref: std::mem::transmute(ptrs[1]),
-                keymap_new_from_names: std::mem::transmute(ptrs[2]),
-                keymap_new_from_string: std::mem::transmute(ptrs[3]),
-                keymap_unref: std::mem::transmute(ptrs[4]),
-                keymap_mod_index: std::mem::transmute(ptrs[5]),
-                state_new: std::mem::transmute(ptrs[6]),
-                state_unref: std::mem::transmute(ptrs[7]),
-                state_update_mask: std::mem::transmute(ptrs[8]),
-                state_key_get_utf8: std::mem::transmute(ptrs[9]),
+                context_new: std::mem::transmute::<*mut c_void, ContextNew>(ptrs[0]),
+                context_unref: std::mem::transmute::<*mut c_void, ContextUnref>(ptrs[1]),
+                keymap_new_from_names: std::mem::transmute::<*mut c_void, KeymapNewFromNames>(ptrs[2]),
+                keymap_new_from_string: std::mem::transmute::<*mut c_void, KeymapNewFromString>(ptrs[3]),
+                keymap_unref: std::mem::transmute::<*mut c_void, KeymapUnref>(ptrs[4]),
+                keymap_mod_index: std::mem::transmute::<*mut c_void, KeymapModIndex>(ptrs[5]),
+                state_new: std::mem::transmute::<*mut c_void, StateNew>(ptrs[6]),
+                state_unref: std::mem::transmute::<*mut c_void, StateUnref>(ptrs[7]),
+                state_update_mask: std::mem::transmute::<*mut c_void, StateUpdateMask>(ptrs[8]),
+                state_key_get_utf8: std::mem::transmute::<*mut c_void, StateKeyGetUtf8>(ptrs[9]),
             })
         }
     }

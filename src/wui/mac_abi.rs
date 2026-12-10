@@ -231,6 +231,12 @@ pub mod sels {
     pub fn setStringForType() -> Sel { sel(c"setString:forType:") }
 }
 
+// Warning for every call site of this macro: the cast inside it reinterprets a
+// symbol as whatever signature the caller writes. Nothing checks that the
+// caller's signature is the real one; a wrong argument list or return type is
+// accepted and misbehaves at run time. The message-send path is the one place
+// in the drawing code where the compiler is not guarding us, so keep call
+// sites to the signatures already proven to work.
 #[macro_export]
 macro_rules! msg {
     ($ret:ty; $obj:expr, $sel:expr $(, $t:ty = $a:expr)* $(,)?) => {{
