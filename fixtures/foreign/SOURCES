@@ -1,0 +1,24 @@
+Fixtures in this directory: files produced by programs that have never seen this
+tree, and beside each one that program's own decode of it.
+
+A reader checked only against its own writer is a mirror. Nothing here was
+written by `sigha`, and no expected value here came from our own reading of the
+bytes.
+
+This file holds the fixtures that are on this branch. The rest of the corpus
+lives on `lane/fuzz-squashfs` and moves here one witness at a time, with its
+entry.
+
+type1c.png
+----------
+Ghostscript 9.55.0's own raster of page 3 of
+`/usr/share/texmf/doc/fonts/tex-gyre/qhv-info.pdf` at 72 dpi, the resolution the
+test renders at, antialiased the way our renderer antialiases:
+
+    qpdf --empty --pages /usr/share/texmf/doc/fonts/tex-gyre/qhv-info.pdf 3 -- type1c.pdf
+    gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r72 -dTextAlphaBits=4 \
+      -dGraphicsAlphaBits=4 -sOutputFile=type1c.png type1c.pdf
+
+Its `iCCP` chunk carries a 2,576 byte profile ghostscript wrote, which is what
+`tests/icc_profile_budget.rs` measures the ceiling against: a real producer's
+profile has to come back whole.

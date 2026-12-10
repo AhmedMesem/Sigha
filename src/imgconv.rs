@@ -108,6 +108,7 @@ pub struct Written {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dropped {
     Icc,
+    IccRefused(crate::meta::IccRefusal),
     Exif,
     ExifTooLarge,
     /// The target format has no alpha channel, so the see-through areas were
@@ -125,6 +126,18 @@ impl Dropped {
             Dropped::Icc => {
                 format!("the ICC profile was dropped: .{out_ext} has nowhere to put one")
             }
+            Dropped::IccRefused(refusal) => match refusal {
+                crate::meta::IccRefusal::TooLarge => format!(
+                    "the ICC profile was dropped: it inflates past the {} bytes this reads",
+                    crate::meta::ICC_MAX
+                ),
+                crate::meta::IccRefusal::CutShort { declared, held } => format!(
+                    "the ICC profile was dropped: its header declares {declared} bytes and the file holds {held}"
+                ),
+                crate::meta::IccRefusal::NotAProfile { declared } => format!(
+                    "the ICC profile was dropped: its header declares {declared} bytes, too few for a profile"
+                ),
+            },
             Dropped::Exif => {
                 format!("the EXIF block was dropped: .{out_ext} has nowhere to put one")
             }
@@ -234,6 +247,9 @@ fn what_was_lost(img: &crate::pix::Pix, ext: &str, meta: &crate::meta::Meta) -> 
     let mut dropped = Vec::new();
     if meta.icc.is_some() && !CARRIES_ICC.contains(&ext) {
         dropped.push(Dropped::Icc);
+    }
+    if let Some(refusal) = meta.icc_refusal {
+        dropped.push(Dropped::IccRefused(refusal));
     }
     if let Some(block) = &meta.exif {
         if !CARRIES_EXIF.contains(&ext) {
