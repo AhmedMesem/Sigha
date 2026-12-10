@@ -801,7 +801,7 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Both lists for the tree under `root`.
-pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>) {
+pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -819,7 +819,8 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>) {
     catchall.sort();
     catchall.dedup();
     let halfmb = halfmb_sites(&files);
-    (castwrite, catchall, halfmb)
+    let lzw = lzw_sites(&files);
+    (castwrite, catchall, halfmb, lzw)
 }
 
 // ------------------------------------------------------------------ halfmb
@@ -1180,13 +1181,48 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
 
 /// The gate's view: check both lists and return the results, printing the
 /// number each law counted. A law without a number is a slogan.
+// ------------------------------------------------------------------ lzw
+
+/// Where LZW is decoded, and nowhere else.
+///
+/// Three containers in this tree carry an LZW stream: PDF (`/LZWDecode`), TIFF
+/// (compression 5) and GIF (the picture data). Each hands its own bit order, its
+/// own alphabet and its own early-change rule to the one decoder in
+/// `sigha-base`, so the decoder has three callers and this list says which. A
+/// fourth caller is a new container, which is a decision somebody makes on
+/// purpose, not an edit that slips in.
+const LZW_DEFINITION: &str = "crates/sigha-base/src/lzw.rs";
+
+/// The decoder's two entry points. `lzw_decode` is the TIFF and PDF one; the
+/// `_with` form is the same decoder for a file that states its own alphabet.
+const LZW_CALLS: [&str; 2] = ["lzw_decode(", "lzw_decode_with("];
+
+pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        if rel == LZW_DEFINITION {
+            continue;
+        }
+        for (i, line) in src.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if LZW_CALLS.iter().any(|c| code.contains(c)) {
+                out.push(Site { file: rel.clone(), line: i + 1, label: String::new() });
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 pub fn check(root: &Path) -> Vec<LawResult> {
-    let (castwrite, catchall, halfmb) = extract(root);
+    let (castwrite, catchall, halfmb, lzw) = extract(root);
     vec![
         check_one("castwrite", &castwrite, &root.join("gates/laws/castwrite.txt")),
         check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
         check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
+        check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
     ]
 }
 
@@ -1239,21 +1275,22 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("laws: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]");
+                eprintln!("usage: cargo xtask laws [--check] [--list castwrite|catchall|halfmb|lzw] [--root DIR]");
                 return 2;
             }
         }
         i += 1;
     }
-    let (castwrite, catchall, halfmb) = extract(&root);
+    let (castwrite, catchall, halfmb, lzw) = extract(&root);
     if let Some(which) = list {
         let sites = match which.as_str() {
             "castwrite" => &castwrite,
             "catchall" => &catchall,
             "halfmb" => &halfmb,
+            "lzw" => &lzw,
             other => {
                 eprintln!("laws: no list named `{other}`");
-                eprintln!("laws: the lists are castwrite, catchall, halfmb");
+                eprintln!("laws: the lists are castwrite, catchall, halfmb, lzw");
                 return 2;
             }
         };
