@@ -368,14 +368,56 @@ impl Shell {
         }
     }
 
-    fn dirty_region(prev: &[Cmd], new: &[Cmd]) -> Option<(f32, f32, f32, f32)> {
+    fn dirty_region(
+        prev: &[Cmd],
+        new: &[Cmd],
+        pane: Option<(f32, f32, f32, f32)>,
+    ) -> (Option<(f32, f32, f32, f32)>, Option<(f32, f32, f32, f32)>) {
         if prev == new {
-            return None;
+            return (None, None);
         }
-        let mut union: Option<(f32, f32, f32, f32)> = None;
+        // Two unions, not one. `inside` is the damage inside the pane that a
+        // scroll moves, and it is what the blit decision is about: those are
+        // the pixels the blit has already carried. `outside` is everything
+        // else that changed, such as a thumb moving in its lane, and it is
+        // repainted whatever happens. Merging the two first is what made a
+        // 40 px scroll report a window-sized damage rect and refuse the blit
+        // on every frame.
+        let mut inside: Option<(f32, f32, f32, f32)> = None;
+        let mut outside: Option<(f32, f32, f32, f32)> = None;
         let mut clip: Vec<(f32, f32, f32, f32)> = Vec::new();
-        let mut acc = |c: &Cmd, clip: Option<(f32, f32, f32, f32)>| {
-            let (mut x, mut y, mut w, mut h) = c.bounds();
+
+        // A scroll inserts and drops lines, so comparing command lists by
+        // index marks every command after the first difference and calls it
+        // damage. The commands at the end of both lists are still identical,
+        // and an identical command draws identical pixels, so the tail is left
+        // alone and only the middle is repainted.
+        let mut head = 0;
+        while head < prev.len() && head < new.len() && prev[head] == new[head] {
+            head += 1;
+        }
+        let mut tail = 0;
+        while tail + head < prev.len()
+            && tail + head < new.len()
+            && prev[prev.len() - 1 - tail] == new[new.len() - 1 - tail]
+        {
+            tail += 1;
+        }
+        let prev_end = prev.len() - tail;
+        let new_end = new.len() - tail;
+
+        let add = |u: &mut Option<(f32, f32, f32, f32)>, r: (f32, f32, f32, f32)| {
+            *u = Some(match *u {
+                Some((ux, uy, uw, uh)) => {
+                    let (x2, y2) = (ux + uw, uy + uh);
+                    let (nx, ny) = (ux.min(r.0), uy.min(r.1));
+                    (nx, ny, x2.max(r.0 + r.2) - nx, y2.max(r.1 + r.3) - ny)
+                }
+                None => r,
+            });
+        };
+        let mut mark = |r: (f32, f32, f32, f32), clip: Option<(f32, f32, f32, f32)>| {
+            let (mut x, mut y, mut w, mut h) = r;
             if w <= 0.0 || h <= 0.0 {
                 return;
             }
@@ -390,59 +432,105 @@ impl Shell {
                     return;
                 }
             }
-            union = Some(match union {
-                Some((ux, uy, uw, uh)) => {
-                    let (x2, y2) = (ux + uw, uy + uh);
-                    let (nx, ny) = (ux.min(x), uy.min(y));
-                    (nx, ny, x2.max(x + w) - nx, y2.max(y + h) - ny)
+            match pane {
+                Some(f) => {
+                    let (px1, py1) = (f.0 + f.2, f.1 + f.3);
+                    // The part inside the pane is what the blit carried.
+                    let ix = x.max(f.0);
+                    let iy = y.max(f.1);
+                    let ix1 = (x + w).min(px1);
+                    let iy1 = (y + h).min(py1);
+                    if ix1 > ix && iy1 > iy {
+                        add(&mut inside, (ix, iy, ix1 - ix, iy1 - iy));
+                    }
+                    // The part hanging outside the pane is repainted, and it
+                    // has to be marked as its own rect rather than as the whole
+                    // box: a glyph's box runs a little above and below the
+                    // pane's content box, and sending whole boxes outside
+                    // turned every 40 px scroll into a window-sized repaint.
+                    if x < f.0 {
+                        add(&mut outside, (x, y, f.0.min(x + w) - x, h));
+                    }
+                    if x + w > px1 {
+                        let sx = px1.max(x);
+                        add(&mut outside, (sx, y, x + w - sx, h));
+                    }
+                    if y < f.1 {
+                        add(&mut outside, (x, y, w, f.1.min(y + h) - y));
+                    }
+                    if y + h > py1 {
+                        let sy = py1.max(y);
+                        add(&mut outside, (x, sy, w, y + h - sy));
+                    }
                 }
-                None => (x, y, w, h),
-            });
+                None => add(&mut outside, (x, y, w, h)),
+            }
         };
-        let n = prev.len().min(new.len());
-        let mut first_diff = usize::MAX;
+
         for i in 0..new.len() {
-            match &new[i] {
+            let differs = i >= prev.len() || prev[i] != new[i];
+            let under = match &new[i] {
                 Cmd::Clip(Some(r)) => {
                     clip.push(*r);
-                    continue;
+                    None
                 }
                 Cmd::Clip(None) => {
                     clip.pop();
-                    continue;
+                    None
                 }
-                _ => {}
+                _ => clip.last().copied(),
+            };
+            if !differs || i < head || i >= new_end {
+                continue;
             }
-            if i >= n || prev[i] != new[i] {
-                if first_diff == usize::MAX {
-                    first_diff = i;
+            match &new[i] {
+                // A clip that moved governs different pixels now; mark it
+                // rather than trust that its contents did not move with it.
+                Cmd::Clip(Some(r)) => {
+                    let r = *r;
+                    mark(r, None);
                 }
-                // What was here matters as much as what is here now. A line
-                // that got shorter leaves the tail of the old one on the
-                // surface, and only the old command's rect covers it. The old
-                // one is taken without the clip stack, because the stack being
-                // walked belongs to the new frame: marking too much costs a
-                // repaint, marking too little leaves a ghost.
-                if i < n {
-                    acc(&prev[i], None);
-                }
-                acc(&new[i], clip.last().copied());
+                Cmd::Clip(None) => {}
+                _ => mark(new[i].bounds(), under),
             }
         }
-        
-        for c in &prev[n..] {
-            acc(c, None);
+        // What was here matters as much as what is here now. A line that got
+        // shorter leaves the tail of the old one on the surface, and only the
+        // old command's rect covers it. The old rect is marked under the old
+        // frame's own clip stack, which is walked here rather than borrowed
+        // from the new frame: the pixels a clipped command painted are inside
+        // that clip, and marking the unclipped box instead claimed damage
+        // above the scrolled pane that was never painted there.
+        let mut prev_clip: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for i in 0..prev_end {
+            let under = match &prev[i] {
+                Cmd::Clip(Some(r)) => {
+                    prev_clip.push(*r);
+                    None
+                }
+                Cmd::Clip(None) => {
+                    prev_clip.pop();
+                    None
+                }
+                _ => prev_clip.last().copied(),
+            };
+            if i < head {
+                continue;
+            }
+            mark(prev[i].bounds(), under);
         }
         if damage_log() {
             eprintln!(
-                "damage: prev {} new {} first-diff {} union {:?}",
+                "damage: prev {} new {} head {} tail {} pane {:?} outside {:?}",
                 prev.len(),
                 new.len(),
-                if first_diff == usize::MAX { -1i64 } else { first_diff as i64 },
-                union
+                head,
+                tail,
+                inside,
+                outside
             );
         }
-        union
+        (inside, outside)
     }
 
     fn leaving(&mut self, why: &'static str) {
@@ -948,17 +1036,24 @@ impl Shell {
         let Some(state) = &mut self.state else { return };
 
         let hint = self.demo.take_scroll_hint();
+        let (dirty_in, dirty_out) = Self::dirty_region(
+            &state.prev_cmds,
+            &cmds,
+            hint.map(|(r, _)| r),
+        );
         let dirty_log = Self::frame_damage(
-            Self::dirty_region(&state.prev_cmds, &cmds),
+            merge(dirty_in, dirty_out),
             state.prev_cmds.is_empty(),
             size_log,
         );
         if damage_log() {
             eprintln!(
-                "damage-log: frame {} forced {} hint {} rect {:?}",
+                "damage-log: frame {} forced {} hint {} pane {:?} outside {:?} rect {:?}",
                 self.frames,
                 state.prev_cmds.is_empty(),
                 hint.is_some(),
+                dirty_in,
+                dirty_out,
                 dirty_log
             );
         }
@@ -1020,18 +1115,35 @@ impl Shell {
                 ((rect.1 + rect.3) * scale).ceil().max(0.0) as u32,
             );
             let dy = (moved * scale).round() as i32;
-            let repaint = Shell::scroll_repaint(dirty_log, rect, m, dy);
+            let repaint = match dirty_in {
+                Some(d) => Shell::scroll_repaint(d, rect, m, dy),
+                None => None,
+            };
+            // What the frame has to draw if the blit is taken: the strip the
+            // blit did not carry, plus everything outside the pane that
+            // changed. That, and not the pane's own damage, is what the blit
+            // has to beat.
+            let after = repaint.and_then(|r| {
+                let (rx, ry, rw, rh) = (
+                    r.0 as f32 / scale,
+                    r.1 as f32 / scale,
+                    r.2 as f32 / scale,
+                    r.3 as f32 / scale,
+                );
+                merge(Some((rx, ry, rw, rh)), dirty_out)
+            });
             
-            let worth_it = blit_is_worth_it(repaint, dirty_log, scale);
+            let worth_it = blit_is_worth_it(repaint, dirty_log, scale)
+                && matches!(after, Some(a) if area(a) < area(dirty_log));
             let took = dy != 0 && repaint.is_some() && worth_it && state.gfx.scroll_blit(m, dy);
             if damage_log() {
                 eprintln!(
-                    "scroll: dirty {dirty_log:?} rect {rect:?} dy {dy} repaint {repaint:?} worth {worth_it} blit {took} forced {}",
+                    "scroll: dirty {dirty_log:?} rect {rect:?} dy {dy} repaint {repaint:?} after {after:?} worth {worth_it} blit {took} forced {}",
                     state.prev_cmds.is_empty()
                 );
             }
             if took {
-                dirty_arg = repaint;
+                dirty_arg = after.map(|a| phys(a, scale, surf_w, surf_h));
             }
         }
         let frame_stats;
@@ -2136,6 +2248,42 @@ fn write_shot(path: &str, w: u32, h: u32, rgba: Vec<u8>) -> Res<()> {
     Ok(())
 }
 
+fn area(r: (f32, f32, f32, f32)) -> f32 {
+    r.2.max(0.0) * r.3.max(0.0)
+}
+
+/// The smallest rect that holds both, when either may be absent.
+fn merge(
+    a: Option<(f32, f32, f32, f32)>,
+    b: Option<(f32, f32, f32, f32)>,
+) -> Option<(f32, f32, f32, f32)> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+            let (x1, y1) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
+            Some((x0, y0, x1 - x0, y1 - y0))
+        }
+        (Some(r), None) | (None, Some(r)) => Some(r),
+        (None, None) => None,
+    }
+}
+
+/// A logical rect as the device rect the backend takes, clamped to the surface.
+fn phys(
+    r: (f32, f32, f32, f32),
+    scale: f32,
+    w: u32,
+    h: u32,
+) -> (u32, u32, u32, u32) {
+    let x0 = (r.0 * scale).floor().max(0.0) as u32;
+    let y0 = (r.1 * scale).floor().max(0.0) as u32;
+    let x1 = (((r.0 + r.2) * scale).ceil() as u32 + 2).min(w);
+    let y1 = (((r.1 + r.3) * scale).ceil() as u32 + 2).min(h);
+    let x0 = x0.min(x1.saturating_sub(1));
+    let y0 = y0.min(y1.saturating_sub(1));
+    (x0, y0, x1 - x0, y1 - y0)
+}
+
 fn blit_is_worth_it(
     repaint: Option<(u32, u32, u32, u32)>,
     dirty_log: (f32, f32, f32, f32),
@@ -2224,10 +2372,19 @@ mod damage_tests {
         Cmd::Rect { x, y, w, h, color: [0.0, 0.0, 0.0, 1.0] }
     }
 
+    fn damaged(
+        old: &[Cmd],
+        new: &[Cmd],
+        pane: Option<(f32, f32, f32, f32)>,
+    ) -> Option<(f32, f32, f32, f32)> {
+        let (inside, outside) = Shell::dirty_region(old, new, pane);
+        merge(inside, outside)
+    }
+
     #[test]
     fn an_unchanged_frame_marks_nothing() {
         let a = vec![quad(0.0, 536.0, 60.0, 20.0)];
-        assert_eq!(Shell::dirty_region(&a, &a), None);
+        assert_eq!(damaged(&a, &a, None), None);
     }
 
     #[test]
@@ -2236,7 +2393,7 @@ mod damage_tests {
         // old one ended at 700, and the surface between them has to be redrawn
         let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(670.0, 536.0, 30.0, 20.0)];
         let new = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 60.0, 20.0)];
-        let (x, y, w, h) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        let (x, y, w, h) = damaged(&old, &new, None).expect("a changed frame marks something");
         assert!(x <= 540.0 && y <= 536.0, "the region must start at the first change: {x},{y}");
         assert!(
             x + w >= 700.0,
@@ -2250,7 +2407,7 @@ mod damage_tests {
     fn a_line_that_gets_longer_marks_the_new_tail() {
         let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 60.0, 20.0)];
         let new = vec![quad(0.0, 536.0, 60.0, 20.0), quad(540.0, 536.0, 160.0, 20.0)];
-        let (x, _, w, _) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        let (x, _, w, _) = damaged(&old, &new, None).expect("a changed frame marks something");
         assert!(x + w >= 700.0, "the new tail must be repainted");
     }
 
@@ -2258,8 +2415,46 @@ mod damage_tests {
     fn a_frame_that_loses_its_last_commands_marks_them() {
         let old = vec![quad(0.0, 536.0, 60.0, 20.0), quad(670.0, 536.0, 30.0, 20.0)];
         let new = vec![quad(0.0, 536.0, 60.0, 20.0)];
-        let (x, _, w, _) = Shell::dirty_region(&old, &new).expect("a changed frame marks something");
+        let (x, _, w, _) = damaged(&old, &new, None).expect("a changed frame marks something");
         assert!(x + w >= 700.0, "the dropped commands must be repainted");
+    }
+
+    #[test]
+    fn a_moving_thumb_does_not_enlarge_the_damage_inside_the_pane() {
+        // The pane holds the scrolled text and the scrollbar lane sits to its
+        // right. The text changes inside the pane and the thumb moves in its
+        // lane. The two changes are in different places: the blit decision has
+        // to see only the text, or a thumb that jumps the height of the window
+        // turns every scroll into a full-window repaint.
+        let pane = Some((0.0, 0.0, 600.0, 700.0));
+        let old = vec![
+            quad(0.0, 0.0, 600.0, 700.0),
+            quad(0.0, 0.0, 100.0, 20.0),
+            quad(610.0, 0.0, 10.0, 40.0),
+        ];
+        let new = vec![
+            quad(0.0, 0.0, 600.0, 700.0),
+            quad(0.0, 0.0, 140.0, 20.0),
+            quad(610.0, 600.0, 10.0, 40.0),
+        ];
+        let (inside, outside) = Shell::dirty_region(&old, &new, pane);
+        let inside = inside.expect("the text changed inside the pane");
+        assert!(inside.0 + inside.2 <= 600.0, "inside damage must stay in the pane: {inside:?}");
+        let outside = outside.expect("the thumb moved outside the pane");
+        assert!(outside.0 >= 600.0, "outside damage starts at the lane: {outside:?}");
+    }
+
+    #[test]
+    fn a_rect_that_crosses_the_pane_edge_is_repainted_whole() {
+        // A line whose box hangs past the pane's right edge cannot be cut in
+        // two: the half outside the pane would never be repainted.
+        let pane = Some((0.0, 0.0, 600.0, 700.0));
+        let old = vec![quad(0.0, 0.0, 580.0, 20.0)];
+        let new = vec![quad(0.0, 0.0, 620.0, 20.0)];
+        let (inside, outside) = Shell::dirty_region(&old, &new, pane);
+        assert!(outside.is_some(), "the crossing rect goes to the outside union");
+        let whole = merge(inside, outside).expect("something changed");
+        assert!(whole.0 + whole.2 >= 620.0, "the outer part must be covered: {whole:?}");
     }
 }
 
