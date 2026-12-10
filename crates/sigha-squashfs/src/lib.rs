@@ -605,8 +605,13 @@ mod tests {
         let mut other = FIXTURE.to_vec();
         other[28] = 3;
         assert!(Image::open(&other).unwrap_err().contains("squashfs 3.0"));
-        // And one with a byte missing is cut short rather than read past its end.
-        let short = &FIXTURE[..FIXTURE.len() - 1];
+        // And one cut into the bytes it uses is cut short rather than read past
+        // its end. The fixture is 4096 bytes of which 957 are used - mksquashfs
+        // pads the file to a four kilobyte boundary - so dropping the last byte
+        // of the file drops padding and the image is still whole. The slice has
+        // to go below bytes_used to be the case this line names.
+        let used = usize::try_from(Image::open(FIXTURE).unwrap().superblock.bytes_used).unwrap();
+        let short = &FIXTURE[..used - 1];
         assert!(Image::open(short).unwrap_err().contains("cut short"));
     }
 }
