@@ -102,8 +102,9 @@ pub fn parse_st_ref_pic_set(
         for i in (0..reference.num_negative).rev() {
             ref_deltas.push(-(reference.delta_s0[i] as i64));
         }
-        for i in 0..reference.num_positive {
-            ref_deltas.push(reference.delta_s1[i] as i64);
+        debug_assert!(reference.num_positive <= reference.delta_s1.len());
+        for &d in reference.delta_s1.iter().take(reference.num_positive) {
+            ref_deltas.push(d as i64);
         }
         let num_delta = ref_deltas.len();
         let mut used = vec![false; num_delta + 1];
