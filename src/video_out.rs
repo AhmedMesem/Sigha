@@ -35,8 +35,45 @@ pub fn frames(
         Some(d) => start_t + d.max(0.0),
         None => src.seconds(),
     };
-    let asked = video::frame_times(count.max(1), start_t, total);
+    let held = src.frame_count();
+    // A raw Annex-B stream carries no sample table, so the source fills its
+    // frame times with zeros rather than leaving them out. Every picture is at
+    // 0.000s, every picture answers "at or before t", and the rule below walked
+    // to the last picture of the clip for every time it was asked for: a 3-frame
+    // clip converted to one PNG wrote its last frame while the CLI printed
+    // "1 frame at 0.000s". The order of the pictures is the only timing such a
+    // stream honestly has, so it is picked by position and the missing times are
+    // said out loud.
+    let by_position = times.len() > 1 && times.iter().all(|&t| t == 0.0);
     let mut notes: Vec<String> = Vec::new();
+    if by_position {
+        if start_t > 0.0 {
+            return Err(Refusal::unreadable(
+                "video",
+                format!(
+                    "{input}: this stream carries no frame times, so there is no frame at \
+                     {start_t:.3}s to start from; every picture in it is at 0.000s. Convert \
+                     from the container that holds it, or drop the start time"
+                ),
+            ));
+        }
+        notes.push(
+            "this stream carries no frame times, so frames are picked by their position in it"
+                .to_string(),
+        );
+    }
+    // Asking for more frames than the clip holds used to write the frames it had
+    // over and over and report the number asked for: a 3-frame clip asked for 12
+    // wrote 12 files, four copies of each picture, and said "12 frames".
+    let mut count = count.max(1);
+    if held > 0 && count as usize > held {
+        notes.push(format!(
+            "asked for {count} frames and this clip holds {held}, so it wrote {held}: one per \
+             frame, and no frame twice"
+        ));
+        count = held as u32;
+    }
+    let asked = video::frame_times(count, start_t, total);
     if let (Some(s), false) = (start, times.is_empty()) {
         let last = *times.last().unwrap_or(&0.0);
         if s > last + 1e-6 {
@@ -47,16 +84,27 @@ pub fn frames(
         }
     }
     
-    let mut wanted: Vec<(usize, usize)> = Vec::new(); 
+    let mut wanted: Vec<(usize, usize)> = Vec::new();
     for (slot, &t) in asked.iter().enumerate() {
-        let mut idx = 0usize;
-        for (i, &ft) in times.iter().enumerate() {
-            if ft <= t + 1e-6 {
-                idx = i;
-            } else {
-                break;
+        let idx = if by_position {
+            // First picture to last, evenly: with no times to aim at, a
+            // position is what "frame 1 of 2" can only mean.
+            match (held, asked.len()) {
+                (0, _) => 0,
+                (_n, 1) => 0,
+                (n, k) => slot * (n - 1) / (k - 1),
             }
-        }
+        } else {
+            let mut idx = 0usize;
+            for (i, &ft) in times.iter().enumerate() {
+                if ft <= t + 1e-6 {
+                    idx = i;
+                } else {
+                    break;
+                }
+            }
+            idx
+        };
         wanted.push((idx, slot));
     }
 
