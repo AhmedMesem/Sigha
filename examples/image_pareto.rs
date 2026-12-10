@@ -135,8 +135,8 @@ fn decode_corpus(root: &Path) -> Vec<(u32, u32, Vec<u8>)> {
         let mut rgb = Vec::with_capacity((pic.width * pic.height * 3) as usize);
         for px in pic.rgba.chunks_exact(4) {
             let a = px[3] as u32;
-            for c in 0..3 {
-                rgb.push(((px[c] as u32 * a + 255 * (255 - a)) / 255) as u8);
+            for &c in &px[..3] {
+                rgb.push(((c as u32 * a + 255 * (255 - a)) / 255) as u8);
             }
         }
         out.push((pic.width, pic.height, rgb));
