@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use fileconv::util::Res;
 
-const SS: u32 = fileconv::base::raster::SS;
+const SS: u32 = sigha_raster::raster::SS;
 
 /// The device size below which a glyph's coverage is lifted, because below it a
 /// stem is narrower than a pixel and cannot cover one.
@@ -136,7 +136,7 @@ pub struct GlyphRaster {
     pub y_off: f32,
 }
 
-use fileconv::base::raster::Edge;
+use sigha_raster::raster::Edge;
 
 #[derive(Hash, PartialEq, Eq)]
 struct GlyphKey(u8, u16, u32);
@@ -445,7 +445,7 @@ impl TextEngine {
         
         let dx = -min_x * SS as f32;
         let dy = -min_y * SS as f32;
-        let mut cov = fileconv::base::raster::fill_edges(&edges, w_img, h_img, dx, dy);
+        let mut cov = sigha_raster::raster::fill_edges(&edges, w_img, h_img, dx, dy);
         if size_dev < SMALL_TEXT_DEV {
             for c in cov.iter_mut() {
                 *c = small_text_coverage(*c);
@@ -730,7 +730,7 @@ mod run_tests {
 
         let small = e.raster_uncached(g.font, g.gid, 12.0, 1.0);
         let edges = e.glyph_edges(g.font, g.gid, 12.0, 1.0);
-        let raw = fileconv::base::raster::fill_edges(
+        let raw = sigha_raster::raster::fill_edges(
             &edges,
             small.w,
             small.h,
@@ -746,7 +746,7 @@ mod run_tests {
 
         let big = e.raster_uncached(g.font, g.gid, 16.0, 1.0);
         let edges16 = e.glyph_edges(g.font, g.gid, 16.0, 1.0);
-        let raw16 = fileconv::base::raster::fill_edges(
+        let raw16 = sigha_raster::raster::fill_edges(
             &edges16,
             big.w,
             big.h,

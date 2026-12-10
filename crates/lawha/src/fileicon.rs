@@ -292,8 +292,8 @@ pub fn mask(
         return r;
     }
     let k = dev as f32 / GRID;
-    let edges = fileconv::base::raster::poly_edges(polys, k, 0.0, 0.0);
-    let cov = fileconv::base::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
+    let edges = sigha_raster::raster::poly_edges(polys, k, 0.0, 0.0);
+    let cov = sigha_raster::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
     let r = std::rc::Rc::new(super::text::GlyphRaster {
         w: dev,
         h: dev,

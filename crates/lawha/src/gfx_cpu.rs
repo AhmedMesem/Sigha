@@ -9,7 +9,7 @@ use fileconv::util::Res;
 use sigha_raster::draw::{Cmd, TexId};
 use crate::text::GlyphRaster;
 use crate::tree::TextSink;
-use fileconv::base::raster::{self, Stats as Profile};
+use sigha_raster::raster::{self, Stats as Profile};
 #[cfg(target_os = "linux")]
 use fileconv::x11_shm::X11Shm;
 

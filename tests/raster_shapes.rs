@@ -6,7 +6,7 @@
 //! measures those against the coverage path and against what the geometry says
 //! they should be.
 
-use fileconv::base::raster as cov;
+use sigha_raster::raster as cov;
 use lawha::gfx_backend::Backend;
 use lawha::gfx_cpu::CpuBackend;
 use sigha_raster::draw::Cmd;

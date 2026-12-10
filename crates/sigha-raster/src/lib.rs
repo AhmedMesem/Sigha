@@ -10,3 +10,6 @@
 #![forbid(unsafe_code)]
 
 pub mod draw;
+
+/// The scanline rasterizers: edges, coverage, spans, blending.
+pub mod raster;

@@ -78,7 +78,7 @@ pub fn search_w(w: f32) -> Vec<Poly> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fileconv::base::raster::{fill_edges, poly_edges};
+    use sigha_raster::raster::{fill_edges, poly_edges};
 
     fn cover(polys: &[Poly], dev: u32) -> Vec<u8> {
         let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
@@ -621,8 +621,8 @@ pub fn mask_of(which: u8, dev: u32) -> std::rc::Rc<super::text::GlyphRaster> {
     }
     let polys = rail_dev(which, dev);
     let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
-    let edges = fileconv::base::raster::poly_edges(&refs, 1.0, 0.0, 0.0);
-    let cov = fileconv::base::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
+    let edges = sigha_raster::raster::poly_edges(&refs, 1.0, 0.0, 0.0);
+    let cov = sigha_raster::raster::fill_edges(&edges, dev, dev, 0.0, 0.0);
     let r = std::rc::Rc::new(super::text::GlyphRaster {
         w: dev,
         h: dev,
@@ -637,7 +637,7 @@ pub fn mask_of(which: u8, dev: u32) -> std::rc::Rc<super::text::GlyphRaster> {
 #[cfg(test)]
 mod four_tests {
     use super::*;
-    use fileconv::base::raster::{fill_edges, poly_edges};
+    use sigha_raster::raster::{fill_edges, poly_edges};
 
     fn cover(polys: &[Poly], dev: u32) -> Vec<u8> {
         let refs: Vec<&[(f32, f32)]> = polys.iter().map(|p| p.as_slice()).collect();
