@@ -8,5 +8,6 @@
 
 pub mod kernel;
 pub mod machine;
+pub mod peano;
 
 pub use kernel::{Error, Expr, Prop, Thm};
