@@ -39,7 +39,7 @@ use std::time::Instant;
 
 /// How many steps the gate has. Named once so the progress line, the record
 /// check and the summary cannot disagree about the size of the gate.
-const STEP_COUNT: usize = 8;
+const STEP_COUNT: usize = 9;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
@@ -787,32 +787,155 @@ const TEST_SHARDS: [&str; 10] = [
     "harness",
 ];
 
-/// Step 2, in shards. Each shard is `cargo test --offline -p PACKAGE`, recorded
-/// as `2.N` in the same log, and skipped when that key already has a passing
-/// record on this tree.
+/// The two corpus sweeps, measured rather than guessed: every test target of
+/// the root crate was run on one core with a 15 s cap, and these two were the
+/// only test targets that hit it (decoder_sweep and raster_bands, both at the
+/// cap; the next slowest, tiff_corpus_pin, finished in 10.6 s). Two other slow
+/// things turned up in the same sweep and are NOT here, because neither is a
+/// test target: image_pareto is an example and fileconv is a binary, so neither
+/// is run by `cargo test`, and putting them in this step would have been a step
+/// that tested nothing.
+///
+/// They keep a step of their own so a slow sweep cannot hold every other shard
+/// behind it, and they stay in the gate: a decoder change that regresses a
+/// corpus is exactly what they exist to catch, and a gate that is fast because
+/// it stopped looking is worse than a queue.
+const SWEEPS: [&str; 2] = ["decoder_sweep", "raster_bands"];
+
+/// The root crate's test targets, read out of the tree on every run.
+///
+/// Read rather than listed, because a hand-written list is a control that
+/// cannot fail: a test file it does not name simply never runs and nobody
+/// finds out. Every `.rs` file at the top of `tests/` is a target and a
+/// directory there is not. A crate that declares a test target with its own
+/// path in Cargo.toml would walk past this enumeration, so that is refused by
+/// name rather than silently missed.
+fn root_test_targets() -> Result<Vec<String>, String> {
+    let manifest = std::fs::read_to_string("Cargo.toml").map_err(|e| format!("Cargo.toml: {e}"))?;
+    if manifest.contains("[[test]]") {
+        return Err(
+            "Cargo.toml declares a [[test]] target with a path of its own, which reading \
+             tests/ cannot see; teach root_test_targets about it before the gate can claim \
+             to run every test target"
+                .to_string(),
+        );
+    }
+    let mut names: Vec<String> = std::fs::read_dir("tests")
+        .map_err(|e| format!("tests/: {e}"))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension()? != "rs" {
+                return None;
+            }
+            Some(p.file_stem()?.to_string_lossy().to_string())
+        })
+        .collect();
+    names.sort();
+    if names.is_empty() {
+        return Err("tests/ holds no test target, which cannot be right for this crate".to_string());
+    }
+    Ok(names)
+}
+
+/// Step 2, in shards, recorded as `2.N` in the same log and skipped when that
+/// key already has a passing record on this tree.
+///
+/// One shard per package, except the root crate, which is one shard per test
+/// target. Its whole suite does not finish inside a command window on one core,
+/// and a shard that cannot finish records nothing, so every run starts it again
+/// and the gate never completes. Per target, the worst shard is the slowest
+/// single binary instead of the sum of forty.
 fn test_step(tree: &str) -> i32 {
-    let mut ran = 0;
-    for (i, package) in TEST_SHARDS.iter().enumerate() {
-        let key = format!("2.{}", i + 1);
-        let shard = format!("shard {}/{} {package}", i + 1, TEST_SHARDS.len());
-        if let Some(secs) = recorded(tree, &key) {
-            println!("xtask gates: [2/{STEP_COUNT}] {shard}: recorded ok in {secs}s, not run again");
+    let mut shards: Vec<(String, Vec<String>)> = Vec::new();
+    for package in TEST_SHARDS {
+        if package != "sigha" {
+            shards.push((
+                package.to_string(),
+                vec!["test".into(), "--offline".into(), "-p".into(), package.to_string()],
+            ));
             continue;
         }
-        println!("xtask gates: [2/{STEP_COUNT}] {shard}: cargo test --offline -p {package}");
+        shards.push((
+            "sigha --lib".to_string(),
+            vec!["test".into(), "--offline".into(), "-p".into(), "sigha".into(), "--lib".into()],
+        ));
+        let targets = match root_test_targets() {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("xtask gates: test targets: {e}");
+                return 1;
+            }
+        };
+        for target in targets {
+            if SWEEPS.contains(&target.as_str()) {
+                continue;
+            }
+            shards.push((
+                format!("sigha --test {target}"),
+                vec![
+                    "test".into(),
+                    "--offline".into(),
+                    "-p".into(),
+                    "sigha".into(),
+                    "--test".into(),
+                    target,
+                ],
+            ));
+        }
+    }
+    let total = shards.len();
+    let mut ran = 0;
+    for (i, (shard, args)) in shards.iter().enumerate() {
+        let key = format!("2.{}", i + 1);
+        let label = format!("shard {}/{total} {shard}", i + 1);
+        if let Some(secs) = recorded(tree, &key) {
+            println!("xtask gates: [2/{STEP_COUNT}] {label}: recorded ok in {secs}s, not run again");
+            continue;
+        }
+        println!("xtask gates: [2/{STEP_COUNT}] {label}: cargo {}", args.join(" "));
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         let start = Instant::now();
-        let code = cargo_step(&["test", "--offline", "-p", package]);
+        let code = cargo_step(&refs);
         let secs = start.elapsed().as_secs();
         record(tree, &key, code == 0, secs);
         if code != 0 {
-            eprintln!("xtask gates: shard failed: {shard} ({secs}s)");
+            eprintln!("xtask gates: shard failed: {label} ({secs}s)");
+            return code;
+        }
+        ran += 1;
+    }
+    println!("xtask gates: step 2 complete: {total} shards, {ran} run in this invocation");
+    0
+}
+
+/// Step 9: the corpus sweeps, each recorded as `9.N`.
+fn sweep_step(tree: &str) -> i32 {
+    let mut ran = 0;
+    for (i, name) in SWEEPS.iter().enumerate() {
+        let key = format!("9.{}", i + 1);
+        let label = format!("sweep {}/{} {name}", i + 1, SWEEPS.len());
+        if let Some(secs) = recorded(tree, &key) {
+            println!("xtask gates: [9/{STEP_COUNT}] {label}: recorded ok in {secs}s, not run again");
+            continue;
+        }
+        println!(
+            "xtask gates: [9/{STEP_COUNT}] {label}: cargo test --offline -p sigha --test {name}"
+        );
+        let start = Instant::now();
+        let code = cargo_step(&["test", "--offline", "-p", "sigha", "--test", name]);
+        let secs = start.elapsed().as_secs();
+        record(tree, &key, code == 0, secs);
+        if code != 0 {
+            eprintln!("xtask gates: sweep failed: {label} ({secs}s)");
             return code;
         }
         ran += 1;
     }
     println!(
-        "xtask gates: step 2 complete: {} shards, {ran} run in this invocation",
-        TEST_SHARDS.len()
+        "xtask gates: step 9 complete: {} sweeps, {ran} run in this invocation",
+        SWEEPS.len()
     );
     0
 }
@@ -911,6 +1034,11 @@ pub fn run() -> i32 {
         Step {
             number: 8,
             label: "the commits ahead of main carry their trailers",
+            tree: &tree,
+        },
+        Step {
+            number: 9,
+            label: "the corpus sweeps: decoder_sweep, raster_bands",
             tree: &tree,
         },
     ];
@@ -1022,6 +1150,10 @@ pub fn run() -> i32 {
         // would call five compliant commits in the known range missing.
         trailer_verdict(crate::git_identity::run(&["--trailers".to_string()]))
     });
+    if code != 0 {
+        return code;
+    }
+    let code = steps[8].run(|| sweep_step(&tree));
     if code != 0 {
         return code;
     }
