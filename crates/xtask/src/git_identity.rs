@@ -292,15 +292,15 @@ fn covers(listed: &str, touched: &str) -> bool {
     if listed == touched {
         return true;
     }
-    if let Some(rest) = touched.strip_prefix(listed) {
-        if rest.starts_with('/') {
-            return true;
-        }
+    if let Some(rest) = touched.strip_prefix(listed)
+        && rest.starts_with('/')
+    {
+        return true;
     }
-    if let Some(rest) = listed.strip_prefix(touched) {
-        if rest.starts_with('/') {
-            return true;
-        }
+    if let Some(rest) = listed.strip_prefix(touched)
+        && rest.starts_with('/')
+    {
+        return true;
     }
     false
 }

@@ -226,7 +226,7 @@ const WARNING_PIN: usize = 0;
 /// Nothing restates it: `cargo xtask clippy-pin-scan`, which step 5b runs, fails
 /// on a document that states a count of its own, because a number in two places
 /// drifts and the prose is the copy people read.
-pub(crate) const CLIPPY_PIN: usize = 617;
+pub(crate) const CLIPPY_PIN: usize = 611;
 
 /// The crates whose own `lib.rs` denies the four lints below. A pin is measured
 /// over these and nothing else: a `unwrap` added to a crate that never denied
@@ -927,14 +927,14 @@ const TEST_SHARDS: [&str; 21] = [
 /// it stopped looking is worse than a queue.
 const SWEEPS: [&str; 2] = ["decoder_sweep", "raster_bands"];
 
-/// The root crate's test targets, read out of the tree on every run.
-///
-/// Read rather than listed, because a hand-written list is a control that
-/// cannot fail: a test file it does not name simply never runs and nobody
-/// finds out. Every `.rs` file at the top of `tests/` is a target and a
-/// directory there is not. A crate that declares a test target with its own
-/// path in Cargo.toml would walk past this enumeration, so that is refused by
-/// name rather than silently missed.
+// The root crate's test targets, read out of the tree on every run.
+//
+// Read rather than listed, because a hand-written list is a control that
+// cannot fail: a test file it does not name simply never runs and nobody
+// finds out. Every `.rs` file at the top of `tests/` is a target and a
+// directory there is not. A crate that declares a test target with its own
+// path in Cargo.toml would walk past this enumeration, so that is refused by
+// name rather than silently missed.
 
 /// Whether a file in `tests/` is a target of its own: it holds a `#[test]` (in
 /// any spelling, with or without the attribute path) or a `fn main`.
