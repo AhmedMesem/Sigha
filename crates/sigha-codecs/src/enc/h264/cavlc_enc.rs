@@ -83,7 +83,7 @@ fn write_level(w: &mut Rbsp, level: i32, code_adjust: i64, suffix_length: &mut u
             break (bits, s as u32);
         }
         prefix += 1;
-        assert!(prefix <= 0, "cavlc: level code {code} has no prefix within 32 zeros");
+        assert!(prefix <= 32, "cavlc: level code {code} has no prefix within 32 zeros");
     };
     
     w.put(0, prefix);
