@@ -111,7 +111,7 @@ impl<'a> Image<'a> {
             bytes_used: u64_at(bytes, 40).ok_or("the superblock is cut short")?,
             inode_table_start: u64_at(bytes, 64).ok_or("the superblock is cut short")?,
             directory_table_start: u64_at(bytes, 72).ok_or("the superblock is cut short")?,
-            fragment_table_start: u64_at(bytes, 88).ok_or("the superblock is cut short")?,
+            fragment_table_start: u64_at(bytes, 80).ok_or("the superblock is cut short")?,
         };
         // 1 is gzip. The writer writes nothing else, and reading another
         // compressor's blocks as gzip would fail somewhere further in with a
