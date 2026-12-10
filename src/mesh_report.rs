@@ -8,7 +8,7 @@
 use crate::base::mesh::{Mesh, Report};
 use crate::mesh_preview::{paint_counted, View};
 #[cfg(test)]
-use crate::wui::draw::Cmd;
+use crate::draw::Cmd;
 
 /// What the panel beside the picture says, in separate lists that are never
 /// merged into one string.

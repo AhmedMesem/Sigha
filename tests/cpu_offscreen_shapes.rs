@@ -36,9 +36,9 @@
 //! a case that stops drawing anything at all is visible in the output rather
 //! than silently green.
 
-use fileconv::gfx_backend::Backend;
-use fileconv::gfx_cpu::CpuBackend;
-use fileconv::wui::draw::Cmd;
+use lawha::gfx_backend::Backend;
+use lawha::gfx_cpu::CpuBackend;
+use fileconv::draw::Cmd;
 
 const W: u32 = 64;
 const H: u32 = 64;

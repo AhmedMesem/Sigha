@@ -13,6 +13,9 @@ members = [
     "tests/harness",
     "crates/sigha-inflate",
     "crates/sigha-matrix-check",
+    "crates/lawha",
+    "crates/sigha-raster",
+    "crates/sigha-kinds",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
@@ -31,6 +34,9 @@ default-members = [
     "tests/harness",
     "crates/sigha-inflate",
     "crates/sigha-matrix-check",
+    "crates/lawha",
+    "crates/sigha-raster",
+    "crates/sigha-kinds",
 ]
 
 [package]
@@ -59,6 +65,11 @@ sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
 sigha-net = { path = "crates/sigha-net" }
 sigha-ipc = { path = "crates/sigha-ipc" }
+
+[dev-dependencies]
+# The renderer tests drive the window's own rasterizers, which now live in lawha.
+# A cycle through dev-dependencies is allowed, and nothing shipped sees this.
+lawha = { path = "crates/lawha" }
 
 [profile.release]
 opt-level = 2

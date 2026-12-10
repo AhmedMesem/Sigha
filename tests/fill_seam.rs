@@ -6,10 +6,10 @@
 //! change to either engine shows up as a change in this file rather than as a
 //! difference nobody looked at.
 
-use fileconv::gfx_backend::Backend;
-use fileconv::gfx_cpu::CpuBackend;
+use lawha::gfx_backend::Backend;
+use lawha::gfx_cpu::CpuBackend;
 use fileconv::pdf_raster::Doc;
-use fileconv::wui::draw::Cmd;
+use fileconv::draw::Cmd;
 
 const N: u32 = 64;
 const CLEAR: [f64; 4] = [1.0, 1.0, 1.0, 1.0];

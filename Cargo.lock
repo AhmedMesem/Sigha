@@ -10,6 +10,7 @@ version = "0.1.0"
 name = "harness"
 version = "0.1.0"
 dependencies = [
+ "lawha",
  "sigha",
  "sigha-base",
  "sigha-codecs",
@@ -17,9 +18,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lawha"
+version = "0.1.0"
+dependencies = [
+ "sigha",
+]
+
+[[package]]
 name = "sigha"
 version = "0.1.0"
 dependencies = [
+ "lawha",
  "sigha-base",
  "sigha-codecs",
  "sigha-formats",
@@ -35,6 +44,7 @@ version = "0.1.0"
 name = "sigha-cli"
 version = "0.1.0"
 dependencies = [
+ "lawha",
  "sigha",
  "sigha-base",
 ]

@@ -19,15 +19,14 @@ pub mod docx_write;
 pub mod lang;
 pub mod stageclock;
 pub mod linebreak;
-pub mod draw_export;
+pub mod mesh_preview;
+pub mod mesh_report;
 pub mod imgconv;
 pub mod jpeg_read;
 pub mod font_layout;
 pub mod font_parse;
 pub mod font_source;
 pub mod mark_anchors;
-pub mod mesh_preview;
-pub mod mesh_report;
 pub mod video_overlay;
 pub mod font_subset;
 pub mod jpeg_write;
@@ -76,18 +75,13 @@ pub mod tiff_write;
 pub mod util;
 pub mod webp;
 pub mod vk;
-pub mod draw_expand;
-pub mod gfx_backend;
 
 pub mod raw_handle;
-pub mod gfx_cpu;
-pub mod gfx_vk;
 #[cfg(target_os = "linux")]
 pub mod x11_shm;
 pub mod video;
 pub mod video_out;
 pub mod vt;
-pub mod wui;
 pub mod xlsx_read;
 pub mod xlsx_write;
 pub mod odt_write;
@@ -2024,19 +2018,16 @@ mod docx_heading_tests;
 mod rtf_table_tests;
 
 #[cfg(test)]
-mod route_tests;
 
 #[cfg(test)]
 mod typed_tests;
 
 #[cfg(test)]
-mod term_sel_tests;
 
 // The clipboard reply these cases drive is the X11 one, so the module is only
 // there where that reply is: on macOS the import below names a module that was
 // configured out, and `--all-targets` is part of the gate on every platform.
 #[cfg(all(test, target_os = "linux"))]
-mod clip_tests;
 
 #[cfg(test)]
 mod version_tests {

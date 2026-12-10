@@ -8,8 +8,8 @@
 //! on a large screen and a single threaded test cannot find, so this file draws
 //! the same frame on one band and on several and compares the bytes.
 
-use fileconv::gfx_cpu::CpuBackend;
-use fileconv::wui::draw::Cmd;
+use lawha::gfx_cpu::CpuBackend;
+use fileconv::draw::Cmd;
 
 const W: u32 = 640;
 const H: u32 = 360;

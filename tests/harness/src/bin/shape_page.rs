@@ -3,7 +3,7 @@
 //! Run with `cargo run -p harness --features devtools --bin shape_page`.
 //! Without the feature the counters are empty and only the timing prints.
 
-use fileconv::wui::text::{Font, Fonts, TextEngine};
+use lawha::text::{Font, Fonts, TextEngine};
 use std::time::Instant;
 
 fn engine() -> TextEngine {
