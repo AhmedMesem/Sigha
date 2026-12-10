@@ -390,6 +390,7 @@ pub fn decode_f32(d: &[u8]) -> Result<Mp2Decoded> {
     let mut out: Vec<f32> = Vec::new();
     let (mut sr, mut nch) = (0u32, 0usize);
     let mut frames = 0usize;
+    let mut format_changes = 0usize;
     let mut pos = 0usize;
     while pos + 4 <= d.len() {
         let h = match parse_hdr(&d[pos..]) {
@@ -407,6 +408,7 @@ pub fn decode_f32(d: &[u8]) -> Result<Mp2Decoded> {
             nch = h.nch;
         }
         if h.sample_rate != sr || h.nch != nch {
+            format_changes += 1;
             pos += h.frame_len;
             continue;
         }
@@ -416,6 +418,11 @@ pub fn decode_f32(d: &[u8]) -> Result<Mp2Decoded> {
     }
     if nch == 0 {
         return err("mp2: no frames found");
+    }
+    if format_changes > 0 {
+        return err(format!(
+            "mp2: {format_changes} frame(s) in this file state a different sample rate or channel count from the {sr} Hz and {nch} channel(s) the file starts with; this build decodes one format per file, so the audio from that point would be missing and nothing is written"
+        ));
     }
     Ok(Mp2Decoded { sample_rate: sr, channels: nch as u16, samples: out, frames })
 }
@@ -436,6 +443,60 @@ pub fn decode(d: &[u8]) -> Result<AudioBuffer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every frame header after the first `after` frames is rewritten to declare
+    /// two channels instead of one. The frame length is set by the bitrate and
+    /// the sample rate, not by the channel count, so the walk stays aligned and
+    /// only the format the header states moves.
+    fn with_a_channel_change(mut d: Vec<u8>, after: usize) -> Vec<u8> {
+        let mut pos = 0usize;
+        let mut n = 0usize;
+        while pos + 4 <= d.len() {
+            let h = match parse_hdr(&d[pos..]) {
+                Some(h) => h,
+                None => {
+                    pos += 1;
+                    continue;
+                }
+            };
+            if pos + h.frame_len > d.len() {
+                break;
+            }
+            n += 1;
+            if n > after {
+                d[pos + 3] &= 0x3F;
+            }
+            pos += h.frame_len;
+        }
+        d
+    }
+
+    /// The same rule as the mp3 decoder's: a file that changes format part-way
+    /// is refused with a sentence, not decoded as the part before the change and
+    /// presented as the whole file.
+    #[test]
+    fn a_file_that_changes_format_mid_way_is_refused_not_halved() {
+        let frames = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/audio/reference.mp2"
+        ))
+        .expect("the fixture is in the tree");
+        let whole = decode_f32(&frames).expect("the unpatched frames decode");
+        assert!(whole.frames > 11, "the fixture is longer than the part this test leaves alone");
+        let mixed = with_a_channel_change(frames, 10);
+        let e = match decode_f32(&mixed) {
+            Ok(m) => panic!(
+                "a file that changes format mid-way decoded as if it did not: {} frames out of the {} the whole file has",
+                m.frames, whole.frames
+            ),
+            Err(e) => e,
+        };
+        assert!(
+            e.0.contains("state a different sample rate or channel count"),
+            "the refusal says what it met, not just that something failed: {}",
+            e.0
+        );
+    }
 
     #[test]
     fn a_frame_header_states_its_rate_length_and_table() {
