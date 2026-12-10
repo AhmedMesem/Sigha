@@ -423,6 +423,10 @@ enum Preview {
     
     Error(Fail, String),
     Empty,
+    /// A kind this program can open but cannot draw a preview of, carrying the
+    /// kind's own name so the card can say which one. An empty card says nothing
+    /// and reads like a failure; "no preview for audio" says what it is.
+    Unrenderable(String),
     
     Loading,
 }
@@ -491,6 +495,7 @@ impl PreviewStore {
                             Preview::Cad { drawing, .. } => format!("drawing={}", drawing.drawn_count()),
                             Preview::Error(f, _) => format!("error={f:?}"),
                             Preview::Empty => "empty".to_string(),
+                            Preview::Unrenderable(k) => format!("no_preview={k}"),
                             Preview::Loading => "loading".to_string(),
                         };
                         eprintln!("wui: preview load path={} {what} ms={}", key.0, t0.elapsed().as_millis());
@@ -814,6 +819,24 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
             Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
         },
         
+        // The office kinds all go through the reader the converter uses, which
+        // hands back a document rather than a picture: the pane draws its text the
+        // same way it draws a .txt, so what the preview shows is what a conversion
+        // would read. A file that will not open keeps the reader's own reason.
+        "docx" | "odt" | "epub" | "rtf" | "pptx" | "xlsx" => match std::fs::read(path) {
+            Err(e) => Preview::Error(Fail::Unreadable, format!("{path}: {e}")),
+            Ok(bytes) => match crate::formats::read_doc(&bytes) {
+                Ok(parsed) => preview_of_lines(doc_lines(&parsed.doc)),
+                Err(e) => Preview::Error(Fail::Unreadable, format!("{path}: {e}")),
+            },
+        },
+        "csv" | "tsv" => match std::fs::read(path) {
+            Err(e) => Preview::Error(Fail::Unreadable, format!("{path}: {e}")),
+            Ok(bytes) => preview_of_lines(doc_lines(&crate::csv_read::read(
+                &bytes,
+                crate::csv_read::delimiter_for(kind),
+            ))),
+        },
         "drawing" => match crate::base::draw::read_path(std::path::Path::new(path)) {
             Ok((drawing, _)) => Preview::Cad {
                 drawing: std::sync::Arc::new(drawing),
@@ -828,9 +851,66 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
         // file" without asking the reader anything, so a file the decoder
         // refuses was reported as a file with nothing to show. The reader is
         // asked here, on the preview thread, and its refusal becomes the
-        // sentence the pane draws under the category.
-        "video" => probe_video(path),
-        _ => Preview::Empty,
+        // sentence the pane draws under the category. A file the probe finds
+        // nothing to draw for comes back as the kind's own name, so the card
+        // says which kind rather than showing an empty one.
+        "video" => match probe_video(path) {
+            Preview::Empty => Preview::Unrenderable(kind.to_string()),
+            drawn => drawn,
+        },
+        // Kinds this program opens and has nothing to draw for. Named, so the card
+        // can say which one instead of showing an empty card that reads like a
+        // failure: audio has no still to show, mesh needs a 3D view this window
+        // does not have, and the legacy office formats have no reader.
+        "audio" | "mesh" | "office" => Preview::Unrenderable(kind.to_string()),
+        // A kind added to matrix.rs without a decision lands here and says its own
+        // name, so the next person sees which kind was forgotten rather than an
+        // empty card with nothing to explain it.
+        other => Preview::Unrenderable(other.to_string()),
+    }
+}
+
+fn doc_lines(doc: &crate::model::Doc) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for b in &doc.blocks {
+        match b {
+            crate::model::Block::Heading(_, i) | crate::model::Block::Para(i) => {
+                out.push(crate::model::text_of(i));
+            }
+            crate::model::Block::List { items, .. } => {
+                for (_, i) in items {
+                    out.push(crate::model::text_of(i));
+                }
+            }
+            crate::model::Block::Code(c) => out.extend(c.lines().map(str::to_string)),
+            crate::model::Block::Quote(i) => out.push(crate::model::text_of(i)),
+            crate::model::Block::Table { header, rows, .. } => {
+                for row in header.iter().chain(rows.iter()) {
+                    let cells: Vec<&str> = row.iter().map(|c| c.text.trim()).collect();
+                    if cells.iter().any(|c| !c.is_empty()) {
+                        out.push(cells.join("  |  "));
+                    }
+                }
+            }
+            crate::model::Block::Image { alt, .. } if !alt.trim().is_empty() => {
+                out.push(alt.trim().to_string());
+            }
+            crate::model::Block::Rule | crate::model::Block::Image { .. } => {}
+        }
+    }
+    out.into_iter()
+        .map(|l| l.trim_end().to_string())
+        .filter(|l| !l.trim().is_empty())
+        .collect()
+}
+
+/// The preview a list of lines comes to: nothing to draw is Empty, anything else is
+/// Text.
+fn preview_of_lines(lines: Vec<String>) -> Preview {
+    if lines.is_empty() {
+        Preview::Empty
+    } else {
+        Preview::Text(lines)
     }
 }
 
@@ -7823,8 +7903,13 @@ measured: None,
                     )),
                 }));
             }
-            Preview::Empty => {
-                
+            Preview::Empty | Preview::Unrenderable(_) => {
+                // The kind's name when there is one: "no preview for audio" is a
+                // fact about the file, where an empty card is a shrug.
+                let label = match preview {
+                    Preview::Unrenderable(k) => format!("{}: {k}", self.t().no_preview),
+                    _ => self.t().no_preview.to_string(),
+                };
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
                     spacing: 0.0,
@@ -7840,7 +7925,7 @@ measured: None,
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Text::new(
-                        self.t().no_preview,
+                        &label,
                         12.0,
                         rgb_of(theme::TEXT_SECONDARY),
                     ))],
@@ -7912,7 +7997,7 @@ measured: None,
             Preview::Text(lines) => lines.len() as f32 * (20.0 + 12.0),
             // Four by three, the shape a plan is usually drawn on.
             Preview::Cad { .. } => w * 0.75,
-            Preview::Empty | Preview::Error(..) | Preview::Loading => 80.0,
+            Preview::Empty | Preview::Unrenderable(_) | Preview::Error(..) | Preview::Loading => 80.0,
         }
     }
 
@@ -10365,6 +10450,121 @@ fn drain_receivers(
 }
 
 #[cfg(test)]
+mod preview_kind_tests {
+    use super::*;
+
+    fn shown(p: &Preview) -> String {
+        match p {
+            Preview::Pages { pages, .. } => format!("{} page(s)", pages.len()),
+            Preview::Text(l) => format!("{} line(s)", l.len()),
+            Preview::Cad { .. } => "a drawing".to_string(),
+            Preview::Error(f, why) => format!("an error ({f:?}): {why}"),
+            Preview::Empty => "nothing".to_string(),
+            Preview::Unrenderable(k) => format!("no preview for {k}"),
+            Preview::Loading => "still loading".to_string(),
+        }
+    }
+
+    /// The lines a kind's preview came to, and the reason it did not if it did not:
+    /// a test that only says "not Empty" would pass on a blank page.
+    fn lines_of(path: &str, kind: &str) -> Vec<String> {
+        match load_preview_inner(path, kind) {
+            Preview::Text(l) => l,
+            other => panic!("{path} came back as {} where its text was expected", shown(&other)),
+        }
+    }
+
+    // The kinds that have a reader behind them. Each asserts the first line is text
+    // the fixture actually holds, read out of the fixture's own parts rather than
+    // out of our reader, so a reader that returns nothing or returns the wrong
+    // document fails here.
+    #[test]
+    fn a_docx_is_previewed_as_the_text_it_holds() {
+        let lines = lines_of("fixtures/docx/header-and-footer.docx", "docx");
+        assert!(
+            lines[0].contains("Body paragraph"),
+            "the first line is {:?}, and the fixture's own document.xml says \"Body paragraph. After.\"",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn an_odt_is_previewed_as_the_text_it_holds() {
+        let lines = lines_of("fixtures/odt/header-and-footer.odt", "odt");
+        assert!(lines[0].contains("Body paragraph"), "the first line is {:?}", lines[0]);
+    }
+
+    #[test]
+    fn an_xlsx_is_previewed_as_the_rows_it_holds() {
+        let lines = lines_of("fixtures/xlsx/merged-a1c1.xlsx", "xlsx");
+        assert!(
+            lines.iter().any(|l| l.contains("Merged title")),
+            "no row carries the fixture's own cell text: {:?}",
+            &lines[..lines.len().min(3)]
+        );
+    }
+
+    // A csv and a tsv go through the same reader the converter uses, so the line the
+    // pane draws is the row a conversion would write.
+    #[test]
+    fn a_csv_and_a_tsv_are_previewed_as_their_rows() {
+        let dir = std::env::temp_dir().join(format!("sigha-preview-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let csv = dir.join("rows.csv");
+        let tsv = dir.join("rows.tsv");
+        std::fs::write(&csv, "name,qty\nbolt,4\n").expect("the csv");
+        std::fs::write(&tsv, "name\tqty\nbolt\t4\n").expect("the tsv");
+        let c = lines_of(&csv.to_string_lossy(), "csv");
+        assert!(c[0].contains("name") && c[0].contains("qty"), "the first row is {:?}", c[0]);
+        assert!(c[1].contains("bolt") && c[1].contains('4'), "the second row is {:?}", c[1]);
+        let t = lines_of(&tsv.to_string_lossy(), "tsv");
+        assert!(t[0].contains("name") && t[0].contains("qty"), "the first row is {:?}", t[0]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The kinds with a reader but no fixture in the tree: a file that is not what its
+    // name says must come back with the reader's reason, which is only possible if the
+    // kind reached the reader at all. Empty here would mean the kind was never routed.
+    #[test]
+    fn a_kind_with_a_reader_reaches_it_even_when_the_file_is_junk() {
+        let dir = std::env::temp_dir().join(format!("sigha-preview-junk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        for kind in ["epub", "rtf", "pptx"] {
+            let p = dir.join(format!("junk.{kind}"));
+            std::fs::write(&p, b"not a document at all").expect("the junk file");
+            match load_preview_inner(&p.to_string_lossy(), kind) {
+                Preview::Error(Fail::Unreadable, why) => {
+                    assert!(!why.trim().is_empty(), "{kind}: the refusal says nothing");
+                }
+                other => panic!("a junk .{kind} came back as {} where a refusal was expected", shown(&other)),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The kinds with nothing to draw say which one they are, and a kind nobody has
+    // decided says its own name too: that arm is the one that would otherwise be a
+    // silent empty card.
+    #[test]
+    fn a_kind_with_no_preview_names_itself() {
+        let dir = std::env::temp_dir().join(format!("sigha-preview-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        for kind in ["audio", "video", "mesh", "office", "zzz"] {
+            let p = dir.join(format!("file.{kind}"));
+            std::fs::write(&p, b"x").expect("the file");
+            let p = p.to_string_lossy().to_string();
+            match load_preview_inner(&p, kind) {
+                Preview::Unrenderable(named) => {
+                    assert_eq!(named, kind, "the card would name the wrong kind");
+                }
+                other => panic!("{kind} came back as {} where no-preview was expected", shown(&other)),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
 mod marker_tests {
     use super::*;
 
@@ -12551,6 +12751,9 @@ mod probe_video_tests {
                 "the pane has to carry the reader's own sentence, and it carried: {why}"
             ),
             Preview::Empty => panic!("the probe never asked the reader, or the reader did not refuse"),
+            Preview::Unrenderable(k) => panic!(
+                "a refused video came back as Unrenderable({k}) instead of the decoder's sentence"
+            ),
             Preview::Text(_) | Preview::Pages { .. } | Preview::Cad { .. } | Preview::Loading => {
                 panic!("a refused video cannot come back drawable")
             }
@@ -12563,8 +12766,8 @@ mod probe_video_tests {
     fn a_video_that_decodes_is_not_reported_as_a_refusal() {
         let path = "fixtures/h264/flag8x8.264";
         assert!(
-            matches!(load_preview(path, "video"), Preview::Empty),
-            "a decodable video is not an error, and the pane says it has no preview"
+            matches!(load_preview(path, "video"), Preview::Unrenderable(ref k) if k == "video"),
+            "a decodable video is not an error, and the pane names the kind it has nothing to draw for"
         );
     }
 }
