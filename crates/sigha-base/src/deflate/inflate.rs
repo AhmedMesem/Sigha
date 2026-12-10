@@ -157,13 +157,13 @@ impl Huff {
         counts[0] = 0;
         let mut left: i32 = 1;
         let mut max_len = 0usize;
-        for len in 1..16 {
+        for (len, &c) in counts.iter().enumerate().take(16).skip(1) {
             left <<= 1;
-            left -= counts[len] as i32;
+            left -= c as i32;
             if left < 0 {
                 return Err(InflateError::BadCode);
             }
-            if counts[len] > 0 {
+            if c > 0 {
                 max_len = len;
             }
         }

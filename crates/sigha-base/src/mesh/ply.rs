@@ -474,11 +474,11 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
                 None => [[0.0; 3]; 3],
             };
             for k in 0..3 {
-                for j in 0..3 {
-                    put(c[k][j], &mut out);
+                for &v in &c[k] {
+                    put(v, &mut out);
                 }
-                for j in 0..3 {
-                    put(n[k][j], &mut out);
+                for &v in &n[k] {
+                    put(v, &mut out);
                 }
             }
         }
@@ -490,14 +490,14 @@ pub fn write_binary(mesh: &Mesh) -> Result<Written, Error> {
         }
     } else {
         for p in &mesh.positions {
-            for j in 0..3 {
-                put(p[j], &mut out);
+            for &v in p {
+                put(v, &mut out);
             }
         }
         for t in &mesh.triangles {
             out.push(3);
-            for k in 0..3 {
-                out.extend_from_slice(&(t[k] as i32).to_le_bytes());
+            for &i in t {
+                out.extend_from_slice(&(i as i32).to_le_bytes());
             }
         }
     }

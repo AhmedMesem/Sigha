@@ -381,10 +381,10 @@ fn resolve_sequence(
     }
     
     let mut last_strong = sos;
-    for k in 0..m {
-        match t[k] {
-            L | R | AL => last_strong = t[k],
-            EN if last_strong == AL => t[k] = AN,
+    for c in t.iter_mut().take(m) {
+        match *c {
+            L | R | AL => last_strong = *c,
+            EN if last_strong == AL => *c = AN,
             _ => {}
         }
     }
@@ -412,9 +412,7 @@ fn resolve_sequence(
             }
             let adj = (s > 0 && t[s - 1] == EN) || (k < m && t[k] == EN);
             if adj {
-                for x in s..k {
-                    t[x] = EN;
-                }
+                t[s..k].fill(EN);
             }
         } else {
             k += 1;
@@ -428,10 +426,10 @@ fn resolve_sequence(
     }
     
     let mut last_strong = sos;
-    for k in 0..m {
-        match t[k] {
-            L | R => last_strong = t[k],
-            EN if last_strong == L => t[k] = L,
+    for c in t.iter_mut().take(m) {
+        match *c {
+            L | R => last_strong = *c,
+            EN if last_strong == L => *c = L,
             _ => {}
         }
     }
@@ -476,8 +474,8 @@ fn resolve_sequence(
     for &(o, c) in &pairs {
         let mut found_e = false;
         let mut found_opp = false;
-        for k in o + 1..c {
-            if let Some(s) = strong_of(t[k]) {
+        for &cell in &t[o + 1..c] {
+            if let Some(s) = strong_of(cell) {
                 if s == e {
                     found_e = true;
                     break;
@@ -525,9 +523,7 @@ fn resolve_sequence(
             let lead = if s == 0 { sos } else { side(t[s - 1]) };
             let trail = if k == m { eos } else { side(t[k]) };
             let d = if lead == trail { lead } else { e };
-            for x in s..k {
-                t[x] = d;
-            }
+            t[s..k].fill(d);
         } else {
             k += 1;
         }
@@ -674,9 +670,7 @@ fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, 
             }
         }
         if digits >= 2 {
-            for k in start..j {
-                lv[k] = base;
-            }
+            lv[start..j].fill(base);
         }
         i = j.max(i + 1);
     }
