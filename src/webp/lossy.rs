@@ -80,6 +80,8 @@ fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
         return Err(format!("vp8: the frame claims {width} x {height} pixels"));
     }
 
+    // The sum cannot wrap: the partition size is 19 bits of a 24-bit tag, so
+    // the two lines that follow are the guard that matters, not this add.
     let start = 10usize;
     let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);
     if end > data.len() {

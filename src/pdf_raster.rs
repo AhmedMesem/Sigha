@@ -2776,8 +2776,7 @@ impl<'a, 'd> Interp<'a, 'd> {
     }
 
     fn draw_form(&mut self, oid: Oid) -> bool {
-        const MAX_FORM_DEPTH: u32 = 16;
-        if self.depth >= MAX_FORM_DEPTH || self.seen.contains(&oid) {
+        if self.depth as usize >= sigha_formats::pdf_text::MAX_FORM_DEPTH || self.seen.contains(&oid) {
             return false;
         }
         let Some(stream) = acc::stream_at(self.doc, oid) else { return false };
