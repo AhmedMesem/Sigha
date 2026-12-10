@@ -255,12 +255,11 @@ fn text_builders(text: &str) -> Vec<String> {
 /// The words of the tree, and the words that follow `fn`, each counted in one
 /// pass.
 ///
-/// `count_word` answers one question per call, and this test asks it twice for
-/// every function that builds text: once for the bare name and once for the
-/// definition. The tree is read whole and is not small, so the two maps are
-/// built once instead. The counts are the same two counts `count_word` would
-/// return: a word is a run of alphanumerics and underscores, and a definition is
-/// the word after `fn ` where `fn` itself starts at a word boundary.
+/// This used to ask a helper one question at a time, twice for every function
+/// that builds text: once for the bare name and once for the definition. The
+/// tree is read whole and is not small, so both maps are built once instead. A
+/// word is a run of alphanumerics and underscores, and a definition is the word
+/// after `fn ` where `fn` itself starts at a word boundary.
 fn word_index(text: &str) -> (
     std::collections::HashMap<&str, usize>,
     std::collections::HashMap<&str, usize>,
@@ -292,17 +291,6 @@ fn word_index(text: &str) -> (
         }
     }
     (words, definitions)
-}
-
-fn count_word(hay: &str, needle: &str) -> usize {
-    hay.match_indices(needle)
-        .filter(|(i, _)| {
-            let before = hay[..*i].chars().next_back();
-            let after = hay[*i + needle.len()..].chars().next();
-            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-                && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
-        })
-        .count()
 }
 
 /// Every function in the interface sources that builds text is named somewhere.
