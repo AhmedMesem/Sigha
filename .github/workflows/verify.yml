@@ -36,6 +36,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # The commit that will land, not the merge ref. On a pull_request event
+          # checkout defaults to refs/pull/N/merge, a synthetic commit GitHub
+          # authors, and the gate's step 8 reads the commits ahead of main: that
+          # merge commit carries no trailers, so step 8 failed on PR #3 with
+          # "797e319 has no Checked-by: and no Lane:" while the three commits under
+          # it each named their checker and their lane. A verdict should be about
+          # the commit that lands, and a tree nobody gated locally should not be
+          # the one CI measures.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: toolchain
         run: |
