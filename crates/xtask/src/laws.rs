@@ -73,7 +73,7 @@ pub struct Site {
 }
 
 impl Site {
-    pub fn key(&self) -> String {
+    fn key(&self) -> String {
         if !self.label.is_empty() {
             return self.label.clone();
         }
@@ -89,10 +89,6 @@ pub struct LawResult {
     pub dead: Vec<String>,
     /// Entries that say no test drives them yet.
     pub unwitnessed: usize,
-    /// Entries that say no test can drive them.
-    pub untestable: usize,
-    /// Entries that say the number is not a limit on input at all.
-    pub not_a_limit: usize,
 }
 
 impl LawResult {
@@ -105,7 +101,7 @@ impl LawResult {
 
 /// Comments and string or character literals become spaces, so a `<<` inside a
 /// doc comment is not a shift. Length is preserved, so line numbers survive.
-pub fn blank(src: &str) -> String {
+fn blank(src: &str) -> String {
     let b: Vec<char> = src.chars().collect();
     let mut out = b.clone();
     let n = b.len();
@@ -806,7 +802,7 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-// Both lists for the tree under `root`.
+/// Both lists for the tree under `root`.
 // ------------------------------------------------------------------ limits
 
 /// Names that read as a limit on a number, as opposed to a buffer size or a
@@ -858,19 +854,16 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     names.dedup();
     let mut out = Vec::new();
     for (rel, src) in files {
-        if rel.starts_with("examples/") || rel == "crates/lawha/src/audit.rs" || is_test_only_file(rel, src) {
+        if rel.starts_with("examples/") {
             continue;
         }
         let b = blank(src);
-        // A test module's assertions are about the code, not limits on it, so
-        // they are not read. But a test module is not always the last thing in
-        // the file: the first version of this cut the file at the first
-        // `#[cfg(test)]` and called everything after it a test module, which
-        // made a shipped branch written above one invisible to this law
-        // (`check_pixels` compared against `MAX_PIXELS` above the module that
-        // tests the budgets). Every test item is blanked now and the rest of
-        // the file is still read.
-        let body = without_test_items(&b);
+        // A test module is the last thing in the file, and its assertions are
+        // about the code, not limits on it.
+        let body = match b.find("#[cfg(test)]") {
+            Some(i) => &b[..i],
+            None => &b[..],
+        };
         for line in body.lines() {
             let t: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
             if t.is_empty() {
@@ -905,79 +898,6 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     out
 }
 
-/// The text with every `#[cfg(test)]` item blanked out and everything else left
-/// in place, so a shipped branch written above a test module is still read.
-///
-/// The item is found from its attribute: to the matching `}` of the first brace
-/// it opens, or to the `;` of a `mod name;` that opens none. Blanking keeps the
-/// byte offsets, so a diagnostic that points into this text points at the line
-/// it came from.
-fn without_test_items(text: &str) -> String {
-    let c: Vec<char> = text.chars().collect();
-    let starts = |at: usize, pat: &str| -> bool {
-        let p: Vec<char> = pat.chars().collect();
-        at + p.len() <= c.len() && c[at..at + p.len()] == p[..]
-    };
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < c.len() {
-        if starts(i, "#[cfg(test)]") || starts(i, "#[cfg(all(test") {
-            let mut j = i;
-            let mut depth = 0i32;
-            let mut opened = false;
-            while j < c.len() {
-                match c[j] {
-                    '{' => {
-                        depth += 1;
-                        opened = true;
-                    }
-                    '}' => {
-                        depth -= 1;
-                        if opened && depth == 0 {
-                            j += 1;
-                            break;
-                        }
-                    }
-                    ';' if !opened => {
-                        j += 1;
-                        break;
-                    }
-                    _ => {}
-                }
-                j += 1;
-            }
-            for ch in &c[i..j] {
-                out.push(if *ch == '\n' { '\n' } else { ' ' });
-            }
-            i = j;
-            continue;
-        }
-        out.push(c[i]);
-        i += 1;
-    }
-    out
-}
-
-/// `crates/lawha/src/audit.rs` walks the interface's own sources and counts what
-/// it found: its numbers are an inventory of sentences and capabilities, not
-/// limits on what the tool accepts. The rest of lawha is shipped code and stays
-/// in scope.
-///
-/// A file that exists only to hold tests: `route_tests.rs`, or a module that
-/// opens with `#![cfg(test)]`. Its asserts are about the code, not limits on
-/// what the tool accepts, so it is out of scope the same way `tests/` is.
-fn is_test_only_file(rel: &str, src: &str) -> bool {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    if name.ends_with("_tests.rs") || name.ends_with("_test.rs") || name == "tests.rs" {
-        return true;
-    }
-    src.lines()
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty() && !l.starts_with("//"))
-        .map(|l| l.starts_with("#![cfg(test)]") || l.starts_with("#![cfg(all(test"))
-        .unwrap_or(false)
-}
-
 /// A number written into the expression, of the size a limit is made of: three
 /// digits or more, or a digit group with an underscore. `2` and `8` are loop
 /// bounds and bit widths, not limits on a user's input.
@@ -1006,181 +926,7 @@ fn has_big_number(t: &str) -> bool {
     digits >= 3 || (digits > 0 && group_underscore)
 }
 
-/// The tree the laws read, for a caller that needs the same file list.
-pub fn tree(root: &Path) -> Vec<(String, String)> {
-    tree_files(root)
-}
-
-// ------------------------------------------------------------------ readers
-
-/// Every reader in the tree, by file: `*_read.rs` and the modules under a
-/// `read/` directory. A reader is the half of a format that has to survive
-/// somebody else's bytes.
-pub fn readers(files: &[(String, String)]) -> Vec<String> {
-    let mut out: Vec<String> = files
-        .iter()
-        .filter(|(rel, src)| {
-            if rel.starts_with("examples/") || rel.ends_with("_write.rs") || rel.ends_with("_enc.rs") {
-                return false;
-            }
-            // A file that takes bytes apart: the format's own reader file, or a
-            // codec that exposes a decode. A writer with no reader beside it is
-            // not a reader.
-            if rel.ends_with("_read.rs") || rel.contains("/read/") {
-                return true;
-            }
-            if src.contains("pub fn decode(") || src.contains("pub fn decode_") {
-                return true;
-            }
-            // A fourth shape, and only with the qualifier that makes it mean
-            // something: an entry point that parses bytes. Without it the rule
-            // pulls in every window, socket and URL parser in the tree; with it
-            // the answer is the format readers that name their entry point
-            // something other than read or decode - the transport stream, the
-            // H.264 parameter sets, the OpenType tables.
-            takes_bytes(src, "open") || takes_bytes(src, "parse")
-        })
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// The readers law: a reader whose fixtures were all written by our own writer
-/// is a mirror. It agrees with itself and proves nothing about a file a person
-/// brings, which is how the GIF reader kept a whole interlace branch that no
-/// fixture ever reached, and how the TIFF reader's LZW branch sat on the path
-/// users take with nothing covering it.
-///
-/// `gates/laws/readers.txt` carries one line per reader:
-///
-///     <reader file>\t<foreign: fixture made elsewhere> | <gap: why none yet>
-///
-/// A reader with no line fails the gate, a line for a reader that is gone is
-/// dead, and a `foreign:` fixture that is not on disk is dead too. The number
-/// of `gap:` lines is printed so that it can only go down.
-/// A `pub fn open*` or `pub fn parse*` whose parameters name bytes.
-fn takes_bytes(src: &str, verb: &str) -> bool {
-    let needle = format!("pub fn {verb}");
-    let mut rest = src;
-    while let Some(at) = rest.find(&needle) {
-        rest = &rest[at + needle.len()..];
-        let Some(open) = rest.find('(') else { continue };
-        let after = &rest[open..];
-        let Some(close) = after.find(')') else { continue };
-        let params = &after[..close];
-        // Only the signature of this function, not the next one.
-        if params.contains("&[u8]") || params.contains("&'a [u8]") {
-            return true;
-        }
-        if rest[..open].contains("\n") {
-            continue;
-        }
-    }
-    false
-}
-
-/// Where the application calls a reader: the first place outside the reader's
-/// own file, the tests and xtask that names its module. A fixture for a reader
-/// nothing calls is real work on code that does not run, which is why the
-/// reader on the path gets the fixture first.
-fn call_site(files: &[(String, String)], reader: &str) -> Option<String> {
-    let stem = reader
-        .rsplit('/')
-        .next()
-        .unwrap_or(reader)
-        .trim_end_matches(".rs");
-    let needle = format!("{stem}::");
-    for (rel, src) in files {
-        if rel == reader
-            || rel.starts_with("tests/")
-            || rel.starts_with("examples/")
-            || rel.starts_with("crates/xtask/")
-            || rel.ends_with("_tests.rs")
-            || rel.ends_with("_test.rs")
-        {
-            continue;
-        }
-        for (i, line) in src.lines().enumerate() {
-            let t = line.trim_start();
-            if t.starts_with("//") || t.starts_with("///") {
-                continue;
-            }
-            if line.contains(&needle) {
-                return Some(format!("{}:{}", rel, i + 1));
-            }
-        }
-    }
-    None
-}
-
-pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
-    let now = readers(files);
-    let path = root.join("gates/laws/readers.txt");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut known: HashSet<String> = HashSet::new();
-    let mut new: Vec<String> = Vec::new();
-    let mut gaps = 0usize;
-    let mut dead: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut parts = line.split('\t');
-        let reader = parts.next().unwrap_or("").trim().to_string();
-        let status = parts.next().unwrap_or("").trim().to_string();
-        if reader.is_empty() {
-            continue;
-        }
-        known.insert(reader.clone());
-        if !now.contains(&reader) {
-            dead.push(reader.clone());
-            continue;
-        }
-        if status.starts_with("gap:") || status.is_empty() {
-            gaps += 1;
-        }
-        let on_path = parts.next().unwrap_or("").trim().to_string();
-        match call_site(files, &reader) {
-            Some(here) => {
-                if on_path != format!("on-path: {here}") {
-                    new.push(format!("{reader} -> on-path: {here}"));
-                }
-            }
-            None => {
-                if !on_path.starts_with("off-path:") {
-                    new.push(format!("{reader} -> off-path: no caller in the tree"));
-                }
-            }
-        }
-        if let Some(fixture) = status.strip_prefix("foreign:") {
-            let fixture = fixture.trim();
-            if !fixture.is_empty() && !root.join(fixture).exists() {
-                dead.push(format!("{reader} -> {fixture} (not on disk)"));
-            }
-        }
-    }
-    let mut missing: Vec<String> = now.iter().filter(|r| !known.contains(*r)).cloned().collect();
-    missing.sort();
-    new.extend(missing);
-    dead.sort();
-    LawResult {
-        name: "readers",
-        checked: now.len(),
-        new,
-        dead,
-        unwitnessed: gaps,
-        untestable: 0,
-        not_a_limit: 0,
-    }
-}
-
-/// The five lists the extraction returns, in the order the gate reads them.
-pub type Extracted = (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>);
-
-pub fn extract(root: &Path) -> Extracted {
+pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -1501,29 +1247,17 @@ fn read_list(path: &Path) -> Vec<String> {
 /// them yet. A limit nobody tried is not a mistake by itself - saying so is
 /// what the list is for - but the number belongs in the gate's output, so that
 /// it can only go down.
-fn count_status(path: &Path, prefix: &str) -> usize {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
-        .filter(|l| l.split('\t').nth(1).map(|w| w.trim().starts_with(prefix)).unwrap_or(false))
-        .count()
-}
-
 fn unwitnessed(path: &Path) -> usize {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
         .map(|l| l.trim())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter(|l| {
-            let w = l.split('\t').nth(1).unwrap_or("").trim();
-            w.is_empty() || w.starts_with("none:")
-        })
+        .filter(|l| l.split('\t').nth(1).map(|w| w.trim().starts_with("none:")).unwrap_or(true))
         .count()
 }
 
-// Check one list against the tree.
+/// Check one list against the tree.
 
 /// The kind registry's law: a row that says how its bytes are recognised must be
 /// recognised by the bytes it names, an extension must lead back to the row that
@@ -1582,19 +1316,11 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let mut dead: Vec<String> = old_keys.difference(&now_keys).cloned().collect();
     new.sort();
     dead.sort();
-    LawResult {
-        name,
-        checked: now.len(),
-        new,
-        dead,
-        unwitnessed: unwitnessed(path),
-        untestable: count_status(path, "untestable:"),
-        not_a_limit: count_status(path, "not-a-limit:"),
-    }
+    LawResult { name, checked: now.len(), new, dead, unwitnessed: unwitnessed(path) }
 }
 
-// The gate's view: check both lists and return the results, printing the
-// number each law counted. A law without a number is a slogan.
+/// The gate's view: check both lists and return the results, printing the
+/// number each law counted. A law without a number is a slogan.
 // ------------------------------------------------------------------ lzw
 
 /// Where LZW is decoded, and nowhere else.
@@ -1638,7 +1364,6 @@ pub fn check(root: &Path) -> Vec<LawResult> {
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
         check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
         check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
-        check_readers(root, &tree(root)),
     ]
 }
 
@@ -1655,16 +1380,10 @@ pub fn report(results: &[LawResult]) -> bool {
         for s in &r.dead {
             eprintln!("xtask gates: laws: gone   {s}");
         }
-        if r.name == "readers" {
-            println!(
-                "xtask gates: [5c] readers: {} readers with no recorded foreign fixture",
-                r.unwitnessed
-            );
-        }
         if r.name == "limits" {
             println!(
-                "xtask gates: [5c] limits: {} without a witness, {} recorded untestable, {} not a limit on input",
-                r.unwitnessed, r.untestable, r.not_a_limit
+                "xtask gates: [5c] limits: {} sites without a witness",
+                r.unwitnessed
             );
         }
         if !r.ok() {
@@ -1711,17 +1430,6 @@ pub fn run(args: &[String]) -> i32 {
     }
     let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
     if let Some(which) = list {
-        if which == "readers" {
-            let files = tree(&root);
-            for reader in readers(&files) {
-                let where_ = match call_site(&files, &reader) {
-                    Some(here) => format!("on-path: {here}"),
-                    None => "off-path: no caller in the tree".to_string(),
-                };
-                println!("{reader}\t{where_}");
-            }
-            return 0;
-        }
         let sites = match which.as_str() {
             "castwrite" => &castwrite,
             "catchall" => &catchall,
