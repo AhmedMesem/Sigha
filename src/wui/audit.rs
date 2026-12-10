@@ -716,43 +716,87 @@ fn test_only_lines(text: &str) -> BTreeSet<usize> {
     out
 }
 
-/// Every sentence in one file that would be a defect, with one named literal
-/// treated as if it were not on the list, so a test can ask whether its entry is
-/// needed.
-fn offenders_in(name: &str, text: &str, skip: Option<&str>) -> Vec<String> {
-    let mut bad = Vec::new();
+/// One sentence in one file, with every part of its verdict that does not
+/// depend on which entry a caller is asking about: whether the register
+/// carries it, whether the list names it, and whether the statement it sits in
+/// excuses it.
+///
+/// The verdicts are taken once and then filtered by name, because the lex and
+/// the statement scan are the expensive half of the walk and neither of them
+/// knows which entry is in question. Asking for them again per entry meant one
+/// pass over the corpus for each entry on the list.
+struct Verdict {
+    /// The sentence as the walk reports it: `file:line  "literal"`.
+    report: String,
+    /// The literal itself, for the caller that filters by name.
+    lit: String,
+    registered: bool,
+    named: bool,
+    excused: bool,
+}
+
+/// The verdicts for one file. The register is passed in because it is a
+/// property of the tables and not of the file.
+fn verdicts_in(name: &str, text: &str, table: &BTreeSet<&'static str>) -> Vec<Verdict> {
+    let mut out = Vec::new();
     if HOLES.iter().any(|(hole, _)| *hole == name) {
-        return bad;
+        return out;
     }
-    let table = registered();
     let only_tests = test_only_lines(text);
     for (line, lit, raw) in literals(text) {
         if raw || !sentence(&lit) || only_tests.contains(&line) {
             continue;
         }
-        if table.contains(lit.as_str()) {
-            continue;
-        }
-        let named = NOT_TEXT.iter().any(|(t, _)| *t == lit && Some(*t) != skip);
-        if named {
-            continue;
-        }
-        if excused(text, line) {
-            continue;
-        }
-        bad.push(format!("{name}:{line}  {lit:?}"));
+        let registered = table.contains(lit.as_str());
+        let named = NOT_TEXT.iter().any(|(t, _)| *t == lit);
+        // A literal the register carries is never an offender, so its
+        // statement's verdict would never be read: the scan stays on the
+        // literals that can still fail.
+        let excused = !registered && excused(text, line);
+        let report = format!("{name}:{line}  {lit:?}");
+        out.push(Verdict {
+            report,
+            lit,
+            registered,
+            named,
+            excused,
+        });
     }
-    bad
+    out
+}
+
+/// The verdicts for every file the walk reads, taken once.
+fn corpus() -> Vec<Verdict> {
+    let table = registered();
+    let mut out = Vec::new();
+    for (name, text) in walked() {
+        out.extend(verdicts_in(&name, &text, &table));
+    }
+    out
+}
+
+/// The offenders among the verdicts, with one named literal treated as if it
+/// were not on the list.
+fn offenders_from(verdicts: &[Verdict], skip: Option<&str>) -> Vec<String> {
+    verdicts
+        .iter()
+        .filter(|v| !v.registered && !(v.named && Some(v.lit.as_str()) != skip) && !v.excused)
+        .map(|v| v.report.clone())
+        .collect()
+}
+
+/// Every sentence in one file that would be a defect, with one named literal
+/// treated as if it were not on the list, so a test can ask whether its entry is
+/// needed.
+fn offenders_in(name: &str, text: &str, skip: Option<&str>) -> Vec<String> {
+    let verdicts = verdicts_in(name, text, &registered());
+    offenders_from(&verdicts, skip)
 }
 
 /// Every sentence that would be a defect, with one named literal treated as if
 /// it were not on the list, so a test can ask whether its entry is needed.
 fn offenders_without(skip: Option<&str>) -> Vec<String> {
-    let mut bad = Vec::new();
-    for (name, text) in walked() {
-        bad.extend(offenders_in(&name, &text, skip));
-    }
-    bad
+    offenders_from(&corpus(), skip)
 }
 
 #[test]
@@ -852,9 +896,13 @@ fn a_sentence_in_an_assert_eq_is_excused_and_the_hole_it_fell_through_is_closed(
 
 #[test]
 fn every_named_literal_is_one_the_walk_would_otherwise_fail() {
+    // The walk, the lex and the statement each sentence sits in are the same
+    // answers whichever entry is being asked about, so they are taken once and
+    // every entry filters the same verdicts by name.
+    let corpus = corpus();
     let mut redundant = Vec::new();
     for (lit, _) in NOT_TEXT.iter() {
-        let without = offenders_without(Some(lit));
+        let without = offenders_from(&corpus, Some(lit));
         if !without.iter().any(|line| line.contains(&format!("{lit:?}"))) {
             redundant.push(*lit);
         }
