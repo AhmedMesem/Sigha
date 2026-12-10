@@ -485,11 +485,20 @@ fn filters_of(defs: &HashMap<String, El>, dropped: &mut Vec<Dropped>) -> HashMap
             let input = fx_input(c.attr("in"), &prev);
             match c.local() {
                 "feGaussianBlur" => {
+                    // stdDeviation is a <number-optional-number>, and SVG 1.1
+                    // section 15.17 makes a negative value an error while a value
+                    // of zero disables the effect. A value this reader cannot use
+                    // is therefore not a value: it is reported and the effect is
+                    // disabled, which is where a missing attribute lands too. A
+                    // negative radius read as a value is the worst of the three,
+                    // because it is not over zero, so the filter was dropped for
+                    // that reason and the document was never told; infinity is not
+                    // a number a kernel can hold and reaches the blur as a radius.
                     let sd = match c.attr("stdDeviation") {
                         None => 0.0,
                         Some(t) => match numbers(t).first().copied() {
-                            Some(v) => v,
-                            None => {
+                            Some(v) if v.is_finite() && v >= 0.0 => v,
+                            _ => {
                                 dropped.push(Dropped { element: c.local().to_string(), attribute: "stdDeviation".to_string() });
                                 0.0
                             }

@@ -43,7 +43,7 @@ const STEP_COUNT: usize = 8;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
-const HARNESS_CHECKS: [&str; 21] = [
+const HARNESS_CHECKS: [&str; 22] = [
     "aead_check",
     "aes_check",
     "annex_b_dispatch",
@@ -63,6 +63,7 @@ const HARNESS_CHECKS: [&str; 21] = [
     "pem_check",
     "repair_writes",
     "roots_check",
+    "svg_filter_defaults",
     "tls_check",
     "x509_check",
 ];
