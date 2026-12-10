@@ -38,6 +38,33 @@ command -v gh >/dev/null || { echo "land: gh is not installed" >&2; exit 1; }
 git fetch --quiet origin main
 main_before="$(git rev-parse origin/main)"
 
+# THE PRECONDITION: main's own CI has to be green before anything lands on top of it.
+# A landing on top of a red main stacks a second unknown on the first, and the run
+# that would say which is which is already red. Three refusals, named separately
+# because they need different answers: red (fix that job), unfinished (wait), and
+# unreadable (the API is down or the head has no checks, so nothing is verified).
+ci="$(gh api "repos/{owner}/{repo}/commits/$main_before/check-runs?per_page=100" 2>/dev/null || true)"
+if [ -z "$ci" ]; then
+  echo "land: REFUSED - main's CI could not be read for $main_before: the API is unavailable or returned nothing, so nothing is verified." >&2
+  exit 1
+fi
+ci_count="$(printf '%s' "$ci" | jq -r '.check_runs | length' 2>/dev/null || echo "")"
+if [ -z "$ci_count" ] || [ "$ci_count" = "0" ]; then
+  echo "land: REFUSED - main $main_before has no checks recorded. Nothing lands on a head whose CI has not run." >&2
+  exit 1
+fi
+ci_bad="$(printf '%s' "$ci" | jq -r '[.check_runs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\(.name)=\(.conclusion)"] | join(", ")')"
+ci_open="$(printf '%s' "$ci" | jq -r '[.check_runs[] | select(.status != "completed") | .name] | join(", ")')"
+if [ -n "$ci_bad" ]; then
+  echo "land: REFUSED - main $main_before is red: $ci_bad. Fix that job first; nothing lands on top of it." >&2
+  exit 1
+fi
+if [ -n "$ci_open" ]; then
+  echo "land: REFUSED - main $main_before still has checks running: $ci_open. Wait for them; a landing on an unfinished head is a guess." >&2
+  exit 1
+fi
+echo "land: main CI green, $ci_count checks on $main_before"
+
 head_sha="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
 head_tree="$(gh api "repos/{owner}/{repo}/commits/$head_sha" --jq .commit.tree.sha)"
 echo "land: PR #$pr head $head_sha tree $head_tree"
