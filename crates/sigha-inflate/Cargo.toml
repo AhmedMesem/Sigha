@@ -1,0 +1,13 @@
+[package]
+name = "sigha-inflate"
+version = "0.1.0"
+edition = "2024"
+description = "DEFLATE and zlib decompression, with a small encoder to drive it from both sides"
+license = "MIT"
+publish = false
+
+[lib]
+name = "sigha_inflate"
+path = "src/lib.rs"
+
+[dependencies]
