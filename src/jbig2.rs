@@ -232,7 +232,7 @@ struct GenericParams {
     at: [(i32, i32); 4],
 }
 
-fn generic_region(p: &GenericParams, data: &[u8], ar: Option<&mut Arith<'_>>, cx: &mut Vec<u8>) -> Option<Bitmap> {
+fn generic_region(p: &GenericParams, data: &[u8], ar: Option<&mut Arith<'_>>, cx: &mut [u8]) -> Option<Bitmap> {
     if p.mmr {
         let bits = ccitt::decode(data, -1, p.w, p.h, true, false)?;
         let stride = p.w.div_ceil(8);
@@ -253,7 +253,7 @@ fn generic_region(p: &GenericParams, data: &[u8], ar: Option<&mut Arith<'_>>, cx
     }
 }
 
-fn generic_arith(p: &GenericParams, ar: &mut Arith, cx: &mut Vec<u8>) -> Option<Bitmap> {
+fn generic_arith(p: &GenericParams, ar: &mut Arith, cx: &mut [u8]) -> Option<Bitmap> {
     let mut bm = Bitmap::new(p.w, p.h, 0);
     let mut ltp = 0u32;
     let sltp_cx: usize = match p.template {
@@ -361,7 +361,7 @@ struct RefineParams<'b> {
     at: [(i32, i32); 2],
 }
 
-fn refine_region(p: &RefineParams, ar: &mut Arith, cx: &mut Vec<u8>) -> Bitmap {
+fn refine_region(p: &RefineParams, ar: &mut Arith, cx: &mut [u8]) -> Bitmap {
     let mut bm = Bitmap::new(p.w, p.h, 0);
     let r = p.reference;
     let mut ltp = 0u32;
@@ -479,7 +479,7 @@ impl TextCtx {
     }
 }
 
-fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut Vec<u8>) -> Option<Bitmap> {
+fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut [u8]) -> Option<Bitmap> {
     let mut bm = Bitmap::new(p.w, p.h, p.def_pixel);
     let mut stript: i64 = -(tc.iadt.decode(ar)? as i64) * p.strips as i64;
     let mut firsts: i64 = 0;

@@ -352,7 +352,7 @@ enum LiOpen {
     AfterList,
 }
 
-fn close_item(lists: &mut Vec<OpenList>, out: &mut String) {
+fn close_item(lists: &mut [OpenList], out: &mut String) {
     let Some(l) = lists.last_mut() else { return };
     match l.li_open.take() {
         Some(LiOpen::AfterText) => out.push_str("</li>\n"),
