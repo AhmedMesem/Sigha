@@ -161,9 +161,8 @@ fn decode_frame(d: &[u8], start: usize, si: &StreamInfo, nch: usize,
     if bps != si.bits as u32 { return err("flac: sample size changes mid-stream (unsupported)"); }
     let (nc, mode) = match ch_code { 0..=7 => (ch_code + 1, 0), 8 => (2, 1), 9 => (2, 2), 10 => (2, 3), _ => return err("flac: reserved channel assignment") };
     if nc != nch { return err("flac: channel count changes mid-stream"); }
-    for c in 0..nc {
+    for (c, v) in chans.iter_mut().enumerate().take(nc) {
         let extra_bit = match (mode, c) { (1, 1) | (2, 0) | (3, 1) => 1, _ => 0 };
-        let v = &mut chans[c];
         
         if v.len() < bs { v.resize(bs, 0); }
         subframe(&mut r, &mut v[..bs], bps + extra_bit)?;
@@ -207,7 +206,7 @@ fn subframe(r: &mut Br, out: &mut [i64], bps: u32) -> Result<()> {
         8..=15 => {
             let ord = (ty & 7) as usize;
             if ord > 4 || ord > n { return err("flac: bad fixed order"); }
-            for i in 0..ord { out[i] = r.read_signed(bps)?; }
+            for slot in out.iter_mut().take(ord) { *slot = r.read_signed(bps)?; }
             residual(r, out, ord)?;
             match ord {
                 0 => {}
@@ -223,7 +222,7 @@ fn subframe(r: &mut Br, out: &mut [i64], bps: u32) -> Result<()> {
         32..=63 => {
             let ord = (ty & 31) as usize + 1;
             if ord > n { return err("flac: LPC order > block size"); }
-            for i in 0..ord { out[i] = r.read_signed(bps)?; }
+            for slot in out.iter_mut().take(ord) { *slot = r.read_signed(bps)?; }
             let prec = r.read(4)? as u32 + 1;
             if prec == 16 { return err("flac: invalid LPC precision"); }
             let shift = r.read_signed(5)?;
@@ -415,8 +414,8 @@ fn lpc_candidates(x: &[i64], bps: u32) -> Vec<(usize, Vec<i64>, u32, u32)> {
     let mut w = vec![0f64; n];
     let p = 0.5f64;
     let edge = (p * (n as f64 - 1.0) / 2.0) as usize;
-    for i in 0..n {
-        w[i] = if i < edge { 0.5 * (1.0 - (std::f64::consts::PI * i as f64 / edge as f64).cos()) }
+    for (i, wi) in w.iter_mut().enumerate() {
+        *wi = if i < edge { 0.5 * (1.0 - (std::f64::consts::PI * i as f64 / edge as f64).cos()) }
         else if i >= n - edge { 0.5 * (1.0 - (std::f64::consts::PI * (n - 1 - i) as f64 / edge as f64).cos()) } else { 1.0 };
     }
     let xs: Vec<f64> = x.iter().zip(&w).map(|(&a, &b)| a as f64 * b).collect();
@@ -456,8 +455,8 @@ fn lpc_candidates(x: &[i64], bps: u32) -> Vec<(usize, Vec<i64>, u32, u32)> {
         let qmax = (1i64 << (prec - 1)) - 1;
         let mut q = Vec::with_capacity(m);
         let mut errf = 0f64;
-        for j in 0..m {
-            errf += c[j] * (1u64 << shift) as f64;
+        for &cj in c.iter().take(m) {
+            errf += cj * (1u64 << shift) as f64;
             let qi = (errf.round() as i64).clamp(-qmax - 1, qmax);
             errf -= qi as f64;
             q.push(qi);
@@ -558,9 +557,8 @@ fn write_residual(w: &mut BitWriter, res: &[i64], n: usize, ord: usize) {
     let pb = if method == 0 { 4 } else { 5 };
     let (parts, ps) = (1usize << po, n >> po);
     let mut idx = 0;
-    for p in 0..parts {
+    for (p, &k) in ks.iter().enumerate().take(parts) {
         let cnt = if p == 0 { ps - ord } else { ps };
-        let k = ks[p];
         w.put(k as u64, pb);
         for &u in &zz[idx..idx + cnt] {
             w.unary_zeros((u >> k) as u32);
@@ -609,7 +607,7 @@ impl BlockEnc {
         for c in 0..nch {
             let v = &mut chans[c];
             v.clear();
-            for i in 0..bs { v.push(samples[i * nch + c] as i64); }
+            v.extend((0..bs).map(|i| samples[i * nch + c] as i64));
         }
         let mut chosen: Vec<(Cand, u32, u32)> = Vec::new(); 
         let mut code = nch as u64 - 1;
@@ -630,7 +628,7 @@ impl BlockEnc {
                 _ => { code = 10; chosen = vec![(cm.0, cm.1, bps), (cs.0, cs.1, bps + 1)]; chans[0] = m; chans[1] = sd; }
             }
         } else {
-            for c in 0..nch { let b = best_candidate(&chans[c], bps); chosen.push((b.0, b.1, bps)); }
+            for ch in chans.iter().take(nch) { let b = best_candidate(ch, bps); chosen.push((b.0, b.1, bps)); }
         }
         w.reset();
         w.put(0b11111111111110, 14); w.put(0, 1); w.put(0, 1); 
