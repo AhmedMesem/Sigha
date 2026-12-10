@@ -801,7 +801,7 @@ fn fuzz_step() -> i32 {
 /// suite can be assembled across invocations when one invocation cannot hold
 /// it: the log is the record of what actually ran, and a shard with no record
 /// is not assumed to have passed.
-const TEST_SHARDS: [&str; 10] = [
+const TEST_SHARDS: [&str; 11] = [
     "sigha",
     "sigha-base",
     "sigha-codecs",
@@ -811,6 +811,7 @@ const TEST_SHARDS: [&str; 10] = [
     "sigha-cli",
     "sigha-ocr",
     "xtask",
+    "burhan",
     "harness",
 ];
 
