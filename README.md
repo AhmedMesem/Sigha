@@ -160,7 +160,7 @@ window paints.
 
 ### Video, in the detail it deserves
 
-Two decoders are in the tree: MPEG-4 Part 2 (Simple Profile, 16x16 motion) and
+The decoders in the tree are MPEG-4 Part 2 (Simple Profile, 16x16 motion) and
 H.264. H.264 is a subset and says so where it stops: intra and P slices, one
 slice per picture, one reference list in output order, 4:2:0, 8-bit, the 4x4
 transform. B and SP slices, 8x8 transforms, I_PCM, other chroma formats, other bit
@@ -213,7 +213,7 @@ outlive the reason it was allowed.
 
 ## Where things live
 
-The workspace is a root package plus nine members. The root package is the
+The workspace is a root package plus its member crates. The root package is the
 application library; `sigha-cli` is the binary.
 
 | path | what it owns |
@@ -229,7 +229,7 @@ application library; `sigha-cli` is the binary.
 | `crates/xtask` | the workspace's own commands: the gate, the code map, the screenshot tool |
 | `tests/` | integration tests, one file per subject, and `tests/harness`, whose instruments measure what a `#[test]` cannot |
 | `fixtures/` | the input files the tests and the instruments read |
-| `assets/` | the six faces the program ships, and the icons |
+| `assets/` | the fonts the program ships, and the icons |
 | `examples/` | development examples, not part of the app |
 | `shaders/` | shader sources; `cargo xtask regen-shaders` rebuilds the generated ones |
 | `.github/workflows/` | landing, verify, macos, windows-exe, release - the record of what has actually run, where |
@@ -256,8 +256,8 @@ cargo test --offline --workspace
 
 Integration tests under `tests/`, one file per subject, more under the crates'
 own `tests/`, and unit tests inside the crates. `cargo test --offline
---workspace` runs all of it in one invocation. The gate runs the same suite as ten
-package shards (`cargo test --offline -p PACKAGE`), because the whole thing in one
+--workspace` runs all of it in one invocation. The gate runs the same suite one package
+at a time (`cargo test --offline -p PACKAGE`), because the whole thing in one
 invocation does not fit a runner's ceiling; each shard is recorded on the tree it
 ran on, so a shard with no passing record is not assumed green.
 
@@ -267,7 +267,7 @@ The gate is one command:
 cargo xtask gates
 ```
 
-Seven steps, each printed before it runs, stopping at the first failure: the
+Each step is printed before it runs, and the run stops at the first failure: the
 build, the workspace suite in package shards, `ra-real --fail-on-errors`, the
 harness checks, `cargo check --all-targets` with distinct warnings counted, the
 fuzz sweep over every reader, and the generated memory graph. Each step records

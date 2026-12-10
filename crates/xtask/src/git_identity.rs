@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-pub const NAME: &str = "AhmedMesem";
-pub const EMAIL: &str = "54547158+AhmedMesem@users.noreply.github.com";
+pub const NAME: &str = "Instinct";
+pub const EMAIL: &str = "agent@instinct.com";
 
 pub fn run(args: &[String]) -> i32 {
     let mut check = false;
@@ -195,5 +195,28 @@ fn read(root: &Path, key: &str) -> Option<String> {
         None
     } else {
         Some(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EMAIL, NAME};
+
+    /// The document that says which identity commits here carry and the constant
+    /// this tool compares against disagreed once: the tool expected a personal
+    /// address while the landing workflow set another, so `--check` failed on a
+    /// correct tree and told the reader to rewrite the identity.
+    #[test]
+    fn the_identity_this_tool_checks_is_the_one_the_document_names() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.github/COMMIT-IDENTITY.md");
+        let doc = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        let expected = format!("{NAME} <{EMAIL}>");
+        assert!(
+            doc.contains(&expected),
+            "the document does not name {expected}, which is the identity \
+             `cargo xtask git-identity --check` compares against"
+        );
     }
 }
