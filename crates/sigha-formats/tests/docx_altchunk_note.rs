@@ -131,3 +131,40 @@ fn a_subdocument_is_named_as_an_imported_part() {
         parsed.warnings
     );
 }
+
+#[test]
+fn an_imported_part_inside_a_cell_is_named_too() {
+    // A cell is a place a package hides a part that no walk visits on purpose: the cell path
+    // reads paragraphs and has no relationship table to name a part with. The document-wide
+    // pass finds it wherever it sits, and counts it once.
+    let body = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>kept</w:t></w:r></w:p><w:altChunk r:id="rId9"/></w:tc></w:tr></w:tbl>"#;
+    let parsed = docx_model::read(&docx_with(body), Limits::DOCUMENT, ImageLimits::DEFAULT)
+        .expect("the fixture is a document this reader accepts");
+    let said = parsed.warnings.join("\n");
+    assert!(
+        said.contains("word/afchunk.html"),
+        "an imported part inside a cell was dropped without naming it: {:?}",
+        parsed.warnings
+    );
+    assert_eq!(
+        parsed.warnings.iter().filter(|w| w.contains("word/afchunk.html")).count(),
+        1,
+        "the same part was named more than once: {:?}",
+        parsed.warnings
+    );
+}
+
+#[test]
+fn an_imported_part_at_body_level_is_named_once() {
+    // The pass owns every part, and the per-path arms record nothing, so a part the walk used to
+    // claim is not counted twice.
+    let body = r#"<w:p><w:r><w:t>before</w:t></w:r></w:p><w:altChunk r:id="rId9"/><w:p><w:r><w:t>after</w:t></w:r></w:p>"#;
+    let parsed = docx_model::read(&docx_with(body), Limits::DOCUMENT, ImageLimits::DEFAULT)
+        .expect("the fixture is a document this reader accepts");
+    assert_eq!(
+        parsed.warnings.iter().filter(|w| w.contains("word/afchunk.html")).count(),
+        1,
+        "the body-level part was named twice once the pass took it over: {:?}",
+        parsed.warnings
+    );
+}
