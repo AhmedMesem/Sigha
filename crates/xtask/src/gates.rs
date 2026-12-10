@@ -195,14 +195,13 @@ const WARNING_PIN: usize = 0;
 /// Numbers from other rules and other trees do not belong on this line. The
 /// 855 / 947 / 1106 figures that circulated before this counter existed were
 /// taken on different commits, by a rule that includes lints the tree allows in
-/// config, and they are not comparable with this constant. The defensible pair
-/// for this row is 800 sites on b4d514b clean and 744 with every patch the row
-/// has cut, both fetched and measured on 9 December 2026 at 21:07 EET, and this
-/// constant is 801, the count of 7f7ac80 with this step and this tool in it,
-/// fetched at 22:25 EET the same evening and measured cold in an empty target
-/// directory. Three commits and one command; the pin is the third number
+/// config, and they are not comparable with this constant. This constant is 798:
+/// the count `cargo xtask clippy-sites` printed on 10 December 2026 at 02:45 EET,
+/// and prints again on the tree this commit lands as. The exemption counter this
+/// commit adds, and the two module-level exemptions it clears, are what brought
+/// the count down from 801. One command, one tree; the pin is the third number
 /// because the pin has to be the tree it lands on.
-const CLIPPY_PIN: usize = 801;
+const CLIPPY_PIN: usize = 798;
 
 /// The crates whose own `lib.rs` denies the four lints below. A pin is measured
 /// over these and nothing else: a `unwrap` added to a crate that never denied
@@ -326,6 +325,21 @@ fn clippy_step(tree: &str) -> i32 {
             return 1;
         }
     }
+    // Exemptions after the sites and before the total. An allow is the one thing a
+    // count of sites cannot see, so it gets its own number and its own message.
+    let allows = allow_attributes();
+    let mut module_lines: Vec<(String, usize)> =
+        allows.iter().filter(|a| a.2).map(|a| (a.0.clone(), a.1)).collect();
+    module_lines.sort();
+    module_lines.dedup();
+    let in_test = allows.iter().filter(|a| a.3).count();
+    println!(
+        "xtask gates: [5b] {} module-level allow attributes, {} (file, lint) allow pairs: {} in test modules, {} in production code",
+        module_lines.len(),
+        allows.len(),
+        in_test,
+        allows.len() - in_test
+    );
     match pin_check(sites.len(), CLIPPY_PIN) {
         Ok(()) => 0,
         Err(msg) => {
@@ -828,3 +842,73 @@ mod pin_tests {
     }
 }
 
+/// Every allow attribute under `DENIED_IN` that names one of the four lints, as
+/// (file, line, module-level, inside a `#[cfg(test)]` module, lint). Module-level
+/// is the `#![allow(...)]` form, the one that exempts everything below it in the
+/// file rather than one item.
+fn allow_attributes() -> Vec<(String, usize, bool, bool, &'static str)> {
+    const LINTS: [&str; 4] = ["unwrap_used", "expect_used", "indexing_slicing", "panic"];
+    let mut out = Vec::new();
+    let mut dirs: Vec<std::path::PathBuf> = DENIED_IN.iter().map(std::path::PathBuf::from).collect();
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let shown = path.to_string_lossy().into_owned();
+            let test_spans = test_module_spans(&text);
+            for (i, line) in text.lines().enumerate() {
+                if !line.contains("allow(") {
+                    continue;
+                }
+                let at = i + 1;
+                let in_test = test_spans.iter().any(|(a, b)| *a <= at && at <= *b);
+                for lint in LINTS {
+                    if line.contains(&format!("clippy::{lint}")) {
+                        out.push((shown.clone(), at, line.contains("#![allow("), in_test, lint));
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The line ranges of `#[cfg(test)] mod` blocks. A test module is found by its
+/// attribute and closed by counting braces from its `mod` line, which is the one
+/// thing the split between test and production exemptions needs.
+fn test_module_spans(text: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].contains("#[cfg(test)]") {
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].contains("mod ") {
+                j += 1;
+            }
+            let mut depth = 0i64;
+            let mut k = j;
+            while k < lines.len() {
+                depth += lines[k].matches('{').count() as i64;
+                depth -= lines[k].matches('}').count() as i64;
+                if depth <= 0 {
+                    break;
+                }
+                k += 1;
+            }
+            spans.push((i + 1, k + 1));
+            i = k;
+        }
+        i += 1;
+    }
+    spans
+}

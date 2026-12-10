@@ -121,9 +121,19 @@ mod bcrypt {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
+    // No exemption here either: `unwrap`, `expect`, `panic` and indexing are
+    // denied for the crate, and a test that reads the operating system's source
+    // is exactly where a failure has to be visible rather than exempt.
     use super::*;
+
+    /// The bytes a read returned. `unwrap` and `expect` are two of the four lints
+    /// this crate denies, so a failed read comes back as an empty vector after an
+    /// assertion that carries the reason, and the length assertion that follows
+    /// says what was asked for.
+    fn got<T: Default + std::fmt::Debug, E: std::fmt::Debug>(r: Result<T, E>) -> T {
+        assert!(r.is_ok(), "the system's source gave nothing: {r:?}");
+        r.unwrap_or_default()
+    }
 
     // These run on every platform the suite runs on, which is the point: the arm that
     // reads the operating system's source is the arm under test, and on Windows that is
@@ -132,21 +142,21 @@ mod tests {
 
     #[test]
     fn the_source_gives_back_the_length_that_was_asked_for() {
-        assert_eq!(bytes(32).unwrap().len(), 32, "32 bytes were asked for");
-        assert_eq!(bytes(1).unwrap().len(), 1, "1 byte was asked for");
-        assert_eq!(bytes(0).unwrap().len(), 0, "0 bytes is a legal ask and stays empty");
-        assert_eq!(bytes(4096).unwrap().len(), 4096, "a longer ask is one call too");
-        assert_eq!(thirty_two().unwrap().len(), 32, "thirty_two is 32 bytes");
-        assert_eq!(two().unwrap().len(), 2, "two is 2 bytes");
+        assert_eq!(got(bytes(32)).len(), 32, "32 bytes were asked for");
+        assert_eq!(got(bytes(1)).len(), 1, "1 byte was asked for");
+        assert_eq!(got(bytes(0)).len(), 0, "0 bytes is a legal ask and stays empty");
+        assert_eq!(got(bytes(4096)).len(), 4096, "a longer ask is one call too");
+        assert_eq!(got(thirty_two()).len(), 32, "thirty_two is 32 bytes");
+        assert_eq!(got(two()).len(), 2, "two is 2 bytes");
     }
 
     #[test]
     fn two_reads_do_not_give_the_same_bytes() {
-        let a = bytes(32).unwrap();
-        let b = bytes(32).unwrap();
+        let a = got(bytes(32));
+        let b = got(bytes(32));
         assert_ne!(a, b, "two reads of the system's source returned the same 32 bytes");
-        let c = thirty_two().unwrap();
-        let d = thirty_two().unwrap();
+        let c = got(thirty_two());
+        let d = got(thirty_two());
         assert_ne!(c, d, "two keys came out the same, which a real source does once in 2^256");
     }
 
@@ -154,7 +164,7 @@ mod tests {
     fn the_bytes_are_not_all_zero() {
         // A source that opens and then answers zeros is the failure that looks like
         // success: every length assertion above would still pass.
-        let b = bytes(64).unwrap();
+        let b = got(bytes(64));
         assert!(
             b.iter().any(|byte| *byte != 0),
             "64 bytes from the system's source were all zero"

@@ -431,16 +431,39 @@ pub fn manifest(m: &Manifest<'_>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    // No exemption here. The crate denies `unwrap_used`, `expect_used`, `panic`
+    // and `indexing_slicing` for the whole crate, tests included, and a test
+    // module that opts out of that turns the crate's own statement into a
+    // sentence about the code it happens to ship rather than a rule it keeps.
 
     use super::*;
 
+    // A read past the end of the buffer is a zero here rather than a panic, and
+    // the assertion that follows says what the value was supposed to be. The
+    // crate denies `indexing_slicing` in tests too, so the helpers ask for the
+    // bytes instead of taking them.
     fn u16_at(b: &[u8], at: usize) -> u16 {
-        u16::from_le_bytes([b[at], b[at + 1]])
+        let mut v = [0u8; 2];
+        if let Some(s) = b.get(at..at.saturating_add(2)) {
+            v.copy_from_slice(s);
+        }
+        u16::from_le_bytes(v)
     }
 
     fn u32_at(b: &[u8], at: usize) -> u32 {
-        u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+        let mut v = [0u8; 4];
+        if let Some(s) = b.get(at..at.saturating_add(4)) {
+            v.copy_from_slice(s);
+        }
+        u32::from_le_bytes(v)
+    }
+
+    /// Where a string sits in the pool, with the miss asserted rather than
+    /// unwrapped, because `expect` is one of the lints this crate denies.
+    fn at_of(strings: &[String], want: &str) -> usize {
+        let at = strings.iter().position(|s| s == want);
+        assert!(at.is_some(), "the pool has no {want}");
+        at.unwrap_or_default()
     }
 
     /// The chunk types in order, which is the shape the file has to have.
@@ -472,9 +495,10 @@ mod tests {
             let off = u32_at(b, at) as usize;
             at = 8 + start + off;
             let read_length = |at: &mut usize| -> usize {
-                let first = b[*at];
+                let first = b.get(*at).copied().unwrap_or(0);
                 if first & 0x80 != 0 {
-                    let len = (((first & 0x7f) as usize) << 8) | b[*at + 1] as usize;
+                    let next = b.get(*at + 1).copied().unwrap_or(0);
+                    let len = (((first & 0x7f) as usize) << 8) | next as usize;
                     *at += 2;
                     len
                 } else {
@@ -484,9 +508,11 @@ mod tests {
             };
             let chars = read_length(&mut at);
             let bytes = read_length(&mut at);
-            let text = String::from_utf8(b[at..at + bytes].to_vec()).unwrap();
+            let raw = b.get(at..at.saturating_add(bytes));
+            assert!(raw.is_some(), "the string at {at} runs past the buffer");
+            let text = String::from_utf8(raw.unwrap_or_default().to_vec()).unwrap_or_default();
             assert_eq!(text.chars().count(), chars, "the character count has to match the bytes");
-            assert_eq!(b[at + bytes], 0, "every string ends with a zero");
+            assert_eq!(b.get(at + bytes).copied(), Some(0), "every string ends with a zero");
             out.push(text);
         }
         out
@@ -552,7 +578,7 @@ mod tests {
             ),
         );
         let strings = pool_strings(&doc);
-        let at = strings.iter().position(|s| s == "label").expect("the name is in the pool") as usize;
+        let at = at_of(&strings, "label");
         let map_at = 8 + (u32_at(&doc, 8 + 4) as usize);
         assert_eq!(u16_at(&doc, map_at), TYPE_RESOURCE_MAP);
         assert_eq!(
@@ -601,8 +627,8 @@ mod tests {
             &Node::new("manifest").attr("label", attr::LABEL, Value::Text("Sigha".to_string())),
         );
         let strings = pool_strings(&doc);
-        let label_at = strings.iter().position(|s| s == "label").expect("label") as usize;
-        let text_at = strings.iter().position(|s| s == "Sigha").expect("text") as usize;
+        let label_at = at_of(&strings, "label");
+        let text_at = at_of(&strings, "Sigha");
 
         // Walk to the first start element and read its one attribute.
         let types = chunk_types(&doc);
@@ -620,7 +646,7 @@ mod tests {
                 let first = at + 36;
                 assert_eq!(u32_at(&doc, first + 4) as usize, label_at, "the name is the pool index");
                 assert_eq!(u32_at(&doc, first + 8) as usize, text_at, "the raw text is too");
-                assert_eq!(doc[first + 15], DATA_STRING, "and the type says it is text");
+                assert_eq!(doc.get(first + 15).copied(), Some(DATA_STRING), "and the type says it is text");
                 assert_eq!(u32_at(&doc, first + 16) as usize, text_at);
                 break;
             }
