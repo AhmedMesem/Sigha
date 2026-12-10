@@ -67,6 +67,38 @@ pub fn run(args: &[String]) -> i32 {
         }
         i += 1;
     }
+    // First thing: if an earlier run wrote down a move and did not take it
+    // back, take it back now. The intent is on disk, so it survives the process
+    // being killed.
+    undo_intent(&root);
+    // A prover that is killed between moving a number and putting it back
+    // leaves the tree changed, and a changed constant can ride into a commit
+    // unnoticed - it did once. So it refuses to start on a dirty tree, and it
+    // says so when a backup from an earlier run is still lying around.
+    let dirty = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&root)
+        .output()
+        .ok()
+        .map(|o| !o.stdout.is_empty())
+        .unwrap_or(false);
+    if dirty {
+        eprintln!("prove: the tree is not clean; commit or discard first, or a move will ride into the next commit");
+        return 2;
+    }
+    if let Ok(entries) = std::fs::read_dir("/tmp") {
+        let stale: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
+            .filter(|n| n.starts_with("prove-restore-"))
+            .collect();
+        if !stale.is_empty() {
+            eprintln!(
+                "prove: {} backup(s) from an earlier run are still in /tmp; check those files against the tree before trusting a run",
+                stale.len()
+            );
+        }
+    }
     let files = crate::laws::tree(&root);
     let sites: Vec<crate::laws::Site> = crate::laws::limit_sites(&files)
         .into_iter()
@@ -128,7 +160,13 @@ pub fn run(args: &[String]) -> i32 {
         }
         // A copy the run can be undone from if this process is killed while the
         // file is moved.
-        let _ = std::fs::write(format!("/tmp/prove-restore-{}", rel.replace('/', "_")), &original);
+        let backup = format!("/tmp/prove-restore-{}", rel.replace('/', "_"));
+        let _ = std::fs::write(&backup, &original);
+        // Written before the move, so a killed process leaves the way back.
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(INTENT) {
+            use std::io::Write;
+            let _ = writeln!(f, "{}\t{}", backup, rel);
+        }
         if std::fs::write(&path, &flipped).is_err() {
             println!("{rel}: cannot write");
             continue;
@@ -345,4 +383,25 @@ fn record_untestable(root: &Path, site: &crate::laws::Site, pkg: &str, guarded: 
         }
     }
     let _ = std::fs::write(&path, out);
+}
+
+/// Where a run writes down what it is about to change, before changing it.
+const INTENT: &str = "/tmp/prove-intent.txt";
+
+/// Put back every move an earlier run wrote down and did not take back.
+fn undo_intent(root: &Path) {
+    let Ok(text) = std::fs::read_to_string(INTENT) else { return };
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        let (Some(backup), Some(rel)) = (parts.next(), parts.next()) else { continue };
+        let path = root.join(rel.trim());
+        let Ok(original) = std::fs::read_to_string(backup) else { continue };
+        let current = std::fs::read_to_string(&path).unwrap_or_default();
+        if current != original {
+            if std::fs::write(&path, &original).is_ok() {
+                println!("prove: put back {rel} from an earlier run that was killed mid-move");
+            }
+        }
+    }
+    let _ = std::fs::write(INTENT, "");
 }
