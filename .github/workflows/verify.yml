@@ -60,34 +60,24 @@ jobs:
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
 
-      # The system tools the suite and the gate read, installed from an index this step
-      # refreshes first. Two hosted-runner defects live here.
+      # The one system tool the suite and the gate read, installed from an index this
+      # step refreshes first. A hosted runner can come up with an empty index, and an
+      # `apt-get install` with no `apt-get update` in front of it then fails with
+      # "E: Unable to locate package", exit code 100 - a missing index reads exactly
+      # like a missing package.
       #
-      # The first: an `apt-get install` with no `apt-get update` in front of it. On
-      # 10 December the OCR install failed on a runner that came up with an empty
-      # index - "E: Unable to locate package tesseract-ocr", the same line for
-      # tesseract-ocr-ara, exit code 100 - for packages that had installed on the
-      # image before it. A missing index reads exactly like a missing package.
-      #
-      # The second: `pdftotext`. A test on the Arabic text row takes its oracle from
+      # `pdftotext` is the tool: a test on the Arabic text row takes its oracle from
       # it, and it fails rather than skipping when the program is absent, so the
       # root-crate tests need poppler-utils on the runner before they can be green
-      # there.
-      #
-      # Both print their versions, so a future failure here can be attributed to the
-      # tool rather than to the code that reads it. The OCR half is the harness check
-      # repair_writes, which converts a damaged PNG that has no text layer, so it goes
-      # through the app's OCR path, and the app asks tesseract for eng+ara
-      # (src/ocr.rs: the default is "eng+ara").
-      - name: the system tools the suite and the gate need
+      # there. It prints its version, so a future failure here can be attributed to
+      # the tool rather than to the code that reads it.
+      - name: the system tool the suite and the gate need
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-ara
+          sudo apt-get install -y -qq poppler-utils
           command -v pdftotext
           pdftotext -v 2>&1 | head -2 || true
-          tesseract --version
-          tesseract --list-langs
 
 
       # The gate every push to main goes through, run here so it cannot be forgotten.

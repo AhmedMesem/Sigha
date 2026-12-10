@@ -129,7 +129,7 @@ pub fn ocr_image_file(path: &str, o: &OcrOpts) -> Res<OcrOut> {
     let (tmp, _own) = crate::ocr::scratch_for(o)?;
     let text = recognise(path, &models, o, &tmp)?;
     let read = if text.trim().is_empty() { 0 } else { 1 };
-    Ok(OcrOut { text, mean_conf: 0.0, pages: 1, pages_read: read, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
+    Ok(OcrOut { text, mean_conf: 0.0, pages: 1, pages_read: read, tables: Vec::new(), flagged: Vec::new() })
 }
 
 pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<usize>) -> Res<OcrOut> {
@@ -158,7 +158,7 @@ pub fn ocr_pdf_file(path: &str, o: &OcrOpts, first: Option<usize>, last: Option<
             pages_read += 1;
         }
     }
-    Ok(OcrOut { text: out.trim_end().to_string(), mean_conf: 0.0, pages, pages_read, tables: Vec::new(), flagged: Vec::new(), reread: Default::default() })
+    Ok(OcrOut { text: out.trim_end().to_string(), mean_conf: 0.0, pages, pages_read, tables: Vec::new(), flagged: Vec::new() })
 }
 
 fn recognise(path: &str, models: &Models, o: &OcrOpts, tmp: &str) -> Res<String> {

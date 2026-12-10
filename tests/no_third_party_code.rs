@@ -17,9 +17,10 @@
 //! a notice that has to travel with it - which is a different category and is
 //! checked at the bottom of this file.
 //!
-//! The second half is the program the build starts. OCR needs `tesseract`
-//! installed, and that name is allowed because a person has to be told what to
-//! install. The external media tool is still started from `src/video.rs`, and
+//! The second half is the program the build starts. OCR starts none at all: the
+//! reader was removed and the image-to-text route refuses instead, so the name
+//! it used to carry is gone from the allowance rather than left behind. The
+//! external media tool is still started from `src/video.rs`, and
 //! that is the one exception this file carries: it is a named constant, it is
 //! allowed exactly one site, and the test fails when it grows and fails again
 //! when it is gone, so the exception cannot outlive the reason for it. Every
@@ -165,8 +166,8 @@ fn program_names(src: &str) -> Vec<String> {
 
 /// Every shipped file that starts a process at all, whatever it names, so a
 /// program whose name is computed is still covered by where it is started.
-/// Each one is here for a reason: `video.rs` the media tool, `ocr.rs`
-/// `tesseract`, `pty.rs` the terminal program the person typed, and `repair.rs`,
+/// Each one is here for a reason: `video.rs` the media tool, `pty.rs` the
+/// terminal program the person typed, and `repair.rs`,
 /// `imgconv.rs` and `util.rs` restart this same binary for one file.
 /// Whether two paths name the same site, whatever separator the platform hands
 /// back. A path found by walking the tree carries the platform's separator, so on
@@ -185,7 +186,6 @@ fn as_slash(path: &str) -> String {
 
 const FILES_THAT_START_A_PROCESS: &[&str] = &[
     "src/video.rs",
-    "src/ocr.rs",
     "src/repair.rs",
     "src/imgconv.rs",
     "src/util.rs",
@@ -225,7 +225,7 @@ fn every_package_in_the_lock_is_one_of_ours() {
 /// normalisation removed this fails on Linux, naming the path it could not match.
 #[test]
 fn a_windows_shaped_path_names_the_site_the_constant_names() {
-    for windows_shaped in ["src\\ocr.rs", "src\\video.rs", "src\\wui\\pty.rs"] {
+    for windows_shaped in ["src\\repair.rs", "src\\video.rs", "src\\wui\\pty.rs"] {
         assert!(
             FILES_THAT_START_A_PROCESS
                 .iter()
@@ -268,10 +268,9 @@ fn a_windows_shaped_path_that_names_no_site_is_still_reported() {
 
 #[test]
 fn the_shipped_code_starts_no_program_it_was_not_given() {
-    // OCR is an external program the build may start. It is named so the person
-    // can install it; every other name here would be a dependency that ships
-    // without being one.
-    const ALLOWED: &[&str] = &["tesseract"];
+    // Empty on purpose: the OCR reader that used to be the one entry is gone
+    // from the tree, and a name left in an allowance outlives the reason for it.
+    const ALLOWED: &[&str] = &[];
     // The external media tool, on its way out. One site, no more, and the test
     // fails when the site is gone so this constant is deleted with it.
     const GRANDFATHERED: &str = "ffmpeg";
@@ -301,12 +300,6 @@ fn the_shipped_code_starts_no_program_it_was_not_given() {
         unexpected.is_empty(),
         "shipped code starts a program the build was not given: {unexpected:?}. \
          The rule is our own code or a tool a person installs by name."
-    );
-
-    assert!(
-        found.iter().any(|(n, _)| n == "tesseract"),
-        "tesseract is not started anywhere in the shipped code any more; \
-         if OCR no longer shells out, remove it from ALLOWED so the exception does not outlive it"
     );
 
     let grandfathered: Vec<&(String, String)> =

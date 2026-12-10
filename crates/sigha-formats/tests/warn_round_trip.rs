@@ -37,7 +37,6 @@ fn all() -> Vec<Warning> {
         Warning::FaceSubstituted { face: "LiberationSans".to_string() },
         Warning::CommentDropped { count: 4 },
         Warning::HeaderFooterDropped { header: 2, footer: 1 },
-        Warning::OcrEngineDigits { major: 5, minor: 3 },
         Warning::PictureReplaced {
             pictures: vec![ReplacedPicture {
                 part: "p.png".to_string(),
@@ -73,7 +72,6 @@ fn every_variant_is_listed(w: &Warning) {
         Warning::FaceSubstituted { .. } => {}
         Warning::CommentDropped { .. } => {}
         Warning::HeaderFooterDropped { .. } => {}
-        Warning::OcrEngineDigits { .. } => {}
         Warning::PictureReplaced { .. } => {}
         Warning::PictureDropped { .. } => {}
         Warning::TextDropped { .. } => {}
@@ -83,7 +81,7 @@ fn every_variant_is_listed(w: &Warning) {
 #[test]
 fn every_variant_survives_the_round_trip() {
     let list = all();
-    assert_eq!(list.len(), 24, "a variant was added without a representative value");
+    assert_eq!(list.len(), 23, "a variant was added without a representative value");
     let mut bad: Vec<String> = Vec::new();
     for w in &list {
         every_variant_is_listed(w);

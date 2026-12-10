@@ -152,7 +152,7 @@ it, whether it can be edited, and whether it converts with nothing installed.
 | Drawings - DXF | yes, as geometry | no | to PDF and PNG | working |
 | Audio - WAV, FLAC, MP3, AAC; M4A, M4B, MKA and Ogg per codec | no | no | to WAV and FLAC | partial: Opus is refused by name |
 | Video - MP4, M4V, MOV, TS, M2TS, AVI, MKV, 3GP, 3G2 | no | no | one frame to PNG, JPEG or TIFF; the audio track to WAV or FLAC; an animation to GIF; MP4 to MP4 | partial: see below |
-| OCR - a page to Markdown, HTML or text | - | - | no: it needs Tesseract and its language data installed | partial |
+| OCR - a page to Markdown, HTML or text | - | - | no: this build carries no OCR reader | refused by name |
 
 The column says "window draws it" and not "supported" because the window and the
 converter are at different distances: the converter reads far more than the
@@ -184,21 +184,20 @@ is a `*` in the matrix and not an `=`.
 
 ### OCR
 
-OCR runs through Tesseract, an external program the person installs, and the
-language data has to be installed with it. A Tesseract without the language a
-document needs refuses that document and names the folder it looked in and the
-language it needed. `sigha --doctor` says whether Tesseract is there and which
-languages it has.
+This build carries no OCR reader. The image-to-text route refuses with one
+sentence that says exactly that - "this build carries no OCR reader: it cannot
+read text out of a picture, so nothing was written" - from the command line, the
+window and the JSON report alike, and it writes no file.
 
 A second engine is written in the tree, in `crates/sigha-codecs/src/ocr/`
 (`model.rs`, `vit.rs`, `q4.rs`, `quant.rs`, `tok.rs`, `vlimg.rs`, `gemm.rs` and
 `gguf.rs`), and it is unverified. It needs a .gguf model file that this tree does
 not carry, so no test has ever run it and no build has ever used it. Nothing here
-claims otherwise: a person who wants OCR today installs Tesseract and its
-language data.
+claims otherwise: this build carries no OCR reader at all, and the image-to-text
+route says so instead of writing a file.
 
-The shipped binary names exactly two programs outside itself: `tesseract`, and
-the media tool the MP4 route falls back to. (The terminal pane starts whatever
+The shipped binary names exactly one program outside itself: the media tool the
+MP4 route falls back to. (The terminal pane starts whatever
 shell the person types, and `repair`, `imgconv` and `util` restart this same
 binary for one file.) `tests/no_third_party_code.rs` fails when a third name
 arrives, and fails again when the media-tool exception is gone, so neither can
