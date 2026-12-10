@@ -136,6 +136,18 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.len() >= 2 && b[0] == 0x0B && b[1] == 0x77 {
         return s("audio", "AC-3", "ac3");
     }
+    // An ADTS stream opens with the same twelve sync bits as MPEG audio and
+    // then states a layer of 00, which MPEG audio defines as reserved. That
+    // field is the whole difference between the two at the front of a file, so
+    // it is read before the layer is: the layer check below calls 00 reserved
+    // and names nothing, which is how an AAC file stopped being recognised at
+    // all. Nothing MPEG audio can be caught here, because no layer it defines
+    // has those two bits clear. The sample-rate index is read for the same
+    // reason: ADTS puts four bits there and the value fifteen is the one it
+    // forbids, so a run of 0xFF 0xF0 filler would otherwise be called AAC.
+    if b.len() >= 3 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && (b[2] >> 2) & 0x0F != 0x0F {
+        return s("audio", "AAC (ADTS)", "aac");
+    }
     // The MPEG audio branch reads the frame header instead of the first two
     // bytes. Three fields decide the answer and none of them is the sync: the
     // layer says mp1, mp2 or mp3, and the bitrate and sample-rate indexes say

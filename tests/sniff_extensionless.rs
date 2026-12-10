@@ -27,8 +27,8 @@ use std::path::{Path, PathBuf};
 /// reads. A fixture in one of these is expected to be named from its bytes.
 const SIGNATURE_IS_THE_FORMAT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "pdf", "docx", "xlsx", "pptx",
-    "odt", "epub", "mp3", "mp2", "wav", "flac", "ogg", "mp4", "m4v", "mov", "mkv", "avi", "ts",
-    "m2ts", "h264", "264", "hevc", "265",
+    "odt", "epub", "mp3", "mp2", "aac", "wav", "flac", "ogg", "mp4", "m4v", "mov", "mkv", "avi",
+    "ts", "m2ts", "h264", "264", "hevc", "265",
 ];
 
 /// Files that sit in a format directory without being that format, with the
@@ -285,6 +285,7 @@ fn bytes_that_are_not_a_file_are_not_named_as_a_format() {
             "an mp3 sync pattern with no frame behind it",
             vec![0xFF, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF],
         ),
+        ("a run of 0xFF 0xF0 bytes", vec![0xFF, 0xF0, 0xFF, 0xF0, 0xFF, 0xF0, 0xFF, 0xF0]),
         ("four bytes of a png signature", b"\x89PNG".to_vec()),
     ];
     let mut named = Vec::new();

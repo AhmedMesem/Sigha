@@ -23,6 +23,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-10 | gate-shards | `crates/xtask/src/gates.rs` (the `gate` row holds that directory; this lane touches gates.rs only, and the change is the shard loop and one new step) |
 | 2026-12-10 | burhan | `crates/burhan/`, `gates/laws/catchall.txt`, `.github/LANES.md`, and one line of `crates/xtask/src/gates.rs` (`TEST_SHARDS` gains burhan; the gate-shards row names that file too, and the two changes sit in the same constant, so whichever lands second resolves that one line) |
 | 2026-12-11 | execution | `src/sniff.rs`, `src/audio_out.rs`, `tests/sniff_extensionless.rs` |
+| 2026-12-11 | execution | `src/sniff.rs`, `tests/sniff_extensionless.rs`, `fixtures/aac/` (the row above is merged; this lane touches two of its paths again and adds the fixture directory) |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
