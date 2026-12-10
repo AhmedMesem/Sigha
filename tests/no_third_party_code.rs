@@ -189,7 +189,7 @@ const FILES_THAT_START_A_PROCESS: &[&str] = &[
     "src/repair.rs",
     "src/imgconv.rs",
     "src/util.rs",
-    "src/wui/pty.rs",
+    "crates/lawha/src/pty.rs",
     // The fuzz harness starts one program and it is a copy of itself: the child
     // process is the crash isolation, so a panic, a hang or an abort in a reader
     // kills the child and the run keeps going with the bytes that did it. It is a
@@ -230,7 +230,7 @@ fn every_package_in_the_lock_is_one_of_ours() {
 /// normalisation removed this fails on Linux, naming the path it could not match.
 #[test]
 fn a_windows_shaped_path_names_the_site_the_constant_names() {
-    for windows_shaped in ["src\\repair.rs", "src\\video.rs", "src\\wui\\pty.rs"] {
+    for windows_shaped in ["src\\repair.rs", "src\\video.rs", "crates\\lawha\\src\\pty.rs"] {
         assert!(
             FILES_THAT_START_A_PROCESS
                 .iter()
