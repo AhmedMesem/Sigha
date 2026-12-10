@@ -508,6 +508,17 @@ mod warning_count_tests {
     }
 
     #[test]
+    fn an_empty_range_is_allowed_and_named() {
+        assert_eq!(
+            super::trailer_verdict(crate::git_identity::EMPTY_RANGE),
+            0,
+            "a fresh clone with nothing ahead of main is an allowed state"
+        );
+        assert_eq!(super::trailer_verdict(1), 1, "a missing trailer is still a failure");
+        assert_eq!(super::trailer_verdict(0), 0, "a checked range passes");
+    }
+
+    #[test]
     fn a_stream_that_named_no_package_is_not_a_measurement() {
         assert!(
             super::warning_measurement(0).is_err(),
@@ -643,6 +654,21 @@ fn warning_measurement(packages: usize) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// What the gate does with the trailer check's exit code. A range with no commits
+/// in it verified nothing, which on a fresh clone is the honest state and is
+/// allowed - but it is named in the summary, because a green that means "checked
+/// nothing" and a green that means "checked thirty-four commits" must not look
+/// alike in the log.
+fn trailer_verdict(code: i32) -> i32 {
+    if code == crate::git_identity::EMPTY_RANGE {
+        println!(
+            "xtask gates: [8/8] nothing ahead of main: 0 commits checked, the step verified nothing"
+        );
+        return 0;
+    }
+    code
 }
 
 fn warning_step(tree: &str) -> i32 {
@@ -980,7 +1006,7 @@ pub fn run() -> i32 {
         // `Patch:` goes last by convention in this repo, so a body that carries
         // a trailer block can never end with one, and a trailer-block parser
         // would call five compliant commits in the known range missing.
-        crate::git_identity::run(&["--trailers".to_string()])
+        trailer_verdict(crate::git_identity::run(&["--trailers".to_string()]))
     });
     if code != 0 {
         return code;
