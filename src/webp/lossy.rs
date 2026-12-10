@@ -101,11 +101,11 @@ fn begin(data: &[u8]) -> Result<(Header, Bool<'_>), String> {
         if update_data {
             segmentation.absolute = bits.flag()? == 1;
             
-            for segment in 0..4 {
-                segmentation.quantizer[segment] = bits.optional_signed(7)?;
+            for slot in segmentation.quantizer.iter_mut() {
+                *slot = bits.optional_signed(7)?;
             }
-            for segment in 0..4 {
-                segmentation.filter[segment] = bits.optional_signed(6)?;
+            for slot in segmentation.filter.iter_mut() {
+                *slot = bits.optional_signed(6)?;
             }
         }
         if segmentation.update_map {
@@ -739,9 +739,7 @@ fn luma_workspace(
 ) -> [u8; WS_STRIDE * WS_ROWS] {
     let mut ws = [0u8; WS_STRIDE * WS_ROWS];
     if row == 0 {
-        for x in 1..WS_STRIDE {
-            ws[x] = 127;
-        }
+        ws[1..WS_STRIDE].fill(127);
     } else {
         for x in 0..16 {
             ws[1 + x] = plane.get(x0 + x as isize, y0 - 1);
@@ -791,9 +789,7 @@ fn chroma_workspace(
 ) -> [u8; CHROMA_STRIDE * CHROMA_ROWS] {
     let mut ws = [0u8; CHROMA_STRIDE * CHROMA_ROWS];
     if row == 0 {
-        for x in 1..CHROMA_STRIDE {
-            ws[x] = 127;
-        }
+        ws[1..CHROMA_STRIDE].fill(127);
     } else {
         for x in 0..8 {
             ws[1 + x] = plane.get(x0 + x as isize, y0 - 1);
@@ -840,8 +836,8 @@ fn predict_whole(ws: &mut [u8], stride: usize, size: usize, mode: u8, has_above:
                 shift += 1;
             }
             if has_above {
-                for x in 1..=size {
-                    sum += ws[x] as u32;
+                for &b in &ws[1..=size] {
+                    sum += b as u32;
                 }
                 shift += 1;
             }
@@ -911,9 +907,7 @@ fn predict_4(ws: &mut [u8], stride: usize, x0: usize, y0: usize, mode: u8) {
                 avg3(above[1], above[2], above[3]),
                 avg3(above[2], above[3], above[4]),
             ];
-            for y in 0..4 {
-                out[y] = edges;
-            }
+            out[..4].fill(edges);
         }
         3 => {
             let rows = [
