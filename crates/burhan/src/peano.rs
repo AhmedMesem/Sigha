@@ -22,6 +22,7 @@ pub const TRUSTED: &[&str] = &[
     "succ_mul:    S(m) * n = n + m * n",
     "succ_congr:  a = c  |-  S(a) = S(c)",
     "succ_lit:    S(Lit n) = Lit (n + 1)",
+    "succ_inj:    S(a) = S(c)  |-  a = c   (a property of the constructor, not a fact about +, *, <=; becomes a theorem when structural induction lands)",
     "le_intro:    a + k = b  |-  a <= b   (k is the witness)",
     "le_elim:     a <= b  |-  a + k = b",
     "divmod_intro: a = q*k + r, r + w = k  |-  a = q*k + r with remainder r",
