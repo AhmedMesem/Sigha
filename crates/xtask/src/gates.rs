@@ -859,7 +859,12 @@ fn fuzz_step() -> i32 {
 /// suite can be assembled across invocations when one invocation cannot hold
 /// it: the log is the record of what actually ran, and a shard with no record
 /// is not assumed to have passed.
-const TEST_SHARDS: [&str; 11] = [
+///
+/// A crate that joins the workspace joins this list in the same commit that
+/// adds it. A member missing here still builds, still passes review, and its
+/// tests never run in the gate at all: that has already happened four times in
+/// this tree, and each one was found after a merge rather than by CI.
+const TEST_SHARDS: [&str; 14] = [
     "sigha",
     "sigha-base",
     "sigha-codecs",
@@ -868,9 +873,12 @@ const TEST_SHARDS: [&str; 11] = [
     "sigha-ipc",
     "sigha-cli",
     "sigha-ocr",
+    "sigha-fuzz",
     "xtask",
     "burhan",
     "harness",
+    "sigha-inflate",
+    "sigha-matrix-check",
 ];
 
 /// The two corpus sweeps, measured rather than guessed: every test target of
