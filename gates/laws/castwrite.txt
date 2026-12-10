@@ -6,9 +6,9 @@ crates/sigha-codecs/src/enc/h264/bits.rs:30
 crates/sigha-codecs/src/enc/h264/bits.rs:87
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs:37
 crates/sigha-codecs/src/enc/h264/mod.rs:1015
-crates/sigha-codecs/src/enc/h264/mod.rs:1038
-crates/sigha-codecs/src/enc/h264/mod.rs:1070
-crates/sigha-codecs/src/enc/h264/mod.rs:1097
+crates/sigha-codecs/src/enc/h264/mod.rs:1037
+crates/sigha-codecs/src/enc/h264/mod.rs:1069
+crates/sigha-codecs/src/enc/h264/mod.rs:1095
 crates/sigha-codecs/src/enc/h264/mod.rs:481
 crates/sigha-codecs/src/enc/h264/mod.rs:601
 crates/sigha-codecs/src/enc/h264/mod.rs:651
