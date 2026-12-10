@@ -26,7 +26,6 @@ crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs	table	ITU-T H.264	yes: 
 crates/sigha-codecs/src/media/video/h264/cabac.rs	table	Tables 9-44 and 9-45	partial: first three rows of RANGE_TAB_LPS
 crates/sigha-codecs/src/media/audio/vorbis_tables.rs	table	Vorbis I specification	no: cited, not opened
 crates/sigha-codecs/src/media/image/jxl/container.rs	table	18181-2	no: cited, not opened
-crates/sigha-base/src/brotli/mod.rs	table	RFC 7932	no: cited by section, values not compared
 src/webp/vp8_tables.rs	table	RFC 6386	partial: YMODE_PROBS, UV_MODE_PROBS, COEFF_BANDS by value
 src/jbig2_huffdata.rs	table	ITU-T Rec. T.88 (08/2018)	no: obtained and opened, comparison unfinished
 src/ccitt.rs	table	ITU-T Rec. T.4	yes: 208 codes, no mismatch
