@@ -13,6 +13,7 @@ pub mod bits;
 pub mod buf;
 pub mod cff;
 mod charstring;
+pub mod cluster;
 pub mod color;
 pub mod deflate;
 pub mod endian;

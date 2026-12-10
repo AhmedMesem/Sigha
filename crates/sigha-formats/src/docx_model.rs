@@ -4,7 +4,7 @@ use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Doc, Inline};
+use sigha_base::model::{Block, Cell, Doc, Inline, Merge};
 
 const MAX_STYLE_CHAIN: usize = 16;
 
@@ -450,27 +450,86 @@ impl Reader<'_, '_, '_> {
     }
 
     fn table(&mut self, tbl: &El) -> Result<(), Error> {
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut header: Option<Vec<String>> = None;
+        let mut all: Vec<Vec<Cell>> = Vec::new();
+        // For each column, the row and cell a vertical merge started in, so a continuation cell
+        // points at the same rectangle instead of looking like a cell of its own.
+        let mut vertical: Vec<Option<(usize, usize, u32)>> = Vec::new();
         for tr in table_rows(tbl) {
             let cells: Vec<&El> = tr.elements().filter(|c| c.local() == "tc").collect();
             if cells.is_empty() {
                 continue;
             }
-            let values: Vec<String> = cells.iter().map(|c| cell_text(c)).collect();
-            
-            let marked = tr.child("trPr").and_then(|p| p.child("tblHeader")).is_some();
-            let first = rows.is_empty() && header.is_none();
-            if header.is_none() && (marked || first) {
-                header = Some(values);
-            } else {
-                rows.push(values);
+            let row = all.len();
+            let mut values: Vec<Cell> = Vec::new();
+            // Rectangles this row extends, applied once the row is in place: (start row, start
+            // cell, last row).
+            let mut extends: Vec<(usize, usize, u32)> = Vec::new();
+            let mut col: usize = 0;
+            for c in &cells {
+                let tcpr = c.child("tcPr");
+                let span = tcpr
+                    .and_then(|p| p.child("gridSpan"))
+                    .and_then(|g| g.attr("val"))
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .unwrap_or(1)
+                    .max(1);
+                // `w:vMerge` with no val means "continue"; `restart` opens a new rectangle.
+                let vmerge = tcpr
+                    .and_then(|p| p.child("vMerge"))
+                    .map(|m| m.attr("val").unwrap_or("continue").to_string());
+                let mut cell = Cell::text(cell_text(c));
+                let started_above = if vmerge.as_deref() == Some("continue") {
+                    vertical.get(col).copied().flatten()
+                } else {
+                    None
+                };
+                match started_above {
+                    Some((start_row, start_cell, start_span)) => {
+                        let first_col = start_cell as u32;
+                        cell.merge = Some(Merge {
+                            first_row: start_row as u32,
+                            first_col,
+                            last_row: row as u32,
+                            last_col: first_col + start_span - 1,
+                        });
+                        extends.push((start_row, start_cell, row as u32));
+                    }
+                    None => {
+                        if span > 1 || vmerge.is_some() {
+                            cell.merge = Some(Merge {
+                                first_row: row as u32,
+                                first_col: col as u32,
+                                last_row: row as u32,
+                                last_col: col as u32 + span - 1,
+                            });
+                        }
+                        if vertical.len() < col + span as usize {
+                            vertical.resize(col + span as usize, None);
+                        }
+                        for slot in vertical.iter_mut().skip(col).take(span as usize) {
+                            *slot = Some((row, values.len(), span));
+                        }
+                    }
+                }
+                values.push(cell);
+                col += span as usize;
+            }
+            all.push(values);
+            for (start_row, start_cell, last_row) in extends {
+                if let Some(cell) = all.get_mut(start_row).and_then(|r| r.get_mut(start_cell))
+                    && let Some(merge) = cell.merge.as_mut()
+                {
+                    merge.last_row = last_row;
+                }
             }
         }
-        if header.is_none() && rows.is_empty() {
+        if all.is_empty() {
             return Ok(());
         }
-        self.out.push(Block::table(header, rows));
+        // The first row is the header, as before; the rest are the body.
+        let mut all = all;
+        let header = Some(all.remove(0));
+        self.out.push(Block::table_of(header, all, false));
         Ok(())
     }
 
