@@ -67,7 +67,6 @@ pub enum Warning {
     /// sentence, so the reader says which of the two was left out and how much.
     HeaderFooterDropped { header: u32, footer: u32 },
     
-    OcrEngineDigits { major: u32, minor: u32 },
     
     PictureReplaced { pictures: Vec<ReplacedPicture> },
     
@@ -254,9 +253,6 @@ impl Warning {
                 pictures.len(),
                 pictures.iter().map(|p| p.text()).collect::<Vec<_>>().join("; ")
             ),
-            Warning::OcrEngineDigits { major, minor } => format!(
-                "the OCR engine is tesseract {major}.{minor}, which misreads Arabic digits: numbers and percentages here may be wrong (5.x reads them correctly)"
-            ),
         }
     }
 
@@ -399,13 +395,6 @@ impl Warning {
                     return Some(Warning::PictureReplaced { pictures });
                 }
             }
-        const F: &str = "the OCR engine is tesseract ";
-        const G: &str = ", which misreads Arabic digits: numbers and percentages here may be wrong (5.x reads them correctly)";
-        if let Some(v) = s.strip_prefix(F).and_then(|r| r.strip_suffix(G))
-            && let Some((major, minor)) = v.split_once('.')
-                && let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>()) {
-                    return Some(Warning::OcrEngineDigits { major, minor });
-                }
         None
     }
 }

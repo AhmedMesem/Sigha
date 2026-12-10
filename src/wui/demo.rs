@@ -181,7 +181,6 @@ fn id_name(id: u64) -> &'static str {
         ID_DOC_VIEW => "doc-view",
         ID_LANG_AUTO => "lang-auto",
         ID_LANG_LIST => "lang-list",
-        ID_ENGINE_TESS => "engine-tesseract",
         ID_ENGINE_QARI => "engine-qari",
         ID_DD_ENGINE => "dropdown-engine",
         ID_DD_LANG => "dropdown-language",
@@ -236,7 +235,6 @@ const ID_LANG_AUTO: u64 = 1600;
 const ID_LANG_ROW0: u64 = 30000;
 const ID_LANG_LIST: u64 = 1700;
 
-const ID_ENGINE_TESS: u64 = 1610;
 const ID_ENGINE_QARI: u64 = 1611;
 
 const ID_DD_ENGINE: u64 = 1620;
@@ -4424,7 +4422,6 @@ impl Demo {
                     self.lang.choose(None);
                 }
             }
-            ID_ENGINE_TESS => self.lang.choose_engine(crate::ocr::OcrEngine::Tesseract),
             ID_ENGINE_QARI => self.lang.choose_engine(crate::ocr::OcrEngine::Qari),
             id if (ID_LANG_ROW0..ID_LANG_ROW0 + LANG_ROW_CAP).contains(&id) => {
                 let i = (id - ID_LANG_ROW0) as usize;
@@ -8012,10 +8009,10 @@ measured: None,
         if let Some(r) = reason {
             qari = qari.disabled(r);
         }
-        let sel = if self.lang.engine() == crate::ocr::OcrEngine::Qari { 1 } else { 0 };
+        let sel = 0;
         let mut d = Dropdown::new(
             ID_DD_ENGINE,
-            vec![OptionRow::new(ID_ENGINE_TESS, "Tesseract"), qari],
+            vec![qari],
             sel,
         );
         d.open = self.dd_open == Some(0);

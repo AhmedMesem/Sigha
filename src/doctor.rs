@@ -72,19 +72,10 @@ pub const FEATURES: &[FeatureSpec] = &[
         ar: "لا يُرسم النص {x} على هذا الجهاز: لم يُعثر على خط هذا النص. تُسمّي النافذة النص في شريط الحالة ما دام المستند مفتوحًا، والتحويل الذي يحتاج هذا النص يُرفض بالاسم ولا يُكتب شيء.",
     },
     FeatureSpec {
-        id: "ocr_tesseract",
-        title: "OCR with Tesseract",
-        requires: "tesseract on PATH; the language model of the chosen language (Arabic is bundled)",
-        when_missing: "OCR text extraction is unavailable; page rendering is unaffected, and Qari is a separate engine",
-        kind: "REFUSAL",
-        en: "This conversion needs {x}, and it is not installed on this machine. Nothing was written.",
-        ar: "هذا التحويل يحتاج إلى أداة {x}، وهي غير مثبتة على هذا الجهاز. لم يُكتب شيء.",
-    },
-    FeatureSpec {
         id: "ocr_qari",
         title: "OCR with Qari",
         requires: "an x86-64 CPU with AVX2 and FMA; the Qari model and mmproj files",
-        when_missing: "unavailable, never replaced silently by Tesseract",
+        when_missing: "unavailable, and never replaced silently by a second engine",
         kind: "REFUSAL",
         en: "This conversion needs Qari, and it is not installed on this machine. Nothing was written.",
         ar: "هذا التحويل يحتاج إلى أداة Qari، وهي غير مثبتة على هذا الجهاز. لم يُكتب شيء.",
@@ -137,8 +128,6 @@ pub struct Env {
     pub tools: Vec<(String, Option<String>)>,
     
     pub vulkan: Option<String>,
-    pub tess_langs: Vec<String>,
-    pub bundled_langs: Vec<String>,
     
     pub qari: Result<(), String>,
 }
@@ -152,7 +141,7 @@ pub const FONT_FILES: &[&str] = &[
 ];
 
 const SCRIPT_FONTS: &[(&str, &str)] = &[("Chinese, Japanese or Korean", "fonts/NotoSansCJK-Regular.otf")];
-pub const TOOLS: &[&str] = &["tesseract", "ffmpeg"];
+pub const TOOLS: &[&str] = &["ffmpeg"];
 fn lib_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     if let Ok(p) = std::env::var("LD_LIBRARY_PATH") {
@@ -273,7 +262,6 @@ pub fn gather(with_gpu: bool) -> Env {
         .collect();
     let tools = TOOLS.iter().map(|t| (t.to_string(), crate::util::which(t))).collect();
     let vulkan = find_lib("libvulkan.so.1");
-    let tools_have_tess = crate::util::which("tesseract").is_some();
     Env {
         os: os_name(),
         arch: std::env::consts::ARCH.to_string(),
@@ -291,8 +279,6 @@ pub fn gather(with_gpu: bool) -> Env {
         bundled_fonts: Vec::new(),
         tools,
         vulkan,
-        tess_langs: if tools_have_tess { crate::ocr::system_langs() } else { Vec::new() },
-        bundled_langs: crate::ocr::bundled_langs(),
         qari: crate::qari::status().map(|_| ()).map_err(|u| u.text()),
     }
 }
@@ -437,16 +423,6 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
             en: Some(fill(sp.en, &missing_scripts.join(" and "))),
             ar: Some(fill(sp.ar, &missing_scripts.join(" و"))),
         });
-    }
-
-    if !tool_found(env, "tesseract") {
-        out.push(bad("ocr_tesseract", Verdict::Unavailable, "tesseract is not on PATH".into(), "tesseract"));
-    } else {
-        let mut langs: Vec<String> = env.tess_langs.clone();
-        langs.extend(env.bundled_langs.iter().cloned());
-        langs.sort();
-        langs.dedup();
-        out.push(good("ocr_tesseract", format!("tesseract found; models: {}", if langs.is_empty() { "none".into() } else { langs.join(", ") })));
     }
 
     match &env.qari {

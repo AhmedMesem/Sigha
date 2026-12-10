@@ -123,7 +123,6 @@ pub struct Args {
     pub dpi: u32,
     pub prep: bool,
     pub tables: bool,
-    pub tessdata: Option<String>,
     pub pages: Option<(usize, usize)>,
     pub quality: u8,
     pub max_dim: Option<u32>,
@@ -146,13 +145,12 @@ impl Default for Args {
             out_dir: String::new(),
             force_ocr: None,
             lang: "eng+ara".to_string(),
-            engine: ocr::OcrEngine::Tesseract,
+            engine: ocr::OcrEngine::Qari,
             psm: 3,
             digits: DigitMode::Keep,
             dpi: 300,
             prep: true,
             tables: false,
-            tessdata: None,
             pages: None,
             quality: 90,
             max_dim: None,
@@ -641,11 +639,7 @@ impl Detail {
                 Some(t) => format!("{n} frame at {t:.3}s"),
                 None => format!("{n} frame(s)"),
             },
-            Detail::Ocr { engine, pages, confidence } => match (engine, confidence) {
-                (crate::ocr::OcrEngine::Qari, _) => format!("qari ocr {pages} page(s)"),
-                (_, Some(c)) => format!("ocr {pages} page(s), confidence {c:.0}%"),
-                (_, None) => format!("ocr {pages} page(s)"),
-            },
+            Detail::Ocr { pages, .. } => format!("qari ocr {pages} page(s)"),
             Detail::TextFromPixels => "text read from pixels".to_string(),
             Detail::TextLayer { pages } => format!("text layer {pages} page(s)"),
             Detail::Mesh { vertices, triangles } => {
@@ -795,14 +789,8 @@ pub fn convert(a: &Args) -> Res<String> {
     })
 }
 
-fn ocr_pages_note(engine: ocr::OcrEngine, pages: usize, conf_sum: f32) -> String {
-    match engine {
-        ocr::OcrEngine::Tesseract => format!(
-            "ocr {pages} page(s), confidence {:.0}%",
-            if pages == 0 { 0.0 } else { conf_sum / pages as f32 }
-        ),
-        ocr::OcrEngine::Qari => format!("qari ocr {pages} page(s)"),
-    }
+fn ocr_pages_note(pages: usize) -> String {
+    format!("qari ocr {pages} page(s)")
 }
 
 /// A markdown or plain text table cell holds one line, so a cell whose
@@ -850,29 +838,10 @@ fn note_flattened_cells(doc: &Doc, warnings: &mut Vec<sigha_formats::warn::Warni
     }
 }
 
-fn note_engine_version(
-    engine: ocr::OcrEngine,
-    warnings: &mut Vec<sigha_formats::warn::Warning>,
-) -> String {
-    match ocr::digits_warning(engine, ocr::engine_version()) {
-        Some(w) => {
-            let clause = format!("; {}", w.text());
-            warnings.push(w);
-            clause
-        }
-        None => String::new(),
-    }
-}
-
 fn ocr_note(engine: ocr::OcrEngine, r: &ocr::OcrOut) -> String {
-    let base = match engine {
-        ocr::OcrEngine::Tesseract => format!("ocr {} page(s), confidence {:.0}%", r.pages, r.mean_conf),
+    match engine {
         ocr::OcrEngine::Qari if r.text.trim().is_empty() => "qari returned no text".to_string(),
         ocr::OcrEngine::Qari => format!("qari ocr {} page(s)", r.pages),
-    };
-    match r.reread.note() {
-        s if s.is_empty() => base,
-        s => format!("{base}; {s}"),
     }
 }
 
@@ -984,7 +953,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
         dpi: a.dpi,
         prep: a.prep,
         tables: a.tables,
-        tessdata: a.tessdata.clone(),
         verbose: a.verbose,
         scratch: Some(job_scratch.path().to_string_lossy().to_string()),
         tool_timeout: a.tool_timeout,
@@ -1045,8 +1013,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
             write_text(&out, &body).map_err(Refusal::write_failed)?;
             let flags = write_flags(&out, &r.flagged)?;
-            let digits = note_engine_version(a.engine, &mut doc_warnings);
-            Ok(format!("{} -> {}  [{}{}{}]", a.input, out, ocr_note(a.engine, &r), flags, digits))
+            Ok(format!("{} -> {}  [{}{}]", a.input, out, ocr_note(a.engine, &r), flags))
         }
         
         ("audio", "audio") => {
@@ -1444,9 +1411,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             // OCR when the rest of it reads.
             let mut needs_ocr: Vec<usize> = Vec::new();
             let mut ocr_reason: Option<String> = None;
-            let mut conf_sum = 0.0f32;
             let mut ocr_flags: Vec<ocr::FlaggedWord> = Vec::new();
-            let mut reread_total = ocr::Reread::default();
 
             // A page with any text of its own keeps it. `Absent` used to mean
             // two different things - no text at all, and text shorter than
@@ -1538,10 +1503,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 // confidence 0%" came to be printed for a page nothing was
                 // read from; the page is named below instead.
                 ocr_pages += r.pages_read;
-                conf_sum += r.mean_conf * r.pages_read as f32;
-                reread_total.tried += r.reread.tried;
-                reread_total.accepted += r.reread.accepted;
-                reread_total.capped |= r.reread.capped;
                 let read_something = !r.text.trim().is_empty();
                 
                 let line_base = text.lines().count();
@@ -1595,10 +1556,10 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             let note = if ocr_pages > 0 && layer_pages > 0 {
                 format!(
                     "text layer {layer_pages} page(s), {}",
-                    ocr_pages_note(a.engine, ocr_pages, conf_sum)
+                    ocr_pages_note(ocr_pages)
                 )
             } else if ocr_pages > 0 {
-                ocr_pages_note(a.engine, ocr_pages, conf_sum)
+                ocr_pages_note(ocr_pages)
             } else {
                 format!("text layer {layer_pages} page(s)")
             };
@@ -1608,10 +1569,6 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 format!("{}; {}", note, notes.join("; "))
             };
             
-            let note = match reread_total.note() {
-                s if s.is_empty() => note,
-                s => format!("{note}; {s}"),
-            };
             let text = text.trim_end().to_string();
             let body = match out_ext.as_str() {
                 "md" => render_text::to_md(&text_to_doc(&text)),
@@ -1629,8 +1586,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
             write_text(&out, &body).map_err(Refusal::write_failed)?;
             let flags = write_flags(&out, &ocr_flags)?;
-            let digits = note_engine_version(a.engine, &mut doc_warnings);
-            Ok(format!("{} -> {}  [{}{}{}]", a.input, out, note, flags, digits))
+            Ok(format!("{} -> {}  [{}{}]", a.input, out, note, flags))
         }
         
         // A table is the only thing on a PDF page this target can carry, so the
