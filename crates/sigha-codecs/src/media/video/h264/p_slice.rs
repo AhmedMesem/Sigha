@@ -331,18 +331,7 @@ fn decode_picture(
                                 }
                             }
                         }
-                        let mut coeff = 0u16;
-                        for by in 0..4usize {
-                            for bx in 0..4usize {
-                                // The pattern bit belongs to the 8x8 group the 4x4 block
-                                // sits in, not to the block: the deblocking filter reads
-                                // this mask, and a mask that names the wrong blocks
-                                // filters an edge the encoder left alone.
-                                if (mb.luma_cbp >> ((by / 2) * 2 + bx / 2)) & 1 != 0 {
-                                    coeff |= 1 << (by * 4 + bx);
-                                }
-                            }
-                        }
+                        let coeff = luma_coeff_mask(&mb.residuals);
                         mbs[addr] = MbFilter { intra: false, coeff, ref_idx: record_ref, mv: record_mv };
                     }
                     cabac_p::Kind::Intra16x16 | cabac_p::Kind::Intra4x4 => {
@@ -579,6 +568,29 @@ fn decode_picture(
         deblock::filter_picture(&mut frame, &qp_y, &mbs, width_mbs, height_mbs, &params)?;
     }
     Ok(Picture { frame })
+}
+
+/// The 4x4 blocks of a macroblock that carry a non-zero coefficient level.
+///
+/// The deblocking filter reads this to decide boundary strength 2, and 8.7.2.1
+/// asks whether the block has non-zero coefficients - not whether the coded
+/// block pattern had a bit set. The pattern is coarser: one bit covers a whole
+/// 8x8 group, and an encoder may set it while every level under it is zero.
+/// The critic's 16x16 CABAC P twin does exactly that (luma_cbp 0b1100 with the
+/// blocks of one of those two groups empty), and the difference showed up as a
+/// filtered edge ffmpeg leaves alone. The CAVLC reader has always counted
+/// levels here; the CABAC reader asked the pattern, and the two readers then
+/// filtered the same picture differently.
+fn luma_coeff_mask(residuals: &reconstruct::Residuals) -> u16 {
+    let mut coeff = 0u16;
+    for by in 0..4usize {
+        for bx in 0..4usize {
+            if residuals.luma_4x4(by * 4 + bx).iter().any(|&v| v != 0) {
+                coeff |= 1 << (by * 4 + bx);
+            }
+        }
+    }
+    coeff
 }
 
 fn cell_at(grid: &[Neighbour], x: i32, y: i32, w4: usize, h4: usize) -> Neighbour {
@@ -819,3 +831,32 @@ pub const REFUSALS: &[(&str, &str)] = &[
         "tried: frame 1's chroma went from 34 Cb and 54 Cr differing samples to 106 and 141",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A residual block whose levels are all zero is not a coded block, whatever
+    /// the coded block pattern said about the 8x8 group it sits in.
+    #[test]
+    fn the_coefficient_mask_names_blocks_with_levels_not_groups_with_a_pattern_bit() {
+        let mut residuals = reconstruct::Residuals::zero();
+        // The twin's shape: pattern bits for groups 2 and 3, levels only in
+        // group 3 - blocks 10, 11, 14 and 15.
+        for blk in [10usize, 11, 14, 15] {
+            residuals.set_luma_ac_scan(blk, &[3, -1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        let mask = luma_coeff_mask(&residuals);
+        assert_eq!(
+            mask,
+            (1 << 10) | (1 << 11) | (1 << 14) | (1 << 15),
+            "blocks 8, 9, 12 and 13 have no levels and must not be in the mask: {mask:016b}"
+        );
+    }
+
+    #[test]
+    fn a_macroblock_with_no_levels_anywhere_has_no_blocks_in_the_mask() {
+        let residuals = reconstruct::Residuals::zero();
+        assert_eq!(luma_coeff_mask(&residuals), 0);
+    }
+}
