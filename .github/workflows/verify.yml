@@ -59,7 +59,14 @@ jobs:
       # check fails with "the OCR engine is not installed: no tesseract program was
       # found". The PDF half of the same check repairs without it.
       - name: the OCR engine the repair check needs
-        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
+        run: |
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
+          # What the engine and its language data actually are on this runner.
+          # On 10 December a gate step failed here for an hour while the log
+          # could not say whether the pack was missing, the binary was a
+          # different major version, or the engine ran and returned nothing.
+          tesseract --version
+          tesseract --list-langs
 
       # The gate every push to main goes through, run here so it cannot be forgotten.
       # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
