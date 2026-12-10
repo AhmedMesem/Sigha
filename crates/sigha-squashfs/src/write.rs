@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use sigha_base::deflate::deflate;
+use sigha_base::deflate::enc::deflate;
 use sigha_inflate::adler32;
 
 const MAGIC: u32 = 0x7371_7368;
@@ -150,7 +150,7 @@ fn tree<'a>(files: &[File<'a>]) -> Result<Node<'a>, String> {
     Ok(root)
 }
 
-struct Builder<'a> {
+struct Builder {
     block_size: usize,
     data: Vec<u8>,
     inodes: Table,
@@ -158,13 +158,13 @@ struct Builder<'a> {
     next_number: u32,
 }
 
-impl<'a> Builder<'a> {
+impl Builder {
     fn number(&mut self) -> u32 {
         self.next_number += 1;
         self.next_number
     }
 
-    fn emit_file(&mut self, bytes: &'a [u8], mode: u16, number: u32) -> Result<u64, String> {
+    fn emit_file<'b>(&mut self, bytes: &'b [u8], mode: u16, number: u32) -> Result<u64, String> {
         if bytes.len() as u64 > u64::from(u32::MAX) {
             return Err(format!("a file of {} bytes needs an extended inode, which this does not write", bytes.len()));
         }
@@ -204,7 +204,7 @@ impl<'a> Builder<'a> {
     /// Write everything under `node`, then its listing, then its inode, and
     /// answer the reference to that inode. Children first: a listing names its
     /// children's inodes, so they have to be written before it.
-    fn emit_dir(&mut self, node: &Node<'a>, number: u32, parent: u32) -> Result<u64, String> {
+    fn emit_dir<'b>(&mut self, node: &Node<'b>, number: u32, parent: u32) -> Result<u64, String> {
         let mut children: Vec<(String, u64, u16, u32)> = Vec::with_capacity(node.children.len());
         for (name, child) in &node.children {
             let child_number = self.number();
