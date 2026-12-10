@@ -65,6 +65,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-matrix-check"
+version = "0.1.0"
+dependencies = [
+ "sigha",
+]
+
+[[package]]
 name = "sigha-net"
 version = "0.1.0"
 dependencies = [
