@@ -642,13 +642,13 @@ fn filter_ref(el: &El) -> Option<String> {
     None
 }
 
-fn clip_of(el: &El, ctm: Mat, defs: &HashMap<String, El>) -> Option<Clip> {
+fn clip_of(el: &El, ctm: Mat, defs: &HashMap<String, El>, dropped: &mut Vec<Dropped>) -> Option<Clip> {
     let cp = defs.get(&clip_ref(el)?)?;
     if cp.local() != "clipPath" {
         return None;
     }
     let units = if attr_through_href(defs, cp, "clipPathUnits").as_deref() == Some("objectBoundingBox") {
-        let b = element_bbox(el, defs, 0)?;
+        let b = element_bbox(el, defs, 0, dropped)?;
         Mat([b[2] - b[0], 0.0, 0.0, b[3] - b[1], b[0], b[1]])
     } else {
         Mat::ID
@@ -658,19 +658,22 @@ fn clip_of(el: &El, ctm: Mat, defs: &HashMap<String, El>) -> Option<Clip> {
         _ => FillRule::NonZero,
     };
     let mut parts: Vec<(Path, Mat, FillRule)> = Vec::new();
-    clip_parts(cp, units, rule, defs, &mut parts, 0);
+    clip_parts(cp, units, rule, defs, &mut parts, 0, dropped);
     if parts.is_empty() {
         return None;
     }
     Some(Clip { parts, ctm })
 }
 
-fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, out: &mut Vec<(Path, Mat, FillRule)>, depth: u32) {
+fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, out: &mut Vec<(Path, Mat, FillRule)>, depth: u32, dropped: &mut Vec<Dropped>) {
     if depth > 16 {
         return;
     }
     for c in el.elements() {
-        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
+        let own = match transform_of(c, dropped) {
+            Some(m) => m,
+            None => continue,
+        };
         let mut m = m.then(own);
         let rule = match c.attr("clip-rule") {
             Some("evenodd") => FillRule::EvenOdd,
@@ -678,7 +681,7 @@ fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, 
             _ => inherited,
         };
         match c.local() {
-            "g" => clip_parts(c, m, rule, defs, out, depth + 1),
+            "g" => clip_parts(c, m, rule, defs, out, depth + 1, dropped),
             "use" => {
                 let href = c.attr("href").or_else(|| c.attr_prefixed("href"));
                 if let Some(id) = href.and_then(reference)
@@ -702,27 +705,33 @@ fn clip_parts(el: &El, m: Mat, inherited: FillRule, defs: &HashMap<String, El>, 
 
 /// The bounding box of an element and its descendants, in the element's own
 /// user space, which is what objectBoundingBox clip units are fractions of.
-fn element_bbox(el: &El, defs: &HashMap<String, El>, depth: u32) -> Option<[f32; 4]> {
+fn element_bbox(el: &El, defs: &HashMap<String, El>, depth: u32, dropped: &mut Vec<Dropped>) -> Option<[f32; 4]> {
     if depth > 64 {
         return None;
     }
     let mut acc = shape_path(el, 1.0, PX_PER_IN).and_then(|p| p.bbox());
     for c in el.elements() {
-        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
-        let sub = subtree_bbox(c, own, defs, depth + 1);
+        let own = match transform_of(c, dropped) {
+            Some(m) => m,
+            None => continue,
+        };
+        let sub = subtree_bbox(c, own, defs, depth + 1, dropped);
         acc = union_box(acc, sub);
     }
     acc
 }
 
-fn subtree_bbox(el: &El, m: Mat, defs: &HashMap<String, El>, depth: u32) -> Option<[f32; 4]> {
+fn subtree_bbox(el: &El, m: Mat, defs: &HashMap<String, El>, depth: u32, dropped: &mut Vec<Dropped>) -> Option<[f32; 4]> {
     if depth > 64 {
         return None;
     }
     let mut acc = shape_path(el, 1.0, PX_PER_IN).and_then(|p| p.bbox()).map(|b| box_through(b, m));
     for c in el.elements() {
-        let own = c.attr("transform").map(parse_transform).unwrap_or(Mat::ID);
-        let sub = subtree_bbox(c, m.then(own), defs, depth + 1);
+        let own = match transform_of(c, dropped) {
+            Some(m) => m,
+            None => continue,
+        };
+        let sub = subtree_bbox(c, m.then(own), defs, depth + 1, dropped);
         acc = union_box(acc, sub);
     }
     acc
@@ -951,6 +960,23 @@ fn viewport(vb: [f32; 4], w: f32, h: f32, par: Option<&str>) -> Mat {
     Mat([kx, 0.0, 0.0, ky, tx, ty])
 }
 
+/// Where an element goes, or None when its transform list is present and cannot
+/// be read. The identity is not the answer to an unreadable transform: it puts
+/// the element where the file did not ask for, and for a clip it clips against
+/// the wrong region.
+fn transform_of(el: &El, dropped: &mut Vec<Dropped>) -> Option<Mat> {
+    match el.attr("transform") {
+        None => Some(Mat::ID),
+        Some(s) => match parse_transform_checked(s) {
+            Some(m) => Some(m),
+            None => {
+                dropped.push(Dropped { element: el.local().to_string(), attribute: "transform".to_string() });
+                None
+            }
+        },
+    }
+}
+
 /// The attribute a shape element asks to be drawn from, when it carries one and
 /// the shape came out empty. Only these tags draw from a single attribute; the
 /// rest take numbers that default to zero, which is a separate report.
@@ -1027,19 +1053,13 @@ fn walk(el: &El, ctm: Mat, parent: &Style, defs: &HashMap<String, El>, filters: 
         return Err("the SVG nests groups more than 64 deep".to_string());
     }
     let style = style_of(el, parent);
-    let own = match el.attr("transform") {
-        None => Mat::ID,
-        Some(s) => match parse_transform_checked(s) {
-            Some(m) => m,
-            None => {
-                scene.dropped.push(Dropped { element: el.local().to_string(), attribute: "transform".to_string() });
-                return Ok(());
-            }
-        },
+    let own = match transform_of(el, &mut scene.dropped) {
+        Some(m) => m,
+        None => return Ok(()),
     };
     let ctm = ctm.then(own);
     let mut clips: Vec<Clip> = inherited.to_vec();
-    if let Some(c) = clip_of(el, ctm, defs) {
+    if let Some(c) = clip_of(el, ctm, defs, &mut scene.dropped) {
         clips.push(c);
     }
     let mut chain: Vec<Filter> = inherited_filter.to_vec();
