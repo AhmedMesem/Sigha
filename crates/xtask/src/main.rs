@@ -5,6 +5,7 @@ mod graph;
 mod git_identity;
 #[allow(dead_code)]
 mod json;
+mod laws;
 mod map;
 mod md5;
 mod memory;
@@ -35,6 +36,7 @@ fn main() {
         Some("build") => std::process::exit(build::run(&args[1..])),
         Some("gates") => std::process::exit(gates::run()),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
+        Some("laws") => std::process::exit(laws::run(&args[1..])),
         Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),
         Some("ra-baseline") => std::process::exit(ra_baseline::run(&args[1..])),
         Some("ra-real") => std::process::exit(ra_real::run(&args[1..])),
@@ -70,6 +72,7 @@ fn main() {
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
         eprintln!("       cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--list] [--dry-run]");
             eprintln!("       cargo xtask clippy-sites [--by-file] [--exclude PATH]... [--log FILE]");
+            eprintln!("       cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]");
             std::process::exit(2);
         }
     }

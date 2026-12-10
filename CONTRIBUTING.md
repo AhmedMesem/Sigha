@@ -49,6 +49,17 @@ count above the pin fails, and a count below it fails too, with the message
 naming the lower number, because a stale pin is a pin that has stopped measuring
 anything.
 
+Step 5 also runs **5c**, two source-shape laws over the tree: `castwrite`, a
+narrowing cast written straight into an output buffer, and `catchall`, a
+catch-all match arm that answers `Ok` or `None` for a shape it does not handle.
+Each law checks the tree against a baseline in `gates/laws/` and prints the
+number of sites it checked and the number that are not in its list. Both
+directions fail: a site the tree has and the baseline does not is a decision
+nobody wrote down, and a baseline entry the tree no longer has is a list that
+stopped being true, so deleting a file cannot shrink the law. `cargo xtask laws
+--list castwrite` prints the current list; `cargo xtask laws --check` is what the
+gate runs.
+
 ### What the gate does not cover
 
 The gate runs on this machine, on Linux. CI runs the same suite on Windows and
