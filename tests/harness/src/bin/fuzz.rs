@@ -435,6 +435,74 @@ fn r_audio(d: &[u8], _: &str) {
     let _ = aac::adts_frames(d);
 }
 
+/// The arithmetic and the signature checks under TLS, which is the one surface a
+/// stranger hands this program bytes on directly. `tls` fed the certificate
+/// parser a certificate written by hand with no signature in it, so the modular
+/// arithmetic, the two RSA schemes and the curve never ran on numbers a file
+/// chose.
+fn r_crypto(d: &[u8], _: &str) {
+    use fileconv::net::crypto::{aead, bignum, digest::Digest, ecdsa, gcm, hkdf, hmac, poly1305, rsa, x509};
+
+    // What a client does with a certificate it was handed: parse it, then check
+    // the certificate's own signature under the key it carries.
+    let d_input = d;
+    if let Ok(cert) = x509::parse(d) {
+        if let Ok(key) = cert.spki.key() {
+            let _ = cert.verify_signed_by(&key);
+        }
+        let _ = cert.spki.rsa().map(|k| (k.bits(), k.k()));
+        let _ = cert.names.first();
+        let _ = cert.subject.text();
+        let _ = (&cert.signature_algorithm.oid, &cert.tbs_algorithm.oid);
+    }
+
+    // Every length below is a byte range of the file: the modulus is the first
+    // bytes, the numbers it is asked about are the next ones.
+    let head = &d[..d.len().min(128)];
+    let tail = &d[d.len().min(128)..d.len().min(192)];
+    if let Ok(m) = bignum::Modulus::from_be(head) {
+        let _ = (m.bytes(), m.bits(), m.holds(tail));
+        let _ = m.mul(tail, tail);
+        let _ = m.add(tail, tail);
+        let _ = m.sub(tail, tail);
+        let _ = m.inv(tail);
+        let _ = m.reduce(&d[..d.len().min(256)]);
+        // A two byte exponent: the arithmetic on a modulus the file chose is the
+        // point of the call, not how long one case can be made to take.
+        let _ = m.pow(tail, &d[..d.len().min(2)]);
+    }
+    if let Ok(key) = rsa::PublicKey::new(head, &d[..d.len().min(4)]) {
+        let _ = key.recover(tail);
+        let _ = key.verify_pkcs1_v1_5(Digest::Sha256, &d[..d.len().min(64)], tail);
+        let _ = key.verify_pss(Digest::Sha256, &d[..d.len().min(64)], tail, 32);
+    }
+    for curve in [ecdsa::Curve::P256, ecdsa::Curve::P384] {
+        if let Ok(key) = ecdsa::PublicKey::from_sec1(curve, d) {
+            let _ = key.verify(&Digest::Sha256.hash(d), tail);
+        }
+    }
+    if d.len() >= 48 {
+        let mut gcm_key = [0u8; gcm::KEY];
+        gcm_key.copy_from_slice(&d[..gcm::KEY]);
+        let mut nonce = [0u8; gcm::NONCE];
+        nonce.copy_from_slice(&d[gcm::KEY..gcm::KEY + gcm::NONCE]);
+        let mut tag = [0u8; poly1305::TAG];
+        tag.copy_from_slice(&d[..poly1305::TAG]);
+        let aad = &d[..d.len().min(16)];
+        let sealed = &d[..d.len().min(64)];
+        let _ = gcm::open(&gcm_key, &nonce, aad, sealed);
+        let _ = poly1305::tag(&d[..32].try_into().unwrap_or([0u8; 32]), d);
+        let _ = poly1305::verify(&d[..32].try_into().unwrap_or([0u8; 32]), d, &tag);
+        let _ = hmac::verify(&d[..d.len().min(32)], d, &tag);
+        let mut out = [0u8; 32];
+        let _ = hkdf::derive(&d[..d.len().min(16)], &d[..d.len().min(32)], &d[..d.len().min(8)], &mut out);
+        let mut chacha_key = [0u8; aead::KEY];
+        chacha_key.copy_from_slice(&d[..aead::KEY.min(d.len())]);
+        let _ = aead::open(&chacha_key, &nonce, aad, sealed);
+    }
+    let _ = Digest::all().map(|d| d.digest_info(d_input));
+}
+
 fn r_tls(d: &[u8], _: &str) {
     use fileconv::net::crypto::{der, tls, x509};
     let _ = x509::parse(d);
@@ -746,6 +814,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "container_tracks", family: "media", cases: 300, run: Run::Bytes(r_container_tracks), seeds: containers.clone() },
         Reader { name: "audio", family: "media", cases: 120, run: Run::Bytes(r_audio), seeds: audio },
         Reader { name: "tls", family: "tls", cases: 200, run: Run::Bytes(r_tls), seeds: tls },
+        Reader { name: "crypto", family: "tls", cases: 200, run: Run::Bytes(r_crypto), seeds: crypto_seeds() },
         Reader { name: "misc", family: "misc", cases: 200, run: Run::Bytes(r_misc), seeds: misc },
         Reader { name: "mesh", family: "misc", cases: 60, run: Run::File(r_mesh), seeds: seeds_in("fixtures/mesh", &["obj"]) },
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
@@ -1277,6 +1346,38 @@ fn cert_seeds() -> Vec<Seed> {
 
 /// An ELF header and a PE header, built here: the two readers a person reaches
 /// by dropping an executable on the window, and no fixture for either.
+/// Real certificates out of the trust set in the tree: one under an RSA key and
+/// one on a curve, so both verification paths are handed numbers a certificate
+/// authority chose rather than the shape of a hand-built one. `cert_seeds` builds
+/// a certificate by hand, which is what a parser is checked against and not what
+/// a verifier is.
+fn crypto_seeds() -> Vec<Seed> {
+    use fileconv::net::crypto::x509::{self, Key};
+    let mut out = cert_seeds();
+    let path = Path::new(ROOT).join("crates/sigha-net/src/crypto/roots/mozilla-2026-12-03.pem");
+    let Ok(text) = std::fs::read_to_string(&path) else { return out };
+    let (mut rsa, mut ec): (Option<Vec<u8>>, Option<Vec<u8>>) = (None, None);
+    for block in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
+        let body = block.split("-----END CERTIFICATE-----").next().unwrap_or_default();
+        let Ok(der) = fileconv::base::base64::decode(body) else { continue };
+        let Ok(cert) = x509::parse(&der) else { continue };
+        match cert.spki.key() {
+            Ok(Key::Ecdsa(_)) if ec.is_none() => ec = Some(der),
+            Ok(Key::Rsa(_)) if rsa.is_none() => rsa = Some(der),
+            _ => {}
+        }
+        if rsa.is_some() && ec.is_some() {
+            break;
+        }
+    }
+    for (name, der) in [("ca-rsa.der", rsa), ("ca-ec.der", ec)] {
+        if let Some(bytes) = der {
+            out.push(Seed { name: name.to_string(), ext: "der", bytes });
+        }
+    }
+    out
+}
+
 fn binary_seeds() -> Vec<Seed> {
     let mut elf = vec![0x7F, b'E', b'L', b'F', 2, 1, 1, 0];
     elf.resize(16, 0);
