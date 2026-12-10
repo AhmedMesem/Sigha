@@ -124,9 +124,14 @@ pub fn translate(
         }
         WM_KEYDOWN | WM_KEYUP => {
             let code = ((lparam >> 16) & 0xff) as u16;
+            // Bit 24 is the E0 prefix. The navigation cluster and the numeric
+            // keypad share every scan code between them and only this bit tells
+            // them apart, so it goes into the lookup rather than being dropped
+            // with the top of lParam.
+            let extended = ((lparam >> 24) & 1) == 1;
             let pressed = msg == WM_KEYDOWN;
             let mut s = shared.borrow_mut();
-            match input::named_key(code) {
+            match input::named_key_windows(code, extended) {
                 Some(named) => s.events.push(InputEvent::Key { key: named, pressed }),
                 None => s.events.push(InputEvent::KeyCode { code, pressed }),
             }
@@ -293,6 +298,37 @@ mod tests {
                 Event::Key { key: Key::Backspace, pressed: true },
                 Event::Key { key: Key::Backspace, pressed: false },
             ]
+        );
+    }
+
+    #[test]
+    fn the_arrow_keys_arrive_named_on_windows() {
+        let s = state();
+        // The up arrow as Windows sends it: scan code 0x48 with the E0 prefix,
+        // which is lParam bit 24. Before this it arrived as
+        // `KeyCode { code: 72 }`, because the table it was looked up in is the
+        // evdev one, where 0x48 names nothing and Up is 103.
+        let up = (0x48 << 16) | (1 << 24);
+        assert_eq!(translate(&s, WM_KEYDOWN, 0, up), Some(0));
+        assert_eq!(translate(&s, WM_KEYUP, 0, up), Some(0));
+        assert_eq!(
+            s.borrow().events,
+            vec![
+                Event::Key { key: Key::Up, pressed: true },
+                Event::Key { key: Key::Up, pressed: false },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_keypads_scan_codes_are_not_the_navigation_keys() {
+        let s = state();
+        // The same code without the prefix is the numeric keypad's, where the
+        // character comes through WM_CHAR: it must not move the caret.
+        assert_eq!(translate(&s, WM_KEYDOWN, 0, 0x48 << 16), Some(0));
+        assert_eq!(
+            s.borrow().events,
+            vec![Event::KeyCode { code: 0x48, pressed: true }]
         );
     }
 
