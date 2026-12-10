@@ -1,0 +1,18 @@
+# sigha perf baseline: written by `cargo xtask perf --write-baseline`
+# A number here is worth what its machine line says it is worth.
+# tree: 7e74828
+# profile: dev
+# rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+# cpus: 1
+# calibration_mb_s: 9077.5
+# corpus_md5: 780da87e0bc62fcf62e4f4f3babf40d9
+# exit	work_ms	peak_rss_kb	out_bytes	out_md5	say_md5
+fixtures/docx/header-and-footer.docx	pdf	0	130	20624	13088	303a6898d5a0da3715abb2e00d763ebf	5383c1d5fd68bae9a33346002aa07037
+fixtures/docx/header-and-footer.docx	md	0	22	17628	24	c05904df2b3b8dc0b09bd0fed16b6612	e71f95c10e17e7ffca23a732efe5d955
+fixtures/docx/footer-only.docx	odt	0	22	17784	1094	c5babd0fd35a63fb0074559a733a0219	2d1ae13055c906ead1ceb6b334e81147
+fixtures/pdf/english-prose-cid-font-page1.pdf	png	0	3123	129452	207606	c5f2d1cf32d34cbd8005d58ea05f2a87	1d07dcd3477af1b1b8e108f7386baf26
+fixtures/pdf/arabic-prose-cid-font-page1.pdf	png	0	3294	131988	214826	8829bac4670e59c1e96b8bdceb6b9489	1d07dcd3477af1b1b8e108f7386baf26
+fixtures/pdf-tables/grid-12x8-one-date.pdf	txt	0	4	13920	9	f55e561ed6625e31d8772410f5c1a7f9	88637d94960fd3c3d3520d4666e6d85e
+fixtures/audio/chirp_mp3.avi	wav	0	73	14568	178698	f8598796aaa9c043b347a17e2697810c	bfa659eb1e32884898b6fb56085def4b
+fixtures/audio/chirp.wav	flac	0	116	14148	48673	59149467ec5f84ae01e39e6f1ad4a5bc	bfa659eb1e32884898b6fb56085def4b
+fixtures/mesh/ngon-convex.obj	stl	0	2	1144	284	058a21b0170301cdd092139cef1b1543	93b5b28f287b1f15982c4178b675c652
