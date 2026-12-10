@@ -229,6 +229,11 @@ jobs:
           set -euo pipefail
           cd dist
           ls -l
+          # the build's own sums come back inside the artifact, and `./*` would hash that file
+          # into the new one: the released SHA256SUMS would carry a line for itself that no
+          # longer matches. Removed first, so the file describes the seven assets and nothing
+          # else.
+          rm -f SHA256SUMS
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
 
@@ -239,7 +244,9 @@ jobs:
         run: |
           set -euo pipefail
           # the release exists already: the meta job creates it when the tag has none
-          gh release upload "$TAG" dist/sigha-*.tar.gz dist/sigha_*.deb dist/sigha-*.rpm dist/sigha-*.AppImage dist/sigha-*-windows-x86_64.zip dist/sigha.exe dist/SHA256SUMS --clobber
+          # every name the build produced, by the prefix they all share, plus the sums: the
+          # spelling lives in tools/asset-name.sh and is not repeated here
+          gh release upload "$TAG" dist/sigha-* dist/SHA256SUMS --clobber
           gh release view "$TAG" --json tagName,isPrerelease,assets --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[].name]}'
           {
             echo "### tagged release $TAG"
@@ -322,8 +329,12 @@ jobs:
           # ad-hoc signature: enough for the bundle to run locally, not a notarized build
           codesign --force --deep --sign - "$app"
           codesign --verify --verbose "$app"
-          hdiutil create -volname "Sigha $version" -srcfolder "$app" -ov -format UDZO "dist/sigha-$version-macos.dmg"
-          hdiutil verify "dist/sigha-$version-macos.dmg"
+          # the architecture in the name is read out of the binary in the bundle, not assumed
+          # from the runner: tools/asset-name.sh reads the Mach-O cputype
+          name="$(tools/asset-name.sh --version "$version" --os macos --binary target/release/sigha --ext dmg)"
+          echo "the dmg is $name"
+          hdiutil create -volname "Sigha $version" -srcfolder "$app" -ov -format UDZO "dist/$name"
+          hdiutil verify "dist/$name"
 
       - name: attach to the release
         if: steps.build.outcome == 'success'
@@ -331,4 +342,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release upload '${{ needs.meta.outputs.tag }}' "dist/sigha-${{ needs.meta.outputs.version }}-macos.dmg" --clobber
+          gh release upload '${{ needs.meta.outputs.tag }}' dist/*.dmg --clobber

@@ -144,6 +144,7 @@ jobs:
           echo "converted $png to out.jpg, $(stat -f%z out.jpg) bytes"
 
       - name: bundle, sign ad-hoc, and make the dmg
+        id: dmg
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -175,8 +176,14 @@ jobs:
           sed -i '' "s/__VERSION__/$VERSION/g" "$app/Contents/Info.plist"
           codesign --force --deep --sign - "$app"
           codesign --verify --verbose "$app"
-          hdiutil create -volname "Sigha $VERSION" -srcfolder "$app" -ov -format UDZO "dist/sigha-$VERSION-macos.dmg"
-          hdiutil verify "dist/sigha-$VERSION-macos.dmg"
+          # The name says which architecture this image is, and the architecture is read out
+          # of the binary that goes into it (tools/asset-name.sh reads the Mach-O cputype),
+          # never written down here: this job builds for the host it runs on, so a name typed
+          # into this file would be a claim about the runner rather than about the file.
+          name="$(tools/asset-name.sh --version "$VERSION" --os macos --binary target/release/sigha --ext dmg)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          hdiutil create -volname "Sigha $VERSION" -srcfolder "$app" -ov -format UDZO "dist/$name"
+          hdiutil verify "dist/$name"
 
       - name: the dmg carries an app that starts
         env:
@@ -186,7 +193,7 @@ jobs:
           set -euo pipefail
           mnt="$RUNNER_TEMP/mnt"
           rm -rf "$mnt"; mkdir -p "$mnt"
-          hdiutil attach "dist/sigha-$VERSION-macos.dmg" -mountpoint "$mnt" -nobrowse -quiet
+          hdiutil attach "dist/${{ steps.dmg.outputs.name }}" -mountpoint "$mnt" -nobrowse -quiet
           test -x "$mnt/Sigha.app/Contents/MacOS/sigha"
           out="$("$mnt/Sigha.app/Contents/MacOS/sigha" --version)"
           echo "the app inside the dmg says: $out"
@@ -197,5 +204,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sigha-macos-dmg
-          path: dist/sigha-*-macos.dmg
+          path: dist/*.dmg
           retention-days: 7
