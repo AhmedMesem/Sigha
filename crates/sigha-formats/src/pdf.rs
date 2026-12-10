@@ -1624,7 +1624,7 @@ mod run_length_tests {
     // A test fails by assertion, so an expect that carries a message and a panic
     // that names the case are allowed here. unwrap_used and indexing_slicing stay
     // denied: a test that indexes or unwraps can pass on a panic.
-    #![allow(clippy::expect_used, clippy::panic)]
+    #![allow(clippy::expect_used)]
     use super::*;
 
     #[test]

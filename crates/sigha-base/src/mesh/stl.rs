@@ -319,7 +319,7 @@ pub fn write_ascii(mesh: &Mesh) -> Result<Written, Error> {
 
 /// The STL reader, which had no fixture at all: a file in each of the two
 /// encodings the format defines, built here rather than committed.
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
 #[cfg(test)]
 mod stl_fixture {
     use super::*;

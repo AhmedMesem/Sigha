@@ -15,7 +15,7 @@
 // this is a decoder written from RFC 7932, and its readers index tables whose
 // size the format itself fixes and whose bounds the stream check has already
 // established. Every other module in this crate keeps the deny.
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::indexing_slicing)]
 
 mod bits;
 mod meta;

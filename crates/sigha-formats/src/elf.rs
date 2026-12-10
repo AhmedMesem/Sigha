@@ -907,7 +907,7 @@ impl Elf {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
 
     fn put(v: &mut [u8], at: usize, bytes: &[u8]) {

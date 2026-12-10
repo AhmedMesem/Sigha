@@ -222,7 +222,7 @@ fn integer_body(magnitude: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
     use super::*;
     use crate::crypto::der::{self, Reader};
