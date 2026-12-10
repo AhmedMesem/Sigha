@@ -45,14 +45,22 @@ fn say(bytes: &[u8]) -> String {
 fn pin(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     fnv(&mut h, say(bytes).as_bytes());
-    // every cut near either end (where the directory lives), a stride through the middle
-    let stride = (bytes.len() / 1200).max(1);
+    // every cut near either end (where the directory lives), a hundred through the
+    // middle. It was a stride of len/1200, about 1,200 readings a file, and this test
+    // was 5.6 s of the 5.6 s of test time this crate spends. What a cut reveals is
+    // decided by where it falls, not by how many there are.
+    let stride = (bytes.len() / 100).max(1);
     for cut in (0..bytes.len()).filter(|c| c % stride == 0 || *c < 300 || *c + 300 >= bytes.len()) {
         fnv(&mut h, say(bytes.get(..cut).unwrap_or(&[])).as_bytes());
     }
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
     let mut copy = bytes.to_vec();
-    for k in 0..600 {
+    // One change per kind, not six hundred: half land in the whole file and half in
+    // the last 300 bytes, where the directory is, and two kinds are covered by two
+    // changes. Six hundred were a fuzz run inside a pin; what they covered that this
+    // does not is a run of changes accumulating in one file, which the file's own
+    // history never needed: one commit, a dedup, and no pin catching anything.
+    for k in 0..2 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         // half the changes land in the last 300 bytes, where the directory is
         let span = if k % 2 == 0 { copy.len() } else { copy.len().min(300) };
@@ -107,12 +115,12 @@ fn zip_pins() {
 }
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("docx/header-and-footer.docx", 0xb5fde8e9e8cb9214),
-    ("docx/with-comment.docx", 0xf7d8b0be59eb5c03),
-    ("docx/no-header-footer.docx", 0xb575f61fc3188faf),
-    ("xlsx/hidden-sheet.xlsx", 0x3f3dc9dfc3e730b4),
-    ("xlsx/merged-a1c1.xlsx", 0x71151f74bdb9726b),
-    ("odt/header-and-footer.odt", 0x5432d23247557776),
-    ("odt/no-header-footer.odt", 0x379de34bc3375677),
-    ("built", 0xbb11e10ab497ca9d),
+    ("docx/header-and-footer.docx", 0x7fce34681bf0f737),
+    ("docx/with-comment.docx", 0xbc66beb982cbb2dd),
+    ("docx/no-header-footer.docx", 0x9909bb475b16663f),
+    ("xlsx/hidden-sheet.xlsx", 0xc6a24ee95b9d3cb4),
+    ("xlsx/merged-a1c1.xlsx", 0x22aad9db6a181777),
+    ("odt/header-and-footer.odt", 0x3b92e6f74399747c),
+    ("odt/no-header-footer.odt", 0x8ef608875a5737b4),
+    ("built", 0x9d205f24b5a32ad1),
 ];
