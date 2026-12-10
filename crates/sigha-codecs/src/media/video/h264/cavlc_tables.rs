@@ -16,10 +16,25 @@
 //! blocks), the TZ_CHROMA_420_TZVLC_* tables are Table 9-9 (total_zeros for
 //! chroma DC 2x2), and the RB_ZL_* tables are Table 9-10 (run_before).
 //!
-//! What has not been done: no value in this file has been compared against the
-//! standard row by row. A copy of the standard is reachable now, so the
-//! comparison can be made; until it is, the transcription claim above is the
-//! provenance and not a measurement of it.
+//! Every entry here was compared with the cell it comes from on 2026-12-10,
+//! against that edition of the standard, which is the one in force: 478 entries,
+//! none differing. Per table, the page and the entries compared: Table 9-5,
+//! pages 219 to 221, 292 (62 in each of the four nC columns, 14 for nC = -1 and
+//! 30 for nC = -2); Table 9-7, page 224, 91 over tzVlcIndex 1 to 7; Table 9-8,
+//! page 224, 44 over tzVlcIndex 8 to 15; Table 9-9(a), page 225, 9; Table 9-10,
+//! page 226, 42. The counts are the standard's own: every column of those tables
+//! has as many coded cells as the array here has entries, so no array here
+//! carries a row the standard does not print, and none is missing one.
+//!
+//! Not covered: Table 9-9(b), the 2x4 chroma table for 4:2:2 sampling. No table
+//! here carries it because the decoder is 4:2:0, so a 4:2:2 stream is refused
+//! before these tables are reached.
+//!
+//! The comparison is not repeatable from the tree. The standard is not
+//! redistributable, so it is not in the tree and no test runs this; what a
+//! re-run needs is the edition and the page ranges above, and a person who
+//! re-runs it is checking this paragraph rather than the transcription it
+//! replaced.
 pub static TABLE_9_5_COL0: [(u32, u8, (u32, u32)); 62] = [
     (0b1, 1, (0, 0)),
     (0b101, 6, (1, 0)),
