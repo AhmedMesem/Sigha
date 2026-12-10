@@ -73,6 +73,7 @@ crates/sigha-base/src/pixel.rs|checked|let bottom = y.checked_add(height)?;	none
 crates/sigha-base/src/pixel.rs|checked|let right = x.checked_add(width)?;	none: unrecorded
 crates/sigha-base/src/pixel.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
+crates/sigha-base/src/pixels.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let tall = h.checked_add(15)? / 16;	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let wide = w.checked_add(15)? / 16;	none: unrecorded
