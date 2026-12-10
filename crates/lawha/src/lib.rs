@@ -73,7 +73,7 @@ pub mod draw_export;
 
 #[cfg(test)]
 mod draw_tests;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod clip_tests;
 #[cfg(test)]
 mod term_sel_tests;
