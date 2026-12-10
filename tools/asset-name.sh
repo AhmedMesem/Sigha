@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The one place a published file's name is spelled.
 #
-#   tools/asset-name.sh --version 0.1.0 --os linux --binary dist/sigha --ext tar.gz
-#   -> sigha-0.1.0-linux-x86_64.tar.gz
+#   tools/asset-name.sh --version 0.1.0 --commit 75820fa --os linux \
+#                       --binary dist/sigha --ext tar.gz
+#   -> sigha-0.1.0-75820fa-linux-x86_64.tar.gz
 #
 # Why a script and not a line in each workflow: the same file was named in five
 # places, in four conventions, and one release page showed all four at once
@@ -22,6 +23,18 @@
 # error that fails the build, not a guess. That is how the macOS dmg came to be
 # published with no architecture at all: nobody had looked inside it.
 #
+# The name carries the build's short commit, and that is on purpose. The preview
+# release keeps one tag and one address, and a landing replaces the files behind
+# it. Under a name that never changed, `--clobber` replaced an asset in place and
+# GitHub's asset CDN went on serving the previous object for a window afterwards:
+# measured 2026-12-10, the page said 7eee1787 and two downloads of the same URL
+# both gave 1fb76fc6. A checksum that disagrees with the file is worse than a
+# link that needs refreshing, because the person checking it concludes the file
+# is broken rather than the cache. A name with the commit in it cannot be served
+# from a cache that never saw it, the checksum always matches, and "which build
+# is this?" is answered by the file name. The switch is `include_commit` below;
+# the spelling of the name stays in the one line under it either way.
+#
 # Exit codes: 0 the name is on stdout; 1 the arguments do not make a name;
 # 2 the file's header is not one this reads, or names an architecture that is
 # neither x86_64 nor aarch64.
@@ -36,11 +49,12 @@ die() {
 usage() {
   cat >&2 <<'USAGE'
 Usage:
-  tools/asset-name.sh --version <version> --os <linux|macos|windows> \
+  tools/asset-name.sh --version <version> --commit <short sha> \
+                      --os <linux|macos|windows> \
                       --binary <file the name describes> --ext <extension>
 
 Prints the published name on stdout, e.g.
-  sigha-0.1.0-linux-x86_64.tar.gz
+  sigha-0.1.0-75820fa-linux-x86_64.tar.gz
 
 --ext is written as it appears after the last dot: tar.gz, deb, rpm, AppImage,
 dmg, exe, zip. The case is kept as given, because AppImage's is.
@@ -164,12 +178,14 @@ arch_of() {
 }
 
 version=""
+commit=""
 os=""
 binary=""
 ext=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) version="${2-}"; shift 2 ;;
+    --commit) commit="${2-}"; shift 2 ;;
     --os) os="${2-}"; shift 2 ;;
     --binary) binary="${2-}"; shift 2 ;;
     --ext) ext="${2-}"; shift 2 ;;
@@ -177,6 +193,16 @@ while [ $# -gt 0 ]; do
     *) die "unknown argument: $1" ;;
   esac
 done
+
+# THE SWITCH. `yes` puts the build's short commit in the published name, which is
+# what keeps a fixed address from serving a replaced file out of a cache.
+#
+# `yes` is the default and the sha is the scheme, not a trial: this is here so the
+# whole repository can go back to the version-only name with one word if it ever
+# has to, not as a knob to turn off when a build is failing. A landing that cannot
+# publish has a cause, and a name that stops saying which build it is does not fix
+# one.
+include_commit=yes
 
 [ -n "$version" ] || die "--version is required"
 [ -n "$os" ] || die "--os is required"
@@ -196,14 +222,25 @@ esac
 case "$ext" in
   */* | *' '*) die "--ext '$ext' is not an extension" ;;
 esac
+if [ "$include_commit" = "yes" ]; then
+  [ -n "$commit" ] || die "--commit is required while the name carries the build's commit"
+  case "$commit" in
+    *[!0-9a-f]*) die "--commit '$commit' is not lowercase hex" ;;
+  esac
+  [ "${#commit}" -ge 4 ] || die "--commit '$commit' is shorter than four hex digits, so it does not name a commit"
+fi
 
 arch="$(arch_of "$binary")"
 
 # THE NAME. Every published file is called this. This is the only line in the
-# repository that spells it: the program, the version, the operating system, the
-# architecture read out of the file, and the extension. A rolling preview that
-# wants the commit in the name is a change here and nowhere else.
+# repository that spells it: the stem (the program, the version, and the commit
+# when the switch above says so), then the operating system, the architecture
+# read out of the file, and the extension.
 program=sigha
-name="${program}-${version}-${os}-${arch}.${ext}"
+stem="${program}-${version}"
+if [ "$include_commit" = "yes" ]; then
+  stem="${stem}-${commit}"
+fi
+name="${stem}-${os}-${arch}.${ext}"
 
 printf '%s\n' "$name"

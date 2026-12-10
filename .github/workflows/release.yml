@@ -331,7 +331,7 @@ jobs:
           codesign --verify --verbose "$app"
           # the architecture in the name is read out of the binary in the bundle, not assumed
           # from the runner: tools/asset-name.sh reads the Mach-O cputype
-          name="$(tools/asset-name.sh --version "$version" --os macos --binary target/release/sigha --ext dmg)"
+          name="$(tools/asset-name.sh --version "$version" --commit "$(git rev-parse --short HEAD)" --os macos --binary target/release/sigha --ext dmg)"
           echo "the dmg is $name"
           hdiutil create -volname "Sigha $version" -srcfolder "$app" -ov -format UDZO "dist/$name"
           hdiutil verify "dist/$name"
