@@ -225,8 +225,8 @@ The same question as the mutation pass, asked of the corpus rather than of the
 guards: a reader checked only against this tree's own writer agrees with it by
 construction, including where both are wrong. `fixtures/foreign` holds files
 produced by programs that have never seen the tree - ffmpeg, a browser's print
-pipeline, LibreOffice's icon theme - and beside each one that program's own
-decode of it. `tests/foreign_files.rs` compares what our reader makes of the
+pipeline, LibreOffice's icon theme, pdfTeX, qpdf, ghostscript - and beside each
+one that program's own decode of it. `tests/foreign_files.rs` compares what our reader makes of the
 file against what the producer says the file holds, and each row has a fault
 recorded against it that reddens it:
 
@@ -239,6 +239,9 @@ recorded against it that reddens it:
 | `a_webp_from_another_encoder_...` | `to_pix` emits blue, green, red | the webp row fails |
 | `an_svg_from_another_writer_...` | `render` ignores the scale it is handed | the svg row fails on the size |
 | `an_flv_from_another_muxer_...` | a picture tag's data starts one byte early | the flv row fails on the samples |
+| `a_pdf_encrypted_by_another_writer_...` | the key derivation reads its selector `% 2` where the format says `% 3` | the decrypt row fails: the words are not the producer's |
+| `a_pdf_that_needs_a_password_...` | the encryption check falls through to "not encrypted" | the refusal row fails: the file opens, or says something other than that it needs a password |
+| `a_pdf_whose_fonts_are_type_1c_draws_...` | `sigha_text::cff::Program::parse` returns nothing | the type 1c picture row fails on the mean, 6 against 4, and the pixels past 128 go from 457 to 10,648 |
 
 Two things the fixtures had to learn. The first photo was black text on white,
 and a channel swap went through it untouched - the fixture could not fail - so
@@ -247,7 +250,18 @@ the first SVG was an icon whose ring is a gradient stroke, which this renderer
 does not draw: the comparison would have been measuring a known gap rather than
 the reader, so the fixture is one with two solid fills and no gradients.
 
+A third thing the fixtures had to learn, and the sharpest: a page whose fonts
+are Type 1C does not need the CFF program to give up its text. With both CFF
+parsers in this tree disabled the words still come out identical, because a page
+whose fonts carry an encoding never consults the program to read its text - and
+the renderer, when it cannot parse the program, draws the page with a face of
+its own and says nothing. So the type 1c words row is not a witness of the CFF
+reader and the type 1c picture row is, which is why the two are separate rows
+and why the second one is compared against ghostscript's raster rather than
+against ink: a substituted face has a similar amount of ink and different
+glyphs.
+
 What is still missing, and is a different kind of gap: nothing here exercises
 the Wavefront OBJ, STL, PLY or glTF readers (the only models in the tree are the
-harness's own), the GGUF reader (no model file), or an encrypted PDF. Those
-readers have never decoded a file that was not produced by this tree.
+harness's own), or the GGUF reader (no model file). Those readers have never
+decoded a file that was not produced by this tree.
