@@ -504,6 +504,30 @@ fn r_sniff(path: &Path) {
     }
 }
 
+/// The squashfs reader, which is the format an AppImage's payload is in: a
+/// superblock, a table of metadata blocks, an inode table, a directory table,
+/// block lists and a fragment table. Every one of those is an offset or a length
+/// the file chooses, and the file arrives from outside.
+fn r_squashfs(d: &[u8], _: &str) {
+    use sigha_squashfs::{Image, Kind};
+    let Ok(image) = Image::open(d) else { return };
+    let _ = image.superblock.inode_count;
+    let _ = image.superblock.fragment_count;
+    if let Ok(entries) = image.entries() {
+        for e in &entries {
+            if e.kind == Kind::File {
+                let _ = image.read(&e.path);
+            }
+        }
+        // The same path asked for as a file when it is a directory, which is a
+        // branch of its own.
+        if let Some(dir) = entries.iter().find(|e| e.kind == Kind::Dir) {
+            let _ = image.read(&dir.path);
+        }
+    }
+    let _ = image.read("no/such/path");
+}
+
 /// The parsers behind `--get`: a URL, an international host name, and the two
 /// playlist formats a stream is described by. All text a server chose.
 fn r_net(d: &[u8], _: &str) {
@@ -675,6 +699,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "mpegts", family: "media", cases: 150, run: Run::Bytes(r_mpegts), seeds: mpegts_seeds() },
         Reader { name: "flv", family: "media", cases: 150, run: Run::Bytes(r_flv), seeds: flv_seeds() },
         Reader { name: "sniff", family: "misc", cases: 150, run: Run::File(r_sniff), seeds: sniff },
+        Reader { name: "squashfs", family: "archive", cases: 200, run: Run::Bytes(r_squashfs), seeds: squashfs_seeds() },
         Reader { name: "net", family: "net", cases: 200, run: Run::Bytes(r_net), seeds: net_seeds() },
         Reader { name: "model", family: "ocr", cases: 120, run: Run::File(r_model), seeds: model_seeds() },
         Reader { name: "mesh3d", family: "mesh", cases: 150, run: Run::Bytes(r_mesh3d), seeds: mesh3d_seeds() },
@@ -987,6 +1012,29 @@ fn flv_seeds() -> Vec<Seed> {
 /// The three headers the sniffer branches on without a file behind them: an
 /// ISO-BMFF box chain, an Annex-B NAL and an HEVC NAL. Each is the shape one of
 /// its branches reads, so a mutation of one byte is a mutation of that branch.
+/// The one image mksquashfs wrote, and two the crate's own writer makes at the
+/// two ends of the block size it accepts. A reader checked only against its own
+/// writer agrees with itself about a format both got wrong, so the reference
+/// image comes first; the writer's images are there because they lay the tables
+/// out differently and one of them puts a file across three blocks.
+fn squashfs_seeds() -> Vec<Seed> {
+    use sigha_squashfs::File as SqFile;
+    let mut out = seeds_in("fixtures/squashfs", &["sqfs"]);
+    let long: Vec<u8> = (0..(4096 * 3 + 17)).map(|i| (i % 251) as u8).collect();
+    let files = [
+        SqFile { path: "NOTICE", bytes: b"hello\n", mode: 0o644 },
+        SqFile { path: "EMPTY", bytes: b"", mode: 0o600 },
+        SqFile { path: "assets/fonts/big.bin", bytes: &long, mode: 0o644 },
+        SqFile { path: "usr/bin/sigha", bytes: b"#!/bin/sh\necho hi\n", mode: 0o755 },
+    ];
+    for (name, block) in [("writer-4k.sqfs", 4096u32), ("writer-1m.sqfs", 1 << 20)] {
+        if let Ok(bytes) = sigha_squashfs::write(&files, block) {
+            out.push(Seed { name: name.to_string(), ext: "sqfs", bytes });
+        }
+    }
+    out
+}
+
 fn sniff_header_seeds() -> Vec<Seed> {
     let mut iso = vec![0u8, 0, 0, 0x20];
     iso.extend_from_slice(b"ftypisom");
