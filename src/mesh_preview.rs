@@ -18,7 +18,7 @@
 //! are culled, and which order they arrive in.
 
 use crate::base::mesh::{Mesh, Vec3};
-use crate::wui::draw::{Cmd, MeshVert};
+use crate::draw::{Cmd, MeshVert};
 
 /// Where the camera stands and what the picture looks like.
 #[derive(Clone, Copy, Debug, PartialEq)]

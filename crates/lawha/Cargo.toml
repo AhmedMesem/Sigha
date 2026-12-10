@@ -1,0 +1,19 @@
+[package]
+name = "lawha"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "The Sigha interface as a library: the window, the drawing, the widgets and the motion"
+license = "MIT"
+publish = false
+
+[lib]
+name = "lawha"
+path = "src/lib.rs"
+
+[features]
+# The window's development tools, forwarded to the engine that owns them.
+devtools = ["sigha/devtools"]
+
+[dependencies]
+sigha = { path = "../.." }

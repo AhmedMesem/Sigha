@@ -16,7 +16,7 @@
 //                    [--settle MS] [--timeout MS] [--keep DIR]
 //        term_replay --scenarios          (runs the built-in set)
 
-use fileconv::wui::term_probe::{self, ProbeOpts};
+use lawha::term_probe::{self, ProbeOpts};
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()

@@ -5,7 +5,7 @@
 // grid the window paints rather than a second implementation that could drift
 // from it.
 
-use fileconv::wui::term_probe::{self, ProbeOpts};
+use lawha::term_probe::{self, ProbeOpts};
 
 fn main() {
     let mut opts = ProbeOpts::default();

@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use fileconv::util::Res;
-use fileconv::wui;
-use fileconv::wui::text::{Font, Fonts};
+use lawha as wui;
+use lawha::text::{Font, Fonts};
 
 /// The usage text, printed by --help on stdout and by an unknown argument on
 /// stderr. One copy, so the two cannot drift apart.

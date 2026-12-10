@@ -84,7 +84,7 @@ fn joins_backward(c: char) -> bool {
     c != '\u{0621}' && (is_tatweel(c) || form_of(c).is_some())
 }
 
-pub(crate) fn lam_alef(alef: char) -> Option<(char, char)> {
+pub fn lam_alef(alef: char) -> Option<(char, char)> {
     Some(match alef {
         '\u{0622}' => ('\u{FEF5}', '\u{FEF6}'),
         '\u{0623}' => ('\u{FEF7}', '\u{FEF8}'),

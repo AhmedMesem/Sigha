@@ -15,10 +15,11 @@ name = "sigha"
 path = "src/main.rs"
 
 [features]
-devtools = ["sigha/devtools"]
+devtools = ["sigha/devtools", "lawha/devtools"]
 
 [dependencies]
 sigha = { path = "../.." }
+lawha = { path = "../lawha" }
 
 [dev-dependencies]
 sigha-base = { path = "../sigha-base" }

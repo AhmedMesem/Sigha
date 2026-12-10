@@ -14,9 +14,9 @@
 //! corners clipped to the surface.
 
 use fileconv::base::raster as cov;
-use fileconv::gfx_backend::Backend;
-use fileconv::gfx_cpu::CpuBackend;
-use fileconv::wui::draw::Cmd;
+use lawha::gfx_backend::Backend;
+use lawha::gfx_cpu::CpuBackend;
+use fileconv::draw::Cmd;
 
 const CLEAR: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
