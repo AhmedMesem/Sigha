@@ -13,8 +13,9 @@ History was rewritten on 2026-12-09 to remove the placeholder identity `x <x@x>`
 longer appears in the log. The rewrite did not re-author the commits it kept, so they carry
 the identity they were written with, and a reader who counts authors is not looking at a
 mistake. The remote keeps no copy of the history from before that rewrite: `git ls-remote
-origin` lists `refs/heads/main`, `refs/heads/state` and `refs/tags/preview` among its refs,
-so the old history survives only in a clone or a fork taken before that date.
+origin` lists `refs/heads/main`, `refs/heads/state` and one `refs/tags/preview-<date>-<short>`
+per landing still on the releases page, so the old history survives only in a clone or a fork
+taken before that date.
 
 This is the command that answers a question about the authors, and it is the answer:
 
