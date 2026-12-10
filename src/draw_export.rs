@@ -792,10 +792,10 @@ mod tests {
         // width is that row's coverage: summed over a band it is the band's
         // thickness in pixels.
         let mut rows: Vec<f64> = vec![0.0; h as usize];
-        for y in 0..h as usize {
+        for (y, row) in rows.iter_mut().enumerate() {
             for x in 0..w as usize {
                 let i = (y * w as usize + x) * 4;
-                rows[y] += (255.0 - rgba[i] as f64) / 255.0;
+                *row += (255.0 - rgba[i] as f64) / 255.0;
             }
         }
         let mut bands: Vec<(usize, usize)> = Vec::new();

@@ -498,10 +498,10 @@ impl CpuBackend {
         };
         let (x0, y0) = (x0 as i32, y0 as i32);
         let mut out = [0.0f32; 4];
-        for c in 0..4 {
+        for (c, slot) in out.iter_mut().enumerate() {
             let top = at(x0, y0, c) + (at(x0 + 1, y0, c) - at(x0, y0, c)) * fx;
             let bot = at(x0, y0 + 1, c) + (at(x0 + 1, y0 + 1, c) - at(x0, y0 + 1, c)) * fx;
-            out[c] = top + (bot - top) * fy;
+            *slot = top + (bot - top) * fy;
         }
         out
     }
@@ -689,8 +689,7 @@ impl CpuBackend {
                     }
                 }
             }
-            for kx in 0..bw as usize {
-                let ti = owner[kx];
+            for (kx, &ti) in owner.iter().enumerate() {
                 if ti == u32::MAX {
                     continue;
                 }

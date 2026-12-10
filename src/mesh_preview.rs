@@ -176,8 +176,8 @@ fn fit(mesh: &Mesh) -> (Vec3, f32) {
     let mut lo = [f64::MAX; 3];
     let mut hi = [f64::MIN; 3];
     for t in &mesh.triangles {
-        for i in 0..3 {
-            if let Some(p) = mesh.positions.get(t[i] as usize) {
+        for &vi in t {
+            if let Some(p) = mesh.positions.get(vi as usize) {
                 for k in 0..3 {
                     lo[k] = lo[k].min(p[k]);
                     hi[k] = hi[k].max(p[k]);
@@ -191,8 +191,8 @@ fn fit(mesh: &Mesh) -> (Vec3, f32) {
     let centre = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5];
     let mut radius = 0.0f64;
     for t in &mesh.triangles {
-        for i in 0..3 {
-            if let Some(p) = mesh.positions.get(t[i] as usize) {
+        for &vi in t {
+            if let Some(p) = mesh.positions.get(vi as usize) {
                 let d = sub3(*p, centre);
                 radius = radius.max((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt());
             }
