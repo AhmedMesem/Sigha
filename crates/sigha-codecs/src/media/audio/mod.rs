@@ -966,6 +966,7 @@ pub fn convert_file_range(
     use std::io::{BufWriter, Write};
     let fmt = Format::from_extension(out).ok_or_else(|| super::util::MediaError("output must be .wav, .flac, .aac or .m4a".into()))?;
     let src = open_source(inp)?;
+    sigha_base::stageclock::mark("audio.open");
     let mut src = TrimSource::new(src, start, dur);
     if let Some(r) = report {
         src = src.reporting(r);
@@ -992,6 +993,7 @@ pub fn convert_file_range(
             return err("audio: this build has no Vorbis encoder; .ogg is an input format here")
         }
     }
+    sigha_base::stageclock::mark("audio.encode");
     w.flush().map_err(|e| super::util::MediaError(format!("{out}: {e}")))?;
     Ok(())
 }

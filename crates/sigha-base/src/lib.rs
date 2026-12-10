@@ -14,6 +14,7 @@ pub mod color;
 pub mod deflate;
 pub mod endian;
 pub mod escape;
+pub mod stageclock;
 pub mod hash;
 pub mod lzw;
 pub mod mesh;
