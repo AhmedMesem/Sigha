@@ -242,9 +242,7 @@ fn read_complex(b: &mut Bits<'_>, alphabet_size: usize, hskip: usize) -> Result<
                 && prev_value != 0 {
                     space += (prev_total as i64) * (32768 >> prev_value);
                 }
-            for k in start..start + total {
-                lengths[k] = value;
-            }
+            lengths[start..start + total].fill(value);
             if value != 0 {
                 space -= (total as i64) * (32768 >> value);
             }
