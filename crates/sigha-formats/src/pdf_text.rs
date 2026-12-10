@@ -14,7 +14,19 @@ use crate::Error;
 use crate::warn::Warning;
 use crate::pdf::{Dict, Obj, Page, Pdf};
 
-const MAX_FORM_DEPTH: usize = 8;
+/// The deepest chain of nested Form XObjects either path follows. One number
+/// for both: the text path and the render path used to cap at 8 and 16, so a
+/// document nested 10 deep drew its picture and lost its text, with no warning
+/// on either side.
+///
+/// Measured on this tree's own release build (rustc 1.100.1) with generated
+/// chains of nested forms: a 2 MiB thread stack overflows between 1,060 nested
+/// forms (survives) and 1,080 (aborts with "has overflowed its stack"); an
+/// 8 MiB stack survives 2,048. 2 MiB is the floor because the window renders
+/// its previews on spawned threads, which get Rust's default 2 MiB, and nothing
+/// in the tree sets a stack size. 256 leaves a 4x margin on that floor and is
+/// far past any document that nests forms for a reason.
+pub const MAX_FORM_DEPTH: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
