@@ -193,8 +193,8 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             }
             if std::env::var("RUTRIX_VL_FLAT").is_ok() {
                 
-                for i in 0..m {
-                    pos3[i] = (i as i64, i as i64, i as i64);
+                for (i, p) in pos3.iter_mut().take(m).enumerate() {
+                    *p = (i as i64, i as i64, i as i64);
                 }
             }
 
