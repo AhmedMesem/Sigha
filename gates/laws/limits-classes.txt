@@ -100,3 +100,19 @@ src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as us
 src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	chain: base <= d.len() is established by the caller's bounds check at line 115 (a value read from the entry is compared against d.len() before base is used); the subtraction is safe because of that check, not because of an axiom
 src/pdf_raster.rs|checked|.checked_sub(1)	witness: the value is a count that the caller guarantees is at least 1; nothing in the function says so, so the witness must be the input where it is exactly 1
 crates/sigha-text/src/font.rs|checked|let i = if gid < n { gid } else { n.checked_sub(1)? };	chain: the guard is the `gid < n` test on the same line; n >= 1 follows from the branch being taken only when n > gid >= 0, which is a chain through the comparison
+
+# --- second pass, after reading each site instead of its shape.
+# The first pass classified by the expression; this one reads the operands'
+# types and where the widening happens. Three rows were wrong.
+crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	witness: live guard, not dead - acc is u32 and base-85 decoding can reach the fifth digit, where 85^5 = 4_437_053_125 > u32::MAX. The witness is a five-digit group near the top, e.g. "uuuuu", which must refuse rather than wrap
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(84))	witness: same u32 chain as the row above; the addend 84 is the last term of the same base-85 number
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(u32::from(c - b )))	witness: same u32 chain; every digit of the group feeds it
+src/font_layout.rs|checked|.checked_mul(class2_count as usize)	provable with the bridge: both operands are widened at the site (`as usize`) and both are u16 fields, so the product is below 2^32 and the guard is dead on a 64-bit target
+src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	provable with the bridge: same product, and c2 is a u16 widened on the spot
+src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	provable with the bridge: `i: usize` in inline_value, and the caller only ever passes 0..=4 (the four bytes of a value field), so the product is at most 8
+src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	provable with the bridge: same, at most 16
+src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	chain: i < count and count = min(count, d.len()/8) two lines above, so i*8 <= d.len() and base <= d.len(); the sum is at most twice the length
+src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	provable with the bridge: 10usize plus a u32 widened on the spot, so the sum cannot leave usize
+src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	provable with the bridge: same sum; the unwrap_or is a clamp, and it is reached only when the offset is already past the buffer
+src/pdf_raster.rs|checked|.checked_sub(1)	witness: stays a witness. The input that makes the value 1 is page = 1, the first page of any document; the guard must accept it and the test that proves it is a render of page 1
+crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	certificate hypothesis, not an axiom: render_rgb_bytes(per_pixel, budget) takes per_pixel with the hypothesis per_pixel <= 4, discharged at each call site by lit_le because the literals are 3 and 4
