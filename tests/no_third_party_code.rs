@@ -112,8 +112,8 @@ fn shipped_part(src: &str) -> String {
         let open = start + open_rel;
         let mut depth = 0usize;
         let mut close = None;
-        for i in open..bytes.len() {
-            match bytes[i] {
+        for (i, &b) in bytes.iter().enumerate().skip(open) {
+            match b {
                 b'{' => depth += 1,
                 b'}' => {
                     depth -= 1;

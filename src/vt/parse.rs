@@ -219,11 +219,11 @@ impl Grid {
         // ended with.
         let numbers = {
             let mut out = String::new();
-            for i in 0..n {
+            for (i, p) in params.iter().enumerate().take(n) {
                 if i > 0 {
                     out.push(';');
                 }
-                out.push_str(&params[i].to_string());
+                out.push_str(&p.to_string());
             }
             out
         };
@@ -520,9 +520,7 @@ impl Grid {
             0 | 2 => cols,
             _ => (self.cursor_col + 1).min(cols),
         };
-        for c in from..to {
-            self.lines[row].cells[c] = cell;
-        }
+        self.lines[row].cells[from..to].fill(cell);
         self.wrap_pending = false;
     }
 
@@ -557,9 +555,7 @@ impl Grid {
         let col = self.cursor_col;
         let cell = self.blank_cell();
         let end = (col + n).min(self.cols);
-        for c in col..end {
-            self.lines[row].cells[c] = cell;
-        }
+        self.lines[row].cells[col..end].fill(cell);
     }
 
     fn insert_lines(&mut self, n: usize) {

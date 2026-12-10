@@ -508,8 +508,7 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
     let mut others = [-1i32; 257];
     loop {
         let (mut c1, mut v1, mut c2, mut v2) = (-1i32, u64::MAX, -1i32, u64::MAX);
-        for i in 0..257 {
-            let f = freq[i];
+        for (i, &f) in freq.iter().enumerate().take(257) {
             if f == 0 {
                 continue;
             }
@@ -544,8 +543,7 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
     }
     
     let mut bits = [0i32; 258];
-    for i in 0..257 {
-        let n = codesize[i];
+    for &n in codesize.iter().take(257) {
         if n > 0 {
             bits[n as usize] += 1;
         }
@@ -579,8 +577,8 @@ fn optimal_table(freq_in: &[u64; 256], std_bits: &[u8], std_vals: &[u8]) -> (Vec
     
     let mut vals = Vec::new();
     for len in 1..=257u16 {
-        for sym in 0..256usize {
-            if codesize[sym] as u16 == len {
+        for (sym, &n) in codesize.iter().enumerate().take(256) {
+            if n as u16 == len {
                 vals.push(sym as u8);
             }
         }

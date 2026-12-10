@@ -117,8 +117,8 @@ fn unfilter(filter: u8, cur: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), S
             }
         }
         2 => {
-            for i in 0..cur.len() {
-                cur[i] = cur[i].wrapping_add(prev.get(i).copied().unwrap_or(0));
+            for (i, slot) in cur.iter_mut().enumerate() {
+                *slot = slot.wrapping_add(prev.get(i).copied().unwrap_or(0));
             }
         }
         3 => {

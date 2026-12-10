@@ -948,16 +948,16 @@ fn to_image(raw: &[u8], l: &Layout, row_bytes: usize) -> Result<Pix, String> {
                         let start = (x * 8).min(row.len());
                     let p = &row[start..(x * 8 + 8).min(row.len())];
                         let mut v = [0u16; 4];
-                        for i in 0..4 {
+                        for (i, slot) in v.iter_mut().enumerate() {
                             let b = [
                                 p.get(i * 2).copied().unwrap_or(0),
                                 p.get(i * 2 + 1).copied().unwrap_or(0),
                             ];
-                            v[i] = u16::from_le_bytes(b);
+                            *slot = u16::from_le_bytes(b);
                         }
                         let kf = 1.0 - v[3] as f32 / 65535.0;
-                        for i in 0..3 {
-                            buf.push(((65535.0 - v[i] as f32) * kf) as u16);
+                        for &x in &v[..3] {
+                            buf.push(((65535.0 - x as f32) * kf) as u16);
                         }
                     }
                 }

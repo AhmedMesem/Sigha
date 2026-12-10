@@ -361,8 +361,8 @@ fn build(lengths: &[u16]) -> Result<Huff, String> {
         return Ok(Huff::One(only));
     }
     let mut used = 0u64;
-    for len in 1..=longest as usize {
-        used += (count[len] as u64) << (longest as usize - len);
+    for (len, &n) in count.iter().enumerate().take(longest as usize + 1).skip(1) {
+        used += (n as u64) << (longest as usize - len);
     }
     if used != 1u64 << longest {
         return Err("vp8l: a Huffman tree that does not fill its code space".to_string());

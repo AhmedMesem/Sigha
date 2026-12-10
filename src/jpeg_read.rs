@@ -140,8 +140,8 @@ impl Huff {
         let mut look = vec![(0u8, 0u8); 1 << 9];
         let mut code = 0i32;
         let mut idx = 0usize;
-        for l in 1..=16usize {
-            for _ in 0..counts[l] {
+        for (l, &n) in counts.iter().enumerate().take(17).skip(1) {
+            for _ in 0..n {
                 let sym = *symbols.get(idx).unwrap_or(&0);
                 if l <= 9 {
                     let shift = 9 - l;
@@ -425,9 +425,9 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                     p += 1;
                     let mut counts = [0u8; 16];
                     let mut total = 0usize;
-                    for i in 0..16 {
-                        counts[i] = *data.get(p).ok_or(Error("jpeg: short DHT".into()))?;
-                        total += counts[i] as usize;
+                    for slot in counts.iter_mut() {
+                        *slot = *data.get(p).ok_or(Error("jpeg: short DHT".into()))?;
+                        total += *slot as usize;
                         p += 1;
                     }
                     let symbols = data
