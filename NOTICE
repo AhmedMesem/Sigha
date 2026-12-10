@@ -12,7 +12,7 @@ header there would be ours on someone else's data, and its item says what it was
 generated from.
 
 1. Adobe core-font metrics
-   File:    crates/sigha-base/src/std14_widths.rs
+   File:    crates/sigha-text/src/std14_widths.rs
    Date added: 2026-12-08, in 834d72d
    Material: advance widths of the fourteen PDF core fonts, generated with
              fontTools 4.65.0 from Adobe's core-font AFM files.
@@ -149,8 +149,8 @@ generated from.
 
 5. Unicode character data
    Files:   src/shaping_data.rs, src/linebreak.rs
-            crates/sigha-base/src/bidi_data.rs
-            crates/sigha-base/src/presentation_data.rs
+            crates/sigha-text/src/bidi_data.rs
+            crates/sigha-text/src/presentation_data.rs
    Date added: 2026-12-08, in 34168e8; the two sigha-base files the same day, in
              834d72d, after this item was found to name only two of the four
    Material: joining types, canonical combining classes, the composition and
@@ -260,7 +260,7 @@ generated from.
             what is not covered, which is Table 9-9(b) and the reason it is not
             here.
 9. Adobe Glyph List, and the two 8-bit encodings beside it
-   File:    crates/sigha-base/src/glyph_data.rs
+   File:    crates/sigha-text/src/glyph_data.rs
    Date added: 2026-12-08, in 834d72d; the comparison this entry describes on
              2026-12-10, in 278817d
    Material: three tables, from three places, each compared back to its own
