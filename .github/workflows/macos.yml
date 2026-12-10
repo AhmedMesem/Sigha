@@ -18,15 +18,21 @@ name: macos
 on:
   push:
     branches: [main]
+  # a pull request runs the same build, the same checks and the same window shot, so a lane
+  # branch is judged before it reaches main rather than after. What a pull request does not
+  # do is publish: the dmg goes out from publish-dmg, which only runs for main.
+  pull_request:
+    branches: [main]
 
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
-# write, because this job now puts its own dmg on the preview release. Landing no longer
-# carries a macOS job, so the dmg is published by the job that built it.
+# read at the top, write only in the job that publishes. The dmg still goes on the preview
+# release, from publish-dmg, and that job only runs for main. A pull-request run of this
+# workflow therefore never holds a token that could write anything.
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,6 +41,9 @@ env:
 jobs:
   macos-check:
     name: the app builds and runs on macos
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      short: ${{ steps.meta.outputs.short }}
     # macos-latest is macOS 26 on arm64: a standard runner, free on a public repository, and
     # nothing below passes --target, so it builds arm64.
     runs-on: macos-latest
@@ -169,21 +178,45 @@ jobs:
           path: dist/sigha-*-macos.dmg
           retention-days: 7
 
+  # The dmg is published here and nowhere else, and this job runs only for main. A
+  # pull-request run builds the dmg, runs the window shot and hands the file on as an
+  # artifact; it never reaches this job, and it never holds a token that could write. The
+  # split is deliberate rather than an `if:` on the publish step: a guarded step still
+  # leaves a write-scoped token in the environment of every pull-request run, and depends
+  # on nobody ever dropping the guard. landing.yml splits build from publish-dev the same
+  # way, and uses the same discriminator.
+  publish-dmg:
+    name: the dmg on the preview release
+    needs: macos-check
+    # github.ref, not github.event_name: a called workflow keeps the caller's event.
+    if: github.ref == 'refs/heads/main'
+    # Not macOS. Publishing is one artifact download and three gh calls, and macOS bills at
+    # ten times the Linux rate if this repository is ever private again.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sigha-macos-dmg
+          path: dist
+
       # Landing used to publish this dmg as one of its six files. It does not any more, so
-      # the dmg goes to the same preview release from here, by the job that made it. The
-      # release is moved by landing; this only replaces one asset in it, by name, with
+      # the dmg goes to the same preview release from here, by the workflow that made it.
+      # The release is moved by landing; this only replaces one asset in it, by name, with
       # --clobber, so it never empties the page and never races the other five files.
       - name: put the dmg on the preview release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.meta.outputs.version }}
-          SHORT: ${{ steps.meta.outputs.short }}
+          VERSION: ${{ needs.macos-check.outputs.version }}
+          SHORT: ${{ needs.macos-check.outputs.short }}
         run: |
           set -euo pipefail
           tag=preview
           dmg="dist/sigha-$VERSION-macos.dmg"
-          hash="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
-          echo "dmg $dmg sha256 $hash, $(stat -f%z "$dmg") bytes"
+          test -f "$dmg"
+          hash="$(sha256sum "$dmg" | cut -d' ' -f1)"
+          echo "dmg $dmg sha256 $hash, $(wc -c < "$dmg" | tr -d ' ') bytes"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             # No landing has made the release yet. Make it here rather than skipping, so a
             # green macOS run never leaves the preview page with nothing on it. A landing
