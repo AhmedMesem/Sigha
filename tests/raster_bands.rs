@@ -11,8 +11,8 @@
 use fileconv::gfx_cpu::CpuBackend;
 use fileconv::wui::draw::Cmd;
 
-const W: u32 = 1920;
-const H: u32 = 1080;
+const W: u32 = 640;
+const H: u32 = 360;
 const CLEAR: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const HALF: [f32; 4] = [1.0, 1.0, 1.0, 0.5];
 
@@ -62,7 +62,7 @@ fn distinct(v: &[u8]) -> Vec<u8> {
 /// inside the shape.
 #[test]
 fn a_translucent_shape_is_one_value_across_the_band_boundaries() {
-    let shape = quad([(-50.0, -50.0), (1970.0, -50.0), (1970.0, 1130.0), (-50.0, 1130.0)], HALF);
+    let shape = quad([(-20.0, -20.0), (660.0, -20.0), (660.0, 380.0), (-20.0, 380.0)], HALF);
     for threads in [1usize, 2, 3, 4, 7] {
         let px = frame(&[shape.clone()], threads, 1.0);
         let col = column(&px, W / 2);
@@ -85,7 +85,7 @@ fn a_translucent_shape_is_one_value_across_the_band_boundaries() {
 fn a_slanted_translucent_shape_lands_on_the_same_bytes_however_many_bands() {
     for zoom in [1.0f32, 1.5] {
         for deg in [33.0f32, 45.0, 17.5] {
-            let shape = quad(turned(960.0, 540.0, 1400.0, deg), HALF);
+            let shape = quad(turned(320.0, 180.0, 470.0, deg), HALF);
             let one = frame(&[shape.clone()], 1, zoom);
             for threads in [2usize, 3, 4, 7] {
                 let many = frame(&[shape.clone()], threads, zoom);
@@ -101,9 +101,9 @@ fn a_slanted_translucent_shape_lands_on_the_same_bytes_however_many_bands() {
 /// a band so the second is drawn over the first's result.
 #[test]
 fn edges_on_a_band_boundary_and_overlapping_shapes_are_the_same_frame() {
-    let on = quad([(200.0, 270.0), (1700.0, 270.0), (1700.0, 810.0), (200.0, 810.0)], HALF);
-    let over = quad([(100.0, 200.0), (1800.0, 200.0), (1800.0, 900.0), (100.0, 900.0)], HALF);
-    let under = quad([(400.0, 100.0), (1500.0, 100.0), (1500.0, 1000.0), (400.0, 1000.0)], [0.2, 0.4, 1.0, 0.4]);
+    let on = quad([(67.0, 90.0), (567.0, 90.0), (567.0, 270.0), (67.0, 270.0)], HALF);
+    let over = quad([(33.0, 67.0), (600.0, 67.0), (600.0, 300.0), (33.0, 300.0)], HALF);
+    let under = quad([(133.0, 33.0), (500.0, 33.0), (500.0, 333.0), (133.0, 333.0)], [0.2, 0.4, 1.0, 0.4]);
     for (name, cmds) in [
         ("an edge on the cut", vec![on]),
         ("two shapes meeting inside a band", vec![over, under]),
