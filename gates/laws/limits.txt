@@ -6,6 +6,9 @@ crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_u64(a, env)?.checke
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_math(a, env)?.checked_mul(eval_math(b, env)?)?,	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),	none: unrecorded
 crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },	none: unrecorded
+crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;	none: unrecorded
+crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,	none: unrecorded
+crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(checked > 100, );	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(names.iter().any(|n| n == expected), );	none: unrecorded
 crates/lawha/src/audit.rs|assert|assert!(names.len() > 20, , names.len());	none: unrecorded
