@@ -11,7 +11,10 @@
 
 use crate::kernel::*;
 
-/// The rules a caller may take without proof.
+/// Every rule the kernel hands out. Not one of them says what `+`, `*` or `<=`
+/// *is*: the four equations define `+` and `*`, `succ_congr`/`succ_lit` say what
+/// a successor is, and `le_intro`/`le_elim` define `<=` as `a + k = b` with the
+/// witness written down. Everything else about them is a theorem.
 pub const TRUSTED: &[&str] = &[
     "zero_add:    0 + n = n",
     "succ_add:    S(m) + n = S(m + n)",
@@ -19,10 +22,12 @@ pub const TRUSTED: &[&str] = &[
     "succ_mul:    S(m) * n = n + m * n",
     "succ_congr:  a = c  |-  S(a) = S(c)",
     "succ_lit:    S(Lit n) = Lit (n + 1)",
+    "le_intro:    a + k = b  |-  a <= b   (k is the witness)",
+    "le_elim:     a <= b  |-  a + k = b",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
-fn chain(steps: &[Thm]) -> Result<Thm, Error> {
+pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
     let mut it = steps.iter();
     let mut acc = it.next().ok_or(Error::Shape("chain needs a step"))?.clone();
     for t in it {
@@ -80,6 +85,41 @@ fn add_succ_all() -> Result<Thm, Error> {
 pub fn add_succ_at(x: &Expr, y: &Expr) -> Result<Thm, Error> {
     let t = all_elim(&add_succ_all()?, x)?;
     all_elim(&t, y)
+}
+
+/// `forall __x. forall __y. __x * __y = __y * __x`.
+fn mul_comm_all() -> Result<Thm, Error> {
+    let t = all_elim(&mul_comm()?, &Expr::var("__y"))?; // __y * m = m * __y
+    let t = all_intro("m", &t)?; // forall m. __y * m = m * __y
+    let t = all_elim(&t, &Expr::var("__x"))?; // __y * __x = __x * __y
+    let t = sym(&t)?; // __x * __y = __y * __x
+    let t = all_intro("__y", &t)?;
+    all_intro("__x", &t)
+}
+
+/// `x * y = y * x` for any two terms.
+pub fn mul_comm_at(x: &Expr, y: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&mul_comm_all()?, x)?;
+    all_elim(&t, y)
+}
+
+/// `forall __x. forall __y. forall __z. __x * (__y + __z) = __x*__y + __x*__z`.
+fn distrib_all() -> Result<Thm, Error> {
+    let t = all_elim(&distrib()?, &Expr::var("__x"))?; // __x * (c + d) = __x*c + __x*d
+    let t = all_intro("c", &t)?; // forall c. ...
+    let t = all_elim(&t, &Expr::var("__y"))?; // __x * (__y + d) = __x*__y + __x*d
+    let t = all_intro("d", &t)?; // forall d. ...
+    let t = all_elim(&t, &Expr::var("__z"))?; // __x * (__y + __z) = __x*__y + __x*__z
+    let t = all_intro("__z", &t)?;
+    let t = all_intro("__y", &t)?;
+    all_intro("__x", &t)
+}
+
+/// `x * (y + z) = x*y + x*z` for any three terms.
+pub fn distrib_at(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&distrib_all()?, x)?;
+    let t = all_elim(&t, y)?;
+    all_elim(&t, z)
 }
 
 /// `x + 0 = x`, for every natural `x`.
@@ -271,7 +311,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
 pub fn show(p: &Prop) -> String {
     match p {
         Prop::Eq(a, c) => format!("{} = {}", se(a), se(c)),
-        Prop::Le(a, c) => format!("{} <= {}", se(a), se(c)),
+        Prop::Le(a, c, k) => format!("{} <= {} (witness {})", se(a), se(c), se(k)),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
     }
 }
@@ -297,7 +337,15 @@ pub fn report() -> Result<String, Error> {
     for (name, t) in &derived {
         out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
         if !t.hyps().is_empty() {
-            out.push_str(&format!("    !! {} open hypotheses\n", t.hyps().len()));
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
+        }
+    }
+    let order = crate::order::derived()?;
+    out.push_str(&format!("derived about <= ({}):\n", order.len()));
+    for (name, t) in &order {
+        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        if !t.hyps().is_empty() {
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
     }
     Ok(out)

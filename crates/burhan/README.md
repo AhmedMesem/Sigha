@@ -14,12 +14,13 @@ First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64:
   logic rules, the Peano equations that define + and *, and induction
 - src/peano.rs   the theorems built from those rules, and `TRUSTED`, the whole list of
   what a caller may take without proof
+- src/order.rs   `<=`, derived from its definition: `a <= b` when some `k` makes `a + k = b`
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
 - tests/proofs.rs 6 tests: accepts bound 2^63-1; rejects 2^63, forged numerals, broken chains, missing/wrong/extra-hypothesis certificates, x*x+1
 
 ## Limits
 - Naturals with +, *, <= only. No subtraction, division, signed types, loops or proof search. Proofs are written by hand. `forall` and induction exist; induction is on one named variable at a time, not a general induction schema.
-- Kernel is ~250 lines, reviewed only by its author, not formally verified. Six rules are trusted (`peano::TRUSTED`): the two equations defining +, the two defining *, and `succ_congr`/`succ_lit` for the successor. Everything else said about + and * is a theorem built in `peano`, and `peano::report` rebuilds all of them on every call.
+- Kernel is ~260 lines, reviewed only by its author, not formally verified. Eight rules are trusted (`peano::TRUSTED`), and all eight are definitions or logic: the two equations defining +, the two defining *, `succ_congr`/`succ_lit` for the successor, and `le_intro`/`le_elim`, which define `<=` as `a + k = b` with the witness written down. Not one of them says a fact about +, * or <=. Everything else is a theorem in `peano` and `order`, and `peano::report` rebuilds all of them on every call.
 - `subst` refuses a term that a binder would capture, and `induction` refuses a premise that depends on the induction variable. It refuses; it never renames.
 - Binding to real code is by single-source generics over the `Arith` trait; it does not read arbitrary Rust. Compiler behaviour is assumed to match the u64 reading.
 - Overflow model matches debug-mode panics; release wrapping is not modelled.
