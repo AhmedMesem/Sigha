@@ -1,4 +1,4 @@
-use crate::mesh::json::{self, Value};
+use crate::json::{self, Value};
 use crate::base64;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
