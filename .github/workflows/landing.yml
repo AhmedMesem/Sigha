@@ -50,7 +50,7 @@ name: landing
 
 on:
   push:
-    branches: [main]
+    branches: [main, "lane/**"]
   # a pull request builds and checks the same artifacts; the publish job refuses anything
   # that is not a push to main, so a PR can never publish
   pull_request:

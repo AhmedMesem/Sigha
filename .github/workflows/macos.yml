@@ -17,7 +17,7 @@ name: macos
 
 on:
   push:
-    branches: [main]
+    branches: [main, "lane/**"]
   # a pull request runs the same build, the same checks and the same window shot, so a lane
   # branch is judged before it reaches main rather than after. What a pull request does not
   # do is publish: the dmg goes out from publish-dmg, which only runs for main.
