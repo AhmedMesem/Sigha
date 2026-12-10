@@ -28,6 +28,7 @@ pub mod font_cache;
 pub mod glyph_data;
 pub mod list;
 pub mod pdf_codes;
+pub mod pdf_font;
 pub mod presentation_data;
 pub mod script;
 pub mod std14;

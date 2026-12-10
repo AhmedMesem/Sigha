@@ -4,6 +4,11 @@
 // logic around them is ours.
 
 use std::collections::HashMap;
+use sigha_text::pdf_font::{Base, Cause, CMap, Encoding, PdfFont, be};
+
+/// The font a page draws with, parsed from the document's own objects by the
+/// functions below.
+type Font = PdfFont;
 
 use crate::Error;
 use crate::warn::Warning;
@@ -290,41 +295,7 @@ fn page_rotate(dict: &Dict) -> i32 {
     }
 }
 
-struct Font {
-    
-    two_byte: bool,
-    
-    codespace: Vec<(usize, u32, u32)>,
-    
-    cid_map: Option<HashMap<(usize, u32), u32>>,
-    
-    cid_to_gid: Option<Vec<u16>>,
-    
-    gid_to_unicode: Option<HashMap<u32, u32>>,
-    to_unicode: Option<CMap>,
-    encoding: Encoding,
-    
-    widths: HashMap<u32, f64>,
-    
-    default_width: f64,
-    
-    base: Option<Base>,
-}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Cause {
-    
-    Declared,
-    
-    Fallback,
-    
-    SymbolTieBreak,
-    
-    Reverse,
-
-    /// The document's own map says this glyph carries no character.
-    NoCharacter,
-}
 
 fn is_symbol_or_math(s: &str) -> bool {
     let mut it = s.chars();
@@ -335,25 +306,9 @@ fn is_symbol_or_math(s: &str) -> bool {
         || matches!(c, '\u{00A7}' | '\u{00AC}' | '\u{00B0}' | '\u{00B1}' | '\u{00B5}' | '\u{00D7}' | '\u{00F7}')
 }
 
-#[derive(Clone, Debug)]
-enum Base {
-    
-    Table(&'static [u32; 256]),
-    
-    Named(HashMap<u8, String>),
-}
 
-#[derive(Clone, Debug, Default)]
-enum Encoding {
-    #[default]
-    Simple,
-    
-    Differences(HashMap<u8, String>),
-}
 
-impl Font {
-    
-    fn simple_widths(pdf: &Pdf<'_>, dict: &Dict) -> (HashMap<u32, f64>, f64) {
+fn simple_widths(pdf: &Pdf<'_>, dict: &Dict) -> (HashMap<u32, f64>, f64) {
         let mut widths = HashMap::new();
         let first = dict.int("FirstChar").unwrap_or(0).max(0) as u32;
         if let Some(Obj::Array(list)) = dict.get("Widths").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) {
@@ -369,7 +324,7 @@ impl Font {
         (widths, 500.0)
     }
 
-    fn cid_widths(pdf: &Pdf<'_>, dict: &Dict) -> (HashMap<u32, f64>, f64) {
+fn cid_widths(pdf: &Pdf<'_>, dict: &Dict) -> (HashMap<u32, f64>, f64) {
         let mut widths = HashMap::new();
         let mut default = 1000.0;
         let Some(descendants) = dict.get("DescendantFonts").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) else {
@@ -423,7 +378,7 @@ impl Font {
         (widths, default)
     }
 
-    fn from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
+fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
         let to_unicode = dict
             .get("ToUnicode")
             .and_then(|o| pdf.resolve(o).ok())
@@ -478,9 +433,9 @@ impl Font {
             }
         }
         let (widths, default_width) = if two_byte {
-            Font::cid_widths(pdf, dict)
+            cid_widths(pdf, dict)
         } else {
-            Font::simple_widths(pdf, dict)
+            simple_widths(pdf, dict)
         };
         let mut encoding = Encoding::Simple;
         let mut base: Option<Base> = None;
@@ -574,45 +529,48 @@ impl Font {
         Font { two_byte, codespace, cid_map, cid_to_gid, gid_to_unicode, to_unicode, encoding, widths, default_width, base }
     }
 
-    fn code_len(&self, bytes: &[u8], i: usize) -> usize {
-        if self.two_byte {
-            if !self.codespace.is_empty() {
-                
-                for len in 1..=4usize {
-                    if i + len > bytes.len() {
-                        break;
-                    }
-                    let Some(chunk) = bytes.get(i..i + len) else { break };
-                    let code = be(chunk);
-                    if self.codespace.iter().any(|&(l, lo, hi)| l == len && code >= lo && code <= hi) {
-                        return len;
-                    }
-                }
-            }
-            return 2.min(bytes.len() - i);
+
+
+
+
+fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<(u8, String)>> {
+    let descriptor = dict.get("FontDescriptor").and_then(|o| pdf.resolve(o).ok())?;
+    let Obj::Dict(descriptor) = descriptor else { return None };
+    let file = descriptor.get("FontFile").and_then(|o| pdf.resolve(o).ok())?;
+    let Obj::Stream(stream) = file else { return None };
+    let data = pdf.decode_stream(&stream).ok()?;
+    let head_len = data.windows(5).position(|w| w == b"eexec").unwrap_or(data.len().min(65536));
+    let head = String::from_utf8_lossy(data.get(..head_len).unwrap_or(&data)).to_string();
+    let at = head.find("/Encoding")?;
+    let rest = &head[at + 9..];
+    if rest.trim_start().starts_with("StandardEncoding") {
+        return None;
+    }
+    let end = rest.find("readonly def").or_else(|| rest.find(" def\n")).unwrap_or(rest.len());
+    let body = &rest[..end];
+    let mut out = Vec::new();
+    let mut it = body.split_whitespace();
+    while let Some(token) = it.next() {
+        if token != "dup" {
+            continue;
         }
-        1
+        let code = it.next().and_then(|c| c.parse::<u32>().ok());
+        let name = it.next();
+        if let (Some(code), Some(name)) = (code, name)
+            && code < 256
+            && let Some(name) = name.strip_prefix('/')
+        {
+            out.push((code as u8, name.to_string()));
+        }
     }
+    if out.is_empty() { None } else { Some(out) }
+}
 
-    fn reverse_char(&self, len: usize, code: u32) -> Option<u32> {
-        let gid_to_unicode = self.gid_to_unicode.as_ref()?;
-        let cid = match &self.cid_map {
-            Some(map) => *map.get(&(len, code))?,
-            None => code,
-        };
-        let gid = match &self.cid_to_gid {
-            Some(gids) => u32::from(*gids.get(usize::try_from(cid).ok()?)?),
-            None => cid,
-        };
-        gid_to_unicode.get(&gid).copied()
-    }
 
-    fn has_reverse(&self) -> bool {
-        self.gid_to_unicode.is_some()
-    }
 
-    fn decode(&self, code: u32, len: usize) -> Option<(String, Cause)> {
-        if let Some(cmap) = &self.to_unicode
+
+fn decode(font: &Font, code: u32, len: usize) -> Option<(String, Cause)> {
+        if let Some(cmap) = &font.to_unicode
             && let Some(s) = cmap.get(len, code)
         {
             // A producer with no character for a glyph says so by mapping its
@@ -625,9 +583,9 @@ impl Font {
             }
             return Some((s.to_string(), Cause::Declared));
         }
-        if self.two_byte {
+        if font.two_byte {
             
-            if let Some(ch) = self.reverse_char(len, code)
+            if let Some(ch) = font.reverse_char(len, code)
                 && let Some(c) = char::from_u32(ch)
             {
                 return Some((c.to_string(), Cause::Reverse));
@@ -635,7 +593,7 @@ impl Font {
             return None;
         }
         let byte = code as u8;
-        if let Encoding::Differences(differences) = &self.encoding
+        if let Encoding::Differences(differences) = &font.encoding
             && let Some(name) = differences.get(&byte)
         {
             let mapped = name_to_unicode(name);
@@ -645,7 +603,7 @@ impl Font {
             
         }
         
-        match &self.base {
+        match &font.base {
             Some(Base::Named(names)) => {
                 if let Some(name) = names.get(&byte) {
                     let mapped = name_to_unicode(name);
@@ -685,66 +643,6 @@ impl Font {
         
         Some((simple_encoding(byte), Cause::Fallback))
     }
-}
-
-fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<(u8, String)>> {
-    let descriptor = dict.get("FontDescriptor").and_then(|o| pdf.resolve(o).ok())?;
-    let Obj::Dict(descriptor) = descriptor else { return None };
-    let file = descriptor.get("FontFile").and_then(|o| pdf.resolve(o).ok())?;
-    let Obj::Stream(stream) = file else { return None };
-    let data = pdf.decode_stream(&stream).ok()?;
-    let head_len = data.windows(5).position(|w| w == b"eexec").unwrap_or(data.len().min(65536));
-    let head = String::from_utf8_lossy(data.get(..head_len).unwrap_or(&data)).to_string();
-    let at = head.find("/Encoding")?;
-    let rest = &head[at + 9..];
-    if rest.trim_start().starts_with("StandardEncoding") {
-        return None;
-    }
-    let end = rest.find("readonly def").or_else(|| rest.find(" def\n")).unwrap_or(rest.len());
-    let body = &rest[..end];
-    let mut out = Vec::new();
-    let mut it = body.split_whitespace();
-    while let Some(token) = it.next() {
-        if token != "dup" {
-            continue;
-        }
-        let code = it.next().and_then(|c| c.parse::<u32>().ok());
-        let name = it.next();
-        if let (Some(code), Some(name)) = (code, name)
-            && code < 256
-            && let Some(name) = name.strip_prefix('/')
-        {
-            out.push((code as u8, name.to_string()));
-        }
-    }
-    if out.is_empty() { None } else { Some(out) }
-}
-
-impl sigha_text::pdf_codes::CodeFont for Font {
-    fn code_len(&self, bytes: &[u8], i: usize) -> usize {
-        Font::code_len(self, bytes, i)
-    }
-
-    fn width_of(&self, code: u32) -> f64 {
-        self.widths.get(&code).copied().unwrap_or(self.default_width)
-    }
-}
-
-#[derive(Debug, Default, Clone)]
-struct CMap {
-    map: HashMap<(usize, u32), String>,
-}
-
-impl CMap {
-    fn get(&self, len: usize, code: u32) -> Option<&str> {
-        
-        if len == 2 && code <= 0xFF {
-            return self.map.get(&(len, code)).or_else(|| self.map.get(&(1, code))).map(|s| s.as_str());
-        }
-        self.map.get(&(len, code)).map(|s| s.as_str())
-    }
-
-}
 
 fn parse_cmap(bytes: &[u8]) -> CMap {
     let mut cmap = CMap::default();
@@ -824,13 +722,6 @@ fn parse_cmap(bytes: &[u8]) -> CMap {
     cmap
 }
 
-fn be(bytes: &[u8]) -> u32 {
-    let mut out = 0u32;
-    for b in bytes.iter().take(4) {
-        out = (out << 8) | u32::from(*b);
-    }
-    out
-}
 
 fn parse_codespace(bytes: &[u8]) -> Vec<(usize, u32, u32)> {
     let mut spaces = Vec::new();
@@ -1574,7 +1465,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
         };
         for (name, value) in fonts.entries() {
             if let Obj::Dict(d) = self.pdf.resolve(value).unwrap_or(Obj::Null) {
-                self.fonts.insert(name.to_string(), Font::from_dict(self.pdf, &d, self.stats));
+                self.fonts.insert(name.to_string(), font_from_dict(self.pdf, &d, self.stats));
             }
         }
     }
@@ -1932,7 +1823,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
         let mut spaces = 0usize;
         for c in sigha_text::pdf_codes::Codes::new(font, bytes) {
             self.stats.codes += 1;
-            match font.decode(c.code, c.len) {
+            match decode(font, c.code, c.len) {
                 
                 Some((s, cause)) if !s.is_empty() => {
                     match cause {
@@ -2230,12 +2121,12 @@ mod guessed_character_tests {
             base: None,
         };
         assert_eq!(
-            font.decode(0x81, 2),
+            decode(&font, 0x81, 2),
             Some((String::new(), Cause::NoCharacter)),
             "U+0000 is the producer saying it has no character, not a character"
         );
         assert_eq!(
-            font.decode(0x14, 2).map(|(s, _)| s),
+            decode(&font, 0x14, 2).map(|(s, _)| s),
             Some("\u{995}".to_string()),
             "a mapping to a real character still reads"
         );

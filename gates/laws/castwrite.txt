@@ -81,7 +81,7 @@ crates/sigha-formats/src/axml.rs:200
 crates/sigha-formats/src/axml.rs:276
 crates/sigha-formats/src/axml.rs:325
 crates/sigha-formats/src/pdf_image.rs:207
-crates/sigha-formats/src/pdf_text.rs:717
+crates/sigha-formats/src/pdf_text.rs:563
 crates/sigha-formats/src/zip.rs:434
 crates/sigha-formats/src/zip.rs:435
 crates/sigha-formats/src/zip.rs:436
