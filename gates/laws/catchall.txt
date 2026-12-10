@@ -98,8 +98,8 @@ src/pdf_text.rs:850
 src/pdf_text.rs:852
 src/pdf_text.rs:933
 src/rtf_table_tests.rs:29
+src/webp/lossy.rs:1463
 src/webp/lossy.rs:1469
-src/webp/lossy.rs:1475
 src/wui/demo.rs:1029
 src/wui/demo.rs:1413
 src/wui/demo.rs:1428
