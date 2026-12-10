@@ -1,7 +1,7 @@
 use super::color;
 use super::h264::avcc;
 use super::h264::nal;
-use super::h264::p_slice::{decode_stream, LoopFilter};
+use super::h264::p_slice::{LoopFilter, Session};
 use super::h264::sps;
 use super::mpeg4_decode::Frame;
 use super::sequence::VideoSource;
@@ -311,13 +311,17 @@ impl Source {
         match self {
             Source::Mpeg4(s) => s.next_frame(),
             Source::H264(s) => {
-                s.ensure_decoded().map_err(MediaError)?;
-                if s.pos >= s.frames.len() {
-                    return Ok(None);
+                // Decode only what is being asked for. A file of any length costs
+                // the window it is walked through, not its own length.
+                while s.pos >= s.window_from + s.window.len() {
+                    if !s.decode_one().map_err(MediaError)? {
+                        return Ok(None);
+                    }
                 }
-                let i = s.pos;
+                let i = s.pos - s.window_from;
                 s.pos += 1;
-                Ok(Some((s.times[i], &s.frames[i])))
+                let t = s.times.get(s.pos - 1).copied().unwrap_or(0.0);
+                Ok(Some((t, &s.window[i])))
             }
         }
     }
@@ -334,6 +338,17 @@ impl Source {
 // say which side of the ceiling it is on: 641x481 needs 512.00 MiB and the
 // ceiling is 512.00 MiB, and a message that prints "need 512 MiB; the limit is
 // 512 MiB" tells the reader nothing about why it was refused.
+/// How many slice units the stream carries: an upper bound on its pictures,
+/// since one picture can be split across several slices. Used only where the
+/// container states no count, so a caller sizing a table by it is never short,
+/// and replaced by the decoder's own count when the stream ends.
+fn slice_count(stream: &[u8]) -> usize {
+    nal::split_annex_b(stream)
+        .iter()
+        .filter(|n| matches!(n.kind, 1 | 5))
+        .count()
+}
+
 fn mib(bytes: usize) -> String {
     format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
 }
@@ -352,28 +367,37 @@ fn avc_fourcc(data: &[u8]) -> Result<Option<String>, OpenError> {
     })
 }
 
-/// The pictures a container describes but that opening did not decode. A file
-/// whose sample table states a count is opened without decoding anything: the
-/// size, the colour and the count are all in the headers, and decoding the clip
-/// to answer them made opening a 41 KB file cost five seconds.
-struct Undecoded {
-    stream: Vec<u8>,
-}
+/// How many decoded pictures the consumer holds at once. `next_frame` only
+/// moves forward and hands back a reference to the picture it just returned, so
+/// the picture being shown and the one after it are the whole working set. The
+/// pictures a later one predicts from are the decoder's own buffer, bounded by
+/// the sequence parameter set and counted apart from this number.
+const WINDOW_PICTURES: usize = 2;
 
 pub struct H264Track {
-    frames: Vec<Frame>,
-    /// The stream, kept until a picture is actually asked for. Empty once decoded.
-    undecoded: Option<Undecoded>,
+    /// The decoder, holding the stream and the state between pictures. Taken
+    /// when the stream ends or a decode fails, so a failure is reported the same
+    /// way twice instead of answering "no pictures" to a file that has them.
+    session: Option<Session>,
+    /// The decoded pictures the consumer has not finished with, oldest first.
+    window: Vec<Frame>,
+    /// The picture index the front of the window holds.
+    window_from: usize,
+    /// The next picture to hand out.
+    pos: usize,
+    /// How many pictures the decoder has produced.
+    decoded: usize,
     /// Why the decode failed, kept so a second call to next_frame reports the
     /// same thing instead of answering "no pictures" to a file that has them.
     decode_failure: Option<String>,
     /// The count the caller stated and had enforced. Zero when it stated none.
     expected: usize,
-    /// The count the container stated, used for the ceiling and for the answer to
-    /// "how many pictures" without decoding them. Zero when it stated none.
+    /// How many pictures the file has. A container states it in its sample
+    /// table; a stream assembled from chunks does not, and then the slice count
+    /// stands in until the decoder has walked the stream and replaced it with
+    /// the number it actually produced.
     hint: usize,
     times: Vec<f64>,
-    pos: usize,
     width: usize,
     height: usize,
     pub codec: String,
@@ -453,36 +477,45 @@ impl H264Track {
         })?;
         let header = sps::parse(&sps_nal.rbsp()).map_err(|e| OpenError::NotOurs(e.to_string()))?;
         let (width, height) = (header.width(), header.height());
-        // The ceiling is checked before a picture is decoded whenever the sample
-        // table gives a count, because the dimensions are already known from the
-        // sequence parameter set. Checking it after the decode, which is where
-        // this started, cannot protect the allocation it exists to protect: on a
-        // file that is too big the track is allocated in full and only then
-        // refused, and a machine that cannot hold it dies inside the decode.
-        // The hint is the sample table's count. It is used for the ceiling and
-        // for the answer to "how many pictures", but not for the equality check
-        // below: only a caller that already asserted a count has that enforced.
-        let hint = count_hint.max(expected);
-        // One picture first, then the window: a stream of one absurd picture is
-        // refused for the picture's size, which is a fact about the header, and
-        // not for a count it does not have.
+        // Two numbers, both known from the headers, both checked before anything
+        // is allocated. One picture, so a header cannot ask for a picture this
+        // build will not hold; then the window, which is the pictures the
+        // consumer keeps plus the ones the decoder keeps to predict from. The
+        // stream's length is deliberately not in this sum: when it was, the
+        // ceiling meant to protect memory became a limit on how long a video may
+        // be, and 4K was refused at 43 pictures.
         picture_guard(width, height).map_err(OpenError::NotOurs)?;
-        if hint > 0 {
-            decoded_size_guard(hint, width, height).map_err(OpenError::NotOurs)?;
-        }
+        let refs = header.max_num_ref_frames as usize;
+        decoded_size_guard(WINDOW_PICTURES + refs, width, height).map_err(OpenError::NotOurs)?;
+        // A container states the count in its sample table. A stream assembled
+        // from chunks states nothing, because a chunk is not always a picture,
+        // so the slice count stands in: it is an upper bound, which is the safe
+        // side, since a caller sizes a table by it and the loop that fills the
+        // table stops when the decoder runs out. The decoder replaces it with
+        // the real number when it reaches the end.
+        let hint = if count_hint > 0 { count_hint } else { slice_count(&stream) };
         let matrix = match header.matrix_coefficients {
             Some(1) => Some(color::Matrix::Bt709),
             Some(5) | Some(6) => Some(color::Matrix::Bt601),
             _ => None,
         };
+        let mut times = times;
+        if times.is_empty() {
+            // A raw stream carries no times, so every picture is at 0.000s and
+            // the reader picks by position; one entry per picture keeps the two
+            // the same length.
+            times = vec![0.0; hint];
+        }
         let mut track = H264Track {
-            frames: Vec::new(),
-            undecoded: None,
+            session: None,
+            window: Vec::new(),
+            window_from: 0,
+            pos: 0,
+            decoded: 0,
             decode_failure: None,
             expected,
             hint,
             times,
-            pos: 0,
             width,
             height,
             codec,
@@ -495,76 +528,69 @@ impl H264Track {
             },
             notes,
         };
-        if hint > 0 {
-            // The container stated a count, so everything opening is asked for -
-            // the size, the colour, the number of pictures - is already known and
-            // the pictures themselves wait until one is asked for.
-            track.undecoded = Some(Undecoded { stream });
-            Ok(track)
-        } else {
-            // A raw stream carries no sample table, so there was no count to check
-            // before the decode and the only way to know how many pictures there
-            // are is to decode them. This path decodes at open, as it always did.
-            track.decode_now(stream).map_err(OpenError::NotOurs)?;
-            Ok(track)
-        }
+        // Nothing is decoded here, whatever the container said. Opening answers
+        // the size, the colour and the count from the headers, and the pictures
+        // themselves are decoded as they are asked for: the state that used to be
+        // a local in one function is the session, so stopping after a picture
+        // costs nothing and the stream is never held decoded.
+        track.session = Some(
+            Session::new(&stream, LoopFilter::On).map_err(|e| OpenError::NotOurs(e.to_string()))?,
+        );
+        Ok(track)
     }
 
-    /// Decode the pictures, once. Called at open only when the container gave no
-    /// count, and otherwise the first time a picture is asked for.
-    fn decode_now(&mut self, stream: Vec<u8>) -> Result<(), String> {
-        let (width, height) = (self.width, self.height);
-        let decoded = decode_stream(&stream, LoopFilter::On).map_err(|e| e.to_string())?;
-        if self.expected > 0 && decoded.len() != self.expected {
-            return Err(format!(
-                "h264: the decoder returned {} pictures for {} coded pictures, so this stream is \
-                 not decoded as one sequence",
-                decoded.len(),
-                self.expected
-            ));
-        }
-        // The ceiling was already checked against the sample table before
-        // anything was allocated. This measures what was actually decoded, which
-        // is the only check a raw stream can have.
-        decoded_size_guard(decoded.len(), width, height)?;
-        if self.times.is_empty() {
-            self.times = vec![0.0; decoded.len()];
-        }
-        self.frames = decoded
-            .into_iter()
-            .map(|f| {
-                let (y, u, v) = f.planes();
-                Frame { width, height, y, u, v }
-            })
-            .collect();
-        Ok(())
-    }
-
-    /// Decode if the pictures are still waiting, and report the same failure on
-    /// every later call rather than answering "no pictures" to a file that has
-    /// them.
-    fn ensure_decoded(&mut self) -> Result<(), String> {
+    /// Decode one more picture into the window, and say whether there was one.
+    ///
+    /// This is where the stream is walked, one picture at a time. The picture
+    /// the consumer is finished with is dropped here, so what a file costs is
+    /// the window and the decoder's references, not the file's length.
+    fn decode_one(&mut self) -> Result<bool, String> {
         if let Some(f) = &self.decode_failure {
             return Err(f.clone());
         }
-        let Some(u) = self.undecoded.take() else { return Ok(()) };
-        match self.decode_now(u.stream) {
-            Ok(()) => Ok(()),
+        let Some(mut session) = self.session.take() else { return Ok(false) };
+        match session.decode_next() {
+            Ok(Some(picture)) => {
+                self.session = Some(session);
+                let (y, u, v) = picture.frame.planes();
+                self.window.push(Frame { width: self.width, height: self.height, y, u, v });
+                self.decoded += 1;
+                while self.window.len() > WINDOW_PICTURES {
+                    self.window.remove(0);
+                    self.window_from += 1;
+                }
+                Ok(true)
+            }
+            Ok(None) => {
+                // The count the file really has, now that the stream has been
+                // walked. Until here the answer was the container's count, or
+                // the slice count when the container stated none.
+                self.hint = self.decoded;
+                self.session = None;
+                if self.expected > 0 && self.decoded != self.expected {
+                    let e = format!(
+                        "h264: the decoder returned {} pictures for {} coded pictures, so this \
+                         stream is not decoded as one sequence",
+                        self.decoded, self.expected
+                    );
+                    self.decode_failure = Some(e.clone());
+                    return Err(e);
+                }
+                Ok(false)
+            }
             Err(e) => {
+                let e = e.to_string();
                 self.decode_failure = Some(e.clone());
+                self.session = None;
                 Err(e)
             }
         }
     }
 
-    /// How many pictures the file has, without decoding them when the container
-    /// stated the count.
+    /// How many pictures the file has: the container's count, or the number the
+    /// decoder has produced so far.
     fn picture_count(&self) -> usize {
-        if self.undecoded.is_some() {
-            self.hint
-        } else {
-            self.frames.len()
-        }
+        if self.hint > 0 { self.hint } else { self.decoded }
     }
 
     /// Matroska keeps H.264 the way MP4 does, as length-prefixed access units
@@ -811,6 +837,166 @@ mod flv_source_tests {
                 assert!(m.contains("parameter sets"), "{m}");
             }
             other => panic!("an flv with no sequence header must say so: {:?}", other.map(|_| ())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    /// A stream in the tree, kept for the three flat pictures it holds. Its
+    /// parameter sets are the ones a real encoder wrote, and the picture
+    /// parameter set is reused below because nothing in it depends on the size.
+    const FIXTURE: &[u8] = include_bytes!("../../../../../fixtures/video/three_flat_frames.264");
+
+    fn escape(rbsp: &[u8]) -> Vec<u8> {
+        // The two bytes of a start code inside a payload are what an encoder
+        // escapes, and a payload this test builds by hand has to do the same or
+        // the splitter sees a start code that is not one.
+        let mut out = Vec::new();
+        let mut zeros = 0;
+        for &b in rbsp {
+            if zeros >= 2 && b <= 3 {
+                out.push(3);
+                zeros = 0;
+            }
+            out.push(b);
+            zeros = if b == 0 { zeros + 1 } else { 0 };
+        }
+        out
+    }
+
+    struct Bits {
+        out: Vec<u8>,
+        bit: usize,
+    }
+
+    impl Bits {
+        fn new() -> Bits {
+            Bits { out: Vec::new(), bit: 0 }
+        }
+        fn u(&mut self, n: u32, v: u32) {
+            for i in (0..n).rev() {
+                let b = ((v >> i) & 1) as u8;
+                if self.bit % 8 == 0 {
+                    self.out.push(0);
+                }
+                let last = self.out.len() - 1;
+                self.out[last] |= b << (7 - (self.bit % 8));
+                self.bit += 1;
+            }
+        }
+        fn ue(&mut self, v: u32) {
+            let n = 32 - (v + 1).leading_zeros();
+            self.u(n - 1, 0);
+            self.u(n, v + 1);
+        }
+        fn stop(&mut self) {
+            self.u(1, 1);
+            while self.bit % 8 != 0 {
+                self.u(1, 0);
+            }
+        }
+    }
+
+    /// A baseline sequence parameter set that declares the size asked for and
+    /// one reference frame. Baseline is the shortest set of fields this build
+    /// reads, so the size is the only thing that varies between the two numbers
+    /// this test is about.
+    fn sps_of(width: usize, height: usize) -> Vec<u8> {
+        let mut b = Bits::new();
+        b.u(8, 66);
+        b.u(8, 0);
+        b.u(8, 51);
+        b.ue(0); // seq_parameter_set_id
+        b.ue(0); // log2_max_frame_num_minus4
+        b.ue(0); // pic_order_cnt_type
+        b.ue(0); // log2_max_pic_order_cnt_lsb_minus4
+        b.ue(1); // max_num_ref_frames
+        b.u(1, 0); // gaps_in_frame_num_value_allowed
+        b.ue(width as u32 / 16 - 1);
+        b.ue(height as u32 / 16 - 1);
+        b.u(1, 1); // frame_mbs_only
+        b.u(1, 1); // direct_8x8_inference
+        b.u(1, 0); // frame_cropping
+        b.u(1, 0); // vui_parameters_present
+        b.stop();
+        b.out
+    }
+
+    fn picture_parameter_set() -> Vec<u8> {
+        nal::split_annex_b(FIXTURE)
+            .into_iter()
+            .find(|n| n.kind == 8)
+            .expect("the fixture carries a picture parameter set")
+            .payload
+            .to_vec()
+    }
+
+    /// A stream of `pictures` pictures that each declare `width` by `height`.
+    /// The slices carry a header and no body, which is all this test needs: the
+    /// question is what opening a stream costs, not what one picture looks like.
+    fn stream_of(pictures: usize, width: usize, height: usize) -> Vec<u8> {
+        let mut s = Vec::new();
+        s.extend_from_slice(&[0, 0, 1, 0x67]);
+        s.extend_from_slice(&escape(&sps_of(width, height)));
+        s.extend_from_slice(&[0, 0, 1, 0x68]);
+        s.extend_from_slice(&escape(&picture_parameter_set()));
+        for _ in 0..pictures {
+            s.extend_from_slice(&[0, 0, 1, 0x65]);
+            s.extend_from_slice(&[0x88, 0x80, 0x00, 0x2f, 0xff, 0xff, 0xff, 0xff]);
+        }
+        s
+    }
+
+    /// The ceiling used to be on the whole decoded stream, so how long a video
+    /// was decided what a file was allowed to contain: 44 pictures of 3840x2160
+    /// is 547 MiB decoded, which is 1.5 seconds of video, and that was refused
+    /// as if it were a memory problem. The ceiling is the window now - the
+    /// pictures the consumer keeps plus the decoder's references - so the same
+    /// file opens, and one picture's own size is the only thing that still
+    /// decides what a picture may cost.
+    #[test]
+    fn a_stream_longer_than_the_ceiling_opens_and_its_pictures_wait_to_be_asked_for() {
+        let header = sps_of(3840, 2160);
+        let parsed = sps::parse(&header).expect("the header this test builds is a header");
+        assert_eq!(
+            (parsed.width(), parsed.height()),
+            (3840, 2160),
+            "the header must read back as the size it declares, or this test is about a size it \
+             never asked for"
+        );
+
+        let stream = stream_of(44, 3840, 2160);
+        let mut track = match H264Track::from_annex_b(
+            stream,
+            vec![0.0; 44],
+            "h264".to_string(),
+            0.0,
+            44,
+            44,
+            Vec::new(),
+        ) {
+            Ok(t) => t,
+            Err(e) => panic!(
+                "44 pictures of 3840x2160 is 547 MiB decoded, which is a length and not a memory \
+                 problem, so opening must not refuse it: {e}"
+            ),
+        };
+        assert_eq!(
+            track.picture_count(),
+            44,
+            "the count the sample table states is the answer without decoding anything"
+        );
+
+        // The pictures are still the decoder's answer, and these slices carry no
+        // body: the failure belongs to the picture that is asked for, not to the
+        // open that no longer decodes it.
+        match track.decode_one() {
+            Err(_) => {}
+            Ok(_) => panic!("a slice with no body must not decode"),
         }
     }
 }

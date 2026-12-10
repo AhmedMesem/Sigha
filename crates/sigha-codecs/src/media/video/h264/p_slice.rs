@@ -33,165 +33,232 @@ pub fn decode_stream(stream: &[u8], filter: LoopFilter) -> Result<Vec<Frame>> {
     Ok(decode_pictures(stream, filter)?.into_iter().map(|p| p.frame).collect())
 }
 
+/// One picture at a time, out of a stream that stays where it is.
+///
+/// This decoder used to be one function that walked every NAL unit and returned
+/// every picture it found, so the only way to answer "what does this file hold"
+/// was to hold all of it. That is why a 4K stream was refused at 43 pictures:
+/// 43 pictures was what the ceiling could pay for, so the ceiling had become a
+/// limit on how long a video may be, and a raw Annex-B stream was decoded in
+/// full before anything could refuse it at all - on a machine that cannot hold
+/// the result, the process died before it could say why.
+///
+/// The state that walk builds is what this struct holds: the parameter sets, the
+/// decoded picture buffer, the picture order count, and the index the walk
+/// stopped at. So the same walk can stop after one picture and pick up where it
+/// left off. The decode is untouched: every arm of `decode_next` is the arm the
+/// loop held, with its state moved from a local into a field.
+pub(crate) struct Session {
+    /// One entry per NAL unit: its reference idc, its type, and its payload.
+    /// The payload is copied out of the stream so that a decode step can hold
+    /// one unit while it mutates the buffer the picture is predicted from.
+    units: Vec<(u8, u8, Vec<u8>)>,
+    /// The unit the next call reads. Also where a multi-slice picture leaves
+    /// off, which is why it is a field and not a loop variable.
+    next: usize,
+    filter: LoopFilter,
+    sps_raw: Vec<u8>,
+    pps_raw: Vec<u8>,
+    sps: Option<Sps>,
+    pps: Option<Pps>,
+    dpb: Option<Dpb<Frame>>,
+    poc_state: slice::PocState,
+    saw_idr: bool,
+}
+
+impl Session {
+    pub(crate) fn new(stream: &[u8], filter: LoopFilter) -> Result<Session> {
+        let nals = nal::split_annex_b(stream);
+        if nals.is_empty() {
+            return err("h264: the stream has no NAL units");
+        }
+        let units: Vec<(u8, u8, Vec<u8>)> = nals
+            .iter()
+            .map(|n| (n.nal_ref_idc, n.kind, n.payload.to_vec()))
+            .collect();
+        Ok(Session {
+            units,
+            next: 0,
+            filter,
+            sps_raw: Vec::new(),
+            pps_raw: Vec::new(),
+            sps: None,
+            pps: None,
+            dpb: None,
+            poc_state: slice::PocState::new(),
+            saw_idr: false,
+        })
+    }
+
+    /// Decode the next picture, or report that the stream has no more.
+    pub(crate) fn decode_next(&mut self) -> Result<Option<Picture>> {
+        while self.next < self.units.len() {
+            let idx = self.next;
+            let (nal_ref_idc, kind, payload) = {
+                let u = &self.units[idx];
+                (u.0, u.1, u.2.clone())
+            };
+            let n = nal::Nal { nal_ref_idc, kind, payload: &payload };
+            self.next = idx + 1;
+            match n.kind {
+                7 => {
+                    self.sps_raw =
+                        [&[0u8, 0, 1, (n.nal_ref_idc << 5) | n.kind][..], n.payload].concat();
+                    self.sps = Some(sps::parse(&n.rbsp())?);
+                }
+                8 => {
+                    self.pps_raw =
+                        [&[0u8, 0, 1, (n.nal_ref_idc << 5) | n.kind][..], n.payload].concat();
+                    self.pps = Some(pps::parse(&n.rbsp())?);
+                }
+                1 | 5 => {
+                    let (sps, pps) = match (&self.sps, &self.pps) {
+                        (Some(s), Some(p)) => (s, p),
+                        _ => {
+                            return err(
+                                "h264: this stream carries a slice before its parameter sets, so nothing in the file says what the slice data means",
+                            )
+                        }
+                    };
+                    let header = slice::parse(&n.rbsp(), sps, pps, n.kind, n.nal_ref_idc)?;
+
+                    let mut one = self.sps_raw.clone();
+                    one.extend_from_slice(&self.pps_raw);
+                    let mut picture_slices: Vec<(Vec<u8>, slice::SliceHeader)> = Vec::new();
+                    let mut j = idx;
+                    while j < self.units.len() {
+                        let (m_ref_idc, m_kind, m_payload) = {
+                            let u = &self.units[j];
+                            (u.0, u.1, &u.2)
+                        };
+                        let m = nal::Nal { nal_ref_idc: m_ref_idc, kind: m_kind, payload: m_payload };
+                        if !matches!(m.kind, 1 | 5) {
+                            break;
+                        }
+                        let rbsp = m.rbsp();
+                        let h = slice::parse(&rbsp, sps, pps, m.kind, m.nal_ref_idc)?;
+                        if h.nal_unit_type != header.nal_unit_type
+                            || h.frame_num != header.frame_num
+                            || h.pps_id != header.pps_id
+                            || h.idr_pic_id != header.idr_pic_id
+                        {
+                            break;
+                        }
+                        one.extend_from_slice(&[0, 0, 1, (m.nal_ref_idc << 5) | m.kind]);
+                        one.extend_from_slice(m.payload);
+                        picture_slices.push((rbsp, h));
+                        j += 1;
+                    }
+                    // Everything the picture needed is decoded below; the next
+                    // call starts after the slices this one consumed, which is
+                    // what the loop's skip counter used to do.
+                    self.next = j;
+                    if n.kind == 5 {
+                        let first = match self.filter {
+                            LoopFilter::On | LoopFilter::VerticalOnly => {
+                                decode::decode_idr_deblocked(&one)?
+                            }
+                            LoopFilter::Off => decode::decode_idr(&one)?,
+                        };
+
+                        self.poc_state = slice::PocState::new();
+                        let (top, bottom) =
+                            self.poc_state.picture_order_count(&first.slice, &first.sps)?;
+                        let poc = top.min(bottom);
+                        let buffer = self.dpb.get_or_insert_with(|| {
+                            Dpb::new(
+                                first.sps.max_num_ref_frames as usize,
+                                first.sps.log2_max_frame_num,
+                            )
+                        });
+                        buffer.max_refs = (first.sps.max_num_ref_frames as usize).max(1);
+
+                        buffer.insert(
+                            Buffered {
+                                frame_num: first.slice.frame_num,
+                                poc,
+                                idr: true,
+                                reference: true,
+                                long_term: None,
+                                payload: first.frame.clone(),
+                            },
+                            first.slice.marking.as_ref(),
+                        )?;
+
+                        self.saw_idr = true;
+                        return Ok(Some(Picture { frame: first.frame }));
+                    } else if matches!(header.slice_type, slice::SliceType::I) {
+                        let pic = match self.filter {
+                            LoopFilter::On | LoopFilter::VerticalOnly => {
+                                decode::decode_i_picture_deblocked(&one)?
+                            }
+                            LoopFilter::Off => decode::decode_i_picture(&one)?,
+                        };
+                        let (top, bottom) =
+                            self.poc_state.picture_order_count(&pic.slice, sps)?;
+                        let poc = top.min(bottom);
+                        if let Some(buffer) = self.dpb.as_mut() {
+                            buffer.insert(
+                                Buffered {
+                                    frame_num: pic.slice.frame_num,
+                                    poc,
+                                    idr: false,
+                                    reference: n.nal_ref_idc != 0,
+                                    long_term: None,
+                                    payload: pic.frame.clone(),
+                                },
+                                pic.slice.marking.as_ref(),
+                            )?;
+                        }
+                        return Ok(Some(Picture { frame: pic.frame }));
+                    } else {
+                        let buffer = match self.dpb.as_ref() {
+                            Some(b) => b,
+                            None => {
+                                return err("h264: a P picture comes before the stream's first IDR picture, so there is no picture to predict it from")
+                            }
+                        };
+                        let (top, bottom) =
+                            self.poc_state.picture_order_count(&header, sps)?;
+
+                        let poc = top.min(bottom);
+                        let picture = {
+                            decode_picture(&picture_slices, sps, pps, buffer, self.filter)?
+                        };
+                        if let Some(buffer) = self.dpb.as_mut() {
+                            buffer.insert(
+                                Buffered {
+                                    frame_num: header.frame_num,
+                                    poc,
+                                    idr: false,
+                                    reference: n.nal_ref_idc != 0,
+                                    long_term: None,
+                                    payload: picture.frame.clone(),
+                                },
+                                header.marking.as_ref(),
+                            )?;
+                        }
+                        return Ok(Some(Picture { frame: picture.frame }));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !self.saw_idr {
+            return err("h264: the stream has no IDR picture");
+        }
+        Ok(None)
+    }
+}
+
+/// Every picture in the stream. Kept for the callers that want the whole
+/// sequence at once - the reference comparisons and the tests - and written as
+/// the session's own loop so that there is one decoder and not two.
 pub(crate) fn decode_pictures(stream: &[u8], filter: LoopFilter) -> Result<Vec<Picture>> {
-    let nals = nal::split_annex_b(stream);
-    if nals.is_empty() {
-        return err("h264: the stream has no NAL units");
-    }
-    
-    let mut sps_raw: Vec<u8> = Vec::new();
-    let mut pps_raw: Vec<u8> = Vec::new();
-    let mut sps: Option<Sps> = None;
-    let mut pps: Option<Pps> = None;
-    
-    let mut dpb: Option<Dpb<Frame>> = None;
-    
-    let mut poc_state = slice::PocState::new();
+    let mut session = Session::new(stream, filter)?;
     let mut out: Vec<Picture> = Vec::new();
-    let mut saw_idr = false;
-    let mut skip_before = 0usize;
-    for (idx, n) in nals.iter().enumerate() {
-        if idx < skip_before {
-            continue;
-        }
-        match n.kind {
-            7 => {
-                sps_raw = [&[0u8, 0, 1, (n.nal_ref_idc << 5) | n.kind][..], n.payload].concat();
-                sps = Some(sps::parse(&n.rbsp())?);
-            }
-            8 => {
-                pps_raw = [&[0u8, 0, 1, (n.nal_ref_idc << 5) | n.kind][..], n.payload].concat();
-                pps = Some(pps::parse(&n.rbsp())?);
-            }
-            1 | 5 => {
-                let (sps, pps) = match (&sps, &pps) {
-                    (Some(s), Some(p)) => (s, p),
-                    _ => {
-                        return err(
-                            "h264: this stream carries a slice before its parameter sets, so nothing in the file says what the slice data means",
-                        )
-                    }
-                };
-                let header = slice::parse(&n.rbsp(), sps, pps, n.kind, n.nal_ref_idc)?;
-                
-                let mut one = sps_raw.clone();
-                one.extend_from_slice(&pps_raw);
-                let mut picture_slices: Vec<(Vec<u8>, slice::SliceHeader)> = Vec::new();
-                let mut j = idx;
-                while j < nals.len() {
-                    let m = &nals[j];
-                    if !matches!(m.kind, 1 | 5) {
-                        break;
-                    }
-                    let rbsp = m.rbsp();
-                    let h = slice::parse(&rbsp, sps, pps, m.kind, m.nal_ref_idc)?;
-                    if h.nal_unit_type != header.nal_unit_type
-                        || h.frame_num != header.frame_num
-                        || h.pps_id != header.pps_id
-                        || h.idr_pic_id != header.idr_pic_id
-                    {
-                        break;
-                    }
-                    one.extend_from_slice(&[0, 0, 1, (m.nal_ref_idc << 5) | m.kind]);
-                    one.extend_from_slice(m.payload);
-                    picture_slices.push((rbsp, h));
-                    j += 1;
-                }
-                skip_before = j;
-                if n.kind == 5 {
-                    
-                    let first = match filter {
-                        LoopFilter::On | LoopFilter::VerticalOnly => {
-                            decode::decode_idr_deblocked(&one)?
-                        }
-                        LoopFilter::Off => decode::decode_idr(&one)?,
-                    };
-                    
-                    poc_state = slice::PocState::new();
-                    let (top, bottom) = poc_state.picture_order_count(&first.slice, &first.sps)?;
-                    let poc = top.min(bottom);
-                    let buffer = dpb.get_or_insert_with(|| {
-                        Dpb::new(first.sps.max_num_ref_frames as usize, first.sps.log2_max_frame_num)
-                    });
-                    buffer.max_refs = (first.sps.max_num_ref_frames as usize).max(1);
-                    
-                    buffer.insert(
-                        Buffered {
-                            frame_num: first.slice.frame_num,
-                            poc,
-                            idr: true,
-                            reference: true,
-                            long_term: None,
-                            payload: first.frame.clone(),
-                        },
-                        first.slice.marking.as_ref(),
-                    )?;
-                    
-                    out.push(Picture {
-                        frame: first.frame,
-                    });
-                    saw_idr = true;
-                } else if matches!(header.slice_type, slice::SliceType::I) {
-                    
-                    let pic = match filter {
-                        LoopFilter::On | LoopFilter::VerticalOnly => {
-                            decode::decode_i_picture_deblocked(&one)?
-                        }
-                        LoopFilter::Off => decode::decode_i_picture(&one)?,
-                    };
-                    let (top, bottom) = poc_state.picture_order_count(&pic.slice, sps)?;
-                    let poc = top.min(bottom);
-                    if let Some(buffer) = dpb.as_mut() {
-                        buffer.insert(
-                            Buffered {
-                                frame_num: pic.slice.frame_num,
-                                poc,
-                                idr: false,
-                                reference: n.nal_ref_idc != 0,
-                                long_term: None,
-                                payload: pic.frame.clone(),
-                            },
-                            pic.slice.marking.as_ref(),
-                        )?;
-                    }
-                    out.push(Picture {
-                        frame: pic.frame,
-                    });
-                } else {
-                    let buffer = match dpb.as_ref() {
-                        Some(b) => b,
-                        None => {
-                            return err("h264: a P picture comes before the stream's first IDR picture, so there is no picture to predict it from")
-                        }
-                    };
-                    let (top, bottom) = poc_state.picture_order_count(&header, sps)?;
-                    
-                    let poc = top.min(bottom);
-                    let picture = {
-                        
-                        decode_picture(&picture_slices, sps, pps, buffer, filter)?
-                    };
-                    if let Some(buffer) = dpb.as_mut() {
-                        buffer.insert(
-                            Buffered {
-                                frame_num: header.frame_num,
-                                poc,
-                                idr: false,
-                                reference: n.nal_ref_idc != 0,
-                                long_term: None,
-                                payload: picture.frame.clone(),
-                            },
-                            header.marking.as_ref(),
-                        )?;
-                    }
-                    out.push(picture);
-                }
-            }
-            _ => {}
-        }
-    }
-    if !saw_idr {
-        return err("h264: the stream has no IDR picture");
+    while let Some(picture) = session.decode_next()? {
+        out.push(picture);
     }
     Ok(out)
 }
