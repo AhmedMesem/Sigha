@@ -1,0 +1,99 @@
+# Output paths and the channels that carry a loss
+
+The question: which output paths can tell a person that something was lost, and
+which cannot. Read from the convert arms in `src/lib.rs` (the `match (ik, ok)`
+block, :968-1975), the modules they call, and the channel code they feed. Every
+line number is at `b4e4100` on `lane/laws-limits`.
+
+## The channels that exist
+
+1. **Route losses, before anything runs.** `routes(ik, ok)` in `src/lib.rs:334`
+   names what a route costs (`LossKind`: Reencoded, PaletteLimited, TextOnly,
+   RecognisedText, GeometryOnly, OneFrame, SoundOnly, Rasterised,
+   StructureRebuilt). Shown in the app (`crates/lawha/src/demo.rs:3012`,
+   `:3045`). This is a promise about the route, not a report about the file.
+2. **`Warning`, one translated sentence per event.** `crates/sigha-formats/src/warn.rs`,
+   worded in English and Arabic in `crates/lawha/src/words.rs`. Variants carry
+   counts and parts, never a sentence, so each language builds its own.
+3. **A per-page note.** `drawn_note` in `src/pdf_read.rs:100` joins free-text
+   facts about one rendered page. English only.
+4. **A note on the result line.** `Written::line` (`src/imgconv.rs:148`),
+   `video::to_gif` (`src/video.rs:316-340`), `mesh_report` panels.
+5. **A repair note.** `RepairNote` when a damaged archive was repaired into a
+   copy (`src/lib.rs:1885`).
+
+## The paths
+
+| path | channel | what a person sees when part of it fails |
+| --- | --- | --- |
+| pdf → txt / md / html | `Warning` (12 variants reachable) + repair note | damaged streams and over-limit streams with counts, guessed text, glyphs the file declares empty, a substituted face, dropped header/footer lines, dropped comments, missing pictures |
+| pdf → png / jpg, pdf → dir | per-page note (3 facts) + `PictureDropped`, `TextDropped` | "image not drawn: N (reason)", "text not drawn: N (reason)", "no /MediaBox". **A dropped content stream is not one of the facts**; see below |
+| image → png / jpg / bmp / tiff / webp / gif | notes with numbers + `ImageIncomplete` | "transparent areas became white: N pixel(s)", ICC dropped, EXIF dropped or too large, 16-bit narrowed to 8, extra TIFF pages dropped (`src/imgconv.rs:233-256`, `:148`) |
+| image → txt / md / html (OCR) | note on the line | the engine and the page count, or "qari returned no text". No confidence, no per-page failure |
+| video → gif | notes on the line | real fps against the fps asked for, the scale and the filter used, the encoder choice (`src/video.rs:316-340`) |
+| video → dir, video → image | notes from the run (`Frames::Ours { notes }`) | the frames that failed, per run |
+| video → video | note on the line | which engine ran (`Did::Ours` or `TOOL_RAN: why`). Nothing about what changed in resolution, fps or bitrate |
+| audio → audio, video → audio | **none** | the line is `in -> out` (`src/audio_out.rs:68`). The AAC encoder picks 128 kbit/s for stereo and 96 for mono (`crates/sigha-codecs/src/media/audio/mod.rs:986`) and nobody says so |
+| mesh → stl / obj / gltf / glb | `mesh_report` panels | losses, assumptions, and the things the format cannot announce, per side (`src/mesh_report.rs:139-160`) |
+| pdf → xlsx | notes on the line + route losses | what the grid kept, and the route's declared TextOnly and StructureRebuilt |
+| docx / odt / pdf / epub / rtf → document, pdf, md, html, txt | `Warning` + typed losses + repair note | the whole vocabulary of `warn.rs`, including alt-chunks, nested tables, flattened cell paragraphs, dropped pictures and dropped header/footer |
+
+Every path above ends a hard failure the same way: a `Refusal` with a named
+reason and no output written ("not implemented: .x -> .y: this build has no …
+encoder, so nothing was written"; "could not move the page to …"; "the file is
+damaged … and could not be repaired. Nothing was written"). No path aborts
+silently. The silence is always in a **part** that failed while the rest of the
+file was written.
+
+## The measured gaps
+
+**Rendering a page: 12 of 20 counters cannot be reported.** `pdf_raster::Stats`
+(`src/pdf_raster.rs:98`) counts 20 things. Twelve of those names appear nowhere
+outside `pdf_raster.rs`, so nothing can read them and no note can mention them:
+
+    annotation_streams, annotation_streams_refused, annotation_refs_refused,
+    ignored_ops, colour_refused, iccbased_alternate, iccbased_components,
+    type3_loads, image_decodes, shadings, shading_refusals, clip_pixels
+
+`drawn_note` can say three facts: image refusals, text refusals, and a defaulted
+MediaBox. So a page that lost its annotation streams, or drew with refused
+colours or refused shadings, or skipped operators it did not know, is reported
+as a clean page.
+
+**A content stream that fails to decode is counted and not read.** The page
+reader catches the decode error and counts it in `Pdf::streams_lost`
+(`crates/sigha-formats/src/pdf.rs:1354`, `:1371`). The counter is read in
+`pdf_text.rs` (`:198`) and becomes `Warning::StreamsDamaged` on the text path.
+The render path never reads it: `src/lib.rs:1085-1094` and `:1322-1331` collect
+only `o.pictures`, `o.text` and `o.note`, and `drawn_note` has no access to the
+counter. A form XObject that fails is dropped by `is_ok()` in
+`src/pdf_raster.rs:2811`, with its reason thrown away.
+
+**The PDF reader's own counters.** `Pdf` carries 8 counters. `adler_bad` and
+`unfiltered_flate` appear nowhere outside `pdf.rs`, so no path can report them.
+`streams_lost`, `streams_too_large`, `contents_unread` and `length_repaired` are
+read only by `pdf_text.rs`, so they exist on the text path and nowhere else.
+
+**Audio has no vocabulary at all.** `audio_out::convert` returns a line with two
+paths and nothing else, and `crates/sigha-codecs` produces no `Warning`.
+
+## Not yet checked
+
+- Whether our own video encoder changes resolution or frame rate on transcode
+  (`transcode_ours`), and what it would say if it did.
+- Whether `convert_file_range` resamples: it writes at the source's rate
+  (`mod.rs:989`), so today it does not, and the bitrate choice is the only
+  silent cost.
+- OCR: whether a page that failed to read is distinguishable from a page with no
+  text.
+
+## The product defect this inventory found
+
+**A dropped content stream is silent on the render path.** Named as it should be
+in a defects list: *the render path drops a stream that failed to decode and does
+not say so*. The reader counts it (`Pdf::streams_lost`), the text path turns that
+count into a warning, and the render path writes a page that is missing part of
+its drawing and reports the page as clean. The guard that refuses the stream is
+not the defect: it refuses correctly and with a reason. The channel is what is
+cut, and it is cut in the same place for every decode failure on that path, not
+only for this one.
