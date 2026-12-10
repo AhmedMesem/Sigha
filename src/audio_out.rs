@@ -3,7 +3,7 @@ use crate::sniff;
 
 pub const NATIVE_OUT: &[&str] = &["wav", "flac", "aac", "m4a"];
 
-const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv", "ts", "avi"];
+const NATIVE_IN: &[&str] = &["wav", "flac", "mp3", "mp2", "ogg", "aac", "m4a", "m4b", "mp4", "m4v", "mkv", "mka", "webm", "flv", "ts", "avi"];
 
 pub fn convert(
     input: &str,
