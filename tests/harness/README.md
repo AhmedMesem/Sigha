@@ -93,7 +93,7 @@ second column is a claim: nobody found a second one, not that there is none.
 | icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | `ICC_MAX` at `:288`, asked before the inflate | the declared-size check at `:63`, which is the second question and not the one that stops a bomb | `tests/icc_profile_budget.rs` |
 | vp8l declared size | `src/webp/lossless.rs:37`, and again at `:72` | `read_pixels`'s `vec![0u32; w * height]`, `:417` | `:72`, the same check inside `stream` | `:37`, which picks the sentence and refuses nothing `:72` would not: with it out the file is still refused, by the sub-image wording | `tests/vp8l_declared_size_budget.rs` |
 | decoded pdf stream | `crates/sigha-formats/src/pdf.rs:1236` | the `inflate` of a `FlateDecode` stream | the inflate's own ceiling, `MAX_STREAM` sixty four megabytes at `:8`, through `check_limit` at `inflate.rs:471` | the same number asked again at `:1274`, after the buffer exists, which the Flate arm can never reach; it is the guard the ASCII85 arm leans on | `tests/pdf_flate_stream_budget.rs` |
-| ascii85 stream | `crates/sigha-formats/src/pdf.rs:1489` | the append, not before it | `:1274`, the same `MAX_STREAM` asked after every filter, once the buffer exists | `:1489` itself, which permits `MAX_STREAM + 4` for a stream that ends on the boundary and refuses nothing else the second check would not | `tests/pdf_ascii85_stream_budget.rs` |
+| ascii85 stream | `crates/sigha-formats/src/pdf.rs:1489` | each group, before it is appended | `:1489` itself, in front of the write since `67d4302` | `:1274`, the same `MAX_STREAM` after every filter, which is the second net now: with the in-loop checks out the stream is still refused there, so the counting allocator is what tells the two shapes apart | `tests/pdf_ascii85_stream_budget.rs` |
 
 A guard whose removal leaves the witness green is in the other doc,
 `docs/limits-that-do-not-limit.md`: it has a number and does not refuse.
@@ -154,7 +154,7 @@ the witness proved nothing.
 | `tests/icc_profile_budget.rs` | 619,200,001, and 1,022,300,160 measured with the ceiling back at a gigabyte | 140,898,304 | 4.4 | yes, and the green run moves the peak by nothing at all: the fixture is 3.9 MB and the ceiling stops the buffer at eight |
 | `tests/vp8l_declared_size_budget.rs` | 320,077,824 of pixels and another 320,077,824 of rgba, 573,067,264 measured | 140,959,744 | 2.3, 4.1 measured | yes, and the file is 28 bytes |
 | `tests/pdf_flate_stream_budget.rs` | 1,073,742,079, and 2,093,920,256 measured with the ceiling out | 141,160,448 | 79, 14.8 measured | yes, and the fixture costs nothing: 6.76 MB of deflate built under a peak that was already 141 MB |
-| `tests/pdf_ascii85_stream_budget.rs` | nothing: this is a correctness witness, the four bytes are the whole of it | 140,820,480, and the fixture costs 16,801,792 | - | not applicable, and the growth is expected: 100,708,352, because the ceiling is asked after the buffer exists |
+| `tests/pdf_ascii85_stream_budget.rs` | nothing by peak: the buffer is meant to reach the ceiling | 157,634,560 | - | not applicable, and the instrument is the counting allocator instead: the largest single allocation is 67,108,864 with the guard and 134,217,728 without it |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
 pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
@@ -270,8 +270,8 @@ from a copy before the next one and `git status` empty after each.
 | `tests/vp8l_declared_size_budget.rs` | both `MAX_PIXELS` checks, `src/webp/lossless.rs:37` and `:72` | decoded it: 16384 by 4884, 320,077,824 bytes of rgba, and the peak grew 573,067,264 |
 | `tests/vp8l_declared_size_budget.rs` | the header check at `:37` alone | still refused, by the identical check inside `stream`, so the witness reddened on the sentence rather than on the allocation |
 | `tests/pdf_flate_stream_budget.rs` | the ceiling on the Flate arm, `inflate::inflate(body, MAX_STREAM)` made `usize::MAX`, `pdf.rs:1236` | "the refusal reserved 2,093,920,256 bytes of a 1,073,742,079 byte stream before refusing", in 2.97 s |
-| `tests/pdf_ascii85_stream_budget.rs` | `decode_stream`'s own check, `if data.len() > MAX_STREAM`, `pdf.rs:1274` | "a stream of 67108868 bytes came back decoded past the 67108864 byte ceiling" |
-| `tests/pdf_ascii85_stream_budget.rs` | the in-loop check in `ascii_85`, `pdf.rs:1489` | stayed green: the stream is still refused, by `:1274` - so that guard does not decide |
+| `tests/pdf_ascii85_stream_budget.rs` | the three in-loop checks in `ascii_85`, `pdf.rs:1489` | "one allocation of 134217728 bytes, past the 67108864 byte ceiling the buffer should stop at" |
+| `tests/pdf_ascii85_stream_budget.rs` | `decode_stream`'s own check, `if data.len() > MAX_STREAM`, `pdf.rs:1274` | stayed green: the in-loop check refuses first now, so `:1274` is the second net and not the one that decides |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
