@@ -6,6 +6,7 @@
 //! that would overflow u128 is refused, never wrapped).
 //! Not trusted: everything else, including the proof search, which is the caller.
 
+pub mod divmod;
 pub mod kernel;
 pub mod machine;
 pub mod order;

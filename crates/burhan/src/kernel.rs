@@ -24,6 +24,11 @@ pub enum Prop {
     /// when some `k` makes `a + k = b`. There is no rule that assumes an
     /// inequality; `le_intro`/`le_elim` only read the equation behind it.
     Le(Expr, Expr, Expr),
+    /// `DivMod(a, k, q, r, w)` is `a = q*k + r` together with `r + w = k`:
+    /// division with its quotient, its remainder and the room left over, all
+    /// written down. Nothing is assumed about them; `divmod_intro` checks both
+    /// equations and the two eliminations give them back.
+    DivMod(Expr, Expr, Expr, Expr, Expr),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -105,6 +110,51 @@ pub fn le_elim(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `a = q*k + r` and `r + w = k`  |-  `a = q*k + r` with remainder `r` and
+/// room `w` under the divisor `k`.
+pub fn divmod_intro(
+    a: &Expr,
+    k: &Expr,
+    q: &Expr,
+    r: &Expr,
+    w: &Expr,
+    eq: &Thm,
+    lt: &Thm,
+) -> Result<Thm, Error> {
+    let want = Prop::Eq(a.clone(), (q.clone() * k.clone()) + r.clone());
+    if *eq.concl() != want {
+        return Err(Error::Mismatch("divmod_intro: the equation is not a = q*k + r"));
+    }
+    let want_lt = Prop::Eq(Expr::Succ(b(r)) + w.clone(), k.clone());
+    if *lt.concl() != want_lt {
+        return Err(Error::Mismatch("divmod_intro: the remainder does not fit under the divisor"));
+    }
+    Ok(mk(
+        merge(eq.hyps(), lt.hyps()),
+        Prop::DivMod(a.clone(), k.clone(), q.clone(), r.clone(), w.clone()),
+    ))
+}
+
+/// `a = q*k + r` from a division with remainder.
+pub fn divmod_eq(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::DivMod(a, k, q, r, _) => {
+            Ok(mk(t.hyps.clone(), Prop::Eq(a.clone(), (q.clone() * k.clone()) + r.clone())))
+        }
+        _ => Err(Error::Shape("divmod_eq needs a division with remainder")),
+    }
+}
+
+/// `r + w = k`, the remainder and the room it leaves, from a division.
+pub fn divmod_lt(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::DivMod(_, k, _, r, w) => {
+            Ok(mk(t.hyps.clone(), Prop::Eq(Expr::Succ(b(r)) + w.clone(), k.clone())))
+        }
+        _ => Err(Error::Shape("divmod_lt needs a division with remainder")),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -163,6 +213,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::Le(a, c, k) => {
             mentions_expr(a, name) || mentions_expr(c, name) || mentions_expr(k, name)
         }
+        Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| mentions_expr(e, name)),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -195,6 +246,13 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             subst_expr(a, name, with),
             subst_expr(c, name, with),
             subst_expr(k, name, with),
+        )),
+        Prop::DivMod(a, k, q, r, w) => Ok(Prop::DivMod(
+            subst_expr(a, name, with),
+            subst_expr(k, name, with),
+            subst_expr(q, name, with),
+            subst_expr(r, name, with),
+            subst_expr(w, name, with),
         )),
         Prop::All(x, body) => {
             if x == name {
