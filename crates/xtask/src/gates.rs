@@ -864,7 +864,7 @@ fn fuzz_step() -> i32 {
 /// adds it. A member missing here still builds, still passes review, and its
 /// tests never run in the gate at all: that has already happened four times in
 /// this tree, and each one was found after a merge rather than by CI.
-const TEST_SHARDS: [&str; 14] = [
+const TEST_SHARDS: [&str; 17] = [
     "sigha",
     "sigha-base",
     "sigha-codecs",
@@ -879,6 +879,9 @@ const TEST_SHARDS: [&str; 14] = [
     "harness",
     "sigha-inflate",
     "sigha-matrix-check",
+    "lawha",
+    "sigha-raster",
+    "sigha-kinds",
 ];
 
 /// The two corpus sweeps, measured rather than guessed: every test target of
