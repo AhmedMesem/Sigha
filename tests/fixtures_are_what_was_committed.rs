@@ -6,14 +6,19 @@
 //! a test measuring a file nobody committed, which is why the matrix-check's ogg
 //! row came back `unidentified` on Windows and `converted` here.
 //!
-//! `fixtures/SHA256SUMS` is the record. It is regenerated on purpose with
-//! `python3 - <<'PY'` over `fixtures/`, in the commit that changes a fixture.
+//! `fixtures/SHA256SUMS` is the record. It is regenerated on purpose, in the
+//! commit that changes a fixture, with the command the failure message prints.
 
 use sigha_base::hash::sha2::sha256;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "fixtures/SHA256SUMS";
+
+/// What to run when the record and the tree disagree. A failure that says only
+/// "this file changed" leaves the next person to edit the record by hand or turn
+/// the test off, so the message carries the command.
+const REGENERATE: &str = "regenerate the record with: find fixtures -type f ! -name SHA256SUMS | sort | xargs sha256sum > /tmp/SHA256SUMS && (echo '# The bytes of every fixture, so a checkout that rewrote one is caught'; echo '# rather than measured as a different file.'; cat /tmp/SHA256SUMS) > fixtures/SHA256SUMS";
 
 fn recorded() -> BTreeMap<PathBuf, String> {
     let text = std::fs::read_to_string(MANIFEST)
@@ -67,7 +72,7 @@ fn every_fixture_is_the_bytes_that_were_committed() {
     }
     assert!(
         changed.is_empty(),
-        "fixtures whose bytes are not the ones committed (a checkout that rewrote them, or a fixture changed without regenerating {MANIFEST}):\n{}",
+        "fixtures whose bytes are not the ones committed (a checkout that rewrote them, or a fixture changed without regenerating {MANIFEST}):\n{}\n\n{REGENERATE}",
         changed.join("\n")
     );
     assert!(missing.is_empty(), "fixtures in {MANIFEST} that are not here:\n{}", missing.join("\n"));
@@ -85,7 +90,7 @@ fn every_fixture_in_the_tree_is_in_the_record() {
         .collect();
     assert!(
         unrecorded.is_empty(),
-        "fixtures with no line in {MANIFEST} (add one, so the bytes are checked):\n{}",
+        "fixtures with no line in {MANIFEST} (add one, so the bytes are checked):\n{}\n\n{REGENERATE}",
         unrecorded.join("\n")
     );
 }
