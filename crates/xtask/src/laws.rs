@@ -87,6 +87,8 @@ pub struct LawResult {
     pub checked: usize,
     pub new: Vec<String>,
     pub dead: Vec<String>,
+    /// Entries that say no test drives them yet.
+    pub unwitnessed: usize,
 }
 
 impl LawResult {
@@ -801,7 +803,130 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Both lists for the tree under `root`.
-pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
+// ------------------------------------------------------------------ limits
+
+/// Names that read as a limit on a number, as opposed to a buffer size or a
+/// constant of the format being read.
+fn is_limit_name(n: &str) -> bool {
+    const MARK: [&str; 10] = ["MAX", "MIN", "CAP", "LIMIT", "BUDGET", "THRESH", "BOUND", "CEIL", "FLOOR", "CLAMP"];
+    MARK.iter().any(|m| n.contains(m))
+}
+
+/// Every numeric limit the shipped code decides a branch on, as
+/// `file|kind|expression`, with the line number left out on purpose: a limit
+/// does not stop being the same limit when the file above it grows a line.
+///
+/// Three shapes count, and only these three, because each one is a place where
+/// a number in the source is supposed to be able to fail:
+///
+/// - `checked`: a `checked_*` arithmetic call, whose `None` is the limit firing.
+/// - `cmp`: a comparison against a limit constant or against a number written
+///   into the expression.
+/// - `assert`: an `assert!`/`assert_eq!`/`assert_ne!` that compares.
+///
+/// Test modules, `tests/`, `examples/` and xtask itself are out of scope: the
+/// law is about the code that ships, and a test's own assertions are not limits
+/// on a user's input.
+pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
+    let mut names: Vec<String> = Vec::new();
+    for (_, src) in files {
+        let b = blank(src);
+        for line in b.lines() {
+            let t = line.trim();
+            if !t.starts_with("const ") && !t.starts_with("pub const ") {
+                continue;
+            }
+            let Some((head, _)) = t.split_once('=') else { continue };
+            let Some((_, rest)) = head.split_once("const ") else { continue };
+            let Some((name, ty)) = rest.split_once(':') else { continue };
+            let name = name.trim();
+            let ty = ty.trim();
+            if !is_limit_name(name) {
+                continue;
+            }
+            if !["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64"].contains(&ty) {
+                continue;
+            }
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names.dedup();
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        if rel.starts_with("examples/") {
+            continue;
+        }
+        let b = blank(src);
+        // A test module is the last thing in the file, and its assertions are
+        // about the code, not limits on it.
+        let body = match b.find("#[cfg(test)]") {
+            Some(i) => &b[..i],
+            None => &b[..],
+        };
+        for line in body.lines() {
+            let t: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            if t.is_empty() {
+                continue;
+            }
+            let kind = if t.contains("checked_mul(")
+                || t.contains("checked_add(")
+                || t.contains("checked_sub(")
+                || t.contains("checked_div(")
+                || t.contains("checked_shl(")
+                || t.contains("checked_neg(")
+            {
+                "checked"
+            } else if t.contains("assert!(") || t.contains("assert_eq!(") || t.contains("assert_ne!(") {
+                if !(t.contains(" > ") || t.contains(" >= ") || t.contains(" < ") || t.contains(" <= ") || t.contains("==")) {
+                    continue;
+                }
+                "assert"
+            } else if (t.contains(" > ") || t.contains(" >= ") || t.contains(" < ") || t.contains(" <= "))
+                && (names.iter().any(|n| t.contains(n.as_str())) || has_big_number(&t))
+            {
+                "cmp"
+            } else {
+                continue;
+            };
+            let label = format!("{}|{}|{}", rel, kind, t);
+            out.push(Site { file: rel.clone(), line: 0, label });
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A number written into the expression, of the size a limit is made of: three
+/// digits or more, or a digit group with an underscore. `2` and `8` are loop
+/// bounds and bit widths, not limits on a user's input.
+fn has_big_number(t: &str) -> bool {
+    let mut digits = 0;
+    let mut group_underscore = false;
+    let mut run = 0;
+    for c in t.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+            run += 1;
+        } else {
+            if c == '_' && run > 0 {
+                group_underscore = true;
+            }
+            if !c.is_ascii_digit() && !c.is_ascii_alphabetic() && c != '_' {
+                if digits >= 3 || (digits > 0 && group_underscore) {
+                    return true;
+                }
+                digits = 0;
+                group_underscore = false;
+            }
+            run = 0;
+        }
+    }
+    digits >= 3 || (digits > 0 && group_underscore)
+}
+
+pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -820,7 +945,8 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
     catchall.dedup();
     let halfmb = halfmb_sites(&files);
     let lzw = lzw_sites(&files);
-    (castwrite, catchall, halfmb, lzw)
+    let limits = limit_sites(&files);
+    (castwrite, catchall, halfmb, lzw, limits)
 }
 
 // ------------------------------------------------------------------ halfmb
@@ -1112,9 +1238,23 @@ fn read_list(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
-        .map(|l| l.trim().to_string())
+        .map(|l| l.split('\t').next().unwrap_or("").trim().to_string())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect()
+}
+
+/// The entries of a list that say, in the second column, that no test drives
+/// them yet. A limit nobody tried is not a mistake by itself - saying so is
+/// what the list is for - but the number belongs in the gate's output, so that
+/// it can only go down.
+fn unwitnessed(path: &Path) -> usize {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| l.split('\t').nth(1).map(|w| w.trim().starts_with("none:")).unwrap_or(true))
+        .count()
 }
 
 /// Check one list against the tree.
@@ -1176,7 +1316,7 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let mut dead: Vec<String> = old_keys.difference(&now_keys).cloned().collect();
     new.sort();
     dead.sort();
-    LawResult { name, checked: now.len(), new, dead }
+    LawResult { name, checked: now.len(), new, dead, unwitnessed: unwitnessed(path) }
 }
 
 /// The gate's view: check both lists and return the results, printing the
@@ -1216,13 +1356,14 @@ pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
 }
 
 pub fn check(root: &Path) -> Vec<LawResult> {
-    let (castwrite, catchall, halfmb, lzw) = extract(root);
+    let (castwrite, catchall, halfmb, lzw, limits) = extract(root);
     vec![
         check_one("castwrite", &castwrite, &root.join("gates/laws/castwrite.txt")),
         check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
         check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
         check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
+        check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
     ]
 }
 
@@ -1238,6 +1379,12 @@ pub fn report(results: &[LawResult]) -> bool {
         }
         for s in &r.dead {
             eprintln!("xtask gates: laws: gone   {s}");
+        }
+        if r.name == "limits" {
+            println!(
+                "xtask gates: [5c] limits: {} sites without a witness",
+                r.unwitnessed
+            );
         }
         if !r.ok() {
             ok = false;
@@ -1281,13 +1428,14 @@ pub fn run(args: &[String]) -> i32 {
         }
         i += 1;
     }
-    let (castwrite, catchall, halfmb, lzw) = extract(&root);
+    let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
     if let Some(which) = list {
         let sites = match which.as_str() {
             "castwrite" => &castwrite,
             "catchall" => &catchall,
             "halfmb" => &halfmb,
             "lzw" => &lzw,
+            "limits" => &limits,
             other => {
                 eprintln!("laws: no list named `{other}`");
                 eprintln!("laws: the lists are castwrite, catchall, halfmb, lzw");
