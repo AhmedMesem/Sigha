@@ -76,7 +76,12 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 /// Rules 3 and 5 in `CONTRIBUTING.md`: a commit names the checker that is not
-/// its author and the lane that owns the paths it touched. The range defaults to
+/// its author and the lane that owns the paths it touched.
+///
+/// The range is `origin/main..HEAD`, so a commit that was already on main
+/// before this check existed is not covered by it. Thirteen commits of the
+/// laws-limits landing predate it and carry no trailers; they are not a break,
+/// and rewriting main to add them is not allowed. The range defaults to
 /// what is ahead of the main this clone last fetched, which is the set of commits
 /// a handover is made of. Commits already on main are not checked, because the
 /// rules apply from the next patch and are not retrofitted.
