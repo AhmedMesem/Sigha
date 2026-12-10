@@ -347,6 +347,11 @@ pub fn report() -> Result<String, Error> {
     for t in TRUSTED {
         out.push_str(&format!("  {}\n", t));
     }
+    let bridge = crate::bridge::report();
+    out.push_str(&format!("bridge ({}):\n", bridge.len()));
+    for (name, claim) in &bridge {
+        out.push_str(&format!("  {}: {}\n", name, claim));
+    }
     let derived = derived()?;
     out.push_str(&format!("derived ({}):\n", derived.len()));
     for (name, t) in &derived {
