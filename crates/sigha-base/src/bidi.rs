@@ -165,8 +165,10 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
     // The stack is never empty. The frame below is the paragraph's own state: it
     // is pushed here, the unconditional pop further down is guarded by
     // `stack.len() >= 2`, and the other pops stop at an iso frame that was
-    // pushed above it. That is the rule the nine reads of `stack.last()` below
-    // each rely on, and it was written down nowhere. Naming the frame makes the
+    // pushed above it. That is the rule the reads below each rely on: seven of
+    // `stack.last()` and two of `seq.last()`, nine in all, counted with
+    // `git grep -c 'stack\.last()\.unwrap()' 02c61ec -- '*.rs'` and the same
+    // command for `seq`. It was written down nowhere. Naming the frame makes the
     // reads total instead of nine separate bets on the same unwritten habit.
     let base = St { level: para, ovr: None, iso: false };
     let mut stack: Vec<St> = Vec::with_capacity(MAX_DEPTH + 2);
