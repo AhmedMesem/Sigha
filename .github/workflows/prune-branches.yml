@@ -1,0 +1,57 @@
+name: prune-branches
+
+# Branches are pointers, not publications. A branch whose exact tree is already on main
+# has landed, whatever its commit says: the landing rebases, so the pointer is rewritten
+# and the branch is no longer an ancestor of main even though its content is. That is why
+# this compares the TREE and not ancestry, and it prints what it deletes so the run log is
+# the record.
+#
+# It never touches main, and never touches a branch with an open pull request.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: what this will look at
+        run: |
+          echo "repository: $GITHUB_REPOSITORY"
+          echo "run: $GITHUB_RUN_ID"
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: delete branches whose tree is already on main, and no open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          echo "branches before: $(git ls-remote --heads origin | wc -l)"
+          git log origin/main --format=%T | sort -u > /tmp/main-trees.txt
+          echo "distinct trees on main: $(wc -l < /tmp/main-trees.txt)"
+          gh pr list --state open --json headRefName --jq '.[].headRefName' | sort > /tmp/open-prs.txt
+          echo "open PR heads: $(wc -l < /tmp/open-prs.txt)"
+          deleted=0
+          for b in $(git ls-remote --heads origin | sed 's|.*refs/heads/||' | sort); do
+            if [ "$b" = "main" ]; then echo "keep main"; continue; fi
+            if grep -qx "$b" /tmp/open-prs.txt; then echo "keep $b: open pull request"; continue; fi
+            tree=$(git rev-parse "refs/remotes/origin/$b^{tree}")
+            if ! grep -qx "$tree" /tmp/main-trees.txt; then
+              echo "keep $b: tree $tree is not on main"
+              continue
+            fi
+            sha=$(git rev-parse "refs/remotes/origin/$b")
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$b"
+            echo "deleted $b at $sha, tree $tree, which main carries"
+            deleted=$((deleted+1))
+          done
+          echo "deleted this run: $deleted"
+          echo "branches after: $(git ls-remote --heads origin | wc -l)"
