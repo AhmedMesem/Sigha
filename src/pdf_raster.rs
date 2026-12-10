@@ -32,14 +32,14 @@ mod rprof {
     pub const IMAGE: usize = 3;
     pub const CLIP: usize = 4;
     pub const FILL: usize = 5;
-    const NAMES: [&str; 6] = ["parse", "tokenize", "text", "image", "clip", "fill"];
+    pub const NAMES: [&str; 6] = ["raster.parse", "raster.tokenize", "raster.text", "raster.image", "raster.clip", "raster.fill"];
 
     thread_local! {
         static NS: RefCell<[u64; 6]> = const { RefCell::new([0u64; 6]) };
     }
 
     pub fn on() -> bool {
-        std::env::var_os("SIGHA_PDF_RASTER_PROF").is_some()
+        std::env::var_os("SIGHA_PDF_RASTER_PROF").is_some() || crate::stageclock::on()
     }
 
     pub fn add(slot: usize, ns: u64) {
@@ -48,6 +48,18 @@ mod rprof {
 
     pub fn reset() {
         NS.with(|c| *c.borrow_mut() = [0u64; 6]);
+    }
+
+    /// The six slots as microseconds, for the stage clock.
+    pub fn slots_us() -> [u64; 6] {
+        NS.with(|c| {
+            let b = c.borrow();
+            let mut out = [0u64; 6];
+            for (i, v) in b.iter().enumerate() {
+                out[i] = v / 1000;
+            }
+            out
+        })
     }
 
     pub fn dump(label: &str) {
@@ -2251,10 +2263,16 @@ fn render_with<'a, 'd>(
     let res = page_resources(it.doc, raw);
     it.run(&content, &res, base)?;
     it.draw_annotations(raw, base);
+    if crate::stageclock::on() {
+        let us = rprof::slots_us();
+        for (i, name) in rprof::NAMES.iter().enumerate() {
+            crate::stageclock::note(name, us[i]);
+        }
+    }
     if rprof::on() {
         rprof::dump(path);
-        rprof::reset();
     }
+    rprof::reset();
     Ok((it.r, it.stats))
 }
 
