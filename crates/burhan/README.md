@@ -1,13 +1,16 @@
 # burhan 0.1.0
 
-A small proof kernel in Rust (std only, no dependencies, no Lean). It checks proof steps; it does not try sample values.
+A small proof kernel in Rust (std only, one dependency: `sigha-base`, whose `rgba_bytes` it certifies; no Lean). It checks proof steps; it does not try sample values.
 
 First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64::MAX, so the u64 function never overflows.
+
+Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w*h)*4 <= 320_000_000` (the budget `util::check_pixels` enforces), then every node of `sigha_base::pixels::rgba_bytes` stays inside u64, so the byte count of an RGBA8 raster is the true one and `None` happens exactly when it does not fit.
 
 ## Run
     cargo test --offline
     cargo run --offline --example prove_double
     cargo run --offline --example axioms      # the trusted list and what is derived
+    cargo run --offline --example prove_double
 
 ## Layout
 - src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one): the
