@@ -1,27 +1,46 @@
-# Decoded sizes measured with ffmpeg, one row per case the size guard is checked
-# on. Columns, tab separated:
+# Decoded sizes, one row per case the size guard is checked on. Columns, tab
+# separated:
 #
-#   pictures  width  height  unit  decoded_bytes  note
+#   pictures  width  height  unit  samples_bytes  allocated_bytes  note
 #
-# unit total: decoded_bytes is what ffmpeg wrote for exactly `pictures` frames of
-#   a raw yuv420p stream at that size.
-# unit per_picture: decoded_bytes is what ffmpeg wrote for one frame, and the
-#   case's total is pictures * decoded_bytes. It is per-picture only where the
-#   picture count at the boundary is too large to write out.
+# Two numbers, because a decoded picture has two sizes and only one of them is
+# the memory this build holds.
 #
-# None of these numbers was computed by any code in this tree: PROVENANCE beside
-# this file carries the commands and the tool version. ffmpeg writes
-# ceil(w/2) x ceil(h/2) chroma for an odd picture, which is why the odd rows are
-# here: they are the sizes the guard used to get wrong.
-43	3840	2160	total	534988800	4K, the last count that fits
-44	3840	2160	total	547430400	4K, the first that does not
-172	1920	1080	total	534988800	1080p, the last count that fits
-173	1920	1080	total	538099200	1080p, the first that does not
-1765	704	288	total	536785920	704x288, the last count that fits
-1766	704	288	total	537090048	704x288, the first that does not
-1159	641	481	total	536666837	641x481, odd both ways, the last count that fits
-1160	641	481	total	537129880	641x481, odd both ways, the first that does not
-172	1919	1080	total	534803040	1080p with an odd width, the last count that fits
-173	1919	1080	total	537912360	1080p with an odd width, the first that does not
-178956971	1	1	per_picture	3	1x1, one picture past the exact ceiling
-31580642	3	3	per_picture	17	3x3, one picture past the exact ceiling
+# samples_bytes is what ffmpeg writes for the pictures: w*h + 2*ceil(w/2)*ceil(h/2)
+#   a picture, measured to stdout from a raw yuv420p stream. This is the number
+#   the guard used to count, and it is short wherever the picture is not a whole
+#   number of macroblocks: 641x481 is 463,043 bytes of samples and 488,064 bytes
+#   allocated, and 1080p is 3,110,400 against 3,133,440.
+# allocated_bytes is what the decoder allocates for the same pictures:
+#   frame::allocation_bytes, 384 bytes a macroblock, measured against the planes
+#   Frame::new builds and against VmPeak of a process that decodes. This is the
+#   memory the ceiling is about, so this is the column the guard is checked on.
+#
+# unit total: the two columns are the whole case. unit per_picture: both are one
+#   picture's, and the case's total is pictures * the column. It is per-picture
+#   only where the picture count at the boundary is too large to write out.
+#
+# The rows where the two columns disagree on the verdict are the defect this
+# fixture did not catch: 172 pictures of 1080p were 534,988,800 bytes of samples
+# and are 538,951,680 bytes allocated, over the ceiling, and the guard accepted
+# them for as long as it counted samples.
+43	3840	2160	total	534988800	534988800	4K, the last count that fits
+44	3840	2160	total	547430400	547430400	4K, the first that does not
+171	1920	1080	total	531878400	535818240	1080p, the last count that fits once the allocation is counted
+172	1920	1080	total	534988800	538951680	1080p, the last count the samples count fit; allocated it is 2080768 bytes over the ceiling, and it is refused
+173	1920	1080	total	538099200	542085120	1080p, the first count that does not fit either way
+1765	704	288	total	536785920	536785920	704x288, the last count that fits
+1766	704	288	total	537090048	537090048	704x288, the first that does not
+1100	641	481	total	509347300	536870400	641x481, the last count that fits once the allocation is counted, and exactly the ceiling
+1101	641	481	total	509810343	537358464	641x481, the first that does not
+1159	641	481	total	536666837	565666176	641x481, the last count the samples count fit; allocated it is 28795776 bytes over the ceiling, and it is refused
+1160	641	481	total	537129880	566154240	641x481, the first count that does not fit either way
+171	1919	1080	total	531693720	535818240	1080p with an odd width, the last count that fits once the allocation is counted
+172	1919	1080	total	534803040	538951680	1080p with an odd width, the last count the samples count fit; allocated it is 2080768 bytes over the ceiling, and it is refused
+173	1919	1080	total	537912360	542085120	1080p with an odd width, the first count that does not fit either way
+1398101	1	1	per_picture	3	384	1x1, the last count that fits: a picture is one macroblock, 384 bytes
+1398102	1	1	per_picture	3	384	1x1, the first that does not
+178956971	1	1	per_picture	3	384	1x1, one picture past the exact ceiling the samples count drew, which was not the ceiling
+1398101	3	3	per_picture	17	384	3x3, the last count that fits: a picture is one macroblock, 384 bytes
+1398102	3	3	per_picture	17	384	3x3, the first that does not
+31580642	3	3	per_picture	17	384	3x3, one picture past the exact ceiling the samples count drew, which was not the ceiling

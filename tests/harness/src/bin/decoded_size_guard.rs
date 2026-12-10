@@ -6,18 +6,25 @@
 // prove the guard works, the guard has moved back behind the decode.
 //
 // The expected number is not computed here. Every row of
-// fixtures/decoded-size/decoded-size.tsv is a byte count ffmpeg wrote to stdout
-// for a raw yuv420p stream at that size and picture count, and PROVENANCE beside
-// that file carries the commands and the version. So a row says two things: the
-// guard must accept when the measured size is at or under the ceiling and refuse
-// when it is over, and the refusal must state the measured size as the bytes it
-// needs. This fails because the guard's answer is wrong, not because a copy of
-// its arithmetic went stale, and a wrong picture size in the guard is caught by
-// the number in the message even where the accept-or-refuse answer is unchanged.
+// fixtures/decoded-size/decoded-size.tsv carries two byte counts for that size
+// and picture count, and PROVENANCE beside that file carries the commands: the
+// samples ffmpeg wrote to stdout, and the allocation measured against the planes
+// the decoder builds and against VmPeak of a process that decodes. The guard is
+// checked on the allocation, because that is the memory the ceiling promises to
+// hold; the samples column stays in the fixture so the difference is on the
+// record. So a row says two things: the guard must accept when the allocated
+// size is at or under the ceiling and refuse when it is over, and the refusal
+// must state the allocated size as the bytes it needs. This fails because the
+// guard's answer is wrong, not because a copy of its arithmetic went stale, and
+// a wrong picture size in the guard is caught by the number in the message even
+// where the accept-or-refuse answer is unchanged.
 //
-// The odd dimensions are covered for the same reason: ffmpeg writes
-// ceil(w/2) x ceil(h/2) chroma for an odd picture, which is the size the guard
-// counts, and those are the rows the guard used to get wrong.
+// The odd dimensions are covered for the same reason: an odd picture's samples
+// are ceil(w/2) x ceil(h/2) chroma, and its allocation is whole macroblocks in
+// both directions, so those are the rows where the two columns are furthest
+// apart. A row whose samples fit and whose allocation does not is the defect
+// this fixture used to miss; it is reported and not counted as a failure,
+// because the guard refusing it is the correct answer.
 
 use std::path::PathBuf;
 
@@ -27,6 +34,7 @@ struct Case {
     pictures: usize,
     width: usize,
     height: usize,
+    samples: usize,
     bytes: usize,
     note: String,
 }
@@ -42,23 +50,30 @@ fn cases() -> Vec<Case> {
             continue;
         }
         let f: Vec<&str> = line.split('\t').collect();
-        assert_eq!(f.len(), 6, "{at}: a row has six fields and this one has {}", f.len());
+        assert_eq!(f.len(), 7, "{at}: a row has seven fields and this one has {}", f.len());
         let pictures: usize = f[0].parse().unwrap_or_else(|e| panic!("{at}: pictures: {e}"));
         let width: usize = f[1].parse().unwrap_or_else(|e| panic!("{at}: width: {e}"));
         let height: usize = f[2].parse().unwrap_or_else(|e| panic!("{at}: height: {e}"));
-        let measured: usize = f[4].parse().unwrap_or_else(|e| panic!("{at}: bytes: {e}"));
-        let bytes = match f[3] {
-            "total" => measured,
-            "per_picture" => pictures * measured,
+        let samples_measured: usize = f[4].parse().unwrap_or_else(|e| panic!("{at}: samples: {e}"));
+        let allocated_measured: usize =
+            f[5].parse().unwrap_or_else(|e| panic!("{at}: allocated: {e}"));
+        let (samples, bytes) = match f[3] {
+            "total" => (samples_measured, allocated_measured),
+            "per_picture" => (pictures * samples_measured, pictures * allocated_measured),
             other => panic!("{at}: unit {other} is neither total nor per_picture"),
         };
-        out.push(Case { pictures, width, height, bytes, note: f[5].to_string() });
+        assert!(
+            bytes >= samples,
+            "{at}: a picture cannot allocate fewer bytes than its samples: {samples} samples, \
+             {bytes} allocated"
+        );
+        out.push(Case { pictures, width, height, samples, bytes, note: f[6].to_string() });
     }
     // A fixture that lost rows would otherwise pass quietly, which is the
     // failure this whole file exists to avoid.
     assert!(
-        out.len() >= 12,
-        "the fixture holds {} cases and it had 12; a shrunken fixture fails here",
+        out.len() >= 20,
+        "the fixture holds {} cases and it had 20; a shrunken fixture fails here",
         out.len()
     );
     out
@@ -67,8 +82,17 @@ fn cases() -> Vec<Case> {
 fn main() {
     let mut failures = 0usize;
     let cases = cases();
+    let mut changed_verdict = 0usize;
     for c in &cases {
         let (pictures, width, height, bytes, note) = (c.pictures, c.width, c.height, c.bytes, &c.note);
+        if c.samples <= MAX_DECODED_BYTES && bytes > MAX_DECODED_BYTES {
+            changed_verdict += 1;
+            println!(
+                "{note}: {} bytes of samples fit the ceiling and {bytes} bytes allocated do not, so \
+                 the allocation is the answer and this row was a defect",
+                c.samples
+            );
+        }
         match decoded_size_guard(pictures, width, height) {
             Ok(()) => {
                 if bytes > MAX_DECODED_BYTES {
@@ -121,7 +145,8 @@ fn main() {
         }
     }
     println!(
-        "decoded_size_guard: {} cases measured outside this tree, {failures} failed",
+        "decoded_size_guard: {} cases, {changed_verdict} where the samples fit and the allocation \
+         does not, {failures} failed",
         cases.len()
     );
     if failures != 0 {
