@@ -184,7 +184,7 @@ fn decode_frame(d: &[u8], start: usize, si: &StreamInfo, nch: usize,
     let dst = &mut out[base..];
     if nc == 2 {
         let (l, r2) = (&chans[0], &chans[1]);
-        for (chunk, (a, b)) in dst.chunks_exact_mut(2).zip(l[..bs].iter().zip(r2[..bs].iter())) {
+        for (chunk, (a, b)) in dst.as_chunks_mut::<2>().0.iter_mut().zip(l[..bs].iter().zip(r2[..bs].iter())) {
             chunk[0] = *a as i32; chunk[1] = *b as i32;
         }
     } else {
