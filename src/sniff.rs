@@ -136,8 +136,20 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
     if b.len() >= 2 && b[0] == 0x0B && b[1] == 0x77 {
         return s("audio", "AC-3", "ac3");
     }
+    // The MPEG audio branch reads the frame header instead of the first two
+    // bytes. Three fields decide the answer and none of them is the sync: the
+    // layer says mp1, mp2 or mp3, and the bitrate and sample-rate indexes say
+    // whether this is a frame at all, because each of them has a value the
+    // standard defines as invalid and a run of filler bytes hits it.
     if b.starts_with(b"ID3") || (b.len() > 1 && b[0] == 0xFF && b[1] & 0xE0 == 0xE0 && !looks_utf16(b)) {
-        return s("audio", "MPEG audio", "mp3");
+        if let Some((format, ext)) = mpeg_audio_frame(b) {
+            return s("audio", format, ext);
+        }
+        // A tag this head cannot see past is still an MPEG audio file: the tag
+        // is the evidence, and refusing it would lose a file we used to open.
+        if b.starts_with(b"ID3") {
+            return s("audio", "MPEG audio", "mp3");
+        }
     }
     if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return s("video", "Matroska", "mkv");
@@ -508,6 +520,44 @@ fn refine_zip(path: &str) -> Option<Sniff> {
         return Some(Sniff { kind: "office", format: "zip (odf)", ext: "odt" });
     }
     Some(Sniff { kind: "office", format: "zip", ext: "zip" })
+}
+
+/// The layer of the first MPEG audio frame, named, with the size that layer is
+/// carried at.
+///
+/// A tagged file puts an ID3v2 tag in front of the frame, and the tag header
+/// gives its own length in four seven-bit bytes, so the frame is found by
+/// skipping it. The sync is fourteen bits; the two bits after the version are
+/// the layer; the two nibbles of the third byte are the bitrate and the
+/// sample-rate indexes, and `1111` and `11` are invalid in them. A file of
+/// filler bytes matches the sync and fails those fields, which is why the
+/// fields are read at all.
+fn mpeg_audio_frame(b: &[u8]) -> Option<(&'static str, &'static str)> {
+    let mut at = 0usize;
+    if b.starts_with(b"ID3") {
+        let tag = b.get(6..10)?;
+        if tag.iter().any(|byte| byte & 0x80 != 0) {
+            return None;
+        }
+        let size = (tag[0] as usize) << 21
+            | (tag[1] as usize) << 14
+            | (tag[2] as usize) << 7
+            | tag[3] as usize;
+        at = 10 + size;
+    }
+    let h = b.get(at..at + 4)?;
+    if h[0] != 0xFF || h[1] & 0xE0 != 0xE0 {
+        return None;
+    }
+    if h[2] >> 4 == 0b1111 || (h[2] >> 2) & 0b11 == 0b11 {
+        return None;
+    }
+    match (h[1] >> 1) & 0b11 {
+        0b11 => Some(("MPEG audio, layer I", "mp1")),
+        0b10 => Some(("MPEG audio, layer II", "mp2")),
+        0b01 => Some(("MPEG audio, layer III", "mp3")),
+        _ => None,
+    }
 }
 
 fn looks_utf16(b: &[u8]) -> bool {
