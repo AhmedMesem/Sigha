@@ -96,20 +96,36 @@ pub fn read_bytes(d: &[u8]) -> Result<AudioBuffer> {
     }
     if looks_like_ogg(d) { return ogg_audio(d); }
     if looks_like_mp3(d) {
-        // A Layer II file is decoded by the Layer II decoder. A Layer I file is
-        // MPEG audio this build does not decode, and it is refused by the layer
-        // it states rather than handed to a decoder that would hunt for its own
-        // sync word inside it.
-        match mpeg_audio_layer(d) {
-            Some(2) => return mp2::decode(d),
-            Some(1) => {
-                return err("mp3: this file's frames are MPEG audio Layer 1, and this build decodes \
-                           Layer III and Layer II; nothing was written")
-            }
-            _ => return mp3::decode(d),
-        }
+        return decode_mpeg_audio(d);
     }
     err("unrecognized audio format")
+}
+
+/// Decodes MPEG audio elementary stream bytes with the decoder their own frame
+/// headers name.
+///
+/// This is the only place in the module that chooses between the Layer III and
+/// Layer II decoders, and every route that reaches MPEG audio comes through it:
+/// a bare file, a transport stream, an AVI, an FLV, a Matroska track. What a
+/// container states about its sound is a claim, and it is not always right; the
+/// layer in the frame header is what decides. A Layer I file is refused by the
+/// layer it states rather than handed to a decoder that would hunt for its own
+/// sync word inside it.
+///
+/// One function rather than a match at each call site, on purpose. A note or a
+/// hook added to one route is exactly the shape that leaves another route
+/// calling a decoder directly, and a Layer II stream decoded as Layer III does
+/// not fail loudly - it fails with "no frames found" on a file that was fine.
+/// With the choice here, a route cannot bypass it without deleting the call.
+fn decode_mpeg_audio(d: &[u8]) -> Result<AudioBuffer> {
+    match mpeg_audio_layer(d) {
+        Some(2) => mp2::decode(d),
+        Some(1) => err(
+            "mp3: this file's frames are MPEG audio Layer 1, and this build decodes \
+             Layer III and Layer II; nothing was written",
+        ),
+        _ => mp3::decode(d),
+    }
 }
 fn looks_like_ogg(d: &[u8]) -> bool {
     d.len() >= 4 && &d[0..4] == b"OggS"
@@ -503,13 +519,17 @@ fn avi_source(d: &[u8]) -> Result<Box<dyn Source>> {
     // more correct than the ecosystem, so a file written by someone else sounds
     // the same in both. Do not "fix" this to trim where the reference does not.
     match a.format_tag {
-        0x0055 => {
+        // 0x0050 is MPEG audio Layer I or II and 0x0055 is Layer III. Both are
+        // MPEG audio, and both are decoded by the layer their frames state: a
+        // file whose tag and frames disagree is decoded as what it is instead of
+        // failing as what it claimed to be.
+        0x0050 | 0x0055 => {
             let mut all = Vec::new();
             for p in demux.packets.iter().filter(|p| p.stream == index) {
                 all.extend_from_slice(&p.data);
             }
             if all.is_empty() { return err("avi: the sound track carries no frames"); }
-            let b = mp3::decode(&all)?;
+            let b = decode_mpeg_audio(&all)?;
             let frames = b.frames();
             let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
                 .with_total_frames(frames as u64);
@@ -563,7 +583,7 @@ fn flv_source(d: &[u8]) -> Result<Box<dyn Source>> {
             if all.is_empty() {
                 return err("flv: the sound track carries no frames");
             }
-            let b = mp3::decode(&all)?;
+            let b = decode_mpeg_audio(&all)?;
             let n = b.frames();
             let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?
                 .with_total_frames(n as u64);
@@ -748,7 +768,7 @@ fn xiph_headers(cp: &[u8]) -> Result<Vec<Vec<u8>>> {
 fn mp3_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
     let bytes = track::first_track_bytes(d)?;
     let (skip, take) = track::first_track_edit(d)?;
-    let b = mp3::decode(&bytes)?;
+    let b = decode_mpeg_audio(&bytes)?;
     let nch = b.stream.channels().max(1) as usize;
     let mut s = int_samples(&b)?.to_vec();
     
@@ -775,7 +795,7 @@ fn mp3_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
 fn mp2_track_source(d: &[u8]) -> Result<Box<dyn Source>> {
     let bytes = track::first_track_bytes(d)?;
     let (skip, take) = track::first_track_edit(d)?;
-    let b = mp2::decode(&bytes)?;
+    let b = decode_mpeg_audio(&bytes)?;
     let nch = b.stream.channels().max(1) as usize;
     let mut s = int_samples(&b)?.to_vec();
     if skip > 0 {
@@ -1703,5 +1723,122 @@ mod fuzz_regressions_tests {
                 }
             }
         }
+    }
+}
+
+/// The layer decides the decoder, not the container.
+///
+/// Every route that reaches MPEG audio used to make its own choice: the bare
+/// file matched on the layer bits, and each container called the Layer III
+/// decoder because its own declaration said "MP3". That is a bypass waiting for
+/// a reason to be used - and one arrived: a note was added to one route and the
+/// Layer II stream on another came out as "mp3: no frames found", on a file
+/// that had decoded a minute earlier.
+///
+/// These tests pin the contract from the outside, through the routes a person
+/// actually opens, so the choice cannot move back out of the one function that
+/// makes it.
+#[cfg(test)]
+mod layer_dispatch_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+    use crate::media::container::avi::{Demux, Kind, Packet};
+
+    fn mp2_bytes() -> Vec<u8> {
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/reference.mp2");
+        std::fs::read(p).expect("the reference layer-two file the decoder tests use")
+    }
+
+    /// The reference file as the Layer II decoder reads it: the count every
+    /// route below has to reproduce, taken from the decoder rather than written
+    /// down, so a decoder that improves moves the expectation with it and a
+    /// route that changes decoder does not.
+    fn layer_two_samples() -> usize {
+        let b = mp2::decode(&mp2_bytes()).expect("the reference file is Layer II");
+        int_samples(&b).expect("the decoded block is integer").len()
+    }
+
+    /// An AVI whose sound is the reference file, under the tag given. The
+    /// writer takes a reader's own description of a file, so the tag can say
+    /// something the frames do not.
+    fn avi_with_tag(tag: u16, bytes: &[u8]) -> Vec<u8> {
+        let stream = crate::media::container::avi::Stream {
+            number: 0,
+            kind: Kind::Audio,
+            label: "mpeg",
+            handler: [0x50, 0, 0, 0],
+            time_base: (1, 25),
+            start: 0,
+            length: 1,
+            sample_rate: 44100,
+            block_align: 0,
+            bits: 0,
+            width: 0,
+            height: 0,
+            avg_bytes_per_sec: 16000,
+            compression: [0; 4],
+            format_tag: tag,
+            channels: 1,
+            config: Vec::new(),
+        };
+        let demux = Demux {
+            streams: vec![stream],
+            packets: vec![Packet { stream: 0, pts: 0, dts: 0, duration: None, key: true, data: bytes.to_vec() }],
+            skipped: Vec::new(),
+            frame_micros: 40_000,
+            width: 0,
+            height: 0,
+            indexed: true,
+            chunks: 1,
+            padding: 0,
+            containers: 1,
+        };
+        crate::media::container::avi_mux::write(&demux).expect("writes an avi").bytes
+    }
+
+    fn samples(mut s: Box<dyn Source>) -> Vec<i32> {
+        let mut out: Vec<i32> = Vec::new();
+        let mut buf: Vec<i32> = Vec::new();
+        loop {
+            let n = s.read_block(&mut buf, 4096).expect("it reads");
+            if n == 0 { break; }
+            out.extend_from_slice(&buf);
+        }
+        out
+    }
+
+    /// 0x0050 is MPEG audio Layer I or II. Before the dispatch was one function
+    /// this tag was not handled at all, so an AVI whose sound is Layer II was
+    /// refused; and the route that did handle MPEG audio called the Layer III
+    /// decoder, which is the bypass this pins shut.
+    #[test]
+    fn an_avi_whose_sound_is_layer_two_is_decoded_by_the_layer_two_decoder() {
+        let want = layer_two_samples();
+        let avi = avi_with_tag(0x0050, &mp2_bytes());
+        let got = samples(avi_source(&avi).expect("an AVI whose sound is MPEG audio decodes"));
+        assert_eq!(got.len(), want, "the AVI route must yield the Layer II decoder's own count");
+    }
+
+    /// The container is not the authority: the same Layer II frames under the
+    /// Layer III tag are still Layer II. A route that trusts the tag decodes
+    /// them as Layer III and fails with "no frames found", which is exactly the
+    /// failure that cost a night.
+    #[test]
+    fn layer_two_frames_under_a_layer_three_tag_are_still_layer_two() {
+        let want = layer_two_samples();
+        let avi = avi_with_tag(0x0055, &mp2_bytes());
+        let got = samples(avi_source(&avi).expect("the frames decide the decoder, not the tag"));
+        assert_eq!(got.len(), want, "a Layer III tag on Layer II frames must not change the decoder");
+    }
+
+    /// And the same bytes with nothing around them, so the bare route and the
+    /// container route are pinned to the same decoder by the same number.
+    #[test]
+    fn the_bare_route_and_the_container_route_agree_on_the_same_frames() {
+        let bare = read_bytes(&mp2_bytes()).expect("the bare file decodes");
+        let want = int_samples(&bare).expect("integer").len();
+        let avi = avi_with_tag(0x0050, &mp2_bytes());
+        let got = samples(avi_source(&avi).expect("the container route decodes"));
+        assert_eq!(got.len(), want, "one file, one decoder, whichever route opens it");
     }
 }
