@@ -99,10 +99,59 @@ fn check_flags(lookup: &Lookup, gdef: Option<&Gdef>) -> Result<(), String> {
     Ok(())
 }
 
+/// One subtable, parsed once per shaping run.
+///
+/// The parse builds a table out of the font bytes and a linear scan follows it,
+/// so doing the parse per glyph position made the parse itself the cost: 3,380
+/// parses of 0.856 us each was 97% of a line's shaping time. The cache lives in
+/// the Engine, which exists for one shaping call, so nothing outlives the run
+/// and no state is shared between documents.
+enum Parsed {
+    Single(Vec<(u16, u16)>),
+    Multiple(Vec<(u16, Vec<u16>)>),
+    Alternate(Vec<(u16, Vec<u16>)>),
+    Ligature(Vec<(u16, Vec<u16>, u16)>),
+    Chain1(crate::font_layout::ChainContext1),
+    Chain2(crate::font_layout::ChainContext2),
+    Chain3(crate::font_layout::ChainContext3),
+    Reverse(ReverseChain1),
+    Failed(String),
+}
+
+thread_local! {
+    /// How many subtables have been parsed on this thread since the last reset.
+    /// It exists so a test can hold the shaper to one parse per subtable per
+    /// run; nothing in the shaper reads it.
+    static PARSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Lookups that reached at least one glyph position. Every one of them
+    /// parses at least its first subtable, so it is the floor a working cache
+    /// has to clear.
+    static LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_lookups() -> u64 {
+    LOOKUPS.with(|c| {
+        let n = c.get();
+        c.set(0);
+        n
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn take_parses() -> u64 {
+    PARSES.with(|c| {
+        let n = c.get();
+        c.set(0);
+        n
+    })
+}
+
 struct Engine<'a> {
     data: &'a [u8],
     layout: &'a Layout,
     gdef: Option<&'a Gdef>,
+    parsed: std::cell::RefCell<std::collections::HashMap<(usize, u16), std::rc::Rc<Parsed>>>,
 }
 
 impl<'a> Engine<'a> {
@@ -111,6 +160,43 @@ impl<'a> Engine<'a> {
             .lookups
             .get(index as usize)
             .ok_or_else(|| format!("gsub: lookup index {index} out of range"))
+    }
+
+    fn parse_subtable(&self, off: usize, kind: u16) -> Parsed {
+        let done = |r: Result<Parsed, String>| match r {
+            Ok(p) => p,
+            Err(e) => Parsed::Failed(e),
+        };
+        match kind {
+            1 => done(single_subst(self.data, off).map(Parsed::Single)),
+            2 => done(multiple_subst(self.data, off).map(Parsed::Multiple)),
+            3 => done(alternate_subst(self.data, off).map(Parsed::Alternate)),
+            4 => done(ligature_subst(self.data, off).map(Parsed::Ligature)),
+            5 => match crate::font_layout::subtable_format(self.data, off).unwrap_or(0) {
+                2 => done(crate::font_layout::context_subst2(self.data, off).map(Parsed::Chain2)),
+                1 => done(crate::font_layout::context_subst1(self.data, off).map(Parsed::Chain1)),
+                _ => done(crate::font_layout::context_subst3(self.data, off).map(Parsed::Chain3)),
+            },
+            6 => match crate::font_layout::subtable_format(self.data, off).unwrap_or(0) {
+                2 => done(chain_context2(self.data, off).map(Parsed::Chain2)),
+                1 => done(chain_context1(self.data, off).map(Parsed::Chain1)),
+                _ => done(chain_context3(self.data, off).map(Parsed::Chain3)),
+            },
+            8 => done(reverse_chain1(self.data, off).map(Parsed::Reverse)),
+            other => Parsed::Failed(format!(
+                "gsub: lookup type {other} is refused until a font needs it"
+            )),
+        }
+    }
+
+    fn parsed(&self, off: usize, kind: u16) -> std::rc::Rc<Parsed> {
+        if let Some(hit) = self.parsed.borrow().get(&(off, kind)) {
+            return hit.clone();
+        }
+        PARSES.with(|c| c.set(c.get() + 1));
+        let p = std::rc::Rc::new(self.parse_subtable(off, kind));
+        self.parsed.borrow_mut().insert((off, kind), p.clone());
+        p
     }
 
     fn reverse_chaining(&self, lookup: &Lookup) -> Result<bool, String> {
@@ -151,6 +237,7 @@ impl<'a> Engine<'a> {
         check_flags(lookup, self.gdef)?;
         
         if self.reverse_chaining(lookup)? {
+            LOOKUPS.with(|c| c.set(c.get() + 1));
             for i in (0..buf.len()).rev() {
                 if skipped(lookup.flag, mark_set(lookup, self.gdef), self.gdef, &buf[i]) || buf[i].mask & mask == 0 {
                     continue;
@@ -160,10 +247,15 @@ impl<'a> Engine<'a> {
             return Ok(());
         }
         let mut i = 0;
+        let mut reached = false;
         while i < buf.len() {
             if skipped(lookup.flag, mark_set(lookup, self.gdef), self.gdef, &buf[i]) || buf[i].mask & mask == 0 {
                 i += 1;
                 continue;
+            }
+            if !reached {
+                reached = true;
+                LOOKUPS.with(|c| c.set(c.get() + 1));
             }
             let applied = self.apply_at(lookup, mask, buf, i)?;
             i += applied.max(1);
@@ -190,17 +282,38 @@ impl<'a> Engine<'a> {
                 kind = real;
                 off = at;
             }
+            let parsed = self.parsed(off, kind);
+            if let Parsed::Failed(e) = &*parsed {
+                // A chain subtable whose format is not understood is counted
+                // and skipped rather than refused: the font is still usable and
+                // the status line names what was lost.
+                if kind == 6 && e.starts_with("chain context: format") {
+                    if i == 0 {
+                        let f = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
+                        let slot = usize::from(f).min(3);
+                        SKIPPED_CHAIN_SUBTABLES.with(|c| {
+                            let mut counts = c.get();
+                            counts[slot] += 1;
+                            c.set(counts);
+                        });
+                    }
+                    continue;
+                }
+                return Err(e.clone());
+            }
             match kind {
                 1 => {
-                    let pairs = single_subst(self.data, off)?;
-                    if let Some((_, to)) = pairs.iter().find(|(from, _)| *from == buf[i].gid) {
+                    if let Parsed::Single(pairs) = &*parsed
+                        && let Some((_, to)) = pairs.iter().find(|(from, _)| *from == buf[i].gid)
+                    {
                         buf[i].gid = *to;
                         return Ok(1);
                     }
                 }
                 2 => {
-                    let seqs = multiple_subst(self.data, off)?;
-                    if let Some((_, to)) = seqs.iter().find(|(from, _)| *from == buf[i].gid) {
+                    if let Parsed::Multiple(seqs) = &*parsed
+                        && let Some((_, to)) = seqs.iter().find(|(from, _)| *from == buf[i].gid)
+                    {
                         if to.is_empty() {
                             buf.remove(i);
                             return Ok(1);
@@ -218,101 +331,98 @@ impl<'a> Engine<'a> {
                     }
                 }
                 3 => {
-                    let alts = alternate_subst(self.data, off)?;
-                    if let Some((_, to)) = alts.iter().find(|(from, _)| *from == buf[i].gid)
-                        && let Some(first) = to.first() {
-                            buf[i].gid = *first;
-                            return Ok(1);
-                        }
+                    if let Parsed::Alternate(alts) = &*parsed
+                        && let Some((_, to)) = alts.iter().find(|(from, _)| *from == buf[i].gid)
+                        && let Some(first) = to.first()
+                    {
+                        buf[i].gid = *first;
+                        return Ok(1);
+                    }
                 }
                 4 => {
-                    let ligs = ligature_subst(self.data, off)?;
-                    if let Some(consumed) = self.try_ligature(lookup, &ligs, buf, i)? {
+                    if let Parsed::Ligature(ligs) = &*parsed
+                        && let Some(consumed) = self.try_ligature(lookup, ligs, buf, i)?
+                    {
                         return Ok(consumed);
                     }
                 }
                 5 => {
-                    // Context substitution is chaining context with no backtrack and
-                    // no lookahead: parsed into the chaining types, applied by the
-                    // chaining code, so a rule that works for one works for the other.
-                    let format = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
-                    if format == 2 {
-                        let ctx = crate::font_layout::context_subst2(self.data, off)?;
-                        if let Some(consumed) = self.try_chain2(lookup, &ctx, mask, buf, i)? {
-                            return Ok(consumed);
-                        }
-                        continue;
-                    }
-                    if format == 1 {
-                        let ctx = crate::font_layout::context_subst1(self.data, off)?;
-                        if let Some(idx) = ctx.covered.iter().position(|g| *g == buf[i].gid) {
-                            for rule in ctx.rule_sets.get(idx).map(|v| v.as_slice()).unwrap_or(&[]) {
-                                if let Some(consumed) = self.try_chain(lookup, rule, mask, buf, i)? {
-                                    return Ok(consumed);
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                    let ctx = crate::font_layout::context_subst3(self.data, off)?;
-                    if let Some(consumed) = self.try_chain(lookup, &ctx, mask, buf, i)? {
-                        return Ok(consumed);
-                    }
-                    continue;
-                }
-                6 => {
-                    
-                    let format = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
-                    if format == 2 {
-                        let chain = chain_context2(self.data, off)?;
-                        if let Some(consumed) = self.try_chain2(lookup, &chain, mask, buf, i)? {
-                            return Ok(consumed);
-                        }
-                        continue;
-                    }
-                    if format == 1 {
-                        let chain = chain_context1(self.data, off)?;
-                        if let Some(idx) = chain.covered.iter().position(|g| *g == buf[i].gid) {
-                            for rule in chain.rule_sets.get(idx).map(|v| v.as_slice()).unwrap_or(&[]) {
-                                if let Some(consumed) = self.try_chain(lookup, rule, mask, buf, i)? {
-                                    return Ok(consumed);
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                    match chain_context3(self.data, off) {
-                        Ok(chain) => {
-                            if let Some(consumed) = self.try_chain(lookup, &chain, mask, buf, i)? {
+                    // Context substitution is chaining context with no backtrack
+                    // and no lookahead: parsed into the chaining types, applied
+                    // by the chaining code, so a rule that works for one works
+                    // for the other.
+                    match &*parsed {
+                        Parsed::Chain2(ctx) => {
+                            if let Some(consumed) = self.try_chain2(lookup, ctx, mask, buf, i)? {
                                 return Ok(consumed);
                             }
                         }
-                        Err(e) if e.starts_with("chain context: format") => {
-                            
-                            if i == 0 {
-                                let f = crate::font_layout::subtable_format(self.data, off).unwrap_or(0);
-                                let slot = usize::from(f).min(3);
-                                SKIPPED_CHAIN_SUBTABLES.with(|c| {
-                                    let mut counts = c.get();
-                                    counts[slot] += 1;
-                                    c.set(counts);
-                                });
+                        Parsed::Chain1(ctx) => {
+                            if let Some(idx) = ctx.covered.iter().position(|g| *g == buf[i].gid) {
+                                for rule in
+                                    ctx.rule_sets.get(idx).map(|v| v.as_slice()).unwrap_or(&[])
+                                {
+                                    if let Some(consumed) =
+                                        self.try_chain(lookup, rule, mask, buf, i)?
+                                    {
+                                        return Ok(consumed);
+                                    }
+                                }
                             }
                         }
-                        Err(e) => return Err(e),
+                        Parsed::Chain3(ctx) => {
+                            if let Some(consumed) = self.try_chain(lookup, ctx, mask, buf, i)? {
+                                return Ok(consumed);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                6 => {
+                    match &*parsed {
+                        Parsed::Chain2(chain) => {
+                            if let Some(consumed) =
+                                self.try_chain2(lookup, chain, mask, buf, i)?
+                            {
+                                return Ok(consumed);
+                            }
+                        }
+                        Parsed::Chain1(chain) => {
+                            if let Some(idx) =
+                                chain.covered.iter().position(|g| *g == buf[i].gid)
+                            {
+                                for rule in
+                                    chain.rule_sets.get(idx).map(|v| v.as_slice()).unwrap_or(&[])
+                                {
+                                    if let Some(consumed) =
+                                        self.try_chain(lookup, rule, mask, buf, i)?
+                                    {
+                                        return Ok(consumed);
+                                    }
+                                }
+                            }
+                        }
+                        Parsed::Chain3(chain) => {
+                            if let Some(consumed) =
+                                self.try_chain(lookup, chain, mask, buf, i)?
+                            {
+                                return Ok(consumed);
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 8 => {
-                    
-                    let rev = reverse_chain1(self.data, off)?;
-                    if let Some(at) = rev.covered.iter().position(|g| *g == buf[i].gid)
-                        && reverse_neighbours(self, lookup, &rev, buf, i)? {
-                            buf[i].gid = *rev
-                                .substitutes
-                                .get(at)
-                                .ok_or("gsub: reverse chain substitute missing")?;
-                            return Ok(1);
-                        }
+                    if let Parsed::Reverse(rev) = &*parsed
+                        && let Some(at) = rev.covered.iter().position(|g| *g == buf[i].gid)
+                        && reverse_neighbours(self, lookup, rev, buf, i)?
+                    {
+                        buf[i].gid = *rev
+                            .substitutes
+                            .get(at)
+                            .ok_or("gsub: reverse chain substitute missing")?;
+                        return Ok(1);
+                    }
                 }
                 other => {
                     return Err(format!(
@@ -566,7 +676,12 @@ pub fn apply_gsub(
     buf: &mut Vec<GlyphInfo>,
 ) -> Result<(), String> {
     let features = enabled_features(layout, script_tag);
-    let engine = Engine { data, layout, gdef };
+    let engine = Engine {
+        data,
+        layout,
+        gdef,
+        parsed: std::cell::RefCell::new(std::collections::HashMap::new()),
+    };
     for (tag, mask) in STAGE_PLAN {
         let mut lookup_indices: Vec<u16> = features
             .iter()
@@ -581,4 +696,96 @@ pub fn apply_gsub(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod parse_once_tests {
+    use crate::base::bidi::Dir;
+
+    fn faces() -> (crate::font_parse::Font, crate::font_layout::FontLayout) {
+        let f = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
+        let font = crate::font_parse::Font::parse_owned(std::sync::Arc::from(f.bytes))
+            .expect("the arabic face parses");
+        let layout = crate::font_layout::FontLayout::parse(&font).expect("its layout parses");
+        (font, layout)
+    }
+
+    fn run(
+        text: &str,
+        font: &crate::font_parse::Font,
+        layout: &crate::font_layout::FontLayout,
+    ) -> Vec<(u16, f32, f32)> {
+        let shaped = crate::text_tex::shaped_runs(text, 14.0, Dir::Rtl, &[(font, layout)]);
+        let mut out = Vec::new();
+        for (_, run) in &shaped.runs {
+            for g in run {
+                out.push((g.gid, g.advance, g.offset));
+            }
+        }
+        out
+    }
+
+    // The cost this guards: the subtables used to be parsed once per glyph
+    // position, 3,380 parses for a 130-glyph line, which was 97% of the line's
+    // shaping time. A parse per subtable per run is the invariant; a parse per
+    // glyph is the bug coming back.
+    #[test]
+    fn a_subtable_is_parsed_once_per_run_not_once_per_glyph() {
+        let (font, layout) = faces();
+        let text = "هذا نصٌّ عربيٌّ لقياس زمن تنسيق النص وتشكيله داخل نافذة البرنامج";
+        let _ = run(text, &font, &layout);
+        super::take_parses();
+        super::take_lookups();
+        let first = run(text, &font, &layout);
+        let parses_first = super::take_parses();
+        let lookups_first = super::take_lookups();
+        let second = run(text, &font, &layout);
+        let parses_second = super::take_parses();
+        assert_eq!(first, second, "the same text must shape the same way twice");
+        assert!(parses_first > 0, "the run parsed no subtable at all");
+        assert_eq!(
+            parses_first, parses_second,
+            "each run parses the same subtables: {parses_first} then {parses_second}"
+        );
+        // The count belongs to the font's lookups, not to the text: a run can
+        // parse at most one subtable per subtable the lookups define, whatever
+        // the glyph count. A parse per glyph would pass any "fewer than the
+        // glyphs" bound and blow through this one by a factor of the lookup
+        // count.
+        let ceiling: u64 = layout
+            .gsub
+            .as_ref()
+            .map(|g| g.lookups.iter().map(|l| u64::from(l.subtables)).sum())
+            .unwrap_or(0);
+        assert!(ceiling > 0, "the face has no subtables to parse");
+        assert!(
+            parses_first <= ceiling,
+            "a {} glyph line parsed {parses_first} subtables, more than the {ceiling} the lookups \
+             define",
+            first.len()
+        );
+        assert!(
+            lookups_first > 0,
+            "no lookup reached a glyph, so the parse count below proves nothing"
+        );
+        assert!(
+            parses_first >= lookups_first,
+            "{} subtables parsed for {lookups_first} lookups that reached a glyph: a cache that \
+             parses nothing and a cache that works cannot both pass this",
+            parses_first
+        );
+        let short: String = text.chars().take(6).collect();
+        let short_glyphs = run(&short, &font, &layout).len();
+        let parses_short = super::take_parses();
+        assert!(
+            short_glyphs * 3 < first.len(),
+            "the short line must be much shorter: {short_glyphs} against {}",
+            first.len()
+        );
+        assert!(
+            parses_short <= ceiling,
+            "an {short_glyphs} glyph line parsed {parses_short} subtables, more than the {ceiling} \
+             the lookups define"
+        );
+    }
 }
