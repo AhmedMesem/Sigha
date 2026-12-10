@@ -28,7 +28,7 @@ pub fn quantize(x: &[f32]) -> Vec<Q4Block> {
         x.len()
     );
     let mut out = Vec::with_capacity(x.len() / Q4_BLOCK);
-    for blk in x.chunks_exact(Q4_BLOCK) {
+    for blk in x.as_chunks::<Q4_BLOCK>().0 {
         let mut amax = 0.0f32;
         for &v in blk {
             amax = amax.max(v.abs());
@@ -248,7 +248,7 @@ pub fn quantize_x_into(x: &[f32], out: &mut XQ8) {
 }
 
 fn quantize_x_scalar(x: &[f32], out: &mut XQ8) {
-    for (bi, blk) in x.chunks_exact(Q4_BLOCK).enumerate() {
+    for (bi, blk) in x.as_chunks::<Q4_BLOCK>().0.iter().enumerate() {
         let mut amax = 0.0f32;
         for &v in blk {
             amax = amax.max(v.abs());
@@ -272,7 +272,7 @@ unsafe fn quantize_x_avx2(x: &[f32], out: &mut XQ8) { unsafe {
     let half = _mm256_set1_ps(0.5);
     let lo_c = _mm256_set1_ps(-127.0);
     let hi_c = _mm256_set1_ps(127.0);
-    for (bi, blk) in x.chunks_exact(Q4_BLOCK).enumerate() {
+    for (bi, blk) in x.as_chunks::<Q4_BLOCK>().0.iter().enumerate() {
         let v0 = _mm256_loadu_ps(blk.as_ptr());
         let v1 = _mm256_loadu_ps(blk.as_ptr().add(8));
         let v2 = _mm256_loadu_ps(blk.as_ptr().add(16));

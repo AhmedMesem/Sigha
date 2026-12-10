@@ -94,14 +94,14 @@ pub fn rmsnorm_into(x: &[f32], w: &[f32], eps: f32, out: &mut [f32]) {
     let mut s1 = 0.0f64;
     let mut s2 = 0.0f64;
     let mut s3 = 0.0f64;
-    let mut ch = x.chunks_exact(4);
-    for c in &mut ch {
+    let (ch, rem) = x.as_chunks::<4>();
+    for c in ch {
         s0 += (c[0] as f64) * (c[0] as f64);
         s1 += (c[1] as f64) * (c[1] as f64);
         s2 += (c[2] as f64) * (c[2] as f64);
         s3 += (c[3] as f64) * (c[3] as f64);
     }
-    for &v in ch.remainder() {
+    for &v in rem {
         s0 += (v as f64) * (v as f64);
     }
     let ss = (s0 + s1) + (s2 + s3);
@@ -448,10 +448,12 @@ fn load_f32_vec(g: &mut Gguf, name: &str) -> Result<Vec<f32>, String> {
     let raw = g.read_raw(name)?;
     match info.ty {
         gguf::GGML_TYPE_F32 => Ok(raw
-            .chunks_exact(4)
-            .map(|b| f32::from_bits(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_bits(u32::from_le_bytes(*b)))
             .collect()),
-        gguf::GGML_TYPE_F16 => Ok(raw.chunks_exact(2).map(crate::ocr::f16::f16_from_le).collect()),
+        gguf::GGML_TYPE_F16 => Ok(raw.as_chunks::<2>().0.iter().map(|b| crate::ocr::f16::f16_from_le(b)).collect()),
         other => Err(format!("gguf: tensor {name} has type {} but a norm/bias needs F32/F16", gguf::type_name(other))),
     }
 }
