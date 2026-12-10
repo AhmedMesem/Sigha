@@ -11,3 +11,4 @@ fixtures/audio/vorbis.reference.flac binary
 # The fallback witness's input: a High-profile MP4 this build refuses, copied
 # byte for byte by the tool stand-in in tests/fallback_output_reopens.rs.
 fixtures/h264/refused_high.mp4 binary
+fixtures/h264/p8x8_partition_neighbour.264 binary
