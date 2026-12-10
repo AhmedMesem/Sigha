@@ -159,7 +159,7 @@ own asks the owner, and the night's order is written down before the work starts
 The lane goes in a trailer, the same way the checker does in rule 3:
 
 ```
-Lane: formats lane
+Lane: formats
 ```
 
 - Followed: the commit carries `Lane:` naming the lane that owns the paths it
