@@ -284,6 +284,12 @@ impl VideoSource {
 }
 
 fn check_vol(vol: &Vol) -> Result<(), OpenError> {
+    // Refused at open, from the header, so a file that declares a picture this
+    // build will not hold is never decoded at all: the caller falls back to the
+    // external tool instead of watching the first frame allocate 96 MiB.
+    if let Err(m) = super::source::picture_guard(vol.width, vol.height) {
+        return Err(OpenError::NotOurs(m));
+    }
     if vol.interlaced {
         return Err(OpenError::NotOurs(
             "the stream is interlaced, and this decoder does not select the coefficient scan per \
