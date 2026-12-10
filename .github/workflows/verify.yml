@@ -22,7 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     steps:
+      # A full history, not the depth-1 default: the gate runs the xtask tests, and
+      # tests/claims.rs reads the commits behind HEAD to prove that what the claims
+      # test asserts is still true of the history it names. On a shallow clone that
+      # test fails by design, so the default would turn a real check into a red that
+      # needs a conversation to explain. landing.yml sets the same value in two places.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: toolchain
         run: |
