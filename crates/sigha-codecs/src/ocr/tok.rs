@@ -383,8 +383,8 @@ impl Tokenizer {
     pub fn decode(&self, ids: &[u32]) -> String {
         let table = byte_to_char_table();
         let mut inv: HashMap<char, u8> = HashMap::with_capacity(256);
-        for b in 0..256usize {
-            inv.insert(table[b], b as u8);
+        for (b, &ch) in table.iter().enumerate().take(256) {
+            inv.insert(ch, b as u8);
         }
         let mut bytes = Vec::new();
         for &id in ids {
@@ -406,8 +406,8 @@ impl Tokenizer {
     pub fn decode_into(&self, id: u32, out: &mut Vec<u8>) {
         let table = byte_to_char_table();
         let mut inv: HashMap<char, u8> = HashMap::with_capacity(256);
-        for b in 0..256usize {
-            inv.insert(table[b], b as u8);
+        for (b, &ch) in table.iter().enumerate().take(256) {
+            inv.insert(ch, b as u8);
         }
         if let Some(t) = self.tokens.get(id as usize) {
             for c in t.chars() {

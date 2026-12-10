@@ -440,14 +440,14 @@ impl QTensor {
 
     pub fn matvec_st(&self, x: &[f32], out: &mut [f32]) {
         if let QTensor::Q4K { .. } = self {
-            for r in 0..self.rows() {
-                out[r] = self.row_dot(r, x);
+            for (r, slot) in out.iter_mut().enumerate().take(self.rows()) {
+                *slot = self.row_dot(r, x);
             }
             return;
         }
         assert_eq!(out.len(), self.rows(), "matvec: out length must equal rows");
-        for r in 0..out.len() {
-            out[r] = self.row_dot(r, x);
+        for (r, slot) in out.iter_mut().enumerate() {
+            *slot = self.row_dot(r, x);
         }
     }
 

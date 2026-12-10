@@ -133,14 +133,14 @@ fn precompute_weights(in_size: usize, out_size: usize) -> (Vec<(i32, i32)>, Vec<
         let mut ww = 0.0f64;
         let row = &mut weights[xx * ksize..(xx + 1) * ksize];
         let mut fw = vec![0.0f64; ksize];
-        for x in 0..xcnt as usize {
+        for (x, slot) in fw.iter_mut().enumerate().take(xcnt as usize) {
             let w = bicubic_filter(((x as i32 + xmin) as f64 - center + 0.5) * ss);
-            fw[x] = w;
+            *slot = w;
             ww += w;
         }
         if ww != 0.0 {
-            for x in 0..xcnt as usize {
-                fw[x] /= ww;
+            for slot in fw.iter_mut().take(xcnt as usize) {
+                *slot /= ww;
             }
         }
         
