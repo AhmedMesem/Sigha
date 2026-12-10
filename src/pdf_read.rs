@@ -105,6 +105,34 @@ fn drawn_note(s: &crate::pdf_raster::Stats) -> Option<String> {
     if !s.text_refusals.is_empty() {
         notes.push(format!("text not drawn: {}", counted(&s.text_refusals)));
     }
+    // Operators the renderer did not honour, minus the ones that cannot change a
+    // pixel (marked-content markers, the interpolation flag): an operator that
+    // cannot change the page is not a loss and saying it would teach a person to
+    // skip the note.
+    let risky: Vec<(String, usize)> = s
+        .ignored_ops
+        .iter()
+        .filter(|(op, _)| crate::pdf_raster::op_can_change_pixels(op))
+        .cloned()
+        .collect();
+    if !risky.is_empty() {
+        notes.push(format!("operator not drawn: {}", counted(&risky)));
+    }
+    if !s.colour_refused.is_empty() {
+        notes.push(format!("colour not drawn: {}", counted(&s.colour_refused)));
+    }
+    if !s.shading_refusals.is_empty() {
+        notes.push(format!("shading not drawn: {}", counted(&s.shading_refusals)));
+    }
+    if !s.type3_glyph_refusals.is_empty() {
+        notes.push(format!("Type 3 glyph not drawn: {}", counted(&s.type3_glyph_refusals)));
+    }
+    if s.annotation_streams_refused > 0 {
+        notes.push(format!(
+            "an annotation's picture was not drawn: {} stream(s) refused",
+            s.annotation_streams_refused
+        ));
+    }
     if s.defaulted_media_box {
         notes.push("no /MediaBox: drawn at the default page size".to_string());
     }
