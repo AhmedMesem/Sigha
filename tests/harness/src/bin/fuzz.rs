@@ -444,6 +444,22 @@ fn r_mpegts(d: &[u8], _: &str) {
     }
 }
 
+/// The FLV reader: the tags that carry an H.264 access unit and an AAC frame,
+/// and the configuration a stream states for itself. No reader reached this
+/// file, so no case had ever given it a tag whose length disagreed with the tag
+/// behind it, which is the shape a download that stopped part way leaves.
+fn r_flv(d: &[u8], _: &str) {
+    use fileconv::codecs::media::container::flv;
+    let _ = flv::detect(d);
+    let Ok(demux) = flv::read(d) else { return };
+    // The configuration each stream states, read again the way the audio reader
+    // reads it: the rate and the channel count come out of those bytes, so a
+    // tag that lies about them is the case worth having.
+    for stream in &demux.streams {
+        let _ = flv::asc_rate_channels(&stream.config);
+    }
+}
+
 /// The parsers behind `--get`: a URL, an international host name, and the two
 /// playlist formats a stream is described by. All text a server chose.
 fn r_net(d: &[u8], _: &str) {
@@ -599,6 +615,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "video", family: "video", cases: 150, run: Run::Bytes(r_video), seeds: video_seeds() },
         Reader { name: "mpeg4", family: "video", cases: 150, run: Run::Bytes(r_mpeg4), seeds: mpeg4_seeds() },
         Reader { name: "mpegts", family: "media", cases: 150, run: Run::Bytes(r_mpegts), seeds: mpegts_seeds() },
+        Reader { name: "flv", family: "media", cases: 150, run: Run::Bytes(r_flv), seeds: flv_seeds() },
         Reader { name: "net", family: "net", cases: 200, run: Run::Bytes(r_net), seeds: net_seeds() },
         Reader { name: "model", family: "ocr", cases: 120, run: Run::File(r_model), seeds: model_seeds() },
         Reader { name: "mesh3d", family: "mesh", cases: 150, run: Run::Bytes(r_mesh3d), seeds: mesh3d_seeds() },
@@ -858,6 +875,53 @@ fn mpegts_seeds() -> Vec<Seed> {
     vec![
         Seed { name: "one-program.ts".into(), ext: "ts", bytes: video },
         Seed { name: "audio-adts.ts".into(), ext: "ts", bytes: audio },
+    ]
+}
+
+/// One FLV tag: its type, the body, and the size of the tag before it, which is
+/// the field a file that stopped part way through leaves half written.
+fn flv_tag(kind: u8, body: &[u8]) -> Vec<u8> {
+    let mut v = vec![kind];
+    let n = body.len() as u32;
+    v.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]);
+    v.extend_from_slice(&[0, 0, 0, 0]);
+    v.extend_from_slice(&[0, 0, 0]);
+    v.extend_from_slice(body);
+    v.extend_from_slice(&(11 + n).to_be_bytes());
+    v
+}
+
+fn flv_seeds() -> Vec<Seed> {
+    // An AVC configuration record, the same one the video seeds use.
+    let mut avcc = vec![1u8, 0x42, 0xC0, 0x1E, 0xFF, 0xE1, 0x00, 0x08];
+    avcc.extend_from_slice(&[0x67, 0x42, 0xC0, 0x1E, 0xDA, 0x02, 0x80, 0xF6]);
+    avcc.extend_from_slice(&[0x01, 0x00, 0x04, 0x68, 0xCE, 0x3C, 0x80]);
+
+    let mut header = vec![b'F', b'L', b'V', 1, 0x05];
+    header.extend_from_slice(&9u32.to_be_bytes());
+    header.extend_from_slice(&0u32.to_be_bytes());
+
+    // A key frame that states the configuration, then one that carries an
+    // access unit: 0x17 is frame type 1 (key) and codec 7 (AVC).
+    let mut seq = vec![0x17, 0x00, 0x00, 0x00, 0x00];
+    seq.extend_from_slice(&avcc);
+    let mut nalu = vec![0x17, 0x01, 0x00, 0x00, 0x00];
+    nalu.extend_from_slice(&[0x00, 0x00, 0x01, 0x09, 0xF0]);
+    // 0xAF is sound format 10 (AAC) at 44 kHz, 16 bit, stereo.
+    let audio_seq = vec![0xAF, 0x00, 0x12, 0x10];
+    let mut audio_raw = vec![0xAF, 0x01];
+    audio_raw.extend_from_slice(&[0xFF, 0xF1, 0x50, 0x80, 0x01, 0x1F, 0xFC, 0x00]);
+
+    let mut full = header.clone();
+    for (kind, body) in [(9u8, &seq), (9, &nalu), (8, &audio_seq), (8, &audio_raw)] {
+        full.extend_from_slice(&flv_tag(kind, body));
+    }
+
+    vec![
+        Seed { name: "avc-aac.flv".into(), ext: "flv", bytes: full },
+        // The header and one tag: the shortest file the reader takes, so a
+        // mutation of the header is not also a mutation of a tag grid.
+        Seed { name: "one-tag.flv".into(), ext: "flv", bytes: [header, flv_tag(9, &seq)].concat() },
     ]
 }
 
