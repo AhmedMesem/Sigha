@@ -1,6 +1,10 @@
 use std::path::Path;
 use std::process::Command;
 
+/// The exit code for a range with no commits in it: the check ran and verified
+/// nothing, which is neither success nor failure and must not look like either.
+pub const EMPTY_RANGE: i32 = 3;
+
 pub const NAME: &str = "Instinct";
 pub const EMAIL: &str = "agent@instinct.com";
 
@@ -116,8 +120,12 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
         .filter(|line| !line.is_empty())
         .collect();
     if commits.is_empty() {
-        println!("git-identity: no commits in {range} to check");
-        return 0;
+        // An empty range verified nothing, and exit 0 made that identical to a
+        // range whose commits all carried their trailers. The distinct code is
+        // how a caller tells the two apart; the gate's step treats it as an
+        // allowed state and says so in its summary rather than passing quietly.
+        println!("git-identity: checked 0 commits in {range} (the range is empty; nothing was verified)");
+        return EMPTY_RANGE;
     }
     let mut missing = Vec::new();
     for sha in &commits {
@@ -144,7 +152,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     }
     if missing.is_empty() {
         println!(
-            "git-identity: all {} commit(s) in {range} name a checker and a lane",
+            "git-identity: checked {} commit(s) in {range}, every one names a checker and a lane",
             commits.len()
         );
         return 0;
@@ -152,6 +160,11 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     for line in &missing {
         eprintln!("git-identity: {line}");
     }
+    eprintln!(
+        "git-identity: checked {} commit(s) in {range}, {} missing a trailer",
+        commits.len(),
+        missing.len()
+    );
     eprintln!(
         "git-identity: rule 3 wants `Checked-by: <lane> (<command>)` and rule 5 wants \
          `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over"
