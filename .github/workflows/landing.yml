@@ -627,9 +627,23 @@ jobs:
           if (Test-Path 'bad.jpg') { throw 'the exe wrote bad.jpg from an input that is not there' }
           Write-Host "a missing input exits $($q.ExitCode) and writes nothing, which is what the check above would have caught"
 
+  dmg:
+    name: the macOS dmg, from this commit
+    # Only a landing builds it: the six files below and the dmg then come from one run and
+    # one commit, and a page that mixes two builds is not possible. A lane push does not
+    # pay for a macOS runner here - macos.yml still checks those branches - and a tagged run
+    # gets its dmg from release.yml's own macos job.
+    #
+    # The cost is that a landing now waits on a macOS runner before it publishes, and a
+    # landing superseded while it waits is cancelled with its dmg. That is the trade this
+    # file's concurrency section already made for the rest of the landing: a run that is
+    # cancelled publishes nothing, so the page keeps one build rather than half of two.
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/macos.yml
+
   publish-dev:
     name: the preview pre-release
-    needs: [build, windows-check]
+    needs: [build, windows-check, dmg]
     # a landing publishes; a tagged run only builds, and release.yml publishes that one.
     # github.ref is the discriminator because a called workflow keeps the caller's event.
     if: github.ref == 'refs/heads/main'
@@ -646,6 +660,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: sigha-linux-x86_64
+          path: dist
+
+      # The dmg is built by the `dmg` job above, in this same run and from this same commit,
+      # so the seven files behind the tag are one build.
+      - uses: actions/download-artifact@v8
+        with:
+          name: sigha-macos-dmg
           path: dist
 
       # A build that finished after a newer push landed used to be dropped here, on the
@@ -704,6 +725,7 @@ jobs:
           cp "dist/sigha-$VERSION-1.x86_64.rpm" upload/
           cp "dist/sigha-$VERSION-x86_64.AppImage" upload/
           cp "dist/sigha.exe" upload/
+          cp "dist/sigha-$VERSION-macos.dmg" upload/
           cd upload
           # The sums describe what this landing published, not everything the release holds:
           # they are made from upload/, so an asset left behind by an older landing is never
