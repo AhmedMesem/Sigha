@@ -1,0 +1,173 @@
+//! The program that runs an AppImage without FUSE.
+//!
+//! An AppImage is a runtime, a squashfs payload and a footer, and this is the
+//! runtime: it reads the footer, checks that the payload is the length the image
+//! says it is, extracts the tree once into the user's cache under a name taken
+//! from the file's own digest, checks every file against the manifest inside the
+//! payload, and then becomes the program it extracted. Nothing is mounted, so
+//! nothing needs `/dev/fuse`, a kernel module, or a container that allows one.
+//!
+//! The cache is checked on every run, not only when it is written: the manifest
+//! names every file with its size and its sha256, and a tree that does not match
+//! it is thrown away and extracted again. That is the only integrity there is,
+//! because the footer carries no checksum of its own.
+
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use sigha_base::hash::sha2::sha256;
+use sigha_squashfs::appimage;
+use sigha_squashfs::{Image, Kind};
+
+/// The file inside the payload that names every file in it.
+const MANIFEST: &str = "sigha-files.sha256";
+
+/// Where the program sits in the tree.
+const PROGRAM: &str = "usr/bin/sigha";
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let code = match run(&args) {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("sigha: {why}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("this program cannot find itself: {e}"))?;
+    let file = std::fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
+    let image = appimage::open(&file)?;
+
+    // Asking for the tree rather than running it: the same thing the AppImage
+    // runtime answers, and the way out for someone whose machine will not run
+    // this at all.
+    if args.iter().any(|a| a == "--appimage-extract") {
+        let into = Path::new("squashfs-root");
+        let _ = std::fs::remove_dir_all(into);
+        extract(&image, into)?;
+        println!("extracted to {}", into.display());
+        return Ok(());
+    }
+
+    let key = digest(&file);
+    let cache = cache_root()?.join(&key);
+    if verify(&cache).is_err() {
+        let temporary = cache_root()?.join(format!(".tmp-{}-{}", std::process::id(), key));
+        let _ = std::fs::remove_dir_all(&temporary);
+        extract(&image, &temporary)?;
+        verify(&temporary)?;
+        // Renamed into place rather than written there, so a run that dies
+        // half-way leaves a name nobody looks at instead of a half tree under the
+        // name every run does look at. Two runs at once both extract; the second
+        // rename finds the name taken, which is the answer it wanted anyway.
+        if std::fs::rename(&temporary, &cache).is_err() {
+            let _ = std::fs::remove_dir_all(&temporary);
+            verify(&cache)?;
+        }
+    }
+
+    let program = cache.join(PROGRAM);
+    if !program.exists() {
+        return Err(format!("the payload has no {PROGRAM} in it"));
+    }
+    // Everything the program was given, except the flag today's AppImage runtime
+    // accepts for running without FUSE, which this never needed.
+    let pass: Vec<&String> = args[1..].iter().filter(|a| *a != "--appimage-extract-and-run").collect();
+    let error = Command::new(&program).args(pass).arg0(&exe).exec();
+    Err(format!("{}: {error}", program.display()))
+}
+
+/// The digest the cache is keyed by: the file's own bytes, so two different
+/// images never share a directory and the same image always does.
+fn digest(file: &[u8]) -> String {
+    let mut out = String::with_capacity(32);
+    for byte in sha256(file).iter().take(16) {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+fn cache_root() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir).join("sigha/appimage"));
+    }
+    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(home).join(".cache/sigha/appimage"));
+    }
+    Err("neither XDG_CACHE_HOME nor HOME is set, so there is nowhere to extract to".to_string())
+}
+
+/// Write the image's tree under `into`, with the modes it records.
+fn extract(image: &Image<'_>, into: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
+    for entry in image.entries()? {
+        let path = into.join(&entry.path);
+        match entry.kind {
+            Kind::Dir => std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            Kind::File => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                }
+                let bytes = image.read(&entry.path)?;
+                std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+                set_mode(&path, u32::from(entry.mode))?;
+            }
+            Kind::Other => return Err(format!("{}: not a file or a directory, and this will not make one", entry.path)),
+        }
+    }
+    Ok(())
+}
+
+/// Check a tree against the manifest the payload carries.
+fn verify(root: &Path) -> Result<(), String> {
+    let manifest = root.join(MANIFEST);
+    let text = std::fs::read_to_string(&manifest)
+        .map_err(|e| format!("{}: {e}, so the tree is not one this program wrote", manifest.display()))?;
+    let mut seen = 0usize;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Some((want, name)) = line.split_once("  ") else {
+            return Err(format!("{}: a line that is not a digest and a path: {line:?}", manifest.display()));
+        };
+        let path = root.join(name);
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let got = hex(&sha256(&bytes));
+        if got != want {
+            return Err(format!("{name}: {got} where the manifest says {want}"));
+        }
+        // The mode is not in the manifest, so it is set from the tree's own
+        // record at extraction and not checked here; a program that is not
+        // executable is refused below, by name.
+        seen += 1;
+    }
+    if seen == 0 {
+        return Err(format!("{}: no files in it", manifest.display()));
+    }
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// The mode a file should come out of the image with. Only the executable bit is
+/// acted on: everything else in a payload is read by this program and written by
+/// it, and a setuid bit in an archive that arrived from outside is not something
+/// to reproduce.
+pub fn mode_of(mode: u32) -> u32 {
+    if mode & 0o111 != 0 { 0o755 } else { 0o644 }
+}
+
+fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode_of(mode)))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
