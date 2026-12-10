@@ -1,7 +1,7 @@
-# crates/burhan/src/machine.rs:60  `Expr::Var(_) => Ok(())` in `walk`. A variable
+# crates/burhan/src/machine.rs:63  `Expr::Var(_) => Ok(())` in `walk`. A variable
 # node is an input, not an operation: `pre` is what bounds it, there is no node
 # arithmetic to certify, and the arm names its variant rather than skipping one.
-crates/burhan/src/machine.rs:60
+crates/burhan/src/machine.rs:63
 crates/lawha/src/demo.rs:1172
 crates/lawha/src/demo.rs:1556
 crates/lawha/src/demo.rs:1571
