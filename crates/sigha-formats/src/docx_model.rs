@@ -413,6 +413,12 @@ impl Reader<'_, '_, '_> {
                 }
                 "sdtContent" | "ins" | "customXml" | "smartTag" | "moveTo" => self.blocks(c)?,
                 "altChunk" => self.alt_chunk(c),
+                // A subdocument is a whole file whose text belongs in this one: the same loss
+                // as an imported part with a different cause, and the person's next move is the
+                // same, to look at the file it names. It goes through the same sentence, and the
+                // cause is kept in the name so a record can tell the two apart without a second
+                // variant and ten more translations.
+                "subDoc" => self.sub_document(c),
                 "del" | "moveFrom" => {}
                 "AlternateContent" => {
                     if let Some(choice) = c.child("Choice") {
@@ -694,6 +700,18 @@ impl Reader<'_, '_, '_> {
                 if target.starts_with("word/") { target } else { format!("word/{target}") };
             self.alt_chunks.push(part);
         }
+    }
+
+    /// A `w:subDoc`: the text belongs in this document and lives in another file this reader
+    /// does not open. Recorded through the imported-part sentence, with the cause in the name.
+    fn sub_document(&mut self, c: &El) {
+        let Some(rel) = c.attr("id").and_then(|id| self.rels.by_id(id)) else { return };
+        let part = if rel.external || rel.target.starts_with("word/") {
+            rel.target.clone()
+        } else {
+            format!("word/{}", rel.target)
+        };
+        self.alt_chunks.push(part);
     }
 
     fn sub_blocks(&mut self, e: &El) -> Result<Vec<Block>, Error> {

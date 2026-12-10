@@ -49,7 +49,7 @@ Ranked by what a person would notice in a document they made.
    the same table rather than a new one, and a font that is not in the table is
    emitted as-is or reported, never mapped through a default.
 
-## Group 2 - cannot be represented yet, so the report is the fix
+## Group 2 - cannot be represented yet, so the report is the fix (items 5 and 6)
 
 5. **`w:subDoc` at body level** - `blocks()` :422. The text lives in another
    file the reader never opens. Rare and legacy, but the loss is unbounded.
@@ -60,10 +60,14 @@ Ranked by what a person would notice in a document they made.
    part, but the cell path never calls it, so an imported part in a cell is
    silent while the same part at body level is named.
 
-7. **Header and footer text** - `w:sectPr` lands in `blocks()` :422 and its
-   `headerReference`/`footerReference` point at parts the reader does not open.
-   A model gap rather than a new finding; it belongs in the same counting so a
-   document with headers is not reported clean.
+7. **Withdrawn: header and footer text is already reported.** `read()` calls
+   `furniture_lines()` (:290-307), which walks the header and footer
+   relationships, dedups parts by target, counts the non-empty lines after trim,
+   and pushes `Warning::HeaderFooterDropped { header, footer }` (:258). The
+   variant, its two counts and its ten language renderings were all there. This
+   entry was wrong because the inventory read `blocks()` and the paragraph paths
+   and never the top of `read()`. Kept here rather than deleted, because the
+   mistake is the instructive part: read the entry point, not the branch.
 
 ## Group 3 - genuinely nothing; the arm stays silent, with a comment
 

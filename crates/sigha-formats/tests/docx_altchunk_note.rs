@@ -25,7 +25,7 @@ const CT: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Type
 const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
 
 /// One imported HTML part and one picture an object draws itself with.
-const DOCRELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk.html"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk2.html"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/><Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/></Relationships>"#;
+const DOCRELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk.html"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk2.html"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/><Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/subDocument" Target="sub/chapter2.docx"/></Relationships>"#;
 
 fn docx_with(body: &str) -> Vec<u8> {
     let doc = format!(
@@ -112,6 +112,22 @@ fn an_object_with_no_picture_is_named() {
     assert!(
         parsed.warnings.join("\n").contains("no picture in it"),
         "an object with nothing to draw it was dropped without a word: {:?}",
+        parsed.warnings
+    );
+}
+
+#[test]
+fn a_subdocument_is_named_as_an_imported_part() {
+    // A subdocument holds text that belongs in this document and lives in another file. The
+    // sentence is the imported-part one, because the person's next move is the same: look at
+    // the file it names. The cause rides in the name so a record can tell them apart.
+    let body = r#"<w:p><w:r><w:t>before</w:t></w:r></w:p><w:subDoc r:id="rId7"/><w:p><w:r><w:t>after</w:t></w:r></w:p>"#;
+    let parsed = docx_model::read(&docx_with(body), Limits::DOCUMENT, ImageLimits::DEFAULT)
+        .expect("the fixture is a document this reader accepts");
+    let said = parsed.warnings.join("\n");
+    assert!(
+        said.contains("word/sub/chapter2.docx"),
+        "a subdocument was dropped without naming the file that holds its text: {:?}",
         parsed.warnings
     );
 }
