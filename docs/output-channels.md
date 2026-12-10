@@ -97,3 +97,28 @@ its drawing and reports the page as clean. The guard that refuses the stream is
 not the defect: it refuses correctly and with a reason. The channel is what is
 cut, and it is cut in the same place for every decode failure on that path, not
 only for this one.
+
+## Three more defects found while confirming the two open questions
+
+**1. A cut longer than the clip is truncated in silence.** `transcode_ours`
+computes how much of the requested window the clip cannot cover
+(`cut.short_by`, `src/video.rs:1102-1105`) and prints it only when
+`SIGHA_TRANSCODE_VERBOSE` is set (`:1111-1117`). Without that variable a person
+asks for ten seconds, gets seven, and the result line says nothing. This is lost
+content, not missing prose: the decision is whether to refuse the longer window
+or to cut and say so in words. It is not a warning to add quietly.
+
+**2. The output frame rate is invented, not carried.** `transcode_ours` sets the
+output rate from the gap between the first two frames,
+`1 / (times[1] - times[0])` rounded, and 30 when there is no second frame
+(`src/video.rs:1093-1097`). A variable-rate source therefore leaves as a
+constant-rate file at a number the source never had, and the result line does
+not say it. The number has to appear in the line, and it has to say it was
+derived, because a derived number presented as a measured one is the failure
+this file exists to catch.
+
+**Dead field: `OcrOut::mean_conf` is always `0.0`.** Both constructors set it to
+`0.0` (`src/qari.rs:132`, `:161`) and nothing reads it (`src/ocr.rs:59`). No
+confidence sentence may be written until a real number exists: a sentence about
+a number that is always zero describes nothing, which is the same fault as a
+count that describes a different thing.
