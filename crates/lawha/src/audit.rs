@@ -222,7 +222,6 @@ pub const NOT_TEXT: &[(&str, &str)] = &[
 fn tables() -> Vec<PathBuf> {
     vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/strings.rs"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/words.rs"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/outcome.rs"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/outcome_golden.rs"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/i18n_tests.rs"),
@@ -627,13 +626,10 @@ fn registered() -> BTreeSet<&'static str> {
             out.insert(v);
         }
     }
-    for info in super::strings::ALL {
-        for w in super::words::words(info.lang).all() {
-            out.insert(w);
-        }
-        // The result line's phrases are not in this tree yet. They join this set
-        // with the table that holds them; until then nothing draws one.
-    }
+    // Warnings are not registered here: their sentences live beside the warning
+    // in sigha-formats, are English only, and are not drawn from a table this
+    // audit walks. What this audit protects is the interface's tables, and those
+    // are still walked above.
     out
 }
 
