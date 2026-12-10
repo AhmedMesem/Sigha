@@ -11,6 +11,16 @@ pub enum Warning {
     /// nowhere in the output. Carries the part, so the reader can name the file
     /// the text is still in.
     AltChunk { part: String },
+
+    /// A table written inside a cell has no representation in a flat table, so
+    /// its rows became text in that cell. Carries how many rows and where the
+    /// first cell holding one is, never a sentence.
+    NestedTable { rows: u32, first: String },
+
+    /// Cells whose paragraphs the target cannot keep apart, joined into one line
+    /// with a visible separator between them. Carries how many cells and where
+    /// the first one is.
+    CellParagraphs { cells: u32, tables: u32, first: String },
     
     PictureMissing { part: String },
     
@@ -177,6 +187,18 @@ impl Warning {
             Warning::PictureLinked => "a picture linked from outside the document was dropped".into(),
             Warning::DrawingEmpty => "a drawing with no picture in it was dropped".into(),
             Warning::AltChunk { part } => format!("an imported part was not read, so its text is missing: {part}"),
+            Warning::NestedTable { rows, first } => format!(
+                "a table inside a cell was flattened into that cell's text: {} {}, the first at {first}",
+                rows,
+                if *rows == 1 { "row" } else { "rows" }
+            ),
+            Warning::CellParagraphs { cells, tables, first } => format!(
+                "{} holding more than one paragraph {} joined into one line here: {cells} {} in {tables} {}, the first at {first}",
+                if *cells == 1 { "a cell" } else { "cells" },
+                if *cells == 1 { "is" } else { "are" },
+                if *cells == 1 { "cell" } else { "cells" },
+                if *tables == 1 { "table" } else { "tables" }
+            ),
             Warning::PictureMissing { part } => format!("a picture is missing from the document: {part}"),
             Warning::NotAPicture { part } => format!("a file named as a picture is not one and was dropped: {part}"),
             Warning::SizeMismatch { name } => format!("{name}: size does not match the directory; read anyway"),

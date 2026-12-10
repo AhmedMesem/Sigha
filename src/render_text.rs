@@ -219,7 +219,10 @@ fn md_inline_plain(inl: &[Inline]) -> String {
 }
 
 fn esc_cell(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
+    // A markdown table cell holds one line. A cell whose paragraphs the reader
+    // kept apart gets a visible separator rather than being joined with a space
+    // into one run of words nobody can split back apart.
+    s.replace('|', "\\|").replace('\n', " · ")
 }
 
 fn md_inline(inl: &[Inline]) -> String {

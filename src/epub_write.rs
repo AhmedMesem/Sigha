@@ -30,7 +30,7 @@ fn table_html(header: &Option<Vec<String>>, rows: &[Vec<String>], rtl: bool) -> 
     for r in rows {
         s.push_str("<tr>");
         for c in r {
-            s.push_str(&format!("<td>{}</td>", esc(c)));
+            s.push_str(&format!("<td>{}</td>", esc(c).replace('\n', "<br/>")));
         }
         s.push_str("</tr>");
     }
