@@ -1,5 +1,12 @@
 //! `cargo xtask gates`: the merge gate as one verb.
 //!
+//! Before the first step, the bodies of the commits being landed are read: a
+//! body that reports a number with nothing predicted before it is refused here,
+//! which costs a second rather than the hour the seven steps would spend before
+//! reaching the same patch. That read is not one of the seven steps, because it
+//! tests no code and leaves no record; it is a refusal, and its reason is rule 9
+//! in `CONTRIBUTING.md`.
+//!
 //! Seven steps in order, each printed before it runs, stopping at the first
 //! failure and returning its exit code. It is deliberately thin: it names what
 //! the gate is so that "run the gate" means the same thing to everyone, rather
@@ -756,6 +763,10 @@ pub fn run() -> i32 {
             tree: &tree,
         },
     ];
+    let code = crate::predictions::run();
+    if code != 0 {
+        return code;
+    }
     let code = steps[0].run(|| cargo_step(&["build", "--offline", "--workspace"]));
     if code != 0 {
         return code;
