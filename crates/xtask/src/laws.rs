@@ -292,8 +292,14 @@ fn test_spans(src: &str) -> Vec<(usize, usize)> {
 
 // ------------------------------------------------------------- the extractors
 
-fn enum_variants(toks: &[Tok]) -> HashMap<String, Vec<String>> {
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+/// Every enum definition in the tree, by name, in walk order: (file, variants).
+/// A name can be defined more than once - `Class` is in bidi.rs and in the draw
+/// code - so the index keeps every definition and the match's own file breaks
+/// the tie, the same way the Python does.
+type EnumIndex = HashMap<String, Vec<(String, Vec<String>)>>;
+
+fn enum_variants(toks: &[Tok]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
     let n = toks.len();
     for i in 0..n {
         if !(toks[i].kind == 0 && toks[i].text == "enum") || i + 2 >= n {
@@ -328,9 +334,7 @@ fn enum_variants(toks: &[Tok]) -> HashMap<String, Vec<String>> {
             }
             j += 1;
         }
-        if names.len() > 2 {
-            out.entry(name).or_insert(names);
-        }
+        out.push((name, names));
     }
     out
 }
@@ -445,14 +449,46 @@ fn match_blocks(toks: &[Tok]) -> Vec<(usize, usize, Vec<Arm>)> {
     out
 }
 
-fn enum_for_arm(patterns: &[&str], index: &HashMap<String, Vec<String>>) -> Option<(String, usize)> {
+/// The enum name in an arm pattern: the last capitalised path segment before
+/// the variant. `Node::El(e)` names `Node`, `crate::webp::Chunk::Other(tag)`
+/// names `Chunk`, `super::Chunk::Vp8` names `Chunk`, and `Ok(Tok::Word(w))`
+/// names `Tok`. Reading the text before the first `::` instead gives `Ok(Tok`,
+/// `crate` and `super`, which is why every wrapped or module-qualified pattern
+/// used to be invisible.
+fn head_of(p: &str) -> Option<String> {
+    if !p.contains("::") {
+        return None;
+    }
+    let segs: Vec<&str> = p.split("::").collect();
+    let mut found: Option<String> = None;
+    for seg in segs.iter().take(segs.len().saturating_sub(1)) {
+        let chars: Vec<char> = seg.trim().chars().collect();
+        let mut start = chars.len();
+        while start > 0 && (chars[start - 1].is_alphanumeric() || chars[start - 1] == '_') {
+            start -= 1;
+        }
+        if start == chars.len() {
+            break;
+        }
+        let ident: String = chars[start..].iter().collect();
+        if ident.chars().next().map(|c| c.is_uppercase()).unwrap_or(false) {
+            found = Some(ident);
+        }
+    }
+    found
+}
+
+fn enum_for_arm(
+    patterns: &[&str],
+    index: &EnumIndex,
+    rel: &str,
+) -> Option<(String, usize)> {
     let mut named: HashSet<String> = HashSet::new();
     let mut bare: HashSet<String> = HashSet::new();
     for p in patterns {
-        if let Some(pos) = p.find("::") {
-            let head: String = p[..pos].chars().filter(|c| !"()& ".contains(*c)).collect();
+        if let Some(head) = head_of(p) {
             named.insert(head);
-        } else {
+        } else if !p.contains("::") {
             let head: String = p
                 .split(['(', '{'])
                 .next()
@@ -467,17 +503,33 @@ fn enum_for_arm(patterns: &[&str], index: &HashMap<String, Vec<String>>) -> Opti
     }
     if named.len() == 1 {
         let name = named.iter().next().unwrap().clone();
-        if let Some(v) = index.get(&name) {
-            return Some((name, v.len()));
+        let defs = index.get(&name)?;
+        if defs.is_empty() {
+            return None;
         }
+        if defs.len() == 1 {
+            return Some((name, defs[0].1.len()));
+        }
+        let same: Vec<&(String, Vec<String>)> = defs.iter().filter(|d| d.0 == rel).collect();
+        if same.len() == 1 {
+            return Some((name, same[0].1.len()));
+        }
+        return Some((name, defs[0].1.len()));
     }
     if named.is_empty() && !bare.is_empty() {
-        // A bare variant set names an enum only when exactly one enum in the
-        // tree holds every one of them, which is the same rule the Python uses.
+        // The more-than-two rule is no longer the law's premise - the law names
+        // every catch-all arm whose match names an enum, whatever its size. It
+        // survives here, for disambiguation only: a bare set of variant names is
+        // a name match against the whole tree, and a small enum shares its names
+        // with half of it (Ok/Err, Some/None, Text/El), so a set that fits more
+        // than one enum is not evidence of any of them.
         let mut hits: Vec<(String, usize)> = Vec::new();
-        for (name, variants) in index.iter() {
-            if bare.iter().all(|b| variants.iter().any(|v| v == b)) {
-                hits.push((name.clone(), variants.len()));
+        for (name, defs) in index.iter() {
+            let Some(d) = defs.iter().find(|d| d.1.len() > 2) else {
+                continue;
+            };
+            if bare.iter().all(|b| d.1.iter().any(|v| v == b)) {
+                hits.push((name.clone(), d.1.len()));
             }
         }
         if hits.len() == 1 {
@@ -609,7 +661,7 @@ fn type_before(toks: &[Tok], i: isize) -> Option<&'static str> {
 }
 
 /// The two lists' sites for one file's tokens.
-fn sites_in(rel: &str, src: &str, index: &HashMap<String, Vec<String>>,
+fn sites_in(rel: &str, src: &str, index: &EnumIndex,
             castwrite: &mut Vec<Site>, catchall: &mut Vec<Site>) {
     let code = blank(src);
     let spans = test_spans(src);
@@ -626,10 +678,11 @@ fn sites_in(rel: &str, src: &str, index: &HashMap<String, Vec<String>>,
 
     for (start, _end, aa) in match_blocks(&toks) {
         let pats: Vec<&str> = aa.iter().map(|a| a.pat.as_str()).collect();
-        let Some((_name, count)) = enum_for_arm(&pats, index) else { continue };
-        if count <= 2 {
-            continue;
-        }
+        // A match that names an enum is in scope whatever the enum's size: the
+        // arm swallows a variant nobody has written yet, and a two-variant enum
+        // is the likeliest place for that. The size rule lives in the bare-name
+        // disambiguation, where it belongs.
+        let Some((_name, _count)) = enum_for_arm(&pats, index, rel) else { continue };
         let line = toks[start].line;
         for a in aa.iter() {
             let wild = a.pat == "_" || a.pat == "other" || a.pat == "rest" || a.pat.ends_with("(_)");
@@ -708,10 +761,10 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
 /// Both lists for the tree under `root`.
 pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>) {
     let files = tree_files(root);
-    let mut index = HashMap::new();
-    for (_rel, src) in files.iter() {
+    let mut index: EnumIndex = HashMap::new();
+    for (rel, src) in files.iter() {
         for (k, v) in enum_variants(&tokenize(&blank(src))) {
-            index.entry(k).or_insert(v);
+            index.entry(k).or_default().push((rel.to_string(), v));
         }
     }
     let mut castwrite = Vec::new();
