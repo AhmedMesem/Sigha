@@ -384,14 +384,14 @@ pub fn decode_f32(d: &[u8], gapless: bool) -> Result<Mp3Decoded> {
     let mut out: Vec<f32> = Vec::new();
     let (mut sr, mut nch) = (0u32, 0usize);
     let (mut delay, mut padding, mut xing_frames, mut have_tag) = (0usize, 0usize, 0usize, false);
-    let mut first = true; let mut nframes = 0usize; let mut spf = 1152;
+    let mut first = true; let mut nframes = 0usize; let mut spf = 1152; let mut format_changes = 0usize;
     while pos + 4 <= d.len() {
         let h = match parse_hdr(&d[pos..]) { Some(h) => h, None => { pos += 1; continue; } };
         if pos + h.frame_len > d.len() { break; }
         
         if pos + h.frame_len + 4 <= d.len() && parse_hdr(&d[pos + h.frame_len..]).is_none() && !(d.len() - pos - h.frame_len <= 128 + 4 + 4096) { pos += 1; continue; }
         if sr == 0 { sr = h.sample_rate; nch = h.nch; }
-        if h.sample_rate != sr || h.nch != nch { pos += h.frame_len; continue; }
+        if h.sample_rate != sr || h.nch != nch { format_changes += 1; pos += h.frame_len; continue; }
         spf = if h.lsf { 576 } else { 1152 };
         let fd = &d[pos..pos + h.frame_len];
         if first {
@@ -417,6 +417,11 @@ pub fn decode_f32(d: &[u8], gapless: bool) -> Result<Mp3Decoded> {
         pos += h.frame_len;
     }
     if nch == 0 { return err("mp3: no frames found"); }
+    if format_changes > 0 {
+        return err(format!(
+            "mp3: {format_changes} frame(s) in this file state a different sample rate or channel count from the {sr} Hz and {nch} channel(s) the file starts with; this build decodes one format per file, so the audio from that point would be missing and nothing is written"
+        ));
+    }
     let (mut skipped, mut trimmed) = (0usize, 0usize);
     if gapless {
         // This decoder's own synthesis delay is 528 + 1 samples, and every MP3
@@ -481,6 +486,62 @@ mod tests {
         assert!(out.gapless_tag, "this fixture carries a LAME tag");
         assert_eq!(out.skipped_start, 1_105, "576 from the tag plus the decoder's 529");
         assert_eq!(out.samples.len(), 88_200, "and it lands on the source's length");
+    }
+
+    /// Every frame header after the first `after` frames is rewritten to declare
+    /// two channels instead of one. The frame length is unchanged (it is set by
+    /// the bitrate and the sample rate, not by the channel count), so the walk
+    /// stays aligned and only the format the header states moves.
+    fn with_a_channel_change(mut d: Vec<u8>, after: usize) -> Vec<u8> {
+        let mut pos = 0usize;
+        let mut n = 0usize;
+        while pos + 4 <= d.len() {
+            let h = match parse_hdr(&d[pos..]) {
+                Some(h) => h,
+                None => {
+                    pos += 1;
+                    continue;
+                }
+            };
+            if pos + h.frame_len > d.len() {
+                break;
+            }
+            n += 1;
+            if n > after {
+                d[pos + 3] &= 0x3F;
+            }
+            pos += h.frame_len;
+        }
+        d
+    }
+
+    /// A file that changes format part-way is not half a file presented as a
+    /// whole one. The frames after the change carry a different channel count,
+    /// and before this test they were dropped in silence: the audio after that
+    /// point was gone, the run said it succeeded, and nothing counted what was
+    /// lost. Two seconds of audio decoded as one, with exit 0.
+    ///
+    /// The decoder now refuses the file and says what it met, which is the same
+    /// shape as every other refusal in this crate: a sentence naming the thing
+    /// that was not written.
+    #[test]
+    fn a_file_that_changes_format_mid_way_is_refused_not_halved() {
+        let frames = avi_frames();
+        let whole = decode_f32(&frames, true).expect("the unpatched frames decode");
+        assert!(whole.frames > 41, "the fixture is longer than the part this test leaves alone");
+        let mixed = with_a_channel_change(frames, 40);
+        let e = match decode_f32(&mixed, true) {
+            Ok(m) => panic!(
+                "a file that changes format mid-way decoded as if it did not: {} frames out of the {} the whole file has",
+                m.frames, whole.frames
+            ),
+            Err(e) => e,
+        };
+        assert!(
+            e.0.contains("state a different sample rate or channel count"),
+            "the refusal says what it met, not just that something failed: {}",
+            e.0
+        );
     }
 
     /// A file with no tag trims only what the decoder knows about. The encoder's
