@@ -985,6 +985,18 @@ fn r_pdf_cff(d: &[u8], _: &str) {
 /// compresses with deflate. A branch reachable from outside and uncovered from
 /// inside is the worst of the two states, so the seeds below are LZW strips laid
 /// out by hand.
+/// The GIF reader. Its own module says the second fixture has to come from a
+/// writer that is not ours, because a reader checked only against the writer in
+/// the same tree is a mirror: it agrees with it by construction, including where
+/// both are wrong. Two of the seeds below come from `gif_write`, two are laid out
+/// by hand here.
+fn r_gif(d: &[u8], _: &str) {
+    let _ = fileconv::gif_read::is_gif(d);
+    let _ = fileconv::gif_read::decode(d);
+    // The path a double click takes: the sniff in imgconv, then the same reader.
+    let _ = fileconv::imgconv::decode_bytes("gif", d);
+}
+
 fn r_tiff(d: &[u8], _: &str) {
     let _ = fileconv::tiff_read::sniff(d);
     let _ = fileconv::tiff_read::dimensions(d);
@@ -1091,6 +1103,7 @@ fn readers() -> Vec<Reader> {
     vec![
         Reader { name: "image", family: "image", cases: 400, run: Run::Bytes(r_image), seeds: images },
         Reader { name: "tiff", family: "image", cases: 300, run: Run::Bytes(r_tiff), seeds: tiff_seeds() },
+        Reader { name: "gif", family: "image", cases: 300, run: Run::Bytes(r_gif), seeds: gif_seeds() },
         Reader { name: "svg", family: "svg", cases: 150, run: Run::Bytes(r_svg), seeds: svg_seeds() },
         Reader { name: "font", family: "font", cases: 120, run: Run::Bytes(r_font), seeds: font },
         Reader { name: "cff", family: "font", cases: 150, run: Run::Bytes(r_cff), seeds: cff_seeds() },
@@ -1908,6 +1921,96 @@ fn min_tiff(samples: u16, photometric: u16, rows_per_strip: u16, offset_past_end
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&extras);
     out.extend_from_slice(&data);
+    out
+}
+
+/// Packs a GIF code stream: the codes low bit of each byte up, the width growing
+/// one entry at a time as the dictionary fills, which is the rule the reader's
+/// `early_change = false` asks for.
+fn gif_pack(indices: &[u8], min_code_size: u8) -> Vec<u8> {
+    let base = 1u16 << min_code_size;
+    let clear = base;
+    let eod = base + 1;
+    let mut width = u32::from(min_code_size) + 1;
+    let mut next = eod + 1;
+    let mut codes: Vec<(u16, u32)> = vec![(clear, width)];
+    for (k, i) in indices.iter().enumerate() {
+        codes.push((u16::from(*i), width));
+        // The decoder adds one entry for every code after the first, so the first
+        // data code leaves the next free entry where it started.
+        if k > 0 {
+            next += 1;
+            if u32::from(next) >= (1 << width) && width < 12 {
+                width += 1;
+            }
+        }
+    }
+    codes.push((eod, width));
+    lzw_pack(&codes, true)
+}
+
+/// A GIF from no writer in this tree: a header, a two-colour table, one image
+/// descriptor, a code stream and a trailer. `indices` are the pixel values, and
+/// the picture is as wide as they are long and one row tall, so the stream stays
+/// short enough to check by hand.
+fn foreign_gif(indices: &[u8], interlaced: bool) -> Vec<u8> {
+    let w = indices.len() as u16;
+    let mut out: Vec<u8> = b"GIF89a".to_vec();
+    out.extend_from_slice(&w.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.push(0x80); // a global colour table, two entries
+    out.push(0); // background
+    out.push(0); // aspect
+    out.extend_from_slice(&[0, 0, 0, 255, 255, 255]);
+    out.push(0x2C); // an image descriptor
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&w.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.push(if interlaced { 0x40 } else { 0 });
+    let stream = gif_pack(indices, 2);
+    out.push(2); // the minimum code size
+    for chunk in stream.chunks(255) {
+        out.push(chunk.len() as u8);
+        out.extend_from_slice(chunk);
+    }
+    out.push(0);
+    out.push(0x3B);
+    out
+}
+
+/// The same file with the interlace bit of its image descriptor set, which the
+/// tree's writer never sets and the reader has a whole branch for.
+fn interlaced(mut d: Vec<u8>) -> Vec<u8> {
+    let gct = match d.get(10) {
+        Some(p) if p & 0x80 != 0 => 3usize << (usize::from(p & 7) + 1),
+        _ => 0,
+    };
+    let at = 13 + gct;
+    if d.get(at) == Some(&0x2C)
+        && let Some(p) = d.get_mut(at + 9)
+    {
+        *p |= 0x40;
+    }
+    d
+}
+
+fn gif_seeds() -> Vec<Seed> {
+    use fileconv::pix::{Pix, Rgba8};
+    let pix = Pix::Rgba8(Rgba8::from_fn(9, 7, |x, y| {
+        [(x * 21) as u8, (y * 33) as u8, 90, if x % 2 == 0 { 255 } else { 20 }]
+    }));
+    let mut out: Vec<Seed> = Vec::new();
+    if let Ok(one) = fileconv::gif_write::encode(&pix) {
+        out.push(Seed { name: "writer-single.gif".into(), ext: "gif", bytes: interlaced(one.clone()) });
+        out.push(Seed { name: "writer-single-plain.gif".into(), ext: "gif", bytes: one });
+    }
+    out.push(Seed { name: "foreign-row.gif".into(), ext: "gif", bytes: foreign_gif(&[0, 1, 1, 0, 1, 0], false) });
+    out.push(Seed {
+        name: "foreign-row-interlaced.gif".into(),
+        ext: "gif",
+        bytes: foreign_gif(&[0, 1, 1, 0, 1, 0], true),
+    });
     out
 }
 
