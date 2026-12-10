@@ -275,6 +275,50 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    /// The codes a content-stream string carries, in the width the font
+    /// declares: two bytes per code when it says so, one otherwise. Every walk
+    /// over a string goes through here, so the two-byte rule is written once.
+    pub(crate) fn codes<'a>(&'a self, bytes: &'a [u8]) -> Codes<'a> {
+        Codes { dec: self, bytes, i: 0 }
+    }
+
+    /// The advance the document states for a code, in thousandths of an em.
+    pub(crate) fn width_of(&self, code: u32) -> f32 {
+        self.widths.get(&code).copied().unwrap_or(self.default_width)
+    }
+
+    /// The character a code stands for when its glyph is drawn: for an embedded
+    /// simple font the stated encoding wins over the document's own map, because
+    /// the outlines come from the encoding the document named.
+    pub(crate) fn char_of(&self, code: u32) -> Option<char> {
+        if self.two_byte {
+            return self.to_unicode.get(&code).and_then(|s| s.chars().next());
+        }
+        if self.stated_encoding || !self.embedded {
+            self.simple.get(code as usize).copied().flatten()
+        } else {
+            self.to_unicode
+                .get(&code)
+                .and_then(|s| s.chars().next())
+                .or_else(|| self.simple.get(code as usize).copied().flatten())
+        }
+    }
+
+    /// The text a code stands for when the document is read: the font's own map
+    /// first, then the encoding, then the system code page.
+    fn text_of(&self, code: u32) -> String {
+        if let Some(s) = self.to_unicode.get(&code) {
+            return s.clone();
+        }
+        if self.two_byte {
+            return String::new();
+        }
+        if let Some(Some(c)) = self.simple.get(code as usize) {
+            return c.to_string();
+        }
+        win_ansi(code as u8).map(|c| c.to_string()).unwrap_or_default()
+    }
+
     fn empty() -> Decoder {
         Decoder {
             two_byte: false,
@@ -290,21 +334,11 @@ impl Decoder {
 
     fn decode(&self, bytes: &[u8]) -> String {
         let mut out = String::new();
-        if self.two_byte {
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
-                if let Some(s) = self.to_unicode.get(&code) {
-                    push_glyph_text(&mut out, s);
-                }
-                i += 2;
-            }
-        } else {
-            for &b in bytes {
-                let code = b as u32;
-                if let Some(s) = self.to_unicode.get(&code) {
-                    push_glyph_text(&mut out, s);
-                } else if let Some(Some(c)) = self.simple.get(code as usize) {
+        for code in self.codes(bytes) {
+            if let Some(s) = self.to_unicode.get(&code) {
+                push_glyph_text(&mut out, s);
+            } else if !self.two_byte {
+                if let Some(Some(c)) = self.simple.get(code as usize) {
                     push_expanded(&mut out, *c);
                 } else if let Some(c) = win_ansi(code as u8) {
                     out.push(c);
@@ -315,32 +349,9 @@ impl Decoder {
     }
 
     pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<(String, f32)> {
-        let mut out = Vec::new();
-        if self.two_byte {
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
-                
-                let text = self.to_unicode.get(&code).cloned().unwrap_or_default();
-                let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
-                out.push((text, w));
-                i += 2;
-            }
-        } else {
-            for &b in bytes {
-                let code = b as u32;
-                let text = self
-                    .to_unicode
-                    .get(&code)
-                    .cloned()
-                    .or_else(|| self.simple.get(code as usize).copied().flatten().map(|c| c.to_string()))
-                    .or_else(|| win_ansi(b).map(|c| c.to_string()))
-                    .unwrap_or_default();
-                let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
-                out.push((text, w));
-            }
-        }
-        out
+        self.codes(bytes)
+            .map(|code| (self.text_of(code), self.width_of(code)))
+            .collect()
     }
 
     pub(crate) fn drawn(&self, bytes: &[u8]) -> (Vec<(u32, Option<char>, f32)>, Option<String>) {
@@ -355,78 +366,52 @@ impl Decoder {
     }
 
     fn glyph_chars(&self, bytes: &[u8]) -> Vec<(u32, Option<char>, f32)> {
-        let mut out = Vec::new();
-        if self.two_byte {
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
-                let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
-                
-                let c = self.to_unicode.get(&code).and_then(|s| s.chars().next());
-                out.push((code, c, w));
-                i += 2;
-            }
-        } else {
-            for &b in bytes {
-                let code = b as u32;
-                
-                let c = if self.stated_encoding || !self.embedded {
-                    self.simple.get(code as usize).copied().flatten()
-                } else {
-                    self.to_unicode
-                        .get(&code)
-                        .and_then(|s| s.chars().next())
-                        .or_else(|| self.simple.get(code as usize).copied().flatten())
-                };
-                let w = self.widths.get(&code).copied().unwrap_or(self.default_width);
-                out.push((code, c, w));
-            }
-        }
-        out
+        self.codes(bytes)
+            .map(|code| (code, self.char_of(code), self.width_of(code)))
+            .collect()
     }
 
     fn advance(&self, bytes: &[u8], size: f32) -> f32 {
-        let mut w = 0.0f32;
-        if self.two_byte {
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                let code = ((bytes[i] as u32) << 8) | bytes[i + 1] as u32;
-                w += self
-                    .widths
-                    .get(&code)
-                    .copied()
-                    .unwrap_or(self.default_width);
-                i += 2;
-            }
-        } else {
-            for &b in bytes {
-                w += self
-                    .widths
-                    .get(&(b as u32))
-                    .copied()
-                    .unwrap_or(self.default_width);
-            }
-        }
+        let w: f32 = self.codes(bytes).map(|code| self.width_of(code)).sum();
         w * size / 1000.0
     }
 
     fn advance_spaced(&self, bytes: &[u8], size: f32, char_space: f32, word_space: f32) -> f32 {
-        let (glyphs, spaces) = if self.two_byte {
-            let mut glyphs = 0usize;
-            let mut spaces = 0usize;
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                if ((bytes[i] as u32) << 8) | bytes[i + 1] as u32 == 32 {
-                    spaces += 1;
-                }
-                glyphs += 1;
-                i += 2;
+        let mut glyphs = 0usize;
+        let mut spaces = 0usize;
+        for code in self.codes(bytes) {
+            glyphs += 1;
+            if code == 32 {
+                spaces += 1;
             }
-            (glyphs, spaces)
-        } else {
-            (bytes.len(), bytes.iter().filter(|b| **b == 32).count())
-        };
+        }
         self.advance(bytes, size) + glyphs as f32 * char_space + spaces as f32 * word_space
+    }
+}
+
+/// The codes of a content-stream string, in the width the font declares.
+pub(crate) struct Codes<'a> {
+    dec: &'a Decoder,
+    bytes: &'a [u8],
+    i: usize,
+}
+
+impl Iterator for Codes<'_> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.dec.two_byte {
+            if self.i + 1 >= self.bytes.len() {
+                return None;
+            }
+            let code = ((self.bytes[self.i] as u32) << 8) | self.bytes[self.i + 1] as u32;
+            self.i += 2;
+            Some(code)
+        } else {
+            let b = *self.bytes.get(self.i)?;
+            self.i += 1;
+            Some(b as u32)
+        }
     }
 }
 
