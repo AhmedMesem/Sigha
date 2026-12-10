@@ -129,25 +129,20 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
 }
 
 #[test]
-fn the_yuv420_picture_the_kernel_proves_is_the_one_the_tree_computes() {
-    // The kernel never has a `ceil` to reason about: `qw + rw` is `ceil(w/2)`
-    // for a division `w = 2*qw + rw` with `rw` zero or one, so the term
-    // `luma_fits_budget` proves things about is written with `+` and `*` only.
-    let (w, h) = (Expr::var("w"), Expr::var("h"));
-    let (qw, rw, qh, rh) = (
-        Expr::var("qw"),
-        Expr::var("rw"),
-        Expr::var("qh"),
-        Expr::var("rh"),
-    );
-    let expr = (w.clone() * h.clone())
-        + (Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone())));
+fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
+    // `Frame::new` allocates `384 * ceil(w/16) * ceil(h/16)`: a 16x16 luma
+    // macroblock and its two 8x8 chroma blocks. The kernel has no `ceil`, so
+    // `A` and `B` stand for the two ceilings and the certificate is about
+    // `pictures * (384 * (A * B))`.
+    let (pictures, a, b) = (Expr::var("pictures"), Expr::var("A"), Expr::var("B"));
+    let per = Expr::lit(384) * (a.clone() * b.clone());
+    let expr = pictures.clone() * per.clone();
 
     let mut hs: Vec<(u64, u64)> = vec![
         (0, 0),
         (1, 1),
         (3, 3),
-        (2, 2),
+        (16, 16),
         (641, 481),
         (1920, 1080),
         (3840, 2160),
@@ -162,39 +157,41 @@ fn the_yuv420_picture_the_kernel_proves_is_the_one_the_tree_computes() {
         hs.push((s & 0xFFFF_FFFF, s >> 32));
     }
 
-    for (a, b) in hs {
-        // the hypothesis is satisfiable at every input: the remainder of a
-        // division by two is zero or one and leaves room under the divisor
-        assert!(a / 2 == (a - a % 2) / 2 && a % 2 <= 1);
-        assert_eq!((a % 2 + 1) + (1 - a % 2), 2);
-        // the ceiling the tree calls, and the one the kernel's term names
-        assert_eq!(a / 2 + a % 2, a.div_ceil(2));
-        assert_eq!(2 * a.div_ceil(2), a + a % 2);
-
-        let real = sigha_limits::yuv420_picture_bytes(a, b);
+    for (w, h) in hs {
+        let real = sigha_limits::padded_picture_bytes(w, h);
         let term = eval_u64(
             &expr,
             &HashMap::from([
-                ("w".to_string(), a),
-                ("h".to_string(), b),
-                ("qw".to_string(), a / 2),
-                ("rw".to_string(), a % 2),
-                ("qh".to_string(), b / 2),
-                ("rh".to_string(), b % 2),
+                ("pictures".to_string(), 1),
+                ("A".to_string(), w.div_ceil(16)),
+                ("B".to_string(), h.div_ceil(16)),
             ]),
         );
-        assert_eq!(real, term, "w = {a}, h = {b}");
+        assert_eq!(real, term, "w = {w}, h = {h}");
         if let Some(v) = real {
-            let chroma = 2 * a.div_ceil(2) * b.div_ceil(2);
-            assert_eq!(v as u128, a as u128 * b as u128 + chroma as u128);
+            assert_eq!(
+                v as u128,
+                384 * w.div_ceil(16) as u128 * h.div_ceil(16) as u128
+            );
         }
     }
 
-    // the two numbers the doc comment names: what the form this replaced said
-    // at 641x481, and what the picture is
-    let (a, b) = (641u64, 481u64);
-    assert_eq!(sigha_limits::yuv420_picture_bytes(a, b), Some(463_043));
-    assert_eq!(3 * a * b / 2, 462_481);
-    assert_eq!(sigha_limits::yuv420_picture_bytes(3, 3), Some(17));
-    assert_eq!(3 * 3 * 3 / 2, 13);
+    // the allocation at the sizes that measured the defect
+    assert_eq!(sigha_limits::padded_picture_bytes(641, 481), Some(488_064));
+    assert_eq!(sigha_limits::padded_picture_bytes(3, 3), Some(384));
+    assert_eq!(sigha_limits::padded_picture_bytes(1920, 1080), Some(3_133_440));
+
+    // what the budget holds: 1,100 pictures of 641x481 and 512 bytes spare,
+    // 1,101 do not fit. The guard's sample count (463_043) would have admitted
+    // 1,159 and gone 28,795,264 bytes over.
+    let budget = 512u64 << 20;
+    let per_picture = sigha_limits::padded_picture_bytes(641, 481).unwrap();
+    assert_eq!(per_picture * 1100, 536_870_400);
+    assert!(per_picture * 1100 <= budget);
+    assert!(per_picture * 1101 > budget);
+    assert_eq!(budget - per_picture * 1100, 512);
+    let samples = 641u64 * 481 + 2 * 641u64.div_ceil(2) * 481u64.div_ceil(2);
+    assert_eq!(samples, 463_043);
+    assert!(samples < per_picture);
+    assert_eq!((budget / samples) * per_picture - budget, 28_795_264);
 }

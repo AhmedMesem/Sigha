@@ -27,19 +27,23 @@ pub fn render_rgb_bytes(w: u32, h: u32) -> Option<u64> {
     u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
 }
 
-/// Bytes one yuv420p picture occupies: one luma sample per pixel, and one
-/// chroma sample per 2x2 cell where an odd side still takes a whole cell.
+/// Bytes one decoded picture occupies in a frame buffer, which is what
+/// `Frame::new` allocates: a luma plane and two chroma planes, each padded up
+/// to a whole macroblock.
 ///
-/// Contract: `w*h + 2*(w/2 + w%2)*(h/2 + h%2)` bytes, `None` when a product
-/// does not fit in `u64`. `w/2 + w%2` is `ceil(w/2)`, so the chroma plane of an
-/// odd side costs one row or column more and no more: the form `(3*w*h)/2` this
-/// replaced was 562 bytes a picture short at 641x481 (462481 against 463043)
-/// and 4 short at 3x3.
-pub fn yuv420_picture_bytes(w: u64, h: u64) -> Option<u64> {
-    let wide = w / 2 + w % 2; // ceil(w / 2)
-    let tall = h / 2 + h % 2; // ceil(h / 2)
-    w.checked_mul(h)?
-        .checked_add(wide.checked_mul(tall)?.checked_mul(2)?)
+/// Contract: `384 * ceil(w/16) * ceil(h/16)` bytes, `None` when a product does
+/// not fit in `u64`. The 384 is `16*16 + 2*8*8`: a 16x16 luma macroblock and its
+/// two 8x8 chroma blocks.
+///
+/// This is not the picture's sample count. The samples of a `w` x `h` yuv420p
+/// picture are `w*h + 2*ceil(w/2)*ceil(h/2)` bytes, which is smaller whenever a
+/// side is not a multiple of 16, and a guard that measures the samples admits
+/// allocations over its own budget: at 641x481 the samples are 463_043 and the
+/// allocation is 488_064.
+pub fn padded_picture_bytes(w: u64, h: u64) -> Option<u64> {
+    let wide = w.checked_add(15)? / 16; // ceil(w / 16)
+    let tall = h.checked_add(15)? / 16; // ceil(h / 16)
+    wide.checked_mul(tall)?.checked_mul(384)
 }
 
 /// Whether a `w` x `h` RGB8 render fits the bytes a page may draw.
