@@ -73,6 +73,15 @@ run its own process because VmPeak is a process number:
    the same reason. Their rows are the arithmetic of the ceiling at the sizes a
    header can ask for, and their allocation is confirmed by (1).
 
+The first six rows are the call the tree makes: source.rs:493 asks the guard for
+WINDOW_PICTURES plus the decoder's references, two or three pictures, and the
+H.264 route holds those and drops the oldest (H264Track::decode_one). Their
+samples were measured with the ffmpeg commands above and their allocation with
+the runs below, at the same sizes. The rows after them count a whole stream,
+which is a call shape no caller sends since 2ee02f5; they are kept as an
+arithmetic test of the guard and the place the two columns disagree, not as a
+witness for a file.
+
 Measured and worth knowing, though it is not a column: an 11-picture 1080p
 decode peaked 15,940 kB above the process floor, less than 11 allocations of
 3,133,440 bytes, while the 1-picture decode above peaked 9,568 kB above it. The

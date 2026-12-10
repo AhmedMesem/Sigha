@@ -57,10 +57,14 @@ pub fn picture_guard(width: usize, height: usize) -> Result<(), String> {
 }
 
 // The ceiling as arithmetic on a count and two dimensions, so it can be asked
-// before anything is decoded: the picture count comes from the sample table and
-// the dimensions from the sequence parameter set. This is the window: how many
-// pictures this build holds at the same time, which for the H.264 route is the
-// whole stream, because that route decodes every picture at open and keeps it.
+// before anything is decoded: the count comes from the call site and the
+// dimensions from the sequence parameter set. The count is the window, not the
+// file's length - WINDOW_PICTURES pictures the consumer holds plus the decoder's
+// references - because `H264Track::decode_one` drops the oldest picture once the
+// window is full. This comment used to say the window was the whole stream
+// "because that route decodes every picture at open and keeps it", which that
+// function contradicts: 32 pictures of 1080p peak at what 8 cost, because three
+// are held and the rest are handed over and dropped.
 pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
     // The allocation, not the visible samples: a picture is held at whole
     // macroblocks, so 641x481 costs 488,064 bytes and not 463,043. Counting the

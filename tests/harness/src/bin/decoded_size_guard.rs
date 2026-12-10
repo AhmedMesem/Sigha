@@ -72,8 +72,8 @@ fn cases() -> Vec<Case> {
     // A fixture that lost rows would otherwise pass quietly, which is the
     // failure this whole file exists to avoid.
     assert!(
-        out.len() >= 20,
-        "the fixture holds {} cases and it had 20; a shrunken fixture fails here",
+        out.len() >= 26,
+        "the fixture holds {} cases and it had 26; a shrunken fixture fails here",
         out.len()
     );
     out
