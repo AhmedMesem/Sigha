@@ -180,14 +180,25 @@ fn paint_node(
     if widget.paints_own_children() {
         return;
     }
+    // A child that cannot put a pixel inside the clip is not walked at all. The
+    // margin is what a widget may paint outside the box it reports: shadows and
+    // focus rings grow past their node, and a subtree is only skipped when even
+    // that could not reach the clip. Without this, a document scrolled to its
+    // middle still turns every line into commands, and the frame's damage rect
+    // becomes the whole document instead of the window.
+    const PAINT_MARGIN: f32 = 48.0;
     for (offset, child) in &node.children {
-        paint_node(
-            child.widget,
-            child,
-            ctx,
-            (origin.0 + offset.0, origin.1 + offset.1),
-            out,
+        let at = (origin.0 + offset.0, origin.1 + offset.1);
+        let boxed = (
+            at.0 - PAINT_MARGIN,
+            at.1 - PAINT_MARGIN,
+            child.size.w + 2.0 * PAINT_MARGIN,
+            child.size.h + 2.0 * PAINT_MARGIN,
         );
+        if ctx.clipped_out(boxed) {
+            continue;
+        }
+        paint_node(child.widget, child, ctx, at, out);
     }
 }
 
@@ -372,6 +383,16 @@ pub(crate) fn paint_run(
         if r.w == 0 || r.h == 0 {
             continue;
         }
+        let x = origin.0 + (g.x + r.x_off) * inv;
+        let y = origin.1 + ascent + (r.y_off + g.y) * inv;
+        let (gw, gh) = (r.w as f32 * inv, r.h as f32 * inv);
+        // A glyph that cannot land inside the clip is not looked up in the
+        // atlas and does not enter the list. The list is what the frame is
+        // diffed against, so a command kept here is a rectangle the damage
+        // rect has to cover even though nothing was drawn in it.
+        if ctx.clipped_out((x, y, gw, gh)) {
+            continue;
+        }
         let key = TextEngine::glyph_key(g.font, g.gid, px, ctx.scale);
         let (tex, uv, uploaded) = ctx.sink.upload_glyph(key, &r);
         if uploaded {
@@ -380,11 +401,10 @@ pub(crate) fn paint_run(
         out.push(Cmd::Image {
             tex,
             src: uv,
-            x: origin.0 + (g.x + r.x_off) * inv,
-            
-            y: origin.1 + ascent + (r.y_off + g.y) * inv,
-            w: r.w as f32 * inv,
-            h: r.h as f32 * inv,
+            x,
+            y,
+            w: gw,
+            h: gh,
             color: col,
         });
     }
