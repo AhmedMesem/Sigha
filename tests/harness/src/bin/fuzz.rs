@@ -372,6 +372,14 @@ fn r_cff(d: &[u8], _: &str) {
     }
 }
 
+/// The two office containers nothing in the harness opened: a presentation and an
+/// epub. Both arrive as a zip of XML a person was sent, and both are read through
+/// the same dispatch a double click goes through, so the mutation reaches the
+/// package layer, the relationship graph and the XML walk behind them.
+fn r_office_containers(d: &[u8], _: &str) {
+    let _ = fileconv::formats::read_doc(d);
+}
+
 fn r_container(d: &[u8], _: &str) {
     use fileconv::codecs::media::container::{avi, mkv, mpegts, mp4};
     let _ = mp4::boxes(d, 0, d.len());
@@ -727,6 +735,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "svg", family: "svg", cases: 150, run: Run::Bytes(r_svg), seeds: svg_seeds() },
         Reader { name: "font", family: "font", cases: 120, run: Run::Bytes(r_font), seeds: font },
         Reader { name: "cff", family: "font", cases: 150, run: Run::Bytes(r_cff), seeds: cff_seeds() },
+        Reader { name: "office_containers", family: "documents", cases: 200, run: Run::Bytes(r_office_containers), seeds: office_container_seeds() },
         Reader { name: "pdf_text", family: "pdf", cases: 150, run: Run::File(r_pdf_text), seeds: pdf.clone() },
         Reader { name: "pdf_pages", family: "pdf", cases: 100, run: Run::File(r_pdf_pages), seeds: pdf.clone() },
         Reader { name: "pdf_render", family: "pdf", cases: 24, run: Run::File(r_pdf_render), seeds: pdf },
@@ -1057,6 +1066,83 @@ fn flv_seeds() -> Vec<Seed> {
 /// The three headers the sniffer branches on without a file behind them: an
 /// ISO-BMFF box chain, an Annex-B NAL and an HEVC NAL. Each is the shape one of
 /// its branches reads, so a mutation of one byte is a mutation of that branch.
+/// A one-slide deck and a two-chapter book: the smallest packages each reader
+/// accepts, which are the ones the readers' own tests build. They are written here
+/// rather than committed as fixtures because they are eight short XML parts and a
+/// fixture nobody can read in a diff is worse than the parts beside the seed.
+fn office_container_seeds() -> Vec<Seed> {
+    use fileconv::formats::zip_write::zip;
+
+    const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+</Types>"#;
+    const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>"#;
+    const PRESENTATION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>
+</p:presentation>"#;
+    const PRESENTATION_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+</Relationships>"#;
+    const SLIDE1: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+ xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+<p:cSld><p:spTree>
+<p:sp><p:txBody><a:p><a:r><a:t>first slide text</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld>
+</p:sld>"#;
+    const CONTAINER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+    const OPF: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A book with two chapters</dc:title></metadata>
+<manifest>
+<item id="c1" href="chap1.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="chap2.xhtml" media-type="application/xhtml+xml"/>
+</manifest>
+<spine><itemref idref="c1"/><itemref idref="c2"/></spine>
+</package>"#;
+    const CHAP1: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>one</title></head>
+<body><h1>first chapter</h1><p>the first chapter body</p></body></html>"#;
+    const CHAP2: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>two</title></head>
+<body><h1>second chapter</h1><p>the second chapter body</p></body></html>"#;
+
+    let mut out = Vec::new();
+    if let Ok(bytes) = zip(&[
+        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("ppt/presentation.xml", PRESENTATION.as_bytes()),
+        ("ppt/_rels/presentation.xml.rels", PRESENTATION_RELS.as_bytes()),
+        ("ppt/slides/slide1.xml", SLIDE1.as_bytes()),
+    ]) {
+        out.push(Seed { name: "one-slide.pptx".into(), ext: "pptx", bytes });
+    }
+    // The chapters go in the archive in the opposite order to the spine, so a
+    // reader that walked the archive instead of the spine reads the book backwards.
+    if let Ok(bytes) = zip(&[
+        ("mimetype", &b"application/epub+zip"[..]),
+        ("META-INF/container.xml", CONTAINER.as_bytes()),
+        ("OEBPS/content.opf", OPF.as_bytes()),
+        ("OEBPS/chap2.xhtml", CHAP2.as_bytes()),
+        ("OEBPS/chap1.xhtml", CHAP1.as_bytes()),
+    ]) {
+        out.push(Seed { name: "two-chapters.epub".into(), ext: "epub", bytes });
+    }
+    out
+}
+
 /// The CFF table an OpenType face carries, and the face around it. The table is
 /// the seed that matters: `Program::parse` starts at the CFF header, so the whole
 /// `.otf` reaches it as a file that does not begin with one, and the table cut out
