@@ -24,6 +24,9 @@ pub const TRUSTED: &[&str] = &[
     "succ_lit:    S(Lit n) = Lit (n + 1)",
     "le_intro:    a + k = b  |-  a <= b   (k is the witness)",
     "le_elim:     a <= b  |-  a + k = b",
+    "divmod_intro: a = q*k + r, r + w = k  |-  a = q*k + r with remainder r",
+    "divmod_eq:    a = q*k + r  |-  a = q*k + r",
+    "divmod_lt:    a = q*k + r  |-  r + w = k",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
@@ -312,6 +315,10 @@ pub fn show(p: &Prop) -> String {
     match p {
         Prop::Eq(a, c) => format!("{} = {}", se(a), se(c)),
         Prop::Le(a, c, k) => format!("{} <= {} (witness {})", se(a), se(c), se(k)),
+        Prop::DivMod(a, k, q, r, w) => format!(
+            "{} = {} * {} + {} and {} + {} = {}",
+            se(a), se(q), se(k), se(r), se(r), se(w), se(k)
+        ),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
     }
 }
@@ -335,6 +342,14 @@ pub fn report() -> Result<String, Error> {
     let derived = derived()?;
     out.push_str(&format!("derived ({}):\n", derived.len()));
     for (name, t) in &derived {
+        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        if !t.hyps().is_empty() {
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
+        }
+    }
+    let divmod = crate::divmod::derived()?;
+    out.push_str(&format!("derived about division ({}):\n", divmod.len()));
+    for (name, t) in &divmod {
         out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
