@@ -470,6 +470,19 @@ impl<'a> CabacP<'a> {
         let cells = super::mb::partition_rects(partition, &sub_types)?;
         let mut mvd = Vec::with_capacity(cells.len());
         let mut ref_idx = Vec::with_capacity(cells.len());
+        // 9.3.3.1.1.7: a partition after the first in a macroblock takes its
+        // mvd context from the partition decoded immediately beside it, whose
+        // |mvd| is already known to the parser. That only works if each
+        // partition is published into the macroblock state as it is read.
+        // Publishing them all after the residuals left every later partition
+        // reading a neighbour of zero, and a zero neighbour where the spec says
+        // one is a context index one too low - which consumes the wrong number
+        // of bins and desynchronises the slice a few fields later, never here.
+        {
+            let st = &mut self.r.mbs[addr];
+            st.kind = Some(KIND_INTER);
+            st.mvd_abs = [[0; 16]; 2];
+        }
         for p in 0..cells.len() {
             ref_idx.push(0u32);
             let inc = self.mvd_inc(mbx, mby, &cells, p, 0);
@@ -477,6 +490,15 @@ impl<'a> CabacP<'a> {
             let inc = self.mvd_inc(mbx, mby, &cells, p, 1);
             let dy = self.mvd(MVD_Y_OFF, inc)?;
             mvd.push((dx, dy));
+            let cell = &cells[p];
+            let st = &mut self.r.mbs[addr];
+            for y in 0..cell.down {
+                for x in 0..cell.across {
+                    let i = (cell.y + y) * 4 + cell.x + x;
+                    st.mvd_abs[0][i] = dx.unsigned_abs();
+                    st.mvd_abs[1][i] = dy.unsigned_abs();
+                }
+            }
         }
 
         let mut luma_cbp = 0u32;
@@ -508,17 +530,6 @@ impl<'a> CabacP<'a> {
             st.chroma_cbp = chroma_cbp;
             st.chroma_pred = 0;
             st.qp_delta = qp_delta;
-            st.mvd_abs = [[0; 16]; 2];
-            for (p, cell) in cells.iter().enumerate() {
-                let (dx, dy) = mvd.get(p).copied().unwrap_or((0, 0));
-                for y in 0..cell.down {
-                    for x in 0..cell.across {
-                        let i = (cell.y + y) * 4 + cell.x + x;
-                        st.mvd_abs[0][i] = dx.unsigned_abs();
-                        st.mvd_abs[1][i] = dy.unsigned_abs();
-                    }
-                }
-            }
         }
 
         Ok(PMb {
