@@ -1,10 +1,24 @@
 use crate::font_layout::{
     chain_context2, chain_context3, cursive_pos, extension, mark_attach, pair_pos, pair_pos2, single_pos, Anchor, Gdef, Layout,
     Lookup, PairPos2, PairValue,
-    MarkAttach, ValueRecord, subtable_format,
+    ValueRecord, subtable_format,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use crate::shaper::GlyphInfo;
+
+#[cfg(feature = "devtools")]
+macro_rules! dev_inc {
+    ($s:ident, $v:expr) => {
+        $s.fetch_add($v, std::sync::atomic::Ordering::Relaxed)
+    };
+}
+#[cfg(not(feature = "devtools"))]
+macro_rules! dev_inc {
+    ($s:ident, $v:expr) => {{
+        let _ = &$v;
+        0
+    }};
+}
 
 const FLAG_RIGHT_TO_LEFT: u16 = 0x0001;
 const FLAG_IGNORE_MARKS: u16 = 0x0008;
@@ -227,7 +241,7 @@ fn apply_at_position(
             }
             for sub in &subs {
                 let ma = mark_attach(data, *sub, kind)?;
-                apply_one(&ma, kind, gdef, buf, Some(pos));
+                apply_one(&MarkIndex::build(&ma), kind, gdef, buf, Some(pos));
             }
             Ok(())
         }
@@ -504,29 +518,71 @@ fn prev_position(
     None
 }
 
+/// The three maps apply_one needs, built once from one mark/mkmk subtable.
+pub struct MarkIndex {
+    marks: std::collections::HashMap<u16, (u16, Anchor)>,
+    attaches: std::collections::HashMap<(u16, u16), Anchor>,
+    covered: std::collections::HashSet<u16>,
+}
+
+impl MarkIndex {
+    fn build(ma: &crate::font_layout::MarkAttach) -> MarkIndex {
+        MarkIndex {
+            marks: ma.marks.iter().map(|(g, c, a)| (*g, (*c, *a))).collect(),
+            attaches: ma
+                .attaches
+                .iter()
+                .map(|(g, _component, class, a)| ((*g, *class), *a))
+                .collect(),
+            covered: ma.attaches.iter().map(|(g, _, _, _)| *g).collect(),
+        }
+    }
+}
+
+/// Every mark/mkmk index this face has, built once when the face's layout is
+/// parsed, keyed by subtable offset and lookup kind alone.
+///
+/// The key is not a pointer: the map is built from the tables the layout was
+/// parsed from and holds copies of the anchors, so a layout that outlives its
+/// font cannot serve a later face's anchors from a reused address.
+pub type FaceMarkIndexes = std::collections::HashMap<(usize, u16), Result<std::sync::Arc<MarkIndex>, String>>;
+
+/// Build every index this face has. A subtable that will not parse is recorded
+/// as its error rather than failing the parse, so a document that opens today
+/// still opens and the failure is reported where it was reported before.
+pub fn face_mark_indexes(data: &[u8], gpos: &Layout) -> FaceMarkIndexes {
+    let mut out: FaceMarkIndexes = std::collections::HashMap::new();
+    for lookup in &gpos.lookups {
+        let Ok((kind, subs)) = resolve_extension(data, lookup) else { continue };
+        if !matches!(kind, 4..=6) {
+            continue;
+        }
+        for sub in subs {
+            if out.contains_key(&(sub, kind)) {
+                continue;
+            }
+            let built = match mark_attach(data, sub, kind) {
+                Ok(ma) => Ok(std::sync::Arc::new(MarkIndex::build(&ma))),
+                Err(e) => Err(e),
+            };
+            dev_inc!(GPOS_IDX_BUILDS, 1);
+            out.insert((sub, kind), built);
+        }
+    }
+    out
+}
+
 /// Development counters, behind the `devtools` feature the tree already has.
 ///
 /// With the feature off these statics do not exist and every call site compiles
 /// to nothing, so no release number can be affected by an instrument. With it
 /// on, the counters are read by tests/harness/src/bin/shape_page.rs.
 #[cfg(feature = "devtools")]
+pub static GPOS_IDX_BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "devtools")]
 pub static GPOS_AO_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(feature = "devtools")]
 pub static GPOS_MARKS_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(feature = "devtools")]
-macro_rules! dev_inc {
-    ($s:ident, $v:expr) => {
-        $s.fetch_add($v, std::sync::atomic::Ordering::Relaxed)
-    };
-}
-#[cfg(not(feature = "devtools"))]
-macro_rules! dev_inc {
-    ($s:ident, $v:expr) => {{
-        let _ = &$v;
-        0
-    }};
-}
 
 /// How many times the mark-attachment index was rebuilt, and how many
 /// apply_one calls ran, since the last read. Empty without `devtools`.
@@ -534,6 +590,7 @@ macro_rules! dev_inc {
 pub fn take_gpos_counts() -> Vec<(&'static str, u64)> {
     use std::sync::atomic::Ordering::Relaxed;
     vec![
+        ("mark indexes built", GPOS_IDX_BUILDS.swap(0, Relaxed)),
         ("apply_one calls", GPOS_AO_CALLS.swap(0, Relaxed)),
         ("apply_marks ns", GPOS_MARKS_NS.swap(0, Relaxed)),
     ]
@@ -724,6 +781,7 @@ pub fn apply_marks(
     gdef: Option<&Gdef>,
     script_tag: &[u8; 4],
     buf: &mut [GlyphInfo],
+    indexes: &FaceMarkIndexes,
 ) -> Result<(), String> {
     for lookup_index in feature_lookups(gpos, script_tag, &[*b"mark", *b"mkmk"]) {
         let Some(lookup) = gpos.lookups.get(lookup_index as usize) else { continue };
@@ -736,26 +794,25 @@ pub fn apply_marks(
             continue;
         }
         for sub in &subs {
-            let ma = mark_attach(data, *sub, kind)?;
-            apply_one(&ma, kind, gdef, buf, None);
+            let idx = match indexes.get(&(*sub, kind)) {
+                Some(Ok(i)) => std::sync::Arc::clone(i),
+                Some(Err(e)) => return Err(e.clone()),
+                None => std::sync::Arc::new(MarkIndex::build(&mark_attach(data, *sub, kind)?)),
+            };
+            apply_one(&idx, kind, gdef, buf, None);
         }
     }
     Ok(())
 }
 
-fn apply_one(ma: &MarkAttach, kind: u16, gdef: Option<&Gdef>, buf: &mut [GlyphInfo], only: Option<usize>) {
+fn apply_one(ma: &MarkIndex, kind: u16, gdef: Option<&Gdef>, buf: &mut [GlyphInfo], only: Option<usize>) {
     if buf.is_empty() {
         return;
     }
     dev_inc!(GPOS_AO_CALLS, 1);
-    let marks: HashMap<u16, (u16, Anchor)> =
-        ma.marks.iter().map(|(g, c, a)| (*g, (*c, *a))).collect();
-    let attaches: HashMap<(u16, u16), Anchor> = ma
-        .attaches
-        .iter()
-        .map(|(g, _component, class, a)| ((*g, *class), *a))
-        .collect();
-    let covered: HashSet<u16> = ma.attaches.iter().map(|(g, _, _, _)| *g).collect();
+    let marks = &ma.marks;
+    let attaches = &ma.attaches;
+    let covered = &ma.covered;
 
     for i in 0..buf.len() {
         if only.is_some_and(|p| p != i) {
