@@ -102,6 +102,9 @@ pub fn ceil_costs_one(t: &Thm) -> Result<Thm, Error> {
 /// `w*h + 2*ceil(w/2)*ceil(h/2)`, so a budget that holds every picture holds
 /// every picture's luma plane too, which is the part an allocation is sized
 /// from.
+// Eight premises are the lemma's hypotheses; a struct would only rename them at the one
+// call site that names the law, and the law table reads better with them in the signature.
+#[allow(clippy::too_many_arguments)]
 pub fn luma_fits_budget(
     w: &Expr,
     h: &Expr,

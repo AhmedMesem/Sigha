@@ -209,7 +209,7 @@ fn matches(magic: &Magic, b: &[u8]) -> bool {
         }
         Magic::Mp4Brand(brands) => {
             b.get(4..8) == Some(&b"ftyp"[..])
-                && b.get(8..12).map(|brand| brands.iter().any(|x| *x == brand)).unwrap_or(false)
+                && b.get(8..12).is_some_and(|brand| brand_is_listed(brands, brand))
         }
         Magic::EbmlDoc(docs) => {
             if !b.starts_with(EBML) {
@@ -310,4 +310,10 @@ pub fn zip_document(names: &[&str], mimetype: Option<&str>) -> Option<&'static K
         }
     }
     None
+}
+
+/// Whether the major brand at offset 8 is one the row lists. Takes the slice by reference so
+/// the brand borrows the file's bytes rather than needing a `'static` one.
+fn brand_is_listed(brands: &[&[u8]], brand: &[u8]) -> bool {
+    brands.contains(&brand)
 }

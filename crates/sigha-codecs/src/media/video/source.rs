@@ -74,6 +74,10 @@ pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Resul
     Ok(())
 }
 
+// A `Source` is opened once and moved to its reader, never held in a collection, so the size
+// difference between the two variants is never paid; boxing the larger one would change the
+// public type every match site names for no allocation it saves.
+#[allow(clippy::large_enum_variant)]
 pub enum Source {
     Mpeg4(VideoSource),
     H264(H264Track),
@@ -83,10 +87,10 @@ impl Source {
     
     pub fn open(path: &str) -> Result<Source, OpenError> {
         let data = std::fs::read(path).map_err(|e| OpenError::Broken(format!("{path}: {e}")))?;
-        if mp4::is_mp4(&data) {
-            if let Some(fourcc) = avc_fourcc(&data)? {
-                return Ok(Source::H264(H264Track::from_mp4(data, fourcc)?));
-            }
+        if mp4::is_mp4(&data)
+            && let Some(fourcc) = avc_fourcc(&data)?
+        {
+            return Ok(Source::H264(H264Track::from_mp4(data, fourcc)?));
         }
         if mpegts::detect(&data).is_some() {
             return H264Track::from_ts(data).map(Source::H264);
@@ -880,7 +884,7 @@ mod window_tests {
         fn u(&mut self, n: u32, v: u32) {
             for i in (0..n).rev() {
                 let b = ((v >> i) & 1) as u8;
-                if self.bit % 8 == 0 {
+                if self.bit.is_multiple_of(8) {
                     self.out.push(0);
                 }
                 let last = self.out.len() - 1;
@@ -895,7 +899,7 @@ mod window_tests {
         }
         fn stop(&mut self) {
             self.u(1, 1);
-            while self.bit % 8 != 0 {
+            while !self.bit.is_multiple_of(8) {
                 self.u(1, 0);
             }
         }

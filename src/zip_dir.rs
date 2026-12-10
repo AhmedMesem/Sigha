@@ -64,12 +64,12 @@ fn build(dir: &str, out: &str) -> Result<String, String> {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("."),
     };
-    if let Ok(out_real) = out_dir.canonicalize() {
-        if out_real.starts_with(&root_real) {
-            return Err(format!(
-                "{out}: the archive is inside {dir}, the directory it archives, so it would be packed into itself"
-            ));
-        }
+    if let Ok(out_real) = out_dir.canonicalize()
+        && out_real.starts_with(&root_real)
+    {
+        return Err(format!(
+            "{out}: the archive is inside {dir}, the directory it archives, so it would be packed into itself"
+        ));
     }
 
     let files = list(root)?;

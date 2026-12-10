@@ -229,9 +229,9 @@ impl Huff {
         }
         let used: usize = counts.iter().map(|&c| c as usize).sum();
         let mut left: i32 = 1;
-        for len in 1..=MAX_CODE_BITS {
+        for &c in counts.iter().take(MAX_CODE_BITS + 1).skip(1) {
             left <<= 1;
-            left -= counts[len] as i32;
+            left -= c as i32;
             if left < 0 {
                 return Err(InflateError::OverSubscribedCode);
             }
@@ -484,7 +484,7 @@ pub fn zlib_inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> 
     if cmf >> 4 > 7 {
         return Err(InflateError::BadWindowSize(cmf));
     }
-    if ((cmf as u16) << 8 | flg as u16) % 31 != 0 {
+    if !((cmf as u16) << 8 | flg as u16).is_multiple_of(31) {
         return Err(InflateError::BadZlibCheck);
     }
     if flg & 0x20 != 0 {
@@ -504,7 +504,7 @@ pub fn zlib_inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> 
 /// Whatever the first two bytes say it is: a zlib stream, or raw DEFLATE.
 pub fn inflate_any(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
     let looks_zlib = match data.get(0..2) {
-        Some(&[cmf, flg]) => cmf & 0x0f == 8 && cmf >> 4 <= 7 && ((cmf as u16) << 8 | flg as u16) % 31 == 0,
+        Some(&[cmf, flg]) => cmf & 0x0f == 8 && cmf >> 4 <= 7 && ((cmf as u16) << 8 | flg as u16).is_multiple_of(31),
         _ => false,
     };
     if looks_zlib {
