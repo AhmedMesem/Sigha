@@ -11,3 +11,5 @@ grid-2x4-one-empty-cell.pdf	truth/grid-2x4-one-empty-cell-p1.tsv	ruled-clean	a 2
 form-6x2-two-empty-rows.pdf	truth/form-6x2-two-empty-rows-p1.tsv	ruled-clean	a 6x2 ruled form: rows 3 and 6 empty on both sides, and a checkbox that is a drawn square and not text
 grid-6x3-empty-header-cell.pdf	truth/grid-6x3-empty-header-cell-p1.tsv	ruled-clean	a 6x3 grid whose header row starts with an empty cell
 grid-4-title-span-three-empty-rows.pdf	truth/grid-4-title-span-three-empty-rows-p1.tsv	grid-shape	the revision record: a title cell spanning four columns over a header row and three empty rows
+partial-row-edge-closes-a-column.pdf	truth/partial-row-edge-closes-a-column-p1.tsv	ruled-clean	a row edge shorter than the table closes the column it spans, and only that column
+short-rule-inside-a-cell-is-not-a-row-edge.pdf	truth/short-rule-inside-a-cell-is-not-a-row-edge-p1.tsv	ruled-clean	the same short edge drawn inside a cell: it closes nothing, and a fix that accepts every partial edge splits a cell here

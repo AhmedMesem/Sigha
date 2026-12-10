@@ -1,0 +1,11 @@
+# doc: short-rule-inside-a-cell-is-not-a-row-edge.pdf
+# class: ruled-clean
+# page: 1
+# table: 0
+# read from the rendered page: four cells. The short rule under BOTTOM LEFT is an
+# underline inside that cell, at the same weight as every rule on the page, and
+# closes nothing
+C	0	0	TOP LEFT
+C	0	1	TOP RIGHT
+C	1	0	BOTTOM LEFT
+C	1	1	BOTTOM RIGHT

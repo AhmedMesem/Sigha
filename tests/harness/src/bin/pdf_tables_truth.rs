@@ -295,6 +295,16 @@ pub const BASELINE: &[(&str, usize, usize, usize, usize, (usize, usize))] = &[
     ("form-6x2-two-empty-rows.pdf", 8, 0, 0, 0, (0, 0)),
     ("grid-6x3-empty-header-cell.pdf", 17, 0, 0, 0, (0, 0)),
     ("grid-4-title-span-three-empty-rows.pdf", 5, 0, 0, 0, (0, 1)),
+    // The row edge rule, in two documents that differ only in where the short
+    // rule is. The first is pinned at what the page shows and fails until a row
+    // edge shorter than the table closes the column it spans: on main it scores 1
+    // exact, 1 wrong and 1 missed, because the left column's two cells come back
+    // as one cell reading "TOP LEFT BOTTOM LEFT", and with that edge closed it
+    // scores 3 exact, 0 wrong, 0 missed. The second is pinned at what it
+    // scores today, four cells, and fails if a short rule inside a cell starts
+    // closing a row: that is what an over-wide fix looks like.
+    ("partial-row-edge-closes-a-column.pdf", 3, 0, 0, 0, (0, 0)),
+    ("short-rule-inside-a-cell-is-not-a-row-edge.pdf", 4, 0, 0, 0, (0, 0)),
 ];
 
 #[cfg(not(test))]
