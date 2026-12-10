@@ -62,3 +62,12 @@ Two more rules this branch paid for:
   reaches the guard, found by building the small twin the reader itself decodes.
 - **a fixture must be able to fail.** A black-on-white picture passes a channel
   swap, and a witness that never reddens is decor.
+## One measurement per process
+
+`VmPeak` is per process and never comes back down, so two reservations of the
+same size in one process are one observation: the second reuses the range the
+first gave back and the peak does not move. Four reservation witnesses in one
+test binary therefore means three of them pass without measuring anything at all.
+Each witness is its own file, and so its own process, with one measurement in it:
+`crates/sigha-codecs/tests/common/mod.rs` holds the reads they share, and the four
+witnesses beside it are one test each.
