@@ -806,7 +806,7 @@ fn tree_files(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Both lists for the tree under `root`.
+// Both lists for the tree under `root`.
 // ------------------------------------------------------------------ limits
 
 /// Names that read as a limit on a number, as opposed to a buffer size or a
@@ -1121,7 +1121,10 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     }
 }
 
-pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
+/// The five lists the extraction returns, in the order the gate reads them.
+pub type Extracted = (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>);
+
+pub fn extract(root: &Path) -> Extracted {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -1464,7 +1467,7 @@ fn unwitnessed(path: &Path) -> usize {
         .count()
 }
 
-/// Check one list against the tree.
+// Check one list against the tree.
 
 /// The kind registry's law: a row that says how its bytes are recognised must be
 /// recognised by the bytes it names, an extension must lead back to the row that
@@ -1534,8 +1537,8 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     }
 }
 
-/// The gate's view: check both lists and return the results, printing the
-/// number each law counted. A law without a number is a slogan.
+// The gate's view: check both lists and return the results, printing the
+// number each law counted. A law without a number is a slogan.
 // ------------------------------------------------------------------ lzw
 
 /// Where LZW is decoded, and nowhere else.
