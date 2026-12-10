@@ -65,7 +65,7 @@ fn main() {
             eprintln!("       cargo xtask shot OUT.png [--demo NAME] [-- args...]");
             eprintln!("       cargo xtask thread-sweep [MODEL.gguf MMPROJ.gguf] [--threads 1,2,4] [--tokens N]");
             eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
-            eprintln!("       cargo xtask git-identity [--check]");
+            eprintln!("       cargo xtask git-identity [--check | --trailers [--range A..B]]");
         eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
