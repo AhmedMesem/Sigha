@@ -31,7 +31,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | preview-tag | `.github/workflows/landing.yml`, `.github/workflows/macos.yml` (the tag a landing publishes under and every reference to it; the arm-bench row also names macos.yml, and this changes one variable in it) |
 | 2026-12-11 | fuzz | `tests/harness/` (the harness the gate's fuzz step runs, and where the readers live: the squashfs reader is reached from it), and as a consumer of the `appimage` row, `crates/sigha-squashfs/`, plus one line in `Cargo.lock` (the harness gains the crate as a dependency, which is one entry in the harness package's dependency list and nothing else in that file; the `appimage` row holds it) |
 | 2026-12-11 | execution | `crates/sigha-codecs/src/media/video/h264/nal.rs` |
-| 2026-12-11 | guard-counts-allocation | `crates/sigha-codecs/src/media/video/h264/frame.rs`, `crates/sigha-codecs/src/media/video/source.rs` (the one place a picture's allocation is computed, and the two ceilings that count it) |
+| 2026-12-11 | guard-counts-allocation | `crates/sigha-codecs/src/media/video/h264/frame.rs`, `crates/sigha-codecs/src/media/video/source.rs` (the one place a picture's allocation is computed, and the two ceilings that count it), `fixtures/decoded-size/` (the rows the guard is checked on and the provenance of both numbers), `tests/harness/src/bin/decoded_size_guard.rs` (the check reads the allocation column), `tests/harness/src/bin/decoded_size_alloc.rs` (the instrument that measures it) |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
