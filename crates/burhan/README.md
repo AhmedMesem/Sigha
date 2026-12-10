@@ -1,0 +1,22 @@
+# burhan 0.1.0
+
+A small proof kernel in Rust (std only, no dependencies, no Lean). It checks proof steps; it does not try sample values.
+
+First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64::MAX, so the u64 function never overflows.
+
+## Run
+    cargo test --offline
+    cargo run --offline --example prove_double
+
+## Layout
+- src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one)
+- src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
+- tests/proofs.rs 6 tests: accepts bound 2^63-1; rejects 2^63, forged numerals, broken chains, missing/wrong/extra-hypothesis certificates, x*x+1
+
+## Limits
+- Naturals with +, *, <= only. No subtraction, division, signed types, loops, quantifiers or proof search. Proofs are written by hand.
+- Kernel is ~117 lines, reviewed only by its author, not formally verified. Ring axioms are trusted, not checked.
+- Binding to real code is by single-source generics over the `Arith` trait; it does not read arbitrary Rust. Compiler behaviour is assumed to match the u64 reading.
+- Overflow model matches debug-mode panics; release wrapping is not modelled.
+- Equality "result = 2x+1" is checked by differential test (10,006 values), not by a kernel theorem.
+- Untrusted prover helper uses unchecked u128 arithmetic for huge bounds (cannot cause false acceptance).
