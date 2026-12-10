@@ -215,7 +215,7 @@ pub fn zip(files: &[(&str, &[u8])]) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 mod aligned_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    #![allow(clippy::expect_used, clippy::indexing_slicing)]
     use super::*;
     use crate::zip::{Archive, Limits};
 

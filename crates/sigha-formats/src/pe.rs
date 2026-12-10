@@ -696,7 +696,7 @@ fn read_relocations(bytes: &[u8], pe: &Pe, rva: u32, size: u32) -> Result<Vec<Re
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
 
     fn put16(v: &mut Vec<u8>, at: usize, value: u16) {

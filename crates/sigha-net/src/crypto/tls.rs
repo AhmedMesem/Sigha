@@ -1350,7 +1350,7 @@ mod tests {
     // A test turns a broken expectation into a failure with a message, which is
     // what expect_used and panic are for here. indexing_slicing and unwrap_used
     // stay denied: a test that indexes is a test that can pass on a panic.
-    #![allow(clippy::expect_used, clippy::panic)]
+    #![allow(clippy::panic)]
 
     use super::*;
 

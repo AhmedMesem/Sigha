@@ -409,7 +409,7 @@ pub fn read_doc(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLi
 
 /// A deck written as bytes in the test, because the reader had no fixture and
 /// no committed .pptx anywhere in the tree.
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
 #[cfg(test)]
 mod pptx_fixture {
     use super::*;

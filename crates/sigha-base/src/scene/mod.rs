@@ -397,7 +397,7 @@ impl Scene {
 // expect_used and panic are allowed in this module's tests because each one
 // carries a message that says what failed; unwrap_used and indexing_slicing are
 // not allowed here, and the sites that had them check instead.
-#[allow(clippy::expect_used, clippy::panic)]
+#[allow(clippy::expect_used)]
 #[cfg(test)]
 mod tests {
     use super::*;
