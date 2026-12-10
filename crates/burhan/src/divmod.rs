@@ -92,6 +92,33 @@ pub fn ceil_costs_one(t: &Thm) -> Result<Thm, Error> {
     add_le_left(&r_le_one, &a)           // w + r <= w + 1
 }
 
+/// `pictures * (w*h + 2*(qw + rw)*(qh + rh)) <= budget`  |-
+/// `pictures * (w*h) <= budget`, where `DivMod(w, 2, qw, rw, _)` and
+/// `DivMod(h, 2, qh, rh, _)` are the two divisions the caller holds.
+///
+/// This is the shape of a decoder's guard. `qw + rw` is `ceil(w/2)` exactly,
+/// with no case split: `w = 2*qw + rw` and `rw` is zero or one, so
+/// `(w + rw) / 2 = qw + rw`. The guard measures a whole yuv420p picture as
+/// `w*h + 2*ceil(w/2)*ceil(h/2)`, so a budget that holds every picture holds
+/// every picture's luma plane too, which is the part an allocation is sized
+/// from.
+pub fn luma_fits_budget(
+    w: &Expr,
+    h: &Expr,
+    qw: &Expr,
+    rw: &Expr,
+    qh: &Expr,
+    rh: &Expr,
+    pictures: &Expr,
+    guard: &Thm,
+) -> Result<Thm, Error> {
+    let luma = w.clone() * h.clone();
+    let chroma = Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone()));
+    let inside = le_add_right(&luma, &chroma)?; // luma <= luma + chroma
+    let scaled = mul_le_left(&inside, pictures)?; // pictures*luma <= pictures*whole
+    le_trans(&scaled, guard)
+}
+
 /// The theorems about division, in the order a reader wants them.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (a, q, r, w) = (
@@ -114,8 +141,24 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let y = Expr::var("y");
     let k = Expr::var("k");
     let h = assume(Prop::Le(x.clone(), y.clone(), k));
+    let (dw, dh, rw, rh) = (
+        Expr::var("w"),
+        Expr::var("h"),
+        Expr::var("rw"),
+        Expr::var("rh"),
+    );
+    let pictures = Expr::var("pictures");
+    let budget = Expr::var("budget");
+    let (qw, qh) = (Expr::var("qw"), Expr::var("qh"));
+    let whole = (dw.clone() * dh.clone())
+        + (Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone())));
+    let guard = assume(Prop::Le(pictures.clone() * whole, budget, Expr::var("rest")));
     Ok(vec![
         ("le_add_right", le_add_right(&x, &Expr::var("c"))?),
+        (
+            "luma_fits_budget",
+            luma_fits_budget(&dw, &dh, &qw, &rw, &qh, &rh, &pictures, &guard)?,
+        ),
         ("add_le_left", add_le_left(&h, &Expr::var("c"))?),
         ("remainder_le_divisor", remainder_le_divisor(&dm_any)?),
         ("quotient_le_dividend", quotient_le_dividend(&dm)?),
