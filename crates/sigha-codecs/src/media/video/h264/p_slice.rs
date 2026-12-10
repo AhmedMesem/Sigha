@@ -596,7 +596,9 @@ fn luma_coeff_mask(residuals: &reconstruct::Residuals) -> u16 {
     let mut coeff = 0u16;
     for by in 0..4usize {
         for bx in 0..4usize {
-            if residuals.luma_4x4(by * 4 + bx).iter().any(|&v| v != 0) {
+            let g = 2 * (by / 2) + (bx / 2);
+            let i = 2 * (by % 2) + (bx % 2);
+            if residuals.luma_4x4(g * 4 + i).iter().any(|&v| v != 0) {
                 coeff |= 1 << (by * 4 + bx);
             }
         }
@@ -849,19 +851,30 @@ mod tests {
 
     /// A residual block whose levels are all zero is not a coded block, whatever
     /// the coded block pattern said about the 8x8 group it sits in.
+    ///
+    /// The mask is numbered the way the loop filter reads it - raster order,
+    /// block `by * 4 + bx` - and not the way 6.4.3 numbers luma blocks, which
+    /// puts the 8x8 group first. Spec block `s` lives at raster block `by * 4 + bx`
+    /// where `by = 2 * (s / 8) + (s % 4) / 2` and `bx = 2 * ((s / 4) % 2) + (s % 2)`.
+    /// The residual array is indexed by spec number, so a mask built straight
+    /// from it names the wrong block: a block that carries levels is reported
+    /// clean and a clean one reported coded, and the filter then skips an edge
+    /// it should filter and filters one it should not. That is the defect this
+    /// test was rewritten for - do not "fix" the numbering back.
     #[test]
     fn the_coefficient_mask_names_blocks_with_levels_not_groups_with_a_pattern_bit() {
         let mut residuals = reconstruct::Residuals::zero();
         // The twin's shape: pattern bits for groups 2 and 3, levels only in
-        // group 3 - blocks 10, 11, 14 and 15.
+        // group 3 - spec blocks 10, 11, 14 and 15.
         for blk in [10usize, 11, 14, 15] {
             residuals.set_luma_ac_scan(blk, &[3, -1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         }
         let mask = luma_coeff_mask(&residuals);
+        // Spec blocks 10, 11, 14 and 15 are raster blocks 12, 13, 14 and 15.
         assert_eq!(
             mask,
-            (1 << 10) | (1 << 11) | (1 << 14) | (1 << 15),
-            "blocks 8, 9, 12 and 13 have no levels and must not be in the mask: {mask:016b}"
+            (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15),
+            "the mask is read in raster order, so spec blocks 10, 11, 14 and 15 must appear at raster 12, 13, 14 and 15: {mask:016b}"
         );
     }
 
