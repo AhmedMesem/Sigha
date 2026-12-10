@@ -162,6 +162,80 @@ jobs:
           rustc --version
           cargo --version
 
+      # The product does OCR with tesseract, so the suite that measures the OCR has to run
+      # with it on this platform too. Until now this job had no engine, and the OCR tests
+      # returned early and passed - a green that measured nothing.
+      #
+      # Pinned twice on purpose: the engine version and the model file, because the reading
+      # depends on both. The model is cached so a slow mirror cannot fail the job, and every
+      # way this can go wrong says it is the INSTALL that failed, not the suite: someone
+      # reading this at 2am needs to know which of the two went red.
+      - name: the Arabic model and the engine installer, cached
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}\tessdata-ara
+            ${{ runner.temp }}\tesseract-ocr-w64-setup-5.3.3.20231005.exe
+          key: tessdata-ara-4.1.0-fast-tesseract-5.3.3
+
+      - name: the OCR engine and its Arabic model, pinned
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'tessdata-ara'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $ara = Join-Path $dir 'ara.traineddata'
+          if (-not (Test-Path $ara) -or (Get-Item $ara).Length -lt 100000) {
+            try {
+              Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -OutFile $ara -Uri 'https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/ara.traineddata'
+            } catch {
+              Write-Output "::error::the Arabic traineddata download failed: $($_.Exception.Message). This is the INSTALL failing, not the suite: the OCR tests cannot be measured without the model."
+              exit 1
+            }
+          }
+          if (-not (Test-Path $ara) -or (Get-Item $ara).Length -lt 100000) {
+            Write-Output "::error::ara.traineddata is missing or too small after the download. This is the INSTALL failing, not the suite."
+            exit 1
+          }
+          $exe = Get-Command tesseract -ErrorAction SilentlyContinue
+          if (-not $exe) {
+            # chocolatey has no tesseract 5.3.3: `choco install tesseract --version=5.3.3`
+            # answered "the package was not found with the source(s) listed" and exited 1
+            # (job 149483601573), so the engine comes from the Windows build UB Mannheim
+            # publishes, at a URL that names the build rather than a version resolved at run
+            # time. It is cached above, because that mirror is slow. The installer is NSIS:
+            # /S is silent, and /D must be last and unquoted, so it goes as its own argument.
+            $setup = Join-Path $env:RUNNER_TEMP 'tesseract-ocr-w64-setup-5.3.3.20231005.exe'
+            if (-not (Test-Path $setup) -or (Get-Item $setup).Length -lt 10000000) {
+              try {
+                Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -OutFile $setup -Uri 'https://digi.bib.uni-mannheim.de/tesseract/tesseract-ocr-w64-setup-5.3.3.20231005.exe'
+              } catch {
+                Write-Output "::error::the tesseract installer download failed: $($_.Exception.Message). This is the INSTALL failing, not the suite."
+                exit 1
+              }
+            }
+            $p = Start-Process -FilePath $setup -ArgumentList '/S', '/D=C:\Program Files\Tesseract-OCR' -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+              Write-Output "::error::the tesseract installer exited $($p.ExitCode). This is the INSTALL failing, not the suite."
+              exit 1
+            }
+            "C:\Program Files\Tesseract-OCR" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            $env:Path = "C:\Program Files\Tesseract-OCR;$env:Path"
+          }
+          $td = 'C:\Program Files\Tesseract-OCR\tessdata'
+          if (-not (Test-Path $td)) {
+            Write-Output "::error::tesseract installed without a tessdata directory at $td. This is the INSTALL failing, not the suite."
+            exit 1
+          }
+          Copy-Item -Force $ara (Join-Path $td 'ara.traineddata')
+          tesseract --version
+          tesseract --list-langs
+          $langs = tesseract --list-langs 2>&1 | Out-String
+          if ($langs -notmatch 'ara') {
+            Write-Output "::error::tesseract does not list ara after the copy. This is the INSTALL failing, not the suite."
+            exit 1
+          }
+
       - name: build
         run: cargo build -p sigha-cli
 
@@ -200,6 +274,7 @@ jobs:
             "### windows",
             "- ran: build for x86_64-pc-windows-msvc",
             "- ran: the workspace suite (cargo test --offline --workspace), the first time it has run on this platform",
+            "- ran: the OCR tests, with the engine and the Arabic model installed above. Before this job installed them they returned early here and measured nothing",
             "- window shot: $shot (attempted, not required; a hosted runner may have no desktop session)",
             "- skipped: every Wayland and X11 path, which is compiled only on Linux",
             "- not covered: DPI awareness, WM_DPICHANGED, the Vulkan backend, and anything a real desktop does. This job proves the code builds on Windows and that the suite runs there. It does not prove the window works."

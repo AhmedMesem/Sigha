@@ -8,8 +8,11 @@
 //! counted, the corrupt readings are named, and the page must come back with
 //! nothing flagged as unreadable.
 //!
-//! Skipped, loudly, on a machine without the engine or either language: the
-//! answer there would be about that machine rather than about this tree.
+//! A machine without the engine or either language does not pass quietly: the
+//! suite fails and names what is missing, because a green there measured nothing
+//! and that is how this read as fine on one platform while another job was red.
+//! `SIGHA_OCR_MAY_BE_ABSENT=1` is the one way to say the absence is expected, and
+//! it prints the skip.
 
 use fileconv::ocr::{self, OcrOpts};
 
@@ -26,16 +29,46 @@ fn count(hay: &str, needle: &str) -> usize {
     hay.matches(needle).count()
 }
 
-#[test]
-fn a_percent_number_survives_the_arabic_model() {
+/// The engine and both models are expected on every machine that runs this suite:
+/// the linux job installs them with apt, the windows job installs them pinned, and
+/// the box the gate runs on carries them. Returning quietly when they are missing
+/// is a green that measured nothing, and that is how the OCR read as fine here while
+/// another job was red. So an absence fails and names itself, unless the environment
+/// says the absence is expected.
+const MAY_BE_ABSENT: &str = "SIGHA_OCR_MAY_BE_ABSENT";
+
+fn engine_is_missing(test: &str) -> bool {
+    let mut missing: Vec<String> = Vec::new();
     if ocr::tesseract_bin().is_none() {
-        eprintln!("skipped: no tesseract on this machine");
-        return;
+        missing.push("the tesseract engine".to_string());
     }
     let langs = ocr::system_langs();
-    let has = |l: &str| langs.iter().any(|x| x == l);
-    if !has("ara") || !has("eng") {
-        eprintln!("skipped: needs both ara and eng traineddata, this machine has {langs:?}");
+    for want in ["ara", "eng"] {
+        if !langs.iter().any(|l| l == want) {
+            missing.push(format!("{want} traineddata"));
+        }
+    }
+    if missing.is_empty() {
+        return false;
+    }
+    let what = missing.join(", ");
+    if std::env::var(MAY_BE_ABSENT).is_ok() {
+        eprintln!(
+            "skipped on purpose, {MAY_BE_ABSENT} is set: no {what} (this machine has {langs:?})"
+        );
+        return true;
+    }
+    panic!(
+        "{test}: this machine has no {what}. The engine is expected here - the linux and \
+windows jobs both install it and the gate box carries it - so a quiet return would be a \
+green that measured nothing. Set {MAY_BE_ABSENT}=1 only if the absence is genuinely \
+expected on this machine."
+    );
+}
+
+#[test]
+fn a_percent_number_survives_the_arabic_model() {
+    if engine_is_missing("a_percent_number_survives_the_arabic_model") {
         return;
     }
     let dir = scratch("latin-model");
