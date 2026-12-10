@@ -116,6 +116,13 @@ fn main() {
         }
         i += 1;
     }
+    // A deadline short enough to catch a slow input instead of a stopped one
+    // would report a clean input as a hang, and a canary that cannot tell those
+    // apart is worse than none.
+    if o.timeout_ms < 50 {
+        eprintln!("--timeout-ms {} is below 50: a slow input would be called a hang", o.timeout_ms);
+        std::process::exit(2);
+    }
     let code = match mode.as_str() {
         "run" => run(&o),
         "canary" => canary(&o),

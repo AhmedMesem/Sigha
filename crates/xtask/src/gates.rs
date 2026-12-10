@@ -24,7 +24,10 @@
 //! crash ever found replayed. It has a step of its own rather than a place in
 //! the harness list because it grows with the readers it covers, and a step that
 //! grows should not spend the ceiling of the step that was sized for something
-//! else. Its own record says how long it took, on the tree that took it.
+//! else. Its own record says how long it took, on the tree that took it. It
+//! begins with the canary, because a sweep that reports nothing is worth nothing
+//! if the harness can no longer see: a planted panic, a planted hang and a target
+//! that cannot break, each through the same child path the sweep uses.
 //!
 //! Each step records its own result, with its duration, before the next step
 //! starts. The summary line at the end is assembled from those records and
@@ -764,13 +767,68 @@ fn warning_step(tree: &str) -> i32 {
     0
 }
 
+/// The fuzz harness can still see a crash.
+///
+/// Three planted targets, run through the same child path the sweep uses: one
+/// that panics on a pattern, one that never returns on a pattern, and one that
+/// cannot break. The first two must be found, saved as a reproducer named by
+/// their own sha256 and replayed to the same class; the third must report
+/// nothing. Any of the three failing fails the step, which is why the tool exits
+/// non-zero rather than printing a verdict.
+///
+/// This is what caught the replay that waited on a hung child with no deadline:
+/// the harness had been reporting on breaks it could not have seen.
+fn canary_step() -> i32 {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let sibling = exe_dir
+        .as_ref()
+        .map(|d| d.join("sigha-fuzz"))
+        .filter(|p| p.is_file());
+    let out = std::env::temp_dir().join("sigha-fuzz-canary");
+    let mut command = match &sibling {
+        Some(path) => std::process::Command::new(path),
+        None => {
+            let mut c = std::process::Command::new("cargo");
+            c.args(["run", "--quiet", "--offline", "-p", "sigha-fuzz", "--"]);
+            c
+        }
+    };
+    command
+        .arg("canary")
+        .arg("--timeout-ms")
+        .arg("400")
+        .arg("--batch")
+        .arg("500")
+        .arg("--out")
+        .arg(&out);
+    match command.status() {
+        Ok(s) if s.success() => 0,
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("xtask gates: the fuzz harness canary could not run: {e}");
+            1
+        }
+    }
+}
+
 /// Step 6: every reader that takes a file from a person, fed files that lie.
 ///
 /// The binary exits non-zero when any reader crashed or any crash ever found
 /// stopped replaying, and it proves its own detector fires before it reports a
 /// clean run. Its cases are fixed, so the gate takes the same work on every
 /// machine; `fuzz --deep` is the longer hunt for a person with the time.
+///
+/// It starts with the canary, for the same reason that binary proves its own
+/// detector: a clean sweep means nothing if the harness can no longer see a
+/// crash. The canary is a mode of `sigha-fuzz`, not a test case, so `cargo test`
+/// never runs it and the gate has to.
 fn fuzz_step() -> i32 {
+    let code = canary_step();
+    if code != 0 {
+        return code;
+    }
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
