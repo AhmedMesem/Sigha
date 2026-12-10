@@ -414,55 +414,115 @@ fn clippy_step(tree: &str) -> i32 {
     }
 }
 
-/// The distinct (location, message) pairs a cargo diagnostic log contains. A
-/// warning that fires for both a library and its test target appears twice in
-/// the log and once here, which is the whole reason the count is a set.
-fn warning_tuples(text: &str) -> Vec<(String, String)> {
+/// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
+/// together with the packages that stream reported compiling. The second list is
+/// what makes the first a measurement: a change to cargo's output format leaves
+/// the first empty, and an empty list would otherwise equal a pin of zero and
+/// read as a clean tree.
+fn warning_stream(text: &str) -> (Vec<(String, String)>, Vec<String>) {
     let mut out: Vec<(String, String)> = Vec::new();
-    let mut pending: Option<String> = None;
+    let mut packages: Vec<String> = Vec::new();
     for line in text.lines() {
-        if let Some(msg) = line.strip_prefix("warning: ") {
-            // "warning: `sigha` (lib) generated 1 warning" summarises warnings
-            // already counted, so it is not one of them.
-            pending = if msg.contains("generated ") {
-                None
-            } else {
-                Some(msg.trim().to_string())
-            };
+        let line = line.trim();
+        if !line.starts_with('{') {
             continue;
         }
-        if let Some(loc) = line.trim_start().strip_prefix("--> ")
-            && let Some(msg) = pending.take() {
-                out.push((loc.trim().to_string(), msg));
+        let Ok(v) = crate::json::parse(line) else { continue };
+        match v.get("reason").and_then(|r| r.as_str()) {
+            Some("compiler-artifact") => {
+                if let Some(p) = v.get("package_id").and_then(|p| p.as_str()) {
+                    packages.push(p.to_string());
+                }
             }
+            Some("compiler-message") => {
+                let Some(msg) = v.get("message") else { continue };
+                if msg.get("level").and_then(|l| l.as_str()) != Some("warning") {
+                    continue;
+                }
+                let text = msg.get("message").and_then(|m| m.as_str()).unwrap_or("");
+                // "`sigha` (lib) generated 1 warning" summarises warnings
+                // already counted, so it is not one of them.
+                if text.contains("generated ") {
+                    continue;
+                }
+                let loc = msg
+                    .get("spans")
+                    .and_then(|s| s.as_arr())
+                    .and_then(|a| a.first())
+                    .map(|sp| {
+                        let file = sp.get("file_name").and_then(|f| f.as_str()).unwrap_or("?");
+                        let line = sp.get("line_start").and_then(|l| l.as_f64()).unwrap_or(0.0);
+                        let col = sp.get("column_start").and_then(|c| c.as_f64()).unwrap_or(0.0);
+                        format!("{file}:{}:{}", line as u64, col as u64)
+                    })
+                    .unwrap_or_else(|| "?".to_string());
+                out.push((loc, text.trim().to_string()));
+            }
+            _ => {}
+        }
     }
     out.sort();
     out.dedup();
-    out
+    packages.sort();
+    packages.dedup();
+    (out, packages)
 }
 
 #[cfg(test)]
 mod warning_count_tests {
-    use super::warning_tuples;
+    use super::warning_stream;
 
-    const LOG: &str = "warning: unused import `std::fmt`\n  --> src/a.rs:12:5\n   |\n   = note: x\nwarning: unused import `std::fmt`\n  --> src/a.rs:12:5\n   |\nwarning: `sigha` (lib) generated 1 warning\nwarning: dead code\n  --> src/b.rs:3:1\n";
+    const STREAM: &str = concat!(
+        "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"`sigha` (lib) generated 1 warning\",\"spans\":[]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"dead code\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":3,\"column_start\":1}]}}\n",
+    );
 
     #[test]
     fn a_warning_that_fires_twice_is_counted_once() {
-        let tuples = warning_tuples(LOG);
+        let (tuples, packages) = warning_stream(STREAM);
         assert_eq!(tuples.len(), 2, "the same warning in two targets is one warning");
+        assert_eq!(packages.len(), 1, "the stream named the package it compiled");
     }
 
     #[test]
     fn a_summary_line_is_not_a_warning() {
-        let tuples = warning_tuples("warning: `sigha` (lib) generated 1 warning\n");
-        assert!(tuples.is_empty(), "a per-crate summary counts warnings already counted");
+        let (tuples, _) = warning_stream(STREAM);
+        assert!(
+            !tuples.iter().any(|(_, m)| m.contains("generated ")),
+            "a per-crate summary counts warnings already counted"
+        );
     }
 
     #[test]
     fn the_location_is_part_of_the_identity() {
-        let log = "warning: unused import\n  --> src/a.rs:1:1\nwarning: unused import\n  --> src/a.rs:2:1\n";
-        assert_eq!(warning_tuples(log).len(), 2, "two sites are two warnings");
+        let stream = concat!(
+            "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
+            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        );
+        let (tuples, _) = warning_stream(stream);
+        assert_eq!(tuples.len(), 2, "the same message at two locations is two warnings");
+    }
+
+    #[test]
+    fn a_stream_that_named_no_package_is_not_a_measurement() {
+        assert!(
+            super::warning_measurement(0).is_err(),
+            "zero packages means the parse saw nothing, not that the tree is clean"
+        );
+        assert!(super::warning_measurement(7).is_ok(), "seven packages is a measurement");
+    }
+
+    #[test]
+    fn a_stream_in_another_format_names_no_package() {
+        // cargo's human format: every line of it is skipped, so the count is zero
+        // and the step has to treat that as a broken instrument, not a clean tree.
+        let (tuples, packages) = warning_stream("warning: unused import\n  --> src/a.rs:12:5\n");
+        assert!(tuples.is_empty(), "a line that is not JSON is not a diagnostic here");
+        assert!(packages.is_empty(), "nothing was compiled as far as this parse can see");
     }
 }
 
@@ -570,13 +630,28 @@ fn cargo_step(args: &[&str]) -> i32 {
 
 /// Step 5: the workspace's warning count, measured from an empty directory named
 /// after the tree, and compared with the pin.
+/// Whether the warning count is a measurement. A count of zero warnings means
+/// nothing unless the same stream named the packages it was reading: a change to
+/// cargo's output format used to leave the count at zero, which equals the pin,
+/// so the step was green having parsed nothing at all.
+fn warning_measurement(packages: usize) -> Result<(), String> {
+    if packages == 0 {
+        return Err(
+            "the diagnostic stream named no package, so the warning count is not a measurement: \
+             cargo's output format changed or the parse is broken"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 fn warning_step(tree: &str) -> i32 {
     let dir = record_path()
         .parent()
         .map(|p| p.join(format!("warn-{tree}")))
         .unwrap_or_else(|| PathBuf::from(format!("warn-{tree}")));
     let out = match std::process::Command::new("cargo")
-        .args(["check", "--offline", "--all-targets"])
+        .args(["check", "--offline", "--all-targets", "--message-format=json"])
         .env("CARGO_TARGET_DIR", &dir)
         .output()
     {
@@ -595,11 +670,20 @@ fn warning_step(tree: &str) -> i32 {
         eprintln!("xtask gates: cargo check failed, so the warning count is not a measurement");
         return out.status.code().unwrap_or(1);
     }
-    let tuples = warning_tuples(&text);
+    let (tuples, packages) = warning_stream(&text);
     println!(
-        "xtask gates: [5/5] {} distinct warnings, pinned at {WARNING_PIN}",
-        tuples.len()
+        "xtask gates: [5/5] {} distinct warnings across {} packages compiled, pinned at {WARNING_PIN}",
+        tuples.len(),
+        packages.len()
     );
+    // A count of zero warnings means nothing unless the parse also saw the
+    // packages it was reading. A change to cargo's output format used to leave
+    // the count at zero, which equals the pin, so the step was green having
+    // parsed nothing at all.
+    if let Err(msg) = warning_measurement(packages.len()) {
+        eprintln!("xtask gates: [5/5] {msg}");
+        return 1;
+    }
     if tuples.len() > WARNING_PIN {
         for (loc, msg) in tuples.iter().take(20) {
             eprintln!("xtask gates: warning: {msg} at {loc}");
