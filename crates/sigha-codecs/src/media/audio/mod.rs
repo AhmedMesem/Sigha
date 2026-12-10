@@ -1444,6 +1444,82 @@ mod reference_tables {
     }
 }
 
+/// The sample count each audio route yields, written out here as numbers rather
+/// than read from the tables beside the fixtures.
+///
+/// The rows cover both ends of the split: a decoder reading a file that states
+/// where the sound starts (an MP3 tag, an Ogg granule) and the same decoder
+/// reading bare frames where nothing states it. Moving the priming decision out
+/// of the individual decoders and into one declaration the container reconciles
+/// must leave every count here unchanged. A row that moves says the
+/// reconciliation is wrong, not that a decoder improved.
+///
+/// The tables hold the same counts for the samples compared against a reference.
+/// This test states them in code, so a change that edits a table cannot move the
+/// expectation with it.
+///
+/// Four of the five rows are measured by decoding. The Opus row is not: this
+/// build reads the Ogg Opus framing and has no CELT, SILK or hybrid layer, so
+/// the 96,000 is the number the file states and the decoder must produce, not a
+/// count this build produces today. The row says which it is, and it asserts the
+/// refusal as well, so the day the decoder lands that assertion fails and the row
+/// has to be measured instead of read.
+#[cfg(test)]
+mod timebase_pins {
+    use super::*;
+
+    fn path(name: &str) -> String {
+        format!("{}/../../fixtures/audio/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn decode(name: &str) -> Vec<i32> {
+        let p = path(name);
+        let mut s = open_source(&p).unwrap_or_else(|e| panic!("{name} converts: {e}"));
+        let mut out: Vec<i32> = Vec::new();
+        let mut buf: Vec<i32> = Vec::new();
+        loop {
+            let n = s.read_block(&mut buf, 4096).expect("it reads");
+            if n == 0 { break; }
+            out.extend_from_slice(&buf);
+        }
+        out
+    }
+
+    /// One row per decoded route: the fixture, the count, and what states the
+    /// start of the sound in that file.
+    const PINS: &[(&str, usize, &str)] = &[
+        ("chirp_tagged.mp3", 88_200, "a tag states 576, the decoder's own 529 is dropped"),
+        ("chirp_mp3.avi", 89_327, "bare frames: nothing states it, so the 576 is kept"),
+        ("chirp_vorbis.ogg", 88_200, "the granule states both ends"),
+        ("reference.mp2", 88_704, "no tag and no container: nothing states it"),
+    ];
+
+    #[test]
+    fn every_decoded_route_yields_its_pinned_sample_count() {
+        for (name, want, why) in PINS {
+            let got = decode(name).len();
+            assert_eq!(got, *want, "{name} yields {got} samples, pinned at {want} ({why})");
+        }
+    }
+
+    /// Opus: 96,000 samples at 48 kHz, stated by the file (final granule 96,312
+    /// less pre-skip 312) and by the packets themselves, which hold 96,960 with
+    /// 648 trimmed at the end. No decoder produces it yet, so this row pins the
+    /// declaration the decoder will have to meet, and pins the refusal that says
+    /// so rather than leaving the gap silent.
+    #[test]
+    fn the_opus_route_is_pinned_at_what_the_file_states() {
+        let d = std::fs::read(path("chirp_opus.opus")).expect("the fixture is in the tree");
+        let t = opus_ogg::read(&d).expect("the fixture's framing reads");
+        assert_eq!(t.head.pre_skip, 312, "the pre-skip the stream states");
+        assert_eq!(t.final_granule, 96_312, "the final granule the last page states");
+        assert_eq!(t.samples_from_packets().expect("the TOC bytes parse"), 96_960, "the packets' own length");
+        assert_eq!(t.samples_out().expect("the length is stated twice and agrees"), 96_000, "pinned sample count");
+        let refused = open_source(&path("chirp_opus.opus")).is_err();
+        assert!(refused, "there is a decoder for this now: measure the row instead of reading it");
+    }
+}
+
 #[cfg(test)]
 mod chirp_offsets {
     use super::*;
