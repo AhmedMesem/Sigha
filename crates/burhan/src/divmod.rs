@@ -119,6 +119,47 @@ pub fn luma_fits_budget(
     le_trans(&scaled, guard)
 }
 
+/// `x * 1 = x`.
+pub fn mul_one(x: &Expr) -> Result<Thm, Error> {
+    let zero = Expr::lit(0);
+    chain(&[
+        mul_comm_at(x, &Expr::lit(1))?,             // x*1 = 1*x
+        mul_congr(&sym(&succ_lit(0)?)?, &refl(x))?, // 1*x = S(0)*x
+        succ_mul_ax(&zero, x),                      // S(0)*x = x + 0*x
+        add_congr(&refl(x), &zero_mul_ax(x))?,      // x + 0*x = x + 0
+        all_elim(&add_zero()?, x)?,                 // x + 0 = x
+    ])
+}
+
+/// `a <= b  |-  a * c <= b * c`, the same witness on the other side.
+pub fn mul_le_right(t: &Thm, c: &Expr) -> Result<Thm, Error> {
+    let (a, b, _) = match t.concl() {
+        Prop::Le(a, b, k) => (a.clone(), b.clone(), k.clone()),
+        _ => return Err(Error::Shape("mul_le_right needs an inequality")),
+    };
+    let step = le_congr_left(&mul_comm_at(&a, c)?, &mul_le_left(t, c)?)?; // a*c <= c*b
+    le_congr_right(&step, &mul_comm_at(c, &b)?) // c*b = b*c
+}
+
+/// `1 <= pictures` and `pictures * per <= budget`  |-  `per <= budget`.
+///
+/// One picture's allocation is inside the budget the whole stream is allowed,
+/// so every plane `Frame::new` allocates is itself under the budget.
+pub fn picture_fits_budget(
+    per: &Expr,
+    one_le_pictures: &Thm,
+    guard: &Thm,
+) -> Result<Thm, Error> {
+    let pictures = match one_le_pictures.concl() {
+        Prop::Le(_, b, _) => b.clone(),
+        _ => return Err(Error::Shape("picture_fits_budget needs 1 <= pictures")),
+    };
+    let scaled = mul_le_left(one_le_pictures, per)?; // per*1 <= per*pictures
+    let inside = le_congr_left(&sym(&mul_one(per)?)?, &scaled)?; // per <= per*pictures
+    let same = le_congr_right(&inside, &mul_comm_at(per, &pictures)?)?; // per <= pictures*per
+    le_trans(&same, guard)
+}
+
 /// The theorems about division, in the order a reader wants them.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (a, q, r, w) = (
@@ -152,9 +193,22 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (qw, qh) = (Expr::var("qw"), Expr::var("qh"));
     let whole = (dw.clone() * dh.clone())
         + (Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone())));
-    let guard = assume(Prop::Le(pictures.clone() * whole, budget, Expr::var("rest")));
+    let guard = assume(Prop::Le(pictures.clone() * whole, budget.clone(), Expr::var("rest")));
+    let per = Expr::lit(384) * (Expr::var("A") * Expr::var("B"));
+    let one_le = assume(Prop::Le(Expr::lit(1), pictures.clone(), Expr::var("kp")));
+    let budget_guard = assume(Prop::Le(
+        pictures.clone() * per.clone(),
+        budget,
+        Expr::var("kp2"),
+    ));
     Ok(vec![
         ("le_add_right", le_add_right(&x, &Expr::var("c"))?),
+        ("mul_one", mul_one(&x)?),
+        ("mul_le_right", mul_le_right(&h, &Expr::var("c"))?),
+        (
+            "picture_fits_budget",
+            picture_fits_budget(&per, &one_le, &budget_guard)?,
+        ),
         (
             "luma_fits_budget",
             luma_fits_budget(&dw, &dh, &qw, &rw, &qh, &rh, &pictures, &guard)?,
