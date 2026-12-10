@@ -129,7 +129,7 @@ src/jpeg_write.rs:728
 src/jpeg_write.rs:731
 src/png_write.rs:85
 src/repair.rs:630
-src/shaper_gpos.rs:785
+src/shaper_gpos.rs:882
 src/tiff_write.rs:46
 src/tiff_write.rs:49
 src/tiff_write.rs:64
