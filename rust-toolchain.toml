@@ -1,0 +1,11 @@
+# One version, so the owner's machine, the agents and the CI build with the same
+# compiler instead of whichever one each of them installed last. The manifests
+# already refuse anything older by name (`rust-version = "1.100"`); this is what
+# makes them all refuse the same thing.
+#
+# Components and targets are not named here on purpose: `rustup component add`
+# in the workflow that needs one says which, and a component pinned here that a
+# target cannot install would fail every cargo invocation on that target rather
+# than one step of one job.
+[toolchain]
+channel = "1.100"
