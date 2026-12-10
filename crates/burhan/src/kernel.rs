@@ -19,7 +19,11 @@ impl Mul for Expr { type Output = Expr; fn mul(self, o: Expr) -> Expr { Expr::Mu
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Prop {
     Eq(Expr, Expr),
-    Le(Expr, Expr),
+    /// `Le(a, b, k)` is the proposition `a + k = b`, with the witness written
+    /// down. That is the definition of `<=` on the naturals: `a <= b` exactly
+    /// when some `k` makes `a + k = b`. There is no rule that assumes an
+    /// inequality; `le_intro`/`le_elim` only read the equation behind it.
+    Le(Expr, Expr, Expr),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -59,20 +63,16 @@ pub fn sym(t: &Thm) -> Result<Thm, Error> {
     }
 }
 pub fn trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
-    use Prop::*;
-    let (a, m1, strict_le1) = match &t1.concl {
-        Eq(a, m) => (a, m, false),
-        Le(a, m) => (a, m, true),
-        _ => return Err(Error::Shape("trans needs an equation or an inequality")),
+    let (a, m1) = match &t1.concl {
+        Prop::Eq(a, m) => (a, m),
+        _ => return Err(Error::Shape("trans needs two equations")),
     };
-    let (m2, c, strict_le2) = match &t2.concl {
-        Eq(m, c) => (m, c, false),
-        Le(m, c) => (m, c, true),
-        _ => return Err(Error::Shape("trans needs an equation or an inequality")),
+    let (m2, c) = match &t2.concl {
+        Prop::Eq(m, c) => (m, c),
+        _ => return Err(Error::Shape("trans needs two equations")),
     };
     if m1 != m2 { return Err(Error::Mismatch("trans: the middle terms differ")); }
-    let concl = if strict_le1 || strict_le2 { Le(a.clone(), c.clone()) } else { Eq(a.clone(), c.clone()) };
-    Ok(mk(merge(&t1.hyps, &t2.hyps), concl))
+    Ok(mk(merge(&t1.hyps, &t2.hyps), Prop::Eq(a.clone(), c.clone())))
 }
 pub fn add_congr(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     match (&t1.concl, &t2.concl) {
@@ -88,30 +88,23 @@ pub fn mul_congr(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
         _ => Err(Error::Shape("mul_congr needs two equations")),
     }
 }
-pub fn le_of_eq(t: &Thm) -> Result<Thm, Error> {
+/// `a + k = b  |-  a <= b`, with `k` the witness the inequality is read with.
+pub fn le_intro(a: &Expr, b: &Expr, k: &Expr, proof: &Thm) -> Result<Thm, Error> {
+    let want = Prop::Eq(a.clone() + k.clone(), b.clone());
+    if *proof.concl() != want {
+        return Err(Error::Mismatch("le_intro: the proof is not a + k = b"));
+    }
+    Ok(mk(proof.hyps().to_vec(), Prop::Le(a.clone(), b.clone(), k.clone())))
+}
+
+/// `a <= b  |-  a + k = b`, the equation behind the inequality.
+pub fn le_elim(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Eq(a, c) => Ok(mk(t.hyps.clone(), Prop::Le(a.clone(), c.clone()))),
-        _ => Err(Error::Shape("le_of_eq needs an equation")),
+        Prop::Le(a, b, k) => Ok(mk(t.hyps.clone(), Prop::Eq(a.clone() + k.clone(), b.clone()))),
+        _ => Err(Error::Shape("le_elim needs a <= b")),
     }
 }
-/// a <= b  |-  a + c <= b + c
-pub fn add_le_right(t: &Thm, c: &Expr) -> Result<Thm, Error> {
-    match &t.concl {
-        Prop::Le(a, bb) => Ok(mk(t.hyps.clone(), Prop::Le(Expr::Add(b(a), b(c)), Expr::Add(b(bb), b(c))))),
-        _ => Err(Error::Shape("add_le_right needs an inequality")),
-    }
-}
-/// a <= b  |-  c * a <= c * b   (valid over naturals)
-pub fn mul_le_left(t: &Thm, c: &Expr) -> Result<Thm, Error> {
-    match &t.concl {
-        Prop::Le(a, bb) => Ok(mk(t.hyps.clone(), Prop::Le(Expr::Mul(b(c), b(a)), Expr::Mul(b(c), b(bb))))),
-        _ => Err(Error::Shape("mul_le_left needs an inequality")),
-    }
-}
-/// Numeral fact: Lit(a) <= Lit(c) when it is true.
-pub fn lit_le(a: u128, c: u128) -> Result<Thm, Error> {
-    if a <= c { Ok(mk(vec![], Prop::Le(Expr::Lit(a), Expr::Lit(c)))) } else { Err(Error::Numeral("lit_le: false")) }
-}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -166,7 +159,10 @@ pub fn succ_add_ax(m: &Expr, n: &Expr) -> Thm {
 /// Does the free variable `name` occur in `p`?
 pub fn mentions(p: &Prop, name: &str) -> bool {
     match p {
-        Prop::Eq(a, c) | Prop::Le(a, c) => mentions_expr(a, name) || mentions_expr(c, name),
+        Prop::Eq(a, c) => mentions_expr(a, name) || mentions_expr(c, name),
+        Prop::Le(a, c, k) => {
+            mentions_expr(a, name) || mentions_expr(c, name) || mentions_expr(k, name)
+        }
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -195,7 +191,11 @@ fn subst_expr(e: &Expr, name: &str, with: &Expr) -> Expr {
 pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
     match p {
         Prop::Eq(a, c) => Ok(Prop::Eq(subst_expr(a, name, with), subst_expr(c, name, with))),
-        Prop::Le(a, c) => Ok(Prop::Le(subst_expr(a, name, with), subst_expr(c, name, with))),
+        Prop::Le(a, c, k) => Ok(Prop::Le(
+            subst_expr(a, name, with),
+            subst_expr(c, name, with),
+            subst_expr(k, name, with),
+        )),
         Prop::All(x, body) => {
             if x == name {
                 return Err(Error::Shape("subst: the binder shadows the variable being replaced"));
