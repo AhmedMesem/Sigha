@@ -74,24 +74,29 @@ witnesses beside it are one test each.
 
 ## Which gate decides
 
-A path usually carries more than one bound, and only one of them refuses. A
-witness that names the wrong one proves the wrong thing: a first canvas fixture
-put two pictures side by side, and the refusal it produced was the declared-area
-check's, not the canvas's. The order each budget is asked in, and which one
-actually decides:
+A path usually carries more than one bound, and only one of them refuses. So the
+table below has two columns for it, and every row fills both: `refuses` is the
+guard whose removal lets the allocation through, `speaks only` is the guard that
+would still refuse the same file and only changes the sentence. A `-` in the
+second column is a claim: nobody found a second one, not that there is none.
 
-| budget | asked in | asked before | decides? | witness |
-| --- | --- | --- | --- | --- |
-| gif frame | `src/video.rs:223` | the frame buffers | yes: the only bound that sees count times picture | `tests/video_gif_frame_budget.rs` |
-| one picture | `src/pdf_raster.rs:843` | `decode_image_with_key` | no: the decoder's own 80 megapixel limit is 240 MB and this is 1 GiB, so this one picks the message | `tests/pdf_raster_picture_budget.rs` |
-| page raster | `src/pdf_raster.rs:2214` | `vec![255u8; needed]` | yes: nothing downstream | `tests/pdf_page_raster_budget.rs` |
-| zero accessor | `crates/sigha-scene/src/mesh/gltf.rs:139` | `vec![0.0; cap]` | yes: the vertex limit comes after the vector exists | `tests/gltf_zero_accessor_budget.rs` |
-| declared area | `src/pdf_read.rs:236` | the first `decode_image` | only for pictures that overlap; side by side, the canvas decides | `tests/pdf_declared_area_budget.rs` |
-| canvas | `src/pdf_read.rs:303` | `Rgb8::from_pixel` | yes, in the ordinary case | `tests/pdf_canvas_budget.rs` |
-| decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | yes | `tests/h264_decoded_size_guard.rs` |
-| png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | yes: `most` is computed from the file's own claim - 40,000,100,000 bytes for a 100000 square header - so it bounds nothing | `tests/png_declared_size_budget.rs` |
-| icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | yes: nothing downstream bounds the output, and the gigabyte it used to take was a constant handed to every caller | `tests/icc_profile_budget.rs` |
-| vp8l declared size | `src/webp/lossless.rs:37`, and again at `:72` | `read_pixels`'s `vec![0u32; w * height]`, `:417` | both, and they are the same check on the same numbers: the one inside `stream` refuses this file too, so the header's only job is the sentence | `tests/vp8l_declared_size_budget.rs` |
+| budget | asked in | asked before | refuses | speaks only | witness |
+| --- | --- | --- | --- | --- | --- |
+| gif frame | `src/video.rs:223` | the frame buffers | `:224`, the only bound that sees count times picture | - | `tests/video_gif_frame_budget.rs` |
+| one picture | `src/pdf_raster.rs:843` | `decode_image_with_key` | the decoder's own 80 megapixel limit, 240 MB, asked inside the decode | `fits_budget` at `:843`, which is 1 GiB and would answer first if it were ever reached | `tests/pdf_raster_picture_budget.rs` |
+| page raster | `src/pdf_raster.rs:2214` | `vec![255u8; needed]` | `:2214`, nothing downstream | - | `tests/pdf_page_raster_budget.rs` |
+| zero accessor | `crates/sigha-scene/src/mesh/gltf.rs:139` | `vec![0.0; cap]` | `:139`, the vertex limit comes after the vector exists | - | `tests/gltf_zero_accessor_budget.rs` |
+| declared area | `src/pdf_read.rs:236` | the first `decode_image` | the canvas at `:303`, when the pictures are side by side | `:236`, which decides only for pictures that overlap | `tests/pdf_declared_area_budget.rs` |
+| canvas | `src/pdf_read.rs:303` | `Rgb8::from_pixel` | `:303`, in the ordinary case | - | `tests/pdf_canvas_budget.rs` |
+| decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | `:66` | - | `tests/h264_decoded_size_guard.rs` |
+| png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | `check_pixels` at `:238`; with it out, the scanline check answers after 480,935,936 bytes are reserved | - | `tests/png_declared_size_budget.rs` |
+| icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | `ICC_MAX` at `:288`, asked before the inflate | the declared-size check at `:63`, which is the second question and not the one that stops a bomb | `tests/icc_profile_budget.rs` |
+| vp8l declared size | `src/webp/lossless.rs:37`, and again at `:72` | `read_pixels`'s `vec![0u32; w * height]`, `:417` | `:72`, the same check inside `stream` | `:37`, which picks the sentence and refuses nothing `:72` would not: with it out the file is still refused, by the sub-image wording | `tests/vp8l_declared_size_budget.rs` |
+
+Two rows carry two gates, and both are named: a row with one name in it is a row
+where nobody looked. The column to fill in first is `refuses`, because a witness
+that asserts the other one's sentence proves the wrong thing - the first canvas
+fixture did exactly that.
 
 The two `pdf_read` rows sit on a cut path: `extract_embedded_images` has no
 caller in the binary, and the fuzz harness is the only thing that reaches it. A
@@ -165,6 +170,34 @@ bytes a row and 9,380,000 in all, not 9,375,000, and what comes back is a
 refusal about the pictures ("none carries an image this reader can extract"),
 not about the row. 7504 divides by eight. This cost a round here: the enlarged
 fixture failed to decode and it read as a third gate in the way.
+
+## The size in the ticket is a guess
+
+A ticket says "a 33-byte png" or "a five-byte header". That number came from
+reading the format, not from running the reader, and twice now it has been wrong
+in the same direction - too small, so the file it describes stops before the code
+it is meant to test:
+
+- the png witness was ticketed at 33 bytes. A 33-byte png is refused by the
+  signature and the chunk walk, and `check_pixels` is never asked; 45 bytes is
+  the smallest file that reaches it with a header claiming ten billion pixels.
+- the vp8l witness was ticketed at five bytes. With the megapixel limit taken
+  out, a five-byte header is refused by the bitstream being one bit short of the
+  size it promises, and reserves nothing; reaching the allocation took a 28-byte
+  file whose stream decodes to a flat picture.
+
+So the number written in the test is not the ticket's number: it is the size that
+reaches the guard, and the ticket's number is a hypothesis to be measured. The
+rule that follows from it, and it is the cheap half of every witness:
+
+**build the small twin first.** Before the fixture that is meant to be refused,
+build the smallest version the reader accepts and watch the reader decode it -
+same generator, same writer, one step down in size. A generator that writes the
+wrong signature, or MSB-first where the reader reads LSB-first, produces a file
+the reader refuses for a reason that has nothing to do with the guard, and the
+witness then passes green while proving the generator's mistake. Both of the
+above were found that way, and the vp8l one only after the header came out as
+`0xf4` where the format wants `0x2f`.
 
 ## A ceiling that comes from the file is not a ceiling
 
