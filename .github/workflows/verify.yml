@@ -82,8 +82,13 @@ jobs:
       - name: the system tools the suite and the gate need
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-ara
+          # No -qq on the update: the quiet flag hid the only line that said the index
+          # was empty, and the install then read as "no such package" on an image where
+          # those packages install. The update's own exit code fails the step now, the
+          # fetch is retried, and the versions are printed so the log says what ran.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            -o Acquire::Retries=3 poppler-utils tesseract-ocr tesseract-ocr-ara
           command -v pdftotext
           pdftotext -v 2>&1 | head -2 || true
           tesseract --version
