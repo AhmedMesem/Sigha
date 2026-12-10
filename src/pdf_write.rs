@@ -16,7 +16,21 @@ struct Font {
     descent: f32,
     bbox: [f32; 4],
     cap: f32,
-    used: BTreeMap<u16, (f32, String)>,
+    /// The code the content stream writes -> the glyph it draws and the text it
+    /// stands for. The code is a cid, not a glyph id: an Arabic letter is a
+    /// skeleton glyph plus its dots, and letters that differ only in their dots
+    /// share the skeleton, so a glyph id cannot name one letter. The map from a
+    /// code to the text it means therefore belongs to the code, one per cluster,
+    /// and not to the glyph.
+    used: BTreeMap<u16, GlyphUse>,
+    /// (glyph id, text) -> the cid that stands for that pair.
+    by_glyph: std::collections::HashMap<(u16, String), u16>,
+}
+
+struct GlyphUse {
+    gid: u16,
+    adv: f32,
+    text: String,
 }
 
 fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
@@ -45,6 +59,7 @@ fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
         ps_name,
         parsed,
         used: BTreeMap::new(),
+        by_glyph: Default::default(),
     })
 }
 
@@ -116,7 +131,7 @@ impl Fonts {
         }
         let font = &mut self.f[idx];
         let shaper = crate::shaper::Shaper::new(&font.parsed, text, rtl);
-        let shaped = match shaper.shape_positioned_text(text) {
+        let shaped = match shaper.shape_positioned_cluster(text) {
             Ok(v) => v,
             Err(e) => {
                 let mut r = self.refused.borrow_mut();
@@ -127,11 +142,35 @@ impl Fonts {
             }
         };
         let scale = size / font.units;
+        // A cluster is drawn by one or more glyphs: an Arabic letter is a
+        // skeleton and its dots, and the dots carry no advance. The text the
+        // cluster stands for belongs to one of them, the one that moves the pen,
+        // and the rest map to nothing. Giving every glyph of the cluster the
+        // text made each letter come back out of the file once per glyph.
+        let mut carrier: std::collections::BTreeMap<u32, (f32, usize)> =
+            std::collections::BTreeMap::new();
+        for (i, (_, adv, _, _, _, cluster)) in shaped.iter().enumerate() {
+            let a = adv.unsigned_abs() as f32;
+            let e = carrier.entry(*cluster).or_insert((0.0, i));
+            if a > e.0 {
+                *e = (a, i);
+            }
+        }
+        let carries: std::collections::BTreeSet<usize> = carrier.values().map(|&(_, i)| i).collect();
         let mut res = Vec::with_capacity(shaped.len());
-        for (gid, adv, xo, yo, cluster_text) in shaped {
+        for (i, (gid, adv, xo, yo, cluster_text, _)) in shaped.into_iter().enumerate() {
             let adv_u = adv as f32;
-            font.used.entry(gid).or_insert((adv_u, cluster_text));
-            res.push((gid, adv_u * scale, xo as f32 * scale, yo as f32 * scale));
+            let text = if carries.contains(&i) { cluster_text } else { String::new() };
+            let cid = match font.by_glyph.get(&(gid, text.clone())) {
+                Some(c) => *c,
+                None => {
+                    let c = (font.used.len() + 1) as u16;
+                    font.used.insert(c, GlyphUse { gid, adv: adv_u, text: text.clone() });
+                    font.by_glyph.insert((gid, text), c);
+                    c
+                }
+            };
+            res.push((cid, adv_u * scale, xo as f32 * scale, yo as f32 * scale));
         }
         res
     }
@@ -1202,8 +1241,9 @@ fn widths_array(font: &Font) -> String {
     let mut out = String::from("[");
     let mut prev: Option<u16> = None;
     let mut open = false;
-    for (gid, (adv, _)) in &font.used {
-        let w = (adv * 1000.0 / font.units).round() as i32;
+    for (cid, use_) in &font.used {
+        let gid = cid;
+        let w = (use_.adv * 1000.0 / font.units).round() as i32;
         match prev {
             Some(p) if *gid == p + 1 && open => {
                 out.push_str(&format!(" {}", w));
@@ -1234,9 +1274,8 @@ fn to_unicode_cmap(font: &Font) -> Vec<u8> {
     let entries: Vec<(u16, String)> = font
         .used
         .iter()
-        
-        .filter(|(g, (_, txt))| **g != 0 && !txt.is_empty())
-        .map(|(g, (_, txt))| (*g, txt.clone()))
+        .filter(|(_, u)| !u.text.is_empty())
+        .map(|(cid, u)| (*cid, u.text.clone()))
         .collect();
     for chunk in entries.chunks(100) {
         s.push_str(&format!("{} beginbfchar\n", chunk.len()));
@@ -1607,12 +1646,23 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     r.map(|()| report)
 }
 
-fn missing_glyph(pages: &[Vec<Op>], carried: &[BTreeSet<u16>], names: &[String]) -> Option<String> {
+fn missing_glyph(
+    pages: &[Vec<Op>],
+    carried: &[BTreeSet<u16>],
+    names: &[String],
+    fonts: &Fonts,
+) -> Option<String> {
     for page in pages {
         for op in page {
             if let Op::Text { font, glyphs, .. } = op {
-                for (gid, _, _, _) in glyphs {
-                    let kept = carried.get(*font).is_some_and(|s| s.contains(gid));
+                for (code, _, _, _) in glyphs {
+                    let gid = fonts
+                        .f
+                        .get(*font)
+                        .and_then(|f| f.used.get(code))
+                        .map(|u| u.gid)
+                        .unwrap_or(0);
+                    let kept = carried.get(*font).is_some_and(|s| s.contains(&gid));
                     if !kept {
                         let name = names.get(*font).map(|s| s.as_str()).unwrap_or("?");
                         return Some(format!(
@@ -1649,11 +1699,13 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
             let all = (0..f.parsed.num_glyphs()).collect::<BTreeSet<u16>>();
             (f.parsed.bytes().to_vec(), all)
         } else {
-            let drawn: Vec<(u16, char)> = f
-                .used
-                .iter()
-                .map(|(gid, (_, ch))| (*gid, ch.chars().next().unwrap_or('\0')))
-                .collect();
+            let drawn: Vec<(u16, char)> = {
+                let mut by_gid: BTreeMap<u16, char> = BTreeMap::new();
+                for u in f.used.values() {
+                    by_gid.entry(u.gid).or_insert_with(|| u.text.chars().next().unwrap_or('\0'));
+                }
+                by_gid.into_iter().collect()
+            };
             let sub = crate::font_subset::subset(f.parsed.bytes(), &drawn)
                 .map_err(|e| format!("pdf: font {}: {}", f.ps_name, e))?;
             (sub.program, sub.kept)
@@ -1680,12 +1732,18 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
             )
             .into_bytes(),
         );
+        let mut gid_map: Vec<u8> = vec![0, 0];
+        for u in f.used.values() {
+            gid_map.extend_from_slice(&u.gid.to_be_bytes());
+        }
+        let gid_map_obj = objs.add(stream_obj("", &gid_map, true, &mut scratch));
         let cid = objs.add(
             format!(
-                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /DW 1000 /W {} /CIDToGIDMap /Identity >>",
+                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /DW 1000 /W {} /CIDToGIDMap {} 0 R >>",
                 f.ps_name,
                 desc,
-                widths_array(f)
+                widths_array(f),
+                gid_map_obj
             )
             .into_bytes(),
         );
@@ -1701,7 +1759,7 @@ fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage
     }
 
     let names: Vec<String> = fonts.f.iter().map(|f| f.ps_name.clone()).collect();
-    if let Some(why) = missing_glyph(pages, &carried, &names) {
+    if let Some(why) = missing_glyph(pages, &carried, &names, fonts) {
         return Err(why);
     }
 
@@ -1972,7 +2030,17 @@ mod tests {
                 for op in page {
                     if let Op::Text { font, size, glyphs, .. } = op {
                         for g in glyphs {
-                            out.push((*font, *size, g.0, g.1, g.3));
+                            // The code in the stream names a cid, and this test asks
+                            // about the glyph a face draws for a space: read the glyph
+                            // the code stands for rather than comparing the two numbers.
+                            let gid = ctx
+                                .fonts
+                                .f
+                                .get(*font)
+                                .and_then(|f| f.used.get(&g.0))
+                                .map(|u| u.gid)
+                                .unwrap_or(0);
+                            out.push((*font, *size, gid, g.1, g.3));
                         }
                     }
                 }
@@ -2235,5 +2303,60 @@ mod tests {
         let _ = std::fs::remove_file(&out);
         let (p, _) = crate::progress::get();
         assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
+    }
+
+    /// The text a written line carries, read back the way another reader reads
+    /// it: every code in the content stream, in the order the stream writes it,
+    /// looked up in the map the file carries from code to text.
+    fn written_text(text: &str) -> String {
+        let fonts = Fonts::load().expect("a face for each slot");
+        let mut ctx = Ctx {
+            pdf: Pdf::new(),
+            fonts,
+            ordered_run: 0,
+            replaced: Vec::new(),
+        };
+        ctx.block(&Block::Para(plain(text)));
+        ctx.pdf.finish();
+        let mut out = String::new();
+        for page in &ctx.pdf.pages {
+            for op in page {
+                if let Op::Text { font, glyphs, .. } = op {
+                    for g in glyphs {
+                        if let Some(u) = ctx.fonts.f.get(*font).and_then(|f| f.used.get(&g.0)) {
+                            out.push_str(&u.text);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// An Arabic letter is a skeleton glyph and its dots, and letters that
+    /// differ only in their dots share the skeleton. When the map from code to
+    /// text was keyed by glyph, every letter came back out of the file once for
+    /// its dots and once for its skeleton, and a reh came back as a zain. The
+    /// count is the part that catches the doubling; the reversal is the part
+    /// that catches a wrong letter.
+    #[test]
+    fn a_line_of_arabic_reads_back_out_of_the_file_as_the_same_characters() {
+        let line = "بيت الزيادة";
+        let written = written_text(line);
+        assert_eq!(
+            written.chars().count(),
+            line.chars().count(),
+            "the line is {} characters and the file carries {} of them: {written:?}",
+            line.chars().count(),
+            written.chars().count()
+        );
+        let back: String = written.chars().rev().collect();
+        assert_eq!(back, line, "the text read back is {back:?}");
+    }
+
+    #[test]
+    fn a_line_of_latin_reads_back_out_of_the_file_as_the_same_characters() {
+        let line = "The quick brown fox jumps over it.";
+        assert_eq!(written_text(line), line);
     }
 }

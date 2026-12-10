@@ -428,10 +428,17 @@ impl<'f> Shaper<'f> {
             .collect())
     }
 
-    pub fn shape_positioned_text(
+    /// The shaped run with each glyph's cluster, and the text that cluster
+    /// stands for. One cluster can be several glyphs - an Arabic letter is a
+    /// skeleton glyph and its dots, and the dots carry no advance - and every
+    /// glyph of the cluster carries the same text here. A caller that writes a
+    /// mapping from glyph to text has to give that text to one glyph of the
+    /// cluster and nothing to the rest, or the text comes back out of the file
+    /// once per glyph.
+    pub fn shape_positioned_cluster(
         &self,
         text: &str,
-    ) -> Result<Vec<(u16, i32, i32, i32, String)>, String> {
+    ) -> Result<Vec<(u16, i32, i32, i32, String, u32)>, String> {
         let (mut buf, effective_rtl) = self.shape_buffer(text)?;
         self.position(&mut buf, effective_rtl)?;
         if effective_rtl {
@@ -457,8 +464,19 @@ impl<'f> Shaper<'f> {
                     _ => char::from_u32(i.cp).map(|c| c.to_string()),
                 }
                 .unwrap_or_default();
-                (i.gid, i.x_advance, i.x_offset, i.y_offset, own)
+                (i.gid, i.x_advance, i.x_offset, i.y_offset, own, i.cluster)
             })
+            .collect())
+    }
+
+    pub fn shape_positioned_text(
+        &self,
+        text: &str,
+    ) -> Result<Vec<(u16, i32, i32, i32, String)>, String> {
+        Ok(self
+            .shape_positioned_cluster(text)?
+            .into_iter()
+            .map(|(gid, adv, xo, yo, own, _)| (gid, adv, xo, yo, own))
             .collect())
     }
 
