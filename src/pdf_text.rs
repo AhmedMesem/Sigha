@@ -278,8 +278,11 @@ impl Decoder {
     /// The codes a content-stream string carries, in the width the font
     /// declares: two bytes per code when it says so, one otherwise. Every walk
     /// over a string goes through here, so the two-byte rule is written once.
-    pub(crate) fn codes<'a>(&'a self, bytes: &'a [u8]) -> Codes<'a> {
-        Codes { dec: self, bytes, i: 0 }
+    pub(crate) fn codes<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> sigha_text::pdf_codes::Codes<'a, Decoder> {
+        sigha_text::pdf_codes::Codes::new(self, bytes)
     }
 
     /// The advance the document states for a code, in thousandths of an em.
@@ -335,12 +338,12 @@ impl Decoder {
     fn decode(&self, bytes: &[u8]) -> String {
         let mut out = String::new();
         for code in self.codes(bytes) {
-            if let Some(s) = self.to_unicode.get(&code) {
+            if let Some(s) = self.to_unicode.get(&code.code) {
                 push_glyph_text(&mut out, s);
             } else if !self.two_byte {
-                if let Some(Some(c)) = self.simple.get(code as usize) {
+                if let Some(Some(c)) = self.simple.get(code.code as usize) {
                     push_expanded(&mut out, *c);
-                } else if let Some(c) = win_ansi(code as u8) {
+                } else if let Some(c) = win_ansi(code.code as u8) {
                     out.push(c);
                 }
             }
@@ -350,7 +353,7 @@ impl Decoder {
 
     pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<(String, f32)> {
         self.codes(bytes)
-            .map(|code| (self.text_of(code), self.width_of(code)))
+            .map(|c| (self.text_of(c.code), c.width as f32))
             .collect()
     }
 
@@ -367,12 +370,12 @@ impl Decoder {
 
     fn glyph_chars(&self, bytes: &[u8]) -> Vec<(u32, Option<char>, f32)> {
         self.codes(bytes)
-            .map(|code| (code, self.char_of(code), self.width_of(code)))
+            .map(|c| (c.code, c.ch, c.width as f32))
             .collect()
     }
 
     fn advance(&self, bytes: &[u8], size: f32) -> f32 {
-        let w: f32 = self.codes(bytes).map(|code| self.width_of(code)).sum();
+        let w: f32 = self.codes(bytes).map(|c| c.width as f32).sum();
         w * size / 1000.0
     }
 
@@ -381,7 +384,7 @@ impl Decoder {
         let mut spaces = 0usize;
         for code in self.codes(bytes) {
             glyphs += 1;
-            if code == 32 {
+            if code.code == 32 {
                 spaces += 1;
             }
         }
@@ -389,29 +392,24 @@ impl Decoder {
     }
 }
 
-/// The codes of a content-stream string, in the width the font declares.
-pub(crate) struct Codes<'a> {
-    dec: &'a Decoder,
-    bytes: &'a [u8],
-    i: usize,
-}
-
-impl Iterator for Codes<'_> {
-    type Item = u32;
-
-    fn next(&mut self) -> Option<u32> {
-        if self.dec.two_byte {
-            if self.i + 1 >= self.bytes.len() {
-                return None;
-            }
-            let code = ((self.bytes[self.i] as u32) << 8) | self.bytes[self.i + 1] as u32;
-            self.i += 2;
-            Some(code)
+impl sigha_text::pdf_codes::CodeFont for Decoder {
+    fn code_len(&self, bytes: &[u8], i: usize) -> usize {
+        if self.two_byte {
+            // A composite font spends two bytes per code; a string that ends on
+            // one byte has a byte that is not a code, and the walk stops there
+            // rather than reading it as a one-byte code.
+            if bytes.len() - i < 2 { 0 } else { 2 }
         } else {
-            let b = *self.bytes.get(self.i)?;
-            self.i += 1;
-            Some(b as u32)
+            1
         }
+    }
+
+    fn width_of(&self, code: u32) -> f64 {
+        f64::from(Decoder::width_of(self, code))
+    }
+
+    fn char_of(&self, code: u32) -> Option<char> {
+        Decoder::char_of(self, code)
     }
 }
 

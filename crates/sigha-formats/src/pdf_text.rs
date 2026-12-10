@@ -720,6 +720,16 @@ fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<(u8, String)
     if out.is_empty() { None } else { Some(out) }
 }
 
+impl sigha_text::pdf_codes::CodeFont for Font {
+    fn code_len(&self, bytes: &[u8], i: usize) -> usize {
+        Font::code_len(self, bytes, i)
+    }
+
+    fn width_of(&self, code: u32) -> f64 {
+        self.widths.get(&code).copied().unwrap_or(self.default_width)
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 struct CMap {
     map: HashMap<(usize, u32), String>,
@@ -1920,18 +1930,9 @@ impl<'a, 'b> Extractor<'a, 'b> {
         let mut out: Vec<String> = Vec::new();
         let mut advance = 0.0;
         let mut spaces = 0usize;
-        let mut i = 0;
-        while i < bytes.len() {
-            let len = font.code_len(bytes, i);
-            if len == 0 || i + len > bytes.len() {
-                break;
-            }
-            let mut code: u32 = 0;
-            for b in bytes.get(i..i + len).unwrap_or(&[]) {
-                code = (code << 8) | u32::from(*b);
-            }
+        for c in sigha_text::pdf_codes::Codes::new(font, bytes) {
             self.stats.codes += 1;
-            match font.decode(code, len) {
+            match font.decode(c.code, c.len) {
                 
                 Some((s, cause)) if !s.is_empty() => {
                     match cause {
@@ -1974,12 +1975,10 @@ impl<'a, 'b> Extractor<'a, 'b> {
                     }
                 }
             }
-            if code == 32 {
+            if c.code == 32 {
                 spaces += 1;
             }
-            let width = font.widths.get(&code).copied().unwrap_or(font.default_width);
-            advance += width * self.size / 1000.0;
-            i += len;
+            advance += c.width * self.size / 1000.0;
         }
         (out, advance, spaces)
     }
