@@ -91,6 +91,7 @@ actually decides:
 | decoded stream | `crates/sigha-codecs/src/media/video/source.rs:64` | the decoder session | yes | `tests/h264_decoded_size_guard.rs` |
 | png declared size | `src/png_read.rs:238` | `unzlib_within(&idat, most)`, `:254` | yes: `most` is computed from the file's own claim - 40,000,100,000 bytes for a 100000 square header - so it bounds nothing | `tests/png_declared_size_budget.rs` |
 | icc profile | `src/meta.rs:288` | the inflate of the iCCP chunk | yes: nothing downstream bounds the output, and the gigabyte it used to take was a constant handed to every caller | `tests/icc_profile_budget.rs` |
+| vp8l declared size | `src/webp/lossless.rs:37`, and again at `:72` | `read_pixels`'s `vec![0u32; w * height]`, `:417` | both, and they are the same check on the same numbers: the one inside `stream` refuses this file too, so the header's only job is the sentence | `tests/vp8l_declared_size_budget.rs` |
 
 The two `pdf_read` rows sit on a cut path: `extract_embedded_images` has no
 caller in the binary, and the fuzz harness is the only thing that reaches it. A
@@ -141,6 +142,7 @@ the witness proved nothing.
 | `tests/h264_decoded_size_guard.rs` | 537,358,464 | 143,687,680 | 3.7, and the peak is not the instrument | yes, measured with a counting allocator: see below |
 | `tests/png_declared_size_budget.rs` | 361,200,001, and 480,935,936 measured with the guard out | 140,832,768 | 2.6 | yes, and the fixture costs nothing: 2,275,066 bytes built under a peak that was already 140 MB |
 | `tests/icc_profile_budget.rs` | 619,200,001, and 1,022,300,160 measured with the ceiling back at a gigabyte | 140,898,304 | 4.4 | yes, and the green run moves the peak by nothing at all: the fixture is 3.9 MB and the ceiling stops the buffer at eight |
+| `tests/vp8l_declared_size_budget.rs` | 320,077,824 of pixels and another 320,077,824 of rgba, 573,067,264 measured | 140,959,744 | 2.3, 4.1 measured | yes, and the file is 28 bytes |
 
 What the table caught: the declared-area witness first carried 48 megapixels of
 pictures, 48,000,000 bytes against a 143 MB peak, a ratio of a third. The
@@ -198,7 +200,7 @@ A green witness can read the guard or read the message the guard writes. The tes
 that tells them apart: remove the guard, run the witness, put the guard back. A
 witness that goes red without its guard reads the guard.
 
-Each of the fourteen was done that way, one at a time, with the source restored
+Each of the sixteen was done that way, one at a time, with the source restored
 from a copy before the next one and `git status` empty after each.
 
 | witness | the guard, removed | what the witness did |
@@ -218,6 +220,8 @@ from a copy before the next one and `git status` empty after each.
 | `tests/png_declared_size_budget.rs` | `crate::util::check_pixels("png", ih.width, ih.height)?`, `src/png_read.rs:238` | "the refusal reserved 480,935,936 bytes before refusing", and the message became the scanline check's |
 | `tests/icc_profile_budget.rs` | `ICC_MAX` put back to `1 << 30`, the gigabyte `unzlib` used to hand every caller | "the refusal reserved 1,022,300,160 bytes before refusing", and the refusal became the declared-size one |
 | `tests/icc_profile_budget.rs` | the declared-size check in `profile`, `src/meta.rs:63` | kept a profile that declares 500 bytes and holds 200 |
+| `tests/vp8l_declared_size_budget.rs` | both `MAX_PIXELS` checks, `src/webp/lossless.rs:37` and `:72` | decoded it: 16384 by 4884, 320,077,824 bytes of rgba, and the peak grew 573,067,264 |
+| `tests/vp8l_declared_size_budget.rs` | the header check at `:37` alone | still refused, by the identical check inside `stream`, so the witness reddened on the sentence rather than on the allocation |
 
 The four numbers are the four numbers the soundness table lists under
 "prevents", now measured rather than derived: removing the check lets the same
