@@ -253,9 +253,12 @@ generated from.
 
    Licence: MIT. The copyright line above is in the file, and the permission
             notice it refers to is this repository's LICENSE, which is the same
-            MIT text. The file's header also says what nobody has checked: no
-            value in it has been compared against the published standard,
-            because there is no copy of the standard on this machine.
+            MIT text. Every entry in the file was compared with the cell it comes
+            from in Rec. ITU-T H.264 (V16) (06/2026), Tables 9-5 on pages 219 to
+            221 and 9-7 to 9-10 on pages 224 to 226, on 2026-12-10: 478 entries,
+            none differing. The file's header carries the per-table counts and
+            what is not covered, which is Table 9-9(b) and the reason it is not
+            here.
 9. Adobe Glyph List, and the two 8-bit encodings beside it
    File:    crates/sigha-base/src/glyph_data.rs
    Date added: 2026-12-08, in 834d72d; the comparison this entry describes on

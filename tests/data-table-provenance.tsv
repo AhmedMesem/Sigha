@@ -22,7 +22,7 @@ crates/sigha-codecs/src/media/audio/mp3_tables.rs	table	ISO/IEC 11172-3	no: stan
 crates/sigha-codecs/src/media/video/mpeg4_tables.rs	table	ISO/IEC 14496-2	no: standard not obtained
 crates/sigha-codecs/src/media/video/hevc/ctx_tables.rs	table	ITU-T Rec. H.265	no: cited, not opened
 crates/sigha-codecs/src/media/video/h264/cabac_init.rs	table	Tables 9-11 to 9-33	no: 4,608 entries cited, unchecked
-crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs	table	ITU-T H.264	no: tables named, values not compared row by row
+crates/sigha-codecs/src/media/video/h264/cavlc_tables.rs	table	ITU-T H.264	yes: 478 entries, no mismatch, Tables 9-5 and 9-7 to 9-10, Rec. ITU-T H.264 (V16) (06/2026)
 crates/sigha-codecs/src/media/video/h264/cabac.rs	table	Tables 9-44 and 9-45	partial: first three rows of RANGE_TAB_LPS
 crates/sigha-codecs/src/media/audio/vorbis_tables.rs	table	Vorbis I specification	no: cited, not opened
 crates/sigha-codecs/src/media/image/jxl/container.rs	table	18181-2	no: cited, not opened
