@@ -100,15 +100,7 @@ fn acquired_as(path: &Path) -> Option<(String, &'static str)> {
     kind_of(&ext).map(|kind| (ext, kind))
 }
 
-/// Formats whose content is text, so the bytes alone say "text" and the name
-/// says which text. The sniffer is right to stop at the family; the list is
-/// here so that a format that is not text cannot hide behind the same answer.
-const TEXT_FORMATS: &[&str] = &["obj", "dxf"];
-
 fn agrees(got: &fileconv::sniff::Sniff, want_format: &str, want_kind: &str) -> bool {
-    if TEXT_FORMATS.contains(&want_format) {
-        return got.kind == "txt";
-    }
     let text = |kind: &str| matches!(kind, "txt" | "md" | "html" | "csv" | "tsv");
     if text(got.kind) && text(want_kind) {
         return true;
@@ -330,6 +322,30 @@ fn a_truncated_signature_is_not_the_format() {
         );
     }
     println!("{} truncated signatures, none named as the format", cases.len());
+}
+
+/// A tag in front of the frames says nothing about them, and the layer behind
+/// it is what decides the name. The corpus has no tagged Layer II file, so the
+/// two cases are built here from a header and a tag rather than borrowed from a
+/// fixture: without them the tag-skipping branch would never have been red.
+#[test]
+fn a_tag_in_front_of_the_frames_does_not_hide_the_layer() {
+    let dir = scratch("tagged");
+    let tag = b"ID3\x04\x00\x00\x00\x00\x00\x00";
+    let mut layer_two = tag.to_vec();
+    layer_two.extend_from_slice(&[0xFF, 0xFD, 0xA0, 0xC4, 0x00, 0x00, 0x00, 0x00]);
+    let mut layer_three = tag.to_vec();
+    layer_three.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x64, 0x00, 0x00, 0x00, 0x00]);
+    for (n, (want, bytes)) in [("mp2", layer_two), ("mp3", layer_three)].iter().enumerate() {
+        let id = identify_copy(bytes, &dir, n);
+        let got = id.sniff.as_ref().map(|s| s.ext);
+        assert_eq!(
+            got,
+            Some(*want),
+            "a tag in front of {want} frames changed the name to {got:?}"
+        );
+    }
+    println!("2 tagged files named by the layer behind the tag");
 }
 
 /// The table behind the claims above: every fixture, the format it was

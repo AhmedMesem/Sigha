@@ -203,6 +203,23 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
         if lower.trim_start().starts_with("<?xml") {
             return s("html", "XML", "html");
         }
+        // A drawing states its structure in pairs, one group code and one
+        // value, and the first pair is always the code 0 and SECTION. That pair
+        // is the format rather than a habit of one writer, and it is checked
+        // before OBJ because a DXF is numbers where an OBJ is letters, so
+        // neither can be read as the other.
+        if is_dxf(b) {
+            return s("drawing", "DXF", "dxf");
+        }
+        // An OBJ is text with one record per line, and the first word of every
+        // record names what the record carries. A file whose first words all
+        // come from that set, and that holds both a vertex with three numbers
+        // and a face with three or more references, is an OBJ. One of the two
+        // is not enough: a note that happens to start a line with "v 1 2 3" has
+        // no faces, and a table of indices has no vertices.
+        if is_obj(b, total.is_some()) {
+            return s("mesh", "Wavefront OBJ", "obj");
+        }
         return s("txt", "text", "txt");
     }
     None
@@ -558,6 +575,91 @@ fn mpeg_audio_frame(b: &[u8]) -> Option<(&'static str, &'static str)> {
         0b01 => Some(("MPEG audio, layer III", "mp3")),
         _ => None,
     }
+}
+
+/// The bytes of one line with the carriage return and the spaces around it
+/// removed, so a file written with CRLF reads the same as one written with LF.
+fn line_of(line: &[u8]) -> &[u8] {
+    let mut l = line;
+    while l.last() == Some(&b'\r') || l.last().is_some_and(|c| c.is_ascii_whitespace()) {
+        l = &l[..l.len() - 1];
+    }
+    while l.first().is_some_and(|c| c.is_ascii_whitespace()) {
+        l = &l[1..];
+    }
+    l
+}
+
+/// Whether the head opens as a DXF: the group code 0, then SECTION.
+fn is_dxf(b: &[u8]) -> bool {
+    let mut lines = b
+        .split(|c| *c == b'\n')
+        .map(line_of)
+        .filter(|line| !line.is_empty());
+    matches!(
+        (lines.next(), lines.next()),
+        (Some(code), Some(value)) if code == b"0" && value.eq_ignore_ascii_case(b"SECTION")
+    )
+}
+
+/// The first word of every record an OBJ may carry.
+const OBJ_RECORDS: [&[u8]; 12] = [
+    b"o", b"v", b"vt", b"vn", b"f", b"g", b"s", b"usemtl", b"mtllib", b"l", b"p", b"vp",
+];
+
+/// Whether the head reads as a Wavefront OBJ.
+///
+/// `whole` says whether the head is the entire file. When it is not, the last
+/// line is dropped: a head that stops at 4096 bytes can stop in the middle of a
+/// number, and a record cut in half is not a record the file failed to write.
+fn is_obj(b: &[u8], whole: bool) -> bool {
+    let mut lines: Vec<&[u8]> = b.split(|c| *c == b'\n').map(line_of).collect();
+    if !whole {
+        lines.pop();
+    }
+    let mut vertices = 0usize;
+    let mut faces = 0usize;
+    let mut records = 0usize;
+    for line in lines {
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        let mut words = line
+            .split(|c| c.is_ascii_whitespace())
+            .filter(|word| !word.is_empty());
+        let Some(name) = words.next() else {
+            continue;
+        };
+        if !OBJ_RECORDS.contains(&name) {
+            return false;
+        }
+        records += 1;
+        let rest: Vec<&[u8]> = words.collect();
+        match name {
+            b"v" => {
+                let three = rest.get(..3).unwrap_or_default();
+                if three.len() < 3
+                    || three.iter().any(|word| {
+                        std::str::from_utf8(word)
+                            .ok()
+                            .and_then(|w| w.parse::<f64>().ok())
+                            .is_none()
+                    })
+                {
+                    return false;
+                }
+                vertices += 1;
+            }
+            b"f" => {
+                if rest.len() < 3 {
+                    return false;
+                }
+                faces += 1;
+            }
+            _ => {}
+        }
+    }
+    records > 0 && vertices > 0 && faces > 0
 }
 
 fn looks_utf16(b: &[u8]) -> bool {
