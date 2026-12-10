@@ -1,0 +1,14 @@
+chirp.aac: the ADTS stream out of fixtures/audio/ts_aac.ts, taken out of its
+transport packets and put back as the bare frames the encoder wrote.
+
+The source is the transport stream the corpus already has: PID 257, seven PES
+starts. Every packet's payload on that PID was concatenated and then walked
+frame by frame on the frame length in the ADTS header, which is how the 88
+frames were counted and why the walk ended with no bytes left over. Nothing was
+re-encoded and no byte inside a frame was changed; the only thing removed is the
+transport framing around them.
+
+Why a bare file as well as the stream: the corpus had AAC only inside
+containers (an AVI, an MP4 and a transport stream), and a container hides the
+frame headers, so a sniffer could not be tested on them. 88 frames, 18,243
+bytes, 44.1 kHz.
