@@ -39,11 +39,11 @@ fn rank_of(kind: CmapKind, pid: u16) -> u8 {
 }
 
 pub fn be16(d: &[u8], o: usize) -> Option<u16> {
-    crate::buf::be16_at(d, o)
+    sigha_base::buf::be16_at(d, o)
 }
 
 pub fn be32(d: &[u8], o: usize) -> Option<u32> {
-    crate::buf::be32_at(d, o)
+    sigha_base::buf::be32_at(d, o)
 }
 
 fn tag(d: &[u8], o: usize) -> Option<[u8; 4]> {

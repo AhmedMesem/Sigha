@@ -536,7 +536,7 @@ fn stroke_subpaths(
 }
 
 struct FaceSet {
-    faces: Vec<(bool, bool, std::sync::Arc<crate::base::font::Font>)>,
+    faces: Vec<(bool, bool, std::sync::Arc<crate::text::font::Font>)>,
 }
 
 impl FaceSet {
@@ -549,7 +549,7 @@ impl FaceSet {
             (crate::font_source::Slot::Arabic, true, true),
         ] {
             if let Ok(f) = crate::font_source::face_styled(slot, bold)
-                && let Ok(parsed) = crate::base::font_cache::parsed(&f.bytes) {
+                && let Ok(parsed) = crate::text::font_cache::parsed(&f.bytes) {
                     faces.push((bold, arabic, parsed));
                 }
         }
@@ -570,7 +570,7 @@ impl FaceSet {
         FaceSet { faces }
     }
 
-    fn pick(&self, c: char, bold: bool) -> Option<&crate::base::font::Font> {
+    fn pick(&self, c: char, bold: bool) -> Option<&crate::text::font::Font> {
         let arabic = ('\u{0600}'..='\u{06FF}').contains(&c) || ('\u{FB50}'..='\u{FEFF}').contains(&c);
         self.faces
             .iter()
@@ -634,7 +634,7 @@ impl OutlineSink {
     }
 }
 
-impl crate::base::font::OutlineSink for OutlineSink {
+impl crate::text::font::OutlineSink for OutlineSink {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.xf(x, y);
         self.subpaths.push(vec![p]);
@@ -1288,7 +1288,7 @@ struct TextCaches {
     decoders: HashMap<Oid, Decoder>,
     
     cid_fonts: HashMap<Oid, Option<CidFont>>,
-    programs: HashMap<Oid, Option<std::sync::Arc<crate::base::font::Font>>>,
+    programs: HashMap<Oid, Option<std::sync::Arc<crate::text::font::Font>>>,
     
     simple_cff: HashMap<Oid, Option<crate::pdf_text::SimpleCff>>,
     /// A Type 3 font read once, keyed by its dictionary; `None` for a font that is not Type 3.
@@ -1298,7 +1298,7 @@ struct TextCaches {
 }
 
 enum Own<'a> {
-    Sfnt(&'a crate::base::font::Font, u16),
+    Sfnt(&'a crate::text::font::Font, u16),
     Cff(&'a crate::pdf_text::SimpleCff, usize),
 }
 
@@ -1571,7 +1571,7 @@ fn show_shaped(
         return false;
     }
     let t_shape = std::time::Instant::now();
-    let Some((runs, blobs, lost)) = crate::text_tex::glyph_runs(text, px, crate::base::bidi::Dir::Auto) else {
+    let Some((runs, blobs, lost)) = crate::text_tex::glyph_runs(text, px, crate::text::bidi::Dir::Auto) else {
         return false;
     };
     for why in &lost {
@@ -1584,7 +1584,7 @@ fn show_shaped(
     let doc_dev = doc_tx * dev;
     let k = if shaped_total > 0.0 { doc_dev / shaped_total } else { 1.0 };
     let mut drawn = 0usize;
-    let mut cache: Vec<Option<crate::base::font::Font>> = Vec::new();
+    let mut cache: Vec<Option<crate::text::font::Font>> = Vec::new();
     for run in &runs {
         let mut pen = 0.0f32;
         for g in &run.glyphs {
@@ -1593,7 +1593,7 @@ fn show_shaped(
                 None => continue,
             };
             if cache.len() <= g.font { cache.resize_with(g.font + 1, || None); }
-            if cache[g.font].is_none() { cache[g.font] = crate::base::font::Font::parse(bytes).ok(); }
+            if cache[g.font].is_none() { cache[g.font] = crate::text::font::Font::parse(bytes).ok(); }
             let Some(face) = cache[g.font].as_ref() else { continue };
             let mut m = base;
             m[4] += pen + g.offset;
@@ -1671,16 +1671,16 @@ fn embedded_cid_program(doc: &Pdf, font_id: Oid) -> Option<CidProgram> {
 struct CidFont {
     program: CidProgram,
     
-    face: Option<crate::base::font::Font>,
+    face: Option<crate::text::font::Font>,
     
-    cff: Option<crate::base::cff::Program>,
+    cff: Option<crate::text::cff::Program>,
 }
 
 fn load_cid_font(doc: &Pdf, font_id: Oid) -> Option<CidFont> {
     let program = embedded_cid_program(doc, font_id)?;
     let (face, cff) = match &program {
-        CidProgram::TrueType(b) => (crate::base::font::Font::parse(b).ok(), None),
-        CidProgram::Cff(b) => (None, crate::base::cff::Program::parse(b)),
+        CidProgram::TrueType(b) => (crate::text::font::Font::parse(b).ok(), None),
+        CidProgram::Cff(b) => (None, crate::text::cff::Program::parse(b)),
     };
     Some(CidFont { program, face, cff })
 }
@@ -3392,11 +3392,11 @@ mod face_cache_tests {
     // first one's parse, face for face, rather than an equal-looking copy.
     #[test]
     fn a_second_open_is_served_the_first_opens_faces() {
-        let p0 = crate::base::font_cache::parses();
+        let p0 = crate::text::font_cache::parses();
         let first = FaceSet::load();
-        let p1 = crate::base::font_cache::parses();
+        let p1 = crate::text::font_cache::parses();
         let second = FaceSet::load();
-        let p2 = crate::base::font_cache::parses();
+        let p2 = crate::text::font_cache::parses();
         assert!(!first.faces.is_empty(), "this machine has no face to open");
         assert_eq!(second.faces.len(), first.faces.len(), "the same faces come back");
         // The message says which of the two ways sharing can fail, because they look
@@ -3425,7 +3425,7 @@ mod face_cache_tests {
     #[test]
     fn the_cache_saves_the_parses_of_every_open_after_the_first() {
         const OPENS: usize = 200;
-        crate::base::font_cache::reset_counters();
+        crate::text::font_cache::reset_counters();
         let mut faces = 0;
         for _ in 0..OPENS {
             faces = FaceSet::load().faces.len();
@@ -3435,8 +3435,8 @@ mod face_cache_tests {
         }
         println!(
             "face cache: {OPENS} opens, {faces} faces each, {} parses, {} lookups",
-            crate::base::font_cache::parses(),
-            crate::base::font_cache::lookups()
+            crate::text::font_cache::parses(),
+            crate::text::font_cache::lookups()
         );
     }
 }

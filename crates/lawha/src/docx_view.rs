@@ -31,7 +31,7 @@ use super::input::{Event, Key};
 use super::strings::Lang;
 use super::theme;
 use super::tree::{has_arabic_script, paint_run, wrap_ranges, Constraints, Ctx, Node, Size, Widget};
-use fileconv::base::bidi::Dir;
+use fileconv::text::bidi::Dir;
 use fileconv::docx_edit::{self, DocModel, Pos, Selection, Style};
 
 /// The toolbar's own hit ids. They live here rather than in `demo` because the

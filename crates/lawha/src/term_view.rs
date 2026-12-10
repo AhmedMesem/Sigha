@@ -137,7 +137,7 @@ impl Widget for TermView {
                 }
                 let mut ch = shaped.get(col).copied().unwrap_or(cell.ch);
                 if rtl {
-                    ch = fileconv::base::bidi::mirror(ch).unwrap_or(ch);
+                    ch = fileconv::text::bidi::mirror(ch).unwrap_or(ch);
                 }
                 if ch != ' ' {
                     draw_glyph(ctx, out, ch, x, y + ascent, fg, cell.attrs.flags);

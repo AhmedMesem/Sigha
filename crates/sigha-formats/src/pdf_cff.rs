@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sigha_base::cff::{be16, dict, index, Index};
+use sigha_text::cff::{be16, dict, index, Index};
 
 use crate::pdf::{Dict, Obj, Pdf};
 

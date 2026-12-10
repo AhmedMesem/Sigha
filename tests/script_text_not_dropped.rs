@@ -7,7 +7,7 @@
 //! and both hand the reason out with the run so a page cannot be drawn missing
 //! its text without saying so.
 
-use fileconv::base::bidi::Dir;
+use fileconv::text::bidi::Dir;
 use fileconv::font_layout::FontLayout;
 use fileconv::font_parse::Font;
 use fileconv::text_tex::{shape_segment, shaped_runs};

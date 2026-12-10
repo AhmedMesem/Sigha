@@ -700,7 +700,7 @@ pub fn apply_gsub(
 
 #[cfg(test)]
 mod parse_once_tests {
-    use crate::base::bidi::Dir;
+    use crate::text::bidi::Dir;
 
     fn faces() -> (crate::font_parse::Font, crate::font_layout::FontLayout) {
         let f = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");

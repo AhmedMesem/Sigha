@@ -8,7 +8,7 @@
 //! the first glyphs) and the answers go into one hash per font. A refusal goes
 //! in as its text. A panic is counted, never hidden.
 
-use sigha_base::font::{Font, OutlineSink};
+use sigha_text::font::{Font, OutlineSink};
 
 const FILES: [&str; 6] = [
     "LiberationSans-Regular.ttf",

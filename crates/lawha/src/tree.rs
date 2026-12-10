@@ -269,7 +269,7 @@ pub struct Text {
     pub px: f32,
     pub rgb: [u8; 3],
     
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     
     pub max_w: Option<f32>,
     
@@ -284,7 +284,7 @@ impl Text {
             text: text.to_string(),
             px,
             rgb,
-            dir: fileconv::base::bidi::Dir::Auto,
+            dir: fileconv::text::bidi::Dir::Auto,
             max_w: None,
             ellipsis: EllipsisSide::End,
             no_floor: false,
@@ -313,7 +313,7 @@ impl Text {
             text: text.to_string(),
             px,
             rgb,
-            dir: fileconv::base::bidi::Dir::Ltr,
+            dir: fileconv::text::bidi::Dir::Ltr,
             max_w: None,
             ellipsis: EllipsisSide::End,
             no_floor: false,
@@ -368,7 +368,7 @@ impl Widget for Text {
 pub(crate) fn paint_run(
     ctx: &mut Ctx,
     text: &str,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     px: f32,
     ascent: f32,
     rgb: [u8; 3],
@@ -424,7 +424,7 @@ pub struct Wrap {
     pub px: f32,
     pub rgb: [u8; 3],
     
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     
     pub max_w: Option<f32>,
     
@@ -441,7 +441,7 @@ impl Wrap {
             text: text.to_string(),
             px,
             rgb,
-            dir: fileconv::base::bidi::Dir::Auto,
+            dir: fileconv::text::bidi::Dir::Auto,
             max_w: None,
             no_floor: false,
             cap: std::cell::Cell::new(0.0),
@@ -500,9 +500,9 @@ impl Widget for Wrap {
         // short last line of a right to left paragraph ends where the lines
         // above it end instead of starting where they start
         let para_rtl = match self.dir {
-            fileconv::base::bidi::Dir::Rtl => true,
-            fileconv::base::bidi::Dir::Ltr => false,
-            fileconv::base::bidi::Dir::Auto => fileconv::script::is_rtl_text(&self.text),
+            fileconv::text::bidi::Dir::Rtl => true,
+            fileconv::text::bidi::Dir::Ltr => false,
+            fileconv::text::bidi::Dir::Auto => fileconv::script::is_rtl_text(&self.text),
         };
         let pitch = ctx.engine.line_height(&self.text, px);
         let ascent = ctx.engine.ascent(&self.text, px);
@@ -1113,7 +1113,7 @@ impl Widget for Fill {
 pub struct Button {
     pub id: u64,
     pub label: String,
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     pub px: f32,
     pub pad_x: f32,
     pub pad_y: f32,
@@ -1141,7 +1141,7 @@ impl Button {
         Button {
             id,
             label: label.to_string(),
-            dir: fileconv::base::bidi::Dir::Auto,
+            dir: fileconv::text::bidi::Dir::Auto,
             px: 15.0,
             pad_x: 14.0,
             pad_y: 8.0,
@@ -1281,7 +1281,7 @@ impl Widget for Button {
         let (tw, th) = (sub.size.w, sub.size.h);
         let tx = if self.lead {
             match self.dir {
-                fileconv::base::bidi::Dir::Rtl => (x + w - tw - self.pad_x).max(x + self.pad_x),
+                fileconv::text::bidi::Dir::Rtl => (x + w - tw - self.pad_x).max(x + self.pad_x),
                 _ => x + self.pad_x,
             }
         } else {
@@ -1294,7 +1294,7 @@ impl Widget for Button {
 pub struct OptionRow {
     pub id: u64,
     pub label: String,
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     pub enabled: bool,
     
     pub reason: Option<String>,
@@ -1305,14 +1305,14 @@ impl OptionRow {
         OptionRow {
             id,
             label: label.to_string(),
-            dir: fileconv::base::bidi::Dir::Auto,
+            dir: fileconv::text::bidi::Dir::Auto,
             enabled: true,
             reason: None,
         }
     }
 
     pub fn rtl(mut self) -> OptionRow {
-        self.dir = fileconv::base::bidi::Dir::Rtl;
+        self.dir = fileconv::text::bidi::Dir::Rtl;
         self
     }
 
@@ -1363,7 +1363,7 @@ pub fn wrap_text(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     max_w: f32,
 ) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
@@ -1419,7 +1419,7 @@ fn tie_dir(chars: impl Iterator<Item = char>, paragraph_rtl: bool) -> &'static s
 
 // The one table lives in sigha-base: the editor and the line breaker used to
 // carry separate copies and disagreed on 24 pairs out of 391,039 offsets.
-pub use fileconv::base::cluster::cluster_starts;
+pub use fileconv::text::cluster::cluster_starts;
 
 fn is_word_break(c: char) -> bool {
     matches!(
@@ -1475,7 +1475,7 @@ pub fn fit_prefix(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     max_w: f32,
     side: EllipsisSide,
 ) -> usize {
@@ -1498,7 +1498,7 @@ pub fn wrap_ranges(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     max_w: f32,
 ) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
@@ -1533,7 +1533,7 @@ pub fn fit_text(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     max_w: f32,
 ) -> String {
     fit_text_side(ctx, text, px, dir, max_w, EllipsisSide::End)
@@ -1543,7 +1543,7 @@ pub fn fit_text_side(
     ctx: &mut Ctx,
     text: &str,
     px: f32,
-    dir: fileconv::base::bidi::Dir,
+    dir: fileconv::text::bidi::Dir,
     max_w: f32,
     side: EllipsisSide,
 ) -> String {
@@ -1557,9 +1557,9 @@ pub fn fit_text_side(
     }
 
     let paragraph_rtl = match dir {
-        fileconv::base::bidi::Dir::Rtl => true,
-        fileconv::base::bidi::Dir::Ltr => false,
-        fileconv::base::bidi::Dir::Auto => fileconv::script::is_rtl_text(text),
+        fileconv::text::bidi::Dir::Rtl => true,
+        fileconv::text::bidi::Dir::Ltr => false,
+        fileconv::text::bidi::Dir::Auto => fileconv::script::is_rtl_text(text),
     };
 
     // the dot belongs to the extension. A name cut to "report\u{2026}docx" has lost
@@ -1784,7 +1784,7 @@ impl Dropdown {
             if let Some(reason) = &r.reason {
                 let (rw, _) = ctx
                     .engine
-                    .measure(reason, fileconv::base::bidi::Dir::Auto, 12.0, ctx.scale);
+                    .measure(reason, fileconv::text::bidi::Dir::Auto, 12.0, ctx.scale);
                 row += 8.0 + rw;
             }
             w = w.max(row);
@@ -1869,7 +1869,7 @@ impl Dropdown {
             
             let ell_w = ctx
                 .engine
-                .measure("\u{2026}", fileconv::base::bidi::Dir::Auto, 12.0, ctx.scale)
+                .measure("\u{2026}", fileconv::text::bidi::Dir::Auto, 12.0, ctx.scale)
                 .0;
             let reason = r.reason.as_ref().and_then(|reason| {
                 let left = popup_row_content_w(w) - label_w - MIN_ROW_GAP;
@@ -1994,14 +1994,14 @@ impl Dropdown {
 
 impl Widget for Dropdown {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
-        let dir = self.current().map(|r| r.dir).unwrap_or(fileconv::base::bidi::Dir::Auto);
+        let dir = self.current().map(|r| r.dir).unwrap_or(fileconv::text::bidi::Dir::Auto);
         let (tw, th) = ctx
             .engine
             .measure(self.current_label(), dir, self.px, ctx.scale);
         let mut h = (th + 2.0 * self.pad_y).min(c.max_h);
         
         if let Some(r) = self.reason.as_ref().filter(|_| !self.enabled) {
-            let lines = wrap_text(ctx, r, REASON_PX, fileconv::base::bidi::Dir::Auto, c.max_w);
+            let lines = wrap_text(ctx, r, REASON_PX, fileconv::text::bidi::Dir::Auto, c.max_w);
             self.reason_w.set(c.max_w);
             let lh = ctx.engine.line_height(r, REASON_PX);
             h += REASON_GAP + lh * lines.len() as f32;
@@ -2027,7 +2027,7 @@ impl Widget for Dropdown {
             w
         };
         let lines = reason
-            .map(|r| wrap_text(ctx, r, REASON_PX, fileconv::base::bidi::Dir::Auto, wrap_w))
+            .map(|r| wrap_text(ctx, r, REASON_PX, fileconv::text::bidi::Dir::Auto, wrap_w))
             .unwrap_or_default();
         let line_h = ctx
             .engine
@@ -2073,7 +2073,7 @@ impl Widget for Dropdown {
                 color: col(rgb, 1.0),
             });
         }
-        let dir = self.current().map(|r| r.dir).unwrap_or(fileconv::base::bidi::Dir::Auto);
+        let dir = self.current().map(|r| r.dir).unwrap_or(fileconv::text::bidi::Dir::Auto);
         let fg = if self.enabled { self.fg } else { self.dim };
         let label = Text {
             text: self.current_label().to_string(),
@@ -2426,7 +2426,7 @@ impl Widget for Corner {
 pub struct PasteField {
     pub id: u64,
     pub text: String,
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     pub px: f32,
     pub width: f32,
     pub focused: bool,
@@ -2439,7 +2439,7 @@ impl PasteField {
         PasteField {
             id,
             text: String::new(),
-            dir: fileconv::base::bidi::Dir::Ltr,
+            dir: fileconv::text::bidi::Dir::Ltr,
             px: 15.0,
             width,
             focused: false,
@@ -2459,7 +2459,7 @@ impl Widget for PasteField {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
         let (_, th) = ctx
             .engine
-            .measure("Mg", fileconv::base::bidi::Dir::Ltr, self.px, ctx.scale);
+            .measure("Mg", fileconv::text::bidi::Dir::Ltr, self.px, ctx.scale);
         Node {
             widget: self,
             size: Size {
@@ -2923,7 +2923,7 @@ pub struct TextField {
     pub dim: [u8; 3],
     pub ring: [u8; 3],
     
-    pub dir: fileconv::base::bidi::Dir,
+    pub dir: fileconv::text::bidi::Dir,
     
     pub magnifier: bool,
 }
@@ -2956,7 +2956,7 @@ impl TextField {
             fg: tok(theme::TEXT_PRIMARY),
             dim: tok(theme::TEXT_SECONDARY),
             ring: tok(theme::FOCUS_RING),
-            dir: fileconv::base::bidi::Dir::Ltr,
+            dir: fileconv::text::bidi::Dir::Ltr,
             magnifier: false,
         }
     }
@@ -3065,7 +3065,7 @@ impl Widget for TextField {
         let (tw, th) = (sub.size.w, sub.size.h);
         if self.magnifier {
             
-            let gx = if self.dir == fileconv::base::bidi::Dir::Rtl {
+            let gx = if self.dir == fileconv::text::bidi::Dir::Rtl {
                 x + w - TEXT_FIELD_PAD - MAGNIFIER_SLOT + 2.0
             } else {
                 x + TEXT_FIELD_PAD + 2.0
@@ -3073,7 +3073,7 @@ impl Widget for TextField {
             magnifier(gx, y + (h - 16.0) / 2.0, 16.0, self.dim, out);
         }
         
-        let start_x = if self.dir == fileconv::base::bidi::Dir::Rtl {
+        let start_x = if self.dir == fileconv::text::bidi::Dir::Rtl {
             x + w - pad - tw
         } else {
             x + pad
@@ -3090,7 +3090,7 @@ impl Widget for TextField {
                 let (bx, _) = ctx.engine.measure(&span, self.dir, self.px, ctx.scale);
                 let lo = x + pad;
                 let hi = (x + w - pad).max(lo);
-                let (x1, x2) = if self.dir == fileconv::base::bidi::Dir::Rtl {
+                let (x1, x2) = if self.dir == fileconv::text::bidi::Dir::Rtl {
                     let right = x + w - pad;
                     ((right - ax - bx).clamp(lo, hi), (right - ax).clamp(lo, hi))
                 } else {
@@ -3115,7 +3115,7 @@ impl Widget for TextField {
             
             let lo = x + pad;
             let hi = (x + w - pad).max(lo);
-            let caret_x = if self.dir == fileconv::base::bidi::Dir::Rtl {
+            let caret_x = if self.dir == fileconv::text::bidi::Dir::Rtl {
                 (x + w - pad - cw - 1.0).clamp(lo, hi)
             } else {
                 (x + pad + cw).clamp(lo, hi)
@@ -3134,7 +3134,7 @@ impl Widget for TextField {
 #[cfg(test)]
 mod fit_tests {
     use super::*;
-    use fileconv::base::bidi::Dir;
+    use fileconv::text::bidi::Dir;
     use crate::text::{Font, Fonts, GlyphRaster, TextEngine};
 
     struct Sink;
@@ -3393,7 +3393,7 @@ mod fit_tests {
             (Dir::Rtl, "quarterly-report-2026-final-version.pdf"),
         ] {
             let out = fit(text, dir, 70.0);
-            let runs = fileconv::base::bidi::visual_runs_dir(&out, dir);
+            let runs = fileconv::text::bidi::visual_runs_dir(&out, dir);
             let ell = runs.iter().position(|(_, s)| s.contains('\u{2026}'));
             let ext = runs.iter().position(|(_, s)| s.contains(".docx") || s.contains(".pdf"));
             let (Some(e), Some(x)) = (ell, ext) else {

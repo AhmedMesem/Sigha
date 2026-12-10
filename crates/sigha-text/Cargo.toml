@@ -1,0 +1,11 @@
+[package]
+name = "sigha-text"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Text for Sigha: font files and their outlines, glyph metrics, the Unicode ordering and shaping a string needs, and the face a drawing's text is placed with"
+license = "MIT"
+publish = false
+
+[dependencies]
+sigha-base = { path = "../sigha-base" }

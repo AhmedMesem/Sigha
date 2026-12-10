@@ -22,11 +22,11 @@ impl Index {
 pub type Dict = Vec<(Vec<f64>, u16)>;
 
 pub fn be16(data: &[u8], at: usize) -> Option<u16> {
-    crate::buf::be16_at(data, at)
+    sigha_base::buf::be16_at(data, at)
 }
 
 fn be32(data: &[u8], at: usize) -> Option<u32> {
-    crate::buf::be32_at(data, at)
+    sigha_base::buf::be32_at(data, at)
 }
 
 pub fn index(data: &[u8], at: usize) -> Option<(Index, usize)> {

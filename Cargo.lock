@@ -36,6 +36,7 @@ dependencies = [
  "sigha-ipc",
  "sigha-net",
  "sigha-raster",
+ "sigha-text",
 ]
 
 [[package]]
@@ -63,6 +64,7 @@ name = "sigha-formats"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-text",
 ]
 
 [[package]]
@@ -118,6 +120,13 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
  "sigha-inflate",
+]
+
+[[package]]
+name = "sigha-text"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
 ]
 
 [[package]]

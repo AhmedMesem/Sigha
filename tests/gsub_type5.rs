@@ -5,7 +5,7 @@
 //! substitution runs, and a character only the other face has does not take the
 //! Arabic run with it.
 
-use fileconv::base::bidi::Dir;
+use fileconv::text::bidi::Dir;
 use fileconv::font_layout::FontLayout;
 use fileconv::font_parse::Font;
 use fileconv::shaper::Shaper;
