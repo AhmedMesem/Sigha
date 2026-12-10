@@ -460,6 +460,19 @@ fn r_flv(d: &[u8], _: &str) {
     }
 }
 
+/// The sniffer: the one reader every file a person opens reaches first, and the
+/// one that decides which reader runs next. `misc` called `sniff_bytes` and
+/// nothing else, so the file-level entry, the head it reads, and the list of
+/// formats this build knows it cannot read were uncovered.
+fn r_sniff(path: &Path) {
+    let p = path.to_string_lossy();
+    let _ = fileconv::sniff::sniff_file(&p);
+    if let Ok(b) = std::fs::read(path) {
+        let _ = fileconv::sniff::sniff_bytes(&b);
+        let _ = fileconv::sniff::unreadable_format(&b);
+    }
+}
+
 /// The parsers behind `--get`: a URL, an international host name, and the two
 /// playlist formats a stream is described by. All text a server chose.
 fn r_net(d: &[u8], _: &str) {
@@ -594,6 +607,14 @@ fn readers() -> Vec<Reader> {
     misc.extend(seeds_in("fixtures/docx", &["docx"]));
     misc.extend(binary_seeds());
 
+    // The sniffer sees one of each family, because which family a file claims is
+    // the decision it is there to make.
+    let mut sniff = containers.clone();
+    sniff.extend(images.clone());
+    sniff.extend(audio.clone());
+    sniff.extend(pdf.clone());
+    sniff.extend(sniff_header_seeds());
+
     let mut font = seeds_in("assets/fonts", &["ttf"]);
     font.extend(seeds_in("assets/fonts", &["otf"]));
 
@@ -616,6 +637,7 @@ fn readers() -> Vec<Reader> {
         Reader { name: "mpeg4", family: "video", cases: 150, run: Run::Bytes(r_mpeg4), seeds: mpeg4_seeds() },
         Reader { name: "mpegts", family: "media", cases: 150, run: Run::Bytes(r_mpegts), seeds: mpegts_seeds() },
         Reader { name: "flv", family: "media", cases: 150, run: Run::Bytes(r_flv), seeds: flv_seeds() },
+        Reader { name: "sniff", family: "misc", cases: 150, run: Run::File(r_sniff), seeds: sniff },
         Reader { name: "net", family: "net", cases: 200, run: Run::Bytes(r_net), seeds: net_seeds() },
         Reader { name: "model", family: "ocr", cases: 120, run: Run::File(r_model), seeds: model_seeds() },
         Reader { name: "mesh3d", family: "mesh", cases: 150, run: Run::Bytes(r_mesh3d), seeds: mesh3d_seeds() },
@@ -922,6 +944,26 @@ fn flv_seeds() -> Vec<Seed> {
         // The header and one tag: the shortest file the reader takes, so a
         // mutation of the header is not also a mutation of a tag grid.
         Seed { name: "one-tag.flv".into(), ext: "flv", bytes: [header, flv_tag(9, &seq)].concat() },
+    ]
+}
+
+/// The three headers the sniffer branches on without a file behind them: an
+/// ISO-BMFF box chain, an Annex-B NAL and an HEVC NAL. Each is the shape one of
+/// its branches reads, so a mutation of one byte is a mutation of that branch.
+fn sniff_header_seeds() -> Vec<Seed> {
+    let mut iso = vec![0u8, 0, 0, 0x20];
+    iso.extend_from_slice(b"ftypisom");
+    iso.extend_from_slice(&[0, 0, 2, 0]);
+    iso.extend_from_slice(b"isomiso2mp41");
+    iso.extend_from_slice(&[0, 0, 0, 8]);
+    iso.extend_from_slice(b"free");
+    let annex = vec![0u8, 0, 0, 1, 0x67, 0x42, 0xC0, 0x1E, 0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80];
+    let mut hevc = vec![0u8, 0, 0, 1, 0x40, 0x01, 0x0C, 0x01];
+    hevc.resize(32, 0x5A);
+    vec![
+        Seed { name: "iso-bmff.bin".into(), ext: "bin", bytes: iso },
+        Seed { name: "annex-b.264".into(), ext: "264", bytes: annex },
+        Seed { name: "hevc.h265".into(), ext: "h265", bytes: hevc },
     ]
 }
 
