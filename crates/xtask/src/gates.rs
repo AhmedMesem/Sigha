@@ -340,6 +340,17 @@ fn clippy_step(tree: &str) -> i32 {
         in_test,
         allows.len() - in_test
     );
+    // [5c] Two source-shape laws over the same tree, each printing the number of
+    // sites it checked and the number that are not in its list: a narrowing cast
+    // in a write path, and a catch-all arm that answers Ok/None for a shape it
+    // does not handle. The list is the baseline, so a site that appears and a
+    // site the tree no longer has are the same failure - a deleted file cannot
+    // shrink the law by leaving its entry behind.
+    let laws_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let laws = crate::laws::check(&laws_root);
+    if !crate::laws::report(&laws) {
+        return 1;
+    }
     match pin_check(sites.len(), CLIPPY_PIN) {
         Ok(()) => 0,
         Err(msg) => {
