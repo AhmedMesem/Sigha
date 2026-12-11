@@ -214,7 +214,7 @@ pub fn prove_field_is_exact(bits: u32) -> Result<(Prop, Thm), Error> {
 /// under the divisor, and the value is lost.
 pub fn prove_field_is_exact_at(bits: u32, max: u128) -> Result<(Prop, Thm), Error> {
     let hyp = Prop::Le(Expr::var("w"), Expr::lit(max), Expr::var("k"));
-    let h = assume(hyp.clone());
+    let h = assume(hyp.clone())?;
     Ok((hyp, prove_field_is_exact_from(bits, max, &h)?))
 }
 
@@ -229,11 +229,11 @@ pub fn prove_field_is_exact_from(bits: u32, max: u128, h: &Thm) -> Result<Thm, E
     };
     let divisor = Expr::lit(1u128 << bits);
     // w = 0 * 2^bits + w: the quotient is zero because the remainder is all of w.
-    let zero_times = zero_mul_ax(&divisor); // 0 * 2^bits = 0
-    let to_w = trans(&add_congr(&zero_times, &refl(&w))?, &zero_add_ax(&w))?; // 0*2^bits + w = w
+    let zero_times = zero_mul_ax(&divisor)?; // 0 * 2^bits = 0
+    let to_w = trans(&add_congr(&zero_times, &refl(&w)?)?, &zero_add_ax(&w)?)?; // 0*2^bits + w = w
     let eq = sym(&to_w)?; // w = 0*2^bits + w
     // S(w) + k = 2^bits: the remainder leaves no room for another divisor.
-    let up = trans(&succ_add_ax(&w, &k), &succ_congr(&le_elim(h)?)?)?; // S(w) + k = S(max)
+    let up = trans(&succ_add_ax(&w, &k)?, &succ_congr(&le_elim(h)?)?)?; // S(w) + k = S(max)
     let lt = trans(&up, &succ_lit(max)?)?; // S(w) + k = max + 1
     divmod_intro(&w, &divisor, &Expr::lit(0), &w, &k, &eq, &lt)
 }
@@ -250,7 +250,7 @@ pub fn prove_len_is_exact(bits: u32, stated: u128) -> Result<(Prop, Thm), Error>
         return Err(Error::Numeral("prove_len_is_exact: the stated bound is past the field"));
     }
     let hyp = Prop::Le(Expr::var("w"), Expr::lit(stated), Expr::var("k"));
-    let h = assume(hyp.clone());
+    let h = assume(hyp.clone())?;
     let to_max = if stated == max { h } else { order::le_trans(&h, &order::lit_le(stated, max)?)? };
     Ok((hyp, prove_field_is_exact_from(bits, max, &to_max)?))
 }
