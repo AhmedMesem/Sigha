@@ -594,6 +594,28 @@ mod warning_count_tests {
         assert!(tuples.is_empty(), "a line that is not JSON is not a diagnostic here");
         assert!(packages.is_empty(), "nothing was compiled as far as this parse can see");
     }
+
+    #[test]
+    fn a_sweep_the_root_crate_does_not_have_is_named() {
+        // `raster_bands` is a test of `lawha`, and naming it as a sweep ran it as
+        // a target of `sigha` and failed the step on a message that reads like a
+        // broken corpus. The step has to say which name it could not find.
+        let targets = vec!["decoder_sweep".to_string(), "tiff_corpus_pin".to_string()];
+        assert!(
+            super::sweeps_missing_from(&targets).is_empty(),
+            "every sweep is a target of the root crate here, so there is nothing to report"
+        );
+        assert_eq!(
+            super::sweeps_missing_from(&targets[1..]),
+            vec!["decoder_sweep".to_string()],
+            "a sweep with no target in this tree is named, not run as a cargo error"
+        );
+        assert_eq!(
+            super::sweeps_missing_from(&[]),
+            vec!["decoder_sweep".to_string()],
+            "a tree with no test targets has no sweeps either"
+        );
+    }
 }
 
 /// The tree the gate is being run against. A step's result is only reusable on
@@ -930,20 +952,29 @@ const TEST_SHARDS: [&str; 21] = [
     "sigha-draw",
 ];
 
-/// The two corpus sweeps, measured rather than guessed: every test target of
-/// the root crate was run on one core with a 15 s cap, and these two were the
-/// only test targets that hit it (decoder_sweep and raster_bands, both at the
-/// cap; the next slowest, tiff_corpus_pin, finished in 10.6 s). Two other slow
-/// things turned up in the same sweep and are NOT here, because neither is a
-/// test target: image_pareto is an example and fileconv is a binary, so neither
-/// is run by `cargo test`, and putting them in this step would have been a step
-/// that tested nothing.
+/// The corpus sweeps, measured rather than guessed: every test executable in
+/// `target/debug/deps` was run on one core with a 15 s cap, and two hit it
+/// (decoder_sweep and raster_bands, both at the cap; the next slowest,
+/// tiff_corpus_pin, finished in 10.6 s). Two other slow things turned up in the
+/// same sweep and are NOT here, because neither is a test target: image_pareto
+/// is an example and fileconv is a binary, so neither is run by `cargo test`,
+/// and putting them in this step would have been a step that tested nothing.
 ///
-/// They keep a step of their own so a slow sweep cannot hold every other shard
-/// behind it, and they stay in the gate: a decoder change that regresses a
-/// corpus is exactly what they exist to catch, and a gate that is fast because
-/// it stopped looking is worse than a queue.
-const SWEEPS: [&str; 2] = ["decoder_sweep", "raster_bands"];
+/// Only the root crate's sweeps are here, because only the root crate is
+/// sharded by target: a name in this list is pulled out of step 2's shards and
+/// run on its own. `raster_bands` is a test of `lawha`, and `lawha` runs as one
+/// whole-package shard that this step cannot take a target out of. Naming it
+/// here ran it as a target of `sigha` and the step failed on "no test target
+/// named `raster_bands` in `sigha` package" - a step pointed at the wrong crate
+/// reads as a broken corpus, not as a step aimed at the wrong package. Measured
+/// on run 48684710243: `lawha`'s whole shard, all seven of its test binaries,
+/// took 12.6 s, so nothing is left unmeasured by dropping it.
+///
+/// The sweep keeps a step of its own so it cannot hold every other shard behind
+/// it, and it stays in the gate: a decoder change that regresses a corpus is
+/// exactly what it exists to catch, and a gate that is fast because it stopped
+/// looking is worse than a queue.
+const SWEEPS: [&str; 1] = ["decoder_sweep"];
 
 // The root crate's test targets, read out of the tree on every run.
 //
@@ -1104,8 +1135,39 @@ fn test_step(tree: &str) -> i32 {
     0
 }
 
+/// The sweeps this tree does not have a target for.
+///
+/// A sweep is pulled out of the root crate's shards by name, so a name that is
+/// not a target of the root crate is a step that runs nothing. Reading the
+/// targets out of the tree is what makes that fail here, naming the sweep and
+/// the reason, instead of as a cargo error that reads like a broken corpus.
+fn sweeps_missing_from(targets: &[String]) -> Vec<String> {
+    SWEEPS
+        .iter()
+        .filter(|name| !targets.iter().any(|t| t == *name))
+        .map(|name| name.to_string())
+        .collect()
+}
+
 /// Step 9: the corpus sweeps, each recorded as `9.N`.
 fn sweep_step(tree: &str) -> i32 {
+    let targets = match root_test_targets() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("xtask gates: sweep targets: {e}");
+            return 1;
+        }
+    };
+    let missing = sweeps_missing_from(&targets);
+    if !missing.is_empty() {
+        eprintln!(
+            "xtask gates: {} is not a test target of the root crate, so this step would run \
+             nothing. A sweep that belongs to another package runs in that package's own shard \
+             in step 2, and a name that is in neither place is a step that tests nothing.",
+            missing.join(", ")
+        );
+        return 1;
+    }
     let mut ran = 0;
     for (i, name) in SWEEPS.iter().enumerate() {
         let key = format!("9.{}", i + 1);
@@ -1232,7 +1294,7 @@ pub fn run() -> i32 {
         },
         Step {
             number: 9,
-            label: "the corpus sweeps: decoder_sweep, raster_bands",
+            label: "the corpus sweeps: the root crate's slow targets",
             tree: &tree,
         },
     ];
