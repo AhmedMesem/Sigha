@@ -231,7 +231,11 @@ const WARNING_PIN: usize = 0;
 /// directory, which is why the step below names one after the tree.
 ///
 /// The value is measured cold, on the commit that writes it, with the command
-/// above, and a warm run on the same commit has to agree with it. `cargo xtask
+/// above. A warm run does not agree with it and cannot: cargo does not replay
+/// the diagnostics of a unit it did not recompile, so a warm run on this tree
+/// reads 228 where an empty target directory reads 230. `cargo xtask
+/// clippy-sites` therefore refuses to print a count from a run that left any
+/// unit fresh, and says how many of how many it covered. `cargo xtask
 /// clippy-sites` compares the whole-workspace count against it and fails in both
 /// directions: a count above the pin is a regression, and a count below it is a
 /// pin nobody lowered. A ratchet whose pin is never lowered is a ceiling, and

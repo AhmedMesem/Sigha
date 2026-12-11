@@ -67,6 +67,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     let pinned_run = log.is_none() && excludes.is_empty();
+    let from_log = log.is_some();
     let text = match log {
         Some(path) => match std::fs::read_to_string(&path) {
             Ok(t) => t,
@@ -81,6 +82,17 @@ pub fn run(args: &[String]) -> i32 {
         },
     };
 
+    if !from_log {
+        let (fresh, total) = units(&text);
+        if fresh > 0 {
+            eprintln!(
+                "clippy-sites: {fresh} of {total} units were fresh, so this run holds the diagnostics of {} of {total} units and not of the rest. The number this run would print is not a measurement of the tree: it is a measurement of what the target directory had already built. Run it cold: CARGO_TARGET_DIR=$(mktemp -d) cargo xtask clippy-sites",
+                total - fresh
+            );
+            return 1;
+        }
+    }
+
     let sites = collect(&text, &excludes);
     report(&sites, &excludes, by_file);
     if pinned_run {
@@ -91,6 +103,32 @@ pub fn run(args: &[String]) -> i32 {
         println!("clippy-sites: {} sites, the pin is {}", sites.len(), crate::gates::CLIPPY_PIN);
     }
     0
+}
+
+/// How many units this run compiled, and how many of them cargo reported as
+/// fresh.
+///
+/// A fresh unit is one cargo did not recompile, and cargo does not replay the
+/// diagnostics of a unit it did not recompile. So a run with fresh units holds
+/// the warnings of the units it rebuilt and none of the others: the same tree
+/// reads 230 sites from an empty target directory and 228 from a warm one, and
+/// both runs print a number with nothing to say which one they are. A count
+/// whose size depends on the cache is not a measurement, so a run that finds a
+/// fresh unit refuses to report one at all.
+fn units(text: &str) -> (usize, usize) {
+    let mut total = 0;
+    let mut fresh = 0;
+    for line in text.lines() {
+        let Ok(parsed) = json::parse(line) else { continue };
+        if parsed.get("reason").and_then(Json::as_str) != Some("compiler-artifact") {
+            continue;
+        }
+        total += 1;
+        if matches!(parsed.get("fresh"), Some(Json::Bool(true))) {
+            fresh += 1;
+        }
+    }
+    (fresh, total)
 }
 
 /// The whole workspace, and nothing subtracted from it, is what the pin counts.
