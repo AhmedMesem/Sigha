@@ -52,6 +52,24 @@ jobs:
           # the one CI measures.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
+      # A warm `target` is the only thing this job can reuse. The workspace has no
+      # external crates - every dependency in `Cargo.lock` is a path - so there is
+      # no registry to cache and nothing is downloaded; what costs time is
+      # compiling this tree, and on 11 December the suite step spent 40.6 s of its
+      # 123 s compiling and linking 192 test binaries before nextest ran its first
+      # test. That part is what this restores.
+      - name: restore the build
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target
+            !target/debug/incremental
+          key: ${{ runner.os }}-target-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-target-${{ hashFiles('Cargo.lock') }}-
+            ${{ runner.os }}-target-
+
       - name: toolchain
         run: |
           # Clippy is installed because a step in this job calls it, and a runner
@@ -166,6 +184,19 @@ jobs:
           cargo check --locked --target x86_64-apple-darwin
           cargo check --locked --workspace --all-targets --target aarch64-apple-darwin
           echo "aarch64-apple-darwin: the whole workspace, every target, type-checks"
+
+      # Saved under this run's id and restored by prefix, so the newest build is the
+      # one the next run gets. The repository keeps 10 GB of caches and the oldest
+      # entry goes when that fills, which is why the key carries the run id: a cache
+      # that never updates would keep handing out a build from weeks ago.
+      - name: save the build
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target
+            !target/debug/incremental
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
       - name: what this job proved
         if: always()
