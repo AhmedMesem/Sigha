@@ -1396,7 +1396,7 @@ mod tests {
                     let sx = x as f32 - ax;
                     let sy = y as f32 - ay;
                     let want = if sx >= 0.0 && sy >= 0.0 && sx < size && sy < size {
-                        let v = if ((sx as usize) + (sy as usize)) % 2 == 0 { 255u8 } else { 0 };
+                        let v = if ((sx as usize) + (sy as usize)).is_multiple_of(2) { 255u8 } else { 0 };
                         [v, v, v, 255]
                     } else {
                         [0, 0, 0, 255]

@@ -577,7 +577,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
             }
             let idx: Vec<usize> = match mode {
                 4 => {
-                    if idx.len() % 3 != 0 {
+                    if !idx.len().is_multiple_of(3) {
                         return Err(mal(&loc, format!("index count {} is not a multiple of 3", idx.len())));
                     }
                     idx

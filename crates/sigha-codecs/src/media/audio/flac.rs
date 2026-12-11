@@ -309,7 +309,7 @@ fn residual(r: &mut Br, out: &mut [i64], ord: usize) -> Result<()> {
     let po = r.read(4)? as u32;
     let n = out.len();
     let parts = 1usize << po;
-    if n % parts != 0 || (n >> po) < ord { return err("flac: bad partition order"); }
+    if !n.is_multiple_of(parts) || (n >> po) < ord { return err("flac: bad partition order"); }
     let psize = n >> po;
     let mut i = ord;
     for p in 0..parts {
@@ -363,7 +363,7 @@ fn est_rice(res: &[i64], n: usize, ord: usize) -> (u64, u32) {
     let mut best = (u64::MAX, 0u32);
     for po in 0..=8u32 {
         let parts = 1usize << po;
-        if n % parts != 0 || (n >> po) <= ord { break; }
+        if !n.is_multiple_of(parts) || (n >> po) <= ord { break; }
         let ps = n >> po;
         let mut bits = 0u64;
         let mut idx = 0usize;
@@ -532,7 +532,7 @@ fn write_residual(w: &mut BitWriter, res: &[i64], n: usize, ord: usize) {
     let mut best: Option<(u64, u32, Vec<u32>)> = None;
     for po in 0..=8u32 {
         let parts = 1usize << po;
-        if n % parts != 0 || (n >> po) <= ord { break; }
+        if !n.is_multiple_of(parts) || (n >> po) <= ord { break; }
         let ps = n >> po;
         let (mut bits, mut idx) = (0u64, 0usize);
         let mut ks = Vec::with_capacity(parts);

@@ -185,7 +185,7 @@ impl Aes {
 
 pub fn cbc_encrypt_nopad(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     let aes = Aes::new(key)?;
-    if iv.len() != 16 || data.len() % 16 != 0 {
+    if iv.len() != 16 || !data.len().is_multiple_of(16) {
         return None;
     }
     let mut prev = [0u8; 16];
@@ -206,7 +206,7 @@ pub fn cbc_encrypt_nopad(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> 
 
 pub fn cbc_decrypt_padded(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     let aes = Aes::new(key)?;
-    if iv.len() != 16 || data.len() % 16 != 0 || data.is_empty() {
+    if iv.len() != 16 || !data.len().is_multiple_of(16) || data.is_empty() {
         return None;
     }
     let mut prev = [0u8; 16];

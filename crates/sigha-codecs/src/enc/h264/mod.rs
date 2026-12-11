@@ -126,7 +126,7 @@ impl Encoder {
         if cfg.width == 0 || cfg.height == 0 {
             return err(format!("h264 encoder: a {}x{} picture has no samples", cfg.width, cfg.height));
         }
-        if cfg.width % 2 != 0 || cfg.height % 2 != 0 {
+        if !cfg.width.is_multiple_of(2) || !cfg.height.is_multiple_of(2) {
             return err(format!(
                 "h264 encoder: an odd visible size is not written here ({}x{}; 4:2:0 frame cropping counts in pairs of samples)",
                 cfg.width, cfg.height

@@ -249,7 +249,7 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         // at the bits at all, only at the byte the slice data starts on. So
         // this skips to the byte boundary and does not judge what it skips;
         // judging it rejects files that decode.
-        while r.tell() % 8 != 0 {
+        while !r.tell().is_multiple_of(8) {
             if r.u(1)? != 1 {
                 nonconforming = true;
             }

@@ -286,7 +286,7 @@ impl Decryptor {
             Method::None => Ok(data.to_vec()),
             Method::Rc4 => Ok(rc4(&self.object_key(id, false), data)),
             Method::Aes128 | Method::Aes256 => {
-                if data.len() < 16 || (data.len() - 16) % 16 != 0 {
+                if data.len() < 16 || !(data.len() - 16).is_multiple_of(16) {
                     return Err(Error::Pdf(format!(
                         "AES payload of object {} {} is not a whole number of blocks after its IV",
                         id.0, id.1

@@ -208,7 +208,7 @@ impl QTensor {
             return Ok(());
         }
         let cols = self.cols();
-        if cols % b != 0 {
+        if !cols.is_multiple_of(b) {
             return Err(format!(
                 "gguf: tensor {name} has {cols} columns, not a multiple of its block size {b}"
             ));

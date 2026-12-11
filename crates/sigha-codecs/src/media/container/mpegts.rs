@@ -350,7 +350,7 @@ pub fn parse_pat(s: &[u8]) -> Result<Vec<(u16, u16)>> {
     }
     check_crc(s)?;
     let body = &s[8..s.len() - 4];
-    if body.len() % 4 != 0 {
+    if !body.len().is_multiple_of(4) {
         return err("mpegts: PAT body is not a whole number of program entries");
     }
     let mut out = Vec::new();

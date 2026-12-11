@@ -38,9 +38,9 @@ fn main() {
     for _ in 0..9 {
         offset = (offset << 1) | r.u(1).unwrap();
     }
-    println!("slice header: {bits} bits, byte aligned: {}", bits % 8 == 0);
+    println!("slice header: {bits} bits, byte aligned: {}", bits.is_multiple_of(8));
     println!("codIOffset {offset} of the initial codIRange 510, valid: {}", offset < 510);
-    if bits % 8 != 0 || offset >= 510 {
+    if !bits.is_multiple_of(8) || offset >= 510 {
         std::process::exit(1);
     }
 }

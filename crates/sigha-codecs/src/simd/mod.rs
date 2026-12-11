@@ -18,7 +18,7 @@ pub fn butterfly(lo_r: &mut [f32], lo_i: &mut [f32], hi_r: &mut [f32], hi_i: &mu
     assert!(lo_i.len() == n && hi_r.len() == n && hi_i.len() == n && wr.len() == n && wi.len() == n);
     #[cfg(sigha_simd)]
     {
-        if n % 8 == 0 && std::is_x86_feature_detected!("avx") {
+        if n.is_multiple_of(8) && std::is_x86_feature_detected!("avx") {
             
             // SAFETY: the three things butterfly_avx requires are the three
             // things this function just checked: equal lengths above, a length

@@ -638,7 +638,7 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
             for bx in 0..mx {
                 if opt.restart_interval > 0
                     && mcu_count > 0
-                    && mcu_count % opt.restart_interval as usize == 0
+                    && mcu_count.is_multiple_of(opt.restart_interval as usize)
                 {
                     for p in pred.iter_mut() {
                         *p = 0;
@@ -747,7 +747,7 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
         for bx in 0..mx {
             if opt.restart_interval > 0
                 && mcu_count > 0
-                && mcu_count % opt.restart_interval as usize == 0
+                && mcu_count.is_multiple_of(opt.restart_interval as usize)
             {
                 
                 bw.flush();

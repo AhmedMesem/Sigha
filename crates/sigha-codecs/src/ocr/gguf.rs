@@ -121,7 +121,7 @@ impl TensorInfo {
                 .checked_mul(d)
                 .ok_or_else(|| format!("gguf: tensor {} dimensions overflow a u64", self.name))?;
         }
-        if be == 0 || elems % be as u64 != 0 {
+        if be == 0 || !elems.is_multiple_of(be as u64) {
             return Err(format!(
                 "gguf: tensor {} has {elems} elements, not a multiple of its block size {be}",
                 self.name

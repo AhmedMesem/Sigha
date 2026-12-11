@@ -23,7 +23,7 @@ impl Q4Block {
 
 pub fn quantize(x: &[f32]) -> Vec<Q4Block> {
     assert!(
-        x.len() % Q4_BLOCK == 0,
+        x.len().is_multiple_of(Q4_BLOCK),
         "quantize: length {} is not a multiple of {Q4_BLOCK}",
         x.len()
     );
@@ -148,7 +148,7 @@ pub fn dot(blocks: &[Q4Block], x: &[f32]) -> f32 {
 }
 
 pub fn blocks_per_row(ncols: usize) -> usize {
-    assert!(ncols % Q4_BLOCK == 0, "ncols must be a multiple of {Q4_BLOCK}");
+    assert!(ncols.is_multiple_of(Q4_BLOCK), "ncols must be a multiple of {Q4_BLOCK}");
     ncols / Q4_BLOCK
 }
 
@@ -230,7 +230,7 @@ pub fn quantize_x(x: &[f32]) -> XQ8 {
 }
 
 pub fn quantize_x_into(x: &[f32], out: &mut XQ8) {
-    assert!(x.len() % Q4_BLOCK == 0, "quantize_x: length {} not a multiple of 32", x.len());
+    assert!(x.len().is_multiple_of(Q4_BLOCK), "quantize_x: length {} not a multiple of 32", x.len());
     let nb = x.len() / Q4_BLOCK;
     out.qs.clear();
     out.scales.clear();
@@ -517,7 +517,7 @@ pub struct Q4Rep4 {
 }
 
 pub fn repack4(blocks: &[Q4Block], bpr: usize) -> Q4Rep4 {
-    assert!(bpr > 0 && blocks.len() % bpr == 0, "repack4: blocks must be whole rows");
+    assert!(bpr > 0 && blocks.len().is_multiple_of(bpr), "repack4: blocks must be whole rows");
     let rows = blocks.len() / bpr;
     let groups = rows / 4;
     let mut lines = Vec::with_capacity(groups * bpr);

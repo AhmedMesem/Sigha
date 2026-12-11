@@ -357,7 +357,7 @@ pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
 
 fn is_zlib(data: &[u8]) -> bool {
     match data {
-        [cmf, flg, ..] => cmf & 0x0f == 8 && ((*cmf as u16) << 8 | *flg as u16) % 31 == 0,
+        [cmf, flg, ..] => cmf & 0x0f == 8 && ((*cmf as u16) << 8 | *flg as u16).is_multiple_of(31),
         _ => false,
     }
 }
@@ -596,7 +596,7 @@ pub fn zlib_inflate(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
     if cmf & 0x0f != 8 {
         return Err(InflateError::ZlibMethod);
     }
-    if ((cmf as u32) * 256 + flg as u32) % 31 != 0 {
+    if !((cmf as u32) * 256 + flg as u32).is_multiple_of(31) {
         return Err(InflateError::ZlibHeader);
     }
     if flg & 0x20 != 0 {

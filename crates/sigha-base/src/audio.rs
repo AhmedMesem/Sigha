@@ -194,7 +194,7 @@ impl AudioBlock {
         if ch == 0 {
             return Err(Refusal::new(RefusalKind::Failed, "audio: a block with no channels is not a block"));
         }
-        if self.samples.len() % ch != 0 {
+        if !self.samples.len().is_multiple_of(ch) {
             return Err(Refusal::new(RefusalKind::Failed, format!(
                 "audio: {} samples is not a whole number of {ch}-channel frames",
                 self.samples.len()
