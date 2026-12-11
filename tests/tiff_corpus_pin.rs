@@ -180,51 +180,98 @@ fn corpus() -> Vec<Vec<u8>> {
     ]
 }
 
-#[test]
-fn the_tiff_reader_returns_what_it_returned_before_its_reads_moved() {
-    // One hash per file, in corpus order: three from the writer, little-endian
-    // grey, big-endian grey, tiled raw, tiled deflated.
-    let mut got: Vec<u64> = Vec::new();
+/// The pin over one corpus entry: the whole file, every cut, and seeded byte changes, all
+/// hashed in order. `n` is the entry's index in `corpus()`, which seeds the mutations, so
+/// an entry has to keep its index or its hash moves.
+///
+/// One test per entry, not one test over the list. As a list this was a single 5.3 s test
+/// (one core, this box, `cargo nextest run -p sigha -E 'binary(/tiff_corpus_pin/)'`), and a
+/// single test is a floor no sharded runner can go under: the shard holding it cannot finish
+/// before it does, and the suite's shards average about 1.6 s each. Split, the same work is
+/// one test per entry and the floor is the largest entry instead of the sum of all of them.
+fn pin_of(n: usize, good: &[u8]) -> (u64, usize, usize) {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut reads = 0usize;
     let mut panics = 0usize;
-    for (n, good) in corpus().iter().enumerate() {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        outcome(&mut h, good);
+    outcome(&mut h, good);
+    reads += 1;
+    for len in (0..good.len()).step_by(if good.len() > 400 { 9 } else { 1 }) {
+        outcome(&mut h, good.get(..len).unwrap_or(&[]));
         reads += 1;
-        for len in (0..good.len()).step_by(if good.len() > 400 { 9 } else { 1 }) {
-            outcome(&mut h, good.get(..len).unwrap_or(&[]));
+    }
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ (n as u64);
+    for _ in 0..60 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let at = (seed % good.len() as u64) as usize;
+        for v in [0x00u8, 0xff, 0x7f] {
+            let mut bad = good.to_vec();
+            if let Some(b) = bad.get_mut(at) {
+                *b = v;
+            }
+            match std::panic::catch_unwind(|| {
+                let mut hh = 0u64;
+                outcome(&mut hh, &bad);
+                hh
+            }) {
+                Ok(x) => fnv(&mut h, &x.to_le_bytes()),
+                Err(_) => {
+                    panics += 1;
+                    fnv(&mut h, b"panic")
+                }
+            }
             reads += 1;
         }
-        let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ (n as u64);
-        for _ in 0..60 {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            let at = (seed % good.len() as u64) as usize;
-            for v in [0x00u8, 0xff, 0x7f] {
-                let mut bad = good.clone();
-                if let Some(b) = bad.get_mut(at) {
-                    *b = v;
-                }
-                match std::panic::catch_unwind(|| {
-                    let mut hh = 0u64;
-                    outcome(&mut hh, &bad);
-                    hh
-                }) {
-                    Ok(x) => fnv(&mut h, &x.to_le_bytes()),
-                    Err(_) => {
-                        panics += 1;
-                        fnv(&mut h, b"panic")
-                    }
-                }
-                reads += 1;
-            }
-        }
-        got.push(h);
     }
-    eprintln!("tiff corpus: {reads} reads, {panics} panics, hashes {got:016x?}");
-    assert_eq!(panics, 0, "a changed or cut tiff panicked");
-    assert_eq!(got, PINNED, "{reads} reads");
+    (h, reads, panics)
+}
+
+/// The hash is printed before it is compared: the printed line is how the number in this
+/// file is re-recorded when a change to the reader is meant to move it.
+fn assert_pin(name: &str, n: usize, want: u64) {
+    let mut all = corpus();
+    assert!(n < all.len(), "{name}: the corpus has no entry {n}");
+    let good = all.remove(n);
+    let (got, reads, panics) = pin_of(n, &good);
+    eprintln!("PIN {name} {got:016x}, {reads} reads, {panics} panics");
+    assert_eq!(panics, 0, "{name}: a changed or cut tiff panicked");
+    assert_eq!(got, want, "{name}: {reads} reads");
+}
+
+#[test]
+fn the_written_rgba_tiff_reads_to_its_pin() {
+    assert_pin("written rgba", 0, PINNED[0]);
+}
+
+#[test]
+fn the_written_rgb_tiff_reads_to_its_pin() {
+    assert_pin("written rgb", 1, PINNED[1]);
+}
+
+#[test]
+fn the_written_l8_tiff_reads_to_its_pin() {
+    assert_pin("written l8", 2, PINNED[2]);
+}
+
+#[test]
+fn the_little_endian_grey_tiff_reads_to_its_pin() {
+    assert_pin("grey little-endian", 3, PINNED[3]);
+}
+
+#[test]
+fn the_big_endian_grey_tiff_reads_to_its_pin() {
+    assert_pin("grey big-endian", 4, PINNED[4]);
+}
+
+#[test]
+fn the_raw_tiled_tiff_reads_to_its_pin() {
+    assert_pin("tiled raw", 5, PINNED[5]);
+}
+
+#[test]
+fn the_deflated_tiled_tiff_reads_to_its_pin() {
+    assert_pin("tiled deflated", 6, PINNED[6]);
 }
 
 #[test]
