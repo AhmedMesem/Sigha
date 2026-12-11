@@ -569,3 +569,24 @@ fn a_length_with_a_stated_bound_is_written_whole() {
         "the record's length is no longer written as a u16"
     );
 }
+
+/// The sum of two integers does not depend on the order they are written in.
+/// An integer is the pair `(x, y)` for `x - y` and the sum adds the sides, so
+/// the claim is that `(a + c, b + d)` and `(c + a, d + b)` are one integer.
+#[test]
+fn integer_addition_does_not_depend_on_the_order() {
+    use burhan::kernel::*;
+    let (a, b, c, d) = (Expr::var("a"), Expr::var("b"), Expr::var("c"), Expr::var("d"));
+    let t = burhan::z::z_add_comm(&a, &b, &c, &d).expect("the kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::ZEq(
+            a.clone() + c.clone(),
+            b.clone() + d.clone(),
+            c.clone() + a.clone(),
+            d.clone() + b.clone()
+        ),
+        "the claim is: (a + c, b + d) and (c + a, d + b) are the same integer"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+}
