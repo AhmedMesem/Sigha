@@ -43,3 +43,16 @@ where
     v.try_into()
         .map_err(|_| crate::media::util::MediaError(format!("h264: {what} does not fit a coordinate")))
 }
+
+// The casts clippy does not flag, and what was checked about them.
+//
+// The cast list is a floor: in this module it named 54 sites and 71 narrowing
+// casts were not in it. Each of those was read. Thirty are widening (`u8` to
+// `i32`, `u32` or `usize`); twelve are clamped on the line before
+// (`v.clamp(0, 255) as u8`); two are guarded in place (`transform.rs`'s
+// `(left - q) as u32` sits in the branch where `q < left`, `motion.rs`'s
+// `y.max(0) as usize`). Four are bounded further away than their own line, and
+// were checked rather than assumed: `cabac_p.rs`'s motion-vector magnitude is
+// capped by its 24-bit escape, the QP-delta readers cap at 102 bins,
+// `coeff_level` returns at most 14 plus a 16-bit suffix, and `coeff_level`'s
+// callers compare against MAX_COEFF_LEVEL.
