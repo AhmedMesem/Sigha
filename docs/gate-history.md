@@ -54,3 +54,32 @@ for from a tree that had moved on came back as the number from the old log, and
 read like a measurement of the current tree. The measurement is
 `cargo clippy --offline --workspace --all-targets --message-format=json -- --cap-lints warn`
 in a cold target directory, counted by distinct file and line.
+
+## A clippy patch that removes a cast un-emits a real site
+
+Step 5c counts the sites the laws extractor emits. On 2026-12-11 the clippy
+burndown took castwrite from 169 emitted sites to 167 and limits from 581 to 577
+while fixing nothing: the check got greener because sites were lost.
+
+The castwrite case. `src/jpeg_write.rs` read `let tbl = c.tbl as usize;` earlier
+in the function, and the extractor was taking `c.tbl`'s type from that cast
+instead of from the component declaration. The burndown removed it, correctly, as
+a cast to the type a value already has. `c.tbl` went back to its declared `u8`,
+`c.tbl as u8` stopped being a narrowing, and two real sites stopped being emitted.
+The defect is the extractor's: it reads a field's type off a neighbouring
+expression when the declaration says otherwise.
+
+The limits case. The law matches the text `x % n == 0`, so rewriting it to
+`x.is_multiple_of(n)` removed three sites from the census. And
+`checked_add(..).unwrap_or(usize::MAX)`, rewritten to `saturating_add(..)`,
+removed a fourth: a saturating add on a line that names no bound is not a shape the
+law counts. That row stays in the list and stays red. The extractor learning the
+shape is the repair; deleting the row would only hide the gap, which is the shape
+of the webp row's one-night deletion that this lane took back.
+
+What to do with this. A falling site count is not progress until you know the
+sites were fixed rather than lost. A patch that reduces the number of emitted
+sites says so in its message, names the sites, and says why each one is no longer
+a site. A row whose site stopped being emitted stays in its list and stays red;
+deleting it is a decision somebody makes on purpose, with the coverage loss
+written down.
