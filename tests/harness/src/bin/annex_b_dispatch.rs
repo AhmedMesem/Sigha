@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use sigha_codecs::media::video::source::Source;
 
 fn probe(name: &str, bytes: &[u8]) -> String {
-    let path: PathBuf = std::env::temp_dir().join(format!("annex-b-dispatch-{name}.bin"));
+    let path: PathBuf = harness::tempdir::unique(&format!("annex-b-dispatch-{name}")).with_extension("bin");
     std::fs::write(&path, bytes).expect("write the sample");
     let out = match Source::open(path.to_str().expect("path")) {
         Ok(src) => format!("opened as {} {}x{}", src.codec(), src.width(), src.height()),

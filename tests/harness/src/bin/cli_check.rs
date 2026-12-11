@@ -140,7 +140,7 @@ fn main() {
         }
     };
 
-    let dir = std::env::temp_dir().join(format!("sigha-cli-check-{}", std::process::id()));
+    let dir = harness::tempdir::unique("sigha-cli-check");
     let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("cli_check: cannot make {}: {e}", dir.display());

@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn a_truth_file_is_read_as_it_is_written() {
-        let dir = std::env::temp_dir().join("pdf-tables-truth-test");
+        let dir = harness::tempdir::unique("pdf-tables-truth-test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.tsv");
         std::fs::write(
