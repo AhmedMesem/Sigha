@@ -863,3 +863,22 @@ fn a_positive_step_changes_the_number() {
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("no_self_successor:"), "report names no_self_successor");
 }
+
+/// Distribution on the right, `(a + b) * c = a * c + b * c`, is the left form
+/// read through `mul_comm`. The test states the conclusion it must have: the
+/// proof is four steps and none of them is an induction.
+#[test]
+fn distrib_right_states_the_right_distribution() {
+    use burhan::kernel::*;
+    let (a, b, c) = (Expr::var("a"), Expr::var("b"), Expr::var("c"));
+    let t = burhan::peano::distrib_right().expect("the kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::Eq(
+            (a.clone() + b.clone()) * c.clone(),
+            a * c.clone() + b * c
+        ),
+        "the claim is: (a + b) * c = a * c + b * c"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+}
