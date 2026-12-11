@@ -269,6 +269,34 @@ fn wrong_estimates(path: &Path) -> Vec<String> {
     out
 }
 
+/// The statements the proofs corrected, from the data file's own header.
+fn wrong_statements(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wrong-statement ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The cells whose wording is not yet a proposition, from the data file's own
+/// header. A statement that names a value the relation does not give, or that is
+/// false at zero, costs a proof before anyone notices.
+fn wording_review(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wording-review ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
 /// The tree the data was measured on, from the data file's own header.
 fn tree_stamp(path: &Path) -> String {
     if let Ok(text) = std::fs::read_to_string(path) {
@@ -411,7 +439,7 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
 
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
-fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>) {
+fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
     let tree = tree_stamp(&root.join(CELLS));
     let text = tests_text(root);
     let reported = reported(root);
@@ -423,7 +451,14 @@ fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>) {
     }
     let not_called = names.iter().filter(|n| !text.contains(&format!("{n}("))).count();
     let not_reported = names.iter().filter(|n| !reported.contains(*n)).count();
-    (tree, not_called, not_reported, wrong_estimates(&root.join(CELLS)))
+    (
+        tree,
+        not_called,
+        not_reported,
+        wrong_estimates(&root.join(CELLS)),
+        wrong_statements(&root.join(CELLS)),
+        wording_review(&root.join(CELLS)),
+    )
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -476,8 +511,8 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     if write {
-        let (tree, not_called, not_reported, wrong) = counts(&root, &cells);
-        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong);
+        let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -724,8 +759,8 @@ pub fn run(args: &[String]) -> i32 {
     // The page is what the data produces, or it is a page that stopped being
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
-    let (tree, not_called, not_reported, wrong) = counts(&root, &cells);
-    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong);
+    let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -803,6 +838,8 @@ fn render(
     not_called: usize,
     not_reported: usize,
     wrong: &[String],
+    wrong_statements: &[String],
+    wording: &[String],
 ) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
@@ -940,6 +977,38 @@ fn render(
     out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
     out.push("3: nothing uses it yet.".into());
     let wrong = wrong;
+    let wording = wording;
+    if !wording.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} cells whose wording is not yet a proposition",
+            wording.len()
+        ));
+        out.push(String::new());
+        out.push("A statement that names a value the relation does not give (`a^b`), or that is".into());
+        out.push("false at a case nobody looked at (`c = 0`), or that was never written at all, is".into());
+        out.push("work for a proof that has not started. This list is the review that has to happen".into());
+        out.push("before the next proof, not after it.".into());
+        out.push(String::new());
+        for w in wording {
+            out.push(format!("- {w}"));
+        }
+    }
+    if !wrong_statements.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} statements that were wrong",
+            wrong_statements.len()
+        ));
+        out.push(String::new());
+        for w in wrong_statements {
+            out.push(format!("- {w}"));
+        }
+        out.push(String::new());
+        out.push("The wording of a cell is written by intuition about the mathematics, and the proof".into());
+        out.push("is the first time anyone reads it carefully. Two statements and three estimates".into());
+        out.push("changed after a proof started and not before it.".into());
+    }
     if !wrong.is_empty() {
         out.push(String::new());
         out.push(format!(

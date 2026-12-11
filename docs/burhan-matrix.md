@@ -70,6 +70,35 @@ The risk column is a judgement, one line of reason each, and it is the only orde
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
 3: nothing uses it yet.
 
+### The 12 cells whose wording is not yet a proposition
+
+A statement that names a value the relation does not give (`a^b`), or that is
+false at a case nobody looked at (`c = 0`), or that was never written at all, is
+work for a proof that has not started. This list is the review that has to happen
+before the next proof, not after it.
+
+- mul/cancellation: false at c = 0, where a*0 = b*0 for every a and b; the statement needs a successor multiplier
+- mul/injective: the same multiplier as mul/cancellation, so it inherits the c = 0 case
+- mul/distinct: no statement is written, only `no consumer`; and the same c = 0 case applies
+- divmod/identity: `the quotient of a by a` is not a term: DivMod is a relation and the cell has to say which of its five arguments it means
+- pow/identity: `a^1 = a` is not a term: the cell has to be `Pow(a, 1, c) -> c = a`
+- pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
+- z/distinct: no statement is written, only `no consumer`
+- z/injective: no statement is written, only `no consumer`
+- divmod/total: prose: existence and uniqueness needs `Exists` around the relation before it is a proposition
+- pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
+- z/associative: the statement is implied by the note and never written
+- z/cancellation: the statement is implied by the note and never written
+
+### The 2 statements that were wrong
+
+- pow/associative said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
+- pow/monotone said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
+
+The wording of a cell is written by intuition about the mathematics, and the proof
+is the first time anyone reads it carefully. Two statements and three estimates
+changed after a proof started and not before it.
+
 ### The 3 estimates that were wrong
 
 - le/cancellation said it needed a lemma; the proof needs five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`
@@ -100,7 +129,7 @@ as "where to start looking", never as a size.
 | 3 | `le/cancellation` | a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma |
 | 3 | `pow/commutative` | false: 2^3 = 8 and 3^2 = 9; no test asserts it |
 | 3 | `pow/identity` | a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction |
-| 3 | `pow/monotone` | Pow(a, m, b) and Pow(a, n, c) with `b <= c` between the values, not the exponents: the relation gives values and monotonicity is stated on them |
+| 3 | `pow/monotone` | `0^0 = 1` and `0^1 = 0`, so monotonicity is false at base zero; the base has to be a successor: `Pow(S(j), m, b) -> Pow(S(j), n, c) -> m <= n -> b <= c` |
 | 3 | `pow/total` | every base and exponent has a value: one induction on the exponent with `exists_intro` |
 | 3 | `z/cancellation` | `add_cancel` through `z_intro` and `z_elim` |
 | 3 | `z/distinct` | no consumer |
