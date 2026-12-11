@@ -1,13 +1,1 @@
-# A row here means "no test has shown this is broken", not "this is proven".
-# These are checks on the source, not proofs.
-# halfmb: a context helper that can look inside the macroblock being parsed is
-# called only after that macroblock's state holds what the helper reads.
-#
-# Site is <file>:<fn>:<field>, not a line: the law is about the order of two
-# statements in one function, and a line number would go stale on the next
-# reindent. The tree at a7bdbe7 has no sites: the one place a `cells` helper is
-# called, parse_inter, writes mvd_abs before its partition loop.
-#
-# An entry here is a decision that a firing is legitimate, and every entry
-# carries the reason on the same line after a `--`. An entry without a reason is
-# a defect in the list, not a quieter law.
+crates/sigha-codecs/src/media/video/h264/cabac_p.rs:parse_inter:mvd_abs @497 [the write is loop-carried and comes after the call]
