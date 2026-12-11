@@ -76,7 +76,7 @@ const HARNESS_CHECKS: [&str; 23] = [
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 24] = [
+const HARNESS_NOT_RUN: [(&str, &str); 26] = [
     (
         "shape_page",
         "an instrument, not a check: it prints a page's shaping time and the mark-attachment counters and asserts nothing, so running it in the gate would report a number as a verdict",
@@ -125,6 +125,14 @@ const HARNESS_NOT_RUN: [(&str, &str); 24] = [
     ("term_probe", "takes an output directory"),
     ("term_replay", "takes a recording directory"),
     ("ts_remux", "takes an input file"),
+    (
+        "guardfiles",
+        "an instrument, not a check: it builds a form chain of the depth it is given, draws it, and prints the resident set at each level, so running it in the gate would report a number as a verdict. It reads /proc/self/statm, so it measures on Linux only",
+    ),
+    (
+        "guardmem",
+        "an instrument, not a check: it builds a PDF with N objects, opens it and prints the bytes per object, which is a number to read rather than a verdict. It reads /proc/self/statm, so it measures on Linux only",
+    ),
 ];
 
 /// The directory the two lists above describe.
