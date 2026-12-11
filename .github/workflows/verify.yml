@@ -1,8 +1,16 @@
 name: verify
 
 on:
+  # main only. A lane branch used to trigger both a push run and a pull request
+  # run on the same sha, and the concurrency group cancelled one of them: the
+  # cancelled check run stayed on the sha, and the branch ruleset reads the newest
+  # result for each check name, so a branch with a success and a cancelled run of
+  # the same name could not be merged - "2 of 2 required status checks are
+  # cancelled" - while the code was green. Measured on #206, #202 and #236 on
+  # 11 December. One run per sha is the fix: the pull request is the run for a
+  # lane, and a landing is the run for main.
   push:
-    branches: [main, "lane/**"]
+    branches: [main]
   # a pull request runs the same checks a landing does, so a lane's branch is judged before
   # it reaches main rather than after
   pull_request:
