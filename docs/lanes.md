@@ -181,3 +181,4 @@ the clean ones from 1 to 14. The command writes the page to
 publishes it with the run that made it. This file is the record and is never
 regenerated.
 
+| 2026-12-11 | burhan-distrib-right | `crates/burhan/src/peano.rs`, `crates/burhan/tests/proofs.rs`, `.github/LANES.md` (this row. `distrib_right`: `(a + b) * c = a * c + b * c`, the right-hand distribution, which `distrib` does not state. Three steps - `mul_comm_at`, `distrib_at`, then `add_congr` of two `mul_comm_at` - and no axiom, no induction, nothing about numerals. `peano::derived()` goes 10 -> 11) |
