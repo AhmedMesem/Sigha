@@ -1,0 +1,30 @@
+# render_rgb_bytes: the RGB8 byte count of a w x h page render stays inside u64.
+# The claim is not the cap. The cap is input I3; the claim is that no node of the
+# term leaves u64, so the u64 arithmetic is the true one.
+# The key names the function and the constant, not the file: the function moved
+# once already (sigha-base/src/pixels.rs -> sigha-limits), and a key that moves
+# with it is a key that goes stale silently.
+key:
+render_rgb_bytes @ MAX_RENDER_BYTES
+term:
+(w*h)*3
+inputs:
+I1 | w <= 4294967295 (kw) | bridge: a u32 is at most 2^32-1 (the compiler, not the kernel)
+I2 | h <= 4294967295 (kh) | bridge: a u32 is at most 2^32-1 (the compiler, not the kernel)
+steps:
+S1 | mul_comm | w h | w*h = h*w
+S2 | mul_le_left | I1 h | h*w <= h*4294967295 (_)
+S3 | le_congr_left | S1 S2 | w*h <= h*4294967295 (_)
+S4 | mul_comm | h 4294967295 | h*4294967295 = 4294967295*h
+S5 | mul_le_left | I2 4294967295 | 4294967295*h <= 4294967295*4294967295 (_)
+S6 | le_congr_left | S4 S5 | h*4294967295 <= 4294967295*4294967295 (_)
+S7 | le_trans | S3 S6 | w*h <= 4294967295*4294967295 (_)
+S8 | eval_lit | Mul 4294967295 4294967295 | 4294967295*4294967295 = 18446744065119617025
+S9 | le_congr_right | S7 S8 | w*h <= 18446744065119617025 (_)
+S10 | lit_le | 18446744065119617025 18446744073709551615 | 18446744065119617025 <= 18446744073709551615 (_)
+S11 | le_trans | S9 S10 | w*h <= 18446744073709551615 (_)
+S12 | lit_le | 536870912 18446744073709551615 | 536870912 <= 18446744073709551615 (_)
+S13 | le_trans | I3 S12 | (w*h)*3 <= 18446744073709551615 (_)
+nodes:
+w*h -> S11
+(w*h)*3 -> S13
