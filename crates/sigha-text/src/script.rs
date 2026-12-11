@@ -35,9 +35,25 @@ pub fn counts(s: &str) -> (usize, usize) {
     (r, l)
 }
 
-pub fn is_rtl_text(s: &str) -> bool {
-    let (r, l) = counts(s);
-    r > 0 && r >= l
+/// Whether the text holds any right-to-left character at all.
+///
+/// This is the containment question: does this run need the right-to-left
+/// face, does this string need the bidi pass. It is not the direction
+/// question. A line or a paragraph is laid out on a side by the first strong
+/// character (UAX #9 rule P2), which is what [`line_rtl`] asks; asking this of
+/// a line instead put `\u{5e9}\u{5dc}\u{5d5}\u{5dd} hello world` and
+/// `\u{62a}\u{642}\u{631}\u{64a}\u{631} final report 2026.pdf` on the left,
+/// because the Latin letters outnumbered the right-to-left ones.
+///
+/// It used to answer `r > 0 && r >= l` under the name `is_rtl_text`, and that
+/// one name for two questions is where the bug came from.
+pub fn has_rtl(s: &str) -> bool {
+    s.chars().any(is_rtl)
+}
+
+/// The side a line or a paragraph is laid out on: P2's answer.
+pub fn line_rtl(s: &str) -> bool {
+    matches!(crate::bidi::paragraph_dir(s), crate::bidi::Dir::Rtl)
 }
 
 pub fn presentation_to_base(s: &str) -> String {

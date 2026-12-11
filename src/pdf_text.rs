@@ -1699,7 +1699,7 @@ fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f
                 let tol = (last.size * 0.35).max(1.0);
                 let right_edge = bx + last.size * 0.28;
                 let same_line = (by - last.y).abs() <= last.size * 0.1;
-                if (bx - last.end_x).abs() <= tol || !same_line || !script::is_rtl_text(&last.text) {
+                if (bx - last.end_x).abs() <= tol || !same_line || !script::has_rtl(&last.text) {
                     last.blank_after = true;
                 } else if (right_edge - last.x).abs() <= tol && bx < last.x {
                     last.blank_before = true;
@@ -1862,7 +1862,7 @@ fn block_to_lines(runs: &[&Run]) -> Vec<String> {
                 if tie
                     && !rest.is_empty()
                     && matches!(last.text.trim(), "." | "?" | "\u{61f}")
-                    && script::is_rtl_text(&rest.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ")) =>
+                    && script::line_rtl(&rest.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ")) =>
             {
                 Base::Ltr
             }
@@ -1903,7 +1903,7 @@ fn visual_to_logical_in(line: &str, base: Base) -> String {
     
     let mut tail = String::new();
     let mut body = line.clone();
-    if base == Base::Ltr && script::is_rtl_text(&body) {
+    if base == Base::Ltr && script::line_rtl(&body) {
         let chars: Vec<char> = body.chars().collect();
         let cut = chars.iter().rposition(|c| c.is_alphanumeric()).map_or(0, |i| i + 1);
         if cut < chars.len() {
@@ -1922,7 +1922,7 @@ fn visual_to_logical_rtl(line: &str) -> String {
         return line;
     }
     
-    let dir = if script::is_rtl_text(&line) { crate::text::bidi::Dir::Rtl } else { crate::text::bidi::Dir::Ltr };
+    let dir = if script::line_rtl(&line) { crate::text::bidi::Dir::Rtl } else { crate::text::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
     let cls: Vec<crate::text::bidi::Class> = chars.iter().map(|&c| crate::text::bidi::class_of(c)).collect();
     let br = vec![crate::text::bidi::Bracket::None; chars.len()];

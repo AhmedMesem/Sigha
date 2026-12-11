@@ -109,7 +109,7 @@ fn inline_runs_xml(inl: &[Inline], bold: bool, heading: bool, links: &mut Links)
             heading && !b,
             i.italic,
             i.code,
-            script::is_rtl_text(&i.text),
+            script::has_rtl(&i.text),
         ));
     }
     if open.is_some() {
@@ -133,7 +133,7 @@ fn ppr_xml(rtl: bool, style: Option<&str>, indent: i32) -> String {
 }
 
 fn para_xml(text: &str, style: Option<&str>, bold: bool, indent: i32) -> String {
-    let rtl = script::is_rtl_text(text);
+    let rtl = script::line_rtl(text);
     format!(
         "<w:p><w:pPr>{}</w:pPr>{}</w:p>",
         ppr_xml(rtl, style, indent),
@@ -143,7 +143,7 @@ fn para_xml(text: &str, style: Option<&str>, bold: bool, indent: i32) -> String 
 
 fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32, links: &mut Links) -> String {
     let heading = style.is_some_and(|s| s.starts_with("Heading"));
-    let rtl = script::is_rtl_text(&inline_text(inl));
+    let rtl = script::line_rtl(&inline_text(inl));
     format!(
         "<w:p><w:pPr>{}</w:pPr>{}</w:p>",
         ppr_xml(rtl, style, indent),
@@ -154,7 +154,7 @@ fn para_runs_xml(inl: &[Inline], style: Option<&str>, bold: bool, indent: i32, l
 /// A list item paragraph: the level and the numbering it belongs to, and no marker text, so the
 /// list comes back as a list instead of a paragraph that starts with "1. ".
 fn list_para_xml(inl: &[Inline], num_id: usize, level: u8, links: &mut Links) -> String {
-    let rtl = script::is_rtl_text(&inline_text(inl));
+    let rtl = script::line_rtl(&inline_text(inl));
     let mut ppr = String::from("<w:pStyle w:val=\"ListParagraph\"/>");
     if rtl {
         ppr.push_str("<w:bidi/>");
@@ -893,5 +893,48 @@ mod tests {
         assert!(media.is_empty(), "nothing may be embedded for a picture with no bytes");
         assert!(xml.contains("image not kept"), "the loss has to be visible in the output");
         assert!(xml.contains("word/media/image9.emf"), "the reader has to know which picture went");
+    }
+}
+
+#[cfg(test)]
+mod direction_tests {
+    use super::*;
+
+    /// A paragraph that opens with an Arabic letter is laid out on the right,
+    /// whatever follows it (UAX #9 rule P2). `para_xml` is where the docx
+    /// writer decides the paragraph's side, and the sample is the shape that
+    /// was written on the wrong side: the Latin letters outnumber the Arabic
+    /// one, and the count this asked used to say left.
+    const ARABIC_THEN_LATIN: &str = "\u{62a}\u{642}\u{631}\u{64a}\u{631} final report 2026.pdf";
+    const LATIN_THEN_ARABIC: &str = "hello \u{645}\u{631}\u{62d}\u{628}\u{627}";
+
+    #[test]
+    fn a_paragraph_that_opens_in_arabic_is_written_right_to_left() {
+        let xml = para_xml(ARABIC_THEN_LATIN, None, false, 0);
+        assert!(
+            xml.contains("<w:bidi/>"),
+            "the paragraph was written left to right: {xml}"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_that_opens_in_latin_is_not_turned_around() {
+        let xml = para_xml(LATIN_THEN_ARABIC, None, false, 0);
+        assert!(
+            !xml.contains("<w:bidi/>"),
+            "a paragraph that opens in Latin was turned around: {xml}"
+        );
+    }
+
+    #[test]
+    fn a_run_of_mixed_text_keeps_the_containment_answer() {
+        // The run question and the paragraph question are two different
+        // questions, and both answers survive: this text holds a right-to-left
+        // character, and its paragraph is left to right because it opens with
+        // Latin.
+        assert!(script::has_rtl(LATIN_THEN_ARABIC));
+        assert!(!script::line_rtl(LATIN_THEN_ARABIC));
+        assert!(script::has_rtl(ARABIC_THEN_LATIN));
+        assert!(script::line_rtl(ARABIC_THEN_LATIN));
     }
 }

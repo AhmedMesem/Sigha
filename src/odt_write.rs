@@ -44,7 +44,7 @@ fn table_xml(header: &Option<Vec<String>>, rows: &[Vec<String>], rtl: bool) -> S
         s.push_str("<table:table-row>");
         for c in 0..cols {
             let txt = cells.get(c).cloned().unwrap_or_default();
-            let rtl = script::is_rtl_text(&txt);
+            let rtl = script::line_rtl(&txt);
             s.push_str(&format!(
                 "<table:table-cell office:value-type=\"string\">{}</table:table-cell>",
                 para(&txt, None, rtl)
@@ -68,7 +68,7 @@ fn content_xml(doc: &Doc) -> String {
         match b {
             Block::Heading(level, i) => {
                 let text = text_of(i);
-                let rtl = script::is_rtl_text(&text);
+                let rtl = script::line_rtl(&text);
                 let style = if rtl { " text:style-name=\"P-rtl\"" } else { "" };
                 body.push_str(&format!(
                     "<text:h text:outline-level=\"{}\"{}>{}</text:h>",
@@ -79,7 +79,7 @@ fn content_xml(doc: &Doc) -> String {
             }
             Block::Para(i) => {
                 let text = text_of(i);
-                body.push_str(&para(&text, None, script::is_rtl_text(&text)));
+                body.push_str(&para(&text, None, script::line_rtl(&text)));
             }
             Block::List { ordered, items } => {
                 let style = if *ordered { "L-number" } else { "L-bullet" };
@@ -88,7 +88,7 @@ fn content_xml(doc: &Doc) -> String {
                     let text = text_of(i);
                     body.push_str(&format!(
                         "<text:list-item>{}</text:list-item>",
-                        para(&text, None, script::is_rtl_text(&text))
+                        para(&text, None, script::line_rtl(&text))
                     ));
                 }
                 body.push_str("</text:list>");
@@ -100,7 +100,7 @@ fn content_xml(doc: &Doc) -> String {
             }
             Block::Quote(i) => {
                 let text = text_of(i);
-                body.push_str(&para(&text, Some("Quote"), script::is_rtl_text(&text)));
+                body.push_str(&para(&text, Some("Quote"), script::line_rtl(&text)));
             }
             Block::Table { header, rows, rtl, .. } => {
                 
@@ -170,4 +170,71 @@ fn write_zip(doc: &Doc, f: &mut std::fs::File) -> Res<()> {
     let bytes = zip.finish().map_err(|e| format!("zip finish: {}", e))?;
     f.write_all(&bytes).map_err(|e| format!("zip write: {}", e))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod direction_tests {
+    use super::*;
+    use crate::model::{Block, Doc, Inline};
+
+    /// A paragraph that opens with an Arabic letter is laid out on the right,
+    /// whatever follows it (UAX #9 rule P2). The sample is the shape that was
+    /// written on the wrong side: the Latin letters outnumber the Arabic one,
+    /// and the count this asked used to say left.
+    const ARABIC_THEN_LATIN: &str = "\u{62a}\u{642}\u{631}\u{64a}\u{631} final report 2026.pdf";
+    const LATIN_THEN_ARABIC: &str = "hello \u{645}\u{631}\u{62d}\u{628}\u{627}";
+
+    fn written(paragraph: &str) -> String {
+        let doc = Doc {
+            title: None,
+            blocks: vec![Block::Para(vec![Inline::new(paragraph)])],
+            date1904: false,
+        };
+        // One name per call: both tests in this module write a document here,
+        // the harness runs them on threads of one process, and a name keyed by
+        // the pid alone is written by one test and removed by the other.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let out = std::env::temp_dir().join(format!("sigha-odt-dir-{}-{seq}.out", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        write(&doc, &out.to_string_lossy()).expect("the writer accepted the document");
+        let text = sigha_formats::compat::read_part(&out.to_string_lossy(), "content.xml")
+            .expect("the written archive opens")
+            .expect("the part is in it");
+        let _ = std::fs::remove_file(&out);
+        text
+    }
+
+    /// The style of the paragraph element that carries this text. The styles
+    /// section defines both styles whether or not a paragraph uses them, so the
+    /// question is which one the paragraph itself names.
+    fn para_style(xml: &str, needle: &str) -> String {
+        let at = xml.find(needle).expect("the paragraph text is in the part");
+        let before = &xml[..at];
+        let open = before.rfind("<text:p").expect("a paragraph opens before it");
+        let elem = &before[open..];
+        let name_at = elem.find("text:style-name=\"").expect("the paragraph names a style");
+        let rest = &elem[name_at + "text:style-name=\"".len()..];
+        rest[..rest.find('"').expect("the style name closes")].to_string()
+    }
+
+    #[test]
+    fn a_paragraph_that_opens_in_arabic_is_written_right_to_left() {
+        let out = written(ARABIC_THEN_LATIN);
+        assert_eq!(
+            para_style(&out, "final report"),
+            "P-rtl",
+            "the paragraph was written left to right"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_that_opens_in_latin_is_not_turned_around() {
+        let out = written(LATIN_THEN_ARABIC);
+        assert_ne!(
+            para_style(&out, "hello"),
+            "P-rtl",
+            "a paragraph that opens in Latin was written right to left"
+        );
+    }
 }
