@@ -345,3 +345,23 @@ pub fn check_text(text: &str) -> Result<String, String> {
     out.push_str("OK: every step recomputed, every node covered, every hypothesis is an input\n");
     Ok(out)
 }
+
+/// The term the chain claims about.
+///
+/// Public so a test can bind it to the function the key names: a chain whose
+/// term is not the function's term proves something, just not about the code.
+pub fn claim_term(text: &str) -> Result<Expr, String> {
+    let mut after = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') { continue }
+        if let Some(rest) = line.strip_prefix("term:") {
+            let t = rest.trim();
+            if !t.is_empty() { return term_of(t) }
+            after = true;
+            continue;
+        }
+        if after { return term_of(line) }
+    }
+    Err("the chain has no `term:` line".into())
+}
