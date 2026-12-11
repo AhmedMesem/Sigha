@@ -32,6 +32,9 @@ pub fn duration(input: &str) -> Option<f64> {
     crate::codecs::media::container::duration::seconds(&data)
 }
 
+/// Only the tests that stand the empty-output rule up call this now: every
+/// conversion goes through `run_out_reporting`, which carries the same rule.
+#[cfg(test)]
 fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) -> Res<()> {
     let r = run(cmd, limit);
     if r.is_err() {
@@ -44,6 +47,132 @@ fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) ->
     // never made, and the move is what fails, so the person is told the
     // conversion finished and is pointed at their output directory for a
     // permissions problem that is not there.
+    wrote_output(out)
+}
+
+const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Where the tool says it is, as a fraction of `expected` seconds.
+///
+/// ffmpeg prints `out_time_us=` and `out_time_ms=` on the progress stream, and
+/// both carry microseconds: the `_ms` name is its own, not a unit. Anything that
+/// is not a number - `N/A` before the first frame, for one - is not a position
+/// and is not reported.
+fn out_time_fraction(line: &str, expected: f64) -> Option<f32> {
+    let us: u64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
+    if !(expected > 0.0) {
+        return None;
+    }
+    Some(((us as f64 / 1_000_000.0) / expected).clamp(0.0, 0.999) as f32)
+}
+
+/// Run the tool and pass its own account of where it is to `report`.
+///
+/// `expected` is how long the work should take, in seconds, and it comes from
+/// the file: the window the caller asked for, or the length the container
+/// states. With no number there is no fraction, and the cell is left alone - a
+/// bar that jumps because someone guessed a denominator is worse than a bar
+/// that does not move.
+fn run_reporting(
+    mut cmd: std::process::Command,
+    limit: std::time::Duration,
+    expected: Option<f64>,
+    report: &mut dyn FnMut(f32),
+) -> Res<()> {
+    use std::io::{BufRead, Read};
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let so = child.stdout.take();
+    let se = child.stderr.take();
+    let cell = std::sync::Arc::new(std::sync::Mutex::new(0.0f32));
+    let seen = cell.clone();
+    let t_out = std::thread::spawn(move || {
+        let Some(so) = so else { return };
+        match expected {
+            Some(exp) => {
+                for line in std::io::BufReader::new(so).lines().map_while(Result::ok) {
+                    if let Some(p) = out_time_fraction(&line, exp)
+                        && let Ok(mut g) = seen.lock()
+                        && p > *g
+                    {
+                        *g = p;
+                    }
+                }
+            }
+            None => {
+                let mut so = so;
+                let mut b = Vec::new();
+                let _ = so.read_to_end(&mut b);
+            }
+        }
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(mut se) = se {
+            let _ = se.read_to_end(&mut b);
+        }
+        b
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {}
+            Err(e) => return Err(format!("ffmpeg: {e}")),
+        }
+        if expected.is_some()
+            && let Ok(g) = cell.lock()
+        {
+            let p = *g;
+            drop(g);
+            report(p);
+        }
+        if start.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let _ = t_out.join();
+    let stderr = t_err.join().unwrap_or_default();
+    match status {
+        Some(st) if st.success() => Ok(()),
+        Some(_) => {
+            let err = String::from_utf8_lossy(&stderr);
+            let tail: Vec<&str> = err.lines().rev().take(6).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            Err(format!("ffmpeg failed:\n{}", tail.join("\n")))
+        }
+        None => Err(format!(
+            "ffmpeg: did not finish within {} seconds and was stopped",
+            limit.as_secs()
+        )),
+    }
+}
+
+/// `run_out`, with the tool's progress passed on.
+fn run_out_reporting(
+    cmd: std::process::Command,
+    out: &str,
+    limit: std::time::Duration,
+    expected: Option<f64>,
+    report: &mut dyn FnMut(f32),
+) -> Res<()> {
+    if let Err(e) = run_reporting(cmd, limit, expected, report) {
+        let _ = std::fs::remove_file(out);
+        return Err(e);
+    }
+    wrote_output(out)
+}
+
+/// The output has to exist and hold something, whatever the exit code said.
+fn wrote_output(out: &str) -> Res<()> {
     let why = match std::fs::metadata(out) {
         Ok(m) if m.len() > 0 => return Ok(()),
         Ok(_) => "the file is empty".to_string(),
@@ -54,8 +183,6 @@ fn run_out(cmd: std::process::Command, out: &str, limit: std::time::Duration) ->
         "the helper exited successfully without writing its output to {out} ({why}). Nothing was written."
     ))
 }
-
-const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// What the fallback asks the external tool to write for the picture stream.
 ///
@@ -81,6 +208,7 @@ const FALLBACK_PICTURE_ARGS: [&str; 10] = [
     "-x264-params", "8x8dct=0",
 ];
 
+#[cfg(test)]
 fn run(mut cmd: std::process::Command, limit: std::time::Duration) -> Res<()> {
     let out = crate::util::output_within(&mut cmd, limit)
         .map_err(|e| format!("ffmpeg: {}", e))?;
@@ -1320,6 +1448,7 @@ pub fn transcode(
     mut report: Option<Box<dyn FnMut(f32)>>,
 ) -> Res<Did> {
     ensure_parent(out)?;
+    let wants_progress = report.is_some();
     let mut relay = |p: f32| {
         if let Some(r) = report.as_mut() {
             (*r)(p);
@@ -1365,8 +1494,17 @@ pub fn transcode(
             }
     cmd.args(FALLBACK_PICTURE_ARGS);
     cmd.args(["-c:a", "copy"]);
+    // The tool's own account of where it is. Asked for only when someone is
+    // listening, so a run with no caller is the run it was.
+    if wants_progress {
+        cmd.args(["-progress", "pipe:1", "-nostats"]);
+    }
     cmd.arg(out);
-    run_out(cmd, out, limit.unwrap_or(FFMPEG_LIMIT)).map(|()| Did::Tool { why: declined })
+    // The denominator comes from the file: the window the caller asked for, or
+    // the length the container states. Never from a guess.
+    let expected = dur.or_else(|| duration(input));
+    run_out_reporting(cmd, out, limit.unwrap_or(FFMPEG_LIMIT), expected, &mut relay)
+        .map(|()| Did::Tool { why: declined })
 }
 
 #[cfg(test)]
