@@ -95,9 +95,19 @@ fn decode_intra(stream: &[u8], require_idr: bool) -> Result<Decoded> {
             return err("h264: the first picture decoded here must be an IDR picture");
         }
 
-        let f = frame.get_or_insert_with(|| Frame::new(sps.width(), sps.height()));
         let width_mbs = sps.pic_width_in_mbs;
         let height_mbs = sps.pic_height_in_map_units;
+        // The ceiling in `video/source.rs` is asked about the picture the user
+        // sees, and the crop can make that two pixels wide while the grid this
+        // decoder walks is millions of macroblocks. `qp_grid`, `Counts` and
+        // `Modes` below are sized by the grid, not by the cropped size, so the
+        // same rule is asked about the grid before any of them is allocated.
+        crate::media::video::source::picture_guard(
+            width_mbs.saturating_mul(16),
+            height_mbs.saturating_mul(16),
+        )
+        .map_err(|e| crate::media::util::MediaError(format!("h264: {e}")))?;
+        let f = frame.get_or_insert_with(|| Frame::new(sps.width(), sps.height()));
         let total_mbs = width_mbs * height_mbs;
         if qp_grid.is_empty() {
             qp_grid = vec![0i32; total_mbs];
