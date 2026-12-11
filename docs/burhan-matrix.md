@@ -15,10 +15,10 @@ kernel rules, so a wrong rule makes all of them wrong at once and this page cann
 see it.
 
 Read the unwritten column before the proved one. A matrix with 13 of its 66 cells
-empty is a work list, not a certificate. And 73 of the crate's theorems are not cells
+empty is a work list, not a certificate. And 74 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 141 tests are in `crates/burhan/tests`, 122 of them are not
+The tests are the third file. 143 tests are in `crates/burhan/tests`, 124 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -138,7 +138,7 @@ as "where to start looking", never as a size.
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
-## The 73 theorems that are not cells
+## The 74 theorems that are not cells
 
 Every `pub fn` in `crates/burhan/src` that returns a theorem is either a cell above
 or a row in `gates/matrix/unclaimed.tsv`, and `cargo xtask matrix --check` refuses a
@@ -151,15 +151,15 @@ gives:
 | structural | 9 | a rule about the shape of a proof, not about an operation |
 | instance | 14 | a numeral instance of a theorem that does have a cell |
 | applied | 11 | a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet |
-| pending | 4 | a theorem that should have a cell and does not |
+| pending | 5 | a theorem that should have a cell and does not |
 
 - **rule** (35): `and_elim_left`, `and_elim_right`, `and_intro`, `ceil_down`, `ceil_intro`, `ceil_up`, `divmod_eq`, `divmod_intro`, `divmod_lt`, `eval_lit`, `exists_elim`, `exists_intro`, `false_elim`, `imp_elim`, `imp_intro`, `le_elim`, `le_intro`, `lit_ne`, `or_elim`, `or_intro_left`, `or_intro_right`, `pow_succ`, `pow_succ_inv`, `pow_zero`, `pow_zero_inv`, `succ_add_ax`, `succ_congr`, `succ_inj`, `succ_lit`, `succ_mul_ax`, `succ_ne_zero`, `z_elim`, `z_intro`, `zero_add_ax`, `zero_mul_ax`
 - **structural** (9): `all_elim`, `all_intro`, `assume`, `induction`, `not_elim`, `not_intro`, `refl`, `sym`, `trans`
 - **instance** (14): `add4_at`, `add_assoc_at`, `add_cancel_at`, `add_comm_at`, `add_succ_at`, `add_zero_at`, `distrib_at`, `mul_assoc_at`, `mul_comm_at`, `mul_succ_at`, `mul_zero_at`, `pow_add_at`, `pow_at`, `zero_sum_at`
 - **applied** (11): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `prove_field_is_exact_from`, `remainder_le_one`, `z_add_congr`
-- **pending** (4): `no_self_successor`, `pow_add_all`, `zero_or_succ_all`, `zero_sum_all`
+- **pending** (5): `le_of_not_succ_le`, `no_self_successor`, `pow_add_all`, `zero_or_succ_all`, `zero_sum_all`
 
-## The 122 tests that are not evidence for a cell
+## The 124 tests that are not evidence for a cell
 
 A cell's evidence can name a test, and 14 cells do, over 19 tests.
 The rest of the suite covers
@@ -170,7 +170,7 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 | --- | --- | --- |
 | rule | 74 | the test exercises a trusted rule or pins the trusted base, and a rule is not a cell |
 | structural | 2 | the test exercises the definition of negation, which is a rule about shape |
-| kernel | 18 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
+| kernel | 20 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
 | applied | 17 | the test exercises a certificate about a number the program uses |
 | incidental | 3 | the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about |
 | report | 4 | a test that should be evidence for a cell and is not |
@@ -203,7 +203,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `af5b7f14062fdbc0`: 16 of the 37
+- It does not say a proved cell is checked. Measured on `0f5758f58fe1536a`: 16 of the 37
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 5 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on

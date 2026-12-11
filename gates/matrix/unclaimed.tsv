@@ -17,8 +17,8 @@
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: af5b7f14062fdbc0
-# measured at: 472a90e (2026-12-11), which is not a condition
+# tree: 0f5758f58fe1536a
+# measured at: 66664b6 (2026-12-11), which is not a condition
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs
@@ -51,6 +51,7 @@ le_add_right	applied	divmod.rs
 le_elim	rule	kernel.rs
 le_intro	rule	kernel.rs
 le_of_eq	applied	order.rs
+le_of_not_succ_le	pending	total.rs
 lit_le	applied	order.rs
 lit_ne	rule	kernel.rs
 luma_fits_budget	applied	divmod.rs
