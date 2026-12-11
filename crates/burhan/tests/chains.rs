@@ -70,7 +70,7 @@ fn the_term_the_chain_proves_is_the_term_the_function_computes() {
     assert_eq!(
         term,
         burhan::machine::render_rgb_bytes(burhan::Expr::var("w"), burhan::Expr::var("h")),
-        "the chain's term is not the term sigha-limits::render_rgb_bytes computes"
+        "the chain's term is not the term burhan::machine::render_rgb_bytes computes"
     );
 }
 
