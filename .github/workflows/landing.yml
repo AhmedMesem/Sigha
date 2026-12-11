@@ -63,9 +63,9 @@ on:
   # on 2026-12-11 the preview release was republished from a commit whose verify had failed
   # on the audio matrix, and the page carried that build for eleven minutes.
   #
-  # A push to a lane branch still builds without publishing - the publish job refuses
-  # anything whose ref is not main - and a pull request builds the same artifacts so the
-  # packaging is judged before it lands.
+  # A push to a lane branch is a change being measured, and `verify` builds it; this workflow
+  # builds the artifact a landing publishes, so it does not build a lane push a second time.
+  # A pull request still builds these artifacts, because the packaging is judged before it lands.
   workflow_run:
     workflows: [verify]
     types: [completed]
@@ -117,7 +117,15 @@ jobs:
     # The gate's verdict is the only thing that lets a landing start: a `workflow_run` event
     # fires for a failed verify too, and this is where that is refused. A push or a pull
     # request is not a landing and is not gated on anything.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Where this can publish, and nowhere else: a landing's own build runs for the gate's
+    # verdict on main or for a tag that calls it, and a pull request builds it because the
+    # packaging is judged there. A lane push is measured by `verify`, which builds the same
+    # two targets; building it here too spent a second full build and a second Windows runner
+    # on every lane push and told nobody anything new.
+    if: |
+      github.event_name == 'workflow_call'
+      || github.event_name == 'pull_request'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     outputs:
       version: ${{ steps.meta.outputs.version }}
       short: ${{ steps.meta.outputs.short }}
