@@ -56,10 +56,6 @@ impl Graph {
         self.edges.len()
     }
 
-    pub fn node_count(&self) -> usize {
-        self.nodes.len()
-    }
-
     /// The mermaid body, without the fence: the lines a reader would type.
     fn lines(&self) -> Vec<String> {
         let mut out = vec!["graph LR".to_string()];
