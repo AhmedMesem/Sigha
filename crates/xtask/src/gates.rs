@@ -227,10 +227,17 @@ const WARNING_PIN: usize = 0;
 /// directory, which is why the step below names one after the tree.
 ///
 /// The value is measured cold, on the commit that writes it, with the command
-/// above, and a warm run on the same commit has to agree with it. The step fails
-/// in both directions: a count above the pin is a regression, and a count below
-/// it is a pin nobody lowered. A ratchet whose pin is never lowered is a
-/// ceiling, and the tree drifts away from it.
+/// above, and a warm run on the same commit has to agree with it. `cargo xtask
+/// clippy-sites` compares the whole-workspace count against it and fails in both
+/// directions: a count above the pin is a regression, and a count below it is a
+/// pin nobody lowered. A ratchet whose pin is never lowered is a ceiling, and
+/// the tree drifts away from it.
+///
+/// Nothing else compares it. The comparison was step 5b of the gate, and the
+/// gate left; after that the command printed the count and exited 0, so for as
+/// long as the pin and the tree disagreed nothing that ran noticed. The check
+/// belongs where the count is printed, because that is the command a person and
+/// a lane actually run.
 ///
 /// Numbers from other rules and other trees do not belong on this line. The
 /// 855 / 947 / 1106 figures that circulated before this counter existed were
@@ -239,10 +246,10 @@ const WARNING_PIN: usize = 0;
 /// count `cargo xtask clippy-sites` printed, cold in a target directory of its
 /// own, on the tree that wrote this line; the commit and the command are the
 /// record, and this constant is the only place the digits are written down.
-/// Nothing restates it: `cargo xtask clippy-pin-scan`, which the gate no longer runs, fails
-/// on a document that states a count of its own, because a number in two places
-/// drifts and the prose is the copy people read.
-pub(crate) const CLIPPY_PIN: usize = 228;
+/// Nothing restates it: `cargo xtask clippy-pin-scan` fails on a document that
+/// states a count of its own, because a number in two places drifts and the
+/// prose is the copy people read.
+pub(crate) const CLIPPY_PIN: usize = 237;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is
