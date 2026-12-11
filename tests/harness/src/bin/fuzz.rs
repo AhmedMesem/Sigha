@@ -2811,6 +2811,7 @@ fn main() {
     let code = match rest.first().map(|s| s.as_str()) {
         None => gate(None, deep, dogfood_dir.as_deref()),
         Some("--deep") | Some("--only") => match only {
+            None if deep => gate(None, deep, dogfood_dir.as_deref()),
             Some(Some(name)) if find(&name).is_some() => gate(Some(&name), deep, dogfood_dir.as_deref()),
             Some(Some(name)) => {
                 eprintln!("fuzz: no reader called {name}; --list names them");
