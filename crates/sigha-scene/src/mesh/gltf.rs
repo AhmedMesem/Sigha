@@ -1,4 +1,5 @@
 use sigha_base::json::{self, Value};
+use sigha_base::size::Size32;
 use sigha_base::base64;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
@@ -819,15 +820,26 @@ pub fn write_glb(mesh: &Mesh) -> Result<Written, Error> {
     while bin.len() % 4 != 0 {
         bin.push(0);
     }
-    let total = 12 + 8 + json.len() + 8 + bin.len();
-    let mut o = Vec::with_capacity(total);
+    let total_len = 12 + 8 + json.len() + 8 + bin.len();
+    // A GLB states three lengths in four bytes each: the file's, the JSON
+    // chunk's and the binary chunk's. The file's length bounds the other two, so
+    // one conversion covers all three - and it refuses rather than truncating,
+    // because a file that says it is smaller than it is stops a reader in the
+    // middle of a chunk.
+    let too_big = |e: sigha_base::size::Size32Error| {
+        Error::malformed("glb", "write_glb", e.to_string())
+    };
+    let total = Size32::try_from(total_len).map_err(too_big)?;
+    let json_len = Size32::try_from(json.len()).map_err(too_big)?;
+    let bin_len = Size32::try_from(bin.len()).map_err(too_big)?;
+    let mut o = Vec::with_capacity(total_len);
     o.extend_from_slice(b"glTF");
     o.extend_from_slice(&2u32.to_le_bytes());
-    o.extend_from_slice(&(total as u32).to_le_bytes());
-    o.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    o.extend_from_slice(&total.to_le_bytes());
+    o.extend_from_slice(&json_len.to_le_bytes());
     o.extend_from_slice(&0x4E4F534Au32.to_le_bytes());
     o.extend(json);
-    o.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    o.extend_from_slice(&bin_len.to_le_bytes());
     o.extend_from_slice(&0x004E4942u32.to_le_bytes());
     o.extend(bin);
     Ok(Written { bytes: o, report })
