@@ -1,22 +1,19 @@
 # The claims matrix for `crates/burhan`
 
-Generated from `gates/matrix/burhan.tsv` by `cargo xtask matrix --write`; edit the
-data, not this page. The rows are the operations the crate proves things about, the
-columns are the properties, and one cell is one claim. The tree the data was
-measured on is the one named in the header of `gates/matrix/burhan.tsv`.
+Generated from `gates/matrix/burhan.tsv`; edit the data, not this page. The rows are the
+operations the crate proves things about, the columns are the properties, and one cell is
+one claim. Tree `2f6071c`, 11 December 2026.
 
 ## This page is not coverage
 
 66 cells: **22 proved, 25 unwritten, 19 undefined, 0 refuted**.
 
-A `proved` cell says a theorem with that name is in the tree. It does not say a test
-calls it, and it does not say the theorem is right: every one of them rests on the
-kernel rules, so a wrong rule makes all of them wrong at once and this page cannot
-see it.
+A `proved` cell says a theorem with that name is in the tree. It does not say a test calls
+it, and it does not say the theorem is right: every one of them rests on the kernel rules,
+so a wrong rule makes all of them wrong at once and this page cannot see it.
 
 Read the unwritten column before the proved one. A matrix with 25 of its 66 cells
-empty is a work list, not a certificate. And 66 of the crate's theorems are not cells
-at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
+empty is a work list, not a certificate.
 
 ## The matrix
 
@@ -60,9 +57,9 @@ at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
 ## The 25 unwritten cells, by risk
 
-The risk column is a judgement, one line of reason each, and it is the only ordering
-in this file. 1: a number in the program rests on it. 2: it blocks another proof.
-3: nothing uses it yet.
+The risk column is a judgement, one line of reason each, and it is the only ordering in
+this file. 1: a number in the program rests on it. 2: it blocks another proof. 3: nothing
+uses it yet.
 
 | risk | cell | what it would take |
 | --- | --- | --- |
@@ -92,54 +89,35 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
-## The 66 theorems that are not cells
-
-Every `pub fn` in `crates/burhan/src` that returns a theorem is either a cell above
-or a row in `gates/matrix/unclaimed.tsv`, and `cargo xtask matrix --check` refuses a
-theorem that is neither. These are the ones that are not cells, by the reason the file
-gives:
-
-| reason | count | what it means |
-| --- | --- | --- |
-| rule | 35 | a trusted rule or the function behind one: pinned by `tests/trusted_lists.rs`, and a rule is not a property of an operation |
-| structural | 9 | a rule about the shape of a proof, not about an operation |
-| instance | 12 | a numeral instance of a theorem that does have a cell |
-| applied | 10 | a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet |
-
-- **rule** (35): `and_elim_left`, `and_elim_right`, `and_intro`, `ceil_down`, `ceil_intro`, `ceil_up`, `divmod_eq`, `divmod_intro`, `divmod_lt`, `eval_lit`, `exists_elim`, `exists_intro`, `false_elim`, `imp_elim`, `imp_intro`, `le_elim`, `le_intro`, `lit_ne`, `or_elim`, `or_intro_left`, `or_intro_right`, `pow_succ`, `pow_succ_inv`, `pow_zero`, `pow_zero_inv`, `succ_add_ax`, `succ_congr`, `succ_inj`, `succ_lit`, `succ_mul_ax`, `succ_ne_zero`, `z_elim`, `z_intro`, `zero_add_ax`, `zero_mul_ax`
-- **structural** (9): `all_elim`, `all_intro`, `assume`, `induction`, `not_elim`, `not_intro`, `refl`, `sym`, `trans`
-- **instance** (12): `add4_at`, `add_assoc_at`, `add_cancel_at`, `add_comm_at`, `add_succ_at`, `add_zero_at`, `distrib_at`, `mul_assoc_at`, `mul_comm_at`, `mul_succ_at`, `mul_zero_at`, `pow_at`
-- **applied** (10): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `remainder_le_one`, `z_add_congr`
-
 ## What the four states mean
 
 - **proved** - a theorem with that name is in the tree, at the file named in the data.
 - **refuted** - the property is false, and a test asserts the counterexample.
-- **unwritten** - nobody wrote it: no theorem, no test, no counterexample. A claim
-  that is false and unrecorded is also unwritten, and its note says so.
-- **undefined** - the property is not a property of that row, and no amount of work
-  makes it one. `add/distributive-left` is the example: addition does not distribute
-  over multiplication.
+- **unwritten** - nobody wrote it: no theorem, no test, no counterexample. A claim that is
+  false and unrecorded is also unwritten, and its note says so.
+- **undefined** - the property is not a property of that row, and no amount of work makes
+  it one. `add/distributive-left` is the example: addition does not distribute over
+  multiplication.
 
 ## What this page does not say
 
 - It does not say a proved cell is checked. Measured on `2f6071c`: 16 of the 28
   theorem names above are called by no test in `crates/burhan/tests/`, and 8 of them
-  appear in no `report()`. Those two counts are read from the tree, not from this file,
-  so they are the first thing to go stale.
+  appear in no `report()`. Those two counts are read from the tree, not from this file, so
+  they are the first thing to go stale.
 - It does not say the program uses any of this: no crate depends on `burhan`, and no
-  non-test code calls it. What connects a proof to a number in the program is a test
-  that reads the constant, and those live beside the constant.
-- It does not cover the trusted rules. `peano::TRUSTED` and `tests/trusted_lists.rs`
-  pin those by name and by count, and a rule is not a cell here.
-- No cell is `refuted` today. That is not because every property holds:
-  `le/commutative` is false and is marked unwritten, because a refuted cell needs a
-  test that asserts the counterexample and no such test exists.
+  non-test code calls it. What connects a proof to a number in the program is a test that
+  reads the constant, and those live beside the constant.
+- It does not cover the trusted rules. `peano::TRUSTED` and `tests/trusted_lists.rs` pin
+  those by name and by count, and a rule is not a cell here.
+- No cell is `refuted` today. That is not because every property holds: `le/commutative` is
+  false and is marked unwritten, because a refuted cell needs a test that asserts the
+  counterexample and no such test exists.
 
 ## Regenerating
 
-`cargo xtask matrix --write` writes this page from the two data files, and
-`cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose
-theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose
-theorem is now a cell, and a count below the floor. A theorem that moved to another
-line is printed as a rebound and does not fail.
+`cargo xtask matrix --write` (not in the tree yet) must reproduce this page byte for byte,
+and `cargo xtask matrix --check` must refuse a cell whose theorem, test or line has moved.
+Until that command lands, this page is produced from the TSV by a script outside the tree
+that does the same thing, and every `file:line` in the data was resolved against the tree
+before this file was written.
