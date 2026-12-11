@@ -505,6 +505,26 @@ pub fn distrib_right() -> Result<Thm, Error> {
     Ok(t)
 }
 
+/// `a + 1 = a + 0  |-  False`: adding one is not adding nothing.
+///
+/// `+` commutes on both sides, so the hypothesis reads `1 + a = 0 + a`;
+/// `add_cancel_at` drops the `a` from both sides and leaves `1 = 0`, which is
+/// `S(0) = 0` and `succ_ne_zero` refuses. The premise is discharged into the
+/// arrow, so the theorem has no hypotheses.
+pub fn add_distinct(a: &Expr) -> Result<Thm, Error> {
+    let one = Expr::Succ(Box::new(Expr::lit(0)));
+    let zero = Expr::lit(0);
+    let hyp = Prop::Eq(a.clone() + one.clone(), a.clone() + zero.clone());
+    let h = assume(hyp.clone())?;
+    let left = add_comm_at(a, &one)?; // a + 1 = 1 + a
+    let right = add_comm_at(a, &zero)?; // a + 0 = 0 + a
+    let to = trans(&trans(&sym(&left)?, &h)?, &right)?; // 1 + a = 0 + a
+    let cancel = add_cancel_at(&one, &zero, a)?;
+    let eq = imp_elim(&cancel, &to)?; // 1 = 0
+    let no = succ_ne_zero(&eq)?; // False
+    imp_intro(&hyp, &no)
+}
+
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     Ok(vec![
         ("add_zero", add_zero()?),
@@ -518,6 +538,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("distrib", distrib()?),
         ("distrib_right", distrib_right()?),
         ("add_cancel", add_cancel()?),
+        ("add_distinct", add_distinct(&Expr::var("a"))?),
         ("zero_sum_all", zero_sum_all()?),
         ("no_self_successor", no_self_successor()?),
         ("pow_total", crate::pow::pow_total()?),
