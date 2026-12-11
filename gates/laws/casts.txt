@@ -1138,10 +1138,10 @@ crates/sigha-squashfs/src/write.rs::emit_dir | listing.extend_from_slice(&((coun
 crates/sigha-squashfs/src/write.rs::emit_dir | listing.extend_from_slice(&((name.len() - 1) as u16).to_le_bytes());	legacy: not examined
 crates/sigha-squashfs/src/write.rs::emit_dir | listing.extend_from_slice(&(block as u32).to_le_bytes());	legacy: not examined
 crates/sigha-squashfs/src/write.rs::emit_dir | listing.extend_from_slice(&(delta as i16).to_le_bytes());	legacy: not examined
-crates/sigha-squashfs/src/write.rs::emit_file | inode.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-squashfs/src/write.rs::emit_file | inode.extend_from_slice(&(start as u32).to_le_bytes());	legacy: not examined
-crates/sigha-squashfs/src/write.rs::emit_file | sizes.push(chunk.len() as u32 | UNCOMPRESSED_DATA);	legacy: not examined
-crates/sigha-squashfs/src/write.rs::emit_file | sizes.push(packed.len() as u32);	legacy: not examined
+crates/sigha-squashfs/src/write.rs::emit_file | inode.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	limit: emit_file refuses a file past u32::MAX at the top, before it writes the inode
+crates/sigha-squashfs/src/write.rs::emit_file | inode.extend_from_slice(&(start as u32).to_le_bytes());	limit: emit_file refuses a start offset past u32::MAX at the top, before it writes the inode
+crates/sigha-squashfs/src/write.rs::emit_file | sizes.push(chunk.len() as u32 | UNCOMPRESSED_DATA);	limit: a chunk is at most the block size, which the constructor holds to MAX_BLOCK (1 MiB)
+crates/sigha-squashfs/src/write.rs::emit_file | sizes.push(packed.len() as u32);	limit: a packed chunk is smaller than the chunk it came from, which is at most the block size
 crates/sigha-squashfs/src/write.rs::flush | self.done.extend_from_slice(&(0x8000u16 | body.len() as u16).to_le_bytes());	pending: METADATA_SIZE (the flush loop in append) - no lemma yet
 crates/sigha-squashfs/src/write.rs::flush | self.done.extend_from_slice(&(packed.len() as u16).to_le_bytes());	legacy: not examined
 crates/sigha-squashfs/src/write.rs::superblock | put16(&mut out, 22, block_size.trailing_zeros() as u16);	legacy: not examined
@@ -1783,6 +1783,7 @@ tests/harness/src/bin/scene_prove.rs::shade | out[i] = (v + 0.5).floor() as u8;	
 tests/harness/src/bin/scene_prove.rs::texel | let xi = x.rem_euclid(self.w as i64) as usize;	legacy: not examined
 tests/harness/src/bin/scene_prove.rs::texel | let yi = y.rem_euclid(self.h as i64) as usize;	legacy: not examined
 tests/harness/src/bin/scene_prove.rs::torus | let idx = |i: usize, j: usize| ((i % segments) * sides + (j % sides)) as u32;	legacy: not examined
+tests/harness/src/bin/stream_scan.rs::refusals | depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;	cannot: the count is of the braces on one line of source, so it is at most the characters on that line, which is under `i32::MAX`
 tests/harness/src/bin/term_probe.rs::main | "--cols" => opts.cols = num(args.next(), "--cols") as usize,	legacy: not examined
 tests/harness/src/bin/term_probe.rs::main | "--rows" => opts.rows = num(args.next(), "--rows") as usize,	legacy: not examined
 tests/harness/src/bin/tls_check.rs::encrypted_extensions_with_alpn | body.extend_from_slice(&(ext.len() as u16).to_be_bytes());	legacy: not examined
