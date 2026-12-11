@@ -17,6 +17,24 @@
 # the push will create), it names the tree it checked.
 set -uo pipefail
 
+# A hook runs in whatever environment git was called from, which is not always a
+# shell with rustup on its PATH. Without cargo every gate fails for the same
+# reason and the message would be about the gates, not about the missing tool, so
+# the tool is found first and named if it is not there.
+if ! command -v cargo >/dev/null 2>&1; then
+  for dir in "$HOME/.cargo/bin" /usr/local/cargo/bin; do
+    if [ -x "$dir/cargo" ]; then
+      PATH="$dir:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "pre-push: cargo is not on PATH, so no gate ran and nothing was checked" >&2
+  exit 1
+fi
+
 gates=(
   "laws --check"
   "matrix --check"
