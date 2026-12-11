@@ -272,7 +272,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     eprintln!(
         "git-identity: rule 3 wants `Checked-by: <lane> (<command>)` and rule 5 wants \
          `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over, and \
-         `Gates: laws,matrix,checks-wired,warnings @ <sha>` names the tree the push was \
+         `Gates: laws,matrix,fixtures,checks-wired,warnings @ <sha>` names the tree the push was \
          checked on - `cargo xtask push` writes that line"
     );
     1

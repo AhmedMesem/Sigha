@@ -183,5 +183,6 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "sigha-base",
  "sigha-kinds",
 ]
