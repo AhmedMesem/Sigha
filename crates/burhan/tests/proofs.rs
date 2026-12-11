@@ -1005,3 +1005,20 @@ fn an_integer_cancels_out_of_a_sum() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
 }
+
+/// Writing a natural as an integer loses nothing: if `(a, 0)` and `(c, 0)` are
+/// the same integer then `a = c`. The proof reads `ZEq` back into `a + 0 = c + 0`
+/// and uses `+`'s zero clause on both sides.
+#[test]
+fn writing_a_natural_as_an_integer_loses_nothing() {
+    use burhan::kernel::*;
+    let (a, c) = (Expr::var("a"), Expr::var("c"));
+    let t = burhan::z::z_injective(&a, &c).expect("the kernel accepts every step");
+    let hyp = Prop::ZEq(a.clone(), Expr::lit(0), c.clone(), Expr::lit(0));
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(Box::new(hyp), Box::new(Prop::Eq(a.clone(), c.clone()))),
+        "the claim is: (a, 0) = (c, 0) -> a = c"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+}

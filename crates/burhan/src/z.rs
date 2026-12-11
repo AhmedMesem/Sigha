@@ -134,6 +134,22 @@ pub fn z_cancel_right(
     imp_intro(&hyp, &z)
 }
 
+/// `ZEq(a, 0, c, 0)  |-  a = c`: writing a natural as an integer loses nothing.
+///
+/// The integer `n` is the pair `(n, 0)`, so `ZEq(a, 0, c, 0)` is
+/// `a + 0 = c + 0`, and `+`'s own zero clause gives `a = c` from it. No axiom and
+/// no induction.
+pub fn z_injective(a: &Expr, c: &Expr) -> Result<Thm, Error> {
+    let zero = Expr::lit(0);
+    let hyp = Prop::ZEq(a.clone(), zero.clone(), c.clone(), zero.clone());
+    let h = assume(hyp.clone())?;
+    let eq = z_elim(&h)?; // a + 0 = c + 0
+    let left = peano::add_zero_at(a)?; // a + 0 = a
+    let right = peano::add_zero_at(c)?; // c + 0 = c
+    let to = peano::chain(&[sym(&left)?, eq, right])?; // a = c
+    imp_intro(&hyp, &to)
+}
+
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give
 /// `ZEq(a + e, b + f, c + g, d + h)`: the sum of two differences is the
 /// difference of the sums.
