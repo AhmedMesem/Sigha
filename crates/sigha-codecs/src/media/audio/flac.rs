@@ -446,7 +446,7 @@ fn lpc_candidates(x: &[i64], bps: u32) -> Vec<(usize, Vec<i64>, u32, u32)> {
         let prec_max = 15u32;
         let mut prec = 12u32.min(prec_max);
         
-        let lg = (usize::BITS - (m - 1).leading_zeros()) as u32;
+        let lg = usize::BITS - (m - 1).leading_zeros();
         while prec > 5 && bps + prec + lg > 32 { prec -= 1; }
         let cmax = c[..m].iter().fold(0f64, |a, &b| a.max(b.abs()));
         if cmax <= 0.0 { continue; }

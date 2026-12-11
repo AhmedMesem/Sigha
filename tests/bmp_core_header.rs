@@ -19,9 +19,9 @@ fn core_header_bmp() -> Vec<u8> {
     let data_at = 14 + 12;
     let mut out: Vec<u8> = Vec::new();
     out.extend_from_slice(b"BM");
-    out.extend_from_slice(&((data_at + row * H) as u32).to_le_bytes());
+    out.extend_from_slice(&(data_at + row * H).to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&(data_at as u32).to_le_bytes());
+    out.extend_from_slice(&data_at.to_le_bytes());
     out.extend_from_slice(&12u32.to_le_bytes());
     out.extend_from_slice(&(W as u16).to_le_bytes());
     out.extend_from_slice(&(H as u16).to_le_bytes());

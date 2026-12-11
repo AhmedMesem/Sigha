@@ -754,7 +754,7 @@ impl BitWriter<'_> {
     fn flush(&mut self, pad: u8) {
         if self.n > 0 {
             let free = 8 - self.n;
-            let bits = (pad as u32) >> (8 - free as u32) & ((1u32 << free) - 1);
+            let bits = (pad as u32) >> (8 - free) & ((1u32 << free) - 1);
             let b = ((self.acc << free) | bits) as u8;
             self.out.push(b);
             if b == 0xFF {

@@ -646,7 +646,7 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
                 }
                 mcu_count += 1;
                 for (ci, c) in comps.iter().enumerate() {
-                    let tbl = c.tbl as usize;
+                    let tbl = c.tbl;
                     for vy in 0..c.vs {
                         for hx in 0..c.hs {
                             let mut flat = [0i32; 64];
@@ -697,7 +697,7 @@ fn encode_planes(comps: &[Comp], w: usize, h: usize, opt: &Options) -> Vec<u8> {
     sof.push(comps.len() as u8);
     for (i, c) in comps.iter().enumerate() {
         sof.push((i + 1) as u8);
-        sof.push((((c.hs as u8) << 4) | c.vs as u8) as u8);
+        sof.push(((c.hs as u8) << 4) | c.vs as u8);
         sof.push(c.tbl as u8);
     }
     segment(&mut out, 0xc0, &sof);

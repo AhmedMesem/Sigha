@@ -625,7 +625,7 @@ impl Vk {
                     pNext: null(),
                     flags: 0,
                     dpy: d.display.map_or(null_mut(), |p| p.as_ptr()),
-                    window: wh.window as u64,
+                    window: wh.window,
                 };
                 let p = gipa(instance, c"vkCreateXlibSurfaceKHR".as_ptr());
                 if p.is_null() { return Err("missing vkCreateXlibSurfaceKHR".into()); }
@@ -794,7 +794,7 @@ impl Vk {
             enabledLayerCount: 0,
             ppEnabledLayerNames: null(),
             enabledExtensionCount: 1,
-            ppEnabledExtensionNames: dev_exts.as_ptr() as *const *const c_char,
+            ppEnabledExtensionNames: dev_exts.as_ptr(),
             pEnabledFeatures: null(),
         };
         let mut device: Ptr = null_mut();

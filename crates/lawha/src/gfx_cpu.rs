@@ -719,7 +719,7 @@ impl CpuBackend {
                         }
                     }
                     if let Some(m) = &mut mask {
-                        m.set((lx - bx0) as u32, ly as u32, 255);
+                        m.set((lx - bx0) as u32, ly, 255);
                     }
                     prof.covered += 1;
                     if hi_class {

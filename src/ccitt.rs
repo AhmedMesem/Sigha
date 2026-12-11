@@ -202,7 +202,7 @@ fn row_2d(b: &mut Bits, reference: &[usize], columns: usize) -> Option<Vec<usize
     let mut changes: Vec<usize> = Vec::new();
     let mut a0: i64 = -1;
     let mut black = false;
-    while (a0 as i64) < columns as i64 {
+    while a0 < columns as i64 {
         
         let mut i = 0usize;
         while i < reference.len() && ((reference[i] as i64) <= a0 || (i % 2 == 1) != black) {

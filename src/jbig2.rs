@@ -529,8 +529,8 @@ fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut [u8
                         h: nh as usize,
                         template: p.r_template,
                         reference: sym,
-                        dx: ((rdw >> 1) + rdx) as i32,
-                        dy: ((rdh >> 1) + rdy) as i32,
+                        dx: ((rdw >> 1) + rdx),
+                        dy: ((rdh >> 1) + rdy),
                         tpgron: false,
                         at: p.r_at,
                     };
@@ -1495,7 +1495,7 @@ fn text_region_huff(p: &TextParams, b: &mut Bits, t: &TrTabs) -> Option<Bitmap> 
                         return None;
                     }
                     if bmsize == 0 {
-                        bmsize = (((nw + 7) / 8) * nh) as i64;
+                        bmsize = ((nw + 7) / 8) * nh;
                     }
                     let bytes = b.take(bmsize as usize)?;
                     let mut ar = Arith::new(bytes);

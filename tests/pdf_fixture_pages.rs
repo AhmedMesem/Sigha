@@ -409,7 +409,7 @@ fn dark_in(px: &[u8], w: u32, x0: u32, y0: u32, bw: u32, bh: u32) -> usize {
 
 fn mean_rgb_in(px: &[u8], w: u32, x0: u32, y0: u32, bw: u32, bh: u32) -> (u32, u32, u32) {
     let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
-    let n = (bw * bh) as u32;
+    let n = bw * bh;
     for y in y0..y0 + bh {
         for x in x0..x0 + bw {
             let i = ((y * w + x) * 3) as usize;

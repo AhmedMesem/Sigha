@@ -478,8 +478,8 @@ fn decode_map(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32, f32)>>
     }
     let mut out = Vec::with_capacity(n);
     for c in 0..n {
-        let lo = float_of(&deref(pdf, &a[2 * c]))? as f32;
-        let hi = float_of(&deref(pdf, &a[2 * c + 1]))? as f32;
+        let lo = float_of(&deref(pdf, &a[2 * c]))?;
+        let hi = float_of(&deref(pdf, &a[2 * c + 1]))?;
         out.push((lo, hi));
     }
     Some(out)
@@ -492,8 +492,8 @@ fn colour_key_ranges(pdf: &Pdf, obj: Option<&Obj>, n: usize) -> Option<Vec<(f32,
     }
     let mut out = Vec::with_capacity(n);
     for c in 0..n {
-        let lo = float_of(&deref(pdf, &a[2 * c]))? as f32;
-        let hi = float_of(&deref(pdf, &a[2 * c + 1]))? as f32;
+        let lo = float_of(&deref(pdf, &a[2 * c]))?;
+        let hi = float_of(&deref(pdf, &a[2 * c + 1]))?;
         out.push((lo, hi));
     }
     Some(out)
@@ -670,7 +670,7 @@ pub(crate) fn decode_image_with_key(
     }
     let map = decode_map(pdf, stream.dict.get("Decode"), n);
     
-    let max = ((1u32 << bpc.min(8)) - 1) as u32;
+    let max = (1u32 << bpc.min(8)) - 1;
     let mut samples = Vec::with_capacity(w * h * n);
     for y in 0..h {
         let row = &raw[y * stride..(y + 1) * stride];
