@@ -1033,7 +1033,11 @@ mod restore_tests {
         std::fs::create_dir_all(file.parent().expect("parent")).expect("dirs");
         let original = "fn a() {}\n";
         std::fs::write(&file, original).expect("write");
-        let orig_dir = crate::guard::originals_dir(&root);
+        // Under this test's own root, not under `originals_dir`: that reads
+        // `CARGO_TARGET_DIR`, so every test in this process would share one index,
+        // and a recovery here would put another test's file into this root and
+        // report it as repaired.
+        let orig_dir = root.join("target").join("xtask-originals");
         crate::guard::record_originals(&root, &orig_dir, &[target.to_string()]).expect("record");
         std::fs::write(&file, "fn b() {}\n").expect("killed mid-mutant");
         let repaired = crate::guard::recover_originals(&root, &orig_dir).expect("recover");
