@@ -64,3 +64,29 @@ pull request, and that is never what a script meant to do.
 
 A rebase that fails is not a rebase with nothing to do, and a loop that cannot
 tell the two apart will eventually push the wrong one.
+
+## A force-push can also delete work that is not yours
+
+The lease protects the branch from a change you did not see. It does not stop you
+aiming at a commit that is not your last push: if the sha read from the remote is
+someone else's rebase, the lease is satisfied and the push deletes it.
+
+On 11 December at 18:51 a lane branch was force-pushed that way. The remote sha
+was read, the lease was bound to it, and the push went through - over the
+builder's rebase of the same lane, which had landed two minutes earlier and
+carried a commit that was not mine. It came back because the object was still in
+the local store, but that was luck twice over: the ref pointing at it had been
+the only ref.
+
+The check is a diff, not a fetch:
+
+    if [ -n "$(git log --oneline "$remote_sha" ^"$old_head")" ]; then
+      echo "refusing: the remote carries commits that are not in my history"
+      git log --oneline "$remote_sha" ^"$old_head"
+      exit 1
+    fi
+
+`$old_head` is the commit this clone pushed the branch as, the last time it
+pushed it. The remote is not assumed to be that commit: a lane branch is shared
+with whoever rebases it, and "the remote is my last push" is a guess that a
+force-push turns into a deletion.
