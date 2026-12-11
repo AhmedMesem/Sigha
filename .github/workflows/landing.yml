@@ -195,7 +195,7 @@ jobs:
       - name: the windows toolchain
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y -qq gcc-mingw-w64-x86-64
           x86_64-w64-mingw32-gcc --version | head -1
           x86_64-w64-mingw32-windres --version | head -1
@@ -436,7 +436,7 @@ jobs:
         run: |
           set -euo pipefail
           version='${{ steps.meta.outputs.version }}'
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y -qq rpm
           top="$PWD/rpmtop"
           mkdir -p "$top/SPECS"
