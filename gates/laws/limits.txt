@@ -87,6 +87,7 @@ crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	un
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|cmp|if s >= 0 && if bits == 0 { s == 0 } else { s < (1i64 << bits) } {	none: unrecorded
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|if bits >= 64 || n < (1u64 << bits) - 1 {	none: unrecorded
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|while j > i + 1 && hi.saturating_sub(lo.max(0)) > MAX_BLOCK_OFFSET {	none: unrecorded
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|body.len() + 8 <= u32::MAX as usize,	format: a box size is a 32-bit field, and this assertion restates that where the field is written; no test reaches it, because reaching it needs a box past four gigabytes and the check at the two assembly points refuses that file first
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if duration > u32::MAX as u64 {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len < 0x80 {	none: the `len as u8` at mp4_write.rs:745 runs only in this branch, and the other branch writes the four-byte form, so the cast is proved by the branch it sits in
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if s.bytes.len() > MAX_SAMPLE {	none: unrecorded

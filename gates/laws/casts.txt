@@ -973,13 +973,13 @@ crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(extra.le
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(name.len() as u16).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(placed.len() as u16).to_le_bytes()); x2	legacy: not examined
 crates/sigha-formats/src/zip_write.rs::add_entry | e.extend_from_slice(&((pad - 4) as u16).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(data.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(offset as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::add_entry | self.out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::add_entry | self.out.extend_from_slice(&(data.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::finish_with | self.out.extend_from_slice(&(dir_len as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip_write.rs::finish_with | self.out.extend_from_slice(&(dir_offset as u32).to_le_bytes());	legacy: not examined
+crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): add_entry refuses a member past it before it writes the header
+crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(data.len() as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): add_entry refuses a member past it before it writes the header
+crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(offset as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): add_entry refuses an offset past it before it writes the header
+crates/sigha-formats/src/zip_write.rs::add_entry | self.out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): add_entry refuses a member past it before it writes the header
+crates/sigha-formats/src/zip_write.rs::add_entry | self.out.extend_from_slice(&(data.len() as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): add_entry refuses a member past it before it writes the header
+crates/sigha-formats/src/zip_write.rs::finish_with | self.out.extend_from_slice(&(dir_len as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): finish_with refuses a directory past it before it writes the record
+crates/sigha-formats/src/zip_write.rs::finish_with | self.out.extend_from_slice(&(dir_offset as u32).to_le_bytes());	limit: MAX_BYTES (u32::MAX): finish_with refuses a directory past it before it writes the record
 crates/sigha-formats/src/zip_write.rs::finish_with | self.out.extend_from_slice(&(self.count as u16).to_le_bytes()); x2	legacy: not examined
 crates/sigha-formats/tests/pe_corpus_pin.rs::aliased | put16(&mut v, 0x84 + 2, sections as u16);	legacy: not examined
 crates/sigha-formats/tests/pe_corpus_pin.rs::aliased | put32(&mut v, at + 12, 0x1000 + (k as u32) * 0x1000);	legacy: not examined
