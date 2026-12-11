@@ -81,7 +81,7 @@ pub fn discover_in(
         }
     }
     looked.push_str(
-        "Set SIGHA_QARI_MODEL and SIGHA_QARI_MMPROJ, or put the Qari .gguf and its mmproj .gguf in a qari/ folder next to the program or in assets/qari/.",
+        "Set SIGHA_QARI_MODEL and SIGHA_QARI_MMPROJ, or put a Qari .gguf and its mmproj .gguf in a qari/ folder next to the program or in assets/qari/. No test has ever run this engine and no build has ever used it, so a model is not a working reader.",
     );
     Err(Unavailable::NoModels(looked))
 }

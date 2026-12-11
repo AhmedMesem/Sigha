@@ -31,7 +31,7 @@ true for one commit and reads as true for ever after.
 | pdf → txt / md / html | `Warning` (12 variants reachable) + repair note | damaged streams and over-limit streams with counts, guessed text, glyphs the file declares empty, a substituted face, dropped header/footer lines, dropped comments, missing pictures |
 | pdf → png / jpg, pdf → dir | per-page note (3 facts) + `PictureDropped`, `TextDropped` | "image not drawn: N (reason)", "text not drawn: N (reason)", "no /MediaBox". **A dropped content stream is not one of the facts**; see below |
 | image → png / jpg / bmp / tiff / webp / gif | notes with numbers + `ImageIncomplete` | "transparent areas became white: N pixel(s)", ICC dropped, EXIF dropped or too large, 16-bit narrowed to 8, extra TIFF pages dropped (`src/imgconv.rs`) |
-| image → txt / md / html (OCR) | note on the line | the engine and the page count, or "qari returned no text". No confidence, no per-page failure |
+| image → txt / md / html (OCR) | refusal, and no file written | "this build carries no OCR reader: it cannot read text out of a picture, so nothing was written". The Qari engine in `crates/sigha-codecs/src/ocr/` is unverified: no model ships with this build, no test has ever run it, and no build has ever used it |
 | video → gif | notes on the line | real fps against the fps asked for, the scale and the filter used, the encoder choice (`src/video.rs`) |
 | video → dir, video → image | notes from the run (`Frames::Ours { notes }`) | the frames that failed, per run |
 | video → video | note on the line | which engine ran (`Did::Ours` or `TOOL_RAN: why`). Nothing about what changed in resolution, fps or bitrate |
