@@ -33,7 +33,6 @@ crates/sigha-formats/src/pdf_text.rs	table	ISO 32000-1 Annex D	no: no copy of th
 crates/sigha-formats/src/symbol_fonts.rs	table	not recorded anywhere in this tree	no: no source recorded
 crates/lawha/src/i18n_tests.rs	code	our own list of interface fields	-
 crates/lawha/src/strings.rs	code	our own interface sentences	-
-crates/lawha/src/words.rs	code	our own warning sentences	-
 crates/lawha/src/audit.rs	code	our own list of exceptions	-
 crates/lawha/src/demo.rs	code	our own sample document	-
 crates/lawha/src/fileicon.rs	code	our own drawing primitives	-
