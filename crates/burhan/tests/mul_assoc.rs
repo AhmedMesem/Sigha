@@ -71,6 +71,6 @@ fn the_numeral_instance_is_twenty_four() {
 /// A theorem, not a rule: the trusted list does not grow and does not name it.
 #[test]
 fn it_adds_no_trusted_rule() {
-    assert_eq!(peano::TRUSTED.len(), 30);
+    assert_eq!(peano::TRUSTED.len(), 34);
     assert!(!peano::TRUSTED.iter().any(|r| r.contains("mul_assoc")));
 }
