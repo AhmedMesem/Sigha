@@ -89,6 +89,35 @@ pub fn run(args: &[String]) -> i32 {
 /// what is ahead of the main this clone last fetched, which is the set of commits
 /// a handover is made of. Commits already on main are not checked, because the
 /// rules apply from the next patch and are not retrofitted.
+
+/// A range whose start is the all-zero sha, rewritten to one `git` can walk.
+///
+/// A push that creates a branch sends `0000...0` as `before`, and the workflow
+/// hands that straight to `--range`: `git rev-list 0000..<sha>` exits 128, so
+/// the first push of every new branch failed the trailers check for a reason
+/// that had nothing to do with its commits. Measured on run 48877691780.
+///
+/// The zero start means "there was nothing here before", so the commits that
+/// belong to the branch are the ones not on the main this clone fetched, and
+/// that is what `origin/main..<end>` says. When there is no `origin/main` to
+/// compare against the range becomes the end commit alone, which is the one
+/// commit such a push can be trusted to have.
+fn without_a_zero_base(root: &Path, range: &str) -> String {
+    let zeros = "0000000000000000000000000000000000000000";
+    let Some((start, end)) = range.split_once("..") else {
+        return range.to_string();
+    };
+    if start.trim() != zeros {
+        return range.to_string();
+    }
+    for base in ["origin/main", "main"] {
+        if reaches(root, &format!("{base}..{end}")) {
+            return format!("{base}..{end}");
+        }
+    }
+    format!("{end}~1..{end}")
+}
+
 fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     const KEYS: [&str; 2] = ["Checked-by:", "Lane:"];
     let range = match range {
@@ -108,6 +137,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             ahead.to_string()
         }
     };
+    let range = without_a_zero_base(root, &range);
     let out = match Command::new("git")
         .args(["rev-list", "--reverse", &range])
         .current_dir(root)
