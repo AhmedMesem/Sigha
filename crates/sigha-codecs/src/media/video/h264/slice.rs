@@ -223,6 +223,15 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
 
     let cabac_init_idc = if pps.cabac && !slice_type.is_intra() { r.ue()? } else { 0 };
     let slice_qp_delta = r.se()?;
+    // 7.4.3 puts slice_qp_delta in -(26 + QpBdOffsetY)..=25, which is -26..=25 for
+    // the 8-bit pictures this build decodes. `slice_qp` is
+    // `26 + pic_init_qp_minus26 + slice_qp_delta` and has to be a QP, and the sum
+    // is made in `decode.rs` before anything looks at it.
+    if !(-26..=25).contains(&slice_qp_delta) {
+        return err(format!(
+            "h264: slice_qp_delta is {slice_qp_delta}, outside the -26..=25 the spec allows"
+        ));
+    }
     
     let sp_for_switch_flag = if slice_type == SliceType::Sp { r.flag()? } else { false };
     let slice_qs_delta = if matches!(slice_type, SliceType::Sp | SliceType::Si) { r.se()? } else { 0 };

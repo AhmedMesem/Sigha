@@ -520,6 +520,13 @@ fn predicted_mode(left: Option<u32>, top: Option<u32>) -> u32 {
 
 pub fn mb_qp(previous: i32, delta: i32, pic_init_qp: i32) -> i32 {
     let base = if previous < 0 { pic_init_qp } else { previous };
-    
-    (base + delta + 52).rem_euclid(52)
+    // The macroblock's own delta is a signed Exp-Golomb value, and this sum is
+    // made before `rem_euclid` can fold it: in i32 a delta near i32::MAX
+    // overflows the addition, which is a panic in a build with overflow checks
+    // and a wrapped QP in a release one. The sum is made in i64, where no pair of
+    // i32 addends can leave the type, and the fold is the QP the spec defines.
+    let folded = (i64::from(base) + i64::from(delta) + 52).rem_euclid(52);
+    // `rem_euclid(52)` answers 0..=51 for every i64, which is the whole reason
+    // the conversion cannot fail.
+    i32::try_from(folded).expect("a remainder below 52 fits i32")
 }
