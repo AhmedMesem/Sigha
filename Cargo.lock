@@ -17,6 +17,7 @@ dependencies = [
  "sigha",
  "sigha-base",
  "sigha-codecs",
+ "sigha-formats",
  "sigha-guardmax",
  "sigha-net",
  "sigha-scene",

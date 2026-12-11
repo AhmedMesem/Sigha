@@ -40,6 +40,10 @@
 //!   fuzz --corpus              every seed once, unmutated, with the guard
 //!                              instrument on: the largest value each numeric
 //!                              guard was asked to decide, one line per guard
+//!   fuzz --render [dpi]        every page of every pdf fixture drawn, with the
+//!                              same instrument on: the guards on the drawing
+//!                              path are asked nothing by --corpus, which reads
+//!                              files and never draws a page
 //!
 //! Exit code: 0 when nothing crashed, 1 when something did. No arguments is the
 //! gate's run, and it takes the same work on every machine.
@@ -1921,6 +1925,69 @@ fn corpus() -> i32 {
     0
 }
 
+/// The pages of the tree's PDF fixtures that one run draws.
+const MAX_RENDER_PAGES: usize = 50;
+
+/// Every page of every PDF fixture, drawn, with the guard instrument on.
+///
+/// `--corpus` reads files and never draws a page, so the two limits that sit
+/// inside the drawing read zero there, and a zero is not a measurement. This
+/// mode asks them something: every page goes through `pdf_raster::Doc::render`,
+/// the way the viewer draws it, and through `pdf_read::page_to_image`, the way
+/// the read path composes a page before it looks for text.
+///
+/// `dpi` is the read path's own default, 300: the canvas a page is composed on
+/// grows with the square of it, so the number the guard sees is a statement
+/// about this dpi and not about the format.
+fn render_corpus(dpi: u32) -> i32 {
+    sigha_guardmax::enable(true);
+    let scratch = scratch_dir();
+    let scratch_str = scratch.to_string_lossy().to_string();
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for dir in ["fixtures/pdf", "fixtures/pdf-tables"] {
+        let full = Path::new(ROOT).join(dir);
+        let Ok(entries) = std::fs::read_dir(&full) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            let is_pdf = p
+                .extension()
+                .and_then(|x| x.to_str())
+                .map(|x| x.eq_ignore_ascii_case("pdf"))
+                .unwrap_or(false);
+            if is_pdf {
+                paths.push(p);
+            }
+        }
+    }
+    paths.sort();
+    let (mut files, mut pages, mut drawn, mut refused) = (0usize, 0usize, 0usize, 0usize);
+    for path in &paths {
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        files += 1;
+        let name = path.to_string_lossy().to_string();
+        let Ok(doc) = fileconv::pdf_raster::Doc::open(&name, &bytes) else {
+            refused += 1;
+            continue;
+        };
+        for page in 1..=doc.page_count().min(MAX_RENDER_PAGES) {
+            pages += 1;
+            let raster = doc.render(page, dpi, Some(1)).is_ok();
+            let composed = fileconv::pdf_read::page_to_image(&doc, page, dpi, &scratch_str).is_ok();
+            if raster || composed {
+                drawn += 1;
+            } else {
+                refused += 1;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    print!("{}", sigha_guardmax::report_text());
+    eprintln!(
+        "fuzz: {pages} page(s) of {files} pdf file(s) drawn at {dpi} dpi, {drawn} drawn, {refused} refused"
+    );
+    0
+}
+
 fn replay(reader: &Reader, file: &Path) -> i32 {
     let bytes = match std::fs::read(file) {
         Ok(b) => b,
@@ -2443,6 +2510,10 @@ fn main() {
             0
         }
         Some("--corpus") => corpus(),
+        Some("--render") => {
+            let dpi = rest.get(1).and_then(|d| d.parse().ok()).unwrap_or(300u32);
+            render_corpus(dpi)
+        }
         Some("--batch") => match rest.get(1).and_then(|n| find(n)) {
             Some(reader) => batch(&reader, deep),
             None => {
