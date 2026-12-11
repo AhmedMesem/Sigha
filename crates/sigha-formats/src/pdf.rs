@@ -575,6 +575,11 @@ pub struct Pdf<'a> {
     bytes: &'a [u8],
     entries: ObjectMap,
     
+    /// Objects this file may name. `MAX_OBJECTS` for a file a person opens; a
+    /// test that has to stand at the boundary sets it lower instead of building
+    /// eight million objects.
+    object_limit: usize,
+    
     pub trailer: Dict,
     pub warnings: Vec<String>,
     
@@ -605,12 +610,28 @@ pub struct Pdf<'a> {
 
 impl<'a> Pdf<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Pdf<'a>, Error> {
+        Pdf::open_inner(bytes, MAX_OBJECTS)
+    }
+
+    /// Open with a ceiling other than the format's own.
+    ///
+    /// The guard this counts against lives in `read_table` and in
+    /// `read_stream_xref`, on the path a file takes and not on a function a
+    /// test can call. A test that has to stand at the boundary needs the
+    /// ceiling it can reach, so it comes in here; nothing else does.
+    #[cfg(test)]
+    fn open_within(bytes: &'a [u8], object_limit: usize) -> Result<Pdf<'a>, Error> {
+        Pdf::open_inner(bytes, object_limit)
+    }
+
+    fn open_inner(bytes: &'a [u8], object_limit: usize) -> Result<Pdf<'a>, Error> {
         if bytes.len() > 1 << 30 {
             return Err(Error::Limit { what: "bytes in a PDF", limit: 1 << 30 });
         }
         let mut pdf = Pdf {
             bytes,
             entries: ObjectMap::new(),
+            object_limit,
             trailer: Dict::default(),
             warnings: Vec::new(),
             rebuilt: false,
@@ -631,6 +652,11 @@ impl<'a> Pdf<'a> {
                     pdf.rebuild()?;
                 }
             }
+            // A ceiling is a refusal, not damage. Answering it by scanning the
+            // file again would read the whole thing a second time and then
+            // refuse it for the same reason, which is the work a file that
+            // declares eight million objects is asking for.
+            Err(e @ Error::Limit { .. }) => return Err(e),
             Err(e) => {
                 pdf.warnings.push(format!("the cross-reference could not be read ({e}); rebuilt by scanning"));
                 pdf.rebuild()?;
@@ -767,7 +793,7 @@ impl<'a> Pdf<'a> {
                     (Some(o), Tok::Word(b"n")) if o > 0 && o < self.bytes.len() => Entry::At(o),
                     _ => Entry::Free,
                 };
-                note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
+                note_entry(&mut self.entries, number, entry, self.object_limit)?;
             }
         }
         self.entries.merge();
@@ -838,7 +864,7 @@ impl<'a> Pdf<'a> {
                     2 => Entry::InStream { stream: f1 as u32, index: f2 as u32 },
                     _ => Entry::Free,
                 };
-                note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
+                note_entry(&mut self.entries, number, entry, self.object_limit)?;
             }
         }
         self.entries.merge();
@@ -1889,6 +1915,120 @@ mod entry_limit_tests {
         note_entry(&mut entries, 7, Entry::At(10), 1).expect("the second write replaces it");
         entries.merge();
         assert_eq!(entries.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod object_ceiling_tests {
+    // A test fails by assertion, so an expect that carries a message and a panic
+    // that names the case are allowed here.
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    /// A file whose classic cross-reference table names `n` objects: number 0
+    /// is the free head, and 1 to n-1 are the objects, three of them a page
+    /// tree so this is a document and not a fragment.
+    fn table_pdf(n: usize) -> Vec<u8> {
+        let mut out = String::from("%PDF-1.7\n");
+        let mut offsets: Vec<usize> = Vec::new();
+        for i in 1..n {
+            offsets.push(out.len());
+            let body = match i {
+                1 => "<< /Type /Catalog /Pages 2 0 R >>",
+                2 => "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                3 => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                _ => "null",
+            };
+            out.push_str(&format!("{i} 0 obj\n{body}\nendobj\n"));
+        }
+        let xref_at = out.len();
+        out.push_str(&format!("xref\n0 {n}\n0000000000 65535 f \n"));
+        for off in &offsets {
+            out.push_str(&format!("{off:010} 00000 n \n"));
+        }
+        out.push_str(&format!(
+            "trailer\n<< /Size {n} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n"
+        ));
+        out.into_bytes()
+    }
+
+    /// The same document with its table in a cross-reference stream, which is
+    /// the other reader the ceiling is counted in.
+    fn stream_xref_pdf(n: usize) -> Vec<u8> {
+        let mut out: Vec<u8> = b"%PDF-1.5\n".to_vec();
+        let mut offsets: Vec<usize> = vec![0];
+        for i in 1..n - 1 {
+            offsets.push(out.len());
+            let body = match i {
+                1 => "<< /Type /Catalog /Pages 2 0 R >>",
+                2 => "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                3 => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                _ => "null",
+            };
+            out.extend_from_slice(format!("{i} 0 obj\n{body}\nendobj\n").as_bytes());
+        }
+        let xref_at = out.len();
+        offsets.push(xref_at);
+        let mut rows: Vec<u8> = Vec::new();
+        for (number, off) in offsets.iter().enumerate() {
+            rows.push(if number == 0 { 0 } else { 1 });
+            rows.push(((off >> 8) & 0xFF) as u8);
+            rows.push((off & 0xFF) as u8);
+            rows.push(0);
+        }
+        let dict = format!(
+            "<< /Type /XRef /Size {n} /W [1 2 1] /Root 1 0 R /Length {} >>",
+            rows.len()
+        );
+        out.extend_from_slice(format!("{} 0 obj\n{dict}\nstream\n", n - 1).as_bytes());
+        out.extend_from_slice(&rows);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+        out.extend_from_slice(format!("startxref\n{xref_at}\n%%EOF\n").as_bytes());
+        out
+    }
+
+    /// At the ceiling the file opens; one past it the reader refuses it and the
+    /// message names the ceiling.
+    #[test]
+    fn a_table_of_objects_past_the_ceiling_is_refused_where_it_is_read() {
+        let five = table_pdf(5);
+        let fits = Pdf::open_within(&five, 5).expect("five objects at a ceiling of five");
+        assert_eq!(fits.len(), 5);
+        let six = table_pdf(6);
+        let refused = Pdf::open_within(&six, 5).err();
+        let named = match refused {
+            Some(Error::Limit { what, limit }) => {
+                assert_eq!(what, "objects in a PDF");
+                Some(limit)
+            }
+            _ => None,
+        };
+        assert_eq!(
+            named,
+            Some(5),
+            "a sixth object at a ceiling of five was not refused at that ceiling"
+        );
+    }
+
+    #[test]
+    fn an_xref_stream_of_objects_past_the_ceiling_is_refused_where_it_is_read() {
+        let five = stream_xref_pdf(5);
+        let fits = Pdf::open_within(&five, 5).expect("five objects at a ceiling of five");
+        assert_eq!(fits.len(), 5);
+        let six = stream_xref_pdf(6);
+        let refused = Pdf::open_within(&six, 5).err();
+        let named = match refused {
+            Some(Error::Limit { what, limit }) => {
+                assert_eq!(what, "objects in a PDF");
+                Some(limit)
+            }
+            _ => None,
+        };
+        assert_eq!(
+            named,
+            Some(5),
+            "a sixth object at a ceiling of five was not refused at that ceiling"
+        );
     }
 }
 
