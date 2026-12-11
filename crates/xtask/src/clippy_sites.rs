@@ -15,6 +15,14 @@
 //! cargo xtask clippy-sites --log FILE      count a captured run instead
 //! cargo xtask clippy-pin-scan              documentation against CLIPPY_PIN
 //! ```
+//!
+//! The whole-workspace run is the only one the pin can be compared against: a
+//! captured log and an excluded path are counts of something smaller than the
+//! tree. That run fails in both directions. Above the pin is a site the tree
+//! gained and nobody wrote down; below it is a pin that stayed where it was
+//! while the tree moved, and a pin above the tree measures nothing. Until this
+//! comparison lived in the command, the count and the pin disagreed and the
+//! command exited 0 anyway, so the pin was enforced by nothing that ran.
 
 use crate::json::{self, Json};
 use std::collections::BTreeMap;
@@ -58,6 +66,7 @@ pub fn run(args: &[String]) -> i32 {
         i += 1;
     }
 
+    let pinned_run = log.is_none() && excludes.is_empty();
     let text = match log {
         Some(path) => match std::fs::read_to_string(&path) {
             Ok(t) => t,
@@ -74,7 +83,33 @@ pub fn run(args: &[String]) -> i32 {
 
     let sites = collect(&text, &excludes);
     report(&sites, &excludes, by_file);
+    if pinned_run {
+        if let Err(msg) = pin_verdict(sites.len(), crate::gates::CLIPPY_PIN) {
+            eprintln!("clippy-sites: {msg}");
+            return 1;
+        }
+        println!("clippy-sites: {} sites, the pin is {}", sites.len(), crate::gates::CLIPPY_PIN);
+    }
     0
+}
+
+/// The whole workspace, and nothing subtracted from it, is what the pin counts.
+///
+/// `--log` counts a captured run, and `--exclude` counts the tree without a
+/// path in it. Both are legitimate questions and neither is the number the pin
+/// is written from, so neither is compared against it.
+fn pin_verdict(count: usize, pin: usize) -> Result<(), String> {
+    if count > pin {
+        return Err(format!(
+            "{count} sites against a pin of {pin}; the count may only go down"
+        ));
+    }
+    if count < pin {
+        return Err(format!(
+            "{count} sites against a pin of {pin}; the pin has to be lowered to {count}, because a pin above the tree measures nothing"
+        ));
+    }
+    Ok(())
 }
 
 /// Run the command the count is defined over, and return its stdout.
@@ -299,6 +334,17 @@ mod tests {
         assert_eq!(integers(line), vec![798]);
         assert!(integers("step 5 runs 5b, the clippy count").iter().all(|n| *n < 100));
         assert_eq!(integers("--cap-lints warn, 10 December 2026"), vec![10, 2026]);
+    }
+
+    #[test]
+    fn the_pin_fails_in_both_directions() {
+        assert_eq!(pin_verdict(237, 237), Ok(()));
+        let over = pin_verdict(238, 237).unwrap_err();
+        assert!(over.contains("238 sites against a pin of 237"), "{over}");
+        assert!(over.contains("may only go down"), "{over}");
+        let under = pin_verdict(236, 237).unwrap_err();
+        assert!(under.contains("236 sites against a pin of 237"), "{under}");
+        assert!(under.contains("lowered to 236"), "{under}");
     }
 
     #[test]
