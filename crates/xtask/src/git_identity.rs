@@ -89,7 +89,7 @@ pub fn run(args: &[String]) -> i32 {
 /// what is ahead of the main this clone last fetched, which is the set of commits
 /// a handover is made of. Commits already on main are not checked, because the
 /// rules apply from the next patch and are not retrofitted.
-
+///
 /// A range whose start is the all-zero sha, rewritten to one `git` can walk.
 ///
 /// A push that creates a branch sends `0000...0` as `before`, and the workflow
