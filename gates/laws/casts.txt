@@ -1909,7 +1909,7 @@ tests/tiff_corpus_pin.rs::corpus | let rgba = Pix::Rgba8(Rgba8::from_fn(9, 7, |x
 tests/tiff_corpus_pin.rs::entry | e.extend_from_slice(&p16(value as u16));	legacy: not examined
 tests/tiff_corpus_pin.rs::grey | out.extend(entry(le, 273, 4, 1, data_at as u32, false));	legacy: not examined
 tests/tiff_corpus_pin.rs::grey | out.extend_from_slice(&if le { (ifd as u32).to_le_bytes() } else { (ifd as u32).to_be_bytes() });	legacy: not examined
-tests/tiff_corpus_pin.rs::the_tiff_reader_returns_what_it_returned_before_its_reads_moved | let at = (seed % good.len() as u64) as usize;	legacy: not examined
+tests/tiff_corpus_pin.rs::pin_of | let at = (seed % good.len() as u64) as usize;	limit: the modulo result is below good.len(), and len() came from a usize, so the value fits the width it is cast to
 tests/tiff_corpus_pin.rs::tiled | (258, 3, 4, bits_at as u32),	legacy: not examined
 tests/tiff_corpus_pin.rs::tiled | (324, 4, total as u32, offsets_at as u32),	legacy: not examined
 tests/tiff_corpus_pin.rs::tiled | (325, 4, total as u32, counts_at as u32),	legacy: not examined
@@ -1918,6 +1918,7 @@ tests/tiff_corpus_pin.rs::tiled | cnts.push(t.len() as u32);	legacy: not examine
 tests/tiff_corpus_pin.rs::tiled | offs.push(at as u32);	legacy: not examined
 tests/tiff_corpus_pin.rs::tiled | out.extend_from_slice(&(ifd as u32).to_le_bytes());	legacy: not examined
 tests/tiff_corpus_pin.rs::tiled | out.extend_from_slice(&(tags as u16).to_le_bytes());	legacy: not examined
+tests/tiff_declared_size_budget.rs::one_byte_wide_claim | [(x * 20) as u8, (y * 30) as u8, (x * y) as u8, 255]	limit: the callback runs over a 9 by 7 image, so x <= 8 and y <= 6: 8*20 = 160, 6*30 = 180 and 8*6 = 48, each under 255
 tests/tiff_fax.rs::with_strip_of | out[4..8].copy_from_slice(&((ifd - shift) as u32).to_le_bytes());	legacy: not examined
 tests/tiff_fax.rs::with_strip_of | out[at + 8..at + 12].copy_from_slice(&(keep as u32).to_le_bytes());	legacy: not examined
 tests/tiff_orientation.rs::colour | [10 + x as u8 * 40, 20 + y as u8 * 60, 30 + (x * 10 + y) as u8 * 5, 255]	legacy: not examined
