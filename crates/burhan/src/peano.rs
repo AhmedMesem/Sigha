@@ -1,8 +1,11 @@
 //! What Peano arithmetic gives burhan, and what is still taken on trust.
 //!
-//! The kernel's rules are three lists, described at the top of `kernel.rs`: 19
-//! arithmetic axioms, 20 logic rules and 1 numeral computation, 40 in all.
-//! `TRUSTED` below names 30 of the 40: the nineteen arithmetic axioms, the
+//! The kernel's rules are three lists, described at the top of `kernel.rs`: 24
+//! arithmetic axioms, 20 logic rules and 1 numeral computation, 45 in all. The
+//! three numbers are pinned in `tests/trusted_lists.rs` and the `TRUSTED` count
+//! in `tests/defs.rs`: a change in the kernel breaks those pins, not this
+//! paragraph, which is why the paragraph says where they are measured.
+//! `TRUSTED` below names 35 of the 45: the twenty-four arithmetic axioms, the
 //! arrow's two directions, the disjunction's three, the conjunction's three,
 //! `false_elim` and the existential's two - which is eleven of the twenty logic
 //! rules. So it is not the whole list: the nine structural rules (`assume`,
@@ -18,7 +21,7 @@
 use crate::kernel::*;
 
 /// The arithmetic axioms and the eleven logic rules a caller asks for by name,
-/// as strings: 30 of the kernel's 40 rules. Not one of them says
+/// as strings: 35 of the kernel's 45 rules. Not one of them says
 /// what `+`, `*` or `<=` *is*: the four equations define `+` and `*`,
 /// `succ_congr`/`succ_lit` say what a successor is, and `le_intro`/`le_elim`
 /// define `<=` as `a + k = b` with the witness written down. Everything else
