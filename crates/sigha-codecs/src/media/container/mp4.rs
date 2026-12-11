@@ -436,6 +436,22 @@ pub fn adts_wrap(frames: &[u8], offs: &[(u64, u32)], cfg: AacConfig) -> Result<V
 mod short_box_tests {
     use super::tracks;
 
+    /// The writer's base-128 length against the reader's inverse, through both
+    /// real functions. The boundary lengths are here on purpose: `0x7f` is the
+    /// last one that fits a single byte, `0x80` the first that needs four, and
+    /// `0x0fff_ffff` the largest that four seven-bit digits can carry.
+    #[test]
+    fn the_descriptor_length_the_writer_emits_is_the_one_the_reader_gets_back() {
+        for len in [0usize, 1, 0x7e, 0x7f, 0x80, 0x81, 0x3fff, 0x4000, 0x1f_ffff, 0x0fff_ffff] {
+            let mut bytes = vec![0x03u8];
+            crate::enc::mp4_write::push_desc_len(&mut bytes, len);
+            let (tag, body, end) =
+                super::descriptor(&bytes, 0, bytes.len() + len).expect("the descriptor reads back");
+            assert_eq!(tag, 0x03);
+            assert_eq!(end - body, len, "len {len:#x} came back as {:#x}", end - body);
+        }
+    }
+
     fn bx(ty: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut v = Vec::with_capacity(8 + body.len());
         v.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());

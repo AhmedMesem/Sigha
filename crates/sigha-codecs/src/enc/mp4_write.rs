@@ -740,7 +740,7 @@ fn esds_box(a: &AudioSpec) -> Vec<u8> {
     full_box(b"esds", 0, 0, &b)
 }
 
-fn push_desc_len(out: &mut Vec<u8>, len: usize) {
+pub(crate) fn push_desc_len(out: &mut Vec<u8>, len: usize) {
     if len < 0x80 {
         out.push(len as u8);
     } else {

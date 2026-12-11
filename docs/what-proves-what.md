@@ -51,6 +51,19 @@ The properties that are proven, and where:
   past it the length goes out in four seven-bit groups. The claim that shape
   needs is that the decoder's inverse returns the same number, which is a
   variable-length-integer rule and not a field-width one.
+- The decoder-inverse rule for a base-128 length is the second shape the logic
+  can reach, and it needs no induction. `machine::prove_desc_len_roundtrip` takes
+  the three divisions by 128 and returns the reader's own expression,
+  `(((q3*128 + r3)*128 + r2)*128 + r1)`, equal to the length the writer was given,
+  by substitution alone (`mul_congr`, `add_congr`, `trans`). The site is the pair
+  that really round-trips: `mp4_write::push_desc_len` writes the digits and
+  `media/container/mp4.rs`'s `descriptor` reads them back, and a test drives ten
+  lengths through both. What it does not prove is that each digit fits seven bits:
+  `& 0x7f` masks rather than refuses, so a length past 2^28 loses its top bits and
+  the reader returns a different number with no error. The digit bound cannot be
+  derived from the length bound without the case split the kernel does not have,
+  so the fit stays a precondition and that part of the site stays stated, not
+  proved.
 - The containment law needs a rule the kernel does not have. It is a source
   check like the rest until that rule exists.
 

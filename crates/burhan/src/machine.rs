@@ -289,3 +289,46 @@ pub fn prove_u32_field_is_exact() -> Result<(Prop, Thm), Error> {
 pub fn prove_u16_field_is_exact() -> Result<(Prop, Thm), Error> {
     prove_field_is_exact_at(16, crate::bridge::U16_MAX as u128)
 }
+
+/// The decoder-inverse rule for a base-128 length: reassembling the digits at
+/// their place values returns the number they came from.
+///
+/// `mp4_write::push_desc_len` writes an MPEG-4 descriptor length as four bytes,
+/// `0x80 | ((len >> 21) & 0x7f)` down to `len & 0x7f`, and
+/// `media/container/mp4.rs` reads them back with `len = (len << 7) | (b & 0x7f)`,
+/// which is `len * 128 + digit` each time. So the reader's own expression is
+/// `(((d3*128 + d2)*128 + d1)*128 + d0)`, and the claim is that this equals the
+/// length that was written.
+///
+/// The three divisions are what make it true: `len = q1*128 + r1`,
+/// `q1 = q2*128 + r2`, `q2 = q3*128 + r3`, so the digits are `q3, r3, r2, r1` and
+/// the reassembly is the first equation with the others substituted into it.
+/// No multiplication is reassociated, so no induction and no new axiom is needed:
+/// the steps are `mul_congr`, `add_congr` and `trans`, all from the fifteen.
+///
+/// What it does not prove: that the digits fit seven bits each. `& 0x7f` masks,
+/// so a length past 2^28 loses its top bits and the reader returns a different
+/// number. That bound is a precondition here, and the doc says why the logic
+/// cannot derive it from `len < 2^28`: it would need the case split the kernel
+/// does not have.
+pub fn prove_desc_len_roundtrip() -> Result<(Prop, Thm), Error> {
+    let v = Expr::var;
+    let (len, q1, r1, q2, r2, q3, r3) = (
+        v("len"), v("q1"), v("r1"), v("q2"), v("r2"), v("q3"), v("r3"),
+    );
+    let k = Expr::lit(128);
+    let first = Prop::Eq(len.clone(), q1.clone() * k.clone() + r1.clone());
+    let second = Prop::Eq(q1.clone(), q2.clone() * k.clone() + r2.clone());
+    let third = Prop::Eq(q2.clone(), q3.clone() * k.clone() + r3.clone());
+    let (h1, h2, h3) = (assume(first.clone())?, assume(second)?, assume(third)?);
+    // q1 = (q3*128 + r3)*128 + r2: the second division with the third substituted
+    let inner = q3.clone() * k.clone() + r3.clone();
+    let q1_as_inner = trans(&h2, &add_congr(&mul_congr(&h3, &refl(&k)?)?, &refl(&r2)?)?)?;
+    // len = ((q3*128 + r3)*128 + r2)*128 + r1: the first division with that in it
+    let len_as_digits = trans(&h1, &add_congr(&mul_congr(&q1_as_inner, &refl(&k)?)?, &refl(&r1)?)?)?;
+    let want = Prop::Eq(len.clone(), (inner * k.clone() + r2.clone()) * k.clone() + r1.clone());
+    if *len_as_digits.concl() != want {
+        return Err(Error::Mismatch("prove_desc_len_roundtrip: the digits did not reassemble"));
+    }
+    Ok((first, len_as_digits))
+}

@@ -569,3 +569,38 @@ fn a_length_with_a_stated_bound_is_written_whole() {
         "the record's length is no longer written as a u16"
     );
 }
+
+/// The decoder-inverse rule, at the pair that really round-trips:
+/// `push_desc_len` writes four base-128 digits, `descriptor` reads them back with
+/// `len = (len << 7) | (b & 0x7f)`, and the rule says reassembling the digits at
+/// their place values returns the number they were taken from. The digits are
+/// `q3, r3, r2, r1` of three divisions by 128, and the reader's own expression is
+/// the conclusion, which is why the right-hand side is spelled out here.
+#[test]
+fn a_base128_length_reassembles_to_the_number_it_was_written_from() {
+    let (pre, t) = prove_desc_len_roundtrip().expect("kernel accepts every step");
+    assert_eq!(t.hyps().len(), 3, "three divisions, three hypotheses");
+    assert_eq!(t.hyps()[0], pre, "the first hypothesis is the one returned");
+
+    let (v, k) = (Expr::var, Expr::lit(128u128));
+    let reader = ((v("q3") * k.clone() + v("r3")) * k.clone() + v("r2")) * k.clone() + v("r1");
+    assert_eq!(*t.concl(), Prop::Eq(v("len"), reader));
+
+    let writer = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/enc/mp4_write.rs"),
+    )
+    .expect("the mp4 writer's source");
+    for digit in ["(len >> 21) as u8 & 0x7f", "(len >> 14) as u8 & 0x7f", "(len >> 7) as u8 & 0x7f", "(len & 0x7f) as u8"] {
+        assert!(writer.contains(digit), "the writer no longer emits the digit {digit}");
+    }
+    let reader_src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/media/container/mp4.rs"),
+    )
+    .expect("the mp4 reader's source");
+    assert!(
+        reader_src.contains("len = (len << 7) | (b & 0x7f) as usize;"),
+        "the reader's inverse is no longer len*128 + digit"
+    );
+}

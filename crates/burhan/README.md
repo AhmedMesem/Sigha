@@ -18,6 +18,12 @@ constant, in the three shapes a guard takes: `gif_write::encode_with` (`MAX_SIDE
 header widens the field to 64 bits one past it. The guard is the whole difference
 between a correct file and a number the file states and the picture does not
 have.
+Fifth property, about an encoding rather than a field: a base-128 length
+reassembles. `machine::prove_desc_len_roundtrip` shows that the digits
+`push_desc_len` writes, put back at their place values the way the reader does it,
+give the length that was written, and it does so by substitution alone. The
+boundary the rule does not cross is the digit width: a length past 2^28 loses its
+top bits to the writer's `& 0x7f` and nothing refuses it.
 
 ## Run
     cargo test --offline
