@@ -130,7 +130,7 @@ fn main() {
     }
 
     let wide = one_wide_image();
-    let scratch = std::env::temp_dir().join("sigha-guardfiles");
+    let scratch = harness::tempdir::unique("sigha-guardfiles");
     let _ = std::fs::create_dir_all(&scratch);
     let file = scratch.join("one-wide-image.pdf");
     std::fs::write(&file, &wide).expect("the built file is written");

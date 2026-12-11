@@ -226,7 +226,7 @@ mod tests {
     use super::*;
 
     fn scan(source: &str) -> Vec<(String, usize, String, &'static str, bool)> {
-        let dir = std::env::temp_dir().join(format!("stream-scan-{}", std::process::id()));
+        let dir = harness::tempdir::unique("stream-scan");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("sample.rs");
         std::fs::write(&path, source).expect("write");
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_bit_count_from_a_field_path_is_flagged() {
-        let dir = std::env::temp_dir().join(format!("stream-scan-count-{}", std::process::id()));
+        let dir = harness::tempdir::unique("stream-scan-count");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("sample.rs");
         std::fs::write(

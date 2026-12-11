@@ -1039,7 +1039,7 @@ fn r_xlsx(path: &Path) {
 /// Where a reader that writes may put what it writes. One directory, emptied
 /// between cases, so a case cannot pass by reading the last one's output.
 fn out_dir() -> String {
-    let dir = std::env::temp_dir().join(format!("sigha-fuzz-out-{}", std::process::id()));
+    let dir = harness::tempdir::unique("sigha-fuzz-out");
     let _ = std::fs::create_dir_all(&dir);
     dir.to_string_lossy().into_owned()
 }
@@ -2089,7 +2089,7 @@ fn run_app(path: &Path) {
 }
 
 fn scratch_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sigha-fuzz-{}", std::process::id()));
+    let dir = harness::tempdir::unique("sigha-fuzz");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
