@@ -33,9 +33,9 @@ const F_SETFL: i32 = 4;
 #[cfg(unix)]
 const FD_CLOEXEC: i32 = 1;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(unix, target_os = "linux"))]
 const O_NONBLOCK: i32 = 0o4000;
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 const O_NONBLOCK: i32 = 0x0004;
 
 /// A pipe, one byte per wake, read end polled and write end written to.

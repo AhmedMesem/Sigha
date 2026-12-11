@@ -344,6 +344,7 @@ fn font_dirs() -> Vec<PathBuf> {
         return dirs_from_override(&v);
     }
     let mut dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(unix)]
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let push = |dirs: &mut Vec<PathBuf>, p: PathBuf| {
         if p.is_dir() && !dirs.contains(&p) {

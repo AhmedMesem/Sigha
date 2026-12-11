@@ -116,6 +116,8 @@ pub fn hex(b: &[u8]) -> String {
 
 /// The rename is only durable if the directory entry is flushed too.
 fn sync_dir(p: &Path) {
+    #[cfg(not(unix))]
+    let _ = p;
     #[cfg(unix)]
     if let Some(dir) = p.parent()
         && let Ok(f) = std::fs::File::open(dir)

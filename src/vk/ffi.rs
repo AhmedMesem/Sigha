@@ -1,6 +1,6 @@
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void};
 
 pub type Handle = u64; 
 pub type Ptr = *mut c_void; 
@@ -828,7 +828,7 @@ pub fn open_loader() -> Result<GetInstanceProcAddr, String> {
             }
         }
         let e = dlerror();
-        let why = if e.is_null() { String::new() } else { CStr::from_ptr(e).to_string_lossy().into_owned() };
+        let why = if e.is_null() { String::new() } else { std::ffi::CStr::from_ptr(e).to_string_lossy().into_owned() };
         Err(format!("cannot load libvulkan.so.1: {why}"))
     }
 }

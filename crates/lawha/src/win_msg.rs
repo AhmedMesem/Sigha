@@ -46,9 +46,9 @@ pub const WM_MOUSEWHEEL: u32 = 0x020A;
 
 /// A point, as the messages and the cursor calls carry it.
 ///
-/// It moved here because the wheel arm names it, and it is still used by the
-/// `GetCursorPos`, `ScreenToClient` and `DragQueryPoint` declarations in
-/// `win32.rs`, which imports it back.
+/// It moved here because the wheel arm names it, and `win32.rs` still names it
+/// in the `DragQueryPoint` declaration and in the drop arm, which imports it
+/// back.
 #[repr(C)]
 pub struct Point {
     pub x: i32,

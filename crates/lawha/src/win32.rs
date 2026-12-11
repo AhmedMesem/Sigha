@@ -61,12 +61,6 @@ struct PaintStruct {
     rgb_reserved: [u8; 32],
 }
 
-#[repr(C)]
-struct MsgPoint {
-    pt: Point,
-    lprivate: u32,
-}
-
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Hmodule;
@@ -100,18 +94,11 @@ unsafe extern "system" {
     fn DispatchMessageW(msg: *const Msg) -> Lresult;
     fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
-    fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn InvalidateRect(hwnd: Hwnd, rect: *const Rect, erase: i32) -> i32;
     fn BeginPaint(hwnd: Hwnd, ps: *mut PaintStruct) -> *mut c_void;
     fn EndPaint(hwnd: Hwnd, ps: *const PaintStruct) -> i32;
-    fn SetCursorPos(x: i32, y: i32) -> i32;
     fn LoadCursorW(instance: Hinstance, name: usize) -> Hcursor;
     fn SetCursor(cursor: Hcursor) -> Hcursor;
-    fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
-    fn GetCursorPos(p: *mut Point) -> i32;
-    fn ScreenToClient(hwnd: Hwnd, p: *mut Point) -> i32;
-    fn SetCapture(hwnd: Hwnd) -> Hwnd;
-    fn ReleaseCapture() -> i32;
     
     fn SetProcessDPIAware() -> i32;
     
