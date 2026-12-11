@@ -6,6 +6,14 @@ impl fmt::Display for MediaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
 }
 impl std::error::Error for MediaError {}
+
+/// A length past a container's 32-bit size field is refused where the field is
+/// written, and the sentence it was refused with is the one the caller sees.
+impl From<sigha_base::size::Size32Error> for MediaError {
+    fn from(e: sigha_base::size::Size32Error) -> MediaError {
+        MediaError(format!("media: {e}"))
+    }
+}
 pub type Result<T> = std::result::Result<T, MediaError>;
 pub fn err<T>(s: impl Into<String>) -> Result<T> { Err(MediaError(s.into())) }
 

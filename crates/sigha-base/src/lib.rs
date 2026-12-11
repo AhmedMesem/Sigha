@@ -20,6 +20,7 @@ pub mod model;
 pub mod pixel;
 pub mod pixels;
 pub mod scale;
+pub mod size;
 pub mod refusal;
 pub mod unit;
 pub mod text_face;
