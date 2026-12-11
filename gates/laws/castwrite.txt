@@ -50,11 +50,11 @@ crates/sigha-codecs/src/enc/mp4_write.rs:660
 crates/sigha-codecs/src/enc/mp4_write.rs:676
 crates/sigha-codecs/src/enc/mp4_write.rs:678
 crates/sigha-codecs/src/enc/mp4_write.rs:684
-crates/sigha-codecs/src/enc/mp4_write.rs:745
-crates/sigha-codecs/src/enc/mp4_write.rs:761
 crates/sigha-codecs/src/enc/mp4_write.rs:762
-crates/sigha-codecs/src/enc/mp4_write.rs:784
-crates/sigha-codecs/src/enc/mp4_write.rs:787
+crates/sigha-codecs/src/enc/mp4_write.rs:779
+crates/sigha-codecs/src/enc/mp4_write.rs:780
+crates/sigha-codecs/src/enc/mp4_write.rs:802
+crates/sigha-codecs/src/enc/mp4_write.rs:805
 crates/sigha-codecs/src/media/audio/wav.rs:79
 crates/sigha-codecs/src/media/audio/wav.rs:80
 crates/sigha-codecs/src/media/audio/wav.rs:110
