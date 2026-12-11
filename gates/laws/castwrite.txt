@@ -126,9 +126,9 @@ crates/sigha-squashfs/src/write.rs:312
 crates/sigha-squashfs/src/write.rs:315
 src/bmp_write.rs:35
 src/bmp_write.rs:44
-src/font_subset.rs:154
-src/font_subset.rs:217
-src/font_subset.rs:218
+src/font_subset.rs:170
+src/font_subset.rs:233
+src/font_subset.rs:234
 src/gif_write.rs:107
 src/gif_write.rs:110
 src/gif_write.rs:135
