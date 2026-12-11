@@ -211,6 +211,23 @@ fn harness_coverage() -> Vec<String> {
 /// every future `#[expect]` that stops firing into a hard failure - a lint
 /// improvement that breaks a build for having improved. A count ratchet has no
 /// such property: it fails only when the total rises.
+///
+/// The count is the sum over `WARNING_TARGETS`: the host, and the two targets the
+/// host build cannot see. `cfg(windows)` and `cfg(target_os = "macos")` code is
+/// dead to a host run, which is how 21 E0133 in `crates/lawha/src/win32.rs`
+/// reached the owner while this gate was green. The list sits beside the pin
+/// because a pin without its targets is a count of something unnamed: a target
+/// added to the list raises the number this constant has to cover, and one
+/// removed lowers it.
+///
+/// The three commands are the same command, each with `--target` added, and each
+/// in a target directory of its own.
+const WARNING_TARGETS: [Option<&str>; 3] = [
+    None,
+    Some("x86_64-pc-windows-gnu"),
+    Some("x86_64-apple-darwin"),
+];
+
 const WARNING_PIN: usize = 0;
 
 /// The clippy count the workspace is pinned to: distinct (file, line, lint,
@@ -420,49 +437,72 @@ fn warning_measurement(packages: usize) -> Result<(), String> {
 /// own under the temporary directory, named by this process, and prints it, so
 /// the number in the output names where it came from.
 fn warning_step() -> i32 {
-    let dir = std::env::temp_dir().join(format!("sigha-warnings-{}", std::process::id()));
-    println!("xtask warnings: measuring in {}", dir.display());
-    let out = match std::process::Command::new("cargo")
-        .args(["check", "--offline", "--all-targets", "--message-format=json"])
-        .env("CARGO_TARGET_DIR", &dir)
-        .output()
-    {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("xtask warnings: could not run cargo check: {e}");
+    let mut total = 0usize;
+    let mut measured: Vec<(String, usize)> = Vec::new();
+    let mut sample: Vec<(String, String, String)> = Vec::new();
+    for target in WARNING_TARGETS {
+        let name = target.unwrap_or("host");
+        let dir = std::env::temp_dir().join(format!("sigha-warnings-{}-{name}", std::process::id()));
+        println!("xtask warnings: measuring {name} in {}", dir.display());
+        let mut command = std::process::Command::new("cargo");
+        command.args(["check", "--offline", "--all-targets", "--message-format=json"]);
+        if let Some(t) = target {
+            command.args(["--target", t]);
+        }
+        let out = match command.env("CARGO_TARGET_DIR", &dir).output() {
+            Ok(o) => o,
+            Err(e) => {
+                eprintln!("xtask warnings: could not run cargo check for {name}: {e}");
+                return 1;
+            }
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if !out.status.success() {
+            eprintln!(
+                "xtask warnings: cargo check failed for {name}, so the warning count is not a \
+                 measurement"
+            );
+            return out.status.code().unwrap_or(1);
+        }
+        let (tuples, packages) = warning_stream(&text);
+        // A count of zero warnings means nothing unless the parse also saw the
+        // packages it was reading, and that has to hold for every target: a target
+        // whose stream parsed nothing is a target this gate did not read, and its
+        // zero would otherwise be counted as a clean tree.
+        if let Err(msg) = warning_measurement(packages.len()) {
+            eprintln!("xtask warnings: {name}: {msg}");
             return 1;
         }
-    };
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    if !out.status.success() {
-        eprintln!("xtask warnings: cargo check failed, so the warning count is not a measurement");
-        return out.status.code().unwrap_or(1);
-    }
-    let (tuples, packages) = warning_stream(&text);
-    println!(
-        "xtask warnings: {} distinct warnings across {} packages compiled, pinned at {WARNING_PIN}",
-        tuples.len(),
-        packages.len()
-    );
-    // A count of zero warnings means nothing unless the parse also saw the
-    // packages it was reading. A change to cargo's output format used to leave
-    // the count at zero, which equals the pin, so the step was green having
-    // parsed nothing at all.
-    if let Err(msg) = warning_measurement(packages.len()) {
-        eprintln!("xtask warnings: {msg}");
-        return 1;
-    }
-    if tuples.len() > WARNING_PIN {
+        println!(
+            "xtask warnings: {name}: {} distinct warnings across {} packages compiled",
+            tuples.len(),
+            packages.len()
+        );
+        total += tuples.len();
+        measured.push((name.to_string(), tuples.len()));
         for (loc, msg) in tuples.iter().take(20) {
-            eprintln!("xtask warnings: warning: {msg} at {loc}");
+            sample.push((name.to_string(), loc.clone(), msg.clone()));
+        }
+    }
+    let names: Vec<&str> = measured.iter().map(|(n, _)| n.as_str()).collect();
+    println!(
+        "xtask warnings: {total} distinct warnings across {} targets ({}), pinned at {WARNING_PIN}",
+        measured.len(),
+        names.join(", ")
+    );
+    if total > WARNING_PIN {
+        for (t, loc, msg) in sample.iter().take(20) {
+            eprintln!("xtask warnings: {t}: warning: {msg} at {loc}");
+        }
+        for (name, count) in &measured {
+            eprintln!("xtask warnings: {name}: {count}");
         }
         eprintln!(
-            "xtask warnings: {} warnings against a pin of {WARNING_PIN}; the count may only go down",
-            tuples.len()
+            "xtask warnings: {total} warnings against a pin of {WARNING_PIN}; the count may only go down"
         );
         return 1;
     }
