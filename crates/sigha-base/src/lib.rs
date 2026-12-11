@@ -26,3 +26,6 @@ pub mod text_face;
 pub mod json;
 pub use refusal::{Error, Level};
 pub use text_face::GlyphOutlines;
+
+#[doc(hidden)]
+pub mod test_paths;

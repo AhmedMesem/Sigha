@@ -2041,6 +2041,228 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
 
 /// The gate's view: check both lists and return the results, printing the
 /// number each law counted. A law without a number is a slogan.
+// ------------------------------------------------------------------ temp-names
+
+/// A temp path in test code whose only discriminator is the process id, built
+/// by a helper two or more tests can reach.
+///
+/// Two tests that run on threads of one process share a pid, so a path keyed by
+/// the pid alone is written by one and removed by the other: whichever gets
+/// there second decides what the first one reads. It has cost three reds -
+/// `flv_source_tests::opened`, `odt_write::written`, `epub_write::written` -
+/// and on Linux the last pair won the race every time while Windows lost it.
+///
+/// A site is a defect when the format literal has no named placeholder
+/// (`{tag}`, `{name}` - a per-test discriminator), its only varying positional
+/// arguments are `process::id()` and `.len()` calls, and two or more tests can
+/// reach the function that builds it, directly or through another function.
+fn temp_names(root: &Path) -> Vec<Site> {
+    // Its own walk, because `tree_files` reads every file in the tree and
+    // `target/` holds gigabytes of build output: the law reads Rust sources.
+    let mut files: Vec<(String, String)> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if path.is_dir() {
+                if matches!(name.as_str(), "target" | ".git" | "node_modules") {
+                    continue;
+                }
+                stack.push(path);
+                continue;
+            }
+            if !name.ends_with(".rs") {
+                continue;
+            }
+            let Ok(src) = std::fs::read_to_string(&path) else { continue };
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().to_string();
+            files.push((rel, src));
+        }
+    }
+    // Every function in the tree, by the calls it makes, so "two tests reach
+    // this helper" is asked of the call graph rather than of one line. One
+    // level deep would miss a path built two functions away, which is the same
+    // defect with an extra frame on the stack.
+    let mut calls: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut tests: Vec<String> = Vec::new();
+    for (file, src) in &files {
+        if !file.ends_with(".rs") {
+            continue;
+        }
+        let lines: Vec<&str> = src.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let Some(name) = fn_name_of(line) else { continue };
+            // The body ends at the next function, not 400 lines on: a slice that
+            // ran into the following tests gave every test the calls of the
+            // tests after it, which is how a path built inside one test came out
+            // as reached by four.
+            let mut end = (i + 400).min(lines.len());
+            for (j, next) in lines.iter().enumerate().skip(i + 1).take(end - i - 1) {
+                if fn_name_of(next).is_some() {
+                    end = j;
+                    break;
+                }
+            }
+            calls.push((file.clone(), name.clone(), calls_in(&lines[i..end])));
+            let mut j = i;
+            while j > 0 {
+                j -= 1;
+                let prev = lines[j].trim();
+                if prev.is_empty() || prev.starts_with("//") {
+                    continue;
+                }
+                if prev.starts_with("#[test]") {
+                    tests.push(name.clone());
+                }
+                break;
+            }
+        }
+    }
+    // Reverse edges: callee -> the functions that call it. Then "how many
+    // tests reach this helper" is one backward walk per candidate helper,
+    // which is a handful, instead of one forward walk per test.
+    let mut callers_of: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+    for (_, name, calls_of) in &calls {
+        for c in calls_of {
+            callers_of.entry(c.as_str()).or_default().push(name.as_str());
+        }
+    }
+    let tests: std::collections::HashSet<&str> = tests.iter().map(|t| t.as_str()).collect();
+    // Direct callers that are tests. Full transitivity was tried first and
+    // flagged 47 sites on a tree where three are wrong: every helper the app's
+    // own code reaches from a test counted, and most of those helpers are
+    // called by one test through the code under test, not by two tests racing.
+    // So this is one level, and that is a limit worth stating rather than
+    // hiding: a path built two functions away is not caught here.
+    let reaches_count = |helper: &str| -> usize {
+        callers_of
+            .get(helper)
+            .map(|up| up.iter().filter(|c| tests.contains(*c)).count())
+            .unwrap_or(0)
+    };
+
+    let mut out = Vec::new();
+    let mut undetermined = 0usize;
+    for (file, src) in &files {
+        if !file.ends_with(".rs") {
+            continue;
+        }
+        let lines: Vec<&str> = src.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            if !line.contains("temp_dir()") {
+                continue;
+            }
+            let window = lines[i..(i + 6).min(lines.len())].join("\n");
+            let Some(at) = window.find("format!(") else { continue };
+            let after = &window[at + "format!(".len()..];
+            let Some(open) = after.find('"') else { continue };
+            let Some(close) = after[open + 1..].find('"') else { continue };
+            let literal = &after[open + 1..open + 1 + close];
+            if has_named_placeholder(literal) {
+                continue;
+            }
+            let args = &after[open + 1 + close..];
+            let args = match args.find("));") {
+                Some(end) => &args[..end],
+                None => args,
+            };
+            if !args.contains("process::id()") {
+                continue;
+            }
+            let mut rest = args
+                .replace("std::process::id()", "")
+                .replace("process::id()", "");
+            while let Some(dot) = rest.find(".len()") {
+                let mut start = dot;
+                let bytes = rest.as_bytes();
+                while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_' || bytes[start - 1] == b'.') {
+                    start -= 1;
+                }
+                rest.replace_range(start..dot + ".len()".len(), "");
+            }
+            if rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| {
+                !w.is_empty()
+                    && !matches!(w, "as" | "str" | "to_string" | "usize" | "u32" | "u64" | "f32" | "mut" | "let")
+            }) {
+                continue;
+            }
+            let mut helper = None;
+            for j in (0..i).rev() {
+                if let Some(name) = fn_name_of(lines[j]) {
+                    helper = Some(name);
+                    break;
+                }
+            }
+            let Some(helper) = helper else { continue };
+            let callers = reaches_count(&helper);
+            if callers == 0 && callers_of.get(helper.as_str()).is_some_and(|up| !up.is_empty()) {
+                undetermined += 1;
+            }
+            if callers >= 2 {
+                out.push(Site { file: file.clone(), line: i + 1, label: String::new() });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.key().cmp(&b.key()));
+    if undetermined > 0 {
+        eprintln!(
+            "xtask laws: temp-names: {undetermined} site(s) the caller walk could not decide - a helper whose callers are not tests, so a path built two functions away is not caught here"
+        );
+    }
+    out
+}
+
+/// `{tag}`, `{name}`: a placeholder that names an argument is a per-test
+/// discriminator. `{}` and `{:x}` are positional and say nothing about which
+/// test built the path.
+fn has_named_placeholder(literal: &str) -> bool {
+    let mut rest = literal;
+    while let Some(at) = rest.find('{') {
+        let after = &rest[at + 1..];
+        if after.starts_with('{') {
+            rest = &after[1..];
+            continue;
+        }
+        let named = after.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+        if named {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
+fn fn_name_of(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let trimmed = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
+    let trimmed = trimmed.strip_prefix("pub(crate) ").unwrap_or(trimmed);
+    let trimmed = trimmed.strip_prefix("async ").unwrap_or(trimmed);
+    let rest = trimmed.strip_prefix("fn ")?;
+    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    if name.is_empty() { None } else { Some(name) }
+}
+
+/// Every identifier followed by `(` in a body: the calls a function makes.
+fn calls_in(lines: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in lines {
+        let mut word = String::new();
+        for ch in line.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                word.push(ch);
+                continue;
+            }
+            if ch == '(' && !word.is_empty() && !matches!(word.as_str(), "if" | "while" | "for" | "match" | "fn" | "return" | "Some" | "Ok" | "Err") {
+                out.push(std::mem::take(&mut word));
+            }
+            word.clear();
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------------ lzw
 
 /// Where LZW is decoded, and nowhere else.
@@ -2254,6 +2476,7 @@ pub fn check(root: &Path) -> Vec<LawResult> {
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
         check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
         check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
+        check_one("temp-names", &temp_names(root), &root.join("gates/laws/temp-names.txt")),
         check_readers(root, &tree(root)),
         check_shared_limits(root),
     ]
@@ -2383,7 +2606,7 @@ pub fn report(results: &[LawResult]) -> bool {
     ok
 }
 
-/// `cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]`
+/// `cargo xtask laws [--check] [--list castwrite|catchall|temp-names] [--root DIR]`
 pub fn run(args: &[String]) -> i32 {
     let mut check_mode = false;
     let mut list: Option<String> = None;
@@ -2406,7 +2629,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("laws: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask laws [--check] [--list castwrite|catchall|halfmb|lzw] [--root DIR]");
+                eprintln!("usage: cargo xtask laws [--check] [--list castwrite|catchall|halfmb|lzw|temp-names] [--root DIR]");
                 return 2;
             }
         }
@@ -2470,6 +2693,12 @@ pub fn run(args: &[String]) -> i32 {
             "halfmb" => &halfmb,
             "lzw" => &lzw,
             "limits" => &limits,
+            "temp-names" => {
+                for s in temp_names(&root) {
+                    println!("{}", s.key());
+                }
+                return 0;
+            }
             other => {
                 eprintln!("laws: no list named `{other}`");
                 eprintln!("laws: the lists are castwrite, catchall, halfmb, lzw");

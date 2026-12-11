@@ -1,0 +1,16 @@
+# A temp path in test code whose only discriminator is the process id, built by a
+# helper two or more tests can reach: two tests on threads of one process share a
+# pid, so one writes the path and the other removes it.
+#
+# A row here is a site that is fine anyway, and the row has to say why. An
+# exemption in this file means "a pid-only temp path is correct here", which is a
+# claim somebody should be able to defend.
+#
+# Row: file:line, then the text of the line the row was written for (the second
+# column is what catches a row that survives an edit above it and points at a
+# different statement).
+#
+# src/util.rs:747 is the shared per-process scratch DIRECTORY, not a file inside
+# it: it is created with create_dir_all and every test that wants a file joins its
+# own name onto it, so two tests share the directory and never the path.
+src/util.rs:747	let p = std::env::temp_dir().join(format!("fileconv-{}", std::process::id()));
