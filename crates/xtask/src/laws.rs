@@ -2173,10 +2173,25 @@ pub fn check(root: &Path) -> Vec<LawResult> {
 pub fn report(results: &[LawResult]) -> bool {
     let mut ok = true;
     for r in results {
-        println!(
-            "xtask laws: {}: {} sites checked, {} not in the list, {} dead entries",
-            r.name, r.checked, r.new.len(), r.dead.len()
-        );
+        // `new` is a list of sites the law's file does not hold, in every law
+        // but one. `limits-shared` counts consts rather than sites, and its
+        // `new` carries the sentences that say what is wrong with the count, so
+        // the site wording printed its length as "not in the list" - a count of
+        // something that law does not have, printed beside the sentence that
+        // already says it. That law says what it counted and what it found.
+        if r.name == "limits-shared" {
+            println!(
+                "xtask laws: limits-shared: {} consts grouped, {} problems, {} dead entries",
+                r.checked,
+                r.new.len(),
+                r.dead.len()
+            );
+        } else {
+            println!(
+                "xtask laws: {}: {} sites checked, {} not in the list, {} dead entries",
+                r.name, r.checked, r.new.len(), r.dead.len()
+            );
+        }
         if r.unrecorded > 0 {
             println!(
                 "xtask laws: {}: {} rows with no status recorded (nobody has examined them)",
