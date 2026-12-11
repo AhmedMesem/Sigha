@@ -203,7 +203,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `4432c76 (2026-12-11)`: 16 of the 34
+- It does not say a proved cell is checked. Measured on `9d845542bf703e41`: 16 of the 34
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 7 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on
