@@ -2,26 +2,27 @@
 
 The question: which output paths can tell a person that something was lost, and
 which cannot. Read from the convert arms in `src/lib.rs` (the `match (ik, ok)`
-block, :968-1975), the modules they call, and the channel code they feed. Every
-line number is at `b4e4100` on `lane/laws-limits`.
+block in `convert_file`), the modules they call, and the channel code they feed.
+A place is named by the item that lives there, not by a line: a line number is
+true for one commit and reads as true for ever after.
 
 ## The channels that exist
 
-1. **Route losses, before anything runs.** `routes(ik, ok)` in `src/lib.rs:334`
+1. **Route losses, before anything runs.** `routes(ik, ok)` in `src/lib.rs`
    names what a route costs (`LossKind`: Reencoded, PaletteLimited, TextOnly,
    RecognisedText, GeometryOnly, OneFrame, SoundOnly, Rasterised,
-   StructureRebuilt). Shown in the app (`crates/lawha/src/demo.rs:3012`,
-   `:3045`). This is a promise about the route, not a report about the file.
+   StructureRebuilt). Shown in the app, in the route rows `crates/lawha/src/demo.rs`
+   builds. This is a promise about the route, not a report about the file.
 2. **`Warning`, one English sentence per event.** `crates/sigha-formats/src/warn.rs`:
    the variant carries the kind and the counts, and `Warning::text` builds the
    sentence from them. English only. The interface's own strings, in every language
    `Lang` lists, are in `crates/lawha/src/strings.rs`.
-3. **A per-page note.** `drawn_note` in `src/pdf_read.rs:100` joins free-text
+3. **A per-page note.** `drawn_note` in `src/pdf_read.rs` joins free-text
    facts about one rendered page. English only.
-4. **A note on the result line.** `Written::line` (`src/imgconv.rs:148`),
-   `video::to_gif` (`src/video.rs:316-340`), `mesh_report` panels.
+4. **A note on the result line.** `Written::line` (`src/imgconv.rs`),
+   `video::to_gif` (`src/video.rs`), `mesh_report` panels.
 5. **A repair note.** `RepairNote` when a damaged archive was repaired into a
-   copy (`src/lib.rs:1885`).
+   copy (`src/lib.rs`).
 
 ## The paths
 
@@ -29,13 +30,13 @@ line number is at `b4e4100` on `lane/laws-limits`.
 | --- | --- | --- |
 | pdf → txt / md / html | `Warning` (12 variants reachable) + repair note | damaged streams and over-limit streams with counts, guessed text, glyphs the file declares empty, a substituted face, dropped header/footer lines, dropped comments, missing pictures |
 | pdf → png / jpg, pdf → dir | per-page note (3 facts) + `PictureDropped`, `TextDropped` | "image not drawn: N (reason)", "text not drawn: N (reason)", "no /MediaBox". **A dropped content stream is not one of the facts**; see below |
-| image → png / jpg / bmp / tiff / webp / gif | notes with numbers + `ImageIncomplete` | "transparent areas became white: N pixel(s)", ICC dropped, EXIF dropped or too large, 16-bit narrowed to 8, extra TIFF pages dropped (`src/imgconv.rs:233-256`, `:148`) |
+| image → png / jpg / bmp / tiff / webp / gif | notes with numbers + `ImageIncomplete` | "transparent areas became white: N pixel(s)", ICC dropped, EXIF dropped or too large, 16-bit narrowed to 8, extra TIFF pages dropped (`src/imgconv.rs`) |
 | image → txt / md / html (OCR) | note on the line | the engine and the page count, or "qari returned no text". No confidence, no per-page failure |
-| video → gif | notes on the line | real fps against the fps asked for, the scale and the filter used, the encoder choice (`src/video.rs:316-340`) |
+| video → gif | notes on the line | real fps against the fps asked for, the scale and the filter used, the encoder choice (`src/video.rs`) |
 | video → dir, video → image | notes from the run (`Frames::Ours { notes }`) | the frames that failed, per run |
 | video → video | note on the line | which engine ran (`Did::Ours` or `TOOL_RAN: why`). Nothing about what changed in resolution, fps or bitrate |
-| audio → audio, video → audio | **none** | the line is `in -> out` (`src/audio_out.rs:68`). The AAC encoder picks 128 kbit/s for stereo and 96 for mono (`crates/sigha-codecs/src/media/audio/mod.rs:986`) and nobody says so |
-| mesh → stl / obj / gltf / glb | `mesh_report` panels | losses, assumptions, and the things the format cannot announce, per side (`src/mesh_report.rs:139-160`) |
+| audio → audio, video → audio | **none** | the line is `in -> out` (`src/audio_out.rs`). The AAC encoder picks 128 kbit/s for stereo and 96 for mono (`crates/sigha-codecs/src/media/audio/mod.rs`) and nobody says so |
+| mesh → stl / obj / gltf / glb | `mesh_report` panels | losses, assumptions, and the things the format cannot announce, per side (`src/mesh_report.rs`) |
 | pdf → xlsx | notes on the line + route losses | what the grid kept, and the route's declared TextOnly and StructureRebuilt |
 | docx / odt / pdf / epub / rtf → document, pdf, md, html, txt | `Warning` + typed losses + repair note | the whole vocabulary of `warn.rs`, including alt-chunks, nested tables, flattened cell paragraphs, dropped pictures and dropped header/footer |
 
@@ -49,7 +50,7 @@ file was written.
 ## The measured gaps
 
 **Rendering a page: 12 of 20 counters cannot be reported.** `pdf_raster::Stats`
-(`src/pdf_raster.rs:98`) counts 20 things. Twelve of those names appear nowhere
+(`src/pdf_raster.rs`) counts 20 things. Twelve of those names appear nowhere
 outside `pdf_raster.rs`, so nothing can read them and no note can mention them:
 
     annotation_streams, annotation_streams_refused, annotation_refs_refused,
@@ -63,12 +64,12 @@ as a clean page.
 
 **A content stream that fails to decode is counted and not read.** The page
 reader catches the decode error and counts it in `Pdf::streams_lost`
-(`crates/sigha-formats/src/pdf.rs:1354`, `:1371`). The counter is read in
-`pdf_text.rs` (`:198`) and becomes `Warning::StreamsDamaged` on the text path.
-The render path never reads it: `src/lib.rs:1085-1094` and `:1322-1331` collect
-only `o.pictures`, `o.text` and `o.note`, and `drawn_note` has no access to the
-counter. A form XObject that fails is dropped by `is_ok()` in
-`src/pdf_raster.rs:2811`, with its reason thrown away.
+(`crates/sigha-formats/src/pdf.rs`). The counter is read in
+`pdf_text.rs` and becomes `Warning::StreamsDamaged` on the text path.
+The render path never reads it: the two arms of the render match in `src/lib.rs`
+collect only `o.pictures`, `o.text` and `o.note`, and `drawn_note` has no access
+to the counter. A form XObject that fails is dropped by `is_ok()` in
+`src/pdf_raster.rs`, with its reason thrown away.
 
 **The PDF reader's own counters.** `Pdf` carries 8 counters. `adler_bad` and
 `unfiltered_flate` appear nowhere outside `pdf.rs`, so no path can report them.
@@ -83,7 +84,7 @@ paths and nothing else, and `crates/sigha-codecs` produces no `Warning`.
 - Whether our own video encoder changes resolution or frame rate on transcode
   (`transcode_ours`), and what it would say if it did.
 - Whether `convert_file_range` resamples: it writes at the source's rate
-  (`mod.rs:989`), so today it does not, and the bitrate choice is the only
+  (`mod.rs`), so today it does not, and the bitrate choice is the only
   silent cost.
 - OCR: whether a page that failed to read is distinguishable from a page with no
   text.
@@ -103,8 +104,8 @@ only for this one.
 
 **1. A cut longer than the clip is truncated in silence.** `transcode_ours`
 computes how much of the requested window the clip cannot cover
-(`cut.short_by`, `src/video.rs:1102-1105`) and prints it only when
-`SIGHA_TRANSCODE_VERBOSE` is set (`:1111-1117`). Without that variable a person
+(`cut.short_by` in `transcode_ours`, `src/video.rs`) and prints it only when
+`SIGHA_TRANSCODE_VERBOSE` is set. Without that variable a person
 asks for ten seconds, gets seven, and the result line says nothing. This is lost
 content, not missing prose: the decision is whether to refuse the longer window
 or to cut and say so in words. It is not a warning to add quietly.
@@ -112,7 +113,7 @@ or to cut and say so in words. It is not a warning to add quietly.
 **2. The output frame rate is invented, not carried.** `transcode_ours` sets the
 output rate from the gap between the first two frames,
 `1 / (times[1] - times[0])` rounded, and 30 when there is no second frame
-(`src/video.rs:1093-1097`). A variable-rate source therefore leaves as a
+(`src/video.rs`). A variable-rate source therefore leaves as a
 constant-rate file at a number the source never had, and the result line does
 not say it. The number has to appear in the line, and it has to say it was
 derived, because a derived number presented as a measured one is the failure
@@ -123,7 +124,7 @@ one: it looks like a measurement, so a sentence built on it describes nothing.
 
 | field | what it holds | written where | read where | rule |
 | --- | --- | --- | --- | --- |
-| `OcrOut::mean_conf` (`src/ocr.rs:59`) | `0.0`, always | `src/qari.rs:132`, `:161` | nowhere | no confidence sentence until a real number exists |
+| `OcrOut::mean_conf` (`src/ocr.rs`) | `0.0`, always | `src/qari.rs` | nowhere | no confidence sentence until a real number exists |
 
 A sentence about a number that is always zero describes nothing, which is the
 same fault as a count that describes a different thing.
@@ -162,7 +163,7 @@ with a count), which touches the enum, its key, its English sentence, the
 `from_text` round trip, the round-trip test and the key gate.
 
 **T2. Four bytes decide that a file is an H.264 stream.** `annex_b_unit` in
-`src/sniff.rs:245` reads the first NAL unit header and nothing else, so any file
+`src/sniff.rs` reads the first NAL unit header and nothing else, so any file
 that starts `00 00 01` followed by a byte in 1..=23 is named "H.264 elementary
 stream" and sent to the video path. The comment on `is_h264_unit` already says
 naming a stream from one unit is "a hint, not a proof". A text file whose first
