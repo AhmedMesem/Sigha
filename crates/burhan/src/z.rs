@@ -14,7 +14,10 @@
 //! `(a + f) + d` and `(e + b) + d` out of the two premises, and cancellation
 //! drops the `d`.
 
-use crate::kernel::{add_congr, imp_elim, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
+use crate::kernel::{
+    add_congr, assume, imp_elim, imp_intro, lit_ne, refl, sym, z_elim, z_intro, zero_add_ax, Error,
+    Expr, Prop, Thm,
+};
 use crate::peano;
 
 /// The four terms of an integer equality.
@@ -37,6 +40,24 @@ pub fn z_sym(t: &Thm) -> Result<Thm, Error> {
     let eq = z_elim(t)?; // a + d = c + b
     let eq = sym(&eq)?; // c + b = a + d
     z_intro(&c, &d, &a, &b, &eq)
+}
+
+/// `ZEq(1, 2, 0, 0)  |-  False`: the integer `1 - 2` is not the integer `0 - 0`.
+///
+/// The two integers differ in what `ZEq` says they mean: `1 + 0 = 0 + 2`. `+`'s
+/// zero clause gives `1 = 2` from that, and `lit_ne` refuses it, so the pair
+/// `(1, 2)` is not the integer `(0, 0)`. No axiom beyond the two the kernel
+/// already lists, and no induction.
+pub fn z_distinct() -> Result<Thm, Error> {
+    let (one, two, zero) = (Expr::lit(1), Expr::lit(2), Expr::lit(0));
+    let hyp = Prop::ZEq(one.clone(), two.clone(), zero.clone(), zero.clone());
+    let h = assume(hyp.clone())?;
+    let eq = z_elim(&h)?; // 1 + 0 = 0 + 2
+    let left = peano::add_zero_at(&one)?; // 1 + 0 = 1
+    let right = zero_add_ax(&two)?; // 0 + 2 = 2
+    let same = peano::chain(&[sym(&left)?, eq, right])?; // 1 = 2
+    let no = lit_ne(&same)?; // False
+    imp_intro(&hyp, &no)
 }
 
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give

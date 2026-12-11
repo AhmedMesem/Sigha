@@ -569,3 +569,21 @@ fn a_length_with_a_stated_bound_is_written_whole() {
         "the record's length is no longer written as a u16"
     );
 }
+
+/// Two different integers are different: `(1, 2)` is not the integer `(0, 0)`.
+/// `ZEq` says the pair means `1 + 0 = 0 + 2`, which is `1 = 2`, and `lit_ne`
+/// refuses it.
+#[test]
+fn two_different_integers_are_different() {
+    use burhan::kernel::*;
+    let t = burhan::z::z_distinct().expect("the kernel accepts every step");
+    let hyp = Prop::ZEq(
+        Expr::lit(1), Expr::lit(2), Expr::lit(0), Expr::lit(0),
+    );
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(Box::new(hyp), Box::new(Prop::False)),
+        "the claim is: (1, 2) = (0, 0) -> False"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+}
