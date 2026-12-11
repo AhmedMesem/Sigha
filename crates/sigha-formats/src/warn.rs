@@ -519,9 +519,12 @@ mod key_tests {
                 key.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
                 "a key is not lower_snake: {key}"
             );
-            if let Some(other) = seen.insert(key, format!("{w:?}")) {
-                panic!("two kinds share the key {key}: {other} and {w:?}");
-            }
+            let previous = seen.insert(key, format!("{w:?}"));
+            assert!(
+                previous.is_none(),
+                "two kinds share the key {key}: {} and {w:?}",
+                previous.unwrap_or_default()
+            );
         }
         assert_eq!(seen.len(), 24, "the samples and the keys disagree on how many kinds there are");
     }
