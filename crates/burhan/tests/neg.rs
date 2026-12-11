@@ -138,7 +138,8 @@ fn stating_a_negation_without_false_is_refused() {
 
 /// The trusted base grew by exactly the two rules this rung needed, and both are
 /// named here so the count cannot move quietly: `succ_ne_zero` is arithmetic,
-/// `false_elim` is logic.
+/// `false_elim` is logic. The count is 30 on this branch because the disjunction,
+/// conjunction, existential and numerals lanes were stacked on top of it.
 #[test]
 fn the_trusted_base_grew_by_the_two_rules_of_false() {
     assert_eq!(peano::TRUSTED.len(), 30);
