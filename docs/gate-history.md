@@ -46,14 +46,23 @@ code written above a test module. Found when moving a test module to the end of
 `pixels.rs` made a comparison in `check_pixels` appear as new. `without_test_items`
 blanks the test items and keeps the rest of the file.
 
-## `cargo xtask clippy-sites` reads a log, it does not measure
+## `cargo xtask clippy-sites` used to read a log instead of measuring
 
-`clippy-sites` parses a recorded gate log (`target/xtask-gates.log` by default, or
-`--log FILE`) and counts the sites in it. It does not run clippy. A count asked
+`clippy-sites` parsed a recorded gate log (`target/xtask-gates.log`, or
+`--log FILE`) and counted the sites in it, without running clippy. A count asked
 for from a tree that had moved on came back as the number from the old log, and
-read like a measurement of the current tree. The measurement is
+read like a measurement of the current tree.
+
+It measures now. With no `--log` and no `--exclude` it runs
 `cargo clippy --offline --workspace --all-targets --message-format=json -- --cap-lints warn`
-in a cold target directory, counted by distinct file and line.
+itself, counts distinct file and line, and compares the total to `CLIPPY_PIN` in
+both directions: above the pin is a site nobody wrote down, below it is a pin
+that stayed while the tree moved. `--log` still counts a captured run, and is
+not compared to the pin because it is a count of something other than the tree.
+
+What is still missing is a refusal when the target directory is warm: clippy
+reuses the cached units and the count is then of the units it re-ran. That is
+PR #129, and this paragraph describes the tree after it.
 
 ## A clippy patch that removes a cast un-emits a real site
 
