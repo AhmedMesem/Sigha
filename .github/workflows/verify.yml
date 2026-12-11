@@ -233,7 +233,11 @@ jobs:
           cargo xtask sweeps
           cargo xtask harness-checks
           cargo xtask warnings
-          cargo xtask memory-graph --check
+          # memory-graph --check compares the diagram in MEMORY.md against the
+          # edge list. This repository has never had a MEMORY.md (1327 commits,
+          # none of them touching it), so the step verified nothing on every run
+          # and is gone. The command now fails when the file is missing, so the
+          # day a MEMORY.md lands, this line comes back with it.
           cargo xtask git-identity --trailers --range "${TRAILERS_RANGE}"
 
       # The generated tables left git on 12 December. `.github/LANES.md`,
