@@ -230,6 +230,7 @@ impl Defs {
                 Box::new(self.expand_prop(q)?),
             ),
             Prop::All(x, body) => Prop::All(x.clone(), Box::new(self.expand_prop(body)?)),
+            Prop::Exists(x, body) => Prop::Exists(x.clone(), Box::new(self.expand_prop(body)?)),
         })
     }
 

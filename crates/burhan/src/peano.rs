@@ -49,7 +49,8 @@ pub const TRUSTED: &[&str] = &[
     "and_elim_left:  p and q  |-  p",
     "and_elim_right: p and q  |-  q",
     "false_elim:   False  |-  p   (ex falso, for any p)",
-];
+    "exists_intro: p[x := t]  |-  exists x. p   (t is the witness, and the rule that states it is the one that knows it)",
+    "exists_elim:  exists x. p and q under p[x := fresh]  |-  q   (fresh occurs in neither q nor another hypothesis)",];
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
 pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
     let mut it = steps.iter();
@@ -431,6 +432,7 @@ pub fn show(p: &Prop) -> String {
         Prop::And(p, q) => format!("({} and {})", show(p), show(q)),
         Prop::False => "false".to_string(),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
+        Prop::Exists(x, body) => format!("exists {}. {}", x, show(body)),
         Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }
 }

@@ -105,6 +105,15 @@ pub enum Prop {
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
+    /// `Exists(x, p)` binds `x` in `p`: some term for `x` makes `p` true, and
+    /// which term it is stays inside the proof.
+    ///
+    /// `exists_intro` takes the witness, so the rule that states an existential
+    /// is the one that knows it. `exists_elim` opens one by assuming the body at
+    /// a variable of its own, and refuses when that variable escapes into the
+    /// goal or into another hypothesis: the eigenvariable condition is the whole
+    /// of what keeps the elimination from pretending it knows the witness.
+    Exists(String, Box<Prop>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -153,6 +162,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::And(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::False => false,
         Prop::All(_, body) => names_definition_in(body),
+        Prop::Exists(_, body) => names_definition_in(body),
     }
 }
 /// The one place a theorem is made, and the one place a definition name is kept
@@ -461,8 +471,52 @@ pub fn false_elim(t: &Thm, p: &Prop) -> Result<Thm, Error> {
 pub fn succ_ne_zero(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::Eq(Expr::Succ(_), Expr::Lit(0)) => mk(t.hyps.clone(), Prop::False),
-        _ => Err(Error::Shape("succ_ne_zero needs S(a) = 0")),    }
+        _ => Err(Error::Shape("succ_ne_zero needs S(a) = 0"))
+    }
 }
+
+/// `p[x := t]`  |-  `exists x. p`, with `t` the witness.
+///
+/// The premise has to be the body at the witness: a theorem about something else
+/// is not a witness for this existential, and the rule that states an existential
+/// is the one that knows which term made it true.
+pub fn exists_intro(p: &Prop, name: &str, witness: &Expr, t: &Thm) -> Result<Thm, Error> {
+    let expected = subst(p, name, witness)?;
+    if *t.concl() != expected {
+        return Err(Error::Mismatch(
+            "exists_intro: the premise is not the body at the witness",
+        ));
+    }
+    mk(t.hyps.clone(), Prop::Exists(name.to_string(), Box::new(p.clone())))
+}
+
+/// `exists x. p` and a proof of `q` under `p[x := fresh]`  |-  `q`.
+///
+/// `fresh` has to be fresh: if it occurs in `q` the conclusion would be about the
+/// invented variable rather than about the existential, and if it occurs in
+/// another hypothesis the branch was not working under the existential alone.
+/// Both refusals are what make the elimination sound, and both are checked.
+pub fn exists_elim(t: &Thm, fresh: &str, branch: &Thm) -> Result<Thm, Error> {
+    let (name, body) = match t.concl() {
+        Prop::Exists(name, body) => (name, body),
+        _ => return Err(Error::Shape("exists_elim needs an existential")),
+    };
+    let assumed = subst(body, name, &Expr::var(fresh))?;
+    if !branch.hyps().contains(&assumed) {
+        return Err(Error::Mismatch(
+            "exists_elim: the branch does not assume the body at the fresh name",
+        ));
+    }
+    if mentions(branch.concl(), fresh) {
+        return Err(Error::Mismatch("exists_elim: the fresh name occurs in the goal"));
+    }
+    let rest: Vec<Prop> = branch.hyps().iter().filter(|h| **h != assumed).cloned().collect();
+    if rest.iter().any(|h| mentions(h, fresh)) {
+        return Err(Error::Mismatch(
+            "exists_elim: the fresh name occurs in another hypothesis",
+        ));
+    }
+    mk(merge(t.hyps(), &rest), branch.concl().clone())}
 
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
@@ -548,6 +602,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::And(p, q) => mentions(p, name) || mentions(q, name),
         Prop::False => false,
         Prop::All(x, body) => x != name && mentions(body, name),
+        Prop::Exists(x, body) => x != name && mentions(body, name),
     }
 }
 fn mentions_expr(e: &Expr, name: &str) -> bool {
@@ -631,6 +686,15 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
                 return Err(Error::Shape("subst: the term would be captured by a binder"));
             }
             Ok(Prop::All(x.clone(), Box::new(subst(body, name, with)?)))
+        }
+        Prop::Exists(x, body) => {
+            if x == name {
+                return Err(Error::Shape("subst: the binder shadows the variable being replaced"));
+            }
+            if mentions_expr(with, x) {
+                return Err(Error::Shape("subst: the term would be captured by a binder"));
+            }
+            Ok(Prop::Exists(x.clone(), Box::new(subst(body, name, with)?)))
         }
     }
 }
