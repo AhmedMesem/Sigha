@@ -521,7 +521,7 @@ fn text_region(p: &TextParams, ar: &mut Arith, tc: &mut TextCtx, gr_cx: &mut [u8
                     let rdy = tc.iardy.decode(ar)?;
                     let nw = sym.w as i32 + rdw;
                     let nh = sym.h as i32 + rdh;
-                    if nw < 0 || nh < 0 || nw > 65535 || nh > 65535 || nw * nh > 1 << 26 {
+                    if !refine_fits(nw as i64, nh as i64) {
                         return None;
                     }
                     let rp = RefineParams {
@@ -855,6 +855,18 @@ pub fn decode_file(data: &[u8]) -> Option<Bitmap> {
 
 fn huff_guard(syms: usize, instances: u32) -> bool {
     syms > 65536 || instances > 262144
+}
+
+/// Whether a refined region of `nw` x `nh` is small enough to build.
+///
+/// The product is taken in `u64`. Both sides can be 65535, and 65535 * 65535 is
+/// 4,294,836,225, which is past `i32::MAX`: the same comparison written in `i32`
+/// wraps to a negative number and lets the region through, and the bitmap it
+/// then builds is `nw * nh` bytes.
+fn refine_fits(nw: i64, nh: i64) -> bool {
+    let inside = nw >= 0 && nh >= 0 && nw <= 65535 && nh <= 65535;
+    let area = if inside { (nw as u64) * (nh as u64) } else { u64::MAX };
+    inside && area <= 1 << 26
 }
 
 fn dbg() -> bool {
@@ -1454,7 +1466,7 @@ fn text_region_huff(p: &TextParams, b: &mut Bits, t: &TrTabs) -> Option<Bitmap> 
                     let mut bmsize = hval(b, &t.rsize)?;
                     let nw = sym.w as i64 + rdw;
                     let nh = sym.h as i64 + rdh;
-                    if nw < 0 || nh < 0 || nw > 65535 || nh > 65535 || nw * nh > 1 << 26 {
+                    if !refine_fits(nw, nh) {
                         return None;
                     }
                     if bmsize == 0 {
@@ -1712,6 +1724,23 @@ fn symbol_dict_huff(data: &[u8], input: &[&Bitmap], t: &SdTabs) -> Option<SymDic
 #[cfg(test)]
 mod jbig2_fixture {
     use super::*;
+
+    /// A refined region of 65535 by 65535 is refused before anything is built.
+    ///
+    /// `nw` and `nh` are the symbol's size plus a delta the stream carries, so a
+    /// small symbol and a large delta reach the top of the range: both sides can
+    /// be 65535, and the product is 4,294,836,225. The guard read it in `i32`,
+    /// where that product wraps to a negative number and passes, and the bitmap
+    /// it then built is `nw * nh` bytes.
+    #[test]
+    fn a_refined_region_of_65535_by_65535_is_refused() {
+        assert!(!refine_fits(65535, 65535), "65535 x 65535 is 4,294,836,225 pixels");
+        assert!(!refine_fits(65535, 46341), "46341 x 65535 is past 2^31 and past 2^26");
+        assert!(refine_fits(8192, 8192), "8192 x 8192 is exactly 2^26, which the guard allows");
+        assert!(!refine_fits(8192, 8193), "one row past 2^26 is refused");
+        assert!(!refine_fits(-1, 10), "a negative side is refused");
+        assert!(!refine_fits(65536, 1), "a side past 65535 is refused");
+    }
 
     fn segment(number: u32, kind: u8, page: u8, data: &[u8]) -> Vec<u8> {
         let mut s = Vec::new();
