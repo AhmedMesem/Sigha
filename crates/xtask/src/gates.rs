@@ -265,7 +265,7 @@ const DENIED_IN: &[&str] = &[
 const LINT_PINS: [(&str, &[&str], Option<usize>); 4] = [
     ("clippy::unwrap_used", DENIED_IN, Some(0)),
     ("clippy::expect_used", DENIED_IN, Some(6)),
-    ("clippy::panic", DENIED_IN, Some(5)),
+    ("clippy::panic", DENIED_IN, Some(0)),
     // `indexing_slicing` was 1, in `sigha-base/src/font_cache.rs`. That site is
     // gone with the reader it indexed, so the pin follows it down: the rule is
     // that a pin is lowered in the commit that removes the site, and a stale pin
