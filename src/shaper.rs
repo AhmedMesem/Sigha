@@ -428,10 +428,17 @@ impl<'f> Shaper<'f> {
             .collect())
     }
 
+    /// The shaped glyphs in drawing order: `(glyph id, advance, x offset, y
+    /// offset, the cluster's own text, the cluster's byte offset in `text`)`.
+    ///
+    /// The cluster offset is the last element because a caller that names a
+    /// cluster's text has to know which glyphs belong to the same cluster: one
+    /// Arabic letter is a body glyph plus its dots as separate zero-advance
+    /// glyphs here, and every one of them carries the letter's text.
     pub fn shape_positioned_text(
         &self,
         text: &str,
-    ) -> Result<Vec<(u16, i32, i32, i32, String)>, String> {
+    ) -> Result<Vec<(u16, i32, i32, i32, String, u32)>, String> {
         let (mut buf, effective_rtl) = self.shape_buffer(text)?;
         self.position(&mut buf, effective_rtl)?;
         if effective_rtl {
@@ -457,7 +464,7 @@ impl<'f> Shaper<'f> {
                     _ => char::from_u32(i.cp).map(|c| c.to_string()),
                 }
                 .unwrap_or_default();
-                (i.gid, i.x_advance, i.x_offset, i.y_offset, own)
+                (i.gid, i.x_advance, i.x_offset, i.y_offset, own, i.cluster)
             })
             .collect())
     }

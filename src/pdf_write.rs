@@ -21,6 +21,13 @@ struct Font {
     bbox: [f32; 4],
     cap: f32,
     used: BTreeMap<u16, (f32, String)>,
+    /// The glyphs that carry a cluster's text, which is what the ToUnicode map
+    /// may name. `used` holds every glyph the page draws, because the subset has
+    /// to carry every one of them; this holds only the ones that stand for a
+    /// character. An Arabic letter's dots are their own zero-advance glyphs in
+    /// this face, and naming the letter on the dots as well as on the body is
+    /// what made a reader that is not us read the word back doubled.
+    carriers: BTreeSet<u16>,
 }
 
 fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
@@ -50,6 +57,7 @@ fn load_font(bytes: Vec<u8>, origin: &str, fallback_name: &str) -> Res<Font> {
         parsed,
         layout: None,
         used: BTreeMap::new(),
+        carriers: BTreeSet::new(),
     })
 }
 
@@ -114,7 +122,7 @@ impl Fonts {
         }
     }
 
-    fn shape(&mut self, idx: usize, text: &str, size: f32, rtl: bool) -> Vec<(u16, f32, f32, f32)> {
+    fn shape(&mut self, idx: usize, text: &str, size: f32, rtl: bool) -> Vec<(u16, f32, f32, f32, String)> {
         let _prof = crate::prof::guard(crate::prof::SHAPE);
         if text.is_empty() {
             return Vec::new();
@@ -147,11 +155,44 @@ impl Fonts {
             }
         };
         let scale = size / font.units;
+        // One glyph per cluster names the cluster's text: the glyph that carries
+        // the pen, or the first glyph when the cluster has none. Every other
+        // glyph of that cluster is a component. A component that names the text
+        // too is a second copy of the same character to every reader but ours:
+        // this face sets an Arabic letter's dots as their own zero-advance
+        // glyphs, and naming the letter on the dots as well as on the body is
+        // what made poppler 22.02.0 read an exported word back as
+        // "الوظي فيف ةة" for الوظيفة while the page itself looked right.
+        let mut carrier: BTreeMap<u32, usize> = BTreeMap::new();
+        for (i, (_, adv, _, _, _, cluster)) in shaped.iter().enumerate() {
+            match carrier.get(cluster) {
+                None => {
+                    carrier.insert(*cluster, i);
+                }
+                Some(&held) => {
+                    if shaped[held].1 == 0 && *adv != 0 {
+                        carrier.insert(*cluster, i);
+                    }
+                }
+            }
+        }
         let mut res = Vec::with_capacity(shaped.len());
-        for (gid, adv, xo, yo, cluster_text) in shaped {
+        for (i, (gid, adv, xo, yo, cluster_text, cluster)) in shaped.iter().enumerate() {
+            font.used
+                .entry(*gid)
+                .or_insert((*adv as f32, cluster_text.clone()));
+            if carrier.get(cluster) == Some(&i) {
+                font.carriers.insert(*gid);
+            }
+        }
+        for (i, (gid, adv, xo, yo, cluster_text, cluster)) in shaped.into_iter().enumerate() {
             let adv_u = adv as f32;
-            font.used.entry(gid).or_insert((adv_u, cluster_text));
-            res.push((gid, adv_u * scale, xo as f32 * scale, yo as f32 * scale));
+            let actual = if carrier.get(&cluster) == Some(&i) {
+                cluster_text
+            } else {
+                String::new()
+            };
+            res.push((gid, adv_u * scale, xo as f32 * scale, yo as f32 * scale, actual));
         }
         res
     }
@@ -182,7 +223,7 @@ impl Fonts {
     fn run_width(&mut self, idx: usize, text: &str, size: f32, rtl: bool) -> f32 {
         self.shape(idx, text, size, rtl)
             .iter()
-            .map(|(_, adv, _, _)| *adv)
+            .map(|(_, adv, _, _, _)| *adv)
             .sum()
     }
 }
@@ -212,6 +253,13 @@ enum Op {
         size: f32,
         italic: bool,
         glyphs: Vec<(u16, f32, f32, f32)>,
+        /// The characters this glyph stands for, empty when the glyph is a
+        /// component of a cluster whose body glyph already carries them. Written
+        /// into the page as /ActualText, because a glyph id is not a function of
+        /// the character here: this face sets an Arabic letter as a skeleton plus
+        /// its dots, so the same skeleton glyph is the body of ت in one word and
+        /// of ي in the next, and no single ToUnicode entry can name both.
+        actual: String,
     },
     Line {
         x1: f32,
@@ -411,12 +459,13 @@ impl Pdf {
                 }
                 for (seg, arabic, seg_rtl) in segs {
                     let idx = fonts.pick(arabic, st.bold);
-                    for (gid, adv, xo, yo) in fonts.shape(idx, &seg, size, seg_rtl) {
+                    for (gid, adv, xo, yo, actual) in fonts.shape(idx, &seg, size, seg_rtl) {
                         self.cur.push(Op::Text {
                             font: idx,
                             size,
                             italic: st.italic,
                             glyphs: vec![(gid, x + xo, baseline + yo, adv)],
+                            actual,
                         });
                         x += adv;
                     }
@@ -1014,6 +1063,20 @@ fn hex4(gid: u16) -> String {
     format!("{:04X}", gid)
 }
 
+/// A PDF text string as UTF-16BE hex with a byte-order mark, which is how a
+/// string of Arabic goes into /ActualText: PDFDocEncoding holds no Arabic, and
+/// a literal string would have to be escaped byte by byte.
+fn push_utf16_hex(s: &mut Vec<u8>, text: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    s.push(b'<');
+    for unit in std::iter::once(0xFEFFu16).chain(text.encode_utf16()) {
+        for shift in [12u8, 8, 4, 0] {
+            s.push(HEX[((unit >> shift) & 0xF) as usize]);
+        }
+    }
+    s.push(b'>');
+}
+
 fn push_hex4(s: &mut Vec<u8>, gid: u16) {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     s.push(b'<');
@@ -1140,10 +1203,17 @@ fn content_stream(pages: &[Op], s: &mut Vec<u8>) {
                 size,
                 italic,
                 glyphs,
+                actual,
             } => {
                 if glyphs.is_empty() {
                     continue;
                 }
+                // The span carries what this glyph says, so a reader that is not
+                // us reads the word rather than the glyph ids. An empty one is a
+                // component - the dots of a letter - and says nothing at all.
+                s.extend_from_slice(b"/Span << /ActualText ");
+                push_utf16_hex(s, actual);
+                s.extend_from_slice(b" >> BDC\n");
                 s.extend_from_slice(b"BT\n");
                 if *font != cur_font || (*size - cur_size).abs() > 0.01 {
                     s.extend_from_slice(format!("/F{} {} Tf\n", font + 1, num(*size)).as_bytes());
@@ -1172,7 +1242,7 @@ fn content_stream(pages: &[Op], s: &mut Vec<u8>) {
                     push_hex4(s, g.0);
                     prev_end = g.1 + g.3;
                 }
-                s.extend_from_slice(b"] TJ\nET\n");
+                s.extend_from_slice(b"] TJ\nET\nEMC\n");
             }
             Op::Line { x1, y1, x2, y2, w } => {
                 s.extend_from_slice(
@@ -1255,7 +1325,7 @@ fn to_unicode_cmap(font: &Font) -> Vec<u8> {
         .used
         .iter()
         
-        .filter(|(g, (_, txt))| **g != 0 && !txt.is_empty())
+        .filter(|(g, (_, txt))| **g != 0 && !txt.is_empty() && font.carriers.contains(g))
         .map(|(g, (_, txt))| (*g, txt.clone()))
         .collect();
     for chunk in entries.chunks(100) {
