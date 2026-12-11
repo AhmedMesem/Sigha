@@ -346,6 +346,31 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
     })
 }
 
+/// The pixel bytes the strips or tiles can actually hand over, cut to the file
+/// they live in: a chunk that points past the end supplies nothing.
+fn supplied_bytes(l: &Layout, data: &[u8]) -> u64 {
+    l.chunks
+        .iter()
+        .map(|(off, count)| {
+            let start = (*off).min(data.len());
+            (data.len() - start).min(*count) as u64
+        })
+        .sum()
+}
+
+/// The most a compression can make of one byte of its input. `None` where the
+/// worst case is not known here, which is every compression this function has no
+/// bound for: a check that guessed would refuse files that read.
+fn max_expansion(compression: u32) -> Option<u64> {
+    match compression {
+        1 => Some(1),
+        5 => Some(2),
+        8 | 32946 => Some(1032),
+        32773 => Some(128),
+        _ => None,
+    }
+}
+
 fn unpack_bits(row: &[u8], count: usize, bits: u32, lsb_first: bool) -> Result<Vec<u16>, String> {
     let mut out = Vec::with_capacity(count);
     match bits {
@@ -512,6 +537,31 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     let l = layout(data, &ifd)?;
     if l.sample_format != 1 && l.sample_format != 4 {
         return Err(format!("tiff: unsupported SampleFormat {}", l.sample_format));
+    }
+    // A picture is only opened when the file carries at least one whole row of
+    // it. `check_pixels` above bounds the claim; this bounds the claim by the
+    // bytes the file actually carries, and that is the only number a corrupt
+    // header cannot inflate. 355 bytes that declare 8323081 by 7 pass every size
+    // check and then ask for a row of 33292324 bytes, 455 MB and eight seconds
+    // to return a picture that is all padding. The row is the smallest complete
+    // thing any chunk has to produce, so a file that cannot supply one has no
+    // pixels to read at all, and it is refused here rather than allocated for.
+    if let Some(expansion) = max_expansion(l.compression) {
+        let row = match l.planar {
+            2 => (l.width as u64 * l.bits as u64).div_ceil(8),
+            _ => (l.width as u64 * l.samples as u64 * l.bits as u64).div_ceil(8),
+        };
+        let supplied = supplied_bytes(&l, data);
+        let reachable = supplied.saturating_mul(expansion);
+        if reachable < row {
+            return Err(format!(
+                "tiff: the picture declares {} x {} pixels and one row of it is {row} bytes, \
+                 but the file supplies {supplied} bytes of pixel data, at the most {reachable} \
+                 once this compression is undone; a picture with no complete row of its own \
+                 data is refused rather than allocated",
+                l.width, l.height
+            ));
+        }
     }
     if l.photometric == 8 {
         return Err("tiff: CIELab is not supported".into());
