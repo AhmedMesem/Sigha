@@ -379,8 +379,12 @@ fn compose_page_image(
     Ok(Some(finish(crate::pix::Pix::Rgb8(canvas))))
 }
 
+/// One canvas, `cw x ch`, and the source image a page image is sampled from:
+/// the memory of the picture being built. Not the sum of a page's images.
 const MAX_CANVAS_PIXELS: u64 = 40_000_000;
 
+/// The sum of every image declared on one page, before any of them is decoded:
+/// the memory the page's images can ask for together. Not one canvas.
 const MAX_DECODED_PIXELS: u64 = 40_000_000;
 
 struct Cs {
@@ -832,13 +836,24 @@ pub fn page_text(pages: &[TextPageOutcome], index: usize) -> String {
     }
 }
 
-pub fn cause_note(cause: PageCause) -> &'static str {
+pub fn cause_note(cause: PageCause) -> String {
     match cause {
         PageCause::MissingFont => {
-            "text is drawn with a font the page does not have, so its codes cannot be decoded"
+            "text is drawn with a font the page does not have, so its codes cannot be decoded".to_string()
         }
-        PageCause::ContentStreamUnreadable => "the page's content stream could not be read",
+        PageCause::ContentStreamUnreadable => "the page's content stream could not be read".to_string(),
+        PageCause::NestingRefused => format!(
+            "the text is nested deeper than this reader follows ({} nested forms), so its text was not read",
+            sigha_formats::pdf_text::MAX_FORM_DEPTH
+        ),
     }
+}
+
+/// Whether the reader stopped at its nesting cap on any page. Asked before a
+/// refusal is worded: the cap is the reader's own limit, and a refusal that
+/// says the page has no text sends the person after the wrong thing.
+pub fn nesting_stopped(pages: &[TextPageOutcome]) -> bool {
+    pages.iter().any(|p| matches!(p.outcome, PageBody::Failed(PageCause::NestingRefused)))
 }
 
 pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
