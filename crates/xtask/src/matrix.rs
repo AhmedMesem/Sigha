@@ -594,6 +594,72 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
     out
 }
 
+/// The kernel's own rules: a `pub fn` in `kernel.rs` that builds a theorem. A
+/// rule is trusted by construction - it makes the theorem rather than deriving
+/// it - so a cell whose only evidence is one of these is proved given a rule,
+/// not proved from nothing. `peano::TRUSTED` names 35 of them and not all of
+/// them, which is why this reads `kernel.rs` and not the list.
+fn kernel_rules(root: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let path = root.join(SRC).join("kernel.rs");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for name in theorems_in(&text) {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+/// What a proved cell's evidence actually is. `closed` is a theorem the crate
+/// derives; `trusted-rule` is a rule the kernel takes as given. They are not the
+/// same strength, so they are not the same count.
+fn evidence_kind(cell: &Cell, rules: &BTreeSet<String>) -> &'static str {
+    let names = evidence_theorems(&cell.evidence);
+    if names.is_empty() {
+        return "none";
+    }
+    let trusted = names.iter().filter(|n| rules.contains(*n)).count();
+    if trusted == names.len() {
+        "trusted-rule"
+    } else if trusted == 0 {
+        "closed"
+    } else {
+        "mixed"
+    }
+}
+
+/// What `peano::TRUSTED` says a rule is, in its own words. The list's entries
+/// read `name:  statement (why)`, so the statement is the text after the colon.
+fn trusted_says(root: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let path = root.join(SRC).join("peano.rs");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let mut inside = false;
+        for line in text.lines() {
+            if line.contains("pub const TRUSTED") {
+                inside = true;
+                continue;
+            }
+            if inside {
+                if line.trim() == "];" {
+                    break;
+                }
+                if let Some(entry) = line.trim().strip_prefix('"') {
+                    if let Some((name, rest)) = entry.split_once(':') {
+                        let statement = rest
+                            .trim()
+                            .trim_end_matches(|c| c == '"' || c == ',')
+                            .trim()
+                            .to_string();
+                        out.insert(name.trim().to_string(), statement.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
 fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
@@ -607,7 +673,13 @@ fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Ve
         }
     }
     let not_called = names.iter().filter(|n| !text.contains(&format!("{n}("))).count();
-    let not_reported = names.iter().filter(|n| !reported.contains(*n)).count();
+    // A kernel rule is not a theorem a report can rebuild, so counting it as
+    // unreported would turn a design decision into a defect.
+    let rules = kernel_rules(root);
+    let not_reported = names
+        .iter()
+        .filter(|n| !reported.contains(*n) && !rules.contains(*n))
+        .count();
     (
         tree,
         not_called,
@@ -667,6 +739,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
 
+    let rules = kernel_rules(&root);
+    let trusted = trusted_says(&root);
+
     if write {
         if let Err(e) = burhan_builds(&root) {
             eprintln!("matrix: the crate does not build, so no cell in it is proved: {e}");
@@ -702,7 +777,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         };
         let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
-        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -990,7 +1065,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
-    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements);
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -1071,6 +1146,8 @@ fn render(
     wrong_statements: &[String],
     wording: &[String],
     statements: &BTreeMap<String, String>,
+    rules: &BTreeSet<String>,
+    trusted: &BTreeMap<String, String>,
 ) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
@@ -1080,6 +1157,21 @@ fn render(
     }
     let count = |s: &str| cells.iter().filter(|c| c.state == s).count();
     let proved: Vec<&Cell> = cells.iter().filter(|c| c.state == "proved").collect();
+    let closed_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "closed")
+        .collect();
+    let trusted_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "trusted-rule")
+        .collect();
+    let mixed_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "mixed")
+        .collect();
     let unwritten: Vec<&Cell> = cells.iter().filter(|c| c.state == "unwritten").collect();
     let mut bound_tests = 0usize;
     let mut bound_cells = 0usize;
@@ -1112,10 +1204,18 @@ fn render(
         .iter()
         .map(|sh| format!("{} {sh}", cells.iter().filter(|c| c.shape == *sh).count()))
         .collect();
+    let kind_count = |k: &str| {
+        cells
+            .iter()
+            .filter(|c| c.state == "proved" && evidence_kind(c, rules) == k)
+            .count()
+    };
     out.push(format!(
-        "{} cells: **{} proved, {} unwritten, {} undefined ({}), {} refuted**.",
+        "{} cells: **{} proved ({} closed, {} given a trusted rule), {} unwritten, {} undefined ({}), {} refuted**.",
         cells.len(),
         count("proved"),
+        kind_count("closed"),
+        kind_count("trusted-rule"),
         count("unwritten"),
         count("undefined"),
         by_shape.join(", "),
@@ -1168,12 +1268,12 @@ fn render(
     out.push(String::new());
     out.push(format!(
         "## The {} proved cells and the theorem behind each",
-        proved.len()
+        closed_cells.len()
     ));
     out.push(String::new());
     out.push("| cell | theorem | in | what the kernel says | note |".into());
     out.push("| --- | --- | --- | --- | --- |".into());
-    for c in &proved {
+    for c in &closed_cells {
         let mut thms: Vec<String> = Vec::new();
         let mut files: Vec<String> = Vec::new();
         for piece in c.evidence.split(';') {
@@ -1209,6 +1309,49 @@ fn render(
             files.join(", "),
             said.join("; ")
         ));
+    }
+    out.push(String::new());
+    out.push(format!(
+        "## The {} proved cells that are proved given a trusted rule",
+        trusted_cells.len()
+    ));
+    out.push(String::new());
+    out.push("A rule here is not a theorem: the kernel makes it, and nothing derives it. The".into());
+    out.push("cell is still a claim about the crate and it still has a test, but it is not as".into());
+    out.push("strong as a cell proved from theorems, so it is not counted with them.".into());
+    out.push(String::new());
+    out.push("| cell | rule, and what the crate says it is | note |".into());
+    out.push("| --- | --- | --- |".into());
+    for c in &trusted_cells {
+        let mut rules_here: Vec<String> = Vec::new();
+        for name in evidence_theorems(&c.evidence) {
+            let said = match trusted.get(&name) {
+                Some(s) => format!("`{s}`"),
+                None => "(a kernel rule `peano::TRUSTED` does not name)".to_string(),
+            };
+            rules_here.push(format!("`{name}`: {said}"));
+        }
+        let note = if c.note.trim().is_empty() || c.note.trim() == "-" {
+            "-".to_string()
+        } else {
+            c.note.clone()
+        };
+        out.push(format!(
+            "| `{}` | {} | {note} |",
+            c.name(),
+            rules_here.join("<br>")
+        ));
+    }
+    if !mixed_cells.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "## The {} proved cells with a theorem and a trusted rule in one evidence",
+            mixed_cells.len()
+        ));
+        out.push(String::new());
+        for c in &mixed_cells {
+            out.push(format!("- `{}`: {}", c.name(), c.evidence));
+        }
     }
     out.push(String::new());
     out.push(format!(
@@ -1381,9 +1524,11 @@ fn render(
         names.len()
     ));
     out.push(format!(
-        "  theorem names above are called by no test in `crates/burhan/tests/`, and {not_reported} of"
+        "  theorem names this page lists are called by no test in `crates/burhan/tests/`, and {not_reported} of"
     ));
-    out.push("  them are rebuilt by no `report()`. Both counts are read from the tree on every run,".into());
+    out.push("  them are theorems no `report()` rebuilds (a kernel rule is left out of that count:".into());
+    out.push("  a rule is not a theorem a report can rebuild). Both counts are read from the tree on".into());
+    out.push("  every run,".into());
     out.push("  so they cannot go stale in this file.".into());
     out.push("- It does not say the program uses any of this: no crate depends on `burhan`, and no".into());
     out.push("  non-test code calls it. What connects a proof to a number in the program is a test".into());

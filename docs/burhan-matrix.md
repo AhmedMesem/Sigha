@@ -7,7 +7,7 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **23 proved, 21 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
+66 cells: **23 proved (20 closed, 3 given a trusted rule), 21 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
@@ -36,7 +36,7 @@ refused.
 | **pow** | — | — | · | · | — | · | — | — | · | ✓ | ✓ |
 | **z** | — | — | · | · | ✓ | — | · | · | — | — | ✓ |
 
-## The 23 proved cells and the theorem behind each
+## The 20 proved cells and the theorem behind each
 
 | cell | theorem | in | what the kernel says | note |
 | --- | --- | --- | --- | --- |
@@ -46,13 +46,11 @@ refused.
 | `add/cancellation` | `add_cancel` | `peano.rs:437` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
 | `add/monotone` | `add_le_right`, `add_le_left` | `order.rs:54, divmod.rs:24` | `(x + 1) <= (y + 1) (witness k1)`; `(c + x) <= (c + y) (witness k)` | - |
 | `add/injective` | `add_cancel` | `peano.rs:437` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
-| `add/transport` | `add_congr` | `kernel.rs:211` | (no report builds it: no statement to read) | - |
 | `mul/commutative` | `mul_comm` | `peano.rs:332` | `forall n. (n * m) = (m * n)` | - |
 | `mul/associative` | `mul_assoc` | `peano.rs:358` | `forall a. forall b. forall c. ((a * b) * c) = (a * (b * c))` | - |
 | `mul/distributive-left` | `distrib` | `peano.rs:398` | `forall a. (a * (c + d)) = ((a * c) + (a * d))` | a * (c + d) = a * c + a * d, the left direction only |
 | `mul/identity` | `mul_one`, `mul_zero` | `divmod.rs:126, peano.rs:291` | `(x * 1) = x`; `forall __m. (__m * 0) = 0` | - |
 | `mul/monotone` | `mul_le_left`, `mul_le_right` | `order.rs:67, divmod.rs:138` | `(2 * x) <= (2 * y) (witness (2 * k1))`; `(x * c) <= (y * c) (witness (c * k))` | - |
-| `mul/transport` | `mul_congr` | `kernel.rs:218` | (no report builds it: no statement to read) | - |
 | `le/identity` | `le_refl`, `zero_le` | `order.rs:19, order.rs:25` | `x <= x (witness 0)`; `0 <= y (witness y)` | - |
 | `le/monotone` | `le_trans` | `order.rs:104` | `x <= z (witness (k1 + k2))` | - |
 | `le/total` | `le_total` | `total.rs:119` | (no report builds it: no statement to read) | - |
@@ -60,9 +58,20 @@ refused.
 | `divmod/monotone` | `remainder_le_divisor`, `quotient_le_dividend` | `divmod.rs:38, divmod.rs:46` | `S(r) <= kd (witness w)`; `(q * 2) <= a (witness r)` | two monotonicities: the remainder against the divisor, the quotient against the dividend |
 | `divmod/distinct` | `remainder_under_two` | `divmod.rs:55` | `S(r) <= 2 (witness w)` | the divisor is the literal 2; there is no lemma for a general divisor |
 | `pow/injective` | `pow_unique` | `pow.rs:12` | (no report builds it: no statement to read) | - |
-| `pow/transport` | `pow_congr` | `kernel.rs:633` | (no report builds it: no statement to read) | - |
 | `z/identity` | `z_refl` | `z.rs:29` | (no report builds it: no statement to read) | - |
 | `z/transport` | `z_trans`, `z_sym` | `z.rs:74, z.rs:35` | (no report builds it: no statement to read); (no report builds it: no statement to read) | - |
+
+## The 3 proved cells that are proved given a trusted rule
+
+A rule here is not a theorem: the kernel makes it, and nothing derives it. The
+cell is still a claim about the crate and it still has a test, but it is not as
+strong as a cell proved from theorems, so it is not counted with them.
+
+| cell | rule, and what the crate says it is | note |
+| --- | --- | --- |
+| `add/transport` | `add_congr`: (a kernel rule `peano::TRUSTED` does not name) | - |
+| `mul/transport` | `mul_congr`: (a kernel rule `peano::TRUSTED` does not name) | - |
+| `pow/transport` | `pow_congr`: `a = a' and Pow(a, b, c)  |-  Pow(a', b, c)   (every occurrence rewritten; a power is a relation, so nothing else carries a theorem across an equation)` | - |
 
 ## The 21 unwritten cells, by risk
 
@@ -200,8 +209,10 @@ one, because it looks like a plan.
 ## What this page does not say
 
 - It does not say a proved cell is checked. Measured on `9c42350 (2026-12-11)`: 16 of the 29
-  theorem names above are called by no test in `crates/burhan/tests/`, and 9 of
-  them are rebuilt by no `report()`. Both counts are read from the tree on every run,
+  theorem names this page lists are called by no test in `crates/burhan/tests/`, and 7 of
+  them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
+  a rule is not a theorem a report can rebuild). Both counts are read from the tree on
+  every run,
   so they cannot go stale in this file.
 - It does not say the program uses any of this: no crate depends on `burhan`, and no
   non-test code calls it. What connects a proof to a number in the program is a test
