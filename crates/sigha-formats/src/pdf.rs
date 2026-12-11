@@ -1438,14 +1438,24 @@ impl<'a> Pdf<'a> {
             && (u16::from(*data.first().unwrap_or(&0)) * 256 + u16::from(*data.get(1).unwrap_or(&0))) % 31 == 0
         {
             let (body, adler) = zlib_parts(&data);
-            if let Ok(out) = inflate::inflate(body, MAX_STREAM) {
-                if let Some(expected) = adler
-                    && adler32(&out) != expected
-                {
-                    self.adler_bad.set(self.adler_bad.get() + 1);
+            // A stream with no filter that happens to start like zlib is read as
+            // zlib. Past the ceiling it is a bomb, not a stream that was not
+            // zlib after all: falling through would hand the caller the
+            // compressed bytes as though they were the content.
+            match inflate::inflate(body, MAX_STREAM) {
+                Ok(out) => {
+                    if let Some(expected) = adler
+                        && adler32(&out) != expected
+                    {
+                        self.adler_bad.set(self.adler_bad.get() + 1);
+                    }
+                    self.unfiltered_flate.set(self.unfiltered_flate.get() + 1);
+                    data = out;
                 }
-                self.unfiltered_flate.set(self.unfiltered_flate.get() + 1);
-                data = out;
+                Err(inflate::InflateError::TooLarge) => {
+                    return Err(Error::Limit { what: "bytes in a decoded stream", limit: MAX_STREAM as u64 });
+                }
+                Err(_) => {}
             }
         }
         for f in filters {
@@ -2076,7 +2086,7 @@ mod guard_boundary_tests {
 
     /// A document whose object 4 is `n` arrays wrapped around one number, so
     /// the value at the bottom of the nest is parsed at depth `n`.
-    fn nested_pdf(n: usize) -> Vec<u8> {
+    pub(super) fn nested_pdf(n: usize) -> Vec<u8> {
         let body = format!("{}1{}", "[".repeat(n), "]".repeat(n));
         let objects: [&str; 4] = [
             "<< /Type /Catalog /Pages 2 0 R >>",
@@ -2175,6 +2185,72 @@ mod guard_boundary_tests {
                 Err(Error::Limit { what: "bytes in a decoded stream", limit }) if limit == MAX_STREAM as u64
             ),
             "a stream one byte past the ceiling was not refused with the ceiling named"
+        );
+    }
+}
+
+#[cfg(test)]
+mod unfiltered_flate_limit_tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    /// A zlib stream that is a bomb: one literal and then copies of it, each
+    /// 258 bytes, so a few hundred kilobytes of input ask for gigabytes.
+    fn bomb() -> Vec<u8> {
+        let mut out: Vec<u8> = vec![0x78, 0x9c];
+        let mut bit: u8 = 0;
+        let mut at: u32 = 0;
+        let push = |out: &mut Vec<u8>, bit: &mut u8, at: &mut u32, one: bool| {
+            if one {
+                *bit |= 1 << *at;
+            }
+            *at += 1;
+            if *at == 8 {
+                out.push(*bit);
+                *bit = 0;
+                *at = 0;
+            }
+        };
+        // final block, fixed Huffman tables
+        push(&mut out, &mut bit, &mut at, true);
+        push(&mut out, &mut bit, &mut at, true);
+        push(&mut out, &mut bit, &mut at, false);
+        // the literal 'A', most significant bit first
+        for i in (0..8).rev() {
+            push(&mut out, &mut bit, &mut at, (0x71u32 >> i) & 1 == 1);
+        }
+        // copies of it: length code 285 is 258 bytes, distance code 0 is one back
+        let copies = MAX_STREAM / 258 + 1;
+        for _ in 0..copies {
+            for i in (0..8).rev() {
+                push(&mut out, &mut bit, &mut at, (0xC5u32 >> i) & 1 == 1);
+            }
+            for _ in 0..5 {
+                push(&mut out, &mut bit, &mut at, false);
+            }
+        }
+        // end of block
+        for _ in 0..7 {
+            push(&mut out, &mut bit, &mut at, false);
+        }
+        if at > 0 {
+            out.push(bit);
+        }
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out
+    }
+
+    #[test]
+    fn a_stream_that_starts_like_zlib_and_is_a_bomb_is_refused() {
+        let bytes = super::guard_boundary_tests::nested_pdf(1);
+        let doc = Pdf::open(&bytes).expect("a document to hold the stream");
+        let stream = Stream { dict: Dict(Vec::new()), raw: bomb() };
+        assert!(stream.raw.len() < MAX_STREAM, "the bomb's own bytes are already past the ceiling");
+        let got = doc.decode_stream(&stream);
+        assert!(
+            matches!(got, Err(Error::Limit { what: "bytes in a decoded stream", .. })),
+            "a bomb that starts like zlib was not refused: {:?}",
+            got.map(|v| v.len())
         );
     }
 }
