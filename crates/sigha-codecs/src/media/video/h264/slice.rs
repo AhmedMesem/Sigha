@@ -465,7 +465,18 @@ impl PocState {
                 self.prev_msb = msb;
                 self.prev_lsb = lsb;
                 let top = msb + lsb;
-                (top, top + h.delta_pic_order_cnt_bottom)
+                // `delta_pic_order_cnt_bottom` is a signed Exp-Golomb value with
+                // no range of its own, and this sum is made before anything looks
+                // at it: a panic in a build with overflow checks, and a wrapped
+                // picture order count in a release one, which is a picture placed
+                // at the wrong time rather than a file that is refused.
+                let bottom = top.checked_add(h.delta_pic_order_cnt_bottom).ok_or_else(|| {
+                    crate::media::util::MediaError(format!(
+                        "h264: delta_pic_order_cnt_bottom {} added to a top field of {top} is not a picture order count",
+                        h.delta_pic_order_cnt_bottom
+                    ))
+                })?;
+                (top, bottom)
             }
             2 => {
                 let frame_num_offset = if h.idr {
