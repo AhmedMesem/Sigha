@@ -28,10 +28,8 @@
 # a failure of this step: it is the measurement of what the suite does not drive.
 crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
 crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
-crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len() > MAX_STREAM {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|object_depth|if depth > MAX_DEPTH {	none: no test drives it
-crates/sigha-formats/src/pdf.rs|cmp|parse_object|if items.len() > 1_000_000 {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|rebuild|if found.len() > MAX_OBJECTS {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|walk_pages|if depth > MAX_DEPTH {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|const|-|const MAX_REVISIONS: usize = 64;	none: no test drives it
