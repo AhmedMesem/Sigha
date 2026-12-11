@@ -241,6 +241,18 @@ fn a_big_endian_tiff_with_inline_values_reads_to_the_pixels_it_holds() {
     }
 }
 
+// Taken a third time when the reader began refusing a picture whose own data
+// cannot fill one row of it. A 355-byte file with one byte moved declared
+// 8323081 x 7 pixels, was read as a picture, and cost 455 MB and 8.0 s to come
+// back as padding; it is refused before the row buffer exists now, and the pin
+// moved with it. 83 of this corpus's 3040 reads changed, measured one entry at a
+// time: 32 cuts shorter than the entry's first row (7 of 128 on each grey, 16 of
+// 478 on the raw tiled, 2 of 299 on the deflated tiled, none on the three the
+// writer produces, whose strip sits behind the IFD and is already refused as
+// running past the end), and 51 mutations that move a width or a byte count
+// (1 of 180 on the written RGBA - the one this was found by - 10 on the written
+// RGB, 6 on the written L8, 14 and 20 on the two greys, none on the tiled pair).
+//
 // Taken before the inline-value fix, then again before the SamplesPerPixel fix.
 // The fifth (big-endian grey) file moved both times and the other six have not
 // moved at all. With the inline-value fix it moved from 0xabd5_f92f_ca9f_3e09
@@ -250,11 +262,11 @@ fn a_big_endian_tiff_with_inline_values_reads_to_the_pixels_it_holds() {
 // which is a picture with no channels, and is now refused. Every cut or changed
 // copy of the file moves with it, which is why one file's hash carries the change.
 const PINNED: [u64; 7] = [
-    0x9528_607f_9900_7768,
-    0xcc60_42aa_3d7e_a7dd,
-    0x1fa4_1ba7_15f2_10ae,
-    0x5ae7_0659_acd4_3548,
-    0xd13f_964f_a741_8dfb,
-    0xdb98_193f_7560_6068,
-    0xc320_a043_d35d_b331,
+    0x087d_d645_b7ac_e534,
+    0x62c7_dc49_60e3_6fe9,
+    0x780f_eaa8_136d_0c2e,
+    0xe54f_3ddf_a30f_a66f,
+    0x5645_2960_1367_c62d,
+    0xfb19_03cc_1f33_9520,
+    0xf6f1_da19_fac5_e87b,
 ];
