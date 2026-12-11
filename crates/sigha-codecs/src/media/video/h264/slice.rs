@@ -249,6 +249,22 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         if disable_deblocking_filter_idc != 1 {
             slice_alpha_c0_offset_div2 = r.se()?;
             slice_beta_offset_div2 = r.se()?;
+            // 7.4.3 puts both offsets in -6..=6, and the loop filter multiplies
+            // each by two before it adds them to a QP: a larger value overflows
+            // that product in a build with overflow checks, and wraps to an
+            // offset that only weakens or strengthens the filter in a release
+            // one, which is a picture that looks plausible and is not the one
+            // the stream stated.
+            for (value, field) in [
+                (slice_alpha_c0_offset_div2, "slice_alpha_c0_offset_div2"),
+                (slice_beta_offset_div2, "slice_beta_offset_div2"),
+            ] {
+                if !(-6..=6).contains(&value) {
+                    return err(format!(
+                        "h264: {field} is {value}, outside the -6..=6 the spec allows"
+                    ));
+                }
+            }
         }
     }
 
