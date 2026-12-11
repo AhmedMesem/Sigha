@@ -1570,6 +1570,97 @@ pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
     out
 }
 
+/// A number written the way a `const` writes it: digits, separators, a hex
+/// prefix, and a type suffix that is not part of the value.
+fn const_value(text: &str) -> Option<u128> {
+    let t = text.trim();
+    let t = t.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let t: String = t.chars().filter(|c| *c != '_').collect();
+    if let Some(hex) = t.strip_prefix("0x") {
+        return u128::from_str_radix(hex, 16).ok();
+    }
+    t.parse::<u128>().ok()
+}
+
+/// The number a file sets `const NAME` to. `None` when the file has no such
+/// declaration; `Some(None)` when it has one this cannot read as a number.
+fn declared_number(src: &str, name: &str) -> Option<Option<u128>> {
+    let needle = format!("const {name}");
+    let mut from = 0usize;
+    while let Some(pos) = src[from..].find(&needle) {
+        let after = from + pos + needle.len();
+        from = after;
+        match src[after..].chars().next() {
+            Some(c) if c == ':' || c == ' ' || c == '\n' => {}
+            _ => continue,
+        }
+        let rest = &src[after..];
+        let Some(eq) = rest.find('=') else { return Some(None) };
+        let tail = &rest[eq + 1..];
+        let Some(semi) = tail.find(';') else { return Some(None) };
+        return Some(const_value(&tail[..semi]));
+    }
+    None
+}
+
+/// The shared-limit law: one number, several sites, every site carrying it.
+///
+/// A row in `limits.txt` is a statement about one place; a row here is a
+/// statement about several places at once, and its subject is their equality.
+/// Two independent rows carrying the same number would not catch a drift: the
+/// extractor would record the new number at one site and know nothing about the
+/// other. This law is the only shape that can.
+pub fn check_shared_limits(root: &Path) -> LawResult {
+    let text = std::fs::read_to_string(root.join("gates/laws/limits-shared.txt")).unwrap_or_default();
+    let mut groups = 0usize;
+    let mut sites = 0usize;
+    let mut new: Vec<String> = Vec::new();
+    let mut dead: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split('\t');
+        let name = parts.next().unwrap_or("").trim().to_string();
+        let value = parts.next().unwrap_or("").trim().to_string();
+        let list = parts.next().unwrap_or("").trim().to_string();
+        if name.is_empty() || value.is_empty() || list.is_empty() {
+            new.push(format!("a row that is not NAME, value, sites: {line}"));
+            continue;
+        }
+        let Some(want) = const_value(&value) else {
+            new.push(format!("{name}: `{value}` is not a number"));
+            continue;
+        };
+        groups += 1;
+        for site in list.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            sites += 1;
+            let Ok(src) = std::fs::read_to_string(root.join(site)) else {
+                dead.push(format!("{name}: {site} is not a file"));
+                continue;
+            };
+            match declared_number(&src, &name) {
+                Some(Some(got)) if got == want => {}
+                Some(Some(got)) => {
+                    new.push(format!("{name}: {site} says {got}, the group says {want}"))
+                }
+                Some(None) => dead.push(format!("{name}: {site} declares it without a number")),
+                None => dead.push(format!("{name}: {site} has no `const {name}`")),
+            }
+        }
+    }
+    LawResult {
+        name: "limits-shared",
+        checked: groups,
+        new,
+        dead,
+        unwitnessed: sites,
+        untestable: 0,
+        not_a_limit: 0,
+    }
+}
+
 pub fn check(root: &Path) -> Vec<LawResult> {
     let (castwrite, catchall, halfmb, lzw, limits) = extract(root);
     vec![
@@ -1580,6 +1671,7 @@ pub fn check(root: &Path) -> Vec<LawResult> {
         check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
         check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
         check_readers(root, &tree(root)),
+        check_shared_limits(root),
     ]
 }
 
@@ -1600,6 +1692,12 @@ pub fn report(results: &[LawResult]) -> bool {
             println!(
                 "xtask gates: [5c] readers: {} readers with no recorded foreign fixture",
                 r.unwitnessed
+            );
+        }
+        if r.name == "limits-shared" {
+            println!(
+                "xtask gates: [5c] limits-shared: {} groups over {} sites, each site carrying the group's number",
+                r.checked, r.unwitnessed
             );
         }
         if r.name == "limits" {
