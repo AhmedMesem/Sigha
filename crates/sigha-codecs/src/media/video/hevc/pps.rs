@@ -112,7 +112,17 @@ impl Pps {
             super::sps::parse_scaling_list_data(&mut b)?;
         }
         p.lists_modification_present = b.flag()?;
-        p.log2_parallel_merge_level = b.ue()? + 2;
+        // 7.4.3.2.3 puts log2_parallel_merge_level_minus2 in 0..=2. The field is
+        // compared before the two is added: `ue()` reaches u32::MAX - 1, so the
+        // sum overflows first - a panic in a debug build, and a wrapped value in
+        // a release build that reads as a merge level the stream did not state.
+        let merge_minus2 = b.ue()?;
+        if merge_minus2 > 2 {
+            return err(format!(
+                "hevc: log2_parallel_merge_level_minus2 is {merge_minus2}, past the 2 the spec allows"
+            ));
+        }
+        p.log2_parallel_merge_level = merge_minus2 + 2;
         p.slice_segment_header_extension_present = b.flag()?;
         Ok(p)
     }

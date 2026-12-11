@@ -56,6 +56,12 @@ impl W {
 /// A PPS whose only interesting fields are the two tile counts. Uniform spacing
 /// is on, so the two counts are the whole of the tile geometry.
 fn pps(num_tile_columns: u32, num_tile_rows: u32) -> Vec<u8> {
+    pps_with_merge(num_tile_columns, num_tile_rows, 0)
+}
+
+/// The same set, with the merge level chosen: `log2_parallel_merge_level_minus2`
+/// is the last field before the extension flag, and the level is that plus two.
+fn pps_with_merge(num_tile_columns: u32, num_tile_rows: u32, merge_minus2: u32) -> Vec<u8> {
     let mut b = W::new();
     b.ue(0); // pps_pic_parameter_set_id
     b.ue(0); // pps_seq_parameter_set_id
@@ -86,7 +92,7 @@ fn pps(num_tile_columns: u32, num_tile_rows: u32) -> Vec<u8> {
     b.bit(0); // deblocking_filter_control_present_flag
     b.bit(0); // pps_scaling_list_data_present_flag
     b.bit(0); // lists_modification_present_flag
-    b.ue(0); // log2_parallel_merge_level_minus2
+    b.ue(merge_minus2); // log2_parallel_merge_level_minus2
     b.bit(0); // slice_segment_header_extension_present_flag
     b.rbsp()
 }
@@ -118,4 +124,26 @@ fn the_column_ceiling_is_checked_before_the_row_ceiling() {
     // refused on the first one and says which.
     let text = Pps::parse(&pps(21, 23)).unwrap_err().to_string();
     assert!(text.contains("21 tile columns"), "{text}");
+}
+
+#[test]
+fn a_merge_level_past_the_spec_range_is_refused() {
+    // 7.4.3.2.3 puts log2_parallel_merge_level_minus2 in 0..=2. Three makes a
+    // level of five, which is not a level this decoder has.
+    let e = Pps::parse(&pps_with_merge(1, 1, 3)).expect_err("3 is past the 2 the spec allows");
+    let text = e.to_string();
+    assert!(text.contains("log2_parallel_merge_level_minus2"), "the message names the field: {text}");
+}
+
+#[test]
+fn a_merge_level_at_the_top_of_the_range_is_accepted() {
+    assert!(Pps::parse(&pps_with_merge(1, 1, 2)).is_ok(), "2 makes a level of 4, the spec ceiling");
+}
+
+#[test]
+fn a_merge_level_whose_sum_overflows_is_refused() {
+    // The longest code `ue()` accepts: `v + 2` wraps, and the wrapped value is a
+    // merge level of 0 or 1 rather than the number the stream stated.
+    let e = Pps::parse(&pps_with_merge(1, 1, u32::MAX - 1)).expect_err("this field cannot make a level");
+    assert!(e.to_string().contains("log2_parallel_merge_level_minus2"), "{e}");
 }
