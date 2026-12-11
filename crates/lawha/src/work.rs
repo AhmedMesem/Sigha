@@ -194,13 +194,7 @@ impl Queue {
     }
 
     fn finish(&self, id: u64, state: State) {
-        let released = match &state {
-            
-            State::Failed(_) | State::Cancelled => true,
-            
-            State::Done(_) => true,
-            _ => false,
-        };
+        let released = matches!(&state, State::Failed(_) | State::Cancelled | State::Done(_));
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(j) = jobs.iter_mut().find(|j| j.id == id) {
             j.state = state;
