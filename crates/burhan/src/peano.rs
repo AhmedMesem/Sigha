@@ -44,7 +44,9 @@ pub const TRUSTED: &[&str] = &[
     "or_intro_left:  p  |-  p or q",
     "or_intro_right: q  |-  p or q",
     "or_elim:      p or q, p -> r, q -> r  |-  r   (the case split: both branches start from a disjunct and end at the same proposition)",
-];
+    "and_intro:    p and q  |-  p and q   (both halves carried)",
+    "and_elim_left:  p and q  |-  p",
+    "and_elim_right: p and q  |-  q",];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
 pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
@@ -424,6 +426,7 @@ pub fn show(p: &Prop) -> String {
         ),
         Prop::Imp(p, q) => format!("({} -> {})", show(p), show(q)),
         Prop::Or(p, q) => format!("({} or {})", show(p), show(q)),
+        Prop::And(p, q) => format!("({} and {})", show(p), show(q)),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
         Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }

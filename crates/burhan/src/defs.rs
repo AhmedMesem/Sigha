@@ -220,6 +220,10 @@ impl Defs {
                 Box::new(self.expand_prop(p)?),
                 Box::new(self.expand_prop(q)?),
             ),
+            Prop::And(p, q) => Prop::And(
+                Box::new(self.expand_prop(p)?),
+                Box::new(self.expand_prop(q)?),
+            ),
             Prop::Imp(p, q) => Prop::Imp(
                 Box::new(self.expand_prop(p)?),
                 Box::new(self.expand_prop(q)?),

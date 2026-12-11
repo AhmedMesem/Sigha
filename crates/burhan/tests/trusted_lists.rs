@@ -1,11 +1,12 @@
 //! The kernel's rules are three lists, and the total is pinned.
 //!
-//! Rust cannot enumerate a module's functions at run time, so the fourteen logic
+//! Rust cannot enumerate a module's functions at run time, so the seventeen logic
 //! rules are written down here by hand. What the test can do is check that
 //! hand-written list against the two places the tree already keeps the rules:
 //! the kernel source (every name in the list is a `pub fn` in `kernel.rs`, and
-//! the source holds 32 of them once the two helpers are taken out) and
-//! `peano::TRUSTED` (the arithmetic axioms, the arrow's two and the disjunction's three). So the
+//! the source holds 35 of them once the two helpers are taken out) and
+//! `peano::TRUSTED` (the arithmetic axioms, the arrow's two, the disjunction's three
+//! and the conjunction's three). So the
 //! numbers cannot drift quietly: a rule added to the kernel breaks the count,
 //! a rule renamed breaks the name check, and a rule moved between lists breaks
 //! the sum. That is the point of the pin - the three numbers are cheap to
@@ -14,8 +15,8 @@
 use burhan::peano;
 
 /// The nine structural rules, which live only in `kernel.rs`, plus the arrow's
-/// two, which are also listed in `TRUSTED` because a caller asks for them by
-/// name.
+/// two, the disjunction's three and the conjunction's three, which are also
+/// listed in `TRUSTED` because a caller asks for them by name.
 const LOGIC: &[&str] = &[
     "assume",
     "refl",
@@ -31,6 +32,9 @@ const LOGIC: &[&str] = &[
     "or_intro_left",
     "or_intro_right",
     "or_elim",
+    "and_intro",
+    "and_elim_left",
+    "and_elim_right",
 ];
 
 /// The nine that are only in the kernel: not one of them is listed in `TRUSTED`.
@@ -76,9 +80,9 @@ fn trusted_names() -> Vec<&'static str> {
 fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let rules = public_fns().len() - HELPERS;
     assert_eq!(
-        rules, 32,
+        rules, 35,
         "the kernel holds {} rules; the three lists say 17 arithmetic + 14 logic + 1 numeral = \
-         32. Add the new rule to the list it belongs to and raise these numbers in the same \
+         35. Add the new rule to the list it belongs to and raise these numbers in the same \
          commit, or take it back out.",
         rules
     );
@@ -86,19 +90,19 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let names = trusted_names();
     let logic_in_trusted = LOGIC.iter().filter(|n| names.contains(n)).count();
     assert_eq!(
-        logic_in_trusted, 5,
-        "TRUSTED should carry the arrow's two directions and the disjunction's three, and no other logic rule; it carries {}",
+        logic_in_trusted, 8,
+        "TRUSTED should carry the arrow's two directions, the disjunction's three and the conjunction's three, and no other logic rule; it carries {}",
         logic_in_trusted
     );
     let arithmetic = peano::TRUSTED.len() - logic_in_trusted;
     assert_eq!(arithmetic, 17, "the arithmetic axioms are the entries of TRUSTED that are not logic");
-    assert_eq!(LOGIC.len(), 14, "the logic rules are the nine structural ones, the arrow's two and the disjunction's three");
+    assert_eq!(LOGIC.len(), 17, "the logic rules are the nine structural ones, the arrow's two, the disjunction's three and the conjunction's three");
     assert_eq!(NUMERAL.len(), 1, "numeral computation is eval_lit alone");
 
     assert_eq!(
         arithmetic + LOGIC.len() + NUMERAL.len(),
         rules,
-        "17 + 14 + 1 is the kernel's rule count, and the three lists have to add up to it"
+        "17 + 17 + 1 is the kernel's rule count, and the three lists have to add up to it"
     );
 }
 

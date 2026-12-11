@@ -152,17 +152,18 @@ fn a_name_used_wrongly_is_refused() {
 
 /// Nothing was added to the trusted base to make definitions work.
 ///
-/// The count is 22, not 15: `z_intro` and `z_elim` are the integer lane's two
+/// The count is 25, not 15: `z_intro` and `z_elim` are the integer lane's two
 /// rules, `imp_intro` and `imp_elim` the implication lane's two, and
-/// `or_intro_left`, `or_intro_right` and `or_elim` the disjunction lane's three,
-/// none of them this lane's. The claim this test makes is that *definitions* add
+/// `or_intro_left`, `or_intro_right` and `or_elim` the disjunction lane's three
+/// and `and_intro`, `and_elim_left` and `and_elim_right` the conjunction lane's
+/// three, none of them this lane's. The claim this test makes is that *definitions* add
 /// nothing, so the number moves with the tree and the rules that moved it are
 /// named here rather than absorbed into a number.
 #[test]
 fn the_trusted_base_does_not_grow() {
     assert_eq!(
         peano::TRUSTED.len(),
-        22,
+        25,
         "the trusted list changed; say which lane moved it and why the new rule cannot be derived"
     );
     assert!(
@@ -172,8 +173,11 @@ fn the_trusted_base_does_not_grow() {
             && peano::TRUSTED.iter().any(|t| t.starts_with("imp_elim:"))
             && peano::TRUSTED.iter().any(|t| t.starts_with("or_intro_left:"))
             && peano::TRUSTED.iter().any(|t| t.starts_with("or_intro_right:"))
-            && peano::TRUSTED.iter().any(|t| t.starts_with("or_elim:")),
-        "the integer, implication and disjunction rules are the only additions this tree carries"
+            && peano::TRUSTED.iter().any(|t| t.starts_with("or_elim:"))
+            && peano::TRUSTED.iter().any(|t| t.starts_with("and_intro:"))
+            && peano::TRUSTED.iter().any(|t| t.starts_with("and_elim_left:"))
+            && peano::TRUSTED.iter().any(|t| t.starts_with("and_elim_right:")),
+        "the integer, implication, disjunction and conjunction rules are the only additions this tree carries"
     );
     assert!(
         !peano::TRUSTED.iter().any(|t| t.contains("def") || t.contains("unfold")),
