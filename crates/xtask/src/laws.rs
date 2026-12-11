@@ -1644,6 +1644,14 @@ fn inside_a_loop(body: &str, p: usize) -> bool {
 /// is a neighbour derived from a half-decoded macroblock, and the symptom is
 /// never at the site: a context index one too low consumes the wrong number of
 /// bins and the slice desynchronises a few fields later.
+///
+/// This is a check on the source, not a proof, and the row must not read as one.
+/// The kernel has no notion of state and no notion of statement order, so
+/// nothing in it can establish an ordering property; what checks this is a walk
+/// over the AST. A row here means "no test has shown this ordering is kept",
+/// not "this ordering is proven", and the list's second column has to say so.
+/// A row that reads like a proven law while nothing proves it is the defect this
+/// whole gate exists to catch.
 pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
     let fields = mb_state_fields(files);
     if fields.is_empty() {
