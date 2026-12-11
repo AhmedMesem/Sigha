@@ -1,4 +1,5 @@
 use crate::media::util::{err, MediaError, Result};
+use sigha_base::size::Size32;
 
 pub const REFUSALS: &[(&str, &str)] = &[
     ("a second audio track", "one audio track is written; a second would need a third sample table and a third chunk layout"),
@@ -230,7 +231,7 @@ impl Mp4Writer {
 
         let mut out = Vec::with_capacity(at as usize + 8192);
         out.extend_from_slice(&ftyp);
-        out.extend_from_slice(&(mdat_len as u32 + 8).to_be_bytes());
+        out.extend_from_slice(&Size32::try_from(mdat_len + 8)?.to_be_bytes());
         out.extend_from_slice(b"mdat");
         for &(is_audio, i) in &order {
             if is_audio {
@@ -262,7 +263,7 @@ impl Mp4Writer {
         let mdat_len = at - first;
         let mut out = Vec::with_capacity(at as usize + 8192);
         out.extend_from_slice(&ftyp);
-        out.extend_from_slice(&(mdat_len as u32 + 8).to_be_bytes());
+        out.extend_from_slice(&Size32::try_from(mdat_len + 8)?.to_be_bytes());
         out.extend_from_slice(b"mdat");
         for s in &self.audio_samples {
             out.extend_from_slice(&s.bytes);
@@ -432,7 +433,11 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     t.extend_from_slice(&0u32.to_be_bytes()); 
     t.extend_from_slice(&track_id.to_be_bytes()); 
     t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes()); 
+    // A field that does not fit is refused: clamping writes a duration the
+    // file does not have, and a reader that opens it sees a number that is not
+    // true. The width this box can carry is the widening path's business, not a
+    // `min` here.
+    t.extend_from_slice(&Size32::try_from(total)?.to_be_bytes()); 
     t.extend_from_slice(&[0u8; 8]); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
@@ -448,7 +453,7 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&spec.timescale.to_be_bytes());
-    md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
+    md.extend_from_slice(&Size32::try_from(total)?.to_be_bytes());
     md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
     md.extend_from_slice(&0u16.to_be_bytes()); 
     mdia.extend_from_slice(&full_box(b"mdhd", 0, 0, &md));
@@ -493,7 +498,7 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
         }
     }
     let mut stts = Vec::new();
-    stts.extend_from_slice(&(runs.len() as u32).to_be_bytes());
+    stts.extend_from_slice(&Size32::try_from(runs.len())?.to_be_bytes());
     for (count, delta) in &runs {
         stts.extend_from_slice(&count.to_be_bytes());
         stts.extend_from_slice(&delta.to_be_bytes());
@@ -510,7 +515,7 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
             }
         }
         let mut ctts = Vec::new();
-        ctts.extend_from_slice(&(cruns.len() as u32).to_be_bytes());
+        ctts.extend_from_slice(&Size32::try_from(cruns.len())?.to_be_bytes());
         for (count, off) in &cruns {
             ctts.extend_from_slice(&count.to_be_bytes());
             
@@ -528,15 +533,15 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
 
     let mut stsz = Vec::new();
     stsz.extend_from_slice(&0u32.to_be_bytes()); 
-    stsz.extend_from_slice(&(samples.len() as u32).to_be_bytes());
+    stsz.extend_from_slice(&Size32::try_from(samples.len())?.to_be_bytes());
     for s in samples {
-        stsz.extend_from_slice(&(s.bytes.len() as u32).to_be_bytes());
+        stsz.extend_from_slice(&Size32::try_from(s.bytes.len())?.to_be_bytes());
     }
     b.extend_from_slice(&full_box(b"stsz", 0, 0, &stsz));
 
     let wide = offsets.iter().any(|&o| o > u32::MAX as u64);
     let mut stco = Vec::new();
-    stco.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
+    stco.extend_from_slice(&Size32::try_from(offsets.len())?.to_be_bytes());
     for &o in offsets {
         if wide {
             stco.extend_from_slice(&o.to_be_bytes());
@@ -554,7 +559,7 @@ fn stbl_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64]) -> Result<Vec
             .map(|(i, _)| i as u32 + 1)
             .collect();
         let mut stss = Vec::new();
-        stss.extend_from_slice(&(syncs.len() as u32).to_be_bytes());
+        stss.extend_from_slice(&Size32::try_from(syncs.len())?.to_be_bytes());
         for n in &syncs {
             stss.extend_from_slice(&n.to_be_bytes());
         }
@@ -587,7 +592,7 @@ fn audio_trak_box(
     t.extend_from_slice(&0u32.to_be_bytes()); 
     t.extend_from_slice(&track_id.to_be_bytes());
     t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());
+    t.extend_from_slice(&Size32::try_from(dur_movie)?.to_be_bytes());
     t.extend_from_slice(&[0u8; 8]); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
@@ -601,7 +606,7 @@ fn audio_trak_box(
     if a.priming > 0 {
         let mut elst = Vec::new();
         elst.extend_from_slice(&1u32.to_be_bytes()); 
-        elst.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes()); 
+        elst.extend_from_slice(&Size32::try_from(dur_movie)?.to_be_bytes()); 
         elst.extend_from_slice(&a.priming.to_be_bytes()); 
         elst.extend_from_slice(&0x0001_0000u32.to_be_bytes()); 
         body.extend_from_slice(&boxed(b"edts", &full_box(b"elst", 0, 0, &elst)));
@@ -612,7 +617,7 @@ fn audio_trak_box(
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&a.sample_rate.to_be_bytes());
-    md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
+    md.extend_from_slice(&Size32::try_from(total)?.to_be_bytes());
     md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
     md.extend_from_slice(&0u16.to_be_bytes()); 
     mdia.extend_from_slice(&full_box(b"mdhd", 0, 0, &md));
@@ -657,7 +662,7 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
         }
     }
     let mut stts = Vec::new();
-    stts.extend_from_slice(&(runs.len() as u32).to_be_bytes());
+    stts.extend_from_slice(&Size32::try_from(runs.len())?.to_be_bytes());
     for (count, delta) in &runs {
         stts.extend_from_slice(&count.to_be_bytes());
         stts.extend_from_slice(&delta.to_be_bytes());
@@ -673,15 +678,15 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
 
     let mut stsz = Vec::new();
     stsz.extend_from_slice(&0u32.to_be_bytes()); 
-    stsz.extend_from_slice(&(samples.len() as u32).to_be_bytes());
+    stsz.extend_from_slice(&Size32::try_from(samples.len())?.to_be_bytes());
     for s in samples {
-        stsz.extend_from_slice(&(s.bytes.len() as u32).to_be_bytes());
+        stsz.extend_from_slice(&Size32::try_from(s.bytes.len())?.to_be_bytes());
     }
     b.extend_from_slice(&full_box(b"stsz", 0, 0, &stsz));
 
     let wide = offsets.iter().any(|&o| o > u32::MAX as u64);
     let mut stco = Vec::new();
-    stco.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
+    stco.extend_from_slice(&Size32::try_from(offsets.len())?.to_be_bytes());
     for &o in offsets {
         if wide {
             stco.extend_from_slice(&o.to_be_bytes());
@@ -867,6 +872,39 @@ mod tests {
         let elst = find(trak, &[b"edts", b"elst"]).expect("no edit list");
         assert_eq!(be32(elst, 4), 1, "one edit");
         assert_eq!(be32(elst, 12), 1024, "the edit must skip the priming");
+    }
+
+    /// A track whose duration does not fit the 32-bit field is refused, not
+    /// clamped.
+    ///
+    /// `trak_box` wrote `total.min(u32::MAX as u64) as u32`: a file past the
+    /// field carried a duration it did not have, and a reader had no way to tell
+    /// the number from the real one. The control is the same builder with a
+    /// duration the field holds, which still writes.
+    #[test]
+    fn a_track_duration_past_the_field_is_refused_not_clamped() {
+        let spec = VideoSpec {
+            width: 320,
+            height: 240,
+            timescale: 90_000,
+            // The entry builder reads profile, constraint and level from the
+            // sps, so it has to be a real one.
+            sps: vec![0x67, 0x42, 0x00, 0x1e, 0x95, 0xa8],
+            pps: vec![0x68, 0xce, 0x38, 0x80],
+        };
+        let fits = Sample::intra(vec![0u8; 16], u32::MAX);
+        assert!(
+            trak_box(&spec, &[fits], &[0], 1).is_ok(),
+            "a duration the field holds is written"
+        );
+
+        let sample = Sample::intra(vec![0u8; 16], u32::MAX);
+        let e = trak_box(&spec, &[sample.clone(), sample], &[0, 16], 1)
+            .expect_err("two durations of u32::MAX do not fit the field");
+        assert!(
+            e.to_string().contains("does not fit a 32-bit size field"),
+            "the refusal says which field: {e}"
+        );
     }
 
     /// The third shape a guard takes here: the field itself widens. A duration
