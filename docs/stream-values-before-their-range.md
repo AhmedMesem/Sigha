@@ -73,7 +73,7 @@ round's work.
 | 13 | `h264/slice.rs:159` | `pic_order_cnt_lsb` (`u(sps.log2_max_pic_order_cnt_lsb)`) | `slice.rs:454` `i32::try_from` | checked at `sps.rs:154` for the width, and at `slice.rs:454` for the conversion |
 | 14 | `h264/slice.rs:195` | `num_ref_idx_l0_active` (`ue()` + 1) | `slice.rs:346` `Vec::with_capacity(l0)`, before the first weight bit is read | defect, closed in `ca7b092` |
 | 15 | `h264/slice.rs:197` | `num_ref_idx_l1_active` | `slice.rs:350` | defect, closed in `ca7b092` |
-| 16 | `h264/slice.rs:161` | `delta_pic_order_cnt_bottom` (`se()`) | `slice.rs:468` `top + h.delta_pic_order_cnt_bottom` | defect, recorded: `se()` reaches ±(2^31 - 1) and the sum is made with no range on either side, so a debug build panics and a release build wraps to a POC. See section 6, row 2 |
+| 16 | `h264/slice.rs:161` | `delta_pic_order_cnt_bottom` (`se()`) | `slice.rs:468` `top + h.delta_pic_order_cnt_bottom` | defect, closed in `210efe8`: the sum is `checked_add`, and a stream whose bottom field does not fit a count is refused with the field named |
 | 17 | `h264/slice.rs:225` | `slice_qp_delta` (`se()`) | `decode.rs:127`, `:186` `pic_init_qp + slice_qp_delta`; `reconstruct.rs:524` | defect, recorded: same shape, on the QP path. The 26..=25 bound on `pic_init_qp` closes one addend and not the other. See section 6, row 3 |
 | 18 | `h264/slice.rs:241` | `slice_alpha_c0_offset_div2`, `slice_beta_offset_div2` (`se()`) | `decode.rs:264`, `p_slice.rs:654` into the deblocking parameters | defect, recorded: H.264 puts both in -6..=6, and the deblocking filter reads them as offsets into a 52-entry table. See section 6, row 4 |
 | 19 | `h264/slice.rs:233` | `disable_deblocking_filter_idc` (`ue()`) | compared `> 2` at `:234` before any use | checked at `slice.rs:234` |
@@ -189,7 +189,7 @@ and a defect with neither is not.
 | # | site | the fix |
 | --- | --- | --- |
 | 1 | rows 4, 5, 38 | **closed in `af128df`**: the ceiling is asked about the grid before the allocations. A stream with a 2048x2048 grid and a crop that leaves 2x32768 pixels is refused, and with the guard removed the same stream reaches "the slices of this intra picture cover 0 of 4194304 macroblocks" |
-| 2 | row 16 | a range on `delta_pic_order_cnt_bottom` before `top + delta`: the spec bounds it by the POC width, and the sum should be made in `i64` or refused |
+| 2 | row 16 | **closed in `210efe8`**: `checked_add` on the sum, since the spec gives the field no range of its own to check |
 | 3 | rows 17, 36, 37 | `slice_qp_delta` bounded where it is read, and `mb_qp`'s `base + delta + 52` made in `i64` before `rem_euclid` |
 | 4 | row 18 | `slice_alpha_c0_offset_div2` and `slice_beta_offset_div2` bounded to -6..=6 where they are read, before the deblocking tables index with them |
 | 5 | rows 24, 25 | the POC accumulators (`prev_msb`, `prev_frame_num_offset`) are the only unbounded state in the header path; the sum and the cast need to be made in a width that holds the worst case, or refused |
