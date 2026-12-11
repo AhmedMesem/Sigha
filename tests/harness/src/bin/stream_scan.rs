@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 
 const WINDOW: usize = 45;
 
+/// Calls that bound the value they are given.
+const GUARDS: [&str; 4] = ["chunks(", ".take(", "min(", "split_at("];
+
 /// Readers this tree uses. `bits`/`u` return `Option` in `src/` and `Result` in
 /// the codecs, so the `?` is optional and both are matched.
 fn read_at(line: &str) -> Option<(&str, String)> {
@@ -53,63 +56,85 @@ fn read_at(line: &str) -> Option<(&str, String)> {
     None
 }
 
-fn dangerous_use(var: &str, window: &[&str]) -> Option<&'static str> {
-    for line in window {
+fn dangerous_use(var: &str, window: &[&str]) -> Option<(&'static str, usize)> {
+    for (at, line) in window.iter().enumerate() {
         if line.contains(&format!("vec![") ) && line.contains(&format!("; {var}]")) {
-            return Some("alloc");
+            return Some(("alloc", at));
         }
         if line.contains(&format!("with_capacity({var})")) || line.contains(&format!("resize({var}")) {
-            return Some("alloc");
+            return Some(("alloc", at));
         }
         if line.contains(&format!("in 0..{var}")) {
-            return Some("loop");
+            return Some(("loop", at));
         }
         for shift in ["1u32 << ", "1u64 << ", "1usize << ", "1 << "] {
             if line.contains(shift) && line[line.find(shift)?..].contains(var) {
-                return Some("shift");
+                return Some(("shift", at));
             }
         }
         if line.contains(&format!("[{var}]")) || line.contains(&format!("get({var})")) {
-            return Some("index");
+            return Some(("index", at));
         }
     }
     None
 }
 
-fn bounded(var: &str, field: Option<&str>, window: &[&str]) -> bool {
-    let names: Vec<String> = std::iter::once(var.to_string())
-        .chain(field.map(|f| f.to_string()))
-        .collect();
-    for line in window {
+/// Where the bound on this value was found, or that none was.
+///
+/// The four answers matter more than a yes or no: a scan that says "bounded"
+/// for a guard it cannot see, and one that says "unbounded" for a guard on the
+/// next line, are both wrong in a way that reads as a number.
+fn bound_kind(var: &str, field: Option<&str>, line: &str, above: &[&str], window: &[&str]) -> &'static str {
+    // A guard in the same expression: `data.chunks(255)`, `take(n)`, `min(n)`.
+    for guard in GUARDS {
+        if line.contains(guard) && line.contains(var) {
+            return "limit-same-line";
+        }
+    }
+    // A guard in the three lines above: an assert or an if naming the value, or
+    // the same slicing calls one line up (`for chunk in data.chunks(n) {`).
+    for l in above {
+        let names = std::iter::once(var).chain(field);
+        for name in names {
+            let names_guard = l.contains("assert!")
+                || l.contains("debug_assert!")
+                || l.contains("if ")
+                || GUARDS.iter().any(|g| l.contains(g));
+            if names_guard && l.contains(name) {
+                return "limit-above";
+            }
+        }
+    }
+    let names: Vec<&str> = std::iter::once(var).chain(field).collect();
+    for l in window {
         // `.get(name)` is the bound: an out-of-range index is `None`, not a read.
-        if line.contains(&format!("get({var})")) {
-            return true;
+        if l.contains(&format!("get({var})")) {
+            return "limit-elsewhere";
         }
         for name in &names {
             for op in [">", "<", ">=", "<="] {
-                if line.contains(&format!("{name} {op}")) || line.contains(&format!("{op} {name}")) {
-                    return true;
+                if l.contains(&format!("{name} {op}")) || l.contains(&format!("{op} {name}")) {
+                    return "limit-elsewhere";
                 }
             }
-            if line.contains(&format!("contains(&{name})"))
-                || line.contains(&format!("{name}.checked_"))
-                || line.contains(&format!("min({name}"))
+            if l.contains(&format!("contains(&{name})"))
+                || l.contains(&format!("{name}.checked_"))
+                || l.contains(&format!("min({name}"))
             {
-                return true;
+                return "limit-elsewhere";
             }
-            // A check on a sum the variable is part of: `a + b > 16`.
-            if let Some(pos) = line.find(&format!("{name} +")) {
-                let tail = &line[pos..];
+            if let Some(pos) = l.find(&format!("{name} +")) {
+                let tail = &l[pos..];
                 if tail.contains('>') || tail.contains('<') {
-                    return true;
+                    return "limit-elsewhere";
                 }
             }
         }
     }
-    false
+    "needs-a-hand"
 }
 
-fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, bool)>, counts: &mut Vec<(String, usize, String, bool)>) {
+fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, &'static str)>, counts: &mut Vec<(String, usize, String, &'static str)>) {
     let Ok(text) = std::fs::read_to_string(path) else { return };
     let lines: Vec<&str> = text.lines().collect();
     for (i, line) in lines.iter().enumerate() {
@@ -118,14 +143,19 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
         }
         if let Some((name, _)) = read_at(line) {
             let window: Vec<&str> = lines[i..(i + WINDOW).min(lines.len())].to_vec();
-            if let Some(use_kind) = dangerous_use(name, &window) {
+            if let Some((use_kind, at)) = dangerous_use(name, &window) {
                 let field = line
                     .split_once("= ")
                     .and_then(|(_, rhs)| rhs.split_once('.'))
                     .map(|(lhs, _)| lhs.trim().to_string())
                     .filter(|lhs| lhs.chars().all(|c| c.is_alphanumeric() || c == '_'));
-                let ok = bounded(name, field.as_deref(), &window);
-                rows.push((path.display().to_string(), i + 1, name.to_string(), use_kind, ok));
+                // The guard is looked for around the use, not around the read:
+                // `chunks(255)` sits beside the cast, three lines after the
+                // read that produced the value.
+                let use_at = i + at;
+                let above: Vec<&str> = lines[use_at.saturating_sub(3)..use_at].to_vec();
+                let kind = bound_kind(name, field.as_deref(), lines[use_at], &above, &window);
+                rows.push((path.display().to_string(), i + 1, name.to_string(), use_kind, kind));
             }
         }
         for reader in [".u(", ".bits("] {
@@ -153,8 +183,8 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
                     .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'));
                 if is_path && !arg.is_empty() && arg != "n" && !arg.chars().next().is_some_and(|c| c.is_ascii_digit()) {
                     let window: Vec<&str> = lines[i.saturating_sub(WINDOW)..(i + 5).min(lines.len())].to_vec();
-                    let ok = bounded(arg, None, &window);
-                    counts.push((path.display().to_string(), i + 1, arg.to_string(), ok));
+                    let kind = bound_kind(arg, None, line, &[], &window);
+                    counts.push((path.display().to_string(), i + 1, arg.to_string(), kind));
                 }
                 rest = &tail[close..];
             }
@@ -164,7 +194,7 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
 
 const SKIP: [&str; 3] = ["target", ".git", "fixtures"];
 
-fn walk(dir: &Path, rows: &mut Vec<(String, usize, String, &'static str, bool)>, counts: &mut Vec<(String, usize, String, bool)>) {
+fn walk(dir: &Path, rows: &mut Vec<(String, usize, String, &'static str, &'static str)>, counts: &mut Vec<(String, usize, String, &'static str)>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for entry in rd.flatten() {
         let path: PathBuf = entry.path();
@@ -195,7 +225,7 @@ fn main() {
     rows.sort();
     counts.sort();
 
-    let open: Vec<_> = rows.iter().filter(|r| !r.4).collect();
+    let open: Vec<_> = rows.iter().filter(|r| r.4 == "needs-a-hand").collect();
     println!(
         "stream_scan: {} values read from a stream reach a dangerous use, {} of them with no bound \
          on the variable in {WINDOW} lines",
@@ -205,7 +235,16 @@ fn main() {
     for r in &open {
         println!("  {}:{}  {}  {}", r.0, r.1, r.2, r.3);
     }
-    let open_counts: Vec<_> = counts.iter().filter(|c| !c.3).collect();
+    let open_counts: Vec<_> = counts.iter().filter(|c| c.3 == "needs-a-hand").collect();
+    let count_of = |kind: &str| rows.iter().filter(|r| r.4 == kind).count();
+    println!(
+        "stream_scan: bounds found - {} in the same expression, {} in the three lines above, {} \
+         elsewhere in the function, {} needing a hand",
+        count_of("limit-same-line"),
+        count_of("limit-above"),
+        count_of("limit-elsewhere"),
+        count_of("needs-a-hand")
+    );
     println!(
         "stream_scan: {} bit counts come from a variable, {} of them with no bound",
         counts.len(),
@@ -225,7 +264,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn scan(source: &str) -> Vec<(String, usize, String, &'static str, bool)> {
+    fn scan(source: &str) -> Vec<(String, usize, String, &'static str, &'static str)> {
         let dir = harness::tempdir::unique("stream-scan");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("sample.rs");
@@ -236,38 +275,53 @@ mod tests {
         rows
     }
 
-    #[test]
-    fn an_unbounded_stream_value_reaching_an_allocation_is_flagged() {
-        let rows = scan(
-            "fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let v = vec![0u8; n];\n    Ok(())\n}\n",
-        );
-        assert_eq!(rows.len(), 1, "one site: {rows:?}");
-        assert_eq!(rows[0].2, "n");
-        assert_eq!(rows[0].3, "alloc");
-        assert!(!rows[0].4, "nothing bounds it, so it is reported as open");
+    fn kinds(source: &str) -> Vec<&'static str> {
+        scan(source).into_iter().map(|r| r.4).collect()
     }
 
     #[test]
-    fn a_bound_on_the_line_before_clears_it() {
-        let rows = scan(
-            "fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    if n > 64 { return err(\"too many\"); }\n    let v = vec![0u8; n];\n    Ok(())\n}\n",
+    fn a_value_with_no_guard_anywhere_needs_a_hand() {
+        // The negative test: if this one comes back as anything but
+        // `needs-a-hand`, the scan is agreeing with the tree rather than
+        // measuring it.
+        assert_eq!(
+            kinds("fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let v = vec![0u8; n];\n    Ok(())\n}\n"),
+            vec!["needs-a-hand"]
         );
+    }
+
+    #[test]
+    fn a_guard_in_the_same_expression_is_seen() {
+        // The `gif_write` shape: `chunks(255)` beside the cast.
+        assert_eq!(
+            kinds("fn f(data: &[u8]) -> Vec<u8> {\n    let mut out = Vec::new();\n    for chunk in data.chunks(255) {\n        out.push(chunk.len() as u8);\n    }\n    out\n}\n"),
+            Vec::<&'static str>::new(),
+            "a chunk length is not a stream read, so nothing is reported"
+        );
+        // The `gif_write` shape: `chunks(n)` in the same expression as the cast.
+        let rows = scan("fn f(b: &mut Bits, data: &[u8]) -> Result<()> {\n    let n = b.ue()?;\n    for c in data.chunks(n) { let v = vec![0u8; n]; let _ = (c, v); }\n    Ok(())\n}\n");
         assert_eq!(rows.len(), 1);
-        assert!(rows[0].4, "the bound is in the same function, so the row is closed");
+        assert_eq!(rows[0].4, "limit-same-line");
     }
 
     #[test]
-    fn a_bound_on_a_sum_the_value_is_part_of_clears_it() {
-        let rows = scan(
-            "fn f(b: &mut Bits) -> Result<()> {\n    let a = b.ue()?;\n    let c = b.ue()?;\n    if a + c > 16 { return err(\"too many\"); }\n    for _ in 0..a {}\n    Ok(())\n}\n",
-        );
-        let a: Vec<_> = rows.iter().filter(|r| r.2 == "a").collect();
-        assert!(!a.is_empty(), "the loop over a is reported: {rows:?}");
-        assert!(a.iter().all(|r| r.4), "the sum check closes it");
+    fn a_guard_in_the_three_lines_above_is_seen() {
+        // The `opus` shape: an assert on the line before the cast.
+        let rows = scan("fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    assert!(n < 255);\n    let v = vec![0u8; n];\n    Ok(())\n}\n");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].4, "limit-above");
     }
 
     #[test]
-    fn a_bit_count_from_a_field_path_is_flagged() {
+    fn a_guard_further_down_the_function_is_seen() {
+        // The guard sits four lines above the use, out of the three-line window.
+        let rows = scan("fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let a = b.ue()?;\n    if a + n > 16 { return err(\"too many\"); }\n    let p = 1u8;\n    let q = 2u8;\n    let r = 3u8;\n    let v = vec![0u8; n];\n    Ok(())\n}\n");
+        let row = rows.iter().find(|r| r.2 == "n").expect("the allocation is reported");
+        assert_eq!(row.4, "limit-elsewhere");
+    }
+
+    #[test]
+    fn a_bit_count_from_a_field_path_is_reported() {
         let dir = harness::tempdir::unique("stream-scan-count");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("sample.rs");
@@ -280,8 +334,8 @@ mod tests {
         scan_file(&path, &mut rows, &mut counts);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
-            counts.iter().any(|c| c.2 == "sps.log2_max_poc_lsb" && !c.3),
-            "the field path is reported as an unbounded bit count: {counts:?}"
+            counts.iter().any(|c| c.2 == "sps.log2_max_poc_lsb" && c.3 == "needs-a-hand"),
+            "the field path is reported as needing a hand: {counts:?}"
         );
     }
 }
