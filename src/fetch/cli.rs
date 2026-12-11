@@ -717,7 +717,10 @@ mod tests {
             root: root.to_string(),
             out: out.to_string(),
             cap: 1080,
-            transfer: transfer::Options::default(),
+            // The retry is what these tests are about, not the wait, so the wait
+            // is set to nothing here. The shipped schedule is checked in
+            // `transfer`'s own tests.
+            transfer: transfer::Options { backoff: transfer::Backoff::at_once(), ..transfer::Options::default() },
         }
     }
 
