@@ -22,11 +22,13 @@ The properties that are proven, and where:
   bound and a guard, not a narrow field. The gif frame's `w*h*3` is not proven; the same bound carries it
   and nothing has been pointed at it.
 - Where the kernel can reach at all is a measured line now, not a guess. A bound
-  whose claim is arithmetic is reachable with the fifteen rules: the gif side is
+  whose claim is arithmetic is reachable with the kernel's rules (45 of them,
+  named at the top of `crates/burhan/src/kernel.rs` and pinned as 24 + 20 + 1 by
+  `crates/burhan/tests/trusted_lists.rs`): the gif side is
   a remainder claim, and `divmod_intro` was already there. A bound whose claim is
   an index into a collection is a third case: the logic has no array and no
   length of its own, but the index bound can be stated numerically, and a length
-  rule derived from the fifteen reaches it (`machine::prove_index_in_range`, on
+  rule derived from those rules reaches it (`machine::prove_index_in_range`, on
   the track-two branch, at `cavlc_enc::write_residual`'s `levels: &[i32; 16]`).
   A length with a stated bound below the field's maximum is the same claim with
   the bound carried up: `machine::prove_len_is_exact` does that, and `tls.rs`
