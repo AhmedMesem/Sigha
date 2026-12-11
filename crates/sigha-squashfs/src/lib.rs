@@ -14,6 +14,7 @@
 //! checked against the reference implementation's own output rather than against
 //! the writing beside it.
 
+pub mod appimage;
 mod write;
 
 pub use write::{write, File};
@@ -44,7 +45,7 @@ const NO_TABLE: u64 = u64::MAX;
 /// means a directory that somehow lists itself ends the walk instead of it.
 const MAX_DEPTH: u8 = 32;
 
-const SUPERBLOCK_BYTES: usize = 96;
+pub const SUPERBLOCK_BYTES: usize = 96;
 
 /// What the superblock says about the image.
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +69,10 @@ pub struct Entry {
     pub path: String,
     pub kind: Kind,
     pub size: u64,
+    /// The mode the inode records. Only the executable bit is acted on by the
+    /// launcher; it is here so that a file the image calls a program comes out
+    /// of it executable.
+    pub mode: u16,
 }
 
 /// What a path is. Only the three this writer makes are named; a device node or
@@ -180,15 +185,16 @@ impl<'a> Image<'a> {
         for (name, reference, _kind) in self.children(dir)? {
             let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
             let inode = self.inode(reference)?;
+            let mode = inode.mode;
             match inode.data {
                 Data::Dir(inner) => {
-                    out.push(Entry { path: path.clone(), kind: Kind::Dir, size: 0 });
+                    out.push(Entry { path: path.clone(), kind: Kind::Dir, size: 0, mode });
                     self.walk(&inner, path, out, depth + 1)?;
                 }
                 Data::File(file) => {
-                    out.push(Entry { path, kind: Kind::File, size: file.file_size });
+                    out.push(Entry { path, kind: Kind::File, size: file.file_size, mode });
                 }
-                Data::Other => out.push(Entry { path, kind: Kind::Other, size: 0 }),
+                Data::Other => out.push(Entry { path, kind: Kind::Other, size: 0, mode }),
             }
         }
         Ok(())
