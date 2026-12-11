@@ -1257,6 +1257,36 @@ pub fn tree(root: &Path) -> Vec<(String, String)> {
 /// Every reader in the tree, by file: `*_read.rs` and the modules under a
 /// `read/` directory. A reader is the half of a format that has to survive
 /// somebody else's bytes.
+/// What this law counts, and what it does not.
+///
+/// A reader is recognised by the name of its entry point: `pub fn decode`,
+/// `pub fn decode_*`, and `pub fn open*`/`parse*` whose parameters name bytes.
+/// That is a spelling, not a type, and a decoder named `unpack` or `decompress`
+/// is not counted at all - not as a new site, not as a dead row, not anywhere.
+/// The list prints a confident number about a tree it may not be seeing whole.
+///
+/// The size of that gap is not measured. Two rules that drop the name were
+/// tried and neither answers: every `pub fn` returning bytes is 142 in 68 files
+/// and is mostly writers (`jpeg_write::encode`, `png_write::encode`); every
+/// function taking bytes and returning something else is 378, and that includes
+/// helpers like `cstr_field` and `sniff_bytes`. The population this list holds
+/// is format decoders, and no name-free rule tried so far lands on it.
+///
+/// The other direction is worse and is also unmeasured: a row that says "there
+/// is a reader here" when there is not. By the same name-free rule eleven files
+/// in the list have no function that takes bytes and returns something else -
+/// `crates/sigha-base/src/pixels.rs`, `crates/sigha-codecs/src/media/video/h264/cabac_i.rs`,
+/// `crates/sigha-codecs/src/media/video/h264/cabac_p.rs`,
+/// `crates/sigha-codecs/src/media/video/hevc/ctu.rs`,
+/// `crates/sigha-codecs/src/media/video/hevc/residual.rs`,
+/// `crates/sigha-codecs/src/ocr/tok.rs`, `crates/sigha-net/src/crypto/aead.rs`,
+/// `crates/sigha-net/src/crypto/gcm.rs`, `src/md_read.rs`, `src/pdf_read.rs`,
+/// `src/xlsx_read.rs` - but that rule was not verified against each file, so the
+/// eleven are a lead and not a finding.
+///
+/// A type-aware answer needs `textDocument/hover` over the candidates (the
+/// rust-analyzer load is 36 seconds and there are 142 of them), or a definition
+/// of "reader" that does not name a function. Neither exists yet.
 pub fn readers(files: &[(String, String)]) -> Vec<String> {
     let mut out: Vec<String> = files
         .iter()
