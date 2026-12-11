@@ -4,7 +4,7 @@
 //! rules are written down here by hand. What the test can do is check that
 //! hand-written list against the two places the tree already keeps the rules:
 //! the kernel source (every name in the list is a `pub fn` in `kernel.rs`, and
-//! the source holds 40 of them once the two helpers are taken out) and
+//! the source holds 45 of them once the two helpers are taken out) and
 //! `peano::TRUSTED` (the arithmetic axioms, the arrow's two, the disjunction's three,
 //! the conjunction's three, the false lane's two and the existential lane's two). So the
 //! numbers cannot drift quietly: a rule added to the kernel breaks the count,
