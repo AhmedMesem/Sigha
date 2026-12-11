@@ -1640,6 +1640,11 @@ const DEMO_CSV: &str =
 const DEMO_PNG: (u32, u32) = (240, 160);
 
 fn demo_dir() -> std::path::PathBuf {
+    // One directory, not one per call, and two tests can reach it at the same time: the one
+    // that assembles a demo writes the seeds here, and the one that opens a tab compares a
+    // path against this directory and reads nothing out of it. Only one of them writes, so
+    // they do not race over a file. A second writer would make this the shared scratch path
+    // that made the audio matrix flake, and it would need a directory per call.
     std::env::temp_dir().join("sigha-demo")
 }
 
