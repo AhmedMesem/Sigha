@@ -9,6 +9,7 @@ mod json;
 mod laws;
 mod prove;
 mod map;
+mod matrix;
 mod md5;
 mod memory;
 mod mutate;
@@ -67,6 +68,7 @@ fn main() {
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),
+        Some("matrix") => std::process::exit(matrix::run(&args[1..])),
         Some("prove") => std::process::exit(prove::run(&args[1..])),
         Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),
         Some("ra-baseline") => std::process::exit(ra_baseline::run(&args[1..])),
@@ -115,6 +117,7 @@ fn main() {
             eprintln!("       cargo xtask clippy-sites [--by-file] [--exclude PATH]... [--log FILE]");
             eprintln!("       cargo xtask clippy-pin-scan");
             eprintln!("       cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]");
+            eprintln!("       cargo xtask matrix [--check] [--root DIR]");
             std::process::exit(2);
         }
     }
