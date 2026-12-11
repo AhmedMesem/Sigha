@@ -6,10 +6,11 @@
 //! - a pair is the integer it is (`z_refl`), the equality reverses (`z_sym`), and
 //!   the sum of two differences is the difference of the sums (`z_add_congr`);
 //! - one integer identity between numerals can be stated and checked end to end;
-//! - two integer equalities cannot be composed, because that is `z_trans`, and
-//!   `z_trans` needs cancellation. Cancellation now exists
-//!   (`peano::add_cancel`, tested in `tests/implication.rs`), so the missing
-//!   piece is one lemma in this module, not a rule the kernel cannot express.
+//! - two integer equalities compose (`z_trans`), which is what cancellation was
+//!   proved for: `peano::add_cancel` turns `(a + f) + d = (e + b) + d` into
+//!   `a + f = e + b`, and the rest of the proof is `+`'s own laws;
+//! - a composition whose middle integers differ is refused, because two
+//!   equalities that do not meet state nothing about each other.
 
 use burhan::kernel::*;
 use burhan::peano;
@@ -156,4 +157,72 @@ fn the_trusted_base_grew_by_the_two_integer_rules() {
     assert_eq!(peano::TRUSTED.len(), 19);
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_intro:")));
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_elim:")));
+}
+
+/// Two integer equalities compose: `z_trans` is the lemma cancellation exists
+/// for.
+#[test]
+fn two_integer_equalities_compose() {
+    // 5 - 3 = 2 - 0 and 2 - 0 = 7 - 5, so 5 - 3 = 7 - 5.
+    let left = {
+        let a = eval_lit(Op::Add, 5, 0).expect("5 + 0 = 5");
+        let b = eval_lit(Op::Add, 2, 3).expect("2 + 3 = 5");
+        let eq = chain(&[a, sym(&b).expect("symmetry")]); // 5 + 0 = 2 + 3
+        z_intro(&lit(5), &lit(3), &lit(2), &lit(0), &eq).expect("5 - 3 = 2 - 0")
+    };
+    let right = {
+        let a = eval_lit(Op::Add, 2, 5).expect("2 + 5 = 7");
+        let b = eval_lit(Op::Add, 7, 0).expect("7 + 0 = 7");
+        let eq = chain(&[a, sym(&b).expect("symmetry")]); // 2 + 5 = 7 + 0
+        z_intro(&lit(2), &lit(0), &lit(7), &lit(5), &eq).expect("2 - 0 = 7 - 5")
+    };
+
+    let t = z::z_trans(&left, &right).expect("composition");
+    assert_eq!(t.concl(), &Prop::ZEq(lit(5), lit(3), lit(7), lit(5)));
+    assert!(t.hyps().is_empty(), "both premises were theorems, so the composition is one");
+
+    // and the composed equality is the equation it claims: 5 + 5 = 7 + 3
+    let eq = z_elim(&t).expect("z_elim");
+    let want = chain(&[
+        eval_lit(Op::Add, 5, 5).expect("5 + 5 = 10"),
+        sym(&eval_lit(Op::Add, 7, 3).expect("7 + 3 = 10")).expect("symmetry"),
+    ]);
+    assert_eq!(eq.concl(), want.concl());
+}
+
+/// Two integer equalities that do not meet state nothing about each other, so
+/// the composition is refused rather than guessed.
+#[test]
+fn a_composition_whose_middle_integers_differ_is_refused() {
+    // 5 - 3 = 2 - 0 and 9 - 1 = 8 - 0: the first ends at 2 - 0, the second
+    // starts at 9 - 1, and there is nothing to chain.
+    let left = {
+        let a = eval_lit(Op::Add, 5, 0).expect("5 + 0 = 5");
+        let b = eval_lit(Op::Add, 2, 3).expect("2 + 3 = 5");
+        let eq = chain(&[a, sym(&b).expect("symmetry")]);
+        z_intro(&lit(5), &lit(3), &lit(2), &lit(0), &eq).expect("5 - 3 = 2 - 0")
+    };
+    let elsewhere = {
+        let a = eval_lit(Op::Add, 9, 0).expect("9 + 0 = 9");
+        let b = eval_lit(Op::Add, 8, 1).expect("8 + 1 = 9");
+        let eq = chain(&[a, sym(&b).expect("symmetry")]);
+        z_intro(&lit(9), &lit(1), &lit(8), &lit(0), &eq).expect("9 - 1 = 8 - 0")
+    };
+
+    assert_eq!(
+        z::z_trans(&left, &elsewhere).unwrap_err(),
+        Error::Mismatch("z_trans: the middle integers differ")
+    );
+}
+
+/// The rule reads two integer equalities and nothing else: an equation of
+/// naturals is not one, and passing it is a shape error rather than a
+/// composition with the wrong meaning.
+#[test]
+fn composing_something_that_is_not_an_integer_equality_is_refused() {
+    let eq = eval_lit(Op::Add, 1, 1).expect("1 + 1 = 2");
+    assert_eq!(
+        z::z_trans(&eq, &eq).unwrap_err(),
+        Error::Shape("expected an equality of two integers")
+    );
 }
