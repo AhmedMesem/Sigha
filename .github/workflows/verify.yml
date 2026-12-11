@@ -54,13 +54,14 @@ jobs:
 
       - name: toolchain
         run: |
-          # Step 5b measures the workspace's clippy count and compares it with the
-          # pin. It cannot measure anything without clippy, and a runner whose
-          # toolchain has none reported "cargo clippy failed, so the count is not a
-          # measurement" on every run: the pin was never enforced here, and the
-          # line read like a tree full of errors. The component is named here, in
-          # the job that runs the gate, and its absence is now a message about the
-          # component rather than about the code.
+          # Clippy is installed because a step in this job calls it, and a runner
+          # whose toolchain has none reports "cargo clippy failed, so the count is
+          # not a measurement" on every run, which reads like a tree full of
+          # errors. What this comment used to say - that step 5b measures the
+          # count and compares it with the pin - stopped being true when the gate
+          # left: step 5b was a step of the gate, and `clippy-sites` is not one of
+          # the commands this workflow runs. Nothing here enforces CLIPPY_PIN
+          # today, and the sentence saying it did was the reason nobody noticed.
           rustup component add clippy
           rustc --version
           cargo --version
@@ -127,7 +128,16 @@ jobs:
       - name: the capture settles, across two processes
         run: |
           set -euo pipefail
-          command -v Xvfb >/dev/null || sudo apt-get install -y -qq xvfb
+          # The image usually has Xvfb; when it does not, the install is the step
+          # that fails and it failed quietly: `-qq` swallows apt's reason, and an
+          # install with no refreshed index answers "Unable to locate package" on
+          # a runner whose lists predate the package. The index is refreshed with
+          # the dpkg lock waited for, because the image runs unattended-upgrades
+          # at boot and holds that lock for a while after the job starts.
+          if ! command -v Xvfb >/dev/null; then
+            sudo apt-get -o DPkg::Lock::Timeout=120 update
+            sudo apt-get -o DPkg::Lock::Timeout=120 install -y xvfb
+          fi
           Xvfb :98 -screen 0 1600x1000x24 &
           sleep 2
           export DISPLAY=:98 SIGHA_BACKEND=cpu
@@ -234,7 +244,13 @@ jobs:
   macos:
     name: macos (portable crates, app check)
     runs-on: macos-latest
-    if: github.event_name == 'workflow_dispatch'
+    # The same three events the two build jobs run on, so a pull request gets the
+    # macOS check a push gets. It was `workflow_dispatch` alone, and a pull
+    # request showed this job as skipped beside two that ran: a skip in the checks
+    # list reads as a pass and is not one. The full macOS build, the tests and the
+    # dmg are macos.yml's job, and that workflow already runs on every pull
+    # request; this one is the portable crates checked on the same machine.
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
 
