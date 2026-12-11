@@ -518,6 +518,10 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Option<(String, RepairKind, String)> 
 
 struct LocalEntry {
     name: Vec<u8>,
+    /// The length the local header stated, kept as the u16 it was read as, so the
+    /// rebuilt central directory repeats that number instead of measuring the
+    /// name again.
+    name_len: u16,
     version: u16,
     flags: u16,
     method: u16,
@@ -577,10 +581,10 @@ fn repair_zip(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
     while at + 30 <= bytes.len() && u32_at(&bytes, at) == Some(LOCAL_SIG) {
         let flags = u16_at(&bytes, at + 6).needed()?;
         let method = u16_at(&bytes, at + 8).needed()?;
-        let name_len = u16_at(&bytes, at + 26).needed()? as usize;
+        let name_len = u16_at(&bytes, at + 26).needed()?;
         let extra_len = u16_at(&bytes, at + 28).needed()? as usize;
         let name_at = at + 30;
-        let name_end = name_at.checked_add(name_len).needed()?;
+        let name_end = name_at.checked_add(name_len as usize).needed()?;
         if name_len == 0 || name_end > bytes.len() {
             break;
         }
@@ -598,6 +602,7 @@ fn repair_zip(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
         }
         entries.push(LocalEntry {
             name: bytes[name_at..name_end].to_vec(),
+            name_len,
             version: u16_at(&bytes, at + 4).needed()?,
             flags,
             method,
@@ -627,7 +632,7 @@ fn repair_zip(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
         out.extend_from_slice(&e.crc.to_le_bytes());
         out.extend_from_slice(&e.compressed.to_le_bytes());
         out.extend_from_slice(&e.uncompressed.to_le_bytes());
-        out.extend_from_slice(&(e.name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&e.name_len.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); 
         out.extend_from_slice(&0u16.to_le_bytes()); 
         out.extend_from_slice(&0u16.to_le_bytes()); 
