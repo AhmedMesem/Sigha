@@ -491,7 +491,7 @@ src/meta.rs|cmp|if exif.len() > EXIF_MAX {	none: unrecorded
 src/pdf_raster.rs|checked|.checked_sub(1)	none: unrecorded
 src/pdf_raster.rs|cmp|.filter(|n| *n <= MAX_RENDER_BYTES)	none: unrecorded
 src/pdf_raster.rs|cmp|if guard > 10000 {	none: unrecorded
-src/pdf_raster.rs|cmp|if self.depth >= MAX_FORM_DEPTH || self.seen.contains(&oid) {	none: unrecorded
+src/pdf_raster.rs|cmp|if self.depth as usize >= sigha_formats::pdf_text::MAX_FORM_DEPTH || self.seen.contains(&oid) {	none: unrecorded
 src/pdf_raster.rs|cmp|let flat = x > 0 && y > 0 && x + 1 < w && y + 1 < h && (-1i32..=1).all(|dy| {	none: unrecorded
 src/pdf_tables.rs|cmp|if nrows.saturating_mul(ncols) > 20_000 {	none: unrecorded
 src/pdf_text.rs|cmp|&& code < 256 {	none: unrecorded
