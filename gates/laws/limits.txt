@@ -527,7 +527,7 @@ src/pdf_write.rs|cmp|let upm = if upm > 0.0 { upm } else { 1000.0 };	none: unrec
 src/repair.rs|checked|.checked_add(compressed as usize).needed()?;	none: unrecorded
 src/repair.rs|checked|.checked_add(extra_len).needed()?	none: unrecorded
 src/repair.rs|checked|if off.checked_add(size).is_some_and(|e| e <= at) {	none: unrecorded
-src/repair.rs|checked|let name_end = name_at.checked_add(name_len).needed()?;	none: unrecorded
+src/repair.rs|checked|let name_end = name_at.checked_add(name_len as usize).needed()?;	none: unrecorded
 src/repair.rs|cmp|&& r#gen < 65536 {	none: unrecorded
 src/repair.rs|cmp|if bytes.len() < 4 || u32_at(&bytes, 0).needed()? != LOCAL_SIG {	none: unrecorded
 src/repair.rs|cmp|if entries.is_empty() || entries.len() > u16::MAX as usize {	none: unrecorded
