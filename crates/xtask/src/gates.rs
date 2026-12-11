@@ -824,6 +824,33 @@ impl Step<'_> {
 }
 
 /// Run one cargo subcommand as a step, returning its exit code.
+/// Run a shard, keep its output, and count the tests it reported passing.
+///
+/// The count is the point: the exit code says the tests that ran passed, and
+/// says nothing about whether any ran.
+fn cargo_step_counting(args: &[&str]) -> (i32, usize) {
+    use std::io::Write;
+    let out = match std::process::Command::new("cargo").args(args).output() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask gates: could not run cargo {}: {e}", args.join(" "));
+            return (1, 0);
+        }
+    };
+    let _ = std::io::stdout().write_all(&out.stdout);
+    let _ = std::io::stderr().write_all(&out.stderr);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // One parser for cargo's result lines, already tested in `verify`: the
+    // count is only worth having if it agrees with the one the report prints.
+    let passed = crate::verify::counts(&text).0;
+    let code = if out.status.success() { 0 } else { out.status.code().unwrap_or(1) };
+    (code, passed)
+}
+
 fn cargo_step(args: &[&str]) -> i32 {
     match std::process::Command::new("cargo").args(args).status() {
         Ok(s) if s.success() => 0,
@@ -1045,6 +1072,54 @@ const TEST_SHARDS: [&str; 22] = [
     "sigha-guardmax",
 ];
 
+/// The fewest tests each shard may report passing, measured on this tree.
+///
+/// A shard that runs nothing used to be a green shard: `cargo test` exits zero
+/// when a package has no tests, when every test is filtered out, and when a
+/// binary runs none. That is the same shape as a law whose collector stopped
+/// matching - the guard reports on a set it can no longer see. A crate with no
+/// tests says so here, with the reason, and every other shard has the number it
+/// actually ran.
+///
+/// Measured on 1195481 with `cargo test --offline -p <package>` and, for the
+/// root crate, `--lib` and one run per target. A test target of the root crate
+/// that is not named here runs at least one test on this tree, which is why one
+/// is the floor for those: all forty-seven of them are above zero today.
+const TEST_FLOOR: &[(&str, usize, &str)] = &[
+    ("sigha --lib", 403, ""),
+    ("sigha-base", 37, ""),
+    ("sigha-cli", 14, ""),
+    ("sigha-codecs", 175, ""),
+    ("sigha-draw", 65, ""),
+    ("sigha-formats", 125, ""),
+    ("sigha-fuzz", 0, "a crate of fuzz targets with no `#[test]`: step 6 runs it, step 2 does not"),
+    ("sigha-guardmax", 0, "the guard instrument; it holds no `#[test]` yet"),
+    ("sigha-inflate", 15, ""),
+    ("sigha-ipc", 62, ""),
+    ("sigha-kinds", 0, "a table crate with no behaviour of its own to test"),
+    ("sigha-matrix-check", 2, ""),
+    ("sigha-net", 8, ""),
+    ("sigha-ocr", 4, ""),
+    ("sigha-raster", 12, ""),
+    ("sigha-scene", 86, ""),
+    ("sigha-squashfs", 10, ""),
+    ("sigha-text", 43, ""),
+    ("burhan", 10, ""),
+    ("harness", 21, ""),
+    ("lawha", 258, ""),
+    ("xtask", 35, ""),
+];
+
+fn test_floor(shard: &str) -> (usize, &'static str) {
+    match TEST_FLOOR.iter().find(|(n, _, _)| *n == shard) {
+        Some((_, floor, why)) => (*floor, why),
+        // A target of the root crate: every one of them runs at least one test
+        // on this tree, and a new one that runs none is a file that holds no
+        // test, which is what the target enumeration is supposed to refuse.
+        None => (1, ""),
+    }
+}
+
 /// The corpus sweeps, measured rather than guessed: every test executable in
 /// `target/debug/deps` was run on one core with a 15 s cap, and two hit it
 /// (decoder_sweep and raster_bands, both at the cap; the next slowest,
@@ -1215,13 +1290,23 @@ fn test_step(tree: &str) -> i32 {
         println!("xtask gates: [2/{STEP_COUNT}] {label}: cargo {}", args.join(" "));
         let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         let start = Instant::now();
-        let code = cargo_step(&refs);
+        let (code, passed) = cargo_step_counting(&refs);
         let secs = start.elapsed().as_secs();
         record(tree, &key, code == 0, secs);
         if code != 0 {
             eprintln!("xtask gates: shard failed: {label} ({secs}s)");
             return code;
         }
+        let (floor, why) = test_floor(shard);
+        if passed < floor {
+            eprintln!(
+                "xtask gates: shard {shard}: {passed} tests passed, below its floor of {floor}{}",
+                if why.is_empty() { String::new() } else { format!(" ({why})") }
+            );
+            eprintln!("xtask gates: a shard that runs nothing is a shard that proves nothing");
+            return 1;
+        }
+        println!("xtask gates: [2/{STEP_COUNT}] {label}: {passed} tests passed, floor {floor}");
         ran += 1;
     }
     println!("xtask gates: step 2 complete: {total} shards, {ran} run in this invocation");
@@ -1736,4 +1821,33 @@ fn test_module_spans(text: &str) -> Vec<(usize, usize)> {
         i += 1;
     }
     spans
+}
+
+#[cfg(test)]
+mod floor_tests {
+    use crate::verify::counts;
+
+    /// The defect: `cargo test` on a crate with no tests prints "0 passed" and
+    /// exits zero, so a shard that proves nothing reported success. The count
+    /// is what the floor compares, so the count has to read zero as zero.
+    #[test]
+    fn a_shard_that_ran_nothing_counts_zero() {
+        let out = "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n";
+        assert_eq!(counts(out).0, 0);
+    }
+
+    #[test]
+    fn a_shard_that_ran_counts_every_binary() {
+        let out = "test result: ok. 402 passed; 0 failed; 3 ignored\ntest result: ok. 1 passed; 0 failed\n";
+        assert_eq!(counts(out).0, 403);
+    }
+
+    /// A shard whose tests were all filtered out prints the same line as a
+    /// shard that has none, which is why the floor cannot be inferred from the
+    /// exit code.
+    #[test]
+    fn a_filtered_out_shard_counts_zero() {
+        let out = "test result: ok. 0 passed; 0 failed; 0 filtered out; finished in 0.00s\n";
+        assert_eq!(counts(out).0, 0);
+    }
 }
