@@ -20,6 +20,20 @@ struct Style {
     num: Option<(String, u8)>,
 }
 
+/// A part's XML, or `None` when it is not there or cannot be read.
+///
+/// A part past a ceiling is not a part that is missing. Answering `None` reads
+/// the document as one that never had styles, and the text comes out with the
+/// styling gone and nothing said; the refusal leaves as `Limit` instead. A part
+/// that is damaged is still a part this reader skips.
+fn part_xml(pkg: &mut Package<'_>, target: &str) -> Result<Option<El>, opc::Error> {
+    match pkg.xml(target) {
+        Ok(part) => Ok(part),
+        Err(e) if e.is_limit() => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
 #[derive(Default)]
 struct Styles {
     map: HashMap<String, Style>,
@@ -28,7 +42,10 @@ struct Styles {
 impl Styles {
     fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Styles, opc::Error> {
         let mut s = Styles::default();
-        let Some(part) = rels.first("styles").and_then(|r| pkg.xml(&r.target).ok().flatten()) else {
+        let Some(target) = rels.first("styles").map(|r| r.target.clone()) else {
+            return Ok(s);
+        };
+        let Some(part) = part_xml(pkg, &target)? else {
             return Ok(s);
         };
         for st in part.elements().filter(|e| e.local() == "style") {
@@ -136,7 +153,10 @@ struct Numbering {
 impl Numbering {
     fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Numbering, opc::Error> {
         let mut n = Numbering::default();
-        let Some(part) = rels.first("numbering").and_then(|r| pkg.xml(&r.target).ok().flatten()) else {
+        let Some(target) = rels.first("numbering").map(|r| r.target.clone()) else {
+            return Ok(n);
+        };
+        let Some(part) = part_xml(pkg, &target)? else {
             return Ok(n);
         };
         let mut abstract_levels: HashMap<String, Vec<bool>> = HashMap::new();
@@ -221,7 +241,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, images: images::ImageLimits) -> R
     let (header_lines, footer_lines) = furniture_lines(&mut pkg, &rels)?;
     let styles = Styles::load(&mut pkg, &rels)?;
     let numbering = Numbering::load(&mut pkg, &rels)?;
-    let title = core_title(&mut pkg);
+    let title = core_title(&mut pkg).map_err(Error::Package)?;
     let mut notes = Notes::load(&mut pkg, &rels)?;
     let doc = pkg.xml(&main)?.ok_or_else(|| Error::Package(opc::Error::Missing(main.clone())))?;
     let mut r = Reader {
@@ -339,7 +359,8 @@ impl Notes {
     fn load(pkg: &mut Package<'_>, rels: &Rels) -> Result<Notes, opc::Error> {
         let mut n = Notes { foot: HashMap::new(), end: HashMap::new(), taken: Vec::new() };
         for (kind, tag, into_foot) in [("footnotes", "footnote", true), ("endnotes", "endnote", false)] {
-            let Some(part) = rels.first(kind).and_then(|r| pkg.xml(&r.target).ok().flatten()) else { continue };
+            let Some(target) = rels.first(kind).map(|r| r.target.clone()) else { continue };
+            let Some(part) = part_xml(pkg, &target)? else { continue };
             for note in part.elements().filter(|e| e.local() == tag) {
                 if matches!(note.attr("type"), Some("separator" | "continuationSeparator" | "continuationNotice")) {
                     continue;
@@ -360,9 +381,11 @@ impl Notes {
     }
 }
 
-fn core_title(pkg: &mut Package<'_>) -> Option<String> {
-    let core = pkg.xml("docProps/core.xml").ok().flatten()?;
-    core.elements().find(|e| e.local() == "title").map(|t| t.text().trim().to_string()).filter(|t| !t.is_empty())
+fn core_title(pkg: &mut Package<'_>) -> Result<Option<String>, opc::Error> {
+    let Some(core) = part_xml(pkg, "docProps/core.xml")? else {
+        return Ok(None);
+    };
+    Ok(core.elements().find(|e| e.local() == "title").map(|t| t.text().trim().to_string()).filter(|t| !t.is_empty()))
 }
 
 struct Reader<'p, 'a, 's> {
