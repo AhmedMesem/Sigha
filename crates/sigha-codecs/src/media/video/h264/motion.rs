@@ -102,8 +102,8 @@ pub fn luma_block(ref_frame: &Frame, x0: i32, y0: i32, w: usize, h: usize, mv: M
     };
     let half = |v: i32| clip((v + 16) >> 5);
     let mut out = vec![0i32; w * h];
-    for y in 0..h as i32 {
-        for x in 0..w as i32 {
+    for y in 0..i32::try_from(h).expect("a block is at most 16 rows") {
+        for x in 0..i32::try_from(w).expect("a block is at most 16 columns") {
             let v = if fx == 0 && fy == 0 {
                 g(x, y)
             } else if fy == 0 {
@@ -170,8 +170,8 @@ pub fn chroma_block(
     let fy = mv.y & 7;
     let mut out = vec![0i32; w * h];
     if fx == 0 && fy == 0 {
-        for y in 0..h as i32 {
-            for x in 0..w as i32 {
+        for y in 0..i32::try_from(h).expect("a block is at most 16 rows") {
+            for x in 0..i32::try_from(w).expect("a block is at most 16 columns") {
                 out[(y as usize) * w + x as usize] = at(ref_frame, plane, ix + x, iy + y);
             }
         }
@@ -181,8 +181,8 @@ pub fn chroma_block(
     let c10 = fx * (8 - fy);
     let c01 = (8 - fx) * fy;
     let c11 = fx * fy;
-    for y in 0..h as i32 {
-        for x in 0..w as i32 {
+    for y in 0..i32::try_from(h).expect("a block is at most 16 rows") {
+        for x in 0..i32::try_from(w).expect("a block is at most 16 columns") {
             let a = at(ref_frame, plane, ix + x, iy + y);
             let b = at(ref_frame, plane, ix + x + 1, iy + y);
             let c = at(ref_frame, plane, ix + x, iy + y + 1);

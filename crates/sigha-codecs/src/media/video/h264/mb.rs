@@ -162,7 +162,11 @@ fn cbp_me(code_num: u32, intra: bool) -> Result<u32> {
 
 pub(crate) fn cbp_code(cbp: u32, intra: bool) -> Option<u32> {
     let table = if intra { &ME_INTRA_420[..] } else { &ME_INTER_420[..] };
-    table.iter().position(|&v| v as u32 == cbp).map(|i| i as u32)
+    table
+        .iter()
+        .position(|&v| v as u32 == cbp)
+        // The table is a fixed 52-entry lookup, so its index fits a u32.
+        .map(|i| u32::try_from(i).expect("the cbp table has 52 entries"))
 }
 
 pub fn p_mb_type(mb_type: u32) -> Option<PPartition> {
@@ -308,7 +312,7 @@ pub fn parse_p(
                     st
                 ));
             }
-            sub_types.push(st as u8);
+            sub_types.push(super::byte(st, "sub_mb_type")?);
         }
     }
 
