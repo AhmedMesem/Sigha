@@ -1,6 +1,15 @@
 use super::nal::{Bits, Nal};
 use crate::media::util::{err, Result};
 
+/// H.265 6.5.1: a picture has at most 20 tile columns and 22 tile rows.
+///
+/// The two counts are read from the stream and then used as loop counts. A
+/// stream that says 50 columns is a wrong stream, not a short one, so it is
+/// refused where the count is read: clamping would decode a picture the encoder
+/// did not write, and reading on would walk a damaged file to its end.
+pub const MAX_TILE_COLUMNS: u32 = 20;
+pub const MAX_TILE_ROWS: u32 = 22;
+
 #[derive(Clone, Debug, Default)]
 pub struct Pps {
     pub id: u32,
@@ -65,8 +74,18 @@ impl Pps {
         p.tiles_enabled = b.flag()?;
         p.entropy_coding_sync_enabled = b.flag()?;
         if p.tiles_enabled {
-            let num_tile_columns = b.ue()? + 1;
-            let num_tile_rows = b.ue()? + 1;
+            let num_tile_columns = b.ue()?.saturating_add(1);
+            let num_tile_rows = b.ue()?.saturating_add(1);
+            if num_tile_columns > MAX_TILE_COLUMNS {
+                return err(format!(
+                    "hevc: pps: {num_tile_columns} tile columns, past the {MAX_TILE_COLUMNS} the spec allows"
+                ));
+            }
+            if num_tile_rows > MAX_TILE_ROWS {
+                return err(format!(
+                    "hevc: pps: {num_tile_rows} tile rows, past the {MAX_TILE_ROWS} the spec allows"
+                ));
+            }
             let uniform_spacing = b.flag()?;
             if !uniform_spacing {
                 for _ in 0..num_tile_columns.saturating_sub(1) {
