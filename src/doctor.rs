@@ -426,7 +426,7 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
     }
 
     match &env.qari {
-        Ok(()) => out.push(good("ocr_qari", "CPU and model files found".into())),
+        Ok(()) => out.push(good("ocr_qari", "CPU and model files found; the engine is unverified and no test has run it".into())),
         Err(e) => out.push(bad("ocr_qari", Verdict::Unavailable, e.clone(), "Qari")),
     }
 
