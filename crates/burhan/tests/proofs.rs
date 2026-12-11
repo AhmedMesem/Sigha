@@ -1080,4 +1080,53 @@ fn a_guard_bounds_a_narrowing_cast() {
         prove_field_is_exact_under_guard(8, 256).is_err(),
         "256 is past a u8 field and the lemma refuses it"
     );
+    }
+
+/// The length rule, at the site that needs it. `write_residual` walks
+/// `levels.iter().take(max)` over a `&[i32; 16]`, and `max` comes from
+/// `max_num_coeff`, so the claim is that every index it can reach is below the
+/// array's own length. The three counts are the three arms of the real match,
+/// and a fourth count one past the length is refused rather than proved.
+#[test]
+fn an_index_below_the_count_is_below_the_length_the_array_states() {
+    for count in [16u128, 15, 4] {
+        let (pre, t) = prove_index_in_range(16, count).expect("kernel accepts every step");
+        assert_eq!(
+            pre,
+            Prop::Le(Expr::var("i"), Expr::lit(count - 1), Expr::var("k"))
+        );
+        match t.concl() {
+            Prop::Le(a, b, _) => {
+                assert_eq!(
+                    *a,
+                    Expr::Succ(Box::new(Expr::var("i"))),
+                    "the claim is that the successor of i is at most the length"
+                );
+                assert_eq!(*b, Expr::lit(16), "the claim ends at the array's length");
+            }
+            other => panic!("expected a bound on i, got {other:?}"),
+        }
+    }
+
+    assert!(
+        prove_index_in_range(16, 17).is_err(),
+        "a count past the length must be refused, not proved"
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/enc/h264/cavlc_enc.rs"),
+    )
+    .expect("the cavlc encoder's source");
+    assert!(src.contains("levels: &[i32; 16]"), "the block is no longer a 16-array");
+    assert!(src.contains("levels.iter().take(max)"), "the loop no longer takes the count");
+    assert!(
+        src.contains("BlockKind::Luma4x4 | BlockKind::LumaDc420 => 16"),
+        "the 16 arm moved"
+    );
+    assert!(
+        src.contains("BlockKind::LumaAc | BlockKind::Chroma4x4 => 15"),
+        "the 15 arm moved"
+    );
+    assert!(src.contains("BlockKind::ChromaDc420 => 4"), "the 4 arm moved");
 }

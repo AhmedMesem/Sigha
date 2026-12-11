@@ -169,3 +169,4 @@ crates/burhan/tests/pow_add.rs::a_wrong_premise_comes_back_as_a_hypothesis	pendi
 crates/burhan/tests/pow_add.rs::products_regroup_with_nothing_assumed	incidental
 crates/burhan/tests/pow_add.rs::the_exponent_law_is_proved_with_nothing_assumed	pending
 crates/burhan/tests/pow_add.rs::two_powers_of_two_multiply_to_the_seventh	pending
+crates/burhan/tests/proofs.rs::an_index_below_the_count_is_below_the_length_the_array_states	pending

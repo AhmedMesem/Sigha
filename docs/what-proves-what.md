@@ -53,6 +53,18 @@ The properties that are proven, and where:
   past it the length goes out in four seven-bit groups. The claim that shape
   needs is that the decoder's inverse returns the same number, which is a
   variable-length-integer rule and not a field-width one.
+- The length rule is the first shape bound the logic can reach. An index is in
+  range when it is below a count, and the count is at most the length
+  (`machine::prove_index_in_range`), and it is derived rather than assumed:
+  `order::lit_le` and `order::le_trans` come out of the fifteen. The site is
+  `cavlc_enc::write_residual`'s `levels: &[i32; 16]`, whose count is 16, 15 or 4
+  by block kind. Two things the rule does not do: it does not see the type, so
+  the 16 is supplied by the binding and a source assertion is what ties it to the
+  array; and it refuses a count past the length rather than proving one, so it
+  cannot be used to bless a site whose count outruns its array. The guard this
+  patch adds is a `debug_assert!`, so it is a test-time tripwire and it does not
+  protect a release build: in release the `take` still stops quietly and the
+  coefficients past the count are still never written.
 - The containment law needs a rule the kernel does not have. It is a source
   check like the rest until that rule exists.
 

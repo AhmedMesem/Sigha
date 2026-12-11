@@ -140,6 +140,14 @@ fn run_before_table(zeros_left: usize) -> &'static [(u32, u8, u32)] {
 
 pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i32) -> usize {
     let max = max_num_coeff(kind);
+    // The count is what decides how much of the block is written, so a count
+    // past the array is a coefficient nobody encodes and nothing complains
+    // about. `take` stops quietly; this is the line that would not.
+    debug_assert!(
+        max <= levels.len(),
+        "the count for {kind:?} is {max}, past the {} coefficients the block holds",
+        levels.len()
+    );
     
     let mut coeffs: Vec<(usize, i32)> = Vec::new();
     for (i, &l) in levels.iter().take(max).enumerate() {
@@ -193,4 +201,35 @@ pub fn write_residual(w: &mut Rbsp, levels: &[i32; 16], kind: BlockKind, n_c: i3
         zeros_left = zeros_left.saturating_sub(run);
     }
     total_coeff
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every block kind at the boundary the array states. A count past the
+    /// length does not panic on its own: `take` stops at the array and the
+    /// remaining coefficients are silently never written. The guard in
+    /// `write_residual` is the only thing that notices, so this test is what
+    /// makes the count's bound a limit a test can move.
+    #[test]
+    fn every_block_kind_counts_inside_its_block() {
+        for kind in [
+            BlockKind::Luma4x4,
+            BlockKind::LumaDc420,
+            BlockKind::LumaAc,
+            BlockKind::Chroma4x4,
+            BlockKind::ChromaDc420,
+        ] {
+            let mut levels = [0i32; 16];
+            levels[0] = 1;
+            levels[15] = 1;
+            let mut w = Rbsp::new();
+            let written = write_residual(&mut w, &levels, kind, 0);
+            assert!(
+                written <= 16,
+                "{kind:?} reported {written} coefficients from a 16-array"
+            );
+        }
+    }
 }
