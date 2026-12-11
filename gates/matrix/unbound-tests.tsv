@@ -18,8 +18,8 @@
 # Checked both ways: a test that is neither bound nor here fails, a row whose test is now
 # bound fails, and a row whose test is gone fails.
 #
-# tree: af5b7f14062fdbc0
-# measured at: 472a90e (2026-12-11), which is not a condition
+# tree: c374a903f5b2dbf8
+# measured at: 4cc9780 (2026-12-11), which is not a condition
 crates/burhan/tests/and.rs::a_conjunction_carries_both_halves_and_gives_them_back	rule
 crates/burhan/tests/and.rs::a_conjunction_carries_the_hypotheses_of_both_premises	rule
 crates/burhan/tests/and.rs::a_left_elimination_of_something_that_is_not_a_conjunction_is_refused	rule
@@ -142,3 +142,15 @@ crates/burhan/tests/total.rs::the_statement_mentions_both_sides	kernel
 crates/burhan/tests/trusted_lists.rs::every_rule_the_lists_name_is_a_public_function_in_the_kernel	rule
 crates/burhan/tests/trusted_lists.rs::the_nine_structural_rules_are_not_listed_in_trusted	rule
 crates/burhan/tests/trusted_lists.rs::the_rules_are_three_lists_and_the_total_is_pinned	rule
+crates/burhan/tests/bounds.rs::h264_cavlc_the_level_fits_the_i32_it_is_cast_to	applied
+crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64	applied
+crates/burhan/tests/bounds.rs::h264_dpb_the_long_term_index_fits_the_i32_it_is_cast_to	applied
+crates/burhan/tests/bounds.rs::h264_slice_the_frame_num_shift_is_the_one_the_sps_bounds	applied
+crates/burhan/tests/bounds.rs::h264_slice_the_pic_order_count_fits_the_i32_it_is_cast_to	applied
+crates/burhan/tests/bounds.rs::h264_slice_the_poc_lsb_shift_is_the_one_the_sps_bounds	applied
+crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take	applied
+crates/burhan/tests/bounds.rs::h264_sps_the_poc_lsb_width_is_a_shift_an_i32_can_take	applied
+crates/burhan/tests/bounds.rs::hevc_sps_the_bit_depths_do_not_wrap_a_u32	applied
+crates/burhan/tests/bounds.rs::hevc_sps_the_log2_sizes_do_not_wrap_a_u32	applied
+crates/burhan/tests/bounds.rs::hevc_sps_the_pcm_sizes_do_not_wrap_a_u32	applied
+crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write	applied
