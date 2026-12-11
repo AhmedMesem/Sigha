@@ -40,8 +40,66 @@ pub(crate) fn repo_root() -> Option<std::path::PathBuf> {
     if path.is_empty() { None } else { Some(std::path::PathBuf::from(path)) }
 }
 
+/// Prove the binary is the one the tree would build.
+///
+/// `cargo xtask` builds before it runs, so this is belt and braces there. It is
+/// not belt and braces when the binary is run directly: on 11 December a
+/// negative test passed because `./target/debug/xtask` was older than the edit
+/// it was testing, and a gate that answers from a stale binary answers about a
+/// tree nobody is looking at. Two things, because they fail differently: a
+/// refusal stops it, and the stamp on every run makes the version visible in
+/// the output somebody quotes.
+fn build_stamp() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("no current_exe: {e}"))?;
+    let built = exe.metadata().and_then(|m| m.modified()).map_err(|e| format!("no mtime on the binary: {e}"))?;
+    let root = crate::repo_root().ok_or_else(|| "not inside the repository".to_string())?;
+    let mut newest: Option<(std::time::SystemTime, String)> = None;
+    let mut stack = vec![root.join("crates/xtask")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().and_then(|n| n.to_str()) != Some("target") {
+                    stack.push(path);
+                }
+                continue;
+            }
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if ext != "rs" && ext != "toml" {
+                continue;
+            }
+            let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else { continue };
+            if newest.as_ref().map(|(t, _)| modified > *t).unwrap_or(true) {
+                newest = Some((modified, path.display().to_string()));
+            }
+        }
+    }
+    if let Some((when, path)) = newest {
+        if when > built {
+            return Err(format!(
+                "the binary was built before {path} changed, so every answer it gives is about a \
+                 tree nobody is looking at; build it (cargo build -p xtask) and run it again"
+            ));
+        }
+    }
+    // The digest is the fingerprint: two runs that print the same one ran the
+    // same binary, whatever the path or the clock says.
+    let digest = std::fs::read(&exe)
+        .map(|b| crate::md5::md5(&b).iter().map(|x| format!("{x:02x}")).collect::<String>())
+        .unwrap_or_else(|_| "no-digest".to_string());
+    Ok(format!("{} md5 {digest}", exe.display()))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match build_stamp() {
+        Ok(exe) => println!("xtask: {}", exe),
+        Err(why) => {
+            eprintln!("xtask: {why}");
+            std::process::exit(3);
+        }
+    }
     match args.first().map(|s| s.as_str()) {
         Some("build") => std::process::exit(build::run(&args[1..])),
         Some("gate") | Some("gates") => {
