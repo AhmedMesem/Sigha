@@ -140,6 +140,7 @@ impl BitWriter {
     pub fn new() -> Self { BitWriter { out: Vec::new(), acc: 0, n: 0 } }
     #[inline]
     pub fn put(&mut self, v: u64, bits: u32) {
+        sigha_guardmax::note(sigha_guardmax::BITWRITER_BITS, u64::from(bits));
         debug_assert!(bits <= 32 || bits <= 64);
         if bits == 0 { return; }
         if bits > 32 { self.put(v >> 32, bits - 32); self.put(v & 0xffff_ffff, 32); return; }

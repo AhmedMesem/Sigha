@@ -461,6 +461,10 @@ const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 
 impl Budget {
     fn spent(&self) -> bool {
+        sigha_guardmax::note(
+            sigha_guardmax::FONT_SOURCE_BUDGET,
+            u64::from(self.files).max(self.bytes),
+        );
         self.files >= MAX_FILES || self.bytes >= MAX_TOTAL_BYTES
     }
 }
@@ -470,6 +474,7 @@ const MAX_DEPTH: u8 = 4;
 const MAX_BYTES: u64 = 24 * 1024 * 1024;
 
 fn walk(dir: &Path, depth: u8, out: &mut Vec<Candidate>, budget: &mut Budget) {
+    sigha_guardmax::note(sigha_guardmax::FONT_SOURCE_DEPTH, u64::from(depth));
     if depth > MAX_DEPTH || budget.spent() {
         return;
     }
@@ -489,6 +494,7 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<Candidate>, budget: &mut Budget) {
         if !meta.is_file() {
             continue;
         }
+        sigha_guardmax::note(sigha_guardmax::FONT_SOURCE_FILE_BYTES, meta.len());
         if meta.len() > MAX_BYTES {
             continue;
         }

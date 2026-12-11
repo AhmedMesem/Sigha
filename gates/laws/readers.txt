@@ -47,7 +47,7 @@ src/fetch/mpd.rs	gap: no provenance recorded for this format's fixtures	on-path:
 src/font_layout.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/text.rs:24
 src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it never sets the interlace flag	on-path: src/imgconv.rs:60
 src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
-src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:752
+src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:759
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
 src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1735
 src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481

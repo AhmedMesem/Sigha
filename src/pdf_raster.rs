@@ -2212,6 +2212,9 @@ fn render_with<'a, 'd>(
     let ph = (ph_pt * scale).ceil().max(1.0) as u32;
     let content = raw.contents.clone();
 
+    if let Some(bytes) = render_rgb_bytes(pw, ph) {
+        sigha_guardmax::note(sigha_guardmax::RASTER_RENDER_BYTES, bytes);
+    }
     let needed = render_rgb_bytes(pw, ph)
         .filter(|n| *n <= MAX_RENDER_BYTES)
         .ok_or_else(|| {
@@ -2776,6 +2779,7 @@ impl<'a, 'd> Interp<'a, 'd> {
     }
 
     fn draw_form(&mut self, oid: Oid) -> bool {
+        sigha_guardmax::note(sigha_guardmax::PDF_FORM_DEPTH, self.depth as u64);
         if self.depth as usize >= sigha_formats::pdf_text::MAX_FORM_DEPTH || self.seen.contains(&oid) {
             return false;
         }

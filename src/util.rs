@@ -573,6 +573,7 @@ pub fn human_size(n: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
     let mut i = 0;
+    sigha_guardmax::note(sigha_guardmax::UTIL_HUMAN_SIZE, v as u64);
     while v >= 1024.0 && i < U.len() - 1 {
         v /= 1024.0;
         i += 1;
@@ -934,6 +935,7 @@ fn pid_alive(pid: u32) -> bool {
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
+    sigha_guardmax::note(sigha_guardmax::UTIL_PID, u64::from(pid));
     if pid > i32::MAX as u32 {
         
         return false;

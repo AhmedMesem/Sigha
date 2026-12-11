@@ -37,6 +37,9 @@
 //!   fuzz --only <reader>       one reader, for whoever is chasing its crash
 //!   fuzz --replay <reader> <file>   one file through one reader, in this process
 //!   fuzz --list                the readers and the cases each one runs
+//!   fuzz --corpus              every seed once, unmutated, with the guard
+//!                              instrument on: the largest value each numeric
+//!                              guard was asked to decide, one line per guard
 //!
 //! Exit code: 0 when nothing crashed, 1 when something did. No arguments is the
 //! gate's run, and it takes the same work on every machine.
@@ -1893,6 +1896,31 @@ fn one_case(reader: &Reader, case: usize) -> i32 {
     }
 }
 
+/// Every seed the readers carry, unmutated, once each, with the guard
+/// instrument on.
+///
+/// This is the measurement the limits list is read against: a limit is a
+/// number, and the number is only right if it sits near the largest value the
+/// corpus puts in front of it. The seeds are the tree's own fixtures plus the
+/// headers built in this file, so the answer is about the corpus this harness
+/// already keeps in step with the readers.
+fn corpus() -> i32 {
+    sigha_guardmax::enable(true);
+    let scratch = scratch_dir();
+    let all = readers();
+    let mut seeds = 0usize;
+    for reader in &all {
+        for seed in &reader.seeds {
+            run_bytes(reader, &seed.bytes, seed.ext, &scratch);
+            seeds += 1;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    print!("{}", sigha_guardmax::report_text());
+    eprintln!("fuzz: {seeds} seed(s) through {} reader(s), unmutated", all.len());
+    0
+}
+
 fn replay(reader: &Reader, file: &Path) -> i32 {
     let bytes = match std::fs::read(file) {
         Ok(b) => b,
@@ -2414,6 +2442,7 @@ fn main() {
             list();
             0
         }
+        Some("--corpus") => corpus(),
         Some("--batch") => match rest.get(1).and_then(|n| find(n)) {
             Some(reader) => batch(&reader, deep),
             None => {

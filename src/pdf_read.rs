@@ -261,6 +261,7 @@ fn compose_page_image(
         let h = stream.dict.get("Height").and_then(int_of).unwrap_or(0).max(0) as u64;
         declared = declared.saturating_add(w.saturating_mul(h));
     }
+    sigha_guardmax::note(sigha_guardmax::PDF_READ_DECODED_PIXELS, declared);
     if declared > MAX_DECODED_PIXELS {
         return Err(format!(
             "the page's {} image(s) declare {declared} pixels in all, past the limit of {MAX_DECODED_PIXELS} pixels",
@@ -328,6 +329,7 @@ fn compose_page_image(
     let ch = ((ph * s).round() as u32).clamp(1, 20000);
     
     let total = u64::from(cw) * u64::from(ch);
+    sigha_guardmax::note(sigha_guardmax::PDF_READ_CANVAS_PIXELS, total);
     if total > MAX_CANVAS_PIXELS {
         return Err(format!(
             "a page image would be {cw} by {ch} pixels ({total} in all), past the limit of {MAX_CANVAS_PIXELS} pixels"
@@ -556,6 +558,10 @@ pub(crate) fn decode_image_with_key(
     let dw = stream.dict.get("Width").and_then(int_of);
     let dh = stream.dict.get("Height").and_then(int_of);
     if let (Some(w), Some(h)) = (dw, dh) {
+        sigha_guardmax::note(
+            sigha_guardmax::PDF_READ_IMAGE_SIDE,
+            w.max(h).max(0) as u64,
+        );
         if w <= 0 || h <= 0 || w > u32::MAX as i64 || h > u32::MAX as i64 {
             return Err(format!(
                 "the picture declares {w}x{h}, which is not a size a picture can have, so it is not drawn"
@@ -678,6 +684,7 @@ pub(crate) fn decode_image_with_key(
                 }
             };
             let v = if cs.palette.is_some() || bpc >= 8 { v } else { v * 255 / max };
+            sigha_guardmax::note(sigha_guardmax::PDF_READ_SAMPLE_SCALE, u64::from(v));
             
             let v = match (cs.palette.is_some(), &map) {
                 (false, Some(m)) => decoded_sample(v.min(255) as u8, m.get(i % n).copied()) as u32,
@@ -814,6 +821,7 @@ pub fn page_to_image(doc: &crate::pdf_raster::Doc, page: usize, dpi: u32, tmpdir
 
 fn is_unreadable_char(c: char) -> bool {
     let u = c as u32;
+    sigha_guardmax::note(sigha_guardmax::PDF_READ_UNREADABLE_CHAR, u64::from(u));
     u == 0xFFFD || (0xE000..=0xF8FF).contains(&u) || (u < 0x20 && c != '\n' && c != '\t')
 }
 
@@ -949,6 +957,7 @@ pub fn layer_verdict(text: &str, lang: &str) -> LayerVerdict {
     if n == 0 {
         return LayerVerdict::Absent;
     }
+    sigha_guardmax::note(sigha_guardmax::PDF_READ_PAGE_CHARS, n as u64);
     if n < PAGE_MIN_CHARS {
         return LayerVerdict::Absent;
     }

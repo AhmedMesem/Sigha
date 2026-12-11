@@ -594,6 +594,7 @@ fn parse_tfhd(d: &[u8], b: &Bx) -> Result<Tfhd> {
 fn parse_trun(d: &[u8], b: &Bx, t: &Tfhd) -> Result<(Option<i32>, Vec<Sample>, bool)> {
     let flags = u32be(d, b.body)? & 0x00ff_ffff;
     let count = u32be(d, b.body + 4)? as usize;
+    sigha_guardmax::note(sigha_guardmax::MP4_TRUN_SAMPLES, count as u64);
     if count > 5_000_000 {
         return err(format!("mp4: a fragment declares {count} samples"));
     }

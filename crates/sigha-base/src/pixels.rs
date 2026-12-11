@@ -45,7 +45,11 @@ pub fn padded_picture_bytes(w: u64, h: u64) -> Option<u64> {
 
 /// Whether a `w` x `h` RGB8 render fits the bytes a page may draw.
 pub fn rgb_fits_render_budget(w: u32, h: u32) -> bool {
-    matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
+    let bytes = render_rgb_bytes(w, h);
+    if let Some(n) = bytes {
+        sigha_guardmax::note(sigha_guardmax::PIXELS_RENDER_BUDGET, n);
+    }
+    matches!(bytes, Some(n) if n <= MAX_RENDER_BYTES)
 }
 
 /// Whether a `w` x `h` RGBA8 raster fits `budget` bytes. A zero side is not a raster.
@@ -115,6 +119,7 @@ pub fn check_pixels(what: &str, w: u32, h: u32) -> crate::refusal::Res<()> {
     // The pixel count comes from the same RGBA arithmetic every decoder uses, so the limit and
     // the allocation it guards cannot drift apart.
     let n = rgba_bytes(w, h).map_or(u64::MAX, |bytes| bytes / 4);
+    sigha_guardmax::note(sigha_guardmax::PIXELS_MAX, n);
     if n > MAX_PIXELS {
         return Err(crate::refusal::Refusal::from(format!(
             "{what}: the picture claims {w} x {h} pixels ({} megapixels), which is too large to open safely; the limit is {} megapixels",

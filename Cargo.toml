@@ -20,6 +20,7 @@ members = [
     "crates/sigha-raster",
     "crates/sigha-kinds",
     "crates/sigha-squashfs",
+    "crates/sigha-guardmax",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
@@ -68,6 +69,7 @@ devtools = ["sigha-codecs/devtools"]
 
 [dependencies]
 sigha-base = { path = "crates/sigha-base" }
+sigha-guardmax = { path = "crates/sigha-guardmax" }
 sigha-text = { path = "crates/sigha-text" }
 sigha-scene = { path = "crates/sigha-scene" }
 sigha-draw = { path = "crates/sigha-draw" }

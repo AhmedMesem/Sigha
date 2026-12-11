@@ -17,6 +17,7 @@ dependencies = [
  "sigha",
  "sigha-base",
  "sigha-codecs",
+ "sigha-guardmax",
  "sigha-net",
  "sigha-scene",
  "sigha-squashfs",
@@ -27,6 +28,7 @@ name = "lawha"
 version = "0.1.0"
 dependencies = [
  "sigha",
+ "sigha-guardmax",
  "sigha-raster",
 ]
 
@@ -38,6 +40,7 @@ dependencies = [
  "sigha-codecs",
  "sigha-draw",
  "sigha-formats",
+ "sigha-guardmax",
  "sigha-ipc",
  "sigha-net",
  "sigha-raster",
@@ -48,6 +51,9 @@ dependencies = [
 [[package]]
 name = "sigha-base"
 version = "0.1.0"
+dependencies = [
+ "sigha-guardmax",
+]
 
 [[package]]
 name = "sigha-cli"
@@ -63,6 +69,7 @@ name = "sigha-codecs"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-guardmax",
 ]
 
 [[package]]
@@ -78,6 +85,7 @@ name = "sigha-formats"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-guardmax",
  "sigha-scene",
  "sigha-text",
 ]
@@ -88,6 +96,10 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
 ]
+
+[[package]]
+name = "sigha-guardmax"
+version = "0.1.0"
 
 [[package]]
 name = "sigha-inflate"
@@ -149,6 +161,7 @@ name = "sigha-text"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-guardmax",
 ]
 
 [[package]]
