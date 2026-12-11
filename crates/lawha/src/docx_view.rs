@@ -30,7 +30,7 @@ use sigha_raster::draw::Cmd;
 use super::input::{Event, Key};
 use super::strings::Lang;
 use super::theme;
-use super::tree::{has_arabic_script, paint_run, wrap_ranges, Constraints, Ctx, Node, Size, Widget};
+use super::tree::{paint_run, wrap_ranges, Constraints, Ctx, Node, Size, Widget};
 use fileconv::text::bidi::Dir;
 use fileconv::docx_edit::{self, DocModel, Pos, Selection, Style};
 
@@ -683,7 +683,14 @@ impl Widget for DocxView {
 
         for (pi, para) in model.paragraphs.iter().enumerate() {
             let text = &para.text;
-            let rtl = has_arabic_script(text) || (text.trim().is_empty() && self.inner.rtl);
+            // The paragraph's direction is P2's answer, which is what the
+            // letters below are ordered by. An empty paragraph has no strong
+            // character to decide with, so it takes the document's own.
+            let rtl = if text.trim().is_empty() {
+                self.inner.rtl
+            } else {
+                matches!(fileconv::text::bidi::paragraph_dir(text), Dir::Rtl)
+            };
             let dir = if rtl { Dir::Rtl } else { Dir::Ltr };
             let ranges: Vec<(usize, usize)> = if text.is_empty() {
                 vec![(0, 0)]

@@ -1150,7 +1150,13 @@ fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
         Some((m, rest)) => (Some(m.text), rest.to_string()),
         None => (None, line.to_string()),
     };
-    let rtl = fileconv::script::is_rtl_text(&body);
+    // P2 decides the line's direction, not a count of characters: the marker
+    // side and the line's own order are one question, and the bidi algorithm is
+    // what orders the letters below it.
+    let rtl = matches!(
+        fileconv::text::bidi::paragraph_dir(&body),
+        fileconv::text::bidi::Dir::Rtl
+    );
     let right = fileconv::text::list::side(rtl) == fileconv::text::list::Side::Right;
     (marker, right, body, rtl)
 }

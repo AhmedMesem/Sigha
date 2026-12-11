@@ -143,6 +143,23 @@ fn first_strong(cls: &[Class], pdi_of: &[Option<usize>], start: usize, end: usiz
     None
 }
 
+/// The direction P2 and P3 give a paragraph: the first strong character decides,
+/// and a paragraph with no strong character is Ltr.
+///
+/// This is the same decision `resolve` makes when it is handed `Dir::Auto`; it is
+/// exposed so a caller that only needs the direction can ask for it instead of
+/// running the whole algorithm - or, which is what the window did, counting
+/// characters and comparing the totals.
+#[allow(clippy::indexing_slicing)]
+pub fn paragraph_dir(text: &str) -> Dir {
+    let cls: Vec<Class> = text.chars().map(class_of).collect();
+    let (pdi_of, _) = match_isolates(&cls);
+    match first_strong(&cls, &pdi_of, 0, cls.len()) {
+        Some(1) => Dir::Rtl,
+        _ => Dir::Ltr,
+    }
+}
+
 #[allow(clippy::indexing_slicing, clippy::unwrap_used)]
 pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
     debug_assert_eq!(br.len(), cls.len(), "resolve: one bracket per class");
@@ -689,6 +706,64 @@ fn merge_numeric_islands(chars: &[char], lv: &mut [u8], from: usize, to: usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every code point the class table covers, against `script::is_rtl`. The
+    /// point of the test is that there is one table and one answer: a script
+    /// added to Unicode arrives here with no edit to a hand-written list, and a
+    /// script missing from `is_rtl` is a range in this table that disagrees.
+    #[test]
+    fn is_rtl_agrees_with_the_bidi_class_for_every_range() {
+        let mut checked = 0;
+        for &(a, b, class) in data::CLASS_RANGES {
+            let want = matches!(class, R | AL);
+            for cp in a..=b {
+                let Some(c) = char::from_u32(cp) else { continue };
+                assert_eq!(
+                    crate::script::is_rtl(c),
+                    want,
+                    "U+{cp:04X} is class {class:?} and is_rtl says {}",
+                    crate::script::is_rtl(c)
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 18_000, "the table was walked: {checked} code points");
+    }
+
+    /// The direction of a paragraph is P2's first strong character, and the
+    /// count `is_rtl_text` used to answer with is wrong on four of these eight.
+    /// The right-hand column is what the bidi algorithm says, which is what the
+    /// letters of the same paragraph are already ordered by.
+    #[test]
+    fn a_paragraphs_direction_is_its_first_strong_character() {
+        let cases: [(&str, Dir); 8] = [
+            ("שלום עולם", Dir::Rtl),
+            ("שלום 123", Dir::Rtl),
+            ("مرحبا hello world", Dir::Rtl),
+            ("hello مرحبا", Dir::Ltr),
+            ("تقرير final report 2026.pdf", Dir::Rtl),
+            ("مرحبا بالعالم", Dir::Rtl),
+            ("السلام عليكم ورحمة الله", Dir::Rtl),
+            ("123 456", Dir::Ltr),
+        ];
+        for (text, want) in cases {
+            assert_eq!(paragraph_dir(text), want, "{text:?}");
+        }
+        // The three where counting characters and running P2 still disagree, so
+        // the next reader can see what was being decided by totals rather than
+        // by the algorithm the same paragraph's letters are ordered by. Hebrew
+        // is not in this list any more: `is_rtl` now takes its answer from the
+        // class table, so the count gets `שלום עולם` right for the wrong reason.
+        for text in [
+            "مرحبا hello world",
+            "hello مرحبا",
+            "تقرير final report 2026.pdf",
+        ] {
+            let counted = if crate::script::is_rtl_text(text) { Dir::Rtl } else { Dir::Ltr };
+            assert_ne!(counted, paragraph_dir(text), "{text:?} is where the two disagree");
+        }
+        assert!(crate::script::is_rtl_text("שלום עולם"), "Hebrew counts as right to left now");
+    }
 
     fn runs(text: &str, dir: Dir) -> Vec<(bool, String)> {
         visual_runs_dir(text, dir)
