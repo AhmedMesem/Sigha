@@ -9,18 +9,30 @@ pub struct Frame {
     pub v: Vec<u8>,
 }
 
-pub fn padded(width: usize, height: usize) -> (usize, usize) {
-    let stride_y = width.div_ceil(16) * 16;
-    let stride_c = (width.div_ceil(16) * 16) / 2;
-    let rows = height.div_ceil(16) * 16;
-    (stride_y, stride_c.max(8) * rows)
+/// The luma plane a picture of this size is allocated at: whole macroblocks in
+/// both directions, because the decoder reconstructs 16x16 blocks.
+///
+/// This used to sit beside a `padded` that answered `stride_c * rows` with the
+/// luma row count, which is twice what the two chroma planes hold and a shape
+/// nothing allocated: 162,688 bytes for a 641x481 picture where `Frame::new`
+/// takes 81,344 for the same two planes. It had no caller, and a ceiling written
+/// on it would have counted a number that is not the one the allocation makes.
+pub fn luma_plane(width: usize, height: usize) -> (usize, usize) {
+    (width.div_ceil(16) * 16, height.div_ceil(16) * 16)
+}
+
+/// What `Frame::new` allocates for a picture of this size: 384 bytes a
+/// macroblock, being 256 for luma and 128 for the two chroma planes. A ceiling
+/// on the memory held at once has to count this, not the visible samples.
+pub fn allocation_bytes(width: usize, height: usize) -> usize {
+    let (stride_y, rows_y) = luma_plane(width, height);
+    stride_y.saturating_mul(rows_y).saturating_mul(3) / 2
 }
 
 impl Frame {
     pub fn new(width: usize, height: usize) -> Frame {
-        let stride_y = width.div_ceil(16) * 16;
+        let (stride_y, rows_y) = luma_plane(width, height);
         let stride_c = stride_y / 2;
-        let rows_y = height.div_ceil(16) * 16;
         let rows_c = rows_y / 2;
         Frame {
             width,

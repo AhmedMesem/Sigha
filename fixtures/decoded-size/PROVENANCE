@@ -1,8 +1,10 @@
-decoded-size.tsv: every byte count in it was written by ffmpeg 8.1.3-instinct on
-2026-12-10, to stdout, from a raw yuv420p stream. No code in this tree produced
-or checked any of these numbers; the guard is the thing they are checked against.
+decoded-size.tsv: every row carries two byte counts for its size and picture
+count, and neither of them is the guard's own arithmetic read back.
 
-One frame, for the two per_picture rows and for confirming a picture size:
+samples_bytes, the first count: what ffmpeg 8.1.3-instinct wrote to stdout on
+2026-12-10, from a raw yuv420p stream. No code in this tree produced or checked
+these numbers. One frame, for the per_picture rows and for confirming a picture
+size:
 
   ffmpeg -v error -f lavfi -i color=c=black:s=<width>x<height>:r=1 -frames:v 1 \
          -pix_fmt yuv420p -f rawvideo - | wc -c
@@ -17,16 +19,72 @@ averaged and nothing here depends on timing. The picture colour is black and
 irrelevant: what is being measured is how many bytes a decoded picture of that
 size occupies, not what is in it.
 
-The two per_picture rows are per-picture because the picture count at their
-boundary, 178,956,971 at 1x1 and 31,580,642 at 3x3, is too many frames to write
-out for a byte count. Their picture sizes, 3 and 17 bytes, were measured.
+allocated_bytes, the second count: what this build allocates for those pictures,
+frame::allocation_bytes, 384 bytes a macroblock (256 luma, 128 the two chroma
+planes). It is one number from one place, and it was confirmed three ways, each
+run its own process because VmPeak is a process number:
 
-The odd rows are sizes a raw yuv420p stream can have and sizes no H.264 file
-this build reads can: the reader accepts chroma_format_idc 1 only ("chroma_format_idc
-0 is not decoded here; this build does 4:2:0 only"), and a 4:2:0 crop unit of two
-leaves both sides even, so 641x481 and 1919x1080 cannot be a picture that reader
-hands the guard. The rows are here to pin the arithmetic, not to mirror a stream:
-at 641x481 the luma-plus-chroma form says 463,043 bytes a picture and (3*w*h)/2
-says 462,481, and 1160 pictures of them is 537,129,880, which is the number
-ffmpeg wrote for that row. So the row and the function agree exactly, and no file
-in this tree can reach the case that tells them apart.
+1. The planes the decoder actually builds, beside the formula:
+
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 641 481
+       alloc 1 641x481: allocation_bytes=488064 planes=488064 VmPeak 5856 -> 6336 kB, delta 480 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 1919 1080
+       alloc 1 1919x1080: allocation_bytes=3133440 planes=3133440 VmPeak 5856 -> 8924 kB, delta 3068 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 3840 2160
+       alloc 1 3840x2160: allocation_bytes=12441600 planes=12441600 VmPeak 5856 -> 18016 kB, delta 12160 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 1920 1080
+       alloc 1 1920x1080: allocation_bytes=3133440 planes=3133440 VmPeak 5856 -> 8924 kB, delta 3068 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 704 288
+       alloc 1 704x288: allocation_bytes=304128 planes=304128 VmPeak 5856 -> 6056 kB, delta 200 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 1 1
+       alloc 1 1x1: allocation_bytes=384 planes=384 VmPeak 5856 -> 5856 kB, delta 0 kB
+     cargo run -p harness --bin decoded_size_alloc -- alloc 1 3 3
+       alloc 1 3x3: allocation_bytes=384 planes=384 VmPeak 5856 -> 5856 kB, delta 0 kB
+
+   The planes column is the three Vec lengths of the frame the decoder builds,
+   so it is the allocation itself and not a second copy of the formula. VmPeak
+   rises by the allocation wherever the allocation is above the process floor:
+   480 kB for 488,064 bytes, 3,068 kB for 3,133,440, 12,160 kB for 12,441,600.
+   At 1x1 and 3x3 the picture is 384 bytes, below that floor, and the planes
+   column is the confirmation there.
+
+2. A real one-picture decode of each size a stream can declare, VmPeak read
+   after the decode in a fresh process. The input was black yuv420p written by
+   python (a picture's content does not change its size) and encoded by this
+   tree's encoder, which writes no inter frame here:
+
+     python3 -c "w,h=1920,1080; sz=w*h+2*((w+1)//2)*((h+1)//2); open('black_1920x1080_1.yuv','wb').write(b'\\x00'*sz)"
+     cargo run -p harness --bin enc -- black_1920x1080_1.yuv 1920 1080 30 30 enc_1920x1080_1.h264 1 0 1
+     cargo run -p harness --bin decoded_size_alloc -- decode enc_1920x1080_1.h264
+       decode enc_1920x1080_1.h264: 1 pictures 1920x1080, allocation_bytes=3133440 each, 3133440 total; VmPeak 5856 -> 15424 kB, delta 9568 kB
+
+     cargo run -p harness --bin enc -- black_704x288_1.yuv 704 288 30 30 enc_704x288_1.h264 1 0 1
+     cargo run -p harness --bin decoded_size_alloc -- decode enc_704x288_1.h264
+       decode enc_704x288_1.h264: 1 pictures 704x288, allocation_bytes=304128 each, 304128 total; VmPeak 5856 -> 6764 kB, delta 908 kB
+
+   The peak for one picture is above the allocation in both cases, 9,568 kB
+   against 3,133,440 bytes and 908 kB against 304,128: a decode also allocates
+   the decoder's own state, which is why the fixture's number is the allocation
+   the ceiling counts and not the peak of a decode.
+
+3. Why three sizes have no decode row: 641x481 and 1919x1080 have an odd width,
+   and a 4:2:0 stream's frame cropping counts in pairs of samples, so no stream
+   can declare either size; 1x1 and 3x3 are refused by this tree's encoder for
+   the same reason. Their rows are the arithmetic of the ceiling at the sizes a
+   header can ask for, and their allocation is confirmed by (1).
+
+The first six rows are the call the tree makes: source.rs:493 asks the guard for
+WINDOW_PICTURES plus the decoder's references, two or three pictures, and the
+H.264 route holds those and drops the oldest (H264Track::decode_one). Their
+samples were measured with the ffmpeg commands above and their allocation with
+the runs below, at the same sizes. The rows after them count a whole stream,
+which is a call shape no caller sends since 2ee02f5; they are kept as an
+arithmetic test of the guard and the place the two columns disagree, not as a
+witness for a file.
+
+Measured and worth knowing, though it is not a column: an 11-picture 1080p
+decode peaked 15,940 kB above the process floor, less than 11 allocations of
+3,133,440 bytes, while the 1-picture decode above peaked 9,568 kB above it. The
+H.264 route this ceiling guards does not hold eleven pictures at 11 times the
+cost, which is a question about that route and not about the number in this
+fixture.
