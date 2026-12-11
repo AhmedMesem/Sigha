@@ -152,6 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo xtask laws --check
+          cargo xtask matrix --check
           cargo xtask mutate --check
           cargo xtask fuzz
           cargo xtask sweeps
