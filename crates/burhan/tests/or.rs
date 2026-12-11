@@ -186,7 +186,7 @@ fn branches_that_end_somewhere_different_are_refused() {
 /// are named here so the count cannot move quietly.
 #[test]
 fn the_trusted_base_grew_by_the_three_or_rules() {
-    assert_eq!(peano::TRUSTED.len(), 34);
+    assert_eq!(peano::TRUSTED.len(), 35);
     for rule in ["or_intro_left:", "or_intro_right:", "or_elim:"] {
         assert!(
             peano::TRUSTED.iter().any(|r| r.starts_with(rule)),

@@ -68,9 +68,13 @@ fn the_numeral_instance_is_twenty_four() {
     assert_eq!(right.concl(), &Prop::Eq(two.clone() * (three.clone() * four.clone()), Expr::lit(24)));
 }
 
-/// A theorem, not a rule: the trusted list does not grow and does not name it.
+/// A theorem, not a rule: the trusted list does not name it.
+///
+/// The number is the branch's, not this lane's: `mul_assoc` adds nothing to it,
+/// and the power lane above this one raises it to 35. A pin left at the base's
+/// number would pass here and fail on the branch it was measured on.
 #[test]
 fn it_adds_no_trusted_rule() {
-    assert_eq!(peano::TRUSTED.len(), 34);
+    assert_eq!(peano::TRUSTED.len(), 35);
     assert!(!peano::TRUSTED.iter().any(|r| r.contains("mul_assoc")));
 }

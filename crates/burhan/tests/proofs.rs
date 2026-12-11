@@ -224,7 +224,7 @@ fn the_axiom_count_is_pinned_at_thirty() {
     // before the arrow existed cancellation could not even be stated.
     assert_eq!(
         burhan::peano::TRUSTED.len(),
-        34,
+        35,
         "the trusted list changed; raise this pin in the same commit and say why the new \
          axiom cannot be derived, or derive it and lower the pin"
     );

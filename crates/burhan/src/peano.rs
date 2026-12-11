@@ -59,6 +59,7 @@ pub const TRUSTED: &[&str] = &[
     "pow_succ:     Pow(a, b, c) and c * a = d  |-  Pow(a, S(b), d)",
     "pow_zero_inv: Pow(a, 0, c)  |-  c = 1",
     "pow_succ_inv: Pow(a, S(b), c)  |-  exists d. Pow(a, b, d) and d * a = c",
+    "pow_congr:    a = a' and Pow(a, b, c)  |-  Pow(a', b, c)   (every occurrence rewritten; a power is a relation, so nothing else carries a theorem across an equation)",
 ];
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
 pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
