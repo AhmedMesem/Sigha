@@ -652,3 +652,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | delete-dead-files | `gates/laws/readers.txt`, `src/lib.rs`, `src/shaper_corpus.rs`, `src/shaper_norm.rs` |
 | 2026-12-11 | proofs-counts-nothing | `crates/burhan/tests/proofs.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `gates/matrix/unbound-tests.tsv` |
 | 2026-12-11 | matrix-pin-not-stamp | `crates/xtask/src/matrix.rs`, `gates/matrix/burhan.tsv`, `gates/matrix/unbound-tests.tsv`, `gates/matrix/unclaimed.tsv` |
+| 2026-12-11 | casts-h264 | `crates/xtask/src/casts.rs`, `gates/laws/casts.txt` |
