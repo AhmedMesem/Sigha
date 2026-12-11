@@ -248,10 +248,21 @@ pub(crate) const CLIPPY_PIN: usize = 610;
 /// written in a commit, not a number that drifts.
 const UNREADABLE_PIN: usize = 0;
 
+/// Five crates open with the same `#![deny(...)]`, and the list held three of
+/// them. The two it did not hold were measured on 2026-12-11: a `clippy::panic`
+/// probe in `sigha-base` turned the step red by name, and the same shape in
+/// `sigha-scene` or `sigha-text` would have arrived as one more entry in the
+/// workspace total, where a deleted style warning pays for it. A crate that
+/// denies these lints and is not on this list is a rule with no number behind
+/// it, so the list is every crate that denies them, and
+/// `every_crate_that_denies_the_four_lints_is_in_the_list` reads the attributes
+/// rather than trusting the list to stay complete.
 const DENIED_IN: &[&str] = &[
     "crates/sigha-base/",
     "crates/sigha-formats/",
     "crates/sigha-net/",
+    "crates/sigha-scene/",
+    "crates/sigha-text/",
 ];
 
 /// The four lints those crates deny, pinned where they are denied. That
@@ -280,6 +291,21 @@ const LINT_PINS: [(&str, &[&str], Option<usize>); 4] = [
     // fails the same step a regression does.
     ("clippy::indexing_slicing", DENIED_IN, Some(0)),
 ];
+
+/// The sites a lint's pin is answerable for: that lint, in a crate that denies
+/// it. Pulled out of the step so the attribution is testable on its own - the
+/// defect this closes was not a wrong number but a list that named three of the
+/// five crates whose `lib.rs` denies the lint, and a number cannot show that.
+fn blamed_sites<'a>(
+    sites: &'a [(String, u64, String, String)],
+    lint: &str,
+    denied_in: &[&str],
+) -> Vec<&'a (String, u64, String, String)> {
+    sites
+        .iter()
+        .filter(|s| s.2 == lint && denied_in.iter().any(|p| s.0.starts_with(p)))
+        .collect()
+}
 
 /// The ratchet rule, in one place so that it can be tested: a count above the
 /// pin is a regression, and a count below it is a pin that nobody lowered. Both
@@ -385,10 +411,7 @@ fn clippy_step(tree: &str) -> i32 {
     // moved 37 sites while the step was failing on a single dead method.
     let mut failures = 0usize;
     for (lint, denied_in, pin) in LINT_PINS {
-        let blamed: Vec<&(String, u64, String, String)> = sites
-            .iter()
-            .filter(|s| s.2 == lint && denied_in.iter().any(|p| s.0.starts_with(p)))
-            .collect();
+        let blamed = blamed_sites(&sites, lint, denied_in);
         let count = blamed.len();
         let Some(pin) = pin else {
             eprintln!(
@@ -1728,6 +1751,62 @@ mod pin_tests {
             assert!(allows.is_empty(), "a directory that cannot be opened holds no allow attributes");
             assert_eq!(unreadable.len(), 1, "the scan has to say it could not open the directory: {unreadable:?}");
         }
+    }
+
+    // The two crates the list used to miss. A site in either one used to be
+    // paid for out of the workspace total; here it is blamed by name, and a site
+    // outside the list is not, so the test says the list is doing the work rather
+    // than the total.
+    #[test]
+    fn a_site_is_blamed_in_every_crate_that_denies_the_lint() {
+        let site = |file: &str, lint: &str| (file.to_string(), 1u64, lint.to_string(), "body".to_string());
+        let sites = vec![
+            site("crates/sigha-scene/src/mesh/obj.rs", "clippy::unwrap_used"),
+            site("crates/sigha-text/src/font_cache.rs", "clippy::indexing_slicing"),
+            site("src/pdf_read.rs", "clippy::unwrap_used"),
+        ];
+        assert_eq!(super::blamed_sites(&sites, "clippy::unwrap_used", super::DENIED_IN).len(), 1);
+        assert_eq!(super::blamed_sites(&sites, "clippy::indexing_slicing", super::DENIED_IN).len(), 1);
+        let scene = super::blamed_sites(&sites, "clippy::unwrap_used", super::DENIED_IN);
+        assert_eq!(scene[0].0, "crates/sigha-scene/src/mesh/obj.rs");
+    }
+
+    // The list is a copy of a fact that lives in five `lib.rs` files, and a copy
+    // drifts: the two crates this commit added were found by reading the
+    // attributes, not by reading the list. So the test reads them too.
+    #[test]
+    fn every_crate_that_denies_the_four_lints_is_in_the_list() {
+        let root = crate::repo_root().expect("the repository root");
+        let mut denying = 0usize;
+        let mut missing: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir(root.join("crates")).expect("crates/").flatten() {
+            let path = entry.path();
+            let Ok(text) = std::fs::read_to_string(path.join("src/lib.rs")) else { continue };
+            // Every line, not the first few: `sigha-net` writes its deny
+            // attribute on line 28, behind the module's own documentation, so a
+            // scan of the first four lines finds four of the five crates and
+            // reports a list that is complete when it is not.
+            let denies = text.lines().any(|l| {
+                l.contains("#![deny(clippy::") && l.contains("unwrap_used") && l.contains("indexing_slicing")
+            });
+            if !denies {
+                continue;
+            }
+            denying += 1;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let prefix = format!("crates/{name}/");
+            if !super::DENIED_IN.iter().any(|p| *p == prefix) {
+                missing.push(prefix);
+            }
+        }
+        assert!(
+            denying >= 5,
+            "the scan found {denying} crates denying the four lints, and five do; it is reading the wrong files"
+        );
+        assert!(
+            missing.is_empty(),
+            "these crates deny the four lints and are not in DENIED_IN, so a site in them is paid for out of the workspace total instead of failing by name: {missing:?}"
+        );
     }
 
     #[test]

@@ -163,7 +163,7 @@ mod tests {
             }));
         }
         let arcs: Vec<_> = handles.into_iter().map(|h| h.join().expect("thread")).collect();
-        let first = &arcs[0];
+        let first = arcs.first().expect("eight threads each hand back an Arc");
         let differing = arcs.iter().filter(|a| !std::sync::Arc::ptr_eq(first, a)).count();
         assert_eq!(differing, 0, "{} of {} callers were handed a second Arc for one face", differing, arcs.len());
     }
