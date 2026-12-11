@@ -71,7 +71,6 @@ pub mod shaper;
 
 pub mod shaper_gpos;
 pub mod shaper_gsub;
-pub mod shaper_norm;
 pub mod text_tex;
 pub mod tiff_read;
 pub mod trace;

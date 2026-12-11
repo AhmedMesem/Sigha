@@ -648,3 +648,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | burhan-one-way-to-a-theorem | `crates/burhan/src/kernel.rs` |
 | 2026-12-11 | macos-one-run | `.github/workflows/macos.yml` |
 | 2026-12-11 | casts-cache-keyed-by-tree | `crates/xtask/src/casts.rs` |
+| 2026-12-11 | push-cites-tree | `crates/xtask/src/push.rs` |
