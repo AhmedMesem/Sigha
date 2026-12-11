@@ -26,6 +26,23 @@ use std::path::{Path, PathBuf};
 const CELLS: &str = "gates/matrix/burhan.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
 const SRC: &str = "crates/burhan/src";
+const PAGE: &str = "docs/burhan-matrix.md";
+
+/// The columns, in the order the page prints them. A column the data has and
+/// this list does not is a column nobody decided where to put.
+const COLUMNS: [&str; 11] = [
+    "commutative",
+    "associative",
+    "distributive-left",
+    "distributive-right",
+    "identity",
+    "cancellation",
+    "monotone",
+    "total",
+    "distinct",
+    "injective",
+    "transport",
+];
 
 /// A matrix that loses cells stopped measuring. The floor is a minimum, not a
 /// pin: cells may be added, and a cell may change state, but the two counts
@@ -44,6 +61,8 @@ struct Cell {
     column: String,
     state: String,
     evidence: String,
+    risk: String,
+    note: String,
 }
 
 impl Cell {
@@ -85,6 +104,8 @@ fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
             column: f[1].to_string(),
             state: f[2].to_string(),
             evidence: f[3].to_string(),
+            risk: f[4].to_string(),
+            note: f[5].to_string(),
         });
     }
     if out.is_empty() {
@@ -190,10 +211,12 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
 
 pub fn run(args: &[String]) -> i32 {
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut write = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--check" => {}
+            "--write" => write = true,
             "--root" => {
                 i += 1;
                 match args.get(i) {
@@ -206,7 +229,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("matrix: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask matrix [--check] [--root DIR]");
+                eprintln!("usage: cargo xtask matrix [--check | --write] [--root DIR]");
                 return 2;
             }
         }
@@ -227,6 +250,28 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+
+    if write {
+        let page = render(&cells, &unclaimed);
+        let path = root.join(PAGE);
+        if let Some(dir) = path.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                eprintln!("matrix: {}: {e}", dir.display());
+                return 2;
+            }
+        }
+        if let Err(e) = std::fs::write(&path, &page) {
+            eprintln!("matrix: {}: {e}", path.display());
+            return 2;
+        }
+        println!(
+            "matrix: wrote {PAGE} ({} lines) from {} cells and {} unclaimed theorems",
+            page.lines().count(),
+            cells.len(),
+            unclaimed.len()
+        );
+        return 0;
+    }
 
     // Every theorem in the crate, by name, with the file it is in.
     let mut theorems: Vec<(String, String)> = Vec::new();
@@ -414,6 +459,20 @@ pub fn run(args: &[String]) -> i32 {
         ));
     }
 
+    // The page is what the data produces, or it is a page that stopped being
+    // generated. A missing page is the same failure as a stale one: the command
+    // that writes it is in the tree, so nothing has to keep it by hand.
+    let rendered = render(&cells, &unclaimed);
+    match std::fs::read_to_string(root.join(PAGE)) {
+        Ok(now) if now == rendered => {}
+        Ok(_) => failures.push(format!(
+            "{PAGE} is not what the data produces; run `cargo xtask matrix --write`"
+        )),
+        Err(_) => failures.push(format!(
+            "{PAGE} is missing; run `cargo xtask matrix --write`"
+        )),
+    }
+
     let mut by_state: Vec<(String, usize)> = STATES
         .iter()
         .map(|s| (s.to_string(), cells.iter().filter(|c| c.state == *s).count()))
@@ -445,6 +504,221 @@ pub fn run(args: &[String]) -> i32 {
     }
     println!("matrix: {} failure(s)", failures.len());
     1
+}
+
+
+/// The mark a state prints as in the grid.
+fn mark(state: &str) -> &'static str {
+    match state {
+        "proved" => "✓",
+        "refuted" => "✗",
+        "unwritten" => "—",
+        _ => "·",
+    }
+}
+
+/// The page, from the two data files and nothing else. `--write` writes this
+/// and `--check` compares it: a page that is not what the data produces is a
+/// page that stopped being generated.
+fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
+    let mut rows: Vec<&str> = Vec::new();
+    for c in cells {
+        if !rows.contains(&c.row.as_str()) {
+            rows.push(&c.row);
+        }
+    }
+    let count = |s: &str| cells.iter().filter(|c| c.state == s).count();
+    let proved: Vec<&Cell> = cells.iter().filter(|c| c.state == "proved").collect();
+    let unwritten: Vec<&Cell> = cells.iter().filter(|c| c.state == "unwritten").collect();
+    let mut names: Vec<String> = proved
+        .iter()
+        .flat_map(|c| evidence_theorems(&c.evidence))
+        .collect();
+    names.sort();
+    names.dedup();
+
+    let mut out: Vec<String> = Vec::new();
+    out.push("# The claims matrix for `crates/burhan`".to_string());
+    out.push(String::new());
+    out.push("Generated from `gates/matrix/burhan.tsv` by `cargo xtask matrix --write`; edit the".into());
+    out.push("data, not this page. The rows are the operations the crate proves things about, the".into());
+    out.push("columns are the properties, and one cell is one claim. The tree the data was".into());
+    out.push("measured on is the one named in the header of `gates/matrix/burhan.tsv`.".into());
+    out.push(String::new());
+    out.push("## This page is not coverage".into());
+    out.push(String::new());
+    out.push(format!(
+        "{} cells: **{} proved, {} unwritten, {} undefined, {} refuted**.",
+        cells.len(),
+        count("proved"),
+        count("unwritten"),
+        count("undefined"),
+        count("refuted")
+    ));
+    out.push(String::new());
+    out.push("A `proved` cell says a theorem with that name is in the tree. It does not say a test".into());
+    out.push("calls it, and it does not say the theorem is right: every one of them rests on the".into());
+    out.push("kernel rules, so a wrong rule makes all of them wrong at once and this page cannot".into());
+    out.push("see it.".into());
+    out.push(String::new());
+    out.push(format!(
+        "Read the unwritten column before the proved one. A matrix with {} of its {} cells",
+        unwritten.len(),
+        cells.len()
+    ));
+    out.push(format!(
+        "empty is a work list, not a certificate. And {} of the crate's theorems are not cells",
+        unclaimed.len()
+    ));
+    out.push("at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.".into());
+    out.push(String::new());
+    out.push("## The matrix".into());
+    out.push(String::new());
+    out.push("`✓` proved, `✗` refuted, `—` unwritten, `·` not a property of that row.".into());
+    out.push(String::new());
+    out.push(format!("| row | {} |", COLUMNS.join(" | ")));
+    out.push(format!("| --- |{}", " --- |".repeat(COLUMNS.len())));
+    for row in &rows {
+        let mut line = format!("| **{row}** |");
+        for col in COLUMNS {
+            let state = cells
+                .iter()
+                .find(|c| c.row == *row && c.column == col)
+                .map(|c| c.state.as_str())
+                .unwrap_or("undefined");
+            line.push_str(&format!(" {} |", mark(state)));
+        }
+        out.push(line);
+    }
+    out.push(String::new());
+    out.push(format!(
+        "## The {} proved cells and the theorem behind each",
+        proved.len()
+    ));
+    out.push(String::new());
+    out.push("| cell | theorem | in | note |".into());
+    out.push("| --- | --- | --- | --- |".into());
+    for c in &proved {
+        let mut thms: Vec<String> = Vec::new();
+        let mut files: Vec<String> = Vec::new();
+        for piece in c.evidence.split(';') {
+            let piece = piece.trim();
+            if let Some(rest) = piece.strip_prefix("theorem ") {
+                let mut it = rest.split_whitespace();
+                if let (Some(n), Some(w)) = (it.next(), it.next()) {
+                    thms.push(format!("`{n}`"));
+                    files.push(w.to_string());
+                }
+            }
+        }
+        let note = if c.note.trim().is_empty() || c.note.trim() == "-" {
+            "-".to_string()
+        } else {
+            c.note.clone()
+        };
+        out.push(format!(
+            "| `{}` | {} | `{}` | {note} |",
+            c.name(),
+            thms.join(", "),
+            files.join(", ")
+        ));
+    }
+    out.push(String::new());
+    out.push(format!(
+        "## The {} unwritten cells, by risk",
+        unwritten.len()
+    ));
+    out.push(String::new());
+    out.push("The risk column is a judgement, one line of reason each, and it is the only ordering".into());
+    out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
+    out.push("3: nothing uses it yet.".into());
+    out.push(String::new());
+    out.push("| risk | cell | what it would take |".into());
+    out.push("| --- | --- | --- |".into());
+    let mut sorted: Vec<&Cell> = unwritten.clone();
+    sorted.sort_by_key(|c| {
+        let risk = c.risk.parse::<u8>().unwrap_or(9);
+        let row = rows.iter().position(|r| *r == c.row).unwrap_or(9);
+        let col = COLUMNS.iter().position(|x| *x == c.column).unwrap_or(9);
+        (risk, row, col)
+    });
+    for c in &sorted {
+        out.push(format!("| {} | `{}` | {} |", c.risk, c.name(), c.note));
+    }
+    out.push(String::new());
+    out.push(format!("## The {} theorems that are not cells", unclaimed.len()));
+    out.push(String::new());
+    out.push("Every `pub fn` in `crates/burhan/src` that returns a theorem is either a cell above".into());
+    out.push("or a row in `gates/matrix/unclaimed.tsv`, and `cargo xtask matrix --check` refuses a".into());
+    out.push("theorem that is neither. These are the ones that are not cells, by the reason the file".into());
+    out.push("gives:".into());
+    out.push(String::new());
+    out.push("| reason | count | what it means |".into());
+    out.push("| --- | --- | --- |".into());
+    for reason in REASONS {
+        let n = unclaimed.iter().filter(|(_, r, _)| r == reason).count();
+        if n == 0 {
+            continue;
+        }
+        let meaning = match reason {
+            "rule" => "a trusted rule or the function behind one: pinned by `tests/trusted_lists.rs`, and a rule is not a property of an operation",
+            "structural" => "a rule about the shape of a proof, not about an operation",
+            "instance" => "a numeral instance of a theorem that does have a cell",
+            "applied" => "a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet",
+            _ => "a theorem that should have a cell and does not",
+        };
+        out.push(format!("| {reason} | {n} | {meaning} |"));
+    }
+    out.push(String::new());
+    for reason in REASONS {
+        let list: Vec<String> = unclaimed
+            .iter()
+            .filter(|(_, r, _)| r == reason)
+            .map(|(n, _, _)| format!("`{n}`"))
+            .collect();
+        if list.is_empty() {
+            continue;
+        }
+        out.push(format!("- **{reason}** ({}): {}", list.len(), list.join(", ")));
+    }
+    out.push(String::new());
+    out.push("## What the four states mean".into());
+    out.push(String::new());
+    out.push("- **proved** - a theorem with that name is in the tree, at the file named in the data.".into());
+    out.push("- **refuted** - the property is false, and a test asserts the counterexample.".into());
+    out.push("- **unwritten** - nobody wrote it: no theorem, no test, no counterexample. A claim".into());
+    out.push("  that is false and unrecorded is also unwritten, and its note says so.".into());
+    out.push("- **undefined** - the property is not a property of that row, and no amount of work".into());
+    out.push("  makes it one. `add/distributive-left` is the example: addition does not distribute".into());
+    out.push("  over multiplication.".into());
+    out.push(String::new());
+    out.push("## What this page does not say".into());
+    out.push(String::new());
+    out.push(format!(
+        "- It does not say a proved cell is checked. Measured on `2f6071c`: 16 of the {}",
+        names.len()
+    ));
+    out.push("  theorem names above are called by no test in `crates/burhan/tests/`, and 8 of them".into());
+    out.push("  appear in no `report()`. Those two counts are read from the tree, not from this file,".into());
+    out.push("  so they are the first thing to go stale.".into());
+    out.push("- It does not say the program uses any of this: no crate depends on `burhan`, and no".into());
+    out.push("  non-test code calls it. What connects a proof to a number in the program is a test".into());
+    out.push("  that reads the constant, and those live beside the constant.".into());
+    out.push("- It does not cover the trusted rules. `peano::TRUSTED` and `tests/trusted_lists.rs`".into());
+    out.push("  pin those by name and by count, and a rule is not a cell here.".into());
+    out.push("- No cell is `refuted` today. That is not because every property holds:".into());
+    out.push("  `le/commutative` is false and is marked unwritten, because a refuted cell needs a".into());
+    out.push("  test that asserts the counterexample and no such test exists.".into());
+    out.push(String::new());
+    out.push("## Regenerating".into());
+    out.push(String::new());
+    out.push("`cargo xtask matrix --write` writes this page from the two data files, and".into());
+    out.push("`cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose".into());
+    out.push("theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose".into());
+    out.push("theorem is now a cell, and a count below the floor. A theorem that moved to another".into());
+    out.push("line is printed as a rebound and does not fail.".into());
+    out.push(String::new());
+    out.join("\n")
 }
 
 #[cfg(test)]
