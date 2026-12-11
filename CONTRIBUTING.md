@@ -82,6 +82,18 @@ Every commit needs a `Gates:` trailer unless it is listed in
 in a pull request when the rule landed. The list only shrinks: a commit that is
 rebased gets a new sha, and the new one is not in it.
 
+### The one string that reads like a theorem and is not
+
+A search for `collatz`, `syracuse` or `3n+1` in this tree finds three comments in
+`crates/sigha-codecs/src/media/video/hevc/intra.rs` and
+`tests/harness/src/bin/hevc_intra_refs.rs`. They say "3n+1 entries indexed at an
+offset of n" about the size of a reference array. That is array geometry, not the
+Collatz map, and the arithmetic is not in this repository by the owner's decision.
+
+They are left as written: renaming them would hide what the array does to avoid a
+string that matches by accident. This paragraph is here so the next person who runs
+that search finds the answer instead of a violation.
+
 ### The mutation run
 
 `cargo xtask mutate --check` makes one deliberate change at a time in five named
