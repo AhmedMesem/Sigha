@@ -2,11 +2,11 @@ crates/burhan/src/machine.rs:72
 crates/lawha/src/demo.rs:368
 crates/lawha/src/demo.rs:374
 crates/lawha/src/demo.rs:584
-crates/lawha/src/demo.rs:1172
-crates/lawha/src/demo.rs:1556
-crates/lawha/src/demo.rs:1571
-crates/lawha/src/demo.rs:3538
-crates/lawha/src/demo.rs:3643
+crates/lawha/src/demo.rs:1178
+crates/lawha/src/demo.rs:1562
+crates/lawha/src/demo.rs:1577
+crates/lawha/src/demo.rs:3544
+crates/lawha/src/demo.rs:3649
 crates/lawha/src/win.rs:60
 crates/lawha/src/win.rs:140
 crates/lawha/src/win.rs:285
@@ -64,7 +64,7 @@ crates/sigha-formats/src/pdf_text.rs:1633
 crates/sigha-formats/src/pdf_text.rs:1798
 crates/sigha-formats/src/pdf_text.rs:2384
 crates/sigha-ipc/src/framing.rs:150
-crates/sigha-text/src/bidi.rs:192
+crates/sigha-text/src/bidi.rs:209
 src/fetch/cli.rs:301
 src/fetch/m3u8.rs:85
 src/fetch/m3u8.rs:260
