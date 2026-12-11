@@ -172,6 +172,128 @@ pub fn prove_raster_bytes(per_pixel: u128, budget: u128) -> Result<(Vec<Prop>, V
     Ok((pre, vec![n1, n2], product))
 }
 
+/// `a <= b  |-  a * c <= b * c`, the right-hand form of `order::mul_le_left`.
+///
+/// `order` has the left form only, so this is derived from it: multiply on the
+/// left, commute the two sides, and commute back. Every step is an existing
+/// rule, and nothing is added to the trusted base - if this is worth keeping it
+/// belongs in `order` beside `mul_le_left`, which is a library decision and not
+/// this function's.
+fn mul_le_right(t: &Thm, c: &Expr) -> Result<Thm, Error> {
+    let (a, b) = match t.concl() {
+        Prop::Le(a, b, _) => (a.clone(), b.clone()),
+        _ => return Err(Error::Shape("mul_le_right: the premise is not an inequality")),
+    };
+    let left = order::mul_le_left(t, c)?; // c * a <= c * b
+    let ac = peano::mul_comm_at(&a, c)?; // a * c = c * a
+    let bc = peano::mul_comm_at(c, &b)?; // c * b = b * c
+    let s1 = order::le_congr_left(&ac, &left)?; // a * c <= c * b
+    order::le_congr_right(&s1, &bc) // a * c <= b * c
+}
+
+/// The bound a term inherits from the bounds its variables are given, with the
+/// proof that the term is under it.
+///
+/// A variable takes the bound a precondition states for it, a literal bounds
+/// itself, a sum adds the two bounds, a product multiplies them, and a successor
+/// steps one. Every step is an existing rule: `order::le_refl` for a literal,
+/// `order::add_le_right` with `peano::add_comm_at` for a sum,
+/// `order::mul_le_left` with `peano::mul_comm_at` for a product, and for a
+/// successor `kernel::succ_add_ax`, `kernel::succ_congr`, `kernel::le_intro` and
+/// `kernel::succ_lit`. No lemma is added here and nothing is assumed that the
+/// caller did not state.
+///
+/// The theorem returned concludes `term <= Lit(bound)` and rests on nothing but
+/// the preconditions it was handed, which is exactly what a covering step has to
+/// be: `certify_no_overflow` wants one such theorem per node of the term, and
+/// `chain::check_text` wants a step stating `node <= u64::MAX` for each node,
+/// resting only on the chain's inputs. `le_trans` with `order::lit_le(bound,
+/// u64::MAX)` turns any of these into that step.
+///
+/// What it does not carry is the provenance a chain file needs: which rule and
+/// which premises produced each step. A chain is text and its checker re-applies
+/// the rules from the text, so a chain built from these theorems would also need
+/// that record written down. The in-code checker needs nothing more.
+pub fn synthesize_bound(e: &Expr, pre: &[Prop]) -> Result<(u128, Thm), Error> {
+    synthesize_nodes(e, pre, &mut Vec::new())
+}
+
+/// The bound of a term with one ceiling theorem per node collected into `out`,
+/// in one pass over the tree.
+///
+/// `certify_no_overflow` wants a theorem concluding `node <= Lit(u64::MAX)` for
+/// every node of the term, so the theorems collected here are that step and not
+/// the node's own bound: the bound the node inherits, closed up to the ceiling
+/// with `order::lit_le`. Handing the walk `node <= Lit(bound)` instead fails with
+/// `CertError::WrongClaim`, which is the mistake this function exists to keep a
+/// caller from making. A variable or a literal gets no step: the walk visits
+/// them and asks for nothing.
+pub fn synthesize_nodes(e: &Expr, pre: &[Prop], out: &mut Vec<Thm>) -> Result<(u128, Thm), Error> {
+    let (bound, t) = (match e {
+        Expr::Var(_) => {
+            for p in pre {
+                if let Prop::Le(l, Expr::Lit(n), _) = p {
+                    if l == e {
+                        return Ok((*n, assume(p.clone())?));
+                    }
+                }
+            }
+            Err(Error::Shape("synthesize_bound: no precondition bounds this variable"))
+        }
+        Expr::Lit(n) => Ok((*n, order::le_refl(e)?)),
+        Expr::Add(a, c) => {
+            let (na, ta) = synthesize_nodes(a, pre, out)?;
+            let (nc, tc) = synthesize_nodes(c, pre, out)?;
+            let sum = na.checked_add(nc).ok_or(Error::Numeral("synthesize_bound: the bounds add past u128"))?;
+            let t1 = order::add_le_right(&ta, c)?; // a + c <= na + c
+            let t2 = order::add_le_right(&tc, &Expr::lit(na))?; // c + na <= nc + na
+            let t2 = order::le_congr_left(&peano::add_comm_at(&Expr::lit(na), c)?, &t2)?; // na + c <= nc + na
+            let t3 = order::le_trans(&t1, &t2)?; // a + c <= nc + na
+            let t4 = order::le_congr_right(&t3, &eval_lit(Op::Add, nc, na)?)?; // a + c <= Lit(sum)
+            Ok((sum, t4))
+        }
+        Expr::Mul(a, c) => {
+            let (na, ta) = synthesize_nodes(a, pre, out)?;
+            let (nc, tc) = synthesize_nodes(c, pre, out)?;
+            let product = na.checked_mul(nc).ok_or(Error::Numeral("synthesize_bound: the bounds multiply past u128"))?;
+            let t1 = mul_le_right(&ta, c)?; // a * c <= na * c
+            let t2 = order::mul_le_left(&tc, &Expr::lit(na))?; // na * c <= na * nc
+            let t3 = order::le_trans(&t1, &t2)?; // a * c <= na * nc
+            let t4 = order::le_congr_right(&t3, &eval_lit(Op::Mul, na, nc)?)?; // a * c <= Lit(product)
+            Ok((product, t4))
+        }
+        Expr::Succ(a) => {
+            let (na, ta) = synthesize_nodes(a, pre, out)?;
+            let next = na.checked_add(1).ok_or(Error::Numeral("synthesize_bound: the successor of u128::MAX"))?;
+            let k = match ta.concl() {
+                Prop::Le(_, _, k) => k.clone(),
+                _ => return Err(Error::Shape("synthesize_bound: a bound is not an inequality")),
+            };
+            let s1 = succ_add_ax(a, &k)?; // S(a) + k = S(a + k)
+            let s2 = succ_congr(&le_elim(&ta)?)?; // S(a + k) = S(Lit(na))
+            let s3 = trans(&s1, &s2)?; // S(a) + k = S(Lit(na))
+            let s4 = le_intro(&Expr::Succ(a.clone()), &Expr::Succ(Box::new(Expr::lit(na))), &k, &s3)?;
+            let s5 = order::le_congr_right(&s4, &succ_lit(na)?)?; // S(a) <= Lit(na + 1)
+            Ok((next, s5))
+        }
+        Expr::App(_, _) => Err(Error::Shape("synthesize_bound: a term that still names a definition")),
+    })?;
+    // a node the walk visits gets the step it looks for: node <= Lit(u64::MAX)
+    if !matches!(e, Expr::Var(_) | Expr::Lit(_)) {
+        let up = order::lit_le(bound, MAX)?;
+        out.push(order::le_trans(&t, &up)?);
+    }
+    Ok((bound, t))
+}
+
+/// The certificate `certify_no_overflow` makes, from bounds alone: every node of
+/// the term bounded by its sides, then the walk over the result.
+pub fn auto_certify(expr: &Expr, pre: &[Prop]) -> Result<Certificate, String> {
+    let mut proofs = Vec::new();
+    synthesize_nodes(expr, pre, &mut proofs).map_err(|e| format!("no bound for the term: {e:?}"))?;
+    certify_no_overflow(expr, pre, &proofs).map_err(|e| format!("the walk refused the bound steps: {e:?}"))
+}
+
 /// `sigha_limits::rgba_bytes`: the RGBA8 byte count of a `w` x `h` raster.
 pub fn prove_rgba_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
     prove_raster_bytes(4, (sigha_limits::MAX_PIXELS * 4) as u128)

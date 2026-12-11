@@ -47,6 +47,9 @@
 # not-a-limit: out of the count.
 # The type-width bridge is counted apart: 15 logic and arithmetic axioms plus 1
 # bridge, never added together.
+crates/burhan/src/machine.rs|checked|let sum = na.checked_add(nc).ok_or(Error::Numeral( ))?;	witness: `burhan::tests::proofs::a_bound_that_runs_past_u128_is_refused_not_wrapped` drives it with `x + x` under `x <= u128::MAX`
+crates/burhan/src/machine.rs|checked|let product = na.checked_mul(nc).ok_or(Error::Numeral( ))?;	witness: `burhan::tests::proofs::a_bound_that_runs_past_u128_is_refused_not_wrapped` drives it with `x * x` under `x <= u128::MAX`
+crates/burhan/src/machine.rs|checked|let next = na.checked_add(1).ok_or(Error::Numeral( ))?;	witness: `burhan::tests::proofs::a_bound_that_runs_past_u128_is_refused_not_wrapped` drives it with the successor of `u128::MAX`
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 crates/sigha-codecs/src/media/video/h264/slice.rs|cmp|if idr_pic_id > 65_535 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 crates/sigha-formats/src/pdf.rs|cmp|if data.len() > MAX_STREAM {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
