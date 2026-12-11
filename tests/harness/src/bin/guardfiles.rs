@@ -35,7 +35,7 @@ fn pdf(objects: &[String]) -> Vec<u8> {
     let xref_at = out.len();
     let _ = write!(out, "xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for off in &offsets {
-        let _ = write!(out, "{off:010} 00000 n \n");
+        let _ = writeln!(out, "{off:010} 00000 n ");
     }
     let _ = write!(
         out,
@@ -52,14 +52,12 @@ fn stream(dict: &str, data: &str) -> String {
 /// A page whose content draws `/Fm0`, and `depth` forms where each draws the
 /// next: the last one draws nothing.
 fn nested_forms(depth: usize) -> Vec<u8> {
-    let mut objs: Vec<String> = Vec::new();
-    objs.push("<< /Type /Catalog /Pages 2 0 R >>".to_string());
-    objs.push("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string());
-    objs.push(
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
-         /Resources << /XObject << /Fm0 5 0 R >> >> /Contents 4 0 R >>"
-            .to_string(),
-    );
+         /Resources << /XObject << /Fm0 5 0 R >> >> /Contents 4 0 R >>".to_string(),
+    ];
     objs.push(stream("", "q 100 0 0 100 0 0 cm /Fm0 Do Q"));
     for level in 0..depth {
         let body = if level + 1 < depth {
