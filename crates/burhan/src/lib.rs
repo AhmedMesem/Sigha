@@ -18,6 +18,7 @@ pub mod defs;
 pub mod divmod;
 pub mod kernel;
 pub mod machine;
+pub mod neg;
 pub mod order;
 pub mod peano;
 pub mod z;
