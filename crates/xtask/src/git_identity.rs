@@ -90,7 +90,7 @@ pub fn run(args: &[String]) -> i32 {
 /// a handover is made of. Commits already on main are not checked, because the
 /// rules apply from the next patch and are not retrofitted.
 ///
-/// A range whose start is the all-zero sha, rewritten to one `git` can walk.
+/// A range whose start `git` cannot walk, rewritten to one it can.
 ///
 /// A push that creates a branch sends `0000...0` as `before`, and the workflow
 /// hands that straight to `--range`: `git rev-list 0000..<sha>` exits 128, so
@@ -107,7 +107,14 @@ fn without_a_zero_base(root: &Path, range: &str) -> String {
     let Some((start, end)) = range.split_once("..") else {
         return range.to_string();
     };
-    if start.trim() != zeros {
+    let unknown = start.trim() == zeros
+        || Command::new("git")
+            .args(["rev-parse", "--verify", "--quiet", &format!("{start}^{{commit}}")])
+            .current_dir(root)
+            .status()
+            .map(|s| !s.success())
+            .unwrap_or(true);
+    if !unknown {
         return range.to_string();
     }
     for base in ["origin/main", "main"] {
