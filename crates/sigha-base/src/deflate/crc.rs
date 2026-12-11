@@ -3,6 +3,9 @@ const fn table() -> [u32; 256] {
     let mut t = [0u32; 256];
     let mut i = 0;
     while i < 256 {
+        // A temporary language limitation, not a choice: `TryFrom` is not
+        // const-stable yet, so the checked conversion cannot be written in a
+        // `const fn`. The loop counts 0..256, which is the table's own size.
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {

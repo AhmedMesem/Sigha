@@ -661,3 +661,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-12 | ci | `.github/workflows/verify.yml` |
 | 2026-12-11 | burhan-tactics | `crates/burhan/src/lib.rs`, `crates/burhan/src/peano.rs`, `crates/burhan/src/pow.rs`, `crates/burhan/src/tactics.rs`, `docs/burhan-matrix.md`, `docs/burhan-tactics-measured.md` |
 | 2026-12-12 | gates | `crates/xtask/src/git_identity.rs` |
+| 2026-12-11 | deflate-try-from | `crates/sigha-base/src/deflate/crc.rs`, `crates/sigha-base/src/deflate/enc.rs`, `crates/sigha-base/src/deflate/inflate.rs`, `crates/sigha-base/src/deflate/zlib.rs`, `crates/sigha-inflate/tests/refusal.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `gates/laws/limits.txt` |
