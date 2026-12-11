@@ -1,6 +1,6 @@
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
-use crate::media::video::h264::pps::Pps;
+use crate::media::video::h264::pps::{self, Pps};
 use crate::media::video::h264::sps::Sps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,9 +188,13 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
     }
     if matches!(slice_type, SliceType::P | SliceType::Sp | SliceType::B)
         && r.flag()? {
-            num_ref_idx_l0 = r.ue()? + 1;
+            // 7.4.3 puts num_ref_idx_l0_active_minus1 in 0..=31, and this count
+            // is what sizes the weight table's Vec below - before its first bit is
+            // read. Bounded where it is read, through the same function the
+            // parameter set's default goes through.
+            num_ref_idx_l0 = pps::ref_idx_count(r.ue()?, "num_ref_idx_l0_active_minus1")?;
             if slice_type == SliceType::B {
-                num_ref_idx_l1 = r.ue()? + 1;
+                num_ref_idx_l1 = pps::ref_idx_count(r.ue()?, "num_ref_idx_l1_active_minus1")?;
             }
         }
     if !slice_type.is_intra() {

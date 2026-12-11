@@ -1,7 +1,9 @@
-//! The QP a picture parameter set states is `26 + se()`, and `se()` reaches
-//! i32::MAX - 1: the sum overflows before a check on the sum could see it, which
-//! is a panic in a debug build and a wrapped number that is a QP inside 0..=51 in
-//! a release one. The field is what is refused.
+//! Two picture-parameter-set fields that are arithmetic before they are values:
+//! the QP the set states is `26 + se()`, and the reference count is `ue() + 1`.
+//! `ue()` returns at most u32::MAX - 1 and `se()` reaches i32::MAX - 1, so both
+//! sums overflow before a check on the sum could see them: a panic in a debug
+//! build, and in a release build a wrapped number that is a QP inside 0..=51 or a
+//! reference count nothing refused. Each is refused at the field it came from.
 
 use sigha_codecs::media::video::h264::pps;
 
@@ -99,4 +101,33 @@ fn the_top_of_the_spec_range_is_accepted() {
     assert_eq!(p.pic_init_qp, 51, "the QP is the field plus 26");
     let p = pps::parse(&pps(0, -26)).expect("-26 makes a QP of 0, which is the floor");
     assert_eq!(p.pic_init_qp, 0, "the QP is the field plus 26");
+}
+
+#[test]
+fn a_reference_count_past_thirty_two_is_refused() {
+    // 32 is `num_ref_idx_l0_default_active_minus1 = 31`, the spec's ceiling; 33
+    // is the first count that is not a reference list this decoder can hold, and
+    // it is what used to reach `Vec::with_capacity` in the weight table.
+    let e = pps::parse(&pps(32, 0)).expect_err("33 reference frames is past the 32 the spec allows");
+    let text = e.to_string();
+    assert!(
+        text.contains("num_ref_idx_l0_default_active_minus1"),
+        "the message names the field: {text}"
+    );
+}
+
+#[test]
+fn thirty_two_reference_frames_are_accepted() {
+    let p = pps::parse(&pps(31, 0)).expect("31 makes 32 reference frames, which the spec allows");
+    assert_eq!(p.num_ref_idx_l0_default, 32);
+}
+
+#[test]
+fn the_count_refuses_the_value_that_would_size_a_giant_vec() {
+    // The same function the slice header's override goes through. u32::MAX - 1
+    // is what `ue()` returns for the longest code it accepts, and it is a request
+    // for 4 billion weights before the loop reads a bit.
+    assert!(pps::ref_idx_count(u32::MAX - 1, "num_ref_idx_l0_active_minus1").is_err());
+    assert_eq!(pps::ref_idx_count(0, "num_ref_idx_l0_active_minus1").unwrap(), 1);
+    assert_eq!(pps::ref_idx_count(31, "num_ref_idx_l0_active_minus1").unwrap(), 32);
 }

@@ -74,8 +74,12 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
             "h264: num_slice_groups_minus1 is {groups}, so the picture is split into slice groups (FMO), which this build does not decode"
         ));
     }
-    let num_ref_idx_l0_default = r.ue()? + 1;
-    let num_ref_idx_l1_default = r.ue()? + 1;
+    // 7.4.2.2 puts num_ref_idx_l0_default_active_minus1 in 0..=31, and the count
+    // it makes is what sizes the reference list and the weight table in
+    // `slice.rs`. The field is checked before the one is added, so the Vec there
+    // is sized by a number that was refused above 32.
+    let num_ref_idx_l0_default = ref_idx_count(r.ue()?, "num_ref_idx_l0_default_active_minus1")?;
+    let num_ref_idx_l1_default = ref_idx_count(r.ue()?, "num_ref_idx_l1_default_active_minus1")?;
     let weighted_pred = r.flag()?;
     let weighted_bipred_idc = r.u(2)?;
     // 7.4.2.2 puts pic_init_qp_minus26 and pic_init_qs_minus26 in -26..=25. The
@@ -130,6 +134,19 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
         redundant_pic_cnt_present, transform_8x8_mode, second_chroma_qp_index_offset,
         scaling4, scaling4_present, scaling8, scaling8_present,
     })
+}
+
+/// A reference count from a `*_minus1` field: H.264 7.4.2.2 and 7.4.3 put those
+/// in 0..=31, so the count is 1..=32. The bound is here rather than at the Vec it
+/// sizes, because `ue()` returns a number up to u32::MAX - 1 and a count that
+/// large is a request for gigabytes before the loop that fills it reads a bit.
+pub fn ref_idx_count(minus1: u32, field: &str) -> Result<u32> {
+    if minus1 > 31 {
+        return err(format!(
+            "h264: {field} is {minus1}, past the 31 the spec allows, so the reference list it sizes has no length this decoder can hold"
+        ));
+    }
+    Ok(minus1 + 1)
 }
 
 /// A quantiser parameter from a `*_minus26` field: H.264 7.4.2.2 puts the field
