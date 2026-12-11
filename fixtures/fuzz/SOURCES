@@ -1,0 +1,21 @@
+Inputs that made this tree do something it should not. Each one is the bytes
+that were fed, not a description of them: a crash without its file is a story.
+
+jbig2-unknown-height.bin
+------------------------
+65 bytes, written by hand here, aborted the process at `src/jbig2.rs`:
+
+    memory allocation of 100000000100000 bytes failed
+    signal: 6, SIGABRT
+
+Two segments. The first is a page information segment (type 48) declaring a
+hundred thousand pixels wide and 0xFFFFFFFF high - the "height unknown" value,
+which the guard at `:911` lets through because the height it compares is the
+caller's fallback, zero, and `unknown_h` is set. The second is an immediate
+refinement region (type 42) one pixel square placed at y = 1,000,000,000, and
+`grow` (`:810`) then resized the page to 100000 * 1000000001 bytes with no
+ceiling of its own.
+
+Reached through `jbig2::decode`, which is what `src/pdf_read.rs:759` calls for an
+image whose filter is JBIG2Decode. `tests/jbig2_unknown_height_grow.rs` reads this
+file and holds the refusal.

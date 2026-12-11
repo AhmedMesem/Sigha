@@ -807,11 +807,24 @@ fn parse_file(d: &[u8]) -> Option<Vec<Segment<'_>>> {
     Some(out)
 }
 
-fn grow(pg: &mut Bitmap, unknown: bool, y: i32, h: usize, def: u8) {
+fn grow(pg: &mut Bitmap, unknown: bool, y: i32, h: usize, def: u8) -> bool {
     if unknown && y >= 0 && y as usize + h > pg.h {
-        pg.h = y as usize + h;
+        let new_h = y as usize + h;
+        // A page whose height is unknown grows to wherever the next region is
+        // placed, and the region's y is a signed 32-bit number read from the
+        // file. The page information guard above compares the height it was
+        // given - zero, when the height is unknown - so it lets this through and
+        // the resize below is the first thing that looks at the real size:
+        // 100000 by 1000000001 bytes for the fixture in `fixtures/fuzz`.
+        let area = (pg.w as u64).saturating_mul(new_h as u64);
+        sigha_guardmax::note(sigha_guardmax::JBIG2_REFINE_AREA, area);
+        if area > crate::util::MAX_PIXELS {
+            return false;
+        }
+        pg.h = new_h;
         pg.d.resize(pg.w * pg.h, def);
     }
+    true
 }
 
 struct RegionInfo {
@@ -960,7 +973,9 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                     regions.insert(s.number, bm);
                 } else {
                     let pg = page.as_mut()?;
-                    grow(pg, unknown_h, ri.y, bm.h, page_def);
+                    if !grow(pg, unknown_h, ri.y, bm.h, page_def) {
+                        return None;
+                    }
                     pg.combine(&bm, ri.x, ri.y, ri.op);
                 }
             }
@@ -1001,7 +1016,9 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                     regions.insert(s.number, bm);
                 } else {
                     let pg = page.as_mut()?;
-                    grow(pg, unknown_h, ri.y, bm.h, page_def);
+                    if !grow(pg, unknown_h, ri.y, bm.h, page_def) {
+                        return None;
+                    }
                     pg.combine(&bm, ri.x, ri.y, ri.op);
                 }
             }
@@ -1075,7 +1092,9 @@ fn decode_segments(segs: &[Segment], fallback_w: usize, fallback_h: usize) -> Op
                     regions.insert(s.number, bm);
                 } else {
                     let pg = page.as_mut()?;
-                    grow(pg, unknown_h, ri.y, bm.h, page_def);
+                    if !grow(pg, unknown_h, ri.y, bm.h, page_def) {
+                        return None;
+                    }
                     pg.combine(&bm, ri.x, ri.y, ri.op);
                 }
             }
