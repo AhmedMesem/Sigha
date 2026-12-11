@@ -444,7 +444,12 @@ impl PocState {
         let (top, bottom) = match sps.pic_order_cnt_type {
             0 => {
                 let max_lsb = 1i32 << sps.log2_max_pic_order_cnt_lsb;
-                let lsb = h.pic_order_cnt_lsb as i32;
+                // The SPS now bounds log2_max_pic_order_cnt_lsb to 16, so the
+                // value read with that many bits fits; the conversion is checked
+                // so a future reader cannot reintroduce the truncation.
+                let lsb = i32::try_from(h.pic_order_cnt_lsb).map_err(|_| {
+                    crate::media::util::MediaError("h264: pic_order_cnt_lsb does not fit i32".into())
+                })?;
                 let mut msb = if h.idr { 0 } else { self.prev_msb };
                 if !h.idr && self.seen {
                     if lsb < self.prev_lsb && self.prev_lsb - lsb >= max_lsb / 2 {
@@ -467,7 +472,10 @@ impl PocState {
                     self.prev_frame_num_offset
                 };
                 self.prev_frame_num_offset = frame_num_offset;
-                let temp = 2 * (frame_num_offset as i32 + h.frame_num as i32)
+                let frame_num = i32::try_from(h.frame_num).map_err(|_| {
+                    crate::media::util::MediaError("h264: frame_num does not fit i32".into())
+                })?;
+                let temp = 2 * (frame_num_offset as i32 + frame_num)
                     - if h.nal_ref_idc == 0 { 1 } else { 0 };
                 if h.idr {
                     (0, 0)
