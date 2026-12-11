@@ -39,6 +39,7 @@ const DECLARED: &[(&str, Shape)] = &[
     // Landed with the pow batch and its two lemmas. Declared closed and held against
     // the tree by this test: it prints both shapes when a declaration is wrong.
     ("zero_sum_all", Shape::Closed),
+    ("mul_distrib_right", Shape::Scheme),
     ("no_self_successor", Shape::Closed),
     ("pow_total", Shape::Closed),
     ("pow_add", Shape::Closed),
@@ -96,6 +97,7 @@ const DECLARED: &[(&str, Shape)] = &[
     ("le_cancel_right", Shape::Scheme),
     ("le_antisym", Shape::Closed),
     ("le_antisym_at", Shape::Closed),
+    ("le_antisym_of", Shape::Scheme),
     ("z_distinct", Shape::Closed),
 ];
 
@@ -176,7 +178,7 @@ fn the_tree_is_mostly_schemes_and_that_is_written_down() {
     let closed = DECLARED.len() - schemes;
     assert_eq!(
         (closed, schemes),
-        (26, 37),
+        (26, 39),
         "the tree has {} closed theorems and {} schemes; this line says what it is so a change is visible",
         closed,
         schemes
