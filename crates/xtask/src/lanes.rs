@@ -66,7 +66,7 @@ pub fn run(args: &[String]) -> i32 {
     let current = page.split_once(MARKER).map(|(_, rest)| rest.to_string()).unwrap_or_default();
     let current_rows = current.lines().filter(|l| l.starts_with("| 2")).count();
     let wanted_rows = rows.lines().count();
-    if current.trim_end() == format!("\n| night | lane | paths |\n| --- | --- | --- |\n{rows}").trim_end() {
+    if rows_match(&current, &rows) {
         println!("lanes: the generated rows are current ({wanted_rows})");
         0
     } else {
@@ -75,6 +75,17 @@ pub fn run(args: &[String]) -> i32 {
         );
         1
     }
+}
+
+
+/// Whether the rows on the page are the rows the commits produce.
+///
+/// This is the whole of `--check`, and it is a function so a test can hand it a
+/// page that is one row behind: a generated page that is stale must be refused,
+/// and a check nobody has seen refuse is a check nobody knows works.
+fn rows_match(current: &str, rows: &str) -> bool {
+    let wanted = format!("\n| night | lane | paths |\n| --- | --- | --- |\n{rows}");
+    current.trim_end() == wanted.trim_end()
 }
 
 /// One row per commit that carries a `Lane:` trailer, oldest first.
@@ -134,4 +145,23 @@ fn touched(root: &Path, sha: &str) -> Vec<String> {
         .map(|line| line.trim().to_string())
         .filter(|line| !line.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The check must refuse a page that is one row behind, and accept the page
+    /// the commits produce. Both directions, because a comparison that says
+    /// "equal" to everything passes the first half of this test and fails the
+    /// second.
+    #[test]
+    fn a_stale_page_is_refused_and_a_current_one_is_not() {
+        let rows = "| 2026-12-11 | alpha | `a.rs` |\n| 2026-12-11 | beta | `b.rs` |\n";
+        let current = format!("\n| night | lane | paths |\n| --- | --- | --- |\n{rows}");
+        assert!(rows_match(&current, rows), "the page the commits produce is refused");
+        let stale = "\n| night | lane | paths |\n| --- | --- | --- |\n| 2026-12-11 | alpha | `a.rs` |\n";
+        assert!(!rows_match(stale, rows), "a page one row behind was accepted");
+        assert!(!rows_match("", rows), "an empty page was accepted");
+    }
 }
