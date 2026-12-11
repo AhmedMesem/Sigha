@@ -17,7 +17,7 @@ fn parts(t: &Thm) -> Result<(Expr, Expr, Expr, Expr, Expr), Error> {
 /// `a <= a + b`, witness `b`.
 pub fn le_add_right(a: &Expr, c: &Expr) -> Result<Thm, Error> {
     let sum = a.clone() + c.clone();
-    le_intro(a, &sum, c, &refl(&sum))
+    le_intro(a, &sum, c, &refl(&sum)?)
 }
 
 /// `a <= b  |-  c + a <= c + b`, same witness.
@@ -28,7 +28,7 @@ pub fn add_le_left(t: &Thm, c: &Expr) -> Result<Thm, Error> {
     };
     let step = chain(&[
         add_assoc_at(c, &a, &k)?,                  // (c + a) + k = c + (a + k)
-        add_congr(&refl(c), &le_elim(t)?)?,        // c + (a + k) = c + b
+        add_congr(&refl(c)?, &le_elim(t)?)?,        // c + (a + k) = c + b
     ])?;
     le_intro(&(c.clone() + a), &(c.clone() + b), &k, &step)
 }
@@ -73,7 +73,7 @@ pub fn remainder_le_one(t: &Thm) -> Result<Thm, Error> {
     let one = Expr::lit(1);
     let srw = Expr::Succ(Box::new(r.clone() + w.clone()));
     let step = chain(&[
-        sym(&succ_add_ax(&r, &w))?,  // S(r + w) = S(r) + w
+        sym(&succ_add_ax(&r, &w)?)?,  // S(r + w) = S(r) + w
         divmod_lt(t)?,               // S(r) + w = 2
         sym(&succ_lit(1)?)?,         // 2 = S(1)
     ])?;
@@ -127,9 +127,9 @@ pub fn mul_one(x: &Expr) -> Result<Thm, Error> {
     let zero = Expr::lit(0);
     chain(&[
         mul_comm_at(x, &Expr::lit(1))?,             // x*1 = 1*x
-        mul_congr(&sym(&succ_lit(0)?)?, &refl(x))?, // 1*x = S(0)*x
-        succ_mul_ax(&zero, x),                      // S(0)*x = x + 0*x
-        add_congr(&refl(x), &zero_mul_ax(x))?,      // x + 0*x = x + 0
+        mul_congr(&sym(&succ_lit(0)?)?, &refl(x)?)?, // 1*x = S(0)*x
+        succ_mul_ax(&zero, x)?,                      // S(0)*x = x + 0*x
+        add_congr(&refl(x)?, &zero_mul_ax(x)?)?,      // x + 0*x = x + 0
         all_elim(&add_zero()?, x)?,                 // x + 0 = x
     ])
 }
@@ -172,7 +172,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         Expr::var("w"),
     );
     let two = Expr::lit(2);
-    let dm = assume(Prop::DivMod(a.clone(), two.clone(), q.clone(), r.clone(), w.clone()));
+    let dm = assume(Prop::DivMod(a.clone(), two.clone(), q.clone(), r.clone(), w.clone()))?;
     let kd = Expr::var("kd");
     let dm_any = assume(Prop::DivMod(
         a.clone(),
@@ -180,11 +180,11 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         q.clone(),
         r.clone(),
         w.clone(),
-    ));
+    ))?;
     let x = Expr::var("x");
     let y = Expr::var("y");
     let k = Expr::var("k");
-    let h = assume(Prop::Le(x.clone(), y.clone(), k));
+    let h = assume(Prop::Le(x.clone(), y.clone(), k))?;
     let (dw, dh, rw, rh) = (
         Expr::var("w"),
         Expr::var("h"),
@@ -196,14 +196,14 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (qw, qh) = (Expr::var("qw"), Expr::var("qh"));
     let whole = (dw.clone() * dh.clone())
         + (Expr::lit(2) * ((qw.clone() + rw.clone()) * (qh.clone() + rh.clone())));
-    let guard = assume(Prop::Le(pictures.clone() * whole, budget.clone(), Expr::var("rest")));
+    let guard = assume(Prop::Le(pictures.clone() * whole, budget.clone(), Expr::var("rest")))?;
     let per = Expr::lit(384) * (Expr::var("A") * Expr::var("B"));
-    let one_le = assume(Prop::Le(Expr::lit(1), pictures.clone(), Expr::var("kp")));
+    let one_le = assume(Prop::Le(Expr::lit(1), pictures.clone(), Expr::var("kp")))?;
     let budget_guard = assume(Prop::Le(
         pictures.clone() * per.clone(),
         budget,
         Expr::var("kp2"),
-    ));
+    ))?;
     let (w16, a16) = (Expr::var("w"), Expr::var("A"));
     let (u16, d16) = (Expr::var("u"), Expr::var("d"));
     let h16 = assume(Prop::Ceil(
@@ -213,7 +213,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         Expr::lit(15),
         u16,
         d16,
-    ));
+    ))?;
     let (ca, cc) = (Expr::var("a"), Expr::var("c"));
     let (u2, d2) = (Expr::var("u2"), Expr::var("d2"));
     let h2 = assume(Prop::Ceil(
@@ -223,7 +223,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         Expr::lit(1),
         u2,
         d2,
-    ));
+    ))?;
     Ok(vec![
         ("le_add_right", le_add_right(&x, &Expr::var("c"))?),
         ("aligned16_stride", ceil_up(&h16)?),

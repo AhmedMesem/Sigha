@@ -3,8 +3,14 @@
 //! This module depends on `kernel` and on the derived theorems (`peano`,
 //! `order`), and on nothing that builds a proof for a program. A derived rule is
 //! not trusted here either: calling it rebuilds its proof through the kernel.
+//!
+//! A chain may carry a `defs:` section. Every term and proposition it states is
+//! then unfolded with `defs::Defs::expand` before the kernel sees it, so a name
+//! in a chain is notation the reader rewrites away, never something the kernel
+//! was asked to believe.
 #![allow(dead_code)]
 
+use crate::defs::Defs;
 use crate::kernel::*;
 use crate::{kernel, order, peano};
 use std::collections::HashMap;
@@ -19,6 +25,7 @@ enum Tok {
     Star,
     Le,
     Eq,
+    Comma,
 }
 
 fn lex(s: &str) -> Result<Vec<Tok>, String> {
@@ -35,6 +42,7 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
             '(' => { out.push(Tok::Lp); i += 1; continue }
             ')' => { out.push(Tok::Rp); i += 1; continue }
             '+' => { out.push(Tok::Plus); i += 1; continue }
+            ',' => { out.push(Tok::Comma); i += 1; continue }
             '*' => { out.push(Tok::Star); i += 1; continue }
             '=' => { out.push(Tok::Eq); i += 1; continue }
             '<' => {
@@ -66,6 +74,29 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
 fn atom(t: &[Tok], i: &mut usize) -> Result<Expr, String> {
     match t.get(*i) {
         Some(Tok::Num(n)) => { *i += 1; Ok(Expr::lit(*n)) }
+        // `name(a, b)`: a definition applied to its arguments. The reader does
+        // not know what the name means; `defs::Defs::expand` does, and the
+        // kernel refuses a term that still carries one.
+        Some(Tok::Id(f)) if t.get(*i + 1) == Some(&Tok::Lp) => {
+            let f = f.clone();
+            *i += 2;
+            let mut args = Vec::new();
+            if t.get(*i) == Some(&Tok::Rp) {
+                *i += 1;
+                return Ok(Expr::App(f, args));
+            }
+            loop {
+                args.push(sum(t, i)?);
+                match t.get(*i) {
+                    Some(Tok::Comma) => { *i += 1 }
+                    Some(Tok::Rp) => { *i += 1; break }
+                    other => return Err(format!(
+                        "expected ',' or ')' in the arguments of `{}`, found {:?}", f, other
+                    )),
+                }
+            }
+            Ok(Expr::App(f, args))
+        }
         Some(Tok::Id(v)) => { *i += 1; Ok(Expr::var(v)) }
         Some(Tok::Lp) => {
             *i += 1;
@@ -97,7 +128,7 @@ fn sum(t: &[Tok], i: &mut usize) -> Result<Expr, String> {
     Ok(e)
 }
 
-fn term_of(s: &str) -> Result<Expr, String> {
+pub(crate) fn term_of(s: &str) -> Result<Expr, String> {
     let t = lex(s)?;
     let mut i = 0;
     let e = sum(&t, &mut i)?;
@@ -107,7 +138,7 @@ fn term_of(s: &str) -> Result<Expr, String> {
     Ok(e)
 }
 
-fn prop_of(s: &str) -> Result<Prop, String> {
+pub(crate) fn prop_of(s: &str) -> Result<Prop, String> {
     let t = lex(s)?;
     let mut i = 0;
     let a = sum(&t, &mut i)?;
@@ -184,20 +215,13 @@ fn same(got: &Prop, stated: &Prop) -> bool {
     }
 }
 
-fn se(e: &Expr) -> String {
-    match e {
-        Expr::Var(v) => v.clone(),
-        Expr::Lit(n) => n.to_string(),
-        Expr::Succ(a) => format!("S({})", se(a)),
-        Expr::Add(a, c) => format!("({} + {})", se(a), se(c)),
-        Expr::Mul(a, c) => format!("({} * {})", se(a), se(c)),
-    }
-}
+fn se(e: &Expr) -> String { peano::show_term(e) }
 
 fn walk_nodes(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     match e {
         Expr::Var(_) | Expr::Lit(_) => {}
         Expr::Succ(a) => { walk_nodes(a, f); f(e) }
+        Expr::App(_, args) => { for a in args { walk_nodes(a, f) } f(e) }
         Expr::Add(a, c) | Expr::Mul(a, c) => { walk_nodes(a, f); walk_nodes(c, f); f(e) }
     }
 }
@@ -216,6 +240,7 @@ pub fn check_text(text: &str) -> Result<String, String> {
     let mut inputs: Vec<(String, Prop, String)> = Vec::new();
     let mut steps: Vec<(String, String, Vec<String>, Prop)> = Vec::new();
     let mut nodes: Vec<(String, String)> = Vec::new();
+    let mut def_lines: Vec<String> = Vec::new();
     let mut section = "";
 
     for raw in text.lines() {
@@ -226,6 +251,7 @@ pub fn check_text(text: &str) -> Result<String, String> {
             continue;
         }
         match section {
+            "defs" => def_lines.push(line.to_string()),
             "term" => claim_term = Some(term_of(line)?),
             "key" => key = line.to_string(),
             "inputs" => {
@@ -248,11 +274,29 @@ pub fn check_text(text: &str) -> Result<String, String> {
         }
     }
 
-    let term = claim_term.ok_or("the chain has no `term:` line")?;
+    // a name in this chain is notation: expand it before the kernel is asked
+    // anything, and refuse a chain that names a definition it did not give
+    let defs = if def_lines.is_empty() {
+        Defs::default()
+    } else {
+        Defs::parse(&def_lines.join("\n"))?
+    };
+    let term = defs.expand(&claim_term.ok_or("the chain has no `term:` line")?)?;
+    let inputs: Vec<(String, Prop, String)> = inputs
+        .into_iter()
+        .map(|(id, p, why)| Ok((id, defs.expand_prop(&p)?, why)))
+        .collect::<Result<Vec<_>, String>>()?;
+    let steps: Vec<(String, String, Vec<String>, Prop)> = steps
+        .into_iter()
+        .map(|(id, rule, args, p)| Ok((id, rule, args, defs.expand_prop(&p)?)))
+        .collect::<Result<Vec<_>, String>>()?;
     let mut env: HashMap<String, Thm> = HashMap::new();
     let mut input_props: Vec<Prop> = Vec::new();
     for (id, p, _why) in &inputs {
-        env.insert(id.clone(), kernel::assume(p.clone()));
+        let t = kernel::assume(p.clone()).map_err(|e| {
+            format!("input {}: the kernel refused the hypothesis {}: {:?}", id, peano::show(p), e)
+        })?;
+        env.insert(id.clone(), t);
         input_props.push(p.clone());
     }
     for (id, rule, args, stated) in &steps {
@@ -288,7 +332,7 @@ pub fn check_text(text: &str) -> Result<String, String> {
     walk_nodes(&term, &mut |e| want.push(e.clone()));
     let declared: Vec<Expr> = nodes
         .iter()
-        .map(|(t, _)| term_of(t))
+        .map(|(t, _)| term_of(t).and_then(|e| defs.expand(&e)))
         .collect::<Result<Vec<_>, String>>()?;
     for node in &want {
         if !declared.contains(node) {
@@ -324,7 +368,7 @@ pub fn check_text(text: &str) -> Result<String, String> {
     }
     // the declared node list must agree with the term
     for (t, id) in &nodes {
-        let e = term_of(t)?;
+        let e = defs.expand(&term_of(t)?)?;
         if !want.contains(&e) {
             return Err(format!("node `{}` is declared but is not a node of the term", t));
         }

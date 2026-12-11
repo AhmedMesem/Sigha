@@ -34,6 +34,9 @@ pub fn eval_math(e: &Expr, env: &HashMap<String, u128>) -> Option<u128> {
         Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,
         Expr::Mul(a, b) => eval_math(a, env)?.checked_mul(eval_math(b, env)?)?,
         Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,
+        // a name has no value until it is unfolded, and unfolding is not this
+        // function's business: the term to evaluate is the expanded one.
+        Expr::App(_, _) => return None,
     })
 }
 /// u64 evaluation: None as soon as any node leaves u64 (what debug Rust panics on).
@@ -44,6 +47,7 @@ pub fn eval_u64(e: &Expr, env: &HashMap<String, u64>) -> Option<u64> {
         Expr::Add(a, b) => eval_u64(a, env)?.checked_add(eval_u64(b, env)?),
         Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),
         Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),
+        Expr::App(_, _) => None,
     }
 }
 
@@ -57,6 +61,8 @@ pub enum CertError {
     ExtraHyp(Expr),
     /// A literal does not fit in u64.
     BadLit(u128),
+    /// The term still names a definition: expand it before certifying.
+    Named(Expr),
 }
 
 /// Proof that, whenever `pre` holds, no node of `expr` leaves u64.
@@ -71,6 +77,7 @@ pub fn certify_no_overflow(expr: &Expr, pre: &[Prop], proofs: &[Thm]) -> Result<
 fn walk(e: &Expr, pre: &[Prop], proofs: &[Thm], n: &mut usize) -> Result<(), CertError> {
     match e {
         Expr::Var(_) => Ok(()),
+        Expr::App(_, _) => Err(CertError::Named(e.clone())),
         Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
         Expr::Succ(a) => {
             walk(a, pre, proofs, n)?;
@@ -107,7 +114,7 @@ pub fn prove_double_plus_one(bound: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr),
     let (two, one) = (Expr::lit(2), Expr::lit(1));
     let k = Expr::var("k");
     let hyp = Prop::Le(x.clone(), Expr::lit(bound), k.clone());
-    let h = assume(hyp.clone());
+    let h = assume(hyp.clone())?;
     // 2*x <= 2*bound, with the numeral 2*bound written down
     let s1 = order::mul_le_left(&h, &two)?; // 2*x <= 2*bound
     let s1 = order::le_congr_right(&s1, &eval_lit(Op::Mul, 2, bound)?)?; // right side is Lit(2b)
@@ -141,7 +148,7 @@ fn prove_raster_bytes(per_pixel: u128, budget: u128) -> Result<(Vec<Prop>, Vec<T
         Prop::Le(h.clone(), Expr::lit(u32max), kh),
         Prop::Le(product.clone(), Expr::lit(budget), kb),
     ];
-    let (hw, hh) = (assume(pre[0].clone()), assume(pre[1].clone()));
+    let (hw, hh) = (assume(pre[0].clone())?, assume(pre[1].clone())?);
     let cap = Expr::lit(u32max);
 
     // node 1: w * h <= u32::MAX * u32::MAX <= u64::MAX, no budget needed
@@ -152,7 +159,7 @@ fn prove_raster_bytes(per_pixel: u128, budget: u128) -> Result<(Vec<Prop>, Vec<T
     let n1 = order::le_trans(&a4, &order::lit_le(u32max * u32max, MAX)?)?;
 
     // node 2: (w*h)*per_pixel <= budget <= u64::MAX, by the budget the gate enforces
-    let n2 = order::le_trans(&assume(pre[2].clone()), &order::lit_le(budget, MAX)?)?;
+    let n2 = order::le_trans(&assume(pre[2].clone())?, &order::lit_le(budget, MAX)?)?;
 
     Ok((pre, vec![n1, n2], product))
 }
