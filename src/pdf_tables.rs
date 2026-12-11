@@ -820,7 +820,7 @@ fn build_sheet(
         let (kind, inferred) = classify(&text);
         if !text.is_empty() {
             text_cells += 1;
-            if script::is_rtl_text(&text) {
+            if script::line_rtl(&text) {
                 rtl_cells += 1;
             }
         }

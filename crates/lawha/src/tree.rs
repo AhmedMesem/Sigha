@@ -502,7 +502,7 @@ impl Widget for Wrap {
         let para_rtl = match self.dir {
             fileconv::text::bidi::Dir::Rtl => true,
             fileconv::text::bidi::Dir::Ltr => false,
-            // P2 decides, not a count of characters: `is_rtl_text` compares
+            // P2 decides, not a count of characters: `has_rtl` compares
             // the number of right-to-left characters with the number of Latin
             // ones, which gets `hello مرحبا` and `مرحبا hello world` both wrong.
             // The bidi algorithm is already in the tree and already resolves

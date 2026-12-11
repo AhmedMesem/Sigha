@@ -188,7 +188,7 @@ impl Fonts {
 }
 
 fn space_rtl(prev: &str, next: &str, para_rtl: bool) -> bool {
-    let (a, b) = (script::is_rtl_text(prev), script::is_rtl_text(next));
+    let (a, b) = (script::has_rtl(prev), script::has_rtl(next));
     if a == b {
         a
     } else {
@@ -200,7 +200,7 @@ fn visual_runs(text: &str) -> Vec<(bool, String)> {
     let mut out = bidi::visual_runs(text);
     out.retain(|(_, s)| !s.is_empty());
     if out.is_empty() && !text.is_empty() {
-        out.push((script::is_rtl_text(text), text.to_string()));
+        out.push((script::has_rtl(text), text.to_string()));
     }
     out
 }
@@ -301,7 +301,7 @@ impl Pdf {
     }
 
     fn word_w(&mut self, fonts: &mut Fonts, word: &str, size: f32, bold: bool) -> f32 {
-        let rtl = script::is_rtl_text(word);
+        let rtl = script::has_rtl(word);
         self.word_w_dir(fonts, word, size, bold, rtl)
     }
 
@@ -609,7 +609,7 @@ impl Ctx {
     ) -> bool {
         let mut words = Self::words_of(inlines);
         let text = text_of(inlines);
-        let rtl = script::is_rtl_text(&text);
+        let rtl = script::line_rtl(&text);
         if words.is_empty() {
             return rtl;
         }
@@ -838,7 +838,7 @@ impl Ctx {
                 let lines = if words.is_empty() {
                     vec![Vec::new()]
                 } else {
-                    let cell_rtl = script::is_rtl_text(&txt);
+                    let cell_rtl = script::line_rtl(&txt);
                     ctx.pdf.wrap_words(
                         &mut ctx.fonts,
                         &words,
@@ -862,7 +862,7 @@ impl Ctx {
                     if !line.is_empty() {
                         let rtl = line
                             .first()
-                            .map(|(w, _)| script::is_rtl_text(w))
+                            .map(|(w, _)| script::has_rtl(w))
                             .unwrap_or(false);
                         ctx.pdf.y = y;
                         ctx.pdf.draw_line(
@@ -1898,13 +1898,16 @@ mod tests {
     // other side of the page from the words it introduces.
     #[test]
     fn a_marker_stands_on_the_paragraph_side_not_on_the_side_of_its_first_letter() {
-        let text = "report \u{627}\u{644}\u{062a}\u{0642}\u{0631}\u{064a}\u{0631} \u{627}\u{644}\u{0633}\u{0646}\u{0648}\u{064a}";
+        // The paragraph opens with an Arabic letter and is mostly Latin after
+        // it: P2 puts it on the right, and the marker has to follow the
+        // paragraph rather than the majority of its letters.
+        let text = "\u{62a}\u{642}\u{631}\u{64a}\u{631} final report 2026.pdf";
         assert!(
-            !crate::script::is_rtl_text("report"),
-            "the letter the paragraph starts with is latin"
+            !crate::script::has_rtl("report"),
+            "the words after the first one are latin"
         );
         assert!(
-            crate::script::is_rtl_text(text),
+            crate::script::line_rtl(text),
             "the paragraph as a whole resolves to the right"
         );
 
