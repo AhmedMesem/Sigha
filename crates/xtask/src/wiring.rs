@@ -51,11 +51,10 @@ fn checks(root: &Path) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for (name, module) in dispatch(root)? {
         let path = root.join(SRC).join(format!("{module}.rs"));
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if text.contains("\"--check\"") {
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && text.contains("\"--check\"") {
                 out.push(name);
             }
-        }
     }
     out.sort();
     out.dedup();

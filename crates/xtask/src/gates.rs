@@ -253,7 +253,14 @@ const WARNING_PIN: usize = 0;
 /// Nothing restates it: `cargo xtask clippy-pin-scan` fails on a document that
 /// states a count of its own, because a number in two places drifts and the
 /// prose is the copy people read.
-pub(crate) const CLIPPY_PIN: usize = 228;
+/// The clippy sites the tree has now.
+///
+/// It was 228 from `20b9154` until the twenty-eight sites that tree gained were
+/// reviewed: eighteen were fixed by the lint's own suggestion, ten by hand, and
+/// one - the negated comparison on a partial order in `src/video.rs` - needed a
+/// line that says NaN out loud rather than a comparison that lets it through.
+/// The pin comes down with the sites, and it may only go down from here.
+pub(crate) const CLIPPY_PIN: usize = 224;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is
@@ -307,86 +314,6 @@ fn warning_stream(text: &str) -> (Vec<(String, String)>, Vec<String>) {
     packages.sort();
     packages.dedup();
     (out, packages)
-}
-
-#[cfg(test)]
-mod warning_count_tests {
-    use super::warning_stream;
-
-    const STREAM: &str = concat!(
-        "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
-        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
-        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
-        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"`sigha` (lib) generated 1 warning\",\"spans\":[]}}\n",
-        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"dead code\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":3,\"column_start\":1}]}}\n",
-    );
-
-    #[test]
-    fn a_warning_that_fires_twice_is_counted_once() {
-        let (tuples, packages) = warning_stream(STREAM);
-        assert_eq!(tuples.len(), 2, "the same warning in two targets is one warning");
-        assert_eq!(packages.len(), 1, "the stream named the package it compiled");
-    }
-
-    #[test]
-    fn a_summary_line_is_not_a_warning() {
-        let (tuples, _) = warning_stream(STREAM);
-        assert!(
-            !tuples.iter().any(|(_, m)| m.contains("generated ")),
-            "a per-crate summary counts warnings already counted"
-        );
-    }
-
-    #[test]
-    fn the_location_is_part_of_the_identity() {
-        let stream = concat!(
-            "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
-            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
-            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
-        );
-        let (tuples, _) = warning_stream(stream);
-        assert_eq!(tuples.len(), 2, "the same message at two locations is two warnings");
-    }
-
-    #[test]
-    fn a_stream_that_named_no_package_is_not_a_measurement() {
-        assert!(
-            super::warning_measurement(0).is_err(),
-            "zero packages means the parse saw nothing, not that the tree is clean"
-        );
-        assert!(super::warning_measurement(7).is_ok(), "seven packages is a measurement");
-    }
-
-    #[test]
-    fn a_stream_in_another_format_names_no_package() {
-        // cargo's human format: every line of it is skipped, so the count is zero
-        // and the step has to treat that as a broken instrument, not a clean tree.
-        let (tuples, packages) = warning_stream("warning: unused import\n  --> src/a.rs:12:5\n");
-        assert!(tuples.is_empty(), "a line that is not JSON is not a diagnostic here");
-        assert!(packages.is_empty(), "nothing was compiled as far as this parse can see");
-    }
-
-    #[test]
-    fn a_sweep_the_root_crate_does_not_have_is_named() {
-        // `raster_bands` is a test of `lawha`, and naming it as a sweep ran it as
-        // a target of `sigha` and failed the step on a message that reads like a
-        // broken corpus. The step has to say which name it could not find.
-        let targets = vec!["decoder_sweep".to_string(), "tiff_corpus_pin".to_string()];
-        assert!(
-            super::sweeps_missing_from(&targets).is_empty(),
-            "every sweep is a target of the root crate here, so there is nothing to report"
-        );
-        assert_eq!(
-            super::sweeps_missing_from(&targets[1..]),
-            vec!["decoder_sweep".to_string()],
-            "a sweep with no target in this tree is named, not run as a cargo error"
-        );
-        assert_eq!(
-            super::sweeps_missing_from(&[]),
-            vec!["decoder_sweep".to_string()],
-            "a tree with no test targets has no sweeps either"
-        );
-    }
 }
 
 fn cargo_step(args: &[&str]) -> i32 {
@@ -492,7 +419,7 @@ impl Drop for Cleanup {
 /// build in a way that reads as a code problem. The path is still printed when
 /// the run starts, because the number in the output should name where it came
 /// from; what changed is that it does not stay there.
-
+///
 /// The fuzz harness can still see a crash.
 ///
 /// Three planted targets, run through the same child path the sweep uses: one
@@ -837,4 +764,84 @@ pub(crate) fn fuzz() -> i32 {
 /// `cargo xtask sweeps`: the root crate's slow corpus targets.
 pub(crate) fn sweeps() -> i32 {
     sweep_step()
+}
+
+#[cfg(test)]
+mod warning_count_tests {
+    use super::warning_stream;
+
+    const STREAM: &str = concat!(
+        "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import `std::fmt`\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"`sigha` (lib) generated 1 warning\",\"spans\":[]}}\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"dead code\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":3,\"column_start\":1}]}}\n",
+    );
+
+    #[test]
+    fn a_warning_that_fires_twice_is_counted_once() {
+        let (tuples, packages) = warning_stream(STREAM);
+        assert_eq!(tuples.len(), 2, "the same warning in two targets is one warning");
+        assert_eq!(packages.len(), 1, "the stream named the package it compiled");
+    }
+
+    #[test]
+    fn a_summary_line_is_not_a_warning() {
+        let (tuples, _) = warning_stream(STREAM);
+        assert!(
+            !tuples.iter().any(|(_, m)| m.contains("generated ")),
+            "a per-crate summary counts warnings already counted"
+        );
+    }
+
+    #[test]
+    fn the_location_is_part_of_the_identity() {
+        let stream = concat!(
+            "{\"reason\":\"compiler-artifact\",\"package_id\":\"sigha 0.1.0\"}\n",
+            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"unused import\",\"spans\":[{\"file_name\":\"src/b.rs\",\"line_start\":12,\"column_start\":5}]}}\n",
+        );
+        let (tuples, _) = warning_stream(stream);
+        assert_eq!(tuples.len(), 2, "the same message at two locations is two warnings");
+    }
+
+    #[test]
+    fn a_stream_that_named_no_package_is_not_a_measurement() {
+        assert!(
+            super::warning_measurement(0).is_err(),
+            "zero packages means the parse saw nothing, not that the tree is clean"
+        );
+        assert!(super::warning_measurement(7).is_ok(), "seven packages is a measurement");
+    }
+
+    #[test]
+    fn a_stream_in_another_format_names_no_package() {
+        // cargo's human format: every line of it is skipped, so the count is zero
+        // and the step has to treat that as a broken instrument, not a clean tree.
+        let (tuples, packages) = warning_stream("warning: unused import\n  --> src/a.rs:12:5\n");
+        assert!(tuples.is_empty(), "a line that is not JSON is not a diagnostic here");
+        assert!(packages.is_empty(), "nothing was compiled as far as this parse can see");
+    }
+
+    #[test]
+    fn a_sweep_the_root_crate_does_not_have_is_named() {
+        // `raster_bands` is a test of `lawha`, and naming it as a sweep ran it as
+        // a target of `sigha` and failed the step on a message that reads like a
+        // broken corpus. The step has to say which name it could not find.
+        let targets = vec!["decoder_sweep".to_string(), "tiff_corpus_pin".to_string()];
+        assert!(
+            super::sweeps_missing_from(&targets).is_empty(),
+            "every sweep is a target of the root crate here, so there is nothing to report"
+        );
+        assert_eq!(
+            super::sweeps_missing_from(&targets[1..]),
+            vec!["decoder_sweep".to_string()],
+            "a sweep with no target in this tree is named, not run as a cargo error"
+        );
+        assert_eq!(
+            super::sweeps_missing_from(&[]),
+            vec!["decoder_sweep".to_string()],
+            "a tree with no test targets has no sweeps either"
+        );
+    }
 }

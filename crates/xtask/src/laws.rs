@@ -814,8 +814,8 @@ fn field_types(toks: &[Tok]) -> HashMap<String, &'static str> {
         if j < n && toks[j].text == "{" {
             let mut k = j + 1;
             while k + 2 < n && toks[k].text != "}" {
-                if toks[k].kind == 0 && toks[k + 1].text == ":" {
-                    if let Some(p) = prim_of_type_text(&toks[k + 2].text) {
+                if toks[k].kind == 0 && toks[k + 1].text == ":"
+                    && let Some(p) = prim_of_type_text(&toks[k + 2].text) {
                         let name = toks[k].text.clone();
                         match out.get(&name) {
                             Some(old) if *old != p => {
@@ -837,7 +837,6 @@ fn field_types(toks: &[Tok]) -> HashMap<String, &'static str> {
                             }
                         }
                     }
-                }
                 k += 1;
             }
         }
@@ -2659,12 +2658,11 @@ pub fn run(args: &[String]) -> i32 {
                 eprintln!("xtask laws: {name}: no site on {k}; the row is left as it is");
             }
             unresolved += missing.len();
-            if write {
-                if let Err(e) = std::fs::write(&path, out) {
+            if write
+                && let Err(e) = std::fs::write(&path, out) {
                     eprintln!("laws: cannot write {}: {e}", path.display());
                     return 2;
                 }
-            }
         }
         if !write {
             println!("xtask laws: nothing written; pass --write to rewrite the lists in place");

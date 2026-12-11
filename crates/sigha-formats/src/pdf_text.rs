@@ -2611,7 +2611,7 @@ mod font_stream_limit_tests {
         let bytes = document(b"this is not a deflate stream at all");
         let got = extract(&bytes);
         assert!(
-            matches!(got, Ok(_)),
+            got.is_ok(),
             "a damaged font stream stopped the extraction: {got:?}"
         );
     }

@@ -38,7 +38,7 @@ impl W {
 
     fn rbsp(mut self) -> Vec<u8> {
         self.bit(1); // rbsp stop bit
-        while self.bits.len() % 8 != 0 {
+        while !self.bits.len().is_multiple_of(8) {
             self.bit(0);
         }
         let mut out = Vec::new();
