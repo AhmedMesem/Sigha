@@ -78,8 +78,14 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
     let num_ref_idx_l1_default = r.ue()? + 1;
     let weighted_pred = r.flag()?;
     let weighted_bipred_idc = r.u(2)?;
-    let pic_init_qp = 26 + r.se()?;
-    let pic_init_qs = 26 + r.se()?;
+    // 7.4.2.2 puts pic_init_qp_minus26 and pic_init_qs_minus26 in -26..=25. The
+    // addition below is what makes the QP, so the range is checked on the field
+    // and not on the sum: `se()` reaches i32::MAX - 1, and `26 + v` overflows
+    // before a check on the sum can see it - a panic in a debug build, and in a
+    // release build a wrapped value that is a QP inside 0..=51 and reads as a
+    // picture that was coded with it.
+    let pic_init_qp = qp_from_minus26(r.se()?, "pic_init_qp_minus26")?;
+    let pic_init_qs = qp_from_minus26(r.se()?, "pic_init_qs_minus26")?;
     let chroma_qp_index_offset = r.se()?;
     let deblocking_filter_control_present = r.flag()?;
     let constrained_intra_pred = r.flag()?;
@@ -124,6 +130,17 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
         redundant_pic_cnt_present, transform_8x8_mode, second_chroma_qp_index_offset,
         scaling4, scaling4_present, scaling8, scaling8_present,
     })
+}
+
+/// A quantiser parameter from a `*_minus26` field: H.264 7.4.2.2 puts the field
+/// in -26..=25, which makes the QP 0..=51. Checked before the 26 is added.
+fn qp_from_minus26(minus26: i32, field: &str) -> Result<i32> {
+    if !(-26..=25).contains(&minus26) {
+        return err(format!(
+            "h264: {field} is {minus26}, outside the -26..=25 the spec allows"
+        ));
+    }
+    Ok(26 + minus26)
 }
 
 /// The check a P picture makes on its parameter set before it reads a
