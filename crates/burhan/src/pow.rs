@@ -6,6 +6,8 @@
 //! cycle argument needs when it writes `2 ^ c` on one side and `3 ^ a` on the
 //! other and has to know each side means one number.
 
+use crate::at;
+use crate::close;
 use crate::kernel::*;
 use crate::peano::{
     add_assoc_at, add_comm_at, add_succ_at, add_zero_at, chain, mul_assoc_at, mul_succ_at, mul_zero_at,
@@ -215,18 +217,12 @@ pub fn pow_add_all() -> Result<Thm, Error> {
 
     // `p` already binds `__py`, so the induction leaves it in place
     let t = induction("__pq", &p, &base, &step)?;
-    let t = all_intro("__px", &t)?;
-    let t = all_intro("__pp", &t)?;
-    all_intro("__pa", &t)
+    close!(t, "__px", "__pp", "__pa")
 }
 
 /// `Pow(a, p, x)` and `Pow(a, q, y)`  |-  `Pow(a, p + q, x*y)`.
 pub fn pow_add_at(a: &Expr, p: &Expr, x: &Expr, q: &Expr, y: &Expr) -> Result<Thm, Error> {
-    let t = all_elim(&pow_add_all()?, a)?;
-    let t = all_elim(&t, p)?;
-    let t = all_elim(&t, x)?;
-    let t = all_elim(&t, q)?;
-    all_elim(&t, y)
+    at!(pow_add_all()?, a, p, x, q, y)
 }
 
 /// `forall a m b. forall n c. Pow(a, m, b) -> Pow(b, n, c) -> Pow(a, m*n, c)`.
@@ -374,9 +370,7 @@ pub fn pow_monotone() -> Result<Thm, Error> {
         let m_is_n = chain(&[sym(&add_zero_at(&m)?)?, le_elim(&h_le)?])?; // m = n
         let h_big_at_m = pow_congr(&sym(&m_is_n)?, &h_big)?; // Pow(a, m, c)
         let unique = pow_unique(&a)?;
-        let unique = all_elim(&unique, &m)?;
-        let unique = all_elim(&unique, &b)?;
-        let unique = all_elim(&unique, &c)?;
+        let unique = at!(unique, &m, &b, &c)?;
         let b_is_c = imp_elim(&imp_elim(&unique, &h_small)?, &h_big_at_m)?;
         let zero_witnesses = chain(&[add_zero_at(&b)?, b_is_c])?; // b + 0 = c
         let le = le_intro(&b, &c, &Expr::lit(0), &zero_witnesses)?;
@@ -413,9 +407,7 @@ pub fn pow_monotone() -> Result<Thm, Error> {
             let older = and_elim_left(&both)?; // Pow(a, m+k, d0)
             let product = and_elim_right(&both)?; // d0*a = c
 
-            let ih_at = all_elim(&ih, &(m.clone() + k.clone()))?;
-            let ih_at = all_elim(&ih_at, &b)?;
-            let ih_at = all_elim(&ih_at, &d0)?;
+            let ih_at = at!(ih, &(m.clone() + k.clone()), &b, &d0)?;
             let le_refl = le_intro(
                 &m,
                 &(m.clone() + k.clone()),
