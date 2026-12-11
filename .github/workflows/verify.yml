@@ -60,6 +60,20 @@ jobs:
           cargo --version
           cargo clippy --version
 
+      # What the audio matrix test reads, printed where the test runs. The test
+      # reports m4a as `unidentified` on this runner and not on a developer
+      # machine, with the same commit and the same bytes in git; the hash and the
+      # directory listing are what tell the two cases apart, and neither is
+      # visible from a local run.
+      - name: the audio fixtures the matrix test reads
+        run: |
+          set -euo pipefail
+          d=crates/sigha-matrix-check/fixtures/audio
+          sha256sum "$d/m4a.m4a"
+          ls -la "$d" | head -40
+          echo "files: $(ls -1 "$d" | wc -l)"
+          cargo test --offline -p sigha-matrix-check --test audio_rows 2>&1 | tail -40 || true
+
       - name: build (host)
         run: cargo build -p sigha-cli
 
