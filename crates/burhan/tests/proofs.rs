@@ -82,7 +82,7 @@ fn unproved_function_is_not_certified() {
 #[test]
 fn the_byte_count_the_kernel_proves_is_the_one_the_tree_calls() {
     // The certificate is about the real function, not a copy of its shape: the
-    // term the kernel checked and `sigha_base::pixels::rgba_bytes` are compared here.
+    // term the kernel checked and `sigha_limits::rgba_bytes` are compared here.
     let (pre, proofs, expr) = prove_rgba_bytes().expect("kernel accepts every step");
     assert_eq!(expr, rgba_bytes(Expr::var("w"), Expr::var("h")));
     let cert = certify_no_overflow(&expr, &pre, &proofs).expect("certificate");
@@ -95,7 +95,7 @@ fn the_byte_count_the_kernel_proves_is_the_one_the_tree_calls() {
         hs.push(((s >> 32) as u32, s as u32));
     }
     for (w, h) in hs {
-        let real = sigha_base::pixels::rgba_bytes(w, h);
+        let real = sigha_limits::rgba_bytes(w, h);
         let term = eval_u64(&expr, &HashMap::from([("w".into(), w as u64), ("h".into(), h as u64)]));
         assert_eq!(real, term, "w = {w}, h = {h}");
         if let Some(v) = real {
@@ -103,7 +103,7 @@ fn the_byte_count_the_kernel_proves_is_the_one_the_tree_calls() {
         }
     }
     // the budget the third hypothesis names is the one check_pixels enforces
-    assert_eq!(sigha_base::pixels::MAX_PIXELS * 4, 320_000_000);
+    assert_eq!(sigha_limits::MAX_PIXELS * 4, 320_000_000);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
     let cert = certify_no_overflow(&expr, &pre, &proofs).expect("certificate");
     assert_eq!(cert.nodes_checked, 2);
     // the budget the third hypothesis names is the one pdf_raster enforces
-    assert_eq!(sigha_base::pixels::MAX_RENDER_BYTES, MAX_RENDER_BYTES);
+    assert_eq!(sigha_limits::MAX_RENDER_BYTES, MAX_RENDER_BYTES);
     let mut hs: Vec<(u32, u32)> =
         vec![(0, 0), (1, 1), (8192, 8192), (18919, 18919), (65536, 65536), (u32::MAX, u32::MAX)];
     let mut s = 0x2545F4914F6CDD1Du64;
@@ -122,7 +122,7 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
         hs.push(((s >> 32) as u32, s as u32));
     }
     for (w, h) in hs {
-        let real = sigha_base::pixels::render_rgb_bytes(w, h);
+        let real = sigha_limits::render_rgb_bytes(w, h);
         let term = eval_u64(&expr, &HashMap::from([("w".into(), w as u64), ("h".into(), h as u64)]));
         assert_eq!(real, term, "w = {w}, h = {h}");
         if let Some(v) = real {
@@ -130,8 +130,8 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
         }
     }
     // 8192 x 8192 fits the page budget, 65536 x 65536 does not
-    assert!(sigha_base::pixels::rgb_fits_render_budget(8192, 8192));
-    assert!(!sigha_base::pixels::rgb_fits_render_budget(65536, 65536));
+    assert!(sigha_limits::rgb_fits_render_budget(8192, 8192));
+    assert!(!sigha_limits::rgb_fits_render_budget(65536, 65536));
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
     }
 
     for (w, h) in hs {
-        let real = sigha_base::pixels::padded_picture_bytes(w, h);
+        let real = sigha_limits::padded_picture_bytes(w, h);
         let term = eval_u64(
             &expr,
             &HashMap::from([
@@ -183,15 +183,15 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
     }
 
     // the allocation at the sizes that measured the defect
-    assert_eq!(sigha_base::pixels::padded_picture_bytes(641, 481), Some(488_064));
-    assert_eq!(sigha_base::pixels::padded_picture_bytes(3, 3), Some(384));
-    assert_eq!(sigha_base::pixels::padded_picture_bytes(1920, 1080), Some(3_133_440));
+    assert_eq!(sigha_limits::padded_picture_bytes(641, 481), Some(488_064));
+    assert_eq!(sigha_limits::padded_picture_bytes(3, 3), Some(384));
+    assert_eq!(sigha_limits::padded_picture_bytes(1920, 1080), Some(3_133_440));
 
     // what the budget holds: 1,100 pictures of 641x481 and 512 bytes spare,
     // 1,101 do not fit. The guard's sample count (463_043) would have admitted
     // 1,159 and gone 28,795,264 bytes over.
     let budget = 512u64 << 20;
-    let per_picture = sigha_base::pixels::padded_picture_bytes(641, 481).unwrap();
+    let per_picture = sigha_limits::padded_picture_bytes(641, 481).unwrap();
     assert_eq!(per_picture * 1100, 536_870_400);
     assert!(per_picture * 1100 <= budget);
     assert!(per_picture * 1101 > budget);
@@ -200,4 +200,17 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
     assert_eq!(samples, 463_043);
     assert!(samples < per_picture);
     assert_eq!((budget / samples) * per_picture - budget, 28_795_264);
+}
+
+#[test]
+fn the_axiom_count_is_pinned_at_fifteen() {
+    // A pin, like the linter's: adding an axiom fails here until the number is
+    // raised in the same commit, with the reason written down. The count walks
+    // one way only.
+    assert_eq!(
+        burhan::peano::TRUSTED.len(),
+        15,
+        "the trusted list changed; raise this pin in the same commit and say why the new \
+         axiom cannot be derived, or derive it and lower the pin"
+    );
 }

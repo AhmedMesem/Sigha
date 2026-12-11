@@ -13,6 +13,7 @@ members = [
     "crates/sigha-fuzz",
     "crates/xtask",
     "crates/burhan",
+    "crates/sigha-limits",
     "tests/harness",
     "crates/sigha-inflate",
     "crates/sigha-matrix-check",
@@ -40,6 +41,7 @@ default-members = [
     "crates/sigha-ocr",
     "crates/xtask",
     "crates/burhan",
+    "crates/sigha-limits",
     "tests/harness",
     "crates/sigha-inflate",
     "crates/sigha-matrix-check",
@@ -74,6 +76,7 @@ sigha-guardmax = { path = "crates/sigha-guardmax" }
 sigha-text = { path = "crates/sigha-text" }
 sigha-scene = { path = "crates/sigha-scene" }
 sigha-draw = { path = "crates/sigha-draw" }
+sigha-limits = { path = "crates/sigha-limits" }
 sigha-codecs = { path = "crates/sigha-codecs" }
 sigha-formats = { path = "crates/sigha-formats" }
 sigha-net = { path = "crates/sigha-net" }

@@ -92,7 +92,6 @@ pub mod odt_write;
 pub mod pptx_write;
 pub mod rtf_write;
 pub mod epub_write;
-pub mod pixels;
 
 pub use model::{plain, Block, Doc};
 pub use script::DigitMode;
