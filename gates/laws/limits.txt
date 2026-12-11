@@ -594,3 +594,7 @@ src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
 src/font_subset.rs|cmp|if segs.len() > MAX_CMAP_SEGMENTS {	none: unrecorded
 crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {	test: crates/sigha-codecs/src/enc/mp4_write.rs::a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated
+crates/burhan/src/bounds.rs|checked|.checked_add(b_top)	test: crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write
+crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)	test: crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take
+crates/burhan/src/bounds.rs|cmp|if bits == 0 || bits >= 127 {	format: a field wider than 126 bits has no top in u128, and bounds::top refuses the width instead of proving a claim about a number the checker cannot hold

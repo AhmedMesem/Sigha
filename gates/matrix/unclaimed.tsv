@@ -17,8 +17,8 @@
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: af5b7f14062fdbc0
-# measured at: 472a90e (2026-12-11), which is not a condition
+# tree: c374a903f5b2dbf8
+# measured at: 4cc9780 (2026-12-11), which is not a condition
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs
@@ -92,3 +92,6 @@ zero_mul_ax	rule	kernel.rs
 zero_or_succ_all	pending	total.rs
 zero_sum_all	pending	peano.rs
 zero_sum_at	instance	peano.rs
+mul_fits_from	applied	bounds.rs
+shift_fits_from	applied	bounds.rs
+sum_fits_from	applied	bounds.rs
