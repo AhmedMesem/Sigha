@@ -160,6 +160,9 @@ crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len()
 crates/sigha-codecs/src/media/audio/vorbis.rs|cmp|if bs0 < 64 || bs1 > 8192 || bs0 > bs1 {
 crates/sigha-codecs/src/media/audio/wav.rs|checked|&& tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err( ); }
 crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.checked_mul(a.channels() as u64)
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.and_then(|v| v.checked_mul(bytes as u64))
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|.filter(|v| *v <= u32::MAX as u64);
 crates/sigha-codecs/src/media/container/avi.rs|checked|let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if d.streams.len() > MAX_STREAMS {
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if number > MAX_STREAMS {
