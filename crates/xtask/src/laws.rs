@@ -106,6 +106,13 @@ pub struct LawResult {
     /// comparison cannot see a duplicate, so a row written twice - or two sites
     /// the list folds into one - was invisible and the gate stayed green.
     pub duplicates: Vec<String>,
+    /// Rows whose key still exists but whose line is no longer the line the row
+    /// was written for: the key `file:line` survives an edit above it, so the
+    /// row can point at a different statement and the list stays green. Column
+    /// two of the list holds the text of the line the row was written for.
+    pub rebound: Vec<String>,
+    /// Rows that carry no line text yet, so the class above cannot see them.
+    pub rows_without_text: usize,
     /// The floor this list is held to, and what the tree gave, when the tree
     /// gave less. A collector that stops matching reads zero sites and used to
     /// pass: halfmb sits at zero honestly, and every other list is a number that
@@ -179,6 +186,7 @@ impl LawResult {
         self.new.is_empty()
             && self.dead.is_empty()
             && self.duplicates.is_empty()
+            && self.rebound.is_empty()
             && self.below_floor.is_none()
             && self.ratchet.iter().all(|(_, now, pin)| now <= pin)
     }
@@ -1301,6 +1309,8 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     let checked = now.len();
     let floor = floor_of("readers");
     let below_floor = if checked < floor { Some((floor, checked)) } else { None };
+    let (rebound, rows_without_text) =
+        rebound_rows(root, &root.join("gates/laws/readers.txt"));
     LawResult {
         name: "readers",
         checked,
@@ -1310,6 +1320,8 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         untestable: 0,
         not_a_limit: 0,
         duplicates,
+        rebound,
+        rows_without_text,
         below_floor,
         ratchet: ratchet_of("readers", "with no recorded foreign fixture", gaps).into_iter().collect(),
     }
@@ -1715,6 +1727,53 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
     out
 }
 
+/// The rows of a list with their second column: the text of the line the row
+/// was written for, or empty when the row predates that column.
+fn read_rows(path: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
+        .map(|l| {
+            let mut it = l.splitn(2, '\t');
+            let key = it.next().unwrap_or("").trim().to_string();
+            let text = it.next().unwrap_or("").trim().to_string();
+            (key, text)
+        })
+        .filter(|(k, _)| !k.is_empty())
+        .collect()
+}
+
+/// The text of the line a `file:line` key names, trimmed.
+fn line_text(root: &Path, key: &str) -> Option<String> {
+    let (rel, n) = key.rsplit_once(':')?;
+    let n: usize = n.parse().ok()?;
+    let src = std::fs::read_to_string(root.join(rel)).ok()?;
+    src.lines().nth(n.checked_sub(1)?).map(|l| l.trim().to_string())
+}
+
+/// The rows whose stored line text no longer matches the tree. A row marked
+/// `!ack: <reason>` is one somebody looked at and kept.
+fn rebound_rows(root: &Path, path: &Path) -> (Vec<String>, usize) {
+    let mut out = Vec::new();
+    let mut no_text = 0usize;
+    for (key, stored) in read_rows(path) {
+        if stored.is_empty() {
+            no_text += 1;
+            continue;
+        }
+        if stored.starts_with("!ack:") {
+            continue;
+        }
+        let Some(now) = line_text(root, &key) else { continue };
+        if now != stored {
+            out.push(format!("{key} the line is not the one the row was written for: stored `{stored}`, tree `{now}`"));
+        }
+    }
+    out.sort();
+    (out, no_text)
+}
+
 fn read_list(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
@@ -1812,6 +1871,10 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let mut duplicates = duplicates_of(&now.iter().map(|s| s.key()).collect::<Vec<_>>());
     duplicates.extend(duplicates_of(&old));
     duplicates.sort();
+    let (rebound, rows_without_text) = match path.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+        Some(root) => rebound_rows(root, path),
+        None => (Vec::new(), 0),
+    };
     let checked = now.len();
     let floor = floor_of(name);
     let below_floor = if checked < floor { Some((floor, checked)) } else { None };
@@ -1836,6 +1899,8 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         untestable: untestable_n,
         not_a_limit: not_a_limit_n,
         duplicates,
+        rebound,
+        rows_without_text,
         below_floor,
         ratchet,
     }
@@ -2035,6 +2100,8 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         untestable: 0,
         not_a_limit: 0,
         duplicates,
+        rebound: Vec::new(),
+        rows_without_text: 0,
         below_floor,
         ratchet: ratchet_of("limits-shared", "consts written twice", unknown.len())
             .into_iter()
@@ -2085,6 +2152,15 @@ pub fn report(results: &[LawResult]) -> bool {
             println!(
                 "xtask gates: [5c] limits: {} without a witness, {} recorded untestable, {} not a limit on input",
                 r.unwitnessed, r.untestable, r.not_a_limit
+            );
+        }
+        for b in &r.rebound {
+            eprintln!("xtask gates: laws: {b}");
+        }
+        if r.rows_without_text > 0 {
+            eprintln!(
+                "xtask gates: laws: {}: {} rows with no line text, so a row that rebounds is invisible",
+                r.name, r.rows_without_text
             );
         }
         for d in &r.duplicates {
