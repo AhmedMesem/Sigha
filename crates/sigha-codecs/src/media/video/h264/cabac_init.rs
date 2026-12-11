@@ -1592,10 +1592,12 @@ pub fn init_contexts(qp: i32, cabac_init_idc: u32, intra: bool) -> Result<[super
         let (m, n) = INIT_ALL[column][ctx];
         let pre = (((m as i32) * qp) >> 4) + n as i32;
         let pre = pre.clamp(1, 126);
+        // `pre` is clamped to 1..=126 on the line above, so both branches are
+        // 0..=62 and fit a byte.
         *slot = if pre <= 63 {
-            super::cabac::Ctx::new((63 - pre) as u8, 0)
+            super::cabac::Ctx::new(super::byte(63 - pre, "context state")?, 0)
         } else {
-            super::cabac::Ctx::new((pre - 64) as u8, 1)
+            super::cabac::Ctx::new(super::byte(pre - 64, "context state")?, 1)
         };
     }
     Ok(out)
