@@ -270,33 +270,30 @@ cargo test --offline --workspace
 
 Integration tests under `tests/`, one file per subject, more under the crates'
 own `tests/`, and unit tests inside the crates. `cargo test --offline
---workspace` runs all of it in one invocation. The gate runs the same suite one package
-at a time (`cargo test --offline -p PACKAGE`), because the whole thing in one
-invocation does not fit a runner's ceiling; each shard is recorded on the tree it
-ran on, so a shard with no passing record is not assumed green.
+--workspace` runs all of it in one invocation.
 
-The gate is one command:
+There is no gate. Until 11 December 2026 `cargo xtask gates` ran a list of checks
+on the tree that was landing and refused the push over the first red one; it now
+prints where the checks went and exits 2. CI's required checks are the only
+automatic barrier, and they run after the push. Each check is its own command:
 
 ```sh
-cargo xtask gates
+cargo xtask laws --check      # the source-shape lists under gates/laws/
+cargo xtask mutate --check    # one deliberate change at a time
+cargo xtask fuzz              # every reader, every crash ever found
+cargo xtask sweeps            # the root crate's corpus targets
+cargo xtask harness-checks    # the harness binaries cargo test never runs
+cargo xtask warnings          # distinct warnings, against WARNING_PIN
 ```
 
-Each step is printed before it runs, and the run stops at the first failure: the
-build, the workspace suite in package shards, `ra-real --fail-on-errors`, the
-harness checks, `cargo check --all-targets` with distinct warnings counted, the
-fuzz sweep over every reader, and the generated memory graph. Each step records
-its own result on the tree it ran on, so an interrupted run leaves what it
-finished behind and the next run starts at the first step with no record.
-
 The harness binaries are not `#[test]` cases, so `cargo test` never runs them:
-`crates/xtask/src/gates.rs` names the ones the gate runs and the ones it does
+`crates/xtask/src/gates.rs` names the ones the checks run and the ones they do
 not, each with the reason it cannot run there.
 
 ## Contributing
 
-A push to main goes through `cargo xtask gates` on the tree that is landing, and
-nothing else. What the seven steps check, what the two pins are, and what the gate
-does not cover are in `CONTRIBUTING.md`.
+Nothing has to pass before a push. What each check does, the two pins, and what
+none of them cover are in `CONTRIBUTING.md`.
 
 ## Licence
 

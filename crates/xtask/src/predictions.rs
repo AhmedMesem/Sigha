@@ -1,7 +1,7 @@
 //! Rule 9 in `CONTRIBUTING.md`: a number is predicted before it is measured, or the
 //! body says out loud that it did not predict one.
 //!
-//! The gate cannot see the order two lines were written in, and nothing here
+//! No check can see the order two lines were written in, and nothing here
 //! pretends to. What it can see is a body that reports a measurement and never
 //! says what was expected, and that is the case that actually occurs: a number
 //! found after the run, written down as though it had been derived before it.
@@ -132,7 +132,7 @@ pub fn run() -> i32 {
     check_range(&root, &range)
 }
 
-/// The range the gate reads: what is ahead of the main this clone last fetched.
+/// The range this reads: what is ahead of the main this clone last fetched.
 fn ahead(root: &Path) -> Result<String, String> {
     for candidate in ["origin/main..HEAD", "main..HEAD"] {
         let out = Command::new("git")
