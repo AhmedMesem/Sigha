@@ -69,11 +69,22 @@ const HARNESS_CHECKS: [&str; 23] = [
     "x509_check",
 ];
 
+/// The siblings a check starts, which have to be built before it runs. The
+/// loop below builds only the binary it is about to run, and `cli_check` starts
+/// `netsrv` from beside itself. Named rather than discovered: a binary that is
+/// a check's server is not itself a check, and running it in the loop would
+/// block on a socket nobody closes.
+const HARNESS_BUILDS_FIRST: [(&str, &[&str]); 1] = [("cli_check", &["netsrv"])];
+
 /// The harness binaries the gate does not run, each with the reason it cannot
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 26] = [
+const HARNESS_NOT_RUN: [(&str, &str); 27] = [
+    (
+        "decoded_size_alloc",
+        "an instrument, not a check: `alloc <pictures> <width> <height>` builds the pictures through `Frame::new` and prints the plane bytes beside the formula, and `decode <file>` opens a stream through `Source::open`; it takes arguments and asserts nothing, so the numbers it prints are the ones `fixtures/decoded-size/PROVENANCE` records rather than a verdict this list could read",
+    ),
     (
         "shape_page",
         "an instrument, not a check: it prints a page's shaping time and the mark-attachment counters and asserts nothing, so running it in the gate would report a number as a verdict",
@@ -724,6 +735,31 @@ pub(crate) fn harness_checks() -> i32 {
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     for (i, name) in HARNESS_CHECKS.iter().enumerate() {
+        if let Some((_, needs)) = HARNESS_BUILDS_FIRST.iter().find(|(n, _)| n == name) {
+            for need in *needs {
+                let built = exe_dir
+                    .as_ref()
+                    .map(|d| d.join(need))
+                    .filter(|p| p.is_file());
+                if built.is_some() {
+                    continue;
+                }
+                let args = ["build", "--offline", "-p", "harness", "--bin", need];
+                let what = format!("cargo {}", args.join(" "));
+                println!("xtask harness-checks: {what}, for {name}");
+                match std::process::Command::new("cargo").args(args).status() {
+                    Ok(s) if s.success() => {}
+                    Ok(s) => {
+                        eprintln!("xtask harness-checks: build failed: {what}");
+                        return s.code().unwrap_or(1);
+                    }
+                    Err(e) => {
+                        eprintln!("xtask harness-checks: build could not run: {what}: {e}");
+                        return 1;
+                    }
+                }
+            }
+        }
         let sibling = exe_dir
             .as_ref()
             .map(|d| d.join(name))
