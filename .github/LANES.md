@@ -633,4 +633,8 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | len-bounds | `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `src/png_read.rs` |
 | 2026-12-11 | casts-h264 | `tests/harness/src/bin/stream_scan.rs` |
 | 2026-12-11 | lanes-row-optional | `CONTRIBUTING.md`, `crates/xtask/src/clippy_sites.rs`, `crates/xtask/src/git_identity.rs`, `crates/xtask/src/lanes.rs`, `crates/xtask/src/main.rs`, `gates/wiring.tsv` |
+| 2026-12-11 | README | `CONTRIBUTING.md` |
+| 2026-12-11 | limits-measured | `crates/sigha-codecs/src/media/video/hevc/pps.rs`, `crates/sigha-codecs/tests/hevc_pps_tile_limits.rs`, `gates/laws/limits.txt` |
 | 2026-12-11 | test-debug-level | `Cargo.toml`, `crates/xtask/src/lanes.rs` |
+| 2026-12-11 | casts-h264 | `crates/sigha-base/src/lib.rs`, `crates/sigha-base/src/size.rs`, `crates/sigha-codecs/src/media/container/avi_mux.rs`, `crates/sigha-codecs/src/media/util.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt` |
+| 2026-12-11 | casts-h264 | `crates/sigha-codecs/src/media/video/h264/p_slice.rs`, `gates/stream-scan/examined.txt`, `tests/harness/src/bin/stream_scan.rs` |
