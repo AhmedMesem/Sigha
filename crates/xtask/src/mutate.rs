@@ -452,16 +452,6 @@ fn apply(root: &Path, site: &Site) -> Result<String, String> {
     Ok(original)
 }
 
-fn restore(root: &Path, site: &Site, original: &str) -> Result<(), String> {
-    let path = root.join(&site.file);
-    std::fs::write(&path, original).map_err(|e| format!("cannot restore {}: {e}", site.file))?;
-    let now = std::fs::read_to_string(&path).map_err(|e| format!("cannot re-read {}: {e}", site.file))?;
-    if now != original {
-        return Err(format!("{} did not come back byte for byte", site.file));
-    }
-    Ok(())
-}
-
 /// Run one mutant's test command and say what happened. The child writes to a
 /// file rather than a pipe, so a test that prints a lot cannot fill a pipe and
 /// block the run.
@@ -671,6 +661,42 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
 
+    let out_dir = std::env::var("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("target"))
+        .join("xtask-mutate");
+    if let Err(e) = std::fs::create_dir_all(&out_dir) {
+        eprintln!("xtask mutate: cannot make {}: {e}", out_dir.display());
+        return 2;
+    }
+    let log_path = out_dir.join("run.log");
+    // The original of every file this step rewrites, written before the first
+    // edit. The restore is per mutant and verified, so this is not the mechanism
+    // - it is what is left if the process is killed between the two, and a
+    // reader who finds the tree changed can put it back without a git fetch.
+    let orig_dir = crate::guard::originals_dir(&root);
+    let files: Vec<String> = TARGETS.iter().map(|t| t.file.to_string()).collect();
+    if let Err(e) = crate::guard::record_originals(&root, &orig_dir, &files) {
+        eprintln!("xtask mutate: {e}");
+        return 2;
+    }
+
+    // Before the tree is judged clean: a run that was killed holds no guard, so
+    // the bytes it found are the only thing that can say what this tree was.
+    match crate::guard::recover_originals(&root, &orig_dir) {
+        Ok(repaired) if repaired.is_empty() => {}
+        Ok(repaired) => {
+            eprintln!(
+                "xtask mutate: put back {} file(s) a killed run left mutated: {}",
+                repaired.len(),
+                repaired.join(", ")
+            );
+        }
+        Err(e) => {
+            eprintln!("xtask mutate: {e}; refusing to run over a tree it cannot vouch for");
+            return 2;
+        }
+    }
     match dirty_files(&root) {
         Some(d) if d.is_empty() => {}
         Some(d) => {
@@ -689,32 +715,6 @@ pub fn run(args: &[String]) -> i32 {
         None => {
             eprintln!("xtask mutate: git could not say whether the tree is clean, so the step cannot promise a restore");
             return 2;
-        }
-    }
-
-    let out_dir = std::env::var("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("target"))
-        .join("xtask-mutate");
-    if let Err(e) = std::fs::create_dir_all(&out_dir) {
-        eprintln!("xtask mutate: cannot make {}: {e}", out_dir.display());
-        return 2;
-    }
-    let log_path = out_dir.join("run.log");
-    // The original of every file this step rewrites, written before the first
-    // edit. The restore is per mutant and verified, so this is not the mechanism
-    // - it is what is left if the process is killed between the two, and a
-    // reader who finds the tree changed can put it back without a git fetch.
-    let orig_dir = out_dir.join("originals");
-    if let Err(e) = std::fs::create_dir_all(&orig_dir) {
-        eprintln!("xtask mutate: cannot make {}: {e}", orig_dir.display());
-        return 2;
-    }
-    for target in TARGETS {
-        let from = root.join(target.file);
-        let to = orig_dir.join(target.file.replace('/', "_"));
-        if let Ok(text) = std::fs::read_to_string(&from) {
-            let _ = std::fs::write(&to, text);
         }
     }
 
@@ -737,6 +737,7 @@ pub fn run(args: &[String]) -> i32 {
                 return 2;
             }
         };
+        let mut guard = crate::guard::Restore::arm(&root, &site.file, original);
         let t0 = Instant::now();
         let verdict = if site.kind == "list" {
             law_verdict(&root)
@@ -744,7 +745,7 @@ pub fn run(args: &[String]) -> i32 {
             verdict(target_args, &root, &out_dir.join("last.log"))
         };
         let secs = t0.elapsed().as_millis() as u64;
-        if let Err(e) = restore(&root, site, &original) {
+        if let Err(e) = guard.disarm() {
             eprintln!("xtask mutate: {e}; stopping with the tree in the state it is in");
             return 2;
         }
@@ -876,5 +877,53 @@ mod baseline_tests {
         let keys = baseline_keys(&p).expect("two different keys are a list");
         assert_eq!(keys.len(), 2, "both rows are kept");
         let _ = std::fs::remove_file(&p);
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtask-mutate-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// The defect this pins: a run killed between the edit and the restore left
+    /// the file mutated on disk, and nothing in the process could put it back.
+    #[test]
+    fn the_guard_puts_the_bytes_back() {
+        let root = scratch("guard");
+        let file = root.join("a.rs");
+        let original = "fn a() {}\n";
+        std::fs::write(&file, original).expect("write");
+        {
+            let guard = crate::guard::Restore::arm(&root, "a.rs", original.to_string());
+            std::fs::write(&file, "fn b() {}\n").expect("mutate");
+            assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn b() {}\n");
+            drop(guard);
+        }
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+        assert_eq!(std::fs::read_dir(&root).expect("dir").count(), 1);
+    }
+
+    /// The defect this pins: the originals are the only record of what a killed
+    /// run found, and nothing read them back.
+    #[test]
+    fn a_killed_run_is_repaired_by_the_next_one() {
+        let root = scratch("recover");
+        let target = TARGETS.first().expect("a target").file;
+        let file = root.join(target);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dirs");
+        let original = "fn a() {}\n";
+        std::fs::write(&file, original).expect("write");
+        let orig_dir = crate::guard::originals_dir(&root);
+        crate::guard::record_originals(&root, &orig_dir, &[target.to_string()]).expect("record");
+        std::fs::write(&file, "fn b() {}\n").expect("killed mid-mutant");
+        let repaired = crate::guard::recover_originals(&root, &orig_dir).expect("recover");
+        assert_eq!(repaired, vec![target.to_string()]);
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
     }
 }

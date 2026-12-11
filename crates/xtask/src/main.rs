@@ -2,6 +2,7 @@ mod build;
 mod clippy_sites;
 mod gates;
 mod graph;
+mod guard;
 mod git_identity;
 #[allow(dead_code)]
 mod json;
