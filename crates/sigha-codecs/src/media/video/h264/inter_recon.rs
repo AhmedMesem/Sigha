@@ -150,7 +150,7 @@ fn inter_residuals_cavlc(
             };
             let n_c = n_c(left_n, top_n);
             let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
-            counts.set(0, ax, ay, decoded.total_coeff as u8);
+            counts.set(0, ax, ay, super::byte(decoded.total_coeff, "total_coeff")?);
             out.set_luma_4x4_scan(blk, &decoded.coeffs);
         }
     }
@@ -177,7 +177,7 @@ fn inter_residuals_cavlc(
                     };
                     let n_c = n_c(left_n, top_n);
                     let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
-                    counts.set(plane, ax, ay, ac.total_coeff as u8);
+                    counts.set(plane, ax, ay, super::byte(ac.total_coeff, "total_coeff")?);
                     out.set_chroma_ac_scan(plane - 1, by * 2 + bx, &ac.coeffs);
                 }
             }

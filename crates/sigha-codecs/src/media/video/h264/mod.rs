@@ -21,3 +21,14 @@ pub mod reconstruct;
 pub mod slice;
 pub mod transform;
 pub mod sps;
+
+/// Every byte taken from a stream is converted here, so the message names the
+/// field it came from. It always ends as `Err` and never as a substitute: a
+/// substituted value in a decoder is a wrong picture with no error to notice.
+pub(crate) fn byte<T>(v: T, what: &str) -> crate::media::util::Result<u8>
+where
+    T: TryInto<u8>,
+{
+    v.try_into()
+        .map_err(|_| crate::media::util::MediaError(format!("h264: {what} wider than a byte")))
+}
