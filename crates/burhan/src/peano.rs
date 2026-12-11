@@ -539,6 +539,96 @@ pub fn show_term(e: &Expr) -> String {
         Expr::Mul(a, c) => format!("({} * {})", show_term(a), show_term(c)),
     }
 }
+/// The variables a proposition leaves free.
+///
+/// A theorem in this tree is not always closed: `add_comm` is
+/// `forall n. n + m = m + n` with `m` free, a scheme whose remaining parameter
+/// the `*_at` wrappers bind before they use it. That is a legitimate design and
+/// it was never written down anywhere, so a printed statement read as a closed
+/// one and a reader had no way to tell. The report now says which variables are
+/// free, and `tests/scheme_declarations.rs` makes every theorem declare itself
+/// `closed` or `scheme` so the shape cannot change by accident.
+pub fn free_vars(p: &Prop) -> Vec<String> {
+    fn expr(e: &Expr, bound: &[String], out: &mut Vec<String>) {
+        match e {
+            Expr::Var(v) => {
+                if !bound.contains(v) {
+                    out.push(v.clone())
+                }
+            }
+            Expr::Lit(_) => {}
+            Expr::Succ(a) => expr(a, bound, out),
+            Expr::Add(a, c) | Expr::Mul(a, c) => {
+                expr(a, bound, out);
+                expr(c, bound, out)
+            }
+            Expr::App(_, args) => {
+                for a in args {
+                    expr(a, bound, out)
+                }
+            }
+        }
+    }
+    fn prop(p: &Prop, bound: &mut Vec<String>, out: &mut Vec<String>) {
+        match p {
+            Prop::Eq(a, c) => {
+                expr(a, bound, out);
+                expr(c, bound, out)
+            }
+            Prop::Le(a, c, k) => {
+                expr(a, bound, out);
+                expr(c, bound, out);
+                expr(k, bound, out)
+            }
+            Prop::DivMod(a, k, q, r, w) => {
+                for e in [a, k, q, r, w] {
+                    expr(e, bound, out)
+                }
+            }
+            Prop::Ceil(a, k, c, e, u, d) => {
+                for e in [a, k, c, e, u, d] {
+                    expr(e, bound, out)
+                }
+            }
+            Prop::ZEq(a, b, c, d) => {
+                for e in [a, b, c, d] {
+                    expr(e, bound, out)
+                }
+            }
+            Prop::Pow(a, b, c) => {
+                for e in [a, b, c] {
+                    expr(e, bound, out)
+                }
+            }
+            Prop::Imp(p, q) | Prop::Or(p, q) | Prop::And(p, q) => {
+                prop(p, bound, out);
+                prop(q, bound, out)
+            }
+            Prop::False => {}
+            Prop::All(x, body) | Prop::Exists(x, body) => {
+                bound.push(x.clone());
+                prop(body, bound, out);
+                bound.pop();
+            }
+        }
+    }
+    let mut out = Vec::new();
+    prop(p, &mut Vec::new(), &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `   [m free]`, or nothing when the statement is closed.
+fn free_note(p: &Prop) -> String {
+    let free = free_vars(p);
+    if free.is_empty() {
+        String::new()
+    } else {
+        format!("   [{} free]", free.join(", "))
+    }
+}
+
 fn se(e: &Expr) -> String { show_term(e) }
 
 /// The trusted list and the derived theorems, each rebuilt through the kernel.
@@ -556,7 +646,7 @@ pub fn report() -> Result<String, Error> {
     let derived = derived()?;
     out.push_str(&format!("derived ({}):\n", derived.len()));
     for (name, t) in &derived {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
@@ -564,7 +654,7 @@ pub fn report() -> Result<String, Error> {
     let divmod = crate::divmod::derived()?;
     out.push_str(&format!("derived about division ({}):\n", divmod.len()));
     for (name, t) in &divmod {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
@@ -572,7 +662,7 @@ pub fn report() -> Result<String, Error> {
     let order = crate::order::derived()?;
     out.push_str(&format!("derived about <= ({}):\n", order.len()));
     for (name, t) in &order {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
@@ -580,7 +670,7 @@ pub fn report() -> Result<String, Error> {
     let integers = crate::z::derived()?;
     out.push_str(&format!("derived about integers ({}):\n", integers.len()));
     for (name, t) in &integers {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
@@ -588,7 +678,7 @@ pub fn report() -> Result<String, Error> {
     let powers = crate::pow::derived()?;
     out.push_str(&format!("derived about powers ({}):\n", powers.len()));
     for (name, t) in &powers {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
@@ -596,7 +686,7 @@ pub fn report() -> Result<String, Error> {
     let total = crate::total::derived()?;
     out.push_str(&format!("derived about totality ({}):\n", total.len()));
     for (name, t) in &total {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        out.push_str(&format!("  {}: {}{}\n", name, show(t.concl()), free_note(t.concl())));
         if !t.hyps().is_empty() {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
