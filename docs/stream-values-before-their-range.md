@@ -61,8 +61,8 @@ round's work.
 | 1 | `h264/sps.rs:145` | `log2_max_frame_num` (`ue()` + 4) | `slice.rs:140` bit count; `slice.rs:447` `1u32 <<`; `dpb.rs:38` `1i64 <<` | defect, closed in `ceae70f`: the field is compared (0..=12) before the four is added |
 | 2 | `h264/sps.rs:154` | `log2_max_pic_order_cnt_lsb` (`ue()` + 4) | `slice.rs:159` bit count; `slice.rs:450` `1i32 <<` | defect, closed in `ceae70f`, same function |
 | 3 | `h264/sps.rs:161` | `num_ref_frames_in_pic_order_cnt_cycle` (`ue()`) | loop count for `offsets_for_ref_frame` | checked at `sps.rs:161` (refused above 255 before the loop) |
-| 4 | `h264/sps.rs:170` | `pic_width_in_mbs` (`ue()` as usize + 1) | `decode.rs:101` `width_mbs * height_mbs`; `decode.rs:103` `vec![0i32; total_mbs]`; `frame.rs:48` | defect, recorded: the ceiling that refuses a huge picture (`video/source.rs:497` `picture_guard`, `:501` `decoded_size_guard`) is computed from the **cropped** size, and `sps.rs:182` lets the crop remove all but one column, so a stream can pass the ceiling at 1x1 and still ask for a 2^28-macroblock `qp_grid`. See section 6, row 1 |
-| 5 | `h264/sps.rs:171` | `pic_height_in_map_units` (`ue()` as usize + 1) | same rows as 4 | same as 4 |
+| 4 | `h264/sps.rs:170` | `pic_width_in_mbs` (`ue()` as usize + 1) | `decode.rs:101` `width_mbs * height_mbs`; `decode.rs:103` `vec![0i32; total_mbs]`; `frame.rs:48` | defect, closed in `af128df`: the ceiling is now asked about the macroblock grid, `width_mbs * 16` by `height_mbs * 16`, before the frame and the two tables are allocated |
+| 5 | `h264/sps.rs:171` | `pic_height_in_map_units` (`ue()` as usize + 1) | same rows as 4 | defect, closed in `af128df`, same guard |
 | 6 | `h264/sps.rs:182` | `2 * (crop.0 + crop.1)`, four `ue()` values summed and doubled | the refusal at `:183`, and through it the width every allocation is sized by | bounded by construction on a 64-bit target: each `ue()` is at most 2^32 - 2, so the sum is below 2^34 and `usize` holds it. On a 32-bit target the four conversions at `:178` truncate before this line, which is a cast row in `gates/laws/casts.txt`, not this class |
 | 7 | `h264/pps.rs:81` | `num_ref_idx_l0_default_active` (`ue()` + 1) | `slice.rs:184` initial `num_ref_idx_l0`; `slice.rs:346` `Vec::with_capacity(l0)` | defect, closed in `ca7b092`: the field is compared (0..=31) before the one is added |
 | 8 | `h264/pps.rs:82` | `num_ref_idx_l1_default_active` | `slice.rs:185`, `slice.rs:350` | defect, closed in `ca7b092`, same function |
@@ -95,7 +95,7 @@ round's work.
 | 35 | `h264/dpb.rs:169` | `max_refs` (SPS `max_num_ref_frames`, `ue()`) | `refs < self.max_refs` in `sliding_window` | bounded by construction for this class: a large value makes the window *keep* more pictures, and the count of pictures is bounded by the input. It is a memory-ceiling question, not an overflow one |
 | 36 | `h264/decode.rs:127` | `pic_init_qp + header.slice_qp_delta` | `mb_qp` | defect, recorded: both addends come from `se()`; the `pic_init_qp` side is now bounded (row 9), the delta is not (row 17) |
 | 37 | `h264/reconstruct.rs:524` | `(base + delta + 52).rem_euclid(52)` | the QP every macroblock uses | defect, recorded: the addition wraps before `rem_euclid` can make it a QP, so a wrapped value is a QP inside 0..=51. Same fix as row 17 |
-| 38 | `h264/decode.rs:101` | `width_mbs * height_mbs` | `vec![0i32; total_mbs]` at `:103`, `reconstruct::Counts::new` at `:110` | defect, recorded: the product is made before anything compares it, and the ceiling upstream is on the cropped size. See section 6, row 1 |
+| 38 | `h264/decode.rs:101` | `width_mbs * height_mbs` | `vec![0i32; total_mbs]` at `:103`, `reconstruct::Counts::new` at `:110` | defect, closed in `af128df`: the grid is refused before the product is used to allocate |
 
 ## 2. HEVC parameter sets and slice headers
 
@@ -187,7 +187,7 @@ and a defect with neither is not.
 
 | # | site | the fix |
 | --- | --- | --- |
-| 1 | rows 4, 5, 38 | the ceiling that refuses a huge picture has to be asked about the macroblock grid, not the cropped size: `decode.rs:101` should compare `width_mbs * height_mbs` (as `checked_mul`) against the same `MAX_PICTURE_BYTES` rule `video/source.rs:24` holds, before `vec![0i32; total_mbs]`. Today a stream with a crop that removes all but one column passes `picture_guard` at 1x1 and asks for a 2^28-entry grid |
+| 1 | rows 4, 5, 38 | **closed in `af128df`**: the ceiling is asked about the grid before the allocations. A stream with a 2048x2048 grid and a crop that leaves 2x32768 pixels is refused, and with the guard removed the same stream reaches "the slices of this intra picture cover 0 of 4194304 macroblocks" |
 | 2 | row 16 | a range on `delta_pic_order_cnt_bottom` before `top + delta`: the spec bounds it by the POC width, and the sum should be made in `i64` or refused |
 | 3 | rows 17, 36, 37 | `slice_qp_delta` bounded where it is read, and `mb_qp`'s `base + delta + 52` made in `i64` before `rem_euclid` |
 | 4 | row 18 | `slice_alpha_c0_offset_div2` and `slice_beta_offset_div2` bounded to -6..=6 where they are read, before the deblocking tables index with them |
@@ -215,7 +215,7 @@ it has read a payload byte.
 
 | row | site | the allocation | what bounds it today |
 | --- | --- | --- | --- |
-| 4, 5, 38 | `h264/sps.rs:170`, `h264/decode.rs:101` | `vec![0i32; width_mbs * height_mbs]` | nothing bounds the grid: the ceiling upstream is on the cropped size (defect, section 6 row 1) |
+| 4, 5, 38 | `h264/sps.rs:170`, `h264/decode.rs:101` | `vec![0i32; width_mbs * height_mbs]` | the grid, through `picture_guard` on `width_mbs * 16` (`af128df`) |
 | 7, 8, 14, 15, 21 | `h264/slice.rs:346` | `Vec::with_capacity(l0)` | the reference count, refused above 32 at the read (`ca7b092`) |
 | 70, 73 | `mp4.rs:176`, `:215` | `Vec::with_capacity(count)` | `count <= file bytes` or `count <= (end - base) / 4` (`mp4.rs:178`) |
 | 71 | `mp4.rs:197` | `Vec::with_capacity(nchunks)` | `nchunks <= (len - base) / entry` (`mp4.rs:193`) |
@@ -234,3 +234,23 @@ ceiling of its own: a comparison against the length of the file the number came
 from. That is the right bound for a container, because a sample table cannot
 describe more bytes than the file holds, and it is why the same shape is a defect
 in a parameter set, where there is no file length to compare against.
+
+## 8. Open items, for the tracker
+
+Two things this sweep leaves open. They are work items, not conclusions to be
+drawn from an absence of rows:
+
+1. **The unswept readers.** `crates/sigha-codecs/src/media/audio/` (29 files),
+   `crates/sigha-codecs/src/media/image/{jpeg,jxl}/`, the containers
+   `mpegts.rs`, `flv.rs`, `mpegts_mux.rs`, `avi_mux.rs`, and the document and
+   image readers under `src/` and `crates/sigha-formats/src/` (`pdf.rs`,
+   `pdf_text.rs`, `zip.rs`, `docx.rs`, `xlsx.rs`, `jpeg_read.rs`, the
+   `png`/`gif`/`bmp`/`tiff` readers). Read line by line in the order this sweep
+   used, with a row and a verdict each, before anyone says the readers are swept.
+2. **`stream_scan` cannot see a byte-slice reader.** Its readers are `ue()`,
+   `se()`, `.u(` and `.bits(`, so every container and document parser that pulls a
+   length out of a byte slice with `u32be(d, p)` or `vint(d, p, ..)` is invisible
+   to it, and its `0 rows` for `crates/sigha-codecs/src/media/container` is a
+   statement about the scanner, not about those files. Either it learns the
+   byte-slice readers this tree uses, or the sweep is a hand's work with the scan
+   as a lead and the number it prints is never quoted as coverage.
