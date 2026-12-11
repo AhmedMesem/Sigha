@@ -83,3 +83,38 @@ sites says so in its message, names the sites, and says why each one is no longe
 a site. A row whose site stopped being emitted stays in its list and stays red;
 deleting it is a decision somebody makes on purpose, with the coverage loss
 written down.
+
+## A check existed, and no workflow ran it
+
+`cargo xtask matrix --check` reads `gates/matrix/burhan.tsv` and refuses it when a
+claim does not resolve. It was written, `CONTRIBUTING.md` listed it in the table of
+checks, and no workflow invoked it. `verify.yml` ran laws, mutate, fuzz, sweeps,
+harness-checks, warnings, memory-graph and git-identity.
+
+On 2026-12-11 `#142` merged. The pull request's head carried a checker that reads
+seven columns and data with seven columns. What landed was an older checker - six
+columns - beside the newer data. Both files compile, so `cargo check` passed, and
+the only command that reads one against the other was never run:
+
+    matrix: 66 cells (22 proved, 25 unwritten, 19 undefined)
+    matrix: theorem `divmod_identity` in divmod.rs: no cell names it
+    matrix: theorem `divmod_total` in divmod.rs: no cell names it
+    matrix: 2 failure(s)
+
+`main` was red on its own gate for the length of one merge cycle, and nothing said
+so, because the gate's green is the absence of a run rather than the presence of a
+pass. The conflict was a symptom; the cause is that the command had never been in
+a workflow.
+
+The repair has two halves. `cargo xtask matrix --check` is in the workflow's check
+step, and `cargo xtask checks-wired --check` is the gate on the class: it reads
+every subcommand whose module takes `--check` and fails when one appears in no
+workflow. A check that no workflow runs needs a row in `gates/wiring.tsv` with the
+reason it cannot run in CI, and a row there whose check a workflow now runs fails,
+so the list cannot outlive its reasons. On the day it was written it found two
+more unwired checks than the one that caused this: `perf --check` and
+`ra-baseline --check`, both of which need a machine a runner is not.
+
+The rule: a gate is a command a workflow runs, and a command nothing runs is a
+document that reads like a gate. The test of a new check is not that it fails on
+the old state - it is that it fails on the old state *in CI*.
