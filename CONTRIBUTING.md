@@ -82,6 +82,14 @@ Every commit needs a `Gates:` trailer unless it is listed in
 in a pull request when the rule landed. The list only shrinks: a commit that is
 rebased gets a new sha, and the new one is not in it.
 
+**A rebase that reports a conflict may have landed anyway.** `git rebase` prints
+`CONFLICT` and "could not apply" for a commit it has already replayed, so that
+line is not the state of `main`. Measured on 11 December: a lane rebased, read
+the conflict line as a refusal, and the change was on `main` under a new sha
+before the second attempt. Check `git log origin/main` for the change before
+redoing it - a second replay of work that already landed is a duplicate the
+reviewer has to catch.
+
 ### The one string that reads like a theorem and is not
 
 A search for `collatz`, `syracuse` or `3n+1` in this tree finds three comments in
