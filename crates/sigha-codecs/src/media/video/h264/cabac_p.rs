@@ -264,7 +264,8 @@ impl<'a> CabacP<'a> {
                 let b0 = self.decision(69)?;
                 let b1 = self.decision(69)?;
                 let b2 = self.decision(69)?;
-                let rem = ((b2 << 2) | (b1 << 1) | b0) as u8;
+                // Three bits, so the value is 0..=7.
+                let rem = u8::try_from((b2 << 2) | (b1 << 1) | b0).expect("three bits fit a byte");
                 (if rem < pred { rem } else { rem + 1 }, rem)
             };
             self.r.set_pred4x4(mbx, mby, blk, mode);
