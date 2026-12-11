@@ -670,19 +670,14 @@ pub fn run(args: &[String]) -> i32 {
         return 2;
     }
     let log_path = out_dir.join("run.log");
-    // The original of every file this step rewrites, written before the first
-    // edit. The restore is per mutant and verified, so this is not the mechanism
-    // - it is what is left if the process is killed between the two, and a
-    // reader who finds the tree changed can put it back without a git fetch.
     let orig_dir = crate::guard::originals_dir(&root);
     let files: Vec<String> = TARGETS.iter().map(|t| t.file.to_string()).collect();
-    if let Err(e) = crate::guard::record_originals(&root, &orig_dir, &files) {
-        eprintln!("xtask mutate: {e}");
-        return 2;
-    }
 
-    // Before the tree is judged clean: a run that was killed holds no guard, so
-    // the bytes it found are the only thing that can say what this tree was.
+    // Before this run records anything of its own, and before the tree is judged
+    // clean: a run that was killed holds no guard, so the bytes it left in the
+    // originals directory are the only thing that can say what this tree was.
+    // Recording first would put this run's bytes in the slot the repair needs,
+    // and the mutant would come back as the original.
     match crate::guard::recover_originals(&root, &orig_dir) {
         Ok(repaired) if repaired.is_empty() => {}
         Ok(repaired) => {
@@ -697,18 +692,23 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     }
+
+    // The original of every file this step rewrites, written before the first
+    // edit. The restore is per mutant and verified, so this is not the mechanism
+    // - it is what is left if the process is killed between the two, and a
+    // reader who finds the tree changed can put it back without a git fetch.
+    if let Err(e) = crate::guard::record_originals(&root, &orig_dir, &files) {
+        eprintln!("xtask mutate: {e}");
+        return 2;
+    }
     match dirty_files(&root) {
         Some(d) if d.is_empty() => {}
         Some(d) => {
             eprintln!(
-                "xtask mutate: the tree is not clean ({} changed paths, first: {}); this step rewrites files and restores them, so it refuses to run over work it cannot tell from its own. If a previous run was killed mid-mutant, the bytes it found are in {}/originals",
+                "xtask mutate: the tree is not clean ({} changed paths, first: {}); this step rewrites files and restores them, so it refuses to run over work it cannot tell from its own. A killed run's bytes are kept in {}, and the next run puts them back before it looks at anything",
                 d.len(),
                 d[0],
-                std::env::var("CARGO_TARGET_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|_| root.join("target"))
-                    .join("xtask-mutate")
-                    .display()
+                crate::guard::originals_dir(&root).display()
             );
             return 2;
         }
