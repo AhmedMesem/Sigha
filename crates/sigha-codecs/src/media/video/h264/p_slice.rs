@@ -404,7 +404,11 @@ fn decode_picture(
                                 for x in 0..cell.across {
                                     let k = (cell.y + y) * 4 + cell.x + x;
                                     record_mv[k] = *mv;
-                                    record_ref[k] = *r as i8;
+                                    record_ref[k] = i8::try_from(*r).map_err(|_| {
+                                        crate::media::util::MediaError(
+                                            "h264: reference index does not fit a signed byte".into(),
+                                        )
+                                    })?;
                                 }
                             }
                         }
@@ -542,16 +546,25 @@ fn decode_picture(
                 let mut record_mv = [Mv::ZERO; 16];
                 let mut record_ref = [-1i8; 16];
                 
+                // The map returns a Result so a reference index that does not fit
+                // the signed byte the record holds is refused, not truncated.
                 let canonical: Vec<i8> = ref_idxs
                     .iter()
-                    .map(|&i| match refs.get(i as usize).copied() {
-                        Some(pic) => refs
-                            .iter()
-                            .position(|r| std::ptr::eq(*r, pic))
-                            .unwrap_or(i as usize) as i8,
-                        None => i as i8,
+                    .map(|&i| -> Result<i8> {
+                        let at = match refs.get(i as usize).copied() {
+                            Some(pic) => refs
+                                .iter()
+                                .position(|r| std::ptr::eq(*r, pic))
+                                .unwrap_or(i as usize),
+                            None => i as usize,
+                        };
+                        i8::try_from(at).map_err(|_| {
+                            crate::media::util::MediaError(
+                                "h264: reference index does not fit a signed byte".into(),
+                            )
+                        })
                     })
-                    .collect();
+                    .collect::<Result<Vec<i8>>>()?;
                 for ((cell, mv), r) in cells.iter().zip(&mvs).zip(&canonical) {
                     let r = *r;
                     for y in 0..cell.down {
@@ -689,10 +702,16 @@ fn neighbours_at(
     y: usize,
     across: usize,
 ) -> (Neighbour, Neighbour, Neighbour, Neighbour) {
-    let a = cell_at(grid, x as i32 - 1, y as i32, w4, h4);
-    let b = cell_at(grid, x as i32, y as i32 - 1, w4, h4);
-    let c = cell_at(grid, x as i32 + across as i32, y as i32 - 1, w4, h4);
-    let d = cell_at(grid, x as i32 - 1, y as i32 - 1, w4, h4);
+    // A macroblock grid is far below i32::MAX in both directions.
+    let (x, y, across) = (
+        i32::try_from(x).expect("a grid column is far below i32::MAX"),
+        i32::try_from(y).expect("a grid row is far below i32::MAX"),
+        i32::try_from(across).expect("a cell is at most four columns wide"),
+    );
+    let a = cell_at(grid, x - 1, y, w4, h4);
+    let b = cell_at(grid, x, y - 1, w4, h4);
+    let c = cell_at(grid, x + across, y - 1, w4, h4);
+    let d = cell_at(grid, x - 1, y - 1, w4, h4);
     (a, b, c, d)
 }
 
@@ -772,7 +791,14 @@ fn copy_prediction(
     let reference = inter_recon::pick(refs, 0)?;
     let (px, py) = (mb_x * 16, mb_y * 16);
     let (cx, cy) = (mb_x * 8, mb_y * 8);
-    let mut luma = motion::luma_block(reference, px as i32, py as i32, 16, 16, mv);
+    let mut luma = motion::luma_block(
+        reference,
+        super::coord(px, "luma x")?,
+        super::coord(py, "luma y")?,
+        16,
+        16,
+        mv,
+    );
     
     inter_recon::weight_block(&mut luma, weights, 0, 0)?;
     for y in 0..16usize {
@@ -781,7 +807,15 @@ fn copy_prediction(
         }
     }
     for plane in 1..3usize {
-        let mut block = motion::chroma_block(reference, plane, cx as i32, cy as i32, 8, 8, mv);
+        let mut block = motion::chroma_block(
+            reference,
+            plane,
+            super::coord(cx, "chroma x")?,
+            super::coord(cy, "chroma y")?,
+            8,
+            8,
+            mv,
+        );
         inter_recon::weight_block(&mut block, weights, 0, plane)?;
         for y in 0..8usize {
             for x in 0..8usize {
@@ -829,7 +863,10 @@ fn reference_list<'a>(
             "h264: this P slice has no reference picture in the buffer, so it has nothing to predict from",
         );
     }
-    while (entries.len() as u32) < active {
+    while u32::try_from(entries.len()).map_err(|_| {
+        crate::media::util::MediaError("h264: reference list longer than a u32 can count".into())
+    })? < active
+    {
         let last = *entries.last().expect("the list is not empty");
         entries.push(last);
     }
