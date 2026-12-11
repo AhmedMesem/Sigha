@@ -18,6 +18,13 @@ constant, in the three shapes a guard takes: `gif_write::encode_with` (`MAX_SIDE
 header widens the field to 64 bits one past it. The guard is the whole difference
 between a correct file and a number the file states and the picture does not
 have.
+Fourth property, the first one about a bound the code states as a length: an
+index is in range when it is below a count and the count is at most the length.
+`machine::prove_index_in_range` derives that from the fifteen rules, and the site
+it is bound to is `cavlc_enc::write_residual`, which walks
+`levels.iter().take(max)` over a `&[i32; 16]` with `max` of 16, 15 or 4 by block
+kind. A count past the array is refused rather than assumed, and the type itself
+is the binding's business, not the logic's.
 
 ## Run
     cargo test --offline
