@@ -60,6 +60,26 @@ impl TryFrom<usize> for Size32 {
     }
 }
 
+impl TryFrom<u64> for Size32 {
+    type Error = Size32Error;
+
+    fn try_from(value: u64) -> Result<Size32, Size32Error> {
+        u32::try_from(value)
+            .map(Size32)
+            .map_err(|_| Size32Error {
+                value: usize::try_from(value).unwrap_or(usize::MAX),
+            })
+    }
+}
+
+/// The sentence travels to the caller's own error type, which is a `String` in
+/// the formats crate and a `MediaError` in the codecs crate.
+impl From<Size32Error> for String {
+    fn from(e: Size32Error) -> String {
+        e.to_string()
+    }
+}
+
 impl From<Size32> for u32 {
     fn from(size: Size32) -> u32 {
         size.0
@@ -75,7 +95,7 @@ mod tests {
     fn the_ceiling_is_accepted_and_one_past_it_is_refused() {
         // The accepted side is the control: without it, a refusal that refuses
         // everything would pass the test below.
-        assert_eq!(Size32::try_from(0).unwrap().get(), 0);
+        assert_eq!(Size32::try_from(0usize).unwrap().get(), 0);
         assert_eq!(
             Size32::try_from(usize::try_from(u32::MAX).unwrap()).unwrap().get(),
             u32::MAX
@@ -91,5 +111,18 @@ mod tests {
                 "{e}"
             );
         }
+
+        // A `u64` length: the ceiling is accepted and one past it is refused,
+        // with no target-width caveat, because a u64 holds the value anywhere.
+        assert_eq!(
+            Size32::try_from(u64::from(u32::MAX)).unwrap().get(),
+            u32::MAX
+        );
+        let e = Size32::try_from(u64::from(u32::MAX) + 1).unwrap_err();
+        assert_eq!(
+            u64::try_from(e.value).unwrap(),
+            u64::from(u32::MAX) + 1,
+            "the refusal carries the number it refused"
+        );
     }
 }

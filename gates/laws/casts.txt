@@ -985,17 +985,10 @@ crates/sigha-formats/src/xlsx.rs::sheet_merges | first_col: c1 as u32,	legacy: n
 crates/sigha-formats/src/xlsx.rs::sheet_merges | first_row: r1 as u32,	legacy: not examined
 crates/sigha-formats/src/xlsx.rs::sheet_merges | last_col: c2 as u32,	legacy: not examined
 crates/sigha-formats/src/xlsx.rs::sheet_merges | last_row: r2 as u32,	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(cd_size as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(cd_start as u32).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(comment.len() as u16).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(content.len() as u32).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(extra.len() as u16).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(name.len() as u16).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip.rs::replace_part | out.extend_from_slice(&(placed.len() as u16).to_le_bytes()); x2	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | record.get_mut(20..24).ok_or("a directory record is damaged")?.copy_from_slice(&(*compressed as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | record.get_mut(24..28).ok_or("a directory record is damaged")?.copy_from_slice(&(*size as u32).to_le_bytes());	legacy: not examined
-crates/sigha-formats/src/zip.rs::replace_part | record.get_mut(42..46).ok_or("a directory record is damaged")?.copy_from_slice(&(*offset as u32).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip_write.rs::add_entry | e.extend_from_slice(&((pad - 4) as u16).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(bytes.len() as u32).to_le_bytes());	legacy: not examined
 crates/sigha-formats/src/zip_write.rs::add_entry | self.central.extend_from_slice(&(data.len() as u32).to_le_bytes());	legacy: not examined
