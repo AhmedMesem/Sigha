@@ -146,6 +146,22 @@ something a reader can check on a patch that claims a fix.
 - Skipped: a test added beside a fix that has only ever passed, with nothing
   saying what it would have caught.
 
+### A negative test runs a binary that was built for it
+
+"Ran it and it refused" is a claim about a binary, and the binary can be older
+than the change it is supposed to test. On 11 December a validator was changed,
+a four-gate trailer was pushed through it, and the run said the trailer was
+fine - because `./target/debug/xtask` predated the edit. The test passed and
+proved nothing.
+
+- Followed: the run is preceded by a build, and the first line of its output
+  names the binary and its digest (`xtask: <path> md5 <digest>`).
+- Skipped: a result quoted from a binary nobody built in that step.
+
+`xtask` refuses to answer at all when its own sources are newer than the binary,
+so this is enforced rather than remembered - but the digest in the output is what
+makes two runs comparable after the fact.
+
 ## 3. The writer is not the judge
 
 Every patch names a checker that is not its author, and the command that checker
