@@ -2,6 +2,12 @@
 //! One hash per archive over: the whole file, every cut, and seeded byte changes. The
 //! reading is hashed as its Debug text, errors included, so a change in what is refused
 //! moves a hash. Hashes are taken in the debug test profile.
+//!
+//! One test per archive, not one test over the list. As a list this was a single 24.8 s
+//! test, and a single test is a floor no runner can go under: on a four-core runner the
+//! other three cores sit idle for its whole duration, and every parallel scheduler is
+//! bounded below by it. Split, the same work is eight tests a runner can start at once,
+//! and the floor is the largest archive instead of the sum of all of them.
 
 use sigha_formats::zip::{Archive, Limits};
 
@@ -65,49 +71,69 @@ fn pin(bytes: &[u8]) -> u64 {
     h
 }
 
-const FILES: &[&str] = &[
-    "docx/header-and-footer.docx",
-    "docx/with-comment.docx",
-    "docx/no-header-footer.docx",
-    "xlsx/hidden-sheet.xlsx",
-    "xlsx/merged-a1c1.xlsx",
-    "odt/header-and-footer.odt",
-    "odt/no-header-footer.odt",
-];
-
-fn all() -> Vec<(String, u64)> {
+/// The pin over one fixture archive. The read is asserted here rather than in each test
+/// so a missing fixture names itself once, with the file that was not there.
+fn pin_of(file: &str) -> u64 {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-    let mut v = Vec::new();
-    for f in FILES {
-        let bytes = std::fs::read(root.join(f)).unwrap_or_default();
-        assert!(bytes.len() > 100, "{f} did not read");
-        v.push(((*f).to_string(), pin(&bytes)));
-    }
-    let stored = sigha_formats::zip_write::zip(&[("a.txt", b"hello hello hello".as_slice()), ("dir/b.bin", &[0u8; 300][..])]).unwrap_or_default();
-    v.push(("built".into(), pin(&stored)));
-    v
+    let bytes = std::fs::read(root.join(file)).unwrap_or_default();
+    assert!(bytes.len() > 100, "{file} did not read");
+    pin(&bytes)
+}
+
+/// The pin over an archive this test writes, so the writer is covered by the same
+/// reading the reader is pinned to.
+fn pin_built() -> u64 {
+    let stored = sigha_formats::zip_write::zip(&[
+        ("a.txt", b"hello hello hello".as_slice()),
+        ("dir/b.bin", &[0u8; 300][..]),
+    ])
+    .unwrap_or_default();
+    pin(&stored)
+}
+
+/// The hash is printed before it is compared: the printed line is how the number in this
+/// file is re-recorded when a change to the reader is meant to move it.
+fn assert_pin(name: &str, got: u64, want: u64) {
+    eprintln!("PIN {name} {got:016x}");
+    assert_eq!(got, want, "{name}");
 }
 
 #[test]
-fn zip_pins() {
-    let got = all();
-    for (n, h) in &got {
-        eprintln!("PIN {n} {h:016x}");
-    }
-    assert_eq!(got.len(), EXPECTED.len());
-    for ((n, h), (en, eh)) in got.iter().zip(EXPECTED) {
-        assert_eq!(n, en);
-        assert_eq!(h, eh, "{n}");
-    }
+fn docx_header_and_footer() {
+    assert_pin("docx/header-and-footer.docx", pin_of("docx/header-and-footer.docx"), 0x090c_5469_50b1_b8f5);
 }
 
-const EXPECTED: &[(&str, u64)] = &[
-    ("docx/header-and-footer.docx", 0x090c546950b1b8f5),
-    ("docx/with-comment.docx", 0x301f1fffbf5b2142),
-    ("docx/no-header-footer.docx", 0x0f9e01582d9385f9),
-    ("xlsx/hidden-sheet.xlsx", 0xd0d1f6920d2f3a08),
-    ("xlsx/merged-a1c1.xlsx", 0x89497819cc499191),
-    ("odt/header-and-footer.odt", 0x981fcd815f5a10c5),
-    ("odt/no-header-footer.odt", 0xca5a43e61c63608c),
-    ("built", 0x567a56ad925d3511),
-];
+#[test]
+fn docx_with_comment() {
+    assert_pin("docx/with-comment.docx", pin_of("docx/with-comment.docx"), 0x301f_1fff_bf5b_2142);
+}
+
+#[test]
+fn docx_no_header_footer() {
+    assert_pin("docx/no-header-footer.docx", pin_of("docx/no-header-footer.docx"), 0x0f9e_0158_2d93_85f9);
+}
+
+#[test]
+fn xlsx_hidden_sheet() {
+    assert_pin("xlsx/hidden-sheet.xlsx", pin_of("xlsx/hidden-sheet.xlsx"), 0xd0d1_f692_0d2f_3a08);
+}
+
+#[test]
+fn xlsx_merged_a1c1() {
+    assert_pin("xlsx/merged-a1c1.xlsx", pin_of("xlsx/merged-a1c1.xlsx"), 0x8949_7819_cc49_9191);
+}
+
+#[test]
+fn odt_header_and_footer() {
+    assert_pin("odt/header-and-footer.odt", pin_of("odt/header-and-footer.odt"), 0x981f_cd81_5f5a_10c5);
+}
+
+#[test]
+fn odt_no_header_footer() {
+    assert_pin("odt/no-header-footer.odt", pin_of("odt/no-header-footer.odt"), 0xca5a_43e6_1c63_608c);
+}
+
+#[test]
+fn built() {
+    assert_pin("built", pin_built(), 0x567a_56ad_925d_3511);
+}
