@@ -88,7 +88,7 @@ crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|cmp|if s >= 0 && if bits == 0 { s 
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|if bits >= 64 || n < (1u64 << bits) - 1 {	none: unrecorded
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|while j > i + 1 && hi.saturating_sub(lo.max(0)) > MAX_BLOCK_OFFSET {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if duration > u32::MAX as u64 {	none: unrecorded
-crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len < 0x80 {	none: unrecorded
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len < 0x80 {	none: the `len as u8` at mp4_write.rs:745 runs only in this branch, and the other branch writes the four-byte form, so the cast is proved by the branch it sits in
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if s.bytes.len() > MAX_SAMPLE {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if spec.width > u16::MAX as u32 || spec.height > u16::MAX as u32 {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|let wide = offsets.iter().any(|&o| o > u32::MAX as u64);	none: unrecorded
@@ -156,7 +156,7 @@ crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(ft > 0);	none: 
 crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len(), );	untestable: no test of `sigha-codecs` reaches icdf (proved by moving the limit)
 crates/sigha-codecs/src/media/audio/vorbis.rs|cmp|if bs0 < 64 || bs1 > 8192 || bs0 > bs1 {	none: unrecorded
 crates/sigha-codecs/src/media/audio/wav.rs|checked|&& tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err( ); }	none: unrecorded
-crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }	none: unrecorded
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }	untestable: the guard refuses a stream past 4 GiB and no test in the tree builds one
 crates/sigha-codecs/src/media/container/avi.rs|checked|let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {	none: unrecorded
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if d.streams.len() > MAX_STREAMS {	none: unrecorded
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if number > MAX_STREAMS {	none: unrecorded
@@ -339,9 +339,9 @@ crates/sigha-formats/src/zip.rs|cmp|if seen > MAX_END_RECORDS {	none: unrecorded
 crates/sigha-formats/src/zip_write.rs|checked|.and_then(|n| n.checked_add(name_bytes.len()))	none: unrecorded
 crates/sigha-formats/src/zip_write.rs|checked|.checked_add(30)	none: unrecorded
 crates/sigha-formats/src/zip_write.rs|cmp|if alignment == 0 || !alignment.is_power_of_two() || alignment > 65_536 {	none: unrecorded
-crates/sigha-formats/src/zip_write.rs|cmp|if bytes.len() as u64 > MAX_BYTES || data.len() as u64 > MAX_BYTES {	none: unrecorded
-crates/sigha-formats/src/zip_write.rs|cmp|if dir_offset > MAX_BYTES || dir_len > MAX_BYTES {	none: unrecorded
-crates/sigha-formats/src/zip_write.rs|cmp|if offset > MAX_BYTES {	none: unrecorded
+crates/sigha-formats/src/zip_write.rs|cmp|if bytes.len() as u64 > MAX_BYTES || data.len() as u64 > MAX_BYTES {	none: the same guard for the two lengths written at zip_write.rs:145 and :146; no test drives it
+crates/sigha-formats/src/zip_write.rs|cmp|if dir_offset > MAX_BYTES || dir_len > MAX_BYTES {	none: the same guard for the directory offset written at zip_write.rs:202; no test drives it
+crates/sigha-formats/src/zip_write.rs|cmp|if offset > MAX_BYTES {	none: this is the guard for the `offset as u32` at zip_write.rs:169; the writer refuses past u32::MAX and no test drives the write path, only the read path (crates/sigha-formats/tests/zip_offset_overflow.rs)
 crates/sigha-formats/src/zip_write.rs|cmp|if pad > 65_535 {	none: unrecorded
 crates/sigha-formats/src/zip_write.rs|cmp|if self.count >= MAX_ENTRIES {	none: unrecorded
 crates/sigha-inflate/src/enc.rs|assert|debug_assert!(n <= 24);	untestable: no test of `sigha-inflate` reaches bits (proved by moving the limit)
@@ -382,7 +382,7 @@ crates/sigha-net/src/crypto/tls.rs|cmp|if bytes.len() > MAX_APPLICATION {	none: 
 crates/sigha-net/src/crypto/tls.rs|cmp|if len > MAX_CIPHER {	none: unrecorded
 crates/sigha-net/src/crypto/tls.rs|cmp|if len > MAX_HANDSHAKE {	none: unrecorded
 crates/sigha-net/src/crypto/tls.rs|cmp|if out.len() > u16::MAX as usize || full.len() > 255 || context.len() > 255 {	none: unrecorded
-crates/sigha-net/src/crypto/tls.rs|cmp|if payload.len() > MAX_PLAIN {	none: unrecorded
+crates/sigha-net/src/crypto/tls.rs|cmp|if payload.len() > MAX_PLAIN {	none: this is the guard for the `len as u16` at tls.rs:445, and it is the first statement in `write_record`; no test drives the refusal because it needs a live connection
 crates/sigha-net/src/crypto/tls.rs|cmp|if self.pending.len() > MAX_AFTER_HANDSHAKE {	none: unrecorded
 crates/sigha-net/src/crypto/tls.rs|cmp|if server_name.is_empty() || server_name.len() > 255 {	none: unrecorded
 crates/sigha-net/src/crypto/x509.rs|cmp|let era = if y >= 0 { y } else { y - 399 } / 400;	none: unrecorded
