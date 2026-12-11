@@ -47,7 +47,10 @@ on:
         value: ${{ jobs.macos-check.outputs.short }}
 
 concurrency:
-  group: macos-${{ github.ref }}
+  # Keyed on the branch name, the same way `verify.yml` is: a push to a lane and
+  # the pull request opened from it are one group, so the second cancels the
+  # first instead of paying for the most expensive runner twice.
+  group: macos-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 # read and nothing else. This workflow holds no publishing job any more, so no run of it -
