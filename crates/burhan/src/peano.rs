@@ -481,6 +481,19 @@ pub fn add_cancel_at(x: &Expr, y: &Expr, d: &Expr) -> Result<Thm, Error> {
     all_elim(&t, d)
 }
 
+/// `(y + z) * x = y * x + z * x`: the other side of `distrib`.
+///
+/// `distrib` states `x * (y + z) = x*y + x*z`, so a sum on the left of a product
+/// had no law at all. Three steps and no induction: commute the product, split
+/// it, commute the two halves back.
+pub fn mul_distrib_right(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
+    chain(&[
+        mul_comm_at(&(y.clone() + z.clone()), x)?, // (y+z)*x = x*(y+z)
+        distrib_at(x, y, z)?,                      // x*(y+z) = x*y + x*z
+        add_congr(&mul_comm_at(x, y)?, &mul_comm_at(x, z)?)?, // x*y + x*z = y*x + z*x
+    ])
+}
+
 /// The theorems, in the order a reader wants them.
 /// `(a + b) * c = a * c + b * c`: distribution on the right.
 ///
@@ -548,6 +561,10 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_cancel", mul_cancel()?),
         ("mul_distinct", mul_distinct()?),
         ("mul_injective", mul_injective()?),
+        (
+            "mul_distrib_right",
+            mul_distrib_right(&Expr::var("x"), &Expr::var("y"), &Expr::var("z"))?,
+        ),
     ])
 }
 
