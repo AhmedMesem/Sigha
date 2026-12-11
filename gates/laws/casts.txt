@@ -995,20 +995,20 @@ crates/sigha-net/src/crypto/poly1305.rs::tag | h2 = (d2 as u64) & 0x3ffffff;	leg
 crates/sigha-net/src/crypto/poly1305.rs::tag | h3 = (d3 as u64) & 0x3ffffff;	legacy: not examined
 crates/sigha-net/src/crypto/poly1305.rs::tag | h4 = (d4 as u64) & 0x3ffffff;	legacy: not examined
 crates/sigha-net/src/crypto/poly1305.rs::tag | let mut carry = (d0 >> 26) as u64;	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | alpn.extend_from_slice(&((1 + ALPN_HTTP11.len()) as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | alpn.push(ALPN_HTTP11.len() as u8);	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | body.extend_from_slice(&(exts.len() as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | body.push(session.len() as u8);	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | exts.extend_from_slice(&(value.len() as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | sigs.extend_from_slice(&((schemes.len() * 2) as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | sni.extend_from_slice(&((name.len() + 3) as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::client_hello | sni.extend_from_slice(&(name.len() as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::expand_label | info.extend_from_slice(&(out.len() as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::expand_label | info.push(context.len() as u8);	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::expand_label | info.push(full.len() as u8);	legacy: not examined
+crates/sigha-net/src/crypto/tls.rs::client_hello | alpn.extend_from_slice(&((1 + ALPN_HTTP11.len()) as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | alpn.push(ALPN_HTTP11.len() as u8);	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | body.extend_from_slice(&(exts.len() as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | body.push(session.len() as u8);	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | exts.extend_from_slice(&(value.len() as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | sigs.extend_from_slice(&((schemes.len() * 2) as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | sni.extend_from_slice(&((name.len() + 3) as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::client_hello | sni.extend_from_slice(&(name.len() as u16).to_be_bytes());	limit: the check at the top of client_hello holds the name to 255 bytes, and `crates/sigha-net/src/crypto/tls.rs::tests::a_server_name_past_255_bytes_is_refused_before_the_hello_is_built` fails if that check goes
+crates/sigha-net/src/crypto/tls.rs::expand_label | info.extend_from_slice(&(out.len() as u16).to_be_bytes());	limit: the function refuses `out.len() > u16::MAX`, `full.len() > 255` and `context.len() > 255` before it writes any of them
+crates/sigha-net/src/crypto/tls.rs::expand_label | info.push(context.len() as u8);	limit: the function refuses `out.len() > u16::MAX`, `full.len() > 255` and `context.len() > 255` before it writes any of them
+crates/sigha-net/src/crypto/tls.rs::expand_label | info.push(full.len() as u8);	limit: the function refuses `out.len() > u16::MAX`, `full.len() > 255` and `context.len() > 255` before it writes any of them
 crates/sigha-net/src/crypto/tls.rs::message | let len = body.len() as u32;	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::write_record | header[3..5].copy_from_slice(&(len as u16).to_be_bytes());	legacy: not examined
-crates/sigha-net/src/crypto/tls.rs::write_record | header[3..5].copy_from_slice(&(payload.len() as u16).to_be_bytes());	legacy: not examined
+crates/sigha-net/src/crypto/tls.rs::write_record | header[3..5].copy_from_slice(&(len as u16).to_be_bytes());	limit: write_record refuses `payload.len() > MAX_PLAIN` before it writes the length, and MAX_PLAIN is the largest record the encoding carries
+crates/sigha-net/src/crypto/tls.rs::write_record | header[3..5].copy_from_slice(&(payload.len() as u16).to_be_bytes());	limit: write_record refuses `payload.len() > MAX_PLAIN` before it writes the length, and MAX_PLAIN is the largest record the encoding carries
 crates/sigha-net/src/dns.rs::build_query | q.push(bytes.len() as u8);	legacy: not examined
 crates/sigha-net/src/dns.rs::random_id | (nanos ^ std::process::id()) as u16	legacy: not examined
 crates/sigha-net/src/punycode.rs::adapt | k + ((BASE - TMIN + 1) as u64 * delta / (delta + SKEW as u64)) as u32	legacy: not examined
