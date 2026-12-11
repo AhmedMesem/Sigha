@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 
 const ROWS: &str = "gates/caps/rows.tsv";
 const UNREAD: &str = "gates/caps/declared-but-unread.tsv";
+const NO_FIXTURE: &str = "gates/caps/no-fixture.tsv";
 const MATRIX: &str = "src/matrix.rs";
 const LIB: &str = "src/lib.rs";
 const IMGCONV: &str = "src/imgconv.rs";
@@ -43,6 +44,11 @@ const UNREAD_KINDS: [&str; 2] = ["no-reader", "no-decoder"];
 /// `INPUT_EXTS` with no reader has to arrive here, and one that gains a reader
 /// has to leave.
 const UNREAD_CEILING: usize = 55;
+
+/// Rows with no fixture. Also a ceiling: a format arrives with a sample or it
+/// arrives with nothing generated for it, and the second is the state this
+/// number counts.
+const NO_FIXTURE_CEILING: usize = 20;
 
 /// The document kinds whose formats this build reads, from `kind_of` in
 /// `src/matrix.rs`. The `office` kind is the five legacy extensions and is not
@@ -182,6 +188,26 @@ fn corpus(root: &Path, format: &str) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// The row ids in a one-column file.
+fn read_ids(path: &Path) -> Result<Vec<String>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.contains('\t') {
+            return Err(format!(
+                "{}:{}: this file is one row id per line",
+                path.display(),
+                n + 1
+            ));
+        }
+        out.push(line.trim().to_string());
+    }
+    Ok(out)
 }
 
 fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
@@ -352,6 +378,13 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+    let no_fixture = match read_ids(&root.join(NO_FIXTURE)) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("caps: {e}");
+            return 2;
+        }
+    };
     let unread = match read_unread(&root.join(UNREAD)) {
         Ok(u) => u,
         Err(e) => {
@@ -415,6 +448,30 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
+    // The rows with nothing to generate from.
+    let without: BTreeSet<String> = rows
+        .iter()
+        .filter(|r| corpus(&root, &r.format).is_empty())
+        .map(|r| r.id.clone())
+        .collect();
+    let declared_without: BTreeSet<String> = no_fixture.iter().cloned().collect();
+    for id in without.difference(&declared_without) {
+        failures.push(format!(
+            "row `{id}`: has no fixture, and {NO_FIXTURE} does not say so"
+        ));
+    }
+    for id in declared_without.difference(&without) {
+        failures.push(format!(
+            "row `{id}`: {NO_FIXTURE} says it has no fixture, and the tree has one"
+        ));
+    }
+    if no_fixture.len() > NO_FIXTURE_CEILING {
+        failures.push(format!(
+            "{} rows with no fixture, and the ceiling is {NO_FIXTURE_CEILING}: a format arrived with no sample",
+            no_fixture.len()
+        ));
+    }
+
     // The formats the build names and cannot read.
     let unread_derived: BTreeSet<String> = unreadable.iter().cloned().collect();
     let unread_declared: BTreeSet<String> = unread.iter().map(|(e, _)| e.clone()).collect();
@@ -447,6 +504,15 @@ pub fn run(args: &[String]) -> i32 {
         rows.len(),
         inputs.len(),
         targets.len()
+    );
+    let formats_without: BTreeSet<&str> = no_fixture
+        .iter()
+        .filter_map(|id| id.split('/').next())
+        .collect();
+    println!(
+        "caps: {} rows have no fixture ({} formats with zero coverage), ceiling {NO_FIXTURE_CEILING}",
+        no_fixture.len(),
+        formats_without.len()
     );
     println!(
         "caps: {} extensions in INPUT_EXTS with no reader ({}), ceiling {UNREAD_CEILING}",

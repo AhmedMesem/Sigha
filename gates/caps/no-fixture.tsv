@@ -1,0 +1,31 @@
+# Rows with no fixture: a format this build reads or writes, and not one file of it in the tree.
+#
+# id
+#
+# A row here has no corpus, so nothing can be generated for it: a generated test is only as
+# strong as the corpus its row names. This is the list of formats whose coverage is zero.
+#
+# Checked both ways: a row with no corpus that is not here fails, a row here that gained a
+# corpus fails, and the count cannot grow past the ceiling.
+#
+# ceiling: 20. tree: 907f1d9 (11 December 2026).
+epub/read
+pptx/read
+rtf/read
+csv/read
+m4a/read
+m4b/read
+mka/read
+m4v/read
+mov/read
+m2ts/read
+3gp/read
+3g2/read
+stl/read
+gltf/read
+glb/read
+epub/write
+rtf/write
+stl/write
+gltf/write
+glb/write
