@@ -2680,6 +2680,8 @@ impl<'a, 'd> Interp<'a, 'd> {
                                     xform(v[4], v[5], self.gs.ctm),
                                 ),
                                 "v" => (p0, xform(v[0], v[1], self.gs.ctm), xform(v[2], v[3], self.gs.ctm)),
+                                // "y" carries one control point, and it is the end point: c2 and p1
+                                // are the same point on purpose, not a call pasted twice.
                                 _ => (
                                     xform(v[0], v[1], self.gs.ctm),
                                     xform(v[2], v[3], self.gs.ctm),
