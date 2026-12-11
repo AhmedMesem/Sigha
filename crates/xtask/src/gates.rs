@@ -234,7 +234,7 @@ const WARNING_PIN: usize = 0;
 /// Nothing restates it: `cargo xtask clippy-pin-scan`, which step 5b runs, fails
 /// on a document that states a count of its own, because a number in two places
 /// drifts and the prose is the copy people read.
-pub(crate) const CLIPPY_PIN: usize = 611;
+pub(crate) const CLIPPY_PIN: usize = 610;
 
 /// The crates whose own `lib.rs` denies the four lints below. A pin is measured
 /// over these and nothing else: a `unwrap` added to a crate that never denied
