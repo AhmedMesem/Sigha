@@ -104,7 +104,13 @@ fn generated_rows(root: &Path) -> Result<String, String> {
             .map(str::trim)
             .filter(|l| !l.is_empty());
         let Some(lane) = lane else { continue };
-        let paths = touched(root, sha);
+        // The page itself is never a path a row names: a commit that edits the
+        // page would otherwise change the page it is described on, and the
+        // generation would never settle.
+        let paths: Vec<String> = touched(root, sha)
+            .into_iter()
+            .filter(|p| p != PAGE)
+            .collect();
         if paths.is_empty() {
             continue;
         }
