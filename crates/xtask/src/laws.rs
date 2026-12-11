@@ -169,9 +169,6 @@ fn floor_of(name: &str) -> usize {
 /// decision that has to be written here.
 const LAW_RATCHET: &[(&str, usize)] = &[
     ("limits:without a witness", 549),
-    // Every row of the cast list starts with an empty second column and the number
-    // may only go down: a cast added without a status is a cast nobody examined.
-    ("castwrite:without a status", 175),
     ("limits:untestable", 23),
     ("limits:not a limit on input", 9),
     ("readers:with no recorded foreign fixture", 50),
@@ -213,7 +210,7 @@ fn duplicates_of(keys: &[String]) -> Vec<String> {
 /// `fn` above it on a line of its own that is less indented than the line
 /// itself. `None` when the line is not inside a function, which is the case a
 /// symbol cannot name - it is reported, not guessed.
-fn enclosing_fn(src: &str, line: usize) -> Option<String> {
+pub(crate) fn enclosing_fn(src: &str, line: usize) -> Option<String> {
     let lines: Vec<&str> = src.split('\n').collect();
     let at = lines.get(line.checked_sub(1)?)?;
     let indent = at.len() - at.trim_start().len();
@@ -2433,10 +2430,23 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
     }
 }
 
+/// The lists that are gone, and what holds what they held.
+///
+/// `castwrite` counted the narrowings in the writers by `file:line`. `casts` now
+/// holds every narrowing clippy can prove can lose bits, with a reason on each,
+/// and it holds all 172 of `castwrite`'s rows - and the two that were left over
+/// were wrong: `jpeg_write.rs` `n as u16` widens a `u8`, and `shaper_gpos.rs`
+/// `value as i16` keeps the width and only changes the sign. A list with no
+/// value left is a hazard, because the next person trusts it.
+pub const RETIRED: &[(&str, &str)] = &[(
+    "castwrite",
+    "the `casts` list holds those sites, and the two rows that did not match it were \
+     false positives",
+)];
+
 pub fn check(root: &Path) -> Vec<LawResult> {
-    let (castwrite, catchall, halfmb, lzw, limits) = extract(root);
+    let (_castwrite, catchall, halfmb, lzw, limits) = extract(root);
     vec![
-        check_one("castwrite", &castwrite, &root.join("gates/laws/castwrite.txt")),
         check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
         check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
         check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
@@ -2449,6 +2459,9 @@ pub fn check(root: &Path) -> Vec<LawResult> {
 
 pub fn report(results: &[LawResult]) -> bool {
     let mut ok = true;
+    for (name, why) in RETIRED {
+        println!("xtask laws: {name} is retired: {why}");
+    }
     for r in results {
         // `new` is a list of sites the law's file does not hold, in every law
         // but one. `limits-shared` counts consts rather than sites, and its

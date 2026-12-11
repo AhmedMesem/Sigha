@@ -113,7 +113,7 @@ fn pin_verdict(count: usize, pin: usize) -> Result<(), String> {
 }
 
 /// Run the command the count is defined over, and return its stdout.
-fn capture() -> Result<String, i32> {
+pub(crate) fn capture() -> Result<String, i32> {
     let out = std::process::Command::new("cargo")
         .args([
             "clippy",

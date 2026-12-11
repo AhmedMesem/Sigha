@@ -12,11 +12,15 @@
 
 use std::process::Command;
 
-const GATES: [&str; 4] = [
+pub(crate) const GATES: [&str; 5] = [
     "laws --check",
     "matrix --check",
     "checks-wired --check",
     "warnings",
+    // 1 second when the crates are fresh and 36 when the flags changed: the
+    // clippy run replays the cached diagnostics, so the fifth gate is not the
+    // cost the fourth one is.
+    "casts",
 ];
 
 pub fn run(args: &[String]) -> i32 {
@@ -75,7 +79,7 @@ pub fn run(args: &[String]) -> i32 {
 
     if gates_only {
         println!(
-            "Gates: laws,matrix,checks-wired,warnings @ {}",
+            "Gates: laws,matrix,checks-wired,warnings,casts @ {}",
             &head[..head.len().min(7)]
         );
         return 0;
@@ -109,7 +113,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     println!(
-        "Gates: laws,matrix,checks-wired,warnings @ {}",
+        "Gates: laws,matrix,checks-wired,warnings,casts @ {}",
         &head[..head.len().min(7)]
     );
     0
