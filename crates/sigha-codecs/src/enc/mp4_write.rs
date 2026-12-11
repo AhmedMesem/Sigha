@@ -313,6 +313,14 @@ fn refuse<T>(name: &str, detail: &str) -> Result<T> {
 /// file: a box inside a file is never larger than the file, and `finish` refuses
 /// a file past `u32::MAX` before it returns. Two assembly points, one ceiling.
 fn boxed(ty: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    // The check that makes the cast below safe is at the two points where the
+    // whole file is assembled, which is a long way from here. This is the second
+    // layer: in a debug build - which is what the tests run - a write path that
+    // skipped that check fails here instead of waiting for someone to remember.
+    debug_assert!(
+        body.len() + 8 <= u32::MAX as usize,
+        "a box past u32::MAX escaped the file-size check"
+    );
     let mut v = Vec::with_capacity(body.len() + 8);
     v.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
     v.extend_from_slice(ty);
