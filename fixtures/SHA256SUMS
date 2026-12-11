@@ -1,7 +1,5 @@
 # The bytes of every fixture, so a checkout that rewrote one is caught
-# rather than measured as a different file. Regenerate with
-# `find fixtures -type f ! -name SHA256SUMS | sort | xargs sha256sum` in the
-# commit that adds or changes a fixture on purpose.
+# rather than measured as a different file.
 0f97e87b6999a17d2283e28f1f7c0d18dbbdd8cdea5cb358d1fad4b5dcf54541  fixtures/aac/chirp.aac
 5490359f24294d50746bb7c01e45af3a89c46ce17be930bfb9facda86f4166ed  fixtures/aac/chirp.aac.provenance
 8229b97c133397ca496c292e189b3b0dfd8a6db5e7f6761fe12b2593e6d4ae52  fixtures/audio/chirp.wav
@@ -101,6 +99,9 @@ c017f36e58eecdbd6c9e4aac422a30a3398f035ff29c5f713018edc14d8b1244  fixtures/fetch
 d1596e5ce3a19be004ca1882be66da33a121189bd18b62586bc8869327a61701  fixtures/font/LinLibertine-copyright.txt
 87d56d848654ed1fcf8509b771be7faf1e08422a226e63e3ee1a080f287f4d31  fixtures/font/LinLibertine_R.oracle.txt
 057bbfa1ac76133c8ae596eff0baf1fd662b2b60e830e6d45cfec5d21489eda3  fixtures/font/LinLibertine_R.otf
+ca88eb13a4af478bb1b5991276b1f3ce7df560b9b04eefc4af43d27bd4c59086  fixtures/guard/font-stream-past-the-cap.pdf
+ed0bfd984ae530cf388ff0475f9082a6a240048a09a9ef9b7b2b3dc1564a8e16  fixtures/guard/make.py
+149f1add051602d4d97700420e59284f9f412585cd1d83536197c1895abcc77a  fixtures/guard/no-filter-bad-zlib.pdf
 d6f82791beadcd790f39c5006bca72861eb2c0d5d838fc97604538222d1cad7b  fixtures/h264/cabac8x8.264
 042f0b1ce8135113ce3b25ff443c19159a2c6f7f6c3f1701cba0a4b3f0578417  fixtures/h264/cabac8x8_off.264
 132a58bce9f71a5693b4fe575ffa96126dc8352e7c5503fbf5b0ce4e2e8c09ed  fixtures/h264/cabac8x8_off.yuv
