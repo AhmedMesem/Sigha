@@ -77,7 +77,7 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
         (*b"hmtx", f.table(b"hmtx").ok_or("font: no hmtx table")?.to_vec()),
         (*b"loca", loca_bytes),
         (*b"glyf", glyf),
-        (*b"cmap", cmap_table(keep, &kept)),
+        (*b"cmap", cmap_table(&cmap_segments(keep, &kept))?),
         (*b"post", post_v3()),
     ];
     
@@ -124,7 +124,7 @@ fn components(f: &Font, gid: u16) -> Result<Vec<u16>, String> {
     Ok(out)
 }
 
-fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
+fn cmap_segments(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<(u16, u16, i32)> {
     let mut pairs: Vec<(u32, u16)> = Vec::new();
     for (gid, ch) in keep {
         let cp = *ch as u32;
@@ -146,7 +146,23 @@ fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
         }
     }
     segs.push((0xffff, 0xffff, 1));
+    segs
+}
 
+/// The most segments a cmap format 4 subtable can state. Its `length` field is a
+/// u16 covering 16 bytes of header plus 8 bytes per segment, so
+/// 16 + 8 * segments <= 65 535. `segCountX2` is a u16 too, but it only bounds the
+/// count at 32 767, which is the looser number and the one that let `n * 2`
+/// overflow: the field that states the whole size is the tighter bound.
+const MAX_CMAP_SEGMENTS: usize = (u16::MAX as usize - 16) / 8;
+
+fn cmap_table(segs: &[(u16, u16, i32)]) -> Result<Vec<u8>, String> {
+    if segs.len() > MAX_CMAP_SEGMENTS {
+        return Err(format!(
+            "font: this subset needs {} cmap segments and a format 4 subtable states its own size in a u16, which holds at most {MAX_CMAP_SEGMENTS}",
+            segs.len()
+        ));
+    }
     let n = segs.len() as u16;
     let mut sub: Vec<u8> = Vec::with_capacity(16 + n as usize * 8);
     let len = 16 + n as usize * 8;
@@ -162,18 +178,18 @@ fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
     sub.extend_from_slice(&search_range.to_be_bytes());
     sub.extend_from_slice(&entry_selector.to_be_bytes());
     sub.extend_from_slice(&(n * 2 - search_range).to_be_bytes());
-    for (_, end, _) in &segs {
+    for (_, end, _) in segs {
         sub.extend_from_slice(&end.to_be_bytes());
     }
     sub.extend_from_slice(&0u16.to_be_bytes()); 
-    for (start, _, _) in &segs {
+    for (start, _, _) in segs {
         sub.extend_from_slice(&start.to_be_bytes());
     }
-    for (_, _, delta) in &segs {
+    for (_, _, delta) in segs {
         
         sub.extend_from_slice(&((*delta & 0xffff) as u16).to_be_bytes());
     }
-    for _ in &segs {
+    for _ in segs {
         sub.extend_from_slice(&0u16.to_be_bytes()); 
     }
 
@@ -184,7 +200,7 @@ fn cmap_table(keep: &[(u16, char)], kept: &BTreeSet<u16>) -> Vec<u8> {
     out.extend_from_slice(&1u16.to_be_bytes()); 
     out.extend_from_slice(&12u32.to_be_bytes());
     out.extend_from_slice(&sub);
-    out
+    Ok(out)
 }
 
 fn post_v3() -> Vec<u8> {
@@ -244,4 +260,37 @@ fn checksum(b: &[u8]) -> u32 {
         i += 4;
     }
     sum
+}
+
+#[cfg(test)]
+mod cmap_bound_tests {
+    use super::*;
+
+    fn pairs(n: u32) -> Vec<(u16, char)> {
+        (0..n).map(|i| ((i as u16) + 1, char::from_u32(0x100 + i * 2).unwrap())).collect()
+    }
+
+    /// The bound is the `length` field, not the width of the count: format 4
+    /// states 16 + 8 * segments bytes in a u16, so 8 189 segments is the most it
+    /// can say, and 8 190 used to be written with a length field that had
+    /// wrapped (`left: 1, right: 65556`) and `segCountX2` that had overflowed.
+    #[test]
+    fn a_cmap_of_more_segments_than_the_format_can_state_is_refused() {
+        let keep = pairs(8190);
+        let kept: BTreeSet<u16> = keep.iter().map(|(gid, _)| *gid).collect();
+        let err = cmap_table(&cmap_segments(&keep, &kept)).expect_err("8 190 segments do not fit the format's u16 length");
+        assert!(err.contains("8189"), "the refusal has to name the bound it holds to: {err}");
+    }
+
+    #[test]
+    fn a_cmap_at_the_bound_states_its_own_size() {
+        let keep = pairs(8188);
+        let kept: BTreeSet<u16> = keep.iter().map(|(gid, _)| *gid).collect();
+        let segs = cmap_segments(&keep, &kept);
+        assert_eq!(segs.len(), 8189, "the terminator is a segment too, so 8 188 pairs make 8 189");
+        let table = cmap_table(&segs).expect("8 189 segments are the most the format can state");
+        let stated = u16::from_be_bytes([table[14], table[15]]) as usize;
+        assert_eq!(stated, 16 + segs.len() * 8, "the length field states the subtable: header plus 8 bytes a segment");
+        assert_eq!(stated, table.len() - 12, "and the subtable is the table without the 12 bytes that name it");
+    }
 }
