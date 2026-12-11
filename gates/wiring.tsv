@@ -1,0 +1,10 @@
+# The checks `xtask` has and no workflow runs, one line each, with the reason.
+#
+# name<TAB>reason
+#
+# A check that is wired needs no row. A row here whose check a workflow now runs
+# fails, so this list cannot outlive the reason it was written for.
+#
+# Measured on 4432c76.
+perf	the baselines are per-machine, and a CI runner is not the machine they were measured on
+ra-baseline	the baseline is a capture from a local rust-analyzer run, and no runner produces one
