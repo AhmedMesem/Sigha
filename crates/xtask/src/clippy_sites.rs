@@ -212,11 +212,23 @@ struct DocCount {
     reason: &'static str,
 }
 
+
 /// Recognize only an explicit `clippy count ... currently N` statement. ISO
 /// dates are removed before parsing so a year can never be mistaken for the
 /// value. Any other clippy-bearing line gets an explicit not-a-count result,
 /// except a count-like statement in an unrecognized form, which is an error.
 fn parse_doc_count(line: &str) -> Result<DocCount, String> {
+    // A table row is data, not a claim. `.github/LANES.md` has rows like
+    // `| 2026-12-11 | clippy | crates/xtask/src/gates.rs ... |` where the word
+    // clippy is a lane name and the digits are a path; reading that as "a count
+    // that does not use the explicit form" failed the whole scan on a line that
+    // says nothing about a number of sites.
+    if line.trim_start().starts_with('|') {
+        return Ok(DocCount {
+            value: None,
+            reason: "a table row is data, not a claim",
+        });
+    }
     let lower = line.to_ascii_lowercase();
     if !lower.contains("clippy") {
         return Ok(DocCount {
