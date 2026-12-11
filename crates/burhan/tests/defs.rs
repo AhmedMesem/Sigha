@@ -152,21 +152,24 @@ fn a_name_used_wrongly_is_refused() {
 
 /// Nothing was added to the trusted base to make definitions work.
 ///
-/// The count is 17, not 15: `z_intro` and `z_elim` are the integer lane's two
-/// rules, not this one's. The claim this test makes is that *definitions* add
-/// nothing, so the number moves with the tree and the two rules that moved it
-/// are named here rather than absorbed into a number.
+/// The count is 19, not 15: `z_intro` and `z_elim` are the integer lane's two
+/// rules and `imp_intro` and `imp_elim` are the implication lane's two, none of
+/// them this lane's. The claim this test makes is that *definitions* add
+/// nothing, so the number moves with the tree and the rules that moved it are
+/// named here rather than absorbed into a number.
 #[test]
 fn the_trusted_base_does_not_grow() {
     assert_eq!(
         peano::TRUSTED.len(),
-        17,
+        19,
         "the trusted list changed; say which lane moved it and why the new rule cannot be derived"
     );
     assert!(
         peano::TRUSTED.iter().any(|t| t.starts_with("z_intro:"))
-            && peano::TRUSTED.iter().any(|t| t.starts_with("z_elim:")),
-        "the two integer rules are the only additions this tree carries"
+            && peano::TRUSTED.iter().any(|t| t.starts_with("z_elim:"))
+            && peano::TRUSTED.iter().any(|t| t.starts_with("imp_intro:"))
+            && peano::TRUSTED.iter().any(|t| t.starts_with("imp_elim:")),
+        "the two integer rules and the two implication rules are the only additions this tree carries"
     );
     assert!(
         !peano::TRUSTED.iter().any(|t| t.contains("def") || t.contains("unfold")),

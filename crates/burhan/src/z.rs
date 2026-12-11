@@ -8,8 +8,11 @@
 //! What is here: reflexivity, symmetry, and addition of two integers. What is
 //! not: transitivity, and therefore any composition of two integer equalities.
 //! `x + d = y + d  |-  x = y` is cancellation, and cancellation is an induction
-//! whose statement is an implication, which the kernel cannot state yet. So the
-//! rung proves one integer identity at a time and cannot chain them.
+//! whose statement is an implication. The kernel can state one now
+//! (`Prop::Imp`, `imp_intro`, `imp_elim`) and `peano::add_cancel` proves it, so
+//! `z_trans` is a proof this module is one lemma away from rather than a
+//! statement the kernel cannot make. Until that lemma lands the rung proves one
+//! integer identity at a time.
 
 use crate::kernel::{add_congr, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
 use crate::peano;

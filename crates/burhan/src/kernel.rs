@@ -50,6 +50,15 @@ pub enum Prop {
     /// equation between naturals that makes them the same integer, and `z_elim`
     /// hands that equation back.
     ZEq(Expr, Expr, Expr, Expr),
+    /// `Imp(p, q)`: `p` implies `q`.
+    ///
+    /// The arrow is a proposition, not a side context. `induction` substitutes
+    /// into the statement it inducts over, so a statement with a hypothesis
+    /// inside it has to be a `Prop` or the rule cannot quantify over it.
+    /// `imp_intro` and `imp_elim` are its two directions, and neither invents
+    /// anything: the hypothesis discharged is one the premise carries, and the
+    /// antecedent applied to is the one the arrow names.
+    Imp(Box<Prop>, Box<Prop>),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -96,6 +105,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| names_definition(e)),
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| names_definition(v)),
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| names_definition(e)),
+        Prop::Imp(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::All(_, body) => names_definition_in(body),
     }
 }
@@ -273,6 +283,39 @@ pub fn z_elim(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `q` under the hypothesis `p`  |-  `p -> q`, and `p` is no longer a
+/// hypothesis of the result.
+///
+/// The hypothesis has to be one the premise carries: discharging a proposition
+/// nothing assumed would give `p -> q` for any `p` at all, which is the arrow
+/// equivalent of a witness the rule invents.
+pub fn imp_intro(p: &Prop, t: &Thm) -> Result<Thm, Error> {
+    if !t.hyps.contains(p) {
+        return Err(Error::Mismatch(
+            "imp_intro: the premise does not carry the hypothesis it discharges",
+        ));
+    }
+    let hyps = t.hyps.iter().filter(|h| *h != p).cloned().collect();
+    mk(hyps, Prop::Imp(Box::new(p.clone()), Box::new(t.concl.clone())))
+}
+
+/// `p -> q` and a proof of `p`  |-  `q`.
+///
+/// The proof has to be of the proposition the arrow names: an arrow is applied
+/// to its antecedent, not to whatever theorem is nearest.
+pub fn imp_elim(t: &Thm, s: &Thm) -> Result<Thm, Error> {
+    let (p, q) = match &t.concl {
+        Prop::Imp(p, q) => (p, q),
+        _ => return Err(Error::Shape("imp_elim needs an implication")),
+    };
+    if s.concl != **p {
+        return Err(Error::Mismatch(
+            "imp_elim: the antecedent is not the proposition proved",
+        ));
+    }
+    mk(merge(&t.hyps, &s.hyps), (**q).clone())
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -352,6 +395,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| mentions_expr(e, name)),
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| mentions_expr(v, name)),
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| mentions_expr(e, name)),
+        Prop::Imp(p, q) => mentions(p, name) || mentions(q, name),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -414,6 +458,10 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             subst_expr(b, name, with),
             subst_expr(c, name, with),
             subst_expr(d, name, with),
+        )),
+        Prop::Imp(p, q) => Ok(Prop::Imp(
+            Box::new(subst(p, name, with)?),
+            Box::new(subst(q, name, with)?),
         )),
         Prop::All(x, body) => {
             if x == name {
