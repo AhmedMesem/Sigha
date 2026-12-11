@@ -903,3 +903,27 @@ fn integer_addition_does_not_depend_on_the_order() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
 }
+
+/// Adding three integers does not depend on how the sum is bracketed: the two
+/// bracketings are the same integer when both sides of the equation `z_intro`
+/// asks for are the same natural number.
+#[test]
+fn integer_addition_does_not_depend_on_the_bracketing() {
+    use burhan::kernel::*;
+    let (a, b, c, d, e, f) = (
+        Expr::var("a"), Expr::var("b"), Expr::var("c"),
+        Expr::var("d"), Expr::var("e"), Expr::var("f"),
+    );
+    let t = burhan::z::z_add_assoc(&a, &b, &c, &d, &e, &f).expect("the kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::ZEq(
+            (a.clone() + c.clone()) + e.clone(),
+            (b.clone() + d.clone()) + f.clone(),
+            a.clone() + (c.clone() + e.clone()),
+            b.clone() + (d.clone() + f.clone())
+        ),
+        "the claim is: ((a+c)+e, (b+d)+f) and (a+(c+e), b+(d+f)) are one integer"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+}

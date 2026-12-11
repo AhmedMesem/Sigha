@@ -56,6 +56,42 @@ pub fn z_add_comm(a: &Expr, b: &Expr, c: &Expr, d: &Expr) -> Result<Thm, Error> 
     z_intro(&ac, &bd, &(c.clone() + a.clone()), &(d.clone() + b.clone()), &eq)
 }
 
+/// `ZEq((a+c)+e, (b+d)+f, a+(c+e), b+(d+f))`: adding three integers does not
+/// depend on how the sum is bracketed.
+///
+/// The two bracketings are the same integer because both sides of `z_intro`'s
+/// equation are the same natural number: `(a+c)+e` and `a+(c+e)` are equal by
+/// associativity, and so are `(b+d)+f` and `b+(d+f)`. The chain carries the left
+/// side up to `a + (c + (e + ...))`, where the only thing left to do is `+`'s
+/// own associativity on each coordinate.
+pub fn z_add_assoc(a: &Expr, b: &Expr, c: &Expr, d: &Expr, e: &Expr, f: &Expr) -> Result<Thm, Error> {
+    let (ac, bd) = (a.clone() + c.clone(), b.clone() + d.clone());
+    let (ace, bdf) = (ac.clone() + e.clone(), bd.clone() + f.clone());
+    let (c_e, d_f) = (c.clone() + e.clone(), d.clone() + f.clone());
+    let (b_df, bd_f) = (b.clone() + d_f.clone(), bd.clone() + f.clone());
+    let inner = e.clone() + b_df.clone(); // e + (b + (d + f))
+    let steps = [
+        // ((a+c)+e) + (b+(d+f)) = (a+c) + (e + (b+(d+f)))
+        peano::add_assoc_at(&ac, e, &b_df)?,
+        // (a+c) + (...) = a + (c + (...))
+        peano::add_assoc_at(a, &c.clone(), &inner)?,
+        // inside: e + (b+(d+f)) = e + ((b+d)+f)
+        add_congr(
+            &refl(a)?,
+            &add_congr(
+                &refl(&c.clone())?,
+                &add_congr(&refl(&e.clone())?, &sym(&peano::add_assoc_at(&b.clone(), &d.clone(), &f.clone())?)?)?,
+            )?,
+        )?,
+        // a + (c + (e + Y)) = a + ((c+e) + Y)
+        add_congr(&refl(a)?, &sym(&peano::add_assoc_at(&c.clone(), &e.clone(), &bd_f)?)?)?,
+        // a + ((c+e) + Y) = (a+(c+e)) + Y
+        sym(&peano::add_assoc_at(a, &c_e, &bd_f)?)?,
+    ];
+    let eq = peano::chain(&steps)?;
+    z_intro(&ace, &bdf, &(a.clone() + c_e), &(b.clone() + d_f), &eq)
+}
+
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give
 /// `ZEq(a + e, b + f, c + g, d + h)`: the sum of two differences is the
 /// difference of the sums.
