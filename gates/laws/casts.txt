@@ -698,60 +698,6 @@ crates/sigha-codecs/src/media/video/color.rs::yuv_pixel | [rr as u8, gg as u8, b
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o + 1] = gg as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o + 2] = bb as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o] = rr as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_i.rs::count | coeff.iter().filter(|c| **c != 0).count() as u32	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_i.rs::parse_mb | let rem = rem as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_init.rs::init_contexts | super::cabac::Ctx::new((63 - pre) as u8, 0)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_init.rs::init_contexts | super::cabac::Ctx::new((pre - 64) as u8, 1)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_p.rs::intra4x4_modes | let rem = ((b2 << 2) | (b1 << 1) | b0) as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_res.rs::bypass | self.bins.push(Bin { bypass: true, state: 0, mps: 0, range: r1 as u16, offset: o1 as u16 });	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_res.rs::decision | offset: offset as u16,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_res.rs::decision | range: range as u16,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_res.rs::residual_block | let idx = (CBF_OFF + CBF_CAT[cat] + cbf_inc) as i32 + if cat == CAT_LUMA_AC { d } else { 0 };	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cabac_res.rs::residual_block | let iu = i as usize;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cavlc.rs::level | Ok(level_code as i32)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cavlc.rs::level_from_code | ((level_code + 2) / 2) as i32	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cavlc.rs::level_from_code | (-(level_code + 1) / 2) as i32	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/cavlc.rs::residual_block | out.coeffs[coeff_num as usize] = levels[i];	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::inter_residuals_cavlc | counts.set(0, ax, ay, decoded.total_coeff as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::inter_residuals_cavlc | counts.set(plane, ax, ay, ac.total_coeff as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::place_inter | (cx + ox) as i32,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::place_inter | (cy + oy) as i32,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::place_inter | (px + cell.x * 4) as i32,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/inter_recon.rs::place_inter | (py + cell.y * 4) as i32,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | (sum + size as i32 / 2) / size as i32 x2	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | (sum + size as i32) / (2 * size as i32)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | h += w * (p_top((half + i) as i32) - p_top((half as i32 - 2) - i as i32));	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | let centre = half as i32 - 1;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | let size_i = size as i32;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | let w = (i + 1) as i32;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/intra.rs::predict_block | v += w * (p_left((half + i) as i32) - p_left((half as i32 - 2) - i as i32));	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/mb.rs::cbp_code | table.iter().position(|&v| v as u32 == cbp).map(|i| i as u32)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/mb.rs::parse_p | sub_types.push(st as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/motion.rs::chroma_block | for x in 0..w as i32 { x2	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/motion.rs::chroma_block | for y in 0..h as i32 { x2	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/motion.rs::luma_block | for x in 0..w as i32 {	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/motion.rs::luma_block | for y in 0..h as i32 {	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/nal.rs::se | Ok(if k % 2 == 1 { ((k + 1) / 2) as i32 } else { (-(k / 2)) as i32 })	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/nal.rs::ue | Ok(((1u64 << zeros) - 1 + rest as u64) as u32)	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::copy_prediction | let mut block = motion::chroma_block(reference, plane, cx as i32, cy as i32, 8, 8, mv);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::copy_prediction | let mut luma = motion::luma_block(reference, px as i32, py as i32, 16, 16, mv);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::decode_picture | None => i as i8,	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::decode_picture | Some(pic) => refs	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::decode_picture | record_ref[k] = *r as i8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::neighbours_at | let a = cell_at(grid, x as i32 - 1, y as i32, w4, h4);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::neighbours_at | let b = cell_at(grid, x as i32, y as i32 - 1, w4, h4);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::neighbours_at | let c = cell_at(grid, x as i32 + across as i32, y as i32 - 1, w4, h4);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::neighbours_at | let d = cell_at(grid, x as i32 - 1, y as i32 - 1, w4, h4);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/p_slice.rs::reference_list | while (entries.len() as u32) < active {	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/reconstruct.rs::parse_residuals_cavlc | counts.set(0, ax, ay, ac.total_coeff as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/reconstruct.rs::parse_residuals_cavlc | counts.set(0, ax, ay, decoded.total_coeff as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/reconstruct.rs::parse_residuals_cavlc | counts.set(plane, ax, ay, ac.total_coeff as u8);	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/reconstruct.rs::set | self.grid[y * self.w4 + x] = mode as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/sps.rs::parse | let aspect_ratio_idc = r.u(8)? as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/sps.rs::parse | let constraint_flags = r.u(8)? as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/sps.rs::parse | let level_idc = r.u(8)? as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/sps.rs::parse | let profile_idc = r.u(8)? as u8;	legacy: not examined
-crates/sigha-codecs/src/media/video/h264/sps.rs::parse | matrix_coefficients = Some(r.u(8)? as u8);	legacy: not examined
 crates/sigha-codecs/src/media/video/hevc/cabac.rs::init_contexts | ctx[base + i] = Ctx { state: state as u8, mps: mps as u8 };	legacy: not examined
 crates/sigha-codecs/src/media/video/hevc/ctu.rs::add_residual | let v = (pred[y * n + x] + res[y * n + x]).clamp(0, max) as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/hevc/ctu.rs::decode_coding_unit | self.intra_mode[c] = mode as u8;	legacy: not examined
@@ -869,6 +815,7 @@ crates/sigha-codecs/src/ocr/vlimg.rs::smart_resize | (w_bar as usize, h_bar as u
 crates/sigha-codecs/src/ocr/vlimg.rs::smart_resize | let ceil_by = |x: f64| (x / align as f64).ceil() as i64 * align;	legacy: not examined
 crates/sigha-codecs/src/ocr/vlimg.rs::smart_resize | let floor_by = |x: f64| (x / align as f64).floor() as i64 * align;	legacy: not examined
 crates/sigha-codecs/tests/decode_reference.rs::ints | audio::BlockSamples::Float(v) => v.iter().map(|&x| (x * 32768.0).round() as i32).collect(),	legacy: not examined
+crates/sigha-codecs/tests/h264_sps_bounds.rs::rbsp | bits_out.push((coded >> (width - 1)) as u8 & 1);	limit: width is the field width the writer just took from the same stream, at most 8, so the shifted value is 0 or 1 and fits a u8
 crates/sigha-codecs/tests/ocr_model_units.rs::from_gguf_reads_a_q8_0_block_as_its_scale_and_thirty_two_signed_bytes | let qs: Vec<i8> = (0..32).map(|i| (i as i8) - 16).collect();	legacy: not examined
 crates/sigha-codecs/tests/ocr_model_units.rs::rmsnorm_carries_the_elements_past_the_last_full_chunk | let want = (xi as f64 * scale) as f32;	legacy: not examined
 crates/sigha-codecs/tests/ocr_model_units.rs::rmsnorm_scales_a_block_that_is_exactly_one_chunk | let want = (xi as f64 * scale) as f32;	legacy: not examined
