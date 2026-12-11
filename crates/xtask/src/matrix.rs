@@ -58,12 +58,13 @@ const FLOOR_PROVED: usize = 23;
 const REASONS: [&str; 5] = ["rule", "structural", "instance", "applied", "pending"];
 
 /// The reasons a test is not evidence for a cell.
-const TEST_REASONS: [&str; 6] = [
+const TEST_REASONS: [&str; 7] = [
     "rule",
     "structural",
     "kernel",
     "applied",
     "incidental",
+    "report",
     "pending",
 ];
 
