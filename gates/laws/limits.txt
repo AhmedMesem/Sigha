@@ -220,6 +220,7 @@ crates/sigha-codecs/src/media/video/hevc/slice.rs|cmp|if len > 1024 {	none: unre
 crates/sigha-codecs/src/media/video/hevc/sps.rs|assert|debug_assert!(reference.num_positive <= reference.delta_s1.len());	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if num > 1024 {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if self.log2_ctb_size < 4 || self.log2_ctb_size > 6 {	none: unrecorded
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if s.log2_min_pcm_cb_size > s.log2_ctb_size {	none: unrecorded
 crates/sigha-codecs/src/media/video/mpeg4_decode.rs|cmp|if x >= m { x - (1i32 << bits) } else { x }	none: unrecorded
 crates/sigha-codecs/src/media/video/mpeg4_decode.rs|cmp|let level = if raw >= 0x800 { raw - 0x1000 } else { raw };	none: unrecorded
 crates/sigha-codecs/src/media/video/source.rs|cmp|if needed > MAX_DECODED_BYTES {	none: unrecorded
