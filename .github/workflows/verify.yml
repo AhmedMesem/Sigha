@@ -117,13 +117,13 @@ jobs:
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
 
-      # There is no gate any more: nothing has to pass before a push, and this job
-      # is the only automatic barrier. The suite runs here once, with nextest, and
-      # the doctests nextest does not run after it. The checks the gate used to
-      # aggregate run below, each as its own command with its own verdict, so a red
-      # one fails this job the way it failed the gate.
-      - name: the workspace suite, one test per process
-        run: cargo nextest run --workspace --offline
+      # The suite is not in this job any more: it runs in the `suite` job below,
+      # five shards across five runners. On 11 December this job's suite step was
+      # 123 s, of which 40.6 s was compiling and linking 192 test binaries before
+      # nextest ran its first test, and sharding is the only lever that divides the
+      # rest. What stays here is everything else the gate used to aggregate, each as
+      # its own command with its own verdict, so a red one fails this job the way it
+      # failed the gate.
 
       # nextest does not run doctests. Seventeen crates in this workspace compile and
       # link a doctest binary and all seventeen hold zero doctests today, so this step
@@ -208,13 +208,54 @@ jobs:
           {
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
-            echo "- ran: the workspace suite once, with cargo nextest (one test per process) and the doctests nextest does not run (cargo test --doc). The suite is not run a second time: on 10 December a duplicate step took 197 s of a 585 s job and proved nothing the first run had not."
+            echo "- ran: the doctests nextest does not run (cargo test --doc). The workspace suite is not here: it runs in the suite job, five shards, and this job does not run it a second time."
             echo "- ran: the checks the gate used to aggregate, one command each (laws --check, mutate --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
             echo "- skipped: the Vulkan rows, because a hosted runner has no DRM device and no Vulkan driver that llvmpipe is pinned to here"
             echo "- not covered: anything about Windows or macOS"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The suite, five ways. `--partition hash:m/5` is deterministic per test name, so
+  # adding or removing a test never moves another one to a different shard, and no
+  # test can be left out: nextest puts every test in exactly one bucket. Each shard
+  # still compiles the whole workspace before it runs its fifth - that compile is
+  # this shape's floor, and it is the next thing to attack if a shard lands over the
+  # target, not another shard.
+  suite:
+    name: suite (shard ${{ matrix.shard }} of 5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: the workspace suite, shard ${{ matrix.shard }} of 5
+        run: cargo nextest run --workspace --offline --partition hash:${{ matrix.shard }}/5
+
+      - name: what this shard proved
+        if: always()
+        run: |
+          {
+            echo "### suite shard ${{ matrix.shard }} of 5"
+            echo "- ran: the tests nextest's hash partition puts in this shard, one test per process"
+            echo "- the other four fifths run in their own jobs; every test in the workspace lands in exactly one of the five"
           } >> "$GITHUB_STEP_SUMMARY"
 
   windows:
