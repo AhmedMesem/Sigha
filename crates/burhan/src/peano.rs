@@ -577,6 +577,22 @@ pub fn report() -> Result<String, Error> {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
     }
+    let integers = crate::z::derived()?;
+    out.push_str(&format!("derived about integers ({}):\n", integers.len()));
+    for (name, t) in &integers {
+        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        if !t.hyps().is_empty() {
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
+        }
+    }
+    let powers = crate::pow::derived()?;
+    out.push_str(&format!("derived about powers ({}):\n", powers.len()));
+    for (name, t) in &powers {
+        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        if !t.hyps().is_empty() {
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
+        }
+    }
     let total = crate::total::derived()?;
     out.push_str(&format!("derived about totality ({}):\n", total.len()));
     for (name, t) in &total {

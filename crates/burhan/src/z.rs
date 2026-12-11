@@ -14,7 +14,7 @@
 //! `(a + f) + d` and `(e + b) + d` out of the two premises, and cancellation
 //! drops the `d`.
 
-use crate::kernel::{add_congr, imp_elim, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
+use crate::kernel::{add_congr, assume, imp_elim, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
 use crate::peano;
 
 /// The four terms of an integer equality.
@@ -99,4 +99,33 @@ pub fn z_trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     let cancel = peano::add_cancel_at(&(a.clone() + f.clone()), &(e.clone() + b.clone()), &d)?;
     let eq = imp_elim(&cancel, &with_d)?; // a + f = e + b
     z_intro(&a, &b, &e, &f, &eq)
+}
+
+/// The theorems about integers, in the order a reader wants them.
+///
+/// Every one of these takes a theorem and gives one back, so none of them has a
+/// statement of its own. That is why they were in the tree and in no report
+/// until the coverage gate looked for them: the gate could only see theorems
+/// with no arguments, and a theorem that is a step in another proof has
+/// arguments by construction. The instances below are the closed shape of each
+/// one - the variables it is stated at, and the premises it needs assumed - so
+/// the report rebuilds them like everything else.
+pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
+    let (a, b, c, d) = (
+        Expr::var("a"),
+        Expr::var("b"),
+        Expr::var("c"),
+        Expr::var("d"),
+    );
+    let (e, f) = (Expr::var("e"), Expr::var("f"));
+    let (g, h) = (Expr::var("g"), Expr::var("h"));
+    let first = assume(Prop::ZEq(a.clone(), b.clone(), c.clone(), d.clone()))?;
+    let second = assume(Prop::ZEq(c.clone(), d.clone(), e.clone(), f.clone()))?;
+    let other = assume(Prop::ZEq(e.clone(), f.clone(), g.clone(), h.clone()))?;
+    Ok(vec![
+        ("z_refl", z_refl(&a, &b)?),
+        ("z_sym", z_sym(&first)?),
+        ("z_add_congr", z_add_congr(&first, &other)?),
+        ("z_trans", z_trans(&first, &second)?),
+    ])
 }
