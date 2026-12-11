@@ -406,8 +406,22 @@ impl Sps {
             return err(format!("hevc: log2_diff_max_min_luma_coding_block_size {diff} is past 3"));
         }
         s.log2_ctb_size = s.log2_min_cb_size + diff;
+        // 2..=5 for the minimum and at most 6 for the maximum, which is the
+        // CTB size. Both are used as shift widths (`1usize << log2_size` in
+        // residual.rs), so an unbounded value is a shift overflow, not just a
+        // wrong size.
         s.log2_min_tb_size = b.ue()? + 2;
-        s.log2_max_tb_size = s.log2_min_tb_size + b.ue()?;
+        if !(2..=5).contains(&s.log2_min_tb_size) {
+            return err(format!(
+                "hevc: log2_min_tb_size {} is outside the 2..=5 the spec allows",
+                s.log2_min_tb_size
+            ));
+        }
+        let tb_diff = b.ue()?;
+        if tb_diff > 3 {
+            return err(format!("hevc: log2_diff_max_min_transform_block_size {tb_diff} is past 3"));
+        }
+        s.log2_max_tb_size = s.log2_min_tb_size + tb_diff;
         s.max_transform_hierarchy_depth_inter = b.ue()?;
         s.max_transform_hierarchy_depth_intra = b.ue()?;
         s.scaling_list_enabled = b.flag()?;
@@ -422,7 +436,17 @@ impl Sps {
             s.pcm_sample_bit_depth_luma = b.u(4)? + 1;
             s.pcm_sample_bit_depth_chroma = b.u(4)? + 1;
             s.log2_min_pcm_cb_size = b.ue()? + 3;
-            s.log2_max_pcm_cb_size = s.log2_min_pcm_cb_size + b.ue()?;
+            if s.log2_min_pcm_cb_size > s.log2_ctb_size {
+                return err(format!(
+                    "hevc: log2_min_pcm_cb_size {} is larger than the CTB",
+                    s.log2_min_pcm_cb_size
+                ));
+            }
+            let pcm_diff = b.ue()?;
+            if pcm_diff > 3 {
+                return err(format!("hevc: log2_diff_max_min_pcm_coding_block_size {pcm_diff} is past 3"));
+            }
+            s.log2_max_pcm_cb_size = s.log2_min_pcm_cb_size + pcm_diff;
             s.pcm_loop_filter_disabled = b.flag()?;
         }
         s.num_short_term_ref_pic_sets = b.ue()? as usize;
