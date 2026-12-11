@@ -89,17 +89,23 @@ fn level(
     if level_prefix >= 16 {
         level_code += (1i64 << (level_prefix - 3)) - 4096;
     }
-    Ok(level_code as i32)
+    i32::try_from(level_code)
+        .map_err(|_| crate::media::util::MediaError(format!("h264: coefficient level {level_code} does not fit i32")))
 }
 
 const MAX_COEFF_LEVEL: u32 = 1 << 15;
 
-fn level_from_code(level_code: i64) -> i32 {
-    if level_code % 2 == 0 {
-        ((level_code + 2) / 2) as i32
+fn level_from_code(level_code: i64) -> Result<i32> {
+    // The range check on the result happens after this returns, so the value has
+    // to survive the conversion first: a truncated level would pass a comparison
+    // against MAX_COEFF_LEVEL and then be written into the block.
+    let v = if level_code % 2 == 0 {
+        (level_code + 2) / 2
     } else {
-        (-(level_code + 1) / 2) as i32
-    }
+        -(level_code + 1) / 2
+    };
+    i32::try_from(v)
+        .map_err(|_| crate::media::util::MediaError(format!("h264: coefficient level {v} does not fit i32")))
 }
 
 pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Residual> {
@@ -136,7 +142,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         if i == trailing_ones && trailing_ones < 3 {
             level_code += 2;
         }
-        *c = level_from_code(level_code);
+        *c = level_from_code(level_code)?;
         
         if c.unsigned_abs() > MAX_COEFF_LEVEL {
             return err(format!(
@@ -227,7 +233,10 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         if coeff_num < 0 || coeff_num >= max_num_coeff as i64 {
             return err("h264: coefficient landed outside the block");
         }
-        out.coeffs[coeff_num as usize] = levels[i];
+        // The bounds check two lines above keeps this in 0..max_num_coeff.
+        let at = usize::try_from(coeff_num)
+            .expect("coeff_num was checked to be inside the block");
+        out.coeffs[at] = levels[i];
     }
     Ok(out)
 }
