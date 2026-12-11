@@ -449,7 +449,7 @@ fn the_mpegts_length_the_kernel_proves_is_the_one_the_writer_writes() {
 /// drive four gigabytes through the writer, so the guard is bound by the source
 /// text and the boundary behaviour of the `min`, not by a run of the writer.
 #[test]
-fn the_mp4_durations_the_kernel_proves_are_the_ones_the_writer_clamps() {
+fn the_mp4_field_the_kernel_proves_is_exact_at_its_bound() {
     let (pre, t) = prove_u32_field_is_exact().expect("kernel accepts every step");
     assert_eq!(
         pre,
@@ -466,17 +466,21 @@ fn the_mp4_durations_the_kernel_proves_are_the_ones_the_writer_clamps() {
         )
     );
 
-    let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../crates/sigha-codecs/src/enc/mp4_write.rs"),
-    )
-    .expect("the mp4 writer's source");
-    let clamped = src.matches(".min(u32::MAX as u64) as u32").count();
-    assert_eq!(clamped, 5, "the writer clamps five fields, found {clamped}");
-
+    // This test used to count `.min(u32::MAX as u64) as u32` in the writer's
+    // source and assert five of them. That is a test of a string in another file:
+    // when the writer stopped clamping and started refusing, the count fell to one
+    // and this test failed while the writer had got better. The behaviour it was
+    // reaching for is proved where the behaviour is: mp4_write.rs carries
+    // `a_track_duration_past_the_field_is_refused_not_clamped`, which drives the
+    // builder and asserts the refusal and the control.
+    //
+    // What is left here is the arithmetic the kernel proves, which is what this
+    // file is for.
     let bound = u64::from(u32::MAX);
     assert_eq!(field_value(bound, 32), bound);
-    assert_eq!((bound + 5).min(bound) as u32, u32::MAX);
+    // Past the bound the field wraps - 4_294_967_301 as a 32-bit field is 4 -
+    // which is exactly why the writer refuses instead of writing the number.
+    assert_eq!(field_value(bound + 5, 32), 4);
 }
 
 /// The third guard shape: `mvhd_box` does not clamp and does not refuse, it moves

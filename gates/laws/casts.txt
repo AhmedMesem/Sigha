@@ -15,7 +15,6 @@ crates/burhan/tests/proofs.rs::accepts_the_true_bound_and_binds_to_the_real_func
 crates/burhan/tests/proofs.rs::the_byte_count_the_kernel_proves_is_the_one_the_tree_calls | hs.push(((s >> 32) as u32, s as u32));	legacy: not examined
 crates/burhan/tests/proofs.rs::the_gif_side_the_kernel_proves_is_the_one_the_writer_writes | assert_eq!(u64::from(65_536u64 as u16), 0);	legacy: not examined
 crates/burhan/tests/proofs.rs::the_gif_side_the_kernel_proves_is_the_one_the_writer_writes | assert_eq!(u64::from(w as u16), gif_side_field(w), "w = {w}");	legacy: not examined
-crates/burhan/tests/proofs.rs::the_mp4_durations_the_kernel_proves_are_the_ones_the_writer_clamps | assert_eq!((bound + 5).min(bound) as u32, u32::MAX);	legacy: not examined
 crates/burhan/tests/proofs.rs::the_mp4_side_the_kernel_proves_is_the_one_the_writer_writes | assert_eq!(u64::from(w as u16), mp4_side_field(w), "w = {w}");	legacy: not examined
 crates/burhan/tests/proofs.rs::the_mpegts_length_the_kernel_proves_is_the_one_the_writer_writes | assert_eq!(u64::from(w as u16), field_value(w, 16), "w = {w}");	legacy: not examined
 crates/burhan/tests/proofs.rs::the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls | hs.push(((s >> 32) as u32, s as u32));	legacy: not examined
