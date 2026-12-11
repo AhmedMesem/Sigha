@@ -48,7 +48,6 @@ crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_SHARED: usize = 1_000_000
 crates/sigha-inflate/src/enc.rs|cmp|fixed|if dist <= MAX_DISTANCE {	none: no test drives it
 crates/sigha-inflate/src/enc.rs|const|-|const MAX_DISTANCE: usize = 32768;	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_accessor|.filter(|c| *c <= MAX_ZERO_ACCESSOR_ELEMS)	none: no test drives it
-crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if depth > 256 {	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.positions.len().saturating_add(count) > MAX_INSTANCED_VERTICES {	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED_TRIANGLES {	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if primitive_instances > MAX_PRIMITIVE_INSTANCES {	none: no test drives it
