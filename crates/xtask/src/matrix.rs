@@ -20,13 +20,16 @@
 //!
 //! Every failure names the cell, not a line: a line moves, a cell does not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const CELLS: &str = "gates/matrix/burhan.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
+const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
+const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
 const PAGE: &str = "docs/burhan-matrix.md";
+const STATEMENTS: &str = "gates/matrix/burhan-statements.tsv";
 
 /// The columns, in the order the page prints them. A column the data has and
 /// this list does not is a column nobody decided where to put.
@@ -48,13 +51,28 @@ const COLUMNS: [&str; 11] = [
 /// pin: cells may be added, and a cell may change state, but the two counts
 /// below cannot go down without someone changing this line on purpose.
 const FLOOR_CELLS: usize = 66;
-const FLOOR_PROVED: usize = 22;
+const FLOOR_PROVED: usize = 23;
 
 /// The reasons a theorem is not a cell. A reason outside this list is a word
 /// nobody defined, and the row is refused rather than counted.
 const REASONS: [&str; 5] = ["rule", "structural", "instance", "applied", "pending"];
 
+/// The reasons a test is not evidence for a cell.
+const TEST_REASONS: [&str; 6] = [
+    "rule",
+    "structural",
+    "kernel",
+    "applied",
+    "incidental",
+    "pending",
+];
+
 const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "undefined"];
+
+/// The three category errors a cell can be. An `undefined` cell that does not
+/// say which one it is has not been read, and a cell that is not `undefined`
+/// cannot be any of them.
+const SHAPES: [&str; 3] = ["order", "operation", "second-operation"];
 
 struct Cell {
     row: String,
@@ -63,6 +81,7 @@ struct Cell {
     evidence: String,
     risk: String,
     note: String,
+    shape: String,
 }
 
 impl Cell {
@@ -82,12 +101,30 @@ fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
             continue;
         }
         let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 6 {
+        if f.len() != 7 {
             return Err(format!(
-                "{}:{}: a cell has six columns (row, column, state, evidence, risk, note); this line has {}",
+                "{}:{}: a cell has seven columns (row, column, state, evidence, risk, note, shape); this line has {}",
                 path.display(),
                 n + 1,
                 f.len()
+            ));
+        }
+        if f[2] == "undefined" && !SHAPES.contains(&f[6]) {
+            return Err(format!(
+                "{}:{}: an `undefined` cell says which category error it is ({}); this one says `{}`",
+                path.display(),
+                n + 1,
+                SHAPES.join(", "),
+                f[6]
+            ));
+        }
+        if f[2] != "undefined" && f[6] != "-" {
+            return Err(format!(
+                "{}:{}: `{}` carries the shape `{}`, and only an `undefined` cell has one",
+                path.display(),
+                n + 1,
+                f[2],
+                f[6]
             ));
         }
         if !STATES.contains(&f[2]) {
@@ -106,6 +143,7 @@ fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
             evidence: f[3].to_string(),
             risk: f[4].to_string(),
             note: f[5].to_string(),
+            shape: f[6].to_string(),
         });
     }
     if out.is_empty() {
@@ -144,6 +182,371 @@ fn read_unclaimed(path: &Path) -> Result<Vec<(String, String, String)>, String> 
         out.push((f[0].to_string(), f[1].to_string(), f[2].to_string()));
     }
     Ok(out)
+}
+
+/// `(key, reason)` for every test no cell names. The key is
+/// `crates/burhan/tests/<file>.rs::<test>`, the same shape a cell's evidence
+/// uses, so the two files can be compared without translating between them.
+fn read_unbound(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 2 {
+            return Err(format!(
+                "{}:{}: a row is key and reason; this line has {}",
+                path.display(),
+                n + 1,
+                f.len()
+            ));
+        }
+        if !TEST_REASONS.contains(&f[1]) {
+            return Err(format!(
+                "{}:{}: `{}` is not a reason; the six are {}",
+                path.display(),
+                n + 1,
+                f[1],
+                TEST_REASONS.join(", ")
+            ));
+        }
+        out.push((f[0].to_string(), f[1].to_string()));
+    }
+    Ok(out)
+}
+
+/// Every `#[test]` under this directory, keyed the way a cell names it.
+fn tests_in(root: &Path) -> Result<BTreeSet<String>, String> {
+    let dir = root.join(TESTS);
+    let mut out = BTreeSet::new();
+    let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.path()).collect(),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    files.sort();
+    for path in files {
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let rel = format!("{TESTS}/{}", path.file_name().and_then(|f| f.to_str()).unwrap_or(""));
+        for (n, line) in text.lines().enumerate() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix("fn ") {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                // A test is a `fn` with an attribute above it. Reading the line
+                // above is enough here because the crate writes `#[test]` and
+                // then the function, with nothing between them.
+                let prev = text.lines().nth(n.wrapping_sub(1)).unwrap_or("");
+                if prev.trim_start().starts_with("#[test]") && !name.is_empty() {
+                    out.insert(format!("{rel}::{name}"));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The estimates the proofs corrected, from the data file's own header. A
+/// record, because a table that only shows what is still wrong teaches nobody
+/// how wrong it was.
+fn wrong_estimates(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wrong-estimate ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The crate has to build before any cell in it is `proved`. A cell says a
+/// theorem with that name is in the tree, and a theorem in a crate that does not
+/// compile is a name, not a proof.
+fn burhan_builds(root: &Path) -> Result<(), String> {
+    let out = std::process::Command::new("cargo")
+        .args(["build", "-q", "-p", "burhan"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not run cargo: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let first = stderr
+        .lines()
+        .find(|l| l.starts_with("error"))
+        .unwrap_or("cargo build -p burhan failed");
+    Err(first.to_string())
+}
+
+/// Every theorem the crate builds, with the statement the kernel gives it. The
+/// matrix reads a proved cell's statement from here and not from its own data,
+/// so a cell cannot say something the code does not prove.
+fn kernel_statements(root: &Path) -> Result<BTreeMap<String, String>, String> {
+    let out = std::process::Command::new("cargo")
+        .args(["run", "-q", "-p", "burhan", "--bin", "burhan-statements"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not run cargo: {e}"))?;
+    if !out.status.success() {
+        return Err("burhan-statements did not run".to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        if let Some((name, statement)) = line.split_once('\t') {
+            map.insert(name.to_string(), statement.to_string());
+        }
+    }
+    Ok(map)
+}
+
+/// A git answer, or `None` when git could not give one.
+fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The commit the numbers are measured on: the base the branch sits on, not the
+/// branch's own head, because the matrix measures the crate and the branch adds
+/// the matrix. A stamp written by hand said `907f1d9` while the crate had moved,
+/// and the red it produced was about a tree nobody was on.
+fn base_sha(root: &Path) -> Option<String> {
+    git(root, &["merge-base", "HEAD", "origin/main"])
+        .or_else(|| git(root, &["rev-parse", "HEAD"]))
+        .map(|s| s.chars().take(7).collect())
+}
+
+/// Whether the crate the matrix measures is the crate the stamp names. Compared
+/// against the working tree and not against `HEAD`, so a change that has not
+/// been committed yet is still a change the numbers do not cover. The
+/// matrix's own bin lives under `crates/burhan/src/bin` and is not a theorem,
+/// so it is not part of what has to be unchanged.
+fn crate_matches(root: &Path, stamp: &str) -> bool {
+    std::process::Command::new("git")
+        .args([
+            "diff",
+            "--quiet",
+            stamp,
+            "--",
+            "crates/burhan/src",
+            "crates/burhan/tests",
+            ":(exclude)crates/burhan/src/bin",
+        ])
+        .current_dir(root)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// The first word of a data file's `# tree:` line.
+fn stamp_of(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("# tree:") {
+            return rest.split_whitespace().next().map(|s| s.to_string());
+        }
+    }
+    None
+}
+
+/// Write the stamp the base gives, into each data file's own header. Returns the
+/// stamp, so `--write` reports the tree it measured.
+fn write_stamps(root: &Path) -> Result<String, String> {
+    let sha = base_sha(root).ok_or("git did not name the base")?;
+    let date = git(root, &["show", "-s", "--format=%ad", "--date=short", &sha])
+        .unwrap_or_else(|| "unknown date".to_string());
+    let line = format!("# tree: {sha} ({date})");
+    for rel in [CELLS, UNCLAIMED, UNBOUND] {
+        let path = root.join(rel);
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut out: Vec<String> = Vec::new();
+        let mut replaced = false;
+        for l in text.lines() {
+            if l.starts_with("# tree:") {
+                out.push(line.clone());
+                replaced = true;
+            } else {
+                out.push(l.to_string());
+            }
+        }
+        if !replaced {
+            return Err(format!("{rel}: no `# tree:` line to write"));
+        }
+        let mut body = out.join("\n");
+        body.push('\n');
+        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(sha)
+}
+
+/// The stamp has to be the base and the crate has to be the crate it names.
+fn stamp_failures(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let base = match base_sha(root) {
+        Some(b) => b,
+        None => {
+            out.push("git did not name the base, so no stamp can be trusted".to_string());
+            return out;
+        }
+    };
+    for rel in [CELLS, UNCLAIMED, UNBOUND] {
+        match stamp_of(&root.join(rel)) {
+            Some(stamp) if stamp == base => {
+                if !crate_matches(root, &stamp) {
+                    out.push(format!(
+                        "{rel}: the stamp is `{stamp}` and `crates/burhan` has changed since it; re-measure with `cargo xtask matrix --write`"
+                    ));
+                }
+            }
+            Some(stamp) => out.push(format!(
+                "{rel}: the stamp is `{stamp}` and the base is `{base}`; run `cargo xtask matrix --write`"
+            )),
+            None => out.push(format!("{rel}: no `# tree:` line")),
+        }
+    }
+    out
+}
+
+/// What `origin/main` says each cell is. A branch that turns a `proved` cell back
+/// into `unwritten` is not a conflict, it is a regression: the numbers get worse
+/// when it lands, and nothing in the diff says so.
+fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
+    let text = git(root, &["show", &format!("origin/main:{CELLS}")])?;
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() >= 3 {
+            out.insert(format!("{}/{}", f[0], f[1]), f[2].to_string());
+        }
+    }
+    Some(out)
+}
+
+/// The statements the proofs corrected, from the data file's own header.
+fn wrong_statements(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wrong-statement ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The cells whose wording is not yet a proposition, from the data file's own
+/// header. A statement that names a value the relation does not give, or that is
+/// false at zero, costs a proof before anyone notices.
+fn wording_review(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wording-review ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The tree the data was measured on, from the data file's own header.
+fn tree_stamp(path: &Path) -> String {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# tree:") {
+                return rest.trim().trim_end_matches('.').to_string();
+            }
+        }
+    }
+    "an unnamed tree".to_string()
+}
+
+/// The theorem names a `report()` rebuilds: the three `derived()` lists and
+/// `TRUSTED`. A theorem in none of them is rebuilt by nothing.
+fn reported(root: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for file in ["peano.rs", "divmod.rs", "order.rs"] {
+        let Ok(text) = std::fs::read_to_string(root.join(SRC).join(file)) else {
+            continue;
+        };
+        if let Some(i) = text.find("pub fn derived()") {
+            if let Some(j) = text[i..].find("\n}") {
+                let body = &text[i..i + j];
+                let mut rest = body;
+                while let Some(k) = rest.find("(\"") {
+                    let after = &rest[k + 2..];
+                    let name: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                    let len = name.len();
+                    if after[len..].starts_with("\", ") {
+                        out.insert(name);
+                    }
+                    rest = &after[len.max(1)..];
+                }
+            }
+        }
+    }
+    if let Ok(text) = std::fs::read_to_string(root.join(SRC).join("peano.rs")) {
+        if let Some(i) = text.find("pub const TRUSTED") {
+            let body = &text[i..];
+            let mut rest = body;
+            while let Some(k) = rest.find("\"") {
+                let after = &rest[k + 1..];
+                let name: String = after
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let len = name.len();
+                if !name.is_empty() {
+                    out.insert(name);
+                }
+                rest = &after[len.max(1)..];
+            }
+        }
+    }
+    out
+}
+
+/// Every test file's text, joined: a name is "called" when some test writes it
+/// as a call. This is the count the page reports, and it is a scan, not a
+/// judgement - a test that calls a theorem is not a test that asserts it.
+fn tests_text(root: &Path) -> String {
+    let mut out = String::new();
+    if let Ok(rd) = std::fs::read_dir(root.join(TESTS)) {
+        let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        files.sort();
+        for path in files {
+            if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                if let Ok(t) = std::fs::read_to_string(&path) {
+                    out.push_str(&t);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The line `pub fn NAME` starts on, if the file has that function.
@@ -209,6 +612,102 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
     out
 }
 
+/// The kernel's own rules: a `pub fn` in `kernel.rs` that builds a theorem. A
+/// rule is trusted by construction - it makes the theorem rather than deriving
+/// it - so a cell whose only evidence is one of these is proved given a rule,
+/// not proved from nothing. `peano::TRUSTED` names 35 of them and not all of
+/// them, which is why this reads `kernel.rs` and not the list.
+fn kernel_rules(root: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let path = root.join(SRC).join("kernel.rs");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for name in theorems_in(&text) {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+/// What a proved cell's evidence actually is. `closed` is a theorem the crate
+/// derives; `trusted-rule` is a rule the kernel takes as given. They are not the
+/// same strength, so they are not the same count.
+fn evidence_kind(cell: &Cell, rules: &BTreeSet<String>) -> &'static str {
+    let names = evidence_theorems(&cell.evidence);
+    if names.is_empty() {
+        return "none";
+    }
+    let trusted = names.iter().filter(|n| rules.contains(*n)).count();
+    if trusted == names.len() {
+        "trusted-rule"
+    } else if trusted == 0 {
+        "closed"
+    } else {
+        "mixed"
+    }
+}
+
+/// What `peano::TRUSTED` says a rule is, in its own words. The list's entries
+/// read `name:  statement (why)`, so the statement is the text after the colon.
+fn trusted_says(root: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let path = root.join(SRC).join("peano.rs");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let mut inside = false;
+        for line in text.lines() {
+            if line.contains("pub const TRUSTED") {
+                inside = true;
+                continue;
+            }
+            if inside {
+                if line.trim() == "];" {
+                    break;
+                }
+                if let Some(entry) = line.trim().strip_prefix('"') {
+                    if let Some((name, rest)) = entry.split_once(':') {
+                        let statement = rest
+                            .trim()
+                            .trim_end_matches(|c| c == '"' || c == ',')
+                            .trim()
+                            .to_string();
+                        out.insert(name.trim().to_string(), statement.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The two numbers the page reports about what the matrix cannot see: how many
+/// of its theorem names no test calls, and how many no `report()` rebuilds.
+fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
+    let tree = tree_stamp(&root.join(CELLS));
+    let text = tests_text(root);
+    let reported = reported(root);
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    for c in cells.iter().filter(|c| c.state == "proved") {
+        for n in evidence_theorems(&c.evidence) {
+            names.insert(n);
+        }
+    }
+    let not_called = names.iter().filter(|n| !text.contains(&format!("{n}("))).count();
+    // A kernel rule is not a theorem a report can rebuild, so counting it as
+    // unreported would turn a design decision into a defect.
+    let rules = kernel_rules(root);
+    let not_reported = names
+        .iter()
+        .filter(|n| !reported.contains(*n) && !rules.contains(*n))
+        .count();
+    (
+        tree,
+        not_called,
+        not_reported,
+        wrong_estimates(&root.join(CELLS)),
+        wrong_statements(&root.join(CELLS)),
+        wording_review(&root.join(CELLS)),
+    )
+}
+
 pub fn run(args: &[String]) -> i32 {
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut write = false;
@@ -250,9 +749,53 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+    let unbound = match read_unbound(&root.join(UNBOUND)) {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+
+    let rules = kernel_rules(&root);
+    let trusted = trusted_says(&root);
 
     if write {
-        let page = render(&cells, &unclaimed);
+        if let Err(e) = burhan_builds(&root) {
+            eprintln!("matrix: the crate does not build, so no cell in it is proved: {e}");
+            return 1;
+        }
+        let statements = match kernel_statements(&root) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("matrix: {e}");
+                return 2;
+            }
+        };
+        let mut dump = String::new();
+        for (name, statement) in &statements {
+            dump.push_str(&format!("{name}\t{statement}\n"));
+        }
+        let spath = root.join(STATEMENTS);
+        if let Some(dir) = spath.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                eprintln!("matrix: {}: {e}", dir.display());
+                return 2;
+            }
+        }
+        if let Err(e) = std::fs::write(&spath, &dump) {
+            eprintln!("matrix: {}: {e}", spath.display());
+            return 2;
+        }
+        let stamp = match write_stamps(&root) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("matrix: {e}");
+                return 2;
+            }
+        };
+        let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -265,7 +808,8 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
         println!(
-            "matrix: wrote {PAGE} ({} lines) from {} cells and {} unclaimed theorems",
+            "matrix: wrote {STATEMENTS} ({} statements) and {PAGE} ({} lines) from {} cells and {} unclaimed theorems, measured on {stamp}",
+            statements.len(),
             page.lines().count(),
             cells.len(),
             unclaimed.len()
@@ -306,6 +850,54 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut failures: Vec<String> = Vec::new();
     let mut rebounds: Vec<String> = Vec::new();
+
+    failures.extend(stamp_failures(&root));
+
+    // Rule: a branch never moves a claim backwards. `origin/main` is the state the
+    // numbers are already measured on, so a cell that is `proved` there and not
+    // here makes the matrix worse when it lands, whatever the conflict resolution
+    // said. A check that cannot read `main` says so instead of passing.
+    match main_states(&root) {
+        Some(before) => {
+            for cell in &cells {
+                if let Some(was) = before.get(&cell.name()) {
+                    if was == "proved" && cell.state != "proved" {
+                        failures.push(format!(
+                            "{}: proved on origin/main and {} here; a branch does not move a claim backwards",
+                            cell.name(),
+                            cell.state
+                        ));
+                    }
+                }
+            }
+        }
+        None => failures.push(
+            "origin/main could not be read, so the regression check did not run".to_string(),
+        ),
+    }
+
+    // Rule zero: the crate builds. Everything below says a theorem is in the
+    // tree, and a theorem in a crate that does not compile is a name.
+    if let Err(e) = burhan_builds(&root) {
+        failures.push(format!("burhan does not build: {e}"));
+    }
+    let statements = kernel_statements(&root).unwrap_or_default();
+    match std::fs::read_to_string(root.join(STATEMENTS)) {
+        Ok(on_disk) => {
+            let mut want = String::new();
+            for (name, statement) in &statements {
+                want.push_str(&format!("{name}\t{statement}\n"));
+            }
+            if on_disk != want {
+                failures.push(format!(
+                    "{STATEMENTS} is not what the crate says; run `cargo xtask matrix --write`"
+                ));
+            }
+        }
+        Err(_) => failures.push(format!(
+            "{STATEMENTS} is missing; run `cargo xtask matrix --write`"
+        )),
+    }
 
     // Rule one: a cell's evidence resolves.
     for cell in &cells {
@@ -445,7 +1037,44 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
-    // Rule three: the count cannot shrink.
+    // Rule three: a test has a cell or a reason. The population is the tests in
+    // `crates/burhan/tests`, not the whole tree: every test in the tree would
+    // make this a work list rather than a gate, and the crate is where the
+    // claims the matrix is about are proven.
+    let tests = match tests_in(&root) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+    let bound: BTreeSet<String> = cells
+        .iter()
+        .flat_map(|c| evidence_tests(&c.evidence))
+        .collect();
+    let excepted_tests: BTreeSet<String> = unbound.iter().map(|(k, _)| k.clone()).collect();
+    for test in &tests {
+        if bound.contains(test) || excepted_tests.contains(test) {
+            continue;
+        }
+        failures.push(format!(
+            "test `{test}`: no cell names it and {UNBOUND} does not carry a reason"
+        ));
+    }
+    for (key, _) in &unbound {
+        if !tests.contains(key) {
+            failures.push(format!(
+                "`{key}` is listed in {UNBOUND}, and no test by that name is in the file"
+            ));
+        }
+        if bound.contains(key) {
+            failures.push(format!(
+                "`{key}` is a cell's evidence and also carries a reason in {UNBOUND}; drop the reason"
+            ));
+        }
+    }
+
+    // Rule four: the count cannot shrink.
     let proved = cells.iter().filter(|c| c.state == "proved").count();
     if cells.len() < FLOOR_CELLS {
         failures.push(format!(
@@ -462,7 +1091,22 @@ pub fn run(args: &[String]) -> i32 {
     // The page is what the data produces, or it is a page that stopped being
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
-    let rendered = render(&cells, &unclaimed);
+    let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+
+    // A proved cell's statement is the theorem's, read from the crate. A hand
+    // line that still calls the wording wrong is a line about a statement the
+    // data no longer holds, and it hides the cells that do still need one.
+    for line in &wording {
+        let named = line.split(':').next().unwrap_or("").trim().to_string();
+        if let Some(c) = cells.iter().find(|c| c.name() == named) {
+            if c.state == "proved" {
+                failures.push(format!(
+                    "{named}: proved, so its statement is the theorem's; the `# wording-review` line is stale"
+                ));
+            }
+        }
+    }
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -482,12 +1126,24 @@ pub fn run(args: &[String]) -> i32 {
         .iter()
         .map(|(s, n)| format!("{n} {s}"))
         .collect();
+    let shapes: Vec<String> = SHAPES
+        .iter()
+        .map(|sh| {
+            format!(
+                "{} {sh}",
+                cells.iter().filter(|c| c.shape == *sh).count()
+            )
+        })
+        .collect();
     println!(
-        "matrix: {} cells ({}), {} theorems in {SRC}, {} of them unclaimed",
+        "matrix: {} cells ({}; undefined by shape: {}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
         cells.len(),
         states.join(", "),
+        shapes.join(", "),
         theorems.len(),
-        unclaimed.len()
+        unclaimed.len(),
+        tests.len(),
+        unbound.len()
     );
     for r in &rebounds {
         // A moved line is not a failure: the cell still names the theorem it
@@ -520,7 +1176,20 @@ fn mark(state: &str) -> &'static str {
 /// The page, from the two data files and nothing else. `--write` writes this
 /// and `--check` compares it: a page that is not what the data produces is a
 /// page that stopped being generated.
-fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
+fn render(
+    cells: &[Cell],
+    unclaimed: &[(String, String, String)],
+    unbound: &[(String, String)],
+    tree: &str,
+    not_called: usize,
+    not_reported: usize,
+    wrong: &[String],
+    wrong_statements: &[String],
+    wording: &[String],
+    statements: &BTreeMap<String, String>,
+    rules: &BTreeSet<String>,
+    trusted: &BTreeMap<String, String>,
+) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
         if !rows.contains(&c.row.as_str()) {
@@ -529,7 +1198,32 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     }
     let count = |s: &str| cells.iter().filter(|c| c.state == s).count();
     let proved: Vec<&Cell> = cells.iter().filter(|c| c.state == "proved").collect();
+    let closed_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "closed")
+        .collect();
+    let trusted_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "trusted-rule")
+        .collect();
+    let mixed_cells: Vec<&Cell> = proved
+        .iter()
+        .copied()
+        .filter(|c| evidence_kind(c, rules) == "mixed")
+        .collect();
     let unwritten: Vec<&Cell> = cells.iter().filter(|c| c.state == "unwritten").collect();
+    let mut bound_tests = 0usize;
+    let mut bound_cells = 0usize;
+    for c in cells {
+        let n = evidence_tests(&c.evidence).len();
+        bound_tests += n;
+        if n > 0 {
+            bound_cells += 1;
+        }
+    }
+    let total_tests = bound_tests + unbound.len();
     let mut names: Vec<String> = proved
         .iter()
         .flat_map(|c| evidence_theorems(&c.evidence))
@@ -547,12 +1241,25 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     out.push(String::new());
     out.push("## This page is not coverage".into());
     out.push(String::new());
+    let by_shape: Vec<String> = SHAPES
+        .iter()
+        .map(|sh| format!("{} {sh}", cells.iter().filter(|c| c.shape == *sh).count()))
+        .collect();
+    let kind_count = |k: &str| {
+        cells
+            .iter()
+            .filter(|c| c.state == "proved" && evidence_kind(c, rules) == k)
+            .count()
+    };
     out.push(format!(
-        "{} cells: **{} proved, {} unwritten, {} undefined, {} refuted**.",
+        "{} cells: **{} proved ({} closed, {} given a trusted rule), {} unwritten, {} undefined ({}), {} refuted**.",
         cells.len(),
         count("proved"),
+        kind_count("closed"),
+        kind_count("trusted-rule"),
         count("unwritten"),
         count("undefined"),
+        by_shape.join(", "),
         count("refuted")
     ));
     out.push(String::new());
@@ -571,6 +1278,15 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
         unclaimed.len()
     ));
     out.push("at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.".into());
+    out.push(String::new());
+    out.push(format!(
+        "The tests are the third file. {} tests are in `crates/burhan/tests`, {} of them are not",
+        total_tests,
+        unbound.len()
+    ));
+    out.push("evidence for a cell, and each of those carries a reason in".into());
+    out.push("`gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is".into());
+    out.push("refused.".into());
     out.push(String::new());
     out.push("## The matrix".into());
     out.push(String::new());
@@ -593,12 +1309,12 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     out.push(String::new());
     out.push(format!(
         "## The {} proved cells and the theorem behind each",
-        proved.len()
+        closed_cells.len()
     ));
     out.push(String::new());
-    out.push("| cell | theorem | in | note |".into());
-    out.push("| --- | --- | --- | --- |".into());
-    for c in &proved {
+    out.push("| cell | theorem | in | what the kernel says | note |".into());
+    out.push("| --- | --- | --- | --- | --- |".into());
+    for c in &closed_cells {
         let mut thms: Vec<String> = Vec::new();
         let mut files: Vec<String> = Vec::new();
         for piece in c.evidence.split(';') {
@@ -616,12 +1332,67 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
         } else {
             c.note.clone()
         };
+        let said: Vec<String> = thms
+            .iter()
+            .zip(&files)
+            .map(|(t, _)| {
+                let name = t.trim_matches('`');
+                match statements.get(name) {
+                    Some(s) => format!("`{s}`"),
+                    None => "(no report builds it: no statement to read)".to_string(),
+                }
+            })
+            .collect();
         out.push(format!(
-            "| `{}` | {} | `{}` | {note} |",
+            "| `{}` | {} | `{}` | {} | {note} |",
             c.name(),
             thms.join(", "),
-            files.join(", ")
+            files.join(", "),
+            said.join("; ")
         ));
+    }
+    out.push(String::new());
+    out.push(format!(
+        "## The {} proved cells that are proved given a trusted rule",
+        trusted_cells.len()
+    ));
+    out.push(String::new());
+    out.push("A rule here is not a theorem: the kernel makes it, and nothing derives it. The".into());
+    out.push("cell is still a claim about the crate and it still has a test, but it is not as".into());
+    out.push("strong as a cell proved from theorems, so it is not counted with them.".into());
+    out.push(String::new());
+    out.push("| cell | rule, and what the crate says it is | note |".into());
+    out.push("| --- | --- | --- |".into());
+    for c in &trusted_cells {
+        let mut rules_here: Vec<String> = Vec::new();
+        for name in evidence_theorems(&c.evidence) {
+            let said = match trusted.get(&name) {
+                Some(s) => format!("`{s}`"),
+                None => "(a kernel rule `peano::TRUSTED` does not name)".to_string(),
+            };
+            rules_here.push(format!("`{name}`: {said}"));
+        }
+        let note = if c.note.trim().is_empty() || c.note.trim() == "-" {
+            "-".to_string()
+        } else {
+            c.note.clone()
+        };
+        out.push(format!(
+            "| `{}` | {} | {note} |",
+            c.name(),
+            rules_here.join("<br>")
+        ));
+    }
+    if !mixed_cells.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "## The {} proved cells with a theorem and a trusted rule in one evidence",
+            mixed_cells.len()
+        ));
+        out.push(String::new());
+        for c in &mixed_cells {
+            out.push(format!("- `{}`: {}", c.name(), c.evidence));
+        }
     }
     out.push(String::new());
     out.push(format!(
@@ -632,6 +1403,56 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     out.push("The risk column is a judgement, one line of reason each, and it is the only ordering".into());
     out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
     out.push("3: nothing uses it yet.".into());
+    let wrong = wrong;
+    let wording = wording;
+    if !wording.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} cells whose wording is not yet a proposition",
+            wording.len()
+        ));
+        out.push(String::new());
+        out.push("A statement that names a value the relation does not give (`a^b`), or that is".into());
+        out.push("false at a case nobody looked at (`c = 0`), or that was never written at all, is".into());
+        out.push("work for a proof that has not started. This list is the review that has to happen".into());
+        out.push("before the next proof, not after it.".into());
+        out.push(String::new());
+        for w in wording {
+            out.push(format!("- {w}"));
+        }
+    }
+    if !wrong_statements.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} statements that were wrong",
+            wrong_statements.len()
+        ));
+        out.push(String::new());
+        for w in wrong_statements {
+            out.push(format!("- {w}"));
+        }
+        out.push(String::new());
+        out.push("The wording of a cell is written by intuition about the mathematics, and the proof".into());
+        out.push("is the first time anyone reads it carefully. Two statements and three estimates".into());
+        out.push("changed after a proof started and not before it.".into());
+    }
+    if !wrong.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} estimates that were wrong",
+            wrong.len()
+        ));
+        out.push(String::new());
+        for w in wrong {
+            out.push(format!("- {w}"));
+        }
+    }
+    out.push(String::new());
+    out.push("**Every note here is an estimate, not a measurement.** Each one was written by reading".into());
+    out.push("the rules that exist, and the proof is the measurement. Three cells said a lemma was".into());
+    out.push("missing and the proof found it was not: `le/cancellation` needed no new lemma,".into());
+    out.push("`le/distinct` needed no `zero_sum_at`, and `z/total` was not a proof at all. Read a note".into());
+    out.push("as \"where to start looking\", never as a size.".into());
     out.push(String::new());
     out.push("| risk | cell | what it would take |".into());
     out.push("| --- | --- | --- |".into());
@@ -682,6 +1503,36 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
         out.push(format!("- **{reason}** ({}): {}", list.len(), list.join(", ")));
     }
     out.push(String::new());
+    out.push(format!(
+        "## The {} tests that are not evidence for a cell",
+        unbound.len()
+    ));
+    out.push(String::new());
+    out.push(format!(
+        "A cell's evidence can name a test, and {bound_cells} cells do, over {bound_tests} tests."
+    ));
+    out.push("The rest of the suite covers".into());
+    out.push("rules, the kernel's own machinery, or the certificate about a program constant, and".into());
+    out.push("`cargo xtask matrix --check` refuses a test that is neither bound nor listed here:".into());
+    out.push(String::new());
+    out.push("| reason | count | what it means |".into());
+    out.push("| --- | --- | --- |".into());
+    for reason in TEST_REASONS {
+        let n = unbound.iter().filter(|(_, r)| r == reason).count();
+        if n == 0 {
+            continue;
+        }
+        let meaning = match reason {
+            "rule" => "the test exercises a trusted rule or pins the trusted base, and a rule is not a cell",
+            "structural" => "the test exercises the definition of negation, which is a rule about shape",
+            "kernel" => "the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser",
+            "applied" => "the test exercises a certificate about a number the program uses",
+            "incidental" => "the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about",
+            _ => "a test that should be evidence for a cell and is not",
+        };
+        out.push(format!("| {reason} | {n} | {meaning} |"));
+    }
+    out.push(String::new());
     out.push("## What the four states mean".into());
     out.push(String::new());
     out.push("- **proved** - a theorem with that name is in the tree, at the file named in the data.".into());
@@ -692,15 +1543,34 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     out.push("  makes it one. `add/distributive-left` is the example: addition does not distribute".into());
     out.push("  over multiplication.".into());
     out.push(String::new());
+    out.push("`undefined` is a category error, not a missing proof: the law presupposes something".into());
+    out.push("the row does not have. Three shapes cover all of them, and every `undefined` cell carries".into());
+    out.push("the shape it is in its note: a law that needs an order where the row has none (`z.rs`".into());
+    out.push("has no `<=`), a law that needs an operation where the row is a relation (`DivMod` and".into());
+    out.push("`Pow` are relations, so there is no `a/k` or `a^b` to cancel, be injective or be".into());
+    out.push("distinct in), and a law that needs a second operation (`*` distributes over `+`, which".into());
+    out.push("is `mul`'s row and not `add`'s).".into());
+    out.push(String::new());
+    out.push("The state that does the most damage is `unwritten` on a property that does not belong".into());
+    out.push("to its row: it says a proof is missing, a reader counts it as work, and nobody can ever".into());
+    out.push("do it. `add/total` and `mul/total` said exactly that until the matrix was pointed at".into());
+    out.push("`907f1d9` - comparability is a property of `<=`, and the note under `add/total` was".into());
+    out.push("describing `le/total`. A cell that claims work that cannot exist is worse than an empty".into());
+    out.push("one, because it looks like a plan.".into());
+    out.push(String::new());
     out.push("## What this page does not say".into());
     out.push(String::new());
     out.push(format!(
-        "- It does not say a proved cell is checked. Measured on `2f6071c`: 16 of the {}",
+        "- It does not say a proved cell is checked. Measured on `{tree}`: {not_called} of the {}",
         names.len()
     ));
-    out.push("  theorem names above are called by no test in `crates/burhan/tests/`, and 8 of them".into());
-    out.push("  appear in no `report()`. Those two counts are read from the tree, not from this file,".into());
-    out.push("  so they are the first thing to go stale.".into());
+    out.push(format!(
+        "  theorem names this page lists are called by no test in `crates/burhan/tests/`, and {not_reported} of"
+    ));
+    out.push("  them are theorems no `report()` rebuilds (a kernel rule is left out of that count:".into());
+    out.push("  a rule is not a theorem a report can rebuild). Both counts are read from the tree on".into());
+    out.push("  every run,".into());
+    out.push("  so they cannot go stale in this file.".into());
     out.push("- It does not say the program uses any of this: no crate depends on `burhan`, and no".into());
     out.push("  non-test code calls it. What connects a proof to a number in the program is a test".into());
     out.push("  that reads the constant, and those live beside the constant.".into());
@@ -712,7 +1582,7 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     out.push(String::new());
     out.push("## Regenerating".into());
     out.push(String::new());
-    out.push("`cargo xtask matrix --write` writes this page from the two data files, and".into());
+    out.push("`cargo xtask matrix --write` writes this page from the three data files, and".into());
     out.push("`cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose".into());
     out.push("theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose".into());
     out.push("theorem is now a cell, and a count below the floor. A theorem that moved to another".into());
