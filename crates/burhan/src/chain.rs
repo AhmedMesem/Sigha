@@ -1,0 +1,347 @@
+//! Reading a chain: every step is recomputed by the kernel.
+//!
+//! This module depends on `kernel` and on the derived theorems (`peano`,
+//! `order`), and on nothing that builds a proof for a program. A derived rule is
+//! not trusted here either: calling it rebuilds its proof through the kernel.
+#![allow(dead_code)]
+
+use crate::kernel::*;
+use crate::{kernel, order, peano};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Id(String),
+    Num(u128),
+    Lp,
+    Rp,
+    Plus,
+    Star,
+    Le,
+    Eq,
+}
+
+fn lex(s: &str) -> Result<Vec<Tok>, String> {
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < b.len() {
+        let c = b[i];
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        match c {
+            '(' => { out.push(Tok::Lp); i += 1; continue }
+            ')' => { out.push(Tok::Rp); i += 1; continue }
+            '+' => { out.push(Tok::Plus); i += 1; continue }
+            '*' => { out.push(Tok::Star); i += 1; continue }
+            '=' => { out.push(Tok::Eq); i += 1; continue }
+            '<' => {
+                if i + 1 < b.len() && b[i + 1] == '=' { out.push(Tok::Le); i += 2; continue }
+                return Err("unexpected '<'".into());
+            }
+            _ => {}
+        }
+        if c.is_ascii_digit() {
+            let st = i;
+            while i < b.len() && b[i].is_ascii_digit() { i += 1 }
+            let n: u128 = b[st..i].iter().collect::<String>().parse()
+                .map_err(|_| "a numeral does not fit u128".to_string())?;
+            out.push(Tok::Num(n));
+            continue;
+        }
+        if c == '_' { out.push(Tok::Id("_".into())); i += 1; continue }
+        if c.is_alphabetic() || c == '_' {
+            let st = i;
+            while i < b.len() && (b[i].is_alphanumeric() || b[i] == '_') { i += 1 }
+            out.push(Tok::Id(b[st..i].iter().collect()));
+            continue;
+        }
+        return Err(format!("unexpected character '{}'", c));
+    }
+    Ok(out)
+}
+
+fn atom(t: &[Tok], i: &mut usize) -> Result<Expr, String> {
+    match t.get(*i) {
+        Some(Tok::Num(n)) => { *i += 1; Ok(Expr::lit(*n)) }
+        Some(Tok::Id(v)) => { *i += 1; Ok(Expr::var(v)) }
+        Some(Tok::Lp) => {
+            *i += 1;
+            let e = sum(t, i)?;
+            match t.get(*i) {
+                Some(Tok::Rp) => { *i += 1; Ok(e) }
+                _ => Err("missing ')'".into()),
+            }
+        }
+        other => Err(format!("expected a term, found {:?}", other)),
+    }
+}
+
+fn prod(t: &[Tok], i: &mut usize) -> Result<Expr, String> {
+    let mut e = atom(t, i)?;
+    while t.get(*i) == Some(&Tok::Star) {
+        *i += 1;
+        e = e * atom(t, i)?;
+    }
+    Ok(e)
+}
+
+fn sum(t: &[Tok], i: &mut usize) -> Result<Expr, String> {
+    let mut e = prod(t, i)?;
+    while t.get(*i) == Some(&Tok::Plus) {
+        *i += 1;
+        e = e + prod(t, i)?;
+    }
+    Ok(e)
+}
+
+fn term_of(s: &str) -> Result<Expr, String> {
+    let t = lex(s)?;
+    let mut i = 0;
+    let e = sum(&t, &mut i)?;
+    if i != t.len() {
+        return Err(format!("trailing tokens in term `{}`", s));
+    }
+    Ok(e)
+}
+
+fn prop_of(s: &str) -> Result<Prop, String> {
+    let t = lex(s)?;
+    let mut i = 0;
+    let a = sum(&t, &mut i)?;
+    match t.get(i) {
+        Some(Tok::Le) => {
+            i += 1;
+            let b = sum(&t, &mut i)?;
+            let w = if t.get(i) == Some(&Tok::Lp) {
+                i += 1;
+                let w = sum(&t, &mut i)?;
+                if t.get(i) != Some(&Tok::Rp) { return Err("missing ')' after the witness".into()) }
+                i += 1;
+                w
+            } else {
+                Expr::lit(0)
+            };
+            if i != t.len() { return Err(format!("trailing tokens in proposition `{}`", s)) }
+            Ok(Prop::Le(a, b, w))
+        }
+        Some(Tok::Eq) => {
+            i += 1;
+            let b = sum(&t, &mut i)?;
+            if i != t.len() { return Err(format!("trailing tokens in proposition `{}`", s)) }
+            Ok(Prop::Eq(a, b))
+        }
+        _ => Err(format!("`{}` is not a proposition (needs <= or =)", s)),
+    }
+}
+
+fn num(s: &str) -> Result<u128, String> {
+    s.parse().map_err(|_| format!("`{}` is not a numeral", s))
+}
+
+fn need(args: &[String], n: usize, rule: &str) -> Result<(), String> {
+    if args.len() != n {
+        return Err(format!("rule `{}` takes {} arguments, the chain gives {}", rule, n, args.len()));
+    }
+    Ok(())
+}
+
+fn apply(rule: &str, args: &[String], env: &HashMap<String, Thm>) -> Result<Thm, String> {
+    let th = |id: &str| env.get(id).cloned().ok_or_else(|| format!("no step or input named `{}`", id));
+    let r = match rule {
+        "mul_comm" => { need(args, 2, rule)?; peano::mul_comm_at(&term_of(&args[0])?, &term_of(&args[1])?) }
+        "add_comm" => { need(args, 2, rule)?; peano::add_comm_at(&term_of(&args[0])?, &term_of(&args[1])?) }
+        "mul_le_left" => { need(args, 2, rule)?; order::mul_le_left(&th(&args[0])?, &term_of(&args[1])?) }
+        "add_le_right" => { need(args, 2, rule)?; order::add_le_right(&th(&args[0])?, &term_of(&args[1])?) }
+        "le_congr_left" => { need(args, 2, rule)?; order::le_congr_left(&th(&args[0])?, &th(&args[1])?) }
+        "le_congr_right" => { need(args, 2, rule)?; order::le_congr_right(&th(&args[0])?, &th(&args[1])?) }
+        "le_trans" => { need(args, 2, rule)?; order::le_trans(&th(&args[0])?, &th(&args[1])?) }
+        "le_of_eq" => { need(args, 1, rule)?; order::le_of_eq(&th(&args[0])?) }
+        "lit_le" => { need(args, 2, rule)?; order::lit_le(num(&args[0])?, num(&args[1])?) }
+        "eval_lit" => {
+            need(args, 3, rule)?;
+            let op = match args[0].as_str() {
+                "Mul" => Op::Mul,
+                "Add" => Op::Add,
+                other => return Err(format!("`{}` is not an operation", other)),
+            };
+            kernel::eval_lit(op, num(&args[1])?, num(&args[2])?)
+        }
+        other => return Err(format!("unknown rule `{}`", other)),
+    };
+    r.map_err(|e| format!("{:?}", e))
+}
+
+/// The chain states the inequality; the witness is the rule's business, so a
+/// stated witness of `_` is a wildcard and the checker takes the one the rule
+/// computed. An input's witness is never a wildcard: it is a hypothesis.
+fn same(got: &Prop, stated: &Prop) -> bool {
+    match (got, stated) {
+        (Prop::Le(a1, b1, _), Prop::Le(a2, b2, w2)) => a1 == a2 && b1 == b2 && (*w2 == Expr::var("_") || false),
+        _ => got == stated,
+    }
+}
+
+fn se(e: &Expr) -> String {
+    match e {
+        Expr::Var(v) => v.clone(),
+        Expr::Lit(n) => n.to_string(),
+        Expr::Succ(a) => format!("S({})", se(a)),
+        Expr::Add(a, c) => format!("({} + {})", se(a), se(c)),
+        Expr::Mul(a, c) => format!("({} * {})", se(a), se(c)),
+    }
+}
+
+fn walk_nodes(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    match e {
+        Expr::Var(_) | Expr::Lit(_) => {}
+        Expr::Succ(a) => { walk_nodes(a, f); f(e) }
+        Expr::Add(a, c) | Expr::Mul(a, c) => { walk_nodes(a, f); walk_nodes(c, f); f(e) }
+    }
+}
+
+/// Read a chain from a file and check it.
+pub fn check_file(path: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {}", path, e))?;
+    check_text(&text)
+}
+
+/// Check a chain given as text.
+pub fn check_text(text: &str) -> Result<String, String> {
+    let mut claim_term: Option<Expr> = None;
+    let mut key = String::new();
+    let mut inputs: Vec<(String, Prop, String)> = Vec::new();
+    let mut steps: Vec<(String, String, Vec<String>, Prop)> = Vec::new();
+    let mut nodes: Vec<(String, String)> = Vec::new();
+    let mut section = "";
+
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') { continue }
+        if line.ends_with(':') && !line.contains('|') {
+            section = line.trim_end_matches(':');
+            continue;
+        }
+        match section {
+            "term" => claim_term = Some(term_of(line)?),
+            "key" => key = line.to_string(),
+            "inputs" => {
+                let f: Vec<&str> = line.split('|').map(|s| s.trim()).collect();
+                if f.len() != 3 { return Err(format!("input line needs 3 fields: `{}`", line)) }
+                inputs.push((f[0].to_string(), prop_of(f[1])?, f[2].to_string()));
+            }
+            "steps" => {
+                let f: Vec<&str> = line.split('|').map(|s| s.trim()).collect();
+                if f.len() != 4 { return Err(format!("step line needs 4 fields: `{}`", line)) }
+                let args: Vec<String> = f[2].split_whitespace().map(|s| s.to_string()).collect();
+                steps.push((f[0].to_string(), f[1].to_string(), args, prop_of(f[3])?));
+            }
+            "nodes" => {
+                let f: Vec<&str> = line.split("->").map(|s| s.trim()).collect();
+                if f.len() != 2 { return Err(format!("node line needs `term -> step`: `{}`", line)) }
+                nodes.push((f[0].to_string(), f[1].to_string()));
+            }
+            other => return Err(format!("line outside any section ({}): `{}`", other, line)),
+        }
+    }
+
+    let term = claim_term.ok_or("the chain has no `term:` line")?;
+    let mut env: HashMap<String, Thm> = HashMap::new();
+    let mut input_props: Vec<Prop> = Vec::new();
+    for (id, p, _why) in &inputs {
+        env.insert(id.clone(), kernel::assume(p.clone()));
+        input_props.push(p.clone());
+    }
+    for (id, rule, args, stated) in &steps {
+        let got = match apply(rule, args, &env) {
+            Ok(t) => t,
+            Err(e) => return Err(format!("step {}: rule {}, premises {:?}\n  the chain states  {}\n  the rule cannot be applied: {}", id, rule, args, peano::show(stated), e)),
+        };
+        if !same(got.concl(), stated) {
+            let mut out = format!(
+                "step {}: rule {}, premises {:?}\n  the chain states  {}\n  the rule gives    {}\n  FAILED: the stated conclusion is not what the rule produces",
+                id, rule, args, peano::show(stated), peano::show(got.concl())
+            );
+            if !got.hyps().is_empty() {
+                out.push_str("\n  the step rests on: ");
+                out.push_str(&got.hyps().iter().map(|h| peano::show(h)).collect::<Vec<_>>().join("; "));
+            }
+            return Err(out);
+        }
+        for h in got.hyps() {
+            if !input_props.contains(h) {
+                return Err(format!(
+                    "step {}: rule {}\n  the step rests on `{}`, which the header does not give as an input\n  FAILED: a theorem may not rest on a hypothesis the claim does not name",
+                    id, rule, peano::show(h)
+                ));
+            }
+        }
+        env.insert(id.clone(), got);
+    }
+
+    // every node of the term needs a step that bounds it by u64::MAX, from inputs only
+    let max = Expr::lit(u64::MAX as u128);
+    let mut want: Vec<Expr> = Vec::new();
+    walk_nodes(&term, &mut |e| want.push(e.clone()));
+    let declared: Vec<Expr> = nodes
+        .iter()
+        .map(|(t, _)| term_of(t))
+        .collect::<Result<Vec<_>, String>>()?;
+    for node in &want {
+        if !declared.contains(node) {
+            return Err(format!(
+                "node {}: the term has this node but the node list does not\n  FAILED: an undeclared node is an unchecked node",
+                se(node)
+            ));
+        }
+    }
+    let mut covered = Vec::new();
+    for node in &want {
+        let mut found = None;
+        for (id, rule, _, stated) in &steps {
+            if let Prop::Le(l, r, _) = stated {
+                if l == node && *r == max {
+                    found = Some((id.clone(), rule.clone()));
+                    break;
+                }
+            }
+        }
+        match found {
+            Some((id, _)) => covered.push((node.clone(), id)),
+            None => {
+                let named: Vec<String> = nodes.iter().map(|(t, s)| format!("{} -> {}", t, s)).collect();
+                return Err(format!(
+                    "node {}: no step states `{} <= u64::MAX`\n  the chain's node list says: {}\n  FAILED: a node of the term is not covered, so the overflow claim is not proved",
+                    se(node),
+                    "node <= MAX",
+                    if named.is_empty() { "(nothing)".to_string() } else { named.join(", ") }
+                ));
+            }
+        }
+    }
+    // the declared node list must agree with the term
+    for (t, id) in &nodes {
+        let e = term_of(t)?;
+        if !want.contains(&e) {
+            return Err(format!("node `{}` is declared but is not a node of the term", t));
+        }
+        if !env.contains_key(id) {
+            return Err(format!("node `{}` points at `{}`, which is not a step", t, id));
+        }
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!("chain: {}\n", key));
+    out.push_str(&format!("inputs: {}   steps: {}   nodes: {}\n", inputs.len(), steps.len(), covered.len()));
+    for (id, rule, _, stated) in &steps {
+        out.push_str(&format!("  {} ok  {}  {}\n", id, rule, peano::show(stated)));
+    }
+    for (node, id) in &covered {
+        out.push_str(&format!("  node {} <= u64::MAX  via {}\n", se(node), id));
+    }
+    out.push_str("OK: every step recomputed, every node covered, every hypothesis is an input\n");
+    Ok(out)
+}
