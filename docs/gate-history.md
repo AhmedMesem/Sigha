@@ -4,6 +4,14 @@ A gate that fails for a reason nobody can read is a gate people learn to skip.
 This is the record of the times it did, so the next person finds the history in
 the repository instead of reconstructing it from a log.
 
+## The count was measured in CI, and the pin is the CI number
+
+Step 5b's pin was written from a developer machine's count. On 2026-12-11, after the component
+was installed on the runner, the same step ran in CI and printed its number beside the pin:
+both read 611. The cold `cargo clippy --workspace --all-targets` count on the same tree is
+three lower than that, and this document does not say why; the number the gate compares is
+the one CI measured, and that is the pin.
+
 ## Step 5b never measured anything in CI
 
 Step 5b is the workspace's clippy count compared with `CLIPPY_PIN`. From the
