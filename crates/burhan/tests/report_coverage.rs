@@ -85,3 +85,98 @@ fn every_theorem_the_crate_can_build_is_in_the_report() {
         reported
     );
 }
+
+/// Every theorem constructor that takes arguments is used somewhere.
+///
+/// The name gate above can only see theorems with no arguments, because a
+/// theorem that takes terms has no statement of its own until a caller supplies
+/// them. What can still be checked is that a caller exists: a constructor
+/// nothing calls is a theorem nothing uses, and the four that were in the tree
+/// and in no report were exactly that shape - a step in another proof with
+/// nothing pointing at it from a report.
+///
+/// This is the weaker half of the pair, and it is here because it is mechanical:
+/// reachability is a property of the source, and the source is readable.
+#[test]
+fn every_theorem_constructor_that_takes_arguments_is_called() {
+    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir("src")
+        .expect("the crate's source directory")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().map(|e| e == "rs").unwrap_or(false))
+        .collect();
+    entries.sort();
+    for path in &entries {
+        sources.push((
+            path.display().to_string(),
+            fs::read_to_string(path).expect("a source file"),
+        ));
+    }
+    let mut test_paths: Vec<_> = fs::read_dir("tests")
+        .expect("the crate's test directory")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().map(|e| e == "rs").unwrap_or(false))
+        .collect();
+    test_paths.sort();
+    for path in &test_paths {
+        sources.push((
+            path.display().to_string(),
+            fs::read_to_string(path).expect("a test file"),
+        ));
+    }
+
+    // the constructors that take arguments, and where they are defined
+    let mut taking: Vec<(String, String)> = Vec::new();
+    for (path, text) in &sources {
+        if path.ends_with("kernel.rs") {
+            continue; // the rules are the trusted base, not theorems
+        }
+        if path.contains("/tests/") {
+            continue;
+        }
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("pub fn ") {
+            rest = &rest[at + "pub fn ".len()..];
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let after = &rest[name.len()..];
+            let takes_arguments = after.starts_with('(') && !after.starts_with("() -> Result<Thm, Error>");
+            let returns_theorem = after.contains("-> Result<Thm, Error>");
+            if takes_arguments && returns_theorem {
+                taking.push((name, path.clone()));
+            }
+        }
+    }
+    assert!(
+        taking.len() > 20,
+        "the scan found only {} constructors, so it is not reading the source",
+        taking.len()
+    );
+
+    let mut unused = Vec::new();
+    for (name, _) in &taking {
+        let mut calls = 0;
+        for (path, text) in &sources {
+            for line in text.lines() {
+                if line.contains(&format!("pub fn {name}(")) {
+                    continue; // the definition is not a call
+                }
+                if line.contains(&format!("{name}(")) || line.contains(&format!("{name})")) {
+                    calls += 1;
+                }
+            }
+            let _ = path;
+        }
+        if calls == 0 {
+            unused.push(name.clone());
+        }
+    }
+    unused.sort();
+    assert!(
+        unused.is_empty(),
+        "these theorem constructors are called by nothing: {:?}",
+        unused
+    );
+}
