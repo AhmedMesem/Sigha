@@ -47,8 +47,10 @@ pub fn sniff_file(path: &str) -> Result<Look, String> {
     };
     let mut sniff = sniff_head(&head, whole);
     
-    if sniff.as_ref().map(|s| s.kind) == Some("zip") {
-        sniff = refine_zip(path).or(sniff);
+    if sniff.as_ref().map(|s| s.kind) == Some("zip")
+        && let Some(refined) = refine_zip(path)?
+    {
+        sniff = Some(refined);
     }
     Ok(Look { sniff, head })
 }
@@ -513,17 +515,19 @@ pub fn identify(path: &str) -> Result<Identified, String> {
     })
 }
 
-fn refine_zip(path: &str) -> Option<Sniff> {
-    let names = sigha_formats::compat::zip_names(path, 400)?;
+fn refine_zip(path: &str) -> Result<Option<Sniff>, String> {
+    let Some(names) = sigha_formats::compat::zip_names(path, 400)? else {
+        return Ok(None);
+    };
     let has = |n: &str| names.iter().any(|x| x == n);
     if has("word/document.xml") {
-        return Some(Sniff { kind: "docx", format: "zip (docx)", ext: "docx" });
+        return Ok(Some(Sniff { kind: "docx", format: "zip (docx)", ext: "docx" }));
     }
     if has("xl/workbook.xml") {
-        return Some(Sniff { kind: "xlsx", format: "zip (xlsx)", ext: "xlsx" });
+        return Ok(Some(Sniff { kind: "xlsx", format: "zip (xlsx)", ext: "xlsx" }));
     }
     if has("ppt/presentation.xml") {
-        return Some(Sniff { kind: "pptx", format: "zip (pptx)", ext: "pptx" });
+        return Ok(Some(Sniff { kind: "pptx", format: "zip (pptx)", ext: "pptx" }));
     }
     if has("mimetype") {
         
@@ -533,22 +537,22 @@ fn refine_zip(path: &str) -> Option<Sniff> {
             .unwrap_or_default();
         match mime.trim() {
             "application/vnd.oasis.opendocument.text" => {
-                return Some(Sniff { kind: "odt", format: "zip (odt)", ext: "odt" });
+                return Ok(Some(Sniff { kind: "odt", format: "zip (odt)", ext: "odt" }));
             }
             "application/epub+zip" => {
-                return Some(Sniff { kind: "epub", format: "zip (epub)", ext: "epub" });
+                return Ok(Some(Sniff { kind: "epub", format: "zip (epub)", ext: "epub" }));
             }
             _ => {}
         }
     }
     if has("META-INF/container.xml") {
         
-        return Some(Sniff { kind: "epub", format: "zip (epub)", ext: "epub" });
+        return Ok(Some(Sniff { kind: "epub", format: "zip (epub)", ext: "epub" }));
     }
     if has("mimetype") {
-        return Some(Sniff { kind: "office", format: "zip (odf)", ext: "odt" });
+        return Ok(Some(Sniff { kind: "office", format: "zip (odf)", ext: "odt" }));
     }
-    Some(Sniff { kind: "office", format: "zip", ext: "zip" })
+    Ok(Some(Sniff { kind: "office", format: "zip", ext: "zip" }))
 }
 
 /// The layer of the first MPEG audio frame, named, with the size that layer is
