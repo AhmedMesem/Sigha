@@ -17,8 +17,8 @@
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: 462d2edbf56dcc05
-# measured at: f885f98f (2026-12-11), which is not a condition
+# tree: ff5d4a3f86f8b3c8
+# measured at: b3eb0337 (2026-12-11), which is not a condition
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs
@@ -59,12 +59,15 @@ mul_comm_at	instance	peano.rs
 mul_succ	applied	peano.rs
 mul_succ_at	instance	peano.rs
 mul_zero_at	instance	peano.rs
+no_self_successor	pending	peano.rs
 not_elim	structural	neg.rs
 not_intro	structural	neg.rs
 or_elim	rule	kernel.rs
 or_intro_left	rule	kernel.rs
 or_intro_right	rule	kernel.rs
 picture_fits_budget	applied	divmod.rs
+pow_add_all	pending	pow.rs
+pow_add_at	instance	pow.rs
 pow_at	instance	pow.rs
 pow_succ	rule	kernel.rs
 pow_succ_inv	rule	kernel.rs
@@ -87,3 +90,5 @@ z_intro	rule	kernel.rs
 zero_add_ax	rule	kernel.rs
 zero_mul_ax	rule	kernel.rs
 zero_or_succ_all	pending	total.rs
+zero_sum_all	pending	peano.rs
+zero_sum_at	instance	peano.rs

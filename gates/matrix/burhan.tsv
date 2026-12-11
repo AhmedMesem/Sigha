@@ -28,11 +28,10 @@
 # wording-review pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
 # wording-review z/distinct: no statement is written, only `no consumer`
 # wording-review z/injective: no statement is written, only `no consumer`
-# wording-review pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
 # wording-review z/associative: the statement is implied by the note and never written
 # wording-review z/cancellation: the statement is implied by the note and never written
-# tree: 462d2edbf56dcc05
-# measured at: f885f98f (2026-12-11), which is not a condition
+# tree: ff5d4a3f86f8b3c8
+# measured at: b3eb0337 (2026-12-11), which is not a condition
 add	commutative	proved	theorem add_comm peano.rs:251	-	-	-
 add	associative	proved	theorem add_assoc peano.rs:271	-	-	-
 add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`	second-operation
@@ -49,11 +48,11 @@ mul	associative	proved	theorem mul_assoc peano.rs:361; test crates/burhan/tests/
 mul	distributive-left	proved	theorem distrib peano.rs:401	-	a * (c + d) = a * c + a * d, the left direction only	-
 mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same	-
 mul	identity	proved	theorem mul_one divmod.rs:127; theorem mul_zero peano.rs:294	-	-	-
-mul	cancellation	proved	theorem mul_cancel peano.rs:785; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
+mul	cancellation	proved	theorem mul_cancel peano.rs:791; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:139	-	-	-
 mul	total	undefined	-	-	comparability is a property of `<=`, not of `*`; it is `le/total`	order
-mul	distinct	proved	theorem mul_distinct peano.rs:830; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
-mul	injective	proved	theorem mul_injective peano.rs:855; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
+mul	distinct	proved	theorem mul_distinct peano.rs:836; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
+mul	injective	proved	theorem mul_injective peano.rs:861; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
 mul	transport	proved	theorem mul_congr kernel.rs:218	-	-	-
 le	commutative	unwritten	-	2	false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal	-
 le	associative	undefined	-	-	`<=` is a relation, not an operation: there is nothing to associate	operation
@@ -78,15 +77,15 @@ divmod	distinct	proved	theorem remainder_under_two divmod.rs:56	-	the divisor is
 divmod	injective	undefined	-	-	same: injectivity presupposes the function the relation does not give	operation
 divmod	transport	unwritten	-	1	no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists	-
 pow	commutative	unwritten	-	3	false: 2^3 = 8 and 3^2 = 9; no test asserts it	-
-pow	associative	unwritten	-	2	Pow(a, m, b) -> Pow(b, n, c) -> Pow(a, m*n, c): three powers composed, because `Pow(a, b, c)` is a relation and `a^b` alone is not a term. One induction on n with `pow_congr` and `mul_comm`	-
+pow	associative	proved	theorem pow_associative pow.rs:239; test crates/burhan/tests/proofs.rs::a_power_of_a_power_multiplies_the_exponents	-	-	-
 pow	distributive-left	undefined	-	-	a relation does not distribute over an operation	operation
 pow	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
 pow	identity	unwritten	-	3	a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction	-
 pow	cancellation	undefined	-	-	cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel	operation
-pow	monotone	unwritten	-	3	`0^0 = 1` and `0^1 = 0`, so monotonicity is false at base zero; the base has to be a successor: `Pow(S(j), m, b) -> Pow(S(j), n, c) -> m <= n -> b <= c`	-
-pow	total	unwritten	-	3	every base and exponent has a value: one induction on the exponent with `exists_intro`	-
+pow	monotone	proved	theorem pow_monotone pow.rs:355; test crates/burhan/tests/proofs.rs::a_power_grows_with_its_exponent	-	-	-
+pow	total	proved	theorem pow_total pow.rs:461; test crates/burhan/tests/proofs.rs::every_power_has_a_value	-	-	-
 pow	distinct	undefined	-	-	distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function	operation
-pow	injective	proved	theorem pow_unique pow.rs:12; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
+pow	injective	proved	theorem pow_unique pow.rs:15; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
 pow	transport	proved	theorem pow_congr kernel.rs:633; test crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	-	-	-
 z	commutative	unwritten	-	2	`ZEq(a, b, c, d)` is `a + d = c + b`, so this is `add_comm` twice through `z_intro` and `z_elim`	-
 z	associative	unwritten	-	2	`add_assoc` through `z_intro` and `z_elim`	-
