@@ -373,3 +373,32 @@ pub fn prove_u32_field_is_exact() -> Result<(Prop, Thm), Error> {
 pub fn prove_u16_field_is_exact() -> Result<(Prop, Thm), Error> {
     prove_field_is_exact_at(16, crate::bridge::U16_MAX as u128)
 }
+
+/// The length rule: an index is in range when it is below a count, and the count
+/// is at most the collection's length. `cavlc_enc::write_residual` is the site
+/// that needs it: `levels` is `&[i32; 16]`, the loop is
+/// `levels.iter().take(max)`, and `max` is `max_num_coeff(kind)`, which is 16,
+/// 15 or 4 by block kind. An index below the count is therefore below 16, which
+/// is what the array's own type guarantees.
+///
+/// No new axiom: `lit_le` and `le_trans` are derived from the fifteen, and the
+/// two steps here are `succ_add_ax`, `succ_congr` and `succ_lit`. A count past
+/// the length is refused rather than assumed, because `lit_le` will not state a
+/// numeral bound that is false.
+pub fn prove_index_in_range(len: u128, count: u128) -> Result<(Prop, Thm), Error> {
+    if count == 0 {
+        return Err(Error::Numeral("prove_index_in_range: a count of zero has no index below it"));
+    }
+    let (i, k) = (Expr::var("i"), Expr::var("k"));
+    let hyp = Prop::Le(i.clone(), Expr::lit(count - 1), k.clone());
+    let h = assume(hyp.clone())?;
+    // i + k = count - 1  |-  S(i) + k = count
+    let up = trans(&succ_add_ax(&i, &k)?, &succ_congr(&le_elim(&h)?)?)?;
+    let to_count = trans(&up, &succ_lit(count - 1)?)?;
+    let below = le_intro(&Expr::Succ(Box::new(i.clone())), &Expr::lit(count), &k, &to_count)?;
+    // count <= len, from the two numerals the site itself names
+    let count_le_len = order::lit_le(count, len)?;
+    // S(i) <= count and count <= len, so S(i) <= len: the index is under the length
+    let t = order::le_trans(&below, &count_le_len)?;
+    Ok((hyp, t))
+}
