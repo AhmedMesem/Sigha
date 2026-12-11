@@ -213,6 +213,8 @@ crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|&& log2_tb > self.cfg.log2_m
 crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|if log2_tb <= self.cfg.log2_max_tb	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|if log2_tb > 2 {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|if self.cfg.cu_qp_delta_enabled && log2_tb >= 3 {	none: unrecorded
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_columns > MAX_TILE_COLUMNS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_one_columns_are_refused
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_rows > MAX_TILE_ROWS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_three_rows_are_refused
 crates/sigha-codecs/src/media/video/hevc/residual.rs|cmp|if p.transform_skip_enabled && p.log2_size <= p.log2_max_transform_skip_size {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/residual.rs|cmp|if self.have_last_flag && self.greater1_ctx > 0 {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/slice.rs|cmp|if (from_l0 && h.num_ref_idx_l0_active > 1) || (!from_l0 && h.num_ref_idx_l1_active > 1) {	none: unrecorded
