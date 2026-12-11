@@ -184,6 +184,11 @@ pub fn mul_zero_at(x: &Expr) -> Result<Thm, Error> {
 /// with `add_comm_at(x * y, x)`. `mul_assoc` below pays that once, in the step,
 /// and an earlier attempt at that step did not and was refused.
 ///
+/// That shape is the rule's, not the kernel's preference. The fix for wanting
+/// it the other way round is a wrapper at the call site; restating `mul_succ`
+/// with the product on the left would be a change to the trusted base made to
+/// avoid one commutation.
+///
 /// `mul_succ` also binds only the left factor, so the right one is bound here
 /// and eliminated again. A wrapper on an existing theorem, not a new lemma.
 pub fn mul_succ_at(x: &Expr, y: &Expr) -> Result<Thm, Error> {
