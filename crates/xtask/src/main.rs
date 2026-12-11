@@ -4,6 +4,7 @@ mod gates;
 mod graph;
 mod guard;
 mod git_identity;
+mod hooks;
 #[allow(dead_code)]
 mod json;
 mod laws;
@@ -79,6 +80,7 @@ fn main() {
         Some("shot") => std::process::exit(shot::run(&args[1..])),
         Some("thread-sweep") => std::process::exit(thread_sweep::run(&args[1..])),
         Some("queue") => std::process::exit(queue::run(&args[1..])),
+        Some("hooks") => std::process::exit(hooks::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some("mutate") => std::process::exit(mutate::run(&args[1..])),
         Some("predictions") => std::process::exit(predictions::run()),

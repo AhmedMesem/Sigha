@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# What has to pass before a push leaves this machine.
+#
+# The remote's protection cannot be relied on here: it was skipped by an
+# exception, and five verify runs on main were cancelled in a row while 31 lines
+# went in behind a red gate. A gate that runs where the push happens is the last
+# line, so it is not advisory: any gate that fails stops the push.
+#
+# It runs the four gates whose verdict is about the tree as a whole and whose
+# answer is a word, not a number: `laws --check`, `matrix --check`,
+# `checks-wired --check` and `warnings`. `mutate`, `fuzz` and the suite are the
+# runner's job; they are minutes, not seconds, and a push hook that takes ten
+# minutes is a hook people bypass.
+#
+# On success it prints the commit it measured. That line is what a `Gates:`
+# trailer cites: the hook does not write the trailer (it cannot know the commit
+# the push will create), it names the tree it checked.
+set -uo pipefail
+
+gates=(
+  "laws --check"
+  "matrix --check"
+  "checks-wired --check"
+  "warnings"
+)
+
+failed=()
+for gate in "${gates[@]}"; do
+  # shellcheck disable=SC2086
+  if ! output=$(cargo xtask $gate 2>&1); then
+    name=${gate%% *}
+    echo "pre-push: $name failed" >&2
+    printf '%s\n' "$output" | grep -E 'failure|not in the list|dead entr|warnings against|error' | head -3 >&2
+    failed+=("$name")
+  fi
+done
+
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "pre-push: refused - ${failed[*]} did not pass on $(git rev-parse --short HEAD)" >&2
+  exit 1
+fi
+
+echo "pre-push: laws, matrix, checks-wired, warnings passed on $(git rev-parse HEAD)"
