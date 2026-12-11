@@ -1,9 +1,11 @@
 use std::path::Path;
 use std::process::Command;
 
-/// The exit code for a range with no commits in it: the check ran and verified
-/// nothing, which is neither success nor failure and must not look like either.
-pub const EMPTY_RANGE: i32 = 3;
+/// The exit code for a range with no commits in it. It used to be 3, a code the
+/// workflow allowed, so a run that verified nothing printed a line and passed.
+/// An empty range is a failure: a check with no subject is not a check, and the
+/// step that used to allow 3 made every push to main look verified.
+pub const EMPTY_RANGE: i32 = 1;
 
 /// The owner's identity: the author line is the person this repository is his,
 /// and the lane that did the work is recorded in the `Lane:` and `Checked-by:`
@@ -129,11 +131,13 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
         .filter(|line| !line.is_empty())
         .collect();
     if commits.is_empty() {
-        // An empty range verified nothing, and exit 0 made that identical to a
-        // range whose commits all carried their trailers. The distinct code is
-        // how a caller tells the two apart; the gate's step treats it as an
-        // allowed state and says so in its summary rather than passing quietly.
-        println!("git-identity: checked 0 commits in {range} (the range is empty; nothing was verified)");
+        // An empty range verified nothing. It is a failure, not a third state:
+        // a caller that runs this where there is nothing ahead of main has
+        // asked a question with no subject, and passing there is how the check
+        // came to report nothing on every push to main.
+        eprintln!(
+            "git-identity: checked 0 commits in {range}; the range is empty, so nothing was verified"
+        );
         return EMPTY_RANGE;
     }
     // A tool killed in the middle of a move leaves the file it moved in the

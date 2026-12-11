@@ -115,9 +115,7 @@ jobs:
         run: cargo test --offline --workspace --doc
 
       # Each check reports its own verdict and its own exit code; the list here is
-      # the one in CONTRIBUTING.md. `git-identity --trailers` exits 3 when the range
-      # it read was empty, which on a push to main is the honest state (there is
-      # nothing ahead of main), so that code is allowed and prints what it verified.
+      # the one in CONTRIBUTING.md.
       - name: the checks
         run: |
           set -euo pipefail
@@ -128,7 +126,13 @@ jobs:
           cargo xtask harness-checks
           cargo xtask warnings
           cargo xtask memory-graph --check
-          cargo xtask git-identity --trailers || [ $? -eq 3 ]
+
+      # The trailers check needs commits ahead of main to read. On a push to main
+      # there are none, and an empty range is now a failure rather than an allowed
+      # exit code, so it runs only where it has a subject.
+      - name: the trailers on the commits ahead of main
+        if: github.ref != 'refs/heads/main'
+        run: cargo xtask git-identity --trailers
 
       - name: the capture settles, across two processes
         run: |
