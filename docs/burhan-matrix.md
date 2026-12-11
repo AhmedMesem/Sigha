@@ -72,25 +72,25 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 
 | risk | cell | what it would take |
 | --- | --- | --- |
-| 1 | `le/distinct` | le_antisym is on lane #112, not in this tree |
-| 1 | `divmod/total` | divmod_intro, divmod_eq and divmod_lt take the quotient and the remainder as premises; nothing proves one exists |
+| 1 | `le/distinct` | le_antisym: needs `zero_sum_at` (`k + j = 0 |- k = 0`), an induction on k whose step is `succ_ne_zero`; then three steps from `add_cancel_at` |
+| 1 | `divmod/total` | existence and uniqueness of q and r: one induction on a whose step opens the `exists`, and the statement itself needs `exists_intro` |
 | 1 | `divmod/transport` | no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists |
-| 2 | `mul/distributive-right` | (a + b) * c = a * c + b * c; mul_distrib_right is on lane #112, not in this tree |
-| 2 | `mul/cancellation` | a * c = b * c |- a = b needs a total order on the multiplier |
+| 2 | `mul/distributive-right` | (a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same |
+| 2 | `mul/cancellation` | a * c = b * c |- a = b: `le_total` splits the two cases, and the step needs `k * c = 0 |- k = 0`, an induction on k with `succ_ne_zero` |
 | 2 | `le/commutative` | false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal |
-| 2 | `divmod/identity` | the quotient of a by a; the ceiling rule's arithmetic wants it |
-| 2 | `pow/associative` | pow_add is not in this tree: pow.rs has pow_unique and pow_at |
-| 2 | `z/commutative` | z_trans composes two integer equalities; addition itself has no commutativity here |
-| 2 | `z/associative` | same: the integer lane has congruence and transitivity, not the arithmetic |
-| 3 | `add/distinct` | a + 1 is not a |
+| 2 | `divmod/identity` | the quotient of a by a is 1: needs `divmod/total` first, then q = 1 and r = 0 by the arithmetic |
+| 2 | `pow/associative` | pow_add: one induction on the exponent; the base is `pow_zero` and `mul_one`, the step is `pow_succ` with `distrib` and `pow_congr`, which is the rule that landed under `907f1d9` |
+| 2 | `z/commutative` | `ZEq(a, b, c, d)` is `a + d = c + b`, so this is `add_comm` twice through `z_intro` and `z_elim` |
+| 2 | `z/associative` | `add_assoc` through `z_intro` and `z_elim` |
+| 3 | `add/distinct` | a + 1 is not a: `add_cancel_at` turns `a + 1 = a + 0` into `1 = 0`, and `succ_ne_zero` refuses it |
 | 3 | `mul/distinct` | no consumer |
 | 3 | `mul/injective` | follows from cancellation, which is also unwritten |
-| 3 | `le/cancellation` | a + c <= b + c |- a <= b, the reverse of add_le_right; add_cancel is in the tree |
-| 3 | `pow/commutative` | no consumer |
-| 3 | `pow/identity` | no consumer |
-| 3 | `pow/monotone` | no consumer |
-| 3 | `pow/total` | no consumer |
-| 3 | `z/cancellation` | no consumer |
+| 3 | `le/cancellation` | a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma |
+| 3 | `pow/commutative` | false: 2^3 = 8 and 3^2 = 9; no test asserts it |
+| 3 | `pow/identity` | a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction |
+| 3 | `pow/monotone` | a <= b |- a^c <= b^c: an induction on c, and the statement needs `All` and `Imp` over the value the power relation gives |
+| 3 | `pow/total` | every base and exponent has a value: one induction on the exponent with `exists_intro` |
+| 3 | `z/cancellation` | `add_cancel` through `z_intro` and `z_elim` |
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
