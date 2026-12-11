@@ -6,6 +6,6 @@
 #
 # Site is <file>:<line>, because the law is about where the call is, and a call
 # that moves is a call somebody moved.
-src/tiff_read.rs:386
+crates/sigha-formats/src/pdf.rs:1449
 src/gif_read.rs:112
-crates/sigha-formats/src/pdf.rs:1444
+src/tiff_read.rs:386
