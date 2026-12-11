@@ -279,13 +279,20 @@ jobs:
   macos:
     name: macos (portable crates, app check)
     runs-on: macos-latest
-    # The same three events the two build jobs run on, so a pull request gets the
-    # macOS check a push gets. It was `workflow_dispatch` alone, and a pull
-    # request showed this job as skipped beside two that ran: a skip in the checks
-    # list reads as a pass and is not one. The full macOS build, the tests and the
-    # dmg are macos.yml's job, and that workflow already runs on every pull
-    # request; this one is the portable crates checked on the same machine.
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    # Not on a pull request unless the pull request asks. Measured 11 December at
+    # 18:10: 27 of the 53 queued runs in this repository were macOS, and a macOS
+    # runner is the one queue that had every other run behind it. What it finds on
+    # a pull request is the portable crates compiling and their tests passing,
+    # which the linux job already says on the same commit; what it cannot find is
+    # anything the landing does not measure again on main minutes later.
+    #
+    # A pull request that touches the packaging, a platform layer, or a manifest
+    # asks for it with the `full-ci` label, and `macos` is accepted because it is
+    # what earlier pull requests already carry.
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || contains(github.event.pull_request.labels.*.name, 'macos')
     steps:
       - uses: actions/checkout@v7
 
