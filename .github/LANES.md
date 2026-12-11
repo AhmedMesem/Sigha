@@ -3,6 +3,12 @@
 Rule 5 in `CONTRIBUTING.md` says a path has one owner at a time and that the
 night's order is written down before the work starts. This is where it is
 written: one row per lane, added before the lane starts and not edited after.
+
+**Push rule.** Any branch containing work is pushed to the remote immediately, as
+a draft pull request, before any further work on it. No commit may exist only in a
+local workspace. The download side holds no push credentials, so the agent that
+owns the branch is the one that pushes it.
+
 | night | lane | paths |
 | --- | --- | --- |
 | 2026-12-09 | README | `README.md`, `CONTRIBUTING.md`, `.github/LANES.md` |
