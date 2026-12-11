@@ -142,7 +142,7 @@ fn stating_a_negation_without_false_is_refused() {
 /// conjunction, existential and numerals lanes were stacked on top of it.
 #[test]
 fn the_trusted_base_grew_by_the_two_rules_of_false() {
-    assert_eq!(peano::TRUSTED.len(), 30);
+    assert_eq!(peano::TRUSTED.len(), 34);
     for rule in ["false_elim:", "succ_ne_zero:"] {
         assert!(
             peano::TRUSTED.iter().any(|r| r.starts_with(rule)),
