@@ -266,6 +266,22 @@ mod tests {
         assert!(err.contains("2 frames"), "{}", err);
     }
 
+    /// The writer's widest side is written and reads back as itself: at the
+    /// bound its two `as u16` writes are exact, which is the half of the claim
+    /// `burhan::machine::prove_gif_side_is_exact` proves in the kernel. The test
+    /// sits here, with the reader, because a call to this module from anywhere
+    /// else in `src/` becomes the `readers` row's call site, and a test is not
+    /// the path the reader is on.
+    #[test]
+    fn the_widest_side_the_field_holds_is_written_and_reads_back_as_itself() {
+        use crate::gif_write::{encode, MAX_SIDE};
+        let edge = Rgb8::from_fn(MAX_SIDE, 1, |x, _| [(x & 0xFF) as u8, 0, 0]);
+        let out = encode(&Pix::Rgb8(edge)).expect("the widest side a gif carries");
+        assert_eq!(&out[6..8], &(MAX_SIDE as u16).to_le_bytes());
+        let back = decode(&out).expect("a file this build wrote reads back");
+        assert_eq!(back.pix.width(), MAX_SIDE);
+    }
+
     #[test]
     fn a_cut_gif_is_an_error_and_not_a_panic() {
         for cut in [13, 20, 26, 30] {
