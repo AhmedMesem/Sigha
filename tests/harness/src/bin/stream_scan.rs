@@ -2,7 +2,13 @@
 //! or a shift before anything bounds it.
 //!
 //! This prints; it does not gate. Its precision is measured in the pull request
-//! that added it, and a gate at that precision teaches people to ignore it.
+//! that added it, and a gate at that precision teaches people to ignore it. It is
+//! honest; it is not a gate.
+//!
+//! The window is 45 lines and that is itself a source of false positives: a
+//! function longer than the window puts its bound out of sight and the row is
+//! reported open. Widening the window does not fix it - it pulls in bounds from
+//! the next function - so those rows are a hand's work, not a constant's.
 //!
 //! A bound in another file cannot be seen from here. The SPS parsers bound the
 //! fields they read, and the slice headers use them as bit counts; a line scan
