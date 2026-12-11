@@ -1893,6 +1893,7 @@ tests/image_writer_roundtrip.rs::a_jpeg_stays_inside_what_the_format_allows | le
 tests/image_writer_roundtrip.rs::pixel | ((x * 11 + y * 3) % 256) as u8,	legacy: not examined
 tests/image_writer_roundtrip.rs::pixel | ((x * 5 + y * 13) % 256) as u8,	legacy: not examined
 tests/image_writer_roundtrip.rs::pixel | ((x * 7 + y * 9 + 40) % 256) as u8,	legacy: not examined
+tests/jbig2_tiny_page.rs::segment | out.extend_from_slice(&(data.len() as u32).to_be_bytes());	limit: every caller passes the witness's own segment data, a few bytes on a 30-byte page, so the length is far below u32::MAX; the function builds the page this test reads back
 tests/jpeg_frame_refusals.rs::a_colour_frame_that_names_a_sampling_factor_of_zero_is_refused_by_name | let rgba = Rgba8::from_fn(17, 9, |x, y| [(x * 7) as u8, (y * 11) as u8, 128, 255]);	legacy: not examined
 tests/jpeg_frame_refusals.rs::a_frame_with_a_legal_horizontal_factor_and_a_vertical_factor_of_zero_is_refused_by_name | let rgba = Rgba8::from_fn(17, 9, |x, y| [(x * 5) as u8, (y * 3) as u8, 64, 255]);	legacy: not examined
 tests/jpeg_frame_refusals.rs::a_grey_frame_that_names_a_sampling_factor_of_zero_is_refused_by_name | let l = L8::from_fn(16, 16, |x, y| [((x * 13 + y * 5) % 256) as u8]);	legacy: not examined
