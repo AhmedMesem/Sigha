@@ -1,0 +1,79 @@
+# The capabilities matrix: one row per format and direction.
+#
+# id<TAB>reference<TAB>roundtrip
+#
+# Everything else is derived from the tree and must not be written here: the row set comes
+# from INPUT_EXTS and TARGET_EXTS, `direction` from which list the format is in, `input`
+# from the direction, `inverse` from the other list, and `corpus` from the fixture
+# directories that hold a file with the row's extension. A field that can be derived is
+# not declared: a hand-written copy of a tree fact is the thing this file exists to stop.
+#
+# reference: the outside tools this row can be compared against, comma separated, or '-'.
+#   Each name must appear in the tree; a name the tree does not mention is a claim.
+# roundtrip: what survives the trip back through the inverse -
+#   `bytes` (the same bytes), `model` (the same document), `declared-loss` (not the same,
+#   and what was lost has to be declared).
+#
+# tree: 907f1d9 (11 December 2026).
+docx/read	-	model
+odt/read	-	model
+epub/read	-	model
+xlsx/read	-	model
+pptx/read	-	-
+pdf/read	gs,pdftotext	model
+md/read	-	model
+rtf/read	-	model
+csv/read	-	-
+tsv/read	-	-
+html/read	-	model
+txt/read	-	model
+png/read	-	bytes
+jpeg/read	-	declared-loss
+webp/read	-	declared-loss
+bmp/read	-	bytes
+tiff/read	-	bytes
+gif/read	-	declared-loss
+wav/read	-	bytes
+flac/read	-	bytes
+mp3/read	-	-
+aac/read	-	-
+m4a/read	-	-
+m4b/read	-	-
+ogg/read	-	-
+mka/read	-	-
+mp4/read	ffmpeg	declared-loss
+m4v/read	ffmpeg	-
+mov/read	ffmpeg	-
+ts/read	ffmpeg	-
+m2ts/read	ffmpeg	-
+avi/read	ffmpeg	-
+mkv/read	ffmpeg	-
+3gp/read	ffmpeg	-
+3g2/read	ffmpeg	-
+stl/read	-	model
+obj/read	-	model
+gltf/read	-	model
+glb/read	-	model
+dxf/read	-	-
+pdf/write	gs,pdftotext	model
+docx/write	-	model
+odt/write	-	model
+epub/write	-	model
+md/write	-	model
+html/write	-	model
+txt/write	-	model
+rtf/write	-	model
+xlsx/write	-	model
+png/write	-	bytes
+jpeg/write	-	declared-loss
+webp/write	-	declared-loss
+bmp/write	-	bytes
+tiff/write	-	bytes
+stl/write	-	model
+obj/write	-	model
+gltf/write	-	model
+glb/write	-	model
+gif/write	-	declared-loss
+wav/write	-	bytes
+flac/write	-	bytes
+mp4/write	ffmpeg	declared-loss

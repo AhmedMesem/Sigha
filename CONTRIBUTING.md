@@ -18,6 +18,7 @@ check names the command and the tree it ran on.
 | --- | --- |
 | the source-shape laws against `gates/laws/` | `cargo xtask laws --check` |
 | the claims matrix: a cell whose theorem is gone, and a theorem that is neither a cell nor a reason | `cargo xtask matrix --check` |
+| the capabilities matrix: a row the tree does not have, a reference tool the tree never names, and a format named with no reader | `cargo xtask caps --check` |
 | the mutation run: five deliberate changes, and the mutants the suite missed | `cargo xtask mutate --check` |
 | every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
 | the root crate's slow corpus targets | `cargo xtask sweeps` |

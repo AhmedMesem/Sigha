@@ -1,0 +1,69 @@
+# Formats this build names and cannot read. One line each.
+#
+# ext<TAB>kind
+#
+# kind:
+#   no-reader   the window lists the format and there is no reader for it. This is an offer
+#               with no function behind it, and the list is the only place it is written down.
+#   no-decoder  the format opens and the codec inside it is not decoded. A stated behaviour,
+#               not a broken promise: the refusal names the codec.
+#
+# Checked both ways: an extension in INPUT_EXTS with no reader and no row here fails, a row
+# here whose extension gained a reader fails, and the count cannot grow past the ceiling.
+#
+# ceiling: 55. tree: 907f1d9 (11 December 2026).
+heic	no-reader
+heif	no-reader
+avif	no-reader
+svg	no-reader
+ico	no-reader
+tga	no-reader
+ppm	no-reader
+pgm	no-reader
+dds	no-reader
+qoi	no-reader
+ods	no-reader
+odp	no-reader
+doc	no-reader
+xls	no-reader
+ppt	no-reader
+ply	no-reader
+3mf	no-reader
+dwg	no-reader
+webm	no-reader
+mpg	no-reader
+mpeg	no-reader
+wmv	no-reader
+flv	no-reader
+ogv	no-reader
+vob	no-reader
+mxf	no-reader
+dv	no-reader
+rm	no-reader
+swf	no-reader
+wtv	no-reader
+usm	no-reader
+h264	no-decoder
+264	no-decoder
+avc	no-decoder
+hevc	no-decoder
+265	no-decoder
+h265	no-decoder
+opus	no-decoder
+wma	no-decoder
+aiff	no-decoder
+aif	no-decoder
+ac3	no-decoder
+eac3	no-decoder
+amr	no-decoder
+au	no-decoder
+caf	no-decoder
+mp2	no-decoder
+voc	no-decoder
+wv	no-decoder
+tta	no-decoder
+ape	no-decoder
+dsf	no-decoder
+dff	no-decoder
+dts	no-decoder
+spx	no-decoder
