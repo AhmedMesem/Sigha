@@ -1,97 +1,82 @@
 # Contributing
 
-## Every push to main goes through the gate
+## Nothing has to pass before a push
 
-`cargo xtask gates` runs on the exact tree that is about to land, and main moves
-only when all ten steps pass. This is not a suggestion and it is not a
-review step: a commit that has not been through the gate on its own tree does not
-go to main, and a red gate means the push does not happen.
+There is no gate. Until 11 December 2026 `cargo xtask gates` ran a list of steps
+on the tree that was about to land, printed one line per step, and refused the
+push over the first red one. It is gone. CI's required checks are the only
+automatic barrier, and they run on the pushed commit rather than before it: a
+commit that has not been through any check below still reaches main, and a red
+check does not stop it. `cargo xtask gates` now prints that, and the commands
+below, and exits 2.
 
-The gate is one command because the alternative was a sequence a person has to
-remember, and a sequence a person has to remember gets shortened on a bad night.
+Every check the gate ran is still here, one command each, reporting its own
+verdict and its own exit code. Nothing runs them for you, so a claim about a
+check names the command and the tree it ran on.
 
-```sh
-cargo xtask gates
-```
+| what it checks | the command |
+| --- | --- |
+| the source-shape laws against `gates/laws/` | `cargo xtask laws --check` |
+| the mutation run: five deliberate changes, and the mutants the suite missed | `cargo xtask mutate --check` |
+| every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
+| the root crate's slow corpus targets | `cargo xtask sweeps` |
+| the harness binaries, which are programs and not `#[test]` cases | `cargo xtask harness-checks` |
+| distinct warnings across every target, against `WARNING_PIN` | `cargo xtask warnings` |
+| the trailers on the commits ahead of main | `cargo xtask git-identity --trailers` |
+| the edge list parses, and `MEMORY.md` matches it | `cargo xtask memory-graph --check` |
+| the real corpus through the real pipeline | `cargo xtask ra-real --fail-on-errors` |
+| the clippy count, against `CLIPPY_PIN` | `cargo xtask clippy-sites` |
+| a document that states a clippy count of its own | `cargo xtask clippy-pin-scan` |
 
-It prints one line per step as it finishes, with the tree hash and the seconds
-that step took, and appends the same line to `target/xtask-gates.log`. That log
-is the record: a claim about a green gate names the tree it was green on.
+### The laws
 
-### The ten steps
-
-1. **`cargo build --offline --workspace`** - every crate and every binary
-   builds. A workspace build is the only check that catches a binary nothing
-   else exercises, and the offline flag keeps the build honest about the promise
-   that nothing comes from the network.
-2. **`cargo test`, one package per shard** - the workspace suite, run package by
-   package so a slow package cannot hide behind a fast one and a failure names
-   the package it came from.
-3. **`ra-real --fail-on-errors`** - the bar a landing is measured by: the real
-   corpus through the real pipeline, with errors counted rather than tolerated.
-4. **The harness checks** - the harness binaries are programs, not test cases, so
-   `cargo test` never runs them. Every harness binary must be named in exactly
-   one list in `crates/xtask/src/gates.rs`; a harness nobody listed is a harness
-   that quietly stops checking anything.
-5. **`cargo check --all-targets`, distinct warnings** - every target, including
-   tests and examples, with the count of distinct warnings compared against
-   `WARNING_PIN`. The pin is **0** today: a warning is either fixed or allowed by
-   name in the crate it is in, so the count cannot creep up one line at a time.
-6. **The fuzz sweep** - every reader, and every crash ever found, replayed. This
-   is the step that keeps a fixed crash fixed.
-7. **The memory graph** - the edge list parses and `MEMORY.md` matches it, so the
-   project's own account of itself cannot drift from the files.
-8. **The trailers on the handover** - `cargo xtask git-identity --trailers`, run
-   over what is ahead of main and nothing older: every commit a lane hands over
-   carries `Checked-by:` and `Lane:`, which are rules 3 and 5 below. An empty
-   range passes, a single commit is checked like any other, and a tree with no
-   main to compare against fails rather than passing quietly. The test is a line
-   scan of the body, not git's trailer block, and that is the right definition
-   here: `Patch:` goes last by convention in this repo, so a body that carries a
-   trailer block can never end with one. A trailer-block parser would call five
-   commits in the known range missing that a person reading the body passes.
-
-9. **The corpus sweeps** - the root crate's slow test targets, run on their own so
-   they cannot hold every other shard behind them. A decoder change that regresses
-   a corpus is exactly what they exist to catch.
-10. **`cargo xtask mutate`** - one deliberate change at a time, in five named
-   files: a limit constant moves by one, a comparison against a limit moves its
-   boundary by one, a guard call standing alone becomes `()`, and one row is
-   deleted from each law list. The tests that are supposed to notice are run
-   between the change and the restore. A mutant the suite does not notice is a
-   survivor, and `gates/mutants.txt` holds the ones this tree has, checked in both
-   directions: a new survivor is a limit a test stopped driving, and a row whose
-   mutant now dies is a list that stopped being true. It rewrites source files, so
-   it refuses a dirty tree and is not on the landing path.
-
-Step 5 also runs **5b**, the clippy site count: `cargo clippy` over the workspace
-with `--cap-lints warn`, counted by `cargo xtask clippy-sites` and compared
-against `CLIPPY_PIN` in `crates/xtask/src/gates.rs`, which is the only place the
-number is written down; `cargo xtask clippy-pin-scan` fails if a document states
-a count of its own. The pin is checked in both directions. A
-count above the pin fails, and a count below it fails too, with the message
-naming the lower number, because a stale pin is a pin that has stopped measuring
-anything.
-
-Step 5 also runs **5c**, two source-shape laws over the tree: `castwrite`, a
-narrowing cast written straight into an output buffer, and `catchall`, a
-catch-all match arm that answers `Ok` or `None` for a shape it does not handle.
-Each law checks the tree against a baseline in `gates/laws/` and prints the
-number of sites it checked and the number that are not in its list. Both
-directions fail: a site the tree has and the baseline does not is a decision
+`castwrite` is a narrowing cast written straight into an output buffer, and
+`catchall` a catch-all match arm that answers `Ok` or `None` for a shape it does
+not handle. Each law checks the tree against a baseline in `gates/laws/` and
+prints the number of sites it checked and the number that are not in its list.
+Both directions fail: a site the tree has and the baseline does not is a decision
 nobody wrote down, and a baseline entry the tree no longer has is a list that
 stopped being true, so deleting a file cannot shrink the law. `cargo xtask laws
---list castwrite` prints the current list; `cargo xtask laws --check` is what the
-gate runs.
+--list castwrite` prints the current list.
 
-### What the gate does not cover
+### The mutation run
 
-The gate runs on this machine, on Linux. CI runs the same suite on Windows and
-macOS, type-checks the Darwin paths, and runs the capture settles; those are not
-part of `cargo xtask gates` and a green gate is not a claim about them. When a
-fix is platform-specific, the way to check it is to synthesise that platform's
-input so the witness goes red on Linux, not to wait for the other platform's
-runner.
+`cargo xtask mutate --check` makes one deliberate change at a time in five named
+files: a limit constant moves by one, a comparison against a limit moves its
+boundary by one, a guard call standing alone becomes `()`, and one row is deleted
+from each law list. The tests that are supposed to notice are run between the
+change and the restore. A mutant the suite does not notice is a survivor, and
+`gates/mutants.txt` holds the ones this tree has, checked in both directions: a
+new survivor is a limit a test stopped driving, and a row whose mutant now dies
+is a list that stopped being true. It rewrites source files, so it refuses a
+dirty tree.
+
+### The harness binaries
+
+The harness binaries are programs, not test cases, so `cargo test` never runs
+them. `cargo xtask harness-checks` requires every binary in `harness/src/bin` to
+be named in exactly one of the two lists in `crates/xtask/src/gates.rs`, the ones
+to run and the ones that cannot be run, each with its reason, and then runs the
+first list. A harness nobody listed is a harness that quietly stops checking
+anything.
+
+### The clippy pin
+
+`cargo clippy` over the workspace with `--cap-lints warn`, counted by `cargo
+xtask clippy-sites` and compared against `CLIPPY_PIN` in
+`crates/xtask/src/gates.rs`, which is the only place the number is written down;
+`cargo xtask clippy-pin-scan` fails if a document states a count of its own. The
+pin is checked in both directions: a count above it fails, and a count below it
+fails too, with the message naming the lower number, because a stale pin is a pin
+that has stopped measuring anything.
+
+### What these checks do not cover
+
+They run on this machine, on Linux. CI runs the suite on Windows and macOS,
+type-checks the Darwin paths, and runs the capture settles; none of that is here,
+and a green `cargo xtask laws --check` is not a claim about it. When a fix is
+platform-specific, the way to check it is to synthesise that platform's input so
+the witness goes red on Linux, not to wait for the other platform's runner.
 
 ### A patch lands with a witness
 
@@ -137,7 +122,7 @@ Every patch names a checker that is not its author, and the command that checker
 ran, as a trailer:
 
 ```
-Checked-by: formats lane (cargo xtask gates, green on tree 0efbae6)
+Checked-by: formats lane (cargo xtask laws --check, green on tree 0efbae6)
 ```
 
 The trailer is the mechanism, not the prose: a sentence in the body is a claim
@@ -268,8 +253,7 @@ One lane pushes, and it pushes through the queue:
 cargo xtask queue --order FILE [--batch N] [--dry-run] [--base SHA]
 ```
 
-The queue applies each patch, runs the gate on the exact tree it is about to
-push, and refuses when the head is not a descendant of the main it fetched. A
-commit that is already on main is never rewritten. If the gate is red, the push
-does not happen and the failing test and its output go back to the lane that
-wrote the patch, not a summary of them.
+The queue applies each patch and refuses when the head is not a descendant of the
+main it fetched. A commit that is already on main is never rewritten. It does not
+run the checks: there is no gate, and a lane that says what it ran is the record
+of what ran.
