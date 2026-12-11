@@ -8,4 +8,4 @@
 # that moves is a call somebody moved.
 src/tiff_read.rs:386
 src/gif_read.rs:112
-crates/sigha-formats/src/pdf.rs:1255
+crates/sigha-formats/src/pdf.rs:1256

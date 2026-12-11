@@ -632,6 +632,7 @@ impl Font {
     }
 
     fn outline_into(&self, gid: u16, depth: u8, c: &mut Contour) -> Option<()> {
+        sigha_guardmax::note(sigha_guardmax::FONT_COMPONENT_DEPTH, u64::from(depth));
         if depth >= MAX_COMPONENT_DEPTH {
             return None;
         }

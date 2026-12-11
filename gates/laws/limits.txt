@@ -79,7 +79,7 @@ crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|wide.checked_mul(tall)?.checked_mul(384)	none: unrecorded
 crates/sigha-base/src/pixels.rs|cmp|if n > MAX_PIXELS {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-base/src/pixels.rs|cmp|matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)	none: unrecorded
+crates/sigha-base/src/pixels.rs|cmp|matches!(bytes, Some(n) if n <= MAX_RENDER_BYTES)	none: unrecorded
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	untestable: no test of `sigha-codecs` reaches write_level (proved by moving the limit)
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|cmp|if s >= 0 && if bits == 0 { s == 0 } else { s < (1i64 << bits) } {	none: unrecorded
 crates/sigha-codecs/src/enc/mkv_write.rs|cmp|if bits >= 64 || n < (1u64 << bits) - 1 {	none: unrecorded

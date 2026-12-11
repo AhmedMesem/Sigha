@@ -693,6 +693,7 @@ fn flush(index: usize, stream: &Stream, open: Open, out: &mut Vec<Packet>) -> Re
 }
 
 pub fn pes_header(b: &[u8]) -> Result<(&[u8], Option<i64>, Option<i64>)> {
+    sigha_guardmax::note(sigha_guardmax::MPEGTS_PES_HEAD, b.len() as u64);
     if b.len() < 6 || b[0] != 0x00 || b[1] != 0x00 || b[2] != 0x01 {
         return err("mpegts: a PES that does not start with 00 00 01");
     }
@@ -717,6 +718,7 @@ pub fn pes_header(b: &[u8]) -> Result<(&[u8], Option<i64>, Option<i64>)> {
     if flags & 0x02 != 0 {
         pts = parse_timestamp(&b[9..]);
     }
+    sigha_guardmax::note(sigha_guardmax::MPEGTS_PES_DTS, hdr_len as u64);
     if flags & 0x01 != 0 && hdr_len >= 10 {
         dts = parse_timestamp(&b[14..]);
     }
@@ -796,6 +798,7 @@ fn audio_units(index: usize, stream: &Stream, payload: &[u8], pts: Option<i64>, 
         if len == 0 || at + len > payload.len() {
             break;
         }
+        sigha_guardmax::note(sigha_guardmax::MPEGTS_DURATION_RATE, u64::from(rate));
         let duration = if rate > 0 { Some((samples as u64 * 90000 / rate as u64) as u32) } else { None };
         out.push(Packet { stream: index, pts: time, dts: time.or(dts), duration, key: true, data: payload[at..at + len].to_vec() });
         if let (Some(t), Some(d)) = (time, duration) {

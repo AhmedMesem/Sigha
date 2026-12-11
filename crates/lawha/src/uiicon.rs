@@ -356,6 +356,7 @@ pub const MARK_MIN_CONTRAST: f32 = 3.0;
 
 fn srgb_linear(c: u8) -> f32 {
     let v = c as f32 / 255.0;
+    sigha_guardmax::note(sigha_guardmax::UIICON_SRGB_FORWARD, (v * 1_000_000.0) as u64);
     if v <= 0.040_45 {
         v / 12.92
     } else {
@@ -365,6 +366,7 @@ fn srgb_linear(c: u8) -> f32 {
 
 fn linear_srgb(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
+    sigha_guardmax::note(sigha_guardmax::UIICON_SRGB_INVERSE, (v * 1_000_000.0) as u64);
     let s = if v <= 0.003_130_8 {
         v * 12.92
     } else {
@@ -418,6 +420,10 @@ pub fn contrast(a: Rgba, b: Rgba) -> f32 {
 /// has thought of yet, a light theme, a print ground, a picture behind the bar,
 /// is handled by the same code instead of by somebody remembering to switch.
 pub fn mark_fill(ground: Rgba) -> Rgba {
+    sigha_guardmax::note(
+        sigha_guardmax::UIICON_CONTRAST,
+        (contrast(MARK_FILL, ground) * 1000.0) as u64,
+    );
     if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {
         return MARK_FILL;
     }

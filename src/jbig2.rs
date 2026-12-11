@@ -854,6 +854,10 @@ pub fn decode_file(data: &[u8]) -> Option<Bitmap> {
 }
 
 fn huff_guard(syms: usize, instances: u32) -> bool {
+    sigha_guardmax::note(
+        sigha_guardmax::JBIG2_HUFF_COUNTS,
+        (syms as u64).max(u64::from(instances)),
+    );
     syms > 65536 || instances > 262144
 }
 
@@ -866,6 +870,7 @@ fn huff_guard(syms: usize, instances: u32) -> bool {
 fn refine_fits(nw: i64, nh: i64) -> bool {
     let inside = nw >= 0 && nh >= 0 && nw <= 65535 && nh <= 65535;
     let area = if inside { (nw as u64) * (nh as u64) } else { u64::MAX };
+    sigha_guardmax::note(sigha_guardmax::JBIG2_REFINE_AREA, area);
     inside && area <= 1 << 26
 }
 
@@ -1272,6 +1277,7 @@ fn custom_table(data: &[u8]) -> Option<HuffTable> {
         }
         lines.push((pre, rlen, cur as i32));
         cur += 1i64 << rlen;
+        sigha_guardmax::note(sigha_guardmax::JBIG2_TABLE_LINES, lines.len() as u64);
         if lines.len() > 4096 {
             return None;
         }

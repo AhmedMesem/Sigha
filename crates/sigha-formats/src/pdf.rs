@@ -884,6 +884,7 @@ impl<'a> Pdf<'a> {
         if found.is_empty() {
             return Err(Error::Pdf("the file holds no objects".into()));
         }
+        sigha_guardmax::note(sigha_guardmax::PDF_MAX_OBJECTS_FOUND, found.len() as u64);
         if found.len() > MAX_OBJECTS {
             return Err(Error::Limit { what: "objects in a PDF", limit: MAX_OBJECTS as u64 });
         }
@@ -947,6 +948,7 @@ impl<'a> Pdf<'a> {
     }
 
     fn object_depth(&self, num: u32, generation: u16, depth: usize) -> Result<Option<Obj>, Error> {
+        sigha_guardmax::note(sigha_guardmax::PDF_DEPTH, depth as u64);
         if depth > MAX_DEPTH {
             return Err(Error::Pdf("objects refer to each other in a loop".into()));
         }
@@ -1107,6 +1109,7 @@ impl<'a> Pdf<'a> {
     }
 
     fn parse_object(&self, lx: &mut Lexer<'a>, depth: usize) -> Result<Obj, Error> {
+        sigha_guardmax::note(sigha_guardmax::PDF_DEPTH, depth as u64);
         if depth > MAX_DEPTH {
             return Err(Error::Pdf("a value is nested too deeply".into()));
         }
@@ -1135,6 +1138,7 @@ impl<'a> Pdf<'a> {
                         break;
                     }
                     items.push(self.parse_object(lx, depth + 1)?);
+                    sigha_guardmax::note(sigha_guardmax::PDF_ARRAY_ITEMS, items.len() as u64);
                     if items.len() > 1_000_000 {
                         return Err(Error::Limit { what: "items in one array", limit: 1_000_000 });
                     }
@@ -1268,6 +1272,7 @@ impl<'a> Pdf<'a> {
                 data = unpredict(&data, &p)?;
             }
         }
+        sigha_guardmax::note(sigha_guardmax::PDF_STREAM_DECODED, data.len() as u64);
         if data.len() > MAX_STREAM {
             return Err(Error::Limit { what: "bytes in a decoded stream", limit: MAX_STREAM as u64 });
         }
@@ -1291,6 +1296,7 @@ impl<'a> Pdf<'a> {
         seen: &mut HashSet<u32>,
         depth: usize,
     ) -> Result<(), Error> {
+        sigha_guardmax::note(sigha_guardmax::PDF_DEPTH, depth as u64);
         if depth > MAX_DEPTH {
             return Ok(());
         }
@@ -1496,6 +1502,7 @@ fn note_entry(
     entry: Entry,
     limit: usize,
 ) -> Result<(), Error> {
+    sigha_guardmax::note(sigha_guardmax::PDF_MAX_OBJECTS_ENTRIES, entries.len() as u64);
     if !entries.contains_key(&number) && entries.len() >= limit {
         return Err(Error::Limit { what: "objects in a PDF", limit: limit as u64 });
     }
@@ -1508,6 +1515,7 @@ fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut acc: u32 = 0;
     let mut n = 0usize;
     for &c in data {
+        sigha_guardmax::note(sigha_guardmax::PDF_STREAM_ASCII85, out.len() as u64);
         if out.len() > MAX_STREAM {
             return Err(Error::Limit { what: "bytes in a decoded stream", limit: MAX_STREAM as u64 });
         }
