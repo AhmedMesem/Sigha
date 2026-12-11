@@ -151,6 +151,10 @@ pub fn frozen(ext: &str) -> Option<&'static [u8]> {
 
 /// The sample written for each input format. A sample only has to be enough for
 /// the sniffer to name the format; it is not a decodable file.
+/// Counts the scratch directories handed out in this process, so two walks that run at the
+/// same time do not write the same sample path.
+static SCRATCH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub fn sample(ext: &str) -> Vec<u8> {
     let zeros = |n: usize| vec![0u8; n];
     match ext {
@@ -340,7 +344,17 @@ pub fn walk_bytes(dir: &Path, label: &str, ext: &str, bytes: &[u8], source: &'st
 
 /// Every audio input format the matrix knows, walked in one temporary directory.
 pub fn walk_audio_rows() -> Vec<Row> {
-    let dir = std::env::temp_dir().join(format!("sigha-matrix-check-{}", std::process::id()));
+    // A directory per call, not one per process. Two tests in `audio_rows.rs` both walk
+    // these rows, they run in parallel by default, and every row writes its sample to the
+    // same path: one test read `sample-m4a.m4a` while the other was rewriting it, and the
+    // answer moved between `unidentified`, `no-decoder` and `converted` from run to run.
+    // The same commit passed on a developer machine and failed in the gate, which is a test
+    // measuring the schedule rather than the route.
+    let dir = std::env::temp_dir().join(format!(
+        "sigha-matrix-check-{}-{}",
+        std::process::id(),
+        SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::create_dir_all(&dir);
     let mut rows = Vec::new();
     for (ext, kind) in fileconv::matrix::INPUT_EXTS {
