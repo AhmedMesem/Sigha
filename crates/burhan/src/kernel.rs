@@ -194,18 +194,24 @@ pub fn divmod_intro(
 /// `+`, `*` or `<=` is assumed beyond them.
 pub fn ceil_intro(a: &Expr, k: &Expr, c: &Expr, e: &Expr, up: &Thm, down: &Thm, ek: &Thm) -> Result<Thm, Error> {
     let ck = c.clone() * k.clone();
-    if *up.concl() != Prop::Le(a.clone(), ck.clone(), match up.concl() { Prop::Le(_, _, w) => w.clone(), _ => return Err(Error::Shape("ceil_intro: up is not an inequality")) }) {
-        return Err(Error::Mismatch("ceil_intro: the first premise is not a <= c*k"));
-    }
-    if !matches!(down.concl(), Prop::Le(l, _, _) if *l == ck) {
-        return Err(Error::Mismatch("ceil_intro: the second premise is not c*k <= a + e"));
-    }
+    let ae = a.clone() + e.clone();
+    // Both sides of both inequalities are checked, and the witnesses are the
+    // ones the premises proved: a witness the rule invents is a witness nothing
+    // stands behind, and `le_elim` would hand back the equation it makes up.
+    let u = match up.concl() {
+        Prop::Le(l, r, w) if l == a && r == &ck => w.clone(),
+        _ => return Err(Error::Mismatch("ceil_intro: the first premise is not a <= c*k")),
+    };
+    let d = match down.concl() {
+        Prop::Le(l, r, w) if l == &ck && r == &ae => w.clone(),
+        _ => return Err(Error::Mismatch("ceil_intro: the second premise is not c*k <= a + e")),
+    };
     if *ek.concl() != Prop::Eq(Expr::Succ(b(e)), k.clone()) {
         return Err(Error::Mismatch("ceil_intro: e is not one less than the divisor"));
     }
     mk(
         merge(&merge(up.hyps(), down.hyps()), ek.hyps()),
-        Prop::Ceil(a.clone(), k.clone(), c.clone(), e.clone(), Expr::var("u"), Expr::var("d")),
+        Prop::Ceil(a.clone(), k.clone(), c.clone(), e.clone(), u, d),
     )
 }
 
