@@ -37,10 +37,10 @@ crates/sigha-net/src/crypto/aead.rs	not a format reader: a crypto primitive that
 crates/sigha-net/src/crypto/gcm.rs	not a format reader: a crypto primitive that takes bytes and a key	on-path: crates/sigha-net/src/crypto/tls.rs:285
 crates/sigha-net/src/crypto/x509.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:14
 crates/sigha-squashfs/src/appimage.rs		on-path: crates/sigha-appimage/src/launcher.rs:47
-crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1117
+crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1180
 crates/sigha-text/src/cff.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/pdf_cff.rs:3
 crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/draw_export.rs:20
-crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:562
+crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:568
 src/bmp_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:48
 src/ccitt.rs	gap: no provenance recorded for this format's fixtures	on-path: src/jbig2.rs:237
 src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:833
@@ -48,7 +48,7 @@ src/fetch/mpd.rs	gap: no provenance recorded for this format's fixtures	on-path:
 src/font_layout.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/text.rs:24
 src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it never sets the interlace flag	on-path: src/imgconv.rs:60
 src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
-src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:759
+src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:769
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
 src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1739
 src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481
