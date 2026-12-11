@@ -61,7 +61,39 @@ env:
   RUST_VERSION: '1.100'
 
 jobs:
+  changes:
+    name: changes (does this pull request touch a path a macOS build can break)
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: paths
+        name: the changed paths
+        run: |
+          set -u
+          if .github/scripts/macos-changed.sh \
+              "${{ github.event.pull_request.base.sha }}" \
+              "${{ github.sha }}" \
+              "${{ github.event_name }}"; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
   macos-check:
+    needs: changes
+    # The same decision `verify.yml`'s macOS job makes, from the same script:
+    # `.github/scripts/macos-changed.sh`. One list, one place, both workflows.
+    # `always()` is load-bearing - a `changes` job that failed must run this one,
+    # not skip it, because a skipped job in the checks list reads as a pass.
+    if: |
+      always() && (github.event_name != 'pull_request'
+      || needs.changes.result != 'success'
+      || needs.changes.outputs.macos == 'true'
+      || contains(github.event.pull_request.labels.*.name, 'macos'))
     name: the app builds and runs on macos
     outputs:
       version: ${{ steps.meta.outputs.version }}

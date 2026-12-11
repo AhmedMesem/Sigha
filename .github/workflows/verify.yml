@@ -276,6 +276,28 @@ jobs:
             "- not covered: DPI awareness, WM_DPICHANGED, the Vulkan backend, and anything a real desktop does. This job proves the code builds on Windows and that the suite runs there. It does not prove the window works."
           ) >> $env:GITHUB_STEP_SUMMARY
 
+  changes:
+    name: changes (does this pull request touch a path a macOS build can break)
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: paths
+        name: the changed paths
+        run: |
+          set -u
+          if .github/scripts/macos-changed.sh \
+              "${{ github.event.pull_request.base.sha }}" \
+              "${{ github.sha }}" \
+              "${{ github.event_name }}"; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
   macos:
     name: macos (portable crates, app check)
     runs-on: macos-latest
@@ -285,7 +307,19 @@ jobs:
     # list reads as a pass and is not one. The full macOS build, the tests and the
     # dmg are macos.yml's job, and that workflow already runs on every pull
     # request; this one is the portable crates checked on the same machine.
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    needs: changes
+    # A pull request pays for the macOS runner only when it touches a path a macOS
+    # build can break - the same list `macos.yml` uses - or when it carries the
+    # `macos` label. Everything else, and every push to main, still runs it.
+    #
+    # `always()` is load-bearing: without it a `changes` job that failed would skip
+    # this job, and a skipped macOS job in the checks list reads as a pass. A
+    # `changes` job that did not succeed runs it instead.
+    if: |
+      always() && (github.event_name != 'pull_request'
+      || needs.changes.result != 'success'
+      || needs.changes.outputs.macos == 'true'
+      || contains(github.event.pull_request.labels.*.name, 'macos'))
     steps:
       - uses: actions/checkout@v7
 
