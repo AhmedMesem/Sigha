@@ -14,17 +14,6 @@
 //! little endian u64. That footer has no length field, so the payload's length is
 //! the file's length less the offset and the footer, and a footer whose offset
 //! leaves a length that does not fit the file is the wrong-length case.
-//!
-//! These are red until the reader lands: `sigha_squashfs::appimage` is not in the
-//! tree yet, so this file does not compile. That is the red the lane that builds
-//! the launcher builds against.
-//!
-//! Disabled until that reader exists, and disabled by `cfg`, not by `#[ignore]`: an
-//! ignored test still has to compile, and this file names
-//! `sigha_squashfs::appimage`, which is not in the tree yet. Remove this line in the
-//! commit that lands `sigha_squashfs::appimage` (`lane/appimage-launcher`); the four
-//! witnesses below are unchanged and start running the moment it goes.
-#![cfg(any())]
 
 /// An image `mksquashfs` wrote, the same bytes the reader's own tests read: gzip
 /// blocks of 128 KiB, one fragment, no xattrs. `fixtures/squashfs/make.sh` is the
