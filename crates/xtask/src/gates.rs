@@ -7,7 +7,7 @@
 //! tests no code and leaves no record; it is a refusal, and its reason is rule 9
 //! in `CONTRIBUTING.md`.
 //!
-//! Seven steps in order, each printed before it runs, stopping at the first
+//! Ten steps in order, each printed before it runs, stopping at the first
 //! failure and returning its exit code. It is deliberately thin: it names what
 //! the gate is so that "run the gate" means the same thing to everyone, rather
 //! than four commands that live in one agent's memory.
@@ -42,7 +42,7 @@ use std::time::Instant;
 
 /// How many steps the gate has. Named once so the progress line, the record
 /// check and the summary cannot disagree about the size of the gate.
-const STEP_COUNT: usize = 9;
+const STEP_COUNT: usize = 10;
 
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
@@ -1309,6 +1309,11 @@ pub fn run() -> i32 {
             label: "the corpus sweeps: the root crate's slow targets",
             tree: &tree,
         },
+        Step {
+            number: 10,
+            label: "mutation: one deliberate change at a time, and the tests that should go red",
+            tree: &tree,
+        },
     ];
     let code = crate::predictions::run();
     if code != 0 {
@@ -1422,6 +1427,20 @@ pub fn run() -> i32 {
         return code;
     }
     let code = steps[8].run(|| sweep_step(&tree));
+    if code != 0 {
+        return code;
+    }
+    let code = steps[9].run(|| {
+        // The seven defects of 2026-12-11 were one family, and every one of them
+        // is a place where a change to a number or a comparison would have left
+        // the suite green. This step makes that change on purpose in five files,
+        // and `--check` compares the mutants the suite did not notice against
+        // `gates/mutants.txt` in both directions: a new survivor is a limit a
+        // test stopped driving, and a listed survivor that now dies is a list
+        // that stopped being true. It rewrites and restores source files, which
+        // is why it is not on the landing path and why it refuses a dirty tree.
+        crate::mutate::run(&["--check".to_string()])
+    });
     if code != 0 {
         return code;
     }

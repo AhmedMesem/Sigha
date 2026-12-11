@@ -1,0 +1,65 @@
+# The mutations the suite does not notice, one row each: `cargo xtask mutate`
+# makes the change, runs the command in the third column of its report, and the
+# suite stays green.
+#
+# The identity of a row is the first column, `file|mutator|line text`, with the
+# line number left out on purpose: a limit does not stop being the same limit
+# when the file above it grows a line, and a list keyed by line number is one of
+# the defects this step exists to catch.
+#
+# The second column is written by hand and is the whole point of the file. It
+# says what the survivor means, and there are only two honest answers:
+#
+#   none: no test drives it        nothing in the command reaches this limit
+#   untestable: <why>              something reaches it and cannot assert on it
+#
+# A survivor that is not here fails the gate, and a row here whose mutant now
+# dies fails it too: a limit that gained a witness is a row to delete in the
+# commit that gained it, and a list that keeps a dead entry stops being a record
+# of the tree. `cargo xtask mutate` prints the rows to write; the column is not
+# generated, because a note a machine writes says nothing.
+#
+# The first run, 2026-12-11, on tree 6765821: 48 mutants, 7 killed, 41 survived,
+# 0 unviable, 0 timed out, 50 s. The number that matters is the 41, and it is not
+# a failure of this step: it is the measurement of what the suite does not drive.
+crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
+crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym < 256 {	none: no test drives it
+crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
+crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, 1, limit)?;	none: the literal-byte arm's check is not driven
+crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#1	none: no test drives the output ceiling, which is the limit that stops a stream from growing
+crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#2	none: the second call, in the stored-block arm, has no test either
+crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len() > MAX_STREAM {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|decode_stream|if data.len() > MAX_STREAM {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|object_depth|if depth > MAX_DEPTH {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|parse_object|if depth > MAX_DEPTH {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|parse_object|if items.len() > 1_000_000 {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|read_xref|if revisions > MAX_REVISIONS {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|rebuild|if found.len() > MAX_OBJECTS {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|cmp|walk_pages|if depth > MAX_DEPTH {	none: no test drives it
+crates/sigha-formats/src/pdf.rs|const|-|const MAX_REVISIONS: usize = 64;	none: no test drives it
+crates/sigha-formats/src/pdf.rs|const|-|pub const MAX_DEPTH: usize = 64;	none: no test drives it
+crates/sigha-formats/src/pdf.rs|guard|read_stream_xref|note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;	none: same, for the xref-stream builder
+crates/sigha-formats/src/pdf.rs|guard|read_table|note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;	none: the test that landed with the guard calls the helper; nothing reads a file through this builder
+crates/sigha-formats/src/xlsx.rs|cmp|date_text|if secs >= 86_400 {	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|cmp|shared_strings|if out.len() >= MAX_SHARED {	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|cmp|sheet_merges|if out.len() >= MAX_MERGES {	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|cmp|sheet_rows|if col >= MAX_COLS {	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|cmp|sheet_rows|if r >= MAX_ROWS {	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_COLS: usize = 1_024;	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_MERGES: usize = 4_096;	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_ROWS: usize = 100_000;	none: no test drives it
+crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_SHARED: usize = 1_000_000;	none: no test drives it
+crates/sigha-inflate/src/enc.rs|cmp|fixed|if dist <= MAX_DISTANCE {	none: no test drives it
+crates/sigha-inflate/src/enc.rs|const|-|const MAX_DISTANCE: usize = 32768;	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_accessor|.filter(|c| *c <= MAX_ZERO_ACCESSOR_ELEMS)	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if depth > 256 {	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.positions.len().saturating_add(count) > MAX_INSTANCED_VERTICES {	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED_TRIANGLES {	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if primitive_instances > MAX_PRIMITIVE_INSTANCES {	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if visits > MAX_NODE_VISITS {	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_INSTANCED_TRIANGLES: usize = 4_000_000;	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_INSTANCED_VERTICES: usize = 16_777_216;	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_NODE_VISITS: usize = 65_536;	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_PRIMITIVE_INSTANCES: usize = 262_144;	none: no test drives it
+crates/sigha-scene/src/mesh/gltf.rs|const|list|const MAX_ZERO_ACCESSOR_ELEMS: usize = 4_194_304;	none: no test drives it

@@ -3,7 +3,7 @@
 ## Every push to main goes through the gate
 
 `cargo xtask gates` runs on the exact tree that is about to land, and main moves
-only when all eight steps pass. This is not a suggestion and it is not a
+only when all ten steps pass. This is not a suggestion and it is not a
 review step: a commit that has not been through the gate on its own tree does not
 go to main, and a red gate means the push does not happen.
 
@@ -18,7 +18,7 @@ It prints one line per step as it finishes, with the tree hash and the seconds
 that step took, and appends the same line to `target/xtask-gates.log`. That log
 is the record: a claim about a green gate names the tree it was green on.
 
-### The eight steps
+### The ten steps
 
 1. **`cargo build --offline --workspace`** - every crate and every binary
    builds. A workspace build is the only check that catches a binary nothing
@@ -50,6 +50,19 @@ is the record: a claim about a green gate names the tree it was green on.
    here: `Patch:` goes last by convention in this repo, so a body that carries a
    trailer block can never end with one. A trailer-block parser would call five
    commits in the known range missing that a person reading the body passes.
+
+9. **The corpus sweeps** - the root crate's slow test targets, run on their own so
+   they cannot hold every other shard behind them. A decoder change that regresses
+   a corpus is exactly what they exist to catch.
+10. **`cargo xtask mutate`** - one deliberate change at a time, in five named
+   files: a limit constant moves by one, a comparison against a limit moves its
+   boundary by one, a guard call standing alone becomes `()`, and one row is
+   deleted from each law list. The tests that are supposed to notice are run
+   between the change and the restore. A mutant the suite does not notice is a
+   survivor, and `gates/mutants.txt` holds the ones this tree has, checked in both
+   directions: a new survivor is a limit a test stopped driving, and a row whose
+   mutant now dies is a list that stopped being true. It rewrites source files, so
+   it refuses a dirty tree and is not on the landing path.
 
 Step 5 also runs **5b**, the clippy site count: `cargo clippy` over the workspace
 with `--cap-lints warn`, counted by `cargo xtask clippy-sites` and compared
