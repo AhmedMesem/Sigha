@@ -2247,6 +2247,12 @@ pub fn run(args: &[String]) -> i32 {
     }
     let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
     if let Some(which) = list {
+        // Every one of these lists is a walk over the source, not a proof, and a
+        // green list is not a proven property. The header is printed from here
+        // rather than written into the file by hand, because
+        // `--list X > gates/laws/X.txt` deletes anything a hand put there.
+        println!("# {which}: a check on the source, not a proof.");
+        println!("# A row here means no test has shown this is broken, not that it is proven.");
         if which == "shared-unknown" {
             let mut seen: HashMap<String, Vec<u128>> = HashMap::new();
             for (_, src) in tree(&root) {

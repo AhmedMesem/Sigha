@@ -1,3 +1,5 @@
+# A row here means "no test has shown this is broken", not "this is proven".
+# These are checks on the source, not proofs.
 crates/sigha-base/src/base64.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:22
 crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/burhan/src/machine.rs:162
 crates/sigha-codecs/src/media/audio/aac.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/aac_dec.rs:2
