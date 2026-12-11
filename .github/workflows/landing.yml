@@ -101,8 +101,16 @@ on:
 # release: that would leave the page holding a mix of two builds. A build of a commit
 # that has already been superseded is allowed to finish, and the publish step then
 # refuses to publish it.
+#
+# One group per commit, for the same reason `verify` has one: keyed by the branch, a
+# landing that arrived while another was pending replaced it, and the one left behind
+# stayed `pending` with zero jobs for as long as main was quiet. Measured on 11 December:
+# `landing` on d299e65 (run 48846319770, 18:21:10Z) was `pending` with 0 jobs while the
+# `verify` of the same commit ran with its four jobs. A `workflow_run` event carries the
+# commit it was triggered for, so that is the key; a `workflow_call` from release.yml has
+# no such field and falls back to the commit being built.
 concurrency:
-  group: landing-${{ github.ref }}
+  group: landing-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 permissions:
