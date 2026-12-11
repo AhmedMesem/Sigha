@@ -649,3 +649,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | macos-one-run | `.github/workflows/macos.yml` |
 | 2026-12-11 | casts-cache-keyed-by-tree | `crates/xtask/src/casts.rs` |
 | 2026-12-11 | push-cites-tree | `crates/xtask/src/push.rs` |
+| 2026-12-11 | delete-dead-files | `gates/laws/readers.txt`, `src/lib.rs`, `src/shaper_corpus.rs`, `src/shaper_norm.rs` |
