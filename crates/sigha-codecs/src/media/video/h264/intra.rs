@@ -124,6 +124,9 @@ pub fn predict_block(
     have: Neighbours,
     out: &mut [i32],
 ) {
+    // A prediction block is at most 32 samples on a side, so every size, half
+    // size and loop counter below is inside i32.
+    let size_i = i32::try_from(size).expect("a block is at most 32 samples on a side");
     let (top_v, left_v) = match (have.top, have.left) {
         (true, true) => (top[0], left[0]),
         (true, false) => (top[0], top[0]),
@@ -153,15 +156,15 @@ pub fn predict_block(
                 (true, true) => {
                     let sum: i32 = top[..size].iter().sum::<i32>()
                         + left[..size].iter().sum::<i32>();
-                    (sum + size as i32) / (2 * size as i32)
+                    (sum + size_i) / (2 * size_i)
                 }
                 (true, false) => {
                     let sum: i32 = top[..size].iter().sum();
-                    (sum + size as i32 / 2) / size as i32
+                    (sum + size_i / 2) / size_i
                 }
                 (false, true) => {
                     let sum: i32 = left[..size].iter().sum();
-                    (sum + size as i32 / 2) / size as i32
+                    (sum + size_i / 2) / size_i
                 }
                 (false, false) => 128,
             };
@@ -169,8 +172,8 @@ pub fn predict_block(
         }
         
         _ => {
-            let size_i = size as i32;
             let half = size / 2;
+            let half_i = i32::try_from(half).expect("half a block is at most 16 samples");
             if have.top && have.left && top.len() >= size && left.len() >= size {
                 let p_top = |x: i32| -> i32 {
                     if x < 0 { top_left } else { top[x as usize] }
@@ -180,19 +183,17 @@ pub fn predict_block(
                 };
                 let mut h = 0i32;
                 let mut v = 0i32;
-                for i in 0..half {
-                    let w = (i + 1) as i32;
-                    
-                    h += w * (p_top((half + i) as i32) - p_top((half as i32 - 2) - i as i32));
-                    
-                    v += w * (p_left((half + i) as i32) - p_left((half as i32 - 2) - i as i32));
+                for i in 0..half_i {
+                    let w = i + 1;
+                    h += w * (p_top(half_i + i) - p_top(half_i - 2 - i));
+                    v += w * (p_left(half_i + i) - p_left(half_i - 2 - i));
                 }
                 
                 let a = 16 * (left[size - 1] + top[size - 1]);
                 let coef = if size == 16 { 5 } else { 34 };
                 let b = (coef * h + 32) >> 6;
                 let c = (coef * v + 32) >> 6;
-                let centre = half as i32 - 1;
+                let centre = half_i - 1;
                 for y in 0..size_i {
                     for x in 0..size_i {
                         
