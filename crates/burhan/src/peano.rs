@@ -482,6 +482,29 @@ pub fn add_cancel_at(x: &Expr, y: &Expr, d: &Expr) -> Result<Thm, Error> {
 }
 
 /// The theorems, in the order a reader wants them.
+/// `(a + b) * c = a * c + b * c`: distribution on the right.
+///
+/// `distrib` states the left form, `a * (c + d) = a * c + a * d`, and the right
+/// one is that statement read through `mul_comm`: commute the product,
+/// distribute, and commute the two products back. No new axiom, no induction,
+/// and nothing about the numerals.
+pub fn distrib_right() -> Result<Thm, Error> {
+    let (a, b, c) = (Expr::var("a"), Expr::var("b"), Expr::var("c"));
+    let sum = a.clone() + b.clone();
+    let want = Prop::Eq(
+        sum.clone() * c.clone(),
+        (a.clone() * c.clone()) + (b.clone() * c.clone()),
+    );
+    let to_left = mul_comm_at(&sum, &c)?; // (a + b) * c = c * (a + b)
+    let distribute = distrib_at(&c, &a, &b)?; // c * (a + b) = c * a + c * b
+    let back = add_congr(&mul_comm_at(&c, &a)?, &mul_comm_at(&c, &b)?)?; // c*a + c*b = a*c + b*c
+    let t = chain(&[to_left, distribute, back])?;
+    if *t.concl() != want {
+        return Err(Error::Mismatch("distrib_right: the two sides are not the statement"));
+    }
+    Ok(t)
+}
+
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     Ok(vec![
         ("add_zero", add_zero()?),
@@ -493,6 +516,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_comm", mul_comm()?),
         ("mul_assoc", mul_assoc()?),
         ("distrib", distrib()?),
+        ("distrib_right", distrib_right()?),
         ("add_cancel", add_cancel()?),
     ])
 }
