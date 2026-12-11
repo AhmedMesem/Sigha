@@ -206,6 +206,9 @@ impl AudioBlock {
         Ok(())
     }
 
+    /// No caller in the tree: measured 2026-12-11, no mention outside this
+    /// file. Its `limits.txt` row already says `untestable`; this says it is
+    /// also unused, so the clamp it guards is not a guard anyone relies on.
     pub fn samples_left_i32(&self) -> Vec<i32> {
         let bits = self.stream.source_bits as u32;
         match &self.samples {

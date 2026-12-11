@@ -90,6 +90,9 @@ pub fn decode_peak_fits(w: u32, h: u32, native: u64, budget: u64) -> bool {
 
 /// `w` x `h` with its aspect kept, shrunk until it holds at most `max_pixels`, each side at
 /// least 1. A size already inside the budget comes back unchanged.
+/// It has no caller in the tree: measured 2026-12-11, the only calls are the
+/// three assertions in this file's own tests. The `limits.txt` rows over it
+/// guard a number no shipped path computes.
 pub fn fit_pixels(w: u32, h: u32, max_pixels: u64) -> (u32, u32) {
     let (w, h) = (w.max(1), h.max(1));
     let max_pixels = max_pixels.max(1);
