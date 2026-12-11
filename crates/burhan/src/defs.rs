@@ -224,6 +224,7 @@ impl Defs {
                 Box::new(self.expand_prop(p)?),
                 Box::new(self.expand_prop(q)?),
             ),
+            Prop::False => Prop::False,
             Prop::Imp(p, q) => Prop::Imp(
                 Box::new(self.expand_prop(p)?),
                 Box::new(self.expand_prop(q)?),
