@@ -656,6 +656,9 @@ jobs:
 
   dmg:
     name: the macOS dmg, from this commit
+    # Waits for the build, so a landing the gate refused stops there instead of spending a
+    # macOS runner on an artifact that cannot be published.
+    needs: build
     # Only a landing builds it: the six files below and the dmg then come from one run and
     # one commit, and a page that mixes two builds is not possible. A lane push does not
     # pay for a macOS runner here - macos.yml still checks those branches - and a tagged run
