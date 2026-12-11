@@ -216,6 +216,41 @@ jobs:
           cargo xtask memory-graph --check
           cargo xtask git-identity --trailers --range "${TRAILERS_RANGE}"
 
+      # The generated tables left git on 12 December. `.github/LANES.md`,
+      # `docs/burhan-matrix.md` and `gates/matrix/burhan-statements.tsv` are
+      # functions of the commits, the crate and the matrix data, and every pull
+      # request that ran the generators rewrote them: measured that night, 47 of the
+      # 50 open pull requests conflicted on `LANES.md` alone, and rebasing them with
+      # those files resolved took the clean rebases from 1 to 14 of 50. They are
+      # still verified on the tree that lands - `matrix --check` in `the checks`
+      # writes the page and the statements and refuses a page that lost a cell, and
+      # `lanes --check` refuses a row the table cannot hold - and both are attached
+      # to this run, because a page only a command can produce has to be produced
+      # somewhere a reader can reach.
+      - name: the generated tables
+        run: |
+          set -euo pipefail
+          cargo xtask lanes --check
+          {
+            echo "### the generated tables"
+            echo ""
+            echo "- target/matrix/burhan-matrix.md: written by cargo xtask matrix --check in the checks step"
+            echo "- target/matrix/burhan-statements.tsv: written by the same step"
+            echo "- target/lanes/LANES.md: written by cargo xtask lanes --check here"
+            echo "- all three are the generated-tables artifact of this run"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: the generated tables, as an artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-tables
+          path: |
+            target/matrix/burhan-matrix.md
+            target/matrix/burhan-statements.tsv
+            target/lanes/LANES.md
+          if-no-files-found: error
+          retention-days: 30
+
       # The two checks that ran nowhere until now. `cargo xtask clippy-sites`
       # counts the clippy sites and holds them to the pin in the tree;
       # `clippy-pin-scan` checks that the number the documents state is the pin.
