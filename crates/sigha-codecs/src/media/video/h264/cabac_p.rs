@@ -113,7 +113,7 @@ impl<'a> CabacP<'a> {
             return err("h264 cabac: mb_qp_delta ran past 102 prefix bins");
         }
         let mapped = value;
-        Ok(if mapped % 2 == 0 { -((mapped / 2) as i32) } else { (mapped / 2) as i32 + 1 })
+        Ok(if mapped.is_multiple_of(2) { -((mapped / 2) as i32) } else { (mapped / 2) as i32 + 1 })
     }
 
     /// 9.3.2.3: mvd_lX is UEG3 with uCoff = 9. The prefix is a unary run of at

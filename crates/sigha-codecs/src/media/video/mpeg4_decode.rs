@@ -205,7 +205,7 @@ fn dequant(qf: i32, quant: u32, intra_dc: bool, scaler: i32) -> i32 {
     if qf == 0 { return 0; }
     if intra_dc { return scaler * qf; }
     let mag = (2 * qf.abs() + 1) * quant as i32;
-    let mag = if quant % 2 == 0 { mag - 1 } else { mag };
+    let mag = if quant.is_multiple_of(2) { mag - 1 } else { mag };
     if qf < 0 { -mag } else { mag }
 }
 

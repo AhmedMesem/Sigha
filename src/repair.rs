@@ -476,7 +476,7 @@ pub fn text_of_bytes(bytes: &[u8]) -> Option<String> {
 
 pub(crate) fn decode_text(bytes: &[u8]) -> Option<(String, RepairKind, String)> {
     
-    if bytes.len() >= 2 && (bytes[..2] == [0xFF, 0xFE] || bytes[..2] == [0xFE, 0xFF]) && bytes.len() % 2 == 0 {
+    if bytes.len() >= 2 && (bytes[..2] == [0xFF, 0xFE] || bytes[..2] == [0xFE, 0xFF]) && bytes.len().is_multiple_of(2) {
         let le = bytes[0] == 0xFF;
         let units: Vec<u16> = bytes[2..]
             .as_chunks::<2>().0.iter()

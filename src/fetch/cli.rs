@@ -477,7 +477,7 @@ enum Judged {
 /// end inside the bytes it holds.
 fn judge(bytes: &[u8], init: Option<&[u8]>) -> Judged {
     if transport_aligned(bytes) {
-        if bytes.len() % 188 != 0 {
+        if !bytes.len().is_multiple_of(188) {
             return Judged::Short(format!(
                 "the segment is {} bytes, which is not a whole number of 188-byte transport packets, so it was cut short",
                 bytes.len()

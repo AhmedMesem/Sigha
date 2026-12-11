@@ -191,7 +191,7 @@ impl<'a> Bits<'a> {
     }
 
     pub fn byte_aligned(&self) -> bool {
-        self.pos % 8 == 0
+        self.pos.is_multiple_of(8)
     }
 
     pub fn u(&mut self, n: u32) -> Result<u32> {

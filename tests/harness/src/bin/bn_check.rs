@@ -158,7 +158,7 @@ fn hex(s: &str) -> Vec<u8> {
     // An odd number of digits used to be read as if the last one were not there,
     // which made an exponent of 65537 into 4096 and turned a wrong answer into a
     // different wrong answer. It is a mistake in the vector, so it stops here.
-    assert!(s.len() % 2 == 0, "a hex string of {} digits", s.len());
+    assert!(s.len().is_multiple_of(2), "a hex string of {} digits", s.len());
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
     let mut i = 0;

@@ -290,7 +290,7 @@ impl Report {
 }
 
 fn hex(s: &str) -> Vec<u8> {
-    assert!(s.len() % 2 == 0, "a hex string of {} digits", s.len());
+    assert!(s.len().is_multiple_of(2), "a hex string of {} digits", s.len());
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
     let mut i = 0;

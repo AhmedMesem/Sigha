@@ -221,7 +221,7 @@ fn dash_split(poly: &[(f32, f32)], dash: &[f32], offset: f32, closed: bool) -> V
             loop {
                 idx = (idx + 1) % pattern.len();
                 remaining = pattern[idx];
-                on = idx % 2 == 0;
+                on = idx.is_multiple_of(2);
                 hops += 1;
                 if remaining > 1e-9 || hops >= pattern.len() {
                     break;
@@ -262,7 +262,7 @@ fn dash_split(poly: &[(f32, f32)], dash: &[f32], offset: f32, closed: bool) -> V
                 loop {
                     idx = (idx + 1) % pattern.len();
                     remaining = pattern[idx];
-                    on = idx % 2 == 0;
+                    on = idx.is_multiple_of(2);
                     hops += 1;
                     if remaining > 1e-9 || hops >= pattern.len() {
                         break;

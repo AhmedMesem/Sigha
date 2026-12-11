@@ -136,7 +136,7 @@ impl Vit {
         h: usize,
         pool: &Pool,
     ) -> Result<(Vec<f32>, usize, usize), String> {
-        assert!(w % (PATCH * MERGE) == 0 && h % (PATCH * MERGE) == 0);
+        assert!(w.is_multiple_of(PATCH * MERGE) && h.is_multiple_of(PATCH * MERGE));
         dump("inp", img);
         let pw = w / PATCH;
         let ph = h / PATCH;

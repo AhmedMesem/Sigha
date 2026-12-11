@@ -46,7 +46,7 @@ pub fn subset(data: &[u8], keep: &[(u16, char)]) -> Result<Subset, String> {
         loca.push(glyf.len() as u32);
         if kept.contains(&g) {
             glyf.extend_from_slice(f.glyph_data(g));
-            while glyf.len() % 4 != 0 {
+            while !glyf.len().is_multiple_of(4) {
                 glyf.push(0);
             }
         }

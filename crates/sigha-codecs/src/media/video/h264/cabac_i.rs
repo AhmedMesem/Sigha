@@ -385,7 +385,7 @@ impl<'a> CabacI<'a> {
             return err("h264 cabac: mb_qp_delta ran past 102 prefix bins");
         }
         let mapped = value;
-        Ok(if mapped % 2 == 0 { -((mapped / 2) as i32) } else { (mapped / 2) as i32 + 1 })
+        Ok(if mapped.is_multiple_of(2) { -((mapped / 2) as i32) } else { (mapped / 2) as i32 + 1 })
     }
 
     pub fn decode_slice(&mut self, first_mb: usize) -> Result<Vec<MbSyntax>> {

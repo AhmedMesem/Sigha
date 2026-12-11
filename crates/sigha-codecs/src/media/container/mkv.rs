@@ -185,7 +185,7 @@ fn laced(d: &[u8], p: usize, end: usize, flags: u8, truncated: bool) -> Result<V
         }
         2 => { 
             let rest = end - q;
-            if rest % n != 0 { return err("mkv: fixed lacing does not divide evenly"); }
+            if !rest.is_multiple_of(n) { return err("mkv: fixed lacing does not divide evenly"); }
             sizes.resize(n - 1, rest / n);
         }
         _ => { 

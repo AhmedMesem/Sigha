@@ -19,7 +19,7 @@ impl FftMixed {
     
     pub fn new(n: usize) -> FftMixed {
         assert!(
-            n >= R && n % R == 0 && (n / R).is_power_of_two(),
+            n >= R && n.is_multiple_of(R) && (n / R).is_power_of_two(),
             "a mixed-radix length is 15 * 2^k, and {n} is not"
         );
         let n2 = n / R;

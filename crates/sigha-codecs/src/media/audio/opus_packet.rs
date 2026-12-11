@@ -133,7 +133,7 @@ pub fn parse(packet: &[u8]) -> Result<Packet<'_>> {
             frames.push(body);
         }
         1 => {
-            if body.len() % 2 != 0 {
+            if !body.len().is_multiple_of(2) {
                 return err(format!(
                     "opus: a code 1 packet carries two equal frames, so its payload is even, and {} bytes is not",
                     body.len()
@@ -240,7 +240,7 @@ pub fn parse(packet: &[u8]) -> Result<Packet<'_>> {
                 frames.push(&payload[at..at + rest]);
             } else {
                 let rest = payload.len();
-                if rest % m != 0 {
+                if !rest.is_multiple_of(m) {
                     return err(format!(
                         "opus: a code 3 constant-rate packet carries {rest} bytes in {m} frames, which does not divide"
                     ));

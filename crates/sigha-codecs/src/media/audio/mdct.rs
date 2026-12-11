@@ -7,14 +7,14 @@ pub const SHORT_BLOCK: usize = 256;
 pub const SHORT_COEF: usize = SHORT_BLOCK / 2;
 
 pub fn sine_window(n: usize) -> Vec<f32> {
-    assert!(n >= 2 && n % 2 == 0, "a window is an even number of samples, not {n}");
+    assert!(n >= 2 && n.is_multiple_of(2), "a window is an even number of samples, not {n}");
     let d = std::f64::consts::PI / n as f64;
     (0..n).map(|i| (d * (i as f64 + 0.5)).sin() as f32).collect()
 }
 
 pub fn mdct(x: &[f32]) -> Vec<f32> {
     let two_m = x.len();
-    assert!(two_m >= 2 && two_m % 2 == 0, "an MDCT takes an even block, not {two_m}");
+    assert!(two_m >= 2 && two_m.is_multiple_of(2), "an MDCT takes an even block, not {two_m}");
     let m = two_m / 2;
     let mut out = vec![0.0f32; m];
     for (k, o) in out.iter_mut().enumerate() {
@@ -188,7 +188,7 @@ impl ImdctMixed {
     
     pub fn new(m: usize) -> ImdctMixed {
         assert!(
-            m >= 15 && m % 15 == 0 && (m / 15).is_power_of_two(),
+            m >= 15 && m.is_multiple_of(15) && (m / 15).is_power_of_two(),
             "a CELT transform length is 15 * 2^k, and {m} is not"
         );
         let big = 4 * m;

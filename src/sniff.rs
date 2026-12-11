@@ -675,7 +675,7 @@ fn is_obj(b: &[u8], whole: bool) -> bool {
 }
 
 fn looks_utf16(b: &[u8]) -> bool {
-    if b.len() < 4 || b.len() % 2 != 0 || b[1] != 0xFE {
+    if b.len() < 4 || !b.len().is_multiple_of(2) || b[1] != 0xFE {
         return false;
     }
     let units: Vec<u16> = b[2..].as_chunks::<2>().0.iter().take(512).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();

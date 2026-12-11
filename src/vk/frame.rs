@@ -243,7 +243,7 @@ impl Vk {
         unsafe {
             let f = &self.f;
             let d = self.device;
-            if spec.spv.len() % 4 != 0 {
+            if !spec.spv.len().is_multiple_of(4) {
                 return Err("SPIR-V length is not a multiple of 4".into());
             }
             let words: Vec<u32> =

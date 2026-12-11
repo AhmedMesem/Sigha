@@ -652,7 +652,7 @@ fn decode_baseline_scan(
     let mut mcu_count = 0usize;
     for my in 0..mcu_rows {
         for mx in 0..mcu_cols {
-            if restart_interval > 0 && mcu_count > 0 && mcu_count % restart_interval == 0 {
+            if restart_interval > 0 && mcu_count > 0 && mcu_count.is_multiple_of(restart_interval) {
                 
                 bits.reset(bits.pos);
                 while bits.pos + 1 < data.len() {
@@ -778,7 +778,7 @@ fn decode_progressive_scan(
     let mut eob_run = 0i32;
     for my in 0..mcu_rows {
         for mx in 0..mcu_cols {
-            if restart_interval > 0 && mcu > 0 && mcu % restart_interval == 0 {
+            if restart_interval > 0 && mcu > 0 && mcu.is_multiple_of(restart_interval) {
                 while bits.pos + 1 < data.len() {
                     if data[bits.pos] == 0xff && (0xd0..=0xd7).contains(&data[bits.pos + 1]) {
                         bits.pos += 2;

@@ -59,7 +59,7 @@ impl SliceStart {
     
     pub fn left(self, mb_x: usize, mb_y: usize) -> bool {
         let a = self.addr(mb_x, mb_y);
-        a % self.width_mbs != 0 && a - 1 >= self.first_mb
+        !a.is_multiple_of(self.width_mbs) && a - 1 >= self.first_mb
     }
 }
 

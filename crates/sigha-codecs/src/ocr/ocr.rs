@@ -286,7 +286,7 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(400);
-        if win_chars >= 40 && n_gen % 8 == 0 && text.chars().count() >= min_chars {
+        if win_chars >= 40 && n_gen.is_multiple_of(8) && text.chars().count() >= min_chars {
             let cs: Vec<char> = text.chars().collect();
             let l = cs.len();
             let tail = &cs[l - win_chars..];
@@ -318,7 +318,7 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
         pos += 1;
         model.pos = pos;
         last_token = Some(next);
-        if n_gen % 64 == 0 {
+        if n_gen.is_multiple_of(64) {
             if let Some(path) = args.ckpt {
                 model.save_state(path, &pack_payload(next, &text))?;
             }
