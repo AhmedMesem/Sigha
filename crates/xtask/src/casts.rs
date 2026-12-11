@@ -120,6 +120,24 @@ pub fn run(args: &[String]) -> i32 {
 /// cargo re-check the crates - diagnostics are emitted when a crate is built, not
 /// replayed from a cache - so this command costs a clippy pass every time it runs.
 fn capture() -> Result<String, i32> {
+    // The cache is keyed by the tree. Cargo's diagnostics are replayed from the
+    // target directory, and a target directory shared between worktrees answers
+    // for whichever tree last built it: measured on 11 December, the same tree
+    // with the same shared CARGO_TARGET_DIR gave 1926 rows and 48 dead (a
+    // refusal), and after `touch crates/sigha-base/src/lib.rs` on the same tree it
+    // gave 1972 and zero dead. The number was another worktree's. So the target
+    // directory is the one inside this repository and nothing else, and an
+    // inherited value is named rather than obeyed.
+    let root = crate::repo_root().unwrap_or_else(|| ".".into());
+    let own = root.join("target");
+    if let Ok(inherited) = std::env::var("CARGO_TARGET_DIR")
+        && std::path::Path::new(&inherited) != own
+    {
+        eprintln!(
+            "casts: ignoring CARGO_TARGET_DIR={inherited}; clippy replays diagnostics from the target directory, and a shared one answers for another worktree. Using {}",
+            own.display()
+        );
+    }
     let out = std::process::Command::new("cargo")
         .args([
             "clippy",
@@ -133,7 +151,8 @@ fn capture() -> Result<String, i32> {
             "-W",
             "clippy::cast_possible_truncation",
         ])
-        .current_dir(crate::repo_root().unwrap_or_else(|| ".".into()))
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", &own)
         .output();
     match out {
         Ok(o) => {
