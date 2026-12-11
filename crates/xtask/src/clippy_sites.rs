@@ -187,13 +187,13 @@ pub(crate) fn collect(text: &str, excludes: &[String]) -> Vec<Site> {
 /// it does not, and the sentence is what people read. So the rule is that a
 /// tracked Markdown file may name the command and the constant, and may not
 /// state a count of its own. A line that mentions clippy and carries an integer
-/// of 100 or more is a restatement; if that integer is not the pin, the scan
-/// fails and names the file and the line.
+/// of 100 or more is a restatement, unless the integer is a year; if it is not
+/// the pin, the scan fails and names the file and the line.
 ///
-/// The floor of 100 is what keeps step numbers, `--cap-lints` literals and the
-/// year out of the scan. A clippy count in the hundreds is the only shape this
-/// is looking for, and a tree that gets the count under 100 will want a different
-/// rule rather than a lower floor.
+/// The floor of 100 is what keeps step numbers and `--cap-lints` literals out of
+/// the scan, and `count_candidates` keeps dates out. A clippy count in the
+/// hundreds is the only shape this is looking for, and a tree that gets the
+/// count under 100 will want a different rule rather than a lower floor.
 pub(crate) fn doc_pin_sites(
     root: &std::path::Path,
     pin: usize,
@@ -214,14 +214,35 @@ pub(crate) fn doc_pin_sites(
             if !line.to_ascii_lowercase().contains("clippy") {
                 continue;
             }
-            for n in integers(line) {
-                if n >= 100 && n != pin as u64 {
+            for n in count_candidates(line) {
+                if n != pin as u64 {
                     out.push((name.to_string(), i as u64 + 1, n));
                 }
             }
         }
     }
     Ok(out)
+}
+
+/// The numbers on a line that could be a restated count.
+///
+/// The floor of 100 keeps step numbers and `--cap-lints` literals out. The year
+/// range keeps dates out: every lane row in `.github/LANES.md` opens with one,
+/// and a row that names clippy therefore carried a four-digit number that was
+/// not a count. The scan reported four of those as disagreements with the pin,
+/// which is the shape of check this repository keeps paying for: it fired on
+/// something that was not the thing it was looking for, so the answer to it was
+/// to ignore it.
+///
+/// The cost of the range is a clippy count that lands between 1900 and 2100: the
+/// scan would not see it. A tree with two thousand clippy sites has a problem
+/// that a document scan is not the tool for, and `CLIPPY_PIN` still holds the
+/// number.
+fn count_candidates(line: &str) -> Vec<u64> {
+    integers(line)
+        .into_iter()
+        .filter(|n| *n >= 100 && !(1900..=2100).contains(n))
+        .collect()
 }
 
 fn integers(line: &str) -> Vec<u64> {
@@ -345,6 +366,21 @@ mod tests {
         let under = pin_verdict(236, 237).unwrap_err();
         assert!(under.contains("236 sites against a pin of 237"), "{under}");
         assert!(under.contains("lowered to 236"), "{under}");
+    }
+
+    #[test]
+    fn a_date_is_not_a_count_and_a_count_beside_one_still_is() {
+        // The four lines the scan used to report, in their shapes: a lane row and
+        // a dated sentence, each naming clippy.
+        let row = "| 2026-12-11 | clippy | `crates/xtask/src/gates.rs` (the list) |";
+        assert_eq!(count_candidates(row), Vec::<u64>::new());
+        let dated = "Step 5c counts the sites the laws extractor emits. On 2026-12-11 the clippy";
+        assert_eq!(count_candidates(dated), Vec::<u64>::new());
+        // A count on a dated line is still a count. The pin is compared by the
+        // caller, so the helper returns it too.
+        let both = count_candidates("on 2026-12-11 the clippy count was 654 against a pin of 228");
+        assert!(both.contains(&654), "{both:?}");
+        assert!(!both.contains(&2026), "{both:?}");
     }
 
     #[test]
