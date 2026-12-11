@@ -731,8 +731,7 @@ mod tests {
     }
 
     /// The direction of a paragraph is P2's first strong character, and the
-    /// count `is_rtl_text` used to answer with is wrong on four of these eight.
-    /// The right-hand column is what the bidi algorithm says, which is what the
+    /// right-hand column is what the bidi algorithm says, which is what the
     /// letters of the same paragraph are already ordered by.
     #[test]
     fn a_paragraphs_direction_is_its_first_strong_character() {
@@ -749,20 +748,27 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(paragraph_dir(text), want, "{text:?}");
         }
-        // The three where counting characters and running P2 still disagree, so
-        // the next reader can see what was being decided by totals rather than
-        // by the algorithm the same paragraph's letters are ordered by. Hebrew
-        // is not in this list any more: `is_rtl` now takes its answer from the
-        // class table, so the count gets `שלום עולם` right for the wrong reason.
+        // Two questions, two names. `has_rtl` says whether the string holds a
+        // right-to-left character at all - the run question, the face question -
+        // and `line_rtl` is P2's answer for a line or a paragraph. The single
+        // count that used to answer both disagreed with P2 on three of these
+        // and put them on the wrong side.
         for text in [
-            "مرحبا hello world",
-            "hello مرحبا",
-            "تقرير final report 2026.pdf",
+            "\u{645}\u{631}\u{62d}\u{628}\u{627} hello world",
+            "hello \u{645}\u{631}\u{62d}\u{628}\u{627}",
+            "\u{62a}\u{642}\u{631}\u{64a}\u{631} final report 2026.pdf",
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}",
         ] {
-            let counted = if crate::script::is_rtl_text(text) { Dir::Rtl } else { Dir::Ltr };
-            assert_ne!(counted, paragraph_dir(text), "{text:?} is where the two disagree");
+            assert!(
+                crate::script::has_rtl(text),
+                "{text:?} holds a right to left character"
+            );
+            assert_eq!(
+                crate::script::line_rtl(text),
+                matches!(paragraph_dir(text), Dir::Rtl),
+                "{text:?}: the line question and P2 disagree"
+            );
         }
-        assert!(crate::script::is_rtl_text("שלום עולם"), "Hebrew counts as right to left now");
     }
 
     fn runs(text: &str, dir: Dir) -> Vec<(bool, String)> {

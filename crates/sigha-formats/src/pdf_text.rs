@@ -1836,7 +1836,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 let tol = (prev.size * 0.35).max(1.0);
                 let right_edge = bx + prev.size * 0.28;
                 let same_line = (by - prev.y).abs() <= prev.size * 0.1;
-                if (bx - prev.end).abs() <= tol || !same_line || !sigha_text::script::is_rtl_text(&prev.text()) {
+                if (bx - prev.end).abs() <= tol || !same_line || !sigha_text::script::has_rtl(&prev.text()) {
                     prev.blank_after = true;
                 } else if (right_edge - prev.x).abs() <= tol && bx < prev.x {
                     prev.blank_before = true;
@@ -2318,7 +2318,7 @@ fn layout_lines(runs: &[Run]) -> (Vec<(Vec<&Run>, LineBase)>, Vec<&Run>) {
                     if tie
                         && !rest.is_empty()
                         && matches!(last.text().trim(), "." | "?" | "\u{61f}")
-                        && sigha_text::script::is_rtl_text(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
+                        && sigha_text::script::line_rtl(&rest.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")) =>
                 {
                     LineBase::Ltr
                 }
@@ -2342,7 +2342,7 @@ fn visual_to_logical_in(line: &str, base: LineBase) -> String {
     
     let mut tail = String::new();
     let mut body = line.clone();
-    if base == LineBase::Ltr && sigha_text::script::is_rtl_text(&body) {
+    if base == LineBase::Ltr && sigha_text::script::line_rtl(&body) {
         let chars: Vec<char> = body.chars().collect();
         let cut = chars.iter().rposition(|c| c.is_alphanumeric()).map_or(0, |i| i + 1);
         if cut < chars.len() {
@@ -2360,7 +2360,7 @@ fn visual_to_logical_rtl(line: &str) -> String {
         return String::new();
     }
     
-    let dir = if sigha_text::script::is_rtl_text(line) { sigha_text::bidi::Dir::Rtl } else { sigha_text::bidi::Dir::Ltr };
+    let dir = if sigha_text::script::line_rtl(line) { sigha_text::bidi::Dir::Rtl } else { sigha_text::bidi::Dir::Ltr };
     let chars: Vec<char> = line.chars().collect();
     let cls: Vec<sigha_text::bidi::Class> = chars.iter().map(|&c| sigha_text::bidi::class_of(c)).collect();
     let br = vec![sigha_text::bidi::Bracket::None; chars.len()];
