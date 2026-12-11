@@ -12,7 +12,9 @@
 //! it is thrown away and extracted again. That is the only integrity there is,
 //! because the footer carries no checksum of its own.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,7 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
     // Everything the program was given, except the flag today's AppImage runtime
     // accepts for running without FUSE, which this never needed.
     let pass: Vec<&String> = args[1..].iter().filter(|a| *a != "--appimage-extract-and-run").collect();
-    let error = Command::new(&program).args(pass).arg0(&exe).exec();
+    let error = exec_into(&program, &pass, &exe);
     Err(format!("{}: {error}", program.display()))
 }
 
@@ -192,11 +194,41 @@ pub fn mode_of(mode: u32) -> u32 {
 }
 
 fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode_of(mode)))
-        .map_err(|e| format!("{}: {e}", path.display()))
+    set_permissions(path, mode_of(mode)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-#[cfg(test)]
+/// Become the program that was extracted, which is what makes the runtime one
+/// process rather than a wrapper holding a child. `exec` replaces this process
+/// and only returns if it failed.
+#[cfg(unix)]
+fn exec_into(program: &Path, args: &[&String], argv0: &Path) -> std::io::Error {
+    Command::new(program).args(args).arg0(argv0).exec()
+}
+
+/// An AppImage is a Unix format and this crate is built on Windows only so the
+/// workspace's tests compile there. There is no `exec` and no `arg0`, so the
+/// launcher runs the program as a child and exits with its code - the same thing
+/// a user sees, by a route this does not ship.
+#[cfg(not(unix))]
+fn exec_into(program: &Path, args: &[&String], _argv0: &Path) -> std::io::Error {
+    match Command::new(program).args(args).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => e,
+    }
+}
+
+#[cfg(unix)]
+fn set_permissions(path: &Path, mode: u32) -> std::io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+/// No execute bit exists on Windows; see `exec_into`.
+#[cfg(not(unix))]
+fn set_permissions(_path: &Path, _mode: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
