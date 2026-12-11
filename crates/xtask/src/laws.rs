@@ -66,6 +66,15 @@ struct Arm {
 pub struct Site {
     pub file: String,
     pub line: usize,
+    /// What counts as a site is the law's question, and there is no global
+    /// answer: `castwrite` is about a narrowing, and a narrowing in an
+    /// initialization (`let (w, h) = (src.width as i32, ...)`) or in a boundary
+    /// condition (`if px as i32 + 16 <= w`) is the very thing it names, so both
+    /// are sites. `halfmb` is about write ordering, so an initialization is not
+    /// a site: it sits before the call by construction and would satisfy the
+    /// ordering check without a value ever being computed. One global notion of
+    /// "the site" produced both bugs, which is why this note is here and not in
+    /// the extractor.
     /// A name for the site that survives the lines moving, when the law is
     /// about a shape rather than a place. Empty means the line number is the
     /// site, which is what the two line-list laws want.
