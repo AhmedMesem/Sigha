@@ -83,6 +83,15 @@ sigha-net = { path = "crates/sigha-net" }
 sigha-ipc = { path = "crates/sigha-ipc" }
 sigha-raster = { path = "crates/sigha-raster" }
 
+# Test binaries carry line tables and not the frames inside them. `debug = 2` is
+# the default and it is most of what a test binary spends its compile time on:
+# 194 of them link in a suite run, and on 11 December that compile was 56 s of an
+# 87 s shard step. `debug = 1` keeps file and line in a backtrace and drops the
+# rest, which is the part a failing test in this tree needs; `debug = 0` would
+# take the line away too and save a little more than it is worth.
+[profile.test]
+debug = 1
+
 [profile.release]
 opt-level = 2
 panic = "unwind"
