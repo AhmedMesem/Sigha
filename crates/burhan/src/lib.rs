@@ -24,6 +24,7 @@ pub mod neg;
 pub mod order;
 pub mod peano;
 pub mod pow;
+pub mod tiff;
 pub mod total;
 pub mod tactics;
 pub mod z;

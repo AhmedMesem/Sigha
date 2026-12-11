@@ -169,6 +169,7 @@ scan with better manners.
 | 2026-12-11 | tempdir-unique | `tests/harness/src/lib.rs` and `tests/harness/src/tempdir.rs` (new: one scratch path per call rather than per process, and the eight harness bins that built their own move onto it), `.github/LANES.md` (this row) |
 | 2026-12-11 | contrib-one-platform | `CONTRIBUTING.md` (one section; the `README` row holds the file and this adds a section to it), `.github/LANES.md` (this row. Two `stream_scan` tests shared one pid-named file and read each other's source; Linux was green for dozens of runs and the first Windows run named both. The section records that a green run on one platform is not evidence when a test touches paths, time or order) |
 | 2026-12-11 | len-bounds | `src/png_read.rs` (the test writer's stored-block stream split at 65_535 bytes instead of truncating its length field, with the test that round-trips 70_000), `.github/LANES.md` (this row) |
+| 2026-12-12 | burhan-tiff-claims | `crates/burhan/src/tiff.rs` (new), `crates/burhan/src/lib.rs`, `gates/matrix/unclaimed.tsv`, `docs/lanes.md` (this row. The arithmetic a TIFF strip is sized by: `ceil_by_eight_exists` proves `forall n q r w. DivMod(n, S(7), q, r, w) -> exists c u d. Ceil(n, S(7), c, 7, u, d)`, from `divmod_eq`/`divmod_lt` and the case split `zero_or_succ_all` gives on the remainder. No rule added, `TRUSTED` untouched) |
 
 The table that used to follow these rows is generated from the commits by
 `cargo xtask lanes`: one row per commit, from its `Lane:` trailer and the paths it

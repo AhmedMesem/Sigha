@@ -459,5 +459,9 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("remainder_under_two", remainder_under_two(&dm)?),
         ("remainder_le_one", remainder_le_one(&dm)?),
         ("ceil_costs_one", ceil_costs_one(&dm)?),
+        (
+            "ceil_by_eight_exists",
+            crate::tiff::ceil_by_eight_exists()?,
+        ),
     ])
 }

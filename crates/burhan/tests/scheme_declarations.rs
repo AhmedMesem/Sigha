@@ -69,6 +69,7 @@ const DECLARED: &[(&str, Shape)] = &[
     ("remainder_le_one", Shape::Scheme),
     ("ceil_costs_one", Shape::Scheme),
     ("mask_is_the_fields_top", Shape::Closed),
+    ("ceil_by_eight_exists", Shape::Closed),
     ("le_refl", Shape::Scheme),
     ("zero_le", Shape::Scheme),
     ("lit_le", Shape::Closed),
@@ -171,7 +172,7 @@ fn the_tree_is_mostly_schemes_and_that_is_written_down() {
     let closed = DECLARED.len() - schemes;
     assert_eq!(
         (closed, schemes),
-        (21, 37),
+        (22, 37),
         "the tree has {} closed theorems and {} schemes; this line says what it is so a change is visible",
         closed,
         schemes
