@@ -7,18 +7,18 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **28 proved (25 closed, 3 given a trusted rule), 16 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
+66 cells: **31 proved (28 closed, 3 given a trusted rule), 13 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
 kernel rules, so a wrong rule makes all of them wrong at once and this page cannot
 see it.
 
-Read the unwritten column before the proved one. A matrix with 16 of its 66 cells
-empty is a work list, not a certificate. And 68 of the crate's theorems are not cells
+Read the unwritten column before the proved one. A matrix with 13 of its 66 cells
+empty is a work list, not a certificate. And 73 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 131 tests are in `crates/burhan/tests`, 115 of them are not
+The tests are the third file. 137 tests are in `crates/burhan/tests`, 118 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -33,10 +33,10 @@ refused.
 | **mul** | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |
 | **le** | — | · | · | · | ✓ | — | ✓ | ✓ | — | · | ✓ |
 | **divmod** | · | · | · | · | ✓ | · | ✓ | ✓ | ✓ | · | — |
-| **pow** | — | — | · | · | — | · | — | — | · | ✓ | ✓ |
+| **pow** | — | ✓ | · | · | — | · | ✓ | ✓ | · | ✓ | ✓ |
 | **z** | — | — | · | · | ✓ | — | · | · | — | — | ✓ |
 
-## The 25 proved cells and the theorem behind each
+## The 28 proved cells and the theorem behind each
 
 | cell | theorem | in | what the kernel says | note |
 | --- | --- | --- | --- | --- |
@@ -50,10 +50,10 @@ refused.
 | `mul/associative` | `mul_assoc` | `peano.rs:361` | `forall a. forall b. forall c. ((a * b) * c) = (a * (b * c))` | - |
 | `mul/distributive-left` | `distrib` | `peano.rs:401` | `forall a. (a * (c + d)) = ((a * c) + (a * d))` | a * (c + d) = a * c + a * d, the left direction only |
 | `mul/identity` | `mul_one`, `mul_zero` | `divmod.rs:127, peano.rs:294` | `(x * 1) = x`; `forall __m. (__m * 0) = 0` | - |
-| `mul/cancellation` | `mul_cancel` | `peano.rs:785` | `forall a. forall b. forall m. ((a * S(m)) = (b * S(m)) -> a = b)` | - |
+| `mul/cancellation` | `mul_cancel` | `peano.rs:791` | `forall a. forall b. forall m. ((a * S(m)) = (b * S(m)) -> a = b)` | - |
 | `mul/monotone` | `mul_le_left`, `mul_le_right` | `order.rs:67, divmod.rs:139` | `(2 * x) <= (2 * y) (witness (2 * k1))`; `(x * c) <= (y * c) (witness (c * k))` | - |
-| `mul/distinct` | `mul_distinct` | `peano.rs:830` | `forall a. forall b. forall m. ((a = b -> false) -> ((a * S(m)) = (b * S(m)) -> false))` | - |
-| `mul/injective` | `mul_injective` | `peano.rs:855` | `forall a. forall b. forall m. ((S(m) * a) = (S(m) * b) -> a = b)` | - |
+| `mul/distinct` | `mul_distinct` | `peano.rs:836` | `forall a. forall b. forall m. ((a = b -> false) -> ((a * S(m)) = (b * S(m)) -> false))` | - |
+| `mul/injective` | `mul_injective` | `peano.rs:861` | `forall a. forall b. forall m. ((S(m) * a) = (S(m) * b) -> a = b)` | - |
 | `le/identity` | `le_refl`, `zero_le` | `order.rs:19, order.rs:25` | `x <= x (witness 0)`; `0 <= y (witness y)` | - |
 | `le/monotone` | `le_trans` | `order.rs:104` | `x <= z (witness (k1 + k2))` | - |
 | `le/total` | `le_total` | `total.rs:119` | (no report builds it: no statement to read) | - |
@@ -62,7 +62,10 @@ refused.
 | `divmod/monotone` | `remainder_le_divisor`, `quotient_le_dividend` | `divmod.rs:39, divmod.rs:47` | `S(r) <= kd (witness w)`; `(q * 2) <= a (witness r)` | two monotonicities: the remainder against the divisor, the quotient against the dividend |
 | `divmod/total` | `divmod_total` | `divmod.rs:255` | `forall m. forall a. exists w. exists r. exists q. a = q * S(m) + r and r + w = S(m)` | - |
 | `divmod/distinct` | `remainder_under_two` | `divmod.rs:56` | `S(r) <= 2 (witness w)` | the divisor is the literal 2; there is no lemma for a general divisor |
-| `pow/injective` | `pow_unique` | `pow.rs:12` | (no report builds it: no statement to read) | - |
+| `pow/associative` | `pow_associative` | `pow.rs:239` | `forall a. forall m. forall b. forall n. forall c. (a ^ m = b -> (b ^ n = c -> a ^ (m * n) = c))` | - |
+| `pow/monotone` | `pow_monotone` | `pow.rs:355` | `forall j. forall m. forall k. forall n. forall b. forall c. (m <= n (witness k) -> (S(j) ^ m = b -> (S(j) ^ n = c -> exists w. b <= c (witness w))))` | - |
+| `pow/total` | `pow_total` | `pow.rs:461` | `forall a. forall b. exists c. a ^ b = c` | - |
+| `pow/injective` | `pow_unique` | `pow.rs:15` | (no report builds it: no statement to read) | - |
 | `z/identity` | `z_refl` | `z.rs:29` | (no report builds it: no statement to read) | - |
 | `z/transport` | `z_trans`, `z_sym` | `z.rs:74, z.rs:35` | (no report builds it: no statement to read); (no report builds it: no statement to read) | - |
 
@@ -78,13 +81,13 @@ strong as a cell proved from theorems, so it is not counted with them.
 | `mul/transport` | `mul_congr`: (a kernel rule `peano::TRUSTED` does not name) | - |
 | `pow/transport` | `pow_congr`: `a = a' and Pow(a, b, c)  |-  Pow(a', b, c)   (every occurrence rewritten; a power is a relation, so nothing else carries a theorem across an equation)` | - |
 
-## The 16 unwritten cells, by risk
+## The 13 unwritten cells, by risk
 
 The risk column is a judgement, one line of reason each, and it is the only ordering
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
 3: nothing uses it yet.
 
-### The 7 cells whose wording is not yet a proposition
+### The 6 cells whose wording is not yet a proposition
 
 A statement that names a value the relation does not give (`a^b`), or that is
 false at a case nobody looked at (`c = 0`), or that was never written at all, is
@@ -95,7 +98,6 @@ before the next proof, not after it.
 - pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
 - z/distinct: no statement is written, only `no consumer`
 - z/injective: no statement is written, only `no consumer`
-- pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
 - z/associative: the statement is implied by the note and never written
 - z/cancellation: the statement is implied by the note and never written
 
@@ -126,20 +128,17 @@ as "where to start looking", never as a size.
 | 1 | `divmod/transport` | no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists |
 | 2 | `mul/distributive-right` | (a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same |
 | 2 | `le/commutative` | false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal |
-| 2 | `pow/associative` | Pow(a, m, b) -> Pow(b, n, c) -> Pow(a, m*n, c): three powers composed, because `Pow(a, b, c)` is a relation and `a^b` alone is not a term. One induction on n with `pow_congr` and `mul_comm` |
 | 2 | `z/commutative` | `ZEq(a, b, c, d)` is `a + d = c + b`, so this is `add_comm` twice through `z_intro` and `z_elim` |
 | 2 | `z/associative` | `add_assoc` through `z_intro` and `z_elim` |
 | 3 | `add/distinct` | a + 1 is not a: `add_cancel_at` turns `a + 1 = a + 0` into `1 = 0`, and `succ_ne_zero` refuses it |
 | 3 | `le/cancellation` | a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma |
 | 3 | `pow/commutative` | false: 2^3 = 8 and 3^2 = 9; no test asserts it |
 | 3 | `pow/identity` | a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction |
-| 3 | `pow/monotone` | `0^0 = 1` and `0^1 = 0`, so monotonicity is false at base zero; the base has to be a successor: `Pow(S(j), m, b) -> Pow(S(j), n, c) -> m <= n -> b <= c` |
-| 3 | `pow/total` | every base and exponent has a value: one induction on the exponent with `exists_intro` |
 | 3 | `z/cancellation` | `add_cancel` through `z_intro` and `z_elim` |
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
-## The 68 theorems that are not cells
+## The 73 theorems that are not cells
 
 Every `pub fn` in `crates/burhan/src` that returns a theorem is either a cell above
 or a row in `gates/matrix/unclaimed.tsv`, and `cargo xtask matrix --check` refuses a
@@ -150,19 +149,19 @@ gives:
 | --- | --- | --- |
 | rule | 35 | a trusted rule or the function behind one: pinned by `tests/trusted_lists.rs`, and a rule is not a property of an operation |
 | structural | 9 | a rule about the shape of a proof, not about an operation |
-| instance | 12 | a numeral instance of a theorem that does have a cell |
+| instance | 14 | a numeral instance of a theorem that does have a cell |
 | applied | 11 | a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet |
-| pending | 1 | a theorem that should have a cell and does not |
+| pending | 4 | a theorem that should have a cell and does not |
 
 - **rule** (35): `and_elim_left`, `and_elim_right`, `and_intro`, `ceil_down`, `ceil_intro`, `ceil_up`, `divmod_eq`, `divmod_intro`, `divmod_lt`, `eval_lit`, `exists_elim`, `exists_intro`, `false_elim`, `imp_elim`, `imp_intro`, `le_elim`, `le_intro`, `lit_ne`, `or_elim`, `or_intro_left`, `or_intro_right`, `pow_succ`, `pow_succ_inv`, `pow_zero`, `pow_zero_inv`, `succ_add_ax`, `succ_congr`, `succ_inj`, `succ_lit`, `succ_mul_ax`, `succ_ne_zero`, `z_elim`, `z_intro`, `zero_add_ax`, `zero_mul_ax`
 - **structural** (9): `all_elim`, `all_intro`, `assume`, `induction`, `not_elim`, `not_intro`, `refl`, `sym`, `trans`
-- **instance** (12): `add4_at`, `add_assoc_at`, `add_cancel_at`, `add_comm_at`, `add_succ_at`, `add_zero_at`, `distrib_at`, `mul_assoc_at`, `mul_comm_at`, `mul_succ_at`, `mul_zero_at`, `pow_at`
+- **instance** (14): `add4_at`, `add_assoc_at`, `add_cancel_at`, `add_comm_at`, `add_succ_at`, `add_zero_at`, `distrib_at`, `mul_assoc_at`, `mul_comm_at`, `mul_succ_at`, `mul_zero_at`, `pow_add_at`, `pow_at`, `zero_sum_at`
 - **applied** (11): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `prove_field_is_exact_from`, `remainder_le_one`, `z_add_congr`
-- **pending** (1): `zero_or_succ_all`
+- **pending** (4): `no_self_successor`, `pow_add_all`, `zero_or_succ_all`, `zero_sum_all`
 
-## The 115 tests that are not evidence for a cell
+## The 118 tests that are not evidence for a cell
 
-A cell's evidence can name a test, and 11 cells do, over 16 tests.
+A cell's evidence can name a test, and 14 cells do, over 19 tests.
 The rest of the suite covers
 rules, the kernel's own machinery, or the certificate about a program constant, and
 `cargo xtask matrix --check` refuses a test that is neither bound nor listed here:
@@ -175,7 +174,7 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 | applied | 17 | the test exercises a certificate about a number the program uses |
 | incidental | 3 | the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about |
 | report | 4 | a test that should be evidence for a cell and is not |
-| pending | 1 | a test that should be evidence for a cell and is not |
+| pending | 4 | a test that should be evidence for a cell and is not |
 
 ## What the four states mean
 
@@ -204,7 +203,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `462d2edbf56dcc05`: 16 of the 34
+- It does not say a proved cell is checked. Measured on `ff5d4a3f86f8b3c8`: 16 of the 37
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 5 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on
