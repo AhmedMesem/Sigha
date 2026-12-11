@@ -75,7 +75,7 @@ round's work.
 | 15 | `h264/slice.rs:197` | `num_ref_idx_l1_active` | `slice.rs:350` | defect, closed in `ca7b092` |
 | 16 | `h264/slice.rs:161` | `delta_pic_order_cnt_bottom` (`se()`) | `slice.rs:468` `top + h.delta_pic_order_cnt_bottom` | defect, closed in `210efe8`: the sum is `checked_add`, and a stream whose bottom field does not fit a count is refused with the field named |
 | 17 | `h264/slice.rs:225` | `slice_qp_delta` (`se()`) | `decode.rs:127`, `:186` `pic_init_qp + slice_qp_delta`; `reconstruct.rs:524` | defect, closed in `23767ad`: the field is refused outside -26..=25 where it is read |
-| 18 | `h264/slice.rs:241` | `slice_alpha_c0_offset_div2`, `slice_beta_offset_div2` (`se()`) | `decode.rs:264`, `p_slice.rs:654` into the deblocking parameters | defect, recorded: H.264 puts both in -6..=6, and the deblocking filter reads them as offsets into a 52-entry table. See section 6, row 4 |
+| 18 | `h264/slice.rs:241` | `slice_alpha_c0_offset_div2`, `slice_beta_offset_div2` (`se()`) | `deblock.rs:390` `params.alpha_c0_offset_div2 * 2`, then `clip3(0, 51, qp + offset)` into the 52-entry `ALPHA`/`BETA` tables | defect, closed in `8bc416e`: both refused outside -6..=6 where they are read, so the product is at most 12 |
 | 19 | `h264/slice.rs:233` | `disable_deblocking_filter_idc` (`ue()`) | compared `> 2` at `:234` before any use | checked at `slice.rs:234` |
 | 20 | `h264/slice.rs:318` | `luma_log2_weight_denom`, `chroma_log2_weight_denom` (`ue()`) | `slice.rs:344` `1i32 << luma_log2` | checked at `slice.rs:320` (refused above 7 before the shift) |
 | 21 | `h264/slice.rs:346` | `l0 as usize` in `Vec::with_capacity` | the allocation itself | defect, closed in `ca7b092` at the read, which is the only site that can bound it |
@@ -191,7 +191,7 @@ and a defect with neither is not.
 | 1 | rows 4, 5, 38 | **closed in `af128df`**: the ceiling is asked about the grid before the allocations. A stream with a 2048x2048 grid and a crop that leaves 2x32768 pixels is refused, and with the guard removed the same stream reaches "the slices of this intra picture cover 0 of 4194304 macroblocks" |
 | 2 | row 16 | **closed in `210efe8`**: `checked_add` on the sum, since the spec gives the field no range of its own to check |
 | 3 | rows 17, 36, 37 | **closed in `23767ad`**: `slice_qp_delta` refused outside -26..=25, and `mb_qp` sums in i64. The macroblock delta still has no range of its own; the sum is safe for it, a range is its own commit |
-| 4 | row 18 | `slice_alpha_c0_offset_div2` and `slice_beta_offset_div2` bounded to -6..=6 where they are read, before the deblocking tables index with them |
+| 4 | row 18 | **closed in `8bc416e`**: both refused outside -6..=6 at the read |
 | 5 | rows 24, 25 | the POC accumulators (`prev_msb`, `prev_frame_num_offset`) are the only unbounded state in the header path; the sum and the cast need to be made in a width that holds the worst case, or refused |
 | 6 | row 59 | `sps.width + sps.ctb_size() - 1` in `hevc/slice.rs:110` made with `checked_add`, or the whole branch moved below the refusal it returns |
 | 7 | row 64 | `h.num_ref_idx_l0_active + h.num_ref_idx_l1_active` is only compared `> 0`, so `saturating_add` is the whole fix |
