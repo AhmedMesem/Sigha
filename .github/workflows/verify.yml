@@ -38,6 +38,12 @@ jobs:
     # generous enough that hitting it means something is wrong.
     timeout-minutes: 45
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    env:
+      # Incremental artifacts are 837 MB of the 2.2 GB tree on the box this was
+      # measured on, and no CI run reuses them: every checkout is fresh, and the
+      # compiler's incremental state is keyed to the previous one. Off takes them
+      # out of the cache and changes nothing about what is built or tested.
+      CARGO_INCREMENTAL: "0"
     steps:
       # A full history, not the depth-1 default: the gate runs the xtask tests, and
       # tests/claims.rs reads the commits behind HEAD to prove that what the claims
@@ -56,6 +62,30 @@ jobs:
           # the commit that lands, and a tree nobody gated locally should not be
           # the one CI measures.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      # The suite's wall clock is mostly compiling test binaries, and a cold
+      # runner recompiles every one of them for a commit that changed none of the
+      # inputs that decide what gets compiled. Measured on the tree as this branch
+      # leaves it: the cache set is 1.3 GB, 376 MB compressed, and unpacks in
+      # 6.6 s on one core. The step it replaces spends about 42 s of its 88 s
+      # compiling (the rest is the run). The restore is cheaper than the compile
+      # by a wide margin, which is the only reason this step is here.
+      #
+      # The key is the inputs, not the commit: the lockfile, the toolchain
+      # channel and the workspace's own cargo config, which carries the
+      # rustflags. A commit that changes only source leaves all three byte for
+      # byte identical, so it hits. A dependency, compiler or flag change starts
+      # a new key rather than reusing artifacts built against something else, and
+      # the restore-key still hands that run the previous tree, which cargo
+      # reuses by fingerprint: an artifact whose inputs moved is rebuilt, not
+      # trusted, so a stale cache cannot make a build wrong.
+      - name: the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
 
       - name: toolchain
         run: |
@@ -195,8 +225,38 @@ jobs:
     # window event, a helper that does not return - and a hosted runner would hold the job
     # for six hours by default. An hour is ten times the suite's length on Linux.
     timeout-minutes: 60
+    env:
+      # Incremental artifacts are 837 MB of the 2.2 GB tree on the box this was
+      # measured on, and no CI run reuses them: every checkout is fresh, and the
+      # compiler's incremental state is keyed to the previous one. Off takes them
+      # out of the cache and changes nothing about what is built or tested.
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+
+      # The suite's wall clock is mostly compiling test binaries, and a cold
+      # runner recompiles every one of them for a commit that changed none of the
+      # inputs that decide what gets compiled. Measured on the tree as this branch
+      # leaves it: the cache set is 1.3 GB, 376 MB compressed, and unpacks in
+      # 6.6 s on one core. The step it replaces spends about 42 s of its 88 s
+      # compiling (the rest is the run). The restore is cheaper than the compile
+      # by a wide margin, which is the only reason this step is here.
+      #
+      # The key is the inputs, not the commit: the lockfile, the toolchain
+      # channel and the workspace's own cargo config, which carries the
+      # rustflags. A commit that changes only source leaves all three byte for
+      # byte identical, so it hits. A dependency, compiler or flag change starts
+      # a new key rather than reusing artifacts built against something else, and
+      # the restore-key still hands that run the previous tree, which cargo
+      # reuses by fingerprint: an artifact whose inputs moved is rebuilt, not
+      # trusted, so a stale cache cannot make a build wrong.
+      - name: the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
 
       - name: toolchain
         run: |
