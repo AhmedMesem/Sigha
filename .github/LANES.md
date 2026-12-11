@@ -3,7 +3,6 @@
 Rule 5 in `CONTRIBUTING.md` says a path has one owner at a time and that the
 night's order is written down before the work starts. This is where it is
 written: one row per lane, added before the lane starts and not edited after.
-
 | night | lane | paths |
 | --- | --- | --- |
 | 2026-12-09 | README | `README.md`, `CONTRIBUTING.md`, `.github/LANES.md` |
@@ -35,9 +34,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | release-names | `tools/asset-name.sh`, `.github/workflows/landing.yml`, `.github/workflows/macos.yml`, `.github/workflows/release.yml` (the one scheme every published file is named under, and the script that spells it. The `release-dmg`, `preview-tag` and `ci` rows name these workflows too; this changes the strings they hand `gh release`, and their triggers, jobs and check names are untouched) |
 | 2026-12-11 | burhan-limits | `crates/burhan/` (the certificates: `rgba_bytes`, `render_rgb_bytes`, `padded_picture_bytes`, and the division and successor lemmas they rest on), `crates/sigha-base/src/pixels.rs` (`MAX_RENDER_BYTES`, `render_rgb_bytes`, `rgb_fits_render_budget`, `padded_picture_bytes`), `src/pdf_raster.rs` (its own budget becomes a call into base), `src/util.rs` (the pixel check reads the same numbers) |
 | 2026-12-11 | fuzz | `crates/sigha-squashfs/tests/appimage_footer.rs` (one new file, at the `appimage` row's request, and left red on purpose: the witness for the AppImage footer reader the launcher lane is building, so that lane builds against it. The directory stays the `appimage` row's and nothing already in it changes) |
-
 | 2026-12-11 | mutation | `crates/xtask/src/mutate.rs`, `crates/xtask/src/main.rs`, `crates/xtask/src/laws.rs` (one function's visibility), `crates/xtask/src/gates.rs` (one step), `gates/mutants.txt`, `CONTRIBUTING.md`, `.github/LANES.md`, `docs/mutation-testing.md` (the `gate` row holds `crates/xtask/src/` and `gate-shards` holds `gates.rs`; this lane is a consumer of both, and the change to each is one verb and one step) |
-
 | 2026-12-11 | limits-measured | `gates/laws/` (the limit rows and the three line-keyed lists), `docs/limits-that-do-not-limit.md`, `crates/xtask/src/laws.rs`, `crates/sigha-guardmax/`, `crates/sigha-formats/src/pdf.rs`, `crates/sigha-base/Cargo.toml`, `crates/sigha-codecs/Cargo.toml`, `crates/sigha-formats/Cargo.toml`, `crates/sigha-text/Cargo.toml`, `crates/lawha/Cargo.toml`, `src/jbig2.rs`, `src/pdf_read.rs`, `src/pdf_raster.rs`, `src/font_source.rs`, `src/util.rs`, `crates/sigha-base/src/pixels.rs`, `crates/sigha-text/src/font.rs`, `crates/lawha/src/uiicon.rs`, `crates/sigha-codecs/src/media/`, `tests/harness/`, `Cargo.toml`, `Cargo.lock` (the audit the limits table asked for: the extractor reads past a `#[cfg(test)]` item again, the two guards that could be reached past their own number, and one instrument that records the largest value each guard was asked to decide, with the harness mode that runs it over the corpus) |
 | 2026-12-11 | clippy | `crates/xtask/src/gates.rs` (the `DENIED_IN` list, the attribution helper and the two tests beside it; `gate` and `gate-shards` hold that directory, and this changes one list and adds tests), `crates/sigha-text/src/font_cache.rs` (one line in a test: an index replaced by `first()`), `.github/LANES.md` (this row). The burndown that follows touches every file that carries a clippy site, one lint per commit, and `cargo xtask clippy-sites --by-file` is the list it works from |
 | 2026-12-11 | laws-limits2 | `gates/laws/` (the six lists: the cast list, the catchall list, the limit rows, the shared-limit groups, their classes and the unknown count), `docs/limits-written-twice.md`, `docs/limits-that-do-not-limit.md`, `docs/output-channels.md`, `crates/xtask/src/laws.rs`, `crates/xtask/src/prove.rs`, `crates/sigha-formats/src/pdf_text.rs`, `crates/sigha-formats/src/warn.rs`, `crates/sigha-formats/tests/warn_round_trip.rs`, `crates/lawha/src/`, `src/`, `tests/` (the lists and the rows they hold, and the sites those rows key on: the shared-limit groups are cut on today's main, the two `tests/` files are the nesting-cap and the fallback-output witnesses, and the `crates/lawha/src/` and `src/` changes are the sites a row names where the site itself moved) |
@@ -46,30 +43,22 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | appimage | `crates/sigha-appimage/src/launcher.rs`, `crates/sigha-squashfs/src/appimage.rs` (the `appimage` rows hold both directories; this lane changes one file in each: the repair of a damaged cache and the numbers in the cut-short message) |
 | 2026-12-11 | guard-counts-allocation | `crates/sigha-codecs/src/media/video/h264/frame.rs`, `crates/sigha-codecs/src/media/video/source.rs` (the one place a picture's allocation is computed, and the two ceilings that count it), `fixtures/decoded-size/` (the rows the guard is checked on and the provenance of both numbers), `tests/harness/src/bin/decoded_size_guard.rs` (the check reads the allocation column), `tests/harness/src/bin/decoded_size_alloc.rs` (the instrument that measures it) |
 | 2026-12-11 | burhan-limits | `src/pixels.rs` (deleted), `src/util.rs`, `src/lib.rs`, `Cargo.toml`, `crates/sigha-limits/`, `crates/xtask/src/gates.rs` (`TEST_SHARDS` gains `sigha-limits`), `.github/LANES.md` |
-
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.
-
 A lane exists here from the moment it has paths and a queued patch. A lane that
 exists only in a proposal has no row, because there is nothing for it to
 collide with yet.
-
 ## What the check reads
-
 The `Lane:` trailer in a commit names a lane here, **exactly as this table
 spells it**: `Lane: ci`, `Lane: formats`, `Lane: pdf-text`. Not a suffix, not a
 variant, and the check does not accept both spellings - a loose match on an
 ownership column is worse than no check at all.
-
 A commit whose trailer is not in this file, or whose paths belong to another
 lane's row, is a claim with nothing behind it, and `git log --name-only` over
 one night shows the same split.
-
 ## Shared paths
-
 A path in two rows is expected and it is not a collision. The row names the
 owner of record; the other lane is a consumer. Two rules make that decidable:
-
 - **Add-only.** A lane may add its own line or its own section to a file it
   does not own - a `mod` declaration, a paragraph, a row in a table. It may not
   reorder, reformat or edit a line it did not write. An addition is fine; an
@@ -77,15 +66,12 @@ owner of record; the other lane is a consumer. Two rules make that decidable:
 - **A shared crate is an area.** A lane adopting a shared stage names the area
   row of the path it edits, not the row of the feature it serves. Adopting the
   shared bit reader names `libraries`, because that is where the change is.
-
 When one patch touches a shared crate and one consumer of it, the `Lane:`
 trailer names the shared crate's area and the commit body names the consumer.
 There is no multi-lane trailer: a comma-separated value would either fail the
 row match or start matching loosely, and a check that matches loosely is a line
 scan with better manners.
-
 ## Two things a commit says about where it came from
-
 - `Base:` names a commit in the **shared** history - a commit on `main` or an
   ancestor of it. Never a sha that exists only in one lane's clone: the check
   asks whether the named commit is an ancestor of the branch, and a private sha
@@ -103,5 +89,3 @@ scan with better manners.
 | 2026-12-11 | ci | `crates/xtask/src/laws.rs` (one branch in `report`; the `mutation`, `laws-limits2` and `limits-measured` rows name this file, this lane is a consumer, and the change is the summary line `limits-shared` prints), `.github/LANES.md` (this row) |
 | 2026-12-11 | ci | `gates/laws/limits-shared.txt`, `.github/LANES.md` (the `limits-measured`, `laws-limits2` and `laws-clippy` rows hold `gates/laws/`; this is one group row added to `limits-shared.txt` for the two `PADDING` consts the squashfs writer and the AppImage reader share, and nothing else in that file moves) |
 | 2026-12-11 | execution | `crates/sigha-codecs/src/media/container/mp4.rs` (the `execution` rows already hold single `sigha-codecs` files - `media/video/h264/cabac_init.rs`, `media/audio/mod.rs` - and this is the same lane on the one container file that had no row; the burhan lane found a silent truncation in `push_desc_len` there and could not name an owner, which is what a file in no row looks like from the outside) |
-| 2026-12-11 | ci | `crates/xtask/src/gates.rs` (the `gate` row holds `crates/xtask/src/` and `gate-shards` holds that file; this lane is a consumer, and the change is one entry in `HARNESS_NOT_RUN`, one sibling table and the loop that reads it), `.github/LANES.md` (this row) |
-| 2026-12-11 | ci | `crates/xtask/src/laws.rs` (one branch in `report`; the `mutation`, `laws-limits2` and `limits-measured` rows name this file, this lane is a consumer, and the change is the summary line `limits-shared` prints), `.github/LANES.md` (this row) |
