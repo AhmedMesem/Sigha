@@ -1567,6 +1567,20 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             }
 
             if !needs_ocr.is_empty() {
+                // The reader's own cap, said before anything about OCR: the
+                // text is in the file and this build stopped short of it, so
+                // "every page needs OCR" would send the person after a scan
+                // that does not exist.
+                if pdf_read::nesting_stopped(&pages) {
+                    return Err(Refusal::tool_or(
+                        format!(
+                            "{}: the text is nested deeper than this reader follows ({} nested forms), so no page's text could be read",
+                            a.input,
+                            sigha_formats::pdf_text::MAX_FORM_DEPTH
+                        ),
+                        RefusalKind::Unreadable { kind: "pdf".into() },
+                    ));
+                }
                 let why = ocr_reason.unwrap_or_default();
                 if layer_pages == 0 {
                     // Nothing read, so there is nothing to convert and an

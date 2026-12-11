@@ -151,6 +151,8 @@ pub fn extract_with_stats(bytes: &[u8]) -> Result<(String, Stats), Error> {
                     match cause {
                         PageCause::MissingFont =>
                             "a page draws text with a font that is not in its resources, so its codes cannot be decoded",
+                        PageCause::NestingRefused =>
+                            "the text is nested deeper than this reader follows, so its text was not read",
                         PageCause::ContentStreamUnreadable =>
                             "the page names a content stream that could not be read",
                     }
@@ -191,6 +193,11 @@ pub enum PageCause {
     MissingFont,
     
     ContentStreamUnreadable,
+
+    /// The page's text sits inside a chain of nested forms deeper than
+    /// `MAX_FORM_DEPTH`. Nothing is wrong with the file: the reader stopped, so
+    /// this cause is about the reader and never about the page.
+    NestingRefused,
 }
 
 pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
@@ -200,6 +207,7 @@ pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
     let pages = pdf.pages()?;
     for page in &pages {
         let unread_before = pdf.contents_unread.get();
+        let refused_before = stats.forms_refused;
         let mut extractor = Extractor::new(&pdf, &mut stats);
         extractor.run(page);
         let number = page.index as u32 + 1;
@@ -214,6 +222,11 @@ pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
         }
         let outcome = if !text.is_empty() {
             PageBody::Text(text)
+        } else if stats.forms_refused > refused_before {
+            // Said before the other empty cases: the text is in the file, one
+            // level below where the reader stopped, so this is not a page that
+            // draws nothing.
+            PageBody::Failed(PageCause::NestingRefused)
         } else if pdf.contents_unread.get() > unread_before {
             PageBody::Failed(PageCause::ContentStreamUnreadable)
         } else {
