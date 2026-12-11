@@ -1,11 +1,3 @@
-# lzw: LZW is decoded in one place, and three containers call it.
-#
-# The decoder is crates/sigha-base/src/lzw.rs. Each container hands it its own
-# bit order, alphabet and early-change rule, so a caller is a container and a
-# new caller is a new container: a decision, not an edit.
-#
-# Site is <file>:<line>, because the law is about where the call is, and a call
-# that moves is a call somebody moved.
-crates/sigha-formats/src/pdf.rs:1485
+crates/sigha-formats/src/pdf.rs:1492
 src/gif_read.rs:112
 src/tiff_read.rs:386
