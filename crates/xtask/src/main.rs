@@ -10,6 +10,7 @@ mod prove;
 mod map;
 mod md5;
 mod memory;
+mod mutate;
 mod perf;
 mod predictions;
 mod queue;
@@ -50,6 +51,7 @@ fn main() {
         Some("thread-sweep") => std::process::exit(thread_sweep::run(&args[1..])),
         Some("queue") => std::process::exit(queue::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
+        Some("mutate") => std::process::exit(mutate::run(&args[1..])),
         Some("predictions") => std::process::exit(predictions::run()),
         Some("perf") => std::process::exit(perf::run(&args[1..])),
         Some("memory-graph") => std::process::exit(memory::run(&args[1..])),
@@ -73,7 +75,8 @@ fn main() {
             eprintln!("       cargo xtask thread-sweep [MODEL.gguf MMPROJ.gguf] [--threads 1,2,4] [--tokens N]");
             eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
             eprintln!("       cargo xtask git-identity [--check | --trailers [--range A..B]]");
-            eprintln!("       cargo xtask predictions");
+            eprintln!("       cargo xtask mutate [--list] [--sample N] [--only FILE] [--check [FILE]]");
+        eprintln!("       cargo xtask predictions");
             eprintln!("       cargo xtask perf --self-test | --write-baseline | --check [--tolerance 0.35]");
         eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
