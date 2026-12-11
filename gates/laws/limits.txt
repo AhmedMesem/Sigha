@@ -1,5 +1,3 @@
-# A row here means "no test has shown this is broken", not "this is proven".
-# These are checks on the source, not proofs.
 crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;	none: unrecorded
 crates/burhan/src/kernel.rs|checked|let r = match op { Op::Add => a.checked_add(c), Op::Mul => a.checked_mul(c) }	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,	none: unrecorded
@@ -34,6 +32,9 @@ crates/lawha/src/strings.rs|cmp|let (n, unit) = if bytes < 1024 {	none: unrecord
 crates/lawha/src/strings.rs|cmp|} else if bytes < 1024 * 1024 {	none: unrecorded
 crates/lawha/src/term.rs|cmp|if total >= PASS_BUDGET {	none: unrecorded
 crates/lawha/src/tree.rs|cmp|let spacing = if kids.len() > 1 { MIN_ROW_GAP } else { 0.0 };	none: unrecorded
+crates/lawha/src/uiicon.rs|cmp|if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {	none: unrecorded
+crates/lawha/src/uiicon.rs|cmp|if v <= 0.040_45 {	none: unrecorded
+crates/lawha/src/uiicon.rs|cmp|let s = if v <= 0.003_130_8 {	none: unrecorded
 crates/lawha/src/window.rs|cmp|if since.elapsed() > NOT_READY_LIMIT {	none: unrecorded
 crates/lawha/src/window.rs|cmp|while x + gl < cx + cw - 12.0 && n < 160 {	none: unrecorded
 crates/lawha/src/wl_clip.rs|cmp|if size < 8 || !size.is_multiple_of(4) || size > 4096 {	none: unrecorded
@@ -117,10 +118,10 @@ crates/sigha-codecs/src/media/audio/flac.rs|cmp|let extra = if first < 0x80 { 0 
 crates/sigha-codecs/src/media/audio/flac.rs|cmp|while k < 30 && (1u64 << (k + 1)) <= mean + 1 { k += 1; }	none: unrecorded
 crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(m >= 1, );	untestable: no test of `sigha-codecs` reaches imdct (proved by moving the limit)
 crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(m >= 2 && m.is_power_of_two(), );	none: unrecorded
-crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(n >= 2 && n % 2 == 0, );	none: unrecorded
+crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(n >= 2 && n.is_multiple_of(2), );
 crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(n.is_power_of_two() && n >= 2, );	none: unrecorded
 crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(re.len() == n && im.len() == n);	none: unrecorded
-crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(two_m >= 2 && two_m % 2 == 0, );	none: unrecorded
+crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(two_m >= 2 && two_m.is_multiple_of(2), );
 crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(x.len() == self.m && out.len() == 2 * self.m);	none: unrecorded
 crates/sigha-codecs/src/media/audio/mod.rs|cmp|aac_stream::encode_source(&mut src, if ch > 1 { 128_000 } else { 96_000 }, &mut w)?;	none: unrecorded
 crates/sigha-codecs/src/media/audio/mod.rs|cmp|if a.stream.channels().max(1) > 1 { 128_000 } else { 96_000 }	none: unrecorded
@@ -132,7 +133,7 @@ crates/sigha-codecs/src/media/audio/mp3.rs|cmp|if br.bit() == 1 { while (t.data[
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|if pos + h.frame_len + 4 <= d.len() && parse_hdr(&d[pos + h.frame_len..]).is_none() && !(d.len() - pos - h.frame_len <= 128 + 4 + 4096) { pos += 1; continue; }	none: unrecorded
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|if self.reservoir.len() > 511 { let cut = self.reservoir.len() - 511; self.reservoir.drain(..cut); }	none: unrecorded
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|let (slen, row, pre): ([usize; 4], usize, bool) = if sc < 400 { ([(sc >> 4) / 5, (sc >> 4) % 5, (sc & 15) >> 2, sc & 3], 0, false) }	none: unrecorded
-crates/sigha-codecs/src/media/audio/mp3.rs|cmp|let base = if n >= -126 && n <= 127 { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };	none: unrecorded
+crates/sigha-codecs/src/media/audio/mp3.rs|cmp|let base = if (-126..=127).contains(&n) { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|p = if bit == 1 { let mut q = p; while (t.data[q] & 0xff) >= 250 { q += (t.data[q] & 0xff) as usize; } q + (t.data[q] & 0xff) as usize }	none: unrecorded
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|while i + 4 <= 576 && b.pos < end {	none: unrecorded
 crates/sigha-codecs/src/media/audio/mp3.rs|cmp|x.preflag = if h.lsf { x.sc_compress >= 500 } else { r.bit() == 1 };	none: unrecorded
@@ -154,7 +155,7 @@ crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(ft > 0 && ft <=
 crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(ft > 0);	none: unrecorded
 crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len(), );	untestable: no test of `sigha-codecs` reaches icdf (proved by moving the limit)
 crates/sigha-codecs/src/media/audio/vorbis.rs|cmp|if bs0 < 64 || bs1 > 8192 || bs0 > bs1 {	none: unrecorded
-crates/sigha-codecs/src/media/audio/wav.rs|cmp|&& tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err( ); }	none: unrecorded
+crates/sigha-codecs/src/media/audio/wav.rs|checked|&& tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err( ); }	none: unrecorded
 crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }	none: unrecorded
 crates/sigha-codecs/src/media/container/avi.rs|checked|let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {	none: unrecorded
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if d.streams.len() > MAX_STREAMS {	none: unrecorded
@@ -165,13 +166,18 @@ crates/sigha-codecs/src/media/container/flv.rs|checked|let s = self.d.get(self.a
 crates/sigha-codecs/src/media/container/mkv.rs|checked|let tc = cluster_tc.checked_add(rel as i64).ok_or_else(|| {	none: unrecorded
 crates/sigha-codecs/src/media/container/mkv.rs|checked|let time_ns = tc.checked_mul(scale as i64).ok_or_else(|| {	none: unrecorded
 crates/sigha-codecs/src/media/container/mkv.rs|cmp|d.len() >= 4 && d[0] == 0x1A && d[1] == 0x45 && d[2] == 0xDF && d[3] == 0xA3	none: unrecorded
+crates/sigha-codecs/src/media/container/mp4.rs|cmp|if count > 5_000_000 {	none: unrecorded
 crates/sigha-codecs/src/media/container/mp4.rs|cmp|if flags & 0x40 != 0 { if q >= e { return err( ); } q += 1 + d[q] as usize; }	none: unrecorded
+crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if b.len() < 6 || b[0] != 0x00 || b[1] != 0x00 || b[2] != 0x01 {	none: unrecorded
 crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if dur > 0 && dur <= 90000 {	none: unrecorded
+crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if flags & 0x01 != 0 && hdr_len >= 10 {	none: unrecorded
 crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if total > 4096 {	none: unrecorded
+crates/sigha-codecs/src/media/container/mpegts.rs|cmp|let duration = if rate > 0 { Some((samples as u64 * 90000 / rate as u64) as u32) } else { None };	none: unrecorded
 crates/sigha-codecs/src/media/container/mpegts.rs|cmp|while i < 256 {	none: unrecorded
 crates/sigha-codecs/src/media/container/mpegts_mux.rs|cmp|if total > u16::MAX as usize {	none: unrecorded
 crates/sigha-codecs/src/media/image/jpeg/coeff.rs|cmp|if *eobrun == 0x7FFF || run_bits.len() > 937 {	none: unrecorded
 crates/sigha-codecs/src/media/image/jpeg/coeff.rs|cmp|let bits = if v > 0 { v as u32 } else { (v - 1) as u32 & ((1u32 << size) - 1) };	none: unrecorded
+crates/sigha-codecs/src/media/util.rs|assert|debug_assert!(bits <= 32 || bits <= 64);	none: unrecorded
 crates/sigha-codecs/src/media/util.rs|cmp|while i < 256 {	none: unrecorded
 crates/sigha-codecs/src/media/util.rs|cmp|while k < 8 { c = if c & 0x80 != 0 { (c << 1) ^ 0x07 } else { c << 1 }; k += 1; }	none: unrecorded
 crates/sigha-codecs/src/media/util.rs|cmp|while k < 8 { c = if c & 0x8000 != 0 { (c << 1) ^ 0x8005 } else { c << 1 }; k += 1; }	none: unrecorded
@@ -190,7 +196,7 @@ crates/sigha-codecs/src/media/video/color.rs|assert|assert!(y.len() >= w * h, );
 crates/sigha-codecs/src/media/video/color.rs|cmp|None => if height >= 720 { Matrix::Bt709 } else { Matrix::Bt601 },	none: unrecorded
 crates/sigha-codecs/src/media/video/color.rs|cmp|fn clip(x: i32) -> u8 { if x < 0 { 0 } else if x > 255 { 255 } else { x as u8 } }	none: unrecorded
 crates/sigha-codecs/src/media/video/color.rs|cmp|let kind = if height >= 720 { } else { };	none: unrecorded
-crates/sigha-codecs/src/media/video/h264/cabac.rs|cmp|if log.len() < 4096 {	none: unrecorded
+crates/sigha-codecs/src/media/video/h264/cabac.rs|cmp|&& log.len() < 4096 {
 crates/sigha-codecs/src/media/video/h264/cabac.rs|cmp|while self.range < 256 {	none: unrecorded
 crates/sigha-codecs/src/media/video/h264/cabac_i.rs|cmp|if i >= super::cabac_res::MAX_QP_DELTA_BINS {	none: unrecorded
 crates/sigha-codecs/src/media/video/h264/cabac_i.rs|cmp|while i < super::cabac_res::MAX_QP_DELTA_BINS && self.decision(60 + if i == 0 { inc } else if i == 1 { 2 } else { 3 })? == 1 {	none: unrecorded
@@ -222,7 +228,7 @@ crates/sigha-codecs/src/ocr/f16.rs|cmp|if rem > 0x1000 || (rem == 0x1000 && m & 
 crates/sigha-codecs/src/ocr/gguf.rs|checked|.and_then(|v| v.checked_add(n))	none: unrecorded
 crates/sigha-codecs/src/ocr/gguf.rs|checked|.checked_add(t.offset)	none: unrecorded
 crates/sigha-codecs/src/ocr/gguf.rs|checked|.checked_mul(d)	none: unrecorded
-crates/sigha-codecs/src/ocr/gguf.rs|checked|if at.checked_add(n as u64).map_or(true, |end| end > self.file_len()) {	none: unrecorded
+crates/sigha-codecs/src/ocr/gguf.rs|checked|if at.checked_add(n as u64).is_none_or(|end| end > self.file_len()) {
 crates/sigha-codecs/src/ocr/gguf.rs|cmp|if n > 4_000_000 {	none: unrecorded
 crates/sigha-codecs/src/ocr/model.rs|assert|assert!(*i < m, );	none: unrecorded
 crates/sigha-codecs/src/ocr/model.rs|assert|assert!(m > 0, );	untestable: no test of `sigha-codecs` reaches prefill_sequential_opt (proved by moving the limit)
@@ -233,23 +239,24 @@ crates/sigha-codecs/src/ocr/model.rs|cmp|c < 0x80	none: unrecorded
 crates/sigha-codecs/src/ocr/model.rs|cmp|if c < 0x80 {	none: unrecorded
 crates/sigha-codecs/src/ocr/model.rs|cmp|if id >= 151643 || head_token_allowed(&piece) {	none: unrecorded
 crates/sigha-codecs/src/ocr/model.rs|cmp|if ids.len() < Self::PREFILL_BATCH_MIN {	none: unrecorded
-crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(bpr > 0 && blocks.len() % bpr == 0, );	untestable: no test of `sigha-codecs` reaches repack4 (proved by moving the limit)
+crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(bpr > 0 && blocks.len().is_multiple_of(bpr), );
 crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(g0 <= g1 && g1 <= rep.groups);	none: unrecorded
 crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(g1 <= rep.groups && act.k / Q4_BLOCK == rep.bpr && crate::ocr::gemm::avx2_available());	none: unrecorded
-crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(ncols % Q4_BLOCK == 0, );	untestable: no test of `sigha-codecs` reaches blocks_per_row (proved by moving the limit)
-crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(x.len() % Q4_BLOCK == 0, , x.len());	untestable: no test of `sigha-codecs` reaches quantize_x_into (proved by moving the limit)
+crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(ncols.is_multiple_of(Q4_BLOCK), );
+crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(x.len().is_multiple_of(Q4_BLOCK), , x.len());
 crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(xq.qs.len() >= bpr * Q4_BLOCK && xq.scales.len() >= bpr);	none: unrecorded
 crates/sigha-codecs/src/ocr/q4.rs|assert|assert!(xq.qs.len() >= rep.bpr * Q4_BLOCK && xq.scales.len() >= rep.bpr);	none: unrecorded
 crates/sigha-codecs/src/ocr/quant.rs|assert|assert!(row0 + nrows <= self.rows(), );	none: unrecorded
 crates/sigha-codecs/src/ocr/quant.rs|assert|debug_assert!(o <= buf.len());	none: unrecorded
 crates/sigha-codecs/src/ocr/tok.rs|cmp|let printable = (33..=126).contains(&b) || (161..=172).contains(&b) || b >= 174;	none: unrecorded
-crates/sigha-codecs/src/ocr/vit.rs|assert|assert!(w % (PATCH * MERGE) == 0 && h % (PATCH * MERGE) == 0);	untestable: no test of `sigha-codecs` reaches forward (proved by moving the limit)
+crates/sigha-codecs/src/ocr/vit.rs|assert|assert!(w.is_multiple_of(PATCH * MERGE) && h.is_multiple_of(PATCH * MERGE));
 crates/sigha-codecs/src/simd/mod.rs|assert|assert!(lo_i.len() == n && hi_r.len() == n && hi_i.len() == n && wr.len() == n && wi.len() == n);	none: unrecorded
 crates/sigha-draw/src/draw/dxf.rs|cmp|Some(c) if c < 0 => Color::Index(c.unsigned_abs().min(255) as u8),	none: unrecorded
 crates/sigha-draw/src/draw/dxf.rs|cmp|Some(v) if v >= 0 => LineWeight::Stated(v as f32 / 100.0),	none: unrecorded
 crates/sigha-draw/src/draw/dxf.rs|cmp|layer.lineweight_mm = i_of(rec, 370).filter(|v| *v > 0).map(|v| v as f32 / 100.0);	none: unrecorded
 crates/sigha-draw/src/draw/model.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
 crates/sigha-formats/src/compat.rs|cmp|if meta.len() > MAX_FILE {	none: unrecorded
+crates/sigha-formats/src/docx_model.rs|checked|*slot = slot.saturating_add(u32::try_from(lines).unwrap_or(u32::MAX));
 crates/sigha-formats/src/docx_model.rs|cmp|if !self.warnings.contains(&m) && self.warnings.len() < 100 {	none: unrecorded
 crates/sigha-formats/src/docx_model.rs|cmp|if n >= MAX_STYLE_CHAIN {	none: unrecorded
 crates/sigha-formats/src/elf.rs|checked|.checked_add(len)	none: unrecorded
@@ -270,8 +277,10 @@ crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if data.len() > MAX_STREAM {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if found.len() > MAX_OBJECTS {	none: unrecorded
-crates/sigha-formats/src/pdf.rs|cmp|if items.len() > 1_000_000 {	none: unrecorded
+crates/sigha-formats/src/pdf.rs|cmp|if items.len() >= 1_000_000 {
 crates/sigha-formats/src/pdf.rs|cmp|if out.len() > MAX_STREAM {	none: unrecorded
+crates/sigha-formats/src/pdf.rs|cmp|if out.len().saturating_add(4) > MAX_STREAM {
+crates/sigha-formats/src/pdf.rs|cmp|if out.len().saturating_add(n - 1) > MAX_STREAM {
 crates/sigha-formats/src/pdf.rs|cmp|if revisions > MAX_REVISIONS {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: unrecorded
 crates/sigha-formats/src/pdf_cff.rs|checked|let code = u16::from(first).checked_add(k)?;	none: unrecorded
@@ -344,6 +353,12 @@ crates/sigha-ipc/src/json.rs|cmp|c if (c as u32) < 0x20 => {	none: unrecorded
 crates/sigha-kinds/src/lib.rs|cmp|Magic::Ts188 => b.len() > 188 && b[0] == 0x47 && b[188] == 0x47,	none: unrecorded
 crates/sigha-kinds/src/lib.rs|cmp|Magic::Ts192 => b.len() > 192 && b[0] == 0x47 && b[192] == 0x47,	none: unrecorded
 crates/sigha-kinds/src/lib.rs|cmp|b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0	none: unrecorded
+crates/sigha-limits/src/lib.rs|checked|let tall = h.checked_add(15)? / 16;	none: unrecorded
+crates/sigha-limits/src/lib.rs|checked|let wide = w.checked_add(15)? / 16;	none: unrecorded
+crates/sigha-limits/src/lib.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)	none: unrecorded
+crates/sigha-limits/src/lib.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	none: unrecorded
+crates/sigha-limits/src/lib.rs|checked|wide.checked_mul(tall)?.checked_mul(384)	none: unrecorded
+crates/sigha-limits/src/lib.rs|cmp|matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
 crates/sigha-net/src/crypto/aead.rs|checked|let split = match sealed.len().checked_sub(poly1305::TAG) {	none: unrecorded
 crates/sigha-net/src/crypto/aead.rs|cmp|if len / chacha::BLOCK >= u32::MAX as usize {	none: unrecorded
 crates/sigha-net/src/crypto/aes.rs|cmp|while schedule.len() < 176 {	none: unrecorded
@@ -464,7 +479,10 @@ src/font_layout.rs|checked|.checked_mul(class2_count as usize)	none: unrecorded
 src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	none: unrecorded
 src/font_layout.rs|cmp|if c1 >= self.class1_count as usize || c2 >= self.class2_count as usize {	none: unrecorded
 src/font_layout.rs|cmp|if g <= u16::MAX as u32 {	none: unrecorded
+src/font_source.rs|cmp|if depth > MAX_DEPTH || budget.spent() {	none: unrecorded
+src/font_source.rs|cmp|if meta.len() > MAX_BYTES {	none: unrecorded
 src/font_source.rs|cmp|let bold_pool: Vec<&Candidate> = pool.iter().copied().filter(|c| c.weight >= 600).collect();	none: unrecorded
+src/font_source.rs|cmp|self.files >= MAX_FILES || self.bytes >= MAX_TOTAL_BYTES	none: unrecorded
 src/font_subset.rs|cmp|let short = glyf.len() / 2 < 0x10000;	none: unrecorded
 src/font_subset.rs|cmp|while entry_selector < 15 && (2u16 << entry_selector) <= n {	none: unrecorded
 src/gif_write.rs|cmp|if hist.len() > palette.len() && separate(&mut palette, &stats) >= SETTLE_MIN_MERGED {	none: unrecorded
@@ -475,6 +493,7 @@ src/imgconv.rs|cmp|if img.width() > 65_535 || img.height() > 65_535 {	none: unre
 src/imgconv.rs|cmp|} else if block.len() > crate::meta::EXIF_MAX && matches!(ext, | ) {	none: unrecorded
 src/jbig2.rs|checked|let data = d.get(dp..dp.checked_add(len)?)?;	none: unrecorded
 src/jbig2.rs|checked|let data = d.get(pos..pos.checked_add(len)?)?;	none: unrecorded
+src/jbig2.rs|cmp|if area > crate::util::MAX_PIXELS {
 src/jbig2.rs|cmp|if d.len() < 9 || d[..8] != [0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A] {	none: unrecorded
 src/jbig2.rs|cmp|if lines.len() > 4096 {	none: unrecorded
 src/jbig2.rs|cmp|let inside = nw >= 0 && nh >= 0 && nw <= 65535 && nh <= 65535;	none: unrecorded
@@ -492,6 +511,12 @@ src/pdf_raster.rs|cmp|.filter(|n| *n <= MAX_RENDER_BYTES)	none: unrecorded
 src/pdf_raster.rs|cmp|if guard > 10000 {	none: unrecorded
 src/pdf_raster.rs|cmp|if self.depth as usize >= sigha_formats::pdf_text::MAX_FORM_DEPTH || self.seen.contains(&oid) {	none: unrecorded
 src/pdf_raster.rs|cmp|let flat = x > 0 && y > 0 && x + 1 < w && y + 1 < h && (-1i32..=1).all(|dy| {	none: unrecorded
+src/pdf_read.rs|cmp|if declared > MAX_DECODED_PIXELS {	none: unrecorded
+src/pdf_read.rs|cmp|if n < PAGE_MIN_CHARS {	none: unrecorded
+src/pdf_read.rs|cmp|if total > MAX_CANVAS_PIXELS {	none: unrecorded
+src/pdf_read.rs|cmp|if w <= 0 || h <= 0 || w > u32::MAX as i64 || h > u32::MAX as i64 {	none: unrecorded
+src/pdf_read.rs|cmp|let v = if cs.palette.is_some() || bpc >= 8 { v } else { v * 255 / max };	none: unrecorded
+src/pdf_read.rs|cmp|u == 0xFFFD || (0xE000..=0xF8FF).contains(&u) || (u < 0x20 && c != && c != )	none: unrecorded
 src/pdf_tables.rs|cmp|if nrows.saturating_mul(ncols) > 20_000 {	none: unrecorded
 src/pdf_text.rs|cmp|&& code < 256 {	none: unrecorded
 src/pdf_text.rs|cmp|if *v < -150.0 && !text.ends_with( ) {	none: unrecorded
@@ -522,14 +547,18 @@ src/svg_draw.rs|cmp|if v <= 0.0031308 {	none: unrecorded
 src/svg_draw.rs|cmp|if v <= 0.04045 {	none: unrecorded
 src/svg_draw.rs|cmp|while done < seg - 1e-9 && steps < 10000 {	none: unrecorded
 src/svg_draw.rs|cmp|while skip > 0.0 && guard < 100000 {	none: unrecorded
-src/tiff_read.rs|checked|Some(base) => match d.len().checked_sub(base) {	none: unrecorded
 src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	none: unrecorded
 src/tiff_read.rs|checked|let bytes = count.checked_mul(size)?;	none: unrecorded
 src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	none: unrecorded
 src/tiff_read.rs|checked|let off = base.checked_add(i.checked_mul(size)?)?;	none: unrecorded
+src/tiff_read.rs|checked|let room = d.len().checked_sub(base)?;
 src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	none: unrecorded
 src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	none: unrecorded
 src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {	none: unrecorded
+src/util.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),	none: unrecorded
+src/util.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
+src/util.rs|cmp|if pid > i32::MAX as u32 {	none: unrecorded
+src/util.rs|cmp|while v >= 1024.0 && i < U.len() - 1 {	none: unrecorded
 src/video.rs|cmp|a >= self.audio.len() || (v < self.video.len() && vpts * i64::from(rate) <= asamples * 90_000);	none: unrecorded
 src/video.rs|cmp|if pixels > GIF_MAX_FRAME_BYTES {	none: unrecorded
 src/video.rs|cmp|let bitrate = if channels > 1 { 128_000 } else { 96_000 };	none: unrecorded
@@ -555,29 +584,9 @@ src/webp/lossless.rs|cmp|} else if code < 280 {	none: unrecorded
 src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	none: unrecorded
 src/webp/lossy.rs|checked|.checked_add(table)	none: unrecorded
 src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {	none: unrecorded
-src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	none: unrecorded
 src/webp/lossy.rs|cmp|while self.range < 128 {	none: unrecorded
 src/webp/mod.rs|checked|let stop = start.checked_add(len).ok_or( )?;	none: unrecorded
 src/xlsx_write.rs|cmp|if cols > MAX_COLS {	none: unrecorded
 src/xlsx_write.rs|cmp|if rows > MAX_ROWS {	none: unrecorded
 src/xlsx_write.rs|cmp|} else if z + 25_569 < 60 {	none: unrecorded
 src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
-crates/lawha/src/uiicon.rs|cmp|if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {	none: unrecorded
-crates/lawha/src/uiicon.rs|cmp|if v <= 0.040_45 {	none: unrecorded
-crates/lawha/src/uiicon.rs|cmp|let s = if v <= 0.003_130_8 {	none: unrecorded
-crates/sigha-codecs/src/media/container/mp4.rs|cmp|if count > 5_000_000 {	none: unrecorded
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if b.len() < 6 || b[0] != 0x00 || b[1] != 0x00 || b[2] != 0x01 {	none: unrecorded
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if flags & 0x01 != 0 && hdr_len >= 10 {	none: unrecorded
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|let duration = if rate > 0 { Some((samples as u64 * 90000 / rate as u64) as u32) } else { None };	none: unrecorded
-crates/sigha-codecs/src/media/util.rs|assert|debug_assert!(bits <= 32 || bits <= 64);	none: unrecorded
-src/font_source.rs|cmp|if depth > MAX_DEPTH || budget.spent() {	none: unrecorded
-src/font_source.rs|cmp|if meta.len() > MAX_BYTES {	none: unrecorded
-src/font_source.rs|cmp|self.files >= MAX_FILES || self.bytes >= MAX_TOTAL_BYTES	none: unrecorded
-src/pdf_read.rs|cmp|if declared > MAX_DECODED_PIXELS {	none: unrecorded
-src/pdf_read.rs|cmp|if n < PAGE_MIN_CHARS {	none: unrecorded
-src/pdf_read.rs|cmp|if total > MAX_CANVAS_PIXELS {	none: unrecorded
-src/pdf_read.rs|cmp|if w <= 0 || h <= 0 || w > u32::MAX as i64 || h > u32::MAX as i64 {	none: unrecorded
-src/pdf_read.rs|cmp|let v = if cs.palette.is_some() || bpc >= 8 { v } else { v * 255 / max };	none: unrecorded
-src/pdf_read.rs|cmp|u == 0xFFFD || (0xE000..=0xF8FF).contains(&u) || (u < 0x20 && c != && c != )	none: unrecorded
-src/util.rs|cmp|if pid > i32::MAX as u32 {	none: unrecorded
-src/util.rs|cmp|while v >= 1024.0 && i < U.len() - 1 {	none: unrecorded

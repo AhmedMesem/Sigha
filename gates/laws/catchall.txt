@@ -1,5 +1,3 @@
-# A row here means "no test has shown this is broken", not "this is proven".
-# These are checks on the source, not proofs.
 crates/burhan/src/machine.rs:72
 crates/lawha/src/demo.rs:368
 crates/lawha/src/demo.rs:374
@@ -81,23 +79,23 @@ src/pdf_access.rs:57
 src/pdf_page_images.rs:35
 src/pdf_page_images.rs:42
 src/pdf_page_images.rs:59
-src/pdf_page_images.rs:179
-src/pdf_page_images.rs:215
-src/pdf_page_images.rs:223
-src/pdf_page_images.rs:230
-src/pdf_raster.rs:196
-src/pdf_raster.rs:267
-src/pdf_raster.rs:282
-src/pdf_raster.rs:734
-src/pdf_raster.rs:750
-src/pdf_raster.rs:781
-src/pdf_raster.rs:830
-src/pdf_raster.rs:1113
-src/pdf_raster.rs:1118
-src/pdf_raster.rs:1121
-src/pdf_raster.rs:1243
-src/pdf_raster.rs:2554
-src/pdf_raster.rs:2575
+src/pdf_page_images.rs:175
+src/pdf_page_images.rs:211
+src/pdf_page_images.rs:219
+src/pdf_page_images.rs:226
+src/pdf_raster.rs:192
+src/pdf_raster.rs:263
+src/pdf_raster.rs:278
+src/pdf_raster.rs:730
+src/pdf_raster.rs:746
+src/pdf_raster.rs:777
+src/pdf_raster.rs:826
+src/pdf_raster.rs:1109
+src/pdf_raster.rs:1114
+src/pdf_raster.rs:1117
+src/pdf_raster.rs:1239
+src/pdf_raster.rs:2550
+src/pdf_raster.rs:2571
 src/pdf_read.rs:399
 src/pdf_read.rs:426
 src/pdf_read.rs:740
