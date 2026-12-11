@@ -27,7 +27,7 @@ enum Shape {
 /// Every theorem a report prints, with the shape it is declared to have.
 const DECLARED: &[(&str, Shape)] = &[
     ("add_zero", Shape::Closed),
-("add_succ", Shape::Scheme),
+    ("add_succ", Shape::Scheme),
     ("add_comm", Shape::Scheme),
     ("add_assoc", Shape::Scheme),
     ("mul_zero", Shape::Closed),
@@ -36,6 +36,14 @@ const DECLARED: &[(&str, Shape)] = &[
     ("mul_assoc", Shape::Closed),
     ("distrib", Shape::Scheme),
     ("add_cancel", Shape::Closed),
+    // Landed in main after this gate was written: three cells from the `mul_cancel`
+    // lane, each with its own binders and no free variable.
+    ("mul_cancel", Shape::Closed),
+    ("mul_distinct", Shape::Closed),
+    ("mul_injective", Shape::Closed),
+    // And two from the `divmod` lane, likewise closed.
+    ("divmod_identity", Shape::Closed),
+    ("divmod_total", Shape::Closed),
     ("le_add_right", Shape::Scheme),
     ("aligned16_stride", Shape::Scheme),
     ("aligned16_least", Shape::Scheme),
@@ -146,7 +154,7 @@ fn the_tree_is_mostly_schemes_and_that_is_written_down() {
     let closed = DECLARED.len() - schemes;
     assert_eq!(
         (closed, schemes),
-        (7, 34),
+        (12, 34),
         "the tree has {} closed theorems and {} schemes; this line says what it is so a change is visible",
         closed,
         schemes
