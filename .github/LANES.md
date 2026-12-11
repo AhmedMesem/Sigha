@@ -646,3 +646,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | matrix-inventory-stamp | `crates/xtask/src/matrix.rs`, `docs/burhan-matrix.md`, `gates/matrix/burhan.tsv`, `gates/matrix/unbound-tests.tsv`, `gates/matrix/unclaimed.tsv` |
 | 2026-12-11 | trailer-cites-tree | `crates/xtask/src/git_identity.rs`, `gates/gates-trailer-legacy.txt` |
 | 2026-12-11 | burhan-one-way-to-a-theorem | `crates/burhan/src/kernel.rs` |
+| 2026-12-11 | macos-one-run | `.github/workflows/macos.yml` |
