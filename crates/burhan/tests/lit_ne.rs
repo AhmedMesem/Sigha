@@ -64,6 +64,6 @@ fn refuting_something_that_is_not_two_numerals_is_refused() {
 /// The trusted base grew by exactly one rule, and it is arithmetic.
 #[test]
 fn the_trusted_base_grew_by_one_arithmetic_rule() {
-    assert_eq!(peano::TRUSTED.len(), 30);
+    assert_eq!(peano::TRUSTED.len(), 34);
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("lit_ne:")));
 }

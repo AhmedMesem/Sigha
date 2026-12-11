@@ -84,7 +84,7 @@ fn trusted_names() -> Vec<&'static str> {
 fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let rules = public_fns().len() - HELPERS;
     assert_eq!(
-        rules, 40,
+        rules, 44,
         "the kernel holds {} rules; the three lists say 17 arithmetic + 14 logic + 1 numeral = \
          40. Add the new rule to the list it belongs to and raise these numbers in the same \
          commit, or take it back out.",
@@ -99,7 +99,7 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
         logic_in_trusted
     );
     let arithmetic = peano::TRUSTED.len() - logic_in_trusted;
-    assert_eq!(arithmetic, 19, "the arithmetic axioms are the entries of TRUSTED that are not logic");
+    assert_eq!(arithmetic, 23, "the arithmetic axioms are the entries of TRUSTED that are not logic");
     assert_eq!(LOGIC.len(), 20, "the logic rules are the nine structural ones, the arrow's two, the disjunction's three, the conjunction's three, `false_elim` and the existential's two");
     assert_eq!(NUMERAL.len(), 1, "numeral computation is eval_lit alone");
 

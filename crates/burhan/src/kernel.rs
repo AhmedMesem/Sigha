@@ -1,7 +1,8 @@
-//! The kernel: 40 rules, in three lists.
+//! The kernel: 44 rules, in three lists.
 //!
-//! - **Arithmetic axioms (19).** The four equations that define `+` and `*`,
-//!   the successor's three, `succ_ne_zero` and `lit_ne`, and the four signs
+//! - **Arithmetic axioms (23).** The four equations that define `+` and `*`,
+//!   the successor's three, `succ_ne_zero` and `lit_ne`, the four that write a
+//!   power as `a ^ b = c` and open it again, and the four signs
 //!   whose meaning is an equation: `<=` as `a + k = b`, division with its
 //!   remainder, the ceiling, and equality of integer pairs. Not one of them
 //!   says a fact about `+`, `*` or `<=`; each is the meaning of a sign. They
@@ -17,11 +18,11 @@
 //! - **Numeral computation (1).** `eval_lit`, which computes a numeral sum or
 //!   product and refuses to overflow.
 //!
-//! 19 + 20 + 1 = 40. `tests/trusted_lists.rs` pins the three numbers and the
+//! 23 + 20 + 1 = 44. `tests/trusted_lists.rs` pins the three numbers and the
 //! total, and says why the pin is written by hand: Rust cannot enumerate these
 //! functions at test time, so the numbers are a claim the test holds still
 //! rather than a fact it discovers. `peano::TRUSTED` is not the whole list and
-//! never was: it names 30 of the 40.
+//! never was: it names 34 of the 44.
 
 use std::ops::{Add, Mul};
 
@@ -104,6 +105,13 @@ pub enum Prop {
     /// something (`succ_ne_zero`). `false_elim` is the way out: from `False`,
     /// any proposition at all, which is the only thing `False` is for.
     False,
+    /// `Pow(a, b, c)` is `a ^ b = c`.
+    ///
+    /// There is no `^` in a term, so this shape is the only way to say a power.
+    /// `pow_zero` and `pow_succ` build one; `pow_zero_inv` and `pow_succ_inv`
+    /// open one, and the second opens it to an existential because the exponent
+    /// below the successor is not a term the rule can name.
+    Pow(Expr, Expr, Expr),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -165,6 +173,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::False => false,
         Prop::All(_, body) => names_definition_in(body),
         Prop::Exists(_, body) => names_definition_in(body),
+        Prop::Pow(a, b, c) => [a, b, c].iter().any(|e| names_definition(e)),
     }
 }
 /// The one place a theorem is made, and the one place a definition name is kept
@@ -545,6 +554,66 @@ pub fn lit_ne(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `Pow(a, 0, 1)`.
+pub fn pow_zero(a: &Expr) -> Result<Thm, Error> {
+    mk(vec![], Prop::Pow(a.clone(), Expr::Lit(0), Expr::Lit(1)))
+}
+
+/// `Pow(a, b, c)` and `c * a = d`  |-  `Pow(a, S(b), d)`.
+pub fn pow_succ(p: &Thm, m: &Thm) -> Result<Thm, Error> {
+    let (a, b, c) = match p.concl() {
+        Prop::Pow(a, b, c) => (a, b, c),
+        _ => return Err(Error::Shape("pow_succ needs a power")),
+    };
+    let d = match m.concl() {
+        Prop::Eq(lhs, d) => {
+            if *lhs != c.clone() * a.clone() {
+                return Err(Error::Mismatch("pow_succ: the product is not c * a"));
+            }
+            d
+        }
+        _ => return Err(Error::Shape("pow_succ needs the product as an equation")),
+    };
+    mk(
+        merge(p.hyps(), m.hyps()),
+        Prop::Pow(a.clone(), Expr::Succ(Box::new(b.clone())), d.clone()),
+    )
+}
+
+/// `Pow(a, 0, c)`  |-  `c = 1`.
+pub fn pow_zero_inv(p: &Thm) -> Result<Thm, Error> {
+    match p.concl() {
+        Prop::Pow(_, b, c) => {
+            if *b != Expr::Lit(0) {
+                return Err(Error::Shape("pow_zero_inv needs an exponent of 0"));
+            }
+            mk(p.hyps().to_vec(), Prop::Eq(c.clone(), Expr::Lit(1)))
+        }
+        _ => Err(Error::Shape("pow_zero_inv needs a power")),
+    }
+}
+
+/// `Pow(a, S(b), c)`  |-  `exists d. Pow(a, b, d) and d * a = c`.
+pub fn pow_succ_inv(p: &Thm) -> Result<Thm, Error> {
+    match p.concl() {
+        Prop::Pow(a, b, c) => match b {
+            Expr::Succ(inner) => {
+                let d = Expr::var("__d");
+                let body = Prop::And(
+                    Box::new(Prop::Pow(a.clone(), (**inner).clone(), d.clone())),
+                    Box::new(Prop::Eq(d.clone() * a.clone(), c.clone())),
+                );
+                mk(
+                    p.hyps().to_vec(),
+                    Prop::Exists("__d".to_string(), Box::new(body)),
+                )
+            }
+            _ => Err(Error::Shape("pow_succ_inv needs an exponent of S(b)")),
+        },
+        _ => Err(Error::Shape("pow_succ_inv needs a power")),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -630,6 +699,9 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::False => false,
         Prop::All(x, body) => x != name && mentions(body, name),
         Prop::Exists(x, body) => x != name && mentions(body, name),
+        Prop::Pow(a, b, c) => {
+            mentions_expr(a, name) || mentions_expr(b, name) || mentions_expr(c, name)
+        }
     }
 }
 fn mentions_expr(e: &Expr, name: &str) -> bool {
@@ -723,6 +795,11 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             }
             Ok(Prop::Exists(x.clone(), Box::new(subst(body, name, with)?)))
         }
+        Prop::Pow(a, b, c) => Ok(Prop::Pow(
+            subst_expr(a, name, with),
+            subst_expr(b, name, with),
+            subst_expr(c, name, with),
+        )),
     }
 }
 

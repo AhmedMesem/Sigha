@@ -159,7 +159,7 @@ fn a_wrong_integer_identity_is_refused() {
 /// rules, and they are still the only integer rules in the list.
 #[test]
 fn the_trusted_base_grew_by_the_two_integer_rules() {
-    assert_eq!(peano::TRUSTED.len(), 30);
+    assert_eq!(peano::TRUSTED.len(), 34);
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_intro:")));
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_elim:")));
 }
