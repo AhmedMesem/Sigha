@@ -927,3 +927,20 @@ fn integer_addition_does_not_depend_on_the_bracketing() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
 }
+
+/// The same term can be cancelled on the right of an inequality: if
+/// `a + c <= b + c` then `a <= b`. The proof is `+`'s own laws plus
+/// `add_cancel_at`; no lemma was needed beyond what the tree already proves.
+#[test]
+fn a_term_cancels_on_the_right_of_an_inequality() {
+    use burhan::kernel::*;
+    let (a, b, c, j) = (Expr::var("a"), Expr::var("b"), Expr::var("c"), Expr::var("j"));
+    let t = burhan::order::le_cancel_right(&a, &b, &c, &j).expect("the kernel accepts every step");
+    let hyp = Prop::Le(a.clone() + c.clone(), b.clone() + c.clone(), j.clone());
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(Box::new(hyp), Box::new(Prop::Le(a.clone(), b.clone(), j.clone()))),
+        "the claim is: (a + c <= b + c) -> (a <= b), with the same witness"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+}
