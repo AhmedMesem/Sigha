@@ -102,6 +102,21 @@ struct State {
     save_asked: std::cell::Cell<bool>,
 }
 
+/// Which way a document runs: the first paragraph that holds a strong
+/// character decides, by the same rule each paragraph is laid out by. A
+/// document with no text at all has no answer of its own, and only then is the
+/// window's direction used - the window's language is not the document's.
+pub fn document_rtl<'a>(texts: impl Iterator<Item = &'a str>, fallback: bool) -> bool {
+    for text in texts {
+        match fileconv::text::bidi::strong_dir(text) {
+            Some(Dir::Rtl) => return true,
+            Some(_) => return false,
+            None => {}
+        }
+    }
+    fallback
+}
+
 /// A handle to one document's edit surface. Cheap to clone: the clone is the
 /// same surface, which is what lets the paint path and the input path hold it
 /// at once.
@@ -113,8 +128,14 @@ pub struct DocxView {
 impl DocxView {
     /// Open a document for editing. The failure is the model's own sentence,
     /// which names the file and what about it could not be read.
-    pub fn open(path: &str, lang: Lang, rtl: bool) -> Result<DocxView, String> {
+    ///
+    /// `fallback_rtl` is the window's direction, and it is used only for a
+    /// document that says nothing itself: one with no paragraph holding a
+    /// strong character. A document with text of its own is laid out the way
+    /// its own text runs, whatever language the window is in.
+    pub fn open(path: &str, lang: Lang, fallback_rtl: bool) -> Result<DocxView, String> {
         let model = docx_edit::open_model(path)?;
+        let rtl = document_rtl(model.paragraphs.iter().map(|p| p.text.as_str()), fallback_rtl);
         Ok(DocxView {
             inner: std::rc::Rc::new(State {
                 path: path.to_string(),
@@ -915,4 +936,44 @@ fn solid(c: theme::Rgba) -> [f32; 4] {
 fn wash(c: theme::Rgba) -> [f32; 4] {
     let a = (c[3] as f32 / 255.0) * 3.0;
     [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, a.min(1.0)]
+}
+
+#[cfg(test)]
+mod direction_tests {
+    use super::*;
+
+    // The window's language is not the document's direction. An Arabic window
+    // holds a Latin document and an English window holds an Arabic one; neither
+    // window moves the page.
+    #[test]
+    fn a_document_is_laid_out_the_way_its_own_text_runs() {
+        let latin = ["Quarterly report", "Second paragraph"];
+        let arabic = ["تقرير ربع سنوي", "فقرة ثانية"];
+        assert!(
+            !document_rtl(latin.iter().copied(), true),
+            "an Arabic window turned a Latin page around"
+        );
+        assert!(
+            document_rtl(arabic.iter().copied(), false),
+            "an English window turned an Arabic page around"
+        );
+    }
+
+    // A document that says nothing has no direction of its own, and only then
+    // does the window's answer stand in.
+    #[test]
+    fn a_document_with_no_text_takes_the_windows_answer() {
+        let empty = ["", "   "];
+        assert!(document_rtl(empty.iter().copied(), true));
+        assert!(!document_rtl(empty.iter().copied(), false));
+    }
+
+    // A page number before the text is not a direction: the first paragraph
+    // that holds a strong character decides, which is how the paragraphs
+    // themselves are laid out.
+    #[test]
+    fn a_page_number_before_the_text_does_not_decide_the_document() {
+        let doc = ["12", "2026", "تقرير ربع سنوي"];
+        assert!(document_rtl(doc.iter().copied(), false));
+    }
 }
