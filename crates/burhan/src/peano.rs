@@ -33,6 +33,8 @@ pub const TRUSTED: &[&str] = &[
     "ceil_down:    Ceil(a, k, c, e)  |-  c*k <= a + e",
     "z_intro:      a + d = c + b  |-  ZEq(a, b, c, d)   (the integer a - b is c - d: the equation is the meaning)",
     "z_elim:       ZEq(a, b, c, d)  |-  a + d = c + b",
+    "imp_intro:    q under the hypothesis p  |-  p -> q   (the arrow is a proposition, because induction substitutes into the statement it inducts over)",
+    "imp_elim:     p -> q and a proof of p  |-  q",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
@@ -163,6 +165,11 @@ pub fn add_zero() -> Result<Thm, Error> {
         chain(&[s1, s2])?
     };
     induction("__m", &p, &base, &step)
+}
+
+/// `x + 0 = x`, for the term the caller needs.
+pub fn add_zero_at(x: &Expr) -> Result<Thm, Error> {
+    all_elim(&add_zero()?, x)
 }
 
 /// `m + S(n) = S(m + n)`: the defining equation of addition read on the left
@@ -322,6 +329,62 @@ pub fn distrib() -> Result<Thm, Error> {
     induction("a", &p, &base, &step)
 }
 
+/// `forall x. forall y. forall d. (x + d = y + d -> x = y)`: cancellation.
+///
+/// Induction on `d`. The step assumes `x + S(d) = y + S(d)`, and that
+/// assumption mentions the induction variable, which `induction` refuses to see
+/// in a step (`kernel.rs`: "the step depends on the induction variable").
+/// Discharging it is the only way it leaves the step, and discharging it is what
+/// `imp_intro` does. That is why the arrow had to become a proposition: the
+/// statement being inducted over contains a hypothesis, so `induction` has to be
+/// able to substitute into it.
+pub fn add_cancel() -> Result<Thm, Error> {
+    let (x, y, d) = (Expr::var("x"), Expr::var("y"), Expr::var("__d"));
+    let zero = Expr::lit(0);
+    let arrow = |at: &Expr| {
+        Prop::Imp(
+            Box::new(Prop::Eq(x.clone() + at.clone(), y.clone() + at.clone())),
+            Box::new(Prop::Eq(x.clone(), y.clone())),
+        )
+    };
+    // `x` and `y` are held fixed and bound at the end; only `__d` is inducted on.
+    let p = arrow(&d);
+
+    // base: x + 0 = y + 0 gives x = y through the two `x + 0 = x` equations
+    let base = {
+        let h = assume(Prop::Eq(x.clone() + zero.clone(), y.clone() + zero.clone()))?;
+        let eq = chain(&[sym(&add_zero_at(&x)?)?, h, add_zero_at(&y)?])?; // x = y
+        imp_intro(&Prop::Eq(x.clone() + zero.clone(), y.clone() + zero.clone()), &eq)?
+    };
+
+    // step: assume p, assume x + S(d) = y + S(d), read both sides back to
+    // x + d and y + d, apply p, and discharge the assumption
+    let step = {
+        let ih = assume(p.clone())?;
+        let sd = Expr::Succ(Box::new(d.clone()));
+        let h = assume(Prop::Eq(x.clone() + sd.clone(), y.clone() + sd.clone()))?;
+        let same_succ = chain(&[
+            sym(&add_succ_at(&x, &d)?)?, // S(x + d) = x + S(d)
+            h,                           // x + S(d) = y + S(d)
+            add_succ_at(&y, &d)?,        // y + S(d) = S(y + d)
+        ])?;
+        let same = succ_inj(&same_succ)?; // x + d = y + d
+        let x_is_y = imp_elim(&ih, &same)?;
+        imp_intro(&Prop::Eq(x.clone() + sd.clone(), y.clone() + sd.clone()), &x_is_y)?
+    };
+
+    let t = induction("__d", &p, &base, &step)?; // forall __d. p
+    let t = all_intro("y", &t)?; // forall y. forall __d. p
+    all_intro("x", &t) // forall x. forall y. forall __d. p
+}
+
+/// `(x + d = y + d) -> x = y`: cancellation at the terms the caller needs.
+pub fn add_cancel_at(x: &Expr, y: &Expr, d: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&add_cancel()?, x)?;
+    let t = all_elim(&t, y)?;
+    all_elim(&t, d)
+}
+
 /// The theorems, in the order a reader wants them.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     Ok(vec![
@@ -333,6 +396,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_succ", mul_succ()?),
         ("mul_comm", mul_comm()?),
         ("distrib", distrib()?),
+        ("add_cancel", add_cancel()?),
     ])
 }
 
@@ -349,6 +413,7 @@ pub fn show(p: &Prop) -> String {
             "{} = {} * {} + {} and {} + {} = {}",
             se(a), se(q), se(k), se(r), se(r), se(w), se(k)
         ),
+        Prop::Imp(p, q) => format!("({} -> {})", show(p), show(q)),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
         Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }

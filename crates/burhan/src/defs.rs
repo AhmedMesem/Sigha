@@ -216,6 +216,10 @@ impl Defs {
                 self.expand(c)?,
                 self.expand(d)?,
             ),
+            Prop::Imp(p, q) => Prop::Imp(
+                Box::new(self.expand_prop(p)?),
+                Box::new(self.expand_prop(q)?),
+            ),
             Prop::All(x, body) => Prop::All(x.clone(), Box::new(self.expand_prop(body)?)),
         })
     }

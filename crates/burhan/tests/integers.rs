@@ -7,9 +7,9 @@
 //!   the sum of two differences is the difference of the sums (`z_add_congr`);
 //! - one integer identity between numerals can be stated and checked end to end;
 //! - two integer equalities cannot be composed, because that is `z_trans`, and
-//!   `z_trans` is cancellation, and cancellation needs an induction over an
-//!   implication the kernel cannot state yet. There is no rule to test the
-//!   absence of; the shape of the module is the statement.
+//!   `z_trans` needs cancellation. Cancellation now exists
+//!   (`peano::add_cancel`, tested in `tests/implication.rs`), so the missing
+//!   piece is one lemma in this module, not a rule the kernel cannot express.
 
 use burhan::kernel::*;
 use burhan::peano;
@@ -147,9 +147,13 @@ fn a_wrong_integer_identity_is_refused() {
 
 /// The trusted base grew by exactly the two rules that define the integer
 /// equality, and both are named here so the count cannot move quietly.
+///
+/// The count is 19 because the implication lane added `imp_intro` and
+/// `imp_elim` after this lane landed; the claim this test makes is about the two
+/// integer rules, and they are still the only integer rules in the list.
 #[test]
 fn the_trusted_base_grew_by_the_two_integer_rules() {
-    assert_eq!(peano::TRUSTED.len(), 17);
+    assert_eq!(peano::TRUSTED.len(), 19);
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_intro:")));
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_elim:")));
 }
