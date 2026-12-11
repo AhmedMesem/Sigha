@@ -4,7 +4,7 @@
 //! rules are written down here by hand. What the test can do is check that
 //! hand-written list against the two places the tree already keeps the rules:
 //! the kernel source (every name in the list is a `pub fn` in `kernel.rs`, and
-//! the source holds 39 of them once the two helpers are taken out) and
+//! the source holds 40 of them once the two helpers are taken out) and
 //! `peano::TRUSTED` (the arithmetic axioms, the arrow's two, the disjunction's three,
 //! the conjunction's three, the false lane's two and the existential lane's two). So the
 //! numbers cannot drift quietly: a rule added to the kernel breaks the count,
@@ -84,9 +84,9 @@ fn trusted_names() -> Vec<&'static str> {
 fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let rules = public_fns().len() - HELPERS;
     assert_eq!(
-        rules, 39,
+        rules, 40,
         "the kernel holds {} rules; the three lists say 17 arithmetic + 14 logic + 1 numeral = \
-         39. Add the new rule to the list it belongs to and raise these numbers in the same \
+         40. Add the new rule to the list it belongs to and raise these numbers in the same \
          commit, or take it back out.",
         rules
     );
@@ -99,14 +99,14 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
         logic_in_trusted
     );
     let arithmetic = peano::TRUSTED.len() - logic_in_trusted;
-    assert_eq!(arithmetic, 18, "the arithmetic axioms are the entries of TRUSTED that are not logic");
+    assert_eq!(arithmetic, 19, "the arithmetic axioms are the entries of TRUSTED that are not logic");
     assert_eq!(LOGIC.len(), 20, "the logic rules are the nine structural ones, the arrow's two, the disjunction's three, the conjunction's three, `false_elim` and the existential's two");
     assert_eq!(NUMERAL.len(), 1, "numeral computation is eval_lit alone");
 
     assert_eq!(
         arithmetic + LOGIC.len() + NUMERAL.len(),
         rules,
-        "18 + 20 + 1 is the kernel's rule count, and the three lists have to add up to it"
+        "19 + 20 + 1 is the kernel's rule count, and the three lists have to add up to it"
     );
 }
 

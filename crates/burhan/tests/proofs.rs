@@ -203,12 +203,12 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
 }
 
 #[test]
-fn the_axiom_count_is_pinned_at_twenty_nine() {
+fn the_axiom_count_is_pinned_at_thirty() {
     // A pin, like the linter's: adding an axiom fails here until the number is
     // raised in the same commit, with the reason written down. The count walks
     // one way only.
     //
-    // 29 = 17 + the implication lane's two rules (`imp_intro` discharges a
+    // 30 = 17 + the implication lane's two rules (`imp_intro` discharges a
     // hypothesis the premise carries, `imp_elim` applies the arrow to a proof of
     // its antecedent) + the disjunction lane's three (`or_intro_left`,
     // `or_intro_right`, `or_elim`) + the conjunction lane's three (`and_intro`,
@@ -216,13 +216,15 @@ fn the_axiom_count_is_pinned_at_twenty_nine() {
     // the only way out of `False`, and `succ_ne_zero`, a Peano axiom the
     // seventeen arithmetic rules did not have: not one of them could refute
     // `S(a) = 0`) + the existential lane's two (`exists_intro` takes the witness,
-    // `exists_elim` opens one under an eigenvariable). None of the twelve can be
-    // derived: the arrow, the disjunction, the conjunction and the existential are
-    // propositions the kernel has to know how to introduce and eliminate, and
+    // `exists_elim` opens one under an eigenvariable) + the numerals lane's one
+    // (`lit_ne`, which refutes `1 = 2`). None of the thirteen can be derived: the
+    // arrow, the disjunction, the conjunction and the existential are propositions
+    // the kernel has to know how to introduce and eliminate, `succ_ne_zero` and
+    // `lit_ne` are the two arithmetic axioms the seventeen did not have, and
     // before the arrow existed cancellation could not even be stated.
     assert_eq!(
         burhan::peano::TRUSTED.len(),
-        29,
+        30,
         "the trusted list changed; raise this pin in the same commit and say why the new \
          axiom cannot be derived, or derive it and lower the pin"
     );

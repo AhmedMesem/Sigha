@@ -30,6 +30,7 @@ pub const TRUSTED: &[&str] = &[
     "succ_lit:    S(Lit n) = Lit (n + 1)",
     "succ_inj:    S(a) = S(c)  |-  a = c   (a property of the constructor, not a fact about +, *, <=; becomes a theorem when structural induction lands)",
     "succ_ne_zero: S(a) = 0  |-  False   (zero is not a successor: the Peano axiom the arithmetic list was missing)",
+    "lit_ne:       Lit m = Lit n, m /= n  |-  False   (two different numerals are different: the second arithmetic axiom the list was missing)",
     "le_intro:    a + k = b  |-  a <= b   (k is the witness)",
     "le_elim:     a <= b  |-  a + k = b",
     "divmod_intro: a = q*k + r, r + w = k  |-  a = q*k + r with remainder r",
