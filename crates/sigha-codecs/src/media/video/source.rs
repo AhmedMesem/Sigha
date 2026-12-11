@@ -800,8 +800,14 @@ mod flv_source_tests {
     }
 
     fn opened(d: &[u8]) -> Result<Source, OpenError> {
+        // One name per call, not per fixture length. Two tests in this module
+        // build 32-byte files and the harness runs them on threads of one
+        // process, so a name keyed by the length alone is written by one test
+        // and read by the other, and the answer depends on the write order.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir()
-            .join(format!("sigha-flv-source-{}-{}.flv", std::process::id(), d.len()));
+            .join(format!("sigha-flv-source-{}-{seq}.flv", std::process::id()));
         std::fs::write(&path, d).unwrap();
         let r = Source::open(&path.to_string_lossy());
         let _ = std::fs::remove_file(&path);
