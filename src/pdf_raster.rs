@@ -1303,6 +1303,8 @@ enum Own<'a> {
     Doc(&'a crate::text::font::Font, u16),
     /// A glyph from the embedded CFF program of a simple font.
     Cff(&'a crate::pdf_text::SimpleCff, usize),
+    /// A glyph from the embedded program of a Type0 font.
+    Cid(&'a CidFont, u32),
     /// A glyph from a face picked on this machine, not the document's.
     Sfnt(&'a crate::text::font::Font, u16),
 }
@@ -1473,6 +1475,19 @@ fn show_text(
         }
     };
     let own_cff = own_cff.as_ref();
+    // A Type0 font keeps its program on its descendant font, where the simple
+    // face lookup above does not look. Loading it here means the glyphs below
+    // are drawn from the face the document carries; when it has none, the
+    // system face further down is the fallback, and the glyph counts say so.
+    let cid_font = caches
+        .cid_fonts
+        .entry(font_id)
+        .or_insert_with(|| load_cid_font(doc, font_id))
+        .as_ref();
+    let cid_covers = cid_font.is_some_and(|f| {
+        codes.iter().all(|(code, c, _)| *c == Some(' ') || cid_gid(f, *code).is_some())
+    });
+
     let own_covers = own_face.is_some_and(|f| {
         let by_code = f.cmap_is_byte_indexed();
         codes.iter().all(|(code, c, _)| {
@@ -1492,7 +1507,7 @@ fn show_text(
         })
     });
     
-    if !own_covers && !shaping_text.is_empty() && shaping_text.chars().any(|c| c as u32 > 0x7f) {
+    if !own_covers && !cid_covers && !shaping_text.is_empty() && shaping_text.chars().any(|c| c as u32 > 0x7f) {
         let mut doc_tx = 0.0f32;
         for (_, c, w) in &codes {
             doc_tx += w / 1000.0 * ts.size + ts.tc + if *c == Some(' ') { ts.tw } else { 0.0 };
@@ -1559,6 +1574,7 @@ fn show_text(
                         .map(|g| Own::Cff(cff, usize::from(g)))
                 })
             })
+            .or_else(|| cid_font.and_then(|f| cid_gid(f, code).map(|g| Own::Cid(f, g))))
             .or_else(|| {
                 ch.filter(|c| *c != ' ' && *c != '\u{00a0}')
                     .and_then(|c| faces.pick(c, bold).and_then(|f| f.glyph_index(c as u32).map(|g| Own::Sfnt(f, g))))
@@ -1566,7 +1582,7 @@ fn show_text(
         gsplit::add(&gsplit::LOOKUP_NS, t_lookup);
         if let Some(own) = chosen
             
-            && (printable || by_code || matches!(own, Own::Cff(..))) {
+            && (printable || by_code || matches!(own, Own::Cff(..) | Own::Cid(..))) {
                 {
                     let m = mul(
                         mul([ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts], *tm),
@@ -1583,6 +1599,17 @@ fn show_text(
                             sink.upem = cff.program.units_per_em();
                             cff.program.outline(gid, &cff.data, &mut sink);
                         }
+                        Own::Cid(font, gid) => match (&font.program, &font.face, &font.cff) {
+                            (CidProgram::TrueType(_), Some(face), _) => {
+                                sink.upem = face.units_per_em() as f32;
+                                face.outline(gid as u16, &mut sink);
+                            }
+                            (CidProgram::Cff(b), _, Some(cff)) => {
+                                sink.upem = cff.units_per_em();
+                                cff.outline(gid as usize, b, &mut sink);
+                            }
+                            _ => {}
+                        },
                     }
                     gsplit::add(&gsplit::OUTLINE_NS, t_outline);
                     if !sink.subpaths.is_empty() {
@@ -1734,6 +1761,21 @@ fn load_cid_font(doc: &Pdf, font_id: Oid) -> Option<CidFont> {
         CidProgram::Cff(b) => (None, crate::text::cff::Program::parse(b)),
     };
     Some(CidFont { program, face, cff })
+}
+
+/// The glyph a CID selects in the program the document embeds.
+fn cid_gid(font: &CidFont, cid: u32) -> Option<u32> {
+    match (&font.program, &font.face, &font.cff) {
+        (CidProgram::TrueType(_), Some(face), _) => {
+            if face.is_cff() && face.cff_is_cid_keyed() {
+                face.gid_for_cid(cid).map(u32::from)
+            } else {
+                Some(cid)
+            }
+        }
+        (CidProgram::Cff(_), _, Some(cff)) => cff.gid_for_cid(cid).map(|g| g as u32),
+        _ => None,
+    }
 }
 
 fn resolved(doc: &Pdf, o: &Obj) -> Obj {
