@@ -133,9 +133,9 @@ impl Modes {
         }
     }
 
-    fn set(&mut self, x: usize, y: usize, mode: u32) {
+    fn set(&mut self, x: usize, y: usize, mode: u8) {
         if x < self.w4 && y < self.h4 {
-            self.grid[y * self.w4 + x] = mode as u8;
+            self.grid[y * self.w4 + x] = mode;
         }
     }
 }
@@ -262,7 +262,7 @@ pub fn parse_residuals_cavlc(
                     let top_n = if by > 0 || slice.top(mb_x, mb_y) { counts.get(0, ax, ay - 1) } else { None };
                     let n_c = n_c(left_n, top_n);
                     let ac = cavlc::residual_block(rbsp, BlockKind::LumaAc, n_c)?;
-                    counts.set(0, ax, ay, ac.total_coeff as u8);
+                    counts.set(0, ax, ay, super::byte(ac.total_coeff, "total_coeff")?);
                     *slot = transform::inverse_scan_4x4_ac(&ac.coeffs);
                 }
             }
@@ -276,7 +276,7 @@ pub fn parse_residuals_cavlc(
                 if (mb.cbp_luma >> (blk / 4)) & 1 != 0 {
                     let n_c = n_c(left_n, top_n);
                     let decoded = cavlc::residual_block(rbsp, BlockKind::Luma4x4, n_c)?;
-                    counts.set(0, ax, ay, decoded.total_coeff as u8);
+                    counts.set(0, ax, ay, super::byte(decoded.total_coeff, "total_coeff")?);
                     *slot = transform::inverse_scan_4x4(&decoded.coeffs);
                 }
             }
@@ -313,7 +313,7 @@ pub fn parse_residuals_cavlc(
                     };
                     let n_c = n_c(left_n, top_n);
                     let ac = cavlc::residual_block(rbsp, BlockKind::Chroma4x4, n_c)?;
-                    counts.set(plane, ax, ay, ac.total_coeff as u8);
+                    counts.set(plane, ax, ay, super::byte(ac.total_coeff, "total_coeff")?);
                     out.chroma_ac[plane - 1][by * 2 + bx] = transform::inverse_scan_4x4_ac(&ac.coeffs);
                 }
             }
@@ -415,7 +415,7 @@ pub fn reconstruct_intra(
                     } else {
                         raw + 1
                     };
-                    modes.set(gx, gy, mode);
+                    modes.set(gx, gy, super::byte(mode, "intra4x4 mode")?);
 
                     let top_right = have.top && !matches!(blk, 3 | 7 | 11 | 13 | 15);
                     let samples = frame.samples_4x4(x, y, have, top_right);
