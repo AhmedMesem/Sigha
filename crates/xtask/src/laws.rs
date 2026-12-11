@@ -862,13 +862,17 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             continue;
         }
         let b = blank(src);
-        // A test module is the last thing in the file, and its assertions are
-        // about the code, not limits on it.
-        let body = match b.find("#[cfg(test)]") {
-            Some(i) => &b[..i],
-            None => &b[..],
-        };
-        for line in body.lines() {
+        // A test module's assertions are about the code, not limits on it, so the
+        // lines inside one are skipped. The module is found by its braces, not by
+        // cutting the file at the first `#[cfg(test)]`: an attribute on one item in
+        // the middle of a file used to end the scan there, and every limit below it
+        // went unread - nineteen of them, on this tree, while the gate said clean.
+        let spans = test_spans(src);
+        for (i, line) in b.lines().enumerate() {
+            let n = i + 1;
+            if spans.iter().any(|(a, z)| *a <= n && n <= *z) {
+                continue;
+            }
             let t: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
             if t.is_empty() {
                 continue;
@@ -2008,6 +2012,60 @@ mod tests {
             got,
             Some(("Class".to_string(), 4)),
             "the arm names RLO and LRO, which are in the second definition of Class"
+        );
+    }
+}
+
+#[cfg(test)]
+mod limits_scan_tests {
+    use super::limit_sites;
+
+    /// A limit written below a `#[cfg(test)]` item is a limit the extractor has to
+    /// see. Cutting the file at the first `#[cfg(test)]` hid every row under it, and
+    /// the gate went on reporting a number for a tree it had not finished reading:
+    /// nineteen rows were lost that way.
+    #[test]
+    fn a_limit_below_a_test_item_is_still_read() {
+        let src = r#"
+pub const MAX_CANVAS_PIXELS: u64 = 1_000_000;
+
+#[cfg(test)]
+fn helper() -> u64 {
+    1_000_000
+}
+
+pub fn fits(w: u64, h: u64) -> bool {
+    w * h <= MAX_CANVAS_PIXELS
+}
+"#;
+        let sites = limit_sites(&[("src/canvas.rs".to_string(), src.to_string())]);
+        assert!(
+            sites.iter().any(|s| s.label.contains("MAX_CANVAS_PIXELS")),
+            "the comparison below a #[cfg(test)] item was not read: {:?}",
+            sites.iter().map(|s| &s.label).collect::<Vec<_>>()
+        );
+    }
+
+    /// The other direction: an assert inside the test module is about the code, not
+    /// a limit on what the tool accepts, so it is not a row.
+    #[test]
+    fn an_assert_inside_the_test_module_is_not_a_row() {
+        let src = r#"
+pub const MAX_DEPTH: usize = 512;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn deep() {
+        assert!(super::MAX_DEPTH > 100);
+    }
+}
+"#;
+        let sites = limit_sites(&[("src/deep.rs".to_string(), src.to_string())]);
+        assert!(
+            !sites.iter().any(|s| s.label.contains("assert")),
+            "an assert inside the test module became a row: {:?}",
+            sites.iter().map(|s| &s.label).collect::<Vec<_>>()
         );
     }
 }
