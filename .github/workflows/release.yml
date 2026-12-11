@@ -197,7 +197,7 @@ jobs:
         if: vars.RUN_BACKEND_DIFF == '1'
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y -qq xvfb mesa-vulkan-drivers
           cargo run --release --offline --locked --example backend_diff -- "$RUNNER_TEMP/backend-diff" 900x600
           ls -l "$RUNNER_TEMP/backend-diff"
