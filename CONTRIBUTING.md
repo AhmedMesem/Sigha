@@ -133,6 +133,21 @@ and a green `cargo xtask laws --check` is not a claim about it. When a fix is
 platform-specific, the way to check it is to synthesise that platform's input so
 the witness goes red on Linux, not to wait for the other platform's runner.
 
+### A green test on one platform is not a test
+
+A test that touches the filesystem, the clock or the order its cases run in is
+decided by the platform that runs them differently, not by the one that happened
+to pass. Measured on 11 December: two `stream_scan` tests shared one pid-named
+`sample.rs` and ran on threads of one process; on Linux the order came out right
+and the tests were green for dozens of runs while one test read the other's
+source, and the first Windows run named both by name. The Windows failure was
+not flakiness and the CI step says so in its own words - "that is the platform
+break, not a flaky run" - so nobody could file it under "flaky" and move on.
+
+The rule: when a test builds a path, waits, or depends on which case ran first,
+the other platform is the judge, and a green run on one platform is not the
+evidence.
+
 ### A patch lands with a witness
 
 A behaviour fix arrives with a test that fails before it and passes after, and
