@@ -1170,7 +1170,12 @@ impl Button {
 
 impl Widget for Button {
     fn layout<'w>(&'w self, ctx: &mut Ctx, c: Constraints) -> Node<'w> {
-        let (tw, th) = ctx.engine.measure(&self.label, self.dir, self.px, ctx.scale);
+        // The label is drawn at text_px, which raises Arabic asked for at 13 to
+        // 16, so a button measured at self.px is short by the width the script
+        // adds and its label is cut with an ellipsis. Measure the size it is
+        // drawn at, the same way the fitted line below is measured.
+        let drawn_px = text_px(&self.label, self.px);
+        let (tw, th) = ctx.engine.measure(&self.label, self.dir, drawn_px, ctx.scale);
         Node {
             widget: self,
             size: Size {
@@ -3176,6 +3181,44 @@ mod fit_tests {
             clip: None,
         };
         fit_text_side(&mut ctx, text, 14.0, dir, max_w, EllipsisSide::End)
+    }
+
+    /// A button's label is drawn at `text_px(label, px)`, which is 16 for
+    /// Arabic asked for at 13, and the layout used to measure it at 13. The
+    /// four Arabic start-screen buttons came out short by 12.05, 11.24, 7.23
+    /// and 6.49px - the English ones by zero - and their labels were cut with
+    /// an ellipsis. The box is now at least the label's width at the size it is
+    /// drawn at, plus the padding on both sides.
+    #[test]
+    fn an_arabic_button_is_laid_out_at_the_size_its_label_is_drawn_at() {
+        let t = crate::strings::s(crate::strings::Lang::Ar);
+        let labels = [t.open_files, t.open_folder, t.convert_word, t.edit_word];
+        let mut e = engine();
+        let mut sink = Sink;
+        let mut ctx = Ctx {
+            engine: &mut e,
+            sink: &mut sink,
+            scale: 1.0,
+            uploads: 0,
+            hits: Vec::new(),
+            clip: None,
+        };
+        let mut short = Vec::new();
+        for label in labels {
+            let mut b = Button::new(1, label);
+            b.px = 13.0;
+            b.pad_x = 16.0;
+            b.pad_y = 9.0;
+            let node = b.layout(&mut ctx, Constraints { max_w: 1000.0, max_h: 200.0 });
+            let drawn = text_px(label, b.px);
+            assert!(drawn > b.px, "an Arabic label is floored up, or this test cannot fail");
+            let (tw, _) = ctx.engine.measure(label, b.dir, drawn, ctx.scale);
+            let need = tw + 2.0 * b.pad_x;
+            if node.size.w < need {
+                short.push(format!("{label}: laid out {:.2}, needs {need:.2}", node.size.w));
+            }
+        }
+        assert!(short.is_empty(), "buttons narrower than their drawn label: {short:?}");
     }
 
     /// A fitted line is drawn at the size the widget ends up using, which for

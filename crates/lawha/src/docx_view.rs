@@ -674,6 +674,14 @@ impl DocxView {
     }
 }
 
+/// The pitch every line of one paragraph stands on. The paragraph is the unit
+/// because the lines of a paragraph share a pitch: a height taken from each
+/// line on its own sets an Arabic line and the Latin line under it on two
+/// pitches, and at 16px those are 27.248 and 18.398.
+fn paragraph_pitch(engine: &crate::text::TextEngine, text: &str, px: f32) -> f32 {
+    engine.line_height(text, px)
+}
+
 impl Widget for DocxView {
     fn layout<'w>(&'w self, _ctx: &mut Ctx, c: Constraints) -> Node<'w> {
         Node {
@@ -718,9 +726,16 @@ impl Widget for DocxView {
             } else {
                 wrap_ranges(ctx, text, px, Dir::Auto, max_w)
             };
+            // One pitch for the whole paragraph. A height taken from each line
+            // on its own sets the lines of one paragraph on two pitches: at
+            // 16px an Arabic line stands 27.248 tall and a Latin line 18.398,
+            // so a paragraph that opens in Arabic and runs on in Latin goes
+            // 27.248 then 18.398 down the page.
+            let pitch = paragraph_pitch(ctx.engine, text, px);
             for (s, e) in ranges {
                 let line_text = &text[s..e];
-                let (lw, lh) = ctx.engine.measure(line_text, Dir::Auto, px, ctx.scale);
+                let (lw, _) = ctx.engine.measure(line_text, Dir::Auto, px, ctx.scale);
+                let lh = pitch;
                 let lx = if rtl { origin.0 + w - PAGE_PAD - lw } else { origin.0 + PAGE_PAD };
                 if y + lh >= origin.1 - PAGE_PAD && y <= origin.1 + h + PAGE_PAD {
                     let ascent = ctx.engine.ascent(line_text, px);
@@ -977,3 +992,38 @@ mod direction_tests {
         assert!(document_rtl(doc.iter().copied(), false));
     }
 }
+
+#[cfg(test)]
+mod pitch_tests {
+    use super::*;
+    use crate::text::{Font, Fonts, TextEngine};
+
+    fn engine() -> TextEngine {
+        let ar = fileconv::font_source::face(fileconv::font_source::Slot::Arabic).expect("arabic face");
+        let la = fileconv::font_source::face(fileconv::font_source::Slot::Latin).expect("latin face");
+        TextEngine::new(Fonts {
+            mono: None,
+            arabic: Font::from_bytes(ar.bytes).expect("arabic font"),
+            latin: Font::from_bytes(la.bytes).expect("latin font"),
+        })
+    }
+
+    // The lines of a paragraph share one pitch, and the pitch is the taller of
+    // the faces the paragraph is drawn with. Taking it from each line on its
+    // own sets an Arabic line and the Latin line under it on two pitches: at
+    // 16px, 27.248 against 18.398.
+    #[test]
+    fn a_paragraph_stands_on_one_pitch_whatever_its_lines_hold() {
+        let e = engine();
+        let latin = paragraph_pitch(&e, "report report", BODY_PX);
+        let arabic = paragraph_pitch(&e, "\u{62a}\u{642}\u{631}\u{64a}\u{631} report report", BODY_PX);
+
+        assert!((latin - 18.398).abs() < 0.01, "a Latin paragraph is {latin} tall at 16px");
+        assert!((arabic - 27.248).abs() < 0.01, "a paragraph holding Arabic is {arabic} tall at 16px");
+        assert!(
+            arabic > latin,
+            "the paragraph with Arabic in it is not the taller one: {arabic} against {latin}"
+        );
+    }
+}
+
