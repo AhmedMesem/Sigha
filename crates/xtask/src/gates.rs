@@ -728,6 +728,60 @@ fn on_landing_path(number: usize) -> bool {
     matches!(number, 1 | 4)
 }
 
+/// The command that ran the suite, when the caller says this invocation is not the one
+/// to run it: `SIGHA_GATE_NO_SUITE`.
+///
+/// The suite is the largest single thing the gate does, and the job that has a faster
+/// runner should be the one to run it. `cargo nextest run` schedules every test rather
+/// than every test binary, and measured on 2026-12-11 over the same 1536 tests the
+/// difference is 63 s against 29 s on four cores and 157 s against 119 s on one - the
+/// one-core number is doctest binaries the workspace compiles and runs nothing in, so
+/// the job that skips them runs `cargo test --doc` beside nextest.
+///
+/// The value is the command, not a flag. A skip that names nothing is a green nobody
+/// can check, and this gate has already reported green over code it never ran once
+/// (`gate_tree`). A bare `1` is refused for that reason, and the name it is given is
+/// printed in the gate's own log rather than being known only to the caller.
+fn suite_runner(value: Option<&str>) -> Result<Option<String>, String> {
+    match value {
+        None => Ok(None),
+        Some(v) => {
+            let v = v.trim();
+            if v.is_empty() || v == "1" || v == "true" {
+                return Err(
+                    "SIGHA_GATE_NO_SUITE must name the command that ran the suite, not a flag: a skip that names nothing is a green nobody can check"
+                        .to_string(),
+                );
+            }
+            Ok(Some(v.to_string()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod suite_runner_tests {
+    use super::suite_runner;
+
+    #[test]
+    fn unset_means_this_run_runs_the_suite() {
+        assert_eq!(suite_runner(None), Ok(None));
+    }
+
+    #[test]
+    fn a_named_command_is_carried_into_the_log() {
+        let got = suite_runner(Some("cargo nextest run --workspace"));
+        assert_eq!(got, Ok(Some("cargo nextest run --workspace".to_string())));
+    }
+
+    #[test]
+    fn a_bare_flag_is_refused_because_it_names_nothing() {
+        for value in ["", "  ", "1", "true"] {
+            let got = suite_runner(Some(value));
+            assert!(got.is_err(), "{value:?} was accepted as a reason to skip the suite");
+        }
+    }
+}
+
 /// A numbered step that records its own result. The record is written here,
 /// inside the step, rather than by whoever called it, so a run cut off between
 /// two steps keeps the result of the step that finished.
@@ -1350,7 +1404,22 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
-    let code = steps[1].run(|| test_step(&tree));
+    let code = match suite_runner(std::env::var("SIGHA_GATE_NO_SUITE").ok().as_deref()) {
+        Err(e) => {
+            eprintln!("xtask gates: {e}");
+            return 1;
+        }
+        Ok(Some(runner)) => {
+            // No record is filed. A record is this gate's claim that this tree's suite
+            // passed here, and this invocation did not run it; filing one would be the
+            // same false green `gate_tree` produced over a tree nobody measured.
+            println!(
+                "xtask gates: [2/{STEP_COUNT}] the suite: not run in this invocation; SIGHA_GATE_NO_SUITE says it is run by: {runner}"
+            );
+            0
+        }
+        Ok(None) => steps[1].run(|| test_step(&tree)),
+    };
     if code != 0 {
         return code;
     }
