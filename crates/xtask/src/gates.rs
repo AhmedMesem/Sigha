@@ -631,13 +631,40 @@ mod warning_count_tests {
 /// under. When git cannot answer, the key is a literal no real tree equals,
 /// which makes every record miss rather than match the wrong one.
 fn gate_tree() -> String {
-    match std::process::Command::new("git")
+    let committed = match std::process::Command::new("git")
         .args(["rev-parse", "HEAD^{tree}"])
         .output()
     {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-        _ => "unknown-tree".to_string(),
+        _ => return "unknown-tree".to_string(),
+    };
+    // `HEAD^{tree}` alone was the key, and it cannot see an edit that was not
+    // committed: a tree with three files changed read as the tree that had
+    // passed, every step said "recorded ok", and the gate printed green over
+    // code it had never run. What the working tree changed is hashed into the
+    // key, so a dirty run files its results where no clean run will look and a
+    // clean run is the only one that can reuse a record.
+    let dirty = match std::process::Command::new("git").args(["status", "--porcelain"]).output() {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
+        _ => return format!("{committed}-unknown-dirt"),
+    };
+    if dirty.trim().is_empty() {
+        return committed;
     }
+    let diff = std::process::Command::new("git")
+        .args(["diff", "HEAD"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    // FNV-1a, not a cryptographic hash: this key only decides whether a local
+    // record may be reused, and a collision would have to be found on purpose.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in dirty.bytes().chain(diff.bytes()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{committed}-dirty-{h:016x}")
 }
 
 /// Where the results are recorded as they happen: under the cargo target
