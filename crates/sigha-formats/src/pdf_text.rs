@@ -27,9 +27,10 @@ use crate::pdf::{Dict, Obj, Page, Pdf};
 /// in the tree sets a stack size. 256 leaves a 4x margin on that floor and is
 /// far past any document that nests forms for a reason.
 ///
-/// Linux only so far: Windows gives a spawned thread 1 MiB by default, which by
-/// proportion puts its overflow near 530 forms, so 256 is a 2x margin there,
-/// not 4x. Measured on Windows and macOS is still owed.
+/// Measured on Linux only. Windows gives a spawned thread 1 MiB by default,
+/// which puts its overflow near 530 forms by proportion; that 2x margin is an
+/// estimate from the stack share, not a measurement, and macOS is unmeasured
+/// too. Both are owed.
 pub const MAX_FORM_DEPTH: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default)]
