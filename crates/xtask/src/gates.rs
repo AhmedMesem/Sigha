@@ -249,7 +249,7 @@ const WARNING_PIN: usize = 0;
 /// Nothing restates it: `cargo xtask clippy-pin-scan` fails on a document that
 /// states a count of its own, because a number in two places drifts and the
 /// prose is the copy people read.
-pub(crate) const CLIPPY_PIN: usize = 237;
+pub(crate) const CLIPPY_PIN: usize = 235;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is

@@ -297,7 +297,6 @@ impl Win {
     }
 
     #[cfg(target_os = "linux")]
-    
     pub fn surface(&self) -> Option<(&Xcb, u32)> {
         match self {
             #[cfg(target_os = "linux")]
