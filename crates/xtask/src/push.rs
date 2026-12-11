@@ -81,7 +81,22 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
 
+    // The push needs a credential, and it takes one from the environment so that
+    // no `git config` on the machine has to be set up first: a command that stops
+    // to ask for a username is not protection, it is an obstacle, and the first
+    // person stuck in it goes back to `git push`. `GITHUB_TOKEN` is read here and
+    // handed to git as an inline helper for this one command, which is the same
+    // way every other command in this repository gets its credential.
     let mut cmd = Command::new("git");
+    if let Some(token) = std::env::var("GITHUB_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+    {
+        cmd.arg("-c").arg("credential.helper=");
+        cmd.arg("-c").arg(format!(
+            "credential.helper=!f() {{ echo username=x-access-token; echo password={token}; }}; f"
+        ));
+    }
     cmd.arg("push").args(&push_args).current_dir(&root);
     let status = match cmd.status() {
         Ok(status) => status,
