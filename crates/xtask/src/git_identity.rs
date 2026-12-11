@@ -5,8 +5,12 @@ use std::process::Command;
 /// nothing, which is neither success nor failure and must not look like either.
 pub const EMPTY_RANGE: i32 = 3;
 
-pub const NAME: &str = "Instinct";
-pub const EMAIL: &str = "agent@instinct.com";
+/// The owner's identity: the author line is the person this repository is his,
+/// and the lane that did the work is recorded in the `Lane:` and `Checked-by:`
+/// trailers rather than in the author. It was `Instinct <agent@instinct.com>`
+/// until 2026-12-11, when he asked for his name on the commits.
+pub const NAME: &str = "AhmedMesem";
+pub const EMAIL: &str = "54547158+AhmedMesem@users.noreply.github.com";
 
 pub fn run(args: &[String]) -> i32 {
     let mut check = false;
