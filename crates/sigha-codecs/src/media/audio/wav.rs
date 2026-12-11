@@ -76,7 +76,23 @@ pub fn write_to<S: crate::media::audio::Source + ?Sized, W: std::io::Write + std
     h.extend_from_slice(&(if ext { 0xFFFEu16 } else { 1 }).to_le_bytes());
     h.extend_from_slice(&a.channels().to_le_bytes());
     h.extend_from_slice(&a.sample_rate.to_le_bytes());
-    h.extend_from_slice(&(a.sample_rate * a.channels() as u32 * bytes as u32).to_le_bytes());
+    // The three numbers here all come out of the file, and their product is
+    // written into a `u32`. The size check above already computes on `u64` and
+    // refuses past `u32::MAX`; this does the same, and names the three numbers
+    // when it refuses so the refusal says which file was wrong and how.
+    let byte_rate = (a.sample_rate as u64)
+        .checked_mul(a.channels() as u64)
+        .and_then(|v| v.checked_mul(bytes as u64))
+        .filter(|v| *v <= u32::MAX as u64);
+    let Some(byte_rate) = byte_rate else {
+        return err(format!(
+            "byte rate {} x {} channels x {} bytes does not fit in u32",
+            a.sample_rate,
+            a.channels(),
+            bytes
+        ));
+    };
+    h.extend_from_slice(&(byte_rate as u32).to_le_bytes());
     h.extend_from_slice(&(a.channels() * bytes as u16).to_le_bytes());
     h.extend_from_slice(&cb.to_le_bytes());
     if ext {
