@@ -130,5 +130,6 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         // rewriting the left side of an inequality: a cell claims it proved, and
         // no report rebuilt it until the coverage gate looked for it
         ("le_congr_left", le_congr_left(&refl(&x)?, &h1)?),
+        ("le_congr_right", le_congr_right(&h1, &refl(&y)?)?),
     ])
 }
