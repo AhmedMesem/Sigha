@@ -7,8 +7,9 @@ the repository instead of reconstructing it from a log.
 ## The count was measured in CI, and the pin is the CI number
 
 Step 5b's pin was written from a developer machine's count. On 2026-12-11, after the component
-was installed on the runner, the same step ran in CI and printed its number beside the pin:
-both read 611. The cold `cargo clippy --workspace --all-targets` count on the same tree is
+was installed on the runner, the same step ran in CI and printed its number beside the pin, and
+the two agreed. The number itself lives in `CLIPPY_PIN` and nowhere else, which is why it is not
+written here. The cold `cargo clippy --workspace --all-targets` count on the same tree is
 three lower than that, and this document does not say why; the number the gate compares is
 the one CI measured, and that is the pin.
 

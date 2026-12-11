@@ -431,12 +431,20 @@ mod epub_fixture {
             d.warnings
         );
         let text = text_of(&d);
-        let first = text
-            .find("the first chapter body")
-            .unwrap_or_else(|| panic!("the first chapter's paragraph is read: {text}"));
-        let second = text
-            .find("the second chapter body")
-            .unwrap_or_else(|| panic!("the second chapter's paragraph is read: {text}"));
+        assert!(
+            text.contains("the first chapter body"),
+            "the first chapter's paragraph is read: {text}"
+        );
+        assert!(
+            text.contains("the second chapter body"),
+            "the second chapter's paragraph is read: {text}"
+        );
+        let Some(first) = text.find("the first chapter body") else {
+            unreachable!("the assert above says the first chapter's paragraph is read");
+        };
+        let Some(second) = text.find("the second chapter body") else {
+            unreachable!("the assert above says the second chapter's paragraph is read");
+        };
         assert!(
             first < second,
             "the chapters come in the order the spine names them, and the archive holds them the other way round: {text}"

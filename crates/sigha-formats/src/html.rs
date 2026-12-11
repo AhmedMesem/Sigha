@@ -797,14 +797,16 @@ mod html_fixture {
     fn a_page_keeps_its_heading_its_bold_run_its_link_and_its_entities() {
         let d = parse_doc(PAGE.as_bytes(), Limits::DEFAULT).expect("the page parses");
 
-        match d.blocks.first() {
-            Some(Block::Heading(1, inl)) => {
-                assert!(
-                    inl.iter().any(|i| i.text.contains("Heading one") && i.bold),
-                    "a heading is a heading and is bold: {inl:?}"
-                );
-            }
-            other => panic!("the first block is the h1: {other:?}"),
+        let head = d.blocks.first();
+        assert!(
+            matches!(head, Some(Block::Heading(1, _))),
+            "the first block is the h1: {head:?}"
+        );
+        if let Some(Block::Heading(1, inl)) = head {
+            assert!(
+                inl.iter().any(|i| i.text.contains("Heading one") && i.bold),
+                "a heading is a heading and is bold: {inl:?}"
+            );
         }
 
         let inl = all_inlines(&d);
@@ -832,10 +834,11 @@ mod html_fixture {
     fn a_page_past_the_depth_limit_is_refused_rather_than_read_halfway() {
         let deep = format!("{}{}{}", "<div>".repeat(40), "text", "</div>".repeat(40));
         let limits = Limits { max_input: 1 << 20, max_depth: 8, max_nodes: 1_000 };
-        match parse_doc(deep.as_bytes(), limits) {
-            Err(Error::TooDeep(_)) => {}
-            Err(other) => panic!("a page past the depth limit is refused as too deep: {other:?}"),
-            Ok(d) => panic!("a page past the depth limit must not be read: {:?}", d.blocks),
-        }
+        let got = match parse_doc(deep.as_bytes(), limits) {
+            Ok(_) => "it was read".to_string(),
+            Err(Error::TooDeep(_)) => "too deep".to_string(),
+            Err(other) => format!("{other:?}"),
+        };
+        assert_eq!(got, "too deep", "a page past the depth limit is refused as too deep");
     }
 }
