@@ -53,7 +53,7 @@ const LIST: &str = "gates/laws/casts.txt";
 /// it is a repair while raising it is a decision that has to be written here.
 /// The first pass down is the 172 rows `castwrite` already holds and the 9 that
 /// `limits` does: they get their reasons, and this pin follows them to 1789.
-const LEGACY_PIN: usize = 1856;
+const LEGACY_PIN: usize = 1851;
 
 const USAGE: &str = "usage: cargo xtask casts [--check] [--write] [--log FILE]";
 

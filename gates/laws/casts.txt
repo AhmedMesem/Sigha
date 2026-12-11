@@ -610,14 +610,9 @@ crates/sigha-codecs/src/media/container/avi_mux.rs::stream_format | f.extend_fro
 crates/sigha-codecs/src/media/container/avi_mux.rs::stream_format | f.extend_from_slice(&(s.config.len() as u16).to_le_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::stream_header | Kind::Video => (s.width as i16, s.height as i16),	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::stream_header | h.extend_from_slice(&(biggest as u32).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/container/avi_mux.rs::write | hdrl.extend_from_slice(&(4 + strl.len() as u32).to_le_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::write | index.extend_from_slice(&(offset as u32).to_le_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::write | index.extend_from_slice(&(p.data.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/container/avi_mux.rs::write | let riff = (out.len() - 8) as u32;	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::write | movi.extend_from_slice(&(p.data.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/container/avi_mux.rs::write | out.extend_from_slice(&(4 + hdrl.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/container/avi_mux.rs::write | out.extend_from_slice(&(4 + movi.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/container/avi_mux.rs::write | out.extend_from_slice(&(index.len() as u32).to_le_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/container/avi_mux.rs::write | strl.extend_from_slice(&(format.len() as u32).to_le_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/container/flv.rs::asc_rate_channels | let channels = b.get(4)? as u8;	legacy: not examined
 crates/sigha-codecs/src/media/container/flv.rs::avc_config_tag | cfg.extend_from_slice(&(pps.len() as u16).to_be_bytes());	legacy: not examined
