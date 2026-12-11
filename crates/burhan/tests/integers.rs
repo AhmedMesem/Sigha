@@ -1,0 +1,155 @@
+//! The integer rung: `a - b` as the pair `(a, b)`, with `a + d = c + b` as the
+//! meaning of `(a, b) = (c, d)`.
+//!
+//! What these tests pin down, and what they deliberately do not:
+//!
+//! - a pair is the integer it is (`z_refl`), the equality reverses (`z_sym`), and
+//!   the sum of two differences is the difference of the sums (`z_add_congr`);
+//! - one integer identity between numerals can be stated and checked end to end;
+//! - two integer equalities cannot be composed, because that is `z_trans`, and
+//!   `z_trans` is cancellation, and cancellation needs an induction over an
+//!   implication the kernel cannot state yet. There is no rule to test the
+//!   absence of; the shape of the module is the statement.
+
+use burhan::kernel::*;
+use burhan::peano;
+use burhan::z;
+
+fn lit(n: u128) -> Expr {
+    Expr::lit(n)
+}
+
+/// A run of steps, each joined to the last by transitivity. `peano::chain` does
+/// this inside the crate; a test reads better with the same shape.
+fn chain(steps: &[Thm]) -> Thm {
+    let mut it = steps.iter();
+    let mut acc = it.next().expect("a step").clone();
+    for t in it {
+        acc = trans(&acc, t).expect("transitivity");
+    }
+    acc
+}
+
+/// `(3 - 5) + (7 - 2) = (3 + 7) - (5 + 2)`: the sum of two differences is the
+/// difference of the sums, which is the only thing integer addition means.
+#[test]
+fn the_sum_of_two_differences_is_the_difference_of_the_sums() {
+    let left = z::z_refl(&lit(3), &lit(5)).expect("3 - 5 is 3 - 5");
+    let right = z::z_refl(&lit(7), &lit(2)).expect("7 - 2 is 7 - 2");
+    let sum = z::z_add_congr(&left, &right).expect("congruence");
+
+    assert_eq!(
+        sum.concl(),
+        &Prop::ZEq(
+            lit(3) + lit(7),
+            lit(5) + lit(2),
+            lit(3) + lit(7),
+            lit(5) + lit(2)
+        )
+    );
+    assert!(sum.hyps().is_empty(), "no hypotheses: nothing was assumed");
+    assert_eq!(
+        peano::show(sum.concl()),
+        "((3 + 7) - (5 + 2)) = ((3 + 7) - (5 + 2))"
+    );
+}
+
+/// The one identity a reader can check by hand without knowing the code:
+/// `(3 + 7) - (5 + 2)` is `10 - 7`, because both sides are 3.
+#[test]
+fn one_integer_identity_between_numerals() {
+    // 3 + 7 = 10 and 5 + 2 = 7, each one kernel numeral step.
+    let a = eval_lit(Op::Add, 3, 7).expect("3 + 7 = 10");
+    let b = eval_lit(Op::Add, 5, 2).expect("5 + 2 = 7");
+    let seventeen = eval_lit(Op::Add, 10, 7).expect("10 + 7 = 17");
+
+    // (3 + 7) + 7 = 10 + 7 = 17
+    let lhs = chain(&[
+        add_congr(&a, &refl(&lit(7))).expect("congruence"),
+        seventeen.clone(),
+    ])
+    ;
+    // 10 + (5 + 2) = 10 + 7 = 17
+    let rhs = chain(&[
+        add_congr(&refl(&lit(10)), &b).expect("congruence"),
+        seventeen,
+    ])
+    ;
+    // (3 + 7) + 7 = 10 + (5 + 2), which is what z_intro asks for
+    let eq = chain(&[lhs, sym(&rhs).expect("symmetry")]);
+
+    let t = z_intro(&(lit(3) + lit(7)), &(lit(5) + lit(2)), &lit(10), &lit(7), &eq)
+        .expect("z_intro");
+    assert_eq!(
+        t.concl(),
+        &Prop::ZEq(lit(3) + lit(7), lit(5) + lit(2), lit(10), lit(7))
+    );
+    assert!(t.hyps().is_empty());
+    assert_eq!(peano::show(t.concl()), "((3 + 7) - (5 + 2)) = (10 - 7)");
+    // and the equation behind it is exactly the one the kernel checked
+    assert_eq!(
+        z_elim(&t).expect("z_elim").concl(),
+        &Prop::Eq(lit(3) + lit(7) + lit(7), lit(10) + (lit(5) + lit(2)))
+    );
+}
+
+/// Reversing an integer equality gives the equality the other way round, and
+/// reversing twice gives the original statement back.
+#[test]
+fn symmetry_is_reversible() {
+    let a = eval_lit(Op::Add, 3, 7).expect("3 + 7 = 10");
+    let b = eval_lit(Op::Add, 5, 2).expect("5 + 2 = 7");
+    let seventeen = eval_lit(Op::Add, 10, 7).expect("10 + 7 = 17");
+    let lhs = chain(&[
+        add_congr(&a, &refl(&lit(7))).expect("congruence"),
+        seventeen.clone(),
+    ])
+    ;
+    let rhs = chain(&[
+        add_congr(&refl(&lit(10)), &b).expect("congruence"),
+        seventeen,
+    ])
+    ;
+    let eq = chain(&[lhs, sym(&rhs).expect("symmetry")]);
+    let t = z_intro(&(lit(3) + lit(7)), &(lit(5) + lit(2)), &lit(10), &lit(7), &eq)
+        .expect("z_intro");
+
+    let back = z::z_sym(&t).expect("symmetry");
+    assert_eq!(
+        back.concl(),
+        &Prop::ZEq(lit(10), lit(7), lit(3) + lit(7), lit(5) + lit(2))
+    );
+    let again = z::z_sym(&back).expect("symmetry twice");
+    assert_eq!(again.concl(), t.concl());
+}
+
+/// A wrong integer identity is refused, and the refusal names the shape it
+/// wanted: `3 - 5` is not `10 - 7`.
+#[test]
+fn a_wrong_integer_identity_is_refused() {
+    // 3 - 5 = -2 and 10 - 7 = 3, so the equation z_intro would need is
+    // 3 + 7 = 10 + 5, which is 10 = 15: false, and there is no proof of it.
+    let not_it = eval_lit(Op::Add, 10, 5).expect("10 + 5 = 15");
+    let claim = z_intro(&lit(3), &lit(5), &lit(10), &lit(7), &not_it);
+    assert!(matches!(claim, Err(Error::Mismatch(_))), "must not accept a false equation");
+
+    // z_elim only takes an equality of two integers.
+    assert!(matches!(
+        z_elim(&refl(&lit(0))),
+        Err(Error::Shape(_))
+    ));
+    // and so does z_sym.
+    assert!(matches!(
+        z::z_sym(&refl(&lit(0))),
+        Err(Error::Shape(_))
+    ));
+}
+
+/// The trusted base grew by exactly the two rules that define the integer
+/// equality, and both are named here so the count cannot move quietly.
+#[test]
+fn the_trusted_base_grew_by_the_two_integer_rules() {
+    assert_eq!(peano::TRUSTED.len(), 17);
+    assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_intro:")));
+    assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_elim:")));
+}
