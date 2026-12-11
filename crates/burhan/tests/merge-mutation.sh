@@ -15,7 +15,7 @@ old='''    let mut v = a.to_vec();
 assert s.count(old)==1
 open(p,'w').write(s.replace(old,'    a.to_vec()'))
 PY
-if cargo test -q --test hypotheses > /tmp/mutmerge.log 2>&1; then
+if cargo test -q --test suite -- hypotheses > /tmp/mutmerge.log 2>&1; then
   echo "MUTATION NOT CAUGHT: hypotheses.rs passed with merge broken"; rc=1
 else
   echo "MUTATION CAUGHT: $(grep -c 'must carry' /tmp/mutmerge.log) assertion(s) named the defect"; rc=0

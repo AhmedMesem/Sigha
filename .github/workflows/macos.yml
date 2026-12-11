@@ -117,7 +117,7 @@ jobs:
       - name: the scalar kernels give the numbers the reference gives
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
-        run: cargo test --release --offline --locked -p sigha-codecs --test scalar_path -- --nocapture
+        run: cargo test --release --offline --locked -p sigha-codecs --test suite -- scalar_path --nocapture
 
       - name: the binary names the version and the commit this build was made from
         env:

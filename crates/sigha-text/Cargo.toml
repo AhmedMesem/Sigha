@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-text"
 version = "0.1.0"
 edition = "2024"
@@ -10,3 +11,7 @@ publish = false
 [dependencies]
 sigha-base = { path = "../sigha-base" }
 sigha-guardmax = { path = "../sigha-guardmax" }
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

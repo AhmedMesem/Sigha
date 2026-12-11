@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-cli"
 version = "0.1.0"
 edition = "2024"
@@ -23,3 +24,7 @@ lawha = { path = "../lawha" }
 
 [dev-dependencies]
 sigha-base = { path = "../sigha-base" }
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

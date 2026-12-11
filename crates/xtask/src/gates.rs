@@ -615,6 +615,21 @@ fn holds_a_test_or_a_main(text: &str) -> bool {
 
 fn root_test_targets() -> Result<Vec<String>, String> {
     let manifest = std::fs::read_to_string("Cargo.toml").map_err(|e| format!("Cargo.toml: {e}"))?;
+    // `autotests = false` means cargo builds only the targets this manifest
+    // declares, so the declared names are the whole list. Reading `tests/` there
+    // would name the files that are modules of `suite` now, which are not targets
+    // and would be reported as shards that ran nothing.
+    if manifest.contains("autotests = false") {
+        let declared = declared_test_targets(&manifest);
+        if declared.is_empty() {
+            return Err(
+                "Cargo.toml sets autotests = false and declares no [[test]] target, so the \
+                 root crate has no test target at all"
+                    .to_string(),
+            );
+        }
+        return Ok(declared);
+    }
     if manifest.contains("[[test]]") {
         return Err(
             "Cargo.toml declares a [[test]] target with a path of its own, which reading \
@@ -666,6 +681,31 @@ fn root_test_targets() -> Result<Vec<String>, String> {
         return Err("tests/ holds no test target, which cannot be right for this crate".to_string());
     }
     Ok(names)
+}
+
+/// The `name` of every `[[test]]` block in a manifest, in the order they are
+/// written and without duplicates.
+fn declared_test_targets(manifest: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_block = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_block = line == "[[test]]";
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("name") else { continue };
+        let Some(value) = rest.trim_start().strip_prefix('=') else { continue };
+        let value = value.trim().trim_matches('"');
+        if !value.is_empty() && !out.iter().any(|n| n == value) {
+            out.push(value.to_string());
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The sweeps this tree does not have a target for.

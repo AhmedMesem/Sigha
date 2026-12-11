@@ -51,6 +51,7 @@ default-members = [
 ]
 
 [package]
+autotests = false
 name = "sigha"
 version = "0.1.0"
 edition = "2024"
@@ -101,3 +102,83 @@ codegen-units = 1
 
 [lints.rust]
 unfulfilled_lint_expectations = "deny"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[[test]]
+name = "decoder_sweep"
+path = "tests/decoder_sweep.rs"
+
+[[test]]
+name = "doctor_pdf_font_verdict"
+path = "tests/doctor_pdf_font_verdict.rs"
+
+[[test]]
+name = "doctor_pdf_font_verdict_without_fonts"
+path = "tests/doctor_pdf_font_verdict_without_fonts.rs"
+
+[[test]]
+name = "fallback_is_reported"
+path = "tests/fallback_is_reported.rs"
+
+[[test]]
+name = "fallback_output_reopens"
+path = "tests/fallback_output_reopens.rs"
+
+[[test]]
+name = "gltf_zero_accessor_budget"
+path = "tests/gltf_zero_accessor_budget.rs"
+
+[[test]]
+name = "h264_decoded_size_guard"
+path = "tests/h264_decoded_size_guard.rs"
+
+[[test]]
+name = "icc_profile_budget"
+path = "tests/icc_profile_budget.rs"
+
+[[test]]
+name = "jbig2_page_information_budget"
+path = "tests/jbig2_page_information_budget.rs"
+
+[[test]]
+name = "jbig2_unknown_height_grow"
+path = "tests/jbig2_unknown_height_grow.rs"
+
+[[test]]
+name = "pdf_ascii85_stream_budget"
+path = "tests/pdf_ascii85_stream_budget.rs"
+
+[[test]]
+name = "pdf_canvas_budget"
+path = "tests/pdf_canvas_budget.rs"
+
+[[test]]
+name = "pdf_declared_area_budget"
+path = "tests/pdf_declared_area_budget.rs"
+
+[[test]]
+name = "pdf_flate_stream_budget"
+path = "tests/pdf_flate_stream_budget.rs"
+
+[[test]]
+name = "pdf_page_raster_budget"
+path = "tests/pdf_page_raster_budget.rs"
+
+[[test]]
+name = "pdf_raster_picture_budget"
+path = "tests/pdf_raster_picture_budget.rs"
+
+[[test]]
+name = "png_declared_size_budget"
+path = "tests/png_declared_size_budget.rs"
+
+[[test]]
+name = "video_gif_frame_budget"
+path = "tests/video_gif_frame_budget.rs"
+
+[[test]]
+name = "vp8l_declared_size_budget"
+path = "tests/vp8l_declared_size_budget.rs"

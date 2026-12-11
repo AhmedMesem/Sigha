@@ -17,8 +17,8 @@
 //! Both runs print every number in full, bit for bit, so the two can be
 //! compared by diffing their output instead of by trusting a comment:
 //!
-//!     cargo test -p sigha-codecs --test scalar_path -- --nocapture
-//!     cargo test -p sigha-codecs --features scalar-simd --test scalar_path -- --nocapture
+//!     cargo test -p sigha-codecs --test suite -- scalar_path --nocapture
+//!     cargo test -p sigha-codecs --features scalar-simd --test suite -- scalar_path --nocapture
 
 use sigha_codecs::ocr::{gemm, q4, quant};
 use sigha_codecs::simd;

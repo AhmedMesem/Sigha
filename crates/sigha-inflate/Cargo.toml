@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-inflate"
 version = "0.1.0"
 edition = "2024"
@@ -11,3 +12,7 @@ name = "sigha_inflate"
 path = "src/lib.rs"
 
 [dependencies]
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

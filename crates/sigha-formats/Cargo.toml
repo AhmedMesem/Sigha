@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-formats"
 version = "0.1.0"
 edition = "2024"
@@ -22,3 +23,7 @@ sigha-scene = { path = "../sigha-scene" }
 # nothing. A separate weekly step runs `cargo test --doc` on every crate, so a
 # ```-block written tomorrow is not left unrun by this line.
 doctest = false
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

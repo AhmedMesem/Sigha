@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-scene"
 version = "0.1.0"
 edition = "2024"
@@ -9,3 +10,7 @@ publish = false
 
 [dependencies]
 sigha-base = { path = "../sigha-base" }
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

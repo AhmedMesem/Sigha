@@ -355,7 +355,7 @@ fn a_tag_in_front_of_the_frames_does_not_hide_the_layer() {
 
 /// The table behind the claims above: every fixture, the format it was
 /// acquired as, and what the bytes alone said. Run it with
-/// `cargo test --test sniff_extensionless -- --ignored --nocapture` to see the
+/// `cargo test -p sigha --test suite -- sniff_extensionless --ignored --nocapture` to see the
 /// corpus rather than the verdict.
 #[test]
 #[ignore]

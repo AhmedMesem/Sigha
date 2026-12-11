@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sigha-codecs"
 version = "0.1.0"
 edition = "2024"
@@ -31,3 +32,27 @@ doctest = false
 
 [dev-dependencies]
 sigha-limits = { path = "../sigha-limits" }
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[[test]]
+name = "mkv_block_sizes_reservation"
+path = "tests/mkv_block_sizes_reservation.rs"
+
+[[test]]
+name = "mp4_chunk_count_reservation"
+path = "tests/mp4_chunk_count_reservation.rs"
+
+[[test]]
+name = "mp4_sample_sizes_reservation"
+path = "tests/mp4_sample_sizes_reservation.rs"
+
+[[test]]
+name = "mp4_stsc_count_reservation"
+path = "tests/mp4_stsc_count_reservation.rs"
+
+[[test]]
+name = "mp4_stsz_count_reservation"
+path = "tests/mp4_stsz_count_reservation.rs"

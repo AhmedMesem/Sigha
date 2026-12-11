@@ -6,6 +6,7 @@
 //! source while the cli package still produced its own. Nothing in a build shows
 //! that, and it is one manifest edit away from coming back.
 
+#[path = "common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};
