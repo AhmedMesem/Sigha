@@ -595,7 +595,26 @@ fn theorems_in(text: &str) -> Vec<String> {
         match text[start..].find('{') {
             Some(b) => {
                 let sig = &text[start..start + b];
-                if sig.contains("Result<Thm") && !name.is_empty() {
+                // A theorem constructor returns a `Thm`, and it returns it in one of
+                // three shapes: `Result<Thm, Error>` for one theorem,
+                // `Result<(Prop, Thm), Error>` for a theorem with the hypothesis it
+                // was built from, and `Result<(Vec<Prop>, Vec<Thm>, Expr), Error>`
+                // for a certificate. Matching only the first shape left eleven
+                // constructors in `machine.rs` outside the population, so the gate
+                // was silent about them: they had no cell and no reason, and nothing
+                // asked for either.
+                //
+                // `Result<Vec<(&'static str, Thm)>, Error>` is a `derived()` - a
+                // report section, not a theorem - and stays out on purpose. Matching
+                // every signature that mentions `Thm` would count six sections as
+                // theorems.
+                // The return type, not the whole signature: `certify_no_overflow`
+                // takes `&[Thm]` and returns a `Certificate`, and a signature-wide
+                // match counted it as a theorem.
+                let ret = sig.split("->").nth(1).unwrap_or("");
+                let returns_result = ret.contains("Result<");
+                let is_report_section = ret.contains("Vec<(&'static str, Thm)>");
+                if returns_result && ret.contains("Thm") && !is_report_section && !name.is_empty() {
                     out.push(name);
                 }
                 at = start + b;
