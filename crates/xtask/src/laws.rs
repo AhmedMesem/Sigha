@@ -134,6 +134,11 @@ pub struct LawResult {
     /// Rows that claim a test and name one the tree does not have. A list that
     /// says "covered" and points at nothing is worse than an empty column.
     pub missing_tests: Vec<String>,
+    /// Rows still keyed by a line instead of by a symbol. They are read, so a
+    /// branch cut before the rewrite stays green, but the count may only go
+    /// down: a new row that names a line is the defect this list is moving away
+    /// from, and adding one is how the move stalls.
+    pub legacy: usize,
 }
 
 /// The fewest sites each list may find on this tree, measured rather than
@@ -173,6 +178,14 @@ const LAW_RATCHET: &[(&str, usize)] = &[
     ("limits-shared:consts written twice", 1),
 ];
 
+/// The rows each list may still key by a line: what it holds today. The number
+/// is a ratchet and only goes down, so a new row has to name the symbol.
+const LAW_LEGACY: &[(&str, usize)] = &[("castwrite", 175), ("catchall", 120), ("lzw", 3)];
+
+fn legacy_pin_of(name: &str) -> usize {
+    LAW_LEGACY.iter().find(|(n, _)| *n == name).map(|(_, p)| *p).unwrap_or(0)
+}
+
 fn ratchet_of(name: &str, key: &str, now: usize) -> Option<(&'static str, usize, usize)> {
     let want = format!("{name}:{key}");
     LAW_RATCHET
@@ -196,6 +209,80 @@ fn duplicates_of(keys: &[String]) -> Vec<String> {
     out
 }
 
+/// The name of the function a line sits inside, by indentation: the nearest
+/// `fn` above it on a line of its own that is less indented than the line
+/// itself. `None` when the line is not inside a function, which is the case a
+/// symbol cannot name - it is reported, not guessed.
+fn enclosing_fn(src: &str, line: usize) -> Option<String> {
+    let lines: Vec<&str> = src.split('\n').collect();
+    let at = lines.get(line.checked_sub(1)?)?;
+    let indent = at.len() - at.trim_start().len();
+    for i in (0..line - 1).rev() {
+        let l = lines[i];
+        if l.len() - l.trim_start().len() >= indent {
+            continue;
+        }
+        let Some(pos) = l.find("fn ") else { continue };
+        let name: String = l[pos + 3..]
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    None
+}
+
+/// The key a site is written down under: `path::fn` and the code on the line,
+/// so a rebase that moves the line does not move the row. The function name is
+/// what survives the move; the code is what changes when the site itself does,
+/// which is the change a row is there to raise. An empty key means the site is
+/// not inside a function and falls back to `file:line`.
+fn symbol_key(rel: &str, fn_name: Option<&str>, line_text: &str) -> String {
+    match fn_name {
+        Some(f) => format!("{rel}::{f} | {}", line_text.trim()),
+        None => String::new(),
+    }
+}
+
+/// Number the sites that carry the same key: two `_` arms in one match, two
+/// identical casts on two lines. A set comparison cannot tell one from two, and
+/// identical keys mean identical sites, so which one is `#2` does not matter -
+/// losing one still leaves the list short by one, which is the failure the row
+/// was there to raise.
+fn number_repeats(sites: &mut [Site]) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for s in sites.iter_mut() {
+        if s.label.is_empty() {
+            continue;
+        }
+        let n = seen.entry(s.label.clone()).or_insert(0);
+        *n += 1;
+        if *n > 1 {
+            s.label = format!("{} #{}", s.label, n);
+        }
+    }
+}
+
+/// A row keyed by a line: `path.rs:1234` and nothing else.
+fn is_line_key(key: &str) -> bool {
+    match key.rsplit_once(':') {
+        Some((path, n)) => {
+            path.ends_with(".rs") && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+        }
+        None => false,
+    }
+}
+
+/// The key of the site the tree has on the line an old row names.
+fn resolve_line_key(key: &str, now: &[Site]) -> Option<String> {
+    let (path, n) = key.rsplit_once(':')?;
+    let n: usize = n.parse().ok()?;
+    now.iter().find(|s| s.file == path && s.line == n).map(|s| s.key())
+}
+
 impl LawResult {
     fn ok(&self) -> bool {
         self.new.is_empty()
@@ -205,6 +292,7 @@ impl LawResult {
             && self.below_floor.is_none()
             && self.bad_status.is_empty()
             && self.missing_tests.is_empty()
+            && self.legacy <= legacy_pin_of(self.name)
             && self.ratchet.iter().all(|(_, now, pin)| now <= pin)
     }
 }
@@ -911,7 +999,14 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
             }
             let named = b.contains("format!") || b.contains("Err(");
             if OK_BODY.iter().any(|x| b.starts_with(x)) && !named {
-                catchall.push(Site { file: rel.to_string(), line, label: String::new() });
+                // The key is the match's own line and the function around it,
+                // not the arm: one match can carry two `_` arms, and the list
+                // has always held that match as one row. Putting the arm in the
+                // key turned those five matches into ten rows, which is a
+                // different list, not a better one.
+                let text = lines.get(line - 1).copied().unwrap_or("");
+                let label = symbol_key(rel, enclosing_fn(src, line).as_deref(), text);
+                catchall.push(Site { file: rel.to_string(), line, label });
             }
         }
     }
@@ -936,7 +1031,8 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
         }
         let text = lines.get(toks[i].line - 1).copied().unwrap_or("");
         if writer_file || WRITE_MARKERS.iter().any(|m| text.contains(m)) {
-            castwrite.push(Site { file: rel.to_string(), line: toks[i].line, label: String::new() });
+            let label = symbol_key(rel, enclosing_fn(src, toks[i].line).as_deref(), text);
+            castwrite.push(Site { file: rel.to_string(), line: toks[i].line, label });
         }
     }
 }
@@ -1274,6 +1370,76 @@ fn call_site(files: &[(String, String)], reader: &str) -> Option<String> {
     None
 }
 
+/// Rows with a `file.rs:123` reference in a column after the key. The key is not
+/// the only place a line number can hide: `readers` keys on the reader's own
+/// file and puts the call site in its third column, so the row is stable and the
+/// value in it is not - and that is what broke on a rebase. The count may only
+/// go down, the same way the line-keyed rows may.
+fn line_refs_in_columns(path: &Path) -> usize {
+    let mut n = 0usize;
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if t.split('\t').skip(1).any(|col| {
+            col.split_whitespace().any(|tok| match tok.rsplit_once(':') {
+                Some((p, d)) => {
+                    p.ends_with(".rs") && !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())
+                }
+                None => false,
+            })
+        }) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The text of a list with every line-keyed row renamed to the site's symbol
+/// key, and the rows the tree has no site for returned unchanged and named. A
+/// pure function so a test can hold it to the two things that matter: it reaches
+/// the same file twice with the same result, and it drops nothing.
+fn rewrite_rows(text: &str, sites: &[Site]) -> (String, usize, Vec<String>) {
+    let mut out = String::new();
+    let mut changed = 0usize;
+    let mut unresolved = Vec::new();
+    for line in text.lines() {
+        let t = line.trim_end();
+        if t.trim().is_empty() || t.trim_start().starts_with('#') {
+            out.push_str(t);
+            out.push('\n');
+            continue;
+        }
+        let mut parts = t.splitn(2, '\t');
+        let key = parts.next().unwrap_or("");
+        let rest = parts.next();
+        let new_key = if is_line_key(key.trim()) {
+            match resolve_line_key(key.trim(), sites) {
+                Some(k) => {
+                    if k != key {
+                        changed += 1;
+                    }
+                    k
+                }
+                None => {
+                    unresolved.push(key.trim().to_string());
+                    key.to_string()
+                }
+            }
+        } else {
+            key.to_string()
+        };
+        out.push_str(&new_key);
+        if let Some(r) = rest {
+            out.push('\t');
+            out.push_str(r);
+        }
+        out.push('\n');
+    }
+    (out, changed, unresolved)
+}
+
 pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     let now = readers(files);
     let path = root.join("gates/laws/readers.txt");
@@ -1350,9 +1516,17 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         rebound,
         rows_without_text,
         below_floor,
-        ratchet: ratchet_of("readers", "with no recorded foreign fixture", gaps).into_iter().collect(),
+        ratchet: ratchet_of("readers", "with no recorded foreign fixture", gaps)
+            .into_iter()
+            .chain(std::iter::once((
+                "readers:line numbers in a column",
+                line_refs_in_columns(&root.join("gates/laws/readers.txt")),
+                58,
+            )))
+            .collect(),
         bad_status: Vec::new(),
         missing_tests: Vec::new(),
+        legacy: 0,
     }
 }
 
@@ -1373,6 +1547,8 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<
     castwrite.dedup();
     catchall.sort();
     catchall.dedup();
+    number_repeats(&mut castwrite);
+    number_repeats(&mut catchall);
     let halfmb = halfmb_sites(&files);
     let lzw = lzw_sites(&files);
     let limits = limit_sites(&files);
@@ -1811,15 +1987,6 @@ fn rebound_rows(root: &Path, path: &Path) -> (Vec<String>, usize) {
     (out, no_text)
 }
 
-fn read_list(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .map(|l| l.split('\t').next().unwrap_or("").trim().to_string())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .collect()
-}
-
 /// The entries of a list that say, in the second column, that no test drives
 /// them yet. A limit nobody tried is not a mistake by itself - saying so is
 /// what the list is for - but the number belongs in the gate's output, so that
@@ -1972,7 +2139,24 @@ fn kinds() -> Vec<Site> {
 }
 
 fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
-    let old = read_list(path);
+    // A row written before its law was keyed by a symbol is `path:line`, and it
+    // is resolved here, at read time, against the site the tree has on that
+    // line. Resolving rather than rewriting is what keeps a branch cut before
+    // the rewrite green: it does not have to touch its list at all. A row whose
+    // line the tree no longer has is left as it is and shows up as `dead`,
+    // exactly as a line-keyed row did before.
+    let mut legacy = 0usize;
+    let old: Vec<String> = read_rows(path)
+        .iter()
+        .map(|(k, _)| {
+            if is_line_key(k) {
+                legacy += 1;
+                resolve_line_key(k, now).unwrap_or_else(|| k.clone())
+            } else {
+                k.clone()
+            }
+        })
+        .collect();
     let now_keys: HashSet<String> = now.iter().map(|s| s.key()).collect();
     let old_keys: HashSet<String> = old.iter().cloned().collect();
     let mut new: Vec<String> = now_keys.difference(&old_keys).cloned().collect();
@@ -2036,6 +2220,7 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         ratchet,
         bad_status: cast_bad,
         missing_tests: cast_missing,
+        legacy,
     }
 }
 
@@ -2066,12 +2251,14 @@ pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
         for (i, line) in src.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             if LZW_CALLS.iter().any(|c| code.contains(c)) {
-                out.push(Site { file: rel.clone(), line: i + 1, label: String::new() });
+                let label = symbol_key(rel, enclosing_fn(src, i + 1).as_deref(), line);
+                out.push(Site { file: rel.clone(), line: i + 1, label });
             }
         }
     }
     out.sort();
     out.dedup();
+    number_repeats(&mut out);
     out
 }
 
@@ -2242,6 +2429,7 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
             .collect(),
         bad_status: Vec::new(),
         missing_tests: Vec::new(),
+        legacy: 0,
     }
 }
 
@@ -2286,6 +2474,19 @@ pub fn report(results: &[LawResult]) -> bool {
                 "xtask laws: {}: {} rows with no status recorded (nobody has examined them)",
                 r.name, r.unrecorded
             );
+        }
+        if r.legacy > 0 {
+            let pin = legacy_pin_of(r.name);
+            println!(
+                "xtask laws: {}: {} rows keyed by a line, {pin} allowed; a new row names the symbol, not the line",
+                r.name, r.legacy
+            );
+            if r.legacy > pin {
+                eprintln!(
+                    "xtask laws: {}: a row keyed by a line was added: {} now, {pin} allowed.                      The row has to name `path::fn` and the code on its line",
+                    r.name, r.legacy
+                );
+            }
         }
         for s in &r.new {
             eprintln!("xtask laws: new    {s}");
@@ -2386,12 +2587,16 @@ pub fn report(results: &[LawResult]) -> bool {
 /// `cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]`
 pub fn run(args: &[String]) -> i32 {
     let mut check_mode = false;
+    let mut rewrite = false;
+    let mut write = false;
     let mut list: Option<String> = None;
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--check" => check_mode = true,
+            "--rewrite-keys" => rewrite = true,
+            "--write" => write = true,
             "--list" => {
                 i += 1;
                 if i < args.len() {
@@ -2406,13 +2611,53 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("laws: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask laws [--check] [--list castwrite|catchall|halfmb|lzw] [--root DIR]");
+                eprintln!(
+                    "usage: cargo xtask laws [--check] [--list castwrite|catchall|halfmb|lzw] \
+                     [--rewrite-keys [--write]] [--root DIR]"
+                );
                 return 2;
             }
         }
         i += 1;
     }
     let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
+    if rewrite {
+        // In place, not through a redirect: `castwrite` carries a second column a
+        // person wrote, and `> gates/laws/castwrite.txt` deletes it. A row the
+        // tree has no site for is printed and left exactly as it is, because a
+        // key nobody could resolve is a question for a person, not a delete.
+        let mut unresolved = 0usize;
+        for (name, sites) in [
+            ("castwrite", &castwrite),
+            ("catchall", &catchall),
+            ("lzw", &lzw),
+        ] {
+            let path = root.join(format!("gates/laws/{name}.txt"));
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                eprintln!("laws: no list at {}", path.display());
+                return 2;
+            };
+            let (out, changed, missing) = rewrite_rows(&text, sites);
+            println!(
+                "xtask laws: {name}: {changed} rows named a line, {} left as they are",
+                missing.len()
+            );
+            for k in &missing {
+                eprintln!("xtask laws: {name}: no site on {k}; the row is left as it is");
+            }
+            unresolved += missing.len();
+            if write {
+                if let Err(e) = std::fs::write(&path, out) {
+                    eprintln!("laws: cannot write {}: {e}", path.display());
+                    return 2;
+                }
+            }
+        }
+        if !write {
+            println!("xtask laws: nothing written; pass --write to rewrite the lists in place");
+        }
+        return if unresolved > 0 { 1 } else { 0 };
+    }
     if let Some(which) = list {
         // Every one of these lists is a walk over the source, not a proof, and a
         // green list is not a proven property. The header is printed from here
@@ -2767,5 +3012,162 @@ mod tests {
             "an assert inside the test module became a row: {:?}",
             sites.iter().map(|s| &s.label).collect::<Vec<_>>()
         );
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    const SOURCE: &str = "\
+fn first(a: u32) -> u8 {
+    let x = a as u8;
+    x
+}
+
+impl Thing {
+    fn second(&self) -> u8 {
+        let y = self.n as u8;
+        y
+    }
+}
+";
+
+    fn site(file: &str, line: usize, label: &str) -> Site {
+        Site { file: file.to_string(), line, label: label.to_string() }
+    }
+
+    fn scratch(name: &str, list: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("laws-key-{name}"));
+        let dir = root.join("gates/laws");
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        std::fs::write(dir.join("lzw.txt"), list).expect("the list");
+        root.join("gates/laws/lzw.txt")
+    }
+
+    #[test]
+    fn a_line_is_named_by_the_function_around_it() {
+        assert_eq!(enclosing_fn(SOURCE, 2).as_deref(), Some("first"));
+        assert_eq!(enclosing_fn(SOURCE, 8).as_deref(), Some("second"));
+        // A site written on the signature line itself is not inside a function
+        // by this rule: the scan only accepts a line less indented than the site,
+        // and the signature is the site. It falls back to `file:line` and the
+        // rewrite names it, which is the honest answer - there is no site on a
+        // signature line in the tree today, so the rule is not stretched for one.
+        assert_eq!(enclosing_fn(SOURCE, 1), None);
+        // A line at the top of the file is inside nothing, and a key that names
+        // nothing is reported rather than guessed.
+        assert_eq!(enclosing_fn(SOURCE, 0), None);
+    }
+
+    #[test]
+    fn a_symbol_key_does_not_move_when_the_line_does() {
+        let before = symbol_key("src/a.rs", enclosing_fn(SOURCE, 2).as_deref(), "    let x = a as u8;");
+        let shifted = format!("// one\n// two\n// three\n{SOURCE}");
+        let after = symbol_key("src/a.rs", enclosing_fn(&shifted, 5).as_deref(), "    let x = a as u8;");
+        assert_eq!(before, after, "the key moved with the line");
+        assert_eq!(before, "src/a.rs::first | let x = a as u8;");
+    }
+
+    #[test]
+    fn a_line_key_is_only_a_path_and_a_number() {
+        assert!(is_line_key("src/pdf.rs:1507"));
+        assert!(!is_line_key("src/pdf.rs::read | let dict = match params {"));
+        assert!(!is_line_key("src/a.rs"));
+        assert!(!is_line_key("src/a.rs:x"));
+    }
+
+    #[test]
+    fn a_line_row_resolves_to_the_site_on_that_line() {
+        let sites = vec![
+            site("src/a.rs", 2, "src/a.rs::first | let x = a as u8;"),
+            site("src/a.rs", 8, "src/a.rs::second | let y = self.n as u8;"),
+        ];
+        assert_eq!(
+            resolve_line_key("src/a.rs:8", &sites).as_deref(),
+            Some("src/a.rs::second | let y = self.n as u8;")
+        );
+        // A line the tree no longer has is not resolved, and the row is then
+        // left to show up as dead rather than being folded into a neighbour.
+        assert_eq!(resolve_line_key("src/a.rs:3", &sites), None);
+    }
+
+    #[test]
+    fn rewriting_a_list_twice_gives_the_same_file() {
+        let sites = vec![
+            site("src/a.rs", 2, "src/a.rs::first | let x = a as u8;"),
+            site("src/a.rs", 8, "src/a.rs::second | let y = self.n as u8;"),
+        ];
+        let list = "# a list\n\nsrc/a.rs:2\tguarded: the value fits\nsrc/a.rs:8\n";
+        let (once, changed, missing) = rewrite_rows(list, &sites);
+        assert_eq!(changed, 2);
+        assert!(missing.is_empty(), "{missing:?}");
+        // The column a person wrote is still there, and the comment and the
+        // blank line are still there.
+        assert!(once.contains("src/a.rs::first | let x = a as u8;\tguarded: the value fits"), "{once}");
+        assert!(once.starts_with("# a list\n\n"), "{once}");
+        let (twice, changed_again, _) = rewrite_rows(&once, &sites);
+        assert_eq!(changed_again, 0);
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn a_row_the_tree_has_no_site_for_is_left_where_it_is() {
+        let sites = vec![site("src/a.rs", 2, "src/a.rs::first | let x = a as u8;")];
+        let (out, changed, missing) = rewrite_rows("src/a.rs:99\n", &sites);
+        assert_eq!(out, "src/a.rs:99\n");
+        assert_eq!(changed, 0);
+        assert_eq!(missing, vec!["src/a.rs:99".to_string()]);
+    }
+
+    #[test]
+    fn the_same_key_twice_is_numbered() {
+        let mut sites = vec![
+            site("src/a.rs", 2, "src/a.rs::first | let x = a as u8;"),
+            site("src/a.rs", 3, "src/a.rs::first | let x = a as u8;"),
+        ];
+        number_repeats(&mut sites);
+        let keys: Vec<String> = sites.iter().map(|s| s.key()).collect();
+        assert_eq!(keys[1], format!("{} #2", keys[0]));
+    }
+
+    #[test]
+    fn a_symbol_row_is_not_legacy_and_a_line_row_past_the_pin_fails() {
+        let sites = vec![
+            site("src/a.rs", 2, "src/a.rs::first | let x = a as u8;"),
+            site("src/a.rs", 8, "src/a.rs::second | let y = self.n as u8;"),
+            site("src/a.rs", 9, "src/a.rs::second | y"),
+        ];
+        let symbol = sites.iter().map(|s| s.key()).collect::<Vec<_>>().join("\n") + "\n";
+        let path = scratch("symbol", &symbol);
+        let res = check_one("lzw", &sites, &path);
+        assert_eq!(res.legacy, 0, "a symbol row counted as a line row");
+        assert!(res.ok(), "{:?} {:?} {:?}", res.new, res.dead, res.duplicates);
+
+        // The pin is what the list holds today; one row past it is a row that
+        // named a line when the list had stopped doing that.
+        let pin = legacy_pin_of("lzw");
+        let rows = (0..pin + 1).map(|_| "src/a.rs:2".to_string()).collect::<Vec<_>>().join("\n") + "\n";
+        let path = scratch("line", &rows);
+        let res = check_one("lzw", &sites, &path);
+        assert_eq!(res.legacy, pin + 1);
+        assert!(!res.ok());
+    }
+
+    #[test]
+    fn a_line_number_in_a_column_is_counted() {
+        let root = std::env::temp_dir().join("laws-key-columns");
+        let dir = root.join("gates/laws");
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let path = dir.join("readers.txt");
+        std::fs::write(
+            &path,
+            "src/a.rs\tgap: none\ton-path: src/b.rs:22\n\
+             src/c.rs\tgap: none\toff-path: no caller in the tree\n\
+             # src/d.rs\tgap: none\ton-path: src/e.rs:1\n",
+        )
+        .expect("the list");
+        // The commented row is a note, not a row, and does not count.
+        assert_eq!(line_refs_in_columns(&path), 1);
     }
 }
