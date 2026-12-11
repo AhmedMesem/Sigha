@@ -58,10 +58,12 @@ pub enum Prop {
     /// when some `k` makes `a + k = b`. There is no rule that assumes an
     /// inequality; `le_intro`/`le_elim` only read the equation behind it.
     Le(Expr, Expr, Expr),
-    /// `DivMod(a, k, q, r, w)` is `a = q*k + r` together with `r + w = k`:
+    /// `DivMod(a, k, q, r, w)` is `a = q*k + r` together with `S(r) + w = k`:
     /// division with its quotient, its remainder and the room left over, all
-    /// written down. Nothing is assumed about them; `divmod_intro` checks both
-    /// equations and the two eliminations give them back.
+    /// written down. `S(r) + w = k` is `r < k`, which is what a remainder is;
+    /// `r + w = k` would allow `r = k` and is not this proposition. Nothing is
+    /// assumed about them; `divmod_intro` checks both equations and the two
+    /// eliminations give them back.
     DivMod(Expr, Expr, Expr, Expr, Expr),
     /// `Ceil(a, k, c, e, u, d)` is `a <= c*k` and `c*k <= a + e` with `e + 1 = k`:
     /// the least multiple of `k` that covers `a`, written as two inequalities.
@@ -239,8 +241,10 @@ pub fn le_elim(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
-/// `a = q*k + r` and `r + w = k`  |-  `a = q*k + r` with remainder `r` and
-/// room `w` under the divisor `k`.
+/// `a = q*k + r` and `S(r) + w = k`  |-  `a = q*k + r` with remainder `r` and
+/// room `w` under the divisor `k`. The second premise carries the successor:
+/// it says the remainder plus the room plus one is the divisor, so the
+/// remainder is strictly under it.
 pub fn divmod_intro(
     a: &Expr,
     k: &Expr,
@@ -318,7 +322,7 @@ pub fn divmod_eq(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
-/// `r + w = k`, the remainder and the room it leaves, from a division.
+/// `S(r) + w = k`, the remainder and the room it leaves, from a division.
 pub fn divmod_lt(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::DivMod(_, k, _, r, w) => {

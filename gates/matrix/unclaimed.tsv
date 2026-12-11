@@ -17,8 +17,8 @@
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: af5b7f14062fdbc0
-# measured at: 472a90e (2026-12-11), which is not a condition
+# tree: 780e5b1575fdf4df
+# measured at: 6ce000f (2026-12-11), which is not a condition
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs
