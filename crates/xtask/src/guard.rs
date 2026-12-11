@@ -107,17 +107,41 @@ pub fn record_originals(root: &Path, orig_dir: &Path, files: &[String]) -> Resul
 /// back over a commit that had rewritten the file, the tree turned dirty by an
 /// act nobody had just done, and `mutate` refused to run. A saved copy that
 /// disagrees with `HEAD` is not an original - it is a leftover.
-fn committed_bytes(root: &Path, rel: &str) -> Option<String> {
-    let out = std::process::Command::new("git")
+fn committed_bytes(root: &Path, rel: &str) -> HeadState {
+    let has_head = std::process::Command::new("git")
+        .args(["-C"])
+        .arg(root)
+        .args(["rev-parse", "--verify", "-q", "HEAD"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !has_head {
+        return HeadState::Unknown;
+    }
+    match std::process::Command::new("git")
         .args(["-C"])
         .arg(root)
         .args(["show", &format!("HEAD:{rel}")])
         .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    {
+        Ok(out) if out.status.success() => match String::from_utf8(out.stdout) {
+            Ok(text) => HeadState::Bytes(text),
+            Err(_) => HeadState::Unknown,
+        },
+        Ok(_) => HeadState::Absent,
+        Err(_) => HeadState::Unknown,
     }
-    String::from_utf8(out.stdout).ok()
+}
+
+/// What `HEAD` says about a path a saved copy names.
+#[derive(Debug, PartialEq, Eq)]
+enum HeadState {
+    /// git cannot answer: no repository, no commit, or no git at all.
+    Unknown,
+    /// There is a commit, and the path is not in it.
+    Absent,
+    /// The bytes the commit holds for the path.
+    Bytes(String),
 }
 
 /// Put back what a run that was killed left changed.
@@ -138,16 +162,31 @@ pub fn recover_originals(root: &Path, orig_dir: &Path) -> Result<Vec<String>, St
     for rel in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let from = slot(orig_dir, rel);
         let Ok(original) = std::fs::read_to_string(&from) else { continue };
-        if let Some(head) = committed_bytes(root, rel)
-            && head != original
-        {
-            // The saved copy is older than the commit that holds the file. It is
-            // a leftover, not an original: drop it and leave the tree alone.
-            eprintln!(
-                "xtask: dropped a saved copy of {rel}: HEAD holds different bytes, so the copy is older than a commit and not an original"
-            );
-            std::fs::remove_file(&from).map_err(|e| format!("cannot empty {}: {e}", from.display()))?;
-            continue;
+        match committed_bytes(root, rel) {
+            HeadState::Absent => {
+                // The commit does not have this path at all: the file was renamed
+                // or removed since the copy was taken, so writing it back creates
+                // an untracked file and the tree is dirty with an edit nobody
+                // made. Measured on 11 December: a slot for gates/laws/castwrite.txt
+                // outlived the rename to casts.txt and mutate refused every run.
+                eprintln!(
+                    "xtask: dropped a saved copy of {rel}: HEAD has no such path, so the copy names a file that was renamed or removed"
+                );
+                std::fs::remove_file(&from)
+                    .map_err(|e| format!("cannot empty {}: {e}", from.display()))?;
+                continue;
+            }
+            HeadState::Bytes(head) if head != original => {
+                // The saved copy is older than the commit that holds the file. It
+                // is a leftover, not an original: drop it and leave the tree alone.
+                eprintln!(
+                    "xtask: dropped a saved copy of {rel}: HEAD holds different bytes, so the copy is older than a commit and not an original"
+                );
+                std::fs::remove_file(&from)
+                    .map_err(|e| format!("cannot empty {}: {e}", from.display()))?;
+                continue;
+            }
+            _ => {}
         }
         if std::fs::read_to_string(root.join(rel)).unwrap_or_default() != original {
             write_back(root, rel, &original)?;
@@ -262,6 +301,42 @@ mod tests {
         );
         assert!(!orig_dir.join(INDEX).exists());
         assert!(!orig_dir.join("a.rs").exists(), "the leftover is still on disk");
+    }
+
+
+    /// The defect this pins: a saved copy for a path the commit does not have -
+    /// a file renamed since the copy was taken - was put back, and the tree was
+    /// dirty with an untracked file that no one had created.
+    #[test]
+    fn a_saved_copy_of_a_path_the_commit_does_not_have_is_dropped() {
+        let root = scratch("absent-path");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .expect("git")
+        };
+        git(&["init", "-q"]);
+        std::fs::write(root.join("kept.rs"), "fn kept() {}\n").expect("write");
+        git(&["add", "kept.rs"]);
+        git(&["commit", "-q", "-m", "one file"]);
+        let orig_dir = originals_dir(&root);
+        std::fs::create_dir_all(&orig_dir).expect("dir");
+        std::fs::write(orig_dir.join("gone.rs"), "fn gone() {}\n").expect("stale slot");
+        std::fs::write(orig_dir.join(INDEX), "gone.rs\n").expect("index");
+        let repaired = recover_originals(&root, &orig_dir).expect("recover");
+        assert!(repaired.is_empty(), "a path the commit lacks was put back: {repaired:?}");
+        assert!(
+            !root.join("gone.rs").exists(),
+            "the restore created an untracked file the commit does not have"
+        );
+        assert!(!orig_dir.join(INDEX).exists());
     }
 
     #[test]
