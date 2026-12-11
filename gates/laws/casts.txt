@@ -528,7 +528,7 @@ crates/sigha-codecs/src/media/audio/wav.rs::new | let mut f = crate::media::audi
 crates/sigha-codecs/src/media/audio/wav.rs::read_block | if let Some(rem) = self.remaining { want = want.min(rem.min(usize::MAX as u64) as usize); }	legacy: not examined
 crates/sigha-codecs/src/media/audio/wav.rs::write_to | bytes_out[i] = ((((s as i64) << shift) as i32) + 128) as u8;	legacy: not examined
 crates/sigha-codecs/src/media/audio/wav.rs::write_to | h.extend_from_slice(&(a.channels() * bytes as u16).to_le_bytes());	legacy: not examined
-crates/sigha-codecs/src/media/audio/wav.rs::write_to | h.extend_from_slice(&(a.sample_rate * a.channels() as u32 * bytes as u32).to_le_bytes());	legacy: not examined
+crates/sigha-codecs/src/media/audio/wav.rs::write_to | h.extend_from_slice(&(byte_rate as u32).to_le_bytes());	limit: the byte rate is compared against u32::MAX before this write, and `tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused` drives it past that bound
 crates/sigha-codecs/src/media/audio/wav.rs::write_to | let v = (((s as i64) << shift) as i32 as i16).to_le_bytes();	legacy: not examined
 crates/sigha-codecs/src/media/audio/wav.rs::write_to | let v = (((s as i64) << shift) as i32).to_le_bytes(); x2	legacy: not examined
 crates/sigha-codecs/src/media/audio/wav.rs::write_to | w.write_all(&(dlen as u32).to_le_bytes()).map_err(wr)?;	legacy: not examined

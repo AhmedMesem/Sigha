@@ -200,6 +200,9 @@ src/resample.rs|assert|assert!(nw > 0 && nh > 0, );	untestable: no test of `sigh
 src/webp/encode.rs|assert|debug_assert!(count <= 32);	untestable: no test of `sigha` reaches bits (proved by moving the limit)
 crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {	test: crates/sigha-codecs/src/enc/mp4_write.rs::a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.checked_mul(a.channels() as u64)	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.and_then(|v| v.checked_mul(bytes as u64))	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|.filter(|v| *v <= u32::MAX as u64);	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
 crates/burhan/src/bounds.rs|checked|.checked_add(b_top)	test: crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write
 crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
 crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)	test: crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take
