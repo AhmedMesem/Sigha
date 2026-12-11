@@ -749,6 +749,33 @@ pub fn all_intro(name: &str, t: &Thm) -> Result<Thm, Error> {
 /// `base` must prove `p` at zero, `step` must assume `p` and prove it at the
 /// successor. Nothing in either premise may depend on `var` apart from that
 /// assumption, which is what makes the conclusion hold for every natural.
+///
+/// The step has to carry `p` in its hypotheses: a step that never touches what it
+/// is allowed to assume is refused here. That refusal is deliberate, because a
+/// step that ignores its hypothesis is usually a step that assumed the wrong
+/// thing. It also means a step whose hypothesis does not apply cannot be written
+/// the obvious way - the usual case is a step that ends in `False`, where
+/// `succ_ne_zero` has already closed the goal and nothing is left to assume.
+/// The way to write that step is to apply the hypothesis to the premise the case
+/// cannot supply, taken from the same `False`, and use its conclusion as the
+/// goal. The worked example is the arithmetic lemma `forall k j. k + j = 0 ->
+/// k = 0`, where the step's sum is a successor and cannot be zero. When the step
+/// genuinely needs nothing from `p`, the hypothesis goes in through a
+/// conjunction: `and_intro(assume p, goal)` carries it and `and_elim_right` hands
+/// the goal back with `p` still assumed. Do not loosen the check instead: a kernel
+/// that accepts a step which assumed nothing is a kernel that accepts a proof
+/// which proved nothing.
+///
+/// The second shape that runs into the same checks is a statement quantified over
+/// a variable other than the one being inducted on. A mutual induction cannot be
+/// written here at all: `all_intro` refuses a hypothesis that mentions the
+/// variable it binds, and the step may not carry a hypothesis mentioning the
+/// induction variable, so the step for one variable can never use the hypothesis
+/// for the other. The way through is to keep the other variable inside the
+/// proposition as an `Exists` and open it with `exists_elim` in the step, so the
+/// induction variable is the only free name in the statement. `¬(a is even ∧ a is
+/// odd)` is the worked example: the two witnesses are existentially quantified
+/// inside the proposition, and the step opens them rather than inducting again.
 pub fn induction(var: &str, p: &Prop, base: &Thm, step: &Thm) -> Result<Thm, Error> {
     let at_zero = subst(p, var, &Expr::Lit(0))?;
     if base.concl != at_zero {
