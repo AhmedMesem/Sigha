@@ -644,3 +644,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | casts-h264 | `crates/sigha-codecs/src/enc/mp4_write.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `gates/laws/limits.txt` |
 | 2026-12-11 | README | `CONTRIBUTING.md` |
 | 2026-12-11 | matrix-inventory-stamp | `crates/xtask/src/matrix.rs`, `docs/burhan-matrix.md`, `gates/matrix/burhan.tsv`, `gates/matrix/unbound-tests.tsv`, `gates/matrix/unclaimed.tsv` |
+| 2026-12-11 | trailer-cites-tree | `crates/xtask/src/git_identity.rs`, `gates/gates-trailer-legacy.txt` |
