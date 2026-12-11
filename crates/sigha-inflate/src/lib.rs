@@ -9,6 +9,38 @@
 //! The [`enc`] module is a small encoder (stored blocks, and fixed-Huffman
 //! blocks with greedy matching). It exists so the decoder can be driven from
 //! this side too, which is what `tests/roundtrip.rs` does.
+//!
+//! ## There is a second DEFLATE in this tree
+//!
+//! `sigha_base::deflate` is a second implementation - 2,123 lines: `inflate`
+//! 755, `zlib` 680, `enc` 626, `crc` 62 - and `sigha-formats` reads ZIP and PDF
+//! through it, so both are live.
+//!
+//! The two decoders agree on everything they have been compared on: 79 inputs
+//! (28 fixtures and 51 real PDF and PNG files) across four encode-then-decode
+//! paths, 1,672 single-bit flips on the zlib path, and the 28 fixtures decoded
+//! as streams - no differing bytes and no differing accept-or-refuse decision.
+//!
+//! They do not agree on compression, and that is why this crate cannot simply
+//! replace the other one. On the same 1,122,747 bytes:
+//!
+//! | encoder | bytes out | against the input |
+//! |---|---|---|
+//! | `sigha_base::deflate::enc::deflate` | 875,441 | -22.0% |
+//! | this crate's `enc::fixed` | 941,116 | -16.2% |
+//! | this crate's `enc::stored` | 1,123,162 | +0.04% |
+//!
+//! Moving the decoder here is safe. Moving the writer here is a six-point
+//! regression until this crate carries the other one's encoder and its zlib
+//! wrapper. Anyone removing `sigha_base::deflate` as "the duplicate" has to
+//! move all 2,123 lines, not the 755 in `inflate.rs`.
+//!
+//! One of the differences is a contract rather than a disagreement:
+//! `sigha_base`'s `inflate` sniffs a zlib header and decodes it, while this
+//! crate's `inflate` is raw and refuses one. Thirteen of the fixtures land in
+//! exactly that gap. A move should make the choice an argument - `inflate_raw`
+//! and `inflate_zlib`, or a `Format` parameter - rather than something the
+//! first two bytes decide.
 
 #![forbid(unsafe_code)]
 
