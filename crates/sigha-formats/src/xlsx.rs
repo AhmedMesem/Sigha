@@ -841,3 +841,69 @@ mod date_text_tests {
         assert_eq!(short.as_deref(), Some("23:59:59"), "a second short reads {short:?}");
     }
 }
+
+#[cfg(test)]
+mod sheet_limits_tests {
+    //! The three ceilings a sheet's own XML can cross, each stood on at N and
+    //! N+1: the columns in a row, the rows in a sheet, and the merged ranges.
+    //!
+    //! They live in the module rather than in `tests/` because the mutation step
+    //! runs `cargo test -p sigha-formats --lib` for this file.
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    const CT: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>"#;
+    const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
+    const BOOK: &str = r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+    const BOOK_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
+
+    /// A workbook with one sheet whose body is the caller's.
+    fn workbook(sheet_body: &str) -> Workbook {
+        let sheet = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{sheet_body}</worksheet>"#
+        );
+        let bytes = crate::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("xl/workbook.xml", BOOK.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", BOOK_RELS.as_bytes()),
+            ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+        ])
+        .expect("the fixture zip is built by our own writer");
+        read(&bytes, opc::Limits::DOCUMENT).expect("the fixture is a workbook this reader accepts")
+    }
+
+    fn says(wb: &Workbook, needle: &str) -> bool {
+        wb.warnings.iter().any(|w| w.contains(needle))
+    }
+
+    #[test]
+    fn a_row_at_the_column_ceiling_is_read_and_one_past_it_is_left_out() {
+        let cells = "<c><v>1</v></c>".repeat(MAX_COLS);
+        let at = workbook(&format!("<sheetData><row>{cells}</row></sheetData>"));
+        assert!(!says(&at, "columns past"), "a row at the column ceiling warned: {:?}", at.warnings);
+        let cells = "<c><v>1</v></c>".repeat(MAX_COLS + 1);
+        let past = workbook(&format!("<sheetData><row>{cells}</row></sheetData>"));
+        assert!(says(&past, &format!("columns past {MAX_COLS} left out")), "one column past the ceiling: {:?}", past.warnings);
+    }
+
+    #[test]
+    fn a_sheet_at_the_row_ceiling_is_read_and_one_past_it_is_left_out() {
+        let rows = "<row><c><v>1</v></c></row>".repeat(MAX_ROWS);
+        let at = workbook(&format!("<sheetData>{rows}</sheetData>"));
+        assert!(!says(&at, "rows past"), "a sheet at the row ceiling warned: {:?}", at.warnings);
+        let rows = "<row><c><v>1</v></c></row>".repeat(MAX_ROWS + 1);
+        let past = workbook(&format!("<sheetData>{rows}</sheetData>"));
+        assert!(says(&past, &format!("rows past {MAX_ROWS} left out")), "one row past the ceiling: {:?}", past.warnings);
+    }
+
+    #[test]
+    fn merged_ranges_at_the_ceiling_are_read_and_one_past_it_is_left_out() {
+        let one = r#"<mergeCell ref="A1:B1"/>"#.repeat(MAX_MERGES);
+        let at = workbook(&format!("<mergeCells>{one}</mergeCells>"));
+        assert!(!says(&at, "merged ranges past"), "a sheet at the merge ceiling warned: {:?}", at.warnings);
+        let one = r#"<mergeCell ref="A1:B1"/>"#.repeat(MAX_MERGES + 1);
+        let past = workbook(&format!("<mergeCells>{one}</mergeCells>"));
+        assert!(says(&past, &format!("merged ranges past {MAX_MERGES} left out")), "one merge past the ceiling: {:?}", past.warnings);
+    }
+}
