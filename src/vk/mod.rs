@@ -479,7 +479,7 @@ pub fn probe() -> Result<AdapterInfo, String> {
                 driver_name: cstr_field(&drv.driverName),
                 driver_info: cstr_field(&drv.driverInfo),
             };
-            if best.as_ref().map_or(true, |b| rank < b.0) {
+            if best.as_ref().is_none_or(|b| rank < b.0) {
                 best = Some((rank, info));
             }
         }
@@ -701,7 +701,7 @@ impl Vk {
                 if q.queueFlags & 1 != 0 && sup != 0 {
                     
                     let rank = match props.device_type() { 1 => 0, 2 => 1, 3 => 2, _ => 3 };
-                    if pick.map_or(true, |p| rank < p.2) {
+                    if pick.is_none_or(|p| rank < p.2) {
                         pick = Some((d, i as u32, rank));
                     }
                     break;
@@ -956,7 +956,7 @@ impl Vk {
                 "virtual GPU" => 2,
                 _ => 3,
             };
-            if pick.map_or(true, |p| rank < p.2) {
+            if pick.is_none_or(|p| rank < p.2) {
                 pick = Some((*d, i as u32, rank));
             }
         }

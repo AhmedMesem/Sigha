@@ -4942,7 +4942,7 @@ impl Demo {
         if !self.browser_active {
             return false;
         }
-        self.hit_rect(ID_BROWSE_LIST).map_or(false, |(x, y, w, h)| {
+        self.hit_rect(ID_BROWSE_LIST).is_some_and(|(x, y, w, h)| {
             at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h
         })
     }
@@ -8266,7 +8266,7 @@ measured: None,
 
     fn editing_now(&self) -> bool {
         self.subject_file()
-            .map_or(false, |i| self.files.get(i).map_or(false, |f| f.editing))
+            .is_some_and(|i| self.files.get(i).is_some_and(|f| f.editing))
     }
 
     fn float_viewport(&self, fh: f32, pad: f32) -> f32 {

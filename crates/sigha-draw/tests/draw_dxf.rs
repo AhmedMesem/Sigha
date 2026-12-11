@@ -577,7 +577,7 @@ fn dashed_file(header: &str, blocks: &str, entities: &str) -> Vec<u8> {
 fn pieces(quads: &[(u16, Color, [Point2; 4])], layer: Option<u16>) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = quads
         .iter()
-        .filter(|(l, _, _)| layer.map_or(true, |want| *l == want))
+        .filter(|(l, _, _)| layer.is_none_or(|want| *l == want))
         .map(|(_, _, q)| {
             let mid = |a: Point2, b: Point2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
             let (p, r) = (mid(q[0], q[3]), mid(q[1], q[2]));

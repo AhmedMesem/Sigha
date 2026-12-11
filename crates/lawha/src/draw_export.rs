@@ -271,10 +271,10 @@ fn weight_lines(drawing: &Drawing, page_w_pt: f64) -> String {
         if px < floor {
             below += 1;
         }
-        if narrowest.map_or(true, |(_, p)| px < p) {
+        if narrowest.is_none_or(|(_, p)| px < p) {
             narrowest = Some((mm, px));
         }
-        if widest.map_or(true, |(_, p)| px > p) {
+        if widest.is_none_or(|(_, p)| px > p) {
             widest = Some((mm, px));
         }
     }

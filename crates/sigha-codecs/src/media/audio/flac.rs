@@ -548,7 +548,7 @@ fn write_residual(w: &mut BitWriter, res: &[i64], n: usize, ord: usize) {
             }
             ks.push(bk.0); bits += bk.1 + 5;
         }
-        if best.as_ref().map_or(true, |b| bits < b.0) { best = Some((bits, po, ks)); }
+        if best.as_ref().is_none_or(|b| bits < b.0) { best = Some((bits, po, ks)); }
     }
     let (_, po, ks) = best.unwrap();
     let method = if ks.iter().any(|&k| k >= 15) { 1 } else { 0 };

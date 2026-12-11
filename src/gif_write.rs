@@ -185,7 +185,7 @@ fn median_cut(hist: &KeyMap<u32>, max: usize) -> Vec<[u8; 3]> {
             if b.len() < 2 {
                 continue;
             }
-            if best.map_or(true, |(_, s)| *score > s) {
+            if best.is_none_or(|(_, s)| *score > s) {
                 best = Some((i, *score));
             }
         }

@@ -346,7 +346,7 @@ impl Gguf {
         let n = info.nbytes();
         let at = self.data_start + info.offset;
         
-        if at.checked_add(n as u64).map_or(true, |end| end > self.file_len()) {
+        if at.checked_add(n as u64).is_none_or(|end| end > self.file_len()) {
             return Err(format!("gguf: tensor {name} runs past the end of the file"));
         }
         self.file

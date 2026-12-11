@@ -120,7 +120,7 @@ impl Allocator {
                 continue;
             }
             let penalty = (f & avoid != 0) as u32 * 100 + (f & !need).count_ones();
-            if best.map_or(true, |b| penalty < b.1) {
+            if best.is_none_or(|b| penalty < b.1) {
                 best = Some((i, penalty));
             }
         }
