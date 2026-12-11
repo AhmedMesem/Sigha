@@ -649,7 +649,7 @@ fn gate_tree() -> String {
         _ => return format!("{committed}-unknown-dirt"),
     };
     if dirty.trim().is_empty() {
-        return committed;
+        return tree_key(&committed, "", "");
     }
     let diff = std::process::Command::new("git")
         .args(["diff", "HEAD"])
@@ -657,6 +657,16 @@ fn gate_tree() -> String {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
         .unwrap_or_default();
+    tree_key(&committed, &dirty, &diff)
+}
+
+/// The key itself, with git taken out of it so that what it does can be read
+/// and tested: a clean tree is its own key, and any change in the working tree
+/// moves the key somewhere no clean run will look.
+fn tree_key(committed: &str, dirty: &str, diff: &str) -> String {
+    if dirty.trim().is_empty() {
+        return committed.to_string();
+    }
     // FNV-1a, not a cryptographic hash: this key only decides whether a local
     // record may be reused, and a collision would have to be found on purpose.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1849,5 +1859,26 @@ mod floor_tests {
     fn a_filtered_out_shard_counts_zero() {
         let out = "test result: ok. 0 passed; 0 failed; 0 filtered out; finished in 0.00s\n";
         assert_eq!(counts(out).0, 0);
+    }
+}
+
+#[cfg(test)]
+mod tree_key_tests {
+    use super::tree_key;
+
+    /// The defect this pins: a tree with three files edited read as the tree
+    /// that had passed, because the key was `HEAD^{tree}` and an uncommitted
+    /// edit is not in it.
+    #[test]
+    fn a_dirty_tree_is_not_the_tree_that_passed() {
+        let committed = "9f2c1ab4";
+        let key = tree_key(committed, " M src/pdf.rs\n", "diff --git a/src/pdf.rs b/src/pdf.rs\n");
+        assert_ne!(key, committed);
+        assert!(key.starts_with("9f2c1ab4-dirty-"), "{key}");
+    }
+
+    #[test]
+    fn a_clean_tree_keeps_its_key() {
+        assert_eq!(tree_key("9f2c1ab4", "", ""), "9f2c1ab4");
     }
 }

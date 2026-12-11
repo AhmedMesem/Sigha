@@ -71,6 +71,23 @@ pub fn run(args: &[String]) -> i32 {
     // back, take it back now. The intent is on disk, so it survives the process
     // being killed.
     undo_intent(&root);
+    // The second way back, for a run killed so hard that no `Drop` ran: the
+    // bytes it found are in the guard's originals directory, and the tree is
+    // repaired before anything here is allowed to call it clean.
+    match recover_before_judging(&root) {
+        Ok(repaired) if repaired.is_empty() => {}
+        Ok(repaired) => {
+            println!(
+                "prove: put back {} file(s) a killed run left moved: {}",
+                repaired.len(),
+                repaired.join(", ")
+            );
+        }
+        Err(e) => {
+            eprintln!("prove: {e}; refusing to run over a tree it cannot vouch for");
+            return 2;
+        }
+    }
     // A prover that is killed between moving a number and putting it back
     // leaves the tree changed, and a changed constant can ride into a commit
     // unnoticed. It has: a killed run left `SURFACES_MAX` at 0 and `git add -A`
@@ -160,19 +177,16 @@ pub fn run(args: &[String]) -> i32 {
             println!("{rel}: would run `{line}`");
             continue;
         }
-        // A copy the run can be undone from if this process is killed while the
-        // file is moved.
-        let backup = format!("/tmp/prove-restore-{}", rel.replace('/', "_"));
-        let _ = std::fs::write(&backup, &original);
-        // Written before the move, so a killed process leaves the way back.
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(INTENT) {
-            use std::io::Write;
-            let _ = writeln!(f, "{}\t{}", backup, rel);
-        }
-        if std::fs::write(&path, &flipped).is_err() {
-            println!("{rel}: cannot write");
-            continue;
-        }
+        // The bytes this file had, kept where a run that is killed outright
+        // leaves them for the next one, and a guard for the exits this process
+        // still controls.
+        let mut guard = match move_file(&root, rel, &flipped, original.clone()) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("{rel}: {e}");
+                continue;
+            }
+        };
         // The tests that could notice live where the behaviour is, which is the
         // site's own package: a cap defined in one crate is exercised by the
         // code that applies it.
@@ -181,7 +195,10 @@ pub fn run(args: &[String]) -> i32 {
             .args(["test", "--offline", "-q", "-p", &pkg, "--lib"])
             .current_dir(&root)
             .output();
-        let _ = std::fs::write(&path, &original);
+        if let Err(e) = guard.disarm() {
+            eprintln!("prove: {e}; stopping with the tree in the state it is in");
+            return 2;
+        }
         let verdict = match out {
             Ok(o) if o.status.success() => {
                 silent += 1;
@@ -394,6 +411,30 @@ fn record_untestable(root: &Path, site: &crate::laws::Site, pkg: &str, guarded: 
 /// process that wrote it.
 const INTENT: &str = "/tmp/prove-intent.txt";
 
+/// Move one file's bytes and hold the way back open while the tests run.
+///
+/// The bytes are kept before the write, so a run that is killed outright leaves
+/// them for the next one; the guard covers a panic or an early return, which the
+/// loop's own put-back would never reach.
+fn move_file<'a>(
+    root: &'a Path,
+    rel: &str,
+    flipped: &str,
+    original: String,
+) -> Result<crate::guard::Restore<'a>, String> {
+    let orig_dir = crate::guard::originals_dir(root);
+    crate::guard::record_originals(root, &orig_dir, &[rel.to_string()])?;
+    let guard = crate::guard::Restore::arm(root, rel, original);
+    std::fs::write(root.join(rel), flipped).map_err(|e| format!("cannot write {rel}: {e}"))?;
+    Ok(guard)
+}
+
+/// Put back anything a killed run left moved, before the tree is judged.
+fn recover_before_judging(root: &Path) -> Result<Vec<String>, String> {
+    let orig_dir = crate::guard::originals_dir(root);
+    crate::guard::recover_originals(root, &orig_dir)
+}
+
 /// Put back every move an earlier run wrote down and did not take back.
 fn undo_intent(root: &Path) {
     let Ok(text) = std::fs::read_to_string(INTENT) else { return };
@@ -410,4 +451,47 @@ fn undo_intent(root: &Path) {
         }
     }
     let _ = std::fs::write(INTENT, "");
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtask-prove-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// The defect this pins: a killed run left `SURFACES_MAX` at 0 in the tree
+    /// and `git add -A` carried it into an unrelated commit.
+    #[test]
+    fn a_move_is_taken_back_when_the_run_leaves_early() {
+        let root = scratch("guard");
+        let file = root.join("a.rs");
+        let original = "const N: usize = 4;\n";
+        std::fs::write(&file, original).expect("write");
+        {
+            let guard = move_file(&root, "a.rs", "const N: usize = 0;\n", original.to_string())
+                .expect("move");
+            assert_eq!(std::fs::read_to_string(&file).expect("read"), "const N: usize = 0;\n");
+            drop(guard);
+        }
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+    }
+
+    #[test]
+    fn a_move_an_earlier_run_left_behind_is_put_back_before_the_tree_is_judged() {
+        let root = scratch("recover");
+        let file = root.join("a.rs");
+        let original = "const N: usize = 4;\n";
+        std::fs::write(&file, original).expect("write");
+        let orig_dir = crate::guard::originals_dir(&root);
+        crate::guard::record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
+        std::fs::write(&file, "const N: usize = 0;\n").expect("killed mid-move");
+        let repaired = recover_before_judging(&root).expect("recover");
+        assert_eq!(repaired, vec!["a.rs".to_string()]);
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+    }
 }
