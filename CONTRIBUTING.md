@@ -77,6 +77,12 @@ and say why. Measured on 11 December: a `git push` with the token in the URL lan
 on a lane branch while `cargo xtask push` refused the same tree, and nothing in the
 repository shows which of the two happened.
 
+**The gates and the push go in one line joined by `&&`, or in a script that opens
+with `set -e`.** A `;` between them runs the push whatever the gate said, so a
+refusal prevents nothing and the log reads as though it did. Measured on 11
+December: `cargo xtask push --gates-only; git push` refused at `laws` and pushed
+the same tree a moment later, with `exit 0` from the second command.
+
 Every commit needs a `Gates:` trailer unless it is listed in
 `gates/gates-trailer-legacy.txt`, which holds the commits that were already open
 in a pull request when the rule landed. The list only shrinks: a commit that is
