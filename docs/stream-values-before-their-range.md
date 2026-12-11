@@ -38,6 +38,7 @@ Read line by line, in this order:
 - `crates/sigha-codecs/src/media/container/{mp4,mkv,avi}.rs`: the allocation and
   index sites, each read with the check that is supposed to bound it
 - `src/webp/lossless.rs`: the header and the allocation it sizes
+- `src/tiff_read.rs`: the header fields, the two size checks and the strip stitch (rows 88)
 
 Screened, not read line by line, and therefore **not covered**: the rest of
 `crates/sigha-codecs/src/media/container/` (`mpegts.rs`, `flv.rs`, the two muxers),
@@ -133,6 +134,7 @@ round's work.
 | 68 | `hevc/slice.rs:220` | `collocated_ref_idx` (`ue()`) | an index into a reference list | defect, recorded: the spec bounds it by the active reference count and nothing here does. It is read only when `num_ref_idx_*_active > 1` and used as a list index downstream. See section 6, row 8 |
 | 69 | `hevc/frame.rs:12` | `width * height` in `vec![0; ..]` | the plane allocation | defect, latent: nothing bounds either side, and no caller in the tree reaches it. See row 87 and section 9 |
 | 87 | `hevc/ctu.rs:71`, `:72` | `grid_w * grid_h` where `grid_w = cfg.width.div_ceil(4)`, and the same for the height | `vec![0; grid_w * grid_h]` and `vec![u8::MAX; grid_w * grid_h]` | defect, latent: `Walk::new` has one caller, `ctu::decode_i_picture` (`ctu.rs:634`), and no file in `crates/`, `src/` or `tests/` calls it. See section 9 |
+| 88 | `src/tiff_read.rs:246` | `samples` (`SamplesPerPixel`, a `LONG` field, so up to u32::MAX) | `tiff_read.rs:607` `row_samples = width * samples`, `:608` `row_bytes = row_samples * bits`, `:624` `Vec::with_capacity(row_bytes * height)` | defect, recorded: `samples == 0` is refused at `:252` and nothing bounds it above. `bits` **is** bounded (`:265` refuses anything outside 1, 2, 4, 8 and 16), so the proposer's claim about `bits` is wrong. The only thing that bounds `samples` is the row check at `:551-562`, which computes the row in u64 and refuses a row the file cannot supply, and that check is inside `if let Some(expansion) = max_expansion(compression)`, which answers `None` for compression 2, 3, 4, 6, 7 and anything unknown (`:364-372`). A file with compression 2, width 80,000,000 and height 1 passes `check_pixels`, skips the row check, and reaches `with_capacity` with 6.9e17 bytes: the product fits usize, so it is not an overflow, it is an allocation the header chose. See section 6, row 10 |
 
 ## 3. Containers
 
@@ -197,6 +199,7 @@ and a defect with neither is not.
 | 7 | row 64 | **closed in `6428b9e`**: `saturating_add` |
 | 8 | row 68 | `collocated_ref_idx` refused at or above the active reference count it indexes |
 | 9 | row 77 | `sizes.iter().sum::<usize>()` in `mkv.rs:207` summed with `checked_add`, refusing the block rather than wrapping into the comparison |
+| 10 | row 88 | a bound on `SamplesPerPixel` where it is read, beside the `samples == 0` refusal at `tiff_read.rs:252`, and the row check asked for every compression rather than only the ones `max_expansion` knows. Not patched on the instruction that a proof is being built on this site and has to land with the fix |
 
 ## What a row is not
 
