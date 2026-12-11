@@ -34,6 +34,8 @@ fn all() -> Vec<Warning> {
         Warning::TextDeclaredEmpty { missing: 2, total: 40 },
         Warning::StreamsOverLimit { count: 2 },
         Warning::StreamsDamaged { count: 5 },
+        Warning::FormNestingRefused { count: 1 },
+        Warning::FormNestingRefused { count: 9 },
         Warning::FaceSubstituted { face: "LiberationSans".to_string() },
         Warning::CommentDropped { count: 4 },
         Warning::HeaderFooterDropped { header: 2, footer: 1 },
@@ -69,6 +71,7 @@ fn every_variant_is_listed(w: &Warning) {
         Warning::TextDeclaredEmpty { .. } => {}
         Warning::StreamsOverLimit { .. } => {}
         Warning::StreamsDamaged { .. } => {}
+        Warning::FormNestingRefused { .. } => {}
         Warning::FaceSubstituted { .. } => {}
         Warning::CommentDropped { .. } => {}
         Warning::HeaderFooterDropped { .. } => {}
@@ -81,7 +84,7 @@ fn every_variant_is_listed(w: &Warning) {
 #[test]
 fn every_variant_survives_the_round_trip() {
     let list = all();
-    assert_eq!(list.len(), 23, "a variant was added without a representative value");
+    assert_eq!(list.len(), 25, "a variant was added without a representative value");
     let mut bad: Vec<String> = Vec::new();
     for w in &list {
         every_variant_is_listed(w);

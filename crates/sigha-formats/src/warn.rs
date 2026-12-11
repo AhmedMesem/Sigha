@@ -54,6 +54,12 @@ pub enum Warning {
     /// recovers them.
     StreamsDamaged { count: usize },
 
+    /// Nested Form XObjects deeper than this reader follows. The text below
+    /// that depth was never read, and the reason is the reader's own cap: the
+    /// sentence must say the reader stopped, never that the page has no text.
+    /// Carries how many forms went unread below the cap.
+    FormNestingRefused { count: usize },
+
     /// The document's text was set in a face this program carries, not in the
     /// face the document names: a source that names a face usually does not
     /// carry it, and this program resolves a face by script rather than by the
@@ -114,6 +120,7 @@ impl Warning {
             Warning::TextDeclaredEmpty { .. } => "text_declared_empty",
             Warning::StreamsOverLimit { .. } => "streams_over_limit",
             Warning::StreamsDamaged { .. } => "streams_damaged",
+            Warning::FormNestingRefused { .. } => "form_nesting_refused",
             Warning::FaceSubstituted { .. } => "face_substituted",
             Warning::CommentDropped { .. } => "comment_dropped",
             Warning::HeaderFooterDropped { .. } => "header_footer_dropped",
@@ -272,6 +279,10 @@ impl Warning {
             Warning::StreamsDamaged { count } => format!(
                 "in this document's text: {count} content streams are damaged and could not be decoded, so the text on those pages is lost"
             ),
+            Warning::FormNestingRefused { count: 1 } => "in this document's text: this reader stopped following nested forms 256 deep, so one form below that depth was not read and the text in it is missing".into(),
+            Warning::FormNestingRefused { count } => format!(
+                "in this document's text: this reader stopped following nested forms 256 deep, so {count} forms below that depth were not read and the text in them is missing"
+            ),
             Warning::FaceSubstituted { face } => format!(
                 "in this document's text: the text is set in a face this program carries, not in the face the document names: {face}"
             ),
@@ -388,6 +399,16 @@ impl Warning {
         if let Some(n) = s.strip_prefix(SL).and_then(|r| r.strip_suffix(SD_END))
             && let Ok(count) = n.parse::<usize>() {
                 return Some(Warning::StreamsDamaged { count });
+            }
+        const FN_HEAD: &str = "in this document's text: this reader stopped following nested forms 256 deep, so ";
+        const FN_END: &str = " forms below that depth were not read and the text in them is missing";
+        const FN_ONE: &str = "in this document's text: this reader stopped following nested forms 256 deep, so one form below that depth was not read and the text in it is missing";
+        if s == FN_ONE {
+            return Some(Warning::FormNestingRefused { count: 1 });
+        }
+        if let Some(n) = s.strip_prefix(FN_HEAD).and_then(|r| r.strip_suffix(FN_END))
+            && let Ok(count) = n.parse::<usize>() {
+                return Some(Warning::FormNestingRefused { count });
             }
         const TD: &str = "text on page ";
         const TD_MID: &str = " was not drawn: ";

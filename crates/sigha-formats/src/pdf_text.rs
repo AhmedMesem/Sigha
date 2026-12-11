@@ -26,6 +26,10 @@ use crate::pdf::{Dict, Obj, Page, Pdf};
 /// its previews on spawned threads, which get Rust's default 2 MiB, and nothing
 /// in the tree sets a stack size. 256 leaves a 4x margin on that floor and is
 /// far past any document that nests forms for a reason.
+///
+/// Linux only so far: Windows gives a spawned thread 1 MiB by default, which by
+/// proportion puts its overflow near 530 forms, so 256 is a 2x margin there,
+/// not 4x. Measured on Windows and macOS is still owed.
 pub const MAX_FORM_DEPTH: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -41,6 +45,11 @@ pub struct Stats {
     pub declared_empty: usize,
     
     pub empty_pages: usize,
+
+    /// Forms this reader did not enter because the chain was already at
+    /// `MAX_FORM_DEPTH`. Counted apart from damage: nothing is wrong with the
+    /// file, the reader stopped.
+    pub forms_refused: usize,
     
     pub fonts_with_cmap: usize,
     
@@ -94,6 +103,9 @@ impl Stats {
         }
         if self.streams_damaged > 0 {
             v.push(Warning::StreamsDamaged { count: self.streams_damaged });
+        if self.forms_refused > 0 {
+            v.push(Warning::FormNestingRefused { count: self.forms_refused });
+        }
         }
         v
     }
@@ -1484,6 +1496,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
 
     fn run_content(&mut self, bytes: &[u8], resources: &Dict, depth: usize) {
         if depth > MAX_FORM_DEPTH {
+            self.stats.forms_refused += 1;
             return;
         }
         let tokens = lex(bytes);
