@@ -10,3 +10,4 @@ perf	the baselines are per-machine, and a CI runner is not the machine they were
 ra-baseline	the baseline is a capture from a local rust-analyzer run, and no runner produces one
 hooks	the hook is installed into a checkout, not run by a runner: a workflow has no .git/hooks/pre-push to compare, so the check that matters is `cargo xtask hooks install` in the setup a person runs
 casts	run by `cargo xtask push` as its fifth gate; no workflow runs it, and adding the step to verify.yml is the build lane's change
+memory-graph	the diagram lives in a MEMORY.md this repository has never had (1327 commits, none of them touching it), and the command now fails when the file is missing: the step comes back the day a MEMORY.md lands
