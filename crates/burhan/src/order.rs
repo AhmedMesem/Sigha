@@ -114,6 +114,52 @@ pub fn le_trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     le_intro(&a, &c, &sum, &step)
 }
 
+/// `a <= b` and `b <= a`  |-  `a = b`, the two inequalities handed in.
+///
+/// The closed form of the same claim is `le_antisym`, which takes nothing and
+/// states the two implications itself; this is the form a caller uses when it
+/// already holds both `Le` theorems.
+///
+/// Both witnesses are in hand, so nothing is chosen: `a + k = b` and
+/// `b + j = a` give `(a + k) + j = a`, and `add_assoc` turns the left side into
+/// `a + (k + j)`. That is `a + 0`, so `add_cancel` gives `k + j = 0`, and
+/// `zero_sum` says a sum is zero only when both are. With `k = 0` the first
+/// equation reads `a + 0 = b`.
+pub fn le_antisym_of(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
+    let (a, b, k) = split(t1)?;
+    let (b_again, a_again, j) = split(t2)?;
+    if a != a_again || b != b_again {
+        return Err(Error::Mismatch(
+            "le_antisym_of: the two inequalities are not a <= b and b <= a",
+        ));
+    }
+    let zero = Expr::lit(0);
+    let e1 = le_elim(t1)?; // a + k = b
+    let e2 = le_elim(t2)?; // b + j = a
+
+    let down = chain(&[
+        add_congr(&e1, &refl(&j)?)?, // (a+k) + j = b + j
+        e2,                          // b + j = a
+    ])?; // (a+k) + j = a
+    let sum_is_a = chain(&[sym(&add_assoc_at(&a, &k, &j)?)?, down])?; // a + (k+j) = a
+
+    // `add_cancel` cancels the term on the right, so both sides move the sum
+    // behind the added term before it can be used.
+    let kj = k.clone() + j.clone();
+    let on_the_right = chain(&[
+        sym(&add_comm_at(&a, &kj)?)?, // (k+j) + a = a + (k+j)
+        sum_is_a,                     // a + (k+j) = a
+        sym(&add_zero_at(&a)?)?,      // a = a + 0
+        add_comm_at(&a, &zero)?,      // a + 0 = 0 + a
+    ])?; // (k+j) + a = 0 + a
+    let kj_is_zero = imp_elim(&add_cancel_at(&kj, &zero, &a)?, &on_the_right)?; // k+j = 0
+    let k_is_zero = imp_elim(&zero_sum_at(&k, &j)?, &kj_is_zero)?; // k = 0
+
+    let with_zero = add_congr(&refl(&a)?, &k_is_zero)?; // a+k = a+0
+    let a_plus_zero = chain(&[sym(&with_zero)?, e1])?; // a+0 = a+k = b
+    chain(&[sym(&add_zero_at(&a)?)?, a_plus_zero]) // a = a+0 = b
+}
+
 /// The theorems about `<=`, in the order a reader wants them.
 /// `a + c <= b + c  |-  a <= b`: the same term can be cancelled on the right.
 ///
@@ -159,6 +205,13 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         (
             "le_antisym_at",
             le_antisym_at(&Expr::lit(1), &Expr::lit(1), &Expr::lit(0), &Expr::lit(0))?,
+        ),
+        (
+            "le_antisym_of",
+            le_antisym_of(
+                &h1,
+                &assume(Prop::Le(y.clone(), x.clone(), Expr::var("k1")))?,
+            )?,
         ),
     ])
 }
