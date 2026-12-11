@@ -32,3 +32,33 @@ reservation is invisible in RSS, so a bound that is missing looks harmless in
 every profile that measures RSS. And a request larger than the address space does
 not show up as a slow path at all - `alloc` returns null, `handle_alloc_error`
 aborts the process, and the message is `memory allocation of <n> bytes failed`.
+
+## Which gate decides, and what it permits
+
+A path usually carries more than one bound, and only one of them refuses. A
+witness that names the wrong one proves the wrong thing. So each row here says
+which guard refuses, which one only speaks, and - the part that took two rounds
+to learn - what the guard permits at the moment it answers.
+
+| witness | refuses | speaks only | permits, before it answers |
+| --- | --- | --- | --- |
+| `tests/pdf_ascii85_stream_budget.rs` | the in-loop checks in `ascii_85` | the check after every filter, which used to be the one that refused | 64 MiB exactly, since `8dfbaa2` |
+| `tests/pdf_array_item_budget.rs` | the item comparison in `parse_object`, in front of the parse | the same comparison, which used to run after the push | 1,000,000 items, 50,331,648 bytes of `Obj` |
+| `tests/pdf_flate_stream_budget.rs` (old lane) | the inflate's own ceiling through `check_limit` | the same number asked again after every filter | 64 MiB, refused before the buffer is filled |
+
+The instrument for both pdf rows here is a counting global allocator, not
+`VmPeak`: the claim is about where a buffer stops, and a buffer that stops at a
+ceiling and one that doubles past it differ by a factor of two in a single
+allocation, which the allocator reads exactly and the peak only suggests.
+
+`VmPeak` still needs one measurement per process, because it is per process and
+never comes back down: two measurements in one binary are one observation.
+
+Two more rules this branch paid for:
+
+- **the size in a ticket is a guess.** A ticket said "a 33-byte png" and the
+  smallest file that reaches the guard is 45 bytes; another said "a five-byte
+  header" and five bytes reserves nothing. What goes in the test is the size that
+  reaches the guard, found by building the small twin the reader itself decodes.
+- **a fixture must be able to fail.** A black-on-white picture passes a channel
+  swap, and a witness that never reddens is decor.
