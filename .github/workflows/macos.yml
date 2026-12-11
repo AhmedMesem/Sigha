@@ -25,8 +25,17 @@ name: macos
 # files. main is no longer a trigger here: the check for a push to main is that call.
 
 on:
-  push:
-    branches: ["lane/**"]
+  # Once a day. Not on a lane push any more, and not on a push to main either:
+  # landing.yml already calls this workflow on every landing, so a push trigger
+  # here would build the same commit twice. Measured on
+  # 11 December, every lane push started a macOS run, and the queue that grew
+  # from it is what held every pull request behind it - 27 of 53 queued runs were
+  # macOS at 18:10, and a pull request's required check could not report while
+  # the run behind it waited. The same build runs on main minutes later through
+  # landing.yml's call, and the `full-ci` label still brings the portable crates
+  # back on a pull request that needs them.
+  schedule:
+    - cron: "0 4 * * *"
   # Not on a pull request. Measured 11 December at 18:10: 27 of the 53 queued runs
   # were macOS, and this workflow is the heaviest of them - a full build, the
   # suite, the window shot and the dmg. It publishes nothing any more: the dmg a
