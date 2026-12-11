@@ -110,9 +110,12 @@ pub fn stored(input: &[u8]) -> Vec<u8> {
     loop {
         let take = rest.len().min(65_535);
         let last = take == rest.len();
+        // 65_535 is the loop's own bound, so the conversion cannot fail; the
+        // format's stored-block length field is 16 bits.
+        let n = u16::try_from(take).expect("a stored block is at most 65_535 bytes");
         out.push(u8::from(last));
-        out.extend_from_slice(&(take as u16).to_le_bytes());
-        out.extend_from_slice(&(!(take as u16)).to_le_bytes());
+        out.extend_from_slice(&n.to_le_bytes());
+        out.extend_from_slice(&(!n).to_le_bytes());
         out.extend_from_slice(&rest[..take]);
         rest = &rest[take..];
         if last {
@@ -167,7 +170,12 @@ fn lz77_into_effort<'a>(input: &[u8], scratch: &'a mut Scratch, chain_limit: usi
             }
         }
         if len >= MIN_MATCH {
-            tokens.push(Token::Match { len: len as u16, dist: dist as u16 });
+            tokens.push(Token::Match {
+                // A match is at most MAX_MATCH (258) and a distance at most the
+                // window (32 KiB), both of which fit the format's 16-bit fields.
+                len: u16::try_from(len).expect("a match is at most 258"),
+                dist: u16::try_from(dist).expect("a distance is at most 32 KiB"),
+            });
             for k in i..i + len {
                 insert(input, head, prev, k);
             }
@@ -190,7 +198,11 @@ fn insert(input: &[u8], head: &mut [i32], prev: &mut [i32], i: usize) {
     if i + 2 < input.len() {
         let h = hash_at(input, i);
         prev[i & (WINDOW - 1)] = head[h];
-        head[h] = i as i32;
+        // The table's empty sentinel is -1, so a position has to fit `i32`. Past
+        // that the finder stops recording, which costs compression and never
+        // correctness: the output is still a valid stream of literals.
+        let Ok(at) = i32::try_from(i) else { return };
+        head[h] = at;
     }
 }
 
@@ -271,7 +283,8 @@ fn data_bits(t: &Tally, lit_len: &[u8], dist_len: &[u8]) -> u64 {
 }
 
 fn bytes_of(bits: u64) -> usize {
-    bits.div_ceil(8) as usize
+    // The count is summed from lengths that are `usize`, so it fits one.
+    usize::try_from(bits.div_ceil(8)).expect("a block's bit count comes from usize lengths")
 }
 
 fn dynamic_bits(t: &Tally) -> u64 {
@@ -339,13 +352,13 @@ fn emit_block_end(tokens: &[Token], kind: Kind, w: &mut Bits, final_block: bool)
                 w.bits(lit_code[s], u32::from(lit_len[s]));
                 let extra = LENGTH_EXTRA[li];
                 if extra > 0 {
-                    w.bits(usize::from(len) as u32 - u32::from(LENGTH_BASE[li]), u32::from(extra));
+                    w.bits(u32::from(len) - u32::from(LENGTH_BASE[li]), u32::from(extra));
                 }
                 let di = distance_index(usize::from(dist));
                 w.bits(dist_code[di], u32::from(dist_len[di]));
                 let extra = DIST_EXTRA[di];
                 if extra > 0 {
-                    w.bits(usize::from(dist) as u32 - u32::from(DIST_BASE[di]), u32::from(extra));
+                    w.bits(u32::from(dist) - u32::from(DIST_BASE[di]), u32::from(extra));
                 }
             }
         }
@@ -499,9 +512,11 @@ fn write_dynamic_header(w: &mut Bits, lit_len: &[u8], dist_len: &[u8]) {
     let cl_code = canonical(&cl_len);
     let hclen = CL_ORDER.iter().rposition(|&s| cl_len[s] > 0).map(|p| p + 1).unwrap_or(4).max(4);
 
-    w.bits((hlit - 257) as u32, 5);
-    w.bits((hdist - 1) as u32, 5);
-    w.bits((hclen - 4) as u32, 4);
+    // 257..=286, 1..=30 and 4..=19: the three counts the format states in five,
+    // five and four bits.
+    w.bits(u32::try_from(hlit - 257).expect("hlit is 257..=286"), 5);
+    w.bits(u32::try_from(hdist - 1).expect("hdist is 1..=30"), 5);
+    w.bits(u32::try_from(hclen - 4).expect("hclen is 4..=19"), 4);
     for &s in CL_ORDER.iter().take(hclen) {
         w.bits(u32::from(cl_len[s]), 3);
     }
@@ -531,11 +546,11 @@ fn run_length(all: &[u8]) -> Vec<(u8, u32)> {
             while left > 0 {
                 if left >= 11 {
                     let take = left.min(138);
-                    out.push((18, (take - 11) as u32));
+                    out.push((18, u32::try_from(take - 11).expect("a run of 11..=138")));
                     left -= take;
                 } else if left >= 3 {
                     let take = left.min(10);
-                    out.push((17, (take - 3) as u32));
+                    out.push((17, u32::try_from(take - 3).expect("a run of 3..=10")));
                     left -= take;
                 } else {
                     out.push((0, 0));
@@ -548,7 +563,7 @@ fn run_length(all: &[u8]) -> Vec<(u8, u32)> {
             while left > 0 {
                 if left >= 3 {
                     let take = left.min(6);
-                    out.push((16, (take - 3) as u32));
+                    out.push((16, u32::try_from(take - 3).expect("a run of 3..=6")));
                     left -= take;
                 } else {
                     out.push((v, 0));
