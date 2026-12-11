@@ -657,3 +657,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | gates | `CONTRIBUTING.md`, `crates/xtask/src/git_identity.rs`, `crates/xtask/src/push.rs` |
 | 2026-12-11 | clippy-burndown | `crates/sigha-codecs/src/media/video/h264/p_slice.rs`, `crates/sigha-codecs/tests/hevc_pps_tile_limits.rs`, `crates/sigha-formats/src/pdf_text.rs`, `crates/xtask/src/gates.rs`, `crates/xtask/src/laws.rs`, `crates/xtask/src/main.rs`, `crates/xtask/src/matrix.rs`, `crates/xtask/src/wiring.rs`, `src/video.rs`, `tests/foreign_files.rs`, `tests/harness/src/bin/stream_scan.rs`, `tests/pdf_arabic_text_reads_back.rs` |
 | 2026-12-11 | gates | `crates/xtask/src/git_identity.rs` |
+| 2026-12-12 | gates | `crates/xtask/src/git_identity.rs` |
