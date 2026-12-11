@@ -20,6 +20,7 @@ scalar-simd = []
 
 [dependencies]
 sigha-base = { path = "../sigha-base" }
+sigha-limits = { path = "../sigha-limits" }
 sigha-guardmax = { path = "../sigha-guardmax" }
 
 [lib]
