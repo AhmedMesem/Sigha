@@ -1,4 +1,5 @@
 mod build;
+mod casts;
 mod clippy_sites;
 mod gates;
 mod graph;
@@ -68,6 +69,7 @@ fn main() {
         Some("warnings") => std::process::exit(gates::warnings()),
         Some("fuzz") => std::process::exit(gates::fuzz()),
         Some("sweeps") => std::process::exit(gates::sweeps()),
+        Some("casts") => std::process::exit(casts::run(&args[1..])),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),
