@@ -123,6 +123,15 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         ));
     }
     let log2_max_frame_num = r.ue()? + 4;
+    // The spec's range is 4..=16 (log2_max_frame_num_minus4 is 0..=12). Nothing
+    // below this line may assume it, so it is refused here: `frame_num` is read
+    // with this many bits and a wider value would be truncated on its way to
+    // i32, and `1u32 << log2_max_frame_num` overflows at 32.
+    if !(4..=16).contains(&log2_max_frame_num) {
+        return err(format!(
+            "h264: log2_max_frame_num {log2_max_frame_num} is outside the 4..=16 the spec allows"
+        ));
+    }
     let pic_order_cnt_type = r.ue()?;
     let mut log2_max_pic_order_cnt_lsb = 0;
     let mut delta_pic_order_always_zero = false;
@@ -130,7 +139,15 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let mut offset_for_top_to_bottom_field = 0;
     let mut offsets_for_ref_frame = Vec::new();
     match pic_order_cnt_type {
-        0 => log2_max_pic_order_cnt_lsb = r.ue()? + 4,
+        0 => {
+            log2_max_pic_order_cnt_lsb = r.ue()? + 4;
+            // Same range and same reason as log2_max_frame_num above.
+            if !(4..=16).contains(&log2_max_pic_order_cnt_lsb) {
+                return err(format!(
+                    "h264: log2_max_pic_order_cnt_lsb {log2_max_pic_order_cnt_lsb} is outside the 4..=16 the spec allows"
+                ));
+            }
+        }
         1 => {
             delta_pic_order_always_zero = r.flag()?;
             offset_for_non_ref_pic = r.se()?;
