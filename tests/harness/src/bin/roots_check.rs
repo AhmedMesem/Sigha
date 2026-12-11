@@ -286,7 +286,7 @@ fn main() {
     // predates the set, so the age cannot be the reason.
     r.refuses_with(
         "a chain that ends at an issuer the set does not carry, issued before the set was taken",
-        x509::verify_chain_bundled(&leaf, &[int1.clone()], now),
+        x509::verify_chain_bundled(&leaf, std::slice::from_ref(&int1), now),
         &["does not contain it", "would not change the answer"],
         &["may carry it"],
     );
@@ -297,7 +297,7 @@ fn main() {
     let p_leaf = x509::parse(&hex(P384_LEAF)).expect("the P-384 leaf parses");
     r.refuses_with(
         "a chain issued after the set was taken, ending at a root the set does not carry",
-        x509::verify_chain_bundled(&p_leaf, &[p_root.clone()], p_leaf.not_before + 1),
+        x509::verify_chain_bundled(&p_leaf, std::slice::from_ref(&p_root), p_leaf.not_before + 1),
         &["may carry it", roots::TAKEN],
         &["would not change the answer"],
     );
@@ -309,7 +309,7 @@ fn main() {
     let q_leaf = x509::parse(&hex(P521_LEAF)).expect("the P-521 leaf parses");
     r.refuses_with(
         "a chain whose issuer is on secp521r1 is refused with the curve and no date",
-        x509::verify_chain_bundled(&q_leaf, &[q_root.clone()], q_leaf.not_before + 1),
+        x509::verify_chain_bundled(&q_leaf, std::slice::from_ref(&q_root), q_leaf.not_before + 1),
         &[P521, "refused"],
         &[roots::TAKEN],
     );

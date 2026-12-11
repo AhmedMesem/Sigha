@@ -438,8 +438,8 @@ fn main() {
     r.accepts("the leaf's ecdsa-with-SHA256 signature verifies under the root's key", leaf.verify_signed_by(&root_key));
     r.accepts("the ecdsa-with-SHA384 leaf verifies under the same key", leaf384.verify_signed_by(&root_key));
     let now = leaf.not_before + 1;
-    r.ok("the walk from the leaf to the bundled root is one link", x509::verify_chain(&leaf, &[], &[root.clone()], now) == Ok(1));
-    r.ok("the SHA-384 leaf walks to the same root", x509::verify_chain(&leaf384, &[], &[root.clone()], now) == Ok(1));
+    r.ok("the walk from the leaf to the bundled root is one link", x509::verify_chain(&leaf, &[], std::slice::from_ref(&root), now) == Ok(1));
+    r.ok("the SHA-384 leaf walks to the same root", x509::verify_chain(&leaf384, &[], std::slice::from_ref(&root), now) == Ok(1));
     r.refuses("the leaf with nothing bundled, because a leaf is not an anchor", x509::verify_chain(&leaf, &[], &[], now));
 
     // The pair: an RSA key cannot verify a signature the algorithm says was made
@@ -519,7 +519,7 @@ fn main() {
     r.accepts("the P-384 leaf verifies under the P-384 root", leaf384b.verify_signed_by(&key384));
     r.ok(
         "the walk from the P-384 leaf to its root is one link",
-        x509::verify_chain(&leaf384b, &[], &[root384.clone()], leaf384b.not_before + 1) == Ok(1),
+        x509::verify_chain(&leaf384b, &[], std::slice::from_ref(&root384), leaf384b.not_before + 1) == Ok(1),
     );
 
     println!("\n{} checks, {} failed", r.checks, r.failed);

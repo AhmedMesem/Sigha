@@ -64,7 +64,7 @@ fn distinct(v: &[u8]) -> Vec<u8> {
 fn a_translucent_shape_is_one_value_across_the_band_boundaries() {
     let shape = quad([(-20.0, -20.0), (660.0, -20.0), (660.0, 380.0), (-20.0, 380.0)], HALF);
     for threads in [1usize, 2, 3, 4, 7] {
-        let px = frame(&[shape.clone()], threads, 1.0);
+        let px = frame(std::slice::from_ref(&shape), threads, 1.0);
         let col = column(&px, W / 2);
         assert_eq!(
             distinct(&col).len(),
@@ -86,9 +86,9 @@ fn a_slanted_translucent_shape_lands_on_the_same_bytes_however_many_bands() {
     for zoom in [1.0f32, 1.5] {
         for deg in [33.0f32, 45.0, 17.5] {
             let shape = quad(turned(320.0, 180.0, 470.0, deg), HALF);
-            let one = frame(&[shape.clone()], 1, zoom);
+            let one = frame(std::slice::from_ref(&shape), 1, zoom);
             for threads in [2usize, 3, 4, 7] {
-                let many = frame(&[shape.clone()], threads, zoom);
+                let many = frame(std::slice::from_ref(&shape), threads, zoom);
                 let diff = one.iter().zip(many.iter()).filter(|(a, b)| a != b).count();
                 assert_eq!(diff, 0, "{deg} degrees at zoom {zoom}: {threads} bands differ in {diff} bytes");
             }
