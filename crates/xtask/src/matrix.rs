@@ -409,6 +409,13 @@ fn write_stamps(root: &Path) -> Result<String, String> {
     for rel in [CELLS, UNCLAIMED, UNBOUND] {
         let path = root.join(rel);
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Idempotent: if the file already names this fingerprint, the measurement
+        // it records has not changed, so neither the line nor the commit beside it
+        // is rewritten. A `--write` that always produces a diff makes every run
+        // look like a measurement.
+        if stamp_of(&path).as_deref() == Some(fingerprint.as_str()) {
+            continue;
+        }
         let mut out: Vec<String> = Vec::new();
         let mut wrote = false;
         for l in text.lines() {
