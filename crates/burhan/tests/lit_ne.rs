@@ -14,9 +14,11 @@ fn lit(n: u128) -> Expr {
     Expr::lit(n)
 }
 
-/// `1` is not `2`, as a theorem with no hypothesis left.
+/// `1` is not `2`, as a theorem with no hypothesis left. One pair: the rule
+/// says every pair, and what this test checks is that the pair reaches a
+/// theorem with the assumption discharged.
 #[test]
-fn two_different_numerals_are_never_equal() {
+fn one_pair_of_different_numerals_is_refuted_with_no_hypothesis_left() {
     let claim = Prop::Eq(lit(1), lit(2));
     let no = lit_ne(&assume(claim.clone()).expect("assume 1 = 2")).expect("False");
     let stated = not_intro(&claim, &no).expect("not (1 = 2)");
