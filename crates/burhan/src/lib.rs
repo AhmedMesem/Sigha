@@ -22,6 +22,7 @@ pub mod neg;
 pub mod order;
 pub mod peano;
 pub mod pow;
+pub mod total;
 pub mod z;
 
 pub use kernel::{Error, Expr, Prop, Thm};
