@@ -386,14 +386,62 @@ fn escape(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            // A carriage return survives in the file only as a reference: raw,
+            // an XML reader normalises it to a line feed and the character the
+            // file names is gone.
+            '\r' => out.push_str("&#13;"),
             other => out.push(other),
         }
     }
     out
 }
 
+/// The text a `<w:t>` element holds. A numeric character reference names the
+/// character it spells, in decimal or hex, so `&#13;` is one carriage return.
+/// Reading it as the six characters that spell it is what turned it into
+/// `&amp;#13;` the next time a keystroke on the same line re-escaped it.
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let decoded = tail.find(';').filter(|end| *end <= 12).and_then(|end| {
+            let named = match &tail[1..end] {
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "amp" => Some('&'),
+                other => numeric_ref(other),
+            };
+            named.map(|c| (c, end))
+        });
+        match decoded {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn numeric_ref(name: &str) -> Option<char> {
+    let digits = name.strip_prefix('#')?;
+    let code = match digits.strip_prefix('x').or_else(|| digits.strip_prefix('X')) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+        None => digits.parse::<u32>().ok()?,
+    };
+    char::from_u32(code)
 }
 
 pub(crate) use sigha_formats::zip::{read_directory, replace_part};
@@ -1269,5 +1317,20 @@ mod edit_flag_tests {
         save(&model).unwrap();
         let xml = document_part(&path);
         assert!(!xml.contains("w:val=\"0\""), "the saved run must not still say bold is off: {xml}");
+    }
+
+    #[test]
+    fn a_numeric_character_reference_reads_as_the_character_it_names() {
+        // `&#13;` is a carriage return, not the six characters that spell it.
+        // Read as text, a keystroke on the same line escaped its `&` and wrote
+        // `&amp;#13;` into the file, so the document gained a literal entity.
+        let path = docx("char-ref.docx", "<w:p><w:r><w:t>alpha&#13;beta</w:t></w:r></w:p>");
+        let mut model = open_model(&path).unwrap();
+        assert_eq!(model.paragraphs[0].text, "alpha\rbeta", "&#13; is one carriage return, not six characters");
+        insert_text(&mut model, Pos { para: 0, char_off: 5 }, "X").unwrap();
+        save(&model).unwrap();
+        let xml = document_part(&path);
+        assert!(!xml.contains("&amp;#13;"), "the reference must not be escaped into text: {xml}");
+        assert!(xml.contains("&#13;"), "the carriage return has to be written as the reference it came from: {xml}");
     }
 }
