@@ -260,7 +260,14 @@ fn apply_examined(
 }
 
 fn main() {
-    let roots: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--refusals") {
+        let rows = args.get(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("gates/laws/casts.txt"));
+        let root = args.get(2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        refusals(&rows, &root);
+        return;
+    }
+    let roots: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
     let roots = if roots.is_empty() {
         vec![
             PathBuf::from("crates/sigha-codecs/src/media"),
@@ -413,4 +420,106 @@ mod tests {
             "the field path is reported as needing a hand: {counts:?}"
         );
     }
+}
+
+// ------------------------------------------------------------------ refusals
+//
+// A `legacy` row in `gates/laws/casts.txt` says nobody has looked at a cast. Most
+// of them are already bounded by a refusal a few lines above, and this mode points
+// at that refusal so the row can be written by someone reading rather than
+// searched for. It does not write the row: the refusal has to be on the same
+// expression the cast converts, and a comparison of names alone would match a
+// refusal on a different value and turn a row into a false statement.
+//
+// Usage: stream_scan --refusals [casts.txt] [root]
+
+/// The expression a cast converts: the text before ` as `, cut back to the
+/// `.len()` it ends with when there is one.
+fn cast_operand(expr: &str) -> Option<String> {
+    let at = expr.rfind(" as ")?;
+    let before = expr[..at].trim();
+    let end = match before.find(".len()") {
+        Some(i) => i + ".len()".len(),
+        None => return None,
+    };
+    let start = before[..end]
+        .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '(' || c == ')'))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    Some(before[start..end].trim_start_matches('(').to_string())
+}
+
+/// Lines of one function that refuse or check something.
+fn refusal_lines(body: &[&str], operand: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in body {
+        let t = line.trim();
+        let refuses = t.contains("return Err")
+            || t.contains("map_err")
+            || t.contains("checked_")
+            || t.contains("try_from(")
+            || t.contains("> u32::MAX")
+            || t.contains("> u64::MAX")
+            || t.contains("Err(");
+        // The same expression, not the same variable name: `bytes.len()` and
+        // `data.len()` are different values and a row that mixed them would lie.
+        if refuses && t.contains(operand) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+fn refusals(rows_path: &Path, root: &Path) {
+    let Ok(text) = std::fs::read_to_string(rows_path) else {
+        println!("stream_scan: no {} to read", rows_path.display());
+        return;
+    };
+    let (mut found, mut hand) = (0usize, 0usize);
+    for line in text.lines() {
+        if !line.contains("legacy:") || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, _)) = line.split_once('\t') else { continue };
+        let Some((place, expr)) = key.split_once(" | ") else { continue };
+        let Some((file, func)) = place.split_once("::") else { continue };
+        let Some(operand) = cast_operand(expr) else {
+            println!("needs-a-hand  {key}");
+            hand += 1;
+            continue;
+        };
+        let Ok(src) = std::fs::read_to_string(root.join(file)) else { continue };
+        let lines: Vec<&str> = src.lines().collect();
+        // The function's body: from its `fn` line to the line whose brace closes it.
+        let Some(start) = lines.iter().position(|l| l.contains(&format!("fn {func}("))) else {
+            continue;
+        };
+        let mut depth = 0i32;
+        let mut end = lines.len();
+        let mut opened = false;
+        for (i, l) in lines.iter().enumerate().skip(start) {
+            let code = l.split("//").next().unwrap_or("");
+            depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;
+            if code.contains('{') {
+                opened = true;
+            }
+            if opened && depth <= 0 {
+                end = i;
+                break;
+            }
+        }
+        let body = &lines[start..end.min(lines.len())];
+        let hits = refusal_lines(body, &operand);
+        if hits.is_empty() {
+            println!("needs-a-hand  {key}");
+            hand += 1;
+        } else {
+            found += 1;
+            println!("candidate     {key}");
+            for h in hits.iter().take(2) {
+                println!("              {h}");
+            }
+        }
+    }
+    println!("stream_scan: {found} rows have a refusal naming the same expression, {hand} need a hand");
 }
