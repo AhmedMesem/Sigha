@@ -90,6 +90,20 @@ fn a_stored_block_that_promises_more_than_it_has() {
 }
 
 #[test]
+fn a_wrong_checksum_is_refused_by_name() {
+    let good = fixture("text");
+    // The last four bytes of a zlib stream are the Adler-32 of the output.
+    let mut broken = good.clone();
+    let last = broken.len() - 1;
+    broken[last] ^= 1;
+    let err = zlib_inflate(&broken, LIMIT).expect_err("a wrong Adler-32 must be refused");
+    assert_eq!(err.name(), "BadAdler", "got {err}");
+    // The same bytes with the trailer left alone do decode, so what was refused
+    // is the checksum and not the data.
+    assert!(zlib_inflate(&good, LIMIT).is_ok(), "the untouched stream decodes");
+}
+
+#[test]
 fn an_empty_stream_is_an_error_and_an_empty_block_is_not() {
     assert_eq!(inflate(&[], LIMIT).expect_err("no input").name(), "UnexpectedEnd");
     assert_eq!(zlib_inflate(&[], LIMIT).expect_err("no input").name(), "UnexpectedEnd");

@@ -42,7 +42,12 @@ fn len_code(len: u16) -> (u16, u8, u16) {
     while i > 0 && LEN_BASE[i] > len {
         i -= 1;
     }
-    (257 + i as u16, LEN_EXTRA[i], len - LEN_BASE[i])
+    // `i` indexes LEN_BASE, which has 29 entries.
+    (
+        257 + u16::try_from(i).expect("i indexes LEN_BASE"),
+        LEN_EXTRA[i],
+        len - LEN_BASE[i],
+    )
 }
 
 fn dist_code(dist: u16) -> (u16, u8, u16) {
@@ -50,7 +55,12 @@ fn dist_code(dist: u16) -> (u16, u8, u16) {
     while i > 0 && DIST_BASE[i] > dist {
         i -= 1;
     }
-    (i as u16, DIST_EXTRA[i], dist - DIST_BASE[i])
+    // `i` indexes DIST_BASE, which has 30 entries.
+    (
+        u16::try_from(i).expect("i indexes DIST_BASE"),
+        DIST_EXTRA[i],
+        dist - DIST_BASE[i],
+    )
 }
 
 struct Finder<'a> {
@@ -77,7 +87,11 @@ impl<'a> Finder<'a> {
         }
         let h = self.hash(at);
         self.prev[at % WINDOW] = self.head[h];
-        self.head[h] = at as i32;
+        // The table's empty sentinel is -1, so a position has to fit `i32`.
+        // Past that the finder stops recording, which costs compression and
+        // never correctness: the output is still a valid stream of literals.
+        let Ok(pos) = i32::try_from(at) else { return };
+        self.head[h] = pos;
     }
 
     fn find(&self, at: usize) -> (usize, usize) {
@@ -154,7 +168,12 @@ fn tokenize(data: &[u8]) -> Vec<Tok> {
                 finder.insert(at + k);
             }
         }
-        toks.push(Tok::Match { len: len as u16, dist: dist as u16 });
+        toks.push(Tok::Match {
+            // A match is at most MAX_MATCH and a distance at most the window,
+            // both of which fit the format's 16-bit fields.
+            len: u16::try_from(len).expect("a match is at most 258"),
+            dist: u16::try_from(dist).expect("a distance is at most the window"),
+        });
         at += len;
     }
     toks
@@ -182,7 +201,8 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
         freq.push(freqs[s] as u64);
         left.push(-1);
         right.push(-1);
-        leaf.push(s as i32);
+        // A symbol is an index into the alphabet, at most 286.
+        leaf.push(i32::try_from(s).expect("a symbol is at most 286"));
         heap.push(Reverse((freqs[s] as u64, id)));
     }
     while heap.len() > 1 {
@@ -190,8 +210,9 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
         let Reverse((fb, b)) = heap.pop().expect("heap");
         let id = freq.len();
         freq.push(fa + fb);
-        left.push(a as i32);
-        right.push(b as i32);
+        // Node ids: at most twice the alphabet, so they fit.
+        left.push(i32::try_from(a).expect("a node id is at most twice the alphabet"));
+        right.push(i32::try_from(b).expect("a node id is at most twice the alphabet"));
         leaf.push(-1);
         heap.push(Reverse((fa + fb, id)));
     }
@@ -214,7 +235,8 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
         
         for &sym in &syms {
             if depths[sym] as usize > limit {
-                depths[sym] = limit as u8;
+                // `limit` is the tree's maximum code length, at most 15.
+                depths[sym] = u8::try_from(limit).expect("a code length is at most 15");
             }
         }
         let target = 1u64 << limit;
@@ -275,7 +297,12 @@ fn build_lengths(freqs: &[u32], max_bits: u8) -> Vec<u8> {
             let mut order: Vec<usize> = syms.clone();
             order.sort_by_key(|&s| (Reverse(freqs[s]), s));
             for (i, &sym) in order.iter().enumerate() {
-                depths[sym] = if i < short { floor as u8 } else { (floor + 1) as u8 };
+                // Both are bounded by the maximum code length.
+                depths[sym] = if i < short {
+                    u8::try_from(floor).expect("a code length is at most 15")
+                } else {
+                    u8::try_from(floor + 1).expect("a code length is at most 15")
+                };
             }
         }
     }
@@ -381,11 +408,11 @@ fn rle_lengths(lengths: &[u8]) -> Vec<(u8, u8, u16)> {
             let mut left = run;
             while left >= 11 {
                 let take = left.min(138);
-                out.push((18, 7, (take - 11) as u16));
+                out.push((18, 7, u16::try_from(take - 11).expect("a run of 11..=138")));
                 left -= take;
             }
             if left >= 3 {
-                out.push((17, 3, (left - 3) as u16));
+                out.push((17, 3, u16::try_from(left - 3).expect("a run of 3..=10")));
                 left = 0;
             }
             for _ in 0..left {
@@ -396,7 +423,7 @@ fn rle_lengths(lengths: &[u8]) -> Vec<(u8, u8, u16)> {
             let mut left = run - 1;
             while left >= 3 {
                 let take = left.min(6);
-                out.push((16, 2, (take - 3) as u16));
+                out.push((16, 2, u16::try_from(take - 3).expect("a run of 3..=6")));
                 left -= take;
             }
             for _ in 0..left {
@@ -526,9 +553,10 @@ fn write_dynamic(toks: &[Tok], trees: &Trees) -> Vec<u8> {
     let mut w = BitWriter::new();
     w.put(1, 1); 
     w.put(2, 2); 
-    w.put((trees.hlit - 257) as u32, 5);
-    w.put((trees.hdist - 1) as u32, 5);
-    w.put((trees.hclen - 4) as u32, 4);
+    // The three counts the format states in five, five and four bits.
+    w.put(u32::try_from(trees.hlit - 257).expect("hlit is 257..=286"), 5);
+    w.put(u32::try_from(trees.hdist - 1).expect("hdist is 1..=30"), 5);
+    w.put(u32::try_from(trees.hclen - 4).expect("hclen is 4..=19"), 4);
     for i in 0..trees.hclen {
         w.put(trees.header[CL_ORDER[i]] as u32, 3);
     }
@@ -587,8 +615,10 @@ fn write_stored(data: &[u8]) -> Vec<u8> {
         let take = (data.len() - at).min(65_535);
         let last = at + take == data.len();
         out.push(if last { 1 } else { 0 });
-        out.extend_from_slice(&(take as u16).to_le_bytes());
-        out.extend_from_slice(&(!(take as u16)).to_le_bytes());
+        // 65_535 is the loop's own bound; the stored-block length is 16 bits.
+        let n = u16::try_from(take).expect("a stored block is at most 65_535 bytes");
+        out.extend_from_slice(&n.to_le_bytes());
+        out.extend_from_slice(&(!n).to_le_bytes());
         out.extend_from_slice(&data[at..at + take]);
         at += take;
     }
