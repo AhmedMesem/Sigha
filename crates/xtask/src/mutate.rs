@@ -557,14 +557,33 @@ fn dirty_files(root: &Path) -> Option<Vec<String>> {
     )
 }
 
-fn baseline_keys(path: &Path) -> Option<Vec<String>> {
-    let text = std::fs::read_to_string(path).ok()?;
-    Some(
-        text.lines()
-            .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
-            .map(|l| l.split('\t').next().unwrap_or(l).trim().to_string())
-            .collect(),
-    )
+/// The keys in a baseline file, in the order they are written.
+///
+/// A key written twice is refused, not folded: `--check` compares two sets, and
+/// a set cannot see a duplicate, so a row written twice would be a record that
+/// reads as two rows and behaves as one. The message names the key and both
+/// lines, because the fix is to delete the line that repeats it.
+fn baseline_keys(path: &Path) -> Result<Vec<String>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (i, l) in text.lines().enumerate() {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let key = l.split('\t').next().unwrap_or(l).trim();
+        if let Some(first) = seen.insert(key, i + 1) {
+            return Err(format!(
+                "{}:{first} and {}:{} both hold `{key}`, and a row written twice is not two rows",
+                path.display(),
+                path.display(),
+                i + 1
+            ));
+        }
+        out.push(key.to_string());
+    }
+    Ok(out)
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -781,12 +800,15 @@ pub fn run(args: &[String]) -> i32 {
     println!("xtask mutate: survivor keys in {}", log_path.display());
 
     let Some(baseline) = check else { return 0 };
-    let Some(known) = baseline_keys(&baseline) else {
-        eprintln!(
-            "xtask mutate: {} could not be read, so the survivors have nothing to be checked against",
-            baseline.display()
-        );
-        return 2;
+    let known = match baseline_keys(&baseline) {
+        Ok(known) => known,
+        Err(e) => {
+            eprintln!(
+                "xtask mutate: {e}; the survivors have nothing to be checked against until the \
+                 list is a list"
+            );
+            return 2;
+        }
     };
     let now: Vec<String> = survived.iter().map(|(k, _, _)| k.clone()).collect();
     let mut fresh: Vec<&String> = now.iter().filter(|k| !known.contains(k)).collect();
@@ -815,4 +837,44 @@ pub fn run(args: &[String]) -> i32 {
         baseline.display()
     );
     0
+}
+
+#[cfg(test)]
+mod baseline_tests {
+    use super::baseline_keys;
+    use std::path::PathBuf;
+
+    fn write(name: &str, text: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(name);
+        std::fs::write(&p, text).expect("the fixture is written");
+        p
+    }
+
+    #[test]
+    fn a_row_written_twice_is_refused_by_name() {
+        // The check compares two sets, so a duplicate would be invisible to it:
+        // this is the guard that can fail on the file itself.
+        let p = write(
+            "mutants-a5fac6f3-dup.txt",
+            "# a comment\nsrc/a.rs|cmp|f|if x > 1 {\tnone: no test drives it\n\
+             src/a.rs|cmp|f|if x > 1 {\tnone: no test drives it\n",
+        );
+        let e = baseline_keys(&p).expect_err("a row written twice is not two rows");
+        assert!(
+            e.contains("src/a.rs|cmp|f|if x > 1 {"),
+            "the message has to name the key, or the reader cannot find the line: {e}"
+        );
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn two_rows_that_differ_are_two_rows() {
+        let p = write(
+            "mutants-a5fac6f3-ok.txt",
+            "src/a.rs|cmp|f|if x > 1 {\tnone\nsrc/a.rs|cmp|f|if x > 2 {\tnone\n",
+        );
+        let keys = baseline_keys(&p).expect("two different keys are a list");
+        assert_eq!(keys.len(), 2, "both rows are kept");
+        let _ = std::fs::remove_file(&p);
+    }
 }

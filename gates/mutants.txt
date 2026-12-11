@@ -2,10 +2,14 @@
 # makes the change, runs the command in the third column of its report, and the
 # suite stays green.
 #
-# The identity of a row is the first column, `file|mutator|line text`, with the
-# line number left out on purpose: a limit does not stop being the same limit
-# when the file above it grows a line, and a list keyed by line number is one of
-# the defects this step exists to catch.
+# The identity of a row is the first column, `file|mutator|function|line text`,
+# with the line number left out on purpose: a limit does not stop being the same
+# limit when the file above it grows a line, and a list keyed by line number is
+# one of the defects this step exists to catch. The function is in the key
+# because two identical calls in two functions are two places, and a name that
+# collapsed them could not say which one a test stopped driving. A key written
+# twice is refused rather than folded, because this check compares sets and a set
+# cannot see a duplicate.
 #
 # The second column is written by hand and is the whole point of the file. It
 # says what the survivor means, and there are only two honest answers:
