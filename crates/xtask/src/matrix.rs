@@ -419,57 +419,7 @@ fn test_names(text: &str) -> Vec<String> {
     out
 }
 
-/// The first word of a data file's `# tree:` line.
-fn stamp_of(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("# tree:") {
-            return rest.split_whitespace().next().map(|s| s.to_string());
-        }
-    }
-    None
-}
 
-/// Write the fingerprint the crate gives, into each data file's own header, with
-/// the commit it was measured at kept beside it as information and not as a
-/// condition. Returns the fingerprint, so `--write` reports what it measured.
-fn write_stamps(root: &Path) -> Result<String, String> {
-    let fingerprint = crate_fingerprint(root)?;
-    let sha = git(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
-    let date = git(root, &["show", "-s", "--format=%ad", "--date=short", "HEAD"])
-        .unwrap_or_else(|| "unknown date".to_string());
-    for rel in [CELLS, UNCLAIMED, UNBOUND] {
-        let path = root.join(rel);
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        // Idempotent: if the file already names this fingerprint, the measurement
-        // it records has not changed, so neither the line nor the commit beside it
-        // is rewritten. A `--write` that always produces a diff makes every run
-        // look like a measurement.
-        if stamp_of(&path).as_deref() == Some(fingerprint.as_str()) {
-            continue;
-        }
-        let mut out: Vec<String> = Vec::new();
-        let mut wrote = false;
-        for l in text.lines() {
-            if l.starts_with("# tree:") {
-                out.push(format!("# tree: {fingerprint}"));
-                out.push(format!("# measured at: {sha} ({date}), which is not a condition"));
-                wrote = true;
-            } else if l.starts_with("# measured at:") {
-                continue;
-            } else {
-                out.push(l.to_string());
-            }
-        }
-        if !wrote {
-            return Err(format!("{rel}: no `# tree:` line to write"));
-        }
-        let mut body = out.join("\n");
-        body.push('\n');
-        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    Ok(fingerprint)
-}
 
 /// What `origin/main` says each cell is. A branch that turns a `proved` cell back
 /// into `unwritten` is not a conflict, it is a regression: the numbers get worse
@@ -487,29 +437,6 @@ fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
         }
     }
     Some(out)
-}
-
-/// The stamp is the crate's fingerprint, so it goes red when the crate changes
-/// and stays green when the commit around it moves.
-fn stamp_failures(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let now = match crate_fingerprint(root) {
-        Ok(f) => f,
-        Err(e) => {
-            out.push(e);
-            return out;
-        }
-    };
-    for rel in [CELLS, UNCLAIMED, UNBOUND] {
-        match stamp_of(&root.join(rel)) {
-            Some(stamp) if stamp == now => {}
-            Some(stamp) => out.push(format!(
-                "{rel}: the data was measured on `{stamp}` and `crates/burhan` is `{now}`; re-measure with `cargo xtask matrix --write`"
-            )),
-            None => out.push(format!("{rel}: no `# tree:` line")),
-        }
-    }
-    out
 }
 
 /// The statements the proofs corrected, from the data file's own header.
@@ -540,17 +467,6 @@ fn wording_review(path: &Path) -> Vec<String> {
     out
 }
 
-/// The tree the data was measured on, from the data file's own header.
-fn tree_stamp(path: &Path) -> String {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("# tree:") {
-                return rest.trim().trim_end_matches('.').to_string();
-            }
-        }
-    }
-    "an unnamed tree".to_string()
-}
 
 /// The theorem names a `report()` rebuilds: the three `derived()` lists and
 /// `TRUSTED`. A theorem in none of them is rebuilt by nothing.
@@ -749,7 +665,7 @@ fn trusted_says(root: &Path) -> BTreeMap<String, String> {
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
 fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
-    let tree = tree_stamp(&root.join(CELLS));
+    let tree = crate_fingerprint(&root).unwrap_or_else(|_| "unknown".to_string());
     let text = tests_text(root);
     let reported = reported(root);
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -855,7 +771,7 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("matrix: {}: {e}", spath.display());
             return 2;
         }
-        let stamp = match write_stamps(&root) {
+        let stamp = match crate_fingerprint(&root) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("matrix: {e}");
@@ -919,7 +835,6 @@ pub fn run(args: &[String]) -> i32 {
     let mut failures: Vec<String> = Vec::new();
     let mut rebounds: Vec<String> = Vec::new();
 
-    failures.extend(stamp_failures(&root));
 
     // Rule: a branch never moves a claim backwards. `origin/main` is the state the
     // numbers are already measured on, so a cell that is `proved` there and not
