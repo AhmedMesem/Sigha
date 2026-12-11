@@ -45,6 +45,11 @@ fn synthetic_pdf(n: usize) -> Vec<u8> {
 fn main() {
     println!("size_of::<Obj>() = {}", std::mem::size_of::<sigha_formats::pdf::Obj>());
     let args: Vec<String> = std::env::args().collect();
+    if let Some(which) = args.get(1).filter(|a| ["hashmap", "btreemap", "rows"].contains(&a.as_str())) {
+        let n: u32 = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(200_000);
+        map_cost(which, n);
+        return;
+    }
     let sizes: Vec<usize> = match args.get(1).and_then(|a| a.parse().ok()) {
         Some(n) => vec![n],
         None => vec![100_000, 1_000_000],
@@ -66,4 +71,44 @@ fn main() {
             Err(e) => println!("{n} objects: open refused: {e}"),
         }
     }
+}
+
+// The shapes a map of objects can take, measured one per process so the
+// allocator's noise from one is not read as the cost of the next. The map is
+// held alive until after the second reading: dropped before it, the resident
+// set says nothing.
+fn map_cost(which: &str, n: u32) {
+    let before = rss_kb();
+    let hashmap = (which == "hashmap").then(|| {
+        let mut m: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+        for i in 1..=n {
+            m.insert(i, u64::from(i) * 2 + 1);
+        }
+        m
+    });
+    let btreemap = (which == "btreemap").then(|| {
+        let mut m: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
+        for i in 1..=n {
+            m.insert(i, u64::from(i) * 2 + 1);
+        }
+        m
+    });
+    let rows = (which == "rows").then(|| {
+        let mut v: Vec<(u32, u32, u32)> = Vec::with_capacity(n as usize);
+        for i in 1..=n {
+            v.push((i, i * 2 + 1, 0));
+        }
+        v
+    });
+    if hashmap.is_none() && btreemap.is_none() && rows.is_none() {
+        println!("no map called {which}");
+        return;
+    }
+    std::hint::black_box((&hashmap, &btreemap, &rows));
+    let after = rss_kb();
+    let grew = after.saturating_sub(before);
+    println!(
+        "{which}: {n} entries, resident set grew {grew} KiB, {:.1} bytes per entry",
+        (grew as f64 * 1024.0) / f64::from(n)
+    );
 }

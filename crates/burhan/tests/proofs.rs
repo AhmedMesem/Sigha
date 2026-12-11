@@ -2,6 +2,12 @@ use burhan::kernel::*;
 use burhan::machine::*;
 use std::collections::HashMap;
 
+/// The budget this proof's third hypothesis names. It is written here as well
+/// as in `sigha_base::pixels` because a witness that reads the number it
+/// witnesses witnesses nothing; `gates/laws/limits-shared.txt` holds the two
+/// together, so the gate goes red if one moves without the other.
+const MAX_RENDER_BYTES: u64 = 536_870_912; // 512 MiB
+
 const K: u128 = (1u128 << 63) - 1;
 
 #[test]
@@ -107,7 +113,7 @@ fn the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls() {
     let cert = certify_no_overflow(&expr, &pre, &proofs).expect("certificate");
     assert_eq!(cert.nodes_checked, 2);
     // the budget the third hypothesis names is the one pdf_raster enforces
-    assert_eq!(sigha_base::pixels::MAX_RENDER_BYTES, 1 << 30);
+    assert_eq!(sigha_base::pixels::MAX_RENDER_BYTES, MAX_RENDER_BYTES);
     let mut hs: Vec<(u32, u32)> =
         vec![(0, 0), (1, 1), (8192, 8192), (18919, 18919), (65536, 65536), (u32::MAX, u32::MAX)];
     let mut s = 0x2545F4914F6CDD1Du64;

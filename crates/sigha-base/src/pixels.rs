@@ -16,7 +16,12 @@ pub fn rgba_bytes(w: u32, h: u32) -> Option<u64> {
 }
 
 /// Most bytes one PDF page may be rendered into as RGB8.
-pub const MAX_RENDER_BYTES: u64 = 1 << 30;
+///
+/// 512 MiB draws an A0 sheet (841 by 1189 mm) at 300 dpi, which is 9933 by
+/// 14043 pixels and 418 MB of RGB, and it is half of the gigabyte this used to
+/// allow: a page is drawn at a size a person chose, so the number is what the
+/// largest sheet anyone prints needs, not what the largest file did.
+pub const MAX_RENDER_BYTES: u64 = 536_870_912; // 512 MiB
 
 /// Bytes a `w` x `h` RGB8 render takes, `None` when the product does not fit
 /// in `u64`.
@@ -150,7 +155,7 @@ mod pins {
         assert_eq!(fit_pixels(100, 50, MAX_RASTER_PIXELS), (100, 50));
         assert_eq!(fit_pixels(20_000, 20_000, MAX_RASTER_PIXELS), (10_000, 10_000));
         assert_eq!(fit_pixels(0, 0, MAX_RASTER_PIXELS), (1, 1));
-        assert_eq!(MAX_RENDER_BYTES, 1_073_741_824);
+        assert_eq!(MAX_RENDER_BYTES, 536_870_912);
         assert_eq!(render_rgb_bytes(1, 1), Some(3));
         assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
         assert!(rgb_fits_render_budget(8192, 8192));

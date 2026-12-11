@@ -1,9 +1,16 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::inflate;
 use crate::Error;
 
-pub const MAX_OBJECTS: usize = 2_000_000;
+/// Objects in one PDF.
+///
+/// 8,388,607 is the format's own ceiling: ISO 32000-1 Annex C, Table C.1, the
+/// limits a conforming reader is expected to accommodate, gives that number of
+/// indirect objects in a file. Two million was below it, so a file the format
+/// says must open was refused; the map this counts against is 12 bytes an
+/// object, and at this ceiling it is 96 MiB.
+pub const MAX_OBJECTS: usize = 8_388_607;
 
 pub const MAX_STREAM: usize = 64 << 20;
 
@@ -376,13 +383,192 @@ enum Entry {
     InStream { stream: u32, index: u32 },
 }
 
+/// One object per row, sorted by number, in twelve bytes.
+///
+/// The map used to be a `HashMap<u32, Entry>`: at a million objects that is
+/// 35.8 bytes an object measured, before the slots a hash map keeps empty, and
+/// a file chooses how many objects it asks for. At the two million this tree
+/// allowed, that was 78 MiB of map; at the format's own ceiling of 8,388,607
+/// objects it was 327 MiB, and that cost is the reason the limit was never
+/// raised to where the format says it should be.
+///
+/// A row here is three words and nothing is empty: the number with its kind in
+/// the top bit, then the offset, or the object stream and the index inside it.
+/// 8,388,607 rows are 96 MiB.
+///
+/// Rows arrive a section at a time, so they are collected in `staging` and
+/// merged into `rows` when the section ends: a merge sorts once and keeps the
+/// row already there, which is how a newer revision wins over an older one.
+pub(crate) struct ObjectMap {
+    rows: Vec<(u32, u32, u32)>,
+    staging: Vec<(u32, u32, u32)>,
+}
+
+/// The top bit of the number word says the object lives inside an object
+/// stream. The format's own ceiling is 8,388,607 objects, so a number this
+/// large is a file lying about its numbers, and it is refused instead of being
+/// stored with the bit overwritten.
+const IN_STREAM: u32 = 1 << 31;
+
+const NUMBER_MASK: u32 = IN_STREAM - 1;
+
+fn row_of(number: u32, entry: Entry) -> (u32, u32, u32) {
+    match entry {
+        Entry::Free => (number, 0, 0),
+        Entry::At(off) => (number, off as u32, 0),
+        Entry::InStream { stream, index } => (number | IN_STREAM, stream, index),
+    }
+}
+
+fn entry_of(row: (u32, u32, u32)) -> Entry {
+    if row.0 & IN_STREAM != 0 {
+        Entry::InStream { stream: row.1, index: row.2 }
+    } else if row.1 == 0 {
+        Entry::Free
+    } else {
+        Entry::At(row.1 as usize)
+    }
+}
+
+impl ObjectMap {
+    fn new() -> ObjectMap {
+        ObjectMap { rows: Vec::new(), staging: Vec::new() }
+    }
+
+    fn len(&self) -> usize {
+        self.rows.len() + self.staging.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn clear(&mut self) {
+        self.rows.clear();
+        self.staging.clear();
+    }
+
+    /// Add one row, or say no when its number cannot be written down.
+    ///
+    /// A number written twice in a row replaces the row just written instead of
+    /// adding a second one: a section that lists an object twice is one object,
+    /// and the budget it is checked against counts objects.
+    fn push(&mut self, number: u32, entry: Entry) -> bool {
+        if number > NUMBER_MASK {
+            return false;
+        }
+        if let Some(last) = self.staging.last()
+            && last.0 & NUMBER_MASK == number
+        {
+            self.staging.pop();
+        }
+        self.staging.push(row_of(number, entry));
+        true
+    }
+
+    /// Record one object, or refuse the file when the table is full.
+    ///
+    /// A number already in the finished table is a newer revision rewriting an
+    /// object an older one named: the same object, replaced, spending nothing.
+    /// A number written twice in a row in the batch being collected is the same
+    /// thing, and the row just written is replaced in place.
+    fn write(&mut self, number: u32, entry: Entry, limit: usize) -> Result<(), Error> {
+        if number > NUMBER_MASK {
+            return Err(Error::Limit { what: "an object number", limit: u64::from(NUMBER_MASK) });
+        }
+        if let Some(at) = self.in_rows(number) {
+            self.replace(at, entry);
+            return Ok(());
+        }
+        if let Some(last) = self.staging.last()
+            && last.0 & NUMBER_MASK == number
+        {
+            self.staging.pop();
+            self.staging.push(row_of(number, entry));
+            return Ok(());
+        }
+        if self.len() >= limit {
+            return Err(Error::Limit { what: "objects in a PDF", limit: limit as u64 });
+        }
+        self.staging.push(row_of(number, entry));
+        Ok(())
+    }
+
+    /// Where `number` already sits in the finished table.
+    fn in_rows(&self, number: u32) -> Option<usize> {
+        self.rows.binary_search_by_key(&number, |r| r.0 & NUMBER_MASK).ok()
+    }
+
+    fn replace(&mut self, at: usize, entry: Entry) {
+        let number = self.rows[at].0 & NUMBER_MASK;
+        self.rows[at] = row_of(number, entry);
+    }
+
+    fn get(&self, number: u32) -> Option<Entry> {
+        if let Ok(at) = self.rows.binary_search_by_key(&number, |r| r.0 & NUMBER_MASK) {
+            return Some(entry_of(self.rows[at]));
+        }
+        self.staging
+            .iter()
+            .rev()
+            .find(|r| r.0 & NUMBER_MASK == number)
+            .map(|r| entry_of(*r))
+    }
+
+    fn numbers(&self) -> Vec<u32> {
+        let mut v: Vec<u32> = self.rows.iter().map(|r| r.0 & NUMBER_MASK).collect();
+        v.extend(self.staging.iter().map(|r| r.0 & NUMBER_MASK));
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// Sort what arrived since the last merge and fold it into the table, one
+    /// row per number, the row already there winning.
+    fn merge(&mut self) {
+        if self.staging.is_empty() {
+            return;
+        }
+        self.staging.sort_unstable_by_key(|r| r.0 & NUMBER_MASK);
+        // A number written twice in one batch is one object; the first is the
+        // one kept, and `sort_unstable` is allowed to reorder equals, so the
+        // batch is deduplicated by the same rule the merge uses on the table.
+        self.staging.dedup_by_key(|r| r.0 & NUMBER_MASK);
+        if self.rows.is_empty() {
+            std::mem::swap(&mut self.rows, &mut self.staging);
+            return;
+        }
+        let staged = std::mem::take(&mut self.staging);
+        let mut out: Vec<(u32, u32, u32)> = Vec::with_capacity(self.rows.len() + staged.len());
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < self.rows.len() && j < staged.len() {
+            let a = self.rows[i].0 & NUMBER_MASK;
+            let b = staged[j].0 & NUMBER_MASK;
+            if a < b {
+                out.push(self.rows[i]);
+                i += 1;
+            } else if a > b {
+                out.push(staged[j]);
+                j += 1;
+            } else {
+                out.push(self.rows[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+        out.extend_from_slice(&self.rows[i..]);
+        out.extend_from_slice(&staged[j..]);
+        self.rows = out;
+    }
+}
+
 struct Section {
     prev: Option<usize>,
 }
 
 pub struct Pdf<'a> {
     bytes: &'a [u8],
-    entries: HashMap<u32, Entry>,
+    entries: ObjectMap,
     
     pub trailer: Dict,
     pub warnings: Vec<String>,
@@ -419,7 +605,7 @@ impl<'a> Pdf<'a> {
         }
         let mut pdf = Pdf {
             bytes,
-            entries: HashMap::new(),
+            entries: ObjectMap::new(),
             trailer: Dict::default(),
             warnings: Vec::new(),
             rebuilt: false,
@@ -483,9 +669,7 @@ impl<'a> Pdf<'a> {
     }
 
     pub fn numbers(&self) -> Vec<u32> {
-        let mut v: Vec<u32> = self.entries.keys().copied().collect();
-        v.sort_unstable();
-        v
+        self.entries.numbers()
     }
 
     fn read_xref(&mut self) -> Result<(), Error> {
@@ -578,11 +762,10 @@ impl<'a> Pdf<'a> {
                     (Some(o), Tok::Word(b"n")) if o > 0 && o < self.bytes.len() => Entry::At(o),
                     _ => Entry::Free,
                 };
-                if newest || !self.entries.contains_key(&number) {
-                    note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
-                }
+                note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
             }
         }
+        self.entries.merge();
         let trailer = match self.parse_dict(lx, 0)? {
             Obj::Dict(d) => d,
             _ => return Err(Error::Pdf("the trailer is not a dictionary".into())),
@@ -650,11 +833,10 @@ impl<'a> Pdf<'a> {
                     2 => Entry::InStream { stream: f1 as u32, index: f2 as u32 },
                     _ => Entry::Free,
                 };
-                if newest || !self.entries.contains_key(&number) {
-                    note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
-                }
+                note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
             }
         }
+        self.entries.merge();
         if newest {
             self.trailer = s.dict.clone();
         }
@@ -890,8 +1072,11 @@ impl<'a> Pdf<'a> {
         }
         
         for (n, off) in found {
-            self.entries.insert(n, Entry::At(off));
+            if !self.entries.push(n, Entry::At(off)) {
+                return Err(Error::Limit { what: "an object number", limit: u64::from(NUMBER_MASK) });
+            }
         }
+        self.entries.merge();
         
         for n in self.numbers() {
             let Ok(Some(Obj::Stream(s))) = self.object(n, 0) else { continue };
@@ -904,9 +1089,12 @@ impl<'a> Pdf<'a> {
             for index in 0..count.max(0) as u32 {
                 let (Ok(Tok::Num(a)), Ok(Tok::Num(_))) = (lx.next(), lx.next()) else { break };
                 let Some(inner) = std::str::from_utf8(a).ok().and_then(|s| s.parse::<u32>().ok()) else { break };
-                self.entries.entry(inner).or_insert(Entry::InStream { stream: n, index });
+                if !self.entries.push(inner, Entry::InStream { stream: n, index }) {
+                    return Err(Error::Limit { what: "an object number", limit: u64::from(NUMBER_MASK) });
+                }
             }
         }
+        self.entries.merge();
         if self.trailer.get("Root").is_none()
             && let Some(d) = self.find_trailer()
         {
@@ -952,7 +1140,7 @@ impl<'a> Pdf<'a> {
         if depth > MAX_DEPTH {
             return Err(Error::Pdf("objects refer to each other in a loop".into()));
         }
-        match self.entries.get(&num).copied() {
+        match self.entries.get(num) {
             None | Some(Entry::Free) => Ok(None),
             Some(Entry::At(off)) => {
                 let (_, obj) = self.parse_indirect_at(off)?;
@@ -1011,7 +1199,7 @@ impl<'a> Pdf<'a> {
 
     fn length_at(&self, num: u32, generation: u16) -> Option<usize> {
         let _ = generation;
-        let Entry::At(off) = *self.entries.get(&num)? else { return None };
+        let Entry::At(off) = self.entries.get(num)? else { return None };
         let mut lx = Lexer::at(self.bytes, off);
         match lx.next() { Ok(Tok::Num(_)) => {}, _ => return None }
         match lx.next() { Ok(Tok::Num(_)) => {}, _ => return None }
@@ -1497,17 +1685,13 @@ fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
 /// million objects built all three million entries and was refused with the
 /// memory already spent.
 fn note_entry(
-    entries: &mut HashMap<u32, Entry>,
+    entries: &mut ObjectMap,
     number: u32,
     entry: Entry,
     limit: usize,
 ) -> Result<(), Error> {
     sigha_guardmax::note(sigha_guardmax::PDF_MAX_OBJECTS_ENTRIES, entries.len() as u64);
-    if !entries.contains_key(&number) && entries.len() >= limit {
-        return Err(Error::Limit { what: "objects in a PDF", limit: limit as u64 });
-    }
-    entries.insert(number, entry);
-    Ok(())
+    entries.write(number, entry, limit)
 }
 
 fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -1657,7 +1841,7 @@ mod entry_limit_tests {
     /// file was allowed.
     #[test]
     fn the_third_entry_is_refused_at_a_limit_of_two() {
-        let mut entries: HashMap<u32, Entry> = HashMap::new();
+        let mut entries = ObjectMap::new();
         note_entry(&mut entries, 1, Entry::Free, 2).expect("the first entry fits");
         note_entry(&mut entries, 2, Entry::Free, 2).expect("the second entry fits");
         let third = note_entry(&mut entries, 3, Entry::Free, 2);
@@ -1668,13 +1852,37 @@ mod entry_limit_tests {
         assert_eq!(entries.len(), 2, "the map grew past the limit");
     }
 
+    /// A file with two million objects is read, and the ceiling is the
+    /// format's own number.
+    ///
+    /// The limit was two million, so this file was refused: a file holding the
+    /// number of objects the format's ceiling allows is exactly the file the old
+    /// number could not carry, and no real file had to be found to see it. The
+    /// entries go through `note_entry`, which is where the budget is spent.
+    #[test]
+    fn two_million_objects_are_read_and_the_ceiling_is_the_formats_own() {
+        let mut entries = ObjectMap::new();
+        let count = 2_000_001u32;
+        for number in 1..=count {
+            let fitted = note_entry(&mut entries, number, Entry::Free, MAX_OBJECTS);
+            assert!(fitted.is_ok(), "object {number} was refused: {fitted:?}");
+        }
+        entries.merge();
+        assert_eq!(entries.len(), count as usize, "the table did not hold every object");
+        assert_eq!(
+            MAX_OBJECTS, 8_388_607,
+            "the ceiling is ISO 32000-1 Annex C Table C.1: 8,388,607 indirect objects"
+        );
+    }
+
     /// The same number twice is one entry, so a file that rewrites a section
     /// cannot spend the budget twice.
     #[test]
     fn a_number_written_twice_is_one_entry() {
-        let mut entries: HashMap<u32, Entry> = HashMap::new();
+        let mut entries = ObjectMap::new();
         note_entry(&mut entries, 7, Entry::Free, 1).expect("the first write fits");
         note_entry(&mut entries, 7, Entry::At(10), 1).expect("the second write replaces it");
+        entries.merge();
         assert_eq!(entries.len(), 1);
     }
 }
