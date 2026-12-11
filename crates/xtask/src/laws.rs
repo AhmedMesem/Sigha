@@ -282,7 +282,7 @@ fn tokenize(code: &str) -> Vec<Tok> {
     out
 }
 
-fn test_spans(src: &str) -> Vec<(usize, usize)> {
+pub(crate) fn test_spans(src: &str) -> Vec<(usize, usize)> {
     let lines: Vec<&str> = src.split('\n').collect();
     let mut out = Vec::new();
     for (i, l) in lines.iter().enumerate() {
