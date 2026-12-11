@@ -237,7 +237,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
         if lacks.is_empty() {
             println!("git-identity: {} names its checker and its lane", short(sha));
             for path in unexpected_paths(root, sha, &body) {
-                unexpected.push(format!("{} touches {path}, which neither its message nor its lane row names", short(sha)));
+                unexpected.push(format!("{} touches {path}, which its message does not name", short(sha)));
             }
         } else {
             missing.push(format!("{} has no {}", short(sha), lacks.join(" and no ")));
@@ -245,7 +245,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     }
     if missing.is_empty() && unexpected.is_empty() {
         println!(
-            "git-identity: checked {} commit(s) in {range}, every one names a checker and a lane, and none of them carries a file its message and lane row do not name",
+            "git-identity: checked {} commit(s) in {range}, every one names a checker and a lane, and none of them carries a file its message does not name",
             commits.len()
         );
         return 0;
@@ -255,7 +255,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     }
     if !unexpected.is_empty() {
         eprintln!(
-            "git-identity: a commit carries a file it does not account for. A tool killed in the middle of a move leaves the file it moved in the tree, and `git add -A` puts it in the next commit, where it reads as a change nobody made. Name the file in the message, or list it in the lane's row in .github/LANES.md."
+            "git-identity: a commit carries a file it does not account for. A tool killed in the middle of a move leaves the file it moved in the tree, and `git add -A` puts it in the next commit, where it reads as a change nobody made. Name the file in the message."
         );
         if missing.is_empty() {
             return 1;
@@ -296,90 +296,20 @@ fn touched_paths(root: &Path, sha: &str) -> Vec<String> {
         .collect()
 }
 
-/// The paths a lane's row in `.github/LANES.md` lists, read from the backticked
-/// tokens that look like paths. A row is `| date | lane | paths |`.
-fn lane_row_paths(root: &Path, lane: &str) -> Vec<String> {
-    if lane.is_empty() {
-        return Vec::new();
-    }
-    let text = match std::fs::read_to_string(root.join(".github/LANES.md")) {
-        Ok(text) => text,
-        Err(_) => return Vec::new(),
-    };
-    let mut paths = Vec::new();
-    for line in text.lines() {
-        let cells: Vec<&str> = line.split('|').collect();
-        if cells.len() < 4 || cells[2].trim() != lane {
-            continue;
-        }
-        let mut rest = String::new();
-        for cell in &cells[3..] {
-            rest.push_str(cell);
-        }
-        let mut in_tick = false;
-        let mut token = String::new();
-        for ch in rest.chars() {
-            match ch {
-                '`' => {
-                    if in_tick {
-                        if looks_like_a_path(&token) {
-                            paths.push(token.clone());
-                        }
-                        token.clear();
-                    }
-                    in_tick = !in_tick;
-                }
-                c if in_tick => token.push(c),
-                _ => {}
-            }
-        }
-    }
-    paths
-}
-
-fn looks_like_a_path(token: &str) -> bool {
-    let token = token.trim();
-    if token.is_empty() || token.contains(' ') {
-        return false;
-    }
-    token.contains('/') || token.ends_with(".rs") || token.ends_with(".toml") || token.ends_with(".md") || token.ends_with(".txt") || token.ends_with(".lock")
-}
-
-/// Whether a path a row lists covers a path a commit touched: the same path, a
-/// directory that holds it, or a file inside a directory the commit touched.
-fn covers(listed: &str, touched: &str) -> bool {
-    let listed = listed.trim_end_matches('/');
-    if listed == touched {
-        return true;
-    }
-    if let Some(rest) = touched.strip_prefix(listed)
-        && rest.starts_with('/')
-    {
-        return true;
-    }
-    if let Some(rest) = listed.strip_prefix(touched)
-        && rest.starts_with('/')
-    {
-        return true;
-    }
-    false
-}
-
-/// The paths this commit carries that its message does not name and its lane row
-/// does not list.
+/// The paths this commit carries that its message does not name.
+///
+/// It used to accept a path the lane's row in `.github/LANES.md` listed, and that
+/// was not a check. Measured on 11 December: 91 of the 273 paths the page names
+/// belong to more than one lane, so a commit from almost any lane could touch
+/// almost any file and be accepted by the row - and the row is a file the same
+/// pull request edits, so the commit and the thing judging it moved together.
+/// What it caught in a night of merges was conflicts in itself. The message is
+/// the record now, and the page is generated from the `Lane:` trailers for a
+/// reader rather than consulted for a verdict.
 fn unexpected_paths(root: &Path, sha: &str, body: &str) -> Vec<String> {
-    let lane = body
-        .lines()
-        .find_map(|line| line.strip_prefix("Lane:"))
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default();
-    let listed = lane_row_paths(root, &lane);
     let mut out = Vec::new();
     for path in touched_paths(root, sha) {
         if body.contains(path.as_str()) {
-            continue;
-        }
-        if listed.iter().any(|entry| covers(entry, &path)) {
             continue;
         }
         out.push(path);
