@@ -210,6 +210,12 @@ impl Defs {
                 self.expand(u)?,
                 self.expand(d)?,
             ),
+            Prop::ZEq(a, b, c, d) => Prop::ZEq(
+                self.expand(a)?,
+                self.expand(b)?,
+                self.expand(c)?,
+                self.expand(d)?,
+            ),
             Prop::All(x, body) => Prop::All(x.clone(), Box::new(self.expand_prop(body)?)),
         })
     }
