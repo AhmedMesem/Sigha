@@ -1130,3 +1130,86 @@ fn an_index_below_the_count_is_below_the_length_the_array_states() {
     );
     assert!(src.contains("BlockKind::ChromaDc420 => 4"), "the 4 arm moved");
 }
+/// The bound a term gets from the bounds its sides are given, and the step a
+/// chain has to state for each node of it.
+///
+/// The case that prompted the function is the RGBA16 raster: `w * h * 8` with
+/// both sides at 8193. The bound it produces is 537_001_992 and the page budget
+/// is 536_870_912, so the raster is 131_080 bytes over it. That number is the
+/// point of the bound: it says "over", where a proof that assumed the budget
+/// could only say nothing.
+#[test]
+fn the_bound_a_raster_gets_from_its_sides_is_the_one_a_ceiling_is_compared_with() {
+    let (w, h) = (Expr::var("w"), Expr::var("h"));
+    let pre = vec![
+        Prop::Le(w.clone(), Expr::lit(8193), Expr::var("kw")),
+        Prop::Le(h.clone(), Expr::lit(8193), Expr::var("kh")),
+    ];
+    let term = w.clone() * h.clone() * Expr::lit(8);
+    let (bound, t) = synthesize_bound(&term, &pre).expect("the bound comes from the two sides");
+    assert_eq!(bound, 537_001_992);
+    match t.concl() {
+        Prop::Le(a, Expr::Lit(n), _) => {
+            assert_eq!(a, &term);
+            assert_eq!(*n, bound);
+        }
+        other => panic!("not an inequality under a literal: {:?}", other),
+    }
+    assert_eq!(t.hyps(), &pre[..], "the bound rests on the two preconditions and nothing else");
+    assert_eq!(bound - MAX_RENDER_BYTES as u128, 131_080, "over the page budget by this much");
+
+    // every node of the term gets the step the walk asks for, collected in one pass:
+    // node <= u64::MAX, resting only on the two preconditions
+    let mut covering = Vec::new();
+    synthesize_nodes(&term, &pre, &mut covering).expect("a bound for every node");
+    assert_eq!(covering.len(), 2, "one ceiling step per node the walk visits");
+    for t in &covering {
+        assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(n), _) if *n == u64::MAX as u128),
+                "a collected step is node <= u64::MAX, not node <= its own bound");
+        assert_eq!(t.hyps(), &pre[..]);
+    }
+    // and the certificate comes out of that alone
+    let cert = auto_certify(&term, &pre).expect("the walk accepts the collected steps");
+    assert_eq!(cert.nodes_checked, 2);
+
+    // the mistake the collection exists to prevent: a node's own bound is not the step
+    // the walk wants, and it is refused rather than accepted
+    let mut bounds = Vec::new();
+    for node in [w.clone() * h.clone(), term.clone()] {
+        bounds.push(synthesize_bound(&node, &pre).expect("a bound for a node").1);
+    }
+    assert!(matches!(certify_no_overflow(&term, &pre, &bounds), Err(CertError::WrongClaim(_))));
+}
+
+/// Every arm of the synthesis, and the one thing it must not do: guess a bound
+/// for a variable the preconditions do not bound.
+#[test]
+fn the_bound_of_a_sum_and_a_successor_is_the_arithmetic_the_term_performs() {
+    let (w, h) = (Expr::var("w"), Expr::var("h"));
+    let pre = vec![
+        Prop::Le(w.clone(), Expr::lit(8193), Expr::var("kw")),
+        Prop::Le(h.clone(), Expr::lit(8193), Expr::var("kh")),
+    ];
+    let (b, t) = synthesize_bound(&(w.clone() + h.clone()), &pre).expect("sum bound");
+    assert_eq!(b, 16_386);
+    assert_eq!(t.hyps(), &pre[..]);
+    let (b, t) = synthesize_bound(&Expr::Succ(Box::new(w.clone())), &pre).expect("successor bound");
+    assert_eq!(b, 8_194);
+    assert_eq!(t.hyps(), &pre[..1], "the successor of w rests on w's bound and not on h's");
+    let (b, t) = synthesize_bound(&Expr::lit(7), &pre).expect("literal bound");
+    assert_eq!(b, 7);
+    assert!(t.hyps().is_empty(), "a literal needs no precondition");
+    assert!(synthesize_bound(&Expr::var("q"), &pre).is_err(), "an unbounded variable is refused");
+}
+
+/// The three places the bound arithmetic itself can run out, each refused rather
+/// than wrapped: a bound is a u128 and the sum, the product and the successor of
+/// two bounds can each pass it.
+#[test]
+fn a_bound_that_runs_past_u128_is_refused_not_wrapped() {
+    let x = Expr::var("x");
+    let pre = vec![Prop::Le(x.clone(), Expr::lit(u128::MAX), Expr::var("kx"))];
+    assert!(synthesize_bound(&(x.clone() + x.clone()), &pre).is_err(), "x + x runs past the bound");
+    assert!(synthesize_bound(&(x.clone() * x.clone()), &pre).is_err(), "x * x runs past the bound");
+    assert!(synthesize_bound(&Expr::Succ(Box::new(Expr::lit(u128::MAX))), &pre).is_err(), "the successor of u128::MAX");
+}
