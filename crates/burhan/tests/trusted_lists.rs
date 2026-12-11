@@ -85,8 +85,8 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let rules = public_fns().len() - HELPERS;
     assert_eq!(
         rules, 44,
-        "the kernel holds {} rules; the three lists say 17 arithmetic + 14 logic + 1 numeral = \
-         40. Add the new rule to the list it belongs to and raise these numbers in the same \
+        "the kernel holds {} rules; the three lists say 23 arithmetic + 20 logic + 1 numeral = \
+         44. Add the new rule to the list it belongs to and raise these numbers in the same \
          commit, or take it back out.",
         rules
     );
