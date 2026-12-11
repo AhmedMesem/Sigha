@@ -85,7 +85,7 @@ fn a_right_elimination_of_something_that_is_not_a_conjunction_is_refused() {
 /// the count cannot move quietly.
 #[test]
 fn the_trusted_base_grew_by_the_three_and_rules() {
-    assert_eq!(peano::TRUSTED.len(), 29);
+    assert_eq!(peano::TRUSTED.len(), 30);
     for rule in ["and_intro:", "and_elim_left:", "and_elim_right:"] {
         assert!(
             peano::TRUSTED.iter().any(|r| r.starts_with(rule)),
