@@ -50,7 +50,7 @@ const COLUMNS: [&str; 11] = [
 /// pin: cells may be added, and a cell may change state, but the two counts
 /// below cannot go down without someone changing this line on purpose.
 const FLOOR_CELLS: usize = 66;
-const FLOOR_PROVED: usize = 22;
+const FLOOR_PROVED: usize = 23;
 
 /// The reasons a theorem is not a cell. A reason outside this list is a word
 /// nobody defined, and the row is refused rather than counted.
@@ -229,6 +229,83 @@ fn tests_in(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 
+/// The tree the data was measured on, from the data file's own header.
+fn tree_stamp(path: &Path) -> String {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# tree:") {
+                return rest.trim().trim_end_matches('.').to_string();
+            }
+        }
+    }
+    "an unnamed tree".to_string()
+}
+
+/// The theorem names a `report()` rebuilds: the three `derived()` lists and
+/// `TRUSTED`. A theorem in none of them is rebuilt by nothing.
+fn reported(root: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for file in ["peano.rs", "divmod.rs", "order.rs"] {
+        let Ok(text) = std::fs::read_to_string(root.join(SRC).join(file)) else {
+            continue;
+        };
+        if let Some(i) = text.find("pub fn derived()") {
+            if let Some(j) = text[i..].find("\n}") {
+                let body = &text[i..i + j];
+                let mut rest = body;
+                while let Some(k) = rest.find("(\"") {
+                    let after = &rest[k + 2..];
+                    let name: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                    let len = name.len();
+                    if after[len..].starts_with("\", ") {
+                        out.insert(name);
+                    }
+                    rest = &after[len.max(1)..];
+                }
+            }
+        }
+    }
+    if let Ok(text) = std::fs::read_to_string(root.join(SRC).join("peano.rs")) {
+        if let Some(i) = text.find("pub const TRUSTED") {
+            let body = &text[i..];
+            let mut rest = body;
+            while let Some(k) = rest.find("\"") {
+                let after = &rest[k + 1..];
+                let name: String = after
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let len = name.len();
+                if !name.is_empty() {
+                    out.insert(name);
+                }
+                rest = &after[len.max(1)..];
+            }
+        }
+    }
+    out
+}
+
+/// Every test file's text, joined: a name is "called" when some test writes it
+/// as a call. This is the count the page reports, and it is a scan, not a
+/// judgement - a test that calls a theorem is not a test that asserts it.
+fn tests_text(root: &Path) -> String {
+    let mut out = String::new();
+    if let Ok(rd) = std::fs::read_dir(root.join(TESTS)) {
+        let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        files.sort();
+        for path in files {
+            if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                if let Ok(t) = std::fs::read_to_string(&path) {
+                    out.push_str(&t);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The line `pub fn NAME` starts on, if the file has that function.
 fn theorem_line(src: &str, name: &str) -> Option<usize> {
     let needle = format!("pub fn {name}");
@@ -292,6 +369,23 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
     out
 }
 
+/// The two numbers the page reports about what the matrix cannot see: how many
+/// of its theorem names no test calls, and how many no `report()` rebuilds.
+fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize) {
+    let tree = tree_stamp(&root.join(CELLS));
+    let text = tests_text(root);
+    let reported = reported(root);
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    for c in cells.iter().filter(|c| c.state == "proved") {
+        for n in evidence_theorems(&c.evidence) {
+            names.insert(n);
+        }
+    }
+    let not_called = names.iter().filter(|n| !text.contains(&format!("{n}("))).count();
+    let not_reported = names.iter().filter(|n| !reported.contains(*n)).count();
+    (tree, not_called, not_reported)
+}
+
 pub fn run(args: &[String]) -> i32 {
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut write = false;
@@ -342,7 +436,8 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     if write {
-        let page = render(&cells, &unclaimed, &unbound);
+        let (tree, not_called, not_reported) = counts(&root, &cells);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -589,7 +684,8 @@ pub fn run(args: &[String]) -> i32 {
     // The page is what the data produces, or it is a page that stopped being
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
-    let rendered = render(&cells, &unclaimed, &unbound);
+    let (tree, not_called, not_reported) = counts(&root, &cells);
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -649,7 +745,14 @@ fn mark(state: &str) -> &'static str {
 /// The page, from the two data files and nothing else. `--write` writes this
 /// and `--check` compares it: a page that is not what the data produces is a
 /// page that stopped being generated.
-fn render(cells: &[Cell], unclaimed: &[(String, String, String)], unbound: &[(String, String)]) -> String {
+fn render(
+    cells: &[Cell],
+    unclaimed: &[(String, String, String)],
+    unbound: &[(String, String)],
+    tree: &str,
+    not_called: usize,
+    not_reported: usize,
+) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
         if !rows.contains(&c.row.as_str()) {
@@ -873,12 +976,14 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)], unbound: &[(St
     out.push("## What this page does not say".into());
     out.push(String::new());
     out.push(format!(
-        "- It does not say a proved cell is checked. Measured on `2f6071c`: 16 of the {}",
+        "- It does not say a proved cell is checked. Measured on `{tree}`: {not_called} of the {}",
         names.len()
     ));
-    out.push("  theorem names above are called by no test in `crates/burhan/tests/`, and 8 of them".into());
-    out.push("  appear in no `report()`. Those two counts are read from the tree, not from this file,".into());
-    out.push("  so they are the first thing to go stale.".into());
+    out.push(format!(
+        "  theorem names above are called by no test in `crates/burhan/tests/`, and {not_reported} of"
+    ));
+    out.push("  them are rebuilt by no `report()`. Both counts are read from the tree on every run,".into());
+    out.push("  so they cannot go stale in this file.".into());
     out.push("- It does not say the program uses any of this: no crate depends on `burhan`, and no".into());
     out.push("  non-test code calls it. What connects a proof to a number in the program is a test".into());
     out.push("  that reads the constant, and those live beside the constant.".into());

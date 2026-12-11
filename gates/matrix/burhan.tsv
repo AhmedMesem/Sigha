@@ -12,7 +12,7 @@
 #       3 (nothing uses it yet). '-' for a cell that is not unwritten.
 # note: why, in one line. '-' when there is nothing to say.
 #
-# tree: 2f6071c, 11 December 2026.
+# tree: 907f1d9 (11 December 2026).
 add	commutative	proved	theorem add_comm peano.rs:248	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-
 add	distributive-left	undefined	-	-	-
@@ -20,7 +20,7 @@ add	distributive-right	undefined	-	-	-
 add	identity	proved	theorem add_zero peano.rs:207	-	-
 add	cancellation	proved	theorem add_cancel peano.rs:437; test crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	-	-
 add	monotone	proved	theorem add_le_right order.rs:54; theorem add_le_left divmod.rs:24	-	-
-add	total	unwritten	-	3	every two naturals are comparable, which is le_total
+add	total	undefined	-	-	comparability is a property of <=, not of +; it is `le/total`
 add	distinct	unwritten	-	3	a + 1 is not a
 add	injective	proved	theorem add_cancel peano.rs:437	-	-
 add	transport	proved	theorem add_congr kernel.rs:211	-	-
@@ -31,7 +31,7 @@ mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c; mul_distrib_ri
 mul	identity	proved	theorem mul_one divmod.rs:126; theorem mul_zero peano.rs:291	-	-
 mul	cancellation	unwritten	-	2	a * c = b * c |- a = b needs a total order on the multiplier
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:138	-	-
-mul	total	unwritten	-	3	no consumer
+mul	total	undefined	-	-	comparability is a property of <=, not of *; it is `le/total`
 mul	distinct	unwritten	-	3	no consumer
 mul	injective	unwritten	-	3	follows from cancellation, which is also unwritten
 mul	transport	proved	theorem mul_congr kernel.rs:218	-	-
@@ -42,7 +42,7 @@ le	distributive-right	undefined	-	-	-
 le	identity	proved	theorem le_refl order.rs:19; theorem zero_le order.rs:25	-	-
 le	cancellation	unwritten	-	3	a + c <= b + c |- a <= b, the reverse of add_le_right; add_cancel is in the tree
 le	monotone	proved	theorem le_trans order.rs:104	-	-
-le	total	unwritten	-	1	le_total is on lane #107, not in this tree
+le	total	proved	theorem le_total total.rs:119; test crates/burhan/tests/total.rs::every_two_naturals_are_comparable	-	-
 le	distinct	unwritten	-	1	le_antisym is on lane #112, not in this tree
 le	injective	undefined	-	-	-
 le	transport	proved	theorem le_congr_left order.rs:89; theorem le_congr_right order.rs:78	-	-

@@ -7,18 +7,18 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **22 proved, 25 unwritten, 19 undefined, 0 refuted**.
+66 cells: **23 proved, 22 unwritten, 21 undefined, 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
 kernel rules, so a wrong rule makes all of them wrong at once and this page cannot
 see it.
 
-Read the unwritten column before the proved one. A matrix with 25 of its 66 cells
-empty is a work list, not a certificate. And 66 of the crate's theorems are not cells
+Read the unwritten column before the proved one. A matrix with 22 of its 66 cells
+empty is a work list, not a certificate. And 68 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 112 tests are in `crates/burhan/tests`, 102 of them are not
+The tests are the third file. 122 tests are in `crates/burhan/tests`, 111 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -29,14 +29,14 @@ refused.
 
 | row | commutative | associative | distributive-left | distributive-right | identity | cancellation | monotone | total | distinct | injective | transport |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **add** | ✓ | ✓ | · | · | ✓ | ✓ | ✓ | — | — | ✓ | ✓ |
-| **mul** | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | ✓ |
-| **le** | — | · | · | · | ✓ | — | ✓ | — | — | · | ✓ |
+| **add** | ✓ | ✓ | · | · | ✓ | ✓ | ✓ | · | — | ✓ | ✓ |
+| **mul** | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | · | — | — | ✓ |
+| **le** | — | · | · | · | ✓ | — | ✓ | ✓ | — | · | ✓ |
 | **divmod** | · | · | · | · | — | · | ✓ | — | ✓ | · | — |
 | **pow** | — | — | · | · | — | · | — | — | · | ✓ | ✓ |
 | **z** | — | — | · | · | ✓ | — | · | — | — | — | ✓ |
 
-## The 22 proved cells and the theorem behind each
+## The 23 proved cells and the theorem behind each
 
 | cell | theorem | in | note |
 | --- | --- | --- | --- |
@@ -55,6 +55,7 @@ refused.
 | `mul/transport` | `mul_congr` | `kernel.rs:218` | - |
 | `le/identity` | `le_refl`, `zero_le` | `order.rs:19, order.rs:25` | - |
 | `le/monotone` | `le_trans` | `order.rs:104` | - |
+| `le/total` | `le_total` | `total.rs:119` | - |
 | `le/transport` | `le_congr_left`, `le_congr_right` | `order.rs:89, order.rs:78` | - |
 | `divmod/monotone` | `remainder_le_divisor`, `quotient_le_dividend` | `divmod.rs:38, divmod.rs:46` | two monotonicities: the remainder against the divisor, the quotient against the dividend |
 | `divmod/distinct` | `remainder_under_two` | `divmod.rs:55` | the divisor is the literal 2; there is no lemma for a general divisor |
@@ -63,7 +64,7 @@ refused.
 | `z/identity` | `z_refl` | `z.rs:29` | - |
 | `z/transport` | `z_trans`, `z_sym` | `z.rs:74, z.rs:35` | - |
 
-## The 25 unwritten cells, by risk
+## The 22 unwritten cells, by risk
 
 The risk column is a judgement, one line of reason each, and it is the only ordering
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
@@ -71,7 +72,6 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 
 | risk | cell | what it would take |
 | --- | --- | --- |
-| 1 | `le/total` | le_total is on lane #107, not in this tree |
 | 1 | `le/distinct` | le_antisym is on lane #112, not in this tree |
 | 1 | `divmod/total` | divmod_intro, divmod_eq and divmod_lt take the quotient and the remainder as premises; nothing proves one exists |
 | 1 | `divmod/transport` | no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists |
@@ -82,9 +82,7 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 | 2 | `pow/associative` | pow_add is not in this tree: pow.rs has pow_unique and pow_at |
 | 2 | `z/commutative` | z_trans composes two integer equalities; addition itself has no commutativity here |
 | 2 | `z/associative` | same: the integer lane has congruence and transitivity, not the arithmetic |
-| 3 | `add/total` | every two naturals are comparable, which is le_total |
 | 3 | `add/distinct` | a + 1 is not a |
-| 3 | `mul/total` | no consumer |
 | 3 | `mul/distinct` | no consumer |
 | 3 | `mul/injective` | follows from cancellation, which is also unwritten |
 | 3 | `le/cancellation` | a + c <= b + c |- a <= b, the reverse of add_le_right; add_cancel is in the tree |
@@ -97,7 +95,7 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
-## The 66 theorems that are not cells
+## The 68 theorems that are not cells
 
 Every `pub fn` in `crates/burhan/src` that returns a theorem is either a cell above
 or a row in `gates/matrix/unclaimed.tsv`, and `cargo xtask matrix --check` refuses a
@@ -109,16 +107,18 @@ gives:
 | rule | 35 | a trusted rule or the function behind one: pinned by `tests/trusted_lists.rs`, and a rule is not a property of an operation |
 | structural | 9 | a rule about the shape of a proof, not about an operation |
 | instance | 12 | a numeral instance of a theorem that does have a cell |
-| applied | 10 | a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet |
+| applied | 11 | a claim about a number the program uses: it belongs in an applied matrix, which does not exist yet |
+| pending | 1 | a theorem that should have a cell and does not |
 
 - **rule** (35): `and_elim_left`, `and_elim_right`, `and_intro`, `ceil_down`, `ceil_intro`, `ceil_up`, `divmod_eq`, `divmod_intro`, `divmod_lt`, `eval_lit`, `exists_elim`, `exists_intro`, `false_elim`, `imp_elim`, `imp_intro`, `le_elim`, `le_intro`, `lit_ne`, `or_elim`, `or_intro_left`, `or_intro_right`, `pow_succ`, `pow_succ_inv`, `pow_zero`, `pow_zero_inv`, `succ_add_ax`, `succ_congr`, `succ_inj`, `succ_lit`, `succ_mul_ax`, `succ_ne_zero`, `z_elim`, `z_intro`, `zero_add_ax`, `zero_mul_ax`
 - **structural** (9): `all_elim`, `all_intro`, `assume`, `induction`, `not_elim`, `not_intro`, `refl`, `sym`, `trans`
 - **instance** (12): `add4_at`, `add_assoc_at`, `add_cancel_at`, `add_comm_at`, `add_succ_at`, `add_zero_at`, `distrib_at`, `mul_assoc_at`, `mul_comm_at`, `mul_succ_at`, `mul_zero_at`, `pow_at`
-- **applied** (10): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `remainder_le_one`, `z_add_congr`
+- **applied** (11): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `prove_field_is_exact_from`, `remainder_le_one`, `z_add_congr`
+- **pending** (1): `zero_or_succ_all`
 
-## The 102 tests that are not evidence for a cell
+## The 111 tests that are not evidence for a cell
 
-A cell's evidence can name a test, and 5 cells do, over 10 tests.
+A cell's evidence can name a test, and 6 cells do, over 11 tests.
 The rest of the suite covers
 rules, the kernel's own machinery, or the certificate about a program constant, and
 `cargo xtask matrix --check` refuses a test that is neither bound nor listed here:
@@ -127,9 +127,10 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 | --- | --- | --- |
 | rule | 74 | the test exercises a trusted rule or pins the trusted base, and a rule is not a cell |
 | structural | 2 | the test exercises the definition of negation, which is a rule about shape |
-| kernel | 13 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
-| applied | 10 | the test exercises a certificate about a number the program uses |
+| kernel | 14 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
+| applied | 17 | the test exercises a certificate about a number the program uses |
 | incidental | 3 | the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about |
+| pending | 1 | a test that should be evidence for a cell and is not |
 
 ## What the four states mean
 
@@ -143,10 +144,10 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `2f6071c`: 16 of the 28
-  theorem names above are called by no test in `crates/burhan/tests/`, and 8 of them
-  appear in no `report()`. Those two counts are read from the tree, not from this file,
-  so they are the first thing to go stale.
+- It does not say a proved cell is checked. Measured on `907f1d9 (11 December 2026)`: 16 of the 29
+  theorem names above are called by no test in `crates/burhan/tests/`, and 9 of
+  them are rebuilt by no `report()`. Both counts are read from the tree on every run,
+  so they cannot go stale in this file.
 - It does not say the program uses any of this: no crate depends on `burhan`, and no
   non-test code calls it. What connects a proof to a number in the program is a test
   that reads the constant, and those live beside the constant.
