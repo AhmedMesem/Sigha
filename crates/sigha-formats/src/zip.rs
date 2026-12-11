@@ -61,6 +61,7 @@ fn slice_at(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
 }
 
 use sigha_base::buf::{le16_at as u16_at, le32_at as u32_at, le64_at as u64_at};
+use sigha_base::size::Size32;
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -431,8 +432,8 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
             out.extend_from_slice(&8u16.to_le_bytes());
             out.extend_from_slice(time_date);
             out.extend_from_slice(&crc.to_le_bytes());
-            out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            out.extend_from_slice(&Size32::try_from(compressed.len())?.to_le_bytes());
+            out.extend_from_slice(&Size32::try_from(content.len())?.to_le_bytes());
             out.extend_from_slice(&(name.len() as u16).to_le_bytes());
             out.extend_from_slice(&(extra.len() as u16).to_le_bytes());
             out.extend_from_slice(name);
@@ -454,9 +455,9 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
         record.get_mut(8..10).ok_or("a directory record is damaged")?.copy_from_slice(&flags.to_le_bytes());
         record.get_mut(10..12).ok_or("a directory record is damaged")?.copy_from_slice(&method.to_le_bytes());
         record.get_mut(16..20).ok_or("a directory record is damaged")?.copy_from_slice(&crc.to_le_bytes());
-        record.get_mut(20..24).ok_or("a directory record is damaged")?.copy_from_slice(&(*compressed as u32).to_le_bytes());
-        record.get_mut(24..28).ok_or("a directory record is damaged")?.copy_from_slice(&(*size as u32).to_le_bytes());
-        record.get_mut(42..46).ok_or("a directory record is damaged")?.copy_from_slice(&(*offset as u32).to_le_bytes());
+        record.get_mut(20..24).ok_or("a directory record is damaged")?.copy_from_slice(&Size32::try_from(*compressed)?.to_le_bytes());
+        record.get_mut(24..28).ok_or("a directory record is damaged")?.copy_from_slice(&Size32::try_from(*size)?.to_le_bytes());
+        record.get_mut(42..46).ok_or("a directory record is damaged")?.copy_from_slice(&Size32::try_from(*offset)?.to_le_bytes());
         out.extend_from_slice(&record);
     }
     let cd_size = out.len() - cd_start;
@@ -467,8 +468,8 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(&(placed.len() as u16).to_le_bytes());
     out.extend_from_slice(&(placed.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(cd_size as u32).to_le_bytes());
-    out.extend_from_slice(&(cd_start as u32).to_le_bytes());
+    out.extend_from_slice(&Size32::try_from(cd_size)?.to_le_bytes());
+    out.extend_from_slice(&Size32::try_from(cd_start)?.to_le_bytes());
     out.extend_from_slice(&(comment.len() as u16).to_le_bytes());
     out.extend_from_slice(comment);
     Ok(out)
