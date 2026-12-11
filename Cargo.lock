@@ -6,7 +6,6 @@ version = 4
 name = "burhan"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
  "sigha-limits",
 ]
 
