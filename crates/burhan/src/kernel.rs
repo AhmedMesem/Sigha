@@ -41,6 +41,15 @@ pub enum Prop {
     /// the least multiple of `k` that covers `a`, written as two inequalities.
     /// `u` and `d` are the witnesses the two inequalities carry.
     Ceil(Expr, Expr, Expr, Expr, Expr, Expr),
+    /// `ZEq(a, b, c, d)` is `a + d = c + b`: the integer `a - b` is the integer
+    /// `c - d`.
+    ///
+    /// The equation is the whole meaning, and `z_intro`/`z_elim` are its two
+    /// directions, so this says nothing about integers that the naturals do not
+    /// already prove. The pair is display: a theorem about two pairs states the
+    /// equation between naturals that makes them the same integer, and `z_elim`
+    /// hands that equation back.
+    ZEq(Expr, Expr, Expr, Expr),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -235,6 +244,28 @@ pub fn divmod_lt(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `a + d = c + b  |-  ZEq(a, b, c, d)`: the integer `a - b` is `c - d`.
+pub fn z_intro(a: &Expr, b: &Expr, c: &Expr, d: &Expr, proof: &Thm) -> Result<Thm, Error> {
+    let want = Prop::Eq(a.clone() + d.clone(), c.clone() + b.clone());
+    if *proof.concl() != want {
+        return Err(Error::Mismatch("z_intro: the proof is not a + d = c + b"));
+    }
+    Ok(mk(
+        proof.hyps().to_vec(),
+        Prop::ZEq(a.clone(), b.clone(), c.clone(), d.clone()),
+    ))
+}
+
+/// `ZEq(a, b, c, d)  |-  a + d = c + b`: the equation behind the integer equality.
+pub fn z_elim(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::ZEq(a, b, c, d) => {
+            Ok(mk(t.hyps.clone(), Prop::Eq(a.clone() + d.clone(), c.clone() + b.clone())))
+        }
+        _ => Err(Error::Shape("z_elim needs an equality of two integers")),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -313,6 +344,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         }
         Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| mentions_expr(e, name)),
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| mentions_expr(v, name)),
+        Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| mentions_expr(e, name)),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -368,6 +400,12 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             subst_expr(c, name, with),
             subst_expr(e, name, with),
             subst_expr(u, name, with),
+            subst_expr(d, name, with),
+        )),
+        Prop::ZEq(a, b, c, d) => Ok(Prop::ZEq(
+            subst_expr(a, name, with),
+            subst_expr(b, name, with),
+            subst_expr(c, name, with),
             subst_expr(d, name, with),
         )),
         Prop::All(x, body) => {

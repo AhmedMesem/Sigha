@@ -31,6 +31,8 @@ pub const TRUSTED: &[&str] = &[
     "ceil_intro:   a <= c*k, c*k <= a + e, e + 1 = k  |-  Ceil(a, k, c, e)",
     "ceil_up:      Ceil(a, k, c, e)  |-  a <= c*k",
     "ceil_down:    Ceil(a, k, c, e)  |-  c*k <= a + e",
+    "z_intro:      a + d = c + b  |-  ZEq(a, b, c, d)   (the integer a - b is c - d: the equation is the meaning)",
+    "z_elim:       ZEq(a, b, c, d)  |-  a + d = c + b",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
@@ -77,6 +79,26 @@ pub fn add_assoc_at(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
     let t = all_elim(&add_assoc_all()?, x)?;
     let t = all_elim(&t, y)?;
     all_elim(&t, z)
+}
+
+/// `(a + b) + (c + d) = (a + c) + (b + d)` for any four terms: the two sums of
+/// two sums can be interchanged.
+///
+/// The integer sum needs this and nothing else: `(a - b) + (c - d)` is
+/// `(a + c) - (b + d)` by definition of the pair, and the proof that the pair
+/// sum respects the equivalence is this lemma applied to the two equations.
+pub fn add4_at(a: &Expr, b: &Expr, c: &Expr, d: &Expr) -> Result<Thm, Error> {
+    let cd = c.clone() + d.clone();
+    let cb = c.clone() + b.clone();
+    let ac = a.clone() + c.clone();
+    chain(&[
+        add_assoc_at(a, b, &cd)?,                                  // (a+b)+(c+d) = a+(b+(c+d))
+        add_congr(&refl(a), &sym(&add_assoc_at(b, c, d)?)?)?,     //             = a+((b+c)+d)
+        add_congr(&refl(a), &add_congr(&add_comm_at(b, c)?, &refl(d))?)?, // = a+((c+b)+d)
+        sym(&add_assoc_at(a, &cb, d)?)?,                           //             = (a+(c+b))+d
+        add_congr(&sym(&add_assoc_at(a, c, b)?)?, &refl(d))?,      //             = ((a+c)+b)+d
+        add_assoc_at(&ac, b, d)?,                                  //             = (a+c)+(b+d)
+    ])
 }
 
 /// `forall __x. forall __y. __x + S(__y) = S(__x + __y)`.
@@ -328,6 +350,7 @@ pub fn show(p: &Prop) -> String {
             se(a), se(q), se(k), se(r), se(r), se(w), se(k)
         ),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
+        Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }
 }
 /// A term as one line of text. The chain reader prints with this too, so a
