@@ -535,27 +535,16 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                 let scan_start = end;
                 let next = if progressive {
                     decode_progressive_scan(
-                        data,
-                        scan_start,
+                        Entropy { data, start: scan_start, dc: &dc_tables, ac: &ac_tables, restart_interval },
+                        Refine { ss, se, ah, al },
                         &scan,
                         &mut comps,
-                        &dc_tables,
-                        &ac_tables,
-                        ss,
-                        se,
-                        ah,
-                        al,
-                        restart_interval,
                     )?
                 } else {
                     decode_baseline_scan(
-                        data,
-                        scan_start,
+                        Entropy { data, start: scan_start, dc: &dc_tables, ac: &ac_tables, restart_interval },
                         &scan,
                         &mut comps,
-                        &dc_tables,
-                        &ac_tables,
-                        restart_interval,
                     )?
                 };
                 pos = next;
@@ -601,16 +590,53 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
     assemble(&planes, &comps, width, height, hmax, vmax, adobe_transform)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn decode_baseline_scan(
-    data: &[u8],
+/// The entropy-coded scan every MCU of a scan is read from: the bytes, where the
+/// scan starts, the tables it decodes through, and how often it restarts. These
+/// five were positional parameters of both scan decoders and are one thing.
+struct Entropy<'a> {
+    data: &'a [u8],
     start: usize,
+    dc: &'a [Option<Huff>],
+    ac: &'a [Option<Huff>],
+    restart_interval: usize,
+}
+
+/// The band a progressive scan refines and how far the previous scan got: the
+/// four numbers a refinement carries, which the sequential scan does not have.
+struct Refine {
+    ss: usize,
+    se: usize,
+    ah: u8,
+    al: u8,
+}
+
+/// A plane being upsampled: its samples, the stride they are laid out at, and
+/// the width and height that are actually written. The stride and the width
+/// differ whenever the plane is cropped, which is the pair this used to take as
+/// two positional parameters.
+struct Plane<'a> {
+    p: &'a [u8],
+    stride: usize,
+    w: usize,
+    h: usize,
+}
+
+/// How a component is sampled against the frame: its own factors and the
+/// frame's maximum. The ratio of the two is the upsampling, so a wrong one here
+/// stretches the chroma across the picture.
+struct Sampling {
+    h: usize,
+    v: usize,
+    hmax: usize,
+    vmax: usize,
+}
+
+fn decode_baseline_scan(
+    entropy: Entropy<'_>,
     scan: &[usize],
     comps: &mut [Component],
-    dc: &[Option<Huff>],
-    ac: &[Option<Huff>],
-    restart_interval: usize,
 ) -> Res<usize> {
+    let Entropy { data, start, dc, ac, restart_interval } = entropy;
     let mut bits = Bits::new(data, start);
     
     let (mcu_cols, mcu_rows) = if scan.len() == 1 {
@@ -729,20 +755,14 @@ fn decode_block<F: FnMut(usize, i16)>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn decode_progressive_scan(
-    data: &[u8],
-    start: usize,
+    entropy: Entropy<'_>,
+    refine: Refine,
     scan: &[usize],
     comps: &mut [Component],
-    dc: &[Option<Huff>],
-    ac: &[Option<Huff>],
-    ss: usize,
-    se: usize,
-    ah: u8,
-    al: u8,
-    restart_interval: usize,
 ) -> Res<usize> {
+    let Entropy { data, start, dc, ac, restart_interval } = entropy;
+    let Refine { ss, se, ah, al } = refine;
     let mut bits = Bits::new(data, start);
     let (mcu_cols, mcu_rows) = if scan.len() == 1 {
         let c = &comps[scan[0]];
@@ -963,7 +983,11 @@ fn assemble(
     for (i, c) in comps.iter().enumerate() {
         let cw = (width * c.h).div_ceil(hmax);
         let ch = (height * c.v).div_ceil(vmax);
-        rows.push(upsample_rows(&planes[i], c.width, cw, ch, width, c.h, c.v, hmax, vmax, height));
+        rows.push(upsample_rows(
+            Plane { p: &planes[i], stride: c.width, w: cw, h: ch },
+            (width, height),
+            Sampling { h: c.h, v: c.v, hmax, vmax },
+        ));
     }
     for y in 0..height {
         for x in 0..width {
@@ -997,7 +1021,11 @@ fn assemble_cmyk(
     for (i, c) in comps.iter().enumerate() {
         let cw = (width * c.h).div_ceil(hmax);
         let ch = (height * c.v).div_ceil(vmax);
-        rows.push(upsample_rows(&planes[i], c.width, cw, ch, width, c.h, c.v, hmax, vmax, height));
+        rows.push(upsample_rows(
+            Plane { p: &planes[i], stride: c.width, w: cw, h: ch },
+            (width, height),
+            Sampling { h: c.h, v: c.v, hmax, vmax },
+        ));
     }
     let ycck = adobe_transform == Some(2);
     
@@ -1026,20 +1054,10 @@ fn assemble_cmyk(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
-fn upsample_rows(
-    plane: &[u8],
-    plane_width: usize,
-    plane_w: usize,
-    plane_h: usize,
-    out_width: usize,
-    h: usize,
-    v: usize,
-    hmax: usize,
-    vmax: usize,
-    out_height: usize,
-) -> Vec<u8> {
+fn upsample_rows(plane: Plane<'_>, out: (usize, usize), sampling: Sampling) -> Vec<u8> {
+    let Plane { p: plane, stride: plane_width, w: plane_w, h: plane_h } = plane;
+    let (out_width, out_height) = out;
+    let Sampling { h, v, hmax, vmax } = sampling;
     let hx = hmax / h;
     let vx = vmax / v;
     
@@ -1294,7 +1312,7 @@ fn idct_ref_impl(block: &mut [i32; 64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::upsample_rows;
+    use super::{upsample_rows, Plane, Sampling};
 
     /// A chroma plane four times narrower than the picture, which is what a
     /// 4:1:1 file carries: every column of the picture takes the sample it
@@ -1303,7 +1321,11 @@ mod tests {
     #[test]
     fn a_chroma_plane_four_times_narrower_than_the_picture_repeats_each_sample_four_wide() {
         let plane: Vec<u8> = vec![10, 60, 110, 160];
-        let out = upsample_rows(&plane, 4, 4, 1, 16, 1, 1, 4, 1, 1);
+        let out = upsample_rows(
+            Plane { p: &plane, stride: 4, w: 4, h: 1 },
+            (16, 1),
+            Sampling { h: 1, v: 1, hmax: 4, vmax: 1 },
+        );
         let want: Vec<u8> = vec![
             10, 10, 10, 10, 60, 60, 60, 60, 110, 110, 110, 110, 160, 160, 160, 160,
         ];
