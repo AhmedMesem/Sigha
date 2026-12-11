@@ -2055,6 +2055,14 @@ mod xlsx_roundtrip_tests;
 
 #[cfg(test)]
 mod pdf_render_loss_tests;
+
+// `#[cfg(test)]` like every module around it. Without it the module is compiled
+// into the library on every build, its three `#[test]` functions are not, and the
+// two helpers they share - `squeezed_doc` and `render_text` - have no caller: the
+// warnings gate counted 2 against a pin of 0, and both were these. The tests did
+// run in a test build; what was missing was the attribute that says this file is
+// a test file.
+#[cfg(test)]
 mod pdf_table_tests;
 
 #[cfg(test)]
