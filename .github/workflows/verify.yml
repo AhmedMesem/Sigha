@@ -47,15 +47,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # The commit that will land, not the merge ref. On a pull_request event
-          # checkout defaults to refs/pull/N/merge, a synthetic commit GitHub
-          # authors, and the gate's step 8 reads the commits ahead of main: that
-          # merge commit carries no trailers, so step 8 failed on PR #3 with
-          # "797e319 has no Checked-by: and no Lane:" while the three commits under
-          # it each named their checker and their lane. A verdict should be about
-          # the commit that lands, and a tree nobody gated locally should not be
-          # the one CI measures.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The default ref, which on a pull_request event is refs/pull/N/merge:
+          # GitHub's merge of the pull request into main, which is the tree that
+          # will land. It was `github.event.pull_request.head.sha` and that was
+          # wrong in a way nothing could see: the head is the branch's own commit
+          # on the base it was written on, so two pull requests could each be green
+          # on their head and red together on main. Measured on 11 December:
+          # d81618f (#40) is the commit that stopped crates/burhan compiling -
+          # `cargo build -p burhan` reports 7 errors there and 0 on 7d61434, the
+          # commit before it - and #40's own diff is three files, none of them
+          # machine.rs. The break was semantic: main had `assume -> Result<Thm,
+          # Error>` and the branch was written against `assume -> Thm`, so the
+          # rebase had no textual conflict and the gate said green about a tree
+          # that was not the one being shipped.
+          #
+          # `git-identity --trailers` reads the commits ahead of main, and the
+          # merge commit carries no trailers (PR #3: "797e319 has no Checked-by:
+          # and no Lane:" while the three commits under it each named theirs). It
+          # is given the pull request's head as the end of its range for that
+          # reason: the tree is the merge result, the commits judged are the ones
+          # that will land.
 
       - name: toolchain
         run: |
@@ -119,6 +130,17 @@ jobs:
       # it read was empty, which on a push to main is the honest state (there is
       # nothing ahead of main), so that code is allowed and prints what it verified.
       - name: the checks
+        # The range the trailer check reads: the tree this job measures is the merge
+        # result, and the commits it judges are the ones that will land. On a pull
+        # request that is the pull request's own commits, because the merge commit
+        # GitHub authors carries no trailers. On a push it is the commits the push
+        # brought, not `HEAD` alone: `origin/main..HEAD` on a push to main is empty,
+        # and an empty range verified nothing while the step allowed exit 3 and
+        # printed a line - the hole #135 closes. There is no allowed exit code here:
+        # a range with no commits in it is a failure now, and a range built from the
+        # push itself has no empty case to allow.
+        env:
+          TRAILERS_RANGE: ${{ github.event_name == 'pull_request' && format('origin/main..{0}', github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
         run: |
           set -euo pipefail
           cargo xtask laws --check
@@ -128,7 +150,7 @@ jobs:
           cargo xtask harness-checks
           cargo xtask warnings
           cargo xtask memory-graph --check
-          cargo xtask git-identity --trailers || [ $? -eq 3 ]
+          cargo xtask git-identity --trailers --range "${TRAILERS_RANGE}"
 
       - name: the capture settles, across two processes
         run: |
