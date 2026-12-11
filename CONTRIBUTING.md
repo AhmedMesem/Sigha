@@ -126,9 +126,9 @@ Checked-by: formats lane (cargo xtask laws --check, green on tree 0efbae6)
 ```
 
 The trailer is the mechanism, not the prose: a sentence in the body is a claim
-nobody can grep. Every commit is authored as the same identity
-(`.github/COMMIT-IDENTITY.md`), so the trailer records a claim rather than proving
-one. What makes it worth having is that a false trailer is checkable against the
+nobody can grep. Every commit is authored as the same identity, the owner's
+(`.github/COMMIT-IDENTITY.md`), so the author line no longer distinguishes lanes and
+the trailer is the only record of which one did the work. What makes it worth having is that a false trailer is checkable against the
 named lane's own log. It applies from the next patch and is not retrofitted
 across history.
 
@@ -166,7 +166,8 @@ Lane: formats
   finding out at the rebase.
 
 Every commit is authored as the same identity (`.github/COMMIT-IDENTITY.md`), so
-the trailer records a claim rather than proving one. What makes it checkable is
+the author line cannot tell two lanes apart and the trailer is the only record of which
+one touched a path. What makes it checkable is
 the order file: a `Lane:` that is not a lane in `.github/LANES.md`, or a path
 that belongs to a different lane there, is visible in one read. It applies from
 the next patch and is not retrofitted across history.
