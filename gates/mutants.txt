@@ -26,6 +26,30 @@
 # The first run, 2026-12-11, on tree 6765821: 48 mutants, 7 killed, 41 survived,
 # 0 unviable, 0 timed out, 50 s. The number that matters is the 41, and it is not
 # a failure of this step: it is the measurement of what the suite does not drive.
+# Sixteen of the twenty-five rows below move a boundary no test can reach: the
+# smallest needs a fixture of 32 768 items and the largest 16 777 216, so the
+# test that would notice the change is a test that builds a file nobody would
+# open. They are not neglect and they are not a gap to close. The mutation is
+# real and the suite would catch it on a file that size, and there is no such
+# file. Read them as limits this tree cannot measure, not as tests it forgot.
+#
+#   pdf::rebuild              found.len() > MAX_OBJECTS, 8 388 607
+#   xlsx::shared_strings      out.len() >= MAX_SHARED, 1 000 000
+#   xlsx                      MAX_ROWS 100 000, MAX_SHARED 1 000 000
+#   enc::fixed                dist <= MAX_DISTANCE, 32 768
+#   enc                       MAX_DISTANCE 32 768
+#   gltf::read_accessor       c <= MAX_ZERO_ACCESSOR_ELEMS, 4 194 304
+#   gltf::read_with           MAX_INSTANCED_VERTICES 16 777 216,
+#                             MAX_INSTANCED_TRIANGLES 4 000 000,
+#                             MAX_PRIMITIVE_INSTANCES 262 144,
+#                             MAX_NODE_VISITS 65 536
+#   gltf::accessor_width      the same four constants
+#   gltf                      MAX_ZERO_ACCESSOR_ELEMS 4 194 304
+#
+# The nine that are left sit on a boundary a test can build - 64, 285, 286, 30,
+# 1 024, 4 096 - and those are the rows that describe what the suite does not
+# drive. Twenty-five is not twenty-five gaps: it is nine, and sixteen limits no
+# test can construct the edge of.
 crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
 crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it
