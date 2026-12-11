@@ -197,7 +197,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             // shape of the mistake that put a stale sha in a message on 11
             // December. The commit cannot name its own sha, so the comparison
             // is by tree, which is what the gates actually measured.
-            match gates_trailer(root, &body) {
+            match gates_trailer(&body) {
                 Gates::Missing => lacks.push("Gates:"),
                 Gates::Unreadable(line, why) => {
                     lacks.push("Gates:");
@@ -206,7 +206,7 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
                         short(sha)
                     );
                 }
-                Gates::Tree(sha_in_trailer, named) => {
+                Gates::Named(named) => {
                     // The gate names are read from the list `xtask push` runs,
                     // not from a string typed here: a sixth gate added to that
                     // list must be enforced the day it lands, and a trailer
@@ -222,13 +222,6 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
                         eprintln!(
                             "git-identity: {} cites gates {:?} and not {:?}; the trailer names the gates that ran, and every one of them runs on a push",
                             short(sha), have, missing
-                        );
-                    }
-                    if !same_tree(root, &sha_in_trailer, sha) {
-                        lacks.push("Gates:");
-                        eprintln!(
-                            "git-identity: {} cites `{sha_in_trailer}`, which is not the tree this commit lands",
-                            short(sha)
                         );
                     }
                 }
@@ -272,8 +265,9 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     eprintln!(
         "git-identity: rule 3 wants `Checked-by: <lane> (<command>)` and rule 5 wants \
          `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over, and \
-         `Gates: laws,matrix,fixtures,checks-wired,warnings @ <sha>` names the tree the push was \
-         checked on - `cargo xtask push` writes that line"
+         `Gates: laws,matrix,fixtures,checks-wired,warnings,casts` names the gates the push ran - \
+         `cargo xtask push` writes that line, and it names no sha: a tree written at push time \
+         stops existing when a merge rewrites the commit"
     );
     1
 }
@@ -321,66 +315,35 @@ fn unexpected_paths(root: &Path, sha: &str, body: &str) -> Vec<String> {
 enum Gates {
     /// No `Gates:` line at all.
     Missing,
-    /// A `Gates:` line whose sha could not be read, or whose sha `git` does not
-    /// have. "Cannot check" is not "checked": a shallow clone and a typo look
-    /// the same here, and both are a trailer nobody can rely on.
+    /// A `Gates:` line with nothing readable after it. "Cannot check" is not
+    /// "checked": an empty line and a typo look the same here, and both are a
+    /// trailer nobody can rely on.
     Unreadable(String, String),
-    /// The sha the line cites, which has to name the same tree as the commit,
-    /// and the gate names it lists.
-    Tree(String, String),
+    /// The gate names the line lists. There is no sha: a tree sha written at
+    /// push time stops existing the moment a merge rewrites the commit, and a
+    /// trailer that cites it then fails on the tree it landed on. Measured on
+    /// 11 December: #230 landed through a rebase and `linux-gnu` went red on
+    /// `git has no object`, on a tree the gates had measured.
+    Named(String),
 }
 
-fn gates_trailer(root: &std::path::Path, body: &str) -> Gates {
+fn gates_trailer(body: &str) -> Gates {
     let Some(line) = body.lines().find(|l| l.starts_with("Gates:")) else {
         return Gates::Missing;
     };
-    let Some(sha) = line.rsplit('@').next().map(str::trim).filter(|s| !s.is_empty()) else {
-        return Gates::Unreadable(line.to_string(), "no `@ <sha>`".to_string());
-    };
-    let named = line
-        .trim_start_matches("Gates:")
-        .split('@')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if !sha.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Gates::Unreadable(line.to_string(), format!("`{sha}` is not a sha"));
+    let named = line.trim_start_matches("Gates:").trim();
+    if named.is_empty() {
+        return Gates::Unreadable(line.to_string(), "no gate names".to_string());
     }
-    if tree_of(root, sha).is_none() {
-        return Gates::Unreadable(line.to_string(), format!("git has no object `{sha}`"));
+    if named.contains('@') {
+        return Gates::Unreadable(
+            line.to_string(),
+            "it names a sha, and a sha written at push time stops existing when a merge \
+             rewrites the commit; the line names the gates only"
+                .to_string(),
+        );
     }
-    Gates::Tree(sha.to_string(), named)
-}
-
-fn tree_of(root: &std::path::Path, sha: &str) -> Option<String> {
-    let out = Command::new("git")
-        .args(["rev-parse", "--verify", &format!("{sha}^{{tree}}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn same_tree(root: &std::path::Path, cited: &str, commit: &str) -> bool {
-    // A trailer may name the tree itself instead of a commit. The tree sha is the
-    // content, it survives an amend (which changes only the message, and therefore
-    // the commit sha), and it is the same object on every clone - so a pusher can
-    // cite what the gates measured without needing a commit that stops existing
-    // once the trailer is added. Measured on 11 December: a trailer naming a phrase
-    // instead of a sha turned main red with `git has no object`.
-    if let Some(commit_tree) = tree_of(root, commit)
-        && cited == commit_tree
-    {
-        return true;
-    }
-    match (tree_of(root, cited), tree_of(root, commit)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
+    Gates::Named(named.to_string())
 }
 
 /// The commits that predate the `Gates:` trailer, one full sha per line.

@@ -84,9 +84,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     if gates_only {
-        println!(
-            "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {head}"
-        );
+        println!("Gates: laws,matrix,fixtures,checks-wired,warnings,casts");
         return 0;
     }
 
@@ -117,8 +115,6 @@ pub fn run(args: &[String]) -> i32 {
     if !status.success() {
         return 1;
     }
-    println!(
-        "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {head}"
-    );
+    println!("Gates: laws,matrix,fixtures,checks-wired,warnings,casts");
     0
 }
