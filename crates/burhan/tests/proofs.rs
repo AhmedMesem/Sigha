@@ -569,3 +569,77 @@ fn a_length_with_a_stated_bound_is_written_whole() {
         "the record's length is no longer written as a u16"
     );
 }
+
+/// A nonzero factor cancels: at `2`, `2` and `3` the theorem reads
+/// `2*S(3) = 2*S(3) -> 2 = 2`, and the kernel takes it.
+#[test]
+fn a_nonzero_factor_cancels() {
+    use burhan::kernel::*;
+    let t = burhan::peano::mul_cancel().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "the theorem is unconditional");
+    let at = |x: u128, y: u128, m: u128| -> Result<Thm, Error> {
+        let t = all_elim(&t, &Expr::lit(x))?;
+        let t = all_elim(&t, &Expr::lit(y))?;
+        all_elim(&t, &Expr::lit(m))
+    };
+    let inst = at(2, 2, 3).expect("the conclusion instantiates");
+    let sm = Expr::Succ(Box::new(Expr::lit(3)));
+    assert_eq!(
+        *inst.concl(),
+        Prop::Imp(
+            Box::new(Prop::Eq(Expr::lit(2) * sm.clone(), Expr::lit(2) * sm.clone())),
+            Box::new(Prop::Eq(Expr::lit(2), Expr::lit(2))),
+        ),
+        "a*S(m) = b*S(m) -> a = b"
+    );
+    let same = refl(&(Expr::lit(2) * sm)).expect("refl");
+    let done = imp_elim(&inst, &same).expect("the kernel applies the arrow");
+    assert_eq!(*done.concl(), Prop::Eq(Expr::lit(2), Expr::lit(2)));
+    assert!(done.hyps().is_empty());
+}
+
+/// A nonzero factor tells products apart: `1 = 2` is refused, so
+/// `1*S(0) = 2*S(0)` is refused.
+#[test]
+fn a_nonzero_factor_tells_products_apart() {
+    use burhan::kernel::*;
+    let t = burhan::peano::mul_distinct().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty());
+    let t = all_elim(&t, &Expr::lit(1)).expect("a");
+    let t = all_elim(&t, &Expr::lit(2)).expect("b");
+    let t = all_elim(&t, &Expr::lit(0)).expect("m");
+
+    let one_is_two = Prop::Eq(Expr::lit(1), Expr::lit(2));
+    let refused = {
+        let h = assume(one_is_two.clone()).expect("assume");
+        let f = lit_ne(&h).expect("1 is not 2");
+        imp_intro(&one_is_two, &f).expect("discharge")
+    };
+    let products = imp_elim(&t, &refused).expect("the premise is what the arrow wants");
+    let s0 = Expr::Succ(Box::new(Expr::lit(0)));
+    let h = assume(Prop::Eq(Expr::lit(1) * s0.clone(), Expr::lit(2) * s0.clone()))
+        .expect("assume");
+    let absurd = imp_elim(&products, &h).expect("the products are refused");
+    assert_eq!(*absurd.concl(), Prop::False, "the conclusion is False");
+    assert_eq!(absurd.hyps().len(), 1, "only the assumed product equation is left");
+}
+
+/// The same cancellation on the left factor: `S(1)*2 = S(1)*3 -> 2 = 3`.
+#[test]
+fn a_nonzero_left_factor_cancels() {
+    use burhan::kernel::*;
+    let t = burhan::peano::mul_injective().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty());
+    let t = all_elim(&t, &Expr::lit(2)).expect("a");
+    let t = all_elim(&t, &Expr::lit(3)).expect("b");
+    let t = all_elim(&t, &Expr::lit(1)).expect("m");
+    let s1 = Expr::Succ(Box::new(Expr::lit(1)));
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(
+            Box::new(Prop::Eq(s1.clone() * Expr::lit(2), s1 * Expr::lit(3))),
+            Box::new(Prop::Eq(Expr::lit(2), Expr::lit(3))),
+        ),
+        "S(m)*a = S(m)*b -> a = b"
+    );
+}

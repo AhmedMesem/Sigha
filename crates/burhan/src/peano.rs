@@ -494,6 +494,9 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_assoc", mul_assoc()?),
         ("distrib", distrib()?),
         ("add_cancel", add_cancel()?),
+        ("mul_cancel", mul_cancel()?),
+        ("mul_distinct", mul_distinct()?),
+        ("mul_injective", mul_injective()?),
     ])
 }
 
@@ -575,4 +578,175 @@ pub fn report() -> Result<String, Error> {
         }
     }
     Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// A nonzero factor cancels, and therefore tells products apart.
+
+/// `forall k. forall j. j * S(k) = 0 -> j = 0`.
+///
+/// Induction on `j`. The base is `0 = 0` under the assumption; the step reads
+/// `S(j) * S(k)` as `S(k) + j*S(k)` and then as `S(k + j*S(k))`, which is a
+/// successor and cannot be zero. Nothing about `k` is needed, so `k` is bound
+/// afterwards rather than inducted on.
+fn no_zero_factor_all() -> Result<Thm, Error> {
+    let (k, j) = (Expr::var("k"), Expr::var("j"));
+    let sk = Expr::Succ(Box::new(k.clone()));
+    let zero = Expr::lit(0);
+    let at_zero = Prop::Eq(zero.clone() * sk.clone(), zero.clone());
+    let p = Prop::Imp(
+        Box::new(Prop::Eq(j.clone() * sk.clone(), zero.clone())),
+        Box::new(Prop::Eq(j.clone(), zero.clone())),
+    );
+
+    // `0 * S(k) = 0` gives `0 = 0`, and the assumption rides along in a
+    // conjunction so the arrow has something to discharge.
+    let base = {
+        let h = assume(at_zero.clone())?;
+        let carried = and_elim_right(&and_intro(&h, &refl(&zero)?)?)?;
+        imp_intro(&at_zero, &carried)?
+    };
+
+    let step = {
+        let ih = assume(p.clone())?;
+        let sj = Expr::Succ(Box::new(j.clone()));
+        let sj_sk = Prop::Eq(sj.clone() * sk.clone(), zero.clone());
+        let h = assume(sj_sk.clone())?;
+        let to_sum = succ_mul_ax(&j, &sk)?;
+        let to_succ = succ_add_ax(&k, &(j.clone() * sk.clone()))?;
+        let succ_is_zero = chain(&[sym(&to_succ)?, sym(&to_sum)?, h])?;
+        let absurd = succ_ne_zero(&succ_is_zero)?;
+        let goal = false_elim(&absurd, &Prop::Eq(sj.clone(), zero.clone()))?;
+        // the step cannot use `p` here, but `induction` requires the step to
+        // assume it, so it rides along in a conjunction and is handed back.
+        let carried = and_elim_right(&and_intro(&ih, &goal)?)?;
+        imp_intro(&sj_sk, &carried)?
+    };
+
+    let t = induction("j", &p, &base, &step)?;
+    all_intro("k", &t)
+}
+
+/// `x = y` from `x * S(m) = y * S(m)` and `x + j = y`.
+fn cancel_given_sum(x: &Expr, m: &Expr, eq: &Thm, sum: &Thm) -> Result<Thm, Error> {
+    let j = Expr::var("j");
+    let sm = Expr::Succ(Box::new(m.clone()));
+    let zero = Expr::lit(0);
+    let xm = x.clone() * sm.clone();
+    let jm = j.clone() * sm.clone();
+
+    let congr = mul_congr(sum, &refl(&sm)?)?;
+    let expand = chain(&[
+        mul_comm_at(&(x.clone() + j.clone()), &sm)?,
+        distrib_at(&sm, x, &j)?,
+        add_congr(&mul_comm_at(&sm, x)?, &mul_comm_at(&sm, &j)?)?,
+    ])?;
+    let split = chain(&[eq.clone(), sym(&congr)?, expand])?;
+    let cancels = chain(&[
+        add_comm_at(&jm, &xm)?,
+        sym(&split)?,
+        sym(&zero_add_ax(&xm)?)?,
+    ])?;
+    let jm_is_zero = imp_elim(&add_cancel_at(&jm, &zero, &xm)?, &cancels)?;
+    let j_is_zero = imp_elim(
+        &all_elim(&all_elim(&no_zero_factor_all()?, m)?, &j)?,
+        &jm_is_zero,
+    )?;
+    chain(&[
+        sym(&add_zero_at(x)?)?,
+        add_congr(&refl(x)?, &sym(&j_is_zero)?)?,
+        sum.clone(),
+    ])
+}
+
+/// `forall a b m. a * S(m) = b * S(m) -> a = b`.
+///
+/// `le_total` splits `a` and `b` apart. In the case `a + j = b` the product
+/// `b*S(m)` is `a*S(m) + j*S(m)`, so the equation says `j*S(m) = 0`, and
+/// `no_zero_factor_all` says `j = 0`, which is `a = b`. The other case is the
+/// same argument the other way round.
+pub fn mul_cancel() -> Result<Thm, Error> {
+    let (a, b, m) = (Expr::var("a"), Expr::var("b"), Expr::var("m"));
+    let sm = Expr::Succ(Box::new(m.clone()));
+    let eq = Prop::Eq(a.clone() * sm.clone(), b.clone() * sm.clone());
+    let le = |x: &Expr, y: &Expr| {
+        Prop::Exists(
+            "k".to_string(),
+            Box::new(Prop::Eq(x.clone() + Expr::var("k"), y.clone())),
+        )
+    };
+    let left = le(&a, &b);
+    let right = le(&b, &a);
+
+    let h_m = assume(eq.clone())?;
+
+    let left_branch = {
+        let h_d = assume(left.clone())?;
+        let j = Expr::var("j");
+        let h_j = assume(Prop::Eq(a.clone() + j.clone(), b.clone()))?;
+        let same = cancel_given_sum(&a, &m, &h_m, &h_j)?;
+        let done = exists_elim(&h_d, "j", &same)?;
+        imp_intro(&left, &done)?
+    };
+
+    let right_branch = {
+        let h_d = assume(right.clone())?;
+        let j = Expr::var("j");
+        let h_j = assume(Prop::Eq(b.clone() + j.clone(), a.clone()))?;
+        let same = cancel_given_sum(&b, &m, &sym(&h_m)?, &h_j)?;
+        let flipped = sym(&exists_elim(&h_d, "j", &same)?)?;
+        imp_intro(&right, &flipped)?
+    };
+
+    let split = all_elim(&all_elim(&crate::total::le_total()?, &a)?, &b)?;
+    let t = or_elim(&split, &left_branch, &right_branch)?;
+    let t = imp_intro(&eq, &t)?;
+    let t = all_intro("m", &t)?;
+    let t = all_intro("b", &t)?;
+    all_intro("a", &t)
+}
+
+/// `forall a b m. (a = b -> False) -> (a * S(m) = b * S(m) -> False)`.
+///
+/// A nonzero factor tells products apart: if the products agree, `mul_cancel`
+/// makes the factors agree, and the premise refuses that.
+pub fn mul_distinct() -> Result<Thm, Error> {
+    let (a, b, m) = (Expr::var("a"), Expr::var("b"), Expr::var("m"));
+    let sm = Expr::Succ(Box::new(m.clone()));
+    let ne = Prop::Imp(
+        Box::new(Prop::Eq(a.clone(), b.clone())),
+        Box::new(Prop::False),
+    );
+    let eq = Prop::Eq(a.clone() * sm.clone(), b.clone() * sm.clone());
+
+    let h_ne = assume(ne.clone())?;
+    let h_eq = assume(eq.clone())?;
+    let cancel = all_elim(&all_elim(&all_elim(&mul_cancel()?, &a)?, &b)?, &m)?;
+    let same = imp_elim(&cancel, &h_eq)?;
+    let absurd = imp_elim(&h_ne, &same)?;
+    let t = imp_intro(&eq, &absurd)?;
+    let t = imp_intro(&ne, &t)?;
+    let t = all_intro("m", &t)?;
+    let t = all_intro("b", &t)?;
+    all_intro("a", &t)
+}
+
+/// `forall a b m. S(m) * a = S(m) * b -> a = b`.
+///
+/// The same cancellation on the left factor, which `mul_comm` moves to the
+/// right where `mul_cancel` reads it.
+pub fn mul_injective() -> Result<Thm, Error> {
+    let (a, b, m) = (Expr::var("a"), Expr::var("b"), Expr::var("m"));
+    let sm = Expr::Succ(Box::new(m.clone()));
+    let eq = Prop::Eq(sm.clone() * a.clone(), sm.clone() * b.clone());
+
+    let h = assume(eq.clone())?;
+    let forward = chain(&[h, mul_comm_at(&sm, &b)?])?;
+    let flipped = chain(&[sym(&mul_comm_at(&sm, &a)?)?, forward])?;
+    let cancel = all_elim(&all_elim(&all_elim(&mul_cancel()?, &a)?, &b)?, &m)?;
+    let same = imp_elim(&cancel, &flipped)?;
+    let t = imp_intro(&eq, &same)?;
+    let t = all_intro("m", &t)?;
+    let t = all_intro("b", &t)?;
+    all_intro("a", &t)
 }
