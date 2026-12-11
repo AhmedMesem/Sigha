@@ -25,7 +25,15 @@ concurrency:
   # the two were different refs - `refs/heads/lane/x` and `refs/pull/7/merge` -
   # and every push ran the whole workflow twice. `main` keeps a group of its own.
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # A pull request cancels its own older run: its branch moves often and the last
+  # push is the one that matters. main does not. `cancel-in-progress: true` here
+  # meant every merge cancelled the verify of the merge before it, so a run of ten
+  # merges left one commit verified at the start and nine never verified at all -
+  # measured on 11 December: the last verify to complete on main was 2f6071c at
+  # 16:44Z, and 1a6c419, 395f5a0, 7d61434, d81618f and 907f1d9 were each cancelled
+  # by the next push. The record of whether main was ever good is the one thing the
+  # gate cannot be allowed to throw away.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
