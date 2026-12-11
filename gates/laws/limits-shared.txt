@@ -1,3 +1,5 @@
+# A row here means "no test has shown this is broken", not "this is proven".
+# These are checks on the source, not proofs.
 # One number written at more than one site, all of which must carry it.
 # Row: NAME<TAB>value<TAB>site;site;site. Each site is a file whose `const NAME`
 # must hold the row's number; a site whose value differs turns the gate red.

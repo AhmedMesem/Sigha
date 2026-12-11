@@ -1,3 +1,5 @@
+# A row here means "no test has shown this is broken", not "this is proven".
+# These are checks on the source, not proofs.
 crates/lawha/src/x11.rs:325
 crates/lawha/src/x11.rs:326
 crates/lawha/src/x11.rs:411

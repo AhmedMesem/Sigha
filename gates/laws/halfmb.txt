@@ -1,3 +1,5 @@
+# A row here means "no test has shown this is broken", not "this is proven".
+# These are checks on the source, not proofs.
 # halfmb: a context helper that can look inside the macroblock being parsed is
 # called only after that macroblock's state holds what the helper reads.
 #
