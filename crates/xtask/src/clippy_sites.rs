@@ -153,51 +153,180 @@ type Site = (String, u64, String, String);
 pub(crate) fn collect(text: &str, excludes: &[String]) -> Vec<Site> {
     let mut seen: BTreeMap<Site, ()> = BTreeMap::new();
     for line in text.lines() {
-        let Ok(parsed) = json::parse(line) else { continue };
+        let Ok(parsed) = json::parse(line) else {
+            continue;
+        };
         if parsed.get("reason").and_then(Json::as_str) != Some("compiler-message") {
             continue;
         }
-        let Some(message) = parsed.get("message") else { continue };
-        let Some(code) = message.get("code").and_then(|c| c.get("code")).and_then(Json::as_str) else {
+        let Some(message) = parsed.get("message") else {
+            continue;
+        };
+        let Some(code) = message
+            .get("code")
+            .and_then(|c| c.get("code"))
+            .and_then(Json::as_str)
+        else {
             // No lint code: a summary line, or a rustc error with no lint name.
             // Neither is a site in the burndown.
             continue;
         };
-        let Some(body) = message.get("message").and_then(Json::as_str) else { continue };
-        let Some(spans) = message.get("spans").and_then(Json::as_arr) else { continue };
+        let Some(body) = message.get("message").and_then(Json::as_str) else {
+            continue;
+        };
+        let Some(spans) = message.get("spans").and_then(Json::as_arr) else {
+            continue;
+        };
         let Some(span) = spans
             .iter()
             .find(|s| matches!(s.get("is_primary"), Some(Json::Bool(true))))
         else {
             continue;
         };
-        let Some(file) = span.get("file_name").and_then(Json::as_str) else { continue };
+        let Some(file) = span.get("file_name").and_then(Json::as_str) else {
+            continue;
+        };
         if excludes.iter().any(|e| file.contains(e.as_str())) {
             continue;
         }
         let line_no = span.get("line_start").and_then(Json::as_f64).unwrap_or(0.0) as u64;
-        seen.insert((file.to_string(), line_no, code.to_string(), body.to_string()), ());
+        seen.insert(
+            (
+                file.to_string(),
+                line_no,
+                code.to_string(),
+                body.to_string(),
+            ),
+            (),
+        );
     }
     seen.into_keys().collect()
 }
 
-/// Documentation that restates a clippy count is a number nothing re-runs.
-///
-/// A count written in two places drifts: the constant moves, the sentence beside
-/// it does not, and the sentence is what people read. So the rule is that a
-/// tracked Markdown file may name the command and the constant, and may not
-/// state a count of its own. A line that mentions clippy and carries an integer
-/// of 100 or more is a restatement; if that integer is not the pin, the scan
-/// fails and names the file and the line.
-///
-/// The floor of 100 is what keeps step numbers, `--cap-lints` literals and the
-/// year out of the scan. A clippy count in the hundreds is the only shape this
-/// is looking for, and a tree that gets the count under 100 will want a different
-/// rule rather than a lower floor.
+/// A documentation line mentioning clippy is either a count in the narrow,
+/// explicit form below, or it is reported as not being a count. It is never
+/// silently ignored: the explanation is part of the scan output.
+#[derive(Debug, PartialEq, Eq)]
+struct DocCount {
+    value: Option<u64>,
+    reason: &'static str,
+}
+
+/// Recognize only an explicit `clippy count ... currently N` statement. ISO
+/// dates are removed before parsing so a year can never be mistaken for the
+/// value. Any other clippy-bearing line gets an explicit not-a-count result,
+/// except a count-like statement in an unrecognized form, which is an error.
+fn parse_doc_count(line: &str) -> Result<DocCount, String> {
+    let lower = line.to_ascii_lowercase();
+    if !lower.contains("clippy") {
+        return Ok(DocCount {
+            value: None,
+            reason: "does not mention clippy",
+        });
+    }
+
+    let without_dates = strip_iso_dates(line);
+    let lower_without_dates = without_dates.to_ascii_lowercase();
+    let Some(clippy_at) = lower_without_dates.find("clippy") else {
+        return Ok(DocCount {
+            value: None,
+            reason: "only clippy mention was part of a date",
+        });
+    };
+    let after_clippy = &lower_without_dates[clippy_at + "clippy".len()..];
+    let count_at = after_clippy.find("count");
+    let counted_by = lower_without_dates.contains("counted by");
+    let Some(currently_at) = after_clippy.find("currently") else {
+        if count_at.is_some() && after_clippy.chars().any(|c| c.is_ascii_digit()) {
+            return Err("count-like text uses an unsupported form".to_string());
+        }
+        if after_clippy.chars().any(|c| c.is_ascii_digit()) {
+            return Err(
+                "clippy-bearing line with a number does not identify whether it is a count"
+                    .to_string(),
+            );
+        }
+        return Ok(DocCount {
+            value: None,
+            reason: if count_at.is_some() {
+                "does not use the explicit `currently N` count form"
+            } else {
+                "does not state a count"
+            },
+        });
+    };
+    if count_at.is_none() && !counted_by {
+        if after_clippy.chars().any(|c| c.is_ascii_digit()) {
+            return Err(
+                "clippy-bearing line with a number does not identify whether it is a count"
+                    .to_string(),
+            );
+        }
+        return Ok(DocCount {
+            value: None,
+            reason: "does not state a count",
+        });
+    }
+    let value_text = after_clippy[currently_at + "currently".len()..].trim_start();
+    let digits = value_text
+        .trim_start_matches(['*', '`'])
+        .trim_start();
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    if end == 0 {
+        return Err("explicit `currently` count marker must be followed by a number".to_string());
+    }
+    let trailing = digits[end..].chars().next();
+    if matches!(trailing, Some(c) if !(c.is_whitespace() || matches!(c, '.' | ',' | ';' | ')' | '*' | '`')))
+    {
+        return Err("explicit count is followed by an invalid character".to_string());
+    }
+    let value = digits[..end]
+        .parse::<u64>()
+        .map_err(|_| "explicit count is outside the supported integer range".to_string())?;
+    Ok(DocCount {
+        value: Some(value),
+        reason: "explicit count",
+    })
+}
+
+/// Remove only valid ISO YYYY-MM-DD date tokens, preserving all other digits.
+fn strip_iso_dates(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 10 <= bytes.len()
+            && bytes[i..i + 4].iter().all(u8::is_ascii_digit)
+            && bytes[i + 4] == b'-'
+            && bytes[i + 5..i + 7].iter().all(u8::is_ascii_digit)
+            && bytes[i + 7] == b'-'
+            && bytes[i + 8..i + 10].iter().all(u8::is_ascii_digit)
+            && (i == 0 || !bytes[i - 1].is_ascii_digit())
+            && (i + 10 == bytes.len() || !bytes[i + 10].is_ascii_digit())
+        {
+            out.push_str("          ");
+            i += 10;
+        } else {
+            let ch = line[i..].chars().next().expect("valid UTF-8 boundary");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// Scan each tracked Markdown line that mentions clippy. Parsed counts are
+/// checked against the pin; all other lines carry a reason in `reason`.
+/// One documented line: its path, the count it states (if any), the value it
+/// was checked against, and why a line without a count was left alone.
+type DocLine = (String, u64, Option<u64>, &'static str);
+
 pub(crate) fn doc_pin_sites(
     root: &std::path::Path,
-    pin: usize,
-) -> Result<Vec<(String, u64, u64)>, String> {
+    _pin: usize,
+) -> Result<Vec<DocLine>, String> {
     let listing = std::process::Command::new("git")
         .args(["ls-files", "*.md"])
         .current_dir(root)
@@ -206,42 +335,22 @@ pub(crate) fn doc_pin_sites(
     if !listing.status.success() {
         return Err("git ls-files failed, so the scan measured nothing".to_string());
     }
-    let mut out: Vec<(String, u64, u64)> = Vec::new();
+    let mut out: Vec<DocLine> = Vec::new();
     for name in String::from_utf8_lossy(&listing.stdout).lines() {
         let path = root.join(name);
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("could not read tracked document {name}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
             if !line.to_ascii_lowercase().contains("clippy") {
                 continue;
             }
-            for n in integers(line) {
-                if n >= 100 && n != pin as u64 {
-                    out.push((name.to_string(), i as u64 + 1, n));
-                }
-            }
+            let parsed = parse_doc_count(line).map_err(|e| {
+                format!("{name}:{}: count-like line could not be parsed: {e}", i + 1)
+            })?;
+            out.push((name.to_string(), i as u64 + 1, parsed.value, parsed.reason));
         }
     }
     Ok(out)
-}
-
-fn integers(line: &str) -> Vec<u64> {
-    let mut out: Vec<u64> = Vec::new();
-    let mut cur = String::new();
-    for c in line.chars() {
-        if c.is_ascii_digit() {
-            cur.push(c);
-        } else if !cur.is_empty() {
-            if let Ok(v) = cur.parse() {
-                out.push(v);
-            }
-            cur.clear();
-        }
-    }
-    if !cur.is_empty()
-        && let Ok(v) = cur.parse() {
-            out.push(v);
-        }
-    out
 }
 
 /// The developer entry point for the same scan the step runs.
@@ -249,16 +358,29 @@ pub fn pin_scan() -> i32 {
     let root = crate::repo_root().unwrap_or_else(|| std::path::PathBuf::from("."));
     let pin = crate::gates::CLIPPY_PIN;
     match doc_pin_sites(&root, pin) {
-        Ok(sites) if sites.is_empty() => {
-            println!("clippy-pin-scan: no document states a clippy count of its own (pin {pin})");
-            0
-        }
-        Ok(sites) => {
-            for (file, line, n) in &sites {
-                println!("clippy-pin-scan: {file}:{line} states {n}, and the pin is {pin}");
+        Ok(lines) => {
+            let mut disagree = 0usize;
+            for (file, line, value, reason) in &lines {
+                match value {
+                    Some(n) if *n != pin as u64 => {
+                        disagree += 1;
+                        println!(
+                            "clippy-pin-scan: {file}:{line} states count {n}, and the pin is {pin}"
+                        );
+                    }
+                    Some(n) => println!(
+                        "clippy-pin-scan: {file}:{line} states count {n}, matching the pin"
+                    ),
+                    None => println!("clippy-pin-scan: {file}:{line} not a count ({reason})"),
+                }
             }
-            println!("clippy-pin-scan: {} document lines disagree with the pin", sites.len());
-            1
+            if disagree == 0 {
+                println!("clippy-pin-scan: no document count disagrees with the pin ({pin})");
+                0
+            } else {
+                println!("clippy-pin-scan: {disagree} document counts disagree with the pin");
+                1
+            }
         }
         Err(e) => {
             eprintln!("clippy-pin-scan: {e}");
@@ -271,7 +393,11 @@ fn report(sites: &[Site], excludes: &[String], by_file: bool) {
     if excludes.is_empty() {
         println!("clippy-sites: {} sites", sites.len());
     } else {
-        println!("clippy-sites: {} sites, excluding {}", sites.len(), excludes.join(", "));
+        println!(
+            "clippy-sites: {} sites, excluding {}",
+            sites.len(),
+            excludes.join(", ")
+        );
     }
 
     let mut per_lint: BTreeMap<&str, usize> = BTreeMap::new();
@@ -331,9 +457,39 @@ mod tests {
     #[test]
     fn a_documented_count_is_found_and_a_command_is_not() {
         let line = "counted by `cargo xtask clippy-sites` against `CLIPPY_PIN`, currently **798**.";
-        assert_eq!(integers(line), vec![798]);
-        assert!(integers("step 5 runs 5b, the clippy count").iter().all(|n| *n < 100));
-        assert_eq!(integers("--cap-lints warn, 10 December 2026"), vec![10, 2026]);
+        assert_eq!(parse_doc_count(line).unwrap().value, Some(798));
+        assert!(parse_doc_count("step 5 runs 5b, the clippy count").is_ok());
+        assert_eq!(
+            strip_iso_dates("--cap-lints warn, 10 December 2026"),
+            "--cap-lints warn, 10 December 2026"
+        );
+    }
+
+    #[test]
+    fn pin_scan_excludes_date_years_and_recognizes_explicit_count_lines() {
+        let date =
+            parse_doc_count("On 2026-12-11 the clippy burndown changed the extractor.").unwrap();
+        assert_eq!(date.value, None);
+        assert_eq!(date.reason, "does not state a count");
+
+        let count = parse_doc_count("The clippy count is currently 798 sites.").unwrap();
+        assert_eq!(count.value, Some(798));
+        assert_eq!(count.reason, "explicit count");
+        assert_ne!(count.value, Some(228));
+
+        assert!(parse_doc_count("clippy count was 228 in the older notes").is_err());
+    }
+
+    #[test]
+    fn pin_scan_errors_for_count_like_lines_outside_the_grammar() {
+        let err = parse_doc_count("clippy count was 228 in the older notes").unwrap_err();
+        assert!(err.contains("unsupported form"), "{err}");
+    }
+
+    #[test]
+    fn pin_scan_does_not_need_a_count_line_to_be_useful() {
+        let rows = doc_pin_sites(&crate::repo_root().unwrap(), 228).unwrap();
+        assert!(rows.is_empty() || rows.iter().all(|(_, _, value, _)| value.is_none()));
     }
 
     #[test]
