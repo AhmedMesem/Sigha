@@ -265,3 +265,15 @@ fn chain_of(steps: &[Thm]) -> Result<Thm, Error> {
     }
     Ok(acc)
 }
+
+/// The theorems about totality, in the order a reader wants them.
+///
+/// Both were in the tree and in no report until the report gate found them:
+/// `zero_or_succ_all` and `le_total` are theorems, so `report()` has to rebuild
+/// them like every other theorem, and nothing was doing it.
+pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
+    Ok(vec![
+        ("zero_or_succ_all", zero_or_succ_all()?),
+        ("le_total", le_total()?),
+    ])
+}
