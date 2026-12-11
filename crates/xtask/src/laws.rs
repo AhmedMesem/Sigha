@@ -1336,7 +1336,7 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<
 const MB_STATE: &str = "MbState";
 
 /// A function's name, the part of its signature before the body, and its body.
-fn functions(src: &str) -> Vec<(String, String, String)> {
+fn functions(src: &str) -> Vec<(String, String, String, usize)> {
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1383,7 +1383,10 @@ fn functions(src: &str) -> Vec<(String, String, String)> {
             j += 1;
         }
         let sig = sig.split('{').next().unwrap_or("").to_string();
-        out.push((name, sig, body));
+        // `i` is the line of the `fn` itself, and the body begins on that line
+        // after its `{`, so body line 1 is source line `i + 1`. Without this a
+        // law that binds to an offset cannot say which line it bound to.
+        out.push((name, sig, body, i + 1));
         i = j + 1;
     }
     out
@@ -1448,12 +1451,12 @@ fn mb_state_fields(files: &[(String, String)]) -> Vec<String> {
 /// The fields a function reads off the state, following the calls it makes in
 /// its own file, because a helper's read is usually one call away: `mvd_inc`
 /// reads `mvd_abs` through `abs_mvd`.
-fn fields_read(name: &str, fns: &[(String, String, String)], fields: &[String], seen: &mut Vec<String>) -> Vec<String> {
+fn fields_read(name: &str, fns: &[(String, String, String, usize)], fields: &[String], seen: &mut Vec<String>) -> Vec<String> {
     if seen.iter().any(|s| s == name) {
         return Vec::new();
     }
     seen.push(name.to_string());
-    let Some((_, _, body)) = fns.iter().find(|(n, _, _)| n == name) else {
+    let Some((_, _, body, _)) = fns.iter().find(|(n, _, _, _)| n == name) else {
         return Vec::new();
     };
     let mut out: Vec<String> = fields
@@ -1461,7 +1464,7 @@ fn fields_read(name: &str, fns: &[(String, String, String)], fields: &[String], 
         .filter(|f| body.contains(&format!(".{f}")))
         .cloned()
         .collect();
-    for (callee, _, _) in fns {
+    for (callee, _, _, _) in fns {
         if callee == name {
             continue;
         }
@@ -1480,18 +1483,18 @@ fn fields_read(name: &str, fns: &[(String, String, String)], fields: &[String], 
 /// The neighbour accessor is what makes a helper a reader of the macroblock
 /// state at all: a `cells` helper that never asks for a macroblock is placing
 /// motion vectors, not deriving a context.
-fn mentions(name: &str, fns: &[(String, String, String)], needle: &str, seen: &mut Vec<String>) -> bool {
+fn mentions(name: &str, fns: &[(String, String, String, usize)], needle: &str, seen: &mut Vec<String>) -> bool {
     if seen.iter().any(|s| s == name) {
         return false;
     }
     seen.push(name.to_string());
-    let Some((_, _, body)) = fns.iter().find(|(n, _, _)| n == name) else {
+    let Some((_, _, body, _)) = fns.iter().find(|(n, _, _, _)| n == name) else {
         return false;
     };
     if body.contains(needle) {
         return true;
     }
-    for (callee, _, _) in fns {
+    for (callee, _, _, _) in fns {
         if callee != name && body.contains(&format!("{callee}(")) && mentions(callee, fns, needle, seen) {
             return true;
         }
@@ -1499,16 +1502,21 @@ fn mentions(name: &str, fns: &[(String, String, String)], needle: &str, seen: &m
     false
 }
 
-/// The offset of the first `.<field> = ...` in `body`, if there is one. The
-/// `[...]` groups between the field and the `=` are skipped, so `st.dc[0] = `
-/// counts as writing `dc`.
-fn first_assign(body: &str, field: &str) -> Option<usize> {
+/// Every `.<field> = ...` in `body`: its offset, and whether the right-hand side
+/// is an initialization rather than a value the function computed.
+///
+/// `first_assign` answered "where is the first assignment", and the first
+/// assignment is usually the zero-initialization of the state struct. In
+/// `cabac_p.rs` that made the site `:484`, an initialization that sits before
+/// the call by construction, so the ordering check passed without ever looking
+/// at the write the law is about (`:498-499`). An initialization is not a site.
+fn assigns(body: &str, field: &str) -> Vec<(usize, bool)> {
     let needle = format!(".{field}");
     let bytes: Vec<char> = body.chars().collect();
+    let mut out = Vec::new();
     let mut from = 0;
     while let Some(p) = body[from..].find(&needle).map(|p| p + from) {
         let mut i = p + needle.len();
-        // `dcx` is not `dc`
         let boundary = bytes.get(i).map(|c| !(c.is_ascii_alphanumeric() || *c == '_')).unwrap_or(true);
         if boundary {
             loop {
@@ -1534,12 +1542,70 @@ fn first_assign(body: &str, field: &str) -> Option<usize> {
                 break;
             }
             if bytes.get(i) == Some(&'=') && bytes.get(i + 1) != Some(&'=') {
-                return Some(p);
+                let rhs: String = bytes[i + 1..]
+                    .iter()
+                    .take_while(|c| **c != ';' && **c != '\n')
+                    .collect();
+                out.push((p, is_initializer(&rhs)));
             }
         }
         from = p + 1;
     }
-    None
+    out
+}
+
+/// A right-hand side that puts a field back to its starting value: a zero, an
+/// array of zeros, a default, `None`, `false`.
+fn is_initializer(rhs: &str) -> bool {
+    let r = rhs.trim();
+    if r.is_empty() {
+        return false;
+    }
+    let b = r.as_bytes();
+    let zero = b[0] == b'0' && (b.len() == 1 || !(b[1].is_ascii_digit() || b[1] == b'.'));
+    zero || r.starts_with("[0")
+        || r.starts_with("[[0")
+        || r.starts_with("0.0")
+        || r.starts_with("vec![0")
+        || r.starts_with("Default::default()")
+        || r == "None"
+        || r == "false"
+}
+
+/// Whether the byte at `p` sits inside a `for`, `while` or `loop` block.
+fn inside_a_loop(body: &str, p: usize) -> bool {
+    let mut stack: Vec<bool> = Vec::new();
+    let mut loops = 0usize;
+    let mut tail = String::new();
+    for (i, c) in body.char_indices() {
+        if i >= p {
+            break;
+        }
+        match c {
+            '{' => {
+                let is_loop = tail.contains("for ") || tail.contains("while ") || tail.contains("loop ");
+                stack.push(is_loop);
+                if is_loop {
+                    loops += 1;
+                }
+                tail.clear();
+            }
+            '}' => {
+                if stack.pop() == Some(true) {
+                    loops = loops.saturating_sub(1);
+                }
+                tail.clear();
+            }
+            ';' => tail.clear(),
+            _ => {
+                tail.push(c);
+                if tail.len() > 80 {
+                    tail.remove(0);
+                }
+            }
+        }
+    }
+    loops > 0
 }
 
 /// `halfmb`: a helper that can look inside the macroblock being parsed must be
@@ -1565,7 +1631,7 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
     let mut helpers: Vec<(String, Vec<String>)> = Vec::new();
     for (_, src) in files {
         let b = blank(src);
-        for (name, sig, _) in functions(&b) {
+        for (name, sig, _, _) in functions(&b) {
             if !sig.contains("cells: &[") {
                 continue;
             }
@@ -1585,7 +1651,7 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
     for (rel, src) in files {
         let b = blank(src);
         let fns = functions(&b);
-        for (name, _, body) in fns.iter() {
+        for (name, _, body, start) in fns.iter() {
             let mut first_call: Option<usize> = None;
             let mut called: Vec<&(String, Vec<String>)> = Vec::new();
             for helper in helpers.iter() {
@@ -1595,16 +1661,42 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
                 }
             }
             let Some(call_at) = first_call else { continue };
+            // The line an offset in the body belongs to, counted from the line
+            // the function's body starts on.
+            let line_of = |p: usize| *start + body[..p].matches('\n').count();
             for (_, read) in called {
                 for f in read {
-                    let ok = matches!(first_assign(body, f), Some(p) if p < call_at);
-                    if !ok {
-                        out.push(Site {
-                            file: rel.clone(),
-                            line: 0,
-                            label: format!("{rel}:{name}:{f}"),
-                        });
+                    let all = assigns(body, f);
+                    // The site is the write that carries the value the helper
+                    // reads: the last real assignment before the call.
+                    if all.iter().any(|(p, init)| !init && *p < call_at) {
+                        continue;
                     }
+                    // Nothing real was written before the call. The line worth
+                    // naming is the write that comes too late, not the
+                    // initialization that satisfied the old check.
+                    let (p, why) = match all.iter().find(|(p, init)| !init && *p >= call_at) {
+                        Some((p, _)) if inside_a_loop(body, *p) => {
+                            (*p, "the write is loop-carried and comes after the call")
+                        }
+                        Some((p, _)) => (*p, "the write comes after the call"),
+                        None => match all.iter().rev().find(|(_, init)| *init) {
+                            Some((p, _)) => (*p, "only an initialization before the call"),
+                            None => (call_at, "no assignment at all"),
+                        },
+                    };
+                    let why = why.to_string();
+                    // The line is in the label on purpose: this law's key is a
+                    // shape (`file:fn:field`), and while the bound line was
+                    // thrown away nothing outside the extractor could tell
+                    // whether it bound a write or an initialization.
+                    let line = line_of(p);
+                    let label = if why.is_empty() {
+                        format!("{rel}:{name}:{f} @{line}")
+                    } else {
+                        format!("{rel}:{name}:{f} @{line} [{why}]")
+                    };
+                    out.push(Site { file: rel.clone(), line, label });
                 }
             }
         }
@@ -2170,14 +2262,36 @@ impl P {
     fn a_state_field_written_after_the_helper_call_is_a_site() {
         let sites: Vec<String> = halfmb_sites(&tree(PARSER)).into_iter().map(|s| s.key()).collect();
         assert_eq!(sites.len(), 1, "{sites:?}");
-        assert!(sites[0].ends_with(":parse_inter:mvd_abs"), "{sites:?}");
+        assert!(sites[0].contains(":parse_inter:mvd_abs"), "{sites:?}");
+        assert!(sites[0].contains("@"), "the bound line is not in the label: {sites:?}");
+    }
+
+    /// The old check was satisfied by the zero-initialization of the state
+    /// struct, which sits before the call by construction. In `cabac_p.rs` that
+    /// bound the site to `:484` and never looked at the write at `:498`. An
+    /// initialization is not a site, so a fixture whose only assignment before
+    /// the call is a zero-init is a site, and the reason says which.
+    #[test]
+    fn a_zero_initialization_before_the_call_is_not_a_write() {
+        let init_only = PARSER.replace(
+            "        let cells = vec![Cell { x: 0 }];",
+            "        st.mvd_abs = [[0; 16]; 2];\n        let cells = vec![Cell { x: 0 }];",
+        );
+        assert_ne!(init_only, PARSER);
+        let sites: Vec<String> =
+            halfmb_sites(&tree(&init_only)).into_iter().map(|s| s.key()).collect();
+        assert_eq!(sites.len(), 1, "a zero-init must not satisfy the law: {sites:?}");
+        assert!(
+            sites[0].contains("only an initialization"),
+            "the site should say that nothing but an init was written: {sites:?}"
+        );
     }
 
     #[test]
     fn the_same_field_written_before_the_helper_call_is_not_a_site() {
         let moved = PARSER.replace(
             "        let cells = vec![Cell { x: 0 }];",
-            "        st.mvd_abs = [[0; 16]; 2];\n        let cells = vec![Cell { x: 0 }];",
+            "        st.mvd_abs[0][0] = 1;\n        let cells = vec![Cell { x: 0 }];",
         );
         assert_ne!(moved, PARSER);
         assert!(halfmb_sites(&tree(&moved)).is_empty());
