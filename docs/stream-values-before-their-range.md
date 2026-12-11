@@ -126,7 +126,7 @@ round's work.
 | 61 | `hevc/slice.rs:139` | `idx` into `sps.short_term_rps` | `.get(idx)` | bounded by construction: `.get` answers `None` |
 | 62 | `hevc/slice.rs:188` | `num_ref_idx_l0_active` (`ue()` + 1) | `slice.rs:199` `l0 + l1`, `:219` comparisons | bounded by construction for the addition; the sum at `:199` is not (row 64) |
 | 63 | `hevc/slice.rs:190` | `num_ref_idx_l1_active` | same | same as 62 |
-| 64 | `hevc/slice.rs:199` | `num_ref_idx_l0_active + num_ref_idx_l1_active` | compared `> 0` at `:203` | defect, recorded: two `ue()` + 1 values each reach `u32::MAX`, so the sum overflows i32/u32 in a debug build. The only use is `> 0`, so the fix is a `saturating_add`, not a range. See section 6, row 7 |
+| 64 | `hevc/slice.rs:199` | `num_ref_idx_l0_active + num_ref_idx_l1_active` | compared `> 0` at `:203` | defect, closed in `6428b9e`: `saturating_add`, because the only use is `> 0`. A spec range on the two counts is its own commit (HEVC 7.4.7.1 bounds them by lists this decoder does not build) |
 | 65 | `hevc/slice.rs:256` | `offset_len` (`ue()` + 1) | `b.u(offset_len)` at `:258` | bounded by construction: `u()` refuses a width above 32 |
 | 66 | `hevc/slice.rs:254` | `num_entry_point_offsets` (`ue()`) | loop count at `:257` | bounded by construction: every iteration reads at least one bit, so the reader refuses before the loop is long |
 | 67 | `hevc/slice.rs:264` | `len` of the header extension | loop count at `:267` | checked at `slice.rs:264` (refused above 1024) |
@@ -194,7 +194,7 @@ and a defect with neither is not.
 | 4 | row 18 | **closed in `8bc416e`**: both refused outside -6..=6 at the read |
 | 5 | rows 24, 25 | the POC accumulators (`prev_msb`, `prev_frame_num_offset`) are the only unbounded state in the header path; the sum and the cast need to be made in a width that holds the worst case, or refused |
 | 6 | row 59 | `sps.width + sps.ctb_size() - 1` in `hevc/slice.rs:110` made with `checked_add`, or the whole branch moved below the refusal it returns |
-| 7 | row 64 | `h.num_ref_idx_l0_active + h.num_ref_idx_l1_active` is only compared `> 0`, so `saturating_add` is the whole fix |
+| 7 | row 64 | **closed in `6428b9e`**: `saturating_add` |
 | 8 | row 68 | `collocated_ref_idx` refused at or above the active reference count it indexes |
 | 9 | row 77 | `sizes.iter().sum::<usize>()` in `mkv.rs:207` summed with `checked_add`, refusing the block rather than wrapping into the comparison |
 
