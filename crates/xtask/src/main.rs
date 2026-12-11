@@ -10,6 +10,7 @@ mod hooks;
 mod push;
 #[allow(dead_code)]
 mod json;
+mod lanes;
 mod laws;
 mod prove;
 mod map;
@@ -129,6 +130,7 @@ fn main() {
         Some("fuzz") => std::process::exit(gates::fuzz()),
         Some("sweeps") => std::process::exit(gates::sweeps()),
         Some("casts") => std::process::exit(casts::run(&args[1..])),
+        Some("lanes") => std::process::exit(lanes::run(&args[1..])),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),

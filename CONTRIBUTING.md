@@ -237,26 +237,24 @@ change is not.
 
 ## 5. One owner per path
 
-A path has one owner at a time. A lane that needs a change to a path it does not
-own asks the owner, and the night's order is written down before the work starts.
+Rule 5 says a path has one owner at a time, and the owner is the lane the commit
+names. It used to be written down twice: once in the commit's `Lane:` trailer and
+once by hand in `.github/LANES.md`, and every pull request edited that one file.
+Measured on 11 December: 47 of the 59 open pull requests conflicted on it, and
+every merge made the next conflict worse, so the queue spent its time on an
+administrative file rather than on code.
 
-The lane goes in a trailer, the same way the checker does in rule 3:
+The page is now generated. `cargo xtask lanes --write` writes one row per commit
+from its `Lane:` trailer and the paths that commit touched, and
+`cargo xtask lanes --check` says whether the page still matches the history. A
+pull request does not touch the page, so it cannot conflict on it.
 
-```
-Lane: formats
-```
-
-- Followed: the commit carries `Lane:` naming the lane that owns the paths it
-  touches, and `.github/LANES.md` has that lane and those paths for the night.
-- Skipped: two lanes editing the same file in the same night, and the second one
-  finding out at the rebase.
-
-Every commit is authored as the same identity (`.github/COMMIT-IDENTITY.md`), so
-the author line cannot tell two lanes apart and the trailer is the only record of which
-one touched a path. What makes it checkable is
-the order file: a `Lane:` that is not a lane in `.github/LANES.md`, or a path
-that belongs to a different lane there, is visible in one read. It applies from
-the next patch and is not retrofitted across history.
+The trailer is what a person needs, and it is checked: every commit a lane hands
+over carries `Lane:` and `Checked-by:`. What the checker no longer does is compare
+a commit's paths against a row, because that comparison could not fail in a way
+that meant anything: 91 of the 273 paths the page named belonged to more than one
+lane, and the row was a file the same pull request edited, so the commit and the
+thing judging it moved together.
 
 ## 6. Every patch names its base and its hash
 
