@@ -18,7 +18,7 @@ Read the unwritten column before the proved one. A matrix with 16 of its 66 cell
 empty is a work list, not a certificate. And 68 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 127 tests are in `crates/burhan/tests`, 111 of them are not
+The tests are the third file. 131 tests are in `crates/burhan/tests`, 115 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -40,24 +40,24 @@ refused.
 
 | cell | theorem | in | what the kernel says | note |
 | --- | --- | --- | --- | --- |
-| `add/commutative` | `add_comm` | `peano.rs:248` | `forall n. (n + m) = (m + n)` | - |
-| `add/associative` | `add_assoc` | `peano.rs:268` | `forall n. ((n + m) + k) = (n + (m + k))` | - |
-| `add/identity` | `add_zero` | `peano.rs:207` | `forall __m. (__m + 0) = __m` | - |
-| `add/cancellation` | `add_cancel` | `peano.rs:437` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
+| `add/commutative` | `add_comm` | `peano.rs:251` | `forall n. (n + m) = (m + n)` | - |
+| `add/associative` | `add_assoc` | `peano.rs:271` | `forall n. ((n + m) + k) = (n + (m + k))` | - |
+| `add/identity` | `add_zero` | `peano.rs:210` | `forall __m. (__m + 0) = __m` | - |
+| `add/cancellation` | `add_cancel` | `peano.rs:440` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
 | `add/monotone` | `add_le_right`, `add_le_left` | `order.rs:54, divmod.rs:25` | `(x + 1) <= (y + 1) (witness k1)`; `(c + x) <= (c + y) (witness k)` | - |
-| `add/injective` | `add_cancel` | `peano.rs:437` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
-| `mul/commutative` | `mul_comm` | `peano.rs:332` | `forall n. (n * m) = (m * n)` | - |
-| `mul/associative` | `mul_assoc` | `peano.rs:358` | `forall a. forall b. forall c. ((a * b) * c) = (a * (b * c))` | - |
-| `mul/distributive-left` | `distrib` | `peano.rs:398` | `forall a. (a * (c + d)) = ((a * c) + (a * d))` | a * (c + d) = a * c + a * d, the left direction only |
-| `mul/identity` | `mul_one`, `mul_zero` | `divmod.rs:127, peano.rs:291` | `(x * 1) = x`; `forall __m. (__m * 0) = 0` | - |
-| `mul/cancellation` | `mul_cancel` | `peano.rs:668` | `forall a. forall b. forall m. ((a * S(m)) = (b * S(m)) -> a = b)` | - |
+| `add/injective` | `add_cancel` | `peano.rs:440` | `forall x. forall y. forall __d. ((x + __d) = (y + __d) -> x = y)` | - |
+| `mul/commutative` | `mul_comm` | `peano.rs:335` | `forall n. (n * m) = (m * n)` | - |
+| `mul/associative` | `mul_assoc` | `peano.rs:361` | `forall a. forall b. forall c. ((a * b) * c) = (a * (b * c))` | - |
+| `mul/distributive-left` | `distrib` | `peano.rs:401` | `forall a. (a * (c + d)) = ((a * c) + (a * d))` | a * (c + d) = a * c + a * d, the left direction only |
+| `mul/identity` | `mul_one`, `mul_zero` | `divmod.rs:127, peano.rs:294` | `(x * 1) = x`; `forall __m. (__m * 0) = 0` | - |
+| `mul/cancellation` | `mul_cancel` | `peano.rs:785` | `forall a. forall b. forall m. ((a * S(m)) = (b * S(m)) -> a = b)` | - |
 | `mul/monotone` | `mul_le_left`, `mul_le_right` | `order.rs:67, divmod.rs:139` | `(2 * x) <= (2 * y) (witness (2 * k1))`; `(x * c) <= (y * c) (witness (c * k))` | - |
-| `mul/distinct` | `mul_distinct` | `peano.rs:713` | `forall a. forall b. forall m. ((a = b -> false) -> ((a * S(m)) = (b * S(m)) -> false))` | - |
-| `mul/injective` | `mul_injective` | `peano.rs:738` | `forall a. forall b. forall m. ((S(m) * a) = (S(m) * b) -> a = b)` | - |
+| `mul/distinct` | `mul_distinct` | `peano.rs:830` | `forall a. forall b. forall m. ((a = b -> false) -> ((a * S(m)) = (b * S(m)) -> false))` | - |
+| `mul/injective` | `mul_injective` | `peano.rs:855` | `forall a. forall b. forall m. ((S(m) * a) = (S(m) * b) -> a = b)` | - |
 | `le/identity` | `le_refl`, `zero_le` | `order.rs:19, order.rs:25` | `x <= x (witness 0)`; `0 <= y (witness y)` | - |
 | `le/monotone` | `le_trans` | `order.rs:104` | `x <= z (witness (k1 + k2))` | - |
 | `le/total` | `le_total` | `total.rs:119` | (no report builds it: no statement to read) | - |
-| `le/transport` | `le_congr_left`, `le_congr_right` | `order.rs:89, order.rs:78` | (no report builds it: no statement to read); (no report builds it: no statement to read) | - |
+| `le/transport` | `le_congr_left`, `le_congr_right` | `order.rs:89, order.rs:78` | `x <= y (witness k1)`; `x <= y (witness k1)` | - |
 | `divmod/identity` | `divmod_identity` | `divmod.rs:172` | `forall a. a = a * S(0) + 0 and 0 + 0 = S(0)` | - |
 | `divmod/monotone` | `remainder_le_divisor`, `quotient_le_dividend` | `divmod.rs:39, divmod.rs:47` | `S(r) <= kd (witness w)`; `(q * 2) <= a (witness r)` | two monotonicities: the remainder against the divisor, the quotient against the dividend |
 | `divmod/total` | `divmod_total` | `divmod.rs:255` | `forall m. forall a. exists w. exists r. exists q. a = q * S(m) + r and r + w = S(m)` | - |
@@ -160,7 +160,7 @@ gives:
 - **applied** (11): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `prove_field_is_exact_from`, `remainder_le_one`, `z_add_congr`
 - **pending** (1): `zero_or_succ_all`
 
-## The 111 tests that are not evidence for a cell
+## The 115 tests that are not evidence for a cell
 
 A cell's evidence can name a test, and 11 cells do, over 16 tests.
 The rest of the suite covers
@@ -174,6 +174,7 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 | kernel | 14 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
 | applied | 17 | the test exercises a certificate about a number the program uses |
 | incidental | 3 | the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about |
+| report | 4 | a test that should be evidence for a cell and is not |
 | pending | 1 | a test that should be evidence for a cell and is not |
 
 ## What the four states mean
@@ -203,8 +204,8 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `9d845542bf703e41`: 16 of the 34
-  theorem names this page lists are called by no test in `crates/burhan/tests/`, and 7 of
+- It does not say a proved cell is checked. Measured on `462d2edbf56dcc05`: 16 of the 34
+  theorem names this page lists are called by no test in `crates/burhan/tests/`, and 5 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on
   every run,
