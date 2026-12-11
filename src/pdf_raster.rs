@@ -1049,7 +1049,7 @@ fn paint_image(
                     }
                 let sx = ((u * iw as f32) as u32).min(iw - 1);
                 let sy = (((1.0 - v) * ih as f32) as u32).min(ih - 1);
-                let dst = (((y - ya) as usize * w as usize + x as usize) * 3) as usize;
+                let dst = ((y - ya) as usize * w as usize + x as usize) * 3;
                 if is_mask {
                     
                     if px[(sy * iw + sx) as usize] != 0 {
@@ -1182,7 +1182,7 @@ fn paint_shading(
                 let uy = (dy * ctm[0] - dx * ctm[1]) * inv;
                 let t = (((ux - x0) * ax + (uy - y0) * ay) / len2).clamp(0.0, 1.0);
                 let tt = if exp == 1.0 { t } else { t.powf(exp) };
-                let dst = (((y - ya) as usize * w as usize + x as usize) * 3) as usize;
+                let dst = ((y - ya) as usize * w as usize + x as usize) * 3;
                 for c in 0..3 {
                     let v = (a[c] + (b[c] - a[c]) * tt).clamp(0.0, 1.0);
                     let src = (v * 255.0).round() as u32;

@@ -29,7 +29,7 @@ pub fn adts_frame(d: &[u8], p: usize) -> Result<(AdtsFrame, usize)> {
     let prot_absent = d[p + 1] & 0x01;
     let object_type = (d[p + 2] >> 6) + 1;
     let freq_index = ((d[p + 2] >> 2) & 0x0f) as usize;
-    let channels = (((d[p + 2] & 0x01) << 2) | (d[p + 3] >> 6)) as u8;
+    let channels = ((d[p + 2] & 0x01) << 2) | (d[p + 3] >> 6);
     let len = (((d[p + 3] & 0x03) as usize) << 11) | ((d[p + 4] as usize) << 3) | ((d[p + 5] as usize) >> 5);
     let blocks = (d[p + 6] & 0x03) + 1;
     let header_len = if prot_absent == 1 { 7 } else { 9 };

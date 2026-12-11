@@ -10,7 +10,7 @@ pub struct Bands {
 impl Bands {
     
     pub fn long(fs_index: usize) -> Bands {
-        let n = NUM_SWB_LONG[fs_index] as usize;
+        let n = NUM_SWB_LONG[fs_index];
         let row = SWB_LONG[fs_index];
         Bands { edges: row[..=n].to_vec() }
     }

@@ -1007,7 +1007,7 @@ impl TsMux {
         const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
         let index = RATES.iter().position(|r| *r == spec.sample_rate).unwrap_or(4) as u8;
         let object = spec.asc.first().map(|b| b >> 3).unwrap_or(2).max(1);
-        let channels = spec.channels.min(7) as u8;
+        let channels = spec.channels.min(7);
         let len = bytes.len() + 7;
         let mut out = Vec::with_capacity(len);
         out.push(0xff);
@@ -1665,9 +1665,9 @@ mod transcode_progress_tests {
             pps: enc.pps().to_vec(),
         })
         .expect("a video track");
-        let chroma = ((w / 2) * (h / 2)) as usize;
+        let chroma = (w / 2) * (h / 2);
         for i in 0..frames {
-            let y = vec![(i * 7) as u8; (w * h) as usize];
+            let y = vec![(i * 7) as u8; w * h];
             let u = vec![128u8; chroma];
             let v = vec![128u8; chroma];
             let pic = enc.encode(&y, &u, &v).expect("encodes");
@@ -1816,9 +1816,9 @@ mod mkv_sound_tests {
             priming: crate::codecs::media::audio::ENCODER_PRIMING,
         })
         .expect("an audio track");
-        let chroma = ((w / 2) * (h / 2)) as usize;
+        let chroma = (w / 2) * (h / 2);
         for i in 0..frames {
-            let y = vec![(i * 11) as u8; (w * h) as usize];
+            let y = vec![(i * 11) as u8; w * h];
             let u = vec![128u8; chroma];
             let v = vec![128u8; chroma];
             let pic = enc.encode(&y, &u, &v).expect("encodes");

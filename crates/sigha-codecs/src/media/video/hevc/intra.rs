@@ -195,9 +195,9 @@ impl Neighbours {
         for y in 0..n_tbs {
             for x in 0..n_tbs {
                 let v = (n - 1 - x as i32) * self.p_left(y as i32)
-                    + (x as i32 + 1) * self.p_top(n as i32)
+                    + (x as i32 + 1) * self.p_top(n)
                     + (n - 1 - y as i32) * self.p_top(x as i32)
-                    + (y as i32 + 1) * self.p_left(n as i32)
+                    + (y as i32 + 1) * self.p_left(n)
                     + n;
                 out[y * n_tbs + x] = v >> (n_tbs.trailing_zeros() + 1);
             }

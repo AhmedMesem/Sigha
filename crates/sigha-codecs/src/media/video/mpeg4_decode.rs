@@ -650,7 +650,7 @@ pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
             let (ty, cbpc) = mcbpc.ok_or_else(|| crate::media::util::MediaError("mpeg4: MCBPC did not match".into()))?;
             if ty > 4 { return err("mpeg4: MCBPC stuffing or non-intra type in an I VOP"); }
             iframe.mb(&mut b, MbHead {
-                mx, my, ty, cbpc, quant: &mut quant, thr: intra_dc_vlc_thr as usize, have_quant: ty == 4,
+                mx, my, ty, cbpc, quant: &mut quant, thr: intra_dc_vlc_thr, have_quant: ty == 4,
             })?;
         }
     }
@@ -1007,7 +1007,7 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
             if intra {
                 
                 iframe.mb(&mut b, MbHead {
-                    mx, my, ty, cbpc, quant: &mut quant, thr: st.intra_dc_vlc_thr as usize, have_quant: dquant,
+                    mx, my, ty, cbpc, quant: &mut quant, thr: st.intra_dc_vlc_thr, have_quant: dquant,
                 })?;
                 
                 grid[my * mbw + mx] = (0, 0);

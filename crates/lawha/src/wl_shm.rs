@@ -158,7 +158,7 @@ impl WlShm {
         };
         if pool.is_null() {
             unsafe {
-                munmap(map as *mut c_void, len);
+                munmap(map, len);
                 close(fd);
             }
             return Err("wl_shm: the compositor refused a pool".to_string());

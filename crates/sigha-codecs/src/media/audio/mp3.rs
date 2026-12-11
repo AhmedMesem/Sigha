@@ -296,7 +296,7 @@ impl Dec {
             let kind = if short { 1 } else { 0 };
             let nsfb = LFS_TABLE[kind][row];
             let mut vals = Vec::with_capacity(40);
-            for p in 0..4 { for _ in 0..nsfb[p] { vals.push(b.read(slen[p as usize] as u32) as usize); } }
+            for p in 0..4 { for _ in 0..nsfb[p] { vals.push(b.read(slen[p] as u32) as usize); } }
             if short {
                 for (sfb, row) in self.sf_short[g][c].iter_mut().take(12).enumerate() { for (w, s) in row.iter_mut().enumerate() { *s = *vals.get(sfb * 3 + w).unwrap_or(&0); } }
                 self.sf_short[g][c][12] = [0; 3];

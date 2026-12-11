@@ -147,8 +147,8 @@ impl<'a> Reader<'a> {
     pub fn new(rbsp: Rbsp<'a>, sps: &Sps, pps: &Pps, header: &SliceHeader) -> Result<Reader<'a>> {
         let qp = pps.pic_init_qp + header.slice_qp_delta;
         let ctx = init_contexts(qp, header.cabac_init_idc, header.slice_type.is_intra())?;
-        let width_mbs = sps.pic_width_in_mbs as usize;
-        let height_mbs = sps.pic_height_in_map_units as usize;
+        let width_mbs = sps.pic_width_in_mbs;
+        let height_mbs = sps.pic_height_in_map_units;
         if width_mbs == 0 || height_mbs == 0 {
             return err("h264 cabac: this picture has no macroblocks");
         }
