@@ -7,18 +7,18 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **23 proved (20 closed, 3 given a trusted rule), 21 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
+66 cells: **26 proved (23 closed, 3 given a trusted rule), 18 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
 kernel rules, so a wrong rule makes all of them wrong at once and this page cannot
 see it.
 
-Read the unwritten column before the proved one. A matrix with 21 of its 66 cells
+Read the unwritten column before the proved one. A matrix with 18 of its 66 cells
 empty is a work list, not a certificate. And 68 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 122 tests are in `crates/burhan/tests`, 111 of them are not
+The tests are the third file. 125 tests are in `crates/burhan/tests`, 111 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -30,13 +30,13 @@ refused.
 | row | commutative | associative | distributive-left | distributive-right | identity | cancellation | monotone | total | distinct | injective | transport |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **add** | ✓ | ✓ | · | · | ✓ | ✓ | ✓ | · | — | ✓ | ✓ |
-| **mul** | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | · | — | — | ✓ |
+| **mul** | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |
 | **le** | — | · | · | · | ✓ | — | ✓ | ✓ | — | · | ✓ |
 | **divmod** | · | · | · | · | — | · | ✓ | — | ✓ | · | — |
 | **pow** | — | — | · | · | — | · | — | — | · | ✓ | ✓ |
 | **z** | — | — | · | · | ✓ | — | · | · | — | — | ✓ |
 
-## The 20 proved cells and the theorem behind each
+## The 23 proved cells and the theorem behind each
 
 | cell | theorem | in | what the kernel says | note |
 | --- | --- | --- | --- | --- |
@@ -50,7 +50,10 @@ refused.
 | `mul/associative` | `mul_assoc` | `peano.rs:358` | `forall a. forall b. forall c. ((a * b) * c) = (a * (b * c))` | - |
 | `mul/distributive-left` | `distrib` | `peano.rs:398` | `forall a. (a * (c + d)) = ((a * c) + (a * d))` | a * (c + d) = a * c + a * d, the left direction only |
 | `mul/identity` | `mul_one`, `mul_zero` | `divmod.rs:126, peano.rs:291` | `(x * 1) = x`; `forall __m. (__m * 0) = 0` | - |
+| `mul/cancellation` | `mul_cancel` | `peano.rs:668` | `forall a. forall b. forall m. ((a * S(m)) = (b * S(m)) -> a = b)` | - |
 | `mul/monotone` | `mul_le_left`, `mul_le_right` | `order.rs:67, divmod.rs:138` | `(2 * x) <= (2 * y) (witness (2 * k1))`; `(x * c) <= (y * c) (witness (c * k))` | - |
+| `mul/distinct` | `mul_distinct` | `peano.rs:713` | `forall a. forall b. forall m. ((a = b -> false) -> ((a * S(m)) = (b * S(m)) -> false))` | - |
+| `mul/injective` | `mul_injective` | `peano.rs:738` | `forall a. forall b. forall m. ((S(m) * a) = (S(m) * b) -> a = b)` | - |
 | `le/identity` | `le_refl`, `zero_le` | `order.rs:19, order.rs:25` | `x <= x (witness 0)`; `0 <= y (witness y)` | - |
 | `le/monotone` | `le_trans` | `order.rs:104` | `x <= z (witness (k1 + k2))` | - |
 | `le/total` | `le_total` | `total.rs:119` | (no report builds it: no statement to read) | - |
@@ -73,22 +76,19 @@ strong as a cell proved from theorems, so it is not counted with them.
 | `mul/transport` | `mul_congr`: (a kernel rule `peano::TRUSTED` does not name) | - |
 | `pow/transport` | `pow_congr`: `a = a' and Pow(a, b, c)  |-  Pow(a', b, c)   (every occurrence rewritten; a power is a relation, so nothing else carries a theorem across an equation)` | - |
 
-## The 21 unwritten cells, by risk
+## The 18 unwritten cells, by risk
 
 The risk column is a judgement, one line of reason each, and it is the only ordering
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
 3: nothing uses it yet.
 
-### The 12 cells whose wording is not yet a proposition
+### The 9 cells whose wording is not yet a proposition
 
 A statement that names a value the relation does not give (`a^b`), or that is
 false at a case nobody looked at (`c = 0`), or that was never written at all, is
 work for a proof that has not started. This list is the review that has to happen
 before the next proof, not after it.
 
-- mul/cancellation: false at c = 0, where a*0 = b*0 for every a and b; the statement needs a successor multiplier
-- mul/injective: the same multiplier as mul/cancellation, so it inherits the c = 0 case
-- mul/distinct: no statement is written, only `no consumer`; and the same c = 0 case applies
 - divmod/identity: `the quotient of a by a` is not a term: DivMod is a relation and the cell has to say which of its five arguments it means
 - pow/identity: `a^1 = a` is not a term: the cell has to be `Pow(a, 1, c) -> c = a`
 - pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
@@ -126,15 +126,12 @@ as "where to start looking", never as a size.
 | 1 | `divmod/total` | existence and uniqueness of q and r: one induction on a whose step opens the `exists`, and the statement itself needs `exists_intro` |
 | 1 | `divmod/transport` | no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists |
 | 2 | `mul/distributive-right` | (a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same |
-| 2 | `mul/cancellation` | a * c = b * c |- a = b: `le_total` splits the two cases, and the step needs `k * c = 0 |- k = 0`, an induction on k with `succ_ne_zero` |
 | 2 | `le/commutative` | false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal |
 | 2 | `divmod/identity` | the quotient of a by a is 1: needs `divmod/total` first, then q = 1 and r = 0 by the arithmetic |
 | 2 | `pow/associative` | Pow(a, m, b) -> Pow(b, n, c) -> Pow(a, m*n, c): three powers composed, because `Pow(a, b, c)` is a relation and `a^b` alone is not a term. One induction on n with `pow_congr` and `mul_comm` |
 | 2 | `z/commutative` | `ZEq(a, b, c, d)` is `a + d = c + b`, so this is `add_comm` twice through `z_intro` and `z_elim` |
 | 2 | `z/associative` | `add_assoc` through `z_intro` and `z_elim` |
 | 3 | `add/distinct` | a + 1 is not a: `add_cancel_at` turns `a + 1 = a + 0` into `1 = 0`, and `succ_ne_zero` refuses it |
-| 3 | `mul/distinct` | no consumer |
-| 3 | `mul/injective` | follows from cancellation, which is also unwritten |
 | 3 | `le/cancellation` | a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma |
 | 3 | `pow/commutative` | false: 2^3 = 8 and 3^2 = 9; no test asserts it |
 | 3 | `pow/identity` | a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction |
@@ -167,7 +164,7 @@ gives:
 
 ## The 111 tests that are not evidence for a cell
 
-A cell's evidence can name a test, and 6 cells do, over 11 tests.
+A cell's evidence can name a test, and 9 cells do, over 14 tests.
 The rest of the suite covers
 rules, the kernel's own machinery, or the certificate about a program constant, and
 `cargo xtask matrix --check` refuses a test that is neither bound nor listed here:
@@ -208,7 +205,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `9c42350 (2026-12-11)`: 16 of the 29
+- It does not say a proved cell is checked. Measured on `1a1b2de (2026-12-11)`: 16 of the 32
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 7 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on

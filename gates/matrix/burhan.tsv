@@ -24,9 +24,6 @@
 # wrong-estimate z/total said a proof was missing; `z.rs` has no order and no proof can exist
 # wrong-statement pow/associative said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
 # wrong-statement pow/monotone said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
-# wording-review mul/cancellation: false at c = 0, where a*0 = b*0 for every a and b; the statement needs a successor multiplier
-# wording-review mul/injective: the same multiplier as mul/cancellation, so it inherits the c = 0 case
-# wording-review mul/distinct: no statement is written, only `no consumer`; and the same c = 0 case applies
 # wording-review divmod/identity: `the quotient of a by a` is not a term: DivMod is a relation and the cell has to say which of its five arguments it means
 # wording-review pow/identity: `a^1 = a` is not a term: the cell has to be `Pow(a, 1, c) -> c = a`
 # wording-review pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
@@ -36,7 +33,7 @@
 # wording-review pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
 # wording-review z/associative: the statement is implied by the note and never written
 # wording-review z/cancellation: the statement is implied by the note and never written
-# tree: 9c42350 (2026-12-11)
+# tree: 1a1b2de (2026-12-11)
 add	commutative	proved	theorem add_comm peano.rs:248	-	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-	-
 add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`	second-operation
@@ -53,11 +50,11 @@ mul	associative	proved	theorem mul_assoc peano.rs:358; test crates/burhan/tests/
 mul	distributive-left	proved	theorem distrib peano.rs:398	-	a * (c + d) = a * c + a * d, the left direction only	-
 mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same	-
 mul	identity	proved	theorem mul_one divmod.rs:126; theorem mul_zero peano.rs:291	-	-	-
-mul	cancellation	unwritten	-	2	a * c = b * c |- a = b: `le_total` splits the two cases, and the step needs `k * c = 0 |- k = 0`, an induction on k with `succ_ne_zero`	-
+mul	cancellation	proved	theorem mul_cancel peano.rs:668; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:138	-	-	-
 mul	total	undefined	-	-	comparability is a property of `<=`, not of `*`; it is `le/total`	order
-mul	distinct	unwritten	-	3	no consumer	-
-mul	injective	unwritten	-	3	follows from cancellation, which is also unwritten	-
+mul	distinct	proved	theorem mul_distinct peano.rs:713; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
+mul	injective	proved	theorem mul_injective peano.rs:738; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
 mul	transport	proved	theorem mul_congr kernel.rs:218	-	-	-
 le	commutative	unwritten	-	2	false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal	-
 le	associative	undefined	-	-	`<=` is a relation, not an operation: there is nothing to associate	operation

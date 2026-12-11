@@ -18,7 +18,7 @@
 # Checked both ways: a test that is neither bound nor here fails, a row whose test is now
 # bound fails, and a row whose test is gone fails.
 #
-# tree: 9c42350 (2026-12-11)
+# tree: 1a1b2de (2026-12-11)
 crates/burhan/tests/and.rs::a_conjunction_carries_both_halves_and_gives_them_back	rule
 crates/burhan/tests/and.rs::a_conjunction_carries_the_hypotheses_of_both_premises	rule
 crates/burhan/tests/and.rs::a_left_elimination_of_something_that_is_not_a_conjunction_is_refused	rule

@@ -17,7 +17,7 @@
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: 9c42350 (2026-12-11)
+# tree: 1a1b2de (2026-12-11)
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs
