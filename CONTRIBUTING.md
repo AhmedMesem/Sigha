@@ -40,6 +40,27 @@ nobody wrote down, and a baseline entry the tree no longer has is a list that
 stopped being true, so deleting a file cannot shrink the law. `cargo xtask laws
 --list castwrite` prints the current list.
 
+### Pushing: the gates run in the command, not in a hook
+
+`cargo xtask push [git push arguments]` runs `laws --check`, `matrix --check`,
+`checks-wired --check` and `warnings`, refuses on any failure, and pushes only
+when they pass. On success it prints the line a `Gates:` trailer cites:
+
+    Gates: laws,matrix,checks-wired,warnings @ <sha>
+
+**A hook in this repository does not run for an agent.** `tools/hooks/pre-push`
+holds the same four gates and `cargo xtask hooks install` puts it in
+`.git/hooks`, but the environment the agents run in sets `GIT_CONFIG_PARAMETERS`
+with `core.hookspath=/dev/null`, so git never calls it. Measured on 11 December:
+a push that should have been gated went through in 1.8 seconds with no hook
+output. The hook is worth installing on a machine that runs it; it is not the
+protection. The protection is the command.
+
+Every commit needs a `Gates:` trailer unless it is listed in
+`gates/gates-trailer-legacy.txt`, which holds the commits that were already open
+in a pull request when the rule landed. The list only shrinks: a commit that is
+rebased gets a new sha, and the new one is not in it.
+
 ### The mutation run
 
 `cargo xtask mutate --check` makes one deliberate change at a time in five named
