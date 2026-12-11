@@ -12,9 +12,10 @@ line number is at `b4e4100` on `lane/laws-limits`.
    RecognisedText, GeometryOnly, OneFrame, SoundOnly, Rasterised,
    StructureRebuilt). Shown in the app (`crates/lawha/src/demo.rs:3012`,
    `:3045`). This is a promise about the route, not a report about the file.
-2. **`Warning`, one translated sentence per event.** `crates/sigha-formats/src/warn.rs`,
-   worded in English and Arabic in `crates/lawha/src/words.rs`. Variants carry
-   counts and parts, never a sentence, so each language builds its own.
+2. **`Warning`, one English sentence per event.** `crates/sigha-formats/src/warn.rs`:
+   the variant carries the kind and the counts, and `Warning::text` builds the
+   sentence from them. English only. The interface's own strings, in every language
+   `Lang` lists, are in `crates/lawha/src/strings.rs`.
 3. **A per-page note.** `drawn_note` in `src/pdf_read.rs:100` joins free-text
    facts about one rendered page. English only.
 4. **A note on the result line.** `Written::line` (`src/imgconv.rs:148`),
