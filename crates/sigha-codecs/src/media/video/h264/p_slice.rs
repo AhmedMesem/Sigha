@@ -987,4 +987,144 @@ mod tests {
         let residuals = reconstruct::Residuals::zero();
         assert_eq!(luma_coeff_mask(&residuals), 0);
     }
+
+    /// A bit writer, big-endian, for the fields a minimal stream needs.
+    struct W {
+        bits: Vec<u8>,
+    }
+
+    impl W {
+        fn new() -> W {
+            W { bits: Vec::new() }
+        }
+
+        fn bit(&mut self, v: u32) {
+            self.bits.push((v & 1) as u8);
+        }
+
+        fn u(&mut self, v: u32, n: u32) {
+            for i in (0..n).rev() {
+                self.bit(v >> i);
+            }
+        }
+
+        fn ue(&mut self, v: u32) {
+            let coded = v + 1;
+            let width = 32 - coded.leading_zeros();
+            for _ in 0..width - 1 {
+                self.bit(0);
+            }
+            for i in (0..width).rev() {
+                self.bit(coded >> i);
+            }
+        }
+
+        fn se(&mut self, v: i32) {
+            let coded = if v <= 0 { (-v as u32) * 2 } else { (v as u32) * 2 - 1 };
+            self.ue(coded);
+        }
+
+        fn rbsp(mut self) -> Vec<u8> {
+            self.bit(1); // rbsp stop bit
+            while self.bits.len() % 8 != 0 {
+                self.bit(0);
+            }
+            let mut out = Vec::new();
+            for chunk in self.bits.chunks(8) {
+                let mut byte = 0u8;
+                for (i, b) in chunk.iter().enumerate() {
+                    byte |= b << (7 - i);
+                }
+                out.push(byte);
+            }
+            out
+        }
+    }
+
+    /// A 16x16, 4:2:0, baseline sequence: one macroblock per picture.
+    fn sps_bytes() -> Vec<u8> {
+        let mut w = W::new();
+        w.u(66, 8); // profile_idc, baseline
+        w.u(0, 8); // constraint flags
+        w.u(30, 8); // level_idc
+        w.ue(0); // sps id
+        w.ue(0); // log2_max_frame_num_minus4
+        w.ue(0); // pic_order_cnt_type
+        w.ue(0); // log2_max_pic_order_cnt_lsb_minus4
+        w.ue(1); // max_num_ref_frames
+        w.bit(0); // gaps_in_frame_num_value_allowed_flag
+        w.ue(0); // pic_width_in_mbs_minus1
+        w.ue(0); // pic_height_in_map_units_minus1
+        w.bit(1); // frame_mbs_only_flag
+        w.bit(1); // direct_8x8_inference_flag
+        w.bit(0); // frame_cropping_flag
+        w.bit(0); // vui_parameters_present_flag
+        w.rbsp()
+    }
+
+    fn pps_bytes() -> Vec<u8> {
+        let mut w = W::new();
+        w.ue(0); // pps id
+        w.ue(0); // sps id
+        w.bit(0); // entropy_coding_mode_flag, CAVLC
+        w.bit(0); // bottom_field_pic_order_in_frame_present_flag
+        w.ue(0); // num_slice_groups_minus1
+        w.ue(0); // num_ref_idx_l0_default_active_minus1
+        w.ue(0); // num_ref_idx_l1_default_active_minus1
+        w.bit(0); // weighted_pred_flag
+        w.u(0, 2); // weighted_bipred_idc
+        w.se(0); // pic_init_qp_minus26
+        w.se(0); // pic_init_qs_minus26
+        w.se(0); // chroma_qp_index_offset
+        w.bit(0); // deblocking_filter_control_present_flag
+        w.bit(0); // constrained_intra_pred_flag
+        w.bit(0); // redundant_pic_cnt_present_flag
+        w.rbsp()
+    }
+
+    /// A P slice header followed by `mb_skip_run` and nothing else.
+    fn p_slice_bytes(skip_run: u32) -> Vec<u8> {
+        let mut w = W::new();
+        w.ue(0); // first_mb_in_slice
+        w.ue(0); // slice_type, P
+        w.ue(0); // pps id
+        w.u(1, 4); // frame_num, log2_max_frame_num = 4
+        w.u(2, 4); // pic_order_cnt_lsb, log2_max_pic_order_cnt_lsb = 4
+        w.bit(0); // num_ref_idx_active_override_flag
+        w.bit(0); // ref_pic_list_modification_flag_l0
+        w.bit(0); // adaptive_ref_pic_marking_mode_flag, nal_ref_idc = 2
+        w.se(0); // slice_qp_delta
+        w.ue(skip_run);
+        w.rbsp()
+    }
+
+    #[test]
+    fn a_skip_run_past_the_picture_is_refused_not_walked() {
+        let sps = sps::parse(&sps_bytes()).expect("the sps parses");
+        let pps = pps::parse(&pps_bytes()).expect("the pps parses");
+        let rbsp = p_slice_bytes(1_000_000);
+        let header = slice::parse(&rbsp, &sps, &pps, 1, 2).expect("the slice header parses");
+        let mut dpb: Dpb<Frame> = Dpb::new(1, sps.log2_max_frame_num);
+        dpb.insert(
+            Buffered {
+                frame_num: 0,
+                poc: 0,
+                idr: true,
+                reference: true,
+                long_term: None,
+                payload: Frame::new(16, 16),
+            },
+            None,
+        )
+        .expect("the reference picture goes in");
+
+        let e = decode_picture(&[(rbsp, header)], &sps, &pps, &dpb, LoopFilter::Off)
+            .err()
+            .expect("a skip run of a million macroblocks in a one-macroblock picture is refused");
+        let text = e.to_string();
+        assert!(
+            text.contains("mb_skip_run runs past the last macroblock (1)"),
+            "the guard inside the loop is what stops it: {text}"
+        );
+    }
 }
