@@ -36,8 +36,13 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("push: not inside the repository");
         return 2;
     };
+    // The line cites the tree, not the commit. A commit sha printed here is the
+    // sha before the trailer is added, and adding a trailer means amending - which
+    // makes that commit unreachable, so a fresh clone answers `git has no object`
+    // and the trailer cannot be checked. The tree object is part of the commit,
+    // exists in every clone, and is the thing `git-identity` compares anyway.
     let head = Command::new("git")
-        .args(["rev-parse", "HEAD"])
+        .args(["rev-parse", "HEAD^{tree}"])
         .current_dir(&root)
         .output()
         .ok()
@@ -80,8 +85,7 @@ pub fn run(args: &[String]) -> i32 {
 
     if gates_only {
         println!(
-            "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {}",
-            &head[..head.len().min(7)]
+            "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {head}"
         );
         return 0;
     }
@@ -114,8 +118,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     println!(
-        "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {}",
-        &head[..head.len().min(7)]
+        "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {head}"
     );
     0
 }
