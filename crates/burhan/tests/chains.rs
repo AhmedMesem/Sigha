@@ -67,3 +67,28 @@ fn the_term_the_chain_proves_is_the_term_the_function_computes() {
         "the chain's term is not the term sigha-limits::render_rgb_bytes computes"
     );
 }
+
+/// A chain may name a definition. The reader unfolds it, so every printed step
+/// is about the expansion and no name reaches the kernel.
+#[test]
+fn a_chain_may_name_a_definition_and_the_reader_unfolds_it() {
+    let out = burhan::chain::check_text(&chain("double_3.chain")).expect("the chain must check");
+    assert!(out.contains("OK:"), "{}", out);
+    assert!(out.contains("node (3 + 3) <= u64::MAX"), "{}", out);
+    assert!(
+        !out.contains("double("),
+        "a definition name reached the printed proof: {}",
+        out
+    );
+}
+
+/// The body is the meaning. One character changed in the definition (`x + 2`)
+/// and the same chain is about a different term, which its steps no longer
+/// cover. This is the mutation that has to break, or the table would be a way
+/// to state something the kernel never checked.
+#[test]
+fn a_wrong_definition_body_breaks_the_chain() {
+    let e = burhan::chain::check_text(&chain("mutants/wrong-definition.chain")).unwrap_err();
+    assert!(e.contains("node (3 + 2)"), "{}", e);
+    assert!(e.contains("is not covered"), "{}", e);
+}

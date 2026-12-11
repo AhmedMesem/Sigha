@@ -23,9 +23,9 @@ fn a_theorem_carries_every_hypothesis_of_the_theorems_it_was_built_from() {
     let two = Expr::lit(2);
     let three = Expr::lit(3);
 
-    let x_is_one = assume(hyp(Prop::Eq(x.clone(), one.clone())));      // h1
-    let x_is_two = assume(hyp(Prop::Eq(x.clone(), two.clone())));      // h2
-    let y_is_three = assume(hyp(Prop::Eq(y.clone(), three.clone())));  // h3
+    let x_is_one = assume(hyp(Prop::Eq(x.clone(), one.clone()))).expect("a hypothesis is a theorem");      // h1
+    let x_is_two = assume(hyp(Prop::Eq(x.clone(), two.clone()))).expect("a hypothesis is a theorem");      // h2
+    let y_is_three = assume(hyp(Prop::Eq(y.clone(), three.clone()))).expect("a hypothesis is a theorem");  // h3
 
     // trans: h1 gives 1 = x (after sym), h2 gives x = 2, so 1 = 2 under both.
     let one_is_x = sym(&x_is_one).expect("sym of an equation");
@@ -56,7 +56,7 @@ fn a_theorem_carries_every_hypothesis_of_the_theorems_it_was_built_from() {
 
     // A premise with no hypotheses must not erase the other's: the result still
     // carries exactly the one hypothesis that was used.
-    let r = refl(&Expr::var("z"));
+    let r = refl(&Expr::var("z")).expect("refl is always a theorem");
     let mixed = add_congr(&x_is_one, &r).expect("add_congr with a closed premise");
     assert_eq!(
         mixed.hyps(), &[Prop::Eq(x.clone(), one.clone())][..],

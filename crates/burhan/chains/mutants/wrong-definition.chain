@@ -1,0 +1,18 @@
+# The body is the meaning. This chain differs from `double_3.chain` in one
+# character of one definition: `x + 2` instead of `x + x`. Nothing else moved,
+# and the proof no longer covers the term, because the term it is about is now
+# `3 + 2`. A name cannot make anything provable that its expansion does not.
+defs:
+double | x | x + 2
+key:
+double @ 3
+term:
+double(3)
+inputs:
+steps:
+S1 | lit_le | 3 18446744073709551615 | 3 <= 18446744073709551615 (_)
+S2 | eval_lit | Add 3 3 | 3 + 3 = 6
+S3 | lit_le | 6 18446744073709551615 | 6 <= 18446744073709551615 (_)
+S4 | le_congr_left | S2 S3 | 3 + 3 <= 18446744073709551615 (_)
+nodes:
+double(3) -> S4

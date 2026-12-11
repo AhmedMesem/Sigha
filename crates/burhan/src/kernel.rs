@@ -8,6 +8,14 @@ pub enum Expr {
     Mul(Box<Expr>, Box<Expr>),
     /// The successor of a term.
     Succ(Box<Expr>),
+    /// `f(a, b)`: a definition applied to its arguments.
+    ///
+    /// No rule of this module has a case for this shape, and none needs one: a
+    /// definition is notation, not an axiom, so `defs::Defs::expand` rewrites
+    /// every application to the body it names before a rule sees the term. The
+    /// check that this actually happened is in `mk`: a theorem may not mention
+    /// a definition name, so an unexpanded definition cannot reach a proof.
+    App(String, Vec<Expr>),
 }
 impl Expr {
     pub fn var(n: &str) -> Expr { Expr::Var(n.to_string()) }
@@ -60,14 +68,44 @@ fn merge(a: &[Prop], b: &[Prop]) -> Vec<Prop> {
     for p in b { if !v.contains(p) { v.push(p.clone()); } }
     v
 }
-fn mk(hyps: Vec<Prop>, concl: Prop) -> Thm { Thm { hyps, concl } }
+/// Does the term still name a definition? Every term the kernel holds must be
+/// `App`-free: `defs` unfolds before a term gets here, and a name the kernel has
+/// not unfolded is a name whose meaning it has not checked.
+fn names_definition(e: &Expr) -> bool {
+    match e {
+        Expr::Var(_) | Expr::Lit(_) => false,
+        Expr::Succ(a) => names_definition(a),
+        Expr::Add(a, c) | Expr::Mul(a, c) => names_definition(a) || names_definition(c),
+        // a name is a name whether or not it has arguments
+        Expr::App(_, _) => true,
+    }
+}
+fn names_definition_in(p: &Prop) -> bool {
+    match p {
+        Prop::Eq(a, c) => names_definition(a) || names_definition(c),
+        Prop::Le(a, c, k) => [a, c, k].iter().any(|e| names_definition(e)),
+        Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| names_definition(e)),
+        Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| names_definition(v)),
+        Prop::All(_, body) => names_definition_in(body),
+    }
+}
+/// The one place a theorem is made, and the one place a definition name is kept
+/// out of one.
+fn mk(hyps: Vec<Prop>, concl: Prop) -> Result<Thm, Error> {
+    if hyps.iter().any(names_definition_in) || names_definition_in(&concl) {
+        return Err(Error::Shape(
+            "a theorem may not name a definition: unfold it with defs::Defs::expand first",
+        ));
+    }
+    Ok(Thm { hyps, concl })
+}
 fn b(e: &Expr) -> Box<Expr> { Box::new(e.clone()) }
 
-pub fn assume(p: Prop) -> Thm { mk(vec![p.clone()], p) }
-pub fn refl(e: &Expr) -> Thm { mk(vec![], Prop::Eq(e.clone(), e.clone())) }
+pub fn assume(p: Prop) -> Result<Thm, Error> { mk(vec![p.clone()], p) }
+pub fn refl(e: &Expr) -> Result<Thm, Error> { mk(vec![], Prop::Eq(e.clone(), e.clone())) }
 pub fn sym(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Eq(a, c) => Ok(mk(t.hyps.clone(), Prop::Eq(c.clone(), a.clone()))),
+        Prop::Eq(a, c) => mk(t.hyps.clone(), Prop::Eq(c.clone(), a.clone())),
         _ => Err(Error::Shape("sym needs an equation")),
     }
 }
@@ -81,19 +119,19 @@ pub fn trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
         _ => return Err(Error::Shape("trans needs two equations")),
     };
     if m1 != m2 { return Err(Error::Mismatch("trans: the middle terms differ")); }
-    Ok(mk(merge(&t1.hyps, &t2.hyps), Prop::Eq(a.clone(), c.clone())))
+    mk(merge(&t1.hyps, &t2.hyps), Prop::Eq(a.clone(), c.clone()))
 }
 pub fn add_congr(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     match (&t1.concl, &t2.concl) {
-        (Prop::Eq(a, b1), Prop::Eq(c, d)) => Ok(mk(merge(&t1.hyps, &t2.hyps),
-            Prop::Eq(Expr::Add(b(a), b(c)), Expr::Add(b(b1), b(d))))),
+        (Prop::Eq(a, b1), Prop::Eq(c, d)) => mk(merge(&t1.hyps, &t2.hyps),
+            Prop::Eq(Expr::Add(b(a), b(c)), Expr::Add(b(b1), b(d)))),
         _ => Err(Error::Shape("add_congr needs two equations")),
     }
 }
 pub fn mul_congr(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     match (&t1.concl, &t2.concl) {
-        (Prop::Eq(a, b1), Prop::Eq(c, d)) => Ok(mk(merge(&t1.hyps, &t2.hyps),
-            Prop::Eq(Expr::Mul(b(a), b(c)), Expr::Mul(b(b1), b(d))))),
+        (Prop::Eq(a, b1), Prop::Eq(c, d)) => mk(merge(&t1.hyps, &t2.hyps),
+            Prop::Eq(Expr::Mul(b(a), b(c)), Expr::Mul(b(b1), b(d)))),
         _ => Err(Error::Shape("mul_congr needs two equations")),
     }
 }
@@ -103,13 +141,13 @@ pub fn le_intro(a: &Expr, b: &Expr, k: &Expr, proof: &Thm) -> Result<Thm, Error>
     if *proof.concl() != want {
         return Err(Error::Mismatch("le_intro: the proof is not a + k = b"));
     }
-    Ok(mk(proof.hyps().to_vec(), Prop::Le(a.clone(), b.clone(), k.clone())))
+    mk(proof.hyps().to_vec(), Prop::Le(a.clone(), b.clone(), k.clone()))
 }
 
 /// `a <= b  |-  a + k = b`, the equation behind the inequality.
 pub fn le_elim(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Le(a, b, k) => Ok(mk(t.hyps.clone(), Prop::Eq(a.clone() + k.clone(), b.clone()))),
+        Prop::Le(a, b, k) => mk(t.hyps.clone(), Prop::Eq(a.clone() + k.clone(), b.clone())),
         _ => Err(Error::Shape("le_elim needs a <= b")),
     }
 }
@@ -133,10 +171,10 @@ pub fn divmod_intro(
     if *lt.concl() != want_lt {
         return Err(Error::Mismatch("divmod_intro: the remainder does not fit under the divisor"));
     }
-    Ok(mk(
+    mk(
         merge(eq.hyps(), lt.hyps()),
         Prop::DivMod(a.clone(), k.clone(), q.clone(), r.clone(), w.clone()),
-    ))
+    )
 }
 
 /// `a <= c*k`, `c*k <= a + e` and `e + 1 = k`  |-  `Ceil(a, k, c, e)`.
@@ -155,16 +193,16 @@ pub fn ceil_intro(a: &Expr, k: &Expr, c: &Expr, e: &Expr, up: &Thm, down: &Thm, 
     if *ek.concl() != Prop::Eq(Expr::Succ(b(e)), k.clone()) {
         return Err(Error::Mismatch("ceil_intro: e is not one less than the divisor"));
     }
-    Ok(mk(
+    mk(
         merge(&merge(up.hyps(), down.hyps()), ek.hyps()),
         Prop::Ceil(a.clone(), k.clone(), c.clone(), e.clone(), Expr::var("u"), Expr::var("d")),
-    ))
+    )
 }
 
 /// `a <= c*k`: the multiple covers the dividend.
 pub fn ceil_up(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Ceil(a, k, c, _, u, _) => Ok(mk(t.hyps.clone(), Prop::Le(a.clone(), c.clone() * k.clone(), u.clone()))),
+        Prop::Ceil(a, k, c, _, u, _) => mk(t.hyps.clone(), Prop::Le(a.clone(), c.clone() * k.clone(), u.clone())),
         _ => Err(Error::Shape("ceil_up needs a ceiling")),
     }
 }
@@ -172,7 +210,7 @@ pub fn ceil_up(t: &Thm) -> Result<Thm, Error> {
 /// `c*k <= a + e`: the multiple is not one whole `k` too large.
 pub fn ceil_down(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Ceil(a, k, c, e, _, d) => Ok(mk(t.hyps.clone(), Prop::Le(c.clone() * k.clone(), a.clone() + e.clone(), d.clone()))),
+        Prop::Ceil(a, k, c, e, _, d) => mk(t.hyps.clone(), Prop::Le(c.clone() * k.clone(), a.clone() + e.clone(), d.clone())),
         _ => Err(Error::Shape("ceil_down needs a ceiling")),
     }
 }
@@ -181,7 +219,7 @@ pub fn ceil_down(t: &Thm) -> Result<Thm, Error> {
 pub fn divmod_eq(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::DivMod(a, k, q, r, _) => {
-            Ok(mk(t.hyps.clone(), Prop::Eq(a.clone(), (q.clone() * k.clone()) + r.clone())))
+            mk(t.hyps.clone(), Prop::Eq(a.clone(), (q.clone() * k.clone()) + r.clone()))
         }
         _ => Err(Error::Shape("divmod_eq needs a division with remainder")),
     }
@@ -191,7 +229,7 @@ pub fn divmod_eq(t: &Thm) -> Result<Thm, Error> {
 pub fn divmod_lt(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::DivMod(_, k, _, r, w) => {
-            Ok(mk(t.hyps.clone(), Prop::Eq(Expr::Succ(b(r)) + w.clone(), k.clone())))
+            mk(t.hyps.clone(), Prop::Eq(Expr::Succ(b(r)) + w.clone(), k.clone()))
         }
         _ => Err(Error::Shape("divmod_lt needs a division with remainder")),
     }
@@ -204,15 +242,15 @@ pub fn eval_lit(op: Op, a: u128, c: u128) -> Result<Thm, Error> {
     let r = match op { Op::Add => a.checked_add(c), Op::Mul => a.checked_mul(c) }
         .ok_or(Error::Numeral("numeral exceeds u128, refused"))?;
     let lhs = match op { Op::Add => Expr::Lit(a) + Expr::Lit(c), Op::Mul => Expr::Lit(a) * Expr::Lit(c) };
-    Ok(mk(vec![], Prop::Eq(lhs, Expr::Lit(r))))
+    mk(vec![], Prop::Eq(lhs, Expr::Lit(r)))
 }
 /// `0 * n = 0`.
-pub fn zero_mul_ax(n: &Expr) -> Thm {
+pub fn zero_mul_ax(n: &Expr) -> Result<Thm, Error> {
     mk(vec![], Prop::Eq(Expr::Lit(0) * n.clone(), Expr::Lit(0)))
 }
 
 /// `S(m) * n = n + m * n`.
-pub fn succ_mul_ax(m: &Expr, n: &Expr) -> Thm {
+pub fn succ_mul_ax(m: &Expr, n: &Expr) -> Result<Thm, Error> {
     mk(vec![], Prop::Eq(Expr::Succ(b(m)) * n.clone(), n.clone() + (m.clone() * n.clone())))
 }
 
@@ -225,7 +263,7 @@ pub fn succ_mul_ax(m: &Expr, n: &Expr) -> Thm {
 /// `S(a) = S(c)` from `a = c`.
 pub fn succ_congr(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::Eq(a, c) => Ok(mk(t.hyps.clone(), Prop::Eq(Expr::Succ(b(a)), Expr::Succ(b(c))))),
+        Prop::Eq(a, c) => mk(t.hyps.clone(), Prop::Eq(Expr::Succ(b(a)), Expr::Succ(b(c)))),
         _ => Err(Error::Shape("succ_congr needs an equation")),
     }
 }
@@ -242,7 +280,7 @@ pub fn succ_congr(t: &Thm) -> Result<Thm, Error> {
 pub fn succ_inj(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::Eq(Expr::Succ(a), Expr::Succ(c)) => {
-            Ok(mk(t.hyps.clone(), Prop::Eq((**a).clone(), (**c).clone())))
+            mk(t.hyps.clone(), Prop::Eq((**a).clone(), (**c).clone()))
         }
         _ => Err(Error::Shape("succ_inj needs S(a) = S(c)")),
     }
@@ -251,16 +289,16 @@ pub fn succ_inj(t: &Thm) -> Result<Thm, Error> {
 /// `S(Lit n) = Lit (n + 1)`: the numeral reading of a successor.
 pub fn succ_lit(n: u128) -> Result<Thm, Error> {
     let next = n.checked_add(1).ok_or(Error::Numeral("successor of u128::MAX, refused"))?;
-    Ok(mk(vec![], Prop::Eq(Expr::Succ(b(&Expr::Lit(n))), Expr::Lit(next))))
+    mk(vec![], Prop::Eq(Expr::Succ(b(&Expr::Lit(n))), Expr::Lit(next)))
 }
 
 /// `0 + n = n`.
-pub fn zero_add_ax(n: &Expr) -> Thm {
+pub fn zero_add_ax(n: &Expr) -> Result<Thm, Error> {
     mk(vec![], Prop::Eq(Expr::Lit(0) + n.clone(), n.clone()))
 }
 
 /// `S(m) + n = S(m + n)`.
-pub fn succ_add_ax(m: &Expr, n: &Expr) -> Thm {
+pub fn succ_add_ax(m: &Expr, n: &Expr) -> Result<Thm, Error> {
     mk(vec![], Prop::Eq(Expr::Succ(b(m)) + n.clone(), Expr::Succ(b(&(m.clone() + n.clone())))))
 }
 
@@ -284,16 +322,25 @@ fn mentions_expr(e: &Expr, name: &str) -> bool {
         Expr::Lit(_) => false,
         Expr::Succ(a) => mentions_expr(a, name),
         Expr::Add(a, c) | Expr::Mul(a, c) => mentions_expr(a, name) || mentions_expr(c, name),
+        // a definition name is not a variable: only the arguments can mention one
+        Expr::App(_, args) => args.iter().any(|a| mentions_expr(a, name)),
     }
 }
 
-fn subst_expr(e: &Expr, name: &str, with: &Expr) -> Expr {
+/// Substitute inside a term. Total: `Expr` has no binders, so nothing can be
+/// captured here. (`Prop::All` is where capture is possible, and `subst` is the
+/// one that refuses it.)
+pub(crate) fn subst_expr(e: &Expr, name: &str, with: &Expr) -> Expr {
     match e {
         Expr::Var(v) if v == name => with.clone(),
         Expr::Var(_) | Expr::Lit(_) => e.clone(),
         Expr::Succ(a) => Expr::Succ(b(&subst_expr(a, name, with))),
         Expr::Add(a, c) => Expr::Add(b(&subst_expr(a, name, with)), b(&subst_expr(c, name, with))),
         Expr::Mul(a, c) => Expr::Mul(b(&subst_expr(a, name, with)), b(&subst_expr(c, name, with))),
+        Expr::App(f, args) => Expr::App(
+            f.clone(),
+            args.iter().map(|a| subst_expr(a, name, with)).collect(),
+        ),
     }
 }
 
@@ -338,7 +385,7 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
 /// `|- p[x := s]` from `|- All(x, p)`.
 pub fn all_elim(t: &Thm, s: &Expr) -> Result<Thm, Error> {
     match &t.concl {
-        Prop::All(x, body) => Ok(mk(t.hyps.clone(), subst(body, x, s)?)),
+        Prop::All(x, body) => mk(t.hyps.clone(), subst(body, x, s)?),
         _ => Err(Error::Shape("all_elim needs a universally quantified theorem")),
     }
 }
@@ -348,7 +395,7 @@ pub fn all_intro(name: &str, t: &Thm) -> Result<Thm, Error> {
     if t.hyps.iter().any(|h| mentions(h, name)) {
         return Err(Error::Shape("all_intro: the variable is free in a hypothesis"));
     }
-    Ok(mk(t.hyps.clone(), Prop::All(name.to_string(), Box::new(t.concl.clone()))))
+    mk(t.hyps.clone(), Prop::All(name.to_string(), Box::new(t.concl.clone())))
 }
 
 // --- Induction -------------------------------------------------------------
@@ -382,5 +429,5 @@ pub fn induction(var: &str, p: &Prop, base: &Thm, step: &Thm) -> Result<Thm, Err
             hyps.push(h.clone());
         }
     }
-    Ok(mk(hyps, Prop::All(var.to_string(), Box::new(p.clone()))))
+    mk(hyps, Prop::All(var.to_string(), Box::new(p.clone())))
 }

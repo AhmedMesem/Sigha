@@ -133,10 +133,10 @@ pub fn distrib_at(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
 pub fn add_zero() -> Result<Thm, Error> {
     let m = Expr::var("__m");
     let p = Prop::Eq(m.clone() + Expr::lit(0), m.clone());
-    let base = zero_add_ax(&Expr::lit(0));
+    let base = zero_add_ax(&Expr::lit(0))?;
     let step = {
-        let ih = assume(p.clone()); // __m + 0 = __m
-        let s1 = succ_add_ax(&m, &Expr::lit(0)); // S(__m) + 0 = S(__m + 0)
+        let ih = assume(p.clone())?; // __m + 0 = __m
+        let s1 = succ_add_ax(&m, &Expr::lit(0))?; // S(__m) + 0 = S(__m + 0)
         let s2 = succ_congr(&ih)?; // S(__m + 0) = S(__m)
         chain(&[s1, s2])?
     };
@@ -150,15 +150,15 @@ pub fn add_succ() -> Result<Thm, Error> {
     let sn = Expr::Succ(Box::new(n.clone()));
     let p = Prop::Eq(m.clone() + sn.clone(), Expr::Succ(Box::new(m.clone() + n.clone())));
     let base = {
-        let a1 = zero_add_ax(&sn); // 0 + S(n) = S(n)
-        let a2 = succ_congr(&zero_add_ax(&n))?; // S(0 + n) = S(n)
+        let a1 = zero_add_ax(&sn)?; // 0 + S(n) = S(n)
+        let a2 = succ_congr(&zero_add_ax(&n)?)?; // S(0 + n) = S(n)
         chain(&[a1, sym(&a2)?])? // 0 + S(n) = S(0 + n)
     };
     let step = {
-        let ih = assume(p.clone()); // __m + S(n) = S(__m + n)
-        let s1 = succ_add_ax(&m, &sn); // S(__m) + S(n) = S(__m + S(n))
+        let ih = assume(p.clone())?; // __m + S(n) = S(__m + n)
+        let s1 = succ_add_ax(&m, &sn)?; // S(__m) + S(n) = S(__m + S(n))
         let s2 = succ_congr(&ih)?; // S(__m + S(n)) = S(S(__m + n))
-        let s3 = succ_congr(&succ_add_ax(&m, &n))?; // S(S(__m) + n) = S(S(__m + n))
+        let s3 = succ_congr(&succ_add_ax(&m, &n)?)?; // S(S(__m) + n) = S(S(__m + n))
         let s4 = sym(&s3)?; // S(S(__m + n)) = S(S(__m) + n)
         chain(&[s1, s2, s4])?
     };
@@ -170,13 +170,13 @@ pub fn add_comm() -> Result<Thm, Error> {
     let (n, m) = (Expr::var("n"), Expr::var("m"));
     let p = Prop::Eq(n.clone() + m.clone(), m.clone() + n.clone());
     let base = {
-        let a1 = zero_add_ax(&m); // 0 + m = m
+        let a1 = zero_add_ax(&m)?; // 0 + m = m
         let a2 = all_elim(&add_zero()?, &m)?; // m + 0 = m
         chain(&[a1, sym(&a2)?])? // 0 + m = m + 0
     };
     let step = {
-        let ih = assume(p.clone()); // n + m = m + n
-        let s1 = succ_add_ax(&n, &m); // S(n) + m = S(n + m)
+        let ih = assume(p.clone())?; // n + m = m + n
+        let s1 = succ_add_ax(&n, &m)?; // S(n) + m = S(n + m)
         let s2 = succ_congr(&ih)?; // S(n + m) = S(m + n)
         let s3 = all_elim(&add_succ()?, &m)?; // m + S(n) = S(m + n)
         let s4 = sym(&s3)?; // S(m + n) = m + S(n)
@@ -193,16 +193,16 @@ pub fn add_assoc() -> Result<Thm, Error> {
         n.clone() + (m.clone() + k.clone()),
     );
     let base = {
-        let a1 = add_congr(&zero_add_ax(&m), &refl(&k))?; // (0 + m) + k = m + k
-        let a2 = zero_add_ax(&(m.clone() + k.clone())); // 0 + (m + k) = m + k
+        let a1 = add_congr(&zero_add_ax(&m)?, &refl(&k)?)?; // (0 + m) + k = m + k
+        let a2 = zero_add_ax(&(m.clone() + k.clone()))?; // 0 + (m + k) = m + k
         chain(&[a1, sym(&a2)?])? // (0 + m) + k = 0 + (m + k)
     };
     let step = {
-        let ih = assume(p.clone()); // (n + m) + k = n + (m + k)
-        let s1 = add_congr(&succ_add_ax(&n, &m), &refl(&k))?; // (S(n) + m) + k = S(n + m) + k
-        let s2 = succ_add_ax(&(n.clone() + m.clone()), &k); // S(n + m) + k = S((n + m) + k)
+        let ih = assume(p.clone())?; // (n + m) + k = n + (m + k)
+        let s1 = add_congr(&succ_add_ax(&n, &m)?, &refl(&k)?)?; // (S(n) + m) + k = S(n + m) + k
+        let s2 = succ_add_ax(&(n.clone() + m.clone()), &k)?; // S(n + m) + k = S((n + m) + k)
         let s3 = succ_congr(&ih)?; // S((n + m) + k) = S(n + (m + k))
-        let s4 = sym(&succ_add_ax(&n, &(m.clone() + k.clone())))?; // S(n + (m + k)) = S(n) + (m + k)
+        let s4 = sym(&succ_add_ax(&n, &(m.clone() + k.clone()))?)?; // S(n + (m + k)) = S(n) + (m + k)
         chain(&[s1, s2, s3, s4])?
     };
     induction("n", &p, &base, &step)
@@ -212,12 +212,12 @@ pub fn add_assoc() -> Result<Thm, Error> {
 pub fn mul_zero() -> Result<Thm, Error> {
     let m = Expr::var("__m");
     let p = Prop::Eq(m.clone() * Expr::lit(0), Expr::lit(0));
-    let base = zero_mul_ax(&Expr::lit(0)); // 0 * 0 = 0
+    let base = zero_mul_ax(&Expr::lit(0))?; // 0 * 0 = 0
     let step = {
-        let ih = assume(p.clone()); // __m * 0 = 0
-        let s1 = succ_mul_ax(&m, &Expr::lit(0)); // S(__m) * 0 = 0 + __m * 0
-        let s2 = add_congr(&refl(&Expr::lit(0)), &ih)?; // 0 + __m * 0 = 0 + 0
-        let s3 = zero_add_ax(&Expr::lit(0)); // 0 + 0 = 0
+        let ih = assume(p.clone())?; // __m * 0 = 0
+        let s1 = succ_mul_ax(&m, &Expr::lit(0))?; // S(__m) * 0 = 0 + __m * 0
+        let s2 = add_congr(&refl(&Expr::lit(0))?, &ih)?; // 0 + __m * 0 = 0 + 0
+        let s3 = zero_add_ax(&Expr::lit(0))?; // 0 + 0 = 0
         chain(&[s1, s2, s3])?
     };
     induction("__m", &p, &base, &step)
@@ -229,21 +229,21 @@ pub fn mul_succ() -> Result<Thm, Error> {
     let sn = Expr::Succ(Box::new(n.clone()));
     let p = Prop::Eq(m.clone() * sn.clone(), (m.clone() * n.clone()) + m.clone());
     let base = {
-        let a1 = zero_mul_ax(&sn); // 0 * S(n) = 0
-        let a2 = add_congr(&zero_mul_ax(&n), &refl(&Expr::lit(0)))?; // 0 * n + 0 = 0 + 0
-        let a3 = zero_add_ax(&Expr::lit(0)); // 0 + 0 = 0
+        let a1 = zero_mul_ax(&sn)?; // 0 * S(n) = 0
+        let a2 = add_congr(&zero_mul_ax(&n)?, &refl(&Expr::lit(0))?)?; // 0 * n + 0 = 0 + 0
+        let a3 = zero_add_ax(&Expr::lit(0))?; // 0 + 0 = 0
         chain(&[a1, sym(&chain(&[a2, a3])?)?])? // 0 * S(n) = 0 * n + 0
     };
     let step = {
-        let ih = assume(p.clone()); // __m * S(n) = __m * n + __m
+        let ih = assume(p.clone())?; // __m * S(n) = __m * n + __m
         let sm = Expr::Succ(Box::new(m.clone()));
         let nm = m.clone() * n.clone();
-        let s1 = succ_mul_ax(&m, &sn); // S(__m) * S(n) = S(n) + __m * S(n)
-        let s2 = add_congr(&refl(&sn), &ih)?; // S(n) + __m * S(n) = S(n) + (__m*n + __m)
-        let s3 = succ_add_ax(&n, &(nm.clone() + m.clone())); // S(n) + (__m*n + __m) = S(n + (__m*n + __m))
+        let s1 = succ_mul_ax(&m, &sn)?; // S(__m) * S(n) = S(n) + __m * S(n)
+        let s2 = add_congr(&refl(&sn)?, &ih)?; // S(n) + __m * S(n) = S(n) + (__m*n + __m)
+        let s3 = succ_add_ax(&n, &(nm.clone() + m.clone()))?; // S(n) + (__m*n + __m) = S(n + (__m*n + __m))
         let s4 = { let t = add_assoc_at(&n, &nm, &m)?; succ_congr(&sym(&t)?)? }; // = S((n + __m*n) + __m)
         let s5 = { let t = add_succ_at(&(n.clone() + nm.clone()), &m)?; sym(&t)? }; // = (n + __m*n) + S(__m)
-        let s6 = { let t = add_congr(&succ_mul_ax(&m, &n), &refl(&sm))?; sym(&t)? }; // = S(__m)*n + S(__m)
+        let s6 = { let t = add_congr(&succ_mul_ax(&m, &n)?, &refl(&sm)?)?; sym(&t)? }; // = S(__m)*n + S(__m)
         chain(&[s1, s2, s3, s4, s5, s6])?
     };
     induction("__m", &p, &base, &step)
@@ -254,14 +254,14 @@ pub fn mul_comm() -> Result<Thm, Error> {
     let (n, m) = (Expr::var("n"), Expr::var("m"));
     let p = Prop::Eq(n.clone() * m.clone(), m.clone() * n.clone());
     let base = {
-        let a1 = zero_mul_ax(&m); // 0 * m = 0
+        let a1 = zero_mul_ax(&m)?; // 0 * m = 0
         let a2 = all_elim(&mul_zero()?, &m)?; // m * 0 = 0
         chain(&[a1, sym(&a2)?])? // 0 * m = m * 0
     };
     let step = {
-        let ih = assume(p.clone()); // n * m = m * n
-        let s1 = succ_mul_ax(&n, &m); // S(n) * m = m + n * m
-        let s2 = add_congr(&refl(&m), &ih)?; // m + n * m = m + m * n
+        let ih = assume(p.clone())?; // n * m = m * n
+        let s1 = succ_mul_ax(&n, &m)?; // S(n) * m = m + n * m
+        let s2 = add_congr(&refl(&m)?, &ih)?; // m + n * m = m + m * n
         let s3 = sym(&add_comm_at(&(m.clone() * n.clone()), &m)?)?; // m + m * n = m * n + m
         let s4 = sym(&all_elim(&mul_succ()?, &m)?)?; // m * n + m = m * S(n)
         chain(&[s1, s2, s3, s4])?
@@ -278,23 +278,23 @@ pub fn distrib() -> Result<Thm, Error> {
         (a.clone() * c.clone()) + (a.clone() * d.clone()),
     );
     let base = {
-        let a1 = zero_mul_ax(&cd); // 0 * (c + d) = 0
-        let a2 = add_congr(&zero_mul_ax(&c), &zero_mul_ax(&d))?; // 0 * c + 0 * d = 0 + 0
-        let a3 = zero_add_ax(&Expr::lit(0)); // 0 + 0 = 0
+        let a1 = zero_mul_ax(&cd)?; // 0 * (c + d) = 0
+        let a2 = add_congr(&zero_mul_ax(&c)?, &zero_mul_ax(&d)?)?; // 0 * c + 0 * d = 0 + 0
+        let a3 = zero_add_ax(&Expr::lit(0))?; // 0 + 0 = 0
         chain(&[a1, sym(&chain(&[a2, a3])?)?])?
     };
     let step = {
-        let ih = assume(p.clone()); // a * (c + d) = a * c + a * d
+        let ih = assume(p.clone())?; // a * (c + d) = a * c + a * d
         let ac = a.clone() * c.clone();
         let ad = a.clone() * d.clone();
-        let s1 = succ_mul_ax(&a, &cd); // S(a) * (c + d) = (c + d) + a * (c + d)
-        let s2 = add_congr(&refl(&cd), &ih)?; // (c + d) + a*(c+d) = (c + d) + (a*c + a*d)
+        let s1 = succ_mul_ax(&a, &cd)?; // S(a) * (c + d) = (c + d) + a * (c + d)
+        let s2 = add_congr(&refl(&cd)?, &ih)?; // (c + d) + a*(c+d) = (c + d) + (a*c + a*d)
         let s3 = { let t = add_assoc_at(&cd, &ac, &ad)?; sym(&t)? }; // (c+d) + (a*c + a*d) = ((c+d) + a*c) + a*d
-        let s4 = { let t = add_assoc_at(&c, &d, &ac)?; add_congr(&t, &refl(&ad))? }; // ((c+d) + a*c) + a*d = (c + (d + a*c)) + a*d
-        let s5 = { let t = add_comm_at(&d, &ac)?; let u = add_congr(&refl(&c), &t)?; add_congr(&u, &refl(&ad))? }; // = (c + (a*c + d)) + a*d
-        let s6 = { let t = add_assoc_at(&c, &ac, &d)?; add_congr(&sym(&t)?, &refl(&ad))? }; // = ((c + a*c) + d) + a*d
+        let s4 = { let t = add_assoc_at(&c, &d, &ac)?; add_congr(&t, &refl(&ad)?)? }; // ((c+d) + a*c) + a*d = (c + (d + a*c)) + a*d
+        let s5 = { let t = add_comm_at(&d, &ac)?; let u = add_congr(&refl(&c)?, &t)?; add_congr(&u, &refl(&ad)?)? }; // = (c + (a*c + d)) + a*d
+        let s6 = { let t = add_assoc_at(&c, &ac, &d)?; add_congr(&sym(&t)?, &refl(&ad)?)? }; // = ((c + a*c) + d) + a*d
         let s7 = add_assoc_at(&(c.clone() + ac.clone()), &d, &ad)?; // = (c + a*c) + (d + a*d)
-        let s8 = { let t = add_congr(&succ_mul_ax(&a, &c), &succ_mul_ax(&a, &d))?; sym(&t)? }; // = S(a)*c + S(a)*d
+        let s8 = { let t = add_congr(&succ_mul_ax(&a, &c)?, &succ_mul_ax(&a, &d)?)?; sym(&t)? }; // = S(a)*c + S(a)*d
         chain(&[s1, s2, s3, s4, s5, s6, s7, s8])?
     };
     induction("a", &p, &base, &step)
@@ -330,15 +330,23 @@ pub fn show(p: &Prop) -> String {
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
     }
 }
-fn se(e: &Expr) -> String {
+/// A term as one line of text. The chain reader prints with this too, so a
+/// term reads the same wherever it is printed.
+pub fn show_term(e: &Expr) -> String {
     match e {
         Expr::Var(v) => v.clone(),
         Expr::Lit(n) => n.to_string(),
-        Expr::Succ(a) => format!("S({})", se(a)),
-        Expr::Add(a, c) => format!("({} + {})", se(a), se(c)),
-        Expr::Mul(a, c) => format!("({} * {})", se(a), se(c)),
+        Expr::Succ(a) => format!("S({})", show_term(a)),
+        Expr::App(f, args) => format!(
+            "{}({})",
+            f,
+            args.iter().map(show_term).collect::<Vec<_>>().join(", ")
+        ),
+        Expr::Add(a, c) => format!("({} + {})", show_term(a), show_term(c)),
+        Expr::Mul(a, c) => format!("({} * {})", show_term(a), show_term(c)),
     }
 }
+fn se(e: &Expr) -> String { show_term(e) }
 
 /// The trusted list and the derived theorems, each rebuilt through the kernel.
 pub fn report() -> Result<String, Error> {

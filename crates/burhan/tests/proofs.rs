@@ -48,7 +48,7 @@ fn rejects_a_forged_numeral() {
 
 #[test]
 fn rejects_a_broken_transitivity_chain() {
-    let a = assume(Prop::Eq(Expr::var("x"), Expr::lit(5)));
+    let a = assume(Prop::Eq(Expr::var("x"), Expr::lit(5))).expect("a hypothesis is a theorem");
     let b = eval_lit(Op::Add, 6, 3).unwrap();
     assert_eq!(trans(&a, &b).unwrap_err(), Error::Mismatch("trans: the middle terms differ"));
 }
@@ -60,7 +60,7 @@ fn certificate_rejects_missing_wrong_and_hypothesis_leaking_proofs() {
     assert!(matches!(certify_no_overflow(&expr, &pre, &proofs[..1]), Err(CertError::Missing(_))));
     // proof of a weaker claim (<= 2K instead of <= MAX), shaped like the node
     let weak = {
-        let h = assume(pre[0].clone());
+        let h = assume(pre[0].clone()).expect("a hypothesis is a theorem");
         let s = burhan::order::mul_le_left(&h, &Expr::lit(2)).unwrap();
         burhan::order::le_congr_right(&s, &eval_lit(Op::Mul, 2, K).unwrap()).unwrap()
     };
