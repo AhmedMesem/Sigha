@@ -69,7 +69,11 @@ impl<'a> Bits<'a> {
                 let chunk = u64::from_le_bytes(chunk);
                 let take = ((64 - self.cnt) >> 3) as usize;
                 self.buf |= chunk << self.cnt;
-                self.cnt += (take as u32) << 3;
+                // `take` is `(64 - cnt) >> 3` and this branch runs only when
+                // `cnt` is at most 56, so `take` is at most 8 and the shift is
+                // at most 64. The bit reader cannot return an error, and a
+                // wrong count here would be a bug in this function, not a file.
+                self.cnt += u32::try_from(take).expect("take is at most 8") << 3;
                 self.pos += take;
                 return;
             }
@@ -95,7 +99,11 @@ impl<'a> Bits<'a> {
 
     #[inline]
     fn peek(&self, n: u32) -> u32 {
-        (self.buf & ((1u64 << n) - 1)) as u32
+        // The mask keeps exactly `n` bits. Every caller asks for at most 32, and
+        // a caller that asked for more would shift a u64 by 32 or more, so the
+        // function says what it needs instead of trusting the callers.
+        assert!(n <= 32, "a peek reads at most 32 bits");
+        u32::try_from(self.buf & ((1u64 << n) - 1)).expect("the mask keeps at most n bits")
     }
 
     #[inline]
@@ -178,7 +186,8 @@ impl Huff {
         let mut symbols = vec![0u16; lengths.len()];
         for (sym, &l) in lengths.iter().enumerate() {
             if l != 0 {
-                symbols[offs[l as usize] as usize] = sym as u16;
+                symbols[offs[l as usize] as usize] =
+                    u16::try_from(sym).map_err(|_| InflateError::BadCode)?;
                 offs[l as usize] += 1;
             }
         }
@@ -198,11 +207,17 @@ impl Huff {
                 let step = 1usize << len;
                 let mut i = rev;
                 while i < ROOT_SIZE {
-                    root[i] = ((len as u32) << 16) | sym as u32;
+                    // This branch runs only when `len` is at most ROOT_BITS, and
+                    // `sym` is already the table's 16-bit symbol.
+                    root[i] = (u32::try_from(len).expect("len is at most ROOT_BITS") << 16)
+                        | u32::from(sym);
                     i += step;
                 }
             } else {
-                let need = (len - ROOT_BITS as usize) as u8;
+                // A code length is at most 15 and this branch is past
+                // ROOT_BITS (9), so the excess is at most 6.
+                let need = u8::try_from(len - ROOT_BITS as usize)
+                    .expect("a code length is at most 15");
                 if need > sub_width[rev & (ROOT_SIZE - 1)] {
                     sub_width[rev & (ROOT_SIZE - 1)] = need;
                 }
@@ -215,13 +230,18 @@ impl Huff {
             let len = l as usize;
             let c = next_code[len];
             next_code[len] += 1;
-            fill(sym as u16, len, (c.reverse_bits() >> (32 - len as u32)) as usize);
+            fill(
+                u16::try_from(sym).map_err(|_| InflateError::BadCode)?,
+                len,
+                usize::try_from(c.reverse_bits() >> (32 - u32::try_from(len).expect("a code length is at most 15")))
+                    .expect("a reversed 32-bit code fits usize"),
+            );
         }
         let mut sub: Vec<u32> = Vec::new();
         for p in 0..ROOT_SIZE {
             let w = sub_width[p] as u32;
             if w > 0 {
-                long[p] = (w << 16) | sub.len() as u32;
+                long[p] = (w << 16) | u32::try_from(sub.len()).map_err(|_| InflateError::BadCode)?;
                 sub.resize(sub.len() + (1usize << w), 0);
             }
         }
@@ -238,19 +258,23 @@ impl Huff {
             let len = l as usize;
             let c = next_code[len];
             next_code[len] += 1;
-            let rev = (c.reverse_bits() >> (32 - len as u32)) as usize;
+            let rev = usize::try_from(
+                c.reverse_bits() >> (32 - u32::try_from(len).expect("a code length is at most 15")),
+            )
+            .expect("a reversed 32-bit code fits usize");
             if len <= ROOT_BITS as usize {
                 continue;
             }
             let low = rev & (ROOT_SIZE - 1);
             let w = sub_width[low] as u32;
             let off = (long[low] & 0xffff) as usize;
-            let need = (len as u32) - ROOT_BITS;
+            let need = u32::try_from(len).expect("a code length is at most 15") - ROOT_BITS;
             let step = 1usize << need;
             let end = off + (1usize << w);
             let mut i = off + (rev >> ROOT_BITS);
             while i < end {
-                sub[i] = ((len as u32) << 16) | sym as u32;
+                sub[i] = (u32::try_from(len).expect("a code length is at most 15") << 16)
+                    | u32::try_from(sym).map_err(|_| InflateError::BadCode)?;
                 i += step;
             }
         }
@@ -403,7 +427,7 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
                 
                 let mut left = len;
                 while left > 0 && b.cnt >= 8 {
-                    let byte = b.peek(8) as u8;
+                    let byte = u8::try_from(b.peek(8)).map_err(|_| InflateError::BadBlock)?;
                     b.skip(8);
                     out.push(byte);
                     left -= 1;
@@ -428,7 +452,9 @@ pub fn inflate_used(data: &[u8], limit: Option<usize>) -> Result<(Vec<u8>, usize
                     let sym = lit.decode(&mut b)?;
                     if sym < 256 {
                         check_limit(&out, 1, limit)?;
-                        out.push(sym as u8);
+                        // The branch above returns for every symbol of 256 or
+                        // more, so this is a literal and fits a byte.
+                        out.push(u8::try_from(sym).expect("sym < 256 is checked above"));
                         continue;
                     }
                     if sym == 256 {
@@ -485,7 +511,7 @@ fn dynamic_tables(b: &mut Bits) -> Result<(Huff, Huff), InflateError> {
     }
     let mut clen = [0u8; 19];
     for &idx in CLEN_ORDER.iter().take(hclen) {
-        clen[idx] = b.bits(3)? as u8;
+        clen[idx] = u8::try_from(b.bits(3)?).map_err(|_| InflateError::BadBlock)?;
     }
     let clh = Huff::new(&clen, Table::CodeLengths)?;
     let mut lengths = vec![0u8; hlit + hdist];
@@ -494,7 +520,7 @@ fn dynamic_tables(b: &mut Bits) -> Result<(Huff, Huff), InflateError> {
         let sym = clh.decode(b)?;
         match sym {
             0..=15 => {
-                lengths[i] = sym as u8;
+                lengths[i] = u8::try_from(sym).map_err(|_| InflateError::BadCode)?;
                 i += 1;
             }
             16 => {
@@ -566,8 +592,9 @@ impl Adler32 {
             a %= MOD;
             b %= MOD;
         }
-        self.a = a as u32;
-        self.b = b as u32;
+        // Both are reduced modulo 65521 a few lines above.
+        self.a = u32::try_from(a).expect("a is reduced modulo 65521");
+        self.b = u32::try_from(b).expect("b is reduced modulo 65521");
     }
 
     pub fn finish(&self) -> u32 {
@@ -751,5 +778,26 @@ mod limit_tests {
             matches!(inflate_limited(&data, Some(3)), Err(InflateError::TooLarge)),
             "a copy of three bytes past a limit of three was not refused"
         );
+    }
+}
+
+#[cfg(test)]
+mod limits_that_the_callers_cannot_break {
+    use super::*;
+
+    /// Thirty-two bits is the widest peek, and it returns every bit of the mask.
+    #[test]
+    fn a_peek_reads_at_most_thirty_two_bits() {
+        let mut b = Bits::new(&[0xffu8; 16]);
+        b.refill();
+        assert_eq!(b.peek(32), u32::MAX);
+    }
+
+    /// Past thirty-two the mask would not fit a `u32`, so it is refused by name.
+    #[test]
+    #[should_panic(expected = "a peek reads at most 32 bits")]
+    fn a_peek_past_thirty_two_bits_is_refused() {
+        let b = Bits::new(&[0xffu8; 16]);
+        let _ = b.peek(33);
     }
 }
