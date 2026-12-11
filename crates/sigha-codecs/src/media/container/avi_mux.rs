@@ -13,6 +13,7 @@
 
 use crate::media::container::avi::{self, Demux, Kind};
 use crate::media::util::{err, Result};
+use sigha_base::size::Size32;
 
 /// The index is present, which is what makes a file seekable.
 const AVIF_HASINDEX: u32 = 0x10;
@@ -188,7 +189,7 @@ pub fn write(d: &Demux) -> Result<Written> {
         strl.extend_from_slice(&(format.len() as u32).to_le_bytes());
         strl.extend_from_slice(&format);
         hdrl.extend_from_slice(b"LIST");
-        hdrl.extend_from_slice(&(4 + strl.len() as u32).to_le_bytes());
+        hdrl.extend_from_slice(&Size32::try_from(4 + strl.len())?.to_le_bytes());
         hdrl.extend_from_slice(b"strl");
         hdrl.extend_from_slice(&strl);
     }
@@ -201,19 +202,19 @@ pub fn write(d: &Demux) -> Result<Written> {
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(b"AVI ");
     out.extend_from_slice(b"LIST");
-    out.extend_from_slice(&(4 + hdrl.len() as u32).to_le_bytes());
+    out.extend_from_slice(&Size32::try_from(4 + hdrl.len())?.to_le_bytes());
     out.extend_from_slice(b"hdrl");
     out.extend_from_slice(&hdrl);
     out.extend_from_slice(b"LIST");
-    out.extend_from_slice(&(4 + movi.len() as u32).to_le_bytes());
+    out.extend_from_slice(&Size32::try_from(4 + movi.len())?.to_le_bytes());
     out.extend_from_slice(b"movi");
     out.extend_from_slice(&movi);
     let index_at = out.len();
     out.extend_from_slice(b"idx1");
-    out.extend_from_slice(&(index.len() as u32).to_le_bytes());
+    out.extend_from_slice(&Size32::try_from(index.len())?.to_le_bytes());
     out.extend_from_slice(&index);
 
-    let riff = (out.len() - 8) as u32;
+    let riff = Size32::try_from(out.len() - 8)?;
     if let Some(slot) = out.get_mut(4..8) {
         slot.copy_from_slice(&riff.to_le_bytes());
     }
