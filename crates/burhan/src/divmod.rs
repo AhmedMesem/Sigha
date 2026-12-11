@@ -6,6 +6,7 @@
 use crate::kernel::*;
 use crate::order::*;
 use crate::peano::*;
+use crate::total::zero_or_succ_all;
 
 fn parts(t: &Thm) -> Result<(Expr, Expr, Expr, Expr, Expr), Error> {
     match t.concl() {
@@ -163,8 +164,218 @@ pub fn picture_fits_budget(
     le_trans(&same, guard)
 }
 
+/// `forall a. DivMod(a, S(0), a, 0, 0)`: dividing by one keeps the number.
+///
+/// `a = a*1 + 0`, and `S(0) + 0 = S(0)`, so the quotient is `a`, the remainder
+/// is zero and nothing is left under the divisor. Both equations are the
+/// kernel's own; nothing here is assumed.
+pub fn divmod_identity() -> Result<Thm, Error> {
+    let a = Expr::var("a");
+    let one = Expr::Succ(Box::new(Expr::lit(0)));
+    let zero = Expr::lit(0);
+    let a_times_one = a.clone() * one.clone();
+    // `mul_one` states `a * 1` with the numeral `1`, and the divisor here is
+    // `S(0)`; `succ_lit` is what moves one to the other.
+    let eq = chain(&[
+        sym(&mul_one(&a)?)?,                                          // a = a*1
+        mul_congr(&refl(&a)?, &sym(&succ_lit(0)?)?)?,                 // a*1 = a*S(0)
+        sym(&add_zero_at(&a_times_one)?)?,                            // a*S(0) = a*S(0) + 0
+    ])?;
+    let lt = all_elim(&add_zero()?, &Expr::Succ(Box::new(zero.clone())))?; // S(0) + 0 = S(0)
+    let t = divmod_intro(&a, &one, &a, &zero, &zero, &eq, &lt)?;
+    all_intro("a", &t)
+}
+
+/// `exists q r w. DivMod(a, k, q, r, w)`, the statement a total division makes.
+fn total_at(a: &Expr, k: &Expr) -> Prop {
+    let dm = Prop::DivMod(a.clone(), k.clone(), Expr::var("q"), Expr::var("r"), Expr::var("w"));
+    Prop::Exists(
+        "w".to_string(),
+        Box::new(Prop::Exists(
+            "r".to_string(),
+            Box::new(Prop::Exists("q".to_string(), Box::new(dm))),
+        )),
+    )
+}
+
+/// Wrap a division into the three existentials that state it, with the
+/// witnesses the caller actually proved.
+fn wrap(a: &Expr, k: &Expr, q: &Expr, r: &Expr, w: &Expr, dm: &Thm) -> Result<Thm, Error> {
+    let over_q = Prop::DivMod(a.clone(), k.clone(), Expr::var("q"), r.clone(), w.clone());
+    let t = exists_intro(&over_q, "q", q, dm)?;
+    // abstracts `r`, so `r` is a variable here; the witness for `w` stays concrete
+    let over_r = Prop::Exists(
+        "q".to_string(),
+        Box::new(Prop::DivMod(
+            a.clone(),
+            k.clone(),
+            Expr::var("q"),
+            Expr::var("r"),
+            w.clone(),
+        )),
+    );
+    let t = exists_intro(&over_r, "r", r, &t)?;
+    // the outer existential abstracts `w`, so it is built with `w` as a
+    // variable: built from the witness it would leave the witness in the body.
+    let over_w = Prop::Exists(
+        "r".to_string(),
+        Box::new(Prop::Exists(
+            "q".to_string(),
+            Box::new(Prop::DivMod(
+                a.clone(),
+                k.clone(),
+                Expr::var("q"),
+                Expr::var("r"),
+                Expr::var("w"),
+            )),
+        )),
+    );
+    exists_intro(&over_w, "w", w, &t)
+}
+
+/// `S(0) + m = S(m)`: one, plus the room a division by `S(m)` starts with.
+fn one_plus(m: &Expr) -> Result<Thm, Error> {
+    chain(&[
+        succ_add_ax(&Expr::lit(0), m)?,   // S(0) + m = S(0 + m)
+        succ_congr(&zero_add_ax(m)?)?,    // S(0 + m) = S(m)
+    ])
+}
+
+/// `forall m. forall a. exists q r w. DivMod(a, S(m), q, r, w)`.
+///
+/// `m` is bound after the induction, so it comes out outermost; the order is
+/// the kernel's, not a choice made here.
+///
+/// Induction on the dividend, with the divisor `S(m)` fixed and never zero.
+/// The step opens the hypothesis as `a = q0*S(m) + r0` with `S(r0) + w0 = S(m)`
+/// and cases `w0` apart: if the room is zero the remainder is the last one
+/// under the divisor and the quotient goes up by one; if the room is a
+/// successor the remainder takes one step and the room loses one. Both cases
+/// are the kernel's own equations, so nothing about division is assumed.
+pub fn divmod_total() -> Result<Thm, Error> {
+    let a = Expr::var("a");
+    let m = Expr::var("m");
+    let k = Expr::Succ(Box::new(m.clone()));
+    let zero = Expr::lit(0);
+    let p = total_at(&a, &k);
+
+    // a = 0: quotient 0, remainder 0, and the whole divisor is room.
+    let base = {
+        let eq = chain(&[
+            sym(&zero_mul_ax(&k)?)?,                         // 0 = 0*k
+            sym(&add_zero_at(&(zero.clone() * k.clone()))?)?, // 0*k = 0*k + 0
+        ])?;
+        let dm = divmod_intro(&zero, &k, &zero, &zero, &m, &eq, &one_plus(&m)?)?;
+        wrap(&zero, &k, &zero, &zero, &m, &dm)?
+    };
+
+    let step = {
+        let ih = assume(p.clone())?;
+        let sa = Expr::Succ(Box::new(a.clone()));
+        let goal = total_at(&sa, &k);
+        let (q0, r0, w0) = (Expr::var("q0"), Expr::var("r0"), Expr::var("w0"));
+        let sr0 = Expr::Succ(Box::new(r0.clone()));
+        let qk = q0.clone() * k.clone();
+
+        // the hypothesis, opened one existential at a time
+        let over_w = Prop::Exists(
+            "r".to_string(),
+            Box::new(Prop::Exists(
+                "q".to_string(),
+                Box::new(Prop::DivMod(a.clone(), k.clone(), Expr::var("q"), Expr::var("r"), w0.clone())),
+            )),
+        );
+        let over_r = Prop::Exists(
+            "q".to_string(),
+            Box::new(Prop::DivMod(a.clone(), k.clone(), Expr::var("q"), r0.clone(), w0.clone())),
+        );
+
+        let inner = {
+            let hq = assume(Prop::DivMod(a.clone(), k.clone(), q0.clone(), r0.clone(), w0.clone()))?;
+            // S(a) = q0*k + S(r0), one successor further than the hypothesis
+            let forward = chain(&[
+                succ_congr(&divmod_eq(&hq)?)?,   // S(a) = S(q0*k + r0)
+                sym(&add_succ_at(&qk, &r0)?)?,   // S(q0*k + r0) = q0*k + S(r0)
+            ])?;
+
+            let split = all_elim(&zero_or_succ_all()?, &w0)?;
+            let no_room = Prop::Eq(w0.clone(), zero.clone());
+            let some_room = Prop::Exists(
+                "j".to_string(),
+                Box::new(Prop::Eq(w0.clone(), Expr::Succ(Box::new(Expr::var("j"))))),
+            );
+
+            // the room is zero: the remainder is the last one, so the quotient
+            // goes up by one and the remainder starts again at zero.
+            let zero_case = {
+                let hz = assume(no_room.clone())?;
+                let sr0_is_k = chain(&[
+                    sym(&add_zero_at(&sr0)?)?,                  // S(r0) = S(r0) + 0
+                    sym(&add_congr(&refl(&sr0)?, &hz)?)?,       // S(r0) + 0 = S(r0) + w0
+                    divmod_lt(&hq)?,                            // S(r0) + w0 = k
+                ])?;
+                let sq0 = Expr::Succ(Box::new(q0.clone()));
+                let eq = chain(&[
+                    succ_congr(&divmod_eq(&hq)?)?,                    // S(a) = S(q0*k + r0)
+                    sym(&add_succ_at(&qk, &r0)?)?,                    // = q0*k + S(r0)
+                    add_congr(&refl(&qk)?, &sr0_is_k)?,               // = q0*k + k
+                    add_comm_at(&qk, &k)?,                            // = k + q0*k
+                    sym(&succ_mul_ax(&q0, &k)?)?,                     // = S(q0)*k
+                    sym(&add_zero_at(&(sq0.clone() * k.clone()))?)?,   // = S(q0)*k + 0
+                ])?;
+                let dm = divmod_intro(&sa, &k, &sq0, &zero, &m, &eq, &one_plus(&m)?)?;
+                imp_intro(&no_room, &wrap(&sa, &k, &sq0, &zero, &m, &dm)?)?
+            };
+
+            // the room is a successor: the remainder takes one step and the
+            // room loses one, so the quotient stays.
+            let succ_case = {
+                let hj_exists = assume(some_room.clone())?;
+                let j = Expr::var("j");
+                let branch = {
+                    let hj = assume(Prop::Eq(w0.clone(), Expr::Succ(Box::new(j.clone()))))?;
+                    let sr0_sj = chain(&[
+                        sym(&add_congr(&refl(&sr0)?, &hj)?)?, // S(r0) + S(j) = S(r0) + w0
+                        divmod_lt(&hq)?,                      // S(r0) + w0 = k
+                    ])?;
+                    let lt = chain(&[
+                        succ_add_ax(&sr0, &j)?,        // S(S(r0)) + j = S(S(r0) + j)
+                        sym(&add_succ_at(&sr0, &j)?)?, // S(S(r0) + j) = S(r0) + S(j)
+                        sr0_sj,                        // = k
+                    ])?;
+                    let dm = divmod_intro(&sa, &k, &q0, &sr0, &j, &forward, &lt)?;
+                    wrap(&sa, &k, &q0, &sr0, &j, &dm)?
+                };
+                let done = exists_elim(&hj_exists, "j", &branch)?;
+                imp_intro(&some_room, &done)?
+            };
+
+            or_elim(&split, &zero_case, &succ_case)?
+        };
+
+        // each existential is opened by assuming the proposition it states and
+        // eliminating at a fresh name, innermost first, so that the assumption
+        // the next elimination has to discharge is the one it made.
+        let after_q = {
+            let hq = assume(over_r.clone())?;
+            exists_elim(&hq, "q0", &inner)?
+        };
+        let after_r = {
+            let hr = assume(over_w.clone())?;
+            exists_elim(&hr, "r0", &after_q)?
+        };
+        let t = exists_elim(&ih, "w0", &after_r)?;
+        debug_assert_eq!(*t.concl(), goal, "the step proves the goal it was asked for");
+        t
+    };
+
+    let t = induction("a", &p, &base, &step)?;
+    all_intro("m", &t)
+}
+
 /// The theorems about division, in the order a reader wants them.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
+    // `divmod_identity` is first: it is the one division every caller can name.
     let (a, q, r, w) = (
         Expr::var("a"),
         Expr::var("q"),
@@ -225,6 +436,8 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         d2,
     ))?;
     Ok(vec![
+        ("divmod_identity", divmod_identity()?),
+        ("divmod_total", divmod_total()?),
         ("le_add_right", le_add_right(&x, &Expr::var("c"))?),
         ("aligned16_stride", ceil_up(&h16)?),
         ("aligned16_least", ceil_down(&h16)?),
