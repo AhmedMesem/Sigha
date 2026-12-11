@@ -82,3 +82,4 @@ SS	4	crates/sigha-raster/src/raster/coverage.rs;src/text_tex.rs
 NO_FRAGMENT	4294967295	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/lib.rs
 OP_QUERY_EXTENSION	98	crates/lawha/src/x11.rs;src/x11_shm.rs
 ATLAS_ID	1	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
+PADDING	4096	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/appimage.rs
