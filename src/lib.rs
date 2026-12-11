@@ -1496,7 +1496,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                             pdf_read::layer_verdict(&t, &a.lang)
                         {
                             notes.push(format!(
-                                "page {p}: the text layer has no {wanted} text; kept as it is - pass --ocr to read that page as an image instead"
+                                "page {p}: the text layer has no {wanted} text; kept as it is, and the page was not read as an image"
                             ));
                         }
                     }
@@ -1630,7 +1630,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 return Err(Refusal::new(
                     RefusalKind::NoTextFound,
                     format!(
-                        "{}: no text found on pages {from}-{to}, from the text layer or by OCR. If it is a scan, run with --ocr",
+                        "{}: no text found on pages {from}-{to}, from the text layer; the pages were not read as images",
                         a.input
                     ),
                 ));
@@ -1762,7 +1762,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                     if n == 0 || bad * 20 > n {
                         return Err(Refusal::new(
                             RefusalKind::NoTextFound,
-                            format!("{}: no text layer to read. If it is a scan, run with --ocr", a.input),
+                            format!("{}: no text layer to read, and the page was not read as an image", a.input),
                         ));
                     }
                     text_to_doc(&text)
