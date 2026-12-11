@@ -1,3 +1,26 @@
+//! The kernel: 29 rules, in three lists.
+//!
+//! - **Arithmetic axioms (17).** The four equations that define `+` and `*`,
+//!   the successor's three, and the four signs whose meaning is an equation:
+//!   `<=` as `a + k = b`, division with its remainder, the ceiling, and
+//!   equality of integer pairs. Not one of them says a fact about `+`, `*` or
+//!   `<=`; each is the meaning of a sign. They are listed as strings in
+//!   `peano::TRUSTED`.
+//! - **Logic rules (11).** `assume`, `refl`, `sym`, `trans`, `add_congr`,
+//!   `mul_congr`, `all_elim`, `all_intro`, `induction`, and the arrow's two,
+//!   `imp_intro` and `imp_elim`. These are the rules a proof is built *with*
+//!   rather than facts it is built *about*. Nine of them live only here; the
+//!   arrow's two are also listed in `peano::TRUSTED`, because a caller asks
+//!   for them by name.
+//! - **Numeral computation (1).** `eval_lit`, which computes a numeral sum or
+//!   product and refuses to overflow.
+//!
+//! 17 + 11 + 1 = 29. `tests/trusted_lists.rs` pins the three numbers and the
+//! total, and says why the pin is written by hand: Rust cannot enumerate these
+//! functions at test time, so the numbers are a claim the test holds still
+//! rather than a fact it discovers. `peano::TRUSTED` is not the whole list and
+//! never was: it names 19 of the 29.
+
 use std::ops::{Add, Mul};
 
 #[derive(Clone, PartialEq, Eq, Debug)]

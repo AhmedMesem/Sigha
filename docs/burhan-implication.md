@@ -78,11 +78,12 @@ a `Prop` in the vector regardless of what type `assume` returns.
 
 ## What it costs
 
-`TRUSTED` 17 -> 19: the two directions of one definition, the same trust as
-`le_intro`/`le_elim` and `z_intro`/`z_elim`. Cancellation and the composition of
-integer equalities that follows cost nothing beyond them, because `succ_inj` is
-already trusted and enters exactly once, in the step. The next rung that costs
-anything is the rational one.
+The logic list 9 -> 11: the two directions of one connective, the same trust as
+`le_intro`/`le_elim` and `z_intro`/`z_elim` have for `<=` and integer equality.
+The arithmetic list stays at 17, and the total goes 27 -> 29. Cancellation and
+the composition of integer equalities that follows cost nothing beyond these two
+rules, because `succ_inj` is already trusted and enters exactly once, in the
+step. The next rung that costs anything is the rational one.
 
 ## What it does not buy
 
