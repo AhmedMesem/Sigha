@@ -354,11 +354,15 @@ pub fn run(args: &[String]) -> i32 {
                 0
             }
             Ok(None) => {
-                println!(
-                    "memory-graph: no {} in this tree, nothing to compare",
+                // A missing file is not a pass. It used to print this line and
+                // return 0, so the step reported success on every run in a tree
+                // that has never had a MEMORY.md, and a check with no subject
+                // read as a check that passed.
+                eprintln!(
+                    "memory-graph: no {} in this tree; there is nothing to compare, so nothing was verified",
                     path.display()
                 );
-                0
+                1
             }
             Err(e) => {
                 eprintln!("memory-graph: {e}");
