@@ -54,9 +54,9 @@ pub fn le_of_eq(t: &Thm) -> Result<Thm, Error> {
 pub fn add_le_right(t: &Thm, c: &Expr) -> Result<Thm, Error> {
     let (a, b, k) = split(t)?;
     let step = chain(&[
-        add_assoc_at(&a, c, &k)?,                     // (a + c) + k = a + (c + k)
-        add_congr(&refl(&a), &add_comm_at(c, &k)?)?,  // a + (c + k) = a + (k + c)
-        sym(&add_assoc_at(&a, &k, c)?)?,              // a + (k + c) = (a + k) + c
+        add_assoc_at(&a, &c, &k)?,                    // (a + c) + k = a + (c + k)
+        add_congr(&refl(&a), &add_comm_at(&c, &k)?)?, // a + (c + k) = a + (k + c)
+        sym(&add_assoc_at(&a, &k, &c)?)?,             // a + (k + c) = (a + k) + c
         add_congr(&le_elim(t)?, &refl(c))?,           // (a + k) + c = b + c
     ])?;
     le_intro(&(a.clone() + c.clone()), &(b.clone() + c.clone()), &k, &step)

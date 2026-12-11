@@ -45,6 +45,7 @@ written: one row per lane, added before the lane starts and not edited after.
 | 2026-12-11 | laws-clippy | `gates/laws/` (the lists the source-shape laws key on, reconciled after the clippy burndown changed the text of lines they name: a dead row is deleted, a row that moved is renamed with that reason, and a genuinely new site either is fixed or carries the reason it exists), `.github/LANES.md` (this row) |
 | 2026-12-11 | appimage | `crates/sigha-appimage/src/launcher.rs`, `crates/sigha-squashfs/src/appimage.rs` (the `appimage` rows hold both directories; this lane changes one file in each: the repair of a damaged cache and the numbers in the cut-short message) |
 | 2026-12-11 | guard-counts-allocation | `crates/sigha-codecs/src/media/video/h264/frame.rs`, `crates/sigha-codecs/src/media/video/source.rs` (the one place a picture's allocation is computed, and the two ceilings that count it), `fixtures/decoded-size/` (the rows the guard is checked on and the provenance of both numbers), `tests/harness/src/bin/decoded_size_guard.rs` (the check reads the allocation column), `tests/harness/src/bin/decoded_size_alloc.rs` (the instrument that measures it) |
+| 2026-12-11 | burhan-limits | `src/pixels.rs` (deleted), `src/util.rs`, `src/lib.rs`, `Cargo.toml`, `crates/sigha-limits/`, `crates/xtask/src/gates.rs` (`TEST_SHARDS` gains `sigha-limits`), `.github/LANES.md` |
 
 The next lane adds its row before it starts. A lane that needs a path another
 lane holds asks that lane first, and the answer goes in the row.

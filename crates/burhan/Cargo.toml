@@ -5,3 +5,4 @@ edition = "2021"
 description = "A small proof checker for integer arithmetic: only the kernel can make a theorem."
 [dependencies]
 sigha-base = { path = "../sigha-base" }
+sigha-limits = { path = "../sigha-limits" }
