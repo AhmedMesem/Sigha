@@ -172,27 +172,84 @@ fn num(s: &str) -> Result<u128, String> {
     s.parse().map_err(|_| format!("`{}` is not a numeral", s))
 }
 
-fn need(args: &[String], n: usize, rule: &str) -> Result<(), String> {
-    if args.len() != n {
-        return Err(format!("rule `{}` takes {} arguments, the chain gives {}", rule, n, args.len()));
-    }
-    Ok(())
+
+/// One rule the reader can apply: its name, how many arguments it takes, and
+/// which of those arguments are premises - step ids the kernel already holds -
+/// rather than terms.
+///
+/// The table is the whole of what the arms below may assume: an arm that asks for
+/// a premise that is not declared does not compile, because the premises arrive
+/// as a slice the caller built from this table, and the count in the table is the
+/// count the arm reads. Before this, every arm repeated `need(args, 2, rule)?`
+/// and fetched its premises out of the environment by name, so the argument count
+/// was written down sixteen times and a wrong one was a runtime error.
+struct Rule {
+    name: &'static str,
+    args: usize,
+    premises: &'static [usize],
 }
 
-fn apply(rule: &str, args: &[String], env: &HashMap<String, Thm>) -> Result<Thm, String> {
-    let th = |id: &str| env.get(id).cloned().ok_or_else(|| format!("no step or input named `{}`", id));
+const RULES: &[Rule] = &[
+    Rule { name: "mul_comm", args: 2, premises: &[] },
+    Rule { name: "add_comm", args: 2, premises: &[] },
+    Rule { name: "mul_le_left", args: 2, premises: &[0] },
+    Rule { name: "add_le_right", args: 2, premises: &[0] },
+    Rule { name: "le_congr_left", args: 2, premises: &[0, 1] },
+    Rule { name: "le_congr_right", args: 2, premises: &[0, 1] },
+    Rule { name: "le_trans", args: 2, premises: &[0, 1] },
+    Rule { name: "le_of_eq", args: 1, premises: &[0] },
+    Rule { name: "lit_le", args: 2, premises: &[] },
+    Rule { name: "eval_lit", args: 3, premises: &[] },
+];
+
+/// The rule with this name, if the reader knows it.
+fn rule_named(rule: &str) -> Option<&'static Rule> {
+    RULES.iter().find(|r| r.name == rule)
+}
+
+/// The premises a step names, in the order the rule declares them.
+///
+/// This is the one place a missing step id becomes an error, so an arm cannot
+/// reach for a premise the chain did not give it.
+fn premises_of(rule: &str, args: &[String], env: &HashMap<String, Thm>) -> Result<Vec<Thm>, String> {
+    let declared = rule_named(rule).ok_or_else(|| format!("unknown rule `{}`", rule))?;
+    if args.len() != declared.args {
+        return Err(format!(
+            "rule `{}` takes {} arguments, the chain gives {}",
+            rule,
+            declared.args,
+            args.len()
+        ));
+    }
+    declared
+        .premises
+        .iter()
+        .map(|&i| {
+            let id = &args[i];
+            env.get(id)
+                .cloned()
+                .ok_or_else(|| format!("no step or input named `{}`", id))
+        })
+        .collect()
+}
+
+/// `apply(rule, args, premises, terms)`: the rule applied to the premises the
+/// chain named and the terms it wrote.
+///
+/// `premises` is what `premises_of` collected, in declaration order; the arms
+/// below index it, so a rule that needs two premises cannot be applied to one.
+fn apply(rule: &str, args: &[String], premises: &[Thm]) -> Result<Thm, String> {
     let r = match rule {
-        "mul_comm" => { need(args, 2, rule)?; peano::mul_comm_at(&term_of(&args[0])?, &term_of(&args[1])?) }
-        "add_comm" => { need(args, 2, rule)?; peano::add_comm_at(&term_of(&args[0])?, &term_of(&args[1])?) }
-        "mul_le_left" => { need(args, 2, rule)?; order::mul_le_left(&th(&args[0])?, &term_of(&args[1])?) }
-        "add_le_right" => { need(args, 2, rule)?; order::add_le_right(&th(&args[0])?, &term_of(&args[1])?) }
-        "le_congr_left" => { need(args, 2, rule)?; order::le_congr_left(&th(&args[0])?, &th(&args[1])?) }
-        "le_congr_right" => { need(args, 2, rule)?; order::le_congr_right(&th(&args[0])?, &th(&args[1])?) }
-        "le_trans" => { need(args, 2, rule)?; order::le_trans(&th(&args[0])?, &th(&args[1])?) }
-        "le_of_eq" => { need(args, 1, rule)?; order::le_of_eq(&th(&args[0])?) }
-        "lit_le" => { need(args, 2, rule)?; order::lit_le(num(&args[0])?, num(&args[1])?) }
+        "mul_comm" => peano::mul_comm_at(&term_of(&args[0])?, &term_of(&args[1])?),
+        "add_comm" => peano::add_comm_at(&term_of(&args[0])?, &term_of(&args[1])?),
+        "mul_le_left" => order::mul_le_left(&premises[0], &term_of(&args[1])?),
+        "add_le_right" => order::add_le_right(&premises[0], &term_of(&args[1])?),
+        "le_congr_left" => order::le_congr_left(&premises[0], &premises[1]),
+        "le_congr_right" => order::le_congr_right(&premises[0], &premises[1]),
+        "le_trans" => order::le_trans(&premises[0], &premises[1]),
+        "le_of_eq" => order::le_of_eq(&premises[0]),
+        "lit_le" => order::lit_le(num(&args[0])?, num(&args[1])?),
         "eval_lit" => {
-            need(args, 3, rule)?;
             let op = match args[0].as_str() {
                 "Mul" => Op::Mul,
                 "Add" => Op::Add,
@@ -227,6 +284,12 @@ fn walk_nodes(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 }
 
 /// Read a chain from a file and check it.
+/// The rules the reader can apply, as `(name, argument count)`, for the test that
+/// holds this table to what the arms do.
+pub fn rule_table() -> Vec<(&'static str, usize)> {
+    RULES.iter().map(|r| (r.name, r.args)).collect()
+}
+
 pub fn check_file(path: &str) -> Result<String, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {}", path, e))?;
@@ -300,7 +363,11 @@ pub fn check_text(text: &str) -> Result<String, String> {
         input_props.push(p.clone());
     }
     for (id, rule, args, stated) in &steps {
-        let got = match apply(rule, args, &env) {
+        let premises = match premises_of(rule, args, &env) {
+            Ok(p) => p,
+            Err(e) => return Err(format!("step {}: rule {}, premises {:?}\n  the chain states  {}\n  the rule cannot be applied: {}", id, rule, args, peano::show(stated), e)),
+        };
+        let got = match apply(rule, args, &premises) {
             Ok(t) => t,
             Err(e) => return Err(format!("step {}: rule {}, premises {:?}\n  the chain states  {}\n  the rule cannot be applied: {}", id, rule, args, peano::show(stated), e)),
         };
