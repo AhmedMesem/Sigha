@@ -4,6 +4,11 @@
 # A group is one law about several places, which is why it is not a row in
 # limits.txt, where a row is one place. Cut from the tree, not from arithmetic.
 #
+# A row's value is read as a plain number: digits, underscores, or 0x hex. A
+# `const` written as an expression (`512 << 20`, `1 << 30`) reads as "declares
+# it without a number" and turns the gate red without saying why, so a site
+# carries the number and the comment beside it carries the reading
+# (`536_870_912; // 512 MiB`).
 ATLAS_MAX	4096	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
 PICTURES_MAX	4	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
 TAG_ROWS_PER_STRIP	278	src/tiff_write.rs;src/tiff_read.rs
@@ -48,6 +53,7 @@ ID_TRACK_ENTRY	0xAE	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs
 ID_TRACK_NUMBER	0xD7	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs
 ID_TRACK_TYPE	0x83	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs
 MAX_PIXELS	80_000_000	crates/sigha-base/src/pixels.rs;crates/sigha-base/src/pixel.rs
+MAX_RENDER_BYTES	536_870_912	crates/sigha-base/src/pixels.rs;crates/burhan/tests/proofs.rs
 TAG_BITS	258	src/tiff_write.rs;src/tiff_read.rs
 TAG_COMPRESSION	259	src/tiff_write.rs;src/tiff_read.rs
 TAG_EXTRA_SAMPLES	338	src/tiff_write.rs;src/tiff_read.rs
