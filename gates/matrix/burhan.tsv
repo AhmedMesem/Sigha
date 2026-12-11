@@ -18,14 +18,14 @@ add	associative	proved	theorem add_assoc peano.rs:268	-	-
 add	distributive-left	undefined	-	-	-
 add	distributive-right	undefined	-	-	-
 add	identity	proved	theorem add_zero peano.rs:207	-	-
-add	cancellation	proved	theorem add_cancel peano.rs:437	-	-
+add	cancellation	proved	theorem add_cancel peano.rs:437; test crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	-	-
 add	monotone	proved	theorem add_le_right order.rs:54; theorem add_le_left divmod.rs:24	-	-
 add	total	unwritten	-	3	every two naturals are comparable, which is le_total
 add	distinct	unwritten	-	3	a + 1 is not a
 add	injective	proved	theorem add_cancel peano.rs:437	-	-
 add	transport	proved	theorem add_congr kernel.rs:211	-	-
 mul	commutative	proved	theorem mul_comm peano.rs:332	-	-
-mul	associative	proved	theorem mul_assoc peano.rs:358	-	-
+mul	associative	proved	theorem mul_assoc peano.rs:358; test crates/burhan/tests/mul_assoc.rs::the_theorem_is_what_it_says	-	-
 mul	distributive-left	proved	theorem distrib peano.rs:398	-	a * (c + d) = a * c + a * d, the left direction only
 mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c; mul_distrib_right is on lane #112, not in this tree
 mul	identity	proved	theorem mul_one divmod.rs:126; theorem mul_zero peano.rs:291	-	-
@@ -66,8 +66,8 @@ pow	cancellation	undefined	-	-	-
 pow	monotone	unwritten	-	3	no consumer
 pow	total	unwritten	-	3	no consumer
 pow	distinct	undefined	-	-	-
-pow	injective	proved	theorem pow_unique pow.rs:12	-	-
-pow	transport	proved	theorem pow_congr kernel.rs:633	-	-
+pow	injective	proved	theorem pow_unique pow.rs:12; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-
+pow	transport	proved	theorem pow_congr kernel.rs:633; test crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	-	-
 z	commutative	unwritten	-	2	z_trans composes two integer equalities; addition itself has no commutativity here
 z	associative	unwritten	-	2	same: the integer lane has congruence and transitivity, not the arithmetic
 z	distributive-left	undefined	-	-	-
@@ -78,4 +78,4 @@ z	monotone	undefined	-	-	-
 z	total	unwritten	-	3	no consumer
 z	distinct	unwritten	-	3	no consumer
 z	injective	unwritten	-	3	no consumer
-z	transport	proved	theorem z_trans z.rs:74; theorem z_sym z.rs:35	-	-
+z	transport	proved	theorem z_trans z.rs:74; theorem z_sym z.rs:35; test crates/burhan/tests/integers.rs::two_integer_equalities_compose; test crates/burhan/tests/integers.rs::symmetry_is_reversible	-	-

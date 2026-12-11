@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 
 const CELLS: &str = "gates/matrix/burhan.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
+const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
+const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
 const PAGE: &str = "docs/burhan-matrix.md";
 
@@ -53,6 +55,16 @@ const FLOOR_PROVED: usize = 22;
 /// The reasons a theorem is not a cell. A reason outside this list is a word
 /// nobody defined, and the row is refused rather than counted.
 const REASONS: [&str; 5] = ["rule", "structural", "instance", "applied", "pending"];
+
+/// The reasons a test is not evidence for a cell.
+const TEST_REASONS: [&str; 6] = [
+    "rule",
+    "structural",
+    "kernel",
+    "applied",
+    "incidental",
+    "pending",
+];
 
 const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "undefined"];
 
@@ -142,6 +154,77 @@ fn read_unclaimed(path: &Path) -> Result<Vec<(String, String, String)>, String> 
             ));
         }
         out.push((f[0].to_string(), f[1].to_string(), f[2].to_string()));
+    }
+    Ok(out)
+}
+
+/// `(key, reason)` for every test no cell names. The key is
+/// `crates/burhan/tests/<file>.rs::<test>`, the same shape a cell's evidence
+/// uses, so the two files can be compared without translating between them.
+fn read_unbound(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 2 {
+            return Err(format!(
+                "{}:{}: a row is key and reason; this line has {}",
+                path.display(),
+                n + 1,
+                f.len()
+            ));
+        }
+        if !TEST_REASONS.contains(&f[1]) {
+            return Err(format!(
+                "{}:{}: `{}` is not a reason; the six are {}",
+                path.display(),
+                n + 1,
+                f[1],
+                TEST_REASONS.join(", ")
+            ));
+        }
+        out.push((f[0].to_string(), f[1].to_string()));
+    }
+    Ok(out)
+}
+
+/// Every `#[test]` under this directory, keyed the way a cell names it.
+fn tests_in(root: &Path) -> Result<BTreeSet<String>, String> {
+    let dir = root.join(TESTS);
+    let mut out = BTreeSet::new();
+    let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.path()).collect(),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    files.sort();
+    for path in files {
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let rel = format!("{TESTS}/{}", path.file_name().and_then(|f| f.to_str()).unwrap_or(""));
+        for (n, line) in text.lines().enumerate() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix("fn ") {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                // A test is a `fn` with an attribute above it. Reading the line
+                // above is enough here because the crate writes `#[test]` and
+                // then the function, with nothing between them.
+                let prev = text.lines().nth(n.wrapping_sub(1)).unwrap_or("");
+                if prev.trim_start().starts_with("#[test]") && !name.is_empty() {
+                    out.insert(format!("{rel}::{name}"));
+                }
+            }
+        }
     }
     Ok(out)
 }
@@ -250,9 +333,16 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+    let unbound = match read_unbound(&root.join(UNBOUND)) {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
 
     if write {
-        let page = render(&cells, &unclaimed);
+        let page = render(&cells, &unclaimed, &unbound);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -445,7 +535,44 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
-    // Rule three: the count cannot shrink.
+    // Rule three: a test has a cell or a reason. The population is the tests in
+    // `crates/burhan/tests`, not the whole tree: every test in the tree would
+    // make this a work list rather than a gate, and the crate is where the
+    // claims the matrix is about are proven.
+    let tests = match tests_in(&root) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+    let bound: BTreeSet<String> = cells
+        .iter()
+        .flat_map(|c| evidence_tests(&c.evidence))
+        .collect();
+    let excepted_tests: BTreeSet<String> = unbound.iter().map(|(k, _)| k.clone()).collect();
+    for test in &tests {
+        if bound.contains(test) || excepted_tests.contains(test) {
+            continue;
+        }
+        failures.push(format!(
+            "test `{test}`: no cell names it and {UNBOUND} does not carry a reason"
+        ));
+    }
+    for (key, _) in &unbound {
+        if !tests.contains(key) {
+            failures.push(format!(
+                "`{key}` is listed in {UNBOUND}, and no test by that name is in the file"
+            ));
+        }
+        if bound.contains(key) {
+            failures.push(format!(
+                "`{key}` is a cell's evidence and also carries a reason in {UNBOUND}; drop the reason"
+            ));
+        }
+    }
+
+    // Rule four: the count cannot shrink.
     let proved = cells.iter().filter(|c| c.state == "proved").count();
     if cells.len() < FLOOR_CELLS {
         failures.push(format!(
@@ -462,7 +589,7 @@ pub fn run(args: &[String]) -> i32 {
     // The page is what the data produces, or it is a page that stopped being
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
-    let rendered = render(&cells, &unclaimed);
+    let rendered = render(&cells, &unclaimed, &unbound);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -483,11 +610,13 @@ pub fn run(args: &[String]) -> i32 {
         .map(|(s, n)| format!("{n} {s}"))
         .collect();
     println!(
-        "matrix: {} cells ({}), {} theorems in {SRC}, {} of them unclaimed",
+        "matrix: {} cells ({}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
         cells.len(),
         states.join(", "),
         theorems.len(),
-        unclaimed.len()
+        unclaimed.len(),
+        tests.len(),
+        unbound.len()
     );
     for r in &rebounds {
         // A moved line is not a failure: the cell still names the theorem it
@@ -520,7 +649,7 @@ fn mark(state: &str) -> &'static str {
 /// The page, from the two data files and nothing else. `--write` writes this
 /// and `--check` compares it: a page that is not what the data produces is a
 /// page that stopped being generated.
-fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
+fn render(cells: &[Cell], unclaimed: &[(String, String, String)], unbound: &[(String, String)]) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
         if !rows.contains(&c.row.as_str()) {
@@ -530,6 +659,16 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
     let count = |s: &str| cells.iter().filter(|c| c.state == s).count();
     let proved: Vec<&Cell> = cells.iter().filter(|c| c.state == "proved").collect();
     let unwritten: Vec<&Cell> = cells.iter().filter(|c| c.state == "unwritten").collect();
+    let mut bound_tests = 0usize;
+    let mut bound_cells = 0usize;
+    for c in cells {
+        let n = evidence_tests(&c.evidence).len();
+        bound_tests += n;
+        if n > 0 {
+            bound_cells += 1;
+        }
+    }
+    let total_tests = bound_tests + unbound.len();
     let mut names: Vec<String> = proved
         .iter()
         .flat_map(|c| evidence_theorems(&c.evidence))
@@ -571,6 +710,15 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
         unclaimed.len()
     ));
     out.push("at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.".into());
+    out.push(String::new());
+    out.push(format!(
+        "The tests are the third file. {} tests are in `crates/burhan/tests`, {} of them are not",
+        total_tests,
+        unbound.len()
+    ));
+    out.push("evidence for a cell, and each of those carries a reason in".into());
+    out.push("`gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is".into());
+    out.push("refused.".into());
     out.push(String::new());
     out.push("## The matrix".into());
     out.push(String::new());
@@ -680,6 +828,36 @@ fn render(cells: &[Cell], unclaimed: &[(String, String, String)]) -> String {
             continue;
         }
         out.push(format!("- **{reason}** ({}): {}", list.len(), list.join(", ")));
+    }
+    out.push(String::new());
+    out.push(format!(
+        "## The {} tests that are not evidence for a cell",
+        unbound.len()
+    ));
+    out.push(String::new());
+    out.push(format!(
+        "A cell's evidence can name a test, and {bound_cells} cells do, over {bound_tests} tests."
+    ));
+    out.push("The rest of the suite covers".into());
+    out.push("rules, the kernel's own machinery, or the certificate about a program constant, and".into());
+    out.push("`cargo xtask matrix --check` refuses a test that is neither bound nor listed here:".into());
+    out.push(String::new());
+    out.push("| reason | count | what it means |".into());
+    out.push("| --- | --- | --- |".into());
+    for reason in TEST_REASONS {
+        let n = unbound.iter().filter(|(_, r)| r == reason).count();
+        if n == 0 {
+            continue;
+        }
+        let meaning = match reason {
+            "rule" => "the test exercises a trusted rule or pins the trusted base, and a rule is not a cell",
+            "structural" => "the test exercises the definition of negation, which is a rule about shape",
+            "kernel" => "the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser",
+            "applied" => "the test exercises a certificate about a number the program uses",
+            "incidental" => "the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about",
+            _ => "a test that should be evidence for a cell and is not",
+        };
+        out.push(format!("| {reason} | {n} | {meaning} |"));
     }
     out.push(String::new());
     out.push("## What the four states mean".into());
