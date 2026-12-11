@@ -429,28 +429,74 @@ pub fn shape_segment(
         .collect())
 }
 
+/// How many of the 256 code points in a block a face can draw.
+fn block_coverage(font: &crate::font_parse::Font, block: u32) -> u32 {
+    let mut n = 0;
+    for cp in block..block + 0x100 {
+        if font.glyph_index(cp).is_some() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The face that draws one character: the face that has it and covers the most
+/// of the 256 code points the character lives in. Both faces hold an ASCII
+/// digit; only one of them covers the block that digit is written in, and that
+/// is the one it belongs to. Nothing here asks what script the run is.
+fn face_of(
+    c: char,
+    faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
+    blocks: &mut HashMap<u32, Vec<u32>>,
+) -> Option<usize> {
+    let cp = c as u32;
+    let block = cp & !0xFF;
+    let counts = blocks
+        .entry(block)
+        .or_insert_with(|| faces.iter().map(|f| block_coverage(f.0, block)).collect());
+    let mut best: Option<(usize, u32)> = None;
+    for (i, f) in faces.iter().enumerate() {
+        if f.0.glyph_index(cp).is_none() {
+            continue;
+        }
+        let n = counts.get(i).copied().unwrap_or(0);
+        if best.map(|(_, b)| n > b).unwrap_or(true) {
+            best = Some((i, n));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// The face for each stretch of one run, decided per character from the faces'
+/// own cmaps.
+///
+/// The question used to be asked of the run: a run holding one Arabic letter
+/// was drawn with the Arabic face, so the digits, the space and the full stop
+/// beside it came from that face too, and `.pdf` was split across two faces
+/// with its own dot in one of them. A character is asked now. Among the faces
+/// that have it, the one that covers the most of its block draws it; a space is
+/// not a script's character, so it is drawn by the face of the word before it.
 pub fn face_segments(
     shown: &str,
     faces: &[(&crate::font_parse::Font, &crate::font_layout::FontLayout)],
 ) -> Vec<(Option<usize>, String)> {
-    let arabic = shown.chars().any(crate::script::is_arabic_letter);
-    let primary = if arabic {
-        faces
-            .iter()
-            .position(|f| f.0.glyph_index('\u{0627}' as u32).is_some())
-            .unwrap_or(0)
-    } else {
-        0
-    };
+    let mut blocks: HashMap<u32, Vec<u32>> = HashMap::new();
+    let space_face = faces
+        .iter()
+        .position(|f| f.0.glyph_index(' ' as u32).is_some())
+        .unwrap_or(0);
+    let mut last: Option<usize> = None;
     let mut out: Vec<(Option<usize>, String)> = Vec::new();
     for c in shown.chars() {
-        let fi = if faces[primary].0.glyph_index(c as u32).is_some() {
-            Some(primary)
+        let fi = if c.is_whitespace() {
+            last.or(Some(space_face))
         } else {
-            (0..faces.len()).find(|&i| faces[i].0.glyph_index(c as u32).is_some())
+            let f = face_of(c, faces, &mut blocks);
+            last = f;
+            f
         };
         match out.last_mut() {
-            Some((last, s)) if *last == fi => s.push(c),
+            Some((prev, s)) if *prev == fi => s.push(c),
             _ => out.push((fi, c.to_string())),
         }
     }
@@ -678,5 +724,120 @@ mod refusal_tests {
             !refused_fonts().iter().any(|(f, _)| *f == "probe-later.ttf"),
             "a face that loaded is still reported as refused"
         );
+    }
+}
+
+#[cfg(test)]
+mod face_tests {
+    use super::*;
+
+    const FACE_LATIN: usize = 0;
+    const FACE_ARABIC: usize = 1;
+
+    fn faces() -> Vec<(crate::font_parse::Font, crate::font_layout::FontLayout)> {
+        [
+            "assets/fonts/LiberationSans-Regular.ttf",
+            "assets/fonts/NotoNaskhArabic-Regular.ttf",
+        ]
+        .iter()
+        .map(|p| {
+            let bytes = std::fs::read(p).expect("a bundled face is in the tree");
+            let font = crate::font_parse::Font::parse_owned(std::sync::Arc::from(bytes))
+                .expect("the bundled face parses");
+            let layout = crate::font_layout::FontLayout::parse(&font).expect("and lays out");
+            (font, layout)
+        })
+        .collect()
+    }
+
+    fn segments(
+        f: &[(crate::font_parse::Font, crate::font_layout::FontLayout)],
+        text: &str,
+    ) -> Vec<(Option<usize>, String)> {
+        let refs: Vec<(&crate::font_parse::Font, &crate::font_layout::FontLayout)> =
+            f.iter().map(|(a, b)| (a, b)).collect();
+        face_segments(text, &refs)
+    }
+
+    // What the run-wide rule did: one Arabic letter made the whole run Arabic,
+    // so ".pdf" had its dot drawn from the Arabic face and its letters from the
+    // Latin one. The extension is one stretch of one face now.
+    #[test]
+    fn a_name_with_an_arabic_word_keeps_its_extension_in_one_face() {
+        let f = faces();
+        let got = segments(&f, "الفاتورة 2026.pdf");
+        assert_eq!(
+            got,
+            vec![
+                (Some(FACE_ARABIC), "الفاتورة ".to_string()),
+                (Some(FACE_LATIN), "2026.pdf".to_string()),
+            ],
+            "the word and the space after it are the Arabic face's, and the number, the dot and the extension are one stretch of the Latin face"
+        );
+    }
+
+    // A space between two Arabic words is the Arabic face's space: the words
+    // are not separated by a Latin gap.
+    #[test]
+    fn the_space_between_two_arabic_words_is_the_arabic_face_s() {
+        let f = faces();
+        let got = segments(&f, "لغة الواجهة");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got.first().map(|(fi, _)| *fi), Some(Some(FACE_ARABIC)));
+    }
+
+    // Arabic-Indic digits are the Arabic face's own: no other face has them.
+    #[test]
+    fn arabic_indic_digits_stay_in_the_arabic_face() {
+        let f = faces();
+        let got = segments(&f, "الفاتورة ٢٠٢٦");
+        assert!(got.iter().all(|(fi, _)| *fi == Some(FACE_ARABIC)), "{got:?}");
+    }
+
+    // Hebrew has no Arabic letter in it and is drawn by the face that has it,
+    // which is the Latin one. The question is coverage, not the script's name.
+    #[test]
+    fn hebrew_is_drawn_by_the_face_that_has_it() {
+        let f = faces();
+        let got = segments(&f, "שלום עולם");
+        assert!(got.iter().all(|(fi, _)| *fi == Some(FACE_LATIN)), "{got:?}");
+    }
+
+    // The samples of the language list, each drawn by the face that has its
+    // letters, or by none: a script no bundled face covers is left for the
+    // caller to report, and is not silently given another face's glyphs.
+    #[test]
+    fn the_language_samples_name_the_face_that_draws_them() {
+        let f = faces();
+        let cases: &[(&str, &str, Option<usize>)] = &[
+            ("en", "Interface language", Some(FACE_LATIN)),
+            ("es", "Idioma de la interfaz", Some(FACE_LATIN)),
+            ("fr", "Langue de l'interface", Some(FACE_LATIN)),
+            ("de", "Sprache der Oberfläche", Some(FACE_LATIN)),
+            ("pt", "Idioma da interface", Some(FACE_LATIN)),
+            ("tr", "Arayüz dili", Some(FACE_LATIN)),
+            ("ru", "Язык интерфейса", Some(FACE_LATIN)),
+            ("uk", "Мова інтерфейсу", Some(FACE_LATIN)),
+            ("ar", "لغة الواجهة", Some(FACE_ARABIC)),
+            ("fa", "زبان رابط", Some(FACE_ARABIC)),
+            ("ur", "زبانِ رابطہ", Some(FACE_ARABIC)),
+            ("he", "שפת הממשק", Some(FACE_LATIN)),
+            ("zh", "界面语言", None),
+            ("hi", "इंटरफ़ेस भाषा", None),
+            ("bn", "ইন্টারফেস ভাষা", None),
+        ];
+        for (code, text, want) in cases {
+            let got = segments(&f, text);
+            let used: Vec<Option<usize>> = got
+                .iter()
+                .filter(|(_, s)| !s.trim().is_empty())
+                .map(|(fi, _)| *fi)
+                .collect();
+            println!("{code:3} {text:24} {used:?}");
+            assert!(
+                used.iter().all(|fi| *fi == *want),
+                "{code}: {text:?} is drawn by {used:?}, not {want:?}"
+            );
+        }
     }
 }

@@ -152,11 +152,22 @@ fn first_strong(cls: &[Class], pdi_of: &[Option<usize>], start: usize, end: usiz
 /// characters and comparing the totals.
 #[allow(clippy::indexing_slicing)]
 pub fn paragraph_dir(text: &str) -> Dir {
+    strong_dir(text).unwrap_or(Dir::Ltr)
+}
+
+/// P2's answer, or `None` when the paragraph has none: a run of numbers,
+/// punctuation and spaces has no strong character, and a caller that is
+/// deciding something larger than one paragraph - which way a whole document
+/// runs, say - has to be able to tell "this paragraph is left to right" from
+/// "this paragraph did not say".
+#[allow(clippy::indexing_slicing)]
+pub fn strong_dir(text: &str) -> Option<Dir> {
     let cls: Vec<Class> = text.chars().map(class_of).collect();
     let (pdi_of, _) = match_isolates(&cls);
     match first_strong(&cls, &pdi_of, 0, cls.len()) {
-        Some(1) => Dir::Rtl,
-        _ => Dir::Ltr,
+        Some(1) => Some(Dir::Rtl),
+        Some(_) => Some(Dir::Ltr),
+        None => None,
     }
 }
 
