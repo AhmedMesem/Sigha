@@ -5,8 +5,17 @@ pub fn is_arabic_letter(c: char) -> bool {
         0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
 }
 
+/// Whether a character is written right to left.
+///
+/// This is a property of the script, not of Arabic: the answer is the bidi
+/// class, and the bidi class is a table read out of the Unicode Character
+/// Database (`bidi_data::CLASS_RANGES`, 766 ranges, DerivedBidiClass 18.0.0).
+/// It used to be a hand-written list of Arabic blocks plus Syriac, Thaana and
+/// Adlam, which left out Hebrew entirely along with NKo, Samaritan, Mandaic and
+/// Arabic Extended-B and -C. Deriving it means a script cannot be forgotten by
+/// whoever next edits the list, because there is no list to edit.
 pub fn is_rtl(c: char) -> bool {
-    is_arabic_letter(c)  || matches!(c as u32, 0x0700..=0x074F | 0x0780..=0x07BF | 0x1E900..=0x1E95F)
+    matches!(crate::bidi::class_of(c), crate::bidi::Class::R | crate::bidi::Class::AL)
 }
 
 pub fn is_latin_letter(c: char) -> bool {

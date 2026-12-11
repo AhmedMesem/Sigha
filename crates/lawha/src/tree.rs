@@ -502,7 +502,15 @@ impl Widget for Wrap {
         let para_rtl = match self.dir {
             fileconv::text::bidi::Dir::Rtl => true,
             fileconv::text::bidi::Dir::Ltr => false,
-            fileconv::text::bidi::Dir::Auto => fileconv::script::is_rtl_text(&self.text),
+            // P2 decides, not a count of characters: `is_rtl_text` compares
+            // the number of right-to-left characters with the number of Latin
+            // ones, which gets `hello مرحبا` and `مرحبا hello world` both wrong.
+            // The bidi algorithm is already in the tree and already resolves
+            // this paragraph's letters; this asks it for the same answer.
+            fileconv::text::bidi::Dir::Auto => matches!(
+                fileconv::text::bidi::paragraph_dir(&self.text),
+                fileconv::text::bidi::Dir::Rtl
+            ),
         };
         let pitch = ctx.engine.line_height(&self.text, px);
         let ascent = ctx.engine.ascent(&self.text, px);
@@ -1559,7 +1567,10 @@ pub fn fit_text_side(
     let paragraph_rtl = match dir {
         fileconv::text::bidi::Dir::Rtl => true,
         fileconv::text::bidi::Dir::Ltr => false,
-        fileconv::text::bidi::Dir::Auto => fileconv::script::is_rtl_text(text),
+        fileconv::text::bidi::Dir::Auto => matches!(
+            fileconv::text::bidi::paragraph_dir(text),
+            fileconv::text::bidi::Dir::Rtl
+        ),
     };
 
     // the dot belongs to the extension. A name cut to "report\u{2026}docx" has lost
