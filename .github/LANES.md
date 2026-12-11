@@ -642,3 +642,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | casts-h264 | `crates/sigha-codecs/src/enc/mp4_write.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt` |
 | 2026-12-11 | casts-h264 | `crates/sigha-codecs/src/enc/mp4_write.rs` |
 | 2026-12-11 | casts-h264 | `crates/sigha-codecs/src/enc/mp4_write.rs`, `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `gates/laws/limits.txt` |
+| 2026-12-11 | README | `CONTRIBUTING.md` |
