@@ -142,7 +142,7 @@ fn main() {
     let timeout = number(&args, "--timeout").unwrap_or(20_000) as u64;
     let dir = match arg(&args, "--keep") {
         Some(d) => std::path::PathBuf::from(d),
-        None => std::env::temp_dir().join(format!("term-replay-{}", std::process::id())),
+        None => harness::tempdir::unique("term-replay"),
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("term: cannot make {}: {e}", dir.display());

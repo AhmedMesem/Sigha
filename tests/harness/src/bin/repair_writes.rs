@@ -94,7 +94,7 @@ fn convert(from: &Path, to: &Path) -> i32 {
 }
 
 fn main() {
-    let root: PathBuf = std::env::temp_dir().join(format!("sigha-repair-writes-{}", std::process::id()));
+    let root: PathBuf = harness::tempdir::unique("sigha-repair-writes");
     let _ = std::fs::remove_dir_all(&root);
     let input = root.join("in");
     let target = root.join("out");
