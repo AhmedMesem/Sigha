@@ -135,7 +135,10 @@ impl<'a> Rbsp<'a> {
 
     pub fn se(&mut self) -> Result<i32> {
         let k = self.ue()? as i64;
-        Ok(if k % 2 == 1 { ((k + 1) / 2) as i32 } else { (-(k / 2)) as i32 })
+        let v = if k % 2 == 1 { (k + 1) / 2 } else { -(k / 2) };
+        i32::try_from(v).map_err(|_| {
+            crate::media::util::MediaError(format!("h264: signed Exp-Golomb value {v} does not fit i32"))
+        })
     }
 
     pub fn te(&mut self, range: u32) -> Result<u32> {
