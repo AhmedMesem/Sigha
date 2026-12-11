@@ -80,6 +80,46 @@ fn workflows(root: &Path) -> Result<String, String> {
     Ok(out)
 }
 
+
+/// The verdict: which `--check` modes no workflow runs, and every disagreement
+/// between that set and the declared reasons.
+///
+/// It is a function so a test can hand it a check no workflow calls: a wiring
+/// gate nobody has seen refuse is a gate nobody knows works, and this one had no
+/// test at all until it did.
+fn verdict(
+    checks: &[String],
+    workflow_text: &str,
+    reasons: &[(String, String)],
+) -> (Vec<String>, Vec<String>) {
+    let mut missing: Vec<String> = Vec::new();
+    for name in checks {
+        if !workflow_text.contains(&format!("xtask {name}")) {
+            missing.push(name.clone());
+        }
+    }
+    let mut failures: Vec<String> = Vec::new();
+    for name in &missing {
+        if !reasons.iter().any(|(n, _)| n == name) {
+            failures.push(format!(
+                "`cargo xtask {name} --check` exists and no workflow runs it, and {UNWIRED} gives no reason"
+            ));
+        }
+    }
+    for (name, _) in reasons {
+        if !checks.contains(name) {
+            failures.push(format!(
+                "{UNWIRED} names `{name}` and `xtask {name}` has no `--check` mode"
+            ));
+        } else if !missing.contains(name) {
+            failures.push(format!(
+                "{UNWIRED} names `{name}` as unwired, and a workflow runs it now"
+            ));
+        }
+    }
+    (missing, failures)
+}
+
 pub fn run(args: &[String]) -> i32 {
     let mut check = false;
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -140,37 +180,16 @@ pub fn run(args: &[String]) -> i32 {
         reasons.push((f[0].to_string(), f[1].to_string()));
     }
 
-    let mut missing: Vec<String> = Vec::new();
-    for name in &checks {
-        if !text.contains(&format!("xtask {name}")) {
-            missing.push(name.clone());
-        }
-    }
-
+    let (missing, failures) = verdict(&checks, &text, &reasons);
     println!(
         "wiring: {} subcommands with a `--check` mode, {} called by a workflow, {} declared unwired",
         checks.len(),
         checks.len() - missing.len(),
         missing.len()
     );
-    let mut failures: Vec<String> = Vec::new();
     for name in &missing {
-        match reasons.iter().find(|(n, _)| n == name) {
-            Some((_, why)) => println!("wiring: `{name} --check` is declared unwired: {why}"),
-            None => failures.push(format!(
-                "`cargo xtask {name} --check` exists and no workflow runs it, and {UNWIRED} gives no reason"
-            )),
-        }
-    }
-    for (name, _) in &reasons {
-        if !checks.contains(name) {
-            failures.push(format!(
-                "{UNWIRED} names `{name}` and `xtask {name}` has no `--check` mode"
-            ));
-        } else if !missing.contains(name) {
-            failures.push(format!(
-                "{UNWIRED} names `{name}` as unwired, and a workflow runs it now"
-            ));
+        if let Some((_, why)) = reasons.iter().find(|(n, _)| n == name) {
+            println!("wiring: `{name} --check` is declared unwired: {why}");
         }
     }
     for f in &failures {
@@ -183,5 +202,45 @@ pub fn run(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The four ways the wiring gate can be wrong, and the one way it is right.
+    #[test]
+    fn a_check_no_workflow_runs_is_refused_unless_it_has_a_reason() {
+        let checks = names(&["lanes", "laws"]);
+        let workflows = "run: cargo xtask laws --check\n";
+        let (missing, failures) = verdict(&checks, workflows, &[]);
+        assert_eq!(missing, names(&["lanes"]));
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("lanes"), "{failures:?}");
+
+        let with_reason = vec![("lanes".to_string(), "a record, not a gate".to_string())];
+        let (_, failures) = verdict(&checks, workflows, &with_reason);
+        assert!(failures.is_empty(), "{failures:?}");
+
+        let for_a_command_that_does_not_exist = vec![
+            ("lanes".to_string(), "a record, not a gate".to_string()),
+            ("ghost".to_string(), "no such command".to_string()),
+        ];
+        let (_, failures) = verdict(&checks, workflows, &for_a_command_that_does_not_exist);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("ghost"), "{failures:?}");
+
+        let for_one_a_workflow_now_runs = vec![
+            ("lanes".to_string(), "a record, not a gate".to_string()),
+            ("laws".to_string(), "stale".to_string()),
+        ];
+        let (_, failures) = verdict(&checks, workflows, &for_one_a_workflow_now_runs);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("laws"), "{failures:?}");
     }
 }
