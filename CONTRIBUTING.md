@@ -17,9 +17,7 @@ check names the command and the tree it ran on.
 | what it checks | the command |
 | --- | --- |
 | the source-shape laws against `gates/laws/` | `cargo xtask laws --check` |
-| the claims matrix: a cell whose theorem is gone, and a theorem that is neither a cell nor a reason | `cargo xtask matrix --check` |
-| a declared format with no real fixture in the tree | `cargo xtask fixtures --check` |
-| the mutation run: five deliberate changes, and the mutants the suite missed | `cargo xtask mutate --check` |
+| the mutation run: five deliberate changes, and the mutants the suite missed (on `main`, and on a pull request that carries the `mutate` label) | `cargo xtask mutate --check` |
 | every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
 | the root crate's slow corpus targets | `cargo xtask sweeps` |
 | the harness binaries, which are programs and not `#[test]` cases | `cargo xtask harness-checks` |
@@ -119,6 +117,15 @@ change and the restore. A mutant the suite does not notice is a survivor, and
 new survivor is a limit a test stopped driving, and a row whose mutant now dies
 is a list that stopped being true. It rewrites source files, so it refuses a
 dirty tree.
+
+It is the one check in the list that is not run on every pull request: 181 s of
+the 259 s the `the checks` step takes, and its verdict on a pull request cannot
+differ from the verdict the push to main gets minutes later, because the tree is
+the same tree. It runs on every push to `main`, and on a pull request that
+carries the `mutate` label. The decision is `.github/scripts/label-gated.sh`,
+which runs the check whenever it cannot read the event or the label list, so the
+failure mode is a check that runs when it did not have to rather than a check
+that did not run.
 
 ### The harness binaries
 

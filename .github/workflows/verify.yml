@@ -190,6 +190,15 @@ jobs:
       # the one in CONTRIBUTING.md. `git-identity --trailers` exits 3 when the range
       # it read was empty, which on a push to main is the honest state (there is
       # nothing ahead of main), so that code is allowed and prints what it verified.
+      #
+      # `mutate --check` is 181 s of the 259 s this step takes, and it is the one
+      # check here whose verdict cannot differ on a pull request from the verdict a
+      # push to main gets minutes later: it mutates the tree and runs the suite, and
+      # the tree is the same tree. It runs on main, and on a pull request only when
+      # that pull request carries the `mutate` label. The decision is
+      # `.github/scripts/label-gated.sh`, which runs the check whenever it cannot
+      # read the event or the labels, because a check skipped by mistake reads as a
+      # pass. Every other check here still runs on every pull request.
       - name: the checks
         # The range the trailer check reads: the tree this job measures is the merge
         # result, and the commits it judges are the ones that will land. On a pull
@@ -208,7 +217,11 @@ jobs:
           cargo xtask matrix --check
           cargo xtask fixtures --check
           cargo xtask checks-wired --check
-          cargo xtask mutate --check
+          if .github/scripts/label-gated.sh mutate; then
+            cargo xtask mutate --check
+          else
+            echo "mutate --check: not run, this pull request does not carry the \`mutate\` label (it runs on every push to main)"
+          fi
           cargo xtask fuzz
           cargo xtask sweeps
           cargo xtask harness-checks
@@ -317,8 +330,9 @@ jobs:
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the doctests nextest does not run (cargo test --doc). The workspace suite is not here: it runs in the suite job, five shards, and this job does not run it a second time."
-            echo "- ran: the checks the gate used to aggregate, one command each (laws --check, mutate --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
+            echo "- ran: the checks the gate used to aggregate, one command each (laws --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
             echo "- ran: the two clippy checks that ran nowhere until now (clippy-sites, clippy-pin-scan), as steps of their own so a red one names itself"
+            echo "- ran or asked for: mutate --check, 181 s of the 259 s this step takes. It runs on every push to main, and on a pull request only when the pull request carries the `mutate` label (`.github/scripts/label-gated.sh`, which runs it whenever it cannot read the event or the labels)."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
