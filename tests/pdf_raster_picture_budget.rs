@@ -107,7 +107,7 @@ fn a_picture_whose_declared_size_is_past_the_budget_is_not_decoded() {
         "the note does not name the size the document declared: {note}"
     );
     assert!(
-        note.contains("30000000000 bytes of RGB are past the 1073741824 bytes a page may draw"),
+        note.contains("30000000000 bytes of RGB are past the 536870912 bytes a page may draw"),
         "the note is not the budget's: {note}"
     );
     assert!(grew < BOUND, "the refusal reserved {grew} bytes before refusing");
