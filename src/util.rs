@@ -839,12 +839,28 @@ pub fn output_within(
 
 pub struct Scratch(std::path::PathBuf);
 
+// The number in a scratch folder's name is this process's own count, and it is
+// never reset: not per folder, not per call. A number counted from zero for each
+// base hands the same name out again as soon as the call that held it is dropped,
+// and on Windows a name whose previous holder is still being removed answers
+// ERROR_ACCESS_DENIED to the next create instead of "already exists", so the
+// retry below never sees it as a collision and the run stops. That is how
+// `tests/repair.rs` failed on the Windows job (`...\.sigha-scratch-8576-0:
+// Access is denied. (os error 5)`), and
+// `a_scratch_name_is_never_handed_out_twice` is the part of it that does not need
+// Windows.
+static SCRATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Scratch {
     pub fn beside(dir: &str) -> Res<Scratch> {
         let base = if dir.is_empty() { std::path::PathBuf::from(".") } else { std::path::PathBuf::from(dir) };
         std::fs::create_dir_all(&base).map_err(|e| format!("{}: {}", dir, e))?;
         sweep_once(&base);
-        for n in 0..1000u32 {
+        // The cap is only a way out: each attempt takes a number this process has
+        // not used, so a collision here means a folder left by a dead process
+        // whose pid came back.
+        for _ in 0..1000u32 {
+            let n = SCRATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let p = base.join(format!(".sigha-scratch-{}-{}", std::process::id(), n));
             match std::fs::create_dir(&p) {
                 Ok(()) => return Ok(Scratch(p)),
@@ -1014,6 +1030,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    // A scratch name has to be one nothing else in this process has used. The
+    // name is `<pid>-<n>` with `n` counted from zero for each base folder, so a
+    // name is handed out again as soon as the call that held it is dropped - and
+    // on Windows a name whose previous holder is still being removed answers
+    // ERROR_ACCESS_DENIED to the next create, not "already exists". The loop in
+    // `beside` retries only on "already exists", so that window is a failure, and
+    // CI has taken it: `tests/repair.rs` panicked with
+    // `...\.sigha-scratch-8576-0: Access is denied. (os error 5)` on the Windows
+    // job. This test is the part of that which does not need Windows: the name
+    // must not come back at all.
+    #[test]
+    fn a_scratch_name_is_never_handed_out_twice() {
+        let dir = scratch("names");
+        let base = dir.to_str().unwrap().to_string();
+        let mut seen: Vec<std::path::PathBuf> = Vec::new();
+        for _ in 0..8 {
+            let s = Scratch::beside(&base).expect("a scratch folder");
+            seen.push(s.path().to_path_buf());
+            drop(s);
+        }
+        let mut unique = seen.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            seen.len(),
+            "a scratch name came back after it was dropped: {seen:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
