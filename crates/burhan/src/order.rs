@@ -114,6 +114,28 @@ pub fn le_trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
 }
 
 /// The theorems about `<=`, in the order a reader wants them.
+/// `a + c <= b + c  |-  a <= b`: the same term can be cancelled on the right.
+///
+/// The hypothesis says `(a+c) + j = b + c` for some `j`, and the conclusion is
+/// `a <= b` with the same `j`. Getting there is `+`'s own laws and nothing else:
+/// `(a+c) + j` is `(a+j) + c`, so the hypothesis is `(a+j) + c = b + c`, and
+/// `add_cancel_at` drops the `c` from both sides.
+pub fn le_cancel_right(a: &Expr, b: &Expr, c: &Expr, j: &Expr) -> Result<Thm, Error> {
+    let hyp = Prop::Le(a.clone() + c.clone(), b.clone() + c.clone(), j.clone());
+    let h = assume(hyp.clone())?;
+    let with_j = le_elim(&h)?; // (a+c) + j = b + c
+    let to_c = chain(&[
+        add_assoc_at(a, c, j)?,                        // (a+c)+j = a+(c+j)
+        add_congr(&refl(a)?, &add_comm_at(c, j)?)?,    //         = a+(j+c)
+        sym(&add_assoc_at(a, j, c)?)?,                 //         = (a+j)+c
+    ])?;
+    let with_c = trans(&sym(&to_c)?, &with_j)?; // (a+j) + c = b + c
+    let cancel = add_cancel_at(&(a.clone() + j.clone()), b, c)?;
+    let eq = imp_elim(&cancel, &with_c)?; // a + j = b
+    let le = le_intro(a, b, j, &eq)?;
+    imp_intro(&hyp, &le)
+}
+
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (x, y, z) = (Expr::var("x"), Expr::var("y"), Expr::var("z"));
     let (k1, k2) = (Expr::var("k1"), Expr::var("k2"));
@@ -127,5 +149,6 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("add_le_right", add_le_right(&h1, &Expr::lit(1))?),
         ("mul_le_left", mul_le_left(&h1, &Expr::lit(2))?),
         ("le_trans", le_trans(&h1, &h2)?),
+        ("le_cancel_right", le_cancel_right(&x, &y, &z, &Expr::var("k1"))?),
     ])
 }
