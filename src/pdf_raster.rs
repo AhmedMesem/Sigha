@@ -101,6 +101,14 @@ pub struct Stats {
     pub strokes: usize,
     pub clips: usize,
     pub glyphs: usize,
+
+    /// Glyphs drawn from the face the document embeds for the font.
+    pub glyphs_embedded: usize,
+
+    /// Glyphs drawn from a face picked on this machine instead of the
+    /// document's, because the document carries no face this renderer can read.
+    /// A page drawn this way is a page drawn in someone else's typeface.
+    pub glyphs_system: usize,
     
     /// Text runs that could not be drawn, with the reason: the shaper refused
     /// the script, or no font on this machine covers the text. A page that is
@@ -1291,8 +1299,12 @@ struct TextCaches {
 }
 
 enum Own<'a> {
-    Sfnt(&'a crate::text::font::Font, u16),
+    /// A glyph from the face the document embeds for a simple font.
+    Doc(&'a crate::text::font::Font, u16),
+    /// A glyph from the embedded CFF program of a simple font.
     Cff(&'a crate::pdf_text::SimpleCff, usize),
+    /// A glyph from a face picked on this machine, not the document's.
+    Sfnt(&'a crate::text::font::Font, u16),
 }
 
 /// How a run of text is placed and painted: the text state it is drawn in, the
@@ -1411,6 +1423,7 @@ fn show_text(
             if !sink.subpaths.is_empty() {
                 paint(r, &sink.subpaths, solid(colour), clip, threads, Rule::NonZero);
                 stats.glyphs += 1;
+                stats.glyphs_embedded += 1;
             }
             
             if handled && caches.embedded_trace.insert(font_id) {
@@ -1535,7 +1548,7 @@ fn show_text(
         let chosen: Option<Own<'_>> = own_face
             .and_then(|f| {
                 let g = if by_code { f.glyph_index_by_code(code) } else { ch.and_then(|c| f.glyph_index(c as u32)) };
-                g.map(|g| Own::Sfnt(f, g))
+                g.map(|g| Own::Doc(f, g))
             })
             .or_else(|| {
                 own_cff.and_then(|cff| {
@@ -1562,7 +1575,7 @@ fn show_text(
                     let mut sink = OutlineSink { m, upem: 1000.0, subpaths: Vec::new() };
                     let t_outline = std::time::Instant::now();
                     match own {
-                        Own::Sfnt(face, gid) => {
+                        Own::Doc(face, gid) | Own::Sfnt(face, gid) => {
                             sink.upem = face.units_per_em() as f32;
                             face.outline(gid, &mut sink);
                         }
@@ -1575,6 +1588,11 @@ fn show_text(
                     if !sink.subpaths.is_empty() {
                         paint(r, &sink.subpaths, solid(colour), clip, threads, Rule::NonZero);
                         stats.glyphs += 1;
+                        if matches!(own, Own::Sfnt(..)) {
+                            stats.glyphs_system += 1;
+                        } else {
+                            stats.glyphs_embedded += 1;
+                        }
                         gsplit::GLYPHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
@@ -1638,6 +1656,9 @@ fn show_shaped(
         }
     }
     stats.glyphs += drawn;
+    // Shaped runs are drawn from the faces this machine has, never from the
+    // document's, so they count as the fallback they are.
+    stats.glyphs_system += drawn;
     
     tm[4] += doc_tx * tm[0];
     tm[5] += doc_tx * tm[1];
