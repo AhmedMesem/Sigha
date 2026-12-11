@@ -19,7 +19,12 @@ on:
 # group as well as the ref: successive pushes to main cancel the older run, and nothing
 # here can cancel another workflow's run on the same ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # `head_ref` is the branch a pull request comes from and `ref_name` is the
+  # branch a push lands on, so a push to a lane and the pull request opened from
+  # it share one group and the second cancels the first. Keyed on `github.ref`
+  # the two were different refs - `refs/heads/lane/x` and `refs/pull/7/merge` -
+  # and every push ran the whole workflow twice. `main` keeps a group of its own.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
