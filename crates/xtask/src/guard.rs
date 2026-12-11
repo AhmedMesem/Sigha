@@ -247,6 +247,19 @@ mod tests {
         }
     }
 
+    /// Where one test's originals live.
+    ///
+    /// `originals_dir` reads `CARGO_TARGET_DIR`, and every lane exports one, so
+    /// three tests that each asked it shared a single directory and a single
+    /// index: a test that recovered emptied the slot another had recorded, and
+    /// the surviving slot could hold another test's mutant bytes. The suite
+    /// passed alone and failed beside its siblings - green, then red, then red
+    /// in three consecutive runs. Each test keeps its own under its own scratch
+    /// root, which is what the directory is for.
+    fn test_originals(root: &Path) -> PathBuf {
+        root.join("target").join("xtask-originals")
+    }
+
     /// The defect this pins: a run killed between the edit and the put-back left
     /// the file changed on disk, and the process that could have said so was
     /// gone.
@@ -255,7 +268,7 @@ mod tests {
         let root = scratch("recover");
         let file = root.join("a.rs");
         std::fs::write(&file, "fn a() {}\n").expect("write");
-        let orig_dir = originals_dir(&root);
+        let orig_dir = test_originals(&root);
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
         std::fs::write(&file, "fn b() {}\n").expect("mutate");
         let repaired = recover_originals(&root, &orig_dir).expect("recover");
@@ -344,7 +357,7 @@ mod tests {
         let root = scratch("clean");
         let file = root.join("a.rs");
         std::fs::write(&file, "fn a() {}\n").expect("write");
-        let orig_dir = originals_dir(&root);
+        let orig_dir = test_originals(&root);
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
         let repaired = recover_originals(&root, &orig_dir).expect("recover");
         assert!(repaired.is_empty());
@@ -359,7 +372,7 @@ mod tests {
         let root = scratch("second-record");
         let file = root.join("a.rs");
         std::fs::write(&file, "fn a() {}\n").expect("write");
-        let orig_dir = originals_dir(&root);
+        let orig_dir = test_originals(&root);
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
         std::fs::write(&file, "fn b() {}\n").expect("mutate");
         // The run that finds a changed tree records what it finds before it
