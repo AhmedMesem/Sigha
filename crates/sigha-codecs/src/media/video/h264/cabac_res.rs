@@ -199,8 +199,12 @@ impl<'a> Reader<'a> {
                 bypass: false,
                 state: before.0,
                 mps: before.1,
-                range: range as u16,
-                offset: offset as u16,
+                range: u16::try_from(range).map_err(|_| {
+                    crate::media::util::MediaError("h264: CABAC range wider than 16 bits".into())
+                })?,
+                offset: u16::try_from(offset).map_err(|_| {
+                    crate::media::util::MediaError("h264: CABAC offset wider than 16 bits".into())
+                })?,
             });
         }
         Ok(bin)
@@ -216,7 +220,17 @@ impl<'a> Reader<'a> {
         }
         if self.tuning.record {
             let (o1, r1) = self.eng.state();
-            self.bins.push(Bin { bypass: true, state: 0, mps: 0, range: r1 as u16, offset: o1 as u16 });
+            self.bins.push(Bin {
+                bypass: true,
+                state: 0,
+                mps: 0,
+                range: u16::try_from(r1).map_err(|_| {
+                    crate::media::util::MediaError("h264: CABAC range wider than 16 bits".into())
+                })?,
+                offset: u16::try_from(o1).map_err(|_| {
+                    crate::media::util::MediaError("h264: CABAC offset wider than 16 bits".into())
+                })?,
+            });
         }
         Ok(bin)
     }
@@ -520,7 +534,10 @@ impl<'a> Reader<'a> {
                 true
             } else {
                 let d: i32 = self.tuning.cbfd;
-                let idx = (CBF_OFF + CBF_CAT[cat] + cbf_inc) as i32 + if cat == CAT_LUMA_AC { d } else { 0 };
+                let base = i32::try_from(CBF_OFF + CBF_CAT[cat] + cbf_inc).map_err(|_| {
+                    crate::media::util::MediaError("h264: cbf context index wider than i32".into())
+                })?;
+                let idx = base + if cat == CAT_LUMA_AC { d } else { 0 };
                 let idx = idx as usize;
                 let v = self.decision(idx)?;
                 if self.tuning.dc {
@@ -582,7 +599,9 @@ impl<'a> Reader<'a> {
         }
         let mut i = num_coeff as i64 - 2;
         while i >= 0 {
-            let iu = i as usize;
+            // The loop condition keeps `i` at zero or above.
+            let iu = usize::try_from(i)
+                .map_err(|_| crate::media::util::MediaError("h264: coefficient index is negative".into()))?;
             if sig.get(iu).copied().unwrap_or(false) {
                 let level = self.coeff_level(cat, gt1, eq1)?;
                 if level != 0 {
