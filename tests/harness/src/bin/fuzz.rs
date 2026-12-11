@@ -145,11 +145,10 @@ fn seeds_in(dir: &str, exts: &[&'static str]) -> Vec<Seed> {
     for path in paths {
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
         let ext_lower = ext.to_ascii_lowercase();
-        if let Some(want) = exts.iter().find(|w| **w == ext_lower) {
-            if let Some(seed) = read_seed(&path, want) {
+        if let Some(want) = exts.iter().find(|w| **w == ext_lower)
+            && let Some(seed) = read_seed(&path, want) {
                 out.push(seed);
             }
-        }
     }
     out
 }

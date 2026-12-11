@@ -70,16 +70,14 @@ impl<'a> CabacI<'a> {
         let mut inc = 0usize;
         let left = if x > 0 { self.r.mb_at(x - 1, y) } else { None };
         let top = if y > 0 { self.r.mb_at(x, y - 1) } else { None };
-        if let Some(m) = left {
-            if m.kind == Some(KIND_INTRA_16X16) {
+        if let Some(m) = left
+            && m.kind == Some(KIND_INTRA_16X16) {
                 inc += 1;
             }
-        }
-        if let Some(m) = top {
-            if m.kind == Some(KIND_INTRA_16X16) {
+        if let Some(m) = top
+            && m.kind == Some(KIND_INTRA_16X16) {
                 inc += 1;
             }
-        }
         inc
     }
 
@@ -89,11 +87,10 @@ impl<'a> CabacI<'a> {
             if x > 0 { self.r.mb_at(x - 1, y) } else { None },
             if y > 0 { self.r.mb_at(x, y - 1) } else { None },
         ] {
-            if let Some(m) = m {
-                if m.kind.is_some() && m.chroma_pred != 0 {
+            if let Some(m) = m
+                && m.kind.is_some() && m.chroma_pred != 0 {
                     inc += 1;
                 }
-            }
         }
         inc
     }

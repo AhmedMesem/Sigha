@@ -444,11 +444,10 @@ fn undo_intent(root: &Path) {
         let path = root.join(rel.trim());
         let Ok(original) = std::fs::read_to_string(backup) else { continue };
         let current = std::fs::read_to_string(&path).unwrap_or_default();
-        if current != original {
-            if std::fs::write(&path, &original).is_ok() {
+        if current != original
+            && std::fs::write(&path, &original).is_ok() {
                 println!("prove: put back {rel} from an earlier run that was killed mid-move");
             }
-        }
     }
     let _ = std::fs::write(INTENT, "");
 }

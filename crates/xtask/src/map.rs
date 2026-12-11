@@ -169,11 +169,10 @@ fn usage() {
 pub(crate) fn root_of(args: &[String]) -> PathBuf {
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--root" {
-            if let Some(p) = args.get(i + 1) {
+        if args[i] == "--root"
+            && let Some(p) = args.get(i + 1) {
                 return PathBuf::from(p);
             }
-        }
         i += 1;
     }
     crate::repo_root().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
