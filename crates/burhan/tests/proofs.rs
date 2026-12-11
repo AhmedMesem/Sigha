@@ -829,7 +829,7 @@ fn a_zero_sum_leaves_nothing() {
         "k + j = 0 -> k = 0"
     );
     let report = burhan::peano::report().expect("report");
-    assert!(report.contains("zero_sum:"), "report names zero_sum");
+    assert!(report.contains("zero_sum_all:"), "report names zero_sum_all");
 }
 
 /// A positive step changes the number: `a + S(k)` is never `a`.
