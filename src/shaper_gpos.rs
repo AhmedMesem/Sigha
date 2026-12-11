@@ -185,28 +185,38 @@ pub fn reset_refused_in_chains() {
     CHAIN_MATCHES.with(|c| c.set(0));
 }
 
+/// The four inputs every lookup walk carries and none of them writes: the
+/// table bytes, the layout being applied, its GDEF, and the face's mark
+/// indexes. Bundled because they are passed down four levels unchanged, and a
+/// function that takes each one separately runs out of parameters before it
+/// runs out of work.
+struct Ctx<'a> {
+    data: &'a [u8],
+    gpos: &'a Layout,
+    gdef: Option<&'a Gdef>,
+    indexes: &'a FaceMarkIndexes,
+}
+
 fn apply_at_position(
-    data: &[u8],
-    gpos: &Layout,
-    gdef: Option<&Gdef>,
+    ctx: &Ctx<'_>,
     index: u16,
     pos: usize,
     buf: &mut [GlyphInfo],
     depth: u32,
 ) -> Result<(), String> {
-    let Some(lookup) = gpos.lookups.get(index as usize) else {
+    let Some(lookup) = ctx.gpos.lookups.get(index as usize) else {
         return Err(format!("chain context: names lookup {index}, which the table does not hold"));
     };
-    let (flag, mset) = flags_of(lookup, gdef)?;
-    let (kind, subs) = resolve_extension(data, lookup)?;
+    let (flag, mset) = flags_of(lookup, ctx.gdef)?;
+    let (kind, subs) = resolve_extension(ctx.data, lookup)?;
     match kind {
         1 => {
-            if skipped(flag, mset, gdef, buf[pos].gid) {
+            if skipped(flag, mset, ctx.gdef, buf[pos].gid) {
                 return Ok(());
             }
             let gid = buf[pos].gid;
             for sub in &subs {
-                let singles = single_pos(data, *sub)?;
+                let singles = single_pos(ctx.data, *sub)?;
                 if let Some((_, v)) = singles.iter().find(|(g, _)| *g == gid) {
                     add(&mut buf[pos], *v);
                 }
@@ -214,11 +224,11 @@ fn apply_at_position(
             Ok(())
         }
         2 => {
-            if skipped(flag, mset, gdef, buf[pos].gid) {
+            if skipped(flag, mset, ctx.gdef, buf[pos].gid) {
                 return Ok(());
             }
             let mut j = pos + 1;
-            while j < buf.len() && skipped(flag, mset, gdef, buf[j].gid) {
+            while j < buf.len() && skipped(flag, mset, ctx.gdef, buf[j].gid) {
                 j += 1;
             }
             if j >= buf.len() {
@@ -226,7 +236,7 @@ fn apply_at_position(
             }
             let (first, second) = (buf[pos].gid, buf[j].gid);
             for sub in &subs {
-                let pairs = read_pairs(data, *sub)?;
+                let pairs = read_pairs(ctx.data, *sub)?;
                 if let Some((v1, v2)) = pairs.values(first, second) {
                     add(&mut buf[pos], v1);
                     add(&mut buf[j], v2);
@@ -236,12 +246,16 @@ fn apply_at_position(
         }
         4..=6 => {
             
-            if skipped(flag, mset, gdef, buf[pos].gid) {
+            if skipped(flag, mset, ctx.gdef, buf[pos].gid) {
                 return Ok(());
             }
             for sub in &subs {
-                let ma = mark_attach(data, *sub, kind)?;
-                apply_one(&MarkIndex::build(&ma), kind, gdef, buf, Some(pos));
+                let idx = match ctx.indexes.get(&(*sub, kind)) {
+                    Some(Ok(i)) => std::sync::Arc::clone(i),
+                    Some(Err(e)) => return Err(e.clone()),
+                    None => std::sync::Arc::new(MarkIndex::build(&mark_attach(ctx.data, *sub, kind)?)),
+                };
+                apply_one(&idx, kind, ctx.gdef, buf, Some(pos));
             }
             Ok(())
         }
@@ -251,7 +265,7 @@ fn apply_at_position(
                 count_refused(8);
                 return Ok(());
             }
-            apply_chain(data, gpos, gdef, lookup, &subs, buf, Some(pos), depth + 1)
+            apply_chain(ctx.data, ctx.gpos, ctx.gdef, ctx.indexes, lookup, &subs, buf, Some(pos), depth + 1)
         }
         other => {
             
@@ -265,6 +279,7 @@ fn apply_chain_class(
     data: &[u8],
     gpos: &Layout,
     gdef: Option<&Gdef>,
+    indexes: &FaceMarkIndexes,
     lookup: &Lookup,
     sub: usize,
     buf: &mut [GlyphInfo],
@@ -351,7 +366,7 @@ fn apply_chain_class(
                     input_pos.len()
                 ));
             };
-            apply_at_position(data, gpos, gdef, record.lookup_index, pos, buf, depth)?;
+            apply_at_position(&Ctx { data, gpos, gdef, indexes }, record.lookup_index, pos, buf, depth)?;
         }
         i = *input_pos.last().unwrap_or(&i) + 1;
         if start.is_some() {
@@ -365,6 +380,7 @@ fn apply_chain(
     data: &[u8],
     gpos: &Layout,
     gdef: Option<&Gdef>,
+    indexes: &FaceMarkIndexes,
     lookup: &Lookup,
     subs: &[usize],
     buf: &mut [GlyphInfo],
@@ -375,7 +391,7 @@ fn apply_chain(
     for sub in subs {
         match subtable_format(data, *sub)? {
             2 => {
-                apply_chain_class(data, gpos, gdef, lookup, *sub, buf, start, depth)?;
+                apply_chain_class(data, gpos, gdef, indexes, lookup, *sub, buf, start, depth)?;
                 continue;
             }
             3 => {}
@@ -475,7 +491,7 @@ fn apply_chain(
                         input_pos.len()
                     ));
                 };
-                apply_at_position(data, gpos, gdef, record.lookup_index, pos, buf, depth)?;
+                apply_at_position(&Ctx { data, gpos, gdef, indexes }, record.lookup_index, pos, buf, depth)?;
             }
             i = *input_pos.last().unwrap_or(&i) + 1;
             if start.is_some() {
@@ -609,6 +625,7 @@ pub fn apply_gpos(
     data: &[u8],
     gpos: &Layout,
     gdef: Option<&Gdef>,
+    indexes: &FaceMarkIndexes,
     script_tag: &[u8; 4],
     rtl: bool,
     buf: &mut [GlyphInfo],
@@ -627,7 +644,7 @@ pub fn apply_gpos(
             if rtl {
                 buf.reverse();
             }
-            let r = apply_chain(data, gpos, gdef, lookup, &subs, buf, None, 0);
+            let r = apply_chain(data, gpos, gdef, indexes, lookup, &subs, buf, None, 0);
             if rtl {
                 buf.reverse();
             }
@@ -792,7 +809,7 @@ pub fn apply_marks(
         let Some(lookup) = gpos.lookups.get(lookup_index as usize) else { continue };
         let (kind, subs) = resolve_extension(data, lookup)?;
         if kind == 8 {
-            apply_chain(data, gpos, gdef, lookup, &subs, buf, None, 0)?;
+            apply_chain(data, gpos, gdef, indexes, lookup, &subs, buf, None, 0)?;
             continue;
         }
         if !matches!(kind, 4..=6) {
