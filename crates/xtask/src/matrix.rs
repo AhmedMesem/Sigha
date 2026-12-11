@@ -476,8 +476,8 @@ fn reported(root: &Path) -> BTreeSet<String> {
         let Ok(text) = std::fs::read_to_string(root.join(SRC).join(file)) else {
             continue;
         };
-        if let Some(i) = text.find("pub fn derived()") {
-            if let Some(j) = text[i..].find("\n}") {
+        if let Some(i) = text.find("pub fn derived()")
+            && let Some(j) = text[i..].find("\n}") {
                 let body = &text[i..i + j];
                 let mut rest = body;
                 while let Some(k) = rest.find("(\"") {
@@ -490,10 +490,9 @@ fn reported(root: &Path) -> BTreeSet<String> {
                     rest = &after[len.max(1)..];
                 }
             }
-        }
     }
-    if let Ok(text) = std::fs::read_to_string(root.join(SRC).join("peano.rs")) {
-        if let Some(i) = text.find("pub const TRUSTED") {
+    if let Ok(text) = std::fs::read_to_string(root.join(SRC).join("peano.rs"))
+        && let Some(i) = text.find("pub const TRUSTED") {
             let body = &text[i..];
             let mut rest = body;
             while let Some(k) = rest.find("\"") {
@@ -509,7 +508,6 @@ fn reported(root: &Path) -> BTreeSet<String> {
                 rest = &after[len.max(1)..];
             }
         }
-    }
     out
 }
 
@@ -522,12 +520,11 @@ fn tests_text(root: &Path) -> String {
         let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
         files.sort();
         for path in files {
-            if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                if let Ok(t) = std::fs::read_to_string(&path) {
+            if path.extension().and_then(|e| e.to_str()) == Some("rs")
+                && let Ok(t) = std::fs::read_to_string(&path) {
                     out.push_str(&t);
                     out.push('\n');
                 }
-            }
         }
     }
     out
@@ -538,11 +535,10 @@ fn theorem_line(src: &str, name: &str) -> Option<usize> {
     let needle = format!("pub fn {name}");
     for (i, line) in src.lines().enumerate() {
         let t = line.trim_start();
-        if let Some(rest) = t.strip_prefix(&needle) {
-            if rest.starts_with('(') || rest.starts_with('<') {
+        if let Some(rest) = t.strip_prefix(&needle)
+            && (rest.starts_with('(') || rest.starts_with('<')) {
                 return Some(i + 1);
             }
-        }
     }
     None
 }
@@ -576,11 +572,10 @@ fn evidence_theorems(evidence: &str) -> Vec<String> {
     let mut out = Vec::new();
     for piece in evidence.split(';') {
         let piece = piece.trim();
-        if let Some(rest) = piece.strip_prefix("theorem ") {
-            if let Some(name) = rest.split_whitespace().next() {
+        if let Some(rest) = piece.strip_prefix("theorem ")
+            && let Some(name) = rest.split_whitespace().next() {
                 out.push(name.to_string());
             }
-        }
     }
     out
 }
@@ -646,16 +641,15 @@ fn trusted_says(root: &Path) -> BTreeMap<String, String> {
                 if line.trim() == "];" {
                     break;
                 }
-                if let Some(entry) = line.trim().strip_prefix('"') {
-                    if let Some((name, rest)) = entry.split_once(':') {
+                if let Some(entry) = line.trim().strip_prefix('"')
+                    && let Some((name, rest)) = entry.split_once(':') {
                         let statement = rest
                             .trim()
-                            .trim_end_matches(|c| c == '"' || c == ',')
+                            .trim_end_matches(['"', ','])
                             .trim()
                             .to_string();
                         out.insert(name.trim().to_string(), statement.to_string());
                     }
-                }
             }
         }
     }
@@ -665,7 +659,7 @@ fn trusted_says(root: &Path) -> BTreeMap<String, String> {
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
 fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
-    let tree = crate_fingerprint(&root).unwrap_or_else(|_| "unknown".to_string());
+    let tree = crate_fingerprint(root).unwrap_or_else(|_| "unknown".to_string());
     let text = tests_text(root);
     let reported = reported(root);
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -761,12 +755,11 @@ pub fn run(args: &[String]) -> i32 {
             dump.push_str(&format!("{name}\t{statement}\n"));
         }
         let spath = root.join(STATEMENTS);
-        if let Some(dir) = spath.parent() {
-            if let Err(e) = std::fs::create_dir_all(dir) {
+        if let Some(dir) = spath.parent()
+            && let Err(e) = std::fs::create_dir_all(dir) {
                 eprintln!("matrix: {}: {e}", dir.display());
                 return 2;
             }
-        }
         if let Err(e) = std::fs::write(&spath, &dump) {
             eprintln!("matrix: {}: {e}", spath.display());
             return 2;
@@ -781,12 +774,11 @@ pub fn run(args: &[String]) -> i32 {
         let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
         let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
         let path = root.join(PAGE);
-        if let Some(dir) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(dir) {
+        if let Some(dir) = path.parent()
+            && let Err(e) = std::fs::create_dir_all(dir) {
                 eprintln!("matrix: {}: {e}", dir.display());
                 return 2;
             }
-        }
         if let Err(e) = std::fs::write(&path, &page) {
             eprintln!("matrix: {}: {e}", path.display());
             return 2;
@@ -843,15 +835,14 @@ pub fn run(args: &[String]) -> i32 {
     match main_states(&root) {
         Some(before) => {
             for cell in &cells {
-                if let Some(was) = before.get(&cell.name()) {
-                    if was == "proved" && cell.state != "proved" {
+                if let Some(was) = before.get(&cell.name())
+                    && was == "proved" && cell.state != "proved" {
                         failures.push(format!(
                             "{}: proved on origin/main and {} here; a branch does not move a claim backwards",
                             cell.name(),
                             cell.state
                         ));
                     }
-                }
             }
         }
         None => failures.push(
@@ -937,13 +928,12 @@ pub fn run(args: &[String]) -> i32 {
                         "{name}: proved by `{tname}`, and there is no `pub fn {tname}` in {file}"
                     )),
                     Some(found) => {
-                        if let Some(said) = line {
-                            if said != found {
+                        if let Some(said) = line
+                            && said != found {
                                 rebounds.push(format!(
                                     "{name}: `{tname}` is at {file}:{found}, the data says {file}:{said}"
                                 ));
                             }
-                        }
                     }
                 }
             } else if let Some(rest) = piece.strip_prefix("test ") {
@@ -1081,13 +1071,12 @@ pub fn run(args: &[String]) -> i32 {
     // data no longer holds, and it hides the cells that do still need one.
     for line in &wording {
         let named = line.split(':').next().unwrap_or("").trim().to_string();
-        if let Some(c) = cells.iter().find(|c| c.name() == named) {
-            if c.state == "proved" {
+        if let Some(c) = cells.iter().find(|c| c.name() == named)
+            && c.state == "proved" {
                 failures.push(format!(
                     "{named}: proved, so its statement is the theorem's; the `# wording-review` line is stale"
                 ));
             }
-        }
     }
     let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
     match std::fs::read_to_string(root.join(PAGE)) {
@@ -1214,9 +1203,10 @@ fn render(
     names.sort();
     names.dedup();
 
-    let mut out: Vec<String> = Vec::new();
-    out.push("# The claims matrix for `crates/burhan`".to_string());
-    out.push(String::new());
+    let mut out: Vec<String> = vec![
+        "# The claims matrix for `crates/burhan`".to_string(),
+        String::new(),
+    ];
     out.push("Generated from `gates/matrix/burhan.tsv` by `cargo xtask matrix --write`; edit the".into());
     out.push("data, not this page. The rows are the operations the crate proves things about, the".into());
     out.push("columns are the properties, and one cell is one claim. The tree the data was".into());
@@ -1386,8 +1376,6 @@ fn render(
     out.push("The risk column is a judgement, one line of reason each, and it is the only ordering".into());
     out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
     out.push("3: nothing uses it yet.".into());
-    let wrong = wrong;
-    let wording = wording;
     if !wording.is_empty() {
         out.push(String::new());
         out.push(format!(

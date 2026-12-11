@@ -76,7 +76,7 @@ fn distance(ours: &[u8], reference: &[u8]) -> (i32, i32) {
 /// channel swap went through it. The fixture has to be able to fail.
 fn colourful(tag: &str, rgb: &[u8]) {
     let spread = rgb
-        .chunks_exact(3)
+        .as_chunks::<3>().0.iter()
         .map(|p| p.iter().max().unwrap() - p.iter().min().unwrap())
         .max()
         .unwrap_or(0);
@@ -127,7 +127,7 @@ fn page_difference(ours: &[u8], ow: usize, oh: usize, reference: &[u8], rw: usiz
 /// flattens it, so the two pictures can be compared at all.
 fn svg_reference_on_white() -> Vec<u8> {
     let mut out = Vec::with_capacity(SVG_REF.len() / 4 * 3);
-    for px in SVG_REF.chunks_exact(4) {
+    for px in SVG_REF.as_chunks::<4>().0 {
         let a = u32::from(px[3]);
         for c in &px[..3] {
             out.push(((u32::from(*c) * a + 255 * (255 - a)) / 255) as u8);

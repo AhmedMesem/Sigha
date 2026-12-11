@@ -60,7 +60,11 @@ const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 /// and is not reported.
 fn out_time_fraction(line: &str, expected: f64) -> Option<f32> {
     let us: u64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
-    if !(expected > 0.0) {
+    // NaN is the case this line exists for: a frame time that does not parse as
+    // a number is not a position, and it has to be refused here rather than
+    // compared. `expected <= 0.0` alone would let NaN through as if it were a
+    // valid number.
+    if expected.is_nan() || expected <= 0.0 {
         return None;
     }
     Some(((us as f64 / 1_000_000.0) / expected).clamp(0.0, 0.999) as f32)
