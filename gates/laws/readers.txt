@@ -37,7 +37,7 @@ crates/sigha-net/src/crypto/aead.rs	not a format reader: a crypto primitive that
 crates/sigha-net/src/crypto/gcm.rs	not a format reader: a crypto primitive that takes bytes and a key	on-path: crates/sigha-net/src/crypto/tls.rs:285
 crates/sigha-net/src/crypto/x509.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:14
 crates/sigha-squashfs/src/appimage.rs		on-path: crates/sigha-appimage/src/launcher.rs:47
-crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1180
+crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1185
 crates/sigha-text/src/cff.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/pdf_cff.rs:3
 crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/draw_export.rs:20
 crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:568
