@@ -171,6 +171,27 @@ pub fn distrib_at(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
     all_elim(&t, z)
 }
 
+/// `x * 0 = 0`, for every term.
+pub fn mul_zero_at(x: &Expr) -> Result<Thm, Error> {
+    all_elim(&mul_zero()?, x)
+}
+
+/// `x * S(y) = x * y + x`, for every pair of terms.
+///
+/// The orientation is the rule's, not a choice: `mul_succ` puts the product on
+/// the right of the sum, so a caller who needs `x + x * y` - the shape
+/// `add_congr` and `add_assoc_at` usually want on the left - must follow this
+/// with `add_comm_at(x * y, x)`. `mul_assoc` below pays that once, in the step,
+/// and an earlier attempt at that step did not and was refused.
+///
+/// `mul_succ` also binds only the left factor, so the right one is bound here
+/// and eliminated again. A wrapper on an existing theorem, not a new lemma.
+pub fn mul_succ_at(x: &Expr, y: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&mul_succ()?, x)?; // x * S(n) = x * n + x
+    let t = all_intro("n", &t)?; // forall n. x * S(n) = x * n + x
+    all_elim(&t, y)
+}
+
 /// `x + 0 = x`, for every natural `x`.
 pub fn add_zero() -> Result<Thm, Error> {
     let m = Expr::var("__m");
@@ -316,6 +337,52 @@ pub fn mul_comm() -> Result<Thm, Error> {
     induction("n", &p, &base, &step)
 }
 
+/// `(a * b) * c = a * (b * c)`, for every `a`, `b`, `c`.
+///
+/// The fourth law of the semiring, and the first theorem here that needs
+/// distributivity and induction in the same step. The induction is on the right
+/// factor; both sides of the step are carried to `a * b + a * (b * c)`, so the
+/// step closes because the two sides meet rather than because a rewrite turns
+/// one into the other.
+pub fn mul_assoc() -> Result<Thm, Error> {
+    let (a, b, c) = (Expr::var("a"), Expr::var("b"), Expr::var("c"));
+    let ab = a.clone() * b.clone();
+    let bc = b.clone() * c.clone();
+    let p = Prop::Eq(ab.clone() * c.clone(), a.clone() * bc.clone());
+    let base = {
+        let left = mul_zero_at(&ab)?; // (a * b) * 0 = 0
+        let right = {
+            let t1 = mul_congr(&refl(&a)?, &mul_zero_at(&b)?)?; // a * (b * 0) = a * 0
+            let t2 = mul_zero_at(&a)?; // a * 0 = 0
+            chain(&[t1, t2])? // a * (b * 0) = 0
+        };
+        chain(&[left, sym(&right)?])? // (a * b) * 0 = a * (b * 0)
+    };
+    let step = {
+        let ih = assume(p.clone())?; // (a * b) * c = a * (b * c)
+        let s1 = mul_succ_at(&ab, &c)?; // (a * b) * S(c) = (a * b) * c + a * b
+        let s2 = add_congr(&ih, &refl(&ab)?)?; // = a * (b * c) + a * b
+        let s3 = add_comm_at(&(a.clone() * bc.clone()), &ab)?; // = a * b + a * (b * c)
+        let right = {
+            let t1 = mul_congr(&refl(&a)?, &mul_succ_at(&b, &c)?)?; // a * (b * S(c)) = a * (b * c + b)
+            let t2 = distrib_at(&a, &bc, &b)?; // a * (b * c + b) = a * (b * c) + a * b
+            let t3 = add_comm_at(&(a.clone() * bc.clone()), &(a.clone() * b.clone()))?; // = a * b + a * (b * c)
+            chain(&[t1, t2, t3])? // a * (b * S(c)) = a * b + a * (b * c)
+        };
+        chain(&[s1, s2, s3, sym(&right)?])?
+    };
+    let t = induction("c", &p, &base, &step)?; // forall c. (a * b) * c = a * (b * c)
+    let t = all_intro("b", &t)?;
+    all_intro("a", &t)
+}
+
+/// `(x * y) * z = x * (y * z)` for any three terms.
+pub fn mul_assoc_at(x: &Expr, y: &Expr, z: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&mul_assoc()?, x)?;
+    let t = all_elim(&t, y)?;
+    all_elim(&t, z)
+}
+
 /// `a * (c + d) = a * c + a * d`, for every `a`, `c`, `d`.
 pub fn distrib() -> Result<Thm, Error> {
     let (a, c, d) = (Expr::var("a"), Expr::var("c"), Expr::var("d"));
@@ -413,6 +480,7 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_zero", mul_zero()?),
         ("mul_succ", mul_succ()?),
         ("mul_comm", mul_comm()?),
+        ("mul_assoc", mul_assoc()?),
         ("distrib", distrib()?),
         ("add_cancel", add_cancel()?),
     ])
