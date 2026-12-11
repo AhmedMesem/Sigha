@@ -80,7 +80,11 @@ const HARNESS_BUILDS_FIRST: [(&str, &[&str]); 1] = [("cli_check", &["netsrv"])];
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 27] = [
+const HARNESS_NOT_RUN: [(&str, &str); 28] = [
+    (
+        "stream_scan",
+        "an instrument, not a check, and it says so in its own first paragraph: it prints the stream values that reach arithmetic, an index, an allocation, a loop count or a shift before anything bounds them, and a gate at its precision would teach people to ignore it. Its window is 45 lines, so a bound further up the same function is out of sight, and a bound in another file cannot be seen at all - the rows it prints need a hand. Its own tests do run in the suite; this list is about what the gate would make of the binary",
+    ),
     (
         "decoded_size_alloc",
         "an instrument, not a check: `alloc <pictures> <width> <height>` builds the pictures through `Frame::new` and prints the plane bytes beside the formula, and `decode <file>` opens a stream through `Source::open`; it takes arguments and asserts nothing, so the numbers it prints are the ones `fixtures/decoded-size/PROVENANCE` records rather than a verdict this list could read",
