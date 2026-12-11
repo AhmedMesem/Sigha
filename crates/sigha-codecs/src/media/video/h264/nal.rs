@@ -130,7 +130,12 @@ impl<'a> Rbsp<'a> {
             if zeros > 31 { return err("h264: EXP-Golomb run of 32 zeros, so the stream is misaligned"); }
         }
         let rest = if zeros == 0 { 0 } else { self.u(zeros)? };
-        Ok(((1u64 << zeros) - 1 + rest as u64) as u32)
+        // `zeros` is at most 31 and `rest` is at most `2^zeros - 1`, so the sum
+        // is at most `2^32 - 2`; the conversion is checked because the reader's
+        // contract is what keeps it there.
+        u32::try_from((1u64 << zeros) - 1 + u64::from(rest)).map_err(|_| {
+            crate::media::util::MediaError("h264: EXP-Golomb value wider than 32 bits".into())
+        })
     }
 
     pub fn se(&mut self) -> Result<i32> {

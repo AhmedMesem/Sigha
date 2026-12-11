@@ -237,8 +237,8 @@ fn place_inter(
         let h = cell.down * 4;
         let mut block = motion::luma_block(
             pick(refs, *idx)?,
-            (px + cell.x * 4) as i32,
-            (py + cell.y * 4) as i32,
+            super::coord(px + cell.x * 4, "luma x")?,
+            super::coord(py + cell.y * 4, "luma y")?,
             w,
             h,
             *mv,
@@ -259,8 +259,8 @@ fn place_inter(
             let mut block = motion::chroma_block(
                 pick(refs, *idx)?,
                 plane,
-                (cx + ox) as i32,
-                (cy + oy) as i32,
+                super::coord(cx + ox, "chroma x")?,
+                super::coord(cy + oy, "chroma y")?,
                 w,
                 h,
                 *mv,

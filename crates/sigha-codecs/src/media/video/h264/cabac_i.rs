@@ -426,5 +426,7 @@ impl<'a> CabacI<'a> {
 }
 
 fn count(coeff: &[i32]) -> u32 {
-    coeff.iter().filter(|c| **c != 0).count() as u32
+    // A coefficient block holds at most sixteen values.
+    u32::try_from(coeff.iter().filter(|c| **c != 0).count())
+        .expect("a coefficient block holds at most sixteen values")
 }
