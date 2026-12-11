@@ -494,6 +494,8 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_assoc", mul_assoc()?),
         ("distrib", distrib()?),
         ("add_cancel", add_cancel()?),
+        ("pow_add", crate::pow::pow_add_all()?),
+        ("pow_associative", crate::pow::pow_associative()?),
         ("mul_cancel", mul_cancel()?),
         ("mul_distinct", mul_distinct()?),
         ("mul_injective", mul_injective()?),

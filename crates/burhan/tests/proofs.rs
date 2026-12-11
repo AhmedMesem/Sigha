@@ -643,3 +643,53 @@ fn a_nonzero_left_factor_cancels() {
         "S(m)*a = S(m)*b -> a = b"
     );
 }
+
+/// `2^3 * 2^2` is `2^(3+2)`: the exponents add and the values multiply.
+#[test]
+fn exponents_add_and_values_multiply() {
+    use burhan::kernel::*;
+    // `pow_at` states its exponent as a unary numeral, so the instance is taken
+    // at the same term rather than at `Lit 3`.
+    let three = Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::lit(0)))))));
+    let two = Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::lit(0)))));
+    let t = burhan::pow::pow_add_at(&Expr::lit(2), &three, &Expr::lit(8), &two, &Expr::lit(4))
+        .expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty());
+    let eight = burhan::pow::pow_at(2, 3).expect("2^3 = 8");
+    let four = burhan::pow::pow_at(2, 2).expect("2^2 = 4");
+    let done =
+        imp_elim(&imp_elim(&t, &eight).expect("the first power"), &four).expect("the second power");
+    assert_eq!(
+        *done.concl(),
+        Prop::Pow(Expr::lit(2), three + two, Expr::lit(8) * Expr::lit(4)),
+        "Pow(2, 3+2, 8*4)"
+    );
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("pow_add:"), "report names pow_add");
+}
+
+/// `(2^3)^2 = 2^(3*2)`: the association is a composition of relations.
+#[test]
+fn a_power_of_a_power_multiplies_the_exponents() {
+    use burhan::kernel::*;
+    let three = Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::lit(0)))))));
+    let two = Expr::Succ(Box::new(Expr::Succ(Box::new(Expr::lit(0)))));
+    let t = burhan::pow::pow_associative().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "no hypotheses");
+    let t = all_elim(&t, &Expr::lit(2)).expect("a");
+    let t = all_elim(&t, &three).expect("m");
+    let t = all_elim(&t, &Expr::lit(8)).expect("b");
+    let t = all_elim(&t, &two).expect("n");
+    let t = all_elim(&t, &Expr::lit(64)).expect("c");
+    let inner = burhan::pow::pow_at(2, 3).expect("2^3 = 8");
+    let outer = burhan::pow::pow_at(8, 2).expect("8^2 = 64");
+    let done = imp_elim(&imp_elim(&t, &inner).expect("the inner power"), &outer)
+        .expect("the outer power");
+    assert_eq!(
+        *done.concl(),
+        Prop::Pow(Expr::lit(2), three * two, Expr::lit(64)),
+        "Pow(2, 3*2, 64)"
+    );
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("pow_associative:"), "report names pow_associative");
+}
