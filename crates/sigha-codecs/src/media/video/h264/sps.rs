@@ -1,4 +1,4 @@
-use crate::media::util::{err, Result};
+use crate::media::util::{err, MediaError, Result};
 use crate::media::video::h264::nal::Rbsp;
 use crate::media::video::h264::transform;
 
@@ -68,9 +68,14 @@ pub fn profile_name(profile_idc: u8) -> &'static str {
 
 pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let mut r = Rbsp::new(rbsp);
-    let profile_idc = r.u(8)? as u8;
-    let constraint_flags = r.u(8)? as u8;
-    let level_idc = r.u(8)? as u8;
+    // `u(8)` reads eight bits, so the value fits a byte; the conversion is
+    // checked rather than asserted because the reader's contract could change.
+    let profile_idc = u8::try_from(r.u(8)?)
+        .map_err(|_| MediaError("h264: profile_idc wider than a byte".into()))?;
+    let constraint_flags = u8::try_from(r.u(8)?)
+        .map_err(|_| MediaError("h264: constraint_flags wider than a byte".into()))?;
+    let level_idc = u8::try_from(r.u(8)?)
+        .map_err(|_| MediaError("h264: level_idc wider than a byte".into()))?;
     let id = r.ue()?;
     
     let extended = matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135);
@@ -167,7 +172,9 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     if r.flag()? {
         
         if r.flag()? {
-            let aspect_ratio_idc = r.u(8)? as u8;
+            let aspect_ratio_idc = u8::try_from(r.u(8)?).map_err(|_| {
+                MediaError("h264: aspect_ratio_idc wider than a byte".into())
+            })?;
             if aspect_ratio_idc == 255 {
                 let _sar_width = r.u(16)?;
                 let _sar_height = r.u(16)?;
@@ -181,7 +188,9 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
             if r.flag()? {
                 let _colour_primaries = r.u(8)?;
                 let _transfer_characteristics = r.u(8)?;
-                matrix_coefficients = Some(r.u(8)? as u8);
+                matrix_coefficients = Some(u8::try_from(r.u(8)?).map_err(|_| {
+                    MediaError("h264: matrix_coefficients wider than a byte".into())
+                })?);
                 has_vui_colour = true;
             }
         }
