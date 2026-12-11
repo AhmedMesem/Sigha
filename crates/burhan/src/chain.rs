@@ -267,7 +267,7 @@ pub fn check_text(text: &str) -> Result<String, String> {
             );
             if !got.hyps().is_empty() {
                 out.push_str("\n  the step rests on: ");
-                out.push_str(&got.hyps().iter().map(|h| peano::show(h)).collect::<Vec<_>>().join("; "));
+                out.push_str(&got.hyps().iter().map(peano::show).collect::<Vec<_>>().join("; "));
             }
             return Err(out);
         }
