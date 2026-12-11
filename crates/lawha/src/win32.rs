@@ -353,18 +353,26 @@ fn cursor_id(kind: CursorKind) -> usize {
 
 unsafe fn dropped_paths(hdrop: *mut c_void) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    let n = DragQueryFileW(hdrop, 0xFFFF_FFFF, std::ptr::null_mut(), 0);
-    let mut out = Vec::new();
-    for i in 0..n {
-        let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0) as usize;
-        if len == 0 {
-            continue;
+    // SAFETY: `hdrop` is the HDROP the shell handed over in the WM_DROPFILES
+    // message and is only read here. Each DragQueryFileW form below is the one the
+    // shell documents for that handle: a null buffer asks for a length, and `buf`
+    // is owned in this function, one element longer than the length the previous
+    // call returned, so the third form writes inside it and nothing outlives the
+    // message.
+    unsafe {
+        let n = DragQueryFileW(hdrop, 0xFFFF_FFFF, std::ptr::null_mut(), 0);
+        let mut out = Vec::new();
+        for i in 0..n {
+            let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0) as usize;
+            if len == 0 {
+                continue;
+            }
+            let mut buf = vec![0u16; len + 1];
+            let got = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32) as usize;
+            out.push(std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..got.min(len)])));
         }
-        let mut buf = vec![0u16; len + 1];
-        let got = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32) as usize;
-        out.push(std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..got.min(len)])));
+        out
     }
-    out
 }
 
 pub struct Pump {
@@ -391,15 +399,23 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 unsafe fn proc_of(dll: &str, name: &[u8]) -> Option<*mut c_void> {
-    let lib = LoadLibraryW(wide(dll).as_ptr());
-    if lib.is_null() {
-        return None;
-    }
-    let f = GetProcAddress(lib, name.as_ptr());
-    if f.is_null() {
-        None
-    } else {
-        Some(f)
+    // SAFETY: `wide(dll)` is a NUL-terminated UTF-16 buffer that lives until the end
+    // of the call, which is all LoadLibraryW reads of it, and `name` is the caller's
+    // NUL-terminated byte string, which is all GetProcAddress reads. The module
+    // handle is either null, checked here, or one the process keeps for its life.
+    // The address is handed back as an opaque pointer; nothing is called through it
+    // in this function.
+    unsafe {
+        let lib = LoadLibraryW(wide(dll).as_ptr());
+        if lib.is_null() {
+            return None;
+        }
+        let f = GetProcAddress(lib, name.as_ptr());
+        if f.is_null() {
+            None
+        } else {
+            Some(f)
+        }
     }
 }
 
@@ -434,79 +450,91 @@ pub fn declare_dpi_awareness() {
 }
 
 unsafe fn window_dpi(hwnd: Hwnd) -> Option<u32> {
-    if let Some(p) = proc_of("user32.dll", b"GetDpiForWindow\0") {
-        let f: unsafe extern "system" fn(Hwnd) -> u32 = std::mem::transmute(p);
-        let dpi = f(hwnd);
-        if dpi > 0 {
-            return Some(dpi);
+    // SAFETY: both addresses come from `proc_of`, which asks user32 for the export
+    // by name and returns null when it is not there, so no null reaches a
+    // transmute. Each is transmuted to the signature that export has -
+    // GetDpiForWindow takes the HWND this function was called with, GetDpiForSystem
+    // takes nothing - and is called with exactly those arguments.
+    unsafe {
+        if let Some(p) = proc_of("user32.dll", b"GetDpiForWindow\0") {
+            let f: unsafe extern "system" fn(Hwnd) -> u32 = std::mem::transmute(p);
+            let dpi = f(hwnd);
+            if dpi > 0 {
+                return Some(dpi);
+            }
         }
-    }
-    if let Some(p) = proc_of("user32.dll", b"GetDpiForSystem\0") {
-        let f: unsafe extern "system" fn() -> u32 = std::mem::transmute(p);
-        let dpi = f();
-        if dpi > 0 {
-            return Some(dpi);
+        if let Some(p) = proc_of("user32.dll", b"GetDpiForSystem\0") {
+            let f: unsafe extern "system" fn() -> u32 = std::mem::transmute(p);
+            let dpi = f();
+            if dpi > 0 {
+                return Some(dpi);
+            }
         }
+        None
     }
-    None
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult {
-    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<WinState>;
-    if ptr.is_null() {
-        return DefWindowProcW(hwnd, msg, wparam, lparam);
-    }
-    let shared = &*ptr;
-    // The messages that need nothing but their own numbers become Events here,
-    // in a function a test on any platform can call with no window. What is
-    // left below is the four that cannot run without one.
-    if let Some(r) = super::win_msg::translate(shared, msg, wparam, lparam) {
-        return r;
-    }
-    match msg {
-        WM_PAINT => {
-            
-            let mut ps = PaintStruct {
-                hdc: std::ptr::null_mut(),
-                f_erase: 0,
-                rc_paint: Rect { left: 0, top: 0, right: 0, bottom: 0 },
-                f_restore: 0,
-                f_inc_update: 0,
-                rgb_reserved: [0; 32],
-            };
-            unsafe {
+    // SAFETY: this is the window procedure the class was registered with, so `hwnd`
+    // is a live window of that class and the message numbers and payloads are the
+    // ones Windows sends for it. GWLP_USERDATA was set to `Rc::as_ptr` of the
+    // Win32Win's own `shared` when the window was created, and that Win32Win owns
+    // the Rc until the window is destroyed, so the pointer is a live
+    // RefCell<WinState> for as long as this can be called. The two payloads read
+    // below are the ones their messages define: WM_DPICHANGED carries a RECT
+    // pointer, checked for null before it is dereferenced, and WM_DROPFILES carries
+    // the HDROP that `dropped_paths` documents. The structures handed to BeginPaint,
+    // EndPaint and SetWindowPos are owned in this function.
+    unsafe {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<WinState>;
+        if ptr.is_null() {
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
+        let shared = &*ptr;
+        // The messages that need nothing but their own numbers become Events here,
+        // in a function a test on any platform can call with no window. What is
+        // left below is the four that cannot run without one.
+        if let Some(r) = super::win_msg::translate(shared, msg, wparam, lparam) {
+            return r;
+        }
+        match msg {
+            WM_PAINT => {
+                let mut ps = PaintStruct {
+                    hdc: std::ptr::null_mut(),
+                    f_erase: 0,
+                    rc_paint: Rect { left: 0, top: 0, right: 0, bottom: 0 },
+                    f_restore: 0,
+                    f_inc_update: 0,
+                    rgb_reserved: [0; 32],
+                };
                 BeginPaint(hwnd, &mut ps);
                 EndPaint(hwnd, &ps);
+                shared.borrow().redraw.store(true, Ordering::Relaxed);
+                return 0;
             }
-            shared.borrow().redraw.store(true, Ordering::Relaxed);
-            return 0;
-        }
-        WM_SETCURSOR => {
-            
-            if (lparam & 0xffff) == HTCLIENT {
-                let kind = shared.borrow().cursor;
-                SetCursor(LoadCursorW(std::ptr::null_mut(), cursor_id(kind)));
-                return 1;
+            WM_SETCURSOR => {
+                if (lparam & 0xffff) == HTCLIENT {
+                    let kind = shared.borrow().cursor;
+                    SetCursor(LoadCursorW(std::ptr::null_mut(), cursor_id(kind)));
+                    return 1;
+                }
             }
-        }
-        WM_DROPFILES => {
-            let hdrop = wparam as *mut c_void;
-            let mut pt = Point { x: 0, y: 0 };
-            DragQueryPoint(hdrop, &mut pt);
-            let mut s = shared.borrow_mut();
-            for path in dropped_paths(hdrop) {
-                s.events.push(InputEvent::FileDrop { path, x: pt.x as f32, y: pt.y as f32 });
+            WM_DROPFILES => {
+                let hdrop = wparam as *mut c_void;
+                let mut pt = Point { x: 0, y: 0 };
+                DragQueryPoint(hdrop, &mut pt);
+                let mut s = shared.borrow_mut();
+                for path in dropped_paths(hdrop) {
+                    s.events.push(InputEvent::FileDrop { path, x: pt.x as f32, y: pt.y as f32 });
+                }
+                DragFinish(hdrop);
+                return 0;
             }
-            DragFinish(hdrop);
-            return 0;
-        }
-        WM_DPICHANGED => {
-            let dpi = (wparam & 0xffff) as u32;
-            
-            let rect = lparam as *const Rect;
-            if !rect.is_null() {
-                let r = &*rect;
-                unsafe {
+            WM_DPICHANGED => {
+                let dpi = (wparam & 0xffff) as u32;
+                let rect = lparam as *const Rect;
+                if !rect.is_null() {
+                    let r = &*rect;
                     SetWindowPos(
                         hwnd,
                         std::ptr::null_mut(),
@@ -517,16 +545,16 @@ unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam:
                         SWP_NOZORDER,
                     );
                 }
+                if dpi > 0 {
+                    shared
+                        .borrow_mut()
+                        .events
+                        .push(InputEvent::Scale(dpi as f32 / 96.0));
+                }
+                return 0;
             }
-            if dpi > 0 {
-                shared
-                    .borrow_mut()
-                    .events
-                    .push(InputEvent::Scale(dpi as f32 / 96.0));
-            }
-            return 0;
+            _ => {}
         }
-        _ => {}
+        DefWindowProcW(hwnd, msg, wparam, lparam)
     }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
 }
