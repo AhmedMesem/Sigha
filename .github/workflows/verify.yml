@@ -127,9 +127,10 @@ jobs:
           # not a measurement" on every run, which reads like a tree full of
           # errors. What this comment used to say - that step 5b measures the
           # count and compares it with the pin - stopped being true when the gate
-          # left: step 5b was a step of the gate, and `clippy-sites` is not one of
-          # the commands this workflow runs. Nothing here enforces CLIPPY_PIN
-          # today, and the sentence saying it did was the reason nobody noticed.
+          # left: step 5b was a step of the gate, and `clippy-sites` was not one
+          # of the commands this workflow ran. Nothing here enforced CLIPPY_PIN,
+          # and the sentence saying it did was the reason nobody noticed. The
+          # `clippy-sites` and `clippy-pin-scan` steps below enforce it now.
           rustup component add clippy
           rustc --version
           cargo --version
@@ -206,6 +207,23 @@ jobs:
           cargo xtask memory-graph --check
           cargo xtask git-identity --trailers --range "${TRAILERS_RANGE}"
 
+      # The two checks that ran nowhere until now. `cargo xtask clippy-sites`
+      # counts the clippy sites and holds them to the pin in the tree;
+      # `clippy-pin-scan` checks that the number the documents state is the pin.
+      # They are steps of their own, not lines inside `the checks`, so a red one
+      # names itself in the job summary instead of appearing as a failed step
+      # called "the checks" that a reader has to open to understand.
+      #
+      # This is the loop that let the pin reach 237 against 228 with nothing
+      # objecting: both commands existed, and neither ran in CI. The comment on
+      # the toolchain step above said nothing here enforced the pin, and it was
+      # right until these two steps.
+      - name: clippy-sites
+        run: cargo xtask clippy-sites
+
+      - name: clippy-pin-scan
+        run: cargo xtask clippy-pin-scan
+
       - name: the capture settles, across two processes
         run: |
           set -euo pipefail
@@ -256,6 +274,7 @@ jobs:
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the workspace suite once, with cargo nextest (one test per process) and the doctests nextest does not run (cargo test --doc). The suite is not run a second time: on 10 December a duplicate step took 197 s of a 585 s job and proved nothing the first run had not."
             echo "- ran: the checks the gate used to aggregate, one command each (laws --check, mutate --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
+            echo "- ran: the two clippy checks that ran nowhere until now (clippy-sites, clippy-pin-scan), as steps of their own so a red one names itself"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
