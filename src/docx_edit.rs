@@ -929,12 +929,19 @@ fn run_style(element: &str) -> Style {
         let needle = format!("<{flag}");
         if let Some(at) = find_tag(element, &needle, 0) {
             let gt = element[at..].find('>').map(|i| at + i + 1).unwrap_or(element.len());
-            let tag = &element[at..gt];
-            let off = tag.contains("w:val=\"0\"") || tag.contains("w:val=\"false\"") || tag.contains("w:val=\"none\"");
-            *slot = !off;
+            *slot = !tag_says_off(&element[at..gt]);
         }
     }
     style
+}
+
+/// What a `<w:b/>`-shaped tag says about its flag. Being there is not the
+/// answer: the writer emits `<w:b w:val="0"/>` for a run it means not to be
+/// bold, so a tag whose value says off is off, and only a tag with no value (or
+/// one that says on) is on. The reader and the toggle both ask this one
+/// function, so they cannot read the same tag two ways.
+fn tag_says_off(tag: &str) -> bool {
+    ["w:val=\"0\"", "w:val=\"false\"", "w:val=\"off\"", "w:val=\"none\""].iter().any(|off| tag.contains(off))
 }
 
 fn apply_style(element: &str, style: Style, on: bool) -> Option<String> {
@@ -949,27 +956,35 @@ fn apply_style(element: &str, style: Style, on: bool) -> Option<String> {
             continue;
         }
         let open = format!("<{flag}");
+        let insert = if flag == "w:u" { "<w:u w:val=\"single\"/>" } else { &format!("<{flag}/>") };
         if on {
-            if find_tag(&out, &open, 0).is_none() {
-                let rpr = find_tag(&out, "<w:rPr", 0);
-                match rpr {
-                    Some(at) => {
-                        let gt = out[at..].find('>')? + at + 1;
-                        let tag = &out[at..gt];
-                        let insert = if flag == "w:u" { "<w:u w:val=\"single\"/>" } else { &format!("<{flag}/>") };
-                        if tag.ends_with("/>") {
-                            
-                            let name = tag.trim_end_matches("/>").trim_end_matches('>').to_string();
-                            out.replace_range(at..gt, &format!("{name}>{insert}</w:rPr>"));
-                        } else {
-                            out.insert_str(gt, insert);
-                        }
+            match find_tag(&out, &open, 0) {
+                // A tag that is already there but says off is the writer's own
+                // `<w:b w:val="0"/>`. Taking "the tag is there" for "the flag is
+                // on" is how the press was lost, so the tag is replaced, not skipped.
+                Some(at) => {
+                    let gt = out[at..].find('>').map(|i| at + i + 1)?;
+                    if tag_says_off(&out[at..gt]) {
+                        out.replace_range(at..gt, insert);
                     }
-                    None => {
-                        
-                        let gt = out.find('>')? + 1;
-                        let insert = if flag == "w:u" { "<w:u w:val=\"single\"/>" } else { &format!("<{flag}/>") };
-                        out.insert_str(gt, &format!("<w:rPr>{insert}</w:rPr>"));
+                }
+                None => {
+                    let rpr = find_tag(&out, "<w:rPr", 0);
+                    match rpr {
+                        Some(at) => {
+                            let gt = out[at..].find('>')? + at + 1;
+                            let tag = &out[at..gt];
+                            if tag.ends_with("/>") {
+                                let name = tag.trim_end_matches("/>").trim_end_matches('>').to_string();
+                                out.replace_range(at..gt, &format!("{name}>{insert}</w:rPr>"));
+                            } else {
+                                out.insert_str(gt, insert);
+                            }
+                        }
+                        None => {
+                            let gt = out.find('>')? + 1;
+                            out.insert_str(gt, &format!("<w:rPr>{insert}</w:rPr>"));
+                        }
                     }
                 }
             }
@@ -1206,5 +1221,53 @@ mod replace_tests {
         let shown = paragraph_text(&path, 0).unwrap();
         set_paragraph_text(&path, 0, "gamma", Some(&shown)).unwrap();
         assert_eq!(paragraph_text(&path, 0).unwrap(), "gamma");
+    }
+}
+
+#[cfg(test)]
+mod edit_flag_tests {
+    use super::*;
+
+    const CT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+    const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+
+    fn docx(name: &str, body: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("sigha-flags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+        );
+        let bytes = sigha_formats::zip_write::zip(&[
+            ("[Content_Types].xml", CT.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+        ])
+        .unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    fn document_part(path: &str) -> String {
+        let bytes = std::fs::read(path).unwrap();
+        let mut pkg = sigha_formats::opc::Package::open(&bytes, sigha_formats::opc::Limits::DOCUMENT).unwrap();
+        String::from_utf8(pkg.get("word/document.xml").unwrap().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_bold_press_turns_bold_on_in_a_run_the_writer_switched_off() {
+        // The writer says `<w:b w:val="0"/>` on a run it means not to be bold.
+        // The toggle looked for `<w:b`, found this tag, and decided there was
+        // nothing to do, so the press was lost and the run stayed not bold.
+        let path = docx("bold-off.docx", r#"<w:p><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>alpha</w:t></w:r></w:p>"#);
+        let mut model = open_model(&path).unwrap();
+        let at = Pos { para: 0, char_off: 0 };
+        assert!(!char_style_at(&model, at).unwrap().bold, "the run says w:val=\"0\", so it is not bold before the press");
+        let sel = Selection { anchor: Pos { para: 0, char_off: 0 }, head: Pos { para: 0, char_off: 5 } };
+        set_style(&mut model, sel, Style { bold: true, ..Style::default() }, true).unwrap();
+        assert!(char_style_at(&model, at).unwrap().bold, "the press has to turn bold on, not be lost to a tag that already says off");
+        save(&model).unwrap();
+        let xml = document_part(&path);
+        assert!(!xml.contains("w:val=\"0\""), "the saved run must not still say bold is off: {xml}");
     }
 }
